@@ -2814,6 +2814,11 @@ _io.BufferedWriter.write
 [clinic start generated code]*/
 
 func _io_BufferedWriter_write(ts *ThreadState, self, arg Value) Value {
+	if PyBytes_CheckExact(arg) { // orochi: a view that no slot sees is not an allocation
+		data := asBytes(arg).obSval
+		view := Py_buffer{Obj: arg, Buf: ucsSlice[uint8](data), Len: len(data), Readonly: 1, Itemsize: 1, Ndim: 1}
+		return _io_BufferedWriter_write_impl(ts, buffered_CAST(self), &view)
+	}
 	var return_value Value
 	var buffer Py_buffer
 

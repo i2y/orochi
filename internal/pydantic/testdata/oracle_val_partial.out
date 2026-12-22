@@ -1,0 +1,254 @@
+
+== list
+  py ['abc', 'x'] True -> ['abc']
+  py ['abc', 'x'] trailing-strings -> ['abc']
+  py ['x', 'abc'] True -> ! string_too_short (0,) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py ['x', 'abc'] trailing-strings -> ! string_too_short (0,) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py ['x', 'y'] True -> ! string_too_short (0,) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py ['x', 'y'] trailing-strings -> ! string_too_short (0,) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py ('abc', 'x') True -> ['abc']
+  py ('abc', 'x') trailing-strings -> ['abc']
+  json ["abc", "x"] on -> ['abc']
+  json ["abc", "x"] trailing-strings -> ['abc']
+  json ["abc", "x"] off -> ! string_too_short (1,) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json ["abc", "xy on -> ['abc']
+  json ["abc", "xy trailing-strings -> ['abc']
+  json ["abc", "xy off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 11' ctx={'error': 'EOF while parsing a string at line 1 column 11'}
+  json ["abc",  on -> ['abc']
+  json ["abc",  trailing-strings -> ['abc']
+  json ["abc",  off -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 8' ctx={'error': 'EOF while parsing a value at line 1 column 8'}
+  json ["ab on -> []
+  json ["ab trailing-strings -> []
+  json ["ab off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 4' ctx={'error': 'EOF while parsing a string at line 1 column 4'}
+  json [ on -> []
+  json [ trailing-strings -> []
+  json [ off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 1' ctx={'error': 'EOF while parsing a list at line 1 column 1'}
+  json ["abc" on -> ['abc']
+  json ["abc" trailing-strings -> ['abc']
+  json ["abc" off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 6' ctx={'error': 'EOF while parsing a list at line 1 column 6'}
+  json ["x", "abc" on -> ! string_too_short (0,) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json ["x", "abc" trailing-strings -> ! string_too_short (0,) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json ["x", "abc" off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 11' ctx={'error': 'EOF while parsing a list at line 1 column 11'}
+  json {"a": "abc" on -> ! list_type () 'Input should be a valid array' input={'a': 'abc'}
+  json {"a": "abc" trailing-strings -> ! list_type () 'Input should be a valid array' input={'a': 'abc'}
+  json {"a": "abc" off -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 11' ctx={'error': 'EOF while parsing an object at line 1 column 11'}
+
+== set
+  py [1, 'x'] True -> set{1}
+  py [1, 'x'] trailing-strings -> set{1}
+  py ['x', 1] True -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py ['x', 1] trailing-strings -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json [1, 2, "x on -> set{1, 2}
+  json [1, 2, "x trailing-strings -> set{1, 2}
+  json [1, 2, "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 9' ctx={'error': 'EOF while parsing a string at line 1 column 9'}
+  json [1, 2 on -> set{1, 2}
+  json [1, 2 trailing-strings -> set{1, 2}
+  json [1, 2 off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 5' ctx={'error': 'EOF while parsing a list at line 1 column 5'}
+
+== frozenset
+  py [1, 'x'] True -> frozenset{1}
+  py [1, 'x'] trailing-strings -> frozenset{1}
+  json [1, "x on -> frozenset{1}
+  json [1, "x trailing-strings -> frozenset{1}
+  json [1, "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 6' ctx={'error': 'EOF while parsing a string at line 1 column 6'}
+
+== tuple
+  py (1, 'x') True -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py (1, 'x') trailing-strings -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json [1, "x on -> (1,)
+  json [1, "x trailing-strings -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json [1, "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 6' ctx={'error': 'EOF while parsing a string at line 1 column 6'}
+  json [1, 2 on -> (1, 2)
+  json [1, 2 trailing-strings -> (1, 2)
+  json [1, 2 off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 5' ctx={'error': 'EOF while parsing a list at line 1 column 5'}
+
+== positional tuple
+  py (1, 'x') True -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py (1, 'x') trailing-strings -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json [1, 2 on -> (1, 2)
+  json [1, 2 trailing-strings -> (1, 2)
+  json [1, 2 off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 5' ctx={'error': 'EOF while parsing a list at line 1 column 5'}
+  json [1,  on -> ! missing (1,) 'Field required' input=[1]
+  json [1,  trailing-strings -> ! missing (1,) 'Field required' input=[1]
+  json [1,  off -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 4' ctx={'error': 'EOF while parsing a value at line 1 column 4'}
+
+== deque
+  py (1, 'x') True -> deque([1], None)
+  py (1, 'x') trailing-strings -> deque([1], None)
+  json [1, "x on -> deque([1], None)
+  json [1, "x trailing-strings -> deque([1], None)
+  json [1, "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 6' ctx={'error': 'EOF while parsing a string at line 1 column 6'}
+
+== dict
+  py {'a': 1, 'b': 'x'} True -> {'a': 1}
+  py {'a': 1, 'b': 'x'} trailing-strings -> {'a': 1}
+  py {'a': 'x', 'b': 1} True -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 'x', 'b': 1} trailing-strings -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 'x'} True -> {}
+  py {'a': 'x'} trailing-strings -> {}
+  json {"a": 1, "b": "x" on -> {'a': 1}
+  json {"a": 1, "b": "x" trailing-strings -> {'a': 1}
+  json {"a": 1, "b": "x" off -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 17' ctx={'error': 'EOF while parsing an object at line 1 column 17'}
+  json {"a": 1, "b": 2 on -> {'a': 1, 'b': 2}
+  json {"a": 1, "b": 2 trailing-strings -> {'a': 1, 'b': 2}
+  json {"a": 1, "b": 2 off -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 15' ctx={'error': 'EOF while parsing an object at line 1 column 15'}
+  json {"a": 1, "b on -> {'a': 1}
+  json {"a": 1, "b trailing-strings -> {'a': 1}
+  json {"a": 1, "b off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 11' ctx={'error': 'EOF while parsing a string at line 1 column 11'}
+  json {"a": 1, "b": on -> {'a': 1}
+  json {"a": 1, "b": trailing-strings -> {'a': 1}
+  json {"a": 1, "b": off -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 13' ctx={'error': 'EOF while parsing a value at line 1 column 13'}
+
+== nested lists
+  py [[1], ['x']] True -> [[1], []]
+  py [[1], ['x']] trailing-strings -> [[1], []]
+  py [[1], [1, 'x']] True -> [[1], [1]]
+  py [[1], [1, 'x']] trailing-strings -> [[1], [1]]
+  py [[1, 'x'], [1]] True -> ! int_parsing (0, 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py [[1, 'x'], [1]] trailing-strings -> ! int_parsing (0, 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json [[1], [2, "x on -> [[1], [2]]
+  json [[1], [2, "x trailing-strings -> [[1], [2]]
+  json [[1], [2, "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 12' ctx={'error': 'EOF while parsing a string at line 1 column 12'}
+  json [[1], [2, 3 on -> [[1], [2, 3]]
+  json [[1], [2, 3 trailing-strings -> [[1], [2, 3]]
+  json [[1], [2, 3 off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 11' ctx={'error': 'EOF while parsing a list at line 1 column 11'}
+  json [[1, "x"], [2 on -> ! int_parsing (0, 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json [[1, "x"], [2 trailing-strings -> ! int_parsing (0, 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json [[1, "x"], [2 off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 13' ctx={'error': 'EOF while parsing a list at line 1 column 13'}
+
+== dict of lists
+  py {'a': ['abc'], 'b': ['abc', 'x']} True -> {'a': ['abc'], 'b': ['abc']}
+  py {'a': ['abc'], 'b': ['abc', 'x']} trailing-strings -> {'a': ['abc'], 'b': ['abc']}
+  json {"a": ["abc"], "b": ["abc", "x on -> {'a': ['abc'], 'b': ['abc']}
+  json {"a": ["abc"], "b": ["abc", "x trailing-strings -> {'a': ['abc'], 'b': ['abc']}
+  json {"a": ["abc"], "b": ["abc", "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 30' ctx={'error': 'EOF while parsing a string at line 1 column 30'}
+
+== typed dict
+  py {'a': 'abc', 'b': 'x'} True -> ! string_too_short ('b',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py {'a': 'abc', 'b': 'x'} trailing-strings -> ! string_too_short ('b',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py {'a': 'x', 'b': 'abc'} True -> ! string_too_short ('a',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py {'a': 'x', 'b': 'abc'} trailing-strings -> ! string_too_short ('a',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py {'a': 'abc'} True -> ! missing ('b',) 'Field required'
+  py {'a': 'abc'} trailing-strings -> ! missing ('b',) 'Field required'
+  py {'b': 'abc', 'a': 'x'} True -> ! string_too_short ('a',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py {'b': 'abc', 'a': 'x'} trailing-strings -> ! string_too_short ('a',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json {"a": "abc", "b": "abc on -> ! missing ('b',) 'Field required' input={'a': 'abc'}
+  json {"a": "abc", "b": "abc trailing-strings -> {'a': 'abc', 'b': 'abc'}
+  json {"a": "abc", "b": "abc off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 22' ctx={'error': 'EOF while parsing a string at line 1 column 22'}
+  json {"a": "abc", "b": "x on -> ! missing ('b',) 'Field required' input={'a': 'abc'}
+  json {"a": "abc", "b": "x trailing-strings -> ! string_too_short ('b',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json {"a": "abc", "b": "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 20' ctx={'error': 'EOF while parsing a string at line 1 column 20'}
+  json {"a": "ab on -> ! missing ('a',) 'Field required' input={}
+      ! missing ('b',) 'Field required' input={}
+  json {"a": "ab trailing-strings -> ! string_too_short ('a',) 'String should have at least 3 characters' input='ab' ctx={'min_length': 3}
+      ! missing ('b',) 'Field required' input={'a': 'ab'}
+  json {"a": "ab off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 9' ctx={'error': 'EOF while parsing a string at line 1 column 9'}
+  json {"b": "abc", "a": "x" on -> ! string_too_short ('a',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json {"b": "abc", "a": "x" trailing-strings -> ! string_too_short ('a',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json {"b": "abc", "a": "x" off -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 21' ctx={'error': 'EOF while parsing an object at line 1 column 21'}
+
+== typed dict, total=False
+  py {'a': 'abc', 'b': 'x'} True -> {'a': 'abc'}
+  py {'a': 'abc', 'b': 'x'} trailing-strings -> {'a': 'abc'}
+  py {'a': 'x', 'b': 'abc'} True -> ! string_too_short ('a',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py {'a': 'x', 'b': 'abc'} trailing-strings -> ! string_too_short ('a',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py {'a': 'x'} True -> {}
+  py {'a': 'x'} trailing-strings -> {}
+  py {'a': 'abc', 'z': 1} True -> {'a': 'abc'}
+  py {'a': 'abc', 'z': 1} trailing-strings -> {'a': 'abc'}
+  py {'b': 'abc', 'a': 'x'} True -> {'b': 'abc'}
+  py {'b': 'abc', 'a': 'x'} trailing-strings -> {'b': 'abc'}
+  json {"a": "abc", "b": "abc on -> {'a': 'abc'}
+  json {"a": "abc", "b": "abc trailing-strings -> {'a': 'abc', 'b': 'abc'}
+  json {"a": "abc", "b": "abc off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 22' ctx={'error': 'EOF while parsing a string at line 1 column 22'}
+  json {"a": "abc", "b": "x on -> {'a': 'abc'}
+  json {"a": "abc", "b": "x trailing-strings -> {'a': 'abc'}
+  json {"a": "abc", "b": "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 20' ctx={'error': 'EOF while parsing a string at line 1 column 20'}
+  json {"a": "ab on -> {}
+  json {"a": "ab trailing-strings -> {}
+  json {"a": "ab off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 9' ctx={'error': 'EOF while parsing a string at line 1 column 9'}
+  json {"z": 1, "a": "x" on -> {}
+  json {"z": 1, "a": "x" trailing-strings -> {}
+  json {"z": 1, "a": "x" off -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 17' ctx={'error': 'EOF while parsing an object at line 1 column 17'}
+
+== model
+  py {'a': 'abc', 'b': 'x'} True -> ! string_too_short ('b',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  py {'a': 'abc', 'b': 'x'} trailing-strings -> ! string_too_short ('b',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json {"a": "abc", "b": "x on -> M<a='abc' b='D' set=set{'a'}>
+  json {"a": "abc", "b": "x trailing-strings -> ! string_too_short ('b',) 'String should have at least 3 characters' input='x' ctx={'min_length': 3}
+  json {"a": "abc", "b": "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 20' ctx={'error': 'EOF while parsing a string at line 1 column 20'}
+  json {"a": "abc on -> ! missing ('a',) 'Field required' input={}
+  json {"a": "abc trailing-strings -> M<a='abc' b='D' set=set{'a'}>
+  json {"a": "abc off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 10' ctx={'error': 'EOF while parsing a string at line 1 column 10'}
+
+== model in a list
+  py [{'a': 'abc'}, {'a': 'x'}] True -> [M<a='abc' set=set{'a'}>]
+  py [{'a': 'abc'}, {'a': 'x'}] trailing-strings -> [M<a='abc' set=set{'a'}>]
+  json [{"a": "abc"}, {"a": "x on -> [M<a='abc' set=set{'a'}>]
+  json [{"a": "abc"}, {"a": "x trailing-strings -> [M<a='abc' set=set{'a'}>]
+  json [{"a": "abc"}, {"a": "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 23' ctx={'error': 'EOF while parsing a string at line 1 column 23'}
+
+== union
+  py [1, 'x'] True -> [1]
+  py [1, 'x'] trailing-strings -> [1]
+  py {'a': 1, 'b': 'x'} True -> {'a': 1}
+  py {'a': 1, 'b': 'x'} trailing-strings -> {'a': 1}
+  json [1, "x on -> [1]
+  json [1, "x trailing-strings -> [1]
+  json [1, "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 6' ctx={'error': 'EOF while parsing a string at line 1 column 6'}
+  json {"a": 1, "b": "x on -> {'a': 1}
+  json {"a": 1, "b": "x trailing-strings -> {'a': 1}
+  json {"a": 1, "b": "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 16' ctx={'error': 'EOF while parsing a string at line 1 column 16'}
+
+== nullable, default and functions
+  py [1, 'x'] True -> [1]
+  py [1, 'x'] trailing-strings -> [1]
+  json [1, "x on -> [1]
+  json [1, "x trailing-strings -> [1]
+  json [1, "x off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 6' ctx={'error': 'EOF while parsing a string at line 1 column 6'}
+
+== json
+  py '[1, "x"]' True -> [1]
+  py '[1, "x"]' trailing-strings -> [1]
+  py '[1, 2' True -> [1, 2]
+  py '[1, 2' trailing-strings -> [1, 2]
+  json "[1, 2" on -> [1, 2]
+  json "[1, 2" trailing-strings -> [1, 2]
+  json "[1, 2" off -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 5' input='[1, 2' ctx={'error': 'EOF while parsing a list at line 1 column 5'}
+
+== int
+  py 'x' True -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  py 'x' trailing-strings -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  json 12 on -> 12
+  json 12 trailing-strings -> 12
+  json 12 off -> 12
+  json - on -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 1' ctx={'error': 'EOF while parsing a value at line 1 column 1'}
+  json - trailing-strings -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 1' ctx={'error': 'EOF while parsing a value at line 1 column 1'}
+  json - off -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 1' ctx={'error': 'EOF while parsing a value at line 1 column 1'}
+  json 1. on -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 2' ctx={'error': 'EOF while parsing a value at line 1 column 2'}
+  json 1. trailing-strings -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 2' ctx={'error': 'EOF while parsing a value at line 1 column 2'}
+  json 1. off -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 2' ctx={'error': 'EOF while parsing a value at line 1 column 2'}
+  json "12 on -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 3' ctx={'error': 'EOF while parsing a string at line 1 column 3'}
+  json "12 trailing-strings -> 12
+  json "12 off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 3' ctx={'error': 'EOF while parsing a string at line 1 column 3'}
+
+== str
+  py 'x' True -> ! string_too_short () 'String should have at least 3 characters' ctx={'min_length': 3}
+  py 'x' trailing-strings -> ! string_too_short () 'String should have at least 3 characters' ctx={'min_length': 3}
+  json "abc on -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 4' ctx={'error': 'EOF while parsing a string at line 1 column 4'}
+  json "abc trailing-strings -> 'abc'
+  json "abc off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 4' ctx={'error': 'EOF while parsing a string at line 1 column 4'}
+  json "ab on -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 3' ctx={'error': 'EOF while parsing a string at line 1 column 3'}
+  json "ab trailing-strings -> ! string_too_short () 'String should have at least 3 characters' input='ab' ctx={'min_length': 3}
+  json "ab off -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 3' ctx={'error': 'EOF while parsing a string at line 1 column 3'}
+
+== strings
+{'a': 'abc'}
+
+== Python inputs that are no lists
+  <generator> -> [1]
+  dict_keys -> [1]
+  set -> [1, 2]
+
+== info in partial mode
+raises ZeroDivisionError: division by zero [1, 2]

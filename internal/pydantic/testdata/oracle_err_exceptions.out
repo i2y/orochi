@@ -1,0 +1,193 @@
+
+== PydanticKnownError
+Input should be greater than 5 | Input should be greater than 5 [type=greater_than, context={'gt': 5}] | ('greater_than', {'gt': 5}) | ValueError
+  type 'greater_than'
+  message_template 'Input should be greater than {gt}'
+  context {'gt': 5}
+  message() Input should be greater than 5
+  copy -> "Input should be greater than 5 [type=greater_than, context={'gt': 5}]"
+  pickle -> "Input should be greater than 5 [type=greater_than, context={'gt': 5}]"
+
+== PydanticCustomError
+my x 5 [1.5] {missing} | my x 5 [1.5] {missing} [type=my_type, context={'a': 'x', 'b': 5, 'c': [1.5]}] | ('my_type', 'my {a} {b} {c} {missing}', {'a': 'x', 'b': 5, 'c': [1.5]}) | ValueError
+  type 'my_type'
+  message_template 'my {a} {b} {c} {missing}'
+  context {'a': 'x', 'b': 5, 'c': [1.5]}
+  message() my x 5 [1.5] {missing}
+  copy -> "my x 5 [1.5] {missing} [type=my_type, context={'a': 'x', 'b': 5, 'c': [1.5]}]"
+  pickle -> "my x 5 [1.5] {missing} [type=my_type, context={'a': 'x', 'b': 5, 'c': [1.5]}]"
+
+== PydanticCustomError
+no fields | no fields [type=t, context=None] | ('t', 'no fields') | ValueError
+  type 't'
+  message_template 'no fields'
+  context None
+  message() no fields
+  copy -> 'no fields [type=t, context=None]'
+  pickle -> 'no fields [type=t, context=None]'
+
+== PydanticCustomError
+None | None [type=t, context={'x': None}] | ('t', '{x}', {'x': None}) | ValueError
+  type 't'
+  message_template '{x}'
+  context {'x': None}
+  message() None
+  copy -> "None [type=t, context={'x': None}]"
+  pickle -> "None [type=t, context={'x': None}]"
+
+== PydanticOmit
+PydanticOmit() | PydanticOmit() | () | Exception
+  copy -> 'PydanticOmit()'
+  pickle -> 'PydanticOmit()'
+
+== PydanticUseDefault
+PydanticUseDefault() | PydanticUseDefault() | () | Exception
+  copy -> 'PydanticUseDefault()'
+  pickle -> 'PydanticUseDefault()'
+
+== PydanticSerializationError
+msg | PydanticSerializationError(msg) | ('msg',) | ValueError
+  copy -> 'PydanticSerializationError(msg)'
+  pickle -> 'PydanticSerializationError(msg)'
+
+== PydanticSerializationUnexpectedValue
+msg | PydanticSerializationUnexpectedValue(msg) | ('msg',) | ValueError
+  copy -> 'PydanticSerializationUnexpectedValue(msg)'
+  pickle -> 'PydanticSerializationUnexpectedValue(msg)'
+
+== PydanticSerializationUnexpectedValue
+Unexpected Value | PydanticSerializationUnexpectedValue(Unexpected Value) | () | ValueError
+  copy -> 'PydanticSerializationUnexpectedValue(Unexpected Value)'
+  pickle -> 'PydanticSerializationUnexpectedValue(Unexpected Value)'
+
+== SchemaError
+x | SchemaError("x") | ('x',) | Exception
+  copy -> 'SchemaError("x")'
+  pickle -> 'SchemaError("x")'
+custom: no template -> raises TypeError: PydanticCustomError.__new__() missing 1 required positional argument: 'message_template'
+custom: no type -> raises TypeError: PydanticCustomError.__new__() missing 2 required positional arguments: 'error_type' and 'message_template'
+custom: context 1 -> raises TypeError: 'int' object is not an instance of 'dict'
+custom: type 1 -> raises TypeError: 'int' object is not an instance of 'str'
+custom: braces -> '{1} {a!r} 1 {a'
+custom: keys that are no strings -> raises TypeError: 'int' object is not an instance of 'str'
+omit with an argument -> raises TypeError: PydanticOmit.__new__() takes 0 positional arguments but 1 was given
+unexpected value with three -> PydanticSerializationUnexpectedValue('a: Expected `c`')
+{'gt': 5} Input should be greater than 5
+
+== ValidationError
+constructor -> raises TypeError: ValidationError.__new__() missing 2 required positional arguments: 'title' and 'line_errors'
+constructor with a text -> raises TypeError: ValidationError.__new__() missing 1 required positional argument: 'line_errors'
+4 validation errors for Title
+a.0.`b.c`
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
+a
+  Input should be greater than 10 [type=greater_than, input_value=5, input_type=int]
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than
+  own 1 [type=mine, input_value={'k': [1, 2]}, input_type=dict]
+  Value error, inner [type=value_error, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/latest/v/value_error
+4 validation errors for Title
+a.0.`b.c`
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
+a
+  Input should be greater than 10 [type=greater_than, input_value=5, input_type=int]
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than
+  own 1 [type=mine, input_value={'k': [1, 2]}, input_type=dict]
+  Value error, inner [type=value_error, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/latest/v/value_error
+Title 4 ('Title', [<builtins.PyLineError object at 0x..>, <builtins.PyLineError object at 0x..>, <builtins.PyLineError object at 0x..>, <builtins.PyLineError object at 0x..>], 'python', False) True
+errors({}) -> [{'type': 'int_parsing', 'loc': ('a', 0, 'b.c'), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x', 'url': 'https://errors.pydantic.dev/latest/v/int_parsing'}, {'type': 'greater_than', 'loc': ('a',), 'msg': 'Input should be greater than 10', 'input': 5, 'ctx': {'gt': 10}, 'url': 'https://errors.pydantic.dev/latest/v/greater_than'}, {'type': 'mine', 'loc': (), 'msg': 'own 1', 'input': {'k': [1, 2]}, 'ctx': {'n': 1}}, {'type': 'value_error', 'loc': (), 'msg': 'Value error, inner', 'input': None, 'ctx': {'error': ValueError('inner')}, 'url': 'https://errors.pydantic.dev/latest/v/value_error'}]
+errors({'include_url': False}) -> [{'type': 'int_parsing', 'loc': ('a', 0, 'b.c'), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}, {'type': 'greater_than', 'loc': ('a',), 'msg': 'Input should be greater than 10', 'input': 5, 'ctx': {'gt': 10}}, {'type': 'mine', 'loc': (), 'msg': 'own 1', 'input': {'k': [1, 2]}, 'ctx': {'n': 1}}, {'type': 'value_error', 'loc': (), 'msg': 'Value error, inner', 'input': None, 'ctx': {'error': ValueError('inner')}}]
+errors({'include_context': False}) -> [{'type': 'int_parsing', 'loc': ('a', 0, 'b.c'), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x', 'url': 'https://errors.pydantic.dev/latest/v/int_parsing'}, {'type': 'greater_than', 'loc': ('a',), 'msg': 'Input should be greater than 10', 'input': 5, 'url': 'https://errors.pydantic.dev/latest/v/greater_than'}, {'type': 'mine', 'loc': (), 'msg': 'own 1', 'input': {'k': [1, 2]}}, {'type': 'value_error', 'loc': (), 'msg': 'Value error, inner', 'input': None, 'url': 'https://errors.pydantic.dev/latest/v/value_error'}]
+errors({'include_input': False}) -> [{'type': 'int_parsing', 'loc': ('a', 0, 'b.c'), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'url': 'https://errors.pydantic.dev/latest/v/int_parsing'}, {'type': 'greater_than', 'loc': ('a',), 'msg': 'Input should be greater than 10', 'ctx': {'gt': 10}, 'url': 'https://errors.pydantic.dev/latest/v/greater_than'}, {'type': 'mine', 'loc': (), 'msg': 'own 1', 'ctx': {'n': 1}}, {'type': 'value_error', 'loc': (), 'msg': 'Value error, inner', 'ctx': {'error': ValueError('inner')}, 'url': 'https://errors.pydantic.dev/latest/v/value_error'}]
+errors({'include_url': False, 'include_context': False, 'include_input': False}) -> [{'type': 'int_parsing', 'loc': ('a', 0, 'b.c'), 'msg': 'Input should be a valid integer, unable to parse string as an integer'}, {'type': 'greater_than', 'loc': ('a',), 'msg': 'Input should be greater than 10'}, {'type': 'mine', 'loc': (), 'msg': 'own 1'}, {'type': 'value_error', 'loc': (), 'msg': 'Value error, inner'}]
+json({}) -> '[{"type":"less_than","loc":["ä",1],"msg":"Input should be less than 1.5","input":[1,"x",1.5,null],"ctx":{"lt":1.5},"url":"https://errors.pydantic.dev/latest/v/less_than"},{"type":"missing","loc":["l"],"msg":"Field required","input":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","url":"https://errors.pydantic.dev/latest/v/missing"}]'
+json({'indent': 2}) -> '[\n  {\n    "type": "less_than",\n    "loc": [\n      "ä",\n      1\n    ],\n    "msg": "Input should be less than 1.5",\n    "input": [\n      1,\n      "x",\n      1.5,\n      null\n    ],\n    "ctx": {\n      "lt": 1.5\n    },\n    "url": "https://errors.pydantic.dev/latest/v/less_than"\n  },\n  {\n    "type": "missing",\n    "loc": [\n      "l"\n    ],\n    "msg": "Field required",\n    "input": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",\n    "url": "https://errors.pydantic.dev/latest/v/missing"\n  }\n]'
+json({'include_url': False, 'indent': 1}) -> '[\n {\n  "type": "less_than",\n  "loc": [\n   "ä",\n   1\n  ],\n  "msg": "Input should be less than 1.5",\n  "input": [\n   1,\n   "x",\n   1.5,\n   null\n  ],\n  "ctx": {\n   "lt": 1.5\n  }\n },\n {\n  "type": "missing",\n  "loc": [\n   "l"\n  ],\n  "msg": "Field required",\n  "input": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"\n }\n]'
+json({'include_context': False}) -> '[{"type":"less_than","loc":["ä",1],"msg":"Input should be less than 1.5","input":[1,"x",1.5,null],"url":"https://errors.pydantic.dev/latest/v/less_than"},{"type":"missing","loc":["l"],"msg":"Field required","input":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","url":"https://errors.pydantic.dev/latest/v/missing"}]'
+json({'include_input': False}) -> '[{"type":"less_than","loc":["ä",1],"msg":"Input should be less than 1.5","ctx":{"lt":1.5},"url":"https://errors.pydantic.dev/latest/v/less_than"},{"type":"missing","loc":["l"],"msg":"Field required","url":"https://errors.pydantic.dev/latest/v/missing"}]'
+True
+json of an unknown input -> '[{"type":"missing","loc":[],"msg":"Field required","input":"<class \'object\'>","url":"https://errors.pydantic.dev/latest/v/missing"}]'
+json of an unknown object -> '[{"type":"missing","loc":[],"msg":"Field required","input":"<object object at 0x..>","url":"https://errors.pydantic.dev/latest/v/missing"}]'
+json of a cycle -> '[{"type":"missing","loc":[],"msg":"Field required","input":["..."],"url":"https://errors.pydantic.dev/latest/v/missing"}]'
+json of nan -> '[{"type":"missing","loc":[],"msg":"Field required","input":NaN,"url":"https://errors.pydantic.dev/latest/v/missing"}]'
+[{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 1}, {'type': 'none_required', 'loc': (), 'msg': 'Input should be None', 'input': 1}]
+[{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': 1}, {'type': 'none_required', 'loc': (), 'msg': 'Input should be null', 'input': 1}]
+1 validation error for T
+  Field required [type=missing]
+    For further information visit https://errors.pydantic.dev/latest/v/missing
+0 validation errors for T
+
+from_exception_data([{}]) -> raises KeyError: 'type'
+from_exception_data([{'type': 'missing'}]) -> ValidationError('1 validation error for T\n  Field required [type=missing, input_value=None, input_type=NoneType]\n    For further information visit https://errors.pydantic.dev/latest/v/missing')
+from_exception_data([{'type': 'nope', 'input': 1}]) -> raises KeyError: "Invalid error type: 'nope'"
+from_exception_data([{'type': 'greater_than', 'input': 1}]) -> raises TypeError: GreaterThan: 'gt' required in context
+from_exception_data([{'type': 1, 'input': 1}]) -> raises TypeError: `type` should be a `str` or `PydanticCustomError`
+from_exception_data([{'type': 'missing', 'input': 1, 'loc': 1}]) -> raises TypeError: Location must be a list or tuple of strings and ints
+from_exception_data([{'type': 'missing', 'input': 1, 'loc': (1.5,)}]) -> ValidationError('1 validation error for T\n`1.5`\n  Field required [type=missing, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/latest/v/missing')
+from_exception_data([{'type': 'missing', 'input': 1, 'ctx': 1}]) -> raises TypeError: 'int' object is not an instance of 'dict'
+from_exception_data([1]) -> raises TypeError: 'int' object is not an instance of 'dict'
+from_exception_data(1) -> raises TypeError: 'int' object is not an instance of 'list'
+mode x -> raises ValueError: Invalid error mode: x
+True True True
+setting an attribute -> raises AttributeError: attribute 'title' of 'pydantic_core._pydantic_core.ValidationError' objects is not writable
+
+== str() of inputs
+str -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str]\n    For further information visit https://errors.pydantic.dev/latest/v/int_parsing"
+str -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str]\n    For further information visit https://errors.pydantic.dev/latest/v/int_parsing"
+str -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str]\n    For further information visit https://errors.pydantic.dev/latest/v/int_parsing"
+str -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='ääääääääääää...äääääääääää', input_type=str]\n    For further information visit https://errors.pydantic.dev/latest/v/int_parsing"
+str -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='😀😀😀😀😀😀...😀😀😀😀😀', input_type=str]\n    For further information visit https://errors.pydantic.dev/latest/v/int_parsing"
+str -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='a\\nb', input_type=str]\n    For further information visit https://errors.pydantic.dev/latest/v/int_parsing"
+bytes -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value=b'\\xff\\xff\\xff\\xff\\xff\\xf...xff\\xff\\xff\\xff\\xff\\xff', input_type=bytes]\n    For further information visit https://errors.pydantic.dev/latest/v/int_parsing"
+Long -> '\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer [type=int_type, input_value=LLLLLLLLLLLLLLLLLLLLLLLLL...LLLLLLLLLLLLLLLLLLLLLLLL, input_type=Long]\n    For further information visit https://errors.pydantic.dev/latest/v/int_type'
+Bad -> '\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer [type=int_type, input_value=<unprintable Bad object>, input_type=Bad]\n    For further information visit https://errors.pydantic.dev/latest/v/int_type'
+BadStr -> '\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer [type=int_type, input_value=<unprintable BadStr object>, input_type=BadStr]\n    For further information visit https://errors.pydantic.dev/latest/v/int_type'
+list -> '\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer [type=int_type, input_value=[1, 1, 1, 1, 1, 1, 1, 1, ... 1, 1, 1, 1, 1, 1, 1, 1], input_type=list]\n    For further information visit https://errors.pydantic.dev/latest/v/int_type'
+dict -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer [type=int_type, input_value={'a': 'bbbbbbbbbbbbbbbbbb...bbbbbbbbbbbbbbbbbbbbbb'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/latest/v/int_type"
+type -> "\n1 validation error for dict[any,int]\nk\n  Input should be a valid integer [type=int_type, input_value=<class 'int'>, input_type=type]\n    For further information visit https://errors.pydantic.dev/latest/v/int_type"
+int -> ''
+
+== configuration of errors
+2 validation errors for list[function-plain[<lambda>()]]
+0
+  Value error, no 1 [type=value_error, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/latest/v/value_error
+1
+  Value error, no 2 [type=value_error, input_value=2, input_type=int]
+    For further information visit https://errors.pydantic.dev/latest/v/value_error
+ExceptionGroup Pydantic User Code Exceptions (2 sub-exceptions) [('ValueError', 'no 1', ['\nPydantic: cause of loc: 0']), ('ValueError', 'no 2', ['\nPydantic: cause of loc: 1'])]
+ExceptionGroup ['\nPydantic: cause of loc: root']
+None ValueError True
+None
+1 validation error for T
+  Input should be greater than 5 [type=greater_than]
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than
+1 validation error for T
+  Input should be greater than 5 [type=greater_than]
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than
+[{'type': 'greater_than', 'loc': (), 'msg': 'Input should be greater than 5', 'input': 1, 'ctx': {'gt': 5}}]
+[{"type":"greater_than","loc":[],"msg":"Input should be greater than 5","input":1,"ctx":{"gt":5},"url":"https://errors.pydantic.dev/latest/v/greater_than"}]
+1 validation error for T
+  Input should be greater than 5 [type=greater_than, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than
+1 validation error for T
+  Input should be greater than 5 [type=greater_than, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than
+[{'type': 'greater_than', 'loc': (), 'msg': 'Input should be greater than 5', 'input': 1, 'ctx': {'gt': 5}}]
+[{"type":"greater_than","loc":[],"msg":"Input should be greater than 5","input":1,"ctx":{"gt":5},"url":"https://errors.pydantic.dev/latest/v/greater_than"}]
+omit at the top -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+1 validation error for model-fields
+a
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
+1 validation error for model-fields
+a
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
+1 validation error for model-fields
+a
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing

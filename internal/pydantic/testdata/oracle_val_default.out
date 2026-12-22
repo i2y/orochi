@@ -1,0 +1,116 @@
+
+== default
+  py 1 -> 1
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  py PydanticUndefined -> 5
+  py None -> ! int_type () 'Input should be a valid integer'
+  json '1' -> 1
+  json '"x"' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  str '1' -> 1
+
+== PydanticUndefined, validate_default
+  py PydanticUndefined -> 5
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+
+== PydanticUndefined, a wrong default
+  py PydanticUndefined -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== validate_default in the config
+  py PydanticUndefined -> 5
+
+== validate_default=False wins
+  py PydanticUndefined -> '5'
+
+== default_factory
+  py PydanticUndefined -> 1
+  py PydanticUndefined -> 2
+  py 7 -> 7
+
+== default_factory that raises
+  py PydanticUndefined -> raises ValueError: from the factory
+
+== default_factory in a model
+  py {} -> raises ValueError: from the factory
+
+== default_factory that takes data, at the top
+  py PydanticUndefined -> ()
+
+== on_error=default
+  py 'x' -> 5
+  py 1 -> 1
+  py [] -> 5
+  json '"x"' -> 5
+  str 'x' -> 5
+
+== on_error=default, validate_default
+  py 'y' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== on_error=default with a factory
+  py 'y' -> 'made'
+
+== on_error=omit at the top
+  py 'x' -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  py 1 -> 1
+
+== on_error=omit in a list
+  py ['x', 1, 'y', 2] -> [1, 2]
+  json '["x", 1]' -> [1]
+
+== on_error=omit in a dict
+  py {'x': 1, 2: 'y', 3: 4} -> {3: 4}
+
+== nested defaults
+  py PydanticUndefined -> 2
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+
+== strict
+  py PydanticUndefined -> 5
+  py '1' -> 1
+  py 1 -> 1
+
+== is the default copied?
+  []: the same object False, equal True 
+  {}: the same object False, equal True 
+  set{}: the same object False, equal True 
+  [[1]]: the same object False, equal True False
+  (1, [2]): the same object False, equal True 
+  'x': the same object True, equal True 
+  Some([1]) False
+
+== Some
+Some([1]) False [1]
+matched [1]
+Some(5) -> Some(5)
+default[int]
+
+== a default that cannot be copied
+  py PydanticUndefined -> Bad()
+
+== a list with it
+  py PydanticUndefined -> raises RuntimeError: from __deepcopy__
+
+== wrong schemas
+  {'type': 'default'}
+    SchemaValidator -> SchemaError Error building "default" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `default` serializer:
+        KeyError: 'schema'
+  {'type': 'default', 'schema': {'type': 'int'}}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'default', 'schema': {'type': 'int'}, 'default': 1, 'default_factory': <function counted>}
+    SchemaValidator -> SchemaError Error building "default" validator:
+        SchemaError: 'default' and 'default_factory' cannot be used together
+    SchemaSerializer -> SchemaError Error building `default` serializer:
+        SchemaError: 'default' and 'default_factory' cannot be used together
+  {'type': 'default', 'schema': {'type': 'int'}, 'on_error': 'default'}
+    SchemaValidator -> SchemaError Error building "default" validator:
+        SchemaError: 'on_error = default' requires a `default` or `default_factory`
+    SchemaSerializer -> 'built'
+  {'type': 'default', 'schema': {'type': 'int'}, 'default': 1, 'validate_default': 'x'}
+    SchemaValidator -> SchemaError Error building "default" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'default', 'schema': {'type': 'int'}, 'default_factory': 5}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'

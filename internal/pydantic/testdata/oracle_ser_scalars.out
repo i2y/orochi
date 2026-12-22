@@ -1,0 +1,513 @@
+
+== any
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+    json   -> 'x'
+    text   -> b'"x"'
+  b'x'
+    python -> b'x'
+    json   -> 'x'
+    text   -> b'"x"'
+  1.5
+    python -> 1.5
+    json   -> 1.5
+    text   -> b'1.5'
+  [1, (2,)]
+    python -> [1, (2,)]
+    json   -> [1, [2]]
+    text   -> b'[1,[2]]'
+  {'a': set{1}}
+    python -> {'a': set{1}}
+    json   -> {'a': [1]}
+    text   -> b'{"a":[1]}'
+  E.a
+    python -> E.a
+    json   -> 'A'
+    text   -> b'"A"'
+  <class object>
+    python -> <class object>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+
+== none
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value=1, input_type=int])
+
+== bool
+  True
+    python -> True
+    json   -> True
+    text   -> b'true'
+  False
+    python -> False
+    json   -> False
+    text   -> b'false'
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value='x', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== int
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  -5
+    python -> -5
+    json   -> -5
+    text   -> b'-5'
+  1000000000000000000000000000000
+    python -> 1000000000000000000000000000000
+    json   -> 1000000000000000000000000000000
+    text   -> b'1000000000000000000000000000000'
+  True
+    python -> True
+    json   -> 1
+    text   -> b'1'
+  I<3>
+    python -> I<3>
+    json   -> 3
+    text   -> b'3'
+  N.one
+    python -> N.one
+    json   -> 1
+    text   -> b'1'
+  1.0
+    python -> 1.0
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.0, input_type=float])
+    json   -> 1.0
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.0, input_type=float])
+    text   -> b'1.0'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.0, input_type=float])
+  1.5
+    python -> 1.5
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.5, input_type=float])
+    json   -> 1.5
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.5, input_type=float])
+    text   -> b'1.5'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.5, input_type=float])
+  '1'
+    python -> '1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='1', input_type=str])
+    json   -> '1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='1', input_type=str])
+    text   -> b'"1"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='1', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== float
+  1.0
+    python -> 1.0
+    json   -> 1.0
+    text   -> b'1.0'
+  1.5
+    python -> 1.5
+    json   -> 1.5
+    text   -> b'1.5'
+  -0.0
+    python -> -0.0
+    json   -> -0.0
+    text   -> b'-0.0'
+  0.1
+    python -> 0.1
+    json   -> 0.1
+    text   -> b'0.1'
+  1e+16
+    python -> 1e+16
+    json   -> 1e+16
+    text   -> b'1e+16'
+  1e-07
+    python -> 1e-07
+    json   -> 1e-07
+    text   -> b'1e-7'
+  1.5e+300
+    python -> 1.5e+300
+    json   -> 1.5e+300
+    text   -> b'1.5e+300'
+  5e-324
+    python -> 5e-324
+    json   -> 5e-324
+    text   -> b'5e-324'
+  1.2345678901234568e+17
+    python -> 1.2345678901234568e+17
+    json   -> 1.2345678901234568e+17
+    text   -> b'1.2345678901234568e+17'
+  1000000000000000.0
+    python -> 1000000000000000.0
+    json   -> 1000000000000000.0
+    text   -> b'1000000000000000.0'
+  100000.0
+    python -> 100000.0
+    json   -> 100000.0
+    text   -> b'100000.0'
+  nan
+    python -> nan
+    json   -> nan
+    text   -> b'null'
+  inf
+    python -> inf
+    json   -> inf
+    text   -> b'null'
+  -inf
+    python -> -inf
+    json   -> -inf
+    text   -> b'null'
+  F<2.5>
+    python -> F<2.5>
+    json   -> 2.5
+    text   -> b'2.5'
+  1
+    python -> 1
+    json   -> 1.0
+    text   -> b'1.0'
+  True
+    python -> True
+    json   -> 1.0
+    text   -> b'1.0'
+  '1.5'
+    python -> '1.5'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `float` - serialized value may not be as expected [input_value='1.5', input_type=str])
+    json   -> '1.5'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `float` - serialized value may not be as expected [input_value='1.5', input_type=str])
+    text   -> b'"1.5"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `float` - serialized value may not be as expected [input_value='1.5', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== float, ser_json_inf_nan=null
+  nan
+    python -> nan
+    json   -> nan
+    text   -> b'null'
+  inf
+    python -> inf
+    json   -> inf
+    text   -> b'null'
+  -inf
+    python -> -inf
+    json   -> -inf
+    text   -> b'null'
+  1.0
+    python -> 1.0
+    json   -> 1.0
+    text   -> b'1.0'
+
+== any, ser_json_inf_nan=null
+  nan
+    python -> nan
+    json   -> None
+    text   -> b'null'
+  [inf]
+    python -> [inf]
+    json   -> [None]
+    text   -> b'[null]'
+  {nan: -inf}
+    python -> {nan: -inf}
+    json   -> {'None': None}
+    text   -> b'{"None":null}'
+
+== float, ser_json_inf_nan=constants
+  nan
+    python -> nan
+    json   -> nan
+    text   -> b'NaN'
+  inf
+    python -> inf
+    json   -> inf
+    text   -> b'Infinity'
+  -inf
+    python -> -inf
+    json   -> -inf
+    text   -> b'-Infinity'
+  1.0
+    python -> 1.0
+    json   -> 1.0
+    text   -> b'1.0'
+
+== any, ser_json_inf_nan=constants
+  nan
+    python -> nan
+    json   -> nan
+    text   -> b'NaN'
+  [inf]
+    python -> [inf]
+    json   -> [inf]
+    text   -> b'[Infinity]'
+  {nan: -inf}
+    python -> {nan: -inf}
+    json   -> {'nan': -inf}
+    text   -> b'{"nan":-Infinity}'
+
+== float, ser_json_inf_nan=strings
+  nan
+    python -> nan
+    json   -> nan
+    text   -> b'"NaN"'
+  inf
+    python -> inf
+    json   -> inf
+    text   -> b'"Infinity"'
+  -inf
+    python -> -inf
+    json   -> -inf
+    text   -> b'"-Infinity"'
+  1.0
+    python -> 1.0
+    json   -> 1.0
+    text   -> b'1.0'
+
+== any, ser_json_inf_nan=strings
+  nan
+    python -> nan
+    json   -> nan
+    text   -> b'"NaN"'
+  [inf]
+    python -> [inf]
+    json   -> [inf]
+    text   -> b'["Infinity"]'
+  {nan: -inf}
+    python -> {nan: -inf}
+    json   -> {'nan': -inf}
+    text   -> b'{"nan":"-Infinity"}'
+
+== str
+  ''
+    python -> ''
+    json   -> ''
+    text   -> b'""'
+  'x'
+    python -> 'x'
+    json   -> 'x'
+    text   -> b'"x"'
+  'é😀'
+    python -> 'é😀'
+    json   -> 'é😀'
+    text   -> b'"\xc3\xa9\xf0\x9f\x98\x80"'
+  '"\\/\x08\x0c\n\r\t\x00\x1f\x7f\u2028'
+    python -> '"\\/\x08\x0c\n\r\t\x00\x1f\x7f\u2028'
+    json   -> '"\\/\x08\x0c\n\r\t\x00\x1f\x7f\u2028'
+    text   -> b'"\\"\\\\/\\b\\f\\n\\r\\t\\u0000\\u001f\x7f\xe2\x80\xa8"'
+  S<'sub'>
+    python -> S<'sub'>
+    json   -> 'sub'
+    text   -> b'"sub"'
+  E.a
+    python -> E.a
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=<E.a: 'A'>, input_type=E])
+    json   -> 'A'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=<E.a: 'A'>, input_type=E])
+    text   -> b'"A"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=<E.a: 'A'>, input_type=E])
+  b'x'
+    python -> b'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  'a\ud800'
+    python -> 'a\ud800'
+    json   -> 'a\ud800'
+    text   -> raises PydanticSerializationError: Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 1: surrogates not allowed
+ensure_ascii 'é' -> b'"\\u00e9"'
+ensure_ascii '😀' -> b'"\\ud83d\\ude00"'
+ensure_ascii '\x7f\x80' -> b'"\x7f\\u0080"'
+ensure_ascii 'a"\n\\' -> b'"a\\"\\n\\\\"'
+ensure_ascii '\u2028' -> b'"\\u2028"'
+
+== bytes
+  b''
+    python -> b''
+    json   -> ''
+    text   -> b'""'
+  b'x'
+    python -> b'x'
+    json   -> 'x'
+    text   -> b'"x"'
+  b'\xc3\xa9'
+    python -> b'\xc3\xa9'
+    json   -> 'é'
+    text   -> b'"\xc3\xa9"'
+  b'\xff'
+    python -> b'\xff'
+    json   -> raises UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid utf-8
+    text   -> raises PydanticSerializationError: Error serializing to JSON: invalid utf-8 sequence of 1 bytes from index 0
+  bytearray(b'y')
+    python -> bytearray(b'y')
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=bytearray(b'y'), input_type=bytearray])
+    json   -> 'y'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=bytearray(b'y'), input_type=bytearray])
+    text   -> b'"y"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=bytearray(b'y'), input_type=bytearray])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value='x', input_type=str])
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=1, input_type=int])
+
+== bytes, ser_json_bytes=utf8
+  b'hi?>'
+    python -> b'hi?>'
+    json   -> 'hi?>'
+    text   -> b'"hi?>"'
+  b'\xff\xfe\xfd\xfb'
+    python -> b'\xff\xfe\xfd\xfb'
+    json   -> raises UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid utf-8
+    text   -> raises PydanticSerializationError: Error serializing to JSON: invalid utf-8 sequence of 1 bytes from index 0
+
+== any, ser_json_bytes=utf8
+  b'\xff'
+    python -> b'\xff'
+    json   -> raises UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid utf-8
+    text   -> raises PydanticSerializationError: Error serializing to JSON: invalid utf-8 sequence of 1 bytes from index 0
+  bytearray(b'x')
+    python -> bytearray(b'x')
+    json   -> 'x'
+    text   -> b'"x"'
+  {b'\xfb': b'x'}
+    python -> {b'\xfb': b'x'}
+    json   -> raises UnicodeDecodeError: 'utf-8' codec can't decode byte 0xfb in position 0: invalid utf-8
+    text   -> raises PydanticSerializationError: Error serializing to JSON: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xfb in position 0: invalid utf-8
+
+== bytes, ser_json_bytes=base64
+  b'hi?>'
+    python -> b'hi?>'
+    json   -> 'aGk_Pg=='
+    text   -> b'"aGk_Pg=="'
+  b'\xff\xfe\xfd\xfb'
+    python -> b'\xff\xfe\xfd\xfb'
+    json   -> '__79-w=='
+    text   -> b'"__79-w=="'
+
+== any, ser_json_bytes=base64
+  b'\xff'
+    python -> b'\xff'
+    json   -> '_w=='
+    text   -> b'"_w=="'
+  bytearray(b'x')
+    python -> bytearray(b'x')
+    json   -> 'eA=='
+    text   -> b'"eA=="'
+  {b'\xfb': b'x'}
+    python -> {b'\xfb': b'x'}
+    json   -> {'-w==': 'eA=='}
+    text   -> b'{"-w==":"eA=="}'
+
+== bytes, ser_json_bytes=hex
+  b'hi?>'
+    python -> b'hi?>'
+    json   -> '68693f3e'
+    text   -> b'"68693f3e"'
+  b'\xff\xfe\xfd\xfb'
+    python -> b'\xff\xfe\xfd\xfb'
+    json   -> 'fffefdfb'
+    text   -> b'"fffefdfb"'
+
+== any, ser_json_bytes=hex
+  b'\xff'
+    python -> b'\xff'
+    json   -> 'ff'
+    text   -> b'"ff"'
+  bytearray(b'x')
+    python -> bytearray(b'x')
+    json   -> '78'
+    text   -> b'"78"'
+  {b'\xfb': b'x'}
+    python -> {b'\xfb': b'x'}
+    json   -> {'fb': '78'}
+    text   -> b'{"fb":"78"}'

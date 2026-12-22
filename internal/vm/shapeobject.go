@@ -4,8 +4,8 @@
 // reach it, and its transitions are the shapes that add one more name. An
 // instance holds the values in slot order. Asking for __dict__ as a mapping
 // materializes an ordinary dict and ends shape storage for that instance;
-// deletion does the same, which keeps the semantics of dict order without a
-// deletion-transition machinery.
+// so does deletion, but for the attribute added last (shapeDeleteLast), which
+// keeps the semantics of dict order without a deletion-transition machinery.
 //
 // orochi: this is the functional counterpart of CPython's inline
 // values and key-sharing dictionaries, not a translation of their memory
@@ -34,6 +34,11 @@ type instanceShape struct {
 
 	// made is the number of the shapes under a root shape.
 	made int
+
+	// room is, in a root shape, how many attributes the instances of the type
+	// get room for with their first one: the most that an instance had to grow
+	// for (appendShapeValue), 0 before that.
+	room int
 }
 
 // SHARED_KEYS_MAX_SIZE is the most attributes shape storage holds for an
@@ -131,7 +136,7 @@ func shapeLookup(ext *instExt, key *StrObject) (Value, bool) {
 // false when obj is not in shape storage, or when key would be the
 // instance's attribute past SHARED_KEYS_MAX_SIZE or need a shape past the
 // limits of its type; deletion (value NULL) is
-// left to the dict path after materialization.
+// left to shapeDeleteLast and the dict path after materialization.
 func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 	if value.IsNULL() {
 		return false
@@ -183,18 +188,77 @@ func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 		}
 		from.transitions = append(from.transitions, shapeTransition{key: key, next: next})
 	}
-	if len(ext.shapeValues) == 0 && cap(ext.shapeValues) == 0 {
-		// Most Python instances have a few attributes. Reserve the first
-		// slots at once rather than regrowing the backing array at 1, 2
-		// and 4 attributes; the shape chain itself remains exact.
-		ext.shapeValues = make([]Value, 0, 4)
+	appendShapeValue(ext, next, value)
+	return true
+}
+
+// shapeDeleteLast deletes the attribute key of obj from shape storage when it
+// is the one added last: obj then has the shape from before. It returns false,
+// with nothing changed, when it is another one or obj has none of that name.
+func shapeDeleteLast(obj Value, key *StrObject) bool {
+	ext, ok := instanceShapeStorage(obj)
+	if !ok {
+		return false
 	}
-	for len(ext.shapeValues) <= next.index {
+	s := ext.shape
+	if s.parent == nil || s.index != len(ext.shapeValues)-1 || !shapeKeyEq(s.key, key) {
+		return false
+	}
+	ext.shapeValues[s.index] = NULL
+	ext.shapeValues = ext.shapeValues[:s.index]
+	ext.shape = s.parent
+	return true
+}
+
+// minShapeRoom is the least room for attributes that the first one of an
+// instance makes.
+const minShapeRoom = 4
+
+// appendShapeValue stores value as the attribute that the shape next adds to
+// ext.shape, and gives the instance the shape next.
+func appendShapeValue(ext *instExt, next *instanceShape, value Value) {
+	n := len(ext.shapeValues)
+	if n != next.index || n == cap(ext.shapeValues) {
+		if n == 0 && next.index == 0 && ext.shape.room <= minShapeRoom {
+			// The first attribute of most instances: ext.shape is the root.
+			values := new([minShapeRoom]Value)
+			values[0] = value
+			ext.shapeValues = values[:1]
+			ext.shape = next
+			return
+		}
+		growShapeValues(ext, next.index)
+	}
+	ext.shapeValues = append(ext.shapeValues[:next.index], value)
+	ext.shape = next
+}
+
+// growShapeValues makes room in ext for the attribute at index, and gives
+// those before it a place, NULL when they have none.
+//
+// Most instances have a few attributes, and the first ones get their room at
+// once. An instance that needs more leaves the number with the root shape of
+// its type, and the next instances begin with as much room: a constructor that
+// sets a dozen attributes allocates once and not three times, as CPython sizes
+// the inline values of an object by the shared keys of its class.
+func growShapeValues(ext *instExt, index int) {
+	if index >= cap(ext.shapeValues) {
+		root := ext.shape
+		for root.parent != nil {
+			root = root.parent
+		}
+		var room int
+		if cap(ext.shapeValues) == 0 {
+			room = max(minShapeRoom, root.room, index+1)
+		} else {
+			root.room = max(root.room, index+1)
+			room = max(2*cap(ext.shapeValues), index+1)
+		}
+		ext.shapeValues = append(make([]Value, 0, min(room, SHARED_KEYS_MAX_SIZE)), ext.shapeValues...)
+	}
+	for len(ext.shapeValues) < index {
 		ext.shapeValues = append(ext.shapeValues, NULL)
 	}
-	ext.shapeValues[next.index] = value
-	ext.shape = next
-	return true
 }
 
 // dropShapeStorage ends shape storage for obj, releasing its values.
@@ -219,24 +283,25 @@ func materializeInstanceDict(ts *ThreadState, obj Value, dictptr **DictObject) *
 	if d := *dictptr; d != nil {
 		return d
 	}
-	d := newDict()
+	var d *DictObject
 	if ext, ok := instanceShapeStorage(obj); ok {
-		count := ext.shape.count
-		if count > 0 {
-			keys := make([]*StrObject, count)
-			for s := ext.shape; s != nil && s.parent != nil; s = s.parent {
-				keys[s.index] = s.key
-			}
+		var names [SHARED_KEYS_MAX_SIZE]*StrObject
+		keys := names[:ext.shape.count]
+		for s := ext.shape; s != nil && s.parent != nil; s = s.parent {
+			keys[s.index] = s.key
+		}
+		keys = keys[:min(len(keys), len(ext.shapeValues))]
+		if d = dictFromAttributes(keys, ext.shapeValues); d == nil {
+			d = newDict()
 			for i, key := range keys {
-				if i >= len(ext.shapeValues) {
-					break
-				}
 				if PyDict_SetItem(ts, d.value(), key.value(), ext.shapeValues[i]) < 0 {
 					return nil
 				}
 			}
 		}
 		dropShapeStorage(obj)
+	} else {
+		d = newDict()
 	}
 	*dictptr = d
 	return d

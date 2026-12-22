@@ -1,0 +1,613 @@
+# the constructor
+nothing -> TypeError: SchemaValidator.__new__() missing 1 required positional argument: 'schema'
+int -> TypeError: 'int' object is not an instance of 'dict'
+None -> TypeError: 'None' is not an instance of 'dict'
+empty -> KeyError: 'type'
+type 1 -> TypeError: 'int' object is not an instance of 'str'
+type None -> TypeError: 'None' is not an instance of 'str'
+unknown -> SchemaError: Unknown schema type: "zz"
+unknown % -> SchemaError: Unknown schema type: "%s %d "x""
+invalid -> SchemaError: Cannot construct schema with `InvalidSchema` member.
+surrogate -> UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+str subclass -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings=True)
+dict subclass -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings=True)
+config 5 -> TypeError: 'int' object is not an instance of 'dict' ["while processing 'config'"]
+config [] -> TypeError: 'list' object is not an instance of 'dict' ["while processing 'config'"]
+config None -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings=True)
+keywords -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings=True)
+4 arguments -> TypeError: SchemaValidator.__new__() takes from 1 to 3 positional arguments but 4 were given
+unknown keyword -> TypeError: SchemaValidator.__new__() got an unexpected keyword argument 'x'
+_use_prebuilt 1 -> TypeError: 'int' object is not an instance of 'bool' ["while processing '_use_prebuilt'"]
+hide_input_in_errors -> TypeError: 'int' object is not an instance of 'bool'
+validation_error_cause -> TypeError: 'None' is not an instance of 'bool'
+cache_strings True -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings=True)
+cache_strings False -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings=False)
+cache_strings 'all' -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings=True)
+cache_strings 'keys' -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings='keys')
+cache_strings 'none' -> SchemaValidator(title="any", validator=Any(
+    AnyValidator,
+), definitions=[], cache_strings=False)
+cache_strings 'x' -> ValueError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+cache_strings 1 -> TypeError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+cache_strings None -> TypeError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+new -> TypeError: SchemaValidator.__new__() missing 1 required positional argument: 'schema'
+new of int -> TypeError: pydantic_core._pydantic_core.SchemaValidator.__new__(int): int is not a subtype of pydantic_core._pydantic_core.SchemaValidator
+object.__new__ -> TypeError: object.__new__(pydantic_core._pydantic_core.SchemaValidator) is not safe, use pydantic_core._pydantic_core.SchemaValidator.__new__()
+__init__ -> None
+subclass -> TypeError: type 'pydantic_core._pydantic_core.SchemaValidator' is not an acceptable base type
+set on the class -> None
+set title -> AttributeError: readonly attribute
+set foo -> AttributeError: 'pydantic_core._pydantic_core.SchemaValidator' object has no attribute 'foo' and no __dict__ for setting new attributes
+# errors inside
+bool strict 1 -> SchemaError: Error building "bool" validator:
+  TypeError: 'int' object is not an instance of 'bool'
+bool strict None -> SchemaError: Error building "bool" validator:
+  TypeError: 'None' is not an instance of 'bool'
+bool config strict x -> SchemaError: Error building "bool" validator:
+  TypeError: 'str' object is not an instance of 'bool'
+nullable -> SchemaError: Error building "nullable" validator:
+  KeyError: 'schema'
+nullable 1 -> SchemaError: Error building "nullable" validator:
+  TypeError: 'int' object is not an instance of 'dict'
+nullable None -> SchemaError: Error building "nullable" validator:
+  TypeError: 'None' is not an instance of 'dict'
+nested -> SchemaError: Error building "nullable" validator:
+  SchemaError: Error building "nullable" validator:
+  SchemaError: Unknown schema type: "x"
+nested invalid -> SchemaError: Error building "nullable" validator:
+  SchemaError: Cannot construct schema with `InvalidSchema` member.
+definitions -> SchemaError: Error building "definitions" validator:
+  KeyError: 'definitions'
+definitions, no schema -> SchemaError: Error building "definitions" validator:
+  KeyError: 'schema'
+definitions, tuple -> SchemaError: Error building "definitions" validator:
+  TypeError: 'tuple' object is not an instance of 'list'
+definitions, item 1 -> SchemaError: Error building "definitions" validator:
+  TypeError: 'int' object is not an instance of 'dict'
+definitions, no ref -> SchemaError: Error building "definitions" validator:
+  KeyError: 'ref'
+definitions, ref 1 -> SchemaError: Error building "definitions" validator:
+  TypeError: 'int' object is not an instance of 'str'
+definitions, twice -> SchemaError: Error building "definitions" validator:
+  SchemaError: Duplicate ref: `a`
+definition-ref, no ref -> SchemaError: Error building "definition-ref" validator:
+  KeyError: 'schema_ref'
+definition-ref, not filled -> SchemaError: Definitions error: definition `x`y` was never filled
+# the arguments of the methods
+nothing -> TypeError: SchemaValidator.validate_python() missing 1 required positional argument: 'input'
+two -> TypeError: SchemaValidator.validate_python() takes 1 positional arguments but 2 were given
+twice -> TypeError: SchemaValidator.validate_python() got multiple values for argument 'input'
+keyword -> 2
+unknown -> TypeError: SchemaValidator.validate_python() got an unexpected keyword argument 'foo'
+strict bool -> 1
+strict bool -> 1
+strict NoneType -> 1
+strict int -> TypeError: 'int' object is not an instance of 'bool' ["while processing 'strict'"]
+strict str -> TypeError: 'str' object is not an instance of 'bool' ["while processing 'strict'"]
+strict True_ -> TypeError: 'True_' object is not an instance of 'bool' ["while processing 'strict'"]
+from_attributes bool -> 1
+from_attributes bool -> 1
+from_attributes NoneType -> 1
+from_attributes int -> TypeError: 'int' object is not an instance of 'bool' ["while processing 'from_attributes'"]
+from_attributes str -> TypeError: 'str' object is not an instance of 'bool' ["while processing 'from_attributes'"]
+from_attributes True_ -> TypeError: 'True_' object is not an instance of 'bool' ["while processing 'from_attributes'"]
+by_alias bool -> 1
+by_alias bool -> 1
+by_alias NoneType -> 1
+by_alias int -> TypeError: 'int' object is not an instance of 'bool' ["while processing 'by_alias'"]
+by_alias str -> TypeError: 'str' object is not an instance of 'bool' ["while processing 'by_alias'"]
+by_alias True_ -> TypeError: 'True_' object is not an instance of 'bool' ["while processing 'by_alias'"]
+by_name bool -> 1
+by_name bool -> 1
+by_name NoneType -> 1
+by_name int -> TypeError: 'int' object is not an instance of 'bool' ["while processing 'by_name'"]
+by_name str -> TypeError: 'str' object is not an instance of 'bool' ["while processing 'by_name'"]
+by_name True_ -> TypeError: 'True_' object is not an instance of 'bool' ["while processing 'by_name'"]
+extra 'allow' -> 1
+extra 'forbid' -> 1
+extra 'ignore' -> 1
+extra 'x' -> ValueError: SchemaError: Invalid extra_behavior: `x`
+extra '' -> ValueError: SchemaError: Invalid extra_behavior: ``
+extra '\ud800' -> UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+extra None -> 1
+extra 1 -> TypeError: 'int' object is not an instance of 'str' ["while processing 'extra'"]
+extra 'allow' -> 1
+allow_partial True -> 1
+allow_partial False -> 1
+allow_partial 'off' -> 1
+allow_partial 'on' -> 1
+allow_partial 'trailing-strings' -> 1
+allow_partial 'x' -> ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool` ["while processing 'allow_partial'"]
+allow_partial 2 -> TypeError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool` ["while processing 'allow_partial'"]
+allow_partial None -> TypeError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool` ["while processing 'allow_partial'"]
+allow_partial 'on' -> 1
+allow_partial '\ud800' -> TypeError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool` ["while processing 'allow_partial'"]
+order -> TypeError: 'int' object is not an instance of 'bool' ["while processing 'strict'"]
+order -> TypeError: 'int' object is not an instance of 'bool' ["while processing 'by_name'"]
+context -> 1
+isinstance -> (True, True, True)
+isinstance, allow_partial -> TypeError: SchemaValidator.isinstance_python() got an unexpected keyword argument 'allow_partial'
+isinstance, extra -> ValueError: SchemaError: Invalid extra_behavior: `x`
+json -> ValidationError: 1 validation error for any
+  JSON input should be string, bytes or bytearray [type=json_type, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/json_type
+json None -> ValidationError: 1 validation error for any
+  JSON input should be string, bytes or bytearray [type=json_type, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/json_type
+json, from_attributes -> TypeError: SchemaValidator.validate_json() got an unexpected keyword argument 'from_attributes'
+json, extra -> ValueError: SchemaError: Invalid extra_behavior: `x`
+json -> [1, {'a': [True, None, 1.5, 'x', 123456789012345678901234567890]}]
+json, partial -> ([1], [1, 'ab'])
+json, partial off -> ValidationError: 1 validation error for any
+  Invalid JSON: EOF while parsing a string at line 1 column 7 [type=json_invalid, input_value='[1, "ab', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid
+strings -> ('x', {'a': 'b', 1: {}})
+strings 1 -> ValidationError: 1 validation error for any
+  Input should be a valid string [type=string_type, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+strings 1, extra -> ValidationError: 1 validation error for any
+  Input should be a valid string [type=string_type, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+strings 1, extra 1 -> TypeError: 'int' object is not an instance of 'str' ["while processing 'extra'"]
+strings x, extra -> ValueError: SchemaError: Invalid extra_behavior: `x`
+strings, from_attributes -> TypeError: SchemaValidator.validate_strings() got an unexpected keyword argument 'from_attributes'
+assignment, nothing -> TypeError: SchemaValidator.validate_assignment() missing 3 required positional arguments: 'obj', 'field_name', and 'field_value'
+assignment, one -> TypeError: SchemaValidator.validate_assignment() missing 2 required positional arguments: 'field_name' and 'field_value'
+assignment, name 2 -> TypeError: 'int' object is not an instance of 'str' ["while processing 'field_name'"]
+assignment, surrogate -> UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed ["while processing 'field_name'"]
+assignment -> TypeError: validate_assignment is not supported for any
+assignment, keywords -> TypeError: validate_assignment is not supported for any
+assignment, nullable -> TypeError: validate_assignment is not supported for nullable[any]
+default -> TypeError: SchemaValidator.get_default_value() takes 0 positional arguments but 1 was given
+default -> (None, None)
+default, strict 1 -> TypeError: 'int' object is not an instance of 'bool' ["while processing 'strict'"]
+# titles
+None -> 'none'
+repr -> SchemaValidator(title="none", validator=None(
+    NoneValidator,
+), definitions=[], cache_strings=True)
+error -> ValidationError: 1 validation error for none
+  Input should be None [type=none_required, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/none_required
+{} -> 'none'
+repr -> SchemaValidator(title="none", validator=None(
+    NoneValidator,
+), definitions=[], cache_strings=True)
+error -> ValidationError: 1 validation error for none
+  Input should be None [type=none_required, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/none_required
+{'title': 'T'} -> 'T'
+repr -> SchemaValidator(title="T", validator=None(
+    NoneValidator,
+), definitions=[], cache_strings=True)
+error -> ValidationError: 1 validation error for T
+  Input should be None [type=none_required, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/none_required
+{'title': 5} -> 5
+{'title': None} -> None
+{'title': 'a "b"\n\u200bé'} -> 'a "b"\n\u200bé'
+repr -> SchemaValidator(title="a \"b\"\n\u{200b}é", validator=None(
+    NoneValidator,
+), definitions=[], cache_strings=True)
+error -> ValidationError: 1 validation error for a "b"
+​é
+  Input should be None [type=none_required, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/none_required
+hidden input -> ValidationError: 1 validation error for none
+  Input should be None [type=none_required]
+    For further information visit https://errors.pydantic.dev/2.14/v/none_required
+no repr -> ValidationError: 1 validation error for none
+  Input should be None [type=none_required, input_value=<unprintable Bad object>, input_type=Bad]
+    For further information visit https://errors.pydantic.dev/2.14/v/none_required
+# reprs
+bool
+SchemaValidator(title="bool", validator=Bool(
+    BoolValidator {
+        strict: false,
+    },
+), definitions=[], cache_strings=True)
+bool
+SchemaValidator(title="bool", validator=Bool(
+    BoolValidator {
+        strict: true,
+    },
+), definitions=[], cache_strings=True)
+nullable[nullable[none]]
+SchemaValidator(title="nullable[nullable[none]]", validator=Nullable(
+    NullableValidator {
+        validator: Nullable(
+            NullableValidator {
+                validator: None(
+                    NoneValidator,
+                ),
+                name: "nullable[none]",
+            },
+        ),
+        name: "nullable[nullable[none]]",
+    },
+), definitions=[], cache_strings=True)
+nullable[nullable[bool]]
+SchemaValidator(title="nullable[nullable[bool]]", validator=Nullable(
+    NullableValidator {
+        validator: DefinitionRef(
+            DefinitionRefValidator {
+                definition: "nullable[bool]",
+            },
+        ),
+        name: "nullable[nullable[bool]]",
+    },
+), definitions=[Nullable(NullableValidator { validator: Bool(BoolValidator { strict: false }), name: "nullable[bool]" })], cache_strings=True)
+nullable[...]
+SchemaValidator(title="nullable[...]", validator=DefinitionRef(
+    DefinitionRefValidator {
+        definition: "nullable[...]",
+    },
+), definitions=[Nullable(NullableValidator { validator: DefinitionRef(DefinitionRefValidator { definition: "nullable[...]" }), name: "nullable[...]" })], cache_strings=True)
+# pickle
+reduce -> (<class 'pydantic_core._pydantic_core.SchemaValidator'>, ({'type': 'nullable', 'schema': {'type': 'bool'}}, {'title': 'T'}, False))
+reduce -> (<class 'pydantic_core._pydantic_core.SchemaValidator'>, ({'type': 'any'}, None, False))
+reduce -> (<class 'pydantic_core._pydantic_core.SchemaValidator'>, ({'type': 'any'}, None, False))
+pickle -> ('T', True, None)
+# values
+bool
+  py   NoneType None bool_type bool_type bool_type False
+  py   bool True True True True True
+  py   bool False False False False True
+  py   int 0 False False bool_type True
+  py   int 1 True True bool_type True
+  py   int 2 bool_parsing bool_parsing bool_type False
+  py   int -1 bool_parsing bool_parsing bool_type False
+  py   int 1000000000000000000000000000000 bool_type bool_type bool_type False
+  py   float 0.0 False False bool_type True
+  py   float -0.0 False False bool_type True
+  py   float 1.0 True True bool_type True
+  py   float 1.5 bool_type bool_type bool_type False
+  py   float nan bool_type bool_type bool_type False
+  py   float inf bool_type bool_type bool_type False
+  py   float 1e+30 bool_type bool_type bool_type False
+  py   str 'true' True True bool_type True
+  py   str 'TRUE' True True bool_type True
+  py   str 'oN' True True bool_type True
+  py   str 'offf' bool_parsing bool_parsing bool_type False
+  py   str '' bool_parsing bool_parsing bool_type False
+  py   str ' 1' bool_parsing bool_parsing bool_type False
+  py   str '\u0131' bool_parsing bool_parsing bool_type False
+  py   Str 'no' False False bool_type True
+  py   str '\ud800' string_unicode string_unicode bool_type False
+  py   bytes b'y' True True bool_type True
+  py   Bytes b'N' False False bool_type True
+  py   bytes b'\xff' bool_parsing bool_parsing bool_type False
+  py   bytearray bytearray(b'1') bool_type bool_type bool_type False
+  py   Index <__main__.Index object at 0x..> True True bool_type True
+  py   Index <__main__.Index object at 0x..> bool_parsing bool_parsing bool_type False
+  py   Index <__main__.Index object at 0x..> bool_type bool_type bool_type False
+  py   Float <__main__.Float object at 0x..> True True bool_type True
+  py   BadFloat <__main__.BadFloat object at 0x..> bool_type bool_type bool_type False
+  py   list [] bool_type bool_type bool_type False
+  py   dict {} bool_type bool_type bool_type False
+  py   complex 1j bool_type bool_type bool_type False
+  py   ArgsKwargs ArgsKwargs(()) bool_type bool_type bool_type False
+  json true True True True
+  json false False False False
+  json null bool_type bool_type bool_type
+  json 0 False bool_type False
+  json 1 True bool_type True
+  json 2 bool_parsing bool_type bool_parsing
+  json -0 False bool_type False
+  json 1.0 True bool_type True
+  json 0.0 False bool_type False
+  json 1.5 bool_type bool_type bool_type
+  json 1e400 bool_type bool_type bool_type
+  json NaN bool_type bool_type bool_type
+  json "on" True bool_type True
+  json "\u0131" bool_parsing bool_type bool_parsing
+  json "" bool_parsing bool_type bool_parsing
+  json [] bool_type bool_type bool_type
+  json {} bool_type bool_type bool_type
+  json 100000000000000000000 bool_type bool_type bool_type
+  str  'yes' True True
+  str  'off' False False
+  str  '2' bool_parsing bool_parsing
+  str  'None' bool_parsing bool_parsing
+  str  '\ud800' string_unicode string_unicode
+  str  {} bool_type bool_type
+  str  {'a': 'b'} bool_type bool_type
+strict
+  py   NoneType None bool_type bool_type bool_type False
+  py   bool True True True True True
+  py   bool False False False False True
+  py   int 0 bool_type False bool_type False
+  py   int 1 bool_type True bool_type False
+  py   int 2 bool_type bool_parsing bool_type False
+  py   int -1 bool_type bool_parsing bool_type False
+  py   int 1000000000000000000000000000000 bool_type bool_type bool_type False
+  py   float 0.0 bool_type False bool_type False
+  py   float -0.0 bool_type False bool_type False
+  py   float 1.0 bool_type True bool_type False
+  py   float 1.5 bool_type bool_type bool_type False
+  py   float nan bool_type bool_type bool_type False
+  py   float inf bool_type bool_type bool_type False
+  py   float 1e+30 bool_type bool_type bool_type False
+  py   str 'true' bool_type True bool_type False
+  py   str 'TRUE' bool_type True bool_type False
+  py   str 'oN' bool_type True bool_type False
+  py   str 'offf' bool_type bool_parsing bool_type False
+  py   str '' bool_type bool_parsing bool_type False
+  py   str ' 1' bool_type bool_parsing bool_type False
+  py   str '\u0131' bool_type bool_parsing bool_type False
+  py   Str 'no' bool_type False bool_type False
+  py   str '\ud800' bool_type string_unicode bool_type False
+  py   bytes b'y' bool_type True bool_type False
+  py   Bytes b'N' bool_type False bool_type False
+  py   bytes b'\xff' bool_type bool_parsing bool_type False
+  py   bytearray bytearray(b'1') bool_type bool_type bool_type False
+  py   Index <__main__.Index object at 0x..> bool_type True bool_type False
+  py   Index <__main__.Index object at 0x..> bool_type bool_parsing bool_type False
+  py   Index <__main__.Index object at 0x..> bool_type bool_type bool_type False
+  py   Float <__main__.Float object at 0x..> bool_type True bool_type False
+  py   BadFloat <__main__.BadFloat object at 0x..> bool_type bool_type bool_type False
+  py   list [] bool_type bool_type bool_type False
+  py   dict {} bool_type bool_type bool_type False
+  py   complex 1j bool_type bool_type bool_type False
+  py   ArgsKwargs ArgsKwargs(()) bool_type bool_type bool_type False
+  json true True True True
+  json false False False False
+  json null bool_type bool_type bool_type
+  json 0 bool_type bool_type False
+  json 1 bool_type bool_type True
+  json 2 bool_type bool_type bool_parsing
+  json -0 bool_type bool_type False
+  json 1.0 bool_type bool_type True
+  json 0.0 bool_type bool_type False
+  json 1.5 bool_type bool_type bool_type
+  json 1e400 bool_type bool_type bool_type
+  json NaN bool_type bool_type bool_type
+  json "on" bool_type bool_type True
+  json "\u0131" bool_type bool_type bool_parsing
+  json "" bool_type bool_type bool_parsing
+  json [] bool_type bool_type bool_type
+  json {} bool_type bool_type bool_type
+  json 100000000000000000000 bool_type bool_type bool_type
+  str  'yes' True True
+  str  'off' False False
+  str  '2' bool_parsing bool_parsing
+  str  'None' bool_parsing bool_parsing
+  str  '\ud800' string_unicode string_unicode
+  str  {} bool_type bool_type
+  str  {'a': 'b'} bool_type bool_type
+config
+  py   NoneType None bool_type bool_type bool_type False
+  py   bool True True True True True
+  py   bool False False False False True
+  py   int 0 bool_type False bool_type False
+  py   int 1 bool_type True bool_type False
+  py   int 2 bool_type bool_parsing bool_type False
+  py   int -1 bool_type bool_parsing bool_type False
+  py   int 1000000000000000000000000000000 bool_type bool_type bool_type False
+  py   float 0.0 bool_type False bool_type False
+  py   float -0.0 bool_type False bool_type False
+  py   float 1.0 bool_type True bool_type False
+  py   float 1.5 bool_type bool_type bool_type False
+  py   float nan bool_type bool_type bool_type False
+  py   float inf bool_type bool_type bool_type False
+  py   float 1e+30 bool_type bool_type bool_type False
+  py   str 'true' bool_type True bool_type False
+  py   str 'TRUE' bool_type True bool_type False
+  py   str 'oN' bool_type True bool_type False
+  py   str 'offf' bool_type bool_parsing bool_type False
+  py   str '' bool_type bool_parsing bool_type False
+  py   str ' 1' bool_type bool_parsing bool_type False
+  py   str '\u0131' bool_type bool_parsing bool_type False
+  py   Str 'no' bool_type False bool_type False
+  py   str '\ud800' bool_type string_unicode bool_type False
+  py   bytes b'y' bool_type True bool_type False
+  py   Bytes b'N' bool_type False bool_type False
+  py   bytes b'\xff' bool_type bool_parsing bool_type False
+  py   bytearray bytearray(b'1') bool_type bool_type bool_type False
+  py   Index <__main__.Index object at 0x..> bool_type True bool_type False
+  py   Index <__main__.Index object at 0x..> bool_type bool_parsing bool_type False
+  py   Index <__main__.Index object at 0x..> bool_type bool_type bool_type False
+  py   Float <__main__.Float object at 0x..> bool_type True bool_type False
+  py   BadFloat <__main__.BadFloat object at 0x..> bool_type bool_type bool_type False
+  py   list [] bool_type bool_type bool_type False
+  py   dict {} bool_type bool_type bool_type False
+  py   complex 1j bool_type bool_type bool_type False
+  py   ArgsKwargs ArgsKwargs(()) bool_type bool_type bool_type False
+  json true True True True
+  json false False False False
+  json null bool_type bool_type bool_type
+  json 0 bool_type bool_type False
+  json 1 bool_type bool_type True
+  json 2 bool_type bool_type bool_parsing
+  json -0 bool_type bool_type False
+  json 1.0 bool_type bool_type True
+  json 0.0 bool_type bool_type False
+  json 1.5 bool_type bool_type bool_type
+  json 1e400 bool_type bool_type bool_type
+  json NaN bool_type bool_type bool_type
+  json "on" bool_type bool_type True
+  json "\u0131" bool_type bool_type bool_parsing
+  json "" bool_type bool_type bool_parsing
+  json [] bool_type bool_type bool_type
+  json {} bool_type bool_type bool_type
+  json 100000000000000000000 bool_type bool_type bool_type
+  str  'yes' True True
+  str  'off' False False
+  str  '2' bool_parsing bool_parsing
+  str  'None' bool_parsing bool_parsing
+  str  '\ud800' string_unicode string_unicode
+  str  {} bool_type bool_type
+  str  {'a': 'b'} bool_type bool_type
+none
+  py   NoneType None None None None True
+  py   bool True none_required none_required none_required False
+  py   bool False none_required none_required none_required False
+  py   int 0 none_required none_required none_required False
+  py   int 1 none_required none_required none_required False
+  py   int 2 none_required none_required none_required False
+  py   int -1 none_required none_required none_required False
+  py   int 1000000000000000000000000000000 none_required none_required none_required False
+  py   float 0.0 none_required none_required none_required False
+  py   float -0.0 none_required none_required none_required False
+  py   float 1.0 none_required none_required none_required False
+  py   float 1.5 none_required none_required none_required False
+  py   float nan none_required none_required none_required False
+  py   float inf none_required none_required none_required False
+  py   float 1e+30 none_required none_required none_required False
+  py   str 'true' none_required none_required none_required False
+  py   str 'TRUE' none_required none_required none_required False
+  py   str 'oN' none_required none_required none_required False
+  py   str 'offf' none_required none_required none_required False
+  py   str '' none_required none_required none_required False
+  py   str ' 1' none_required none_required none_required False
+  py   str '\u0131' none_required none_required none_required False
+  py   Str 'no' none_required none_required none_required False
+  py   str '\ud800' none_required none_required none_required False
+  py   bytes b'y' none_required none_required none_required False
+  py   Bytes b'N' none_required none_required none_required False
+  py   bytes b'\xff' none_required none_required none_required False
+  py   bytearray bytearray(b'1') none_required none_required none_required False
+  py   Index <__main__.Index object at 0x..> none_required none_required none_required False
+  py   Index <__main__.Index object at 0x..> none_required none_required none_required False
+  py   Index <__main__.Index object at 0x..> none_required none_required none_required False
+  py   Float <__main__.Float object at 0x..> none_required none_required none_required False
+  py   BadFloat <__main__.BadFloat object at 0x..> none_required none_required none_required False
+  py   list [] none_required none_required none_required False
+  py   dict {} none_required none_required none_required False
+  py   complex 1j none_required none_required none_required False
+  py   ArgsKwargs ArgsKwargs(()) none_required none_required none_required False
+  json true none_required none_required none_required
+  json false none_required none_required none_required
+  json null None None None
+  json 0 none_required none_required none_required
+  json 1 none_required none_required none_required
+  json 2 none_required none_required none_required
+  json -0 none_required none_required none_required
+  json 1.0 none_required none_required none_required
+  json 0.0 none_required none_required none_required
+  json 1.5 none_required none_required none_required
+  json 1e400 none_required none_required none_required
+  json NaN none_required none_required none_required
+  json "on" none_required none_required none_required
+  json "\u0131" none_required none_required none_required
+  json "" none_required none_required none_required
+  json [] none_required none_required none_required
+  json {} none_required none_required none_required
+  json 100000000000000000000 none_required none_required none_required
+  str  'yes' none_required none_required
+  str  'off' none_required none_required
+  str  '2' none_required none_required
+  str  'None' none_required none_required
+  str  '\ud800' none_required none_required
+  str  {} none_required none_required
+  str  {'a': 'b'} none_required none_required
+nullable
+  py   NoneType None None None None True
+  py   bool True True True True True
+  py   bool False False False False True
+  py   int 0 False False bool_type True
+  py   int 1 True True bool_type True
+  py   int 2 bool_parsing bool_parsing bool_type False
+  py   int -1 bool_parsing bool_parsing bool_type False
+  py   int 1000000000000000000000000000000 bool_type bool_type bool_type False
+  py   float 0.0 False False bool_type True
+  py   float -0.0 False False bool_type True
+  py   float 1.0 True True bool_type True
+  py   float 1.5 bool_type bool_type bool_type False
+  py   float nan bool_type bool_type bool_type False
+  py   float inf bool_type bool_type bool_type False
+  py   float 1e+30 bool_type bool_type bool_type False
+  py   str 'true' True True bool_type True
+  py   str 'TRUE' True True bool_type True
+  py   str 'oN' True True bool_type True
+  py   str 'offf' bool_parsing bool_parsing bool_type False
+  py   str '' bool_parsing bool_parsing bool_type False
+  py   str ' 1' bool_parsing bool_parsing bool_type False
+  py   str '\u0131' bool_parsing bool_parsing bool_type False
+  py   Str 'no' False False bool_type True
+  py   str '\ud800' string_unicode string_unicode bool_type False
+  py   bytes b'y' True True bool_type True
+  py   Bytes b'N' False False bool_type True
+  py   bytes b'\xff' bool_parsing bool_parsing bool_type False
+  py   bytearray bytearray(b'1') bool_type bool_type bool_type False
+  py   Index <__main__.Index object at 0x..> True True bool_type True
+  py   Index <__main__.Index object at 0x..> bool_parsing bool_parsing bool_type False
+  py   Index <__main__.Index object at 0x..> bool_type bool_type bool_type False
+  py   Float <__main__.Float object at 0x..> True True bool_type True
+  py   BadFloat <__main__.BadFloat object at 0x..> bool_type bool_type bool_type False
+  py   list [] bool_type bool_type bool_type False
+  py   dict {} bool_type bool_type bool_type False
+  py   complex 1j bool_type bool_type bool_type False
+  py   ArgsKwargs ArgsKwargs(()) bool_type bool_type bool_type False
+  json true True True True
+  json false False False False
+  json null None None None
+  json 0 False bool_type False
+  json 1 True bool_type True
+  json 2 bool_parsing bool_type bool_parsing
+  json -0 False bool_type False
+  json 1.0 True bool_type True
+  json 0.0 False bool_type False
+  json 1.5 bool_type bool_type bool_type
+  json 1e400 bool_type bool_type bool_type
+  json NaN bool_type bool_type bool_type
+  json "on" True bool_type True
+  json "\u0131" bool_parsing bool_type bool_parsing
+  json "" bool_parsing bool_type bool_parsing
+  json [] bool_type bool_type bool_type
+  json {} bool_type bool_type bool_type
+  json 100000000000000000000 bool_type bool_type bool_type
+  str  'yes' True True
+  str  'off' False False
+  str  '2' bool_parsing bool_parsing
+  str  'None' bool_parsing bool_parsing
+  str  '\ud800' string_unicode string_unicode
+  str  {} bool_type bool_type
+  str  {'a': 'b'} bool_type bool_type
+# definitions
+the same object again -> ValidationError: 1 validation error for nullable[...]
+  Recursion error - cyclic reference detected [type=recursion_loop, input_value=[], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/recursion_loop
+None -> None
+strings -> ValidationError: 1 validation error for nullable[...]
+  Recursion error - cyclic reference detected [type=recursion_loop, input_value={}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/recursion_loop
+assignment -> TypeError: validate_assignment is not supported for nullable[...]
+default -> None
+unused -> 5
+# prebuilt
+repr -> SchemaValidator(title="nullable[bool]", validator=Nullable(
+    NullableValidator {
+        validator: Prebuilt(
+            PrebuiltValidator {
+                schema_validator: Py(
+                    0x..,
+                ),
+            },
+        ),
+        name: "nullable[bool]",
+    },
+), definitions=[], cache_strings=True)
+used -> (True, 'nullable[bool]')
+error -> ValidationError: 1 validation error for nullable[bool]
+  Input should be a valid boolean, unable to interpret input [type=bool_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/bool_parsing
+plugin -> ('none', None)
+assignment -> TypeError: validate_assignment is not supported for none
+default -> None

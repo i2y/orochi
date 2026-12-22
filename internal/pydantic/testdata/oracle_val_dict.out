@@ -1,0 +1,383 @@
+
+== dict of int to int
+  py {} -> {}
+  py {1: 2, '3': '4'} -> {1: 2, 3: 4}
+    strict -> ! int_type ('3', '[key]') 'Input should be a valid integer' input='3'
+      ! int_type ('3',) 'Input should be a valid integer' input='4'
+  py {'x': 'y', 1: 'z'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_type ('x', '[key]') 'Input should be a valid integer' input='x'
+      ! int_type ('x',) 'Input should be a valid integer' input='y'
+      ! int_type (1,) 'Input should be a valid integer' input='z'
+  py D{1: 2, '3': '4'} -> {1: 2, 3: 4}
+    strict -> ! int_type ('3', '[key]') 'Input should be a valid integer' input='3'
+      ! int_type ('3',) 'Input should be a valid integer' input='4'
+  py OrderedDict{1: 2, '3': '4'} -> {1: 2, 3: 4}
+    strict -> ! int_type ('3', '[key]') 'Input should be a valid integer' input='3'
+      ! int_type ('3',) 'Input should be a valid integer' input='4'
+  py defaultdict{1: 2, '3': '4'} -> {1: 2, 3: 4}
+    strict -> ! int_type ('3', '[key]') 'Input should be a valid integer' input='3'
+      ! int_type ('3',) 'Input should be a valid integer' input='4'
+  py Counter{'1': 2, '2': 1, '3': 1} -> {1: 2, 2: 1, 3: 1}
+    strict -> ! int_type ('1', '[key]') 'Input should be a valid integer' input='1'
+      ! int_type ('2', '[key]') 'Input should be a valid integer' input='2'
+      ! int_type ('3', '[key]') 'Input should be a valid integer' input='3'
+  py <mappingproxy> -> {1: 2, 3: 4}
+    strict -> ! dict_type () 'Input should be a valid dictionary'
+  py <Map> -> {1: 2, 3: 4}
+    strict -> ! dict_type () 'Input should be a valid dictionary'
+  py <UserDict> -> {1: 2, 3: 4}
+    strict -> ! dict_type () 'Input should be a valid dictionary'
+  py <ChainMap> -> {1: 2, 3: 4}
+    strict -> ! dict_type () 'Input should be a valid dictionary'
+  py <Raises> -> ! mapping_type () 'Input should be a valid mapping, error: RuntimeError: from items' ctx={'error': 'RuntimeError: from items'}
+    strict -> ! dict_type () 'Input should be a valid dictionary'
+  py <Triples> -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
+    strict -> ! dict_type () 'Input should be a valid dictionary'
+  py <Keys> -> ! dict_type () 'Input should be a valid dictionary'
+  py [(1, 2)] -> ! dict_type () 'Input should be a valid dictionary'
+  py [] -> ! dict_type () 'Input should be a valid dictionary'
+  py 'x' -> ! dict_type () 'Input should be a valid dictionary'
+  py 1 -> ! dict_type () 'Input should be a valid dictionary'
+  py None -> ! dict_type () 'Input should be a valid dictionary'
+  json '{}' -> {}
+  json '{"1": 2, "3": "4"}' -> {1: 2, 3: 4}
+    strict -> ! int_type ('3',) 'Input should be a valid integer' input='4'
+  json '{"x": "y", "1": "z"}' -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing ('1',) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_type ('x',) 'Input should be a valid integer' input='y'
+      ! int_type ('1',) 'Input should be a valid integer' input='z'
+  json '{"1": 1, "1": 2}' -> {1: 2}
+  json '{"1": 1, "01": 2}' -> {1: 2}
+  json '[]' -> ! dict_type () 'Input should be an object' input=[]
+  json 'null' -> ! dict_type () 'Input should be an object' input=None
+  json '[["1", 2]]' -> ! dict_type () 'Input should be an object' input=[['1', 2]]
+  json '{"1": 1' -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 7' ctx={'error': 'EOF while parsing an object at line 1 column 7'}
+  json '{1: 1}' -> ! json_invalid () 'Invalid JSON: key must be a string at line 1 column 2' ctx={'error': 'key must be a string at line 1 column 2'}
+  str {} -> {}
+  str {'1': '2'} -> {1: 2}
+  str {'x': 'y'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  str '1' -> ! dict_type () 'Input should be an object'
+
+== dict of anything
+  py {1: 'x', None: [1]} -> {1: 'x', None: [1]}
+  py {'a': 1} -> {'a': 1}
+  py <Map> -> {1: 2, '3': '4'}
+    strict -> ! dict_type () 'Input should be a valid dictionary'
+  json '{"a": [1, {"b": null}]}' -> {'a': [1, {'b': None}]}
+  json '{"a": 1}' -> {'a': 1}
+  str {'a': 'b'} -> {'a': 'b'}
+
+== dict, lengths 1 to 2
+  py {} -> ! too_short () 'Dictionary should have at least 1 item after validation, not 0' ctx={'field_type': 'Dictionary', 'min_length': 1, 'actual_length': 0}
+  py {'a': 1} -> {'a': 1}
+  py {'a': 1, 'b': 2, 'c': 3} -> ! too_long () 'Dictionary should have at most 2 items after validation, not more' ctx={'field_type': 'Dictionary', 'max_length': 2, 'actual_length': None}
+  py {'a': 'x', 'b': 'x', 'c': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json '{}' -> ! too_short () 'Dictionary should have at least 1 item after validation, not 0' input={} ctx={'field_type': 'Dictionary', 'min_length': 1, 'actual_length': 0}
+  json '{"a": 1, "b": 2, "c": 3}' -> ! too_long () 'Dictionary should have at most 2 items after validation, not more' input={'a': 1, 'b': 2, 'c': 3} ctx={'field_type': 'Dictionary', 'max_length': 2, 'actual_length': None}
+
+== dict, strict in the schema
+  py {1: 2} -> {1: 2}
+  py {'1': 2} -> {1: 2}
+  py OrderedDict{1: 2} -> {1: 2}
+  py Counter{1: 1} -> {1: 1}
+  py D{1: 2} -> {1: 2}
+  py <Map> -> ! dict_type () 'Input should be a valid dictionary'
+  json '{"1": 2}' -> {1: 2}
+  json '{"1": "2"}' -> {1: 2}
+
+== dict, fail_fast
+  py {'x': 'y', 'z': 'a'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {1: 'y', 2: 'a'} -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  json '{"x": "y"}' -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== dict, omit
+  py {'a': 'x', 'b': 1} -> {'b': 1}
+
+== wrong schemas, dict
+  {'type': 'dict', 'keys_schema': 1}
+    SchemaValidator -> SchemaError Error building "dict" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `dict` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'dict', 'values_schema': {'type': 'x'}}
+    SchemaValidator -> SchemaError Error building "dict" validator:
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `dict` serializer:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'dict', 'max_length': 'x'}
+    SchemaValidator -> SchemaError Error building "dict" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'dict', 'strict': 1}
+    SchemaValidator -> SchemaError Error building "dict" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+
+== ordered-dict of int to int
+  py {} -> OrderedDict{}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py {1: 2, '3': '4'} -> OrderedDict{1: 2, 3: 4}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py {'x': 'y', 1: 'z'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py D{1: 2, '3': '4'} -> OrderedDict{1: 2, 3: 4}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py OrderedDict{1: 2, '3': '4'} -> OrderedDict{1: 2, 3: 4}
+    strict -> ! int_type ('3', '[key]') 'Input should be a valid integer' input='3'
+      ! int_type ('3',) 'Input should be a valid integer' input='4'
+  py defaultdict{1: 2, '3': '4'} -> OrderedDict{1: 2, 3: 4}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py Counter{'1': 2, '2': 1, '3': 1} -> OrderedDict{1: 2, 2: 1, 3: 1}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <mappingproxy> -> OrderedDict{1: 2, 3: 4}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <Map> -> OrderedDict{1: 2, 3: 4}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <UserDict> -> OrderedDict{1: 2, 3: 4}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <ChainMap> -> OrderedDict{1: 2, 3: 4}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <Raises> -> ! mapping_type () 'Input should be a valid mapping, error: RuntimeError: from items' ctx={'error': 'RuntimeError: from items'}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <Triples> -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <Keys> -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py [(1, 2)] -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py [] -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py 'x' -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py 1 -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py None -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  json '{}' -> OrderedDict{}
+  json '{"1": 2, "3": "4"}' -> OrderedDict{1: 2, 3: 4}
+    strict -> ! int_type ('3',) 'Input should be a valid integer' input='4'
+  json '{"x": "y", "1": "z"}' -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing ('1',) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_type ('x',) 'Input should be a valid integer' input='y'
+      ! int_type ('1',) 'Input should be a valid integer' input='z'
+  json '{"1": 1, "1": 2}' -> OrderedDict{1: 2}
+  json '{"1": 1, "01": 2}' -> OrderedDict{1: 2}
+  json '[]' -> ! ordered_dict_type () 'Input should be an object' input=[]
+  json 'null' -> ! ordered_dict_type () 'Input should be an object' input=None
+  json '[["1", 2]]' -> ! ordered_dict_type () 'Input should be an object' input=[['1', 2]]
+  json '{"1": 1' -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 7' ctx={'error': 'EOF while parsing an object at line 1 column 7'}
+  json '{1: 1}' -> ! json_invalid () 'Invalid JSON: key must be a string at line 1 column 2' ctx={'error': 'key must be a string at line 1 column 2'}
+  str {} -> OrderedDict{}
+  str {'1': '2'} -> OrderedDict{1: 2}
+  str {'x': 'y'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  str '1' -> ! ordered_dict_type () 'Input should be an object'
+
+== ordered-dict of anything
+  py {1: 'x', None: [1]} -> OrderedDict{1: 'x', None: [1]}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py {'a': 1} -> OrderedDict{'a': 1}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <Map> -> OrderedDict{1: 2, '3': '4'}
+    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  json '{"a": [1, {"b": null}]}' -> OrderedDict{'a': [1, {'b': None}]}
+  json '{"a": 1}' -> OrderedDict{'a': 1}
+  str {'a': 'b'} -> OrderedDict{'a': 'b'}
+
+== ordered-dict, lengths 1 to 2
+  py {} -> ! too_short () 'OrderedDict should have at least 1 item after validation, not 0' ctx={'field_type': 'OrderedDict', 'min_length': 1, 'actual_length': 0}
+  py {'a': 1} -> OrderedDict{'a': 1}
+  py {'a': 1, 'b': 2, 'c': 3} -> ! too_long () 'OrderedDict should have at most 2 items after validation, not more' ctx={'field_type': 'OrderedDict', 'max_length': 2, 'actual_length': None}
+  py {'a': 'x', 'b': 'x', 'c': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json '{}' -> ! too_short () 'OrderedDict should have at least 1 item after validation, not 0' input={} ctx={'field_type': 'OrderedDict', 'min_length': 1, 'actual_length': 0}
+  json '{"a": 1, "b": 2, "c": 3}' -> ! too_long () 'OrderedDict should have at most 2 items after validation, not more' input={'a': 1, 'b': 2, 'c': 3} ctx={'field_type': 'OrderedDict', 'max_length': 2, 'actual_length': None}
+
+== ordered-dict, strict in the schema
+  py {1: 2} -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py {'1': 2} -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py OrderedDict{1: 2} -> OrderedDict{1: 2}
+  py Counter{1: 1} -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py D{1: 2} -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  py <Map> -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
+  json '{"1": 2}' -> OrderedDict{1: 2}
+  json '{"1": "2"}' -> OrderedDict{1: 2}
+
+== ordered-dict, fail_fast
+  py {'x': 'y', 'z': 'a'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {1: 'y', 2: 'a'} -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  json '{"x": "y"}' -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== ordered-dict, omit
+  py {'a': 'x', 'b': 1} -> OrderedDict{'b': 1}
+
+== wrong schemas, ordered-dict
+  {'type': 'ordered-dict', 'keys_schema': 1}
+    SchemaValidator -> SchemaError Error building "ordered-dict" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `ordered-dict` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'ordered-dict', 'values_schema': {'type': 'x'}}
+    SchemaValidator -> SchemaError Error building "ordered-dict" validator:
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `ordered-dict` serializer:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'ordered-dict', 'max_length': 'x'}
+    SchemaValidator -> SchemaError Error building "ordered-dict" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'ordered-dict', 'strict': 1}
+    SchemaValidator -> SchemaError Error building "ordered-dict" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+
+== counter of int to int
+  py {} -> Counter{}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py {1: 2, '3': '4'} -> Counter{1: 2, 3: 4}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py {'x': 'y', 1: 'z'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py D{1: 2, '3': '4'} -> Counter{1: 2, 3: 4}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py OrderedDict{1: 2, '3': '4'} -> Counter{1: 2, 3: 4}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py defaultdict{1: 2, '3': '4'} -> Counter{1: 2, 3: 4}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py Counter{'1': 2, '2': 1, '3': 1} -> Counter{1: 2, 2: 1, 3: 1}
+    strict -> ! int_type ('1', '[key]') 'Input should be a valid integer' input='1'
+      ! int_type ('2', '[key]') 'Input should be a valid integer' input='2'
+      ! int_type ('3', '[key]') 'Input should be a valid integer' input='3'
+  py <mappingproxy> -> Counter{1: 2, 3: 4}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py <Map> -> Counter{1: 2, 3: 4}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py <UserDict> -> Counter{1: 2, 3: 4}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py <ChainMap> -> Counter{1: 2, 3: 4}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py <Raises> -> ! mapping_type () 'Input should be a valid mapping, error: RuntimeError: from items' ctx={'error': 'RuntimeError: from items'}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py <Triples> -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py <Keys> -> ! counter_type () 'Input should be a valid Counter'
+  py [(1, 2)] -> ! counter_type () 'Input should be a valid Counter'
+  py [] -> ! counter_type () 'Input should be a valid Counter'
+  py 'x' -> ! counter_type () 'Input should be a valid Counter'
+  py 1 -> ! counter_type () 'Input should be a valid Counter'
+  py None -> ! counter_type () 'Input should be a valid Counter'
+  json '{}' -> Counter{}
+  json '{"1": 2, "3": "4"}' -> Counter{1: 2, 3: 4}
+    strict -> ! int_type ('3',) 'Input should be a valid integer' input='4'
+  json '{"x": "y", "1": "z"}' -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing ('1',) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_type ('x',) 'Input should be a valid integer' input='y'
+      ! int_type ('1',) 'Input should be a valid integer' input='z'
+  json '{"1": 1, "1": 2}' -> Counter{1: 2}
+  json '{"1": 1, "01": 2}' -> Counter{1: 2}
+  json '[]' -> ! counter_type () 'Input should be an object' input=[]
+  json 'null' -> ! counter_type () 'Input should be an object' input=None
+  json '[["1", 2]]' -> ! counter_type () 'Input should be an object' input=[['1', 2]]
+  json '{"1": 1' -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 7' ctx={'error': 'EOF while parsing an object at line 1 column 7'}
+  json '{1: 1}' -> ! json_invalid () 'Invalid JSON: key must be a string at line 1 column 2' ctx={'error': 'key must be a string at line 1 column 2'}
+  str {} -> Counter{}
+  str {'1': '2'} -> Counter{1: 2}
+  str {'x': 'y'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  str '1' -> ! counter_type () 'Input should be an object'
+
+== counter of anything
+  py {1: 'x', None: [1]} -> Counter{1: 'x', None: [1]}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py {'a': 1} -> Counter{'a': 1}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  py <Map> -> Counter{1: 2, '3': '4'}
+    strict -> ! counter_type () 'Input should be a valid Counter'
+  json '{"a": [1, {"b": null}]}' -> Counter{'a': [1, {'b': None}]}
+  json '{"a": 1}' -> Counter{'a': 1}
+  str {'a': 'b'} -> Counter{'a': 'b'}
+
+== counter, lengths 1 to 2
+  py {} -> ! too_short () 'Counter should have at least 1 item after validation, not 0' ctx={'field_type': 'Counter', 'min_length': 1, 'actual_length': 0}
+  py {'a': 1} -> Counter{'a': 1}
+  py {'a': 1, 'b': 2, 'c': 3} -> ! too_long () 'Counter should have at most 2 items after validation, not more' ctx={'field_type': 'Counter', 'max_length': 2, 'actual_length': None}
+  py {'a': 'x', 'b': 'x', 'c': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json '{}' -> ! too_short () 'Counter should have at least 1 item after validation, not 0' input={} ctx={'field_type': 'Counter', 'min_length': 1, 'actual_length': 0}
+  json '{"a": 1, "b": 2, "c": 3}' -> ! too_long () 'Counter should have at most 2 items after validation, not more' input={'a': 1, 'b': 2, 'c': 3} ctx={'field_type': 'Counter', 'max_length': 2, 'actual_length': None}
+
+== counter, strict in the schema
+  py {1: 2} -> ! counter_type () 'Input should be a valid Counter'
+  py {'1': 2} -> ! counter_type () 'Input should be a valid Counter'
+  py OrderedDict{1: 2} -> ! counter_type () 'Input should be a valid Counter'
+  py Counter{1: 1} -> Counter{1: 1}
+  py D{1: 2} -> ! counter_type () 'Input should be a valid Counter'
+  py <Map> -> ! counter_type () 'Input should be a valid Counter'
+  json '{"1": 2}' -> Counter{1: 2}
+  json '{"1": "2"}' -> Counter{1: 2}
+
+== counter, fail_fast
+  py {'x': 'y', 'z': 'a'} -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {1: 'y', 2: 'a'} -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  json '{"x": "y"}' -> ! int_parsing ('x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== counter, omit
+  py {'a': 'x', 'b': 1} -> Counter{'b': 1}
+
+== wrong schemas, counter
+  {'type': 'counter', 'keys_schema': 1}
+    SchemaValidator -> SchemaError Error building "counter" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `counter` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'counter', 'values_schema': {'type': 'x'}}
+    SchemaValidator -> SchemaError Error building "counter" validator:
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `counter` serializer:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'counter', 'max_length': 'x'}
+    SchemaValidator -> SchemaError Error building "counter" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'counter', 'strict': 1}
+    SchemaValidator -> SchemaError Error building "counter" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+
+== keys that become equal
+  py {'1': 'a', 1: 'b', ' 1': 'c'} -> {1: 'c'}
+  json '{"1": "a", " 1": "c"}' -> {1: 'c'}
+
+== keys that have no hash after validation
+  py {1: 2} -> raises TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+
+== locations of keys
+  py {('a', 1): 1, None: 1, 1.5: 'x', b'k': 1, 1000000000000000000000000000000: 'x', True: 'x', 'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk': 1} -> ! int_type ("('a', 1)", '[key]') 'Input should be a valid integer' input=('a', 1)
+      ! int_type ('None', '[key]') 'Input should be a valid integer' input=None
+      ! int_from_float ('1.5', '[key]') 'Input should be a valid integer, got a number with a fractional part' input=1.5
+      ! int_parsing ('1.5',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ("b'k'", '[key]') 'Input should be a valid integer, unable to parse string as an integer' input=b'k'
+      ! int_parsing ('1000000000000000000000000000000',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk'
+
+== a dict of lists
+  py {'a': [1, 'x'], 'b': 2} -> ! int_parsing ('a', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! list_type ('b',) 'Input should be a valid list' input=2
+  json '{"a": [1, "x"], "b": 2}' -> ! int_parsing ('a', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! list_type ('b',) 'Input should be a valid array' input=2
+
+== counter with other counts
+  py Counter{'a': 0, 'b': -1} -> Counter{'a': 0, 'b': -1}
+  py Counter{'a': 1.5} -> ! int_from_float ('a',) 'Input should be a valid integer, got a number with a fractional part' input=1.5

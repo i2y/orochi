@@ -1,0 +1,253 @@
+
+== dataclass-args
+  py {'a': 1} -> ({'a': 1, 'b': 'B'}, None)
+  py {'a': '1', 'b': b'x'} -> ({'a': 1, 'b': 'x'}, None)
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+      ! string_type ('b',) 'Input should be a valid string' input=b'x'
+  py {} -> ! missing ('a',) 'Field required'
+  py {'a': 1, 'c': 2} -> ({'a': 1, 'b': 'B'}, None)
+  py ArgsKwargs((1,), None) -> ({'a': 1, 'b': 'B'}, None)
+  py ArgsKwargs((1, 'x'), None) -> ! unexpected_positional_argument (1,) 'Unexpected positional argument' input='x'
+  py ArgsKwargs((1,), {'a': 2}) -> ! multiple_argument_values ('a',) 'Got multiple values for argument' input=2
+  py ArgsKwargs((), {'a': 1, 'b': 'x'}) -> ({'a': 1, 'b': 'x'}, None)
+  py ArgsKwargs((1, 2, 3), {'z': 1}) -> ! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2
+      ! unexpected_positional_argument (2,) 'Unexpected positional argument' input=3
+  py {1: 2} -> ! missing ('a',) 'Field required'
+      ! invalid_key (1,) 'Keys should be strings' input=1
+  py [1] -> ! dataclass_type () 'Input should be a dictionary or an instance of A' ctx={'class_name': 'A'}
+  py 1 -> ! dataclass_type () 'Input should be a dictionary or an instance of A' ctx={'class_name': 'A'}
+  py None -> ! dataclass_type () 'Input should be a dictionary or an instance of A' ctx={'class_name': 'A'}
+  json '{"a": 1}' -> ({'a': 1, 'b': 'B'}, None)
+  json '{"a": "x", "c": 1}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+  json '[1]' -> ! dataclass_type () 'Input should be an object' input=[1] ctx={'class_name': 'A'}
+  json '1' -> ! dataclass_type () 'Input should be an object' input=1 ctx={'class_name': 'A'}
+  str {'a': '1'} -> ({'a': 1, 'b': 'B'}, None)
+  str 'x' -> ! arguments_type () 'Arguments must be an array or an object'
+
+== positional and keyword fields
+  py ArgsKwargs((1, 'x'), None) -> ({'a': 1, 'b': 'x', 'c': 3}, None)
+  py ArgsKwargs((1,), {'b': 'x', 'c': 5}) -> ({'a': 1, 'b': 'x', 'c': 5}, None)
+  py ArgsKwargs((1, 'x', 3), None) -> ! unexpected_positional_argument (2,) 'Unexpected positional argument' input=3
+  py ArgsKwargs((), None) -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+  py ArgsKwargs(('u', 5), {'c': 'v', 'd': 1}) -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! string_type (1,) 'Input should be a valid string' input=5
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+
+== init_only
+  py {'a': 1, 'b': 'x'} -> ({'a': 1}, ('x', 7))
+  py {'a': 1, 'b': 'x', 'c': 2} -> ({'a': 1}, ('x', 2))
+  py {'a': 1} -> ! missing ('b',) 'Field required'
+
+== init=False
+  py {'a': 1} -> ({'a': 1, 'b': 'B'}, None)
+  py {'a': 1, 'b': 'x'} -> ({'a': 1, 'b': 'B'}, None)
+  py ArgsKwargs((), {'a': 1, 'b': 'x'}) -> ({'a': 1, 'b': 'B'}, None)
+
+== init=False with extra
+  py {'a': 1} -> ({'a': 1}, None)
+  py {'a': 1, 'b': 'x'} -> ({'a': 1}, None)
+
+== extra allow
+  py {'a': 1, 'c': 2} -> ({'a': 1, 'c': 2}, None)
+  py ArgsKwargs((), {'a': 1, 'c': 2}) -> ({'a': 1, 'c': 2}, None)
+  json '{"a": 1, "c": 2}' -> ({'a': 1, 'c': 2}, None)
+
+== extra allow in the config
+  py {'a': 1, 'c': 2} -> ({'a': 1, 'c': 2}, None)
+
+== extra forbid
+  py {'a': 1, 'c': 2} -> ! unexpected_keyword_argument ('c',) 'Unexpected keyword argument' input=2
+  py ArgsKwargs((), {'a': 1, 'c': 2}) -> ! unexpected_keyword_argument ('c',) 'Unexpected keyword argument' input=2
+  json '{"a": 1, "c": 2}' -> ! unexpected_keyword_argument ('c',) 'Unexpected keyword argument' input=2
+
+== extra forbid in the config
+  py {'a': 1, 'c': 2} -> ! unexpected_keyword_argument ('c',) 'Unexpected keyword argument' input=2
+
+== extra ignore
+  py {'a': 1, 'c': 2} -> ({'a': 1}, None)
+  py ArgsKwargs((), {'a': 1, 'c': 2}) -> ({'a': 1}, None)
+  json '{"a": 1, "c": 2}' -> ({'a': 1}, None)
+
+== extra ignore in the config
+  py {'a': 1, 'c': 2} -> ({'a': 1}, None)
+
+== aliases
+  py {'A': 1, 'x': [2]} -> ({'a': 1, 'b': 2}, None)
+  py {'a': 1, 'b': 2} -> ! missing ('A',) 'Field required'
+      ! missing ('x', 0) 'Field required'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=2
+  py {'A': 'u', 'y': 'v'} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('y',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+
+== aliases, by_name
+  py {'a': 1, 'b': 2} -> ({'a': 1, 'b': 2}, None)
+  py {'A': 1, 'b': 'x'} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== defaults that take data
+  py {'a': 4} -> ({'a': 4, 'b': 8}, None)
+  py {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! default_factory_not_called ('b',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+
+== dataclass
+  py {'a': 1} -> A(a=1, b='B')
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py {'a': '1', 'b': b'x'} -> A(a=1, b='x')
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py {} -> ! missing ('a',) 'Field required'
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py {'a': 1, 'c': 2} -> A(a=1, b='B')
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py ArgsKwargs((1,), None) -> A(a=1, b='B')
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py ArgsKwargs((1, 'x'), None) -> ! unexpected_positional_argument (1,) 'Unexpected positional argument' input='x'
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py <A(1)> -> A(a=1, b='B')
+  py <SubA(1)> -> SubA(a=1, b='B', c=0)
+  py <A('77')> -> A(a='77', b='B')
+  py <Other()> -> ! dataclass_type () 'Input should be a dictionary or an instance of A' ctx={'class_name': 'A'}
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py 1 -> ! dataclass_type () 'Input should be a dictionary or an instance of A' ctx={'class_name': 'A'}
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py <class A> -> ! dataclass_type () 'Input should be a dictionary or an instance of A' ctx={'class_name': 'A'}
+    strict -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  json '{"a": 1}' -> A(a=1, b='B')
+  json '{"a": "x", "c": 1}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+  json '[1]' -> ! dataclass_type () 'Input should be an object' input=[1] ctx={'class_name': 'A'}
+  json '1' -> ! dataclass_type () 'Input should be an object' input=1 ctx={'class_name': 'A'}
+  str {'a': '1'} -> A(a=1, b='B')
+
+== revalidate_instances=always
+  py <A(1)> -> A(a=1, b='B')
+  py <SubA(1)> -> A(a=1, b='B')
+  py <A('77')> -> A(a=77, b='B')
+  py <SubA('5')> -> A(a=5, b='B')
+
+== revalidate_instances=never
+  py <A(1)> -> A(a=1, b='B')
+  py <SubA(1)> -> SubA(a=1, b='B', c=0)
+  py <A('77')> -> A(a='77', b='B')
+  py <SubA('5')> -> SubA(a='5', b='B', c=0)
+
+== revalidate_instances=subclass-instances
+  py <A(1)> -> A(a=1, b='B')
+  py <SubA(1)> -> A(a=1, b='B')
+  py <A('77')> -> A(a='77', b='B')
+  py <SubA('5')> -> A(a=5, b='B')
+
+== revalidate in the config
+  py <A('77')> -> A(a='77', b='B')
+
+== strict in the schema
+  py <A(1)> -> A(a=1, b='B')
+  py <SubA(1)> -> SubA(a=1, b='B', c=0)
+  py {'a': 1} -> ! dataclass_exact_type () 'Input should be an instance of A' ctx={'class_name': 'A'}
+  py <A('77')> -> A(a='77', b='B')
+  json '{"a": 1}' -> A(a=1, b='B')
+  json '{"a": "1"}' -> A(a=1, b='B')
+
+== cls_name
+  py 1 -> ! dataclass_type () 'Input should be a dictionary or an instance of A' ctx={'class_name': 'A'}
+
+== from_attributes
+  py <Other()> -> ! dataclass_type () 'Input should be a dictionary or an instance of A' ctx={'class_name': 'A'}
+  py <A(1)> -> A(a=1, b='B')
+
+== config of the dataclass
+  py {'a': 1, 'c': 1} -> ! unexpected_keyword_argument ('c',) 'Unexpected keyword argument' input=1
+
+== extra allow
+  py {'a': 1, 'c': 1} -> A(a=1, b='B', c=1)
+
+== slots
+  py {'a': 1} -> Slots(a=1, b='B')
+  py <Slots(1)> -> Slots(a=1, b='B')
+  py {} -> ! missing ('a',) 'Field required'
+
+== post_init
+  py {'a': 1, 'b': 'x'} -> Post(a=1, seen=('x',))
+  py {'a': 13, 'b': 'x'} -> ! value_error () 'Value error, thirteen' ctx={'error': ValueError('thirteen')}
+  py {'a': 14, 'b': 'x'} -> raises RuntimeError: fourteen
+  py {'a': 1} -> ! missing ('b',) 'Field required'
+  json '{"a": 1, "b": "x"}' -> Post(a=1, seen=('x',))
+
+== no post_init
+  py {'a': 1} -> A(a=1, b='B')
+
+== self_instance
+True A(a=1, b='q')
+wrong -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== validate_assignment
+  a = '5' -> A(a=5, b='x')
+    A(a=5, b='x')
+  a = 'x' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    A(a=1, b='x')
+  b = 'y' -> ! frozen_field ('b',) 'Field is frozen' input='y'
+    A(a=1, b='x')
+  c = 1 -> ! no_such_attribute ('c',) "Object has no attribute 'c'" input=1 ctx={'attribute': 'c'}
+    A(a=1, b='x')
+  frozen -> ! frozen_instance () 'Instance is frozen' input=2
+  slots -> Slots(a=2, b='B')
+  args -> ({'a': 2, 'b': 'x'}, None)
+  args, not a dict -> raises TypeError: 'int' object is not an instance of 'dict'
+
+== wrong schemas
+  {'type': 'dataclass'}
+    SchemaValidator -> SchemaError Error building "dataclass" validator:
+        KeyError: 'cls'
+    SchemaSerializer -> SchemaError Error building `dataclass` serializer:
+        KeyError: 'cls'
+  {'type': 'dataclass', 'cls': <class A>}
+    SchemaValidator -> SchemaError Error building "dataclass" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `dataclass` serializer:
+        KeyError: 'schema'
+  {'type': 'dataclass', 'cls': <class A>, 'schema': {'type': 'dataclass-args', 'dataclass_name': 'A', 'fields': [{'type': 'dataclass-field', 'name': 'a', 'schema': {'type': 'int'}, 'kw_only': False}, {'type': 'dataclass-field', 'name': 'b', 'schema': {'type': 'default', 'schema': {'type': 'str'}, 'default': 'B'}}]}}
+    SchemaValidator -> SchemaError Error building "dataclass" validator:
+        KeyError: 'fields'
+    SchemaSerializer -> SchemaError Error building `dataclass` serializer:
+        KeyError: 'fields'
+  {'type': 'dataclass', 'cls': 'A', 'schema': {'type': 'dataclass-args', 'dataclass_name': 'A', 'fields': [{'type': 'dataclass-field', 'name': 'a', 'schema': {'type': 'int'}, 'kw_only': False}, {'type': 'dataclass-field', 'name': 'b', 'schema': {'type': 'default', 'schema': {'type': 'str'}, 'default': 'B'}}]}, 'fields': ['a']}
+    SchemaValidator -> SchemaError Error building "dataclass" validator:
+        TypeError: 'str' object is not an instance of 'type'
+    SchemaSerializer -> SchemaError Error building `dataclass` serializer:
+        TypeError: 'str' object is not an instance of 'type'
+  {'type': 'dataclass-args'}
+    SchemaValidator -> SchemaError Error building "dataclass-args" validator:
+        KeyError: 'fields'
+    SchemaSerializer -> SchemaError Error building `dataclass-args` serializer:
+        KeyError: 'fields'
+  {'type': 'dataclass-args', 'dataclass_name': 'A'}
+    SchemaValidator -> SchemaError Error building "dataclass-args" validator:
+        KeyError: 'fields'
+    SchemaSerializer -> SchemaError Error building `dataclass-args` serializer:
+        KeyError: 'fields'
+  {'type': 'dataclass-args', 'dataclass_name': 'A', 'fields': [{'type': 'dataclass-field'}]}
+    SchemaValidator -> SchemaError Error building "dataclass-args" validator:
+        KeyError: 'name'
+    SchemaSerializer -> SchemaError Error building `dataclass-args` serializer:
+        KeyError: 'name'
+  {'type': 'dataclass-args', 'dataclass_name': 'A', 'fields': [{'type': 'dataclass-field', 'name': 'a'}]}
+    SchemaValidator -> SchemaError Error building "dataclass-args" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `dataclass-args` serializer:
+        KeyError: 'schema'
+  {'type': 'dataclass-args', 'dataclass_name': 'A', 'fields': [{'type': 'dataclass-field', 'name': 'a', 'schema': {'type': 'x'}}]}
+    SchemaValidator -> SchemaError Error building "dataclass-args" validator:
+        SchemaError: Field 'a':
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `dataclass-args` serializer:
+        SchemaError: Field `0`:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'dataclass-args', 'dataclass_name': 'A', 'fields': [{'type': 'dataclass-field', 'name': 'a', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'default': 1}, 'kw_only': False}, {'type': 'dataclass-field', 'name': 'b', 'schema': {'type': 'int'}, 'kw_only': False}]}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'dataclass-args', 'dataclass_name': 'A', 'fields': [], 'extra_behavior': 'x'}
+    SchemaValidator -> SchemaError Error building "dataclass-args" validator:
+        SchemaError: Invalid extra_behavior: `x`
+    SchemaSerializer -> SchemaError Error building `dataclass-args` serializer:
+        SchemaError: Invalid extra_behavior: `x`

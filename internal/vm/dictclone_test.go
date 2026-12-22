@@ -124,7 +124,8 @@ func TestCloneCombinedDictKeys(t *testing.T) {
 			continue
 		}
 		if len(keys.dkEntries) != len(ok.dkEntries) || len(keys.dkIndices8) != len(ok.dkIndices8) ||
-			len(keys.dkIndices16) != len(ok.dkIndices16) {
+			(keys.dictWideIndices == nil) != (ok.dictWideIndices == nil) ||
+			ok.dictWideIndices != nil && (keys.dictWideIndices == ok.dictWideIndices || len(keys.dkIndices16) != len(ok.dkIndices16)) {
 			t.Errorf("n=%d: table lengths differ", n)
 			continue
 		}

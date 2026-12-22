@@ -8,7 +8,9 @@
 package vm
 
 import (
+	"os"
 	"reflect"
+	"strings"
 	"unsafe"
 )
 
@@ -126,6 +128,13 @@ func SameFunc[F any](a, b F) bool { return isFunc(a, b) }
 // for the object inst (whose identity hashes a NaN).
 func X_Py_HashDouble(inst Value, v float64) Py_hash_t { return _Py_HashDouble(inst, v) }
 
+// X_PyGen_SetStopIterationValue is CPython's _PyGen_SetStopIterationValue:
+// it sets StopIteration with value, whatever value is, for the send of an
+// awaitable that is done.
+func X_PyGen_SetStopIterationValue(ts *ThreadState, value Value) int {
+	return _PyGen_SetStopIterationValue(ts, value)
+}
+
 // Py_EnterRecursiveCall is CPython's Py_EnterRecursiveCall: it returns -1
 // with RecursionError set when the C recursion limit is reached.
 func Py_EnterRecursiveCall(ts *ThreadState, where string) int {
@@ -134,6 +143,21 @@ func Py_EnterRecursiveCall(ts *ThreadState, where string) int {
 
 // Py_LeaveRecursiveCall is CPython's Py_LeaveRecursiveCall.
 func Py_LeaveRecursiveCall(ts *ThreadState) { _Py_LeaveRecursiveCall(ts) }
+
+// X_Py_EnterTreeCall is Py_EnterRecursiveCall for the call of a tree of Go
+// nodes, such as a validator, that can be 10,000 levels deep and does not count
+// them: it looks at the size of the stack at every call, not at every 32nd, and
+// whether the run ends (X_Py_CheckVisit).
+func X_Py_EnterTreeCall(ts *ThreadState, where string) int {
+	if _Py_CheckVisit(ts) || native_stack_check(ts, where) < 0 {
+		return -1
+	}
+	return _Py_EnterRecursiveCall(ts, where)
+}
+
+// X_Py_StackIsLow reports whether X_Py_EnterTreeCall would raise RecursionError
+// for the size of the stack, for code without a thread state.
+func X_Py_StackIsLow() bool { return goroutine_stack_used() >= maxNativeStack }
 
 // FloatObjectSetValue sets the value of the float object f, an instance of
 // a float subtype that Go code allocated (C's f->ob_fval = v).
@@ -145,3 +169,80 @@ type CString = cstring
 
 // Cstr returns the C string s (not NULL).
 func Cstr(s string) CString { return cstr(s) }
+
+// TypeSpec describes a heap type that a package outside the vm makes for one
+// interpreter (PyType_Spec). C's slots are the fields of the TypeObject that
+// Slots sets.
+type TypeSpec struct {
+	Name      string // "module.Name"
+	Basicsize int    // 0: the base's
+	Flags     uint64 // Py_TPFLAGS_DEFAULT, Py_TPFLAGS_BASETYPE, ...
+	Slots     func(t *TypeObject)
+	Layout    *Layout // nil: the base's
+}
+
+// PyType_FromTypeSpec returns a new heap type of the interpreter of ts made
+// from spec, with the one base base (nil: object), or nil with an exception
+// set (PyType_FromModuleAndSpec). module is what PyType_GetModule returns, or
+// NULL.
+func PyType_FromTypeSpec(ts *ThreadState, module Value, spec *TypeSpec, base *TypeObject) *TypeObject {
+	return PyType_FromModuleAndSpec(ts, module, &PyType_Spec{
+		name:      spec.Name,
+		basicsize: spec.Basicsize,
+		flags:     spec.Flags,
+		slots:     spec.Slots,
+		layout:    spec.Layout,
+	}, base)
+}
+
+// ExceptionLayoutOf returns the layout of an exception type whose instances
+// are a T, a struct that starts with BaseExceptionObject (exceptionLayout).
+func ExceptionLayoutOf[T any]() *Layout { return exceptionLayout[T]() }
+
+// X_Py_CheckVisit is the check that a loop over data of any size makes for
+// each item: true with an exception set when the run ends (a cancel, a limit).
+// It takes a few instructions.
+func X_Py_CheckVisit(ts *ThreadState) bool { return _Py_CheckVisit(ts) }
+
+// X_PyErr_Clear is PyErr_Clear for code that goes on after any exception, as
+// that of a Rust extension does (see X_PyErr_Dropped).
+func X_PyErr_Clear(ts *ThreadState) {
+	X_PyErr_Dropped(ts, ts.currentException)
+	PyErr_Clear(ts)
+}
+
+// X_PyErr_Dropped is for code that does not raise exc, which it has taken from
+// ts or clears: when it is the MemoryError of the memory limit (memlimit.go),
+// which a call into Python code raised, the next _Py_CheckVisit raises another
+// one if the memory is still over the limit. Without it a loop of Go code that
+// calls Python code and drops its exceptions goes past the limit without end,
+// as each check of the eval breaker takes the bit from the checks of the loop.
+func X_PyErr_Dropped(ts *ThreadState, exc Value) {
+	if exc.IsNULL() || !memOver.Load() || !PyType_IsSubtype(Py_TYPE(exc), PyExc_MemoryError) {
+		return
+	}
+	ts.memoryVisits = memoryVisits
+	_Py_set_eval_breaker_bit(ts, _PY_MEMORY_BIT)
+	ts.visitsLook.Store(true)
+}
+
+// X_PyMem_Fits reports whether a block of size bytes fits within the memory
+// limit.
+func X_PyMem_Fits(size int) bool { return !allocTooLarge(size) }
+
+// Py_GetEnv returns the value of the variable name in the environment of the
+// interpreter of ts (PyConfig.Environ, or the process's), and whether there is
+// one. C extensions call getenv.
+func Py_GetEnv(ts *ThreadState, name string) (string, bool) {
+	environ := ts.interp.config.Environ
+	if environ == nil {
+		environ = os.Environ()
+	}
+	for _, kv := range environ {
+		if value, ok := strings.CutPrefix(kv, name); ok && value != "" && value[0] == '=' {
+			value, _, _ = strings.Cut(value[1:], "\x00") // an entry ends at its first NUL
+			return value, true
+		}
+	}
+	return "", false
+}

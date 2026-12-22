@@ -989,14 +989,7 @@ resume:
 						case cacheStoreAdd:
 							next := cacheShape(ce)
 							if next != nil && next.parent == ext.shape && next.index >= 0 {
-								if len(ext.shapeValues) == 0 && cap(ext.shapeValues) == 0 {
-									ext.shapeValues = make([]Value, 0, 4)
-								}
-								for len(ext.shapeValues) <= next.index {
-									ext.shapeValues = append(ext.shapeValues, NULL)
-								}
-								ext.shapeValues[next.index] = value
-								ext.shape = next
+								appendShapeValue(ext, next, value)
 								stored = true
 							}
 						}
@@ -2719,11 +2712,9 @@ resume:
 				regs[in.A] = set
 
 			case bytecode.OpBuildMap: // BUILD_MAP
-				d := PyDict_New()
-				for i := int(in.B); i < int(in.B)+2*int(in.C); i += 2 {
-					if PyDict_SetItem(ts, d, regs[i], regs[i+1]) != 0 {
-						goto fail
-					}
+				d := dictFromPairs(ts, regs[in.B:int(in.B)+2*int(in.C)])
+				if d.IsNULL() {
+					goto fail
 				}
 				regs[in.A] = d
 

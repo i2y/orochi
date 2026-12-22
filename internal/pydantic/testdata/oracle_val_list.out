@@ -1,0 +1,438 @@
+
+== list of int
+  py [] -> []
+  py [1, '2', b'3'] -> [1, 2, 3]
+    strict -> ! int_type (1,) 'Input should be a valid integer' input='2'
+      ! int_type (2,) 'Input should be a valid integer' input=b'3'
+  py ['x', 1, 'y'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+      ! int_type (2,) 'Input should be a valid integer' input='y'
+  py (1, 2) -> [1, 2]
+    strict -> ! list_type () 'Input should be a valid list'
+  py T[1] -> [1]
+    strict -> ! list_type () 'Input should be a valid list'
+  py L[1] -> [1]
+  py set{1} -> [1]
+    strict -> ! list_type () 'Input should be a valid list'
+  py frozenset{2} -> [2]
+    strict -> ! list_type () 'Input should be a valid list'
+  py deque([1, 2], None) -> [1, 2]
+    strict -> ! list_type () 'Input should be a valid list'
+  py <range> -> [0, 1, 2]
+    strict -> ! list_type () 'Input should be a valid list'
+  py <generator> -> [1, 2]
+    strict -> ! list_type () 'Input should be a valid list'
+  py <Broken()> -> ! iteration_error (1,) 'Error iterating over object, error: RuntimeError: in the middle' ctx={'error': 'RuntimeError: in the middle'}
+    strict -> ! list_type () 'Input should be a valid list'
+  py <Iter()> -> [1, 2]
+    strict -> ! list_type () 'Input should be a valid list'
+  py <Seq()> -> [5, 6]
+    strict -> ! list_type () 'Input should be a valid list'
+  py <keys> -> [1, 3]
+    strict -> ! list_type () 'Input should be a valid list'
+  py <values> -> [2, 4]
+    strict -> ! list_type () 'Input should be a valid list'
+  py <items> -> ! int_type (0,) 'Input should be a valid integer' input=(1, 2)
+      ! int_type (1,) 'Input should be a valid integer' input=('3', 4)
+    strict -> ! list_type () 'Input should be a valid list'
+  py {1: 2, '3': 4} -> ! list_type () 'Input should be a valid list'
+  py 'abc' -> ! list_type () 'Input should be a valid list'
+  py b'abc' -> ! list_type () 'Input should be a valid list'
+  py bytearray(b'ab') -> ! list_type () 'Input should be a valid list'
+  py 1 -> ! list_type () 'Input should be a valid list'
+  py None -> ! list_type () 'Input should be a valid list'
+  py [[1]] -> ! int_type (0,) 'Input should be a valid integer' input=[1]
+  py <map> -> [1, 2]
+    strict -> ! list_type () 'Input should be a valid list'
+  json '[]' -> []
+  json '[1, "2", 3.0]' -> [1, 2, 3]
+    strict -> ! int_type (1,) 'Input should be a valid integer' input='2'
+      ! int_type (2,) 'Input should be a valid integer' input=3.0
+  json '["x", 1, "y", null]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_type (3,) 'Input should be a valid integer' input=None
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+      ! int_type (2,) 'Input should be a valid integer' input='y'
+      ! int_type (3,) 'Input should be a valid integer' input=None
+  json '{}' -> ! list_type () 'Input should be a valid array' input={}
+  json '"abc"' -> ! list_type () 'Input should be a valid array' input='abc'
+  json '1' -> ! list_type () 'Input should be a valid array' input=1
+  json 'null' -> ! list_type () 'Input should be a valid array' input=None
+  json '[1' -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 2' ctx={'error': 'EOF while parsing a list at line 1 column 2'}
+  json '[1,]' -> ! json_invalid () 'Invalid JSON: trailing comma at line 1 column 4' ctx={'error': 'trailing comma at line 1 column 4'}
+  json '[[1]]' -> ! int_type (0,) 'Input should be a valid integer' input=[1]
+  json '{"0": 1}' -> ! list_type () 'Input should be a valid array' input={'0': 1}
+  str [] -> ! string_type () 'Input should be a valid string'
+  str ['1', 'x'] -> ! string_type () 'Input should be a valid string'
+  str '1' -> ! list_type () 'Input should be a valid array'
+  str '[1]' -> ! list_type () 'Input should be a valid array'
+  str {} -> ! list_type () 'Input should be a valid array'
+
+== list of anything
+  py [1, 'x'] -> [1, 'x']
+  py (1, 'x') -> [1, 'x']
+    strict -> ! list_type () 'Input should be a valid list'
+  py <generator> -> [1, '2']
+    strict -> ! list_type () 'Input should be a valid list'
+  json '[1, "x", null]' -> [1, 'x', None]
+  str 'x' -> ! list_type () 'Input should be a valid array'
+
+== list, lengths 1 to 2
+  py [] -> ! too_short () 'List should have at least 1 item after validation, not 0' ctx={'field_type': 'List', 'min_length': 1, 'actual_length': 0}
+  py [1] -> [1]
+  py [1, 2, 3] -> ! too_long () 'List should have at most 2 items after validation, not 3' ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 3}
+  py ['x', 'y', 'z'] -> ! too_long () 'List should have at most 2 items after validation, not 3' ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 3}
+  py <endless generator> -> ! too_long () 'List should have at most 2 items after validation, not more' ctx={'field_type': 'List', 'max_length': 2, 'actual_length': None}
+  py <generator> -> [1, 2]
+  json '[]' -> ! too_short () 'List should have at least 1 item after validation, not 0' input=[] ctx={'field_type': 'List', 'min_length': 1, 'actual_length': 0}
+  json '[1,2,3]' -> ! too_long () 'List should have at most 2 items after validation, not 3' input=[1, 2, 3] ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 3}
+  json '["x","y","z"]' -> ! too_long () 'List should have at most 2 items after validation, not 3' input=['x', 'y', 'z'] ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 3}
+
+== list, length 2 to 2
+  py [1] -> ! too_short () 'List should have at least 2 items after validation, not 1' ctx={'field_type': 'List', 'min_length': 2, 'actual_length': 1}
+  py [1, 2] -> [1, 2]
+  py [1, 2, 3] -> ! too_long () 'List should have at most 2 items after validation, not 3' ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 3}
+  py ['x'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== list of strict int in lax list
+  py (1, '2') -> ! int_type (1,) 'Input should be a valid integer' input='2'
+  py [1, True] -> ! int_type (1,) 'Input should be a valid integer' input=True
+  json '[1, "2"]' -> ! int_type (1,) 'Input should be a valid integer' input='2'
+
+== list, strict in the schema
+  py [1, '2'] -> [1, 2]
+  py (1,) -> ! list_type () 'Input should be a valid list'
+  py deque([1], None) -> ! list_type () 'Input should be a valid list'
+  py L[1] -> [1]
+  json '[1, "2"]' -> [1, 2]
+
+== list of list
+  py [[1], ['x', 2]] -> ! int_parsing (1, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py [[1], 2] -> ! list_type (1,) 'Input should be a valid list' input=2
+  json '[[1], ["x", 2], 3]' -> ! int_parsing (1, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! list_type (2,) 'Input should be a valid array' input=3
+
+== tuple of int
+  py [] -> ()
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py [1, '2', b'3'] -> (1, 2, 3)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py ['x', 1, 'y'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py (1, 2) -> (1, 2)
+  py T[1] -> (1,)
+  py L[1] -> (1,)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py set{1} -> (1,)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py frozenset{2} -> (2,)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py deque([1, 2], None) -> (1, 2)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <range> -> (0, 1, 2)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <generator> -> (1, 2)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <Broken()> -> ! iteration_error (2,) 'Error iterating over object, error: RuntimeError: in the middle' ctx={'error': 'RuntimeError: in the middle'}
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <Iter()> -> (1, 2)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <Seq()> -> (5, 6)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <keys> -> (1, 3)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <values> -> (2, 4)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <items> -> ! int_type (0,) 'Input should be a valid integer' input=(1, 2)
+      ! int_type (1,) 'Input should be a valid integer' input=('3', 4)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py {1: 2, '3': 4} -> ! tuple_type () 'Input should be a valid tuple'
+  py 'abc' -> ! tuple_type () 'Input should be a valid tuple'
+  py b'abc' -> ! tuple_type () 'Input should be a valid tuple'
+  py bytearray(b'ab') -> ! tuple_type () 'Input should be a valid tuple'
+  py 1 -> ! tuple_type () 'Input should be a valid tuple'
+  py None -> ! tuple_type () 'Input should be a valid tuple'
+  py [[1]] -> ! int_type (0,) 'Input should be a valid integer' input=[1]
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py <map> -> (1, 2)
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  json '[]' -> ()
+  json '[1, "2", 3.0]' -> (1, 2, 3)
+    strict -> ! int_type (1,) 'Input should be a valid integer' input='2'
+      ! int_type (2,) 'Input should be a valid integer' input=3.0
+  json '["x", 1, "y", null]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_type (3,) 'Input should be a valid integer' input=None
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+      ! int_type (2,) 'Input should be a valid integer' input='y'
+      ! int_type (3,) 'Input should be a valid integer' input=None
+  json '{}' -> ! tuple_type () 'Input should be a valid array' input={}
+  json '"abc"' -> ! tuple_type () 'Input should be a valid array' input='abc'
+  json '1' -> ! tuple_type () 'Input should be a valid array' input=1
+  json 'null' -> ! tuple_type () 'Input should be a valid array' input=None
+  json '[1' -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 2' ctx={'error': 'EOF while parsing a list at line 1 column 2'}
+  json '[1,]' -> ! json_invalid () 'Invalid JSON: trailing comma at line 1 column 4' ctx={'error': 'trailing comma at line 1 column 4'}
+  json '[[1]]' -> ! int_type (0,) 'Input should be a valid integer' input=[1]
+  json '{"0": 1}' -> ! tuple_type () 'Input should be a valid array' input={'0': 1}
+  str [] -> ! string_type () 'Input should be a valid string'
+  str ['1', 'x'] -> ! string_type () 'Input should be a valid string'
+  str '1' -> ! tuple_type () 'Input should be a valid array'
+  str '[1]' -> ! tuple_type () 'Input should be a valid array'
+  str {} -> ! tuple_type () 'Input should be a valid array'
+
+== tuple of anything
+  py [1, 'x'] -> (1, 'x')
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  py (1, 'x') -> (1, 'x')
+  py <generator> -> (1, '2')
+    strict -> ! tuple_type () 'Input should be a valid tuple'
+  json '[1, "x", null]' -> (1, 'x', None)
+  str 'x' -> ! tuple_type () 'Input should be a valid array'
+
+== tuple, lengths 1 to 2
+  py [] -> ! too_short () 'Tuple should have at least 1 item after validation, not 0' ctx={'field_type': 'Tuple', 'min_length': 1, 'actual_length': 0}
+  py [1] -> (1,)
+  py [1, 2, 3] -> ! too_long () 'Tuple should have at most 2 items after validation, not 3' ctx={'field_type': 'Tuple', 'max_length': 2, 'actual_length': 3}
+  py ['x', 'y', 'z'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! too_short () 'Tuple should have at least 1 item after validation, not 0' ctx={'field_type': 'Tuple', 'min_length': 1, 'actual_length': 0}
+  py <endless generator> -> ! too_long () 'Tuple should have at most 2 items after validation, not more' ctx={'field_type': 'Tuple', 'max_length': 2, 'actual_length': None}
+  py <generator> -> (1, 2)
+  json '[]' -> ! too_short () 'Tuple should have at least 1 item after validation, not 0' input=[] ctx={'field_type': 'Tuple', 'min_length': 1, 'actual_length': 0}
+  json '[1,2,3]' -> ! too_long () 'Tuple should have at most 2 items after validation, not 3' input=[1, 2, 3] ctx={'field_type': 'Tuple', 'max_length': 2, 'actual_length': 3}
+  json '["x","y","z"]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! too_short () 'Tuple should have at least 1 item after validation, not 0' input=['x', 'y', 'z'] ctx={'field_type': 'Tuple', 'min_length': 1, 'actual_length': 0}
+
+== tuple, length 2 to 2
+  py [1] -> ! too_short () 'Tuple should have at least 2 items after validation, not 1' ctx={'field_type': 'Tuple', 'min_length': 2, 'actual_length': 1}
+  py [1, 2] -> (1, 2)
+  py [1, 2, 3] -> ! too_long () 'Tuple should have at most 2 items after validation, not 3' ctx={'field_type': 'Tuple', 'max_length': 2, 'actual_length': 3}
+  py ['x'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! too_short () 'Tuple should have at least 2 items after validation, not 0' ctx={'field_type': 'Tuple', 'min_length': 2, 'actual_length': 0}
+
+== tuple of strict int in lax tuple
+  py (1, '2') -> ! int_type (1,) 'Input should be a valid integer' input='2'
+  py [1, True] -> ! int_type (1,) 'Input should be a valid integer' input=True
+  json '[1, "2"]' -> ! int_type (1,) 'Input should be a valid integer' input='2'
+
+== tuple, strict in the schema
+  py [1, '2'] -> ! tuple_type () 'Input should be a valid tuple'
+  py (1,) -> (1,)
+  py deque([1], None) -> ! tuple_type () 'Input should be a valid tuple'
+  py L[1] -> ! tuple_type () 'Input should be a valid tuple'
+  json '[1, "2"]' -> (1, 2)
+
+== tuple of tuple
+  py [[1], ['x', 2]] -> ! int_parsing (1, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py [[1], 2] -> ! tuple_type (1,) 'Input should be a valid tuple' input=2
+  json '[[1], ["x", 2], 3]' -> ! int_parsing (1, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! tuple_type (2,) 'Input should be a valid array' input=3
+
+== deque of int
+  py [] -> deque([], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py [1, '2', b'3'] -> deque([1, 2, 3], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py ['x', 1, 'y'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py (1, 2) -> deque([1, 2], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py T[1] -> deque([1], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py L[1] -> deque([1], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py set{1} -> deque([1], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py frozenset{2} -> deque([2], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py deque([1, 2], None) -> deque([1, 2], None)
+  py <range> -> deque([0, 1, 2], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <generator> -> deque([1, 2], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <Broken()> -> ! iteration_error (1,) 'Error iterating over object, error: RuntimeError: in the middle' ctx={'error': 'RuntimeError: in the middle'}
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <Iter()> -> deque([1, 2], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <Seq()> -> deque([5, 6], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <keys> -> deque([1, 3], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <values> -> deque([2, 4], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <items> -> ! int_type (0,) 'Input should be a valid integer' input=(1, 2)
+      ! int_type (1,) 'Input should be a valid integer' input=('3', 4)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py {1: 2, '3': 4} -> ! deque_type () 'Input should be a valid deque'
+  py 'abc' -> ! deque_type () 'Input should be a valid deque'
+  py b'abc' -> ! deque_type () 'Input should be a valid deque'
+  py bytearray(b'ab') -> ! deque_type () 'Input should be a valid deque'
+  py 1 -> ! deque_type () 'Input should be a valid deque'
+  py None -> ! deque_type () 'Input should be a valid deque'
+  py [[1]] -> ! int_type (0,) 'Input should be a valid integer' input=[1]
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <map> -> deque([1, 2], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  json '[]' -> deque([], None)
+  json '[1, "2", 3.0]' -> deque([1, 2, 3], None)
+    strict -> ! int_type (1,) 'Input should be a valid integer' input='2'
+      ! int_type (2,) 'Input should be a valid integer' input=3.0
+  json '["x", 1, "y", null]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_type (3,) 'Input should be a valid integer' input=None
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+      ! int_type (2,) 'Input should be a valid integer' input='y'
+      ! int_type (3,) 'Input should be a valid integer' input=None
+  json '{}' -> ! deque_type () 'Input should be a valid array' input={}
+  json '"abc"' -> ! deque_type () 'Input should be a valid array' input='abc'
+  json '1' -> ! deque_type () 'Input should be a valid array' input=1
+  json 'null' -> ! deque_type () 'Input should be a valid array' input=None
+  json '[1' -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 2' ctx={'error': 'EOF while parsing a list at line 1 column 2'}
+  json '[1,]' -> ! json_invalid () 'Invalid JSON: trailing comma at line 1 column 4' ctx={'error': 'trailing comma at line 1 column 4'}
+  json '[[1]]' -> ! int_type (0,) 'Input should be a valid integer' input=[1]
+  json '{"0": 1}' -> ! deque_type () 'Input should be a valid array' input={'0': 1}
+  str [] -> ! string_type () 'Input should be a valid string'
+  str ['1', 'x'] -> ! string_type () 'Input should be a valid string'
+  str '1' -> ! deque_type () 'Input should be a valid array'
+  str '[1]' -> ! deque_type () 'Input should be a valid array'
+  str {} -> ! deque_type () 'Input should be a valid array'
+
+== deque of anything
+  py [1, 'x'] -> deque([1, 'x'], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py (1, 'x') -> deque([1, 'x'], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  py <generator> -> deque([1, '2'], None)
+    strict -> ! deque_type () 'Input should be a valid deque'
+  json '[1, "x", null]' -> deque([1, 'x', None], None)
+  str 'x' -> ! deque_type () 'Input should be a valid array'
+
+== deque, lengths 1 to 2
+  py [] -> ! too_short () 'Deque should have at least 1 item after validation, not 0' ctx={'field_type': 'Deque', 'min_length': 1, 'actual_length': 0}
+  py [1] -> deque([1], None)
+  py [1, 2, 3] -> ! too_long () 'Deque should have at most 2 items after validation, not 3' ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 3}
+  py ['x', 'y', 'z'] -> ! too_long () 'Deque should have at most 2 items after validation, not 3' ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 3}
+  py <endless generator> -> ! too_long () 'Deque should have at most 2 items after validation, not more' ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': None}
+  py <generator> -> deque([1, 2], None)
+  json '[]' -> ! too_short () 'Deque should have at least 1 item after validation, not 0' input=[] ctx={'field_type': 'Deque', 'min_length': 1, 'actual_length': 0}
+  json '[1,2,3]' -> ! too_long () 'Deque should have at most 2 items after validation, not 3' input=[1, 2, 3] ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 3}
+  json '["x","y","z"]' -> ! too_long () 'Deque should have at most 2 items after validation, not 3' input=['x', 'y', 'z'] ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 3}
+
+== deque, length 2 to 2
+  py [1] -> ! too_short () 'Deque should have at least 2 items after validation, not 1' ctx={'field_type': 'Deque', 'min_length': 2, 'actual_length': 1}
+  py [1, 2] -> deque([1, 2], None)
+  py [1, 2, 3] -> ! too_long () 'Deque should have at most 2 items after validation, not 3' ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 3}
+  py ['x'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== deque of strict int in lax deque
+  py (1, '2') -> ! int_type (1,) 'Input should be a valid integer' input='2'
+  py [1, True] -> ! int_type (1,) 'Input should be a valid integer' input=True
+  json '[1, "2"]' -> ! int_type (1,) 'Input should be a valid integer' input='2'
+
+== deque, strict in the schema
+  py [1, '2'] -> ! deque_type () 'Input should be a valid deque'
+  py (1,) -> ! deque_type () 'Input should be a valid deque'
+  py deque([1], None) -> deque([1], None)
+  py L[1] -> ! deque_type () 'Input should be a valid deque'
+  json '[1, "2"]' -> deque([1, 2], None)
+
+== deque of deque
+  py [[1], ['x', 2]] -> ! int_parsing (1, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py [[1], 2] -> ! deque_type (1,) 'Input should be a valid deque' input=2
+  json '[[1], ["x", 2], 3]' -> ! int_parsing (1, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! deque_type (2,) 'Input should be a valid array' input=3
+
+== deque with maxlen
+  py deque([1, 2], 2) -> deque([1, 2], 2)
+  py deque([1, 'x'], 5) -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== deque with maxlen, max_length
+  py deque([1, 2], 2) -> deque([1, 2], 2)
+  py [1] -> deque([1], None)
+
+== fail_fast
+  py ['x', 'y', 'z'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py [1] -> [1]
+  json '[1, "x", "y"]' -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== fail_fast, nested
+  py [['x', 'y'], ['z']] -> ! int_parsing (0, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (0, 1) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== no fail_fast, nested fail_fast
+  py [['x', 'y'], ['z']] -> ! int_parsing (0, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1, 0) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+
+== the input is copied
+  [1, 2] False
+  [1, 2] False
+  [1, 2] False
+
+== the list changes while it is read
+  grows -> [1, 2, 3]
+  shrinks -> [1, 2, 3]
+
+== a list that contains itself
+  {'type': 'int_type', 'loc': (1, 'int'), 'msg': 'Input should be a valid integer'}
+  {'type': 'recursion_loop', 'loc': (1, 'list[union[int,...]]'), 'msg': 'Recursion error - cyclic reference detected'}
+
+== wrong schemas
+  {'type': 'list', 'items_schema': 1}
+    SchemaValidator -> SchemaError Error building "list" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `list` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'list', 'items_schema': {'type': 'x'}}
+    SchemaValidator -> SchemaError Error building "list" validator:
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `list` serializer:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'list', 'items_schema': {'type': 'list', 'items_schema': {'type': 'int', 'gt': 'x'}}}
+    SchemaValidator -> SchemaError Error building "list" validator:
+        SchemaError: Error building "list" validator:
+        SchemaError: Error building "int" validator:
+        ValueError: 'gt' must be coercible to an integer
+    SchemaSerializer -> 'built'
+  {'type': 'list', 'min_length': -1}
+    SchemaValidator -> SchemaError Error building "list" validator:
+        OverflowError: can't convert negative int to unsigned
+    SchemaSerializer -> 'built'
+  {'type': 'list', 'max_length': 'x'}
+    SchemaValidator -> SchemaError Error building "list" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'list', 'fail_fast': 'x'}
+    SchemaValidator -> SchemaError Error building "list" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'deque', 'items_schema': 1}
+    SchemaValidator -> SchemaError Error building "deque" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `deque` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'tuple'}
+    SchemaValidator -> SchemaError Error building "tuple" validator:
+        KeyError: 'items_schema'
+    SchemaSerializer -> SchemaError Error building `tuple` serializer:
+        KeyError: 'items_schema'
+  {'type': 'tuple', 'items_schema': 1}
+    SchemaValidator -> SchemaError Error building "tuple" validator:
+        TypeError: 'int' object is not an instance of 'list'
+    SchemaSerializer -> SchemaError Error building `tuple` serializer:
+        TypeError: 'int' object is not an instance of 'list'
+  {'type': 'tuple', 'items_schema': [1]}
+    SchemaValidator -> SchemaError Error building "tuple" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `tuple` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'tuple', 'items_schema': [{'type': 'int'}], 'variadic_item_index': -1}
+    SchemaValidator -> SchemaError Error building "tuple" validator:
+        OverflowError: can't convert negative int to unsigned
+    SchemaSerializer -> SchemaError Error building `tuple` serializer:
+        OverflowError: can't convert negative int to unsigned

@@ -1,0 +1,185 @@
+
+== three modes
+  py {'a': 1, 'b': 'x', 'c': 3} -> ((1, 'x'), {'c': 3})
+  py {'a': '1', 'b': 5, 'c': 'z'} -> ! string_type ('b',) 'Input should be a valid string' input=5
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+      ! string_type ('b',) 'Input should be a valid string' input=5
+      ! int_type ('c',) 'Input should be a valid integer' input='z'
+  py {} -> ! missing_positional_only_argument ('a',) 'Missing required positional only argument'
+      ! missing_argument ('b',) 'Missing required argument'
+      ! missing_keyword_only_argument ('c',) 'Missing required keyword only argument'
+  py {'a': 1, 'b': 'x', 'c': 3, 'd': 4} -> ! extra_forbidden ('d',) 'Extra inputs are not permitted' input=4
+  py ArgsKwargs((1, 'x'), {'c': 3}) -> ((1, 'x'), {'c': 3})
+  py ArgsKwargs((1,), {'b': 'x', 'c': '3'}) -> ((1,), {'b': 'x', 'c': 3})
+    strict -> ! int_type ('c',) 'Input should be a valid integer' input='3'
+  py ArgsKwargs((1, 'x', 3), None) -> ! missing_keyword_only_argument ('c',) 'Missing required keyword only argument'
+      ! unexpected_positional_argument (2,) 'Unexpected positional argument' input=3
+  py ArgsKwargs((1, 'x'), {'b': 'y', 'c': 3}) -> ! multiple_argument_values ('b',) 'Got multiple values for argument' input='y'
+  py ArgsKwargs((), None) -> ! missing_positional_only_argument (0,) 'Missing required positional only argument'
+      ! missing_argument ('b',) 'Missing required argument'
+      ! missing_keyword_only_argument ('c',) 'Missing required keyword only argument'
+  py ArgsKwargs((), {'a': 1, 'b': 'x', 'c': 3}) -> ! missing_positional_only_argument (0,) 'Missing required positional only argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+  py ArgsKwargs((1, 'x', 2), {'c': 1, 'z': 5}) -> ! unexpected_positional_argument (2,) 'Unexpected positional argument' input=2
+      ! unexpected_keyword_argument ('z',) 'Unexpected keyword argument' input=5
+  py (1, 'x') -> ! arguments_type () 'Arguments must be a tuple, list or a dictionary'
+  py [1] -> ! arguments_type () 'Arguments must be a tuple, list or a dictionary'
+  py 1 -> ! arguments_type () 'Arguments must be a tuple, list or a dictionary'
+  py None -> ! arguments_type () 'Arguments must be a tuple, list or a dictionary'
+  py {1: 2} -> ! missing_positional_only_argument ('a',) 'Missing required positional only argument'
+      ! missing_argument ('b',) 'Missing required argument'
+      ! missing_keyword_only_argument ('c',) 'Missing required keyword only argument'
+      ! invalid_key (1,) 'Keys should be strings' input=1
+  json '{"a": 1, "b": "x", "c": 3}' -> ((1, 'x'), {'c': 3})
+  json '{"a": "u"}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! missing_argument ('b',) 'Missing required argument' input={'a': 'u'}
+      ! missing_keyword_only_argument ('c',) 'Missing required keyword only argument' input={'a': 'u'}
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='u'
+      ! missing_argument ('b',) 'Missing required argument' input={'a': 'u'}
+      ! missing_keyword_only_argument ('c',) 'Missing required keyword only argument' input={'a': 'u'}
+  json '[1, "x"]' -> ! arguments_type () 'Arguments must be an array or an object' input=[1, 'x']
+  json '1' -> ! arguments_type () 'Arguments must be an array or an object' input=1
+  str {'a': '1', 'b': 'x', 'c': '3'} -> ((1, 'x'), {'c': 3})
+  str 'x' -> ! arguments_type () 'Arguments must be an array or an object'
+
+== var_args
+  py {'a': 1, 'args': ['x', 'y']} -> ((1, 'x', 'y'), {'k': 9})
+  py {'a': 1} -> ((1,), {'k': 9})
+  py {'a': 1, 'args': ('x', 2)} -> ! string_type ('args', 1) 'Input should be a valid string' input=2
+  py {'a': 1, 'args': 'x'} -> ! tuple_type ('args',) 'Input should be a valid tuple' input='x'
+  py ArgsKwargs((1, 'x', 'y'), None) -> ((1, 'x', 'y'), {'k': 9})
+  py ArgsKwargs((1, 2, 'y'), {'k': 'z'}) -> ! int_parsing ('k',) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! string_type (1,) 'Input should be a valid string' input=2
+  py ArgsKwargs((1,), {'args': ['x']}) -> ! unexpected_keyword_argument ('args',) 'Unexpected keyword argument' input=['x']
+  json '{"a": 1, "args": ["x", 2]}' -> ! string_type ('args', 1) 'Input should be a valid string' input=2
+
+== var_kwargs_uniform
+  py {'a': 1, 'kw': {'x': 'y'}} -> ((1,), {'x': 'y'})
+  py {'a': 1} -> ((1,), {})
+  py {'a': 1, 'kw': {'x': 2, 'z': 3}} -> ! string_type ('kw', 'x') 'Input should be a valid string' input=2
+      ! string_type ('kw', 'z') 'Input should be a valid string' input=3
+  py {'a': 1, 'kw': 1} -> ! dict_type ('kw',) 'Input should be a valid dictionary' input=1
+  py {'a': 1, 'kw': {1: 'x'}} -> ! invalid_key ('kw', 1) 'Keys should be strings' input=1
+  py ArgsKwargs((1,), {'x': 'y'}) -> ((1,), {'x': 'y'})
+  py ArgsKwargs((1,), {'x': 2}) -> ! string_type ('x',) 'Input should be a valid string' input=2
+  py ArgsKwargs((1,), {'a': 1}) -> ! multiple_argument_values ('a',) 'Got multiple values for argument' input=1
+  json '{"a": 1, "kw": {"x": "y"}}' -> ((1,), {'x': 'y'})
+
+== var_kwargs_unpacked_typed_dict
+  py {'a': 1, 'kw': {'x': '1', 'y': 'z'}} -> ((1,), {'x': 1, 'y': 'z'})
+  py {'a': 1} -> ! missing ('kw', 'x') 'Field required' input={}
+      ! missing ('kw', 'y') 'Field required' input={}
+  py {'a': 1, 'kw': {'x': 'q'}} -> ! int_parsing ('kw', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='q'
+      ! missing ('kw', 'y') 'Field required' input={'x': 'q'}
+  py ArgsKwargs((1,), {'x': 1, 'y': 'z'}) -> ((1,), {'x': 1, 'y': 'z'})
+  py ArgsKwargs((1,), {'x': 'q'}) -> ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='q'
+      ! missing ('y',) 'Field required' input={'x': 'q'}
+  py ArgsKwargs((1,), None) -> ! missing ('x',) 'Field required' input={}
+      ! missing ('y',) 'Field required' input={}
+  py ArgsKwargs((1,), {'x': 1, 'y': 'z', 'w': 0}) -> ((1,), {'x': 1, 'y': 'z'})
+  json '{"a": 1, "kw": {"x": 1, "y": "z"}}' -> ((1,), {'x': 1, 'y': 'z'})
+
+== defaults
+  py {} -> ((1, 2), {'c': 3})
+  py {'b': 5} -> ((1, 5), {'c': 3})
+  py {'a': 7, 'c': 8} -> ((7, 2), {'c': 8})
+  py ArgsKwargs((), None) -> ((1,), {'b': 2, 'c': 3})
+  py ArgsKwargs((5,), None) -> ((5,), {'b': 2, 'c': 3})
+  py ArgsKwargs((), {'b': 7}) -> ((1,), {'b': 7, 'c': 3})
+  py ArgsKwargs(('x',), {'c': 'y'}) -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  json '{}' -> ((1, 2), {'c': 3})
+
+== aliases
+  py {'A': 1, 'y': 2} -> ((1, 2), {})
+  py {'A': 1, 'x': [2]} -> ((1, 2), {})
+  py {'a': 1, 'b': 2} -> ! missing_argument ('A',) 'Missing required argument'
+      ! missing_argument ('x', 0) 'Missing required argument'
+      ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+  py ArgsKwargs((), {'A': 1, 'y': 2}) -> ((), {'a': 1, 'b': 2})
+  py ArgsKwargs((1,), {'x': [2]}) -> ((1,), {'b': 2})
+  py ArgsKwargs((), {'a': 1, 'b': 2}) -> ! missing_argument ('A',) 'Missing required argument'
+      ! missing_argument ('x', 0) 'Missing required argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=2
+  py ArgsKwargs((), {'A': 'u', 'y': 'v'}) -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('y',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+
+== aliases, by_name
+  py {'A': 1, 'y': 2} -> ((1, 2), {})
+  py {'A': 1, 'x': [2]} -> ((1, 2), {})
+  py {'a': 1, 'b': 2} -> ((1, 2), {})
+  py ArgsKwargs((), {'A': 1, 'y': 2}) -> ((), {'a': 1, 'b': 2})
+  py ArgsKwargs((1,), {'x': [2]}) -> ((1,), {'b': 2})
+  py ArgsKwargs((), {'a': 1, 'b': 2}) -> ((), {'a': 1, 'b': 2})
+  py ArgsKwargs((), {'A': 'u', 'y': 'v'}) -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('y',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+
+== aliases, by_name only
+  py {'A': 1, 'y': 2} -> ! missing_argument ('a',) 'Missing required argument'
+      ! missing_argument ('b',) 'Missing required argument'
+      ! extra_forbidden ('A',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('y',) 'Extra inputs are not permitted' input=2
+  py {'A': 1, 'x': [2]} -> ! missing_argument ('a',) 'Missing required argument'
+      ! missing_argument ('b',) 'Missing required argument'
+      ! extra_forbidden ('A',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('x',) 'Extra inputs are not permitted' input=[2]
+  py {'a': 1, 'b': 2} -> ((1, 2), {})
+
+== extra forbid
+  py {'a': 1, 'b': 2} -> ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+  py ArgsKwargs((1,), {'b': 2}) -> ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=2
+  py ArgsKwargs((1, 2), None) -> ! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2
+
+== extra ignore
+  py {'a': 1, 'b': 2} -> ((1,), {})
+  py ArgsKwargs((1,), {'b': 2}) -> ((1,), {})
+  py ArgsKwargs((1, 2), None) -> ! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2
+
+== omit
+  SchemaValidator -> SchemaError: Error building "arguments-v3" validator:
+      SchemaError: Parameter 'a': omit_on_error cannot be used with arguments
+arguments-v3
+
+== wrong schemas
+  {'type': 'arguments-v3'}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        KeyError: 'arguments_schema'
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [1]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a'}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'x'}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Invalid var_kwargs mode: `x`
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'default': 1}}, {'name': 'b', 'schema': {'type': 'int'}}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Required parameter 'b' follows parameter with default
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'keyword_only'}, {'name': 'b', 'schema': {'type': 'int'}, 'mode': 'positional_only'}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Positional only parameter 'b' cannot follow other parameter kinds
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'var_args'}, {'name': 'b', 'schema': {'type': 'int'}, 'mode': 'var_args'}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Duplicate variadic positional parameter 'b'
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'var_kwargs_uniform'}, {'name': 'b', 'schema': {'type': 'int'}, 'mode': 'var_kwargs_uniform'}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Duplicate variadic keyword parameter 'b'
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'var_kwargs_unpacked_typed_dict'}]}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}}, {'name': 'a', 'schema': {'type': 'int'}}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Duplicate parameter 'a'
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `arguments-v3`

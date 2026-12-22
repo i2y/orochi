@@ -1,0 +1,343 @@
+
+== every order of three
+int float str
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('int', 1)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('int', 1)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('int', 1)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  string ["('int', 1)", "('float', 1.5)", "('str', 'true')", "('str', 'x')"]
+int float bool
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('int', 1)", "('float', 1.5)", "('bool', True)", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('int', 1)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('int', 1)", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  string ["('int', 1)", "('float', 1.5)", "('bool', True)", "! int_parsing ('function-after[<lambda>(), int]',) 'Input sh"]
+int str float
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('int', 1)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('int', 1)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('int', 1)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  string ["('int', 1)", "('str', '1.5')", "('str', 'true')", "('str', 'x')"]
+int str bool
+  python ["('int', 1)", "('int', 1)", "! int_from_float ('function-after[<lambda>(), int]',) 'Input", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('int', 1)"]
+  strict ["('int', 1)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  json   ["('int', 1)", "('int', 1)", "! int_from_float ('function-after[<lambda>(), int]',) 'Input", "('str', '1')", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  string ["('int', 1)", "('str', '1.5')", "('str', 'true')", "('str', 'x')"]
+int bool float
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('int', 1)", "('float', 1.5)", "('bool', True)", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('int', 1)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('int', 1)", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  string ["('int', 1)", "('float', 1.5)", "('bool', True)", "! int_parsing ('function-after[<lambda>(), int]',) 'Input sh"]
+int bool str
+  python ["('int', 1)", "('int', 1)", "! int_from_float ('function-after[<lambda>(), int]',) 'Input", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('int', 1)"]
+  strict ["('int', 1)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  json   ["('int', 1)", "('int', 1)", "! int_from_float ('function-after[<lambda>(), int]',) 'Input", "('str', '1')", "('bool', True)", "! int_type ('function-after[<lambda>(), int]',) 'Input shoul"]
+  string ["('int', 1)", "('str', '1.5')", "('bool', True)", "('str', 'x')"]
+float int str
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('float', 1.0)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "('float', 1.0)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('float', 1.0)", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  string ["('float', 1.0)", "('float', 1.5)", "('str', 'true')", "('str', 'x')"]
+float int bool
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('float', 1.0)", "('float', 1.5)", "('bool', True)", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "('float', 1.0)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('float', 1.0)", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  string ["('float', 1.0)", "('float', 1.5)", "('bool', True)", "! float_parsing ('function-after[<lambda>(), float]',) 'Inpu"]
+float str int
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('float', 1.0)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "('float', 1.0)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('float', 1.0)", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  string ["('float', 1.0)", "('float', 1.5)", "('str', 'true')", "('str', 'x')"]
+float str bool
+  python ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "('float', 1.0)"]
+  strict ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  json   ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  string ["('float', 1.0)", "('float', 1.5)", "('str', 'true')", "('str', 'x')"]
+float bool int
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('float', 1.0)", "('float', 1.5)", "('bool', True)", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "('float', 1.0)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('float', 1.0)", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  string ["('float', 1.0)", "('float', 1.5)", "('bool', True)", "! float_parsing ('function-after[<lambda>(), float]',) 'Inpu"]
+float bool str
+  python ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "('float', 1.0)"]
+  strict ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  json   ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('bool', True)", "! float_type ('function-after[<lambda>(), float]',) 'Input s"]
+  string ["('float', 1.0)", "('float', 1.5)", "('bool', True)", "('str', 'x')"]
+str int float
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('int', 1)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('int', 1)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  string ["('str', '1')", "('str', '1.5')", "('str', 'true')", "('str', 'x')"]
+str int bool
+  python ["('int', 1)", "('int', 1)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')"]
+  strict ["('int', 1)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  json   ["('int', 1)", "('int', 1)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  string ["('str', '1')", "('str', '1.5')", "('str', 'true')", "('str', 'x')"]
+str float int
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('float', 1.0)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('float', 1.0)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  string ["('str', '1')", "('str', '1.5')", "('str', 'true')", "('str', 'x')"]
+str float bool
+  python ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')"]
+  strict ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  json   ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  string ["('str', '1')", "('str', '1.5')", "('str', 'true')", "('str', 'x')"]
+str bool int
+  python ["('int', 1)", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')"]
+  strict ["('int', 1)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  json   ["('int', 1)", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  string ["('str', '1')", "('str', '1.5')", "('str', 'true')", "('str', 'x')"]
+str bool float
+  python ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "('str', '1')"]
+  strict ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  json   ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('bool', True)", "! string_type ('function-after[<lambda>(), str]',) 'Input sh"]
+  string ["('str', '1')", "('str', '1.5')", "('str', 'true')", "('str', 'x')"]
+bool int float
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('bool', True)", "('float', 1.5)", "('bool', True)", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('bool', True)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('bool', True)", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  string ["('bool', True)", "('float', 1.5)", "('bool', True)", "! bool_parsing ('function-after[<lambda>(), bool]',) 'Input "]
+bool int str
+  python ["('int', 1)", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('bool', True)"]
+  strict ["('int', 1)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  json   ["('int', 1)", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('str', '1')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  string ["('bool', True)", "('str', '1.5')", "('bool', True)", "('str', 'x')"]
+bool float int
+  python ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('bool', True)", "('float', 1.5)", "('bool', True)", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('bool', True)"]
+  strict ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  json   ["('int', 1)", "('float', 1.0)", "('float', 1.5)", "('bool', True)", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  string ["('bool', True)", "('float', 1.5)", "('bool', True)", "! bool_parsing ('function-after[<lambda>(), bool]',) 'Input "]
+bool float str
+  python ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('bool', True)"]
+  strict ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  json   ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  string ["('bool', True)", "('float', 1.5)", "('bool', True)", "('str', 'x')"]
+bool str int
+  python ["('int', 1)", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('bool', True)"]
+  strict ["('int', 1)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  json   ["('int', 1)", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('str', '1')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  string ["('bool', True)", "('str', '1.5')", "('bool', True)", "('str', 'x')"]
+bool str float
+  python ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "('bool', True)"]
+  strict ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('str', '1.5')", "('str', 'true')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  json   ["('float', 1.0)", "('float', 1.0)", "('float', 1.5)", "('str', '1')", "('bool', True)", "! bool_type ('function-after[<lambda>(), bool]',) 'Input sho"]
+  string ["('bool', True)", "('str', '1.5')", "('bool', True)", "('str', 'x')"]
+
+== unions in unions
+
+== the exactness of the inner one counts
+  py 1 -> ('B', 1)
+  py 1.0 -> ('A', 1.0)
+  py '1' -> ('B', '1')
+  py 'true' -> ('B', 'true')
+  py True -> ('A', True)
+
+== lists of unions
+  py [1] -> ('B', [1])
+  py [1.0] -> ('A', [1.0])
+  py [1, 'x'] -> ('B', [1, 'x'])
+  py [1.5, 1] -> ('A', [1.5, 1.0])
+  py [] -> ('A', [])
+
+== dicts
+  py {'1': 1} -> ('A', {'1': 1})
+  py {'1': 1.5} -> ('B', {'1': 1.5})
+  py {1: 1} -> ('C', {1: 1})
+  py {} -> ('A', {})
+  py {'x': 'y'} -> ! int_parsing ('function-after[<lambda>(), dict[str,int]]', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! float_parsing ('function-after[<lambda>(), dict[str,float]]', 'x') 'Input should be a valid number, unable to parse string as a number' input='y'
+      ! int_parsing ('function-after[<lambda>(), dict[int,int]]', 'x', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('function-after[<lambda>(), dict[int,int]]', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== nullable
+  py None -> ('A', None)
+  py 1 -> ('B', 1)
+  py '1' -> ('A', '1')
+
+== any is the last resort
+  py 1 -> ('int', 1)
+  py '1' -> ('any', '1')
+  py 'x' -> ('any', 'x')
+  py None -> ('any', None)
+  py 1.0 -> ('any', 1.0)
+
+== custom errors inside
+  py 'x' -> ! e ('custom-error[int]',) 'm'
+      ! missing ('union[bool,none]',) 'Field required'
+
+== fields set
+
+== models in fields
+  py {} -> ('A', ({'x': None}, None, set{}))
+  py {'x': {}} -> ('A', ({'x': ({'a': None}, None, set{})}, None, set{'x'}))
+  py {'x': {'a': 1}} -> ('A', ({'x': ({'a': 1}, None, set{'a'})}, None, set{'x'}))
+  py {'x': {'a': 1, 'b': 2}} -> ('B', ({'x': ({'a': 1, 'b': 2}, None, set{'a', 'b'})}, None, set{'x'}))
+  py {'x': {'a': 1}, 'y': 1} -> ('C', ({'x': ({'a': 1}, None, set{'a'}), 'y': 1}, None, set{'x', 'y'}))
+  py {'x': {'a': '1', 'b': '2'}, 'y': 1} -> ('B', ({'x': ({'a': 1, 'b': 2}, None, set{'a', 'b'})}, None, set{'x'}))
+
+== a union in a field
+  py {'x': {'a': 1}} -> ('A', ({'x': ({'a': 1}, None, set{'a'})}, None, set{'x'}))
+  py {'x': {'b': 1, 'c': 2}} -> ('A', ({'x': ({'b': 1, 'c': 2}, None, set{'b', 'c'})}, None, set{'x'}))
+  py {'x': {'a': 1, 'b': 1, 'c': 2}} -> ('A', ({'x': ({'b': 1, 'c': 2}, None, set{'b', 'c'})}, None, set{'x'}))
+
+== fields against none
+  py {'a': 1} -> ('model', ({'a': 1}, None, set{'a'}))
+  py {'a': '1'} -> ('dict', {'a': '1'})
+  py {} -> ('dict', {})
+
+== more fields but less exact
+  py {'a': 1, 'b': '2'} -> ('B', ({'a': 1, 'b': 2}, None, set{'a', 'b'}))
+  py {'a': '1'} -> ('A', ({'a': 1}, None, set{'a'}))
+
+== the outer count
+  py ({'a': 1}, {'a': 1}) -> ('A', (({'a': 1}, None, set{'a'}), ({'a': 1, 'b': None}, None, set{'a'})))
+  py ({'a': 1, 'b': 2}, {'b': 2}) -> ('B', (({'a': 1, 'b': 2}, None, set{'a', 'b'}), ({'a': None, 'b': 2}, None, set{'b'})))
+
+== what stays in the state
+
+== a default after a union, then lax-or-strict
+  py ('leave', '1') -> (0, ('lax', 1))
+  py (5, '1') -> (5, ('lax', 1))
+  py ('leave', 1) -> (0, ('strict', 1))
+  py (5, 1) -> (5, ('lax', 1))
+
+== the same with validate_default
+  py (5, '1') -> (5, ('lax', 1))
+
+== omit, then lax-or-strict
+  py ['x', '1', 1, 'y'] -> [1, 1]
+
+== a function that calls the union again
+  py '1' -> '1'
+  py 1 -> 1
+  py 1.0 -> 1.0
+  py 'x' -> 'x'
+
+== locations
+
+== labels that are not str
+  py [1, 'x'] -> ! int_type ('a.b',) 'Input should be a valid integer'
+      ! string_type ('5',) 'Input should be a valid string'
+      ! int_parsing ('', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! bool_parsing ('None', 1) 'Input should be a valid boolean, unable to interpret input' input='x'
+  py {} -> ! int_type ('a.b',) 'Input should be a valid integer'
+      ! string_type ('5',) 'Input should be a valid string'
+      ! list_type ('',) 'Input should be a valid list'
+      ! list_type ('None',) 'Input should be a valid list'
+  py 1.5 -> ! int_from_float ('a.b',) 'Input should be a valid integer, got a number with a fractional part'
+      ! string_type ('5',) 'Input should be a valid string'
+      ! list_type ('',) 'Input should be a valid list'
+      ! list_type ('None',) 'Input should be a valid list'
+union[a.b,5,,None]
+
+== the same name twice
+  py 4 -> ! greater_than ('constrained-int',) 'Input should be greater than 5' ctx={'gt': 5}
+      ! less_than ('constrained-int',) 'Input should be less than 3' ctx={'lt': 3}
+  py 'x' -> ! int_parsing ('constrained-int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! int_parsing ('constrained-int',) 'Input should be a valid integer, unable to parse string as an integer'
+  py 1 -> 1
+
+== deep
+  py {'k': [[1, 'x'], {'y': 5}, 3]} -> ! int_parsing ('k', 0, 'list[int]', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! dict_type ('k', 0, 'dict[int,bool]') 'Input should be a valid dictionary' input=[1, 'x']
+      ! list_type ('k', 1, 'list[int]') 'Input should be a valid list' input={'y': 5}
+      ! int_parsing ('k', 1, 'dict[int,bool]', 'y', '[key]') 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! bool_parsing ('k', 1, 'dict[int,bool]', 'y') 'Input should be a valid boolean, unable to interpret input' input=5
+      ! list_type ('k', 2, 'list[int]') 'Input should be a valid list' input=3
+      ! dict_type ('k', 2, 'dict[int,bool]') 'Input should be a valid dictionary' input=3
+
+== more than four choices
+  py {} -> ! int_type ('int',) 'Input should be a valid integer'
+      ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! none_required ('none',) 'Input should be None'
+      ! date_type ('date',) 'Input should be a valid date'
+      ! list_type ('list[int]',) 'Input should be a valid list'
+  py [1, 'x'] -> ! int_type ('int',) 'Input should be a valid integer'
+      ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! none_required ('none',) 'Input should be None'
+      ! date_type ('date',) 'Input should be a valid date'
+      ! int_parsing ('list[int]', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== left_to_right with more than four
+  py {} -> ! int_type ('int',) 'Input should be a valid integer'
+      ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! none_required ('none',) 'Input should be None'
+      ! date_type ('date',) 'Input should be a valid date'
+      ! list_type ('list[int]',) 'Input should be a valid list'
+  py [1, 'x'] -> ! int_type ('int',) 'Input should be a valid integer'
+      ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! none_required ('none',) 'Input should be None'
+      ! date_type ('date',) 'Input should be a valid date'
+      ! int_parsing ('list[int]', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py None -> None
+
+== a recursive union
+  py 1 -> 1
+  py [1, [2, ['3']]] -> [1, [2, [3]]]
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! int_type ('list[union[int,list[...]]]', 1, 'int') 'Input should be a valid integer' input=[2, ['3']]
+      ! int_type ('list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]', 1, 'int') 'Input should be a valid integer' input=['3']
+      ! int_type ('list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]', 0, 'int') 'Input should be a valid integer' input='3'
+      ! list_type ('list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]') 'Input should be a valid list' input='3'
+  py ['x'] -> ! int_type ('int',) 'Input should be a valid integer'
+      ! int_parsing ('list[union[int,list[...]]]', 0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! list_type ('list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]') 'Input should be a valid list' input='x'
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! int_type ('list[union[int,list[...]]]', 0, 'int') 'Input should be a valid integer' input='x'
+      ! list_type ('list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]') 'Input should be a valid list' input='x'
+  py [[1, 'x'], 'y'] -> ! int_type ('int',) 'Input should be a valid integer'
+      ! int_type ('list[union[int,list[...]]]', 0, 'int') 'Input should be a valid integer' input=[1, 'x']
+      ! int_parsing ('list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]', 1, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! list_type ('list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]') 'Input should be a valid list' input='x'
+      ! int_parsing ('list[union[int,list[...]]]', 1, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! list_type ('list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]') 'Input should be a valid list' input='y'
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! int_type ('list[union[int,list[...]]]', 0, 'int') 'Input should be a valid integer' input=[1, 'x']
+      ! int_type ('list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]', 1, 'int') 'Input should be a valid integer' input='x'
+      ! list_type ('list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]') 'Input should be a valid list' input='x'
+      ! int_type ('list[union[int,list[...]]]', 1, 'int') 'Input should be a valid integer' input='y'
+      ! list_type ('list[union[int,list[...]]]', 1, 'list[union[int,list[...]]]') 'Input should be a valid list' input='y'
+  json '[1, [2]]' -> [1, [2]]
+  json '["x"]' -> ! int_type ('int',) 'Input should be a valid integer' input=['x']
+      ! int_parsing ('list[union[int,list[...]]]', 0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! list_type ('list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]') 'Input should be a valid array' input='x'
+    strict -> ! int_type ('int',) 'Input should be a valid integer' input=['x']
+      ! int_type ('list[union[int,list[...]]]', 0, 'int') 'Input should be a valid integer' input='x'
+      ! list_type ('list[union[int,list[...]]]', 0, 'list[union[int,list[...]]]') 'Input should be a valid array' input='x'
+  str '1' -> 1
+union[int,list[...]]
+[{'type': 'int_type', 'loc': ('int',), 'msg': 'Input should be a valid integer'}, {'type': 'recursion_loop', 'loc': ('list[union[int,list[...]]]', 1), 'msg': 'Recursion error - cyclic reference detected'}]
+
+== one choice
+  True int ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  False union[int] ! e () 'm'
+  1 int ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  None int ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  x int ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  int ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+
+== wrong schemas
+  {'type': 'union', 'choices': ({'type': 'int'}, {'type': 'str'})}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        TypeError: 'tuple' object is not an instance of 'list'
+  {'type': 'union', 'choices': [({'type': 'int'},), {'type': 'str'}]}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        IndexError: tuple index out of range
+  {'type': 'union', 'choices': [(), {'type': 'str'}]}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        IndexError: tuple index out of range
+  {'type': 'union', 'choices': [T[{'type': 'int'}, 'x'], {'type': 'str'}]}
+    SchemaValidator -> 'built'
+  {'type': 'union', 'choices': [({'type': 'int'}, 'x', 'more'), {'type': 'str'}]}
+    SchemaValidator -> 'built'
+  {'type': 'union', 'choices': [{'type': 'int'}, {'type': 'str'}], 'mode': 1}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'union', 'choices': [], 'mode': 'x'}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        SchemaError: Invalid union mode: `x`, expected `smart` or `left_to_right`
+  {'type': 'union', 'choices': [{'type': 'int'}, {'type': 'str'}], 'custom_error_type': 1}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        TypeError: 'int' object is not an instance of 'str'

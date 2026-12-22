@@ -215,6 +215,87 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 	return true
 }
 
+// dictFromPairs is _PyDict_FromItems for the pairs of a dict display, which
+// follow each other in items. Exact str keys, of a dict without a table yet,
+// need no more than the probe of dictSetIndices.
+func dictFromPairs(ts *ThreadState, items []Value) Value {
+	n := len(items) / 2
+	if n == 0 {
+		return PyDict_New()
+	}
+	for i := 0; i < len(items); i += 2 {
+		if items[i].O.ObType != &PyUnicode_Type {
+			return _PyDict_FromItems(ts, items, 2, items[1:], 2, n)
+		}
+	}
+	log2 := estimate_log2_keysize(n)
+	if log2 >= 8 {
+		return _PyDict_FromItems(ts, items, 2, items[1:], 2, n)
+	}
+	dk := new_keys_object(log2, true)
+	indices, ents := dk.dkIndices8, dk.dkEntries
+	mask := uint(len(indices) - 1)
+	used := 0
+next:
+	for len(items) >= 2 {
+		key, value := items[0], items[1]
+		items = items[2:]
+		ks := asStr(key)
+		hash := unicodeHash(ks)
+		perturb := uint(hash)
+		i := uint(hash) & mask
+		for indices[i] >= 0 {
+			ep := &ents[indices[i]]
+			if es := asStr(ep.meKey); es == ks || es.hash == hash && unicode_eq(es, ks) {
+				ep.meValue = value
+				continue next
+			}
+			perturb >>= PERTURB_SHIFT
+			i = mask & (i*5 + perturb + 1)
+		}
+		indices[i] = int8(used)
+		ep := &ents[used]
+		ep.meKey, ep.meValue = key, value
+		used++
+	}
+	dk.dkUsable -= used
+	dk.dkNentries = used
+	mp := &DictObject{Object: Object{ObType: &PyDict_Type}, maKeys: dk, maUsed: used}
+	return mp.value()
+}
+
+// dictFromAttributes returns a new dict of the attributes keys, which are all
+// different, with their values. It returns nil for no attributes, or when a key
+// is no exact str or has no value.
+func dictFromAttributes(keys []*StrObject, values []Value) *DictObject {
+	if len(keys) == 0 || len(keys) > SHARED_KEYS_MAX_SIZE {
+		return nil
+	}
+	values = values[:len(keys)]
+	for i, key := range keys {
+		if key.ObType != &PyUnicode_Type || values[i].IsNULL() {
+			return nil
+		}
+	}
+	dk := new_keys_object(estimate_log2_keysize(len(keys)), true)
+	indices, ents := dk.dkIndices8, dk.dkEntries[:len(keys)]
+	mask := uint(len(indices) - 1)
+	for n, key := range keys {
+		hash := unicodeHash(key)
+		perturb := uint(hash)
+		i := uint(hash) & mask
+		for indices[i] >= 0 {
+			perturb >>= PERTURB_SHIFT
+			i = mask & (i*5 + perturb + 1)
+		}
+		indices[i] = int8(n)
+		ents[n].meKey, ents[n].meValue = key.value(), values[n]
+	}
+	dk.dkUsable -= len(keys)
+	dk.dkNentries = len(keys)
+	return &DictObject{Object: Object{ObType: &PyDict_Type}, maKeys: dk, maUsed: len(keys)}
+}
+
 // setAddFast adds key to so, as set_add_entry_takeref does, for an int held
 // in a value or an exact str, when the table needs no resize and no key needs
 // a rich comparison. It reports whether it did. orochi: set_add_entry_takeref

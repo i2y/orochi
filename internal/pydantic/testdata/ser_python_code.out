@@ -1,0 +1,253 @@
+== a list that changes
+append python -> [0, 1, 2, 3]
+append json -> b'[0,1,2,3]'
+clear python -> [0, 1]
+clear json -> b'[0,1]'
+pop python -> [0, 1, 2]
+pop json -> b'[0,1,2]'
+== the dict of a model that changes
+model python -> {'a': 'a', 'b': 2}
+model json -> b'{"a":"a","b":2}'
+model grows python -> {'a': 1, 'b': 2}
+model grows json -> b'{"a":1,"b":2}'
+== a handler used again
+twice python -> [1, 1]
+twice json -> b'[1,1]'
+kept -> [1, 'x']
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+after -> [1, 'x']
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+after repr -> 'SerializationCallable(serializer=list[int])'
+after index -> [1]
+index in include -> [1]
+key in include -> [1, 2]
+index not in include -> PydanticOmit: PydanticOmit() cause=None context=None
+key not in include -> PydanticOmit: PydanticOmit() cause=None context=None
+bad key -> TypeError: 'index_key' is expected to be an integer or a string, got '1.5' cause=None context=None
+negative index -> PydanticOmit: PydanticOmit() cause=None context=None
+no value -> TypeError: SerializationCallable.__call__() missing 1 required positional argument: 'value' cause=None context=None
+unknown argument -> TypeError: SerializationCallable.__call__() got an unexpected keyword argument 'x' cause=None context=None
+nested python -> [1, [2]]
+nested json -> b'[1,[2]]'
+== what functions raise
+'ValueError' python -> PydanticSerializationError: Error calling function `raises`: ValueError: x cause=ValueError('x') context=None
+'ValueError' json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: ValueError: x cause=None context=None
+'ValueError' key python -> PydanticSerializationError: Error calling function `raises`: ValueError: x cause=ValueError('x') context=None
+'ValueError' key json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: ValueError: x cause=None context=None
+'ValueError' in a union python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: ValueError: x)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'ValueError' in a union json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: ValueError: x)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'KeyError' python -> PydanticSerializationError: Error calling function `raises`: KeyError: 'x' cause=KeyError('x') context=None
+'KeyError' json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: KeyError: 'x' cause=None context=None
+'KeyError' key python -> PydanticSerializationError: Error calling function `raises`: KeyError: 'x' cause=KeyError('x') context=None
+'KeyError' key json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: KeyError: 'x' cause=None context=None
+'KeyError' in a union python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: KeyError: 'x')
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'KeyError' in a union json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: KeyError: 'x')
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'Weird' python -> PydanticSerializationError: Error calling function `raises`: Weird: <exception str() failed> cause=Weird() context=None
+'Weird' json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: Weird: <exception str() failed> cause=None context=None
+'Weird' key python -> PydanticSerializationError: Error calling function `raises`: Weird: <exception str() failed> cause=Weird() context=None
+'Weird' key json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: Weird: <exception str() failed> cause=None context=None
+'Weird' in a union python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: Weird: <exception str() failed>)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'Weird' in a union json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: Weird: <exception str() failed>)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'RecursionError' python -> PydanticSerializationError: Error calling function `raises`: RecursionError cause=None context=None
+'RecursionError' json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: RecursionError cause=None context=None
+'RecursionError' key python -> PydanticSerializationError: Error calling function `raises`: RecursionError cause=None context=None
+'RecursionError' key json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: RecursionError cause=None context=None
+'RecursionError' in a union python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: RecursionError)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'RecursionError' in a union json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: RecursionError)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'PydanticOmit' python -> PydanticSerializationError: Error calling function `raises`: PydanticOmit: PydanticOmit() cause=PydanticOmit() context=None
+'PydanticOmit' json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: PydanticOmit: PydanticOmit() cause=None context=None
+'PydanticOmit' key python -> PydanticSerializationError: Error calling function `raises`: PydanticOmit: PydanticOmit() cause=PydanticOmit() context=None
+'PydanticOmit' key json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `raises`: PydanticOmit: PydanticOmit() cause=None context=None
+'PydanticOmit' in a union python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: PydanticOmit: PydanticOmit())
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'PydanticOmit' in a union json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: Error calling function `raises`: PydanticOmit: PydanticOmit())
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'PydanticSerializationError' python -> PydanticSerializationError: own cause=None context=None
+'PydanticSerializationError' json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: own cause=None context=None
+'PydanticSerializationError' key python -> PydanticSerializationError: own cause=None context=None
+'PydanticSerializationError' key json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: own cause=None context=None
+'PydanticSerializationError' in a union python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: own)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'PydanticSerializationError' in a union json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(PydanticSerializationError: own)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'PydanticSerializationUnexpectedValue' python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(unexpected)
+'PydanticSerializationUnexpectedValue' json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(unexpected)
+'PydanticSerializationUnexpectedValue' key python -> {1: 2}
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(unexpected)
+'PydanticSerializationUnexpectedValue' key json -> b'{"1":2}'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(unexpected)
+'PydanticSerializationUnexpectedValue' in a union python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(unexpected)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'PydanticSerializationUnexpectedValue' in a union json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(unexpected)
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'PydanticSerializationUnexpectedValue' python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(m: Expected `t` - serialized value may not be as expected [field_name='f', input_value=[1], input_type=list])
+'PydanticSerializationUnexpectedValue' json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(m: Expected `t` - serialized value may not be as expected [field_name='f', input_value=[1], input_type=list])
+'PydanticSerializationUnexpectedValue' key python -> {1: 2}
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(m: Expected `t` - serialized value may not be as expected [field_name='f', input_value=[1], input_type=list])
+'PydanticSerializationUnexpectedValue' key json -> b'{"1":2}'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(m: Expected `t` - serialized value may not be as expected [field_name='f', input_value=[1], input_type=list])
+'PydanticSerializationUnexpectedValue' in a union python -> 1
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(m: Expected `t` - serialized value may not be as expected [field_name='f', input_value=[1], input_type=list])
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+'PydanticSerializationUnexpectedValue' in a union json -> b'1'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(m: Expected `t` - serialized value may not be as expected [field_name='f', input_value=[1], input_type=list])
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+== functions of fields outside of a model
+plain python -> PydanticSerializationError: Error calling function `<lambda>`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found cause=RuntimeError('Function plain serializer expected to be run inside the context of a model field but no model was found') context=None
+plain json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `<lambda>`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found cause=None context=None
+wrap python -> PydanticSerializationError: Error calling function `<lambda>`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found cause=RuntimeError('Function wrap serializer expected to be run inside the context of a model field but no model was found') context=None
+wrap json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `<lambda>`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found cause=None context=None
+== info
+defaults -> ["SerializationInfo(include=None, exclude=None, context=None, mode='python', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", {'mode': 'python', 'by_alias': None, 'exclude_unset': False, 'exclude_defaults': False, 'exclude_none': False, 'exclude_computed_fields': False, 'round_trip': False, 'serialize_as_any': False}, 'python', False, None, True]
+json -> b'["SerializationInfo(include=None, exclude=None, context=None, mode=\'json\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)",{"mode":"json","by_alias":null,"exclude_unset":false,"exclude_defaults":false,"exclude_none":false,"exclude_computed_fields":false,"round_trip":false,"serialize_as_any":false},"json",true,null,true]'
+mode -> ['SerializationInfo(include=None, exclude=None, context=None, mode=\'a "mode"\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)', {'mode': 'a "mode"', 'by_alias': None, 'exclude_unset': False, 'exclude_defaults': False, 'exclude_none': False, 'exclude_computed_fields': False, 'round_trip': False, 'serialize_as_any': False}, 'a "mode"', False, None, True]
+everything -> ["SerializationInfo(include={1}, exclude={'a': {2}}, context={'c': 1}, mode='python', by_alias=True, exclude_unset=True, exclude_defaults=True, exclude_none=True, exclude_computed_fields=True, round_trip=True, serialize_as_any=False)", {'include': {1}, 'exclude': {'a': {2}}, 'context': {'c': 1}, 'mode': 'python', 'by_alias': True, 'exclude_unset': True, 'exclude_defaults': True, 'exclude_none': True, 'exclude_computed_fields': True, 'round_trip': True, 'serialize_as_any': False}, 'python', False, True, True]
+by_alias -> ["SerializationInfo(include=None, exclude=None, context=None, mode='python', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", {'mode': 'python', 'by_alias': False, 'exclude_unset': False, 'exclude_defaults': False, 'exclude_none': False, 'exclude_computed_fields': False, 'round_trip': False, 'serialize_as_any': False}, 'python', False, None, True]
+field_name -> PydanticSerializationError: Error calling function `<lambda>`: AttributeError: No attribute named 'field_name' cause=AttributeError("No attribute named 'field_name'") context=None
+== iterators
+json -> b'[1,2,3]'
+json fails -> PydanticSerializationError: Error serializing to JSON: ValueError: in the middle cause=None context=None
+python -> [1, 2, 3]
+repr -> 'SerializationIterator(index=0,'
+next -> 1
+next fails -> ValueError: in the middle cause=None context=None
+index -> 1
+jsonable -> [1, 2, 3]
+not an iterator python -> [1, 2]
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=[1, 2], input_type=list])
+not an iterator json -> b'[1,2]'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=[1, 2], input_type=list])
+items [(1, 2)] python -> OrderedDict({1: 2})
+items [(1, 2)] json -> b'{"1":2}'
+inferred items [(1, 2)] -> b'{"1":2}'
+items [(1, 2, 3 python -> ValueError: expected tuple of length 2, but got tuple of length 3 cause=None context=None
+items [(1, 2, 3 json -> PydanticSerializationError: Error serializing to JSON: ValueError: expected tuple of length 2, but got tuple of length 3 cause=None context=None
+inferred items [(1, 2, 3 -> PydanticSerializationError: Error serializing to JSON: ValueError: expected tuple of length 2, but got tuple of length 3 cause=None context=None
+items [1] python -> TypeError: 'int' object is not an instance of 'tuple' cause=None context=None
+items [1] json -> PydanticSerializationError: Error serializing to JSON: TypeError: 'int' object is not an instance of 'tuple' cause=None context=None
+inferred items [1] -> PydanticSerializationError: Error serializing to JSON: TypeError: 'int' object is not an instance of 'tuple' cause=None context=None
+items [()] python -> ValueError: expected tuple of length 2, but got tuple of length 0 cause=None context=None
+items [()] json -> PydanticSerializationError: Error serializing to JSON: ValueError: expected tuple of length 2, but got tuple of length 0 cause=None context=None
+inferred items [()] -> PydanticSerializationError: Error serializing to JSON: ValueError: expected tuple of length 2, but got tuple of length 0 cause=None context=None
+items <list_ite python -> OrderedDict({1: 2, 3: 4})
+items <list_ite json -> b'{}'
+inferred items <list_ite -> b'{}'
+== attributes that raise
+Bad -> KeyError: 'dict' cause=None context=None
+NoDict -> '<__main__.NoDict object'
+type -> TypeError: 'mappingproxy' object is not an instance of 'dict' cause=None context=None
+int -> '1'
+NoneType -> 'None'
+== exclude_if, exclude_defaults
+exclude_if True python -> {}
+exclude_if True json -> b'{}'
+exclude_if False python -> {'a': 1}
+exclude_if False json -> b'{"a":1}'
+exclude_if 1 python -> TypeError: 'int' object is not an instance of 'bool' cause=None context=None
+exclude_if 1 json -> PydanticSerializationError: Error serializing to JSON: TypeError: 'int' object is not an instance of 'bool' cause=None context=None
+exclude_if 'x' python -> TypeError: 'str' object is not an instance of 'bool' cause=None context=None
+exclude_if 'x' json -> PydanticSerializationError: Error serializing to JSON: TypeError: 'str' object is not an instance of 'bool' cause=None context=None
+exclude_if None python -> TypeError: 'None' is not an instance of 'bool' cause=None context=None
+exclude_if None json -> PydanticSerializationError: Error serializing to JSON: TypeError: 'None' is not an instance of 'bool' cause=None context=None
+equal -> {}
+nan -> {'a': nan}
+list -> {}
+eq true -> {}
+eq odd -> {'a': Eq}
+eq raises -> ValueError: eq cause=None context=None
+factory -> {}
+factory raises -> ZeroDivisionError: division by zero cause=None context=None
+factory of data -> {'a': []}
+missing -> {}
+extra -> {'a': 1}
+key -> TypeError: 'int' object is not an instance of 'str' cause=None context=None
+surrogate -> PydanticSerializationError: Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed cause=None context=None
+== exclude_unset
+none -> AttributeError: 'Model' object has no attribute '__pydantic_fields_set__' cause=None context=None
+set -> {'a': 1}
+empty -> {}
+list -> TypeError: 'list' object is not an instance of 'set' cause=None context=None
+== round trips of json
+json python -> '[1,2]'
+json json -> b'"[1,2]"'
+json wrong python -> '["é\\"",2]'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='é"', input_type=str])
+json wrong json -> b'"[\\"\xc3\xa9\\\\\\"\\",2]"'
+    ~ UserWarning Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='é"', input_type=str])
+json fails python -> PydanticSerializationError: Unable to serialize unknown type: <class 'type'> cause=None context=None
+json fails json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Unable to serialize unknown type: <class 'type'> cause=None context=None
+json key python -> {'1': 2}
+json key json -> b'{"1":2}'
+== recursion
+loop python -> ValueError: Circular reference detected (id repeated) cause=None context=None
+loop json -> PydanticSerializationError: Error serializing to JSON: ValueError: Circular reference detected (id repeated) cause=None context=None
+deep python -> ValueError: Maximum serialization depth exceeded cause=None context=None
+deep json -> PydanticSerializationError: Error serializing to JSON: ValueError: Maximum serialization depth exceeded cause=None context=None
+to_jsonable_python loop -> ValueError: Circular reference detected (id repeated) cause=None context=None
+== formats
+format python -> '    x'
+format json -> b'"    x"'
+format fails python -> PydanticSerializationError: Error calling `format(value, '>5')`: TypeError: unsupported format string passed to list.__format__ cause=None context=None
+format fails json -> PydanticSerializationError: Error serializing to JSON: Error calling `format(value, '>5')`: TypeError: unsupported format string passed to list.__format__ cause=None context=None
+to string fails python -> Str
+to string fails json -> PydanticSerializationError: Error serializing to JSON: ValueError: str cause=None context=None
+format key python -> PydanticSerializationError: Error calling `format(value, '>5')`: TypeError: unsupported format string passed to NoneType.__format__ cause=None context=None
+format key json -> PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling `format(value, '>5')`: TypeError: unsupported format string passed to NoneType.__format__ cause=None context=None
+surrogate python -> '\ud800'
+surrogate json -> PydanticSerializationError: Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed cause=None context=None

@@ -1,0 +1,720 @@
+json[int]
+  validate_python '1' {} -> 'int 1'
+  validate_strings '1' {} -> 'int 1'
+  validate_json '1' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python '1' {'strict': True} -> 'int 1'
+  validate_strings '1' {'strict': True} -> 'int 1'
+  validate_json '1' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {} -> 'int 1'
+  validate_strings b'1' {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {'strict': True} -> 'int 1'
+  validate_strings b'1' {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python bytearray(b'[1, "a"]') {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 'a']}]"
+  validate_strings bytearray(b'[1, "a"]') {} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': bytearray(b\'[1, "a"]\')}]'
+  validate_json bytearray(b'[1, "a"]') {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python bytearray(b'[1, "a"]') {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 'a']}]"
+  validate_strings bytearray(b'[1, "a"]') {'strict': True} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': bytearray(b\'[1, "a"]\')}]'
+  validate_json bytearray(b'[1, "a"]') {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python b'{"a": null}' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': None}}]"
+  validate_strings b'{"a": null}' {} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'{"a": null}\'}]'
+  validate_json b'{"a": null}' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_python b'{"a": null}' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': None}}]"
+  validate_strings b'{"a": null}' {'strict': True} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'{"a": null}\'}]'
+  validate_json b'{"a": null}' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_python '"\\"[1, 2]\\""' {} -> 'json[int] [{\'type\': \'int_parsing\', \'loc\': (), \'msg\': \'Input should be a valid integer, unable to parse string as an integer\', \'input\': \'"[1, 2]"\'}]'
+  validate_strings '"\\"[1, 2]\\""' {} -> 'json[int] [{\'type\': \'int_parsing\', \'loc\': (), \'msg\': \'Input should be a valid integer, unable to parse string as an integer\', \'input\': \'"[1, 2]"\'}]'
+  validate_json '"\\"[1, 2]\\""' {} -> "json[int] [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': '[1, 2]'}]"
+  validate_python '"\\"[1, 2]\\""' {'strict': True} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"[1, 2]"\'}]'
+  validate_strings '"\\"[1, 2]\\""' {'strict': True} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"[1, 2]"\'}]'
+  validate_json '"\\"[1, 2]\\""' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '[1, 2]'}]"
+  validate_python '"5"' {} -> 'int 5'
+  validate_strings '"5"' {} -> 'int 5'
+  validate_json '"5"' {} -> 'int 5'
+  validate_python '"5"' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_strings '"5"' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_json '"5"' {'strict': True} -> 'int 5'
+  validate_python b'"\\"5\\""' {} -> 'json[int] [{\'type\': \'int_parsing\', \'loc\': (), \'msg\': \'Input should be a valid integer, unable to parse string as an integer\', \'input\': \'"5"\'}]'
+  validate_strings b'"\\"5\\""' {} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\\\"5\\\\""\'}]'
+  validate_json b'"\\"5\\""' {} -> 'int 5'
+  validate_python b'"\\"5\\""' {'strict': True} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"5"\'}]'
+  validate_strings b'"\\"5\\""' {'strict': True} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\\\"5\\\\""\'}]'
+  validate_json b'"\\"5\\""' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_python '"x"' {} -> "json[int] [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}]"
+  validate_strings '"x"' {} -> "json[int] [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}]"
+  validate_json '"x"' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python '"x"' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': 'x'}]"
+  validate_strings '"x"' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': 'x'}]"
+  validate_json '"x"' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python '[NaN]' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [nan]}]"
+  validate_strings '[NaN]' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [nan]}]"
+  validate_json '[NaN]' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_python '[NaN]' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [nan]}]"
+  validate_strings '[NaN]' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [nan]}]"
+  validate_json '[NaN]' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_python '{"a": 1, "a": 2}' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': 2}}]"
+  validate_strings '{"a": 1, "a": 2}' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': 2}}]"
+  validate_json '{"a": 1, "a": 2}' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_python '{"a": 1, "a": 2}' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': 2}}]"
+  validate_strings '{"a": 1, "a": 2}' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': 2}}]"
+  validate_json '{"a": 1, "a": 2}' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_python '' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_strings '' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_json '' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_python '' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_strings '' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_json '' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_python ' ' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_strings ' ' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_json ' ' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_python ' ' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_strings ' ' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_json ' ' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_python '[' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_strings '[' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_json '[' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_python '[' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_strings '[' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_json '[' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_python '[1,\n x]' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_strings '[1,\n x]' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_json '[1,\n x]' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_python '[1,\n x]' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_strings '[1,\n x]' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_json '[1,\n x]' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_python b'"\xff"' {} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_strings b'"\xff"' {} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\xff"\'}]'
+  validate_json b'"\xff"' {} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_python b'"\xff"' {'strict': True} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_strings b'"\xff"' {'strict': True} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\xff"\'}]'
+  validate_json b'"\xff"' {'strict': True} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_python '"\ud800"' {} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_strings '"\ud800"' {} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_json '"\ud800"' {} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_python '"\ud800"' {'strict': True} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_strings '"\ud800"' {'strict': True} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_json '"\ud800"' {'strict': True} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_python 1 {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings 1 {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_json 1 {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 1 {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings 1 {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_json 1 {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 1.5 {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_strings 1.5 {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1.5}]"
+  validate_json 1.5 {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_python 1.5 {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_strings 1.5 {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1.5}]"
+  validate_json 1.5 {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_python None {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_strings None {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': None}]"
+  validate_json None {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_python None {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_strings None {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': None}]"
+  validate_json None {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_python True {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_strings True {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': True}]"
+  validate_json True {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_python True {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_strings True {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': True}]"
+  validate_json True {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_python [1] {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_strings [1] {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': [1]}]"
+  validate_json [1] {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python [1] {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_strings [1] {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': [1]}]"
+  validate_json [1] {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python {'a': '1'} {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_strings {'a': '1'} {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_json {'a': '1'} {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_python {'a': '1'} {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_strings {'a': '1'} {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_json {'a': '1'} {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_python b'1' {} -> 'int 1'
+  validate_strings b'1' {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {'strict': True} -> 'int 1'
+  validate_strings b'1' {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python <class 'object'> {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_strings <class 'object'> {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': <class 'object'>}]"
+  validate_json <class 'object'> {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_python <class 'object'> {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_strings <class 'object'> {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': <class 'object'>}]"
+  validate_json <class 'object'> {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+json[int]
+  validate_python '1' {} -> 'int 1'
+  validate_strings '1' {} -> 'int 1'
+  validate_json '1' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python '1' {'strict': True} -> 'int 1'
+  validate_strings '1' {'strict': True} -> 'int 1'
+  validate_json '1' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {} -> 'int 1'
+  validate_strings b'1' {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {'strict': True} -> 'int 1'
+  validate_strings b'1' {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python bytearray(b'[1, "a"]') {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 'a']}]"
+  validate_strings bytearray(b'[1, "a"]') {} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': bytearray(b\'[1, "a"]\')}]'
+  validate_json bytearray(b'[1, "a"]') {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python bytearray(b'[1, "a"]') {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 'a']}]"
+  validate_strings bytearray(b'[1, "a"]') {'strict': True} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': bytearray(b\'[1, "a"]\')}]'
+  validate_json bytearray(b'[1, "a"]') {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python b'{"a": null}' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': None}}]"
+  validate_strings b'{"a": null}' {} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'{"a": null}\'}]'
+  validate_json b'{"a": null}' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_python b'{"a": null}' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': None}}]"
+  validate_strings b'{"a": null}' {'strict': True} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'{"a": null}\'}]'
+  validate_json b'{"a": null}' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_python '"\\"[1, 2]\\""' {} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"[1, 2]"\'}]'
+  validate_strings '"\\"[1, 2]\\""' {} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"[1, 2]"\'}]'
+  validate_json '"\\"[1, 2]\\""' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '[1, 2]'}]"
+  validate_python '"\\"[1, 2]\\""' {'strict': True} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"[1, 2]"\'}]'
+  validate_strings '"\\"[1, 2]\\""' {'strict': True} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"[1, 2]"\'}]'
+  validate_json '"\\"[1, 2]\\""' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '[1, 2]'}]"
+  validate_python '"5"' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_strings '"5"' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_json '"5"' {} -> 'int 5'
+  validate_python '"5"' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_strings '"5"' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_json '"5"' {'strict': True} -> 'int 5'
+  validate_python b'"\\"5\\""' {} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"5"\'}]'
+  validate_strings b'"\\"5\\""' {} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\\\"5\\\\""\'}]'
+  validate_json b'"\\"5\\""' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_python b'"\\"5\\""' {'strict': True} -> 'json[int] [{\'type\': \'int_type\', \'loc\': (), \'msg\': \'Input should be a valid integer\', \'input\': \'"5"\'}]'
+  validate_strings b'"\\"5\\""' {'strict': True} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\\\"5\\\\""\'}]'
+  validate_json b'"\\"5\\""' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_python '"x"' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': 'x'}]"
+  validate_strings '"x"' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': 'x'}]"
+  validate_json '"x"' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python '"x"' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': 'x'}]"
+  validate_strings '"x"' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': 'x'}]"
+  validate_json '"x"' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python '[NaN]' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [nan]}]"
+  validate_strings '[NaN]' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [nan]}]"
+  validate_json '[NaN]' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_python '[NaN]' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [nan]}]"
+  validate_strings '[NaN]' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [nan]}]"
+  validate_json '[NaN]' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_python '{"a": 1, "a": 2}' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': 2}}]"
+  validate_strings '{"a": 1, "a": 2}' {} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': 2}}]"
+  validate_json '{"a": 1, "a": 2}' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_python '{"a": 1, "a": 2}' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': 2}}]"
+  validate_strings '{"a": 1, "a": 2}' {'strict': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': {'a': 2}}]"
+  validate_json '{"a": 1, "a": 2}' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_python '' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_strings '' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_json '' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_python '' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_strings '' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_json '' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_python ' ' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_strings ' ' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_json ' ' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_python ' ' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_strings ' ' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_json ' ' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_python '[' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_strings '[' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_json '[' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_python '[' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_strings '[' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_json '[' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_python '[1,\n x]' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_strings '[1,\n x]' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_json '[1,\n x]' {} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_python '[1,\n x]' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_strings '[1,\n x]' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_json '[1,\n x]' {'strict': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_python b'"\xff"' {} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_strings b'"\xff"' {} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\xff"\'}]'
+  validate_json b'"\xff"' {} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_python b'"\xff"' {'strict': True} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_strings b'"\xff"' {'strict': True} -> 'json[int] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\xff"\'}]'
+  validate_json b'"\xff"' {'strict': True} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_python '"\ud800"' {} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_strings '"\ud800"' {} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_json '"\ud800"' {} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_python '"\ud800"' {'strict': True} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_strings '"\ud800"' {'strict': True} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_json '"\ud800"' {'strict': True} -> 'json[int] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_python 1 {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings 1 {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_json 1 {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 1 {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings 1 {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_json 1 {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 1.5 {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_strings 1.5 {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1.5}]"
+  validate_json 1.5 {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_python 1.5 {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_strings 1.5 {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1.5}]"
+  validate_json 1.5 {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_python None {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_strings None {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': None}]"
+  validate_json None {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_python None {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_strings None {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': None}]"
+  validate_json None {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_python True {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_strings True {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': True}]"
+  validate_json True {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_python True {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_strings True {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': True}]"
+  validate_json True {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_python [1] {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_strings [1] {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': [1]}]"
+  validate_json [1] {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python [1] {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_strings [1] {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': [1]}]"
+  validate_json [1] {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python {'a': '1'} {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_strings {'a': '1'} {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_json {'a': '1'} {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_python {'a': '1'} {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_strings {'a': '1'} {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_json {'a': '1'} {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_python b'1' {} -> 'int 1'
+  validate_strings b'1' {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {'strict': True} -> 'int 1'
+  validate_strings b'1' {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python <class 'object'> {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_strings <class 'object'> {} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': <class 'object'>}]"
+  validate_json <class 'object'> {} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_python <class 'object'> {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_strings <class 'object'> {'strict': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': <class 'object'>}]"
+  validate_json <class 'object'> {'strict': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+json[list[int]]
+  validate_python '1' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 1}]"
+  validate_strings '1' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': 1}]"
+  validate_json '1' {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python '1' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 1}]"
+  validate_strings '1' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': 1}]"
+  validate_json '1' {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 1}]"
+  validate_strings b'1' {} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 1}]"
+  validate_strings b'1' {'strict': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python bytearray(b'[1, "a"]') {} -> "json[list[int]] [{'type': 'int_parsing', 'loc': (1,), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'a'}]"
+  validate_strings bytearray(b'[1, "a"]') {} -> 'json[list[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': bytearray(b\'[1, "a"]\')}]'
+  validate_json bytearray(b'[1, "a"]') {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python bytearray(b'[1, "a"]') {'strict': True} -> "json[list[int]] [{'type': 'int_type', 'loc': (1,), 'msg': 'Input should be a valid integer', 'input': 'a'}]"
+  validate_strings bytearray(b'[1, "a"]') {'strict': True} -> 'json[list[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': bytearray(b\'[1, "a"]\')}]'
+  validate_json bytearray(b'[1, "a"]') {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python b'{"a": null}' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': {'a': None}}]"
+  validate_strings b'{"a": null}' {} -> 'json[list[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'{"a": null}\'}]'
+  validate_json b'{"a": null}' {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_python b'{"a": null}' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': {'a': None}}]"
+  validate_strings b'{"a": null}' {'strict': True} -> 'json[list[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'{"a": null}\'}]'
+  validate_json b'{"a": null}' {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_python '"\\"[1, 2]\\""' {} -> 'json[list[int]] [{\'type\': \'list_type\', \'loc\': (), \'msg\': \'Input should be a valid list\', \'input\': \'"[1, 2]"\'}]'
+  validate_strings '"\\"[1, 2]\\""' {} -> 'json[list[int]] [{\'type\': \'list_type\', \'loc\': (), \'msg\': \'Input should be a valid array\', \'input\': \'"[1, 2]"\'}]'
+  validate_json '"\\"[1, 2]\\""' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': '[1, 2]'}]"
+  validate_python '"\\"[1, 2]\\""' {'strict': True} -> 'json[list[int]] [{\'type\': \'list_type\', \'loc\': (), \'msg\': \'Input should be a valid list\', \'input\': \'"[1, 2]"\'}]'
+  validate_strings '"\\"[1, 2]\\""' {'strict': True} -> 'json[list[int]] [{\'type\': \'list_type\', \'loc\': (), \'msg\': \'Input should be a valid array\', \'input\': \'"[1, 2]"\'}]'
+  validate_json '"\\"[1, 2]\\""' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': '[1, 2]'}]"
+  validate_python '"5"' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': '5'}]"
+  validate_strings '"5"' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': '5'}]"
+  validate_json '"5"' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': 5}]"
+  validate_python '"5"' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': '5'}]"
+  validate_strings '"5"' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': '5'}]"
+  validate_json '"5"' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': 5}]"
+  validate_python b'"\\"5\\""' {} -> 'json[list[int]] [{\'type\': \'list_type\', \'loc\': (), \'msg\': \'Input should be a valid list\', \'input\': \'"5"\'}]'
+  validate_strings b'"\\"5\\""' {} -> 'json[list[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\\\"5\\\\""\'}]'
+  validate_json b'"\\"5\\""' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': '5'}]"
+  validate_python b'"\\"5\\""' {'strict': True} -> 'json[list[int]] [{\'type\': \'list_type\', \'loc\': (), \'msg\': \'Input should be a valid list\', \'input\': \'"5"\'}]'
+  validate_strings b'"\\"5\\""' {'strict': True} -> 'json[list[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\\\"5\\\\""\'}]'
+  validate_json b'"\\"5\\""' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': '5'}]"
+  validate_python '"x"' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 'x'}]"
+  validate_strings '"x"' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': 'x'}]"
+  validate_json '"x"' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python '"x"' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 'x'}]"
+  validate_strings '"x"' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': 'x'}]"
+  validate_json '"x"' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python '[NaN]' {} -> "json[list[int]] [{'type': 'finite_number', 'loc': (0,), 'msg': 'Input should be a finite number', 'input': nan}]"
+  validate_strings '[NaN]' {} -> "json[list[int]] [{'type': 'finite_number', 'loc': (0,), 'msg': 'Input should be a finite number', 'input': nan}]"
+  validate_json '[NaN]' {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_python '[NaN]' {'strict': True} -> "json[list[int]] [{'type': 'int_type', 'loc': (0,), 'msg': 'Input should be a valid integer', 'input': nan}]"
+  validate_strings '[NaN]' {'strict': True} -> "json[list[int]] [{'type': 'int_type', 'loc': (0,), 'msg': 'Input should be a valid integer', 'input': nan}]"
+  validate_json '[NaN]' {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_python '{"a": 1, "a": 2}' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': {'a': 2}}]"
+  validate_strings '{"a": 1, "a": 2}' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': {'a': 2}}]"
+  validate_json '{"a": 1, "a": 2}' {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_python '{"a": 1, "a": 2}' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': {'a': 2}}]"
+  validate_strings '{"a": 1, "a": 2}' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid array', 'input': {'a': 2}}]"
+  validate_json '{"a": 1, "a": 2}' {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_python '' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_strings '' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_json '' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_python '' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_strings '' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_json '' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_python ' ' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_strings ' ' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_json ' ' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_python ' ' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_strings ' ' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_json ' ' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_python '[' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_strings '[' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_json '[' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_python '[' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_strings '[' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_json '[' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_python '[1,\n x]' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_strings '[1,\n x]' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_json '[1,\n x]' {} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_python '[1,\n x]' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_strings '[1,\n x]' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_json '[1,\n x]' {'strict': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_python b'"\xff"' {} -> 'json[list[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_strings b'"\xff"' {} -> 'json[list[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\xff"\'}]'
+  validate_json b'"\xff"' {} -> 'json[list[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_python b'"\xff"' {'strict': True} -> 'json[list[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_strings b'"\xff"' {'strict': True} -> 'json[list[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\xff"\'}]'
+  validate_json b'"\xff"' {'strict': True} -> 'json[list[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_python '"\ud800"' {} -> 'json[list[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_strings '"\ud800"' {} -> 'json[list[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_json '"\ud800"' {} -> 'json[list[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_python '"\ud800"' {'strict': True} -> 'json[list[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_strings '"\ud800"' {'strict': True} -> 'json[list[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_json '"\ud800"' {'strict': True} -> 'json[list[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_python 1 {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings 1 {} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_json 1 {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 1 {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings 1 {'strict': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_json 1 {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 1.5 {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_strings 1.5 {} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1.5}]"
+  validate_json 1.5 {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_python 1.5 {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_strings 1.5 {'strict': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1.5}]"
+  validate_json 1.5 {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_python None {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_strings None {} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': None}]"
+  validate_json None {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_python None {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_strings None {'strict': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': None}]"
+  validate_json None {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_python True {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_strings True {} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': True}]"
+  validate_json True {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_python True {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_strings True {'strict': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': True}]"
+  validate_json True {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_python [1] {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_strings [1] {} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': [1]}]"
+  validate_json [1] {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python [1] {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_strings [1] {'strict': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': [1]}]"
+  validate_json [1] {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python {'a': '1'} {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_strings {'a': '1'} {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_json {'a': '1'} {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_python {'a': '1'} {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_strings {'a': '1'} {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_json {'a': '1'} {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_python b'1' {} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 1}]"
+  validate_strings b'1' {} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {'strict': True} -> "json[list[int]] [{'type': 'list_type', 'loc': (), 'msg': 'Input should be a valid list', 'input': 1}]"
+  validate_strings b'1' {'strict': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python <class 'object'> {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_strings <class 'object'> {} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': <class 'object'>}]"
+  validate_json <class 'object'> {} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_python <class 'object'> {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_strings <class 'object'> {'strict': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': <class 'object'>}]"
+  validate_json <class 'object'> {'strict': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+json[json[int]]
+  validate_python '1' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings '1' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_json '1' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python '1' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings '1' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_json '1' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings b'1' {} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings b'1' {'strict': True} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python bytearray(b'[1, "a"]') {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_strings bytearray(b'[1, "a"]') {} -> 'json[json[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': bytearray(b\'[1, "a"]\')}]'
+  validate_json bytearray(b'[1, "a"]') {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python bytearray(b'[1, "a"]') {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_strings bytearray(b'[1, "a"]') {'strict': True} -> 'json[json[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': bytearray(b\'[1, "a"]\')}]'
+  validate_json bytearray(b'[1, "a"]') {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python b'{"a": null}' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_strings b'{"a": null}' {} -> 'json[json[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'{"a": null}\'}]'
+  validate_json b'{"a": null}' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_python b'{"a": null}' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_strings b'{"a": null}' {'strict': True} -> 'json[json[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'{"a": null}\'}]'
+  validate_json b'{"a": null}' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': None}}]"
+  validate_python '"\\"[1, 2]\\""' {} -> "json[json[int]] [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': '[1, 2]'}]"
+  validate_strings '"\\"[1, 2]\\""' {} -> "json[json[int]] [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': '[1, 2]'}]"
+  validate_json '"\\"[1, 2]\\""' {} -> "json[json[int]] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_python '"\\"[1, 2]\\""' {'strict': True} -> "json[json[int]] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '[1, 2]'}]"
+  validate_strings '"\\"[1, 2]\\""' {'strict': True} -> "json[json[int]] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '[1, 2]'}]"
+  validate_json '"\\"[1, 2]\\""' {'strict': True} -> "json[json[int]] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_python '"5"' {} -> 'int 5'
+  validate_strings '"5"' {} -> 'int 5'
+  validate_json '"5"' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 5}]"
+  validate_python '"5"' {'strict': True} -> 'int 5'
+  validate_strings '"5"' {'strict': True} -> 'int 5'
+  validate_json '"5"' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 5}]"
+  validate_python b'"\\"5\\""' {} -> 'int 5'
+  validate_strings b'"\\"5\\""' {} -> 'json[json[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\\\"5\\\\""\'}]'
+  validate_json b'"\\"5\\""' {} -> 'int 5'
+  validate_python b'"\\"5\\""' {'strict': True} -> "json[json[int]] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': '5'}]"
+  validate_strings b'"\\"5\\""' {'strict': True} -> 'json[json[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\\\"5\\\\""\'}]'
+  validate_json b'"\\"5\\""' {'strict': True} -> 'int 5'
+  validate_python '"x"' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_strings '"x"' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_json '"x"' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python '"x"' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_strings '"x"' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_json '"x"' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python '[NaN]' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_strings '[NaN]' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_json '[NaN]' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_python '[NaN]' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_strings '[NaN]' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_json '[NaN]' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [nan]}]"
+  validate_python '{"a": 1, "a": 2}' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_strings '{"a": 1, "a": 2}' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_json '{"a": 1, "a": 2}' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_python '{"a": 1, "a": 2}' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_strings '{"a": 1, "a": 2}' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_json '{"a": 1, "a": 2}' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': 2}}]"
+  validate_python '' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_strings '' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_json '' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_python '' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_strings '' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_json '' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 0', 'input': '', 'ctx': {'error': 'EOF while parsing a value at line 1 column 0'}}]"
+  validate_python ' ' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_strings ' ' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_json ' ' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_python ' ' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_strings ' ' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_json ' ' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 1', 'input': ' ', 'ctx': {'error': 'EOF while parsing a value at line 1 column 1'}}]"
+  validate_python '[' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_strings '[' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_json '[' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_python '[' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_strings '[' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_json '[' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 1', 'input': '[', 'ctx': {'error': 'EOF while parsing a list at line 1 column 1'}}]"
+  validate_python '[1,\n x]' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_strings '[1,\n x]' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_json '[1,\n x]' {} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_python '[1,\n x]' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_strings '[1,\n x]' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_json '[1,\n x]' {'strict': True} -> "json[json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 2 column 2', 'input': '[1,\\n x]', 'ctx': {'error': 'expected value at line 2 column 2'}}]"
+  validate_python b'"\xff"' {} -> 'json[json[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_strings b'"\xff"' {} -> 'json[json[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\xff"\'}]'
+  validate_json b'"\xff"' {} -> 'json[json[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_python b'"\xff"' {'strict': True} -> 'json[json[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_strings b'"\xff"' {'strict': True} -> 'json[json[int]] [{\'type\': \'string_type\', \'loc\': (), \'msg\': \'Input should be a valid string\', \'input\': b\'"\\xff"\'}]'
+  validate_json b'"\xff"' {'strict': True} -> 'json[json[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: invalid unicode code point at line 1 column 2\', \'input\': b\'"\\xff"\', \'ctx\': {\'error\': \'invalid unicode code point at line 1 column 2\'}}]'
+  validate_python '"\ud800"' {} -> 'json[json[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_strings '"\ud800"' {} -> 'json[json[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_json '"\ud800"' {} -> 'json[json[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_python '"\ud800"' {'strict': True} -> 'json[json[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_strings '"\ud800"' {'strict': True} -> 'json[json[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_json '"\ud800"' {'strict': True} -> 'json[json[int]] [{\'type\': \'string_unicode\', \'loc\': (), \'msg\': \'Input should be a valid string, unable to parse raw data as a unicode string\', \'input\': \'"\\ud800"\'}]'
+  validate_python 1 {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings 1 {} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_json 1 {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 1 {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings 1 {'strict': True} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_json 1 {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 1.5 {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_strings 1.5 {} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1.5}]"
+  validate_json 1.5 {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_python 1.5 {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_strings 1.5 {'strict': True} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': 1.5}]"
+  validate_json 1.5 {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1.5}]"
+  validate_python None {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_strings None {} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': None}]"
+  validate_json None {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_python None {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_strings None {'strict': True} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': None}]"
+  validate_json None {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': None}]"
+  validate_python True {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_strings True {} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': True}]"
+  validate_json True {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_python True {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_strings True {'strict': True} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': True}]"
+  validate_json True {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': True}]"
+  validate_python [1] {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_strings [1] {} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': [1]}]"
+  validate_json [1] {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python [1] {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_strings [1] {'strict': True} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': [1]}]"
+  validate_json [1] {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python {'a': '1'} {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_strings {'a': '1'} {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_json {'a': '1'} {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_python {'a': '1'} {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_strings {'a': '1'} {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_json {'a': '1'} {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': {'a': '1'}}]"
+  validate_python b'1' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings b'1' {} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_strings b'1' {'strict': True} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python <class 'object'> {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_strings <class 'object'> {} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': <class 'object'>}]"
+  validate_json <class 'object'> {} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_python <class 'object'> {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+  validate_strings <class 'object'> {'strict': True} -> "json[json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': <class 'object'>}]"
+  validate_json <class 'object'> {'strict': True} -> "json[json[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': <class 'object'>}]"
+partial
+  validate_python '[1, 2' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 5', 'input': '[1, 2', 'ctx': {'error': 'EOF while parsing a list at line 1 column 5'}}]"
+  validate_strings '[1, 2' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 5', 'input': '[1, 2', 'ctx': {'error': 'EOF while parsing a list at line 1 column 5'}}]"
+  validate_json '[1, 2' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 5', 'input': '[1, 2', 'ctx': {'error': 'EOF while parsing a list at line 1 column 5'}}]"
+  validate_python '[1, 2' {'allow_partial': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_strings '[1, 2' {'allow_partial': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_json '[1, 2' {'allow_partial': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2]}]"
+  validate_python '[1, 2' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_strings '[1, 2' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_json '[1, 2' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2]}]"
+  validate_python '[1, "a' {'allow_partial': False} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: EOF while parsing a string at line 1 column 6\', \'input\': \'[1, "a\', \'ctx\': {\'error\': \'EOF while parsing a string at line 1 column 6\'}}]'
+  validate_strings '[1, "a' {'allow_partial': False} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: EOF while parsing a string at line 1 column 6\', \'input\': \'[1, "a\', \'ctx\': {\'error\': \'EOF while parsing a string at line 1 column 6\'}}]'
+  validate_json '[1, "a' {'allow_partial': False} -> 'json[int] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: EOF while parsing a string at line 1 column 6\', \'input\': \'[1, "a\', \'ctx\': {\'error\': \'EOF while parsing a string at line 1 column 6\'}}]'
+  validate_python '[1, "a' {'allow_partial': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1]}]"
+  validate_strings '[1, "a' {'allow_partial': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1]}]"
+  validate_json '[1, "a' {'allow_partial': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python '[1, "a' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 'a']}]"
+  validate_strings '[1, "a' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 'a']}]"
+  validate_json '[1, "a' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python '[1, 2,' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 6', 'input': '[1, 2,', 'ctx': {'error': 'EOF while parsing a value at line 1 column 6'}}]"
+  validate_strings '[1, 2,' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 6', 'input': '[1, 2,', 'ctx': {'error': 'EOF while parsing a value at line 1 column 6'}}]"
+  validate_json '[1, 2,' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 6', 'input': '[1, 2,', 'ctx': {'error': 'EOF while parsing a value at line 1 column 6'}}]"
+  validate_python '[1, 2,' {'allow_partial': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_strings '[1, 2,' {'allow_partial': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_json '[1, 2,' {'allow_partial': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2]}]"
+  validate_python '[1, 2,' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_strings '[1, 2,' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2]}]"
+  validate_json '[1, 2,' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2]}]"
+  validate_python b'[1, 2, 3' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 8', 'input': b'[1, 2, 3', 'ctx': {'error': 'EOF while parsing a list at line 1 column 8'}}]"
+  validate_strings b'[1, 2, 3' {'allow_partial': False} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'[1, 2, 3'}]"
+  validate_json b'[1, 2, 3' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 8', 'input': b'[1, 2, 3', 'ctx': {'error': 'EOF while parsing a list at line 1 column 8'}}]"
+  validate_python b'[1, 2, 3' {'allow_partial': True} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2, 3]}]"
+  validate_strings b'[1, 2, 3' {'allow_partial': True} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'[1, 2, 3'}]"
+  validate_json b'[1, 2, 3' {'allow_partial': True} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2, 3]}]"
+  validate_python b'[1, 2, 3' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'int_type', 'loc': (), 'msg': 'Input should be a valid integer', 'input': [1, 2, 3]}]"
+  validate_strings b'[1, 2, 3' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'[1, 2, 3'}]"
+  validate_json b'[1, 2, 3' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2, 3]}]"
+  validate_python '[1, x' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_strings '[1, x' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_json '[1, x' {'allow_partial': False} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_python '[1, x' {'allow_partial': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_strings '[1, x' {'allow_partial': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_json '[1, x' {'allow_partial': True} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_python '[1, x' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_strings '[1, x' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_json '[1, x' {'allow_partial': 'trailing-strings'} -> "json[int] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_python '[1, 2' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 5', 'input': '[1, 2', 'ctx': {'error': 'EOF while parsing a list at line 1 column 5'}}]"
+  validate_strings '[1, 2' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 5', 'input': '[1, 2', 'ctx': {'error': 'EOF while parsing a list at line 1 column 5'}}]"
+  validate_json '[1, 2' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 5', 'input': '[1, 2', 'ctx': {'error': 'EOF while parsing a list at line 1 column 5'}}]"
+  validate_python '[1, 2' {'allow_partial': True} -> 'list [1, 2]'
+  validate_strings '[1, 2' {'allow_partial': True} -> 'list [1, 2]'
+  validate_json '[1, 2' {'allow_partial': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2]}]"
+  validate_python '[1, 2' {'allow_partial': 'trailing-strings'} -> 'list [1, 2]'
+  validate_strings '[1, 2' {'allow_partial': 'trailing-strings'} -> 'list [1, 2]'
+  validate_json '[1, 2' {'allow_partial': 'trailing-strings'} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2]}]"
+  validate_python '[1, "a' {'allow_partial': False} -> 'json[list[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: EOF while parsing a string at line 1 column 6\', \'input\': \'[1, "a\', \'ctx\': {\'error\': \'EOF while parsing a string at line 1 column 6\'}}]'
+  validate_strings '[1, "a' {'allow_partial': False} -> 'json[list[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: EOF while parsing a string at line 1 column 6\', \'input\': \'[1, "a\', \'ctx\': {\'error\': \'EOF while parsing a string at line 1 column 6\'}}]'
+  validate_json '[1, "a' {'allow_partial': False} -> 'json[list[int]] [{\'type\': \'json_invalid\', \'loc\': (), \'msg\': \'Invalid JSON: EOF while parsing a string at line 1 column 6\', \'input\': \'[1, "a\', \'ctx\': {\'error\': \'EOF while parsing a string at line 1 column 6\'}}]'
+  validate_python '[1, "a' {'allow_partial': True} -> 'list [1]'
+  validate_strings '[1, "a' {'allow_partial': True} -> 'list [1]'
+  validate_json '[1, "a' {'allow_partial': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1]}]"
+  validate_python '[1, "a' {'allow_partial': 'trailing-strings'} -> 'list [1]'
+  validate_strings '[1, "a' {'allow_partial': 'trailing-strings'} -> 'list [1]'
+  validate_json '[1, "a' {'allow_partial': 'trailing-strings'} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 'a']}]"
+  validate_python '[1, 2,' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 6', 'input': '[1, 2,', 'ctx': {'error': 'EOF while parsing a value at line 1 column 6'}}]"
+  validate_strings '[1, 2,' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 6', 'input': '[1, 2,', 'ctx': {'error': 'EOF while parsing a value at line 1 column 6'}}]"
+  validate_json '[1, 2,' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a value at line 1 column 6', 'input': '[1, 2,', 'ctx': {'error': 'EOF while parsing a value at line 1 column 6'}}]"
+  validate_python '[1, 2,' {'allow_partial': True} -> 'list [1, 2]'
+  validate_strings '[1, 2,' {'allow_partial': True} -> 'list [1, 2]'
+  validate_json '[1, 2,' {'allow_partial': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2]}]"
+  validate_python '[1, 2,' {'allow_partial': 'trailing-strings'} -> 'list [1, 2]'
+  validate_strings '[1, 2,' {'allow_partial': 'trailing-strings'} -> 'list [1, 2]'
+  validate_json '[1, 2,' {'allow_partial': 'trailing-strings'} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2]}]"
+  validate_python b'[1, 2, 3' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 8', 'input': b'[1, 2, 3', 'ctx': {'error': 'EOF while parsing a list at line 1 column 8'}}]"
+  validate_strings b'[1, 2, 3' {'allow_partial': False} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'[1, 2, 3'}]"
+  validate_json b'[1, 2, 3' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: EOF while parsing a list at line 1 column 8', 'input': b'[1, 2, 3', 'ctx': {'error': 'EOF while parsing a list at line 1 column 8'}}]"
+  validate_python b'[1, 2, 3' {'allow_partial': True} -> 'list [1, 2, 3]'
+  validate_strings b'[1, 2, 3' {'allow_partial': True} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'[1, 2, 3'}]"
+  validate_json b'[1, 2, 3' {'allow_partial': True} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2, 3]}]"
+  validate_python b'[1, 2, 3' {'allow_partial': 'trailing-strings'} -> 'list [1, 2, 3]'
+  validate_strings b'[1, 2, 3' {'allow_partial': 'trailing-strings'} -> "json[list[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'[1, 2, 3'}]"
+  validate_json b'[1, 2, 3' {'allow_partial': 'trailing-strings'} -> "json[list[int]] [{'type': 'json_type', 'loc': (), 'msg': 'JSON input should be string, bytes or bytearray', 'input': [1, 2, 3]}]"
+  validate_python '[1, x' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_strings '[1, x' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_json '[1, x' {'allow_partial': False} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_python '[1, x' {'allow_partial': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_strings '[1, x' {'allow_partial': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_json '[1, x' {'allow_partial': True} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_python '[1, x' {'allow_partial': 'trailing-strings'} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_strings '[1, x' {'allow_partial': 'trailing-strings'} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+  validate_json '[1, x' {'allow_partial': 'trailing-strings'} -> "json[list[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 5', 'input': '[1, x', 'ctx': {'error': 'expected value at line 1 column 5'}}]"
+unions
+union[json[int],str]
+  validate_python '1' {} -> "str '1'"
+  validate_strings '1' {} -> 'int 1'
+  validate_json '1' {} -> "union[json[int],str] [{'type': 'json_type', 'loc': ('json[int]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}, {'type': 'string_type', 'loc': ('str',), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_python b'1' {} -> 'int 1'
+  validate_strings b'1' {} -> "union[json[int],str] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "union[json[int],str] [{'type': 'json_type', 'loc': ('json[int]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}, {'type': 'string_type', 'loc': ('str',), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_python bytearray(b'1') {} -> 'int 1'
+  validate_strings bytearray(b'1') {} -> "union[json[int],str] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': bytearray(b'1')}]"
+  validate_json bytearray(b'1') {} -> "union[json[int],str] [{'type': 'json_type', 'loc': ('json[int]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}, {'type': 'string_type', 'loc': ('str',), 'msg': 'Input should be a valid string', 'input': 1}]"
+  validate_python 'x' {} -> "str 'x'"
+  validate_strings 'x' {} -> "str 'x'"
+  validate_json 'x' {} -> "union[json[int],str] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python b'x' {} -> "str 'x'"
+  validate_strings b'x' {} -> "union[json[int],str] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'x'}]"
+  validate_json b'x' {} -> "union[json[int],str] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': b'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+union[str,json[int]]
+  validate_python '1' {} -> "str '1'"
+  validate_strings '1' {} -> "str '1'"
+  validate_json '1' {} -> "union[str,json[int]] [{'type': 'string_type', 'loc': ('str',), 'msg': 'Input should be a valid string', 'input': 1}, {'type': 'json_type', 'loc': ('json[int]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python b'1' {} -> 'int 1'
+  validate_strings b'1' {} -> "union[str,json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "union[str,json[int]] [{'type': 'string_type', 'loc': ('str',), 'msg': 'Input should be a valid string', 'input': 1}, {'type': 'json_type', 'loc': ('json[int]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python bytearray(b'1') {} -> "str '1'"
+  validate_strings bytearray(b'1') {} -> "union[str,json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': bytearray(b'1')}]"
+  validate_json bytearray(b'1') {} -> "union[str,json[int]] [{'type': 'string_type', 'loc': ('str',), 'msg': 'Input should be a valid string', 'input': 1}, {'type': 'json_type', 'loc': ('json[int]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}]"
+  validate_python 'x' {} -> "str 'x'"
+  validate_strings 'x' {} -> "str 'x'"
+  validate_json 'x' {} -> "union[str,json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python b'x' {} -> "str 'x'"
+  validate_strings b'x' {} -> "union[str,json[int]] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'x'}]"
+  validate_json b'x' {} -> "union[str,json[int]] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': b'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+union[json[any],bytes]
+  validate_python '1' {} -> 'int 1'
+  validate_strings '1' {} -> 'int 1'
+  validate_json '1' {} -> "union[json[any],bytes] [{'type': 'json_type', 'loc': ('json[any]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}, {'type': 'bytes_type', 'loc': ('bytes',), 'msg': 'Input should be a valid bytes', 'input': 1}]"
+  validate_python b'1' {} -> 'int 1'
+  validate_strings b'1' {} -> "union[json[any],bytes] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'1'}]"
+  validate_json b'1' {} -> "union[json[any],bytes] [{'type': 'json_type', 'loc': ('json[any]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}, {'type': 'bytes_type', 'loc': ('bytes',), 'msg': 'Input should be a valid bytes', 'input': 1}]"
+  validate_python bytearray(b'1') {} -> 'int 1'
+  validate_strings bytearray(b'1') {} -> "union[json[any],bytes] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': bytearray(b'1')}]"
+  validate_json bytearray(b'1') {} -> "union[json[any],bytes] [{'type': 'json_type', 'loc': ('json[any]',), 'msg': 'JSON input should be string, bytes or bytearray', 'input': 1}, {'type': 'bytes_type', 'loc': ('bytes',), 'msg': 'Input should be a valid bytes', 'input': 1}]"
+  validate_python 'x' {} -> "bytes b'x'"
+  validate_strings 'x' {} -> "bytes b'x'"
+  validate_json 'x' {} -> "union[json[any],bytes] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': 'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"
+  validate_python b'x' {} -> "bytes b'x'"
+  validate_strings b'x' {} -> "union[json[any],bytes] [{'type': 'string_type', 'loc': (), 'msg': 'Input should be a valid string', 'input': b'x'}]"
+  validate_json b'x' {} -> "union[json[any],bytes] [{'type': 'json_invalid', 'loc': (), 'msg': 'Invalid JSON: expected value at line 1 column 1', 'input': b'x', 'ctx': {'error': 'expected value at line 1 column 1'}}]"

@@ -1,0 +1,250 @@
+
+== url
+  'http://example.com' -> Text<'http://example.com/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'http://example.com/' -> Text<'http://example.com/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'HTTP://EXAMPLE.com:80/a/../b/./c?x=1&y=%20z+w#frag' -> Text<'http://example.com/b/c?x=1&y=%20z+w#frag' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/b/c' query='x=1&y=%20z+w' params=[('x', '1'), ('y', ' z w')] fragment='frag' unicode='http://example.com/b/c?x=1&y=%20z+w#frag'>
+  'https://user:pa%20ss@example.com:8443/p' -> Text<'https://user:pa%20ss@example.com:8443/p' scheme='https' user='user' pw='pa%20ss' host='example.com' unicode_host='example.com' port=8443 path='/p' query=None params=[] fragment=None unicode='https://user:pa%20ss@example.com:8443/p'>
+  'http://user@example.com' -> Text<'http://user@example.com/' scheme='http' user='user' pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://user@example.com/'>
+  'http://:pw@example.com' -> Text<'http://:pw@example.com/' scheme='http' user=None pw='pw' host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://:pw@example.com/'>
+  'http://example.com:443' -> Text<'http://example.com:443/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=443 path='/' query=None params=[] fragment=None unicode='http://example.com:443/'>
+  'https://example.com:443' -> Text<'https://example.com/' scheme='https' user=None pw=None host='example.com' unicode_host='example.com' port=443 path='/' query=None params=[] fragment=None unicode='https://example.com/'>
+  'http://exa mple.com' -> ! url_parsing () 'Input should be a valid URL, invalid international domain name' input='http://exa mple.com' ctx={'error': 'invalid international domain name'}
+  'http://example.com:99999' -> ! url_parsing () 'Input should be a valid URL, invalid port number' input='http://example.com:99999' ctx={'error': 'invalid port number'}
+  'http://example.com:x' -> ! url_parsing () 'Input should be a valid URL, invalid port number' input='http://example.com:x' ctx={'error': 'invalid port number'}
+  'http://' -> ! url_parsing () 'Input should be a valid URL, empty host' input='http://' ctx={'error': 'empty host'}
+  'http:///x' -> Text<'http://x/' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query=None params=[] fragment=None unicode='http://x/'>
+  'http:/example.com' -> Text<'http://example.com/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'http:example.com' -> Text<'http://example.com/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'http:\\\\example.com\\x' -> Text<'http://example.com/x' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/x' query=None params=[] fragment=None unicode='http://example.com/x'>
+  'example.com' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input='example.com' ctx={'error': 'relative URL without a base'}
+  '//example.com' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input='//example.com' ctx={'error': 'relative URL without a base'}
+  '/x' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input='/x' ctx={'error': 'relative URL without a base'}
+  '' -> ! url_parsing () 'Input should be a valid URL, input is empty' input='' ctx={'error': 'input is empty'}
+  ' ' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input=' ' ctx={'error': 'relative URL without a base'}
+  ' http://example.com ' -> Text<'http://example.com/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'http://exam\tple.com/\na' -> Text<'http://example.com/a' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/a' query=None params=[] fragment=None unicode='http://example.com/a'>
+  'foo:bar' -> Text<'foo:bar' scheme='foo' user=None pw=None host=None unicode_host=None port=None path='bar' query=None params=[] fragment=None unicode='foo:bar'>
+  'mailto:a@b.c' -> Text<'mailto:a@b.c' scheme='mailto' user=None pw=None host=None unicode_host=None port=None path='a@b.c' query=None params=[] fragment=None unicode='mailto:a@b.c'>
+  'file:///etc/x' -> Text<'file:///etc/x' scheme='file' user=None pw=None host=None unicode_host=None port=None path='/etc/x' query=None params=[] fragment=None unicode='file:///etc/x'>
+  'file:x' -> Text<'file:///x' scheme='file' user=None pw=None host=None unicode_host=None port=None path='/x' query=None params=[] fragment=None unicode='file:///x'>
+  'data:text/plain,hello world' -> Text<'data:text/plain,hello world' scheme='data' user=None pw=None host=None unicode_host=None port=None path='text/plain,hello world' query=None params=[] fragment=None unicode='data:text/plain,hello world'>
+  'http://[::1]:80/' -> Text<'http://[::1]/' scheme='http' user=None pw=None host='[::1]' unicode_host='[::1]' port=80 path='/' query=None params=[] fragment=None unicode='http://[::1]/'>
+  'http://[::1' -> ! url_parsing () 'Input should be a valid URL, invalid IPv6 address' input='http://[::1' ctx={'error': 'invalid IPv6 address'}
+  'http://[1:2:3:4:5:6:7:8]' -> Text<'http://[1:2:3:4:5:6:7:8]/' scheme='http' user=None pw=None host='[1:2:3:4:5:6:7:8]' unicode_host='[1:2:3:4:5:6:7:8]' port=80 path='/' query=None params=[] fragment=None unicode='http://[1:2:3:4:5:6:7:8]/'>
+  'http://127.1/' -> Text<'http://127.0.0.1/' scheme='http' user=None pw=None host='127.0.0.1' unicode_host='127.0.0.1' port=80 path='/' query=None params=[] fragment=None unicode='http://127.0.0.1/'>
+  'http://0x7f.0.0.1' -> Text<'http://127.0.0.1/' scheme='http' user=None pw=None host='127.0.0.1' unicode_host='127.0.0.1' port=80 path='/' query=None params=[] fragment=None unicode='http://127.0.0.1/'>
+  'http://256.1.1.1' -> ! url_parsing () 'Input should be a valid URL, invalid IPv4 address' input='http://256.1.1.1' ctx={'error': 'invalid IPv4 address'}
+  'http://1.2.3.4.5' -> ! url_parsing () 'Input should be a valid URL, invalid IPv4 address' input='http://1.2.3.4.5' ctx={'error': 'invalid IPv4 address'}
+  'http://münchen.de/ä?ö#ü' -> Text<'http://xn--mnchen-3ya.de/%C3%A4?%C3%B6#%C3%BC' scheme='http' user=None pw=None host='xn--mnchen-3ya.de' unicode_host='münchen.de' port=80 path='/%C3%A4' query='%C3%B6' params=[('ö', '')] fragment='%C3%BC' unicode='http://münchen.de/%C3%A4?%C3%B6#%C3%BC'>
+  'http://xn--mnchen-3ya.de' -> Text<'http://xn--mnchen-3ya.de/' scheme='http' user=None pw=None host='xn--mnchen-3ya.de' unicode_host='münchen.de' port=80 path='/' query=None params=[] fragment=None unicode='http://münchen.de/'>
+  'http://☃.net' -> Text<'http://xn--n3h.net/' scheme='http' user=None pw=None host='xn--n3h.net' unicode_host='☃.net' port=80 path='/' query=None params=[] fragment=None unicode='http://☃.net/'>
+  'http://例え.テスト/パス' -> Text<'http://xn--r8jz45g.xn--zckzah/%E3%83%91%E3%82%B9' scheme='http' user=None pw=None host='xn--r8jz45g.xn--zckzah' unicode_host='例え.テスト' port=80 path='/%E3%83%91%E3%82%B9' query=None params=[] fragment=None unicode='http://例え.テスト/%E3%83%91%E3%82%B9'>
+  'http://a_b.com' -> Text<'http://a_b.com/' scheme='http' user=None pw=None host='a_b.com' unicode_host='a_b.com' port=80 path='/' query=None params=[] fragment=None unicode='http://a_b.com/'>
+  'http://a%41.com' -> Text<'http://aa.com/' scheme='http' user=None pw=None host='aa.com' unicode_host='aa.com' port=80 path='/' query=None params=[] fragment=None unicode='http://aa.com/'>
+  'http://%zz.com' -> ! url_parsing () 'Input should be a valid URL, invalid international domain name' input='http://%zz.com' ctx={'error': 'invalid international domain name'}
+  'http://example.com./' -> Text<'http://example.com./' scheme='http' user=None pw=None host='example.com.' unicode_host='example.com.' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com./'>
+  'http://EXAMPLE.COM/%7Efoo/%e4' -> Text<'http://example.com/%7Efoo/%e4' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/%7Efoo/%e4' query=None params=[] fragment=None unicode='http://example.com/%7Efoo/%e4'>
+  'postgres://user:pw@localhost:5432/db' -> Text<'postgres://user:pw@localhost:5432/db' scheme='postgres' user='user' pw='pw' host='localhost' unicode_host='localhost' port=5432 path='/db' query=None params=[] fragment=None unicode='postgres://user:pw@localhost:5432/db'>
+  'redis://localhost' -> Text<'redis://localhost' scheme='redis' user=None pw=None host='localhost' unicode_host='localhost' port=None path=None query=None params=[] fragment=None unicode='redis://localhost'>
+  'ws://x' -> Text<'ws://x/' scheme='ws' user=None pw=None host='x' unicode_host='x' port=80 path='/' query=None params=[] fragment=None unicode='ws://x/'>
+  'foo://bar' -> Text<'foo://bar' scheme='foo' user=None pw=None host='bar' unicode_host='bar' port=None path=None query=None params=[] fragment=None unicode='foo://bar'>
+  'foo://BAR/%41' -> Text<'foo://BAR/%41' scheme='foo' user=None pw=None host='BAR' unicode_host='BAR' port=None path='/%41' query=None params=[] fragment=None unicode='foo://BAR/%41'>
+  'foo:///x' -> Text<'foo:///x' scheme='foo' user=None pw=None host=None unicode_host=None port=None path='/x' query=None params=[] fragment=None unicode='foo:///x'>
+  'http://a..b' -> Text<'http://a..b/' scheme='http' user=None pw=None host='a..b' unicode_host='a..b' port=80 path='/' query=None params=[] fragment=None unicode='http://a..b/'>
+  'http://a@b@c' -> Text<'http://a%40b@c/' scheme='http' user='a%40b' pw=None host='c' unicode_host='c' port=80 path='/' query=None params=[] fragment=None unicode='http://a%40b@c/'>
+  'http://x/?q=\'"<>`' -> Text<'http://x/?q=%27%22%3C%3E`' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query='q=%27%22%3C%3E`' params=[('q', '\'"<>`')] fragment=None unicode='http://x/?q=%27%22%3C%3E`'>
+  'http://x/{}|^`' -> Text<'http://x/%7B%7D|^%60' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/%7B%7D|^%60' query=None params=[] fragment=None unicode='http://x/%7B%7D|^%60'>
+  'http://x?' -> Text<'http://x/?' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query='' params=[] fragment=None unicode='http://x/?'>
+  'http://x#' -> Text<'http://x/#' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query=None params=[] fragment='' unicode='http://x/#'>
+  'http://x/?#' -> Text<'http://x/?#' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query='' params=[] fragment='' unicode='http://x/?#'>
+  'http://x/a?b=c&b=d&=e&f&g=%ff' -> Text<'http://x/a?b=c&b=d&=e&f&g=%ff' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/a' query='b=c&b=d&=e&f&g=%ff' params=[('b', 'c'), ('b', 'd'), ('', 'e'), ('f', ''), ('g', '�')] fragment=None unicode='http://x/a?b=c&b=d&=e&f&g=%ff'>
+  'xxx://yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' -> Text<'xxx://yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' scheme='xxx' user=None pw=None host='yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' unicode_host='yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' port=None path=None query=None params=[] fragment=None unicode='xxx://yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy'>
+  b'http://example.com' -> Text<'http://example.com/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  Url('http://x/y') -> Text<'http://x/y' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/y' query=None params=[] fragment=None unicode='http://x/y'>
+  S<'http://x'> -> Text<'http://x/' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query=None params=[] fragment=None unicode='http://x/'>
+  1 -> ! url_type () 'URL input should be a string or URL' input=1
+  None -> ! url_type () 'URL input should be a string or URL' input=None
+
+== strict
+  'http://example.com' -> Text<'http://example.com/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'http://example.com/' -> Text<'http://example.com/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'HTTP://EXAMPLE.com:80/a/../b/./c?x=1&y=%20z+w#frag' -> Text<'http://example.com/b/c?x=1&y=%20z+w#frag' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/b/c' query='x=1&y=%20z+w' params=[('x', '1'), ('y', ' z w')] fragment='frag' unicode='http://example.com/b/c?x=1&y=%20z+w#frag'>
+  'https://user:pa%20ss@example.com:8443/p' -> Text<'https://user:pa%20ss@example.com:8443/p' scheme='https' user='user' pw='pa%20ss' host='example.com' unicode_host='example.com' port=8443 path='/p' query=None params=[] fragment=None unicode='https://user:pa%20ss@example.com:8443/p'>
+  'http://user@example.com' -> Text<'http://user@example.com/' scheme='http' user='user' pw=None host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://user@example.com/'>
+  'http://:pw@example.com' -> Text<'http://:pw@example.com/' scheme='http' user=None pw='pw' host='example.com' unicode_host='example.com' port=80 path='/' query=None params=[] fragment=None unicode='http://:pw@example.com/'>
+  'http://example.com:443' -> Text<'http://example.com:443/' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=443 path='/' query=None params=[] fragment=None unicode='http://example.com:443/'>
+  'https://example.com:443' -> Text<'https://example.com/' scheme='https' user=None pw=None host='example.com' unicode_host='example.com' port=443 path='/' query=None params=[] fragment=None unicode='https://example.com/'>
+  'http://exa mple.com' -> ! url_parsing () 'Input should be a valid URL, invalid international domain name' input='http://exa mple.com' ctx={'error': 'invalid international domain name'}
+  'http://example.com:99999' -> ! url_parsing () 'Input should be a valid URL, invalid port number' input='http://example.com:99999' ctx={'error': 'invalid port number'}
+  'http://example.com:x' -> ! url_parsing () 'Input should be a valid URL, invalid port number' input='http://example.com:x' ctx={'error': 'invalid port number'}
+  'http://' -> ! url_parsing () 'Input should be a valid URL, empty host' input='http://' ctx={'error': 'empty host'}
+  'http:///x' -> ! url_syntax_violation () 'Input violated strict URL syntax rules, expected //' input='http:///x' ctx={'error': 'expected //'}
+  'http:/example.com' -> ! url_syntax_violation () 'Input violated strict URL syntax rules, expected //' input='http:/example.com' ctx={'error': 'expected //'}
+  'http:example.com' -> ! url_syntax_violation () 'Input violated strict URL syntax rules, expected //' input='http:example.com' ctx={'error': 'expected //'}
+  'http:\\\\example.com\\x' -> ! url_syntax_violation () 'Input violated strict URL syntax rules, backslash' input='http:\\\\example.com\\x' ctx={'error': 'backslash'}
+  'example.com' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input='example.com' ctx={'error': 'relative URL without a base'}
+  '//example.com' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input='//example.com' ctx={'error': 'relative URL without a base'}
+  '/x' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input='/x' ctx={'error': 'relative URL without a base'}
+  '' -> ! url_parsing () 'Input should be a valid URL, input is empty' input='' ctx={'error': 'input is empty'}
+  b'http://example.com' -> ! url_type () 'URL input should be a string or URL' input=b'http://example.com'
+  Url('http://x/y') -> Text<'http://x/y' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/y' query=None params=[] fragment=None unicode='http://x/y'>
+
+== allowed_schemes
+  'http://x' -> Text<'http://x/' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query=None params=[] fragment=None unicode='http://x/'>
+  'ftp://x' -> ! url_scheme () "URL scheme should be 'http' or 'https'" input='ftp://x' ctx={'expected_schemes': "'http' or 'https'"}
+  'HTTPS://x' -> Text<'https://x/' scheme='https' user=None pw=None host='x' unicode_host='x' port=443 path='/' query=None params=[] fragment=None unicode='https://x/'>
+  Url('foo://x') -> ! url_scheme () "URL scheme should be 'http' or 'https'" input=Url('foo://x') ctx={'expected_schemes': "'http' or 'https'"}
+
+== one allowed scheme
+  'ftp://x' -> ! url_scheme () "URL scheme should be 'http'" input='ftp://x' ctx={'expected_schemes': "'http'"}
+
+== three allowed schemes
+  'ftp://x' -> ! url_scheme () "URL scheme should be 'a', 'b' or 'c'" input='ftp://x' ctx={'expected_schemes': "'a', 'b' or 'c'"}
+
+== max_length=20
+  'http://example.com/x' -> Text<'http://example.com/x' scheme='http' user=None pw=None host='example.com' unicode_host='example.com' port=80 path='/x' query=None params=[] fragment=None unicode='http://example.com/x'>
+  'http://example.com/xy' -> ! url_too_long () 'URL should have at most 20 characters' input='http://example.com/xy' ctx={'max_length': 20}
+  'http://é.com/xxxxxxx' -> ! url_too_long () 'URL should have at most 20 characters' input='http://é.com/xxxxxxx' ctx={'max_length': 20}
+  Url('http://example.com/xyz') -> ! url_too_long () 'URL should have at most 20 characters' input=Url('http://example.com/xyz') ctx={'max_length': 20}
+
+== host_required
+  'foo:bar' -> ! url_parsing () 'Input should be a valid URL, empty host' input='foo:bar' ctx={'error': 'empty host'}
+  'file:///x' -> ! url_parsing () 'Input should be a valid URL, empty host' input='file:///x' ctx={'error': 'empty host'}
+  'http://x' -> Text<'http://x/' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query=None params=[] fragment=None unicode='http://x/'>
+  'foo:///x' -> ! url_parsing () 'Input should be a valid URL, empty host' input='foo:///x' ctx={'error': 'empty host'}
+
+== defaults
+  'foo://' -> Text<'foo://localhost:1234/db' scheme='foo' user=None pw=None host='localhost' unicode_host='localhost' port=1234 path='/db' query=None params=[] fragment=None unicode='foo://localhost:1234/db'>
+  'foo:///x' -> Text<'foo://localhost:1234/x' scheme='foo' user=None pw=None host='localhost' unicode_host='localhost' port=1234 path='/x' query=None params=[] fragment=None unicode='foo://localhost:1234/x'>
+  'foo://h' -> Text<'foo://h:1234/db' scheme='foo' user=None pw=None host='h' unicode_host='h' port=1234 path='/db' query=None params=[] fragment=None unicode='foo://h:1234/db'>
+  'foo://h:5' -> Text<'foo://h:5/db' scheme='foo' user=None pw=None host='h' unicode_host='h' port=5 path='/db' query=None params=[] fragment=None unicode='foo://h:5/db'>
+  'http://h' -> Text<'http://h:1234/db' scheme='http' user=None pw=None host='h' unicode_host='h' port=1234 path='/db' query=None params=[] fragment=None unicode='http://h:1234/db'>
+  'foo:x' -> ! url_parsing () 'Input should be a valid URL, a cannot-be-a-base URL doesn’t have a host to set' input='foo:x' ctx={'error': 'a cannot-be-a-base URL doesn’t have a host to set'}
+
+== preserve_empty_path
+  'http://x' -> Text<'http://x' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path=None query=None params=[] fragment=None unicode='http://x'>
+  'http://x/' -> Text<'http://x/' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query=None params=[] fragment=None unicode='http://x/'>
+  'http://x?q' -> Text<'http://x?q' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path=None query='q' params=[('q', '')] fragment=None unicode='http://x?q'>
+  'http://x#f' -> Text<'http://x#f' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path=None query=None params=[] fragment='f' unicode='http://x#f'>
+
+== url_preserve_empty_path in the config
+  'http://x' -> Text<'http://x' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path=None query=None params=[] fragment=None unicode='http://x'>
+  'http://x/' -> Text<'http://x/' scheme='http' user=None pw=None host='x' unicode_host='x' port=80 path='/' query=None params=[] fragment=None unicode='http://x/'>
+
+== json and strings
+  json '"http://x"' -> Url('http://x/')
+  json '"x"' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input='x' ctx={'error': 'relative URL without a base'}
+  json '1' -> ! url_type () 'URL input should be a string or URL' input=1
+  json 'null' -> ! url_type () 'URL input should be a string or URL' input=None
+  str 'http://x' -> Url('http://x/')
+  str 'x' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' ctx={'error': 'relative URL without a base'}
+
+== multi-host-url
+  'http://example.com' -> Text<'http://example.com/' scheme='http' hosts=[{'username': None, 'password': None, 'host': 'example.com', 'port': 80}] path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'postgres://a:b@h1:1,c:d@h2:2/db?x=1#f' -> Text<'postgres://a:b@h1:1,c:d@h2:2/db?x=1#f' scheme='postgres' hosts=[{'username': 'a', 'password': 'b', 'host': 'h1', 'port': 1}, {'username': 'c', 'password': 'd', 'host': 'h2', 'port': 2}] path='/db' query='x=1' params=[('x', '1')] fragment='f' unicode='postgres://a:b@h1:1,c:d@h2:2/db?x=1#f'>
+  'postgres://h1,h2,h3' -> Text<'postgres://h1,h2,h3' scheme='postgres' hosts=[{'username': None, 'password': None, 'host': 'h1', 'port': None}, {'username': None, 'password': None, 'host': 'h2', 'port': None}, {'username': None, 'password': None, 'host': 'h3', 'port': None}] path=None query=None params=[] fragment=None unicode='postgres://h1,h2,h3'>
+  'postgres://h1:1,h2/x' -> Text<'postgres://h1:1,h2/x' scheme='postgres' hosts=[{'username': None, 'password': None, 'host': 'h1', 'port': 1}, {'username': None, 'password': None, 'host': 'h2', 'port': None}] path='/x' query=None params=[] fragment=None unicode='postgres://h1:1,h2/x'>
+  'postgres://,h2' -> ! url_parsing () 'Input should be a valid URL, empty host' input='postgres://,h2' ctx={'error': 'empty host'}
+  'postgres://h1,' -> ! url_parsing () 'Input should be a valid URL, empty host' input='postgres://h1,' ctx={'error': 'empty host'}
+  'postgres://a@h1,h2:x' -> ! url_parsing () 'Input should be a valid URL, invalid port number' input='postgres://a@h1,h2:x' ctx={'error': 'invalid port number'}
+  'http://a.com,b.com:80/x' -> Text<'http://a.com,b.com/x' scheme='http' hosts=[{'username': None, 'password': None, 'host': 'a.com', 'port': 80}, {'username': None, 'password': None, 'host': 'b.com', 'port': 80}] path='/x' query=None params=[] fragment=None unicode='http://a.com,b.com/x'>
+  'foo://' -> Text<'foo://' scheme='foo' hosts=[] path=None query=None params=[] fragment=None unicode='foo://'>
+  'foo:///x' -> Text<'foo:///x' scheme='foo' hosts=[] path='/x' query=None params=[] fragment=None unicode='foo:///x'>
+  'foo:x' -> Text<'foo:x' scheme='foo' hosts=[] path='x' query=None params=[] fragment=None unicode='foo:x'>
+  '' -> ! url_parsing () 'Input should be a valid URL, input is empty' input='' ctx={'error': 'input is empty'}
+  'x' -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' input='x' ctx={'error': 'relative URL without a base'}
+  'postgres://a:b,c@h' -> ! url_parsing () 'Input should be a valid URL, invalid port number' input='postgres://a:b,c@h' ctx={'error': 'invalid port number'}
+  'postgres://ä:ö@h1,ü.de/x' -> Text<'postgres://%C3%A4:%C3%B6@h1,%C3%BC.de/x' scheme='postgres' hosts=[{'username': '%C3%A4', 'password': '%C3%B6', 'host': 'h1', 'port': None}, {'username': None, 'password': None, 'host': '%C3%BC.de', 'port': None}] path='/x' query=None params=[] fragment=None unicode='postgres://%C3%A4:%C3%B6@h1,%C3%BC.de/x'>
+  'mongodb://[::1]:5,h' -> Text<'mongodb://[::1]:5,h' scheme='mongodb' hosts=[{'username': None, 'password': None, 'host': '[::1]', 'port': 5}, {'username': None, 'password': None, 'host': 'h', 'port': None}] path=None query=None params=[] fragment=None unicode='mongodb://[::1]:5,h'>
+  'postgres://a%2Cb@h1,h2' -> Text<'postgres://a%2Cb@h1,h2' scheme='postgres' hosts=[{'username': 'a%2Cb', 'password': None, 'host': 'h1', 'port': None}, {'username': None, 'password': None, 'host': 'h2', 'port': None}] path=None query=None params=[] fragment=None unicode='postgres://a%2Cb@h1,h2'>
+  Url('http://x/') -> Text<'http://x/' scheme='http' hosts=[{'username': None, 'password': None, 'host': 'x', 'port': 80}] path='/' query=None params=[] fragment=None unicode='http://x/'>
+  MultiHostUrl('foo://a,b') -> Text<'foo://a,b' scheme='foo' hosts=[{'username': None, 'password': None, 'host': 'a', 'port': None}, {'username': None, 'password': None, 'host': 'b', 'port': None}] path=None query=None params=[] fragment=None unicode='foo://a,b'>
+  1 -> ! url_type () 'URL input should be a string or URL' input=1
+  b'foo://a,b' -> Text<'foo://a,b' scheme='foo' hosts=[{'username': None, 'password': None, 'host': 'a', 'port': None}, {'username': None, 'password': None, 'host': 'b', 'port': None}] path=None query=None params=[] fragment=None unicode='foo://a,b'>
+
+== multi, strict
+  'http://example.com' -> Text<'http://example.com/' scheme='http' hosts=[{'username': None, 'password': None, 'host': 'example.com', 'port': 80}] path='/' query=None params=[] fragment=None unicode='http://example.com/'>
+  'postgres://a:b@h1:1,c:d@h2:2/db?x=1#f' -> Text<'postgres://a:b@h1:1,c:d@h2:2/db?x=1#f' scheme='postgres' hosts=[{'username': 'a', 'password': 'b', 'host': 'h1', 'port': 1}, {'username': 'c', 'password': 'd', 'host': 'h2', 'port': 2}] path='/db' query='x=1' params=[('x', '1')] fragment='f' unicode='postgres://a:b@h1:1,c:d@h2:2/db?x=1#f'>
+  'postgres://h1,h2,h3' -> Text<'postgres://h1,h2,h3' scheme='postgres' hosts=[{'username': None, 'password': None, 'host': 'h1', 'port': None}, {'username': None, 'password': None, 'host': 'h2', 'port': None}, {'username': None, 'password': None, 'host': 'h3', 'port': None}] path=None query=None params=[] fragment=None unicode='postgres://h1,h2,h3'>
+  'postgres://h1:1,h2/x' -> Text<'postgres://h1:1,h2/x' scheme='postgres' hosts=[{'username': None, 'password': None, 'host': 'h1', 'port': 1}, {'username': None, 'password': None, 'host': 'h2', 'port': None}] path='/x' query=None params=[] fragment=None unicode='postgres://h1:1,h2/x'>
+  'postgres://,h2' -> ! url_parsing () 'Input should be a valid URL, empty host' input='postgres://,h2' ctx={'error': 'empty host'}
+  'postgres://h1,' -> ! url_parsing () 'Input should be a valid URL, empty host' input='postgres://h1,' ctx={'error': 'empty host'}
+
+== multi, defaults
+  'foo://' -> Text<'foo://localhost:5432/db' scheme='foo' hosts=[{'username': None, 'password': None, 'host': 'localhost', 'port': 5432}] path='/db' query=None params=[] fragment=None unicode='foo://localhost:5432/db'>
+  'foo://a,b:1' -> Text<'foo://a,b:1/db' scheme='foo' hosts=[{'username': None, 'password': None, 'host': 'a', 'port': None}, {'username': None, 'password': None, 'host': 'b', 'port': 1}] path='/db' query=None params=[] fragment=None unicode='foo://a,b:1/db'>
+  'foo://a:1/x' -> Text<'foo://a:1/x' scheme='foo' hosts=[{'username': None, 'password': None, 'host': 'a', 'port': 1}] path='/x' query=None params=[] fragment=None unicode='foo://a:1/x'>
+
+== multi, allowed_schemes and host_required
+  'foo://a,b' -> Text<'foo://a,b' scheme='foo' hosts=[{'username': None, 'password': None, 'host': 'a', 'port': None}, {'username': None, 'password': None, 'host': 'b', 'port': None}] path=None query=None params=[] fragment=None unicode='foo://a,b'>
+  'bar://a' -> ! url_scheme () "URL scheme should be 'foo'" input='bar://a' ctx={'expected_schemes': "'foo'"}
+  'foo:///x' -> ! url_parsing () 'Input should be a valid URL, empty host' input='foo:///x' ctx={'error': 'empty host'}
+
+== multi, max_length
+  'foo://a,b' -> Text<'foo://a,b' scheme='foo' hosts=[{'username': None, 'password': None, 'host': 'a', 'port': None}, {'username': None, 'password': None, 'host': 'b', 'port': None}] path=None query=None params=[] fragment=None unicode='foo://a,b'>
+  'foo://aa,bb' -> ! url_too_long () 'URL should have at most 10 characters' input='foo://aa,bb' ctx={'max_length': 10}
+
+== the classes
+Url('http://a.com/x?q=1') http://a.com/x?q=1 True False True True False False True True True
+True True True Url('http://a.com/x?q=1')
+MultiHostUrl('foo://a,b:1/x') foo://a,b:1/x True True True True True True True
+order with str -> raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'str'
+Url(x) -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' ctx={'error': 'relative URL without a base'}
+Url(1) -> ! url_type () 'URL input should be a string or URL'
+Url() -> raises TypeError: Url.__new__() missing 1 required positional argument: 'url'
+MultiHostUrl(x) -> ! url_parsing () 'Input should be a valid URL, relative URL without a base' ctx={'error': 'relative URL without a base'}
+MultiHostUrl(1) -> ! url_type () 'URL input should be a string or URL'
+MultiHostUrl() -> raises TypeError: MultiHostUrl.__new__() missing 1 required positional argument: 'url'
+
+== build
+  {'host': 'h'} -> 'http://h/'
+  multi {'host': 'h'} -> 'http://h/'
+  {'host': 'h', 'port': 5, 'path': 'x/y', 'query': 'q=1', 'fragment': 'f'} -> 'http://h:5/x/y?q=1#f'
+  multi {'host': 'h', 'port': 5, 'path': 'x/y', 'query': 'q=1', 'fragment': 'f'} -> 'http://h:5/x/y?q=1#f'
+  {'host': 'h', 'username': 'u@', 'password': 'p:/ä'} -> ! url_parsing () 'Input should be a valid URL, empty host' input='http://u@:p:/ä@h' ctx={'error': 'empty host'}
+  multi {'host': 'h', 'username': 'u@', 'password': 'p:/ä'} -> ! url_parsing () 'Input should be a valid URL, empty host' input='http://u@:p:/ä@h' ctx={'error': 'empty host'}
+  {'host': 'ü.de', 'path': 'a b'} -> 'http://xn--tda.de/a%20b'
+  multi {'host': 'ü.de', 'path': 'a b'} -> 'http://xn--tda.de/a%20b'
+  {'host': 'h', 'path': '/x'} -> 'http://h//x'
+  multi {'host': 'h', 'path': '/x'} -> 'http://h//x'
+  {'host': 'h h'} -> ! url_parsing () 'Input should be a valid URL, invalid international domain name' input='http://h h' ctx={'error': 'invalid international domain name'}
+  multi {'host': 'h h'} -> ! url_parsing () 'Input should be a valid URL, invalid international domain name' input='http://h h' ctx={'error': 'invalid international domain name'}
+  {'host': ''} -> ! url_parsing () 'Input should be a valid URL, empty host' input='http://' ctx={'error': 'empty host'}
+  multi {'host': ''} -> ! url_parsing () 'Input should be a valid URL, empty host' input='http://' ctx={'error': 'empty host'}
+  {'host': 'h', 'port': 70000} -> raises OverflowError: number too large to fit in target type
+  multi {'host': 'h', 'port': 70000} -> raises OverflowError: number too large to fit in target type
+  hosts -> 'foo://a:1,u:p@b/db'
+  hosts and host -> raises ValueError: expected one of `hosts` or singular values to be set.
+  neither -> raises ValueError: expected either `host` or `hosts` to be set
+  no host in hosts -> ! url_parsing () 'Input should be a valid URL, empty host' input='foo://:1' ctx={'error': 'empty host'}
+  empty -> 'foo://'
+
+== wrong schemas
+  {'type': 'url', 'max_length': 'x'}
+    SchemaValidator -> SchemaError Error building "url" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'url', 'allowed_schemes': 'x'}
+    SchemaValidator -> SchemaError Error building "url" validator:
+        TypeError: 'str' object is not an instance of 'list'
+    SchemaSerializer -> 'built'
+  {'type': 'url', 'allowed_schemes': [1]}
+    SchemaValidator -> SchemaError Error building "url" validator:
+        TypeError: 'int' object is not an instance of 'str'
+    SchemaSerializer -> 'built'
+  {'type': 'url', 'default_port': 70000}
+    SchemaValidator -> SchemaError Error building "url" validator:
+        OverflowError: number too large to fit in target type
+    SchemaSerializer -> 'built'
+  {'type': 'url', 'default_port': -1}
+    SchemaValidator -> SchemaError Error building "url" validator:
+        OverflowError: number too small to fit in target type
+    SchemaSerializer -> 'built'
+  {'type': 'url', 'default_host': 1}
+    SchemaValidator -> SchemaError Error building "url" validator:
+        TypeError: 'int' object is not an instance of 'str'
+    SchemaSerializer -> 'built'
+  {'type': 'multi-host-url', 'max_length': 'x'}
+    SchemaValidator -> SchemaError Error building "multi-host-url" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'

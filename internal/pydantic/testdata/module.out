@@ -1,0 +1,67 @@
+pydantic_core._pydantic_core '' pydantic_core True
+['ArgsKwargs', 'MultiHostUrl', 'Some', 'Url', 'PydanticCustomError', 'PydanticKnownError', 'PydanticOmit', 'PydanticSerializationError', 'PydanticSerializationUnexpectedValue', 'PydanticUndefinedType', 'PydanticUseDefault', 'SchemaError', 'SchemaSerializer', 'SchemaValidator', 'TzInfo', 'ValidationError', 'from_json', 'list_all_errors', 'to_json', 'to_jsonable_python', '_schema_gather', '__version__', 'build_profile', 'build_info', '_recursion_limit', 'PydanticUndefined']
+['ArgsKwargs', 'MultiHostUrl', 'PydanticCustomError', 'PydanticKnownError', 'PydanticOmit', 'PydanticSerializationError', 'PydanticSerializationUnexpectedValue', 'PydanticUndefined', 'PydanticUndefinedType', 'PydanticUseDefault', 'SchemaError', 'SchemaSerializer', 'SchemaValidator', 'Some', 'TzInfo', 'Url', 'ValidationError', '_recursion_limit', '_schema_gather', 'build_info', 'build_profile', 'from_json', 'list_all_errors', 'to_json', 'to_jsonable_python']
+2.50.5 release profile=release pgo=false 255
+ArgsKwargs <class 'pydantic_core._pydantic_core.ArgsKwargs'> ArgsKwargs ArgsKwargs pydantic_core._pydantic_core ['ArgsKwargs', 'object'] ''
+  False True False False
+  TypeError: type 'pydantic_core._pydantic_core.ArgsKwargs' is not an acceptable base type
+MultiHostUrl <class 'pydantic_core._pydantic_core.MultiHostUrl'> MultiHostUrl MultiHostUrl pydantic_core._pydantic_core ['MultiHostUrl', 'object'] ''
+  True True False False
+  can be subclassed
+Some <class 'pydantic_core._pydantic_core.Some'> Some Some pydantic_core._pydantic_core ['Some', 'object'] ''
+  False True False False
+  TypeError: type 'pydantic_core._pydantic_core.Some' is not an acceptable base type
+Url <class 'pydantic_core._pydantic_core.Url'> Url Url pydantic_core._pydantic_core ['Url', 'object'] ''
+  True True False False
+  can be subclassed
+PydanticCustomError <class 'pydantic_core._pydantic_core.PydanticCustomError'> PydanticCustomError PydanticCustomError pydantic_core._pydantic_core ['PydanticCustomError', 'ValueError', 'Exception', 'BaseException', 'object'] ''
+  True True False True
+  can be subclassed
+PydanticKnownError <class 'pydantic_core._pydantic_core.PydanticKnownError'> PydanticKnownError PydanticKnownError pydantic_core._pydantic_core ['PydanticKnownError', 'ValueError', 'Exception', 'BaseException', 'object'] ''
+  False True False True
+  TypeError: type 'pydantic_core._pydantic_core.PydanticKnownError' is not an acceptable base type
+PydanticOmit <class 'pydantic_core._pydantic_core.PydanticOmit'> PydanticOmit PydanticOmit pydantic_core._pydantic_core ['PydanticOmit', 'Exception', 'BaseException', 'object'] ''
+  False True False True
+  TypeError: type 'pydantic_core._pydantic_core.PydanticOmit' is not an acceptable base type
+PydanticSerializationError <class 'pydantic_core._pydantic_core.PydanticSerializationError'> PydanticSerializationError PydanticSerializationError pydantic_core._pydantic_core ['PydanticSerializationError', 'ValueError', 'Exception', 'BaseException', 'object'] ''
+  False True False True
+  TypeError: type 'pydantic_core._pydantic_core.PydanticSerializationError' is not an acceptable base type
+PydanticSerializationUnexpectedValue <class 'pydantic_core._pydantic_core.PydanticSerializationUnexpectedValue'> PydanticSerializationUnexpectedValue PydanticSerializationUnexpectedValue pydantic_core._pydantic_core ['PydanticSerializationUnexpectedValue', 'ValueError', 'Exception', 'BaseException', 'object'] ''
+  False True False True
+  TypeError: type 'pydantic_core._pydantic_core.PydanticSerializationUnexpectedValue' is not an acceptable base type
+PydanticUndefinedType <class 'pydantic_core._pydantic_core.PydanticUndefinedType'> PydanticUndefinedType PydanticUndefinedType pydantic_core._pydantic_core ['PydanticUndefinedType', 'object'] ''
+  False True False False
+  TypeError: type 'pydantic_core._pydantic_core.PydanticUndefinedType' is not an acceptable base type
+PydanticUseDefault <class 'pydantic_core._pydantic_core.PydanticUseDefault'> PydanticUseDefault PydanticUseDefault pydantic_core._pydantic_core ['PydanticUseDefault', 'Exception', 'BaseException', 'object'] ''
+  False True False True
+  TypeError: type 'pydantic_core._pydantic_core.PydanticUseDefault' is not an acceptable base type
+SchemaError <class 'pydantic_core._pydantic_core.SchemaError'> SchemaError SchemaError pydantic_core._pydantic_core ['SchemaError', 'Exception', 'BaseException', 'object'] ''
+  False True False True
+  TypeError: type 'pydantic_core._pydantic_core.SchemaError' is not an acceptable base type
+SchemaSerializer <class 'pydantic_core._pydantic_core.SchemaSerializer'> SchemaSerializer SchemaSerializer pydantic_core._pydantic_core ['SchemaSerializer', 'object'] ''
+  False True False False
+  TypeError: type 'pydantic_core._pydantic_core.SchemaSerializer' is not an acceptable base type
+SchemaValidator <class 'pydantic_core._pydantic_core.SchemaValidator'> SchemaValidator SchemaValidator pydantic_core._pydantic_core ['SchemaValidator', 'object'] ''
+  False True False False
+  TypeError: type 'pydantic_core._pydantic_core.SchemaValidator' is not an acceptable base type
+TzInfo <class 'pydantic_core._pydantic_core.TzInfo'> TzInfo TzInfo pydantic_core._pydantic_core ['TzInfo', 'tzinfo', 'object'] ''
+  False True False False
+  TypeError: type 'pydantic_core._pydantic_core.TzInfo' is not an acceptable base type
+ValidationError <class 'pydantic_core._pydantic_core.ValidationError'> ValidationError ValidationError pydantic_core._pydantic_core ['ValidationError', 'ValueError', 'Exception', 'BaseException', 'object'] ''
+  True True False True
+  can be subclassed
+from_json <built-in function from_json> from_json pydantic_core._pydantic_core True
+list_all_errors <built-in function list_all_errors> list_all_errors pydantic_core._pydantic_core True
+to_json <built-in function to_json> to_json pydantic_core._pydantic_core True
+to_jsonable_python <built-in function to_jsonable_python> to_jsonable_python pydantic_core._pydantic_core True
+True True
+<module '_pydantic_core._schema_gather'> _pydantic_core._schema_gather '' ['MissingDefinitionError', 'gather_schemas_for_cleaning'] None None ['MissingDefinitionError', 'gather_schemas_for_cleaning']
+<class 'pydantic_core._pydantic_core._schema_gather.MissingDefinitionError'> MissingDefinitionError pydantic_core._pydantic_core._schema_gather ['MissingDefinitionError', 'LookupError', 'Exception', 'BaseException', 'object']
+False
+{'type': 'any'} MISSING 28
+2.50.5 2.50.5
+pydantic_core 2.50.5 ['typing-extensions>=4.16.0'] MIT >=3.10
+1
+0
+True
+pydantic_core pydantic_core 1 True

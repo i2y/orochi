@@ -1,0 +1,657 @@
+package asgi
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/vm"
+	"github.com/i2y/orochi/internal/web"
+)
+
+// highWater is the number of bytes that wait on either side of a request
+// before its producer waits: the body that the application has not taken,
+// and the response that the client has not.
+const highWater = 64 << 10
+
+// lingerTime is how long the end of a request whose response is complete
+// waits for a client that is slow to send the rest of a body that the
+// application began to read. Then the connection closes.
+const lingerTime = 500 * time.Millisecond
+
+// httpSession is a request with its response.
+//
+// Two goroutines share it. The one of net/http (serve) writes the response
+// and watches the client; the loop's makes the messages of receive and takes
+// those of send. A third one reads the body, once the application asks for
+// it (readBody). mu guards what they share.
+type httpSession struct {
+	session
+
+	// Of the thread of the loop.
+	hasStart   bool  // http.response.start came
+	head       *head // the start, until it is handed on with the first body
+	started    bool  // the start was handed on
+	complete   bool  // the last body, or the last trailers, came
+	bodyDone   bool  // the last body came, and trailers follow
+	trailers   bool  // the start announced trailers
+	lastPart   bool  // receive gave the end of the request's body
+	raisedGone bool  // send told the application that the client is gone
+	noBody     bool  // a response to HEAD, or one whose status has no body
+	length     int64 // what is left of the Content-Length, or -1
+	inHeads    bool  // in worker.heads
+
+	// notify wakes serve: there are parts, or the end.
+	notify chan struct{}
+
+	mu sync.Mutex
+	// The response: the parts for serve, their bytes, whether a call of send
+	// waits for them to become fewer, and the end.
+	parts     []part
+	pending   int
+	sendWaits bool
+	finished  bool // nothing more comes
+	abort     bool // the response is cut off
+	hasBegun  bool // the loop has taken the request
+	refused   bool // the loop did not take it
+	gone      bool // the client is gone, or serve has returned
+
+	// The request's body: what receive did not take yet, whether that is all,
+	// or an error ended it.
+	body         []byte
+	bodyEOF      bool
+	bodyErr      error
+	readDone     chan struct{} // readBody has returned; nil: it did not begin
+	receiveWaits bool
+	room         sync.Cond // readBody waits for the body to be taken
+}
+
+// head is http.response.start: headers are pairs of a name and a value.
+type head struct {
+	status  int
+	headers []string
+}
+
+// part is a piece of a response: its start, bytes, trailers, in this order,
+// each of which can be missing.
+type part struct {
+	head     *head
+	body     string
+	trailers []string
+	last     bool
+}
+
+// serveHTTP answers r in the worker base, which has one more request for it.
+func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Request) {
+	w := base.Data.(*worker)
+	h := &httpSession{notify: make(chan struct{}, 1), length: -1}
+	h.init(w, h, r)
+	h.room.L = &h.mu
+	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
+		h.bodyEOF = true
+	} else {
+		// The application may answer while it reads the body.
+		http.NewResponseController(rw).EnableFullDuplex()
+	}
+	for {
+		w.post(evStart, &h.session)
+		if !h.serve(rw) {
+			return
+		}
+		// Its interpreter ended before it took the request.
+		var err error
+		if base, err = a.pool.Acquire(r.Context()); err != nil {
+			a.unserved(rw, r)
+			return
+		}
+		w = base.Data.(*worker)
+		h.w = w
+	}
+}
+
+// serve writes the response as its parts come, until its end, the client's
+// or the interpreter's. It returns true when the interpreter has not taken
+// the request: another one can. A response that does not come to its end is
+// cut off: net/http would end it as if it were complete.
+func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
+	var (
+		client = h.r.Context().Done()
+		dead   = h.w.base.Dead()
+		isDead bool
+		begun  bool
+		whole  bool
+		parts  []part
+	)
+	defer func() {
+		if !again {
+			h.leave()
+			h.endBody(rw, whole)
+		}
+	}()
+	for {
+		select {
+		case <-h.notify:
+		case <-client:
+			panic(http.ErrAbortHandler)
+		case <-dead:
+			isDead = true // its last parts can still be here
+		}
+		h.mu.Lock()
+		parts, h.parts = h.parts, parts[:0]
+		finished, abort := h.finished, h.abort
+		wrote := h.pending
+		again = h.refused || isDead && !h.hasBegun
+		h.refused = false
+		h.mu.Unlock()
+		if again {
+			return true
+		}
+
+		for i := range parts {
+			p := &parts[i]
+			if p.head != nil {
+				begun = true
+				header := rw.Header()
+				web.SetHeaders(header, p.head.headers)
+				if p.last && h.sized(p, header) {
+					header["Content-Length"] = []string{strconv.Itoa(len(p.body))}
+				}
+				rw.WriteHeader(p.head.status)
+			}
+			if p.body != "" {
+				if _, err := io.WriteString(rw, p.body); err != nil && !errors.Is(err, http.ErrBodyNotAllowed) {
+					panic(http.ErrAbortHandler)
+				}
+			}
+			for j := 0; j+1 < len(p.trailers); j += 2 {
+				rw.Header().Add(http.TrailerPrefix+p.trailers[j], p.trailers[j+1])
+			}
+			*p = part{}
+		}
+		switch {
+		case finished && !abort:
+			whole = true
+			return false
+		case begun && (abort || isDead):
+			// The client gets what there is, and then the end of the
+			// connection instead of the end of the response.
+			http.NewResponseController(rw).Flush()
+			panic(http.ErrAbortHandler)
+		case isDead:
+			writeError(rw, http.StatusInternalServerError)
+			return false
+		}
+		h.mu.Lock()
+		h.pending -= wrote
+		more := len(h.parts) > 0 || h.finished
+		tell := h.sendWaits && h.pending < highWater
+		if tell {
+			h.sendWaits = false
+		}
+		h.mu.Unlock()
+		if tell {
+			h.w.post(evSend, &h.session)
+		}
+		if !more {
+			if err := http.NewResponseController(rw).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+				panic(http.ErrAbortHandler)
+			}
+		}
+	}
+}
+
+// sized reports whether the response, of which p is all, can get a
+// Content-Length that the application did not give.
+func (h *httpSession) sized(p *part, header http.Header) bool {
+	if _, ok := header["Content-Length"]; ok {
+		return false
+	}
+	if _, ok := header["Transfer-Encoding"]; ok {
+		return false
+	}
+	if h.r.Method == http.MethodHead {
+		return p.body != "" // else the application left it out for HEAD
+	}
+	return p.head.status != http.StatusNoContent && p.head.status != http.StatusNotModified
+}
+
+// endBody ends readBody, which must not read any more when ServeHTTP has
+// returned. When it waits for the client, the connection cannot be used
+// again: with whole, the client gets its response first, and some time.
+func (h *httpSession) endBody(rw http.ResponseWriter, whole bool) {
+	h.mu.Lock()
+	done := h.readDone
+	h.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+		return
+	default:
+	}
+	rc := http.NewResponseController(rw)
+	if whole {
+		rc.Flush()
+		timer := time.NewTimer(lingerTime)
+		defer timer.Stop()
+		select {
+		case <-done:
+			return
+		case <-timer.C:
+		case <-h.r.Context().Done():
+		}
+	}
+	rc.SetReadDeadline(time.Now())
+	<-done
+}
+
+// leave says that serve has returned: whatever the application still sends
+// goes nowhere.
+func (h *httpSession) leave() {
+	h.mu.Lock()
+	h.gone = true
+	h.parts, h.pending = nil, 0
+	receive, send := h.receiveWaits, h.sendWaits
+	h.receiveWaits, h.sendWaits = false, false
+	h.room.Signal()
+	h.mu.Unlock()
+	if receive {
+		h.w.post(evReceive, &h.session)
+	}
+	if send {
+		h.w.post(evSend, &h.session)
+	}
+}
+
+// writeError writes a response of the server's own.
+func writeError(rw http.ResponseWriter, status int) {
+	header := rw.Header()
+	header.Set("Content-Type", "text/plain; charset=utf-8")
+	header.Set("Connection", "close")
+	rw.WriteHeader(status)
+	io.WriteString(rw, http.StatusText(status))
+}
+
+// readBody reads the body of the request, at most highWater bytes ahead of
+// the application.
+func (h *httpSession) readBody(done chan<- struct{}) {
+	defer close(done)
+	size := 4 << 10
+	for {
+		h.mu.Lock()
+		for len(h.body) >= highWater && !h.gone {
+			h.room.Wait()
+		}
+		if h.gone {
+			h.mu.Unlock()
+			return
+		}
+		h.mu.Unlock()
+
+		buf := make([]byte, size)
+		n, err := h.r.Body.Read(buf)
+		if n == size && size < highWater {
+			size *= 2
+		}
+		h.mu.Lock()
+		if h.body == nil {
+			h.body = buf[:n]
+		} else {
+			h.body = append(h.body, buf[:n]...)
+		}
+		switch {
+		case err == io.EOF:
+			h.bodyEOF = true
+		case err != nil:
+			h.bodyErr = err
+		}
+		tell := h.receiveWaits && (n > 0 || err != nil)
+		if tell {
+			h.receiveWaits = false
+		}
+		h.mu.Unlock()
+		if tell {
+			h.w.post(evReceive, &h.session)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+/* ----- the thread of the loop */
+
+// lost reports whether the request has no client any more for the
+// application: it has left, or its body could not be read, which net/http
+// finds out before it says that the client has left. The caller holds h.mu.
+func (h *httpSession) lost() bool { return h.gone || h.bodyErr != nil }
+
+// receiveStep is a step of receive(): http.request with the bytes of the
+// body that have come, and http.disconnect once the client is gone or the
+// response is complete.
+func (h *httpSession) receiveStep(ts *vm.ThreadState) (vm.Value, step) {
+	n := &h.w.names
+	h.mu.Lock()
+	if h.complete || h.lost() {
+		h.mu.Unlock()
+		return h.message(ts, n.typ, n.httpDisconnect)
+	}
+	if len(h.body) > 0 || h.bodyEOF && !h.lastPart {
+		body, more := h.body, !h.bodyEOF
+		h.body = nil
+		h.lastPart = !more
+		h.room.Signal()
+		h.mu.Unlock()
+		data := n.emptyBytes
+		if len(body) > 0 {
+			// Nobody else has the memory of body: readBody makes new.
+			data = vm.PyBytes_FromStringAndSize(unsafe.String(&body[0], len(body)))
+		}
+		return h.message(ts, n.typ, n.httpRequest, n.body, data, n.moreBody, vm.PyBool_FromLong(more))
+	}
+	h.receiveWaits = true
+	if !h.bodyEOF && h.readDone == nil {
+		// The first read makes net/http send 100 Continue to a client that
+		// waits for it.
+		h.readDone = make(chan struct{})
+		go h.readBody(h.readDone)
+	}
+	h.mu.Unlock()
+	return vm.NULL, stepWait
+}
+
+// message returns a dict of pairs of a key and a value.
+func (s *session) message(ts *vm.ThreadState, pairs ...vm.Value) (vm.Value, step) {
+	d := vm.PyDict_New()
+	for i := 0; i < len(pairs); i += 2 {
+		if vm.PyDict_SetItem(ts, d, pairs[i], pairs[i+1]) < 0 {
+			return vm.NULL, stepError
+		}
+	}
+	return d, stepDone
+}
+
+// sendStep is a step of send(message).
+func (h *httpSession) sendStep(ts *vm.ThreadState, message vm.Value) step {
+	n := &h.w.names
+	h.mu.Lock()
+	if !h.complete && h.lost() {
+		h.mu.Unlock()
+		h.raisedGone = true
+		h.w.raiseGone(ts)
+		return stepError
+	}
+	if h.pending >= highWater {
+		h.sendWaits = true
+		h.mu.Unlock()
+		return stepWait
+	}
+	h.mu.Unlock()
+
+	typ, ok := messageType(ts, n, message)
+	if !ok {
+		return stepError
+	}
+	switch {
+	case h.complete:
+		vm.PyErr_SetString(ts, vm.PyExc_RuntimeError,
+			"Unexpected ASGI message '"+typ+"' sent, after response already completed.")
+		return stepError
+	case !h.hasStart:
+		if typ != "http.response.start" {
+			return unexpected(ts, "'http.response.start'", typ)
+		}
+		return h.sendStart(ts, message)
+	case h.bodyDone:
+		if typ != "http.response.trailers" {
+			return unexpected(ts, "'http.response.trailers'", typ)
+		}
+		return h.sendTrailers(ts, message)
+	default:
+		if typ != "http.response.body" {
+			return unexpected(ts, "'http.response.body'", typ)
+		}
+		return h.sendBody(ts, message)
+	}
+}
+
+func unexpected(ts *vm.ThreadState, want, typ string) step {
+	vm.PyErr_SetString(ts, vm.PyExc_RuntimeError, "Expected ASGI message "+want+", but got '"+typ+"'.")
+	return stepError
+}
+
+// sendStart keeps the start of the response for its first body: until then,
+// an error of the application can still become a 500.
+func (h *httpSession) sendStart(ts *vm.ThreadState, message vm.Value) step {
+	n := &h.w.names
+	statusValue := messageItem(ts, message, n.status)
+	if statusValue.IsNULL() {
+		return stepError
+	}
+	status := vm.PyLong_AsInt(ts, statusValue)
+	if status == -1 && vm.PyErr_Occurred(ts) != nil {
+		return stepError
+	}
+	if status < 200 || status > 999 {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError, "the status of a response must be from 200 to 999, not "+strconv.Itoa(status))
+		return stepError
+	}
+	hd := &head{status: status}
+	var ok bool
+	if hd.headers, ok = messageHeaders(ts, n, message); !ok {
+		return stepError
+	}
+	trailers, st := messageFlag(ts, message, n.trailers)
+	if st != stepDone {
+		return st
+	}
+	h.noBody = h.r.Method == http.MethodHead || status == http.StatusNoContent || status == http.StatusNotModified
+	for i := 0; i < len(hd.headers); i += 2 {
+		if strings.EqualFold(hd.headers[i], "Content-Length") {
+			length, err := strconv.ParseInt(hd.headers[i+1], 10, 64)
+			if err != nil || length < 0 {
+				vm.PyErr_SetString(ts, vm.PyExc_ValueError, "invalid Content-Length header")
+				return stepError
+			}
+			if !h.noBody {
+				h.length = length
+			}
+		}
+	}
+	h.trailers = trailers
+	h.hasStart = true
+	h.head = hd
+	if !h.inHeads {
+		h.inHeads = true
+		h.w.heads = append(h.w.heads, h)
+	}
+	return stepDone
+}
+
+func (h *httpSession) sendBody(ts *vm.ThreadState, message vm.Value) step {
+	n := &h.w.names
+	body, ok := messageBytes(ts, message, n.body)
+	if !ok {
+		return stepError
+	}
+	more, st := messageFlag(ts, message, n.moreBody)
+	if st != stepDone {
+		return st
+	}
+	if h.noBody && h.r.Method != http.MethodHead && body != "" {
+		// The response goes out without the body that it cannot have.
+		h.finish(ts, part{last: true})
+		vm.PyErr_SetString(ts, vm.PyExc_RuntimeError, "a response with this status has no body")
+		return stepError
+	}
+	if h.length >= 0 {
+		if int64(len(body)) > h.length {
+			vm.PyErr_SetString(ts, vm.PyExc_RuntimeError, "Response content longer than Content-Length")
+			return stepError
+		}
+		h.length -= int64(len(body))
+		if !more && h.length > 0 {
+			vm.PyErr_SetString(ts, vm.PyExc_RuntimeError, "Response content shorter than Content-Length")
+			return stepError
+		}
+	}
+	if !more && h.trailers {
+		h.bodyDone = true
+		more = true
+	}
+	p := part{body: body, last: !more}
+	if more {
+		h.hand(p)
+		return stepDone
+	}
+	return h.finish(ts, p)
+}
+
+func (h *httpSession) sendTrailers(ts *vm.ThreadState, message vm.Value) step {
+	n := &h.w.names
+	headers, ok := messageHeaders(ts, n, message)
+	if !ok {
+		return stepError
+	}
+	more, st := messageFlag(ts, message, n.moreTrailers)
+	if st != stepDone {
+		return st
+	}
+	p := part{trailers: headers, last: !more}
+	if more {
+		h.hand(p)
+		return stepDone
+	}
+	return h.finish(ts, p)
+}
+
+// hand gives p to serve, after the start if that was kept.
+func (h *httpSession) hand(p part) {
+	p.head, h.head = h.head, nil
+	h.started = true
+	h.mu.Lock()
+	h.pending += len(p.body)
+	if !h.gone {
+		h.parts = append(h.parts, p)
+	}
+	if p.last {
+		h.finished = true
+	}
+	h.mu.Unlock()
+	h.tell()
+}
+
+// finish hands the last part on. Those who wait for the client's end learn
+// that the response is complete.
+func (h *httpSession) finish(ts *vm.ThreadState, p part) step {
+	h.complete = true
+	h.mu.Lock()
+	h.receiveWaits = false
+	h.mu.Unlock()
+	h.hand(p)
+	if len(h.receivers) > 0 && !h.wakeAll(ts, &h.receivers) {
+		return stepError
+	}
+	return stepDone
+}
+
+func (h *httpSession) tell() {
+	select {
+	case h.notify <- struct{}{}:
+	default:
+	}
+}
+
+// flushHeads hands on the starts whose body did not come in the same step of
+// the application: the client of a stream sees its headers before the first
+// event.
+func (w *worker) flushHeads() {
+	for i, h := range w.heads {
+		h.inHeads = false
+		if h.head != nil {
+			h.hand(part{})
+		}
+		w.heads[i] = nil
+	}
+	w.heads = w.heads[:0]
+}
+
+// ended ends the response after the application's return, or its exception.
+func (h *httpSession) ended(ts *vm.ThreadState, result, exc vm.Value) {
+	h.mu.Lock()
+	lost, bodyErr := h.lost(), h.bodyErr
+	h.mu.Unlock()
+	switch {
+	case !exc.IsNULL():
+		if h.raisedGone && h.w.fromGone(ts, exc) {
+			break // the client left: nobody's error
+		}
+		if (h.w.over || h.w.closing) && vm.PyErr_GivenExceptionMatches(ts, exc, h.w.cancelled) {
+			break // the server ended it, and has said so
+		}
+		h.w.logException(ts, "Exception in ASGI application", exc)
+	case !vm.Is(result, vm.Py_None):
+		h.w.log("ASGI callable should return None, but returned '" + str(ts, result) + "'.")
+	case lost || h.complete:
+	case !h.hasStart:
+		h.w.log("ASGI callable returned without starting response.")
+	default:
+		h.w.log("ASGI callable returned without completing response.")
+	}
+	if h.complete {
+		return
+	}
+	h.complete = true
+	if h.started {
+		h.end(true)
+		return
+	}
+	status := http.StatusInternalServerError
+	if bodyErr != nil {
+		// The application could not read the body: the client's fault.
+		status = http.StatusBadRequest
+		var tooLarge *http.MaxBytesError
+		if errors.As(bodyErr, &tooLarge) {
+			status = http.StatusRequestEntityTooLarge
+		}
+	}
+	h.fail(status)
+}
+
+func (h *httpSession) failed() { h.complete = true; h.fail(http.StatusInternalServerError) }
+
+func (h *httpSession) began() {
+	h.mu.Lock()
+	h.hasBegun = true
+	h.mu.Unlock()
+}
+
+func (h *httpSession) refuse() {
+	h.mu.Lock()
+	h.refused = true
+	h.mu.Unlock()
+	h.tell()
+}
+
+func (h *httpSession) goingAway() {}
+
+// fail answers with a status of the server's own.
+func (h *httpSession) fail(status int) {
+	h.head = &head{status: status, headers: []string{"Content-Type", "text/plain; charset=utf-8", "Connection", "close"}}
+	h.hand(part{body: http.StatusText(status), last: true})
+}
+
+// end tells serve that nothing more comes.
+func (h *httpSession) end(abort bool) {
+	h.mu.Lock()
+	h.finished = true
+	h.abort = abort
+	h.mu.Unlock()
+	h.tell()
+}

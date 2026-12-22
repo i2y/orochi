@@ -1,0 +1,98 @@
+
+== a definition
+  py [1, 'x'] -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json '[1, "x"]' -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== two references
+  py (1, 5) -> ! greater_than (0,) 'Input should be greater than 3' input=1 ctx={'gt': 3}
+
+== a ref that nobody uses
+  py 1 -> 1
+
+== a recursive model
+  py {'name': 'a'} -> Branch<name='a' sub=None set=set{'name'}>
+  py {'name': 'a', 'sub': {'name': 'b', 'sub': None}} -> Branch<name='a' sub=Branch<name='b' sub=None set=set{'name', 'sub'}> set=set{'name', 'sub'}>
+  py {'name': 'a', 'sub': {'name': 1}} -> ! string_type ('sub', 'name') 'Input should be a valid string' input=1
+  py {'name': 'a', 'sub': {'name': 'b', 'sub': {'sub': 5}}} -> ! missing ('sub', 'sub', 'name') 'Field required' input={'sub': 5}
+      ! model_type ('sub', 'sub', 'sub') 'Input should be a valid dictionary or instance of Model' input=5 ctx={'class_name': 'Model'}
+  json '{"name": "a", "sub": {"name": "b"}}' -> Branch<name='a' sub=Branch<name='b' sub=None set=set{'name'}> set=set{'name', 'sub'}>
+  json '{"name": "a", "sub": {"sub": {}}}' -> ! missing ('sub', 'name') 'Field required' input={'sub': {}}
+      ! missing ('sub', 'sub', 'name') 'Field required' input={}
+  str {'name': 'a', 'sub': {'name': 'b'}} -> Branch<name='a' sub=Branch<name='b' sub=None set=set{'name'}> set=set{'name', 'sub'}>
+Branch
+[{'type': 'recursion_loop', 'loc': ('sub',), 'msg': 'Recursion error - cyclic reference detected'}]
+
+== an object that appears twice is no loop
+  py [{'name': 'shared'}, {'name': 'shared'}] -> [Branch<name='shared' sub=None set=set{'name'}>, Branch<name='shared' sub=None set=set{'name'}>]
+
+== depth
+  python 10 valid
+  json 10 valid
+  python 200 valid
+  json 200 valid
+  python 253 valid
+  json 253 json_invalid 0 Invalid JSON: recursion limit exceeded at line 1 column 202 {'error': 'recursion limit exceeded at line 1 column 202'}
+  python 254 valid
+  json 254 json_invalid 0 Invalid JSON: recursion limit exceeded at line 1 column 202 {'error': 'recursion limit exceeded at line 1 column 202'}
+  python 255 recursion_depth_exceeded 255 Recursion error - maximum validation depth exceeded None
+  json 255 json_invalid 0 Invalid JSON: recursion limit exceeded at line 1 column 202 {'error': 'recursion limit exceeded at line 1 column 202'}
+  python 256 recursion_depth_exceeded 255 Recursion error - maximum validation depth exceeded None
+  json 256 json_invalid 0 Invalid JSON: recursion limit exceeded at line 1 column 202 {'error': 'recursion limit exceeded at line 1 column 202'}
+  python 257 recursion_depth_exceeded 255 Recursion error - maximum validation depth exceeded None
+  json 257 json_invalid 0 Invalid JSON: recursion limit exceeded at line 1 column 202 {'error': 'recursion limit exceeded at line 1 column 202'}
+  python 300 recursion_depth_exceeded 255 Recursion error - maximum validation depth exceeded None
+  json 300 json_invalid 0 Invalid JSON: recursion limit exceeded at line 1 column 202 {'error': 'recursion limit exceeded at line 1 column 202'}
+
+== mutual recursion
+
+== two typed dicts
+  py {} -> {}
+  py {'b': {'a': {'b': {'n': '5'}}}} -> {'b': {'a': {'b': {'n': 5}}}}
+  py {'b': {'a': {'b': {'n': 'x'}}}} -> ! int_parsing ('b', 'a', 'b', 'n') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+typed-dict
+[{'type': 'recursion_loop', 'loc': ('b', 'a'), 'msg': 'Recursion error - cyclic reference detected'}]
+
+== a validator within a function
+  py 'call' -> 3
+  py '4' -> 4
+
+== wrong schemas
+  {'type': 'definitions'}
+    SchemaValidator -> SchemaError Error building "definitions" validator:
+        KeyError: 'definitions'
+    SchemaSerializer -> SchemaError Error building `definitions` serializer:
+        KeyError: 'definitions'
+  {'type': 'definitions', 'schema': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "definitions" validator:
+        KeyError: 'definitions'
+    SchemaSerializer -> SchemaError Error building `definitions` serializer:
+        KeyError: 'definitions'
+  {'type': 'definitions', 'schema': {'type': 'int'}, 'definitions': [{'type': 'int'}]}
+    SchemaValidator -> SchemaError Error building "definitions" validator:
+        KeyError: 'ref'
+    SchemaSerializer -> SchemaError Error building `definitions` serializer:
+        KeyError: 'ref'
+  {'type': 'definitions', 'schema': {'type': 'definition-ref', 'schema_ref': 'x'}, 'definitions': []}
+    SchemaValidator -> SchemaError Definitions error: definition `x` was never filled
+    SchemaSerializer -> SchemaError Definitions error: definition `x` was never filled
+  {'type': 'definitions', 'schema': {'type': 'int'}, 'definitions': [{'type': 'int', 'ref': 'a'}, {'type': 'str', 'ref': 'a'}]}
+    SchemaValidator -> SchemaError Error building "definitions" validator:
+        SchemaError: Duplicate ref: `a`
+    SchemaSerializer -> SchemaError Error building `definitions` serializer:
+        SchemaError: Duplicate ref: `a`
+  {'type': 'definition-ref'}
+    SchemaValidator -> SchemaError Error building "definition-ref" validator:
+        KeyError: 'schema_ref'
+    SchemaSerializer -> SchemaError Error building `definition-ref` serializer:
+        KeyError: 'schema_ref'
+  {'type': 'definition-ref', 'schema_ref': 'x'}
+    SchemaValidator -> SchemaError Definitions error: definition `x` was never filled
+    SchemaSerializer -> SchemaError Definitions error: definition `x` was never filled
+  {'type': 'definition-ref', 'schema_ref': 1}
+    SchemaValidator -> SchemaError Error building "definition-ref" validator:
+        TypeError: 'int' object is not an instance of 'str'
+    SchemaSerializer -> SchemaError Error building `definition-ref` serializer:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'list', 'items_schema': {'type': 'definition-ref', 'schema_ref': 'x'}}
+    SchemaValidator -> SchemaError Definitions error: definition `x` was never filled
+    SchemaSerializer -> SchemaError Definitions error: definition `x` was never filled

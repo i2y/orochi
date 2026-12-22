@@ -1,0 +1,674 @@
+
+== to_json and to_jsonable_python
+  None
+    json   -> b'null'
+    python -> None
+  True
+    json   -> b'true'
+    python -> True
+  1
+    json   -> b'1'
+    python -> 1
+  1000000000000000000000000000000
+    json   -> b'1000000000000000000000000000000'
+    python -> 1000000000000000000000000000000
+  1.0
+    json   -> b'1.0'
+    python -> 1.0
+  1.5
+    json   -> b'1.5'
+    python -> 1.5
+  nan
+    json   -> b'NaN'
+    python -> nan
+  inf
+    json   -> b'Infinity'
+    python -> inf
+  -inf
+    json   -> b'-Infinity'
+    python -> -inf
+  'é"'
+    json   -> b'"\xc3\xa9\\""'
+    python -> 'é"'
+  b'x'
+    json   -> b'"x"'
+    python -> 'x'
+  b'\xff'
+    json   -> raises PydanticSerializationError: Error serializing to JSON: invalid utf-8 sequence of 1 bytes from index 0
+    python -> raises UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid utf-8
+  bytearray(b'y')
+    json   -> b'"y"'
+    python -> 'y'
+  [1, [2]]
+    json   -> b'[1,[2]]'
+    python -> [1, [2]]
+  (1, 'a')
+    json   -> b'[1,"a"]'
+    python -> [1, 'a']
+  set{1}
+    json   -> b'[1]'
+    python -> [1]
+  frozenset{'a'}
+    json   -> b'["a"]'
+    python -> ['a']
+  deque([1, 2], 3)
+    json   -> b'[1,2]'
+    python -> [1, 2]
+  <generator>
+    json   -> b'[1,"a"]'
+    python -> [1, 'a']
+  P[1, 2]
+    json   -> b'[1,2]'
+    python -> [1, 2]
+  {'a': 1, 'b': [None]}
+    json   -> b'{"a":1,"b":[null]}'
+    python -> {'a': 1, 'b': [None]}
+  OrderedDict{'a': 1}
+    json   -> b'{"a":1}'
+    python -> {'a': 1}
+  defaultdict{'a': 1}
+    json   -> b'{"a":1}'
+    python -> {'a': 1}
+  Counter{'a': 2, 'b': 1}
+    json   -> b'{"a":2,"b":1}'
+    python -> {'a': 2, 'b': 1}
+  E.a
+    json   -> b'"A"'
+    python -> 'A'
+  E.t
+    json   -> b'[1,2]'
+    python -> [1, 2]
+  N.one
+    json   -> b'1'
+    python -> 1
+  Flag.x|y
+    json   -> b'3'
+    python -> 3
+  D(a=1, b=D(a=2, b=None, _c=5), _c=5)
+    json   -> b'{"a":1,"b":{"a":2,"b":null,"_c":5},"_c":5}'
+    python -> {'a': 1, 'b': {'a': 2, 'b': None, '_c': 5}, '_c': 5}
+  DS(a=1)
+    json   -> b'{"a":1}'
+    python -> {'a': 1}
+  datetime.datetime(2020, 1, 2, 3, 4, 5, 6, tzinfo=datetime.timezone.utc)
+    json   -> b'"2020-01-02T03:04:05.000006Z"'
+    python -> '2020-01-02T03:04:05.000006Z'
+  datetime.date(2020, 1, 2)
+    json   -> b'"2020-01-02"'
+    python -> '2020-01-02'
+  datetime.time(1, 2)
+    json   -> b'"01:02:00"'
+    python -> '01:02:00'
+  datetime.timedelta(days=1, seconds=2)
+    json   -> b'"P1DT2S"'
+    python -> 'P1DT2S'
+  Decimal('1.50')
+    json   -> b'"1.50"'
+    python -> '1.50'
+  Fraction(1, 3)
+    json   -> b'"1/3"'
+    python -> '1/3'
+  (1+2j)
+    json   -> b'"1+2j"'
+    python -> '1+2j'
+  UUID('00000000-0000-0000-0000-000000000005')
+    json   -> b'"00000000-0000-0000-0000-000000000005"'
+    python -> '00000000-0000-0000-0000-000000000005'
+  Url('http://x/')
+    json   -> b'"http://x/"'
+    python -> 'http://x/'
+  MultiHostUrl('foo://a,b')
+    json   -> b'"foo://a,b"'
+    python -> 'foo://a,b'
+  PurePosixPath('/a/b')
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'pathlib.PurePosixPath'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'pathlib.PurePosixPath'>
+  re.compile('a+')
+    json   -> b'"a+"'
+    python -> 'a+'
+  re.compile(b'a')
+    json   -> b'"b\'a\'"'
+    python -> "b'a'"
+  IPv4Address('127.0.0.1')
+    json   -> b'"127.0.0.1"'
+    python -> '127.0.0.1'
+  IPv6Address('::1')
+    json   -> b'"::1"'
+    python -> '::1'
+  IPv4Network('10.0.0.0/8')
+    json   -> b'"10.0.0.0/8"'
+    python -> '10.0.0.0/8'
+  IPv6Network('::/64')
+    json   -> b'"::/64"'
+    python -> '::/64'
+  IPv4Interface('10.0.0.1/8')
+    json   -> b'"10.0.0.1/8"'
+    python -> '10.0.0.1/8'
+  L[1]
+    json   -> b'[1]'
+    python -> [1]
+  D{'a': 1}
+    json   -> b'{"a":1}'
+    python -> {'a': 1}
+  I<5>
+    json   -> b'5'
+    python -> 5
+  F<1.5>
+    json   -> b'1.5'
+    python -> 1.5
+  S<'x'>
+    json   -> b'"x"'
+    python -> 'x'
+  B<b'x'>
+    json   -> b'"x"'
+    python -> 'x'
+  <dict_keys>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'dict_keys'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'dict_keys'>
+  <map>
+    json   -> b'[1,2]'
+    python -> [1, 2]
+  range(0, 2)
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'range'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'range'>
+  <memory at 0x..>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'memoryview'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'memoryview'>
+  Ellipsis
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'ellipsis'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'ellipsis'>
+  <class int>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+  <built-in function len>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'builtin_function_or_method'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'builtin_function_or_method'>
+  Foo()
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.Foo'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.Foo'>
+  <__main__.FooStr object at 0x..>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.FooStr'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.FooStr'>
+  <class object>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+    python -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+
+== the serializer of any
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  True
+    python -> True
+    json   -> True
+    text   -> b'true'
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  1000000000000000000000000000000
+    python -> 1000000000000000000000000000000
+    json   -> 1000000000000000000000000000000
+    text   -> b'1000000000000000000000000000000'
+  1.0
+    python -> 1.0
+    json   -> 1.0
+    text   -> b'1.0'
+  1.5
+    python -> 1.5
+    json   -> 1.5
+    text   -> b'1.5'
+  nan
+    python -> nan
+    json   -> None
+    text   -> b'null'
+  inf
+    python -> inf
+    json   -> None
+    text   -> b'null'
+  -inf
+    python -> -inf
+    json   -> None
+    text   -> b'null'
+  'é"'
+    python -> 'é"'
+    json   -> 'é"'
+    text   -> b'"\xc3\xa9\\""'
+  b'x'
+    python -> b'x'
+    json   -> 'x'
+    text   -> b'"x"'
+  b'\xff'
+    python -> b'\xff'
+    json   -> raises UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid utf-8
+    text   -> raises PydanticSerializationError: Error serializing to JSON: invalid utf-8 sequence of 1 bytes from index 0
+  bytearray(b'y')
+    python -> bytearray(b'y')
+    json   -> 'y'
+    text   -> b'"y"'
+  [1, [2]]
+    python -> [1, [2]]
+    json   -> [1, [2]]
+    text   -> b'[1,[2]]'
+  (1, 'a')
+    python -> (1, 'a')
+    json   -> [1, 'a']
+    text   -> b'[1,"a"]'
+  set{1}
+    python -> set{1}
+    json   -> [1]
+    text   -> b'[1]'
+  frozenset{'a'}
+    python -> frozenset{'a'}
+    json   -> ['a']
+    text   -> b'["a"]'
+  deque([1, 2], 3)
+    python -> deque([1, 2], 3)
+    json   -> [1, 2]
+    text   -> b'[1,2]'
+  <generator>
+    python -> SerializationIterator(index=0, iterator=<generator object <lambda>.<locals>.<genexpr> at 0x..>)
+    json   -> [1, 'a']
+    text   -> b'[1,"a"]'
+  P[1, 2]
+    python -> (1, 2)
+    json   -> [1, 2]
+    text   -> b'[1,2]'
+  {'a': 1, 'b': [None]}
+    python -> {'a': 1, 'b': [None]}
+    json   -> {'a': 1, 'b': [None]}
+    text   -> b'{"a":1,"b":[null]}'
+  OrderedDict{'a': 1}
+    python -> OrderedDict{'a': 1}
+    json   -> {'a': 1}
+    text   -> b'{"a":1}'
+  defaultdict{'a': 1}
+    python -> {'a': 1}
+    json   -> {'a': 1}
+    text   -> b'{"a":1}'
+  Counter{'a': 2, 'b': 1}
+    python -> Counter{'a': 2, 'b': 1}
+    json   -> {'a': 2, 'b': 1}
+    text   -> b'{"a":2,"b":1}'
+  E.a
+    python -> E.a
+    json   -> 'A'
+    text   -> b'"A"'
+  E.t
+    python -> E.t
+    json   -> [1, 2]
+    text   -> b'[1,2]'
+  N.one
+    python -> N.one
+    json   -> 1
+    text   -> b'1'
+  Flag.x|y
+    python -> Flag.x|y
+    json   -> 3
+    text   -> b'3'
+  D(a=1, b=D(a=2, b=None, _c=5), _c=5)
+    python -> {'a': 1, 'b': {'a': 2, 'b': None, '_c': 5}, '_c': 5}
+    json   -> {'a': 1, 'b': {'a': 2, 'b': None, '_c': 5}, '_c': 5}
+    text   -> b'{"a":1,"b":{"a":2,"b":null,"_c":5},"_c":5}'
+  DS(a=1)
+    python -> {'a': 1}
+    json   -> {'a': 1}
+    text   -> b'{"a":1}'
+  datetime.datetime(2020, 1, 2, 3, 4, 5, 6, tzinfo=datetime.timezone.utc)
+    python -> datetime.datetime(2020, 1, 2, 3, 4, 5, 6, tzinfo=datetime.timezone.utc)
+    json   -> '2020-01-02T03:04:05.000006Z'
+    text   -> b'"2020-01-02T03:04:05.000006Z"'
+  datetime.date(2020, 1, 2)
+    python -> datetime.date(2020, 1, 2)
+    json   -> '2020-01-02'
+    text   -> b'"2020-01-02"'
+  datetime.time(1, 2)
+    python -> datetime.time(1, 2)
+    json   -> '01:02:00'
+    text   -> b'"01:02:00"'
+  datetime.timedelta(days=1, seconds=2)
+    python -> datetime.timedelta(days=1, seconds=2)
+    json   -> 'P1DT2S'
+    text   -> b'"P1DT2S"'
+  Decimal('1.50')
+    python -> Decimal('1.50')
+    json   -> '1.50'
+    text   -> b'"1.50"'
+  Fraction(1, 3)
+    python -> '1/3'
+    json   -> '1/3'
+    text   -> b'"1/3"'
+  (1+2j)
+    python -> (1+2j)
+    json   -> '1+2j'
+    text   -> b'"1+2j"'
+  UUID('00000000-0000-0000-0000-000000000005')
+    python -> UUID('00000000-0000-0000-0000-000000000005')
+    json   -> '00000000-0000-0000-0000-000000000005'
+    text   -> b'"00000000-0000-0000-0000-000000000005"'
+  Url('http://x/')
+    python -> Url('http://x/')
+    json   -> 'http://x/'
+    text   -> b'"http://x/"'
+  MultiHostUrl('foo://a,b')
+    python -> MultiHostUrl('foo://a,b')
+    json   -> 'foo://a,b'
+    text   -> b'"foo://a,b"'
+  PurePosixPath('/a/b')
+    python -> PurePosixPath('/a/b')
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'pathlib.PurePosixPath'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'pathlib.PurePosixPath'>
+  re.compile('a+')
+    python -> re.compile('a+')
+    json   -> 'a+'
+    text   -> b'"a+"'
+  re.compile(b'a')
+    python -> re.compile(b'a')
+    json   -> "b'a'"
+    text   -> b'"b\'a\'"'
+  IPv4Address('127.0.0.1')
+    python -> IPv4Address('127.0.0.1')
+    json   -> '127.0.0.1'
+    text   -> b'"127.0.0.1"'
+  IPv6Address('::1')
+    python -> IPv6Address('::1')
+    json   -> '::1'
+    text   -> b'"::1"'
+  IPv4Network('10.0.0.0/8')
+    python -> IPv4Network('10.0.0.0/8')
+    json   -> '10.0.0.0/8'
+    text   -> b'"10.0.0.0/8"'
+  IPv6Network('::/64')
+    python -> IPv6Network('::/64')
+    json   -> '::/64'
+    text   -> b'"::/64"'
+  IPv4Interface('10.0.0.1/8')
+    python -> IPv4Interface('10.0.0.1/8')
+    json   -> '10.0.0.1/8'
+    text   -> b'"10.0.0.1/8"'
+  L[1]
+    python -> [1]
+    json   -> [1]
+    text   -> b'[1]'
+  D{'a': 1}
+    python -> {'a': 1}
+    json   -> {'a': 1}
+    text   -> b'{"a":1}'
+  I<5>
+    python -> I<5>
+    json   -> 5
+    text   -> b'5'
+  F<1.5>
+    python -> F<1.5>
+    json   -> 1.5
+    text   -> b'1.5'
+  S<'x'>
+    python -> S<'x'>
+    json   -> 'x'
+    text   -> b'"x"'
+  B<b'x'>
+    python -> B<b'x'>
+    json   -> 'x'
+    text   -> b'"x"'
+  <dict_keys>
+    python -> dict_keys(['a'])
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'dict_keys'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'dict_keys'>
+  <map>
+    python -> SerializationIterator(index=0, iterator=<map object at 0x..>)
+    json   -> [1, 2]
+    text   -> b'[1,2]'
+  range(0, 2)
+    python -> range(0, 2)
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'range'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'range'>
+  <memory at 0x..>
+    python -> <memory at 0x..>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'memoryview'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'memoryview'>
+  Ellipsis
+    python -> Ellipsis
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'ellipsis'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'ellipsis'>
+  <class int>
+    python -> <class int>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+  <built-in function len>
+    python -> <built-in function len>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'builtin_function_or_method'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'builtin_function_or_method'>
+  Foo()
+    python -> Foo()
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.Foo'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.Foo'>
+  <__main__.FooStr object at 0x..>
+    python -> <__main__.FooStr object at 0x..>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.FooStr'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.FooStr'>
+  <class object>
+    python -> <class object>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+
+== keys
+  None -> b'{"None":0}' | {'None': 0} | {None: 0}
+  True -> b'{"true":0}' | {'true': 0} | {True: 0}
+  1 -> b'{"1":0}' | {'1': 0} | {1: 0}
+  1000000000000000000000000000000 -> b'{"1000000000000000000000000000000":0}' | {'1000000000000000000000000000000': 0} | {1000000000000000000000000000000: 0}
+  1.0 -> b'{"1.0":0}' | {'1.0': 0} | {1.0: 0}
+  1.5 -> b'{"1.5":0}' | {'1.5': 0} | {1.5: 0}
+  nan -> b'{"nan":0}' | {'nan': 0} | {nan: 0}
+  inf -> b'{"inf":0}' | {'inf': 0} | {inf: 0}
+  'é' -> b'{"\xc3\xa9":0}' | {'é': 0} | {'é': 0}
+  b'x' -> b'{"x":0}' | {'x': 0} | {b'x': 0}
+  b'\xff' -> raises PydanticSerializationError: Error serializing to JSON: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid utf-8 | raises UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid utf-8 | {b'\xff': 0}
+  (1, 'a', (2,)) -> b'{"1,a,2":0}' | {'1,a,2': 0} | {(1, 'a', (2,)): 0}
+  frozenset{1} -> raises PydanticSerializationError: Error serializing to JSON: TypeError: `frozenset` not valid as object key | raises TypeError: `frozenset` not valid as object key | {frozenset{1}: 0}
+  E.a -> b'{"A":0}' | {'A': 0} | {E.a: 0}
+  E.t -> b'{"1,2":0}' | {'1,2': 0} | {E.t: 0}
+  N.one -> b'{"1":0}' | {'1': 0} | {N.one: 0}
+  datetime.date(2020, 1, 2) -> b'{"2020-01-02":0}' | {'2020-01-02': 0} | {datetime.date(2020, 1, 2): 0}
+  datetime.datetime(2020, 1, 2, 0, 0) -> b'{"2020-01-02T00:00:00":0}' | {'2020-01-02T00:00:00': 0} | {datetime.datetime(2020, 1, 2, 0, 0): 0}
+  datetime.time(1, 0) -> b'{"01:00:00":0}' | {'01:00:00': 0} | {datetime.time(1, 0): 0}
+  datetime.timedelta(days=1) -> b'{"P1D":0}' | {'P1D': 0} | {datetime.timedelta(days=1): 0}
+  Decimal('1.5') -> b'{"1.5":0}' | {'1.5': 0} | {Decimal('1.5'): 0}
+  Fraction(1, 2) -> b'{"1/2":0}' | {'1/2': 0} | {'1/2': 0}
+  1j -> b'{"1j":0}' | {'1j': 0} | {1j: 0}
+  UUID('00000000-0000-0000-0000-000000000005') -> b'{"00000000-0000-0000-0000-000000000005":0}' | {'00000000-0000-0000-0000-000000000005': 0} | {UUID('00000000-0000-0000-0000-000000000005'): 0}
+  Url('http://x/') -> b'{"http://x/":0}' | {'http://x/': 0} | {Url('http://x/'): 0}
+  PurePosixPath('a') -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Unable to serialize unknown type: <class 'pathlib.PurePosixPath'> | raises PydanticSerializationError: Unable to serialize unknown type: <class 'pathlib.PurePosixPath'> | {PurePosixPath('a'): 0}
+  IPv6Address('::1') -> b'{"::1":0}' | {'::1': 0} | {IPv6Address('::1'): 0}
+  re.compile('x') -> b'{"x":0}' | {'x': 0} | {re.compile('x'): 0}
+  Foo() -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Unable to serialize unknown type: <class '__main__.Foo'> | raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.Foo'> | {Foo(): 0}
+  <class int> -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Unable to serialize unknown type: <class 'type'> | raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'> | {<class int>: 0}
+  Ellipsis -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Unable to serialize unknown type: <class 'ellipsis'> | raises PydanticSerializationError: Unable to serialize unknown type: <class 'ellipsis'> | {Ellipsis: 0}
+  equal keys -> b'{"1":"c","1":"b"}'
+  equal keys, python -> {'1': 'b'}
+
+== options
+  {'indent': 2} -> b'{\n  "a": 1,\n  "b": null,\n  "c": [\n    1,\n    2,\n    {\n      "d": null\n    }\n  ],\n  "1": "one"\n}'
+  {'indent': 0} -> b'{\n"a": 1,\n"b": null,\n"c": [\n1,\n2,\n{\n"d": null\n}\n],\n"1": "one"\n}'
+  {'indent': 1, 'ensure_ascii': True} -> b'{\n "a": 1,\n "b": null,\n "c": [\n  1,\n  2,\n  {\n   "d": null\n  }\n ],\n "1": "one"\n}'
+  {'exclude_none': True} -> b'{"a":1,"b":null,"c":[1,2,{"d":null}],"1":"one"}'
+    python -> {'a': 1, 'b': None, 'c': [1, 2, {'d': None}], '1': 'one'}
+  {'include': set{'a', 'c'}} -> b'{"a":1,"c":[1,2,{"d":null}]}'
+    python -> {'a': 1, 'c': [1, 2, {'d': None}]}
+  {'exclude': {'a': True, 'c': {0: Ellipsis, 2: set{'d'}}}} -> b'{"b":null,"c":[2,{}],"1":"one"}'
+    python -> {'b': None, 'c': [2, {}], '1': 'one'}
+  {'include': {'c': set{'__all__'}}} -> b'{"c":[1,2,{"d":null}]}'
+    python -> {'c': [1, 2, {'d': None}]}
+  {'exclude': {'c': set{-1}}} -> b'{"a":1,"b":null,"c":[1,2],"1":"one"}'
+    python -> {'a': 1, 'b': None, 'c': [1, 2], '1': 'one'}
+  {'exclude': set{1}} -> b'{"a":1,"b":null,"c":[1,2,{"d":null}]}'
+    python -> {'a': 1, 'b': None, 'c': [1, 2, {'d': None}]}
+  {'by_alias': False} -> b'{"a":1,"b":null,"c":[1,2,{"d":null}],"1":"one"}'
+    python -> {'a': 1, 'b': None, 'c': [1, 2, {'d': None}], '1': 'one'}
+  {'round_trip': True} -> b'{"a":1,"b":null,"c":[1,2,{"d":null}],"1":"one"}'
+    python -> {'a': 1, 'b': None, 'c': [1, 2, {'d': None}], '1': 'one'}
+  indent of empty containers -> b'{\n  "a": [],\n  "b": {},\n  "c": [\n    []\n  ],\n  "d": []\n}'
+  {'timedelta_mode': 'float'} -> b'[86402.000003,"2020-01-01T00:00:00","x",NaN,{"inf":1}]'
+    python -> [86402.000003, '2020-01-01T00:00:00', 'x', nan, {'inf': 1}]
+  {'temporal_mode': 'seconds'} -> b'[86402.000003,1577836800.0,"x",NaN,{"inf":1}]'
+    python -> [86402.000003, 1577836800.0, 'x', nan, {'inf': 1}]
+  {'temporal_mode': 'milliseconds'} -> b'[86402000.003,1577836800000.0,"x",NaN,{"inf":1}]'
+    python -> [86402000.003, 1577836800000.0, 'x', nan, {'inf': 1}]
+  {'bytes_mode': 'hex'} -> b'["P1DT2.000003S","2020-01-01T00:00:00","01ff",NaN,{"inf":1}]'
+    python -> ['P1DT2.000003S', '2020-01-01T00:00:00', '01ff', nan, {'inf': 1}]
+  {'bytes_mode': 'base64'} -> b'["P1DT2.000003S","2020-01-01T00:00:00","Af8=",NaN,{"inf":1}]'
+    python -> ['P1DT2.000003S', '2020-01-01T00:00:00', 'Af8=', nan, {'inf': 1}]
+  {'inf_nan_mode': 'null'} -> b'["P1DT2.000003S","2020-01-01T00:00:00","x",null,{"None":1}]'
+    python -> ['P1DT2.000003S', '2020-01-01T00:00:00', 'x', None, {'None': 1}]
+  {'inf_nan_mode': 'strings'} -> b'["P1DT2.000003S","2020-01-01T00:00:00","x","NaN",{"inf":1}]'
+    python -> ['P1DT2.000003S', '2020-01-01T00:00:00', 'x', nan, {'inf': 1}]
+  {'inf_nan_mode': 'constants'} -> b'["P1DT2.000003S","2020-01-01T00:00:00","x",NaN,{"inf":1}]'
+    python -> ['P1DT2.000003S', '2020-01-01T00:00:00', 'x', nan, {'inf': 1}]
+  {'timedelta_mode': 'x'} -> SchemaError Invalid TimedeltaMode serialization mode: `x`, expected iso8601 or float or 
+  {'temporal_mode': 'x'} -> SchemaError Invalid TemporalMode serialization mode: `x`, expected iso8601 or seconds or milliseconds or 
+  {'bytes_mode': 'x'} -> SchemaError Invalid BytesMode serialization mode: `x`, expected utf8 or base64 or hex or 
+  {'inf_nan_mode': 'x'} -> SchemaError Invalid InfNanMode serialization mode: `x`, expected null or constants or strings or 
+  {'indent': -1} -> raises OverflowError: can't convert negative int to unsigned
+  {'include': 5} -> raises PydanticSerializationError: Error serializing to JSON: TypeError: `include` argument must be a set or dict.
+  {'fallback': 5} -> raises PydanticSerializationError: Error serializing to JSON: TypeError: 'int' object is not callable
+  {'nope': 1} -> raises TypeError: to_json() got an unexpected keyword argument 'nope'
+
+== unknown values
+  serialize_unknown -> b'["Foo()","<Unserializable FooStr object>",{"Foo()":"<class \'int\'>"}]'
+  serialize_unknown, python -> ['Foo()', '<Unserializable FooStr object>', "<class 'int'>"]
+  fallback -> b'[{"fallback":"Foo()"},1,{"a":{"fallback":"Foo()"}}]'
+  fallback, python -> ['fb', {'fb': 'fb'}]
+  fallback that gives the same -> raises PydanticSerializationError: Error serializing to JSON: ValueError: Circular reference detected (id repeated)
+  fallback that gives another unknown value -> raises PydanticSerializationError: Error serializing to JSON: ValueError: Circular reference detected (id repeated)
+  fallback that raises -> raises PydanticSerializationError: Error serializing to JSON: ZeroDivisionError: division by zero
+  fallback in python mode -> ['fb']
+  a generator that raises -> raises PydanticSerializationError: Error serializing to JSON: ZeroDivisionError: division by zero
+  surrogates -> raises PydanticSerializationError: Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 1: surrogates not allowed
+  surrogates, python -> 'a\ud800'
+
+== cycles and depth
+  to_json, a cycle -> raises PydanticSerializationError: Error serializing to JSON: ValueError: Circular reference detected (id repeated)
+  to_json, a cycle in a dict -> raises PydanticSerializationError: Error serializing to JSON: ValueError: Circular reference detected (id repeated)
+  to_json, twice but no cycle -> b'[{"a":1,"b":null,"c":[1,2,{"d":null}],"1":"one"},{"a":1,"b":null,"c":[1,2,{"d":null}],"1":"one"}]'
+  to_json depth 200 -> 405 
+  to_json depth 253 -> 511 
+  to_json depth 254 -> 513 
+  to_json depth 255 -> 110 raises PydanticSerializationError: Error serializi
+  to_json depth 256 -> 110 raises PydanticSerializationError: Error serializi
+  to_json depth 300 -> 110 raises PydanticSerializationError: Error serializi
+  to_jsonable_python, a cycle -> raises ValueError: Circular reference detected (id repeated)
+  to_jsonable_python, a cycle in a dict -> raises ValueError: Circular reference detected (id repeated)
+  to_jsonable_python, twice but no cycle -> [{'a': 1, 'b': None, 'c': [1, 2, {'d': None}], '1': 'one'}, {'a': 1, 'b': None, 'c': [1, 2, {'d': None}], '1': 'one'}]
+  to_jsonable_python depth 200 -> 32 
+  to_jsonable_python depth 253 -> 32 
+  to_jsonable_python depth 254 -> 32 
+  to_jsonable_python depth 255 -> 55 raises ValueError: Maximum serialization depth exc
+  to_jsonable_python depth 256 -> 55 raises ValueError: Maximum serialization depth exc
+  to_jsonable_python depth 300 -> 55 raises ValueError: Maximum serialization depth exc
+  to_python, a cycle -> [1, [1, [1, [1, [1, [1, [1, [1, [1, [1, [1, [1, [<deep>, <deep>]]]]]]]]]]]]]
+  to_python, a cycle in a dict -> {'a': [1, [1, [1, [1, [1, [1, [1, [1, [1, [1, [1, [<deep>, <deep>]]]]]]]]]]]]}
+  to_python, twice but no cycle -> [{'a': 1, 'b': None, 'c': [1, 2, {'d': None}], 1: 'one'}, {'a': 1, 'b': None, 'c': [1, 2, {'d': None}], 1: 'one'}]
+  to_python depth 200 -> 32 
+  to_python depth 253 -> 32 
+  to_python depth 254 -> 32 
+  to_python depth 255 -> 32 
+  to_python depth 256 -> 32 
+  to_python depth 300 -> 32 
+
+== models without and with a serializer
+  without -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.M'>
+  with -> b'[{"A":1},{"k":{"A":1}}]'
+  with, by_alias=False -> b'[{"a":1}]'
+  python -> {'A': 1}
+  any serializer -> [{'a': 1}]
+  a class -> b'"<class \'__main__.M\'>"'
+  a wrong serializer -> raises PydanticSerializationError: Error serializing to JSON: TypeError: 'int' object is not an instance of 'SchemaSerializer'
+
+== from_json
+  '1' -> 1
+  '[1, 2.5, "x", null, true, {"a": {}}]' -> [1, 2.5, 'x', None, True, {'a': {}}]
+  b'"\xc3\xa9"' -> 'é'
+  bytearray(b'[]') -> []
+  '' -> raises ValueError: EOF while parsing a value at line 1 column 0
+  '{' -> raises ValueError: EOF while parsing an object at line 1 column 1
+  '[1,' -> raises ValueError: EOF while parsing a value at line 1 column 3
+  '{"a" 1}' -> raises ValueError: expected `:` at line 1 column 6
+  '"\\u12"' -> raises ValueError: EOF while parsing a string at line 1 column 6
+  '01' -> raises ValueError: invalid number at line 1 column 2
+  'NaN' -> nan
+  '-Infinity' -> -inf
+  '1e999' -> inf
+  '9999999999999999999999999999999999999999' -> 9999999999999999999999999999999999999999
+  '{"a": 1, "a": 2}' -> {'a': 2}
+  '[1] 2' -> raises ValueError: trailing characters at line 1 column 5
+  '\ufeff1' -> raises ValueError: expected value at line 1 column 1
+  1 -> raises TypeError: Expected bytes, bytearray or str
+  None -> raises TypeError: Expected bytes, bytearray or str
+  '"\\ud83d\\ude00"' -> '😀'
+  '"\\ud83d"' -> raises ValueError: unexpected end of hex escape at line 1 column 8
+  '"a\x01"' -> raises ValueError: control character (\u0000-\u001F) found while parsing a string at line 1 column 3
+  b'"\xff"' -> raises ValueError: invalid unicode code point at line 1 column 2
+  '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ -> [[[[[[[[[[[[[<deep>]]]]]]]]]]]]]
+  '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ -> [[[[[[[[[[[[[<deep>]]]]]]]]]]]]]
+  'NaN' {'allow_inf_nan': False} -> raises ValueError: expected value at line 1 column 1
+  '{"a": "a", "b": ["x' {'allow_inf_nan': False} -> raises ValueError: EOF while parsing a string at line 1 column 19
+  '[1, 2' {'allow_inf_nan': False} -> raises ValueError: EOF while parsing a list at line 1 column 5
+  '[1, tru' {'allow_inf_nan': False} -> raises ValueError: EOF while parsing a value at line 1 column 7
+  '{"a": 1, "b' {'allow_inf_nan': False} -> raises ValueError: EOF while parsing a string at line 1 column 11
+  '"abc' {'allow_inf_nan': False} -> raises ValueError: EOF while parsing a string at line 1 column 4
+  '' {'allow_inf_nan': False} -> raises ValueError: EOF while parsing a value at line 1 column 0
+  'NaN' {'cache_strings': 'keys'} -> nan
+  '{"a": "a", "b": ["x' {'cache_strings': 'keys'} -> raises ValueError: EOF while parsing a string at line 1 column 19
+  '[1, 2' {'cache_strings': 'keys'} -> raises ValueError: EOF while parsing a list at line 1 column 5
+  '[1, tru' {'cache_strings': 'keys'} -> raises ValueError: EOF while parsing a value at line 1 column 7
+  '{"a": 1, "b' {'cache_strings': 'keys'} -> raises ValueError: EOF while parsing a string at line 1 column 11
+  '"abc' {'cache_strings': 'keys'} -> raises ValueError: EOF while parsing a string at line 1 column 4
+  '' {'cache_strings': 'keys'} -> raises ValueError: EOF while parsing a value at line 1 column 0
+  'NaN' {'cache_strings': 'none'} -> nan
+  '{"a": "a", "b": ["x' {'cache_strings': 'none'} -> raises ValueError: EOF while parsing a string at line 1 column 19
+  '[1, 2' {'cache_strings': 'none'} -> raises ValueError: EOF while parsing a list at line 1 column 5
+  '[1, tru' {'cache_strings': 'none'} -> raises ValueError: EOF while parsing a value at line 1 column 7
+  '{"a": 1, "b' {'cache_strings': 'none'} -> raises ValueError: EOF while parsing a string at line 1 column 11
+  '"abc' {'cache_strings': 'none'} -> raises ValueError: EOF while parsing a string at line 1 column 4
+  '' {'cache_strings': 'none'} -> raises ValueError: EOF while parsing a value at line 1 column 0
+  'NaN' {'cache_strings': False} -> nan
+  '{"a": "a", "b": ["x' {'cache_strings': False} -> raises ValueError: EOF while parsing a string at line 1 column 19
+  '[1, 2' {'cache_strings': False} -> raises ValueError: EOF while parsing a list at line 1 column 5
+  '[1, tru' {'cache_strings': False} -> raises ValueError: EOF while parsing a value at line 1 column 7
+  '{"a": 1, "b' {'cache_strings': False} -> raises ValueError: EOF while parsing a string at line 1 column 11
+  '"abc' {'cache_strings': False} -> raises ValueError: EOF while parsing a string at line 1 column 4
+  '' {'cache_strings': False} -> raises ValueError: EOF while parsing a value at line 1 column 0
+  'NaN' {'cache_strings': 'x'} -> raises ValueError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+  '{"a": "a", "b": ["x' {'cache_strings': 'x'} -> raises ValueError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+  '[1, 2' {'cache_strings': 'x'} -> raises ValueError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+  '[1, tru' {'cache_strings': 'x'} -> raises ValueError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+  '{"a": 1, "b' {'cache_strings': 'x'} -> raises ValueError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+  '"abc' {'cache_strings': 'x'} -> raises ValueError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+  '' {'cache_strings': 'x'} -> raises ValueError: Invalid string cache mode, should be `'all'`, '`keys`', `'none`' or a `bool`
+  'NaN' {'allow_partial': True} -> nan
+  '{"a": "a", "b": ["x' {'allow_partial': True} -> {'a': 'a', 'b': []}
+  '[1, 2' {'allow_partial': True} -> [1, 2]
+  '[1, tru' {'allow_partial': True} -> [1]
+  '{"a": 1, "b' {'allow_partial': True} -> {'a': 1}
+  '"abc' {'allow_partial': True} -> raises ValueError: EOF while parsing a string at line 1 column 4
+  '' {'allow_partial': True} -> raises ValueError: EOF while parsing a value at line 1 column 0
+  'NaN' {'allow_partial': 'trailing-strings'} -> nan
+  '{"a": "a", "b": ["x' {'allow_partial': 'trailing-strings'} -> {'a': 'a', 'b': ['x']}
+  '[1, 2' {'allow_partial': 'trailing-strings'} -> [1, 2]
+  '[1, tru' {'allow_partial': 'trailing-strings'} -> [1]
+  '{"a": 1, "b' {'allow_partial': 'trailing-strings'} -> {'a': 1}
+  '"abc' {'allow_partial': 'trailing-strings'} -> 'abc'
+  '' {'allow_partial': 'trailing-strings'} -> raises ValueError: EOF while parsing a value at line 1 column 0
+  'NaN' {'allow_partial': 'off'} -> nan
+  '{"a": "a", "b": ["x' {'allow_partial': 'off'} -> raises ValueError: EOF while parsing a string at line 1 column 19
+  '[1, 2' {'allow_partial': 'off'} -> raises ValueError: EOF while parsing a list at line 1 column 5
+  '[1, tru' {'allow_partial': 'off'} -> raises ValueError: EOF while parsing a value at line 1 column 7
+  '{"a": 1, "b' {'allow_partial': 'off'} -> raises ValueError: EOF while parsing a string at line 1 column 11
+  '"abc' {'allow_partial': 'off'} -> raises ValueError: EOF while parsing a string at line 1 column 4
+  '' {'allow_partial': 'off'} -> raises ValueError: EOF while parsing a value at line 1 column 0
+  'NaN' {'allow_partial': 'x'} -> raises ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool`
+  '{"a": "a", "b": ["x' {'allow_partial': 'x'} -> raises ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool`
+  '[1, 2' {'allow_partial': 'x'} -> raises ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool`
+  '[1, tru' {'allow_partial': 'x'} -> raises ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool`
+  '{"a": 1, "b' {'allow_partial': 'x'} -> raises ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool`
+  '"abc' {'allow_partial': 'x'} -> raises ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool`
+  '' {'allow_partial': 'x'} -> raises ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool`

@@ -1,0 +1,418 @@
+
+== two fields
+  py {'a': 1, 'b': 'x'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py {'a': '1', 'b': b'x', 'c': 3} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+      ! string_type ('b',) 'Input should be a valid string' input=b'x'
+  py {} -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+  py {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! missing ('b',) 'Field required'
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+      ! missing ('b',) 'Field required'
+  py {'b': 1, 'a': None} -> ! int_type ('a',) 'Input should be a valid integer' input=None
+      ! string_type ('b',) 'Input should be a valid string' input=1
+  py {1: 2, 'a': 1, 'b': 'x'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py Obj({'a': 1, 'b': 'x'}) -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py [] -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py None -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py 'x' -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py 1 -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  json '{"a": 1, "b": "x"}' -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  json '{"a": "x", "c": 1}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! missing ('b',) 'Field required' input={'a': 'x', 'c': 1}
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+      ! missing ('b',) 'Field required' input={'a': 'x', 'c': 1}
+  json '{"a": 1, "a": 2, "b": "x"}' -> ({'a': 2, 'b': 'x'}, None, set{'a', 'b'})
+  json '[]' -> ! model_type () 'Input should be an object' input=[] ctx={'class_name': 'Model'}
+  json 'null' -> ! model_type () 'Input should be an object' input=None ctx={'class_name': 'Model'}
+  json '{}' -> ! missing ('a',) 'Field required' input={}
+      ! missing ('b',) 'Field required' input={}
+  str {'a': '1', 'b': 'x'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  str {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! missing ('b',) 'Field required'
+  str {'a': '1', 'b': 'x', 'c': 'y'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  str 'x' -> ! model_type () 'Input should be an object' ctx={'class_name': 'Model'}
+
+== no fields
+  py {} -> ({}, None, set{})
+  py {'a': 1} -> ({}, None, set{})
+  py 1 -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+
+== model_name
+  py 1 -> ! model_type () 'Input should be a valid dictionary or instance of Name' ctx={'class_name': 'Name'}
+  json '1' -> ! model_type () 'Input should be an object' input=1 ctx={'class_name': 'Name'}
+
+== extra ignore
+  py {'a': 1, 'b': 'x'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py {'a': 1, 'b': 'x', 'c': 3, 'd': [1]} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py {'c': 3} -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+  py {'a': 1, 'b': 'x', 5: 6} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py {'a': 1, 'b': 'x', b'c': 1} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  json '{"a": 1, "b": "x", "c": [1, {"d": 2}]}' -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  str {'a': '1', 'b': 'x', 'c': 'y'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+
+== extra ignore in the config
+  py {'a': 1, 'b': 'x', 'c': 3} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+
+== extra ignore in the call
+  py {'a': 1, 'b': 'x', 'c': 3} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  json '{"a": 1, "b": "x", "c": 3}' -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+
+== extra allow
+  py {'a': 1, 'b': 'x'} -> ({'a': 1, 'b': 'x'}, {}, set{'a', 'b'})
+  py {'a': 1, 'b': 'x', 'c': 3, 'd': [1]} -> ({'a': 1, 'b': 'x'}, {'c': 3, 'd': [1]}, set{'a', 'b', 'c', 'd'})
+  py {'c': 3} -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+  py {'a': 1, 'b': 'x', 5: 6} -> ! invalid_key (5,) 'Keys should be strings' input=5
+  py {'a': 1, 'b': 'x', b'c': 1} -> ! invalid_key ("b'c'",) 'Keys should be strings' input=b'c'
+  json '{"a": 1, "b": "x", "c": [1, {"d": 2}]}' -> ({'a': 1, 'b': 'x'}, {'c': [1, {'d': 2}]}, set{'a', 'b', 'c'})
+  str {'a': '1', 'b': 'x', 'c': 'y'} -> ({'a': 1, 'b': 'x'}, {'c': 'y'}, set{'a', 'b', 'c'})
+
+== extra allow in the config
+  py {'a': 1, 'b': 'x', 'c': 3} -> ({'a': 1, 'b': 'x'}, {'c': 3}, set{'a', 'b', 'c'})
+
+== extra allow in the call
+  py {'a': 1, 'b': 'x', 'c': 3} -> ({'a': 1, 'b': 'x'}, {'c': 3}, set{'a', 'b', 'c'})
+  json '{"a": 1, "b": "x", "c": 3}' -> ({'a': 1, 'b': 'x'}, {'c': 3}, set{'a', 'b', 'c'})
+
+== extra forbid
+  py {'a': 1, 'b': 'x'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py {'a': 1, 'b': 'x', 'c': 3, 'd': [1]} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+      ! extra_forbidden ('d',) 'Extra inputs are not permitted' input=[1]
+  py {'c': 3} -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+  py {'a': 1, 'b': 'x', 5: 6} -> ! invalid_key (5,) 'Keys should be strings' input=5
+  py {'a': 1, 'b': 'x', b'c': 1} -> ! invalid_key ("b'c'",) 'Keys should be strings' input=b'c'
+  json '{"a": 1, "b": "x", "c": [1, {"d": 2}]}' -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=[1, {'d': 2}]
+  str {'a': '1', 'b': 'x', 'c': 'y'} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input='y'
+
+== extra forbid in the config
+  py {'a': 1, 'b': 'x', 'c': 3} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+
+== extra forbid in the call
+  py {'a': 1, 'b': 'x', 'c': 3} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+  json '{"a": 1, "b": "x", "c": 3}' -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+
+== extras_schema
+  py {'a': 1, 'b': 'x', 'c': '3', 'd': 'y'} -> ! int_parsing ('d',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  py {'a': 1, 'b': 'x', 'c': '3'} -> ({'a': 1, 'b': 'x'}, {'c': 3}, set{'a', 'b', 'c'})
+  json '{"a": 1, "b": "x", "c": "3", "d": "y"}' -> ! int_parsing ('d',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== extras_keys_schema
+  py {'a': 1, 'b': 'x', 'cc': 3, 'ddd': 4} -> ! string_too_long ('ddd',) 'String should have at most 2 characters' input='ddd' ctx={'max_length': 2}
+  py {'a': 1, 'b': 'x', 'cc': 3} -> ({'a': 1, 'b': 'x'}, {'CC': 3}, set{'CC', 'a', 'b'})
+  json '{"a": 1, "b": "x", "ddd": 3}' -> ! string_too_long ('ddd',) 'String should have at most 2 characters' input='ddd' ctx={'max_length': 2}
+
+== strict in the schema
+  py {'a': 1, 'b': 'x'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py {'a': '1', 'b': 'x'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py Obj({'a': 1, 'b': 'x'}) -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+
+== a strict field
+  py {'a': 1} -> ({'a': 1}, None, set{'a'})
+  py {'a': '1'} -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+
+== defaults
+
+== defaults are not in the set
+  py {} -> ({'a': 5, 'b': 'made', 'c': 'x', 'd': 7}, None, set{})
+  py {'a': 1, 'd': 2} -> ({'a': 1, 'b': 'made', 'c': 'x', 'd': 2}, None, set{'a', 'd'})
+  py {'c': 'y'} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  json '{}' -> ({'a': 5, 'b': 'made', 'c': 'x', 'd': 7}, None, set{})
+  str {} -> ({'a': 5, 'b': 'made', 'c': 'x', 'd': 7}, None, set{})
+
+== a wrong default
+  py {} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== a factory that takes data
+  py {'a': 1} -> ({'a': 1, 'b': 2}, None, set{'a'})
+  py {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! default_factory_not_called ('b',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+  py {'a': 1, 'b': 7} -> ({'a': 1, 'b': 7}, None, set{'a', 'b'})
+  py {'b': 1} -> ! missing ('a',) 'Field required'
+
+== on_error
+  py {'a': 'x', 'b': 'x', 'c': 'x'} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 'x', 'b': 'x'} -> ({'b': 3, 'c': 4}, None, set{'b'})
+  py {'c': 1} -> ! missing ('a',) 'Field required'
+
+== aliases
+
+== by alias
+  py {'A': 1, 'x': {'y': [2]}, 'p': 3} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  py {'A': 1, 'x': {'y': [2]}, 'q': [0, 3]} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  py {'A': 1, 'x': {'y': [2]}, 'r': {'k': [0, 0, 3]}} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  py {'A': 'u', 'x': {'y': ['v']}, 'q': [0, 'w']} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('x', 'y', 0) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+      ! int_parsing ('q', 1) 'Input should be a valid integer, unable to parse string as an integer' input='w'
+  py {'a': 1, 'b': 2, 'c': 3} -> ! missing ('A',) 'Field required'
+      ! missing ('x', 'y', 0) 'Field required'
+      ! missing ('p',) 'Field required'
+      ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+  py {'A': 1, 'x': {'y': []}, 'q': 'ab'} -> ! missing ('x', 'y', 0) 'Field required'
+      ! missing ('p',) 'Field required'
+      ! extra_forbidden ('x',) 'Extra inputs are not permitted' input={'y': []}
+      ! extra_forbidden ('q',) 'Extra inputs are not permitted' input='ab'
+  py {'A': 1, 'x': [1], 'q': {1: 5}} -> ! missing ('x', 'y', 0) 'Field required'
+      ! extra_forbidden ('x',) 'Extra inputs are not permitted' input=[1]
+  py {'A': 1, 'x': {'y': 'str'}, 'r': {'k': 'abc'}} -> ! missing ('x', 'y', 0) 'Field required'
+      ! missing ('p',) 'Field required'
+      ! extra_forbidden ('x',) 'Extra inputs are not permitted' input={'y': 'str'}
+      ! extra_forbidden ('r',) 'Extra inputs are not permitted' input={'k': 'abc'}
+  json '{"A": 1, "x": {"y": [2]}, "r": {"k": [0, 3]}}' -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  json '{"A": "u", "x": {"y": ["v"]}, "p": "w", "z": 1}' -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('x', 'y', 0) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+      ! int_parsing ('p',) 'Input should be a valid integer, unable to parse string as an integer' input='w'
+      ! extra_forbidden ('z',) 'Extra inputs are not permitted' input=1
+  json '{"a": 1, "b": 2, "c": 3}' -> ! missing ('A',) 'Field required' input={'a': 1, 'b': 2, 'c': 3}
+      ! missing ('x', 'y', 0) 'Field required' input={'a': 1, 'b': 2, 'c': 3}
+      ! missing ('p',) 'Field required' input={'a': 1, 'b': 2, 'c': 3}
+      ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+
+== by_name in the call
+  py {'A': 1, 'x': {'y': [2]}, 'p': 3} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  py {'A': 1, 'x': {'y': [2]}, 'q': [0, 3]} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  py {'A': 1, 'x': {'y': [2]}, 'r': {'k': [0, 0, 3]}} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  py {'A': 'u', 'x': {'y': ['v']}, 'q': [0, 'w']} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('x', 'y', 0) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+      ! int_parsing ('q', 1) 'Input should be a valid integer, unable to parse string as an integer' input='w'
+  py {'a': 1, 'b': 2, 'c': 3} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  py {'A': 1, 'x': {'y': []}, 'q': 'ab'} -> ! missing ('x', 'y', 0) 'Field required'
+      ! missing ('p',) 'Field required'
+      ! extra_forbidden ('x',) 'Extra inputs are not permitted' input={'y': []}
+      ! extra_forbidden ('q',) 'Extra inputs are not permitted' input='ab'
+  py {'A': 1, 'x': [1], 'q': {1: 5}} -> ! missing ('x', 'y', 0) 'Field required'
+      ! extra_forbidden ('x',) 'Extra inputs are not permitted' input=[1]
+  py {'A': 1, 'x': {'y': 'str'}, 'r': {'k': 'abc'}} -> ! missing ('x', 'y', 0) 'Field required'
+      ! missing ('p',) 'Field required'
+      ! extra_forbidden ('x',) 'Extra inputs are not permitted' input={'y': 'str'}
+      ! extra_forbidden ('r',) 'Extra inputs are not permitted' input={'k': 'abc'}
+  json '{"A": 1, "x": {"y": [2]}, "r": {"k": [0, 3]}}' -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  json '{"A": "u", "x": {"y": ["v"]}, "p": "w", "z": 1}' -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('x', 'y', 0) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+      ! int_parsing ('p',) 'Input should be a valid integer, unable to parse string as an integer' input='w'
+      ! extra_forbidden ('z',) 'Extra inputs are not permitted' input=1
+  json '{"a": 1, "b": 2, "c": 3}' -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+
+== by_name, not by_alias
+  py {'a': 1, 'b': 2, 'c': 3} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  json '{"a": 1, "b": 2, "c": 3}' -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+
+== neither
+  py {'a': 1, 'b': 2, 'c': 3} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+
+== by name in the config
+  py {'A': 'u', 'x': {'y': ['v']}, 'q': [0, 'w']} -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+      ! missing ('c',) 'Field required'
+  py {'a': 1, 'b': 2, 'c': 3} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  json '{"a": 1, "b": 2, "c": 3}' -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+
+== both in the config
+  py {'A': 'u', 'x': {'y': ['v']}, 'q': [0, 'w']} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('x', 'y', 0) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+      ! int_parsing ('q', 1) 'Input should be a valid integer, unable to parse string as an integer' input='w'
+  py {'a': 1, 'b': 2, 'c': 3} -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+  json '{"a": 1, "b": 2, "c": 3}' -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})
+
+== loc_by_alias=False
+  py {'A': 'u', 'x': {'y': ['v']}, 'q': [0, 'w']} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='w'
+  py {'a': 1, 'b': 2, 'c': 3} -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+      ! missing ('c',) 'Field required'
+  json '{"A": "u", "x": {"y": ["v"]}, "p": "w", "z": 1}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='w'
+  json '{"a": 1, "b": 2, "c": 3}' -> ! missing ('a',) 'Field required' input={'a': 1, 'b': 2, 'c': 3}
+      ! missing ('b',) 'Field required' input={'a': 1, 'b': 2, 'c': 3}
+      ! missing ('c',) 'Field required' input={'a': 1, 'b': 2, 'c': 3}
+
+== alias and name at once
+  py {'a': 1, 'A': 2} -> ({'a': 2}, {'a': 1}, set{'a'})
+  py {'A': 'x', 'a': 1} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== attributes
+
+== from_attributes
+  py Obj({'a': 1, 'b': 'x'}) -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py Obj({'a': '1', 'b': 'x', 'c': 3}) -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py Obj({'a': 'x'}) -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! missing ('b',) 'Field required'
+  py namespace(a=1, b='x') -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py Prop() -> ! get_attribute_error ('b',) 'Error extracting attribute: RuntimeError: from b' ctx={'error': 'RuntimeError: from b'}
+  py Prop() -> ! missing ('b',) 'Field required'
+  py {'a': 1, 'b': 'x'} -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py 1 -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  py 'x' -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  py None -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  py (Obj({'a': 1}), {'b': 'x'}) -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py <class Obj> -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+
+== from_attributes in the config
+  py Obj({'a': 1, 'b': 'x'}) -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py Obj({'a': '1', 'b': 'x', 'c': 3}) -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+
+== from_attributes in the call
+  py Obj({'a': 1, 'b': 'x'}) -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py Obj({'a': '1', 'b': 'x', 'c': 3}) -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+
+== from_attributes, not in the call
+  py Obj({'a': 1, 'b': 'x'}) -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py Obj({'a': '1', 'b': 'x', 'c': 3}) -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+
+== from_attributes, extra allow
+  py Obj({'a': 1, 'b': 'x', 'c': 3, '_d': 4}) -> ({'a': 1, 'b': 'x'}, {}, set{'a', 'b'})
+  py Prop() -> ! get_attribute_error ('b',) 'Error extracting attribute: RuntimeError: from b' ctx={'error': 'RuntimeError: from b'}
+
+== from_attributes, extra forbid
+  py Obj({'a': 1, 'b': 'x', 'c': 3, '_d': 4}) -> ({'a': 1, 'b': 'x'}, None, set{'a', 'b'})
+  py Prop() -> ! get_attribute_error ('b',) 'Error extracting attribute: RuntimeError: from b' ctx={'error': 'RuntimeError: from b'}
+
+== from_attributes, alias paths
+  py Obj({'x': Obj({'y': [1]})}) -> ({'a': 1}, None, set{'a'})
+  py Obj({'x': {'y': [1]}}) -> ({'a': 1}, None, set{'a'})
+  py Obj({'x': Obj({'z': 1})}) -> ! missing ('x', 'y', 0) 'Field required'
+  py Obj({}) -> ! missing ('x', 'y', 0) 'Field required'
+
+== validate_assignment
+  a = '5' -> ({'a': 5, 'b': 'x'}, None, set{'a'})
+  a = 'x' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  b = 'y' -> ! frozen_field ('b',) 'Field is frozen' input='y'
+  zz = 1 -> ! no_such_attribute ('zz',) "Object has no attribute 'zz'" input=1 ctx={'attribute': 'zz'}
+  c = 2 -> ({'a': 1, 'b': 'x', 'c': 2}, None, set{'c'})
+  C = 2 -> ! no_such_attribute ('C',) "Object has no attribute 'C'" input=2 ctx={'attribute': 'C'}
+  extra allow: c = "3" -> ({'a': 1, 'b': 'x'}, {'c': 3}, set{'c'})
+  extra allow: c = "y" -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  extra forbid: c = "3" -> ! no_such_attribute ('c',) "Object has no attribute 'c'" input='3' ctx={'attribute': 'c'}
+  extra forbid: c = "y" -> ! no_such_attribute ('c',) "Object has no attribute 'c'" input='y' ctx={'attribute': 'c'}
+  extra ignore: c = "3" -> ! no_such_attribute ('c',) "Object has no attribute 'c'" input='3' ctx={'attribute': 'c'}
+  extra ignore: c = "y" -> ! no_such_attribute ('c',) "Object has no attribute 'c'" input='y' ctx={'attribute': 'c'}
+  not a dict -> raises TypeError: 'int' object is not an instance of 'dict'
+
+== info.data
+  validate_python -> ({'a': 1, 'b': "2 b {'a': 1}", 'c': '3 c {\'a\': 1, \'b\': "2 b {\'a\': 1}"}'}, None, set{'a', 'b', 'c'})
+  after an error -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  validate_assignment -> ({'a': 1, 'b': "9 b {'a': 1, 'c': 3}", 'c': 3}, None, set{'b'})
+
+== wrong schemas
+  {'type': 'model-fields'}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        KeyError: 'fields'
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        KeyError: 'fields'
+  {'type': 'model-fields', 'fields': []}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: 'list' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        TypeError: 'list' object is not an instance of 'dict'
+  {'type': 'model-fields', 'fields': {'a': 1}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'model-fields', 'fields': {'a': {}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        KeyError: 'schema'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field'}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        KeyError: 'schema'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'x'}}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        SchemaError: Field "a":
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        SchemaError: Field `a`:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'model-fields', 'fields': {1: {'type': 'model-field', 'schema': {'type': 'int'}}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: 'int' object is not an instance of 'str'
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}}}, 'extra_behavior': 'x'}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        SchemaError: Invalid extra_behavior: `x`
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        SchemaError: Invalid extra_behavior: `x`
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}}}, 'extras_schema': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        SchemaError: extras_schema can only be used if extra_behavior=allow
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        SchemaError: extras_schema can only be used if extra_behavior=allow
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}}}, 'extras_schema': {'type': 'int'}, 'extra_behavior': 'ignore'}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        SchemaError: extras_schema can only be used if extra_behavior=allow
+    SchemaSerializer -> SchemaError Error building `model-fields` serializer:
+        SchemaError: extras_schema can only be used if extra_behavior=allow
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'validation_alias': 1}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'int' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'int' object is not an instance of 'list'
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+    SchemaSerializer -> 'built'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'validation_alias': []}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by SchemaError: Each alias path should have at least one element
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Lookup paths should have at least one element
+    SchemaSerializer -> 'built'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'validation_alias': [[]]}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Each alias path should have at least one element
+    SchemaSerializer -> 'built'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'validation_alias': ['a', 1.5]}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+    SchemaSerializer -> 'built'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'validation_alias': [1, 'a']}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+    SchemaSerializer -> 'built'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'validation_alias': [['a'], []]}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Each alias path should have at least one element
+    SchemaSerializer -> 'built'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'validation_alias': ['a', ['b']]}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+    SchemaSerializer -> 'built'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'validation_alias': [['a', None]]}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: Item in an alias path should be a string or int
+    SchemaSerializer -> 'built'
+  {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}, 'frozen': 'x'}}}
+    SchemaValidator -> SchemaError Error building "model-fields" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'

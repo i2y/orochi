@@ -1,0 +1,83 @@
+--- PydanticUndefined
+PydanticUndefined PydanticUndefined <class 'pydantic_core._pydantic_core.PydanticUndefinedType'> True True True False True
+True True True True
+PydanticUndefined True True True
+0 True
+1 True
+2 True
+3 True
+4 True
+5 True
+new !! NotImplementedError 'Creating instances of "UndefinedType" is not supported'
+new args !! TypeError 'PydanticUndefinedType.__new__() takes 0 positional arguments but 1 was given'
+new() !! TypeError 'PydanticUndefinedType.new() takes no arguments (1 given)'
+deepcopy !! TypeError "PydanticUndefinedType.__deepcopy__() missing 1 required positional argument: '_memo'"
+deepcopy !! TypeError "PydanticUndefinedType.__deepcopy__() got an unexpected keyword argument 'memo'"
+subclass !! TypeError "type 'pydantic_core._pydantic_core.PydanticUndefinedType' is not an acceptable base type"
+setattr !! AttributeError "'pydantic_core._pydantic_core.PydanticUndefinedType' object has no attribute 'a' and no __dict__ for setting new attributes"
+--- Some
+Some([1]) Some([1]) [1] True ('value',)
+Some('x') Some(None) Some(Some(1)) Some(3) Some(PydanticUndefined)
+matched [1]
+five
+True True False True 1
+set !! AttributeError "attribute 'value' of 'pydantic_core._pydantic_core.Some' objects is not writable"
+no args !! TypeError "Some.__new__() missing 1 required positional argument: 'value'"
+two !! TypeError 'Some.__new__() takes 1 positional arguments but 2 were given'
+kw !! TypeError "Some.__new__() got an unexpected keyword argument 'x'"
+both !! TypeError "Some.__new__() got multiple values for argument 'value'"
+subclass !! TypeError "type 'pydantic_core._pydantic_core.Some' is not an acceptable base type"
+copy !! TypeError "cannot pickle 'pydantic_core._pydantic_core.Some' object"
+pickle !! TypeError "cannot pickle 'pydantic_core._pydantic_core.Some' object"
+bad repr !! ZeroDivisionError 'bad'
+lone repr -> 'Some(\ufffd\ufffd\ufffd)'
+cycle -> 'Some([Some([...])])'
+--- ArgsKwargs
+((),) -> ArgsKwargs(())
+((), None) -> ArgsKwargs(())
+((), {}) -> ArgsKwargs(())
+((1, 'a'),) -> ArgsKwargs((1, 'a'))
+((1,), {'a': 2}) -> ArgsKwargs((1,), {'a': 2})
+((), {'a': 'b', 1: 2}) -> ArgsKwargs((), {'a': 'b', 1: 2})
+([],) !! TypeError "'list' object is not an instance of 'tuple'"
+(1,) !! TypeError "'int' object is not an instance of 'tuple'"
+((), 1) !! TypeError "'int' object is not an instance of 'dict'"
+((), []) !! TypeError "'list' object is not an instance of 'dict'"
+() !! TypeError "ArgsKwargs.__new__() missing 1 required positional argument: 'args'"
+((), {}, 1) !! TypeError 'ArgsKwargs.__new__() takes from 1 to 2 positional arguments but 3 were given'
+(None,) !! TypeError "'None' is not an instance of 'tuple'"
+kw -> ArgsKwargs((1,), {'a': 1})
+kw !! TypeError "ArgsKwargs.__new__() got an unexpected keyword argument 'kw'"
+kw !! TypeError "ArgsKwargs.__new__() missing 1 required positional argument: 'args'"
+(1, 2) {'x': 3} None
+True True
+ArgsKwargs((1,), {'k': 1, 'z': 2})
+set args !! AttributeError 'readonly attribute'
+set kwargs !! AttributeError "attribute 'kwargs' of 'pydantic_core._pydantic_core.ArgsKwargs' objects is not writable"
+hash !! TypeError "unhashable type: 'pydantic_core._pydantic_core.ArgsKwargs'"
+subclass !! TypeError "type 'pydantic_core._pydantic_core.ArgsKwargs' is not an acceptable base type"
+pickle !! TypeError "cannot pickle 'pydantic_core._pydantic_core.ArgsKwargs' object"
+ArgsKwargs((1, 2), {'x': 3}) True False False True
+ArgsKwargs((1, 2)) False True True False
+ArgsKwargs((1, 2)) False True True False
+ArgsKwargs((1.0, 2), {'x': 3.0}) True False False True
+ArgsKwargs((2, 2), {'x': 3}) False True False True
+ArgsKwargs((1, 2), {'y': 3}) False True False True
+(1, 2) False True False True
+None False True False True
+1 False True False True
+__lt__ NotImplemented NotImplemented NotImplemented
+__le__ NotImplemented NotImplemented NotImplemented
+__gt__ NotImplemented NotImplemented NotImplemented
+__ge__ NotImplemented NotImplemented NotImplemented
+__eq__ True False NotImplemented
+__ne__ False True True
+lt !! TypeError "'<' not supported between instances of 'pydantic_core._pydantic_core.ArgsKwargs' and 'pydantic_core._pydantic_core.ArgsKwargs'"
+bad eq !! ZeroDivisionError 'eq'
+bad eq !! ZeroDivisionError 'eq'
+not reached -> False
+bad repr -> "ArgsKwargs(<unprintable tuple object>, {'a': 1})"
+bad repr -> 'ArgsKwargs((1,), <unprintable dict object>)'
+lone repr -> "ArgsKwargs((\ufffd\ufffd\ufffd,), {'a': \ufffd\ufffd\ufffd})"
+subclasses -> ArgsKwargs(T(), {'a': 1})
+T D

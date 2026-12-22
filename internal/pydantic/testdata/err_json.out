@@ -1,0 +1,477 @@
+{} -> [{"type":"missing","loc":["a",1,"b","���","x.y"],"msg":"Field required","input":{"x":1,"2":[1.5,null,true]},"url":"https://errors.pydantic.dev/2.14/v/missing"},{"type":"greater_than","loc":["x.y",-5],"msg":"Input should be greater than 5","input":3,"ctx":{"gt":5,"more":[1]},"url":"https://errors.pydantic.dev/2.14/v/greater_than"},{"type":"my_type","loc":[],"msg":"my message \"\n€","input":null,"ctx":{"what":"message"},"url":"https://errors.pydantic.dev/2.14/v/my_type"},{"type":"plain","loc":[],"msg":"no context","input":null,"url":"https://errors.pydantic.dev/2.14/v/plain"},{"type":"empty","loc":[],"msg":"empty context","input":null,"ctx":{},"url":"https://errors.pydantic.dev/2.14/v/empty"},{"type":"default_factory_not_called","loc":["b"],"msg":"The default factory uses validated data, but at least one validation error occurred","input":[1,2],"url":"https://errors.pydantic.dev/2.14/v/default_factory_not_called"}]
+{'indent': 0} -> [
+{
+"type": "missing",
+"loc": [
+"a",
+1,
+"b",
+"���",
+"x.y"
+],
+"msg": "Field required",
+"input": {
+"x": 1,
+"2": [
+1.5,
+null,
+true
+]
+},
+"url": "https://errors.pydantic.dev/2.14/v/missing"
+},
+{
+"type": "greater_than",
+"loc": [
+"x.y",
+-5
+],
+"msg": "Input should be greater than 5",
+"input": 3,
+"ctx": {
+"gt": 5,
+"more": [
+1
+]
+},
+"url": "https://errors.pydantic.dev/2.14/v/greater_than"
+},
+{
+"type": "my_type",
+"loc": [],
+"msg": "my message \"\n€",
+"input": null,
+"ctx": {
+"what": "message"
+},
+"url": "https://errors.pydantic.dev/2.14/v/my_type"
+},
+{
+"type": "plain",
+"loc": [],
+"msg": "no context",
+"input": null,
+"url": "https://errors.pydantic.dev/2.14/v/plain"
+},
+{
+"type": "empty",
+"loc": [],
+"msg": "empty context",
+"input": null,
+"ctx": {},
+"url": "https://errors.pydantic.dev/2.14/v/empty"
+},
+{
+"type": "default_factory_not_called",
+"loc": [
+"b"
+],
+"msg": "The default factory uses validated data, but at least one validation error occurred",
+"input": [
+1,
+2
+],
+"url": "https://errors.pydantic.dev/2.14/v/default_factory_not_called"
+}
+]
+{'indent': 1} -> [
+ {
+  "type": "missing",
+  "loc": [
+   "a",
+   1,
+   "b",
+   "���",
+   "x.y"
+  ],
+  "msg": "Field required",
+  "input": {
+   "x": 1,
+   "2": [
+    1.5,
+    null,
+    true
+   ]
+  },
+  "url": "https://errors.pydantic.dev/2.14/v/missing"
+ },
+ {
+  "type": "greater_than",
+  "loc": [
+   "x.y",
+   -5
+  ],
+  "msg": "Input should be greater than 5",
+  "input": 3,
+  "ctx": {
+   "gt": 5,
+   "more": [
+    1
+   ]
+  },
+  "url": "https://errors.pydantic.dev/2.14/v/greater_than"
+ },
+ {
+  "type": "my_type",
+  "loc": [],
+  "msg": "my message \"\n€",
+  "input": null,
+  "ctx": {
+   "what": "message"
+  },
+  "url": "https://errors.pydantic.dev/2.14/v/my_type"
+ },
+ {
+  "type": "plain",
+  "loc": [],
+  "msg": "no context",
+  "input": null,
+  "url": "https://errors.pydantic.dev/2.14/v/plain"
+ },
+ {
+  "type": "empty",
+  "loc": [],
+  "msg": "empty context",
+  "input": null,
+  "ctx": {},
+  "url": "https://errors.pydantic.dev/2.14/v/empty"
+ },
+ {
+  "type": "default_factory_not_called",
+  "loc": [
+   "b"
+  ],
+  "msg": "The default factory uses validated data, but at least one validation error occurred",
+  "input": [
+   1,
+   2
+  ],
+  "url": "https://errors.pydantic.dev/2.14/v/default_factory_not_called"
+ }
+]
+{'indent': 2} -> [
+  {
+    "type": "missing",
+    "loc": [
+      "a",
+      1,
+      "b",
+      "���",
+      "x.y"
+    ],
+    "msg": "Field required",
+    "input": {
+      "x": 1,
+      "2": [
+        1.5,
+        null,
+        true
+      ]
+    },
+    "url": "https://errors.pydantic.dev/2.14/v/missing"
+  },
+  {
+    "type": "greater_than",
+    "loc": [
+      "x.y",
+      -5
+    ],
+    "msg": "Input should be greater than 5",
+    "input": 3,
+    "ctx": {
+      "gt": 5,
+      "more": [
+        1
+      ]
+    },
+    "url": "https://errors.pydantic.dev/2.14/v/greater_than"
+  },
+  {
+    "type": "my_type",
+    "loc": [],
+    "msg": "my message \"\n€",
+    "input": null,
+    "ctx": {
+      "what": "message"
+    },
+    "url": "https://errors.pydantic.dev/2.14/v/my_type"
+  },
+  {
+    "type": "plain",
+    "loc": [],
+    "msg": "no context",
+    "input": null,
+    "url": "https://errors.pydantic.dev/2.14/v/plain"
+  },
+  {
+    "type": "empty",
+    "loc": [],
+    "msg": "empty context",
+    "input": null,
+    "ctx": {},
+    "url": "https://errors.pydantic.dev/2.14/v/empty"
+  },
+  {
+    "type": "default_factory_not_called",
+    "loc": [
+      "b"
+    ],
+    "msg": "The default factory uses validated data, but at least one validation error occurred",
+    "input": [
+      1,
+      2
+    ],
+    "url": "https://errors.pydantic.dev/2.14/v/default_factory_not_called"
+  }
+]
+{'indent': True} -> [
+ {
+  "type": "missing",
+  "loc": [
+   "a",
+   1,
+   "b",
+   "���",
+   "x.y"
+  ],
+  "msg": "Field required",
+  "input": {
+   "x": 1,
+   "2": [
+    1.5,
+    null,
+    true
+   ]
+  },
+  "url": "https://errors.pydantic.dev/2.14/v/missing"
+ },
+ {
+  "type": "greater_than",
+  "loc": [
+   "x.y",
+   -5
+  ],
+  "msg": "Input should be greater than 5",
+  "input": 3,
+  "ctx": {
+   "gt": 5,
+   "more": [
+    1
+   ]
+  },
+  "url": "https://errors.pydantic.dev/2.14/v/greater_than"
+ },
+ {
+  "type": "my_type",
+  "loc": [],
+  "msg": "my message \"\n€",
+  "input": null,
+  "ctx": {
+   "what": "message"
+  },
+  "url": "https://errors.pydantic.dev/2.14/v/my_type"
+ },
+ {
+  "type": "plain",
+  "loc": [],
+  "msg": "no context",
+  "input": null,
+  "url": "https://errors.pydantic.dev/2.14/v/plain"
+ },
+ {
+  "type": "empty",
+  "loc": [],
+  "msg": "empty context",
+  "input": null,
+  "ctx": {},
+  "url": "https://errors.pydantic.dev/2.14/v/empty"
+ },
+ {
+  "type": "default_factory_not_called",
+  "loc": [
+   "b"
+  ],
+  "msg": "The default factory uses validated data, but at least one validation error occurred",
+  "input": [
+   1,
+   2
+  ],
+  "url": "https://errors.pydantic.dev/2.14/v/default_factory_not_called"
+ }
+]
+index -> [
+   {
+      "type": "missing",
+      "loc": [
+         "a",
+         1,
+         "b",
+         "���",
+         "x.y"
+      ],
+      "msg": "Field required",
+      "input": {
+         "x": 1,
+         "2": [
+            1.5,
+            null,
+            true
+         ]
+      },
+      "url": "https://errors.pydantic.dev/2.14/v/missing"
+   },
+   {
+      "type": "greater_than",
+      "loc": [
+         "x.y",
+         -5
+      ],
+      "msg": "Input should be greater than 5",
+      "input": 3,
+      "ctx": {
+         "gt": 5,
+         "more": [
+            1
+         ]
+      },
+      "url": "https://errors.pydantic.dev/2.14/v/greater_than"
+   },
+   {
+      "type": "my_type",
+      "loc": [],
+      "msg": "my message \"\n€",
+      "input": null,
+      "ctx": {
+         "what": "message"
+      },
+      "url": "https://errors.pydantic.dev/2.14/v/my_type"
+   },
+   {
+      "type": "plain",
+      "loc": [],
+      "msg": "no context",
+      "input": null,
+      "url": "https://errors.pydantic.dev/2.14/v/plain"
+   },
+   {
+      "type": "empty",
+      "loc": [],
+      "msg": "empty context",
+      "input": null,
+      "ctx": {},
+      "url": "https://errors.pydantic.dev/2.14/v/empty"
+   },
+   {
+      "type": "default_factory_not_called",
+      "loc": [
+         "b"
+      ],
+      "msg": "The default factory uses validated data, but at least one validation error occurred",
+      "input": [
+         1,
+         2
+      ],
+      "url": "https://errors.pydantic.dev/2.14/v/default_factory_not_called"
+   }
+]
+{'indent': None} -> [{"type":"missing","loc":["a",1,"b","���","x.y"],"msg":"Field required","input":{"x":1,"2":[1.5,null,true]},"url":"https://errors.pydantic.dev/2.14/v/missing"},{"type":"greater_than","loc":["x.y",-5],"msg":"Input should be greater than 5","input":3,"ctx":{"gt":5,"more":[1]},"url":"https://errors.pydantic.dev/2.14/v/greater_than"},{"type":"my_type","loc":[],"msg":"my message \"\n€","input":null,"ctx":{"what":"message"},"url":"https://errors.pydantic.dev/2.14/v/my_type"},{"type":"plain","loc":[],"msg":"no context","input":null,"url":"https://errors.pydantic.dev/2.14/v/plain"},{"type":"empty","loc":[],"msg":"empty context","input":null,"ctx":{},"url":"https://errors.pydantic.dev/2.14/v/empty"},{"type":"default_factory_not_called","loc":["b"],"msg":"The default factory uses validated data, but at least one validation error occurred","input":[1,2],"url":"https://errors.pydantic.dev/2.14/v/default_factory_not_called"}]
+{'include_url': False} -> [{"type":"missing","loc":["a",1,"b","���","x.y"],"msg":"Field required","input":{"x":1,"2":[1.5,null,true]}},{"type":"greater_than","loc":["x.y",-5],"msg":"Input should be greater than 5","input":3,"ctx":{"gt":5,"more":[1]}},{"type":"my_type","loc":[],"msg":"my message \"\n€","input":null,"ctx":{"what":"message"}},{"type":"plain","loc":[],"msg":"no context","input":null},{"type":"empty","loc":[],"msg":"empty context","input":null,"ctx":{}},{"type":"default_factory_not_called","loc":["b"],"msg":"The default factory uses validated data, but at least one validation error occurred","input":[1,2]}]
+{'include_context': False} -> [{"type":"missing","loc":["a",1,"b","���","x.y"],"msg":"Field required","input":{"x":1,"2":[1.5,null,true]},"url":"https://errors.pydantic.dev/2.14/v/missing"},{"type":"greater_than","loc":["x.y",-5],"msg":"Input should be greater than 5","input":3,"url":"https://errors.pydantic.dev/2.14/v/greater_than"},{"type":"my_type","loc":[],"msg":"my message \"\n€","input":null,"url":"https://errors.pydantic.dev/2.14/v/my_type"},{"type":"plain","loc":[],"msg":"no context","input":null,"url":"https://errors.pydantic.dev/2.14/v/plain"},{"type":"empty","loc":[],"msg":"empty context","input":null,"url":"https://errors.pydantic.dev/2.14/v/empty"},{"type":"default_factory_not_called","loc":["b"],"msg":"The default factory uses validated data, but at least one validation error occurred","input":[1,2],"url":"https://errors.pydantic.dev/2.14/v/default_factory_not_called"}]
+{'include_input': False} -> [{"type":"missing","loc":["a",1,"b","���","x.y"],"msg":"Field required","url":"https://errors.pydantic.dev/2.14/v/missing"},{"type":"greater_than","loc":["x.y",-5],"msg":"Input should be greater than 5","ctx":{"gt":5,"more":[1]},"url":"https://errors.pydantic.dev/2.14/v/greater_than"},{"type":"my_type","loc":[],"msg":"my message \"\n€","ctx":{"what":"message"},"url":"https://errors.pydantic.dev/2.14/v/my_type"},{"type":"plain","loc":[],"msg":"no context","url":"https://errors.pydantic.dev/2.14/v/plain"},{"type":"empty","loc":[],"msg":"empty context","ctx":{},"url":"https://errors.pydantic.dev/2.14/v/empty"},{"type":"default_factory_not_called","loc":["b"],"msg":"The default factory uses validated data, but at least one validation error occurred","url":"https://errors.pydantic.dev/2.14/v/default_factory_not_called"}]
+{'include_url': False, 'include_context': False, 'include_input': False, 'indent': 3} -> [
+   {
+      "type": "missing",
+      "loc": [
+         "a",
+         1,
+         "b",
+         "���",
+         "x.y"
+      ],
+      "msg": "Field required"
+   },
+   {
+      "type": "greater_than",
+      "loc": [
+         "x.y",
+         -5
+      ],
+      "msg": "Input should be greater than 5"
+   },
+   {
+      "type": "my_type",
+      "loc": [],
+      "msg": "my message \"\n€"
+   },
+   {
+      "type": "plain",
+      "loc": [],
+      "msg": "no context"
+   },
+   {
+      "type": "empty",
+      "loc": [],
+      "msg": "empty context"
+   },
+   {
+      "type": "default_factory_not_called",
+      "loc": [
+         "b"
+      ],
+      "msg": "The default factory uses validated data, but at least one validation error occurred"
+   }
+]
+none -> []
+none -> []
+json -> [{"type":"dict_type","loc":[],"msg":"Input should be an object","input":1,"url":"https://errors.pydantic.dev/2.14/v/dict_type"},{"type":"list_type","loc":[],"msg":"Input should be a valid array","input":null,"url":"https://errors.pydantic.dev/2.14/v/list_type"}]
+string -> [{"type":"dict_type","loc":[],"msg":"Input should be an object","input":1,"url":"https://errors.pydantic.dev/2.14/v/dict_type"},{"type":"list_type","loc":[],"msg":"Input should be a valid array","input":null,"url":"https://errors.pydantic.dev/2.14/v/list_type"}]
+hidden -> [{"type":"dict_type","loc":[],"msg":"Input should be a valid dictionary","input":1,"url":"https://errors.pydantic.dev/2.14/v/dict_type"}]
+--- inputs
+str -> [{"type":"missing","loc":[],"msg":"Field required","input":"a\"\\\n\u0000€😀"}]
+surrogate !! ValueError "Error serializing ValidationError to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+bytes -> [{"type":"missing","loc":[],"msg":"Field required","input":"ab"}]
+bad bytes !! ValueError 'Error serializing ValidationError to JSON: invalid utf-8 sequence of 1 bytes from index 0'
+nan -> [{"type":"missing","loc":[],"msg":"Field required","input":NaN}]
+inf -> [{"type":"missing","loc":[],"msg":"Field required","input":Infinity}]
+float -> [{"type":"missing","loc":[],"msg":"Field required","input":1e+100}]
+int -> [{"type":"missing","loc":[],"msg":"Field required","input":1000000000000000000000000000000}]
+date -> [{"type":"missing","loc":[],"msg":"Field required","input":"2024-01-02"}]
+datetime -> [{"type":"missing","loc":[],"msg":"Field required","input":"2024-01-02T03:04:05"}]
+timedelta -> [{"type":"missing","loc":[],"msg":"Field required","input":"P1DT1S"}]
+decimal -> [{"type":"missing","loc":[],"msg":"Field required","input":"1.50"}]
+enum -> [{"type":"missing","loc":[],"msg":"Field required","input":"A"}]
+set -> [{"type":"missing","loc":[],"msg":"Field required","input":[1]}]
+tuple -> [{"type":"missing","loc":[],"msg":"Field required","input":[1]}]
+unknown -> [{"type":"missing","loc":[],"msg":"Field required","input":"the repr"}]
+class -> [{"type":"missing","loc":[],"msg":"Field required","input":"<class 'int'>"}]
+list of unknown -> [{"type":"missing","loc":[],"msg":"Field required","input":["the repr"]}]
+exception -> [{"type":"missing","loc":[],"msg":"Field required","input":"x"}]
+ellipsis -> [{"type":"missing","loc":[],"msg":"Field required","input":"Ellipsis"}]
+range -> [{"type":"missing","loc":[],"msg":"Field required","input":"range(0, 3)"}]
+keys -> [{"type":"missing","loc":[],"msg":"Field required","input":{"1":3,"None":2,"1.5":4}}]
+bad key -> [{"type":"missing","loc":[],"msg":"Field required","input":{"1,2":1}}]
+unknown key -> [{"type":"missing","loc":[],"msg":"Field required","input":{"the repr":1}}]
+loop -> [{"type":"missing","loc":[],"msg":"Field required","input":["..."],"url":"https://errors.pydantic.dev/2.14/v/missing"}]
+--- contexts
+value error -> [{"type":"value_error","loc":[],"msg":"Value error, wrong","input":null,"ctx":{"error":"wrong"},"url":"https://errors.pydantic.dev/2.14/v/value_error"}]
+value error -> [{"type":"value_error","loc":[],"msg":"Value error, wrong","input":null,"url":"https://errors.pydantic.dev/2.14/v/value_error"}]
+unknown -> [{"type":"missing","loc":[],"msg":"Field required","input":null,"ctx":{"x":"the repr"},"url":"https://errors.pydantic.dev/2.14/v/missing"}]
+unknown -> [
+ {
+  "type": "missing",
+  "loc": [],
+  "msg": "Field required",
+  "input": null,
+  "ctx": {
+   "x": 1,
+   "y": {
+    "z": [
+     1
+    ]
+   }
+  },
+  "url": "https://errors.pydantic.dev/2.14/v/missing"
+ }
+]
+message !! ValueError "Error serializing ValidationError to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+message !! ValueError "Error serializing ValidationError to JSON: TypeError: 'int' object is not an instance of 'str'"

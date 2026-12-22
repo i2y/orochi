@@ -1,0 +1,234 @@
+
+== model
+  py {'a': 1} -> A<a=1 b='B' set=set{'a'}>
+  py {'a': '1', 'b': 'x', 'c': 1} -> A<a=1 b='x' set=set{'a', 'b'}>
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+  py {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+  py {} -> ! missing ('a',) 'Field required'
+  py <A(a=1)> -> A<a=1 b='B' set=set{'a'}>
+  py <SubA(a=1)> -> SubA<a=1 b='B' set=set{'a'}>
+  py <bare A> -> A<set='<unset>' extra='<unset>' private='<unset>'>
+  py <B()> -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py None -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py 1 -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py [] -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py <class A> -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  json '{"a": 1}' -> A<a=1 b='B' set=set{'a'}>
+  json '{"a": "x"}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+  json '{}' -> ! missing ('a',) 'Field required' input={}
+  json '[]' -> ! model_type () 'Input should be an object' input=[] ctx={'class_name': 'Model'}
+  json 'null' -> ! model_type () 'Input should be an object' input=None ctx={'class_name': 'Model'}
+  str {'a': '1'} -> A<a=1 b='B' set=set{'a'}>
+  str 'x' -> ! model_type () 'Input should be an object' ctx={'class_name': 'Model'}
+
+== revalidate_instances=always
+  py <changed A> -> A<a=77 b='B' set=set{'a'}>
+  py <changed SubA> -> A<a=77 b='B' set=set{'a'}>
+  py <bare A> -> raises AttributeError: 'A' object has no attribute '__pydantic_fields_set__'
+  the same object: False False A
+
+== revalidate_instances=never
+  py <changed A> -> A<a='77' b='B' zz=5 set=set{'a'}>
+  py <changed SubA> -> SubA<a='77' b='B' zz=5 set=set{'a'}>
+  py <bare A> -> A<a=1 set='<unset>' extra='<unset>' private='<unset>'>
+  the same object: True True SubA
+
+== revalidate_instances=subclass-instances
+  py <changed A> -> A<a='77' b='B' zz=5 set=set{'a'}>
+  py <changed SubA> -> A<a=77 b='B' set=set{'a'}>
+  py <bare A> -> A<a=1 set='<unset>' extra='<unset>' private='<unset>'>
+  the same object: True False A
+
+== revalidate in the config
+  py <changed A> -> A<a='77' b='B' zz=5 set=set{'a'}>
+
+== revalidate in the config of the model
+  py <changed A> -> A<a=77 b='B' set=set{'a'}>
+
+== strict in the schema
+  py {'a': 1} -> A<a=1 b='B' set=set{'a'}>
+  py <A(a=1)> -> A<a=1 b='B' set=set{'a'}>
+  py <SubA(a=1)> -> SubA<a=1 b='B' set=set{'a'}>
+  json '{"a": 1}' -> A<a=1 b='B' set=set{'a'}>
+  json '{"a": "1"}' -> A<a=1 b='B' set=set{'a'}>
+
+== strict in the config of the model
+  py {'a': 1} -> A<a=1 b='B' set=set{'a'}>
+  py {'a': '1'} -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+  py <A(a=1)> -> A<a=1 b='B' set=set{'a'}>
+  json '{"a": "1"}' -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+
+== extra allow
+  py {'a': 1, 'c': 2} -> B<a=1 b='B' set=set{'a'}>
+  json '{"a": 1, "c": [2]}' -> B<a=1 b='B' set=set{'a'}>
+
+== extra allow in the config of the model
+  py {'a': 1, 'c': 2} -> B<a=1 b='B' set=set{'a', 'c'} extra={'c': 2}>
+
+== extra forbid
+  py {'a': 1, 'c': 2} -> B<a=1 b='B' set=set{'a'}>
+  json '{"a": 1, "c": [2]}' -> B<a=1 b='B' set=set{'a'}>
+
+== extra forbid in the config of the model
+  py {'a': 1, 'c': 2} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=2
+
+== extra ignore
+  py {'a': 1, 'c': 2} -> B<a=1 b='B' set=set{'a'}>
+  json '{"a": 1, "c": [2]}' -> B<a=1 b='B' set=set{'a'}>
+
+== extra ignore in the config of the model
+  py {'a': 1, 'c': 2} -> B<a=1 b='B' set=set{'a'}>
+
+== extra of the fields wins
+  py {'a': 1, 'c': 2} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=2
+
+== title in the config
+  py 1 -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+B A Outer
+
+== from_attributes
+  py <A(a=1)> -> B<a=1 b='B' set=set{'a', 'b'}>
+  py <bare Plain> -> B<a=3 b='B' set=set{'a'}>
+  py 1 -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+
+== a class without slots
+  py {'a': 1} -> <__main__.Plain object at 0x..>
+
+== post_init
+  py {'a': 1} -> Post<a=1 b='B' seen=('C', {'a': 1, 'b': 'B'}) set=set{'a'} private={'_p': 1}>
+  py {'a': 13} -> ! value_error () 'Value error, thirteen' ctx={'error': ValueError('thirteen')}
+  py {'a': 14} -> raises RuntimeError: fourteen
+  py {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json '{"a": 1}' -> Post<a=1 b='B' seen=('C', {'a': 1, 'b': 'B'}) set=set{'a'} private={'_p': 1}>
+
+== post_init that is not there
+  py {'a': 1} -> raises AttributeError: 'Post' object has no attribute 'nope'
+
+== nested, errors of post_init
+  py [{'a': 1}, {'a': 13}, {'a': 'x'}] -> ! value_error (1,) 'Value error, thirteen' input={'a': 13} ctx={'error': ValueError('thirteen')}
+      ! int_parsing (2, 'a') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== custom_init
+  py {'a': 1} -> Init<a=1 b='B' set=set{'a'}>
+  py {'b': 'q'} -> Init<a=0 b='q' set=set{'a', 'b'}>
+  py {'a': 5} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='five'
+  py {'a': 13} -> ! value_error () 'Value error, thirteen' ctx={'error': ValueError('thirteen')}
+  py {1: 2} -> raises TypeError: keywords must be strings
+  py 1 -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py <Init(a=1)> -> Init<a=1 b='B' set=set{'a'}>
+  json '{"a": 1}' -> Init<a=1 b='B' set=set{'a'}>
+  json '{"a": 5}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='five'
+  json '1' -> ! model_type () 'Input should be an object' input=1 ctx={'class_name': 'Model'}
+
+== custom_init, nested
+  py [{'a': 1}, {'a': 5}, {'a': 13}] -> ! int_parsing (1, 'a') 'Input should be a valid integer, unable to parse string as an integer' input='five'
+      ! value_error (2,) 'Value error, thirteen' input={'a': 13} ctx={'error': ValueError('thirteen')}
+
+== root model
+  py [1, '2'] -> Root<root=[1, 2] set=set{'root'} extra='<unset>' private='<unset>'>
+    strict -> ! int_type (1,) 'Input should be a valid integer' input='2'
+  py ['x'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+  py 1 -> ! list_type () 'Input should be a valid list'
+  py <Root> -> Root<root=[1] set=set{'root'} extra='<unset>' private='<unset>'>
+  json '[1]' -> Root<root=[1] set=set{'root'} extra='<unset>' private='<unset>'>
+  json '["x"]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+  str 'x' -> ! list_type () 'Input should be a valid array'
+
+== root model with a default
+  py 1 -> Root<root=1 set=set{'root'} extra='<unset>' private='<unset>'>
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  py {} -> ! int_type () 'Input should be a valid integer'
+
+== root model with post_init
+  py 1 -> raises KeyError: 'a'
+assignment to root -> Root<root=[5] set=set{'root'} extra='<unset>' private='<unset>'>
+assignment to another name -> ! no_such_attribute ('x',) "Object has no attribute 'x'" input=1 ctx={'attribute': 'x'}
+a wrong value -> ! list_type () 'Input should be a valid list' input='x'
+
+== root model, revalidate
+  py <Root> -> Root<root=[7] set=set{'root'} extra='<unset>' private='<unset>'>
+
+== self_instance
+True A<a=1 b='B' set=set{'a'}>
+True A<a=2 b='B' set=set{'a'}>
+wrong -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+A<set='<unset>' extra='<unset>' private='<unset>'>
+an instance of another class -> "B<a=1 b='B' set=set{'a'}>"
+an instance as input -> ! model_type () 'Input should be a valid dictionary or instance of Model' input=A<a=3 b='B' set=set{'a'}> ctx={'class_name': 'Model'}
+nested -> B<n=A<a=1 b='B' set=set{'a'}> set=set{'n'}>
+
+== validate_assignment
+  a = '5' -> B<a=5 z=2 set=set{'a'} extra={}>
+    B<a=5 z=2 set=set{'a'} extra={}>
+  a = 'x' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    B<a=1 z=2 set=set{} extra={}>
+  z = 5 -> ! frozen_field ('z',) 'Field is frozen' input=5
+    B<a=1 z=2 set=set{} extra={}>
+  new = 1 -> B<a=1 z=2 set=set{'new'} extra={'new': 1}>
+    B<a=1 z=2 set=set{'new'} extra={'new': 1}>
+  frozen -> ! frozen_instance () 'Instance is frozen' input=2
+  frozen, nested errors -> raises TypeError: validate_assignment is not supported for list[B]
+  post_init is not called -> Post<a=13 b='B' seen=(None, {'a': 1, 'b': 'B'}) set=set{'a'} private={'_p': 1}>
+
+== get_default_value
+  model -> None
+  default -> Some({'a': 1})
+  default -> Some(A<a=1 b='B' set=set{'a'}>)
+  default -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  int -> None
+
+== isinstance_python
+  {'a': 1} True True
+  {'a': 'x'} False False
+  A<a=1 b='B' set=set{'a'}> True True
+  1 False False
+
+== wrong schemas
+  {'type': 'model'}
+    SchemaValidator -> SchemaError Error building "model" validator:
+        KeyError: 'cls'
+    SchemaSerializer -> SchemaError Error building `model` serializer:
+        KeyError: 'cls'
+  {'type': 'model', 'cls': <class A>}
+    SchemaValidator -> SchemaError Error building "model" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `model` serializer:
+        KeyError: 'schema'
+  {'type': 'model', 'cls': 'A', 'schema': {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}}, 'b': {'type': 'model-field', 'schema': {'type': 'default', 'schema': {'type': 'str'}, 'default': 'B'}}}}}
+    SchemaValidator -> SchemaError Error building "model" validator:
+        TypeError: 'str' object is not an instance of 'type'
+    SchemaSerializer -> SchemaError Error building `model` serializer:
+        TypeError: 'str' object is not an instance of 'type'
+  {'type': 'model', 'cls': <class A>, 'schema': 1}
+    SchemaValidator -> SchemaError Error building "model" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `model` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'model', 'cls': <class A>, 'schema': {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}}, 'b': {'type': 'model-field', 'schema': {'type': 'default', 'schema': {'type': 'str'}, 'default': 'B'}}}}, 'config': 1}
+    SchemaValidator -> SchemaError Error building "model" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `model` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'model', 'cls': <class A>, 'schema': {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}}, 'b': {'type': 'model-field', 'schema': {'type': 'default', 'schema': {'type': 'str'}, 'default': 'B'}}}}, 'revalidate_instances': 'x'}
+    SchemaValidator -> SchemaError Error building "model" validator:
+        SchemaError: Invalid revalidate_instances value: x
+    SchemaSerializer -> 'built'
+  {'type': 'model', 'cls': <class A>, 'schema': {'type': 'model-fields', 'fields': {'a': {'type': 'model-field', 'schema': {'type': 'int'}}, 'b': {'type': 'model-field', 'schema': {'type': 'default', 'schema': {'type': 'str'}, 'default': 'B'}}}}, 'config': {'extra_fields_behavior': 'x'}}
+    SchemaValidator -> SchemaError Error building "model" validator:
+        SchemaError: Error building "model-fields" validator:
+        SchemaError: Invalid extra_behavior: `x`
+    SchemaSerializer -> SchemaError Error building `model` serializer:
+        SchemaError: Error building `model-fields` serializer:
+        SchemaError: Invalid extra_behavior: `x`
+  {'type': 'model', 'cls': <class A>, 'schema': {'type': 'int'}}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'model', 'cls': <class A>, 'schema': {'type': 'int'}, 'root_model': 'x'}
+    SchemaValidator -> SchemaError Error building "model" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> SchemaError Error building `model` serializer:
+        TypeError: 'str' object is not an instance of 'bool'

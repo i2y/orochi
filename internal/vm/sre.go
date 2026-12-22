@@ -84,6 +84,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"unsafe"
 )
 
@@ -1905,6 +1906,28 @@ func compile_template(ts *ThreadState, module_state *_sremodulestate,
 	return result
 }
 
+// template_is_literal reports whether the template of sub() is a string without
+// a backslash. orochi: the first lines of pattern_subx, in a function of their
+// own so that only a template of another type than str and bytes allocates a
+// view.
+func template_is_literal(ts *ThreadState, ptemplate Value) bool {
+	if PyUnicode_Check(ptemplate) {
+		s := asStr(ptemplate)
+		return PyUnicode_FindChar(s, '\\', 0, PyUnicode_GET_LENGTH(s), 1) == -1
+	}
+	if PyBytes_CheckExact(ptemplate) {
+		return strings.IndexByte(asBytes(ptemplate).obSval, '\\') == -1
+	}
+	var view Py_buffer
+	if PyObject_GetBuffer(ts, ptemplate, &view, PyBUF_SIMPLE) != 0 {
+		PyErr_Clear(ts)
+		return false
+	}
+	literal := bytes.IndexByte(view.Buf[:view.Len], '\\') == -1
+	PyBuffer_Release(ts, &view)
+	return literal
+}
+
 func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 	self *PatternObject,
 	ptemplate Value,
@@ -1922,13 +1945,10 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 	var item Value
 	var filter Value
 	var match Value
-	var ptr []byte
 	var status int
 	var n int
 	var i, b, e int
-	var isbytes, charsize int
 	var filter_type int
-	var view Py_buffer
 
 	if PyCallable_Check(ptemplate) {
 		/* sub/subn takes either a function or a template */
@@ -1936,24 +1956,7 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 		filter_type = CALLABLE
 	} else {
 		/* if not callable, check if it's a literal string */
-		var literal bool
-		var ok bool
-		view.Buf = nil
-		ptr, ok = getstring(ts, ptemplate, &n, &isbytes, &charsize, &view)
-		if ok {
-			if charsize == 1 {
-				literal = bytes.IndexByte(ptr[:n], '\\') == -1 // memchr(ptr, '\\', n) == NULL
-			} else {
-				literal = PyUnicode_FindChar(asStr(ptemplate), '\\', 0, n, 1) == -1
-			}
-		} else {
-			PyErr_Clear(ts)
-			literal = false
-		}
-		if !view.Obj.IsNULL() {
-			PyBuffer_Release(ts, &view)
-		}
-		if literal {
+		if template_is_literal(ts, ptemplate) {
 			filter = ptemplate
 			filter_type = LITERAL
 		} else {
@@ -3164,6 +3167,34 @@ func _validate(ts *ThreadState, self *PatternObject) bool {
 /* match methods */
 
 func match_getslice_by_index(ts *ThreadState, self *MatchObject, index int, def Value) Value {
+	index *= 2
+
+	if Is(self.string_, Py_None) || self.mark[index] < 0 {
+		/* return default value if the string or group is undefined */
+		return def
+	}
+
+	// orochi: a str and a bytes object need no view, which would be an
+	// allocation of its own (its address goes through a slot).
+	if PyUnicode_Check(self.string_) {
+		s := asStr(self.string_)
+		length := PyUnicode_GET_LENGTH(s)
+		return PyUnicode_Substring(s, min(self.mark[index], length), min(self.mark[index+1], length)).value()
+	}
+	if PyBytes_CheckExact(self.string_) {
+		data := asBytes(self.string_).obSval
+		i, j := min(self.mark[index], len(data)), min(self.mark[index+1], len(data))
+		if i == 0 && j == len(data) {
+			return self.string_
+		}
+		return bytesCopy(data[i:j])
+	}
+	return match_getslice_buffer(ts, self, index)
+}
+
+// match_getslice_buffer is the rest of match_getslice_by_index, for the other
+// types that a pattern can match; index is that of the mark.
+func match_getslice_buffer(ts *ThreadState, self *MatchObject, index int) Value {
 	var length int
 	var isbytes, charsize int
 	var view Py_buffer
@@ -3171,13 +3202,6 @@ func match_getslice_by_index(ts *ThreadState, self *MatchObject, index int, def 
 	var ptr []byte
 	var ok bool
 	var i, j int
-
-	index *= 2
-
-	if Is(self.string_, Py_None) || self.mark[index] < 0 {
-		/* return default value if the string or group is undefined */
-		return def
-	}
 
 	ptr, ok = getstring(ts, self.string_, &length, &isbytes, &charsize, &view)
 	if !ok {

@@ -1,0 +1,1329 @@
+Url('http://example.com/')
+    scheme 'http'
+    username None
+    password None
+    host 'example.com'
+    port 80
+    path '/'
+    query None
+    fragment None
+    unicode_host 'example.com'
+    query_params []
+    unicode_string 'http://example.com/'
+    __str__ 'http://example.com/'
+    __repr__ "Url('http://example.com/')"
+    __hash__ -4143522249026004294
+    __bool__ True
+    __getnewargs__ ('http://example.com/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://example.com')
+    scheme 'http'
+    username None
+    password None
+    host 'example.com'
+    port 80
+    path None
+    query None
+    fragment None
+    unicode_host 'example.com'
+    query_params []
+    unicode_string 'http://example.com'
+    __str__ 'http://example.com'
+    __repr__ "Url('http://example.com')"
+    __hash__ -6779853311774361579
+    __bool__ True
+    __getnewargs__ ('http://example.com',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+Url('http://example.com/')
+    scheme 'http'
+    username None
+    password None
+    host 'example.com'
+    port 80
+    path '/'
+    query None
+    fragment None
+    unicode_host 'example.com'
+    query_params []
+    unicode_string 'http://example.com/'
+    __str__ 'http://example.com/'
+    __repr__ "Url('http://example.com/')"
+    __hash__ -4143522249026004294
+    __bool__ True
+    __getnewargs__ ('http://example.com/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('https://user:pass@example.com:8443/a/b?x=1&y=2#frag')
+    scheme 'https'
+    username 'user'
+    password 'pass'
+    host 'example.com'
+    port 8443
+    path '/a/b'
+    query 'x=1&y=2'
+    fragment 'frag'
+    unicode_host 'example.com'
+    query_params [('x', '1'), ('y', '2')]
+    unicode_string 'https://user:pass@example.com:8443/a/b?x=1&y=2#frag'
+    __str__ 'https://user:pass@example.com:8443/a/b?x=1&y=2#frag'
+    __repr__ "Url('https://user:pass@example.com:8443/a/b?x=1&y=2#frag')"
+    __hash__ -3789197351952787459
+    __bool__ True
+    __getnewargs__ ('https://user:pass@example.com:8443/a/b?x=1&y=2#frag',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://user@example.com/')
+    scheme 'http'
+    username 'user'
+    password None
+    host 'example.com'
+    port 80
+    path '/'
+    query None
+    fragment None
+    unicode_host 'example.com'
+    query_params []
+    unicode_string 'http://user@example.com/'
+    __str__ 'http://user@example.com/'
+    __repr__ "Url('http://user@example.com/')"
+    __hash__ -6594001689740050136
+    __bool__ True
+    __getnewargs__ ('http://user@example.com/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://user@example.com')
+    scheme 'http'
+    username 'user'
+    password None
+    host 'example.com'
+    port 80
+    path None
+    query None
+    fragment None
+    unicode_host 'example.com'
+    query_params []
+    unicode_string 'http://user@example.com'
+    __str__ 'http://user@example.com'
+    __repr__ "Url('http://user@example.com')"
+    __hash__ -8978820856077629699
+    __bool__ True
+    __getnewargs__ ('http://user@example.com',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+Url('http://:pw@example.com/?q')
+    scheme 'http'
+    username None
+    password 'pw'
+    host 'example.com'
+    port 80
+    path '/'
+    query 'q'
+    fragment None
+    unicode_host 'example.com'
+    query_params [('q', '')]
+    unicode_string 'http://:pw@example.com/?q'
+    __str__ 'http://:pw@example.com/?q'
+    __repr__ "Url('http://:pw@example.com/?q')"
+    __hash__ 8817053164668966947
+    __bool__ True
+    __getnewargs__ ('http://:pw@example.com/?q',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://:pw@example.com?q')
+    scheme 'http'
+    username None
+    password 'pw'
+    host 'example.com'
+    port 80
+    path None
+    query 'q'
+    fragment None
+    unicode_host 'example.com'
+    query_params [('q', '')]
+    unicode_string 'http://:pw@example.com?q'
+    __str__ 'http://:pw@example.com?q'
+    __repr__ "Url('http://:pw@example.com?q')"
+    __hash__ 3865454797553661016
+    __bool__ True
+    __getnewargs__ ('http://:pw@example.com?q',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+Url('http://xn--mnchen-3ya.de/x')
+    scheme 'http'
+    username None
+    password None
+    host 'xn--mnchen-3ya.de'
+    port 80
+    path '/x'
+    query None
+    fragment None
+    unicode_host 'münchen.de'
+    query_params []
+    unicode_string 'http://münchen.de/x'
+    __str__ 'http://xn--mnchen-3ya.de/x'
+    __repr__ "Url('http://xn--mnchen-3ya.de/x')"
+    __hash__ 2034840704416556376
+    __bool__ True
+    __getnewargs__ ('http://xn--mnchen-3ya.de/x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://xn--mnchen-3ya.de/%C3%A4?%C3%B6=%C3%BC#%C3%9F')
+    scheme 'http'
+    username None
+    password None
+    host 'xn--mnchen-3ya.de'
+    port 80
+    path '/%C3%A4'
+    query '%C3%B6=%C3%BC'
+    fragment '%C3%9F'
+    unicode_host 'münchen.de'
+    query_params [('ö', 'ü')]
+    unicode_string 'http://münchen.de/%C3%A4?%C3%B6=%C3%BC#%C3%9F'
+    __str__ 'http://xn--mnchen-3ya.de/%C3%A4?%C3%B6=%C3%BC#%C3%9F'
+    __repr__ "Url('http://xn--mnchen-3ya.de/%C3%A4?%C3%B6=%C3%BC#%C3%9F')"
+    __hash__ -2803041320630275214
+    __bool__ True
+    __getnewargs__ ('http://xn--mnchen-3ya.de/%C3%A4?%C3%B6=%C3%BC#%C3%9F',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://a.xn--mnchen-3ya.xn--p1ai:81/?q#f')
+    scheme 'http'
+    username None
+    password None
+    host 'a.xn--mnchen-3ya.xn--p1ai'
+    port 81
+    path '/'
+    query 'q'
+    fragment 'f'
+    unicode_host 'a.münchen.рф'
+    query_params [('q', '')]
+    unicode_string 'http://a.münchen.рф:81/?q#f'
+    __str__ 'http://a.xn--mnchen-3ya.xn--p1ai:81/?q#f'
+    __repr__ "Url('http://a.xn--mnchen-3ya.xn--p1ai:81/?q#f')"
+    __hash__ -4456091495037564238
+    __bool__ True
+    __getnewargs__ ('http://a.xn--mnchen-3ya.xn--p1ai:81/?q#f',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('foo://xn--mnchen-3ya.de/x')
+    scheme 'foo'
+    username None
+    password None
+    host 'xn--mnchen-3ya.de'
+    port None
+    path '/x'
+    query None
+    fragment None
+    unicode_host 'xn--mnchen-3ya.de'
+    query_params []
+    unicode_string 'foo://xn--mnchen-3ya.de/x'
+    __str__ 'foo://xn--mnchen-3ya.de/x'
+    __repr__ "Url('foo://xn--mnchen-3ya.de/x')"
+    __hash__ 2372487945990957170
+    __bool__ True
+    __getnewargs__ ('foo://xn--mnchen-3ya.de/x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://u:p@xn--mnchen-3ya.de/x')
+    scheme 'http'
+    username 'u'
+    password 'p'
+    host 'xn--mnchen-3ya.de'
+    port 80
+    path '/x'
+    query None
+    fragment None
+    unicode_host 'münchen.de'
+    query_params []
+    unicode_string 'http://münchen.dea.de/x'
+    __str__ 'http://u:p@xn--mnchen-3ya.de/x'
+    __repr__ "Url('http://u:p@xn--mnchen-3ya.de/x')"
+    __hash__ 6774941003926197730
+    __bool__ True
+    __getnewargs__ ('http://u:p@xn--mnchen-3ya.de/x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://[::1]/')
+    scheme 'http'
+    username None
+    password None
+    host '[::1]'
+    port 80
+    path '/'
+    query None
+    fragment None
+    unicode_host '[::1]'
+    query_params []
+    unicode_string 'http://[::1]/'
+    __str__ 'http://[::1]/'
+    __repr__ "Url('http://[::1]/')"
+    __hash__ -2290893211501218568
+    __bool__ True
+    __getnewargs__ ('http://[::1]/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://127.0.0.1/x')
+    scheme 'http'
+    username None
+    password None
+    host '127.0.0.1'
+    port 80
+    path '/x'
+    query None
+    fragment None
+    unicode_host '127.0.0.1'
+    query_params []
+    unicode_string 'http://127.0.0.1/x'
+    __str__ 'http://127.0.0.1/x'
+    __repr__ "Url('http://127.0.0.1/x')"
+    __hash__ -5823091013516619835
+    __bool__ True
+    __getnewargs__ ('http://127.0.0.1/x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('mailto:a@b.c')
+    scheme 'mailto'
+    username None
+    password None
+    host None
+    port None
+    path 'a@b.c'
+    query None
+    fragment None
+    unicode_host None
+    query_params []
+    unicode_string 'mailto:a@b.c'
+    __str__ 'mailto:a@b.c'
+    __repr__ "Url('mailto:a@b.c')"
+    __hash__ -8391821094176985071
+    __bool__ True
+    __getnewargs__ ('mailto:a@b.c',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('file:///etc/x')
+    scheme 'file'
+    username None
+    password None
+    host None
+    port None
+    path '/etc/x'
+    query None
+    fragment None
+    unicode_host None
+    query_params []
+    unicode_string 'file:///etc/x'
+    __str__ 'file:///etc/x'
+    __repr__ "Url('file:///etc/x')"
+    __hash__ 8660555564591569939
+    __bool__ True
+    __getnewargs__ ('file:///etc/x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('file://host/etc')
+    scheme 'file'
+    username None
+    password None
+    host 'host'
+    port None
+    path '/etc'
+    query None
+    fragment None
+    unicode_host 'host'
+    query_params []
+    unicode_string 'file://host/etc'
+    __str__ 'file://host/etc'
+    __repr__ "Url('file://host/etc')"
+    __hash__ 504405347266724046
+    __bool__ True
+    __getnewargs__ ('file://host/etc',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('data:text/plain,hello world')
+    scheme 'data'
+    username None
+    password None
+    host None
+    port None
+    path 'text/plain,hello world'
+    query None
+    fragment None
+    unicode_host None
+    query_params []
+    unicode_string 'data:text/plain,hello world'
+    __str__ 'data:text/plain,hello world'
+    __repr__ "Url('data:text/plain,hello world')"
+    __hash__ 8862250118281939440
+    __bool__ True
+    __getnewargs__ ('data:text/plain,hello world',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('redis://localhost')
+    scheme 'redis'
+    username None
+    password None
+    host 'localhost'
+    port None
+    path None
+    query None
+    fragment None
+    unicode_host 'localhost'
+    query_params []
+    unicode_string 'redis://localhost'
+    __str__ 'redis://localhost'
+    __repr__ "Url('redis://localhost')"
+    __hash__ 7557368356049472265
+    __bool__ True
+    __getnewargs__ ('redis://localhost',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('redis://localhost:6379/0')
+    scheme 'redis'
+    username None
+    password None
+    host 'localhost'
+    port 6379
+    path '/0'
+    query None
+    fragment None
+    unicode_host 'localhost'
+    query_params []
+    unicode_string 'redis://localhost:6379/0'
+    __str__ 'redis://localhost:6379/0'
+    __repr__ "Url('redis://localhost:6379/0')"
+    __hash__ 8368863897265134507
+    __bool__ True
+    __getnewargs__ ('redis://localhost:6379/0',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('ws://x/')
+    scheme 'ws'
+    username None
+    password None
+    host 'x'
+    port 80
+    path '/'
+    query None
+    fragment None
+    unicode_host 'x'
+    query_params []
+    unicode_string 'ws://x/'
+    __str__ 'ws://x/'
+    __repr__ "Url('ws://x/')"
+    __hash__ -6122837554477283292
+    __bool__ True
+    __getnewargs__ ('ws://x/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('ws://x')
+    scheme 'ws'
+    username None
+    password None
+    host 'x'
+    port 80
+    path None
+    query None
+    fragment None
+    unicode_host 'x'
+    query_params []
+    unicode_string 'ws://x'
+    __str__ 'ws://x'
+    __repr__ "Url('ws://x')"
+    __hash__ 7531470293707426255
+    __bool__ True
+    __getnewargs__ ('ws://x',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+Url('wss://x/')
+    scheme 'wss'
+    username None
+    password None
+    host 'x'
+    port 443
+    path '/'
+    query None
+    fragment None
+    unicode_host 'x'
+    query_params []
+    unicode_string 'wss://x/'
+    __str__ 'wss://x/'
+    __repr__ "Url('wss://x/')"
+    __hash__ 6776371403418807990
+    __bool__ True
+    __getnewargs__ ('wss://x/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('ftp://x/')
+    scheme 'ftp'
+    username None
+    password None
+    host 'x'
+    port 21
+    path '/'
+    query None
+    fragment None
+    unicode_host 'x'
+    query_params []
+    unicode_string 'ftp://x/'
+    __str__ 'ftp://x/'
+    __repr__ "Url('ftp://x/')"
+    __hash__ -5952738068811989777
+    __bool__ True
+    __getnewargs__ ('ftp://x/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('ftp://x')
+    scheme 'ftp'
+    username None
+    password None
+    host 'x'
+    port 21
+    path None
+    query None
+    fragment None
+    unicode_host 'x'
+    query_params []
+    unicode_string 'ftp://x'
+    __str__ 'ftp://x'
+    __repr__ "Url('ftp://x')"
+    __hash__ -5808077932842874183
+    __bool__ True
+    __getnewargs__ ('ftp://x',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+Url('x:')
+    scheme 'x'
+    username None
+    password None
+    host None
+    port None
+    path None
+    query None
+    fragment None
+    unicode_host None
+    query_params []
+    unicode_string 'x:'
+    __str__ 'x:'
+    __repr__ "Url('x:')"
+    __hash__ -7328168854040094999
+    __bool__ True
+    __getnewargs__ ('x:',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('x:/')
+    scheme 'x'
+    username None
+    password None
+    host None
+    port None
+    path '/'
+    query None
+    fragment None
+    unicode_host None
+    query_params []
+    unicode_string 'x:/'
+    __str__ 'x:/'
+    __repr__ "Url('x:/')"
+    __hash__ 2193622729265178906
+    __bool__ True
+    __getnewargs__ ('x:/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('x://')
+    scheme 'x'
+    username None
+    password None
+    host None
+    port None
+    path None
+    query None
+    fragment None
+    unicode_host None
+    query_params []
+    unicode_string 'x://'
+    __str__ 'x://'
+    __repr__ "Url('x://')"
+    __hash__ -8750666404713962610
+    __bool__ True
+    __getnewargs__ ('x://',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('x:///')
+    scheme 'x'
+    username None
+    password None
+    host None
+    port None
+    path '/'
+    query None
+    fragment None
+    unicode_host None
+    query_params []
+    unicode_string 'x:///'
+    __str__ 'x:///'
+    __repr__ "Url('x:///')"
+    __hash__ -6477565029420450450
+    __bool__ True
+    __getnewargs__ ('x:///',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://x/?a=b&a=c&=d&e&f=%C3%BC+%2B%ff&&g==h&%zz=%4')
+    scheme 'http'
+    username None
+    password None
+    host 'x'
+    port 80
+    path '/'
+    query 'a=b&a=c&=d&e&f=%C3%BC+%2B%ff&&g==h&%zz=%4'
+    fragment None
+    unicode_host 'x'
+    query_params [('a', 'b'), ('a', 'c'), ('', 'd'), ('e', ''), ('f', 'ü +�'), ('g', '=h'), ('%zz', '%4')]
+    unicode_string 'http://x/?a=b&a=c&=d&e&f=%C3%BC+%2B%ff&&g==h&%zz=%4'
+    __str__ 'http://x/?a=b&a=c&=d&e&f=%C3%BC+%2B%ff&&g==h&%zz=%4'
+    __repr__ "Url('http://x/?a=b&a=c&=d&e&f=%C3%BC+%2B%ff&&g==h&%zz=%4')"
+    __hash__ -5336639027039259140
+    __bool__ True
+    __getnewargs__ ('http://x/?a=b&a=c&=d&e&f=%C3%BC+%2B%ff&&g==h&%zz=%4',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://x/?')
+    scheme 'http'
+    username None
+    password None
+    host 'x'
+    port 80
+    path '/'
+    query ''
+    fragment None
+    unicode_host 'x'
+    query_params []
+    unicode_string 'http://x/?'
+    __str__ 'http://x/?'
+    __repr__ "Url('http://x/?')"
+    __hash__ -6783172346862821611
+    __bool__ True
+    __getnewargs__ ('http://x/?',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://x?')
+    scheme 'http'
+    username None
+    password None
+    host 'x'
+    port 80
+    path None
+    query ''
+    fragment None
+    unicode_host 'x'
+    query_params []
+    unicode_string 'http://x?'
+    __str__ 'http://x?'
+    __repr__ "Url('http://x?')"
+    __hash__ 5683018607849115334
+    __bool__ True
+    __getnewargs__ ('http://x?',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+Url('http://x/#')
+    scheme 'http'
+    username None
+    password None
+    host 'x'
+    port 80
+    path '/'
+    query None
+    fragment ''
+    unicode_host 'x'
+    query_params []
+    unicode_string 'http://x/#'
+    __str__ 'http://x/#'
+    __repr__ "Url('http://x/#')"
+    __hash__ -4394539144746847302
+    __bool__ True
+    __getnewargs__ ('http://x/#',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+Url('http://x#')
+    scheme 'http'
+    username None
+    password None
+    host 'x'
+    port 80
+    path None
+    query None
+    fragment ''
+    unicode_host 'x'
+    query_params []
+    unicode_string 'http://x#'
+    __str__ 'http://x#'
+    __repr__ "Url('http://x#')"
+    __hash__ -5421093215747654475
+    __bool__ True
+    __getnewargs__ ('http://x#',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+Url('http://x/?#')
+    scheme 'http'
+    username None
+    password None
+    host 'x'
+    port 80
+    path '/'
+    query ''
+    fragment ''
+    unicode_host 'x'
+    query_params []
+    unicode_string 'http://x/?#'
+    __str__ 'http://x/?#'
+    __repr__ "Url('http://x/?#')"
+    __hash__ 24475544848077882
+    __bool__ True
+    __getnewargs__ ('http://x/?#',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('http://example.com/')
+    scheme 'http'
+    path '/'
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'example.com', 'port': 80}]
+    query_params []
+    unicode_string 'http://example.com/'
+    __str__ 'http://example.com/'
+    __repr__ "MultiHostUrl('http://example.com/')"
+    __hash__ 3798909496024806557
+    __bool__ True
+    __getnewargs__ ('http://example.com/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('http://example.com')
+    scheme 'http'
+    path None
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'example.com', 'port': 80}]
+    query_params []
+    unicode_string 'http://example.com'
+    __str__ 'http://example.com'
+    __repr__ "MultiHostUrl('http://example.com')"
+    __hash__ 4703274466769570332
+    __bool__ True
+    __getnewargs__ ('http://example.com',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+MultiHostUrl('postgres://a:b@h1:1,c:d@h2:2/db?x=1#f')
+    scheme 'postgres'
+    path '/db'
+    query 'x=1'
+    fragment 'f'
+    hosts [{'username': 'a', 'password': 'b', 'host': 'h1', 'port': 1}, {'username': 'c', 'password': 'd', 'host': 'h2', 'port': 2}]
+    query_params [('x', '1')]
+    unicode_string 'postgres://a:b@h1:1,c:d@h2:2/db?x=1#f'
+    __str__ 'postgres://a:b@h1:1,c:d@h2:2/db?x=1#f'
+    __repr__ "MultiHostUrl('postgres://a:b@h1:1,c:d@h2:2/db?x=1#f')"
+    __hash__ -2360174570028137256
+    __bool__ True
+    __getnewargs__ ('postgres://a:b@h1:1,c:d@h2:2/db?x=1#f',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('postgres://h1,h2,h3')
+    scheme 'postgres'
+    path None
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'h1', 'port': None}, {'username': None, 'password': None, 'host': 'h2', 'port': None}, {'username': None, 'password': None, 'host': 'h3', 'port': None}]
+    query_params []
+    unicode_string 'postgres://h1,h2,h3'
+    __str__ 'postgres://h1,h2,h3'
+    __repr__ "MultiHostUrl('postgres://h1,h2,h3')"
+    __hash__ -8927362904708383368
+    __bool__ True
+    __getnewargs__ ('postgres://h1,h2,h3',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('http://a.com,b.com/x')
+    scheme 'http'
+    path '/x'
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'a.com', 'port': 80}, {'username': None, 'password': None, 'host': 'b.com', 'port': 80}]
+    query_params []
+    unicode_string 'http://a.com,b.com/x'
+    __str__ 'http://a.com,b.com/x'
+    __repr__ "MultiHostUrl('http://a.com,b.com/x')"
+    __hash__ -6380579947218605656
+    __bool__ True
+    __getnewargs__ ('http://a.com,b.com/x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('http://a.com:81,b.com/')
+    scheme 'http'
+    path '/'
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'a.com', 'port': 81}, {'username': None, 'password': None, 'host': 'b.com', 'port': 80}]
+    query_params []
+    unicode_string 'http://a.com:81,b.com/'
+    __str__ 'http://a.com:81,b.com/'
+    __repr__ "MultiHostUrl('http://a.com:81,b.com/')"
+    __hash__ -3792964973807333494
+    __bool__ True
+    __getnewargs__ ('http://a.com:81,b.com/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('http://a.com:81,b.com')
+    scheme 'http'
+    path None
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'a.com', 'port': 81}, {'username': None, 'password': None, 'host': 'b.com', 'port': 80}]
+    query_params []
+    unicode_string 'http://a.com:81,b.com'
+    __str__ 'http://a.com:81,b.com'
+    __repr__ "MultiHostUrl('http://a.com:81,b.com')"
+    __hash__ -6464642088821849791
+    __bool__ True
+    __getnewargs__ ('http://a.com:81,b.com',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+MultiHostUrl('https://xn--mnchen-3ya.de,xn--mnchen-3ya.de:8/x')
+    scheme 'https'
+    path '/x'
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'xn--mnchen-3ya.de', 'port': 443}, {'username': None, 'password': None, 'host': 'xn--mnchen-3ya.de', 'port': 8}]
+    query_params []
+    unicode_string 'https://münchen.de,münchen.de:8/x'
+    __str__ 'https://xn--mnchen-3ya.de,xn--mnchen-3ya.de:8/x'
+    __repr__ "MultiHostUrl('https://xn--mnchen-3ya.de,xn--mnchen-3ya.de:8/x')"
+    __hash__ -5589338525454140065
+    __bool__ True
+    __getnewargs__ ('https://xn--mnchen-3ya.de,xn--mnchen-3ya.de:8/x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('https://xn--mnchen-3ya.de,b/')
+    scheme 'https'
+    path '/'
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'xn--mnchen-3ya.de', 'port': 443}, {'username': None, 'password': None, 'host': 'b', 'port': 443}]
+    query_params []
+    unicode_string 'https://münchen.de,b/'
+    __str__ 'https://xn--mnchen-3ya.de,b/'
+    __repr__ "MultiHostUrl('https://xn--mnchen-3ya.de,b/')"
+    __hash__ -4742808799154119728
+    __bool__ True
+    __getnewargs__ ('https://xn--mnchen-3ya.de,b/',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('https://xn--mnchen-3ya.de,b')
+    scheme 'https'
+    path None
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'xn--mnchen-3ya.de', 'port': 443}, {'username': None, 'password': None, 'host': 'b', 'port': 443}]
+    query_params []
+    unicode_string 'https://münchen.de,b'
+    __str__ 'https://xn--mnchen-3ya.de,b'
+    __repr__ "MultiHostUrl('https://xn--mnchen-3ya.de,b')"
+    __hash__ 8917552555758881523
+    __bool__ True
+    __getnewargs__ ('https://xn--mnchen-3ya.de,b',)
+    False False False False True
+    False True True True True
+    False False False False True
+    False False False False True
+MultiHostUrl('foo://m%C3%BCnchen.de,xn--mnchen-3ya.de')
+    scheme 'foo'
+    path None
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'm%C3%BCnchen.de', 'port': None}, {'username': None, 'password': None, 'host': 'xn--mnchen-3ya.de', 'port': None}]
+    query_params []
+    unicode_string 'foo://m%C3%BCnchen.de,xn--mnchen-3ya.de'
+    __str__ 'foo://m%C3%BCnchen.de,xn--mnchen-3ya.de'
+    __repr__ "MultiHostUrl('foo://m%C3%BCnchen.de,xn--mnchen-3ya.de')"
+    __hash__ -7200164835405399188
+    __bool__ True
+    __getnewargs__ ('foo://m%C3%BCnchen.de,xn--mnchen-3ya.de',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('foo://')
+    scheme 'foo'
+    path None
+    query None
+    fragment None
+    hosts []
+    query_params []
+    unicode_string 'foo://'
+    __str__ 'foo://'
+    __repr__ "MultiHostUrl('foo://')"
+    __hash__ -4095302157986202504
+    __bool__ True
+    __getnewargs__ ('foo://',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('foo:///x')
+    scheme 'foo'
+    path '/x'
+    query None
+    fragment None
+    hosts []
+    query_params []
+    unicode_string 'foo:///x'
+    __str__ 'foo:///x'
+    __repr__ "MultiHostUrl('foo:///x')"
+    __hash__ -8015455847568979209
+    __bool__ True
+    __getnewargs__ ('foo:///x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('foo:x')
+    scheme 'foo'
+    path 'x'
+    query None
+    fragment None
+    hosts []
+    query_params []
+    unicode_string 'foo:x'
+    __str__ 'foo:x'
+    __repr__ "MultiHostUrl('foo:x')"
+    __hash__ 2814353386437983530
+    __bool__ True
+    __getnewargs__ ('foo:x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('mongodb://[::1]:5,h')
+    scheme 'mongodb'
+    path None
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': '[::1]', 'port': 5}, {'username': None, 'password': None, 'host': 'h', 'port': None}]
+    query_params []
+    unicode_string 'mongodb://[::1]:5,h'
+    __str__ 'mongodb://[::1]:5,h'
+    __repr__ "MultiHostUrl('mongodb://[::1]:5,h')"
+    __hash__ -7679910642797788467
+    __bool__ True
+    __getnewargs__ ('mongodb://[::1]:5,h',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+MultiHostUrl('file://a,b/x')
+    scheme 'file'
+    path '/x'
+    query None
+    fragment None
+    hosts [{'username': None, 'password': None, 'host': 'a', 'port': None}, {'username': None, 'password': None, 'host': 'b', 'port': None}]
+    query_params []
+    unicode_string 'file://a,b/x'
+    __str__ 'file://a,b/x'
+    __repr__ "MultiHostUrl('file://a,b/x')"
+    __hash__ 1959804280096988840
+    __bool__ True
+    __getnewargs__ ('file://a,b/x',)
+    False True True True True
+    False True True True True
+    False True True True True
+    False True True True True
+# other inputs
+Url(Url('http://a/b')) -> Url('http://a/b')
+MultiHostUrl(Url('http://a/b')) -> MultiHostUrl('http://a/b')
+Url(MultiHostUrl('http://a/b')) -> Url('http://a/b')
+MultiHostUrl(MultiHostUrl('http://a/b')) -> MultiHostUrl('http://a/b')
+Url(MultiHostUrl('foo://a,b/c')) -> Url('foo://a,b/c')
+MultiHostUrl(MultiHostUrl('foo://a,b/c')) -> MultiHostUrl('foo://a,b/c')
+Url(b'http://a') -> Url('http://a/')
+MultiHostUrl(b'http://a') -> MultiHostUrl('http://a/')
+Url(bytearray(b'http://a')) -> Url('http://a/')
+MultiHostUrl(bytearray(b'http://a')) -> MultiHostUrl('http://a/')
+Url('http://a') -> Url('http://a/')
+MultiHostUrl('http://a') -> MultiHostUrl('http://a/')
+False http://b/ http://b
+# comparisons
+[[False, True, True, False, False, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, False, False, True, True, True]] [True, False, True, False, False, False, False]
+[[True, True, False, True, False, False], [False, True, True, False, False, True], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, False, False, True, True, True]] [False, True, False, False, False, False, False]
+[[False, True, True, False, False, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, False, False, True, True, True]] [True, False, True, False, False, False, False]
+[[False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, False, False, True, True, True]] [False, False, False, True, False, False, False]
+[[False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [False, True, True, False, False, True], [False, False, False, True, True, True]] [False, False, False, False, True, True, False]
+[[False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [False, True, True, False, False, True], [False, False, False, True, True, True]] [False, False, False, False, True, True, False]
+[[True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, True, True, False, False, True]] [False, False, False, False, False, False, True]
+Url lt 'http://a/' ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'str' 
+'http://a/' lt Url ! TypeError '<' not supported between instances of 'str' and 'pydantic_core._pydantic_core.Url' 
+Url le 'http://a/' ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'str' 
+'http://a/' le Url ! TypeError '<=' not supported between instances of 'str' and 'pydantic_core._pydantic_core.Url' 
+Url eq 'http://a/' -> False
+'http://a/' eq Url -> False
+Url ne 'http://a/' -> True
+'http://a/' ne Url -> True
+Url gt 'http://a/' ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'str' 
+'http://a/' gt Url ! TypeError '>' not supported between instances of 'str' and 'pydantic_core._pydantic_core.Url' 
+Url ge 'http://a/' ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'str' 
+'http://a/' ge Url ! TypeError '>=' not supported between instances of 'str' and 'pydantic_core._pydantic_core.Url' 
+NotImplemented NotImplemented
+Url lt None ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'NoneType' 
+None lt Url ! TypeError '<' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.Url' 
+Url le None ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'NoneType' 
+None le Url ! TypeError '<=' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.Url' 
+Url eq None -> False
+None eq Url -> False
+Url ne None -> True
+None ne Url -> True
+Url gt None ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'NoneType' 
+None gt Url ! TypeError '>' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.Url' 
+Url ge None ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'NoneType' 
+None ge Url ! TypeError '>=' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.Url' 
+NotImplemented NotImplemented
+Url lt 1 ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'int' 
+1 lt Url ! TypeError '<' not supported between instances of 'int' and 'pydantic_core._pydantic_core.Url' 
+Url le 1 ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'int' 
+1 le Url ! TypeError '<=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.Url' 
+Url eq 1 -> False
+1 eq Url -> False
+Url ne 1 -> True
+1 ne Url -> True
+Url gt 1 ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'int' 
+1 gt Url ! TypeError '>' not supported between instances of 'int' and 'pydantic_core._pydantic_core.Url' 
+Url ge 1 ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'int' 
+1 ge Url ! TypeError '>=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.Url' 
+NotImplemented NotImplemented
+Url lt MultiHostUrl('http://a/') ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl('http://a/') lt Url ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'pydantic_core._pydantic_core.Url' 
+Url le MultiHostUrl('http://a/') ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl('http://a/') le Url ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'pydantic_core._pydantic_core.Url' 
+Url eq MultiHostUrl('http://a/') -> False
+MultiHostUrl('http://a/') eq Url -> False
+Url ne MultiHostUrl('http://a/') -> True
+MultiHostUrl('http://a/') ne Url -> True
+Url gt MultiHostUrl('http://a/') ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl('http://a/') gt Url ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'pydantic_core._pydantic_core.Url' 
+Url ge MultiHostUrl('http://a/') ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl('http://a/') ge Url ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'pydantic_core._pydantic_core.Url' 
+NotImplemented NotImplemented
+[[False, True, True, False, False, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, False, False, True, True, True]] [True, False, True, False, False, False, False]
+[[True, True, False, True, False, False], [False, True, True, False, False, True], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, False, False, True, True, True]] [False, True, False, False, False, False, False]
+[[False, True, True, False, False, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, False, False, True, True, True]] [True, False, True, False, False, False, False]
+[[False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, False, False, True, True, True]] [False, False, False, True, False, False, False]
+[[False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [False, True, True, False, False, True], [False, False, False, True, True, True]] [False, False, False, False, True, True, False]
+[[False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, False, False, True, True, True], [False, True, True, False, False, True], [False, True, True, False, False, True], [False, False, False, True, True, True]] [False, False, False, False, True, True, False]
+[[True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [True, True, False, True, False, False], [False, True, True, False, False, True]] [False, False, False, False, False, False, True]
+MultiHostUrl lt 'http://a/' ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'str' 
+'http://a/' lt MultiHostUrl ! TypeError '<' not supported between instances of 'str' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl le 'http://a/' ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'str' 
+'http://a/' le MultiHostUrl ! TypeError '<=' not supported between instances of 'str' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl eq 'http://a/' -> False
+'http://a/' eq MultiHostUrl -> False
+MultiHostUrl ne 'http://a/' -> True
+'http://a/' ne MultiHostUrl -> True
+MultiHostUrl gt 'http://a/' ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'str' 
+'http://a/' gt MultiHostUrl ! TypeError '>' not supported between instances of 'str' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl ge 'http://a/' ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'str' 
+'http://a/' ge MultiHostUrl ! TypeError '>=' not supported between instances of 'str' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+NotImplemented NotImplemented
+MultiHostUrl lt None ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'NoneType' 
+None lt MultiHostUrl ! TypeError '<' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl le None ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'NoneType' 
+None le MultiHostUrl ! TypeError '<=' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl eq None -> False
+None eq MultiHostUrl -> False
+MultiHostUrl ne None -> True
+None ne MultiHostUrl -> True
+MultiHostUrl gt None ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'NoneType' 
+None gt MultiHostUrl ! TypeError '>' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl ge None ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'NoneType' 
+None ge MultiHostUrl ! TypeError '>=' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+NotImplemented NotImplemented
+MultiHostUrl lt 1 ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'int' 
+1 lt MultiHostUrl ! TypeError '<' not supported between instances of 'int' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl le 1 ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'int' 
+1 le MultiHostUrl ! TypeError '<=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl eq 1 -> False
+1 eq MultiHostUrl -> False
+MultiHostUrl ne 1 -> True
+1 ne MultiHostUrl -> True
+MultiHostUrl gt 1 ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'int' 
+1 gt MultiHostUrl ! TypeError '>' not supported between instances of 'int' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl ge 1 ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'int' 
+1 ge MultiHostUrl ! TypeError '>=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+NotImplemented NotImplemented
+MultiHostUrl lt Url('http://a/') ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'pydantic_core._pydantic_core.Url' 
+Url('http://a/') lt MultiHostUrl ! TypeError '<' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl le Url('http://a/') ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'pydantic_core._pydantic_core.Url' 
+Url('http://a/') le MultiHostUrl ! TypeError '<=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl eq Url('http://a/') -> False
+Url('http://a/') eq MultiHostUrl -> False
+MultiHostUrl ne Url('http://a/') -> True
+Url('http://a/') ne MultiHostUrl -> True
+MultiHostUrl gt Url('http://a/') ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'pydantic_core._pydantic_core.Url' 
+Url('http://a/') gt MultiHostUrl ! TypeError '>' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+MultiHostUrl ge Url('http://a/') ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.MultiHostUrl' and 'pydantic_core._pydantic_core.Url' 
+Url('http://a/') ge MultiHostUrl ! TypeError '>=' not supported between instances of 'pydantic_core._pydantic_core.Url' and 'pydantic_core._pydantic_core.MultiHostUrl' 
+NotImplemented NotImplemented
+# subclasses
+Url('http://a/') True 1 True True True
+SubUrl Url {'note': 1} SubUrl
+MultiHostUrl('foo://a,b') x SubMulti MultiHostUrl
+# classes
+<class 'pydantic_core._pydantic_core.Url'> Url Url pydantic_core._pydantic_core (<class 'pydantic_core._pydantic_core.Url'>, <class 'object'>) 144 0 '' (url, *, preserve_empty_path=False)
+['__bool__', '__deepcopy__', '__doc__', '__eq__', '__ge__', '__getnewargs__', '__gt__', '__hash__', '__le__', '__lt__', '__module__', '__ne__', '__new__', '__repr__', '__slotnames__', '__str__', 'build', 'fragment', 'host', 'password', 'path', 'port', 'query', 'query_params', 'scheme', 'unicode_host', 'unicode_string', 'username']
+    __new__ builtin_function_or_method ($type, *args, **kwargs) 'Create and return a new object.  See help(type) for accurate signature.'
+    __str__ wrapper_descriptor ($self, /) 
+    __deepcopy__ method_descriptor ($self, _memo, /) None
+    __getnewargs__ method_descriptor ($self) None
+    __bool__ wrapper_descriptor ($self, /) 
+    unicode_host method_descriptor ($self) None
+    unicode_string method_descriptor ($self) None
+    query_params method_descriptor ($self) None
+    build classmethod_descriptor ($cls, *, scheme, host, username=None, password=None, port=None, path=None, query=None, fragment=None) None
+    scheme getset_descriptor ? None
+set attribute ! AttributeError attribute 'scheme' of 'pydantic_core._pydantic_core.Url' objects is not writable 
+set new attribute ! AttributeError 'pydantic_core._pydantic_core.Url' object has no attribute 'other' and no __dict__ for setting new attributes 
+delete attribute ! AttributeError attribute 'scheme' of 'pydantic_core._pydantic_core.Url' objects is not writable 
+missing attribute ! AttributeError 'pydantic_core._pydantic_core.Url' object has no attribute 'other' 
+weak reference ! TypeError cannot create weak reference to 'pydantic_core._pydantic_core.Url' object 
+dict ! AttributeError 'pydantic_core._pydantic_core.Url' object has no attribute '__dict__' 
+<class 'pydantic_core._pydantic_core.MultiHostUrl'> MultiHostUrl MultiHostUrl pydantic_core._pydantic_core (<class 'pydantic_core._pydantic_core.MultiHostUrl'>, <class 'object'>) 168 0 '' (url, *, preserve_empty_path=False)
+['__bool__', '__deepcopy__', '__doc__', '__eq__', '__ge__', '__getnewargs__', '__gt__', '__hash__', '__le__', '__lt__', '__module__', '__ne__', '__new__', '__repr__', '__slotnames__', '__str__', 'build', 'fragment', 'hosts', 'path', 'query', 'query_params', 'scheme', 'unicode_string']
+    __new__ builtin_function_or_method ($type, *args, **kwargs) 'Create and return a new object.  See help(type) for accurate signature.'
+    __str__ wrapper_descriptor ($self, /) 
+    __deepcopy__ method_descriptor ($self, _memo) None
+    __getnewargs__ method_descriptor ($self) None
+    __bool__ wrapper_descriptor ($self, /) 
+    hosts method_descriptor ($self) None
+    unicode_string method_descriptor ($self) None
+    query_params method_descriptor ($self) None
+    build classmethod_descriptor ($cls, *, scheme, hosts=None, path=None, query=None, fragment=None, host=None, username=None, password=None, port=None) None
+    scheme getset_descriptor ? None
+set attribute ! AttributeError attribute 'scheme' of 'pydantic_core._pydantic_core.MultiHostUrl' objects is not writable 
+set new attribute ! AttributeError 'pydantic_core._pydantic_core.MultiHostUrl' object has no attribute 'other' and no __dict__ for setting new attributes 
+delete attribute ! AttributeError attribute 'scheme' of 'pydantic_core._pydantic_core.MultiHostUrl' objects is not writable 
+missing attribute ! AttributeError 'pydantic_core._pydantic_core.MultiHostUrl' object has no attribute 'other' 
+weak reference ! TypeError cannot create weak reference to 'pydantic_core._pydantic_core.MultiHostUrl' object 
+dict ! AttributeError 'pydantic_core._pydantic_core.MultiHostUrl' object has no attribute '__dict__' 
+# wrong arguments
+Url() ! TypeError Url.__new__() missing 1 required positional argument: 'url' 
+Url(2 arguments) ! TypeError Url.__new__() takes 1 positional arguments but 2 were given 
+Url(keyword) ! TypeError Url.__new__() got an unexpected keyword argument 'x' 
+Url(twice) ! TypeError Url.__new__() got multiple values for argument 'url' 
+Url(preserve_empty_path=1) ! TypeError 'int' object is not an instance of 'bool' ["while processing 'preserve_empty_path'"]
+Url(preserve_empty_path=None) ! TypeError 'None' is not an instance of 'bool' ["while processing 'preserve_empty_path'"]
+unicode_string(1) ! TypeError Url.unicode_string() takes no arguments (1 given) 
+query_params(1) ! TypeError Url.query_params() takes no arguments (1 given) 
+__deepcopy__() ! TypeError Url.__deepcopy__() missing 1 required positional argument: '_memo' 
+__deepcopy__({}) -> Url('http://a/')
+__deepcopy__(None) -> Url('http://a/')
+__deepcopy__(1) -> Url('http://a/')
+__deepcopy__(_memo={}) ! TypeError Url.__deepcopy__() got some positional-only arguments passed as keyword arguments: '_memo' 
+__deepcopy__({}, {}) ! TypeError Url.__deepcopy__() takes 1 positional arguments but 2 were given 
+method of another object ! TypeError descriptor 'unicode_string' for 'pydantic_core._pydantic_core.Url' objects doesn't apply to a 'int' object 
+attribute of another object ! TypeError descriptor 'scheme' for 'pydantic_core._pydantic_core.Url' objects doesn't apply to a 'int' object 
+MultiHostUrl() ! TypeError MultiHostUrl.__new__() missing 1 required positional argument: 'url' 
+MultiHostUrl(2 arguments) ! TypeError MultiHostUrl.__new__() takes 1 positional arguments but 2 were given 
+MultiHostUrl(keyword) ! TypeError MultiHostUrl.__new__() got an unexpected keyword argument 'x' 
+MultiHostUrl(twice) ! TypeError MultiHostUrl.__new__() got multiple values for argument 'url' 
+MultiHostUrl(preserve_empty_path=1) ! TypeError 'int' object is not an instance of 'bool' ["while processing 'preserve_empty_path'"]
+MultiHostUrl(preserve_empty_path=None) ! TypeError 'None' is not an instance of 'bool' ["while processing 'preserve_empty_path'"]
+unicode_string(1) ! TypeError MultiHostUrl.unicode_string() takes no arguments (1 given) 
+query_params(1) ! TypeError MultiHostUrl.query_params() takes no arguments (1 given) 
+__deepcopy__() ! TypeError MultiHostUrl.__deepcopy__() missing 1 required positional argument: '_memo' 
+__deepcopy__({}) -> MultiHostUrl('http://a/')
+__deepcopy__(None) ! TypeError 'None' is not an instance of 'dict' ["while processing '_memo'"]
+__deepcopy__(1) ! TypeError 'int' object is not an instance of 'dict' ["while processing '_memo'"]
+__deepcopy__(_memo={}) -> MultiHostUrl('http://a/')
+__deepcopy__({}, {}) ! TypeError MultiHostUrl.__deepcopy__() takes 1 positional arguments but 2 were given 
+method of another object ! TypeError descriptor 'unicode_string' for 'pydantic_core._pydantic_core.MultiHostUrl' objects doesn't apply to a 'int' object 
+attribute of another object ! TypeError descriptor 'scheme' for 'pydantic_core._pydantic_core.MultiHostUrl' objects doesn't apply to a 'int' object 
+# build
+Url.build({'scheme': 'http', 'host': 'h'}) -> Url('http://h/')
+    MultiHostUrl.build -> MultiHostUrl('http://h/')
+Url.build({'scheme': 'http', 'host': 'h', 'port': 5, 'path': 'x/y', 'query': 'q=1', 'fragment': 'f'}) -> Url('http://h:5/x/y?q=1#f')
+    MultiHostUrl.build -> MultiHostUrl('http://h:5/x/y?q=1#f')
+Url.build({'scheme': 'http', 'host': 'h', 'username': 'u', 'password': 'p'}) -> Url('http://u:p@h/')
+    MultiHostUrl.build -> MultiHostUrl('http://u:p@h/')
+Url.build({'scheme': 'http', 'host': 'h', 'username': 'u@/', 'password': 'p:%'}) ! ValidationError 1 validation error for url
+  Input should be a valid URL, empty host [type=url_parsing, input_value='http://u@/:p:%@h', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/url_parsing 
+    MultiHostUrl.build ! ValidationError 1 validation error for multi-host-url
+  Input should be a valid URL, empty host [type=url_parsing, input_value='http://u@/:p:%@h', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/url_parsing 
+Url.build({'scheme': 'http', 'host': 'h', 'username': 'u'}) -> Url('http://u@h/')
+    MultiHostUrl.build -> MultiHostUrl('http://u@h/')
+Url.build({'scheme': 'http', 'host': 'h', 'password': 'p'}) -> Url('http://:p@h/')
+    MultiHostUrl.build -> MultiHostUrl('http://:p@h/')
+Url.build({'scheme': 'http', 'host': 'h', 'username': '', 'password': ''}) -> Url('http://h/')
+    MultiHostUrl.build -> MultiHostUrl('http://h/')
+Url.build({'scheme': 'http', 'host': 'münchen.de', 'path': 'a b'}) -> Url('http://xn--mnchen-3ya.de/a%20b')
+    MultiHostUrl.build -> MultiHostUrl('http://xn--mnchen-3ya.de/a%20b')
+Url.build({'scheme': 'foo', 'host': 'h', 'path': '/x', 'query': '', 'fragment': ''}) -> Url('foo://h//x?#')
+    MultiHostUrl.build -> MultiHostUrl('foo://h//x?#')
+Url.build({'scheme': 'foo', 'host': ''}) -> Url('foo://')
+    MultiHostUrl.build -> MultiHostUrl('foo://')
+Url.build({'scheme': 'http', 'host': 'h', 'port': None, 'path': None, 'query': None, 'fragment': None, 'username': None, 'password': None}) -> Url('http://h/')
+    MultiHostUrl.build -> MultiHostUrl('http://h/')
+Url.build({'scheme': 'http', 'host': 'h', 'port': 'Index'}) -> Url('http://h:81/')
+    MultiHostUrl.build -> MultiHostUrl('http://h:81/')
+Url.build({'scheme': 'http', 'host': 'h', 'port': True}) -> Url('http://h:1/')
+    MultiHostUrl.build -> MultiHostUrl('http://h:1/')
+Url.build({'scheme': 'http', 'host': 'h', 'port': 65536}) ! OverflowError number too large to fit in target type ["while processing 'port'"]
+    MultiHostUrl.build ! OverflowError number too large to fit in target type ["while processing 'port'"]
+Url.build({'scheme': 'http', 'host': 'h', 'port': -1}) ! OverflowError number too small to fit in target type ["while processing 'port'"]
+    MultiHostUrl.build ! OverflowError number too small to fit in target type ["while processing 'port'"]
+Url.build({'scheme': 'http', 'host': 'h', 'port': 1180591620717411303424}) ! OverflowError Python int too large to convert to C long ["while processing 'port'"]
+    MultiHostUrl.build ! OverflowError Python int too large to convert to C long ["while processing 'port'"]
+Url.build({'scheme': 'http', 'host': 'h', 'port': '80'}) ! TypeError 'str' object cannot be interpreted as an integer ["while processing 'port'"]
+    MultiHostUrl.build ! TypeError 'str' object cannot be interpreted as an integer ["while processing 'port'"]
+Url.build({'scheme': 'http', 'host': 'h', 'port': 1.0}) ! TypeError 'float' object cannot be interpreted as an integer ["while processing 'port'"]
+    MultiHostUrl.build ! TypeError 'float' object cannot be interpreted as an integer ["while processing 'port'"]
+Url.build({'scheme': 'http', 'host': 'h', 'username': 1}) ! TypeError 'int' object is not an instance of 'str' ["while processing 'username'"]
+    MultiHostUrl.build ! TypeError 'int' object is not an instance of 'str' ["while processing 'username'"]
+Url.build({'scheme': 'http', 'host': 'h', 'password': b'x'}) ! TypeError 'bytes' object is not an instance of 'str' ["while processing 'password'"]
+    MultiHostUrl.build ! TypeError 'bytes' object is not an instance of 'str' ["while processing 'password'"]
+Url.build({'scheme': 'http', 'host': 'h', 'path': 1}) ! TypeError 'int' object is not an instance of 'str' ["while processing 'path'"]
+    MultiHostUrl.build ! TypeError 'int' object is not an instance of 'str' ["while processing 'path'"]
+Url.build({'scheme': 'http', 'host': 'h', 'query': 1}) ! TypeError 'int' object is not an instance of 'str' ["while processing 'query'"]
+    MultiHostUrl.build ! TypeError 'int' object is not an instance of 'str' ["while processing 'query'"]
+Url.build({'scheme': 'http', 'host': 'h', 'fragment': 1}) ! TypeError 'int' object is not an instance of 'str' ["while processing 'fragment'"]
+    MultiHostUrl.build ! TypeError 'int' object is not an instance of 'str' ["while processing 'fragment'"]
+Url.build({'scheme': 1, 'host': 'h'}) ! TypeError 'int' object is not an instance of 'str' ["while processing 'scheme'"]
+    MultiHostUrl.build ! TypeError 'int' object is not an instance of 'str' ["while processing 'scheme'"]
+Url.build({'scheme': None, 'host': 'h'}) ! TypeError 'None' is not an instance of 'str' ["while processing 'scheme'"]
+    MultiHostUrl.build ! TypeError 'None' is not an instance of 'str' ["while processing 'scheme'"]
+Url.build({'scheme': 'http', 'host': 1}) ! TypeError 'int' object is not an instance of 'str' ["while processing 'host'"]
+    MultiHostUrl.build ! TypeError 'int' object is not an instance of 'str' ["while processing 'host'"]
+Url.build({'scheme': 'http', 'host': 'a\udc80'}) ! UnicodeEncodeError 'utf-8' codec can't encode character '\udc80' in position 1: surrogates not allowed ["while processing 'host'"]
+    MultiHostUrl.build ! UnicodeEncodeError 'utf-8' codec can't encode character '\udc80' in position 1: surrogates not allowed ["while processing 'host'"]
+Url.build({'scheme': 'http'}) ! TypeError Url.build() missing 1 required keyword argument: 'host' 
+    MultiHostUrl.build ! ValueError expected either `host` or `hosts` to be set 
+Url.build({'host': 'h'}) ! TypeError Url.build() missing 1 required keyword argument: 'scheme' 
+    MultiHostUrl.build ! TypeError MultiHostUrl.build() missing 1 required keyword argument: 'scheme' 
+Url.build({}) ! TypeError Url.build() missing 2 required keyword arguments: 'scheme' and 'host' 
+    MultiHostUrl.build ! TypeError MultiHostUrl.build() missing 1 required keyword argument: 'scheme' 
+Url.build({'scheme': 'http', 'host': 'h', 'other': 1}) ! TypeError Url.build() got an unexpected keyword argument 'other' 
+    MultiHostUrl.build ! TypeError MultiHostUrl.build() got an unexpected keyword argument 'other' 
+Url.build(positional) ! TypeError Url.build() takes 0 positional arguments but 2 were given 
+MultiHostUrl.build(positional) ! TypeError MultiHostUrl.build() takes 0 positional arguments but 2 were given 
+MultiHostUrl.build({'hosts': [{'host': 'a', 'port': 1}, {'host': 'b', 'username': 'u', 'password': 'p'}]}) -> MultiHostUrl('foo://a:1,u:p@b')
+MultiHostUrl.build({'hosts': [{'host': 'a', 'port': 1}, {'host': 'b', 'username': 'u', 'password': 'p'}], 'path': 'db', 'query': 'q', 'fragment': 'f'}) -> MultiHostUrl('foo://a:1,u:p@b/db?q#f')
+MultiHostUrl.build({'hosts': ({'host': 'a', 'port': 1}, {'host': 'b', 'username': 'u', 'password': 'p'})}) -> MultiHostUrl('foo://a:1,u:p@b')
+MultiHostUrl.build({'hosts': []}) -> MultiHostUrl('foo://')
+MultiHostUrl.build({'hosts': [{'host': 'a', 'password': 'p'}, {'host': 'b', 'username': 'u'}, {'host': 'c', 'port': None, 'other': 1}]}) -> MultiHostUrl('foo://:p@a,u@b,c')
+MultiHostUrl.build({'hosts': [{}]}) ! ValueError expected one of 'host', 'username', 'password' or 'port' to be set 
+MultiHostUrl.build({'hosts': [{'username': 'u'}]}) ! ValueError expected one of 'host', 'username', 'password' or 'port' to be set 
+MultiHostUrl.build({'hosts': [{'host': 'a', 'port': 1}, {'host': None}]}) ! ValueError expected one of 'host', 'username', 'password' or 'port' to be set 
+MultiHostUrl.build({'hosts': [{'host': 'a', 'port': 1}], 'host': 'h'}) ! ValueError expected one of `hosts` or singular values to be set. 
+MultiHostUrl.build({'hosts': [{'host': 'a', 'port': 1}], 'username': 'h'}) ! ValueError expected one of `hosts` or singular values to be set. 
+MultiHostUrl.build({'hosts': [{'host': 'a', 'port': 1}], 'password': 'h'}) ! ValueError expected one of `hosts` or singular values to be set. 
+MultiHostUrl.build({'hosts': [{'host': 'a', 'port': 1}], 'port': 1}) ! ValueError expected one of `hosts` or singular values to be set. 
+MultiHostUrl.build({'hosts': None, 'host': 'h'}) -> MultiHostUrl('foo://h')
+MultiHostUrl.build({'username': 'u'}) ! ValueError expected either `host` or `hosts` to be set 
+MultiHostUrl.build({}) ! ValueError expected either `host` or `hosts` to be set 
+MultiHostUrl.build({'hosts': 'ab'}) ! TypeError Can't extract `str` to `Vec` ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': 1}) ! TypeError 'int' object is not an instance of 'Sequence' ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': {}}) ! TypeError 'dict' object is not an instance of 'Sequence' ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': {1}}) ! TypeError 'set' object is not an instance of 'Sequence' ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': 'iterator'}) ! TypeError 'list_iterator' object is not an instance of 'Sequence' ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': [1]}) ! TypeError 'int' object is not an instance of 'dict' ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': [{'host': 1}]}) ! TypeError 'int' object is not an instance of 'str' ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': [{'port': 'x'}]}) ! TypeError 'str' object cannot be interpreted as an integer ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': [{'port': 65536}]}) ! OverflowError number too large to fit in target type ["while processing 'hosts'"]
+MultiHostUrl.build({'hosts': [{'username': 1}]}) ! TypeError 'int' object is not an instance of 'str' ["while processing 'hosts'"]

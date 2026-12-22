@@ -1,0 +1,511 @@
+
+== tags of every kind
+'a' tagged-union[int] ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer'
+'a.b' tagged-union[int] ! int_parsing ('a.b',) 'Input should be a valid integer, unable to parse string as an integer'
+1 tagged-union[int] ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer'
+1180591620717411303424 tagged-union[int] ! int_parsing ('1180591620717411303424',) 'Input should be a valid integer, unable to parse string as an integer'
+-5 tagged-union[int] ! int_parsing (-5,) 'Input should be a valid integer, unable to parse string as an integer'
+1.5 tagged-union[int] ! int_parsing ('1.5',) 'Input should be a valid integer, unable to parse string as an integer'
+True tagged-union[int] ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer'
+b'a' tagged-union[int] ! int_parsing ("b'a'",) 'Input should be a valid integer, unable to parse string as an integer'
+E.a tagged-union[int] ! int_parsing ("<E.a: 'a'>",) 'Input should be a valid integer, unable to parse string as an integer'
+E.b tagged-union[int] ! int_parsing ('<E.b: 2>',) 'Input should be a valid integer, unable to parse string as an integer'
+Num.one tagged-union[int] ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer'
+('x', 1) tagged-union[int] ! int_parsing ("('x', 1)",) 'Input should be a valid integer, unable to parse string as an integer'
+Same(q) tagged-union[int] ! int_parsing ('Same(q)',) 'Input should be a valid integer, unable to parse string as an integer'
+  'a' -> "choice 'a'"
+  Text<'a'> -> "choice 'a'"
+  1 -> 'choice Num.one'
+  True -> 'choice Num.one'
+  1.0 -> 'choice Num.one'
+  1180591620717411303424 -> ! union_tag_invalid () "Input tag '1180591620717411303424' found using same() does not match any of the expected tags: 'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)" ctx={'discriminator': 'same()', 'tag': '1180591620717411303424', 'expected_tags': "'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)"}
+  -5 -> 'choice -5'
+  1.5 -> 'choice 1.5'
+  None -> ! union_tag_not_found () 'Unable to extract tag using discriminator same()' ctx={'discriminator': 'same()'}
+  b'a' -> "choice b'a'"
+  bytearray(b'a') -> ! union_tag_invalid () "Input tag 'bytearray(b'a')' found using same() does not match any of the expected tags: 'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)" ctx={'discriminator': 'same()', 'tag': "bytearray(b'a')", 'expected_tags': "'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)"}
+  E.a -> 'choice E.a'
+  E.b -> 'choice E.b'
+  Num.one -> 'choice Num.one'
+  ('x', 1) -> "choice ('x', 1)"
+  ['x', 1] -> ! union_tag_invalid () "Input tag '['x', 1]' found using same() does not match any of the expected tags: 'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)" ctx={'discriminator': 'same()', 'tag': "['x', 1]", 'expected_tags': "'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)"}
+  Same(q) -> 'choice Same(q)'
+  Same(r) -> ! union_tag_invalid () "Input tag 'Same(r)' found using same() does not match any of the expected tags: 'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)" ctx={'discriminator': 'same()', 'tag': 'Same(r)', 'expected_tags': "'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)"}
+  'zz' -> ! union_tag_invalid () "Input tag 'zz' found using same() does not match any of the expected tags: 'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)" ctx={'discriminator': 'same()', 'tag': 'zz', 'expected_tags': "'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)"}
+  {} -> ! union_tag_invalid () "Input tag '{}' found using same() does not match any of the expected tags: 'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)" ctx={'discriminator': 'same()', 'tag': '{}', 'expected_tags': "'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)"}
+  NoEq() -> ! union_tag_invalid () "Input tag 'NoEq()' found using same() does not match any of the expected tags: 'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)" ctx={'discriminator': 'same()', 'tag': 'NoEq()', 'expected_tags': "'a', 'a.b', 1, 1180591620717411303424, -5, 1.5, None, b'a', <E.a: 'a'>, <E.b: 2>, ('x', 1), Same(q)"}
+
+== equal tags: the last wins
+  py 1 -> '1'
+  py 1.0 -> '1'
+  py True -> '1'
+  py Num.one -> '1'
+  py '1' -> ! union_tag_invalid () "Input tag '1' found using same() does not match any of the expected tags: 1, 2" ctx={'discriminator': 'same()', 'tag': '1', 'expected_tags': '1, 2'}
+
+== bool tags
+  py 1 -> 'T'
+  py 0 -> 'F'
+  py True -> 'T'
+  py False -> 'F'
+  py 1.0 -> 'T'
+  py 'true' -> ! union_tag_invalid () "Input tag 'true' found using same() does not match any of the expected tags: True, False" ctx={'discriminator': 'same()', 'tag': 'true', 'expected_tags': 'True, False'}
+  py 'x' -> ! union_tag_invalid () "Input tag 'x' found using same() does not match any of the expected tags: True, False" ctx={'discriminator': 'same()', 'tag': 'x', 'expected_tags': 'True, False'}
+
+== where the tag is
+  {}
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> 'A'
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    Dict{'kind': 'a'} {} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': True} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': False} -> 'A'
+    Dict{'kind': 'a'} {'strict': True} -> 'A'
+    Attrs() {} -> 'A'
+    Attrs() {'from_attributes': True} -> 'A'
+    Attrs() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Attrs() {'strict': True} -> 'A'
+    Get() {} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    Get() {'from_attributes': True} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    Get() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {'strict': True} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    (Attrs(), {'kind': 'b'}) {} -> 'B'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': True} -> 'B'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {'strict': True} -> 'B'
+    (1, {'kind': 'b'}) {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    (1, {'kind': 'b'}) {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    (1, {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    None {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  {'strict': True}
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> 'A'
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    Dict{'kind': 'a'} {} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': True} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': False} -> 'A'
+    Dict{'kind': 'a'} {'strict': True} -> 'A'
+    Attrs() {} -> 'A'
+    Attrs() {'from_attributes': True} -> 'A'
+    Attrs() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Attrs() {'strict': True} -> 'A'
+    Get() {} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    Get() {'from_attributes': True} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    Get() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {'strict': True} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    (Attrs(), {'kind': 'b'}) {} -> 'B'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': True} -> 'B'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {'strict': True} -> 'B'
+    (1, {'kind': 'b'}) {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    (1, {'kind': 'b'}) {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    (1, {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    None {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  {'from_attributes': True}
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> 'A'
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    Dict{'kind': 'a'} {} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': True} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': False} -> 'A'
+    Dict{'kind': 'a'} {'strict': True} -> 'A'
+    Attrs() {} -> 'A'
+    Attrs() {'from_attributes': True} -> 'A'
+    Attrs() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Attrs() {'strict': True} -> 'A'
+    Get() {} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    Get() {'from_attributes': True} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    Get() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {'strict': True} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    (Attrs(), {'kind': 'b'}) {} -> 'B'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': True} -> 'B'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {'strict': True} -> 'B'
+    (1, {'kind': 'b'}) {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    (1, {'kind': 'b'}) {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    (1, {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    None {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {'strict': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  {'from_attributes': False}
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> 'A'
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    Dict{'kind': 'a'} {} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': True} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': False} -> 'A'
+    Dict{'kind': 'a'} {'strict': True} -> 'A'
+    Attrs() {} -> ! dict_type () 'Input should be a valid dictionary'
+    Attrs() {'from_attributes': True} -> 'A'
+    Attrs() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Attrs() {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {'from_attributes': True} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    Get() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': True} -> 'B'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    (1, {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    None {} -> ! dict_type () 'Input should be a valid dictionary'
+    None {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    None {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+  {'from_attributes': False, 'strict': True}
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> 'A'
+    {'kind': 'a'} {} -> 'A'
+    {'kind': 'a'} {'from_attributes': True} -> 'A'
+    {'kind': 'a'} {'from_attributes': False} -> 'A'
+    {'kind': 'a'} {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    Dict{'kind': 'a'} {} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': True} -> 'A'
+    Dict{'kind': 'a'} {'from_attributes': False} -> 'A'
+    Dict{'kind': 'a'} {'strict': True} -> 'A'
+    Attrs() {} -> ! dict_type () 'Input should be a valid dictionary'
+    Attrs() {'from_attributes': True} -> 'A'
+    Attrs() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Attrs() {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {'from_attributes': True} -> ! get_attribute_error () "Error extracting attribute: KeyError: 'kind'" ctx={'error': "KeyError: 'kind'"}
+    Get() {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    Get() {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': True} -> 'B'
+    (Attrs(), {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (Attrs(), {'kind': 'b'}) {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    (1, {'kind': 'b'}) {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    (1, {'kind': 'b'}) {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    5 {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    5 {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    'a' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    'a' {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    None {} -> ! dict_type () 'Input should be a valid dictionary'
+    None {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    None {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    None {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    [] {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    [] {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {'from_attributes': True} -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+    b'x' {'from_attributes': False} -> ! dict_type () 'Input should be a valid dictionary'
+    b'x' {'strict': True} -> ! dict_type () 'Input should be a valid dictionary'
+
+== in the config
+  py {'kind': 'a'} -> 'A'
+  py Attrs() -> ! dict_type () 'Input should be a valid dictionary'
+
+== path ['nested', 'kind']
+  py Attrs() -> 'B'
+  py {'nested': {'kind': 'a'}, 'items': ('b', 'a')} -> 'A'
+  py {'nested': 'kind', 'items': 'ab'} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'nested'.'kind'" ctx={'discriminator': "'nested'.'kind'"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'nested'.'kind'" ctx={'discriminator': "'nested'.'kind'"}
+  json '{"nested": {"kind": "b"}, "items": ["b"]}' -> 'B'
+  json '{"items": {"x": "a"}}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'nested'.'kind'" input={'items': {'x': 'a'}} ctx={'discriminator': "'nested'.'kind'"}
+  json '{"kind": "b"}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'nested'.'kind'" input={'kind': 'b'} ctx={'discriminator': "'nested'.'kind'"}
+  str {'nested': {'kind': 'a'}} -> 'A'
+  str {'items': {'x': 'b'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'nested'.'kind'" ctx={'discriminator': "'nested'.'kind'"}
+
+== path ['items', 0]
+  py Attrs() -> 'A'
+  py {'nested': {'kind': 'a'}, 'items': ('b', 'a')} -> 'B'
+  py {'nested': 'kind', 'items': 'ab'} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.0" ctx={'discriminator': "'items'.0"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.0" ctx={'discriminator': "'items'.0"}
+  json '{"nested": {"kind": "b"}, "items": ["b"]}' -> 'B'
+  json '{"items": {"x": "a"}}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.0" input={'items': {'x': 'a'}} ctx={'discriminator': "'items'.0"}
+  json '{"kind": "b"}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.0" input={'kind': 'b'} ctx={'discriminator': "'items'.0"}
+  str {'nested': {'kind': 'a'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.0" ctx={'discriminator': "'items'.0"}
+  str {'items': {'x': 'b'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.0" ctx={'discriminator': "'items'.0"}
+
+== path ['items', -1]
+  py Attrs() -> 'B'
+  py {'nested': {'kind': 'a'}, 'items': ('b', 'a')} -> 'A'
+  py {'nested': 'kind', 'items': 'ab'} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-1" ctx={'discriminator': "'items'.-1"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-1" ctx={'discriminator': "'items'.-1"}
+  json '{"nested": {"kind": "b"}, "items": ["b"]}' -> 'B'
+  json '{"items": {"x": "a"}}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-1" input={'items': {'x': 'a'}} ctx={'discriminator': "'items'.-1"}
+  json '{"kind": "b"}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-1" input={'kind': 'b'} ctx={'discriminator': "'items'.-1"}
+  str {'nested': {'kind': 'a'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-1" ctx={'discriminator': "'items'.-1"}
+  str {'items': {'x': 'b'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-1" ctx={'discriminator': "'items'.-1"}
+
+== path ['items', 5]
+  py Attrs() -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" ctx={'discriminator': "'items'.5"}
+  py {'nested': {'kind': 'a'}, 'items': ('b', 'a')} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" ctx={'discriminator': "'items'.5"}
+  py {'nested': 'kind', 'items': 'ab'} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" ctx={'discriminator': "'items'.5"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" ctx={'discriminator': "'items'.5"}
+  json '{"nested": {"kind": "b"}, "items": ["b"]}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" input={'nested': {'kind': 'b'}, 'items': ['b']} ctx={'discriminator': "'items'.5"}
+  json '{"items": {"x": "a"}}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" input={'items': {'x': 'a'}} ctx={'discriminator': "'items'.5"}
+  json '{"kind": "b"}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" input={'kind': 'b'} ctx={'discriminator': "'items'.5"}
+  str {'nested': {'kind': 'a'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" ctx={'discriminator': "'items'.5"}
+  str {'items': {'x': 'b'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.5" ctx={'discriminator': "'items'.5"}
+
+== path ['items', -3]
+  py Attrs() -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" ctx={'discriminator': "'items'.-3"}
+  py {'nested': {'kind': 'a'}, 'items': ('b', 'a')} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" ctx={'discriminator': "'items'.-3"}
+  py {'nested': 'kind', 'items': 'ab'} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" ctx={'discriminator': "'items'.-3"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" ctx={'discriminator': "'items'.-3"}
+  json '{"nested": {"kind": "b"}, "items": ["b"]}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" input={'nested': {'kind': 'b'}, 'items': ['b']} ctx={'discriminator': "'items'.-3"}
+  json '{"items": {"x": "a"}}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" input={'items': {'x': 'a'}} ctx={'discriminator': "'items'.-3"}
+  json '{"kind": "b"}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" input={'kind': 'b'} ctx={'discriminator': "'items'.-3"}
+  str {'nested': {'kind': 'a'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" ctx={'discriminator': "'items'.-3"}
+  str {'items': {'x': 'b'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.-3" ctx={'discriminator': "'items'.-3"}
+
+== path ['items', 'x']
+  py Attrs() -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.'x'" ctx={'discriminator': "'items'.'x'"}
+  py {'nested': {'kind': 'a'}, 'items': ('b', 'a')} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.'x'" ctx={'discriminator': "'items'.'x'"}
+  py {'nested': 'kind', 'items': 'ab'} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.'x'" ctx={'discriminator': "'items'.'x'"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.'x'" ctx={'discriminator': "'items'.'x'"}
+  json '{"nested": {"kind": "b"}, "items": ["b"]}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.'x'" input={'nested': {'kind': 'b'}, 'items': ['b']} ctx={'discriminator': "'items'.'x'"}
+  json '{"items": {"x": "a"}}' -> 'A'
+  json '{"kind": "b"}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.'x'" input={'kind': 'b'} ctx={'discriminator': "'items'.'x'"}
+  str {'nested': {'kind': 'a'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.'x'" ctx={'discriminator': "'items'.'x'"}
+  str {'items': {'x': 'b'}} -> 'B'
+
+== path [['none'], ['nested', 'kind']]
+  py Attrs() -> 'B'
+  py {'nested': {'kind': 'a'}, 'items': ('b', 'a')} -> 'A'
+  py {'nested': 'kind', 'items': 'ab'} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'none' | 'nested'.'kind'" ctx={'discriminator': "'none' | 'nested'.'kind'"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'none' | 'nested'.'kind'" ctx={'discriminator': "'none' | 'nested'.'kind'"}
+  json '{"nested": {"kind": "b"}, "items": ["b"]}' -> 'B'
+  json '{"items": {"x": "a"}}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'none' | 'nested'.'kind'" input={'items': {'x': 'a'}} ctx={'discriminator': "'none' | 'nested'.'kind'"}
+  json '{"kind": "b"}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'none' | 'nested'.'kind'" input={'kind': 'b'} ctx={'discriminator': "'none' | 'nested'.'kind'"}
+  str {'nested': {'kind': 'a'}} -> 'A'
+  str {'items': {'x': 'b'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'none' | 'nested'.'kind'" ctx={'discriminator': "'none' | 'nested'.'kind'"}
+
+== path [['items', 7], ['kind']]
+  py Attrs() -> 'A'
+  py {'nested': {'kind': 'a'}, 'items': ('b', 'a')} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.7 | 'kind'" ctx={'discriminator': "'items'.7 | 'kind'"}
+  py {'nested': 'kind', 'items': 'ab'} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.7 | 'kind'" ctx={'discriminator': "'items'.7 | 'kind'"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.7 | 'kind'" ctx={'discriminator': "'items'.7 | 'kind'"}
+  json '{"nested": {"kind": "b"}, "items": ["b"]}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.7 | 'kind'" input={'nested': {'kind': 'b'}, 'items': ['b']} ctx={'discriminator': "'items'.7 | 'kind'"}
+  json '{"items": {"x": "a"}}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.7 | 'kind'" input={'items': {'x': 'a'}} ctx={'discriminator': "'items'.7 | 'kind'"}
+  json '{"kind": "b"}' -> 'B'
+  str {'nested': {'kind': 'a'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.7 | 'kind'" ctx={'discriminator': "'items'.7 | 'kind'"}
+  str {'items': {'x': 'b'}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'items'.7 | 'kind'" ctx={'discriminator': "'items'.7 | 'kind'"}
+
+== tags in JSON
+  json '{"kind": "a", "kind": "b"}' -> 'B'
+  json '{"kind": {"a": 1}}' -> ! union_tag_invalid () "Input tag '{'a': 1}' found using 'kind' does not match any of the expected tags: 'a', 'b'" input={'kind': {'a': 1}} ctx={'discriminator': "'kind'", 'tag': "{'a': 1}", 'expected_tags': "'a', 'b'"}
+  json '{"kind": ["a"]}' -> ! union_tag_invalid () "Input tag '['a']' found using 'kind' does not match any of the expected tags: 'a', 'b'" input={'kind': ['a']} ctx={'discriminator': "'kind'", 'tag': "['a']", 'expected_tags': "'a', 'b'"}
+  json '{"kind": 1.5}' -> ! union_tag_invalid () "Input tag '1.5' found using 'kind' does not match any of the expected tags: 'a', 'b'" input={'kind': 1.5} ctx={'discriminator': "'kind'", 'tag': '1.5', 'expected_tags': "'a', 'b'"}
+  json '{"kind": 100000000000000000000}' -> ! union_tag_invalid () "Input tag '100000000000000000000' found using 'kind' does not match any of the expected tags: 'a', 'b'" input={'kind': 100000000000000000000} ctx={'discriminator': "'kind'", 'tag': '100000000000000000000', 'expected_tags': "'a', 'b'"}
+
+== strings
+  str {'kind': 'a'} -> 'A'
+  str {'kind': {'a': 'b'}} -> ! union_tag_invalid () "Input tag '{'a': 'b'}' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': "{'a': 'b'}", 'expected_tags': "'a', 'b'"}
+  str {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'kind'" ctx={'discriminator': "'kind'"}
+  str 'a' -> ! dict_type () 'Input should be an object'
+
+== a function
+omit -> raises PydanticOmit: PydanticOmit()
+default -> raises PydanticUseDefault: PydanticUseDefault()
+custom -> raises PydanticCustomError: y
+
+== an object with a name
+  py 'a' -> 'A'
+  py 'c' -> ! union_tag_invalid () "Input tag 'c' found using the name() does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': 'the name()', 'tag': 'c', 'expected_tags': "'a', 'b'"}
+
+== a builtin
+  py 'abc' -> 'three'
+  py 'ab' -> ! union_tag_invalid () "Input tag '2' found using len() does not match any of the expected tags: 3" ctx={'discriminator': 'len()', 'tag': '2', 'expected_tags': '3'}
+  py 5 -> raises TypeError: object of type 'int' has no len()
+
+== a class
+  py 5 -> 'five'
+  py '5' -> 'five'
+  py 6 -> ! union_tag_invalid () "Input tag '6' found using str() does not match any of the expected tags: '5'" ctx={'discriminator': 'str()', 'tag': '6', 'expected_tags': "'5'"}
+  json '5' -> 'five'
+  json '"5"' -> 'five'
+
+== a function sees Python objects
+   sees {'a': 1}
+  py {'a': 1} -> ! union_tag_not_found () 'Unable to extract tag using discriminator printing()' ctx={'discriminator': 'printing()'}
+   sees {'a': [1, None]}
+  json '{"a": [1, null]}' -> ! union_tag_not_found () 'Unable to extract tag using discriminator printing()' input={'a': [1, None]} ctx={'discriminator': 'printing()'}
+   sees {'a': 'b'}
+  str {'a': 'b'} -> ! union_tag_not_found () 'Unable to extract tag using discriminator printing()' ctx={'discriminator': 'printing()'}
+a partial has no name -> SchemaError Error building "tagged-union" validator:
+        AttributeError: 'functools.partial' object has no attribute '__name__'
+
+== errors
+
+== an outer location
+  py {'k': [{'kind': 'a', 'x': 'y'}, {'kind': 'b'}, {}, 1, {'kind': 5}]} -> ! int_parsing ('k', 0, 'a', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! union_tag_invalid ('k', 1) "Input tag 'b' found using 'kind' does not match any of the expected tags: 'a', 5" input={'kind': 'b'} ctx={'discriminator': "'kind'", 'tag': 'b', 'expected_tags': "'a', 5"}
+      ! union_tag_not_found ('k', 2) "Unable to extract tag using discriminator 'kind'" input={} ctx={'discriminator': "'kind'"}
+      ! model_attributes_type ('k', 3) 'Input should be a valid dictionary or object to extract fields from' input=1
+
+== no choices
+  py {'kind': 'a'} -> ! union_tag_invalid () "Input tag 'a' found using 'kind' does not match any of the expected tags: " ctx={'discriminator': "'kind'", 'tag': 'a', 'expected_tags': ''}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'kind'" ctx={'discriminator': "'kind'"}
+
+== tags as text
+  py {'kind': 'qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq'} -> ! union_tag_invalid () "Input tag 'qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': 'qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq', 'expected_tags': "'a', 'b'"}
+  py {'kind': "it's"} -> ! union_tag_invalid () "Input tag 'it's' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': "it's", 'expected_tags': "'a', 'b'"}
+  py {'kind': 'a\nb'} -> ! union_tag_invalid () "Input tag 'a\nb' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': 'a\nb', 'expected_tags': "'a', 'b'"}
+
+== in a union
+  py {'kind': 'a', 'x': 'z'} -> ! int_parsing ('tagged-union[model-fields]', 'a', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! int_type ('int',) 'Input should be a valid integer'
+  py {'kind': 'b'} -> ! union_tag_invalid ('tagged-union[model-fields]',) "Input tag 'b' found using 'kind' does not match any of the expected tags: 'a'" ctx={'discriminator': "'kind'", 'tag': 'b', 'expected_tags': "'a'"}
+      ! int_type ('int',) 'Input should be a valid integer'
+  py 'x' -> ! model_attributes_type ('tagged-union[model-fields]',) 'Input should be a valid dictionary or object to extract fields from'
+      ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+  py '5' -> 5
+
+== omit in a choice
+  py [{'kind': 'a'}] -> []
+a tag without repr -> SchemaError Error building "tagged-union" validator:
+        RuntimeError: from __repr__
+
+== wrong schemas
+  {'type': 'tagged-union', 'choices': [{'type': 'int'}], 'discriminator': 'x'}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: 'list' object is not an instance of 'dict'
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': [1]}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': [[]]}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Each alias path should have at least one element
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': [['a', 1.5]]}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: Item in an alias path should be a string or int
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': ['a', None]}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': ('a',)}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'tuple' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'tuple' object is not an instance of 'list'
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'tuple' object is not an instance of 'list'
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': 'x', 'from_attributes': 1}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': 'x', 'custom_error_type': 'less_than'}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: LessThan: 'lt' required in context
+! union_tag_not_found () "Unable to extract tag using discriminator 'k'" ctx={'discriminator': "'k'"}
+! union_tag_not_found () "Unable to extract tag using discriminator 'a'.'b'.-1" ctx={'discriminator': "'a'.'b'.-1"}
+! union_tag_not_found () "Unable to extract tag using discriminator 'a' | 'b'.0" ctx={'discriminator': "'a' | 'b'.0"}
+! union_tag_invalid () "Input tag '0' found using len() does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': 'len()', 'tag': '0', 'expected_tags': "'a', 'b'"}

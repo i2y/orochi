@@ -1,0 +1,142 @@
+
+== include and exclude of a sequence
+  list {'include': set{0, 2}} -> [0, 2]
+    text -> b'[0,2]'
+  list {'exclude': set{0, 2}} -> [1, 3, 4, 5]
+    text -> b'[1,3,4,5]'
+  list {'include': set{-1}} -> [5]
+    text -> b'[5]'
+  list {'exclude': set{-1}} -> [0, 1, 2, 3, 4]
+    text -> b'[0,1,2,3,4]'
+  list {'include': set{9}} -> [3]
+    text -> b'[3]'
+  list {'include': set{}} -> []
+    text -> b'[]'
+  list {'exclude': set{}} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  list {'include': set{0, 1, 2}, 'exclude': set{1}} -> [0, 2]
+    text -> b'[0,2]'
+  list {'include': {0: True}} -> [0]
+    text -> b'[0]'
+  list {'exclude': {0: Ellipsis}} -> [1, 2, 3, 4, 5]
+    text -> b'[1,2,3,4,5]'
+  list {'exclude': {0: False}} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  list {'include': set{'__all__'}} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  list {'exclude': set{'__all__'}} -> []
+    text -> b'[]'
+  list {'exclude': {'__all__': True, 0: False}} -> [0]
+    text -> b'[0]'
+  list {'include': set{'a'}} -> []
+    text -> b'[]'
+  list {'include': [0]} -> [0]
+    text -> b'[0]'
+  list {'include': 1} -> raises TypeError: `include` argument must be a set or dict.
+    text -> raises PydanticSerializationError: Error serializing to JSON: TypeError: `include` argument must be a set or dict.
+  list {'exclude': {0: 5}} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  list {'include': {0: set{1}}} -> [0]
+    text -> b'[0]'
+  list {'exclude': None} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  tuple {'include': set{0, 2}} -> (0, 2)
+    text -> b'[0,2]'
+  tuple {'exclude': set{0, 2}} -> (1, 3, 4, 5)
+    text -> b'[1,3,4,5]'
+  tuple {'include': set{-1}} -> (5,)
+    text -> b'[5]'
+  tuple {'exclude': set{-1}} -> (0, 1, 2, 3, 4)
+    text -> b'[0,1,2,3,4]'
+  positional {'include': set{0, 2}} -> (0, 2)
+    text -> b'[0,2]'
+  positional {'exclude': set{0, 2}} -> (1, 3, 4, 5)
+    text -> b'[1,3,4,5]'
+  positional {'include': set{-1}} -> (5,)
+    text -> b'[5]'
+  positional {'exclude': set{-1}} -> (0, 1, 2, 3, 4)
+    text -> b'[0,1,2,3,4]'
+  deque {'include': set{0, 2}} -> deque([0, 2], None)
+    text -> b'[0,2]'
+  deque {'exclude': set{0, 2}} -> deque([1, 3, 4, 5], None)
+    text -> b'[1,3,4,5]'
+  deque {'include': set{-1}} -> deque([5], None)
+    text -> b'[5]'
+  deque {'exclude': set{-1}} -> deque([0, 1, 2, 3, 4], None)
+    text -> b'[0,1,2,3,4]'
+  any {'include': set{0, 2}} -> [0, 2]
+    text -> b'[0,2]'
+  any {'exclude': set{0, 2}} -> [1, 3, 4, 5]
+    text -> b'[1,3,4,5]'
+  any {'include': set{-1}} -> [5]
+    text -> b'[5]'
+  any {'exclude': set{-1}} -> [0, 1, 2, 3, 4]
+    text -> b'[0,1,2,3,4]'
+  any {'include': set{9}} -> [3]
+    text -> b'[3]'
+  any {'include': set{}} -> []
+    text -> b'[]'
+  any {'exclude': set{}} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  any {'include': set{0, 1, 2}, 'exclude': set{1}} -> [0, 2]
+    text -> b'[0,2]'
+  any {'include': {0: True}} -> [0]
+    text -> b'[0]'
+  any {'exclude': {0: Ellipsis}} -> [1, 2, 3, 4, 5]
+    text -> b'[1,2,3,4,5]'
+  any {'exclude': {0: False}} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  any {'include': set{'__all__'}} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  any {'exclude': set{'__all__'}} -> []
+    text -> b'[]'
+  any {'exclude': {'__all__': True, 0: False}} -> [0]
+    text -> b'[0]'
+  any {'include': set{'a'}} -> []
+    text -> b'[]'
+  any {'include': [0]} -> [0]
+    text -> b'[0]'
+  any {'include': 1} -> raises TypeError: `include` argument must be a set or dict.
+    text -> raises PydanticSerializationError: Error serializing to JSON: TypeError: `include` argument must be a set or dict.
+  any {'exclude': {0: 5}} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  any {'include': {0: set{1}}} -> [0]
+    text -> b'[0]'
+  any {'exclude': None} -> [0, 1, 2, 3, 4, 5]
+    text -> b'[0,1,2,3,4,5]'
+  generator {'include': set{0, 2}} -> [0, 2]
+  generator {'exclude': set{0, 2}} -> [1, 3, 4, 5]
+  generator {'include': set{-1}} -> raises ValueError: Negative indices cannot be used to exclude items on unsized iterables
+  generator {'exclude': set{-1}} -> raises ValueError: Negative indices cannot be used to exclude items on unsized iterables
+  nested {'include': {0: set{1}}} -> [[2]]
+  nested {'exclude': {0: set{1}, 1: True}} -> [[1, 3]]
+  nested {'include': {'__all__': set{0}}} -> [[1], [4]]
+  nested {'exclude': {'__all__': set{0}, 1: set{1}}} -> [[2, 3], [6]]
+  nested {'include': {'__all__': set{0}, 1: set{1}}} -> [[1], [4, 5]]
+  nested {'exclude': {'__all__': set{0}, 1: Ellipsis}} -> [[2, 3]]
+  nested {'include': {1: set{'__all__'}}} -> [[4, 5, 6]]
+
+== include and exclude in the schema
+  list {} -> [1, 3]
+  list {'include': set{1, 2}} -> [1, 2, 3]
+  list {'exclude': set{1}} -> [3]
+  tuple {} -> [1, 3]
+  tuple {'include': set{1, 2}} -> [1, 2, 3]
+  tuple {'exclude': set{1}} -> [3]
+  deque {} -> [1, 3]
+  deque {'include': set{1, 2}} -> [1, 2, 3]
+  deque {'exclude': set{1}} -> [3]
+  generator {} -> [1, 3]
+  generator {'include': set{1, 2}} -> [1, 2, 3]
+  generator {'exclude': set{1}} -> [3]
+
+== wrong filters
+  {'type': 'list', 'items_schema': {'type': 'int'}, 'serialization': {'type': 'include-exclude-sequence', 'include': [1]}}
+    SchemaSerializer -> SchemaError Error building `list` serializer:
+        TypeError: 'list' object is not an instance of 'set'
+  {'type': 'list', 'items_schema': {'type': 'int'}, 'serialization': {'type': 'include-exclude-sequence', 'include': set{'a'}}}
+    SchemaSerializer -> SchemaError Error building `list` serializer:
+        TypeError: 'str' object cannot be interpreted as an integer
+  {'type': 'dict', 'keys_schema': {'type': 'int'}, 'values_schema': {'type': 'int'}, 'serialization': {'type': 'include-exclude-dict', 'include': 1}}
+    SchemaSerializer -> SchemaError Error building `dict` serializer:
+        TypeError: 'int' object is not an instance of 'set'

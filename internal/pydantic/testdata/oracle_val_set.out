@@ -1,0 +1,221 @@
+
+== set of int
+  py set{} -> set{}
+  py set{'2'} -> set{2}
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='2'
+  py frozenset{'x'} -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! set_type () 'Input should be a valid set'
+  py [1, 1, '1', 2] -> set{1, 2}
+    strict -> ! set_type () 'Input should be a valid set'
+  py (3,) -> set{3}
+    strict -> ! set_type () 'Input should be a valid set'
+  py deque([1], None) -> set{1}
+    strict -> ! set_type () 'Input should be a valid set'
+  py <generator> -> set{1, 2}
+    strict -> ! set_type () 'Input should be a valid set'
+  py {1: 2} -> ! set_type () 'Input should be a valid set'
+  py <keys> -> set{1}
+    strict -> ! set_type () 'Input should be a valid set'
+  py <items> -> ! int_type (0,) 'Input should be a valid integer' input=(1, 2)
+    strict -> ! set_type () 'Input should be a valid set'
+  py S{1} -> set{1}
+  py 'ab' -> ! set_type () 'Input should be a valid set'
+  py b'ab' -> ! set_type () 'Input should be a valid set'
+  py 1 -> ! set_type () 'Input should be a valid set'
+  py None -> ! set_type () 'Input should be a valid set'
+  py ['x', 'y'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+    strict -> ! set_type () 'Input should be a valid set'
+  json '[]' -> set{}
+  json '[1, 1, "1", 2]' -> set{1, 2}
+    strict -> ! int_type (2,) 'Input should be a valid integer' input='1'
+  json '["x", 1, "y"]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+      ! int_type (2,) 'Input should be a valid integer' input='y'
+  json '{}' -> ! set_type () 'Input should be a valid array' input={}
+  json '"ab"' -> ! set_type () 'Input should be a valid array' input='ab'
+  json 'null' -> ! set_type () 'Input should be a valid array' input=None
+  str ['1'] -> ! string_type () 'Input should be a valid string'
+  str '1' -> ! set_type () 'Input should be a valid array'
+
+== set of anything
+  py set{'x', 1} -> set{'x', 1}
+  py [1, 'x', 1.0] -> set{'x', 1}
+    strict -> ! set_type () 'Input should be a valid set'
+  py [[]] -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=[]
+    strict -> ! set_type () 'Input should be a valid set'
+  py [1, {}, [], set{2}] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input={}
+      ! set_item_not_hashable (2,) 'Set items should be hashable' input=[]
+      ! set_item_not_hashable (3,) 'Set items should be hashable' input=set{2}
+    strict -> ! set_type () 'Input should be a valid set'
+  py [NoHash()] -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=NoHash()
+    strict -> ! set_type () 'Input should be a valid set'
+  py [Hash(1), Hash(2), Hash(1)] -> set{Hash(1), Hash(2)}
+    strict -> ! set_type () 'Input should be a valid set'
+  json '[1, "x", null, 1.0]' -> set{'x', 1, None}
+  json '[[1], {}]' -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=[1]
+      ! set_item_not_hashable (1,) 'Set items should be hashable' input={}
+
+== set with __hash__ that raises
+  py [BadHash()] -> raises RuntimeError: from __hash__
+  py [1, BadHash(), 2] -> raises RuntimeError: from __hash__
+
+== set, lengths 1 to 2
+  py [] -> ! too_short () 'Set should have at least 1 item after validation, not 0' ctx={'field_type': 'Set', 'min_length': 1, 'actual_length': 0}
+  py set{1} -> set{1}
+  py set{1, 2, 3} -> ! too_long () 'Set should have at most 2 items after validation, not more' ctx={'field_type': 'Set', 'max_length': 2, 'actual_length': None}
+  py [1, 1, 1, 1, 2] -> set{1, 2}
+  py [1, 2, 3] -> ! too_long () 'Set should have at most 2 items after validation, not more' ctx={'field_type': 'Set', 'max_length': 2, 'actual_length': None}
+  py ['x', 'y', 'z'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+  json '[]' -> ! too_short () 'Set should have at least 1 item after validation, not 0' input=[] ctx={'field_type': 'Set', 'min_length': 1, 'actual_length': 0}
+  json '[1, 1, 1]' -> set{1}
+  json '[1, 2, 3]' -> ! too_long () 'Set should have at most 2 items after validation, not more' input=[1, 2, 3] ctx={'field_type': 'Set', 'max_length': 2, 'actual_length': None}
+
+== set, max_length and an endless input
+  py <endless generator> -> ! too_long () 'Set should have at most 3 items after validation, not more' ctx={'field_type': 'Set', 'max_length': 3, 'actual_length': None}
+  py <range> -> ! too_long () 'Set should have at most 3 items after validation, not more' ctx={'field_type': 'Set', 'max_length': 3, 'actual_length': None}
+
+== set, strict in the schema
+  py set{1} -> set{1}
+  py frozenset{1} -> ! set_type () 'Input should be a valid set'
+  py [1] -> ! set_type () 'Input should be a valid set'
+  py S{1} -> set{1}
+  json '[1]' -> set{1}
+  json '["1"]' -> set{1}
+
+== set, fail_fast
+  py ['x', 'y'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py [1] -> set{1}
+
+== set, omit
+  py ['x', 1, 'y'] -> set{1}
+
+== wrong schemas, set
+  {'type': 'set', 'items_schema': 1}
+    SchemaValidator -> SchemaError Error building "set" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `set` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'set', 'min_length': 'x'}
+    SchemaValidator -> SchemaError Error building "set" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'set', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "set" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+
+== frozenset of int
+  py set{} -> frozenset{}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py set{'2'} -> frozenset{2}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py frozenset{'x'} -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+  py [1, 1, '1', 2] -> frozenset{1, 2}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py (3,) -> frozenset{3}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py deque([1], None) -> frozenset{1}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py <generator> -> frozenset{1, 2}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py {1: 2} -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py <keys> -> frozenset{1}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py <items> -> ! int_type (0,) 'Input should be a valid integer' input=(1, 2)
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py S{1} -> frozenset{1}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py 'ab' -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py b'ab' -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py 1 -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py None -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py ['x', 'y'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  json '[]' -> frozenset{}
+  json '[1, 1, "1", 2]' -> frozenset{1, 2}
+    strict -> ! int_type (2,) 'Input should be a valid integer' input='1'
+  json '["x", 1, "y"]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+      ! int_type (2,) 'Input should be a valid integer' input='y'
+  json '{}' -> ! frozen_set_type () 'Input should be a valid array' input={}
+  json '"ab"' -> ! frozen_set_type () 'Input should be a valid array' input='ab'
+  json 'null' -> ! frozen_set_type () 'Input should be a valid array' input=None
+  str ['1'] -> ! string_type () 'Input should be a valid string'
+  str '1' -> ! frozen_set_type () 'Input should be a valid array'
+
+== frozenset of anything
+  py set{'x', 1} -> frozenset{'x', 1}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py [1, 'x', 1.0] -> frozenset{'x', 1}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py [[]] -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=[]
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py [1, {}, [], set{2}] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input={}
+      ! set_item_not_hashable (2,) 'Set items should be hashable' input=[]
+      ! set_item_not_hashable (3,) 'Set items should be hashable' input=set{2}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py [NoHash()] -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=NoHash()
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py [Hash(1), Hash(2), Hash(1)] -> frozenset{Hash(1), Hash(2)}
+    strict -> ! frozen_set_type () 'Input should be a valid frozenset'
+  json '[1, "x", null, 1.0]' -> frozenset{'x', 1, None}
+  json '[[1], {}]' -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=[1]
+      ! set_item_not_hashable (1,) 'Set items should be hashable' input={}
+
+== frozenset with __hash__ that raises
+  py [BadHash()] -> raises RuntimeError: from __hash__
+  py [1, BadHash(), 2] -> raises RuntimeError: from __hash__
+
+== frozenset, lengths 1 to 2
+  py [] -> ! too_short () 'Frozenset should have at least 1 item after validation, not 0' ctx={'field_type': 'Frozenset', 'min_length': 1, 'actual_length': 0}
+  py set{1} -> frozenset{1}
+  py set{1, 2, 3} -> ! too_long () 'Frozenset should have at most 2 items after validation, not more' ctx={'field_type': 'Frozenset', 'max_length': 2, 'actual_length': None}
+  py [1, 1, 1, 1, 2] -> frozenset{1, 2}
+  py [1, 2, 3] -> ! too_long () 'Frozenset should have at most 2 items after validation, not more' ctx={'field_type': 'Frozenset', 'max_length': 2, 'actual_length': None}
+  py ['x', 'y', 'z'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+  json '[]' -> ! too_short () 'Frozenset should have at least 1 item after validation, not 0' input=[] ctx={'field_type': 'Frozenset', 'min_length': 1, 'actual_length': 0}
+  json '[1, 1, 1]' -> frozenset{1}
+  json '[1, 2, 3]' -> ! too_long () 'Frozenset should have at most 2 items after validation, not more' input=[1, 2, 3] ctx={'field_type': 'Frozenset', 'max_length': 2, 'actual_length': None}
+
+== frozenset, max_length and an endless input
+  py <endless generator> -> ! too_long () 'Frozenset should have at most 3 items after validation, not more' ctx={'field_type': 'Frozenset', 'max_length': 3, 'actual_length': None}
+  py <range> -> ! too_long () 'Frozenset should have at most 3 items after validation, not more' ctx={'field_type': 'Frozenset', 'max_length': 3, 'actual_length': None}
+
+== frozenset, strict in the schema
+  py set{1} -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py frozenset{1} -> frozenset{1}
+  py [1] -> ! frozen_set_type () 'Input should be a valid frozenset'
+  py S{1} -> ! frozen_set_type () 'Input should be a valid frozenset'
+  json '[1]' -> frozenset{1}
+  json '["1"]' -> frozenset{1}
+
+== frozenset, fail_fast
+  py ['x', 'y'] -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py [1] -> frozenset{1}
+
+== frozenset, omit
+  py ['x', 1, 'y'] -> frozenset{1}
+
+== wrong schemas, frozenset
+  {'type': 'frozenset', 'items_schema': 1}
+    SchemaValidator -> SchemaError Error building "frozenset" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `frozenset` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'frozenset', 'min_length': 'x'}
+    SchemaValidator -> SchemaError Error building "frozenset" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'frozenset', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "frozenset" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
