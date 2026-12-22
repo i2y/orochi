@@ -1026,7 +1026,8 @@ func getsockaddrarg_platform(ts *ThreadState, s *PySocketSockObject, args Value,
 			}
 			addr.sc_id = info.ctl_id
 			addr.sc_unit = 0
-		} else if !PyArg_ParseTuple(ts, asTuple(args), "II", &addr.sc_id, &addr.sc_unit) {
+		} else if !PyTuple_Check(args) || // orochi: PyArg_ParseTuple's own check, whose error is replaced too
+			!PyArg_ParseTuple(ts, asTuple(args), "II", &addr.sc_id, &addr.sc_unit) {
 			PyErr_Format(ts, PyExc_TypeError,
 				"%s(): PF_SYSTEM address must be a str or a pair (id, unit)", caller)
 			return 0
