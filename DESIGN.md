@@ -699,7 +699,11 @@ This section follows Ekuma's approach where Go and Python allow it.
 - Garbage collection setting: the `orochi` command sets Go's `GOGC` to 500 when the environment
   does not set it, and an environment `GOGC` overrides it. orochi trades memory for speed here: the heap can grow to about 6 times the live data instead of about 2 times, and the
   geometric mean of the 21 benchmarks is 0.62 of CPython's time against 0.63 under
-  `GOGC=100` (2026-12-16). Embedders that call `vm.Py_BytesMain` keep their own setting.
+  `GOGC=100` (2026-12-16). Embedders that call `vm.Py_BytesMain` keep their own setting. The large arrays of
+  the compressors, which hold no pointers and cost the collector nothing to mark, do not count:
+  after each collection the percentage is set so that the goal is their size and 6 times the rest
+  (`internal/vm/gcpace.go`). Otherwise the 768 MB of a zstd compressor of level 22 would let the
+  heap grow to 4.6 GB.
 ### Finalization
 
 Finalization (PEP 442), `internal/vm/finalize.go`. Go has no reference counts, so nothing says

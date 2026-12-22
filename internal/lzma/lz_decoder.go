@@ -6,6 +6,8 @@
 
 package lzma
 
+import "github.com/i2y/orochi/internal/bigarray"
+
 const lzDictExtra = 0
 const lzDictRepeatMax = 288
 const lzDictInitPos = 2 * lzDictRepeatMax
@@ -17,7 +19,7 @@ func lzDictionaryAlloc(size int) []byte {
 	if data := recycledArrays.getBytes(size); data != nil {
 		return data
 	}
-	return make([]byte, size)
+	return bigarray.Make[byte](size)
 }
 
 func lzDictionaryRelease(buf []byte) {

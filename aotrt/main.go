@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"runtime"
-	"runtime/debug"
 	"runtime/pprof"
 	"strconv"
 
@@ -37,7 +36,7 @@ func Main(lib, files fs.FS, entry string) int {
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
 	if os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(500)
+		vm.PyMem_SetGCPercent(500)
 	}
 	var profile *os.File
 	if path := os.Getenv("OROCHI_CPUPROFILE"); path != "" {

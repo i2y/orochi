@@ -8,6 +8,8 @@ import (
 	"math"
 	"math/bits"
 	"unsafe"
+
+	"github.com/i2y/orochi/internal/bigarray"
 )
 
 const (
@@ -172,21 +174,21 @@ func lzEncoderBufferAlloc(size int) []byte {
 	if data := recycledArrays.getBytes(size); data != nil {
 		return data
 	}
-	return make([]byte, size)
+	return bigarray.Make[byte](size)
 }
 
 func lzEncoderHashAlloc(size int) ([]uint32, bool) {
 	if data := recycledArrays.getUint32s(size); data != nil {
 		return data, true
 	}
-	return make([]uint32, size), false
+	return bigarray.Make[uint32](size), false
 }
 
 func lzEncoderSonAlloc(size int) []uint32 {
 	if data := recycledArrays.getUint32s(size); data != nil {
 		return data
 	}
-	return make([]uint32, size)
+	return bigarray.Make[uint32](size)
 }
 
 type lzEncoderCoder struct {

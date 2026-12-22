@@ -103,7 +103,8 @@ peaks at about 35 MB of resident memory, against 15 MB for CPython (medians of
 
 The `orochi` command sets `GOGC=500` when the environment does not set
 `GOGC`, so the heap can grow to about six times the live data. Programs that
-allocate much run faster for it, at the cost of memory.
+allocate much run faster for it, at the cost of memory. The large tables of the
+zstd and LZMA compressors are left out of that count: they add their own size.
 
 ## Interpreters in parallel
 
