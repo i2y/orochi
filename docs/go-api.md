@@ -114,7 +114,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - Isolated by default, as `python -I`: no PYTHON* variables, no user site directory, an
     empty environment unless `Env` gives one, and no host paths unless `Path` names them. The
     `._pth` and `pyvenv.cfg` files that a Python installation keeps next to its executable are
-    not read next to the Go program's.
+    not read next to the Go program's. `Site` is the exception: the `site` module looks for a
+    `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
+    under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
   program's build information: a release such as `v0.10.4`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
