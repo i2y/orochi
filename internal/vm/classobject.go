@@ -50,7 +50,18 @@ func PyMethod_Self(ts *ThreadState, im Value) Value {
 func method_vectorcall(ts *ThreadState, method Value, args []Value, kwnames *TupleObject) Value {
 	self := PyMethod_GET_SELF(method)
 	fn := PyMethod_GET_FUNCTION(method)
-	return _PyObject_VectorcallPrepend(ts, fn, self, args, kwnames)
+	if Py_IS_TYPE(fn, &PyFunction_Type) {
+		return _PyObject_VectorcallPrepend(ts, fn, self, args, kwnames)
+	}
+	// orochi: a call of another type may lead back to the method without a
+	// Python frame (A.__index__ = MethodType(int, x); int(x)), and a method
+	// can be the function of a method, and so on. C has no check here.
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
+	res := _PyObject_VectorcallPrepend(ts, fn, self, args, kwnames)
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 // PyMethod_New returns func bound to self. Method objects are used for
