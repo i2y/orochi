@@ -1110,13 +1110,30 @@ func (r sock_room) close() {
 }
 
 // sock_listen_state reports whether the socket fd listens, and whether that
-// is known. darwin does not read SO_ACCEPTCONN (ENOPROTOOPT): the state of
-// a TCP socket (TCP_CONNECTION_INFO) tells, TCPS_LISTEN (1) in
-// netinet/tcp_fsm.h; that of another socket is not known.
+// is known. darwin does not read SO_ACCEPTCONN (ENOPROTOOPT), but proc_info
+// tells the options of a socket of the process.
 func sock_listen_state(fd int) (listening, known bool) {
-	info, err := unix.GetsockoptTCPConnectionInfo(fd, unix.IPPROTO_TCP, unix.TCP_CONNECTION_INFO)
-	if err != nil {
+	const (
+		PROC_INFO_CALL_PIDFDINFO = 3
+		PROC_PIDFDSOCKETINFO     = 3
+	)
+	// socket_fdinfo of sys/proc_info.h, up to soi_options; the rest is
+	// room for the whole structure (792 bytes), which the call asks for.
+	var info struct {
+		pfi          [24]byte  // struct proc_fileinfo
+		soi_stat     [136]byte // struct vinfo_stat
+		soi_so       uint64
+		soi_pcb      uint64
+		soi_type     int32
+		soi_protocol int32
+		soi_family   int32
+		soi_options  int16
+		rest         [1024]byte
+	}
+	n, _, errno := unix.Syscall6(unix.SYS_PROC_INFO, PROC_INFO_CALL_PIDFDINFO, uintptr(unix.Getpid()),
+		PROC_PIDFDSOCKETINFO, uintptr(fd), uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
+	if errno != 0 || n < unsafe.Offsetof(info.rest) {
 		return false, false
 	}
-	return info.State == 1, true
+	return info.soi_options&unix.SO_ACCEPTCONN != 0, true
 }

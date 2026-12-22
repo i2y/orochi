@@ -56,6 +56,39 @@ t(good.backup, closed)
 `)
 }
 
+// TestOddArgsAcceptNotListening checks that the accept of a socket that does
+// not listen fails at once, whatever its family.
+func TestOddArgsAcceptNotListening(t *testing.T) {
+	checkSameAsCPython(t, `
+import socket, _socket, os, tempfile, threading
+def t(name, s):
+    try:
+        s._accept()
+    except OSError as e:
+        print(name, e)
+t('pair', socket.socketpair()[0])
+t('unix', socket.socket(socket.AF_UNIX))
+t('tcp', socket.socket())
+t('udp', socket.socket(type=socket.SOCK_DGRAM))
+t('dgram pair', socket.socketpair(type=socket.SOCK_DGRAM)[0])
+with tempfile.TemporaryDirectory() as d:
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(os.path.join(d, 's'))
+    t('bound', s)
+    s.listen()
+    def connect():
+        with socket.socket(socket.AF_UNIX) as c:
+            c.connect(os.path.join(d, 's'))
+    th = threading.Timer(0.2, connect)
+    th.start()
+    c, a = s.accept()
+    print(repr(a))
+    th.join()
+    c.close()
+    s.close()
+`)
+}
+
 // TestWrongEndOfPipe checks that a read or a write of a descriptor that is
 // not open for it, or not open at all, fails at once: it does not wait for
 // what never comes.
