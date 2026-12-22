@@ -16,9 +16,10 @@ var nan = math.Float64frombits(0x7ff8000000000000) // Py_NAN
 
 func isfinite(x float64) bool { return !math.IsInf(x, 0) && !math.IsNaN(x) }
 
-// Prod is _Py_c_prod.
-func Prod(z, w Complex) Complex {
-	a, b, c, d := z.Real, z.Imag, w.Real, w.Imag
+// Prod is _Py_c_prod, of the complex numbers a+bj and c+dj.
+// orochi: it takes and returns the parts, so that the function of
+// internal/vm that calls it can be inlined.
+func Prod(a, b, c, d float64) (re, im float64) {
 	ac, bd, ad, bc := float64(a*c), float64(b*d), float64(a*d), float64(b*c)
 	r := Complex{ac - bd, ad + bc}
 
@@ -73,7 +74,7 @@ func Prod(z, w Complex) Complex {
 		}
 	}
 
-	return r
+	return r.Real, r.Imag
 }
 
 // boxInf is C's "isinf(x) ? 1.0 : 0.0".
@@ -84,8 +85,13 @@ func boxInf(x float64) float64 {
 	return 0.0
 }
 
-// Quot is a / b; ok is false on a division by zero, C's EDOM.
-func Quot(a, b Complex) (r Complex, ok bool) {
+// Quot is _Py_c_quot, a / b for a = ar+ai*j and b = br+bi*j; ok is false on
+// a division by zero, C's EDOM.
+// orochi: it takes and returns the parts, as Prod does.
+func Quot(ar, ai, br, bi float64) (re, im float64, ok bool) {
+	var r Complex
+	a, b := Complex{ar, ai}, Complex{br, bi}
+
 	// This was the original algorithm. It's grossly prone to spurious
 	// overflow and underflow errors. It also merrily divides by 0 despite
 	// checking for that(!). The code still serves a doc purpose here, as
@@ -117,7 +123,7 @@ func Quot(a, b Complex) (r Complex, ok bool) {
 	if abs_breal >= abs_bimag {
 		// divide tops and bottom by b.Real
 		if abs_breal == 0.0 {
-			return Complex{0, 0}, false
+			return 0.0, 0.0, false
 		} else {
 			ratio := b.Imag / b.Real
 			denom := b.Real + b.Imag*ratio
@@ -153,7 +159,7 @@ func Quot(a, b Complex) (r Complex, ok bool) {
 		}
 	}
 
-	return r, true
+	return r.Real, r.Imag, true
 }
 
 // RealQuot is an equivalent of Quot() function, when 1st argument
@@ -203,18 +209,20 @@ func powu(x Complex, n int64) Complex {
 	p := x
 	for mask > 0 && n >= mask {
 		if n&mask != 0 {
-			r = Prod(r, p)
+			r.Real, r.Imag = Prod(r.Real, r.Imag, p.Real, p.Imag)
 		}
 		mask <<= 1
-		p = Prod(p, p)
+		p.Real, p.Imag = Prod(p.Real, p.Imag, p.Real, p.Imag)
 	}
 	return r
 }
 
 // Powi is c_powi.
-func Powi(x Complex, n int64) (Complex, bool) {
+func Powi(x Complex, n int64) (r Complex, ok bool) {
 	if n > 0 {
 		return powu(x, n), true
 	}
-	return Quot(Complex{1, 0}, powu(x, -n))
+	r = powu(x, -n)
+	r.Real, r.Imag, ok = Quot(1.0, 0.0, r.Real, r.Imag)
+	return r, ok
 }

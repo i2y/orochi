@@ -102,8 +102,8 @@ func _Py_c_neg(a Py_complex) Py_complex {
 }
 
 func _Py_c_prod(z, w Py_complex) Py_complex {
-	r := complexarith.Prod(complexarith.Complex{Real: z.real, Imag: z.imag}, complexarith.Complex{Real: w.real, Imag: w.imag})
-	return Py_complex{r.Real, r.Imag}
+	re, im := complexarith.Prod(z.real, z.imag, w.real, w.imag)
+	return Py_complex{re, im}
 }
 
 func _Py_cr_prod(a Py_complex, b float64) Py_complex {
@@ -119,8 +119,8 @@ func _Py_rc_prod(a float64, b Py_complex) Py_complex {
 
 // _Py_c_quot is a / b; errno is EDOM on a division by zero.
 func _Py_c_quot(a, b Py_complex) (Py_complex, int) {
-	r, ok := complexarith.Quot(complexarith.Complex{Real: a.real, Imag: a.imag}, complexarith.Complex{Real: b.real, Imag: b.imag})
-	return Py_complex{r.Real, r.Imag}, quotErrno(ok)
+	re, im, ok := complexarith.Quot(a.real, a.imag, b.real, b.imag)
+	return Py_complex{re, im}, quotErrno(ok)
 }
 
 func quotErrno(ok bool) int {

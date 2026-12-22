@@ -805,12 +805,12 @@ func constComplexBinop(left bytecode.Const, op bytecode.Op, right bytecode.Const
 		case !bc: // _Py_cr_prod
 			r = complexarith.Complex{Real: a.Real * b.Real, Imag: a.Imag * b.Real}
 		default:
-			r = complexarith.Prod(a, b)
+			r.Real, r.Imag = complexarith.Prod(a.Real, a.Imag, b.Real, b.Imag)
 		}
 	case bytecode.OpTrueDivide:
 		switch {
 		case bc && ac:
-			r, ok = complexarith.Quot(a, b)
+			r.Real, r.Imag, ok = complexarith.Quot(a.Real, a.Imag, b.Real, b.Imag)
 		case bc:
 			r, ok = complexarith.RealQuot(a.Real, b)
 		case b.Real == 0:
