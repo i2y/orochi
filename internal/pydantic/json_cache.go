@@ -82,20 +82,20 @@ type stringCacheEntry struct {
 	str  *vm.StrObject
 }
 
-// jsonState is what the JSON parses of an interpreter keep between them.
-type jsonState struct {
+// jsonParseState is what the JSON parses of an interpreter keep between them.
+type jsonParseState struct {
 	strings *stringCache
 	// items is the stack of the items of the lists that a parse makes. A
 	// parse takes it from here and puts it back.
 	items []Value
 }
 
-var jsonSlot = vm.NewInterpSlot[jsonState]()
+var jsonSlot = vm.NewInterpSlot[jsonParseState]()
 
-func jsonStateOf(ts *TS) *jsonState {
+func jsonParseStateOf(ts *TS) *jsonParseState {
 	st := jsonSlot.Get(ts)
 	if st == nil {
-		st = &jsonState{strings: &stringCache{seed: maphash.MakeSeed()}}
+		st = &jsonParseState{strings: &stringCache{seed: maphash.MakeSeed()}}
 		jsonSlot.Set(ts, st)
 	}
 	return st
@@ -152,7 +152,7 @@ func (c *stringCache) cachedStr(ts *TS, u string, ascii bool) Value {
 // from the cache if mode says so.
 func newPyString(ts *TS, s string, mode stringCacheMode) Value {
 	if mode == cacheStringsAll {
-		return jsonStateOf(ts).strings.cachedStr(ts, s, false)
+		return jsonParseStateOf(ts).strings.cachedStr(ts, s, false)
 	}
 	return newStrUTF8(ts, s, false)
 }
@@ -229,7 +229,7 @@ func fillUTF8[T uint8 | uint16 | uint32](out []T, u string) {
 // jsonStr returns the str of the string v of a JSON tree.
 func jsonStr(ts *TS, v *jiter.Value, mode stringCacheMode) Value {
 	if mode == cacheStringsAll {
-		return jsonStateOf(ts).strings.cachedStr(ts, v.Str(), v.ASCII())
+		return jsonParseStateOf(ts).strings.cachedStr(ts, v.Str(), v.ASCII())
 	}
 	return newStrUTF8(ts, v.Str(), v.ASCII())
 }

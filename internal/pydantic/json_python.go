@@ -31,7 +31,7 @@ var errRaised = jiter.Error{Type: jiter.Interrupted}
 // parse is python_parse: it returns the object of the JSON text data. An
 // error of the type jiter.Interrupted says that a Python exception is set.
 func (o pythonParse) parse(ts *TS, data []byte) (Value, *jiter.Error) {
-	state := jsonStateOf(ts)
+	state := jsonParseStateOf(ts)
 	p := pythonParser{ts: ts, state: state, items: state.items}
 	state.items = nil
 	p.Reset(data)
@@ -56,7 +56,7 @@ func (o pythonParse) parse(ts *TS, data []byte) (Value, *jiter.Error) {
 type pythonParser struct {
 	jiter.Parser
 	ts                     *TS
-	state                  *jsonState
+	state                  *jsonParseState
 	cacheKeys, cacheValues bool
 	// items is a stack: the items of the lists that are not closed yet.
 	items []Value
