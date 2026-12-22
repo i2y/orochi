@@ -235,60 +235,6 @@ func getloadavg(loadavg []float64, nelem int) int {
 	return nelem
 }
 
-// sysconf_SC_NPROCESSORS_ONLN is sysconf(_SC_NPROCESSORS_ONLN), the number
-// of processors online whatever the affinity of the process: from sysfs
-// (the kernel's cputopology.rst), else from the "cpuN" lines of /proc/stat
-// (proc(5)), else, without both file systems, the number of processors that
-// the process may run on (sched_getaffinity(2)). It is at least 1.
-func sysconf_SC_NPROCESSORS_ONLN() int {
-	if data, err := os.ReadFile("/sys/devices/system/cpu/online"); err == nil {
-		if n := count_cpulist(string(data)); n > 0 {
-			return n
-		}
-	}
-	if data, err := os.ReadFile("/proc/stat"); err == nil {
-		if n := count_stat_cpus(string(data)); n > 0 {
-			return n
-		}
-	}
-	var set unix.CPUSet
-	if err := unix.SchedGetaffinity(0, &set); err != nil {
-		return max(runtime.NumCPU(), 1)
-	}
-	return max(set.Count(), 1)
-}
-
-// count_cpulist returns the number of processors of a list such as
-// "0-3,5\n" (cpuset(7), "List format"), or 0 when it is not one.
-func count_cpulist(list string) int {
-	n := 0
-	for _, r := range strings.Split(strings.TrimSpace(list), ",") {
-		first, last, isRange := strings.Cut(r, "-")
-		if !isRange {
-			last = first
-		}
-		a, err1 := strconv.ParseUint(first, 10, 31)
-		b, err2 := strconv.ParseUint(last, 10, 31)
-		if err1 != nil || err2 != nil || b < a {
-			return 0
-		}
-		n += int(b-a) + 1
-	}
-	return n
-}
-
-// count_stat_cpus returns the number of the "cpuN" lines of /proc/stat; the
-// line "cpu" is their sum.
-func count_stat_cpus(stat string) int {
-	n := 0
-	for _, line := range strings.Split(stat, "\n") {
-		if num, ok := strings.CutPrefix(line, "cpu"); ok && num != "" && num[0] >= '0' && num[0] <= '9' {
-			n++
-		}
-	}
-	return n
-}
-
 // posix_DIRBLKSIZ is the size of the buffer of a directory stream (the C
 // library sizes it from the directory's st_blksize, within limits).
 // orochi: the size does not change the entries read.
