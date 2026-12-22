@@ -318,7 +318,11 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 	if !sqliteEnter(ts, self) { // orochi: sqlite3guard.go
 		return NULL
 	}
-	defer sqliteLeave(self)
+	defer func() {
+		if _PyThreadState_IsAttached(ts) { // as sqliteUnuseDB
+			sqliteLeave(self)
+		}
+	}()
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
 	tls := sqliteThreadTLS(ts)
@@ -434,7 +438,11 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 		}
 		return NULL
 	}
-	defer sqliteLeave(self)
+	defer func() {
+		if _PyThreadState_IsAttached(ts) { // as sqliteUnuseDB
+			sqliteLeave(self)
+		}
+	}()
 	tls := sqliteThreadTLS(ts)
 	size := uint64(len(data))
 	bufptr := sqlite3.Xsqlite3_malloc64(tls, size)
