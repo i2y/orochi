@@ -1877,7 +1877,7 @@ func monitoringBaseInstructions(co *PyCodeObject) []bytecode.Instr {
 		return md.generic
 	}
 	if st := co.coAOTState; st != nil {
-		instrs := slices.Clone(co.code)
+		instrs := slices.Clone(co.instructions())
 		aotBaseInstructions(st, instrs)
 		return instrs
 	}

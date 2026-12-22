@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -394,5 +395,30 @@ func TestAOTUseWalked(t *testing.T) {
 	t.Logf("%d sweeps; off at them: %d entries, %d starts, %d loops", steps/200, off[0], off[1], off[2])
 	if ran == len(files) && (off[0] == 0 || off[1] == 0 || off[2] == 0) {
 		t.Error("not every kind of way went out of use")
+	}
+}
+
+// TestAOTLoopAfterRefusedFirstCall: a function that was read from bytecode and
+// whose first call its entry refuses still uses its compiled loop. The
+// instructions are not decoded yet when the refusal is counted.
+func TestAOTLoopAfterRefusedFirstCall(t *testing.T) {
+	loops := 0
+	f := &AOTFunc{
+		Args:  []AOTArg{AOTArgInt},
+		Entry: func(ts *ThreadState, fn *PyFunctionObject, args []Value) Value { return MakeInt(0) },
+		Loops: []AOTLoop{{Header: 3, Back: []int{8}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
+			loops++
+			return AOTLoopRefused
+		}}},
+	}
+	u := newUseTest(t, "turns", f)
+	// Only the code object of a larger module refers to its data (codeDataMin).
+	u.run("import marshal\nexec(marshal.loads(marshal.dumps(compile('''" + aotBenchSource + "s = '" + strings.Repeat("s", codeDataMin) + "'\n''', 'x', 'exec'))))\n")
+	if co := u.code("turns"); co.code != nil {
+		t.Fatal("the instructions are decoded before the first call")
+	}
+	u.call("turns(10.0)", "10")
+	if loops != 10 {
+		t.Errorf("the compiled loop was entered %d times, want 10", loops)
 	}
 }
