@@ -50,6 +50,12 @@ func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		return fmt.Errorf("the global %s of kind %s", g.Name, g.Kind)
 	case g.Kind == GlobalModule && (g.Module == nil || ti.Result.Kind != KindModule):
 		return fmt.Errorf("the global %s of a module with no module", g.Name)
+	case g.interpreted():
+		// The code only hands it on, whatever the name holds.
+		fg.line("%s, %s = aotrt.LoadGlobal(ts, f, %d, %d)", fg.scratch("v"), fg.scratch("ok"), pc, in.B)
+		fg.stopIf(StopGlobal, "!ok", pc)
+		fg.assign(int(in.A), KindFunc, "v")
+		return nil
 	}
 	return fg.loadName(pc, int(in.A), StopGlobal)
 }

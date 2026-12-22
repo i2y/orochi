@@ -214,7 +214,7 @@ func (f *Function) staticsAfter(pc int, in map[int32]static) map[int32]static {
 	}
 	switch ins.Op {
 	case bytecode.OpLoadGlobal:
-		if ti.Global != nil {
+		if ti.Global != nil && !ti.Global.interpreted() {
 			out[ins.A] = static{global: ti.Global}
 		}
 	case bytecode.OpLoadMethod:

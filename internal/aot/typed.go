@@ -1185,6 +1185,10 @@ type Global struct {
 	class string
 }
 
+// interpreted reports whether g is a function of the program that does not
+// compile. Code that calls it has the interpreter's code make the call.
+func (g *Global) interpreted() bool { return g.Kind == GlobalFunc && g.Func == nil }
+
 // ProgramModule is one source file of a program. A file reached under two
 // import names is one ProgramModule: the runtime binds the code objects of
 // every module object made from it to the same compiled functions.

@@ -726,7 +726,7 @@ func (g *generator) asksNames(ti *Instr) bool {
 			return true
 		}
 	}
-	return ti.Global != nil && ti.Global.Kind != GlobalVar || ti.Attr != "" || g.callsFast(ti.Call) ||
+	return ti.Global != nil && ti.Global.Kind != GlobalVar && !ti.Global.interpreted() || ti.Attr != "" || g.callsFast(ti.Call) ||
 		ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"
 }
 
