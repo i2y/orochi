@@ -415,9 +415,10 @@ func AOTListSort(ts *ThreadState, v Value, reverse bool) bool {
 	return ok
 }
 
-// AOTSorted is sorted(seq, reverse=reverse) of an exact list or tuple.
+// AOTSorted is sorted(seq, reverse=reverse) of an iterable (aot_iter.go) that
+// is no iterator.
 func AOTSorted(ts *ThreadState, seq Value, reverse bool) (Value, bool) {
-	if !aotSortable(ts, aotItems(seq)) {
+	if t := seq.O.ObType; (t == &PyList_Type || t == &PyTuple_Type) && !aotSortable(ts, aotItems(seq)) || aotIsIter(seq) {
 		return NULL, false
 	}
 	v, ok := AOTListOf(ts, seq)
@@ -476,15 +477,6 @@ func aotSortable(ts *ThreadState, items []Value) bool {
 		}
 	}
 	return true
-}
-
-// AOTListOf is list(seq) of an exact list or tuple.
-func AOTListOf(ts *ThreadState, seq Value) (Value, bool) {
-	l := PyList_New(0)
-	if !aotDid(ts, list_extend_fast(ts, l, seq)) {
-		return NULL, false
-	}
-	return l.value(), true
 }
 
 // Tuples.
@@ -575,4 +567,12 @@ func AOTSeqCount(ts *ThreadState, seq, x Value) (n int64, ok bool) {
 		}
 	}
 	return n, true
+}
+
+// AOTMethodOf returns the method of a list, tuple, dict or set, which the
+// interpreter's LoadMethod finds: the item of the dict of the type, which
+// nothing changes.
+func AOTMethodOf(ts *ThreadState, typ, name string) Value {
+	t := map[string]*TypeObject{"list": &PyList_Type, "tuple": &PyTuple_Type, "dict": &PyDict_Type, "set": &PySet_Type}[typ]
+	return _PyType_Lookup(ts, t, PyUnicode_InternFromString(ts, name))
 }

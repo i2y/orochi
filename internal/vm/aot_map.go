@@ -73,6 +73,9 @@ func AOTDictFind(ts *ThreadState, d, key Value) (v Value, found, ok bool) {
 	return mp.maKeys.dkEntries[ix].meValue, true, true
 }
 
+// AOTDictLen is len(d) of the dict d.
+func AOTDictLen(d Value) int64 { return int64(asDict(d).maUsed) }
+
 // AOTDictStore is d[key] = v of the dict d.
 func AOTDictStore(ts *ThreadState, d, key, v Value) bool {
 	mp := asDict(d)
@@ -264,6 +267,45 @@ func AOTSetPut(ts *ThreadState, s, key Value) bool {
 	return true
 }
 
+// AOTSetUpdate is s.update(v) of the set s and an exact list, tuple, set or
+// frozenset.
+func AOTSetUpdate(ts *ThreadState, s, v Value) bool {
+	if t := v.O.ObType; t == &PyList_Type || t == &PyTuple_Type {
+		// An item that cannot be added stops the work. Those before it are in
+		// the set, where the interpreter, which begins again, finds them.
+		for _, x := range aotItems(v) {
+			if !AOTSetPut(ts, s, x) {
+				return false
+			}
+		}
+		return true
+	}
+	// The interpreter makes the table large enough first, which the order of
+	// the items shows.
+	so, other := asSet(s), asSet(v)
+	if so.fill != 0 && (!AOTCompareRoom(ts) || !aotItemsSafe(so) || !aotItemsSafe(other)) {
+		return false
+	}
+	return aotDid(ts, set_merge_lock_held(ts, so, v))
+}
+
+// aotItemsSafe is aotKeysSafe for the items of a set.
+func aotItemsSafe(so *PySetObject) bool {
+	for i := range so.table[:so.mask+1] {
+		if key := so.table[i].key; !key.IsNULL() && !Is(key, dummy) {
+			switch aotClassOf(key) {
+			case aotNumber, aotStr, aotNone:
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// AOTSetLen is len(s) of an exact set or frozenset.
+func AOTSetLen(s Value) int64 { return int64(asSet(s).used) }
+
 // AOTSetDiscard is s.discard(key) of the set s. found is whether s had the
 // key, where s.remove(key) does not raise.
 func AOTSetDiscard(ts *ThreadState, s, key Value) (found, ok bool) {
@@ -299,13 +341,29 @@ func AOTSetOf(ts *ThreadState, items ...Value) (Value, bool) {
 	return s, true
 }
 
-// AOTSetFrom is set(v) of an exact list, tuple, set or frozenset.
+// AOTSetFrom is set(v) of an iterable (aot_iter.go).
 func AOTSetFrom(ts *ThreadState, v Value) (Value, bool) {
-	if t := v.O.ObType; t == &PyList_Type || t == &PyTuple_Type {
+	switch v.O.ObType {
+	case &PyList_Type, &PyTuple_Type:
 		return AOTSetOf(ts, aotItems(v)...)
+	case &PySet_Type, &PyFrozenSet_Type:
+		// The table of another set is copied without a comparison.
+		return aotDone(ts, make_new_set(ts, &PySet_Type, v))
+	case &PyDict_Type:
+		if !AOTCompareRoom(ts) || !aotKeysSafe(asDict(v)) {
+			return NULL, false
+		}
+		return aotDone(ts, make_new_set(ts, &PySet_Type, v))
 	}
-	// The table of another set is copied without a comparison.
-	return aotDone(ts, make_new_set(ts, &PySet_Type, v))
+	if aotIsIter(v) {
+		// An item that is no key would be gone from the iterator.
+		return NULL, false
+	}
+	l, ok := AOTListOf(ts, v)
+	if !ok {
+		return NULL, false
+	}
+	return AOTSetOf(ts, asList(l).ObItem...)
 }
 
 // Iterators.

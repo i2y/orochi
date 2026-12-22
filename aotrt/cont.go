@@ -51,13 +51,33 @@ func ListRemove(ts *Thread, v, x Value) bool { return vm.AOTListRemove(ts, v, x)
 // numbers, strs or bytes, or all tuples of these.
 func ListSort(ts *Thread, v Value, reverse bool) bool { return vm.AOTListSort(ts, v, reverse) }
 
-// Sorted is sorted(seq, reverse=reverse) of a list or tuple; see ListSort.
+// The iterables of the functions below are lists, tuples, dicts, sets,
+// frozensets and strs, the views of dicts, ranges, and the iterators of Next.
+
+// Sorted is sorted(seq, reverse=reverse) of an iterable that is no iterator;
+// see ListSort.
 func Sorted(ts *Thread, seq Value, reverse bool) (Value, bool) {
 	return vm.AOTSorted(ts, seq, reverse)
 }
 
-// ListOf is list(seq) of a list or tuple.
-func ListOf(ts *Thread, seq Value) (Value, bool) { return vm.AOTListOf(ts, seq) }
+// ListOf is list(v) of an iterable.
+func ListOf(ts *Thread, v Value) (Value, bool) { return vm.AOTListOf(ts, v) }
+
+// TupleFrom is tuple(v) of an iterable.
+func TupleFrom(ts *Thread, v Value) (Value, bool) { return vm.AOTTupleOf(ts, v) }
+
+// Sum is sum(v, start) of an iterable that is no iterator, whose items are
+// ints, floats and bools, and an int or a float.
+func Sum(ts *Thread, v, start Value) (Value, bool) { return vm.AOTSum(ts, v, start) }
+
+// Enumerate is enumerate(v, start) of an iterable.
+func Enumerate(ts *Thread, v Value, start int64) (Value, bool) { return vm.AOTEnumerate(ts, v, start) }
+
+// Zip is zip(vs...) of iterables.
+func Zip(ts *Thread, vs ...Value) (Value, bool) { return vm.AOTZip(ts, vs...) }
+
+// ListReversed is reversed(v) of the list v.
+func ListReversed(ts *Thread, v Value) Value { return vm.AOTListReversed(ts, v) }
 
 // ListSlice is v[start:stop:step] of the list v. The bounds that a slice
 // leaves out are 0 and MaxInt64, or MaxInt64 and MinInt64 with a negative
@@ -110,6 +130,9 @@ func SeqCount(ts *Thread, seq, x Value) (n int64, ok bool) { return vm.AOTSeqCou
 // DictFind looks key up in the dict d: its value, and whether d has it.
 func DictFind(ts *Thread, d, key Value) (v Value, found, ok bool) { return vm.AOTDictFind(ts, d, key) }
 
+// DictLen is len(d) of the dict d.
+func DictLen(d Value) int64 { return vm.AOTDictLen(d) }
+
 // DictStore is d[key] = v of the dict d.
 func DictStore(ts *Thread, d, key, v Value) bool { return vm.AOTDictStore(ts, d, key, v) }
 
@@ -125,6 +148,11 @@ func DictClear(d Value) bool { return vm.AOTDictClear(d) }
 // DictCopy is d.copy() of the dict d.
 func DictCopy(ts *Thread, d Value) (Value, bool) { return vm.AOTDictCopy(ts, d) }
 
+// DictKeys, DictValues and DictItems are the views of the dict d.
+func DictKeys(ts *Thread, d Value) Value   { return vm.AOTDictKeys(ts, d) }
+func DictValues(ts *Thread, d Value) Value { return vm.AOTDictValues(ts, d) }
+func DictItems(ts *Thread, d Value) Value  { return vm.AOTDictItems(ts, d) }
+
 // DictOf is the dict of items: a key, its value, the next key and so on.
 func DictOf(ts *Thread, items ...Value) (Value, bool) { return vm.AOTDictOf(ts, items...) }
 
@@ -133,6 +161,12 @@ func SetHas(ts *Thread, s, key Value) (r, ok bool) { return vm.AOTSetHas(ts, s, 
 
 // SetPut is s.add(key) of the set s.
 func SetPut(ts *Thread, s, key Value) bool { return vm.AOTSetPut(ts, s, key) }
+
+// SetUpdate is s.update(v) of the set s and a list, tuple, set or frozenset.
+func SetUpdate(ts *Thread, s, v Value) bool { return vm.AOTSetUpdate(ts, s, v) }
+
+// SetLen is len(s) of a set or frozenset.
+func SetLen(s Value) int64 { return vm.AOTSetLen(s) }
 
 // SetDiscard is s.discard(key) of the set s; found is whether s had the key.
 func SetDiscard(ts *Thread, s, key Value) (found, ok bool) { return vm.AOTSetDiscard(ts, s, key) }
@@ -143,7 +177,7 @@ func SetClear(s Value) { vm.AOTSetClear(s) }
 // SetOf is the set of items.
 func SetOf(ts *Thread, items ...Value) (Value, bool) { return vm.AOTSetOf(ts, items...) }
 
-// SetFrom is set(v) of a list, tuple, set or frozenset.
+// SetFrom is set(v) of an iterable that is no iterator.
 func SetFrom(ts *Thread, v Value) (Value, bool) { return vm.AOTSetFrom(ts, v) }
 
 // The results of a step of an iterator.
@@ -171,3 +205,12 @@ func DictNext(it Value) (k, v Value, state int) { return vm.AOTDictNext(it) }
 
 // SetNext is the step of the iterator of a set or a frozenset.
 func SetNext(it Value) (v Value, state int) { return vm.AOTSetNext(it) }
+
+// IterBack takes the last step of the iterator it, of a dict, a set or
+// ListReversed, back: the item that DictNext, SetNext or Next returned is the
+// next one again.
+func IterBack(it Value) { vm.AOTIterBack(it) }
+
+// MethodOf returns the method of the type list, tuple, dict or set, as
+// LoadMethod puts it into its register.
+func MethodOf(ts *Thread, typ, name string) Value { return vm.AOTMethodOf(ts, typ, name) }

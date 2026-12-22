@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -321,6 +322,18 @@ func TestAOTSetOps(t *testing.T) {
 			}
 			return s
 		}
+		// more are items to add: k and some ints, in a list or a set.
+		more := func(k Value, set bool) Value {
+			l := listFromSlice(append(setInts(7, 1, 1025, 4097), k)).value()
+			if PyObject_Hash(ts, k) == -1 {
+				PyErr_Clear(ts)
+				set = false
+			}
+			if set {
+				return make_new_set(ts, &PySet_Type, l)
+			}
+			return l
+		}
 		for _, k := range pool {
 			for _, op := range []struct {
 				name   string
@@ -345,6 +358,10 @@ func TestAOTSetOps(t *testing.T) {
 					}},
 				{"clear", func(s Value) (Value, bool) { AOTSetClear(s); return Py_None, true },
 					func(s Value) Value { return set_clear(ts, s) }},
+				{"update list", func(s Value) (Value, bool) { return aotOnly(AOTSetUpdate(ts, s, more(k, false))) },
+					func(s Value) Value { return listNone(set_update_internal(ts, asSet(s), more(k, false))) }},
+				{"update set", func(s Value) (Value, bool) { return aotOnly(AOTSetUpdate(ts, s, more(k, true))) },
+					func(s Value) Value { return listNone(set_update_internal(ts, asSet(s), more(k, true))) }},
 				{"copy", func(s Value) (Value, bool) { return AOTSetFrom(ts, s) },
 					func(s Value) Value { return make_new_set(ts, &PySet_Type, s) }},
 				{"display", func(s Value) (Value, bool) { return AOTSetOf(ts, append(items[:len(items):len(items)], k)...) },
@@ -363,6 +380,16 @@ func TestAOTSetOps(t *testing.T) {
 					PyErr_Clear(ts)
 				}
 				if !ok {
+					if strings.HasPrefix(op.name, "update") {
+						// Some of the items may be in the set: the interpreter
+						// begins again.
+						if again := op.interp(a); again.IsNULL() != raised || !aotSameValue(a, b) {
+							t.Errorf("%s of %s with %s: %s after the interpreter went on, want %s", op.name, name,
+								reprOf(t, ts, k), reprOf(t, ts, a), reprOf(t, ts, b))
+						}
+						PyErr_Clear(ts)
+						continue
+					}
 					if !aotSameValue(a, mk()) {
 						t.Errorf("%s of %s with %s: not done, and the set changed", op.name, name, reprOf(t, ts, k))
 					}
