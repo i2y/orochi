@@ -351,3 +351,20 @@ for days in 0.1, 0.3, -0.7, 1e-6, 123.456:
         print(days, us, repr(timedelta(days=days, microseconds=us)), repr(timedelta(hours=days, seconds=days, microseconds=us)))
 `)
 }
+
+// TestDatetimeYearZero checks ctime() of the year 0, which only the state
+// of a pickle can hold. CPython reads before the start of an array.
+func TestDatetimeYearZero(t *testing.T) {
+	checkRaisesHere(t, `
+from datetime import date, datetime
+def t(f, *args):
+    try: print(f(*args))
+    except Exception as e: print(type(e).__name__, e)
+t(date(b'\0\0\2\1').ctime)
+t(datetime(b'\0\0\2\1\0\0\0\0\0\0').ctime)
+t(date(b'\0\1\2\1').ctime)
+`, `ValueError year must be in 1..9999, not 0
+ValueError year must be in 1..9999, not 0
+Thu Feb  1 00:00:00 0001
+`)
+}

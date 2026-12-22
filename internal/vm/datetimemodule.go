@@ -1348,6 +1348,13 @@ func format_ctime(ts *ThreadState, date Value, hours, minutes, seconds int) Valu
 	}
 
 	wday := weekday(GET_YEAR(date), GET_MONTH(date), GET_DAY(date))
+	if wday < 0 {
+		// orochi: only the state of a pickle can have the year 0, and there
+		// C reads before the start of DayNames.
+		PyErr_Format(ts, PyExc_ValueError,
+			"year must be in %d..%d, not %d", MINYEAR, MAXYEAR, GET_YEAR(date))
+		return NULL
+	}
 
 	return PyUnicode_FromString(fmt.Sprintf("%s %s %2d %02d:%02d:%02d %04d",
 		DayNames[wday], MonthNames[GET_MONTH(date)-1],
