@@ -128,20 +128,21 @@ func internal_close(ts *ThreadState, self *fileio) int {
 		fd := self.fd
 		self.fd = -1
 		/* fd is accessible and someone else may have closed it */
-		// Py_BEGIN_ALLOW_THREADS
+		sb := ts.interp.sandbox
 		var e error
-		if sb := ts.interp.sandbox; sb != nil {
+		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+		if sb != nil {
 			// orochi: through the table of descriptors, which the
 			// number leaves first (sandbox_fds.go).
 			e = sb.fds.close(fd)
 		} else {
 			e = unix.Close(fd)
 		}
+		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 		if e != nil {
 			err = -1
 			save_errno = posix_errno(e)
 		}
-		// Py_END_ALLOW_THREADS
 	}
 	self.statAtopen = nil
 	if err < 0 {
@@ -316,6 +317,8 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 	fd_is_own := 0
 	atomic_flag_works := &_Py_open_cloexec_works
 	var fstat_result int
+	var statAtopen *_Py_stat_struct
+	var _save *ThreadState
 	async_err := 0
 
 	if self.fd >= 0 {
@@ -437,15 +440,14 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 		ts.errno = 0
 		if Is(opener, Py_None) {
 			for {
-				// Py_BEGIN_ALLOW_THREADS
 				var nfd int
 				var e error
-				if sb := ts.interp.sandbox; sb != nil {
+				sb := ts.interp.sandbox
+				_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+				if sb != nil {
 					// orochi: a Read entry, or a Write entry for the modes
 					// that write (sandbox.go).
-					_save := PyEval_SaveThread(ts)
 					nfd, e = sb.Open(name, flags, 0666)
-					PyEval_RestoreThread(_save)
 					if e == nil {
 						// The code's, held until the end of __init__
 						// (sandbox_fds.go).
@@ -459,8 +461,8 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 					nfd = -1
 					ts.errno = posix_errno(e)
 				}
+				PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 				self.fd = nfd
-				// Py_END_ALLOW_THREADS
 				if !(self.fd < 0 && ts.errno == int(unix.EINTR)) {
 					break
 				}
@@ -519,10 +521,14 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 		}
 	}
 
-	self.statAtopen = new(_Py_stat_struct)
-	// Py_BEGIN_ALLOW_THREADS
-	fstat_result = _Py_fstat_noraise(ts, self.fd, self.statAtopen)
-	// Py_END_ALLOW_THREADS
+	// orochi: the result is a variable, as another thread may close self
+	// meanwhile, which clears self.statAtopen.
+	statAtopen = new(_Py_stat_struct)
+	fd = self.fd
+	_save = PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+	fstat_result = _Py_fstat_noraise(ts, fd, statAtopen)
+	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+	self.statAtopen = statAtopen
 	if fstat_result < 0 {
 		/* Tolerate fstat() errors other than EBADF.  See Issue #25717, where
 		an anonymous file on a Virtual Box shared folder filesystem would
@@ -537,7 +543,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 		/* On Unix, open will succeed for directories.
 		   In Python, there should be no file objects referring to
 		   directories, so we need a check.  */
-		if self.statAtopen.Mode&unix.S_IFMT == unix.S_IFDIR {
+		if statAtopen.Mode&unix.S_IFMT == unix.S_IFDIR {
 			ts.errno = int(unix.EISDIR)
 			PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, ts.errno, nameobj)
 			goto error
@@ -819,14 +825,15 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 		   more than required. Guard against that for larger files where we expect
 		   the I/O time to dominate anyways while keeping small files fast. */
 		if bufsize > LARGE_BUFFER_CUTOFF_SIZE {
-			// Py_BEGIN_ALLOW_THREADS
-			off, e := unix.Seek(self.fd, 0, unix.SEEK_CUR)
+			fd := self.fd
+			_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+			off, e := unix.Seek(fd, 0, unix.SEEK_CUR)
+			PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 			if e != nil {
 				off = -1
 				ts.errno = posix_errno(e)
 			}
 			pos = off
-			// Py_END_ALLOW_THREADS
 
 			if end >= pos && pos >= 0 && (end-pos) < Py_off_t(_PY_READ_MAX-1) {
 				bufsize = uint(end-pos) + 1
@@ -1082,15 +1089,15 @@ func portable_lseek(ts *ThreadState, self *fileio, posobj Value, whence int, sup
 	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
-	// Py_BEGIN_ALLOW_THREADS
+	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	off, e := unix.Seek(fd, pos, whence)
+	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	sandboxFdDone(ts, fd)
 	if e != nil {
 		off = -1
 		ts.errno = posix_errno(e)
 	}
 	res = off
-	// Py_END_ALLOW_THREADS
 
 	if self.seekable < 0 {
 		self.seekable = int8(b2i(res >= 0))
@@ -1245,14 +1252,14 @@ func _io_FileIO_truncate_impl(ts *ThreadState, self *fileio, cls *TypeObject, po
 		return NULL
 	}
 
-	// Py_BEGIN_ALLOW_THREADS
+	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	ts.errno = 0
 	ret = 0
 	if e := unix.Ftruncate(fd, pos); e != nil {
 		ret = -1
 		ts.errno = posix_errno(e)
 	}
-	// Py_END_ALLOW_THREADS
+	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 
 	if ret != 0 {
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
@@ -1350,10 +1357,11 @@ func _io_FileIO_isatty_impl(ts *ThreadState, self *fileio) Value {
 	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
-	defer sandboxFdDone(ts, self.fd)
-	// Py_BEGIN_ALLOW_THREADS
-	res = isatty(ts, self.fd)
-	// Py_END_ALLOW_THREADS
+	fd := self.fd
+	defer sandboxFdDone(ts, fd)
+	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+	res = isatty(ts, fd)
+	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	return PyBool_FromLong(res != 0)
 }
 

@@ -1798,7 +1798,9 @@ func os_fchown_impl(ts *ThreadState, module Value, fd int, uid uint32, gid uint3
 	}
 
 	for {
+		_save := PyEval_SaveThread(ts)
 		res = posix_result(ts, unix.Fchown(fd, int(int32(uid)), int(int32(gid))))
+		PyEval_RestoreThread(_save)
 		if !(res != 0 && ts.errno == EINTR) {
 			break
 		}
