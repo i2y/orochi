@@ -1,0 +1,437 @@
+
+== keys, extra allow
+  py {'a': 1, S<'b'>: 2} -> {'a': 1, 'b': 2}
+  py {S<'a'>: 1} -> {'a': 1}
+  py {'a': 1, 5: 2} -> ! invalid_key (5,) 'Keys should be strings' input=5
+  py {'a': 1, 1180591620717411303424: 2} -> ! invalid_key ('1180591620717411303424',) 'Keys should be strings' input=1180591620717411303424
+  py {'a': 1, (1, 2): 3} -> ! invalid_key ('(1, 2)',) 'Keys should be strings' input=(1, 2)
+  py {'a': 1, None: 3} -> ! invalid_key ('None',) 'Keys should be strings' input=None
+  py {'a': 1, b'b': 3} -> ! invalid_key ("b'b'",) 'Keys should be strings' input=b'b'
+  py {'a': 1, 1.5: 3} -> ! invalid_key ('1.5',) 'Keys should be strings' input=1.5
+  py {'a': 1, IntSub<3>: 3} -> ! invalid_key (3,) 'Keys should be strings' input=IntSub<3>
+  str {'a': '1', 'b': '2'} -> {'a': 1, 'b': '2'}
+  str {'a': '1', S<'b'>: '2'} -> {'a': 1, S<'b'>: '2'}
+  str {'a': '1', 5: '2'} -> ! string_type () 'Input should be a valid string' input=5
+  str {'a': '1', 'b': 2} -> ! string_type () 'Input should be a valid string' input=2
+  str {'a': 1} -> ! string_type () 'Input should be a valid string' input=1
+  str {'a': 1, 'b': '2'} -> ! string_type () 'Input should be a valid string' input=1
+
+== keys, extra forbid
+  py {'a': 1, S<'b'>: 2} -> ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+  py {S<'a'>: 1} -> {'a': 1}
+  py {'a': 1, 5: 2} -> ! invalid_key (5,) 'Keys should be strings' input=5
+  py {'a': 1, 1180591620717411303424: 2} -> ! invalid_key ('1180591620717411303424',) 'Keys should be strings' input=1180591620717411303424
+  py {'a': 1, (1, 2): 3} -> ! invalid_key ('(1, 2)',) 'Keys should be strings' input=(1, 2)
+  py {'a': 1, None: 3} -> ! invalid_key ('None',) 'Keys should be strings' input=None
+  py {'a': 1, b'b': 3} -> ! invalid_key ("b'b'",) 'Keys should be strings' input=b'b'
+  py {'a': 1, 1.5: 3} -> ! invalid_key ('1.5',) 'Keys should be strings' input=1.5
+  py {'a': 1, IntSub<3>: 3} -> ! invalid_key (3,) 'Keys should be strings' input=IntSub<3>
+  str {'a': '1', 'b': '2'} -> ! extra_forbidden ('b',) 'Extra inputs are not permitted' input='2'
+  str {'a': '1', S<'b'>: '2'} -> ! extra_forbidden ('b',) 'Extra inputs are not permitted' input='2'
+  str {'a': '1', 5: '2'} -> ! string_type () 'Input should be a valid string' input=5
+  str {'a': '1', 'b': 2} -> ! string_type () 'Input should be a valid string' input=2
+  str {'a': 1} -> ! string_type () 'Input should be a valid string' input=1
+  str {'a': 1, 'b': '2'} -> ! string_type () 'Input should be a valid string' input=1
+
+== keys, extra ignore
+  py {'a': 1, S<'b'>: 2} -> {'a': 1}
+  py {S<'a'>: 1} -> {'a': 1}
+  py {'a': 1, 5: 2} -> {'a': 1}
+  py {'a': 1, 1180591620717411303424: 2} -> {'a': 1}
+  py {'a': 1, (1, 2): 3} -> {'a': 1}
+  py {'a': 1, None: 3} -> {'a': 1}
+  py {'a': 1, b'b': 3} -> {'a': 1}
+  py {'a': 1, 1.5: 3} -> {'a': 1}
+  py {'a': 1, IntSub<3>: 3} -> {'a': 1}
+  str {'a': '1', 'b': '2'} -> {'a': 1}
+  str {'a': '1', S<'b'>: '2'} -> {'a': 1}
+  str {'a': '1', 5: '2'} -> {'a': 1}
+  str {'a': '1', 'b': 2} -> {'a': 1}
+  str {'a': 1} -> {}
+  str {'a': 1, 'b': '2'} -> {}
+
+== the class of an extra key
+['str'] ['S']
+
+== surrogates
+allow {'a': 'x', '\ud800': 1} validate_python -> "! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string' input='\\ud800'"
+allow {'a': 'x', '\ud800': 1} validate_strings -> "! string_type () 'Input should be a valid string' input=1"
+allow {'a': 1, '\ud800': 1} validate_python -> "! invalid_key ('\ufffd\ufffd\ufffd',) 'Keys should be strings' input=S<'\\ud800'>"
+allow {'a': 1, '\ud800': 1} validate_strings -> "! string_type () 'Input should be a valid string' input=1"
+allow {'a': 1, 'b': '\ud800'} validate_python -> "{'a': 1, 'b': '\\ud800'}"
+allow {'a': 1, 'b': '\ud800'} validate_strings -> "! string_type () 'Input should be a valid string' input=1"
+forbid {'a': 'x', '\ud800': 1} validate_python -> "! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string' input='\\ud800'"
+forbid {'a': 'x', '\ud800': 1} validate_strings -> "! string_type () 'Input should be a valid string' input=1"
+forbid {'a': 1, '\ud800': 1} validate_python -> "! invalid_key ('\ufffd\ufffd\ufffd',) 'Keys should be strings' input=S<'\\ud800'>"
+forbid {'a': 1, '\ud800': 1} validate_strings -> "! string_type () 'Input should be a valid string' input=1"
+forbid {'a': 1, 'b': '\ud800'} validate_python -> "! extra_forbidden ('b',) 'Extra inputs are not permitted' input='\\ud800'"
+forbid {'a': 1, 'b': '\ud800'} validate_strings -> "! string_type () 'Input should be a valid string' input=1"
+ignore {'a': 'x', '\ud800': 1} validate_python -> "! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'"
+ignore {'a': 'x', '\ud800': 1} validate_strings -> "! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'"
+ignore {'a': 1, '\ud800': 1} validate_python -> "{'a': 1}"
+ignore {'a': 1, '\ud800': 1} validate_strings -> '{}'
+ignore {'a': 1, 'b': '\ud800'} validate_python -> "{'a': 1}"
+ignore {'a': 1, 'b': '\ud800'} validate_strings -> '{}'
+
+== extra keys that are names of fields, extra allow, by_name=None
+  py {'b': 1, 'a': 2, 'c': 3, 'e': 4} -> {'a': 1, 'e': 4}
+  json '{"b": 1, "a": 2, "c": 3, "e": 4, "e": 5, "b": 6}' -> {'a': 6, 'e': 5}
+
+== extra keys that are names of fields, extra allow, by_name=True
+  py {'b': 1, 'a': 2, 'c': 3, 'e': 4} -> {'a': 1, 'c': 3, 'e': 4}
+  json '{"b": 1, "a": 2, "c": 3, "e": 4, "e": 5, "b": 6}' -> {'a': 6, 'c': 3, 'e': 5}
+
+== extra keys that are names of fields, extra forbid, by_name=None
+  py {'b': 1, 'a': 2, 'c': 3, 'e': 4} -> ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=2
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+      ! extra_forbidden ('e',) 'Extra inputs are not permitted' input=4
+  json '{"b": 1, "a": 2, "c": 3, "e": 4, "e": 5, "b": 6}' -> ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=2
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+      ! extra_forbidden ('e',) 'Extra inputs are not permitted' input=4
+      ! extra_forbidden ('e',) 'Extra inputs are not permitted' input=5
+
+== extra keys that are names of fields, extra forbid, by_name=True
+  py {'b': 1, 'a': 2, 'c': 3, 'e': 4} -> ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=2
+      ! extra_forbidden ('e',) 'Extra inputs are not permitted' input=4
+  json '{"b": 1, "a": 2, "c": 3, "e": 4, "e": 5, "b": 6}' -> ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=2
+      ! extra_forbidden ('e',) 'Extra inputs are not permitted' input=4
+      ! extra_forbidden ('e',) 'Extra inputs are not permitted' input=5
+
+== extra keys that are names of fields, extra ignore, by_name=None
+  py {'b': 1, 'a': 2, 'c': 3, 'e': 4} -> {'a': 1}
+  json '{"b": 1, "a": 2, "c": 3, "e": 4, "e": 5, "b": 6}' -> {'a': 6}
+
+== extra keys that are names of fields, extra ignore, by_name=True
+  py {'b': 1, 'a': 2, 'c': 3, 'e': 4} -> {'a': 1, 'c': 3}
+  json '{"b": 1, "a": 2, "c": 3, "e": 4, "e": 5, "b": 6}' -> {'a': 6, 'c': 3}
+
+== many fields
+  py {'K0': 0, 'K1': 1, 'K2': 2, 'K3': 3, 'K4': 4, 'K5': 5, 'K6': 6, 'K7': 7, 'K8': 8, 'K9': 9, 'K10': 10, 'K11': 11, 'K12': 12, 'K13': 13, 'K14': 14, 'K15': 15, 'K16': 16, 'K17': 17, 'K18': 18, 'K19': 19, 'K20': 20, 'K21': 21, 'K22': 22, 'K23': 23, 'K24': 24, 'K25': 25, 'K26': 26, 'K27': 27, 'K28': 28, 'K29': 29, 'K30': 30, 'K31': 31, 'K32': 32, 'K33': 33, 'K34': 34, 'K35': 35, 'K36': 36, 'K37': 37, 'K38': 38, 'K39': 39, 'K40': 40, 'K41': 41, 'K42': 42, 'K43': 43, 'K44': 44, 'K45': 45, 'K46': 46, 'K47': 47, 'K48': 48, 'K49': 49, 'K50': 50, 'K51': 51, 'K52': 52, 'K53': 53, 'K54': 54, 'K55': 55, 'K56': 56, 'K57': 57, 'K58': 58, 'K59': 59, 'K60': 60, 'K61': 61, 'K62': 62, 'K63': 63, 'K64': 64, 'K65': 65, 'K66': 66, 'K67': 67, 'K68': 68, 'K69': 69} -> {'k0': 0, 'k1': 1, 'k2': 2, 'k3': 3, 'k4': 4, 'k5': 5, 'k6': 6, 'k7': 7, 'k8': 8, 'k9': 9, 'k10': 10, 'k11': 11, 'k12': 12, 'k13': 13, 'k14': 14, 'k15': 15, 'k16': 16, 'k17': 17, 'k18': 18, 'k19': 19, 'k20': 20, 'k21': 21, 'k22': 22, 'k23': 23, 'k24': 24, 'k25': 25, 'k26': 26, 'k27': 27, 'k28': 28, 'k29': 29, 'k30': 30, 'k31': 31, 'k32': 32, 'k33': 33, 'k34': 34, 'k35': 35, 'k36': 36, 'k37': 37, 'k38': 38, 'k39': 39, 'k40': 40, 'k41': 41, 'k42': 42, 'k43': 43, 'k44': 44, 'k45': 45, 'k46': 46, 'k47': 47, 'k48': 48, 'k49': 49, 'k50': 50, 'k51': 51, 'k52': 52, 'k53': 53, 'k54': 54, 'k55': 55, 'k56': 56, 'k57': 57, 'k58': 58, 'k59': 59, 'k60': 60, 'k61': 61, 'k62': 62, 'k63': 63, 'k64': 64, 'k65': 65, 'k66': 66, 'k67': 67, 'k68': 68, 'k69': 69}
+  py {'K0': 0, 'K1': 1, 'K2': 2, 'K3': 3, 'K4': 4, 'K5': 5, 'K6': 6, 'K7': 7, 'K8': 8, 'K9': 9, 'K10': 10, 'K11': 11, 'K12': 12, 'K13': 13, 'K14': 14, 'K15': 15, 'K16': 16, 'K17': 17, 'K18': 18, 'K19': 19, 'K20': 20, 'K21': 21, 'K22': 22, 'K23': 23, 'K24': 24, 'K25': 25, 'K26': 26, 'K27': 27, 'K28': 28, 'K29': 29, 'K30': 30, 'K31': 31, 'K32': 32, 'K33': 33, 'K34': 34, 'K35': 35, 'K36': 36, 'K37': 37, 'K38': 38, 'K39': 39, 'K40': 40, 'K41': 41, 'K42': 42, 'K43': 43, 'K44': 44, 'K45': 45, 'K46': 46, 'K47': 47, 'K48': 48, 'K49': 49, 'K50': 50, 'K51': 51, 'K52': 52, 'K53': 53, 'K54': 54, 'K55': 55, 'K56': 56, 'K57': 57, 'K58': 58, 'K59': 59, 'K60': 60, 'K61': 61, 'K62': 62, 'K63': 63, 'K64': 64, 'K65': 65, 'K66': 66, 'K67': 67, 'K68': 68, 'K69': 69, 'K70': 70} -> ! extra_forbidden ('K70',) 'Extra inputs are not permitted' input=70
+
+== extras_schema
+  py {'a': 'x', 'b': 'y', 5: 6} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! invalid_key (5,) 'Keys should be strings' input=5
+  py {'a': 1, 'b': '2'} -> {'a': 1, 'b': 2}
+  json '{"a": 1, "b": "x", "c": 3, "c": "z"}' -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+  str {'a': '1', 'b': '2'} -> {'a': 1, 'b': 2}
+  str {'a': '1', 'b': 'x'} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== extras_schema and extra in the call
+  py {'a': 1, 'b': '2'} -> {'a': 1}
+
+== omit, required=True
+      b 2 {'a': 1} b python
+      c 3 {'a': 1} c python
+  py {'a': 1, 'b': 2, 'c': 3} -> {'a': 1, 'c': 3}
+      b 2 {'a': 1} b json
+      c 3 {'a': 1} c json
+  json '{"a": 1, "b": 2, "c": 3}' -> {'a': 1, 'c': 3}
+
+== omit, required=False
+      b 2 {'a': 1} b python
+      c 3 {'a': 1} c python
+  py {'a': 1, 'b': 2, 'c': 3} -> {'a': 1, 'c': 3}
+      b 2 {'a': 1} b json
+      c 3 {'a': 1} c json
+  json '{"a": 1, "b": 2, "c": 3}' -> {'a': 1, 'c': 3}
+
+== use default, required=True
+      b 2 {'a': 1} b python
+  py {'a': 1, 'b': 2, 'c': 3} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+      b 2 {'a': 1} b json
+  json '{"a": 1, "b": 2, "c": 3}' -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+
+== use default, required=False
+      b 2 {'a': 1} b python
+  py {'a': 1, 'b': 2, 'c': 3} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+      b 2 {'a': 1} b json
+  json '{"a": 1, "b": 2, "c": 3}' -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+
+== value, required=True
+      b 2 {'a': 1} b python
+      c 3 {'a': 1} c python
+  py {'a': 1, 'b': 2, 'c': 3} -> ! value_error ('b',) 'Value error, v' input=2 ctx={'error': ValueError('v')}
+      b 2 {'a': 1} b json
+      c 3 {'a': 1} c json
+  json '{"a": 1, "b": 2, "c": 3}' -> ! value_error ('b',) 'Value error, v' input=2 ctx={'error': ValueError('v')}
+
+== value, required=False
+      b 2 {'a': 1} b python
+      c 3 {'a': 1} c python
+  py {'a': 1, 'b': 2, 'c': 3} -> ! value_error ('b',) 'Value error, v' input=2 ctx={'error': ValueError('v')}
+      b 2 {'a': 1} b json
+      c 3 {'a': 1} c json
+  json '{"a": 1, "b": 2, "c": 3}' -> ! value_error ('b',) 'Value error, v' input=2 ctx={'error': ValueError('v')}
+
+== assertion, required=True
+      b 2 {'a': 1} b python
+      c 3 {'a': 1} c python
+  py {'a': 1, 'b': 2, 'c': 3} -> ! assertion_error ('b',) 'Assertion failed, a' input=2 ctx={'error': AssertionError('a')}
+      b 2 {'a': 1} b json
+      c 3 {'a': 1} c json
+  json '{"a": 1, "b": 2, "c": 3}' -> ! assertion_error ('b',) 'Assertion failed, a' input=2 ctx={'error': AssertionError('a')}
+
+== assertion, required=False
+      b 2 {'a': 1} b python
+      c 3 {'a': 1} c python
+  py {'a': 1, 'b': 2, 'c': 3} -> ! assertion_error ('b',) 'Assertion failed, a' input=2 ctx={'error': AssertionError('a')}
+      b 2 {'a': 1} b json
+      c 3 {'a': 1} c json
+  json '{"a": 1, "b": 2, "c": 3}' -> ! assertion_error ('b',) 'Assertion failed, a' input=2 ctx={'error': AssertionError('a')}
+
+== runtime, required=True
+      b 2 {'a': 1} b python
+  py {'a': 1, 'b': 2, 'c': 3} -> raises RuntimeError: r
+      b 2 {'a': 1} b json
+  json '{"a": 1, "b": 2, "c": 3}' -> raises RuntimeError: r
+
+== runtime, required=False
+      b 2 {'a': 1} b python
+  py {'a': 1, 'b': 2, 'c': 3} -> raises RuntimeError: r
+      b 2 {'a': 1} b json
+  json '{"a": 1, "b": 2, "c": 3}' -> raises RuntimeError: r
+
+== key, required=True
+      b 2 {'a': 1} b python
+  py {'a': 1, 'b': 2, 'c': 3} -> raises KeyError: 'k'
+      b 2 {'a': 1} b json
+  json '{"a": 1, "b": 2, "c": 3}' -> raises KeyError: 'k'
+
+== key, required=False
+      b 2 {'a': 1} b python
+  py {'a': 1, 'b': 2, 'c': 3} -> raises KeyError: 'k'
+      b 2 {'a': 1} b json
+  json '{"a": 1, "b": 2, "c": 3}' -> raises KeyError: 'k'
+
+== extras_schema that omits
+      extra 2 None None python
+  py {'a': 1, 'b': 2} -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+
+== extras_schema sees
+      extra 2 None None python
+      extra 3 None None python
+  py {'a': 1, 'b': 2, 'c': 3} -> {'a': 1, 'b': 2, 'c': 3}
+
+== nested
+      x 1 {} x python
+      y 2 {'x': 1} y python
+      b 3 {'a': {'x': 1, 'y': 2}} b python
+  py {'a': {'x': 1, 'y': 2}, 'b': 3} -> {'a': {'x': 1, 'y': 2}, 'b': 3}
+
+== defaults
+
+== factories that take data
+  py {'a': 1} -> {'a': 1, 'b': 2, 'c': 2}
+  py {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! default_factory_not_called ('b',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+      ! default_factory_not_called ('c',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+  py {} -> ! missing ('a',) 'Field required'
+      ! default_factory_not_called ('b',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+      ! default_factory_not_called ('c',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+  py {'a': 1, 'b': 'x'} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! default_factory_not_called ('c',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+  py {'a': 1, 'b': 5} -> {'a': 1, 'b': 5, 'c': 2}
+
+== a factory that raises
+  py {} -> raises ZeroDivisionError: division by zero
+
+== a wrong default
+  py {} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== defaults and required
+  py {} -> ! missing ('b',) 'Field required'
+  py {'b': 1} -> {'a': 1, 'b': 1}
+
+== on_error
+  py {'a': 'x', 'b': 'y'} -> {'b': 7}
+  py {} -> {'b': 7}
+
+== partial
+None off {"a": 1, "b": [1, "x -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 20' ctx={'error': 'EOF while parsing a string at line 1 column 20'}
+None on {"a": 1, "b": [1, "x -> {'a': 1, 'b': [1]}
+None trailing-strings {"a": 1, "b": [1, "x -> {'a': 1, 'b': [1]}
+None off {"a": 1, "b": [1, 2], "c": "x"} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+None on {"a": 1, "b": [1, 2], "c": "x"} -> {'a': 1, 'b': [1, 2]}
+None trailing-strings {"a": 1, "b": [1, 2], "c": "x"} -> {'a': 1, 'b': [1, 2]}
+None off {"a": 1, "b": [1], "c": "x", "d": 5} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! string_type ('d',) 'Input should be a valid string' input=5
+None on {"a": 1, "b": [1], "c": "x", "d": 5} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+None trailing-strings {"a": 1, "b": [1], "c": "x", "d": 5} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+None off {"b": [1], "a": "x"} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+None on {"b": [1], "a": "x"} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+None trailing-strings {"b": [1], "a": "x"} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+None off {"a": 1, "b": [1], "e": "x"} -> {'a': 1, 'b': [1]}
+None on {"a": 1, "b": [1], "e": "x"} -> {'a': 1, 'b': [1]}
+None trailing-strings {"a": 1, "b": [1], "e": "x"} -> {'a': 1, 'b': [1]}
+None off {"a": 1, "b": [1], "e": "x", "f": "y"} -> {'a': 1, 'b': [1]}
+None on {"a": 1, "b": [1], "e": "x", "f": "y"} -> {'a': 1, 'b': [1]}
+None trailing-strings {"a": 1, "b": [1], "e": "x", "f": "y"} -> {'a': 1, 'b': [1]}
+None off {"a": 1, "b": [1], "d": "tex -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 28' ctx={'error': 'EOF while parsing a string at line 1 column 28'}
+None on {"a": 1, "b": [1], "d": "tex -> {'a': 1, 'b': [1]}
+None trailing-strings {"a": 1, "b": [1], "d": "tex -> {'a': 1, 'b': [1], 'd': 'tex'}
+None off {"a": 1 -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 7' ctx={'error': 'EOF while parsing an object at line 1 column 7'}
+None on {"a": 1 -> ! missing ('b',) 'Field required' input={'a': 1}
+None trailing-strings {"a": 1 -> ! missing ('b',) 'Field required' input={'a': 1}
+None off { -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 1' ctx={'error': 'EOF while parsing an object at line 1 column 1'}
+None on { -> ! missing ('a',) 'Field required' input={}
+      ! missing ('b',) 'Field required' input={}
+None trailing-strings { -> ! missing ('a',) 'Field required' input={}
+      ! missing ('b',) 'Field required' input={}
+None python {'a': 1, 'b': [1], 'c': 'x'} -> {'a': 1, 'b': [1]}
+None python {'a': 1, 'c': 'x', 'b': [1, 'y']} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+None python {'a': 1, 'b': [1], 5: 'x'} -> {'a': 1, 'b': [1]}
+None python {'a': 1, 'b': [1], 'c': 'x'} -> {'a': 1, 'b': [1]}
+None strings -> ! list_type ('b',) 'Input should be a valid array' input='x'
+allow off {"a": 1, "b": [1, "x -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 20' ctx={'error': 'EOF while parsing a string at line 1 column 20'}
+allow on {"a": 1, "b": [1, "x -> {'a': 1, 'b': [1]}
+allow trailing-strings {"a": 1, "b": [1, "x -> {'a': 1, 'b': [1]}
+allow off {"a": 1, "b": [1, 2], "c": "x"} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow on {"a": 1, "b": [1, 2], "c": "x"} -> {'a': 1, 'b': [1, 2]}
+allow trailing-strings {"a": 1, "b": [1, 2], "c": "x"} -> {'a': 1, 'b': [1, 2]}
+allow off {"a": 1, "b": [1], "c": "x", "d": 5} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! string_type ('d',) 'Input should be a valid string' input=5
+allow on {"a": 1, "b": [1], "c": "x", "d": 5} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow trailing-strings {"a": 1, "b": [1], "c": "x", "d": 5} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow off {"b": [1], "a": "x"} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow on {"b": [1], "a": "x"} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow trailing-strings {"b": [1], "a": "x"} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow off {"a": 1, "b": [1], "e": "x"} -> ! int_parsing ('e',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow on {"a": 1, "b": [1], "e": "x"} -> {'a': 1, 'b': [1]}
+allow trailing-strings {"a": 1, "b": [1], "e": "x"} -> {'a': 1, 'b': [1]}
+allow off {"a": 1, "b": [1], "e": "x", "f": "y"} -> ! int_parsing ('e',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+allow on {"a": 1, "b": [1], "e": "x", "f": "y"} -> ! int_parsing ('e',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow trailing-strings {"a": 1, "b": [1], "e": "x", "f": "y"} -> ! int_parsing ('e',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow off {"a": 1, "b": [1], "d": "tex -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 28' ctx={'error': 'EOF while parsing a string at line 1 column 28'}
+allow on {"a": 1, "b": [1], "d": "tex -> {'a': 1, 'b': [1]}
+allow trailing-strings {"a": 1, "b": [1], "d": "tex -> {'a': 1, 'b': [1], 'd': 'tex'}
+allow off {"a": 1 -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 7' ctx={'error': 'EOF while parsing an object at line 1 column 7'}
+allow on {"a": 1 -> ! missing ('b',) 'Field required' input={'a': 1}
+allow trailing-strings {"a": 1 -> ! missing ('b',) 'Field required' input={'a': 1}
+allow off { -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 1' ctx={'error': 'EOF while parsing an object at line 1 column 1'}
+allow on { -> ! missing ('a',) 'Field required' input={}
+      ! missing ('b',) 'Field required' input={}
+allow trailing-strings { -> ! missing ('a',) 'Field required' input={}
+      ! missing ('b',) 'Field required' input={}
+allow python {'a': 1, 'b': [1], 'c': 'x'} -> {'a': 1, 'b': [1]}
+allow python {'a': 1, 'c': 'x', 'b': [1, 'y']} -> ! int_parsing ('c',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+allow python {'a': 1, 'b': [1], 5: 'x'} -> ! invalid_key (5,) 'Keys should be strings' input=5
+allow python {'a': 1, 'b': [1], 'c': 'x'} -> {'a': 1, 'b': [1]}
+allow strings -> ! list_type ('b',) 'Input should be a valid array' input='x'
+
+== partial with an alias
+  py {'x': ['y']} -> {}
+  py {'x': ['y'], 'z': 1} -> ! int_parsing ('x', 0) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== mappings
+extra -> {'a': 1, 'b': 2}
+strict -> ! dict_type () 'Input should be a valid dictionary'
+extra -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+strict -> ! dict_type () 'Input should be a valid dictionary'
+extra -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
+strict -> ! dict_type () 'Input should be a valid dictionary'
+extra -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
+strict -> ! dict_type () 'Input should be a valid dictionary'
+extra -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
+strict -> ! dict_type () 'Input should be a valid dictionary'
+extra -> ! mapping_type () 'Input should be a valid mapping, error: ValueError: items' ctx={'error': 'ValueError: items'}
+strict -> ! dict_type () 'Input should be a valid dictionary'
+extra -> ! extra_forbidden ('z',) 'Extra inputs are not permitted' input=1
+strict -> ! dict_type () 'Input should be a valid dictionary'
+partial -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+partial -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+partial -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+partial -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+partial -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+
+== a union counts the fields
+
+== smart
+  py {'a': 1} -> {'a': 1}
+  py {'a': 1, 'b': 2} -> {'a': 1, 'b': 2}
+  py {} -> {}
+
+== names
+{} typed-dict
+{'cls_name': 'Name'} Name
+['cls'] T
+{'cls_name': 1} typed-dict
+['cls_name', 'cls'] T
+['cls'] typed-dict
+['cls_name', 'cls'] N
+{'cls_name': '\ud800'} typed-dict
+
+== wrong schemas
+  {'type': 'typed-dict', 'fields': []}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'list' object is not an instance of 'dict'
+  {'type': 'typed-dict', 'fields': {'a': 1}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'typed-dict', 'fields': {1: {'type': 'typed-dict-field', 'schema': {'type': 'int'}}}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'str'
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field', 'schema': {'type': 'int'}, 'required': 1}}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field', 'schema': None}}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      SchemaError: Field "a":
+      TypeError: 'None' is not an instance of 'dict'
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field', 'schema': {}}}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      SchemaError: Field "a":
+      KeyError: 'type'
+  {'type': 'typed-dict', 'fields': {}, 'total': 1}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'typed-dict', 'fields': {}, 'strict': 1}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'typed-dict', 'fields': {}, 'config': 1}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'typed-dict', 'fields': {}, 'config': None}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'None' is not an instance of 'dict'
+  {'type': 'typed-dict', 'fields': {}, 'extra_behavior': None}
+    built
+  {'type': 'typed-dict', 'fields': {}, 'extra_behavior': 1}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'str'
+  {'type': 'typed-dict', 'fields': {}, 'extra_behavior': None, 'config': {'extra_fields_behavior': 'x'}}
+    built
+  {'type': 'typed-dict', 'fields': {}, 'config': {'extra_fields_behavior': 'x'}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      SchemaError: Invalid extra_behavior: `x`
+  {'type': 'typed-dict', 'fields': {}, 'extra_behavior': 'allow', 'extras_schema': None}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'None' is not an instance of 'dict'
+  {'type': 'typed-dict', 'fields': {}, 'extra_behavior': 'allow', 'extras_schema': {'type': 'x'}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      SchemaError: Unknown schema type: "x"
+  {'type': 'typed-dict', 'fields': {}, 'extra_behavior': 'forbid', 'extras_schema': {'type': 'int'}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      SchemaError: extras_schema can only be used if extra_behavior=allow
+  {'type': 'typed-dict', 'fields': {}, 'config': {'loc_by_alias': 1}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'typed-dict', 'fields': {}, 'config': {'validate_by_alias': 1}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'typed-dict', 'fields': {}, 'config': {'validate_by_name': 1}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'typed-dict', 'fields': {}, 'config': {'validate_by_name': None}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: 'None' is not an instance of 'bool'
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field', 'schema': {'type': 'typed-dict', 'fields': {'b': {'type': 'typed-dict-field', 'schema': {'type': 'y'}}}}}}}
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      SchemaError: Field "a":
+      SchemaError: Error building "typed-dict" validator:
+      SchemaError: Field "b":
+      SchemaError: Unknown schema type: "y"

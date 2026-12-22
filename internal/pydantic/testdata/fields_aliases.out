@@ -1,0 +1,644 @@
+
+== aliases
+'x' -> ! missing ('x',) 'Field required'
+'' -> ! missing ('',) 'Field required'
+'a.b' -> ! missing ('a.b',) 'Field required'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'None' is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'None' is not an instance of 'list'
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'None' is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'int' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'int' object is not an instance of 'list'
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'tuple' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'tuple' object is not an instance of 'list'
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'tuple' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'dict' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'dict' object is not an instance of 'list'
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'dict' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'bytes' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'bytes' object is not an instance of 'list'
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'bytes' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by SchemaError: Each alias path should have at least one element
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Lookup paths should have at least one element
+['x'] -> ! missing ('x',) 'Field required'
+['x', 1] -> ! missing ('x', 1) 'Field required'
+['x', -1] -> ! missing ('x', -1) 'Field required'
+['x', True] -> ! missing ('x', 1) 'Field required'
+['x', <__main__.Index object at 0x..>] -> ! missing ('x', 1) 'Field required'
+['x', 18446744073709551615, -9223372036854775808] -> ! missing ('x', -1, -9223372036854775808) 'Field required'
+L['x', 0] -> ! missing ('x', 0) 'Field required'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: Item in an alias path should be a string or int
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Each alias path should have at least one element
+[['x']] -> ! missing ('x',) 'Field required'
+[['x'], ['y', 0]] -> ! missing ('x',) 'Field required'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Each alias path should have at least one element
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: The first item in an alias path should be a string
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: The first item in an alias path should be a string
+L[L['x']] -> ! missing ('x',) 'Field required'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'tuple' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'str' object is not an instance of 'list'
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'str' object is not an instance of 'list'
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+
+== path ['x']
+  py {} -> {}
+  py {'x': 1} -> {'f': 1}
+  py {'x': None} -> {'f': None}
+  py {'x': 'abc'} -> {'f': 'abc'}
+  py {'x': b'abc'} -> {'f': b'abc'}
+  py {'x': [1, 2]} -> {'f': [1, 2]}
+  py {'x': (1, 2)} -> {'f': (1, 2)}
+  py {'x': {}} -> {'f': {}}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {'f': {0: 'zero', -1: 'minus', 'y': 'why'}}
+  py {'x': deque([5, 6], None)} -> {'f': deque([5, 6], None)}
+  py {'x': <__main__.GetItem object at 0x..>} -> {'f': <__main__.GetItem object at 0x..>}
+  py {'x': <__main__.GetItem object at 0x..>} -> {'f': <__main__.GetItem object at 0x..>}
+  py {'x': <__main__.Raises object at 0x..>} -> {'f': <__main__.Raises object at 0x..>}
+  py {'x': Upper{}} -> {'f': Upper{}}
+  py {'x': Missing{}} -> {'f': Missing{}}
+  py {'x': {'y': [1, {'z': 3}]}} -> {'f': {'y': [1, {'z': 3}]}}
+  py Upper{'x': [1, 2]} -> {'f': [1, 2]}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {'f': [3]}
+  py <mappingproxy> -> {'f': [4, {'z': 5}]}
+  py <UserDict> -> {'f': {'y': 6}}
+  json '{}' -> {}
+  json '{"x": 1}' -> {'f': 1}
+  json '{"x": null}' -> {'f': None}
+  json '{"x": "abc"}' -> {'f': 'abc'}
+  json '{"x": [1, 2]}' -> {'f': [1, 2]}
+  json '{"x": []}' -> {'f': []}
+  json '{"x": {"0": 1, "y": 2}}' -> {'f': {'0': 1, 'y': 2}}
+  json '{"x": {"y": 1, "y": 2}}' -> {'f': {'y': 2}}
+  json '{"x": {"y": 1}, "x": 5}' -> {'f': 5}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {'f': {'y': [1, {'z': 3}]}}
+  json '{"x": [1, 2], "x": [3]}' -> {'f': [3]}
+  str {} -> {}
+  str {'x': 'abc'} -> {'f': 'abc'}
+  str {'x': {'y': 'z', '0': 'n'}} -> {'f': {'y': 'z', '0': 'n'}}
+  str {'x': {'y': 1}} -> {'f': {'y': 1}}
+  str {'x': {'y': {'z': 'q'}}} -> {'f': {'y': {'z': 'q'}}}
+  str {'x': 1} -> {}
+
+== path ['x', 0]
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {'f': 97}
+  py {'x': [1, 2]} -> {'f': 1}
+  py {'x': (1, 2)} -> {'f': 1}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {'f': 'zero'}
+  py {'x': deque([5, 6], None)} -> {'f': 5}
+  py {'x': <__main__.GetItem object at 0x..>} -> {'f': 7}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {'f': '<0>'}
+  py {'x': Missing{}} -> {'f': 'missing 0'}
+  py {'x': {'y': [1, {'z': 3}]}} -> {}
+  py Upper{'x': [1, 2]} -> {'f': 1}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {'f': 3}
+  py <mappingproxy> -> {'f': 4}
+  py <UserDict> -> {}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {'f': 1}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {}
+  json '{"x": [1, 2], "x": [3]}' -> {'f': 3}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {}
+  str {'x': 1} -> {}
+
+== path ['x', 1]
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {'f': 98}
+  py {'x': [1, 2]} -> {'f': 2}
+  py {'x': (1, 2)} -> {'f': 2}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {}
+  py {'x': deque([5, 6], None)} -> {'f': 6}
+  py {'x': <__main__.GetItem object at 0x..>} -> {'f': 8}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {'f': '<1>'}
+  py {'x': Missing{}} -> {'f': 'missing 1'}
+  py {'x': {'y': [1, {'z': 3}]}} -> {}
+  py Upper{'x': [1, 2]} -> {'f': 2}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {}
+  py <mappingproxy> -> {'f': {'z': 5}}
+  py <UserDict> -> {}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {'f': 2}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {}
+  json '{"x": [1, 2], "x": [3]}' -> {}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {}
+  str {'x': 1} -> {}
+
+== path ['x', -1]
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {'f': 99}
+  py {'x': [1, 2]} -> {'f': 2}
+  py {'x': (1, 2)} -> {'f': 2}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {'f': 'minus'}
+  py {'x': deque([5, 6], None)} -> {'f': 6}
+  py {'x': <__main__.GetItem object at 0x..>} -> {'f': 8}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {'f': '<-1>'}
+  py {'x': Missing{}} -> {'f': 'missing -1'}
+  py {'x': {'y': [1, {'z': 3}]}} -> {}
+  py Upper{'x': [1, 2]} -> {'f': 2}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {'f': 3}
+  py <mappingproxy> -> {'f': {'z': 5}}
+  py <UserDict> -> {}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {'f': 2}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {}
+  json '{"x": [1, 2], "x": [3]}' -> {'f': 3}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {}
+  str {'x': 1} -> {}
+
+== path ['x', -2]
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {'f': 98}
+  py {'x': [1, 2]} -> {'f': 1}
+  py {'x': (1, 2)} -> {'f': 1}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {}
+  py {'x': deque([5, 6], None)} -> {'f': 5}
+  py {'x': <__main__.GetItem object at 0x..>} -> {'f': 7}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {'f': '<-2>'}
+  py {'x': Missing{}} -> {'f': 'missing -2'}
+  py {'x': {'y': [1, {'z': 3}]}} -> {}
+  py Upper{'x': [1, 2]} -> {'f': 1}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {}
+  py <mappingproxy> -> {'f': 4}
+  py <UserDict> -> {}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {'f': 1}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {}
+  json '{"x": [1, 2], "x": [3]}' -> {}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {}
+  str {'x': 1} -> {}
+
+== path ['x', -3]
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {'f': 97}
+  py {'x': [1, 2]} -> {}
+  py {'x': (1, 2)} -> {}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {}
+  py {'x': deque([5, 6], None)} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {'f': '<-3>'}
+  py {'x': Missing{}} -> {'f': 'missing -3'}
+  py {'x': {'y': [1, {'z': 3}]}} -> {}
+  py Upper{'x': [1, 2]} -> {}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {}
+  py <mappingproxy> -> {}
+  py <UserDict> -> {}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {}
+  json '{"x": [1, 2], "x": [3]}' -> {}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {}
+  str {'x': 1} -> {}
+
+== path ['x', 'y']
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {}
+  py {'x': [1, 2]} -> {}
+  py {'x': (1, 2)} -> {}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {'f': 'why'}
+  py {'x': deque([5, 6], None)} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {'f': 9}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {'f': '<y>'}
+  py {'x': Missing{}} -> {'f': 'missing y'}
+  py {'x': {'y': [1, {'z': 3}]}} -> {'f': [1, {'z': 3}]}
+  py Upper{'x': [1, 2]} -> {}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {}
+  py <mappingproxy> -> {}
+  py <UserDict> -> {'f': 6}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {'f': 2}
+  json '{"x": {"y": 1, "y": 2}}' -> {'f': 2}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {'f': [1, {'z': 3}]}
+  json '{"x": [1, 2], "x": [3]}' -> {}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {'f': 'z'}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {'f': {'z': 'q'}}
+  str {'x': 1} -> {}
+
+== path ['x', 'y', 1, 'z']
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {}
+  py {'x': [1, 2]} -> {}
+  py {'x': (1, 2)} -> {}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {}
+  py {'x': deque([5, 6], None)} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {}
+  py {'x': Missing{}} -> {}
+  py {'x': {'y': [1, {'z': 3}]}} -> {'f': 3}
+  py Upper{'x': [1, 2]} -> {}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {}
+  py <mappingproxy> -> {}
+  py <UserDict> -> {}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {'f': 3}
+  json '{"x": [1, 2], "x": [3]}' -> {}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {}
+  str {'x': 1} -> {}
+
+== path ['x', 'y', 'z']
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {}
+  py {'x': [1, 2]} -> {}
+  py {'x': (1, 2)} -> {}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {}
+  py {'x': deque([5, 6], None)} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {}
+  py {'x': Missing{}} -> {}
+  py {'x': {'y': [1, {'z': 3}]}} -> {}
+  py Upper{'x': [1, 2]} -> {}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {}
+  py <mappingproxy> -> {}
+  py <UserDict> -> {}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {}
+  json '{"x": [1, 2], "x": [3]}' -> {}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {'f': 'q'}
+  str {'x': 1} -> {}
+
+== path ['x', 9223372036854775808]
+  py {} -> {}
+  py {'x': 1} -> {}
+  py {'x': None} -> {}
+  py {'x': 'abc'} -> {}
+  py {'x': b'abc'} -> {}
+  py {'x': [1, 2]} -> {}
+  py {'x': (1, 2)} -> {}
+  py {'x': {}} -> {}
+  py {'x': {0: 'zero', -1: 'minus', 'y': 'why'}} -> {}
+  py {'x': deque([5, 6], None)} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.GetItem object at 0x..>} -> {}
+  py {'x': <__main__.Raises object at 0x..>} -> {}
+  py {'x': Upper{}} -> {'f': '<9223372036854775808>'}
+  py {'x': Missing{}} -> {'f': 'missing 9223372036854775808'}
+  py {'x': {'y': [1, {'z': 3}]}} -> {}
+  py Upper{'x': [1, 2]} -> {}
+  py Missing{} -> {}
+  py OrderedDict{'x': [3]} -> {}
+  py <mappingproxy> -> {}
+  py <UserDict> -> {}
+  json '{}' -> {}
+  json '{"x": 1}' -> {}
+  json '{"x": null}' -> {}
+  json '{"x": "abc"}' -> {}
+  json '{"x": [1, 2]}' -> {}
+  json '{"x": []}' -> {}
+  json '{"x": {"0": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1, "y": 2}}' -> {}
+  json '{"x": {"y": 1}, "x": 5}' -> {}
+  json '{"x": 5, "x": {"y": [1, {"z": 3}]}}' -> {}
+  json '{"x": [1, 2], "x": [3]}' -> {}
+  str {} -> {}
+  str {'x': 'abc'} -> {}
+  str {'x': {'y': 'z', '0': 'n'}} -> {}
+  str {'x': {'y': 1}} -> {}
+  str {'x': {'y': {'z': 'q'}}} -> {}
+  str {'x': 1} -> {}
+
+== a mapping whose get fails
+BadGet -> raises RuntimeError: get x
+OwnGet -> {'y': ('got', 'y', 'PydanticUndefinedType')}
+
+== several aliases
+None None True {'x': {'y': 'a'}, 'z': 1} -> ! int_parsing ('x', 'y') 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None None True {'x': 1, 'z': 'a'} -> ! int_parsing ('z',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None None True {'w': ['a']} -> ! int_parsing ('w', 0) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None None True {'f': 'a'} -> ! missing ('x', 'y') 'Field required'
+None None True {'f': 1, 'z': 2} -> {'f': 2}
+None None True {} -> ! missing ('x', 'y') 'Field required'
+None None False {'x': {'y': 'a'}, 'z': 1} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None None False {'x': 1, 'z': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None None False {'w': ['a']} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None None False {'f': 'a'} -> ! missing ('f',) 'Field required'
+None None False {'f': 1, 'z': 2} -> {'f': 2}
+None None False {} -> ! missing ('f',) 'Field required'
+True False True {'x': {'y': 'a'}, 'z': 1} -> ! int_parsing ('x', 'y') 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True False True {'x': 1, 'z': 'a'} -> ! int_parsing ('z',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True False True {'w': ['a']} -> ! int_parsing ('w', 0) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True False True {'f': 'a'} -> ! missing ('x', 'y') 'Field required'
+True False True {'f': 1, 'z': 2} -> {'f': 2}
+True False True {} -> ! missing ('x', 'y') 'Field required'
+True False False {'x': {'y': 'a'}, 'z': 1} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True False False {'x': 1, 'z': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True False False {'w': ['a']} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True False False {'f': 'a'} -> ! missing ('f',) 'Field required'
+True False False {'f': 1, 'z': 2} -> {'f': 2}
+True False False {} -> ! missing ('f',) 'Field required'
+False True True {'x': {'y': 'a'}, 'z': 1} -> ! missing ('f',) 'Field required'
+False True True {'x': 1, 'z': 'a'} -> ! missing ('f',) 'Field required'
+False True True {'w': ['a']} -> ! missing ('f',) 'Field required'
+False True True {'f': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+False True True {'f': 1, 'z': 2} -> {'f': 1}
+False True True {} -> ! missing ('f',) 'Field required'
+False True False {'x': {'y': 'a'}, 'z': 1} -> ! missing ('f',) 'Field required'
+False True False {'x': 1, 'z': 'a'} -> ! missing ('f',) 'Field required'
+False True False {'w': ['a']} -> ! missing ('f',) 'Field required'
+False True False {'f': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+False True False {'f': 1, 'z': 2} -> {'f': 1}
+False True False {} -> ! missing ('f',) 'Field required'
+True True True {'x': {'y': 'a'}, 'z': 1} -> ! int_parsing ('x', 'y') 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True True True {'x': 1, 'z': 'a'} -> ! int_parsing ('z',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True True True {'w': ['a']} -> ! int_parsing ('w', 0) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True True True {'f': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True True True {'f': 1, 'z': 2} -> {'f': 2}
+True True True {} -> ! missing ('x', 'y') 'Field required'
+True True False {'x': {'y': 'a'}, 'z': 1} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True True False {'x': 1, 'z': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True True False {'w': ['a']} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True True False {'f': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+True True False {'f': 1, 'z': 2} -> {'f': 2}
+True True False {} -> ! missing ('f',) 'Field required'
+False False True {'x': {'y': 'a'}, 'z': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False True {'x': 1, 'z': 'a'} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False True {'w': ['a']} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False True {'f': 'a'} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False True {'f': 1, 'z': 2} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False True {} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False False {'x': {'y': 'a'}, 'z': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False False {'x': 1, 'z': 'a'} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False False {'w': ['a']} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False False {'f': 'a'} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False False {'f': 1, 'z': 2} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False False False {} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+None True True {'x': {'y': 'a'}, 'z': 1} -> ! int_parsing ('x', 'y') 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None True True {'x': 1, 'z': 'a'} -> ! int_parsing ('z',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None True True {'w': ['a']} -> ! int_parsing ('w', 0) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None True True {'f': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None True True {'f': 1, 'z': 2} -> {'f': 2}
+None True True {} -> ! missing ('x', 'y') 'Field required'
+None True False {'x': {'y': 'a'}, 'z': 1} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None True False {'x': 1, 'z': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None True False {'w': ['a']} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None True False {'f': 'a'} -> ! int_parsing ('f',) 'Input should be a valid integer, unable to parse string as an integer' input='a'
+None True False {'f': 1, 'z': 2} -> {'f': 2}
+None True False {} -> ! missing ('f',) 'Field required'
+False None True {'x': {'y': 'a'}, 'z': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None True {'x': 1, 'z': 'a'} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None True {'w': ['a']} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None True {'f': 'a'} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None True {'f': 1, 'z': 2} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None True {} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None False {'x': {'y': 'a'}, 'z': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None False {'x': 1, 'z': 'a'} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None False {'w': ['a']} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None False {'f': 'a'} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None False {'f': 1, 'z': 2} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+False None False {} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+
+== validate_by_alias=True
+  py {'z': 1} -> {'f': 1}
+  py {'f': 1} -> ! missing ('z',) 'Field required'
+  py {'g': 2} -> ! missing ('z',) 'Field required'
+  json '{"z": 1, "f": 2}' -> {'f': 1}
+
+== validate_by_alias=False
+  py {'z': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  py {'f': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  py {'g': 2} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  json '{"z": 1, "f": 2}' -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+
+== validate_by_name=True
+  py {'z': 1} -> {'f': 1}
+  py {'f': 1} -> {'f': 1}
+  py {'g': 2} -> ! missing ('z',) 'Field required'
+  json '{"z": 1, "f": 2}' -> {'f': 1}
+
+== validate_by_name=False
+  py {'z': 1} -> {'f': 1}
+  py {'f': 1} -> ! missing ('z',) 'Field required'
+  py {'g': 2} -> ! missing ('z',) 'Field required'
+  json '{"z": 1, "f": 2}' -> {'f': 1}
