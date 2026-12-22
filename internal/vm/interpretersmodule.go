@@ -280,7 +280,14 @@ func interpreters_get_current_module_state(ts *ThreadState) *interpreters_module
 			return nil
 		}
 	}
-	return interpreters_get_module_state(ts, mod)
+	if PyModule_Check(mod) {
+		if state := interpreters_get_module_state(ts, mod); state != nil {
+			return state
+		}
+	}
+	// orochi: C takes the state of whatever sys.modules has under the name.
+	PyErr_SetString(ts, PyExc_SystemError, "sys.modules['_interpreters'] is not the _interpreters module")
+	return nil
 }
 
 func _get_current_xibufferview_type(ts *ThreadState) *TypeObject {

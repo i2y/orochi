@@ -254,6 +254,12 @@ func ensure_external_exc_types(ts *ThreadState, state *interpqueues_module_state
 	if ensure_highlevel_module_loaded(ts) < 0 {
 		return -1
 	}
+	if state.QueueEmpty.IsNULL() {
+		// orochi: C calls the NULL when something else than the module is
+		// in its place.
+		PyErr_SetString(ts, PyExc_SystemError, "the exceptions of the queues are not registered")
+		return -1
+	}
 	return 0
 }
 
@@ -979,7 +985,16 @@ func set_external_queue_type(ts *ThreadState, state *interpqueues_module_state, 
 }
 
 func get_external_queue_type(ts *ThreadState, module Value) *TypeObject {
-	state := interpqueues_get_module_state(ts, module)
+	var state *interpqueues_module_state
+	if PyModule_Check(module) {
+		state = interpqueues_get_module_state(ts, module)
+	}
+	if state == nil {
+		// orochi: C takes the state of whatever sys.modules has under the
+		// name.
+		PyErr_SetString(ts, PyExc_SystemError, "sys.modules['_interpqueues'] is not the _interpqueues module")
+		return nil
+	}
 
 	cls := state.queue_type
 	if cls == nil {
@@ -988,6 +1003,10 @@ func get_external_queue_type(ts *ThreadState, module Value) *TypeObject {
 			return nil
 		}
 		cls = state.queue_type
+		if cls == nil {
+			// orochi: C calls the NULL.
+			PyErr_SetString(ts, PyExc_SystemError, "the type of the queues is not registered")
+		}
 	}
 	return cls
 }
