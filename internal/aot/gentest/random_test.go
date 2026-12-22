@@ -112,7 +112,7 @@ def outcome_summary():
 func TestRandomStaleness(t *testing.T) {
 	for name, want := range map[string][]byte{
 		gentest.RandomModule:    randgen.Module(randgen.Seed, randgen.N),
-		gentest.SequencesModule: randgen.Sequences(randgen.Seed, randgen.SequencesN),
+		gentest.SequencesModule: randgen.Sequences(randgen.SequencesSeed, randgen.SequencesN),
 	} {
 		file := filepath.Join(gentest.RootDir, gentest.CorpusDir, name+".py")
 		got, err := os.ReadFile(file)

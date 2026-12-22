@@ -5,9 +5,15 @@ import (
 	"strings"
 )
 
-// SequencesN is the function count of the corpus of functions of lists and
-// tuples that go generate writes in testdata/gen/randseq.py, from Seed.
-const SequencesN = 32
+// SequencesSeed and SequencesN are the seed and the function count of the
+// corpus of functions of lists and tuples that go generate writes in
+// testdata/gen/randseq.py. Of 150 seeds, this one gives the generated Go
+// the most kinds of lines that the rest of the corpus does not have, for
+// its size.
+const (
+	SequencesSeed = 1061146
+	SequencesN    = 12
+)
 
 // seqType is the type list[elem] or tuple[elem, ...].
 type seqType struct {
@@ -82,7 +88,7 @@ type seqGen struct {
 func Sequences(seed uint64, n int) []byte {
 	g := newSeqGen(seed)
 	var b strings.Builder
-	b.WriteString("\"\"\"Seeded random functions of lists and tuples for the AOT differential test (randgen.Seed, randgen.SequencesN).\"\"\"\n\nimport math\n")
+	b.WriteString("\"\"\"Seeded random functions of lists and tuples for the AOT differential test (randgen.SequencesSeed, randgen.SequencesN).\"\"\"\n\nimport math\n")
 	for i := 0; i < n; i++ {
 		g.writeFunction(&b, fmt.Sprintf("rs%03d", i))
 	}

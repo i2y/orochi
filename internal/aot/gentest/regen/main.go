@@ -14,7 +14,7 @@ import (
 func main() {
 	for name, src := range map[string][]byte{
 		gentest.RandomModule:    randgen.Module(randgen.Seed, randgen.N),
-		gentest.SequencesModule: randgen.Sequences(randgen.Seed, randgen.SequencesN),
+		gentest.SequencesModule: randgen.Sequences(randgen.SequencesSeed, randgen.SequencesN),
 	} {
 		file := filepath.Join(gentest.RootDir, gentest.CorpusDir, name+".py")
 		if err := os.WriteFile(file, src, 0o644); err != nil {
