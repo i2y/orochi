@@ -1,15 +1,2 @@
 oracle_module
-oracle_val_arguments
-oracle_val_combined
-oracle_val_dataclass
-oracle_val_default
-oracle_val_definitions
 oracle_val_dict
-oracle_val_function
-oracle_val_literal_enum
-oracle_val_model_fields
-oracle_val_model
-oracle_val_named_tuple
-oracle_val_tagged_union
-oracle_val_typed_dict
-oracle_val_union
