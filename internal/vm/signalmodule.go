@@ -355,8 +355,9 @@ func signal_alarm_impl(ts *ThreadState, module Value, seconds int) int64 {
 
 // signal_pause_impl waits until a signal arrives.
 func signal_pause_impl(ts *ThreadState, module Value) Value {
+	e := eintr_start(ts)
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-	pause(ts, signal_global_state(ts))
+	pause(ts, signal_global_state(ts), e)
 	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	/* make sure that any exceptions that got raised are propagated
 	 * back into Python
@@ -687,7 +688,18 @@ func signal_sigwait_impl(ts *ThreadState, module Value, sigset sigset_t) Value {
 
 	// orochi: sigtimedwait releases the GIL while it waits
 	// (Py_BEGIN_ALLOW_THREADS).
-	signum = sigtimedwait(ts, sigset, &si, -1, false)
+	for {
+		signum = sigtimedwait(ts, sigset, &si, -1, false)
+		if signum < 0 && ts.errno == int(unix.EINTR) {
+			// orochi: the cancellation of the Run interrupted the wait
+			// (cancel.go).
+			if PyErr_CheckSignals(ts) != 0 {
+				return NULL
+			}
+			continue
+		}
+		break
+	}
 	if signum < 0 {
 		err = ts.errno
 	}
