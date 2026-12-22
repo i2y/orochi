@@ -39,6 +39,9 @@ const (
 const (
 	moduleName       = "pydantic_core._pydantic_core"
 	gatherModuleName = "pydantic_core._pydantic_core._schema_gather"
+	// gatherFunctionModule is __module__ of the functions of _schema_gather:
+	// pyo3 gives them the name of the module object, without the package.
+	gatherFunctionModule = "_pydantic_core._schema_gather"
 )
 
 func init() {
@@ -208,8 +211,8 @@ func moduleExec(ts *TS, m Value) int {
 	}
 	st.undefined = undefined
 
-	gather := vm.PyModule_New(ts, "_pydantic_core._schema_gather")
-	if gather.IsNULL() || !setString(ts, gather, "__doc__", "") || !addNames(ts, gather, gatherNames, byName) {
+	gather := vm.PyModule_New(ts, gatherFunctionModule)
+	if gather.IsNULL() || !setString(ts, gather, "__doc__", "") || !addNames(ts, gather, gatherFunctionModule, gatherNames, byName) {
 		return -1
 	}
 	byName["_schema_gather"] = gather
@@ -218,7 +221,7 @@ func moduleExec(ts *TS, m Value) int {
 	byName["build_info"] = vm.PyUnicode_FromString(buildInfo)
 	byName["_recursion_limit"] = vm.PyLong_FromLong(recursionGuardLimit)
 	byName["PydanticUndefined"] = undefined
-	if !setString(ts, m, "__doc__", "") || !addNames(ts, m, moduleNames, byName) {
+	if !setString(ts, m, "__doc__", "") || !addNames(ts, m, moduleName, moduleNames, byName) {
 		return -1
 	}
 	return 0
@@ -229,8 +232,8 @@ func setString(ts *TS, m Value, name, value string) bool {
 }
 
 // addNames adds the names to the module m, from values or from functionDefs,
-// and __all__.
-func addNames(ts *TS, m Value, names []string, values map[string]Value) bool {
+// and __all__. The functions get functionModule as __module__.
+func addNames(ts *TS, m Value, functionModule string, names []string, values map[string]Value) bool {
 	d := vm.PyModule_GetDict(ts, m)
 	all := vm.PyTuple_New(len(names))
 	for i, name := range names {
@@ -243,7 +246,7 @@ func addNames(ts *TS, m Value, names []string, values map[string]Value) bool {
 						return notImplemented(ts, name)
 					})}
 			}
-			v = vm.PyCFunction_NewEx(def, m, vm.PyUnicode_FromString(moduleName))
+			v = vm.PyCFunction_NewEx(def, m, vm.PyUnicode_FromString(functionModule))
 			if v.IsNULL() {
 				return false
 			}
