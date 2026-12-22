@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/vm"
 	_ "github.com/i2y/orochi/pydantic"
 )
 
@@ -228,6 +230,56 @@ SchemaSerializer(any).to_python(itertools.repeat(1), mode='json', exclude={0: Tr
 			}
 			run("the context", context.DeadlineExceeded, orochi.Options{}, 5*time.Millisecond)
 			run("the step budget", orochi.ErrMaxSteps, orochi.Options{MaxSteps: 200_000}, 50*time.Second)
+		})
+	}
+}
+
+// TestBoundsMemory checks that the memory limit stops the operations that take
+// memory without end, also when they drop the exceptions of the Python code
+// that they call, and those whose text is much longer than what they get.
+func TestBoundsMemory(t *testing.T) {
+	it := newInterpreter(t, orochi.Options{})
+	defer it.Close()
+	const setup = doublingSetup + `
+import itertools
+big = 'a' * 10_000_000
+custom = pydantic_core.PydanticCustomError
+def raises(f):
+    try:
+        r = f()
+    except MemoryError:
+        return
+    except Exception as e:
+        assert 'MemoryError' in str(e), str(e)[:200]
+        return
+    raise AssertionError(f'{r!r:.200}')
+`
+	if err := it.Exec(context.Background(), setup); err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	defer orochi.SetMemoryLimit(orochi.SetMemoryLimit(vm.PyMem_GetMemoryInUse() + 100<<20))
+	for _, src := range strings.Split(strings.TrimSpace(`
+SchemaValidator(tree(cs.list_schema(cs.union_schema([t, cs.int_schema()])))).validate_python(bad)
+SchemaValidator(tree(fields('dataclass'))).validate_python(dicts)
+SchemaValidator(cs.list_schema()).validate_python(itertools.repeat('x'))
+SchemaValidator(double(lambda s: cs.union_schema([s, s]), cs.int_schema()))
+SchemaSerializer(double(lambda s: cs.union_schema([s, s]), cs.int_schema()))
+SchemaSerializer(refs('union')).to_python('x')
+to_json([big] * 100)
+to_json({'a': {big: 1, 'b': [big] * 100}})
+to_jsonable_python(lists)
+custom('x', '{a}' * 1000, {'a': big}).message()
+custom('x', '{0}', {str(i): '{%d}{%d}' % (i + 1, i + 1) for i in range(60)}).message()
+str(ValidationError.from_exception_data('T', [{'type': 'int_type', 'loc': (big,), 'input': 1}] * 100))
+ValidationError.from_exception_data('T', [{'type': 'int_type', 'loc': (big,), 'input': 1}] * 100).json()
+`), "\n") {
+		t.Run(src, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := it.Exec(ctx, "raises(lambda: "+src+")"); err != nil {
+				t.Error(err)
+			}
 		})
 	}
 }

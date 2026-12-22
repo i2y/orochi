@@ -393,11 +393,11 @@ func calledFunctionName(ts *TS, schema, function Value) (Value, bool) {
 	}
 	if name.IsNULL() {
 		if name = vm.PyObject_GetAttr(ts, function, strDunderName.value(ts)); name.IsNULL() {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 			// The function of a partial.
 			f := vm.PyObject_GetAttr(ts, function, strFunc.value(ts))
 			if f.IsNULL() {
-				vm.PyErr_Clear(ts)
+				vm.X_PyErr_Clear(ts)
 				return strUnknown.value(ts), true
 			}
 			if name = vm.PyObject_GetAttr(ts, f, strDunderName.value(ts)); name.IsNULL() {

@@ -69,7 +69,7 @@ func buildUnion(ts *TS, schema, config Value, defs *definitionsBuilder) (validat
 	case 1:
 		collapse, ok := schemaBool(ts, schema, strAutoCollapse)
 		if !ok {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		if !ok || collapse.or(true) {
 			return choices[0].validator, true

@@ -110,7 +110,7 @@ func callBool(ts *TS, v Value, method internedString) (result, ok bool) {
 func qualNameOr(ts *TS, t *vm.TypeObject, def string) string {
 	name, ok := qualName(ts, t)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return def
 	}
 	return name

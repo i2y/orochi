@@ -24,7 +24,7 @@ func maybeAsEnum(ts *TS, v Value) (Value, bool) {
 	}
 	value := vm.PyObject_GetAttr(ts, v, strValue.value(ts))
 	if value.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return value, true
 }
@@ -54,7 +54,7 @@ func (in input) strPython(ts *TS, strict, coerceNumbersToStr bool) (eitherStr, e
 		case vm.PyByteArray_Check(v):
 			s := bytearrayToStr(ts, v)
 			if s.IsNULL() {
-				vm.PyErr_Clear(ts)
+				vm.X_PyErr_Clear(ts)
 				return eitherStr{}, 0, newValError(errStringUnicode(), in)
 			}
 			return eitherStr{py: s}, exactnessLax, nil
@@ -101,7 +101,7 @@ func isNumber(ts *TS, v Value) (number, ok bool) {
 	}
 	r := vm.PyObject_IsInstance(ts, v, vm.TypeValue(decimal))
 	if r < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return r > 0, true
 }
@@ -168,13 +168,13 @@ func (in input) otherAsInt(ts *TS) (eitherInt, exactness, *valError) {
 			i, err := in.decimalAsInt(ts, d)
 			return i, exactnessLax, err
 		} else if err == errInternal {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		if f, _, err := in.validateFraction(ts, true); err == nil {
 			i, err := in.fractionAsInt(ts, f)
 			return i, exactnessLax, err
 		} else if err == errInternal {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 	}
 	if f, ok := tryF64(ts, v); ok {

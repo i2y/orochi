@@ -56,7 +56,7 @@ func microsecondsPrecision(ts *TS, schema, config Value) (speedate.MicrosecondsP
 	}
 	s, ok := strUTF8(ts, v)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	} else if behavior, ok := speedate.ParseMicrosecondsPrecisionOverflowBehavior(s); ok {
 		return behavior, true
 	}
@@ -232,7 +232,7 @@ func boundFromSchema[T any](ts *TS, schema Value, key internedString, what strin
 	bound, f, ok := read(ts, pythonInput(v))
 	if f.kind != noFailure {
 		if f.kind == failedInternal {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		setError(ts, vm.PyExc_ValueError, "'"+key.String()+"' must be coercible to a "+what+" instance")
 		return nil, false
@@ -365,7 +365,7 @@ func (d *dateValidator) fromDateTime(ts *TS, in input, first temporalFailure) (d
 		return date, newValError(errDateFromDatetimeParsing(f.text), in)
 	default:
 		if f.kind == failedInternal {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		return date, first.valError(in, errDateType, errDateParsing)
 	}

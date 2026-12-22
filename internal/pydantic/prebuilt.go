@@ -16,7 +16,7 @@ func getPrebuilt(ts *TS, typ string, schema Value, attribute internedString) (Va
 	}
 	v, ok := findPrebuilt(ts, typ, schema, attribute)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return v, ok
 }
@@ -75,7 +75,7 @@ func prebuiltValidatorOf(ts *TS, typ string, schema Value) validator {
 		// the SchemaValidator in an attribute.
 		v = vm.PyObject_GetAttr(ts, v, strDunderPydanticSchemaValidator.value(ts))
 		if v.IsNULL() {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 			return nil
 		}
 		if !isInstanceOf(ts, v, classSchemaValidator) {

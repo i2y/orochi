@@ -318,7 +318,7 @@ func (s *itemsSerializer) serialize(ts *TS, value Value, w *jsonWriter, st *serS
 	}
 	length := vm.PyObject_Size(ts, value)
 	if length < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	ok = serIterator(ts, value, length, -1, s.item, s.filter, &out, st)
 	return out.result(ok, st, out.list)

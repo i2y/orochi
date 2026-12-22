@@ -246,7 +246,7 @@ func validateAdd(ts *TS, set Value, item input, v validator, st *validationState
 		if !vm.PyErr_ExceptionMatches(ts, vm.PyExc_TypeError) {
 			return errInternal
 		}
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return newValError(errSetItemNotHashable(), item)
 	}
 	return nil

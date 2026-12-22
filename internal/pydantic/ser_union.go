@@ -178,12 +178,15 @@ func (s *unionSerializer) serialize(ts *TS, c *unionCall, st *serState) (result 
 		// In a nested union the outer one goes on with the error.
 		return result, false
 	}
+	if runEnded(ts) {
+		return vm.NULL, false
+	}
 	err := vm.PyErr_GetRaisedException(ts)
 	if s.retryWithLaxCheck() {
-		if result = c.selector(ts, choice, serCheckLax, st); !result.IsNULL() {
+		if result = c.selector(ts, choice, serCheckLax, st); !result.IsNULL() || runEnded(ts) {
 			return result, false
 		}
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	// The tag is that of one choice, so the others are not tried.
 	st.warnings.registerException(ts, err)
@@ -199,6 +202,9 @@ func (s *unionSerializer) leftToRight(ts *TS, c *unionCall, st *serState) (resul
 		if result = c.selector(ts, choice, check, st); !result.IsNULL() {
 			return result, false
 		}
+		if runEnded(ts) {
+			return vm.NULL, false
+		}
 		errors = append(errors, vm.PyErr_GetRaisedException(ts))
 	}
 	if st.check != serCheckNone {
@@ -207,16 +213,26 @@ func (s *unionSerializer) leftToRight(ts *TS, c *unionCall, st *serState) (resul
 	}
 	if s.retryWithLaxCheck() {
 		for _, choice := range s.choices {
-			if result = c.selector(ts, choice, serCheckLax, st); !result.IsNULL() {
+			if result = c.selector(ts, choice, serCheckLax, st); !result.IsNULL() || runEnded(ts) {
 				return result, false
 			}
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 	}
 	for _, err := range errors {
 		st.warnings.registerException(ts, err)
 	}
 	return vm.NULL, true
+}
+
+// runEnded reports whether the exception that is set is the interrupt of the end
+// of the run or the MemoryError of the memory limit.
+//
+// orochi: the crate tries the next choice after every exception. After these
+// two, each choice of all the unions around would collect errors in vain.
+func runEnded(ts *TS) bool {
+	typ := vm.PyErr_Occurred(ts)
+	return typ == vm.PyExc_MemoryError || typ == vm.PyExc_KeyboardInterrupt
 }
 
 // registerException registers the exception of a choice as a warning.
@@ -260,7 +276,7 @@ func (s *unionSerializer) tagOf(ts *TS, value Value) Value {
 	if f := s.discriminator.function; !f.IsNULL() {
 		tag := vm.PyObject_CallOneArg(ts, f, value)
 		if tag.IsNULL() {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		return tag
 	}
@@ -276,7 +292,7 @@ func (s *unionSerializer) tagOf(ts *TS, value Value) Value {
 		}
 		switch {
 		case !ok:
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		case !tag.IsNULL():
 			return tag
 		}

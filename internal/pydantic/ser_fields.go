@@ -321,7 +321,7 @@ func (s *fieldsSerializer) serializeItems(ts *TS, model Value, items []serItem, 
 func (u *unexpectedValue) setModelType(ts *TS, model Value) {
 	name := vm.PyType_GetName(ts, vm.Py_TYPE(model))
 	if name.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return
 	}
 	u.fieldType, u.hasFieldType = displayObject(ts, name), true

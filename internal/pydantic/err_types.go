@@ -765,7 +765,7 @@ func fieldFromContext(ts *TS, context Value, f *errorField, item string, out *ct
 		return true
 	}
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		setError(ts, vm.PyExc_TypeError,
 			item+": '"+f.name+"' context value must be a "+fieldKindNames[f.kind])
 	}

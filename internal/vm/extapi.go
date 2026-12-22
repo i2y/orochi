@@ -189,6 +189,32 @@ func ExceptionLayoutOf[T any]() *Layout { return exceptionLayout[T]() }
 // It takes a few instructions.
 func X_Py_CheckVisit(ts *ThreadState) bool { return _Py_CheckVisit(ts) }
 
+// X_PyErr_Clear is PyErr_Clear for code that goes on after any exception, as
+// that of a Rust extension does (see X_PyErr_Dropped).
+func X_PyErr_Clear(ts *ThreadState) {
+	X_PyErr_Dropped(ts, ts.currentException)
+	PyErr_Clear(ts)
+}
+
+// X_PyErr_Dropped is for code that does not raise exc, which it has taken from
+// ts or clears: when it is the MemoryError of the memory limit (memlimit.go),
+// which a call into Python code raised, the next _Py_CheckVisit raises another
+// one if the memory is still over the limit. Without it a loop of Go code that
+// calls Python code and drops its exceptions goes past the limit without end,
+// as each check of the eval breaker takes the bit from the checks of the loop.
+func X_PyErr_Dropped(ts *ThreadState, exc Value) {
+	if exc.IsNULL() || !memOver.Load() || !PyType_IsSubtype(Py_TYPE(exc), PyExc_MemoryError) {
+		return
+	}
+	ts.memoryVisits = memoryVisits
+	_Py_set_eval_breaker_bit(ts, _PY_MEMORY_BIT)
+	ts.visitsLook.Store(true)
+}
+
+// X_PyMem_Fits reports whether a block of size bytes fits within the memory
+// limit.
+func X_PyMem_Fits(size int) bool { return !allocTooLarge(size) }
+
 // Py_GetEnv returns the value of the variable name in the environment of the
 // interpreter of ts (PyConfig.Environ, or the process's), and whether there is
 // one. C extensions call getenv.

@@ -33,6 +33,11 @@ type jsonWriter struct {
 
 	failed bool
 	err    string
+
+	// full is set when a string was left out as it does not fit within the
+	// memory limit (see bytes). orochi: a few long strings pass the limit
+	// before the loops over the values look at it.
+	full bool
 }
 
 // jsonState is serde_json's State of an array or object that is written.
@@ -165,7 +170,22 @@ var jsonEscapes = func() (t [256]byte) {
 const lowerHex = "0123456789abcdef"
 
 // str writes the string s, which is valid UTF-8.
-func (w *jsonWriter) str(s string) { w.buf = appendJSONString(w.buf, s, w.ascii) }
+func (w *jsonWriter) str(s string) {
+	if n := len(w.buf) + len(s); len(s) >= 1<<15 && n > cap(w.buf) && !vm.X_PyMem_Fits(n) {
+		w.full = true
+		return
+	}
+	w.buf = appendJSONString(w.buf, s, w.ascii)
+}
+
+// bytes returns the text, or raises MemoryError when some of it is missing.
+func (w *jsonWriter) bytes(ts *TS) (string, bool) {
+	if w.full || !vm.X_PyMem_Fits(len(w.buf)) {
+		vm.PyErr_NoMemory(ts)
+		return "", false
+	}
+	return string(w.buf), true
+}
 
 // appendJSONString appends s in quotes.
 func appendJSONString(b []byte, s string, ascii bool) []byte {
@@ -279,6 +299,10 @@ func appendJSONEscape(b []byte, r rune) []byte {
 // pyStr writes the str v, or raises UnicodeEncodeError for a lone surrogate.
 func (w *jsonWriter) pyStr(ts *TS, v Value) bool {
 	s := vm.ObjectOf[vm.StrObject](v)
+	if n := vm.PyUnicode_GET_LENGTH(s); n >= 1<<15 && len(w.buf)+n > cap(w.buf) && !vm.X_PyMem_Fits(len(w.buf)+n) {
+		vm.PyErr_NoMemory(ts)
+		return false
+	}
 	if !vm.PyUnicode_IS_ASCII(s) {
 		var buf []byte
 		ok := false

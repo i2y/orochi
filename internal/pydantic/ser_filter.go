@@ -173,7 +173,7 @@ func mapNegativeIndex(ts *TS, v Value, length int) Value {
 	if length >= 0 {
 		m := vm.PyObject_CallMethodOneArg(ts, v, strDunderMod.value(ts), vm.MakeInt(int64(length)))
 		if m.IsNULL() {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 			return v
 		}
 		return m
@@ -188,7 +188,7 @@ func mapNegativeIndex(ts *TS, v Value, length int) Value {
 		return vm.NULL
 	}
 	if negative < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return v
 }
@@ -331,12 +331,12 @@ func filterContains(ts *TS, v, key Value) containsResult {
 	}
 	method := vm.PyObject_GetAttr(ts, v, strDunderContains.value(ts))
 	if method.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return containsNoMethod
 	}
 	result := vm.PyObject_CallOneArg(ts, method, key)
 	if result.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return containsNoMethod
 	}
 	if r := vm.PyObject_IsTrue(ts, result); r != 0 {

@@ -195,7 +195,7 @@ func extractDecimalDigitsInfo(ts *TS, decimal Value) (counts, normalized digitCo
 	// constraint is exceeded.
 	exponent, ok := extractI64(ts, items[2])
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		negative, ok := compareObjects(ts, items[2], vm.PyLong_FromLong(0), vm.Py_LT)
 		if !ok {
 			return counts, normalized, false
@@ -273,7 +273,7 @@ func (v *decimalValidator) validate(ts *TS, in input, st *validationState) (Valu
 			if !ok || !matches {
 				return vm.NULL, errInternal
 			}
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		} else {
 			var ok bool
 			if isMultiple, ok = compareObjects(ts, fraction, vm.PyLong_FromLong(0), vm.Py_EQ); !ok {
@@ -296,7 +296,7 @@ func (v *decimalValidator) validate(ts *TS, in input, st *validationState) (Valu
 func (v *decimalValidator) validateDigits(ts *TS, decimal Value, in input) *valError {
 	counts, normalized, ok := extractDecimalDigitsInfo(ts, decimal)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return nil
 	}
 	exceeds := func(n, normalized, most uint64) bool { return n > most && normalized > most }
@@ -431,10 +431,10 @@ func createDecimal(ts *TS, arg Value, in input) (Value, *valError) {
 	case !ok:
 		return vm.NULL, errInternal
 	case matches:
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return vm.NULL, newValError(errDecimalParsing(), in)
 	case vm.PyErr_ExceptionMatches(ts, vm.PyExc_TypeError):
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return vm.NULL, newValError(errDecimalType(), in)
 	}
 	return vm.NULL, errInternal

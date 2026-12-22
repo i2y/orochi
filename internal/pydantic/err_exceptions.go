@@ -232,6 +232,12 @@ func formatMessage(ts *TS, template string, context Value) (string, bool) {
 		} else {
 			text = displayObject(ts, value)
 		}
+		n := strings.Count(message, name)
+		if grown := n * (len(text) - len(name)); grown > 0 && !vm.X_PyMem_Fits(len(message)+grown) {
+			// orochi: a text can have the place of the next one many times.
+			vm.PyErr_NoMemory(ts)
+			return "", false
+		}
 		message = strings.ReplaceAll(message, name, text)
 		if vm.PyDict_Size(ts, context) != size {
 			// orochi: the crate panics (pyo3's PanicException).
@@ -339,10 +345,10 @@ func convertErr(ts *TS, value inputValue) *valError {
 	case vm.PyErr_ExceptionMatches(ts, vm.PyExc_AssertionError):
 		kind = kindAssertionError
 	case vm.PyErr_ExceptionMatches(ts, class(ts, classPydanticOmit)):
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return errOmit
 	case vm.PyErr_ExceptionMatches(ts, class(ts, classPydanticUseDefault)):
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return errUseDefault
 	default:
 		return errInternal

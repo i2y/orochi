@@ -128,7 +128,7 @@ func buildWithDefault(ts *TS, schema, config Value, defs *definitionsBuilder) (v
 		return nil, false
 	}
 	if def.kind == defaultObject && vm.PyObject_Hash(ts, def.value) == -1 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		w.copyDefault = true
 	}
 	w.name = "default[" + w.validator.getName() + "]"

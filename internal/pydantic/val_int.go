@@ -72,7 +72,7 @@ func (e eitherInt) asInt(ts *TS) (bigOrInt, *valError) {
 		// The value of a member of an enum can be any object.
 		v = vm.PyNumber_Index(ts, v)
 		if v.IsNULL() {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 			return bigOrInt{}, newValErrorValue(errIntParsingSize(), inputValue{py: e.py})
 		}
 	}
@@ -145,7 +145,7 @@ func schemaInt(ts *TS, schema Value, key internedString) (optInt, bool) {
 			return optInt{n, true}, true
 		}
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	setError(ts, vm.PyExc_ValueError, "'"+key.String()+"' must be coercible to an integer")
 	return optInt{}, false
 }

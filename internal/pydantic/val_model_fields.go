@@ -566,7 +566,7 @@ func (v *modelFieldsValidator) validateAssignment(ts *TS, obj Value, field strin
 		if !vm.PyErr_ExceptionMatches(ts, vm.PyExc_KeyError) {
 			return vm.NULL, errInternal
 		}
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 
 	oldData, oldName := st.data, st.fieldName

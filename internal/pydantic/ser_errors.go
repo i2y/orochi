@@ -167,7 +167,7 @@ func (u *unexpectedValue) str(ts *TS) string {
 		if name := vm.PyType_GetName(ts, vm.Py_TYPE(u.inputValue)); !name.IsNULL() {
 			inputType = toStringLossy(name)
 		} else {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		value := truncateSafeRepr(ts, u.inputValue, 0)
 		b.WriteString(" [")

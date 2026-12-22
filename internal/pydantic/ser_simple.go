@@ -22,7 +22,7 @@ func exactInt(ts *TS, v Value) Value {
 	}
 	v = vm.PyNumber_Index(ts, v)
 	if v.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return vm.NULL
 	}
 	if vm.PyLong_CheckExact(v) {
@@ -72,7 +72,7 @@ func bytesLikeOf(ts *TS, ob obType, v Value) (string, bool) {
 func boolJSONKey(ts *TS, key Value) string {
 	switch vm.PyObject_IsTrue(ts, key) {
 	case -1:
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	case 1:
 		return "true"
 	}
@@ -188,7 +188,7 @@ func (s *numberSerializer) extract(ts *TS, value Value) Value {
 		b, ok := extractBool(ts, value)
 		switch {
 		case !ok:
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 			return vm.NULL
 		case b:
 			return vm.Py_True

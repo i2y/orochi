@@ -117,10 +117,10 @@ func copyOuterSchema(ts *TS, schema Value) Value {
 	}
 	switch vm.PyDict_Contains(ts, schema, strRef.value(ts)) {
 	case -1:
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	case 1:
 		if vm.PyDict_DelItem(ts, schema, strRef.value(ts)) < 0 {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 	}
 	return schema
@@ -297,7 +297,7 @@ func filterIndexKey(ts *TS, key Value, st *serState) (incEx, filterResult) {
 		filter := newSeqFilter(nil, st, -1)
 		return filter.index(ts, index)
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	if vm.PyUnicode_Check(key) || vm.PyLong_Check(key) {
 		return (*schemaFilter)(nil).keyFilter(ts, key, st.incEx)
 	}

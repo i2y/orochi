@@ -80,10 +80,10 @@ func (v *typedDictValidator) setName(ts *TS, schema Value) bool {
 	if v.clsName, v.hasClsName = schemaReqStr(ts, schema, strClsName); v.hasClsName {
 		return true
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	cls, ok := schemaReq(ts, schema, strCls)
 	if !ok || !vm.PyType_Check(cls) {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return true
 	}
 	v.clsName, v.hasClsName = classNameOf(ts, cls)

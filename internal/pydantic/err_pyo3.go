@@ -204,7 +204,7 @@ func argumentError(ts *TS, name string) bool {
 	}
 	note := vm.PyUnicode_FromString("while processing '" + name + "'")
 	if vm.PyObject_CallMethodOneArg(ts, exc, strAddNote.value(ts), note).IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	vm.PyErr_SetRaisedException(ts, exc)
 	return false
@@ -300,7 +300,7 @@ func notInstance(ts *TS, v Value, name string) {
 func typeName(ts *TS, v Value) string {
 	name := vm.PyType_GetQualName(ts, vm.Py_TYPE(v))
 	if name.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return "object"
 	}
 	return toStringLossy(name)
@@ -407,7 +407,7 @@ func tryI64(ts *TS, v Value) (int64, bool) {
 	}
 	n, ok := extractI64(ts, v)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return n, ok
 }
@@ -425,7 +425,7 @@ func pythonFormat(ts *TS, v, text Value) string {
 	vm.PyErr_WriteUnraisable(ts, v)
 	name := vm.PyType_GetName(ts, vm.Py_TYPE(v))
 	if name.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return "<unprintable object>"
 	}
 	return "<unprintable " + toStringLossy(name) + " object>"
@@ -438,10 +438,11 @@ func takeErrorText(ts *TS) string {
 	if exc.IsNULL() {
 		return ""
 	}
+	vm.X_PyErr_Dropped(ts, exc)
 	name := typeName(ts, exc)
 	s := vm.PyObject_Str(ts, exc)
 	if s.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return name + ": <exception str() failed>"
 	}
 	return name + ": " + toStringLossy(s)
@@ -510,7 +511,7 @@ func isGraphemeExtend(r rune) bool {
 func functionName(ts *TS, f Value) (string, bool) {
 	name := vm.PyObject_GetAttr(ts, f, strDunderName.value(ts))
 	if name.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		if name = vm.PyObject_Repr(ts, f); name.IsNULL() {
 			return "", false
 		}
@@ -524,7 +525,7 @@ func safeRepr(ts *TS, v Value) string {
 	if r.IsNULL() {
 		// orochi: an exception that ends the program or the run (a cancel, a
 		// limit) is not kept: the vm raises it again at its next check.
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return "<unprintable " + typeName(ts, v) + " object>"
 	}
 	return toStringLossy(r)

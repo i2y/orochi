@@ -209,7 +209,7 @@ func (l *obTypeLookup) typeOfOther(ts *TS, value Value, t *vm.TypeObject) obType
 func hasAttr(ts *TS, value Value, name internedString) bool {
 	r := vm.PyObject_HasAttrWithError(ts, value, name.value(ts))
 	if r < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return r > 0
 }
@@ -218,7 +218,7 @@ func hasAttr(ts *TS, value Value, name internedString) bool {
 func isInstanceQuiet(ts *TS, value, cls Value) bool {
 	r := vm.PyObject_IsInstance(ts, value, cls)
 	if r < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return r > 0
 }

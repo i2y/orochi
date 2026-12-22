@@ -398,7 +398,7 @@ func assignedItems(ts *TS, model Value, field string, value Value) Value {
 func addToFieldsSet(ts *TS, model, names Value) bool {
 	fieldsSet := vm.PyObject_GetAttr(ts, model, strDunderPydanticFieldsSet.value(ts))
 	if fieldsSet.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return true
 	}
 	if !vm.PySet_Check(fieldsSet) {

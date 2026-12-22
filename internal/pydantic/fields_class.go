@@ -60,7 +60,7 @@ func (in input) asInstance(ts *TS, cls *vm.TypeObject) (Value, bool) {
 	}
 	r := vm.PyObject_IsInstance(ts, in.py, vm.TypeValue(cls))
 	if r < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return in.py, r > 0
 }

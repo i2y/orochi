@@ -338,7 +338,7 @@ func jsonBytes(ts *TS, in input) ([]byte, exactness, *valError) {
 	}
 	s, ok := strUTF8(ts, in.py)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return nil, 0, newValErrorValue(errStringUnicode(), inputValue{py: in.py})
 	}
 	return bytesOf(s), strMatch, nil

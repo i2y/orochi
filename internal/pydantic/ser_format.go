@@ -102,7 +102,7 @@ func (s *formatSerializer) call(ts *TS, value Value) (Value, string) {
 	if r := vm.PyObject_Repr(ts, s.formattingString); !r.IsNULL() {
 		repr = displayObject(ts, r)
 	} else {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return vm.NULL, "Error calling `format(value, " + repr + ")`: " + err
 }

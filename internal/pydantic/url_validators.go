@@ -242,7 +242,7 @@ func urlText(ts *TS, in input, strict bool) (string, *valError) {
 	text, _, err := in.validateStr(ts, strict, false)
 	if err != nil {
 		if err.kind == internalErr {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		return "", newValError(errUrlType(), in)
 	}

@@ -106,7 +106,7 @@ func timedeltaFromConfig(ts *TS, config Value) (temporalMode, bool) {
 		case 1:
 			return temporalFromConfig(ts, config)
 		case -1:
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 	}
 	// float is seconds

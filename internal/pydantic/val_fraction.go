@@ -148,7 +148,7 @@ const maxFractionExponent = 4300
 func exponentTooLarge(ts *TS, v Value) bool {
 	s, ok := strUTF8(ts, v)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return false
 	}
 	pos := strings.LastIndexAny(s, "eE")
@@ -163,7 +163,7 @@ func exponentTooLarge(ts *TS, v Value) bool {
 		exp = vm.PyObject_CallOneArg(ts, vm.ValueOf(&vm.PyLong_Type), exp)
 	}
 	if exp.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return false
 	}
 	n, overflow := vm.PyLong_AsLongAndOverflow(exp)
@@ -190,12 +190,12 @@ func createFractionAs(ts *TS, arg Value, in input, e exactness) (Value, exactnes
 	}
 	switch {
 	case vm.PyErr_ExceptionMatches(ts, vm.PyExc_TypeError):
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return vm.NULL, noExactness, newValError(errFractionType(), in)
 	case vm.PyErr_ExceptionMatches(ts, vm.PyExc_ValueError),
 		vm.PyErr_ExceptionMatches(ts, vm.PyExc_ZeroDivisionError),
 		vm.PyErr_ExceptionMatches(ts, vm.PyExc_OverflowError):
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return vm.NULL, noExactness, newValError(errFractionParsing(), in)
 	}
 	return vm.NULL, noExactness, errInternal

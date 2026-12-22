@@ -98,7 +98,11 @@ func (r *serRun) toJSON(ts *TS, value Value, s typeSerializer, indent int, ascii
 		return vm.NULL
 	}
 	r.last = len(r.w.buf)
-	return vm.PyBytes_FromStringAndSize(string(r.w.buf))
+	text, ok := r.w.bytes(ts)
+	if !ok {
+		return vm.NULL
+	}
+	return vm.PyBytes_FromStringAndSize(text)
 }
 
 /* ----- the arguments */
@@ -210,7 +214,7 @@ func (a *serArgs) warnings() warningsMode {
 			}
 			kind = "ValueError: "
 		} else {
-			vm.PyErr_Clear(a.ts)
+			vm.X_PyErr_Clear(a.ts)
 		}
 	}
 	setError(a.ts, vm.PyExc_TypeError, "failed to extract enum WarningsArg ('Bool | Literal')\n"+

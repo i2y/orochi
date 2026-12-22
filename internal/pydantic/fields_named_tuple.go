@@ -198,7 +198,7 @@ func (v *namedTupleValidator) validateItems(ts *TS, in input, seq *validatedSeq,
 		}
 	}
 	if _, ok, failed := it.next(ts); ok || failed {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return nil, newValError(errTooLong("NamedTuple", len(v.fields), actualLength), in)
 	}
 	return output, errors.err()

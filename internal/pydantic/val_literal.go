@@ -78,7 +78,7 @@ func newLiteralLookup[T any](ts *TS, keys []Value, values []T) (*literalLookup[T
 		case vm.PyUnicode_CheckExact(k):
 			s, ok := strUTF8(ts, k)
 			if !ok {
-				vm.PyErr_Clear(ts)
+				vm.X_PyErr_Clear(ts)
 				return nil, raiseSchemaError(ts, "error extracting str %s", safeRepr(ts, k))
 			}
 			if l.expectedStr == nil {
@@ -90,7 +90,7 @@ func newLiteralLookup[T any](ts *TS, keys []Value, values []T) (*literalLookup[T
 			}
 		default:
 			if !add(&l.expectedPyDict, k, id) {
-				vm.PyErr_Clear(ts)
+				vm.X_PyErr_Clear(ts)
 				l.expectedPyValues = append(l.expectedPyValues, literalKey{k, id})
 			}
 		}
@@ -177,7 +177,7 @@ func (l *literalLookup[T]) find(ts *TS, in input) (int, *valError) {
 		case 1:
 			return k.id, nil
 		case -1:
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 	}
 	return findInDict(ts, l.expectedPyPrimitives, obj), nil
@@ -191,7 +191,7 @@ func findInDict(ts *TS, dict, key Value) int {
 	}
 	var v Value
 	if vm.PyDict_GetItemRef(ts, dict, key, &v) < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return -1
 	}
 	if v.IsNULL() {
@@ -261,7 +261,7 @@ func dropError(ts *TS, err *valError) bool {
 		return true
 	}
 	if err.kind == internalErr {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return false
 }

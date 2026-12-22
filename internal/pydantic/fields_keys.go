@@ -101,7 +101,7 @@ func validateKey(ts *TS, key input) (k keyText, bad, err *valError) {
 		}
 		return k, nil, nil
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	e := newValErrorValue(errStringUnicode(), inputValue{py: key.py})
 	if key.kind == inputStrings || vm.PyUnicode_CheckExact(key.py) {
 		return k, nil, e

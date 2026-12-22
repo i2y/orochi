@@ -392,11 +392,11 @@ func unknownText(ts *TS, value Value) string {
 	if s := vm.PyObject_Str(ts, value); !s.IsNULL() {
 		return toStringLossy(s)
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	if name := vm.PyType_GetQualName(ts, vm.Py_TYPE(value)); !name.IsNULL() {
 		return "<Unserializable " + toStringLossy(name) + " object>"
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	return "<Unserializable object>"
 }
 

@@ -86,11 +86,11 @@ func newPathItem(ts *TS, v Value) (pathItem, bool) {
 	if n, ok := extractU64(ts, v); ok {
 		return pathItem{kind: pathPos, key: vm.PyLong_FromUnsignedLongLong(n), n: n}, true
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	if n, ok := extractI64(ts, v); ok {
 		return pathItem{kind: pathNeg, key: vm.PyLong_FromLong(n), n: -uint64(n)}, true
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	setError(ts, vm.PyExc_TypeError, "Item in an alias path should be a string or int")
 	return pathItem{}, false
 }
@@ -354,7 +354,7 @@ func (p *lookupPath) pyGetAttr(ts *TS, obj, kwargs Value) (Value, *valError) {
 	if !kwargs.IsNULL() {
 		v, ok := p.pyGetDictItem(ts, kwargs)
 		if !ok {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		} else if !v.IsNULL() {
 			return v, nil
 		}
@@ -447,7 +447,7 @@ func (item *pathItem) pyGetItem(ts *TS, v Value) Value {
 	}
 	r := vm.PyObject_GetItem(ts, v, item.key)
 	if r.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	return r
 }
@@ -468,7 +468,7 @@ func (item *pathItem) pyGetAttrs(ts *TS, v Value) (Value, bool) {
 		// Through the type, so that a subclass of dict can have its own
 		// __getitem__.
 		if r = vm.PyObject_GetItem(ts, v, item.key); r.IsNULL() {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 	default:
 		if vm.PyObject_GetOptionalAttr(ts, v, item.key, &r) < 0 {

@@ -89,7 +89,7 @@ func (in input) identity() (Value, bool) {
 func strText(ts *TS, v Value) (string, *valError) {
 	s, ok := strUTF8(ts, v)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return "", newValErrorValue(errStringUnicode(), inputValue{py: v})
 	}
 	return s, nil
@@ -195,7 +195,7 @@ func tryF64(ts *TS, v Value) (float64, bool) {
 	}
 	f := vm.PyFloat_AsDouble(ts, v)
 	if f == -1 && vm.PyErr_Occurred(ts) != nil {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return 0, false
 	}
 	return f, true

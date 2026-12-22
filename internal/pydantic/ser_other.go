@@ -310,7 +310,7 @@ func (s *jsonSerializer) text(ts *TS, value Value, st *serState) (string, bool) 
 		raiseJSONError(ts, w)
 		return "", false
 	}
-	return string(w.buf), true
+	return w.bytes(ts)
 }
 
 func (s *jsonSerializer) toPython(ts *TS, value Value, st *serState) Value {

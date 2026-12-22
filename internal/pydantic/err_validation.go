@@ -376,7 +376,7 @@ func addCause(ts *TS, exc Value, lines []lineError) {
 		}
 		r := vm.PyObject_CallMethodOneArg(ts, userError.v, strAddNote.value(ts), vm.PyUnicode_FromString(note))
 		if r.IsNULL() || vm.PyList_Append(ts, errs, userError.v) < 0 {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 	}
 	if len(vm.ObjectOf[vm.ListObject](errs).ObItem) == 0 {
@@ -434,7 +434,7 @@ func includeURLEnv(ts *TS) bool {
 	if omit, ok := vm.Py_GetEnv(ts, "PYDANTIC_ERRORS_OMIT_URL"); ok {
 		if vm.PyErr_WarnEx(ts, vm.PyExc_DeprecationWarning,
 			"PYDANTIC_ERRORS_OMIT_URL is deprecated, use PYDANTIC_ERRORS_INCLUDE_URL instead", 1) < 0 {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		include = omit == ""
 	} else if v, ok := vm.Py_GetEnv(ts, "PYDANTIC_ERRORS_INCLUDE_URL"); ok {
@@ -473,7 +473,7 @@ func pydanticVersion(ts *TS) string {
 			return s
 		}
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	return ""
 }
 
@@ -507,9 +507,15 @@ func (r *errorReport) display(ts *TS, prefix string, hideInput bool) Value {
 		b.WriteString(title)
 	}
 	b.WriteByte('\n')
+	checked := 0
 	for i := range r.lines {
 		if vm.X_Py_CheckVisit(ts) {
 			return vm.NULL
+		}
+		if b.Len() > 2*checked {
+			if checked = b.Len(); !vm.X_PyMem_Fits(checked) {
+				return vm.PyErr_NoMemory(ts)
+			}
 		}
 		if i != 0 {
 			b.WriteByte('\n')
@@ -702,7 +708,11 @@ func validationErrorJSON(ts *TS, self Value, args []Value, kwnames *vm.TupleObje
 		w.endValue()
 	}
 	w.endArray(array)
-	return vm.PyUnicode_FromString(string(w.buf))
+	text, ok := w.bytes(ts)
+	if !ok {
+		return vm.NULL
+	}
+	return vm.PyUnicode_FromString(text)
 }
 
 // writeJSON is PyLineErrorSerializer: it writes the line as asDict has it, but

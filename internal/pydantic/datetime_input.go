@@ -533,7 +533,7 @@ func (in input) temporalText(ts *TS) (text string, isText bool, f temporalFailur
 	}
 	text, ok := strUTF8(ts, in.py)
 	if !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return "", true, temporalFailure{kind: failedUnicode}
 	}
 	return text, true, f

@@ -448,7 +448,7 @@ func buildDataclass(ts *TS, schema, _ Value, defs *definitionsBuilder) (validato
 		}
 	}
 	if v.name, ok = schemaReqStr(ts, schema, strClsName); !ok {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		if v.name, ok = classNameOf(ts, cls); !ok {
 			return nil, false
 		}

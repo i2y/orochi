@@ -118,7 +118,7 @@ func (v *enumValidator) validate(ts *TS, in input, st *validationState) (Value, 
 		return res, nil
 	}
 	if vm.PyErr_ExceptionMatches(ts, vm.PyExc_ValueError) {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return vm.NULL, newValError(errEnum(v.expectedRepr), in)
 	}
 	return vm.NULL, errInternal

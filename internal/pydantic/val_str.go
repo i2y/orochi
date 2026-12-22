@@ -328,7 +328,7 @@ func patternText(ts *TS, pattern Value) (string, bool) {
 			return s, true
 		}
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	return "", raiseSchemaError(ts, "Invalid pattern, must be str or re.Pattern: %s", displayObject(ts, pattern))
 }
 

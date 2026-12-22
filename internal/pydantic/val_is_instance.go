@@ -20,7 +20,7 @@ func buildIsInstanceValidator(ts *TS, schema, _ Value, _ *definitionsBuilder) (v
 	}
 	// See whether isinstance() takes the class; any object does for that.
 	if vm.PyObject_IsInstance(ts, strCls.value(ts), class) < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return nil, raiseSchemaError(ts, "'cls' must be valid as the first argument to 'isinstance'")
 	}
 	repr, ok := classRepr(ts, schema, class)

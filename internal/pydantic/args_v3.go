@@ -175,7 +175,7 @@ func (a *argumentsV3Validator) validateCallArgs(ts *TS, in input, st *validation
 		return a.validateMapping(ts, in, &dict, st)
 	}
 	if err.kind == internalErr {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 	}
 	args, err := in.validateArgsV3(ts)
 	if err != nil {
@@ -266,7 +266,7 @@ func (a *argumentsV3Validator) validateVarArgs(ts *TS, p *v3Parameter, path *loo
 	seq, exact, err := value.validateTuple(ts, false)
 	if err != nil {
 		if err.kind == internalErr {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 		r.errors.extendPath(newValError(errTupleType(), value), path, a.call.locByAlias, p.name)
 		return nil

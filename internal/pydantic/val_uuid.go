@@ -86,7 +86,7 @@ func (v *uuidValidator) validate(ts *TS, in input, st *validationState) (Value, 
 			}
 			return obj, nil
 		case -1:
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 		}
 	}
 	if st.extra.inputType == inputPython {

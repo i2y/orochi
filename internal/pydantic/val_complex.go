@@ -72,7 +72,7 @@ func (in input) validateComplex(ts *TS, strict bool) (Value, exactness, *valErro
 	if !c.IsNULL() {
 		return c, exactnessLax, nil
 	}
-	vm.PyErr_Clear(ts)
+	vm.X_PyErr_Clear(ts)
 	return vm.NULL, noExactness, newValError(errComplexType(), in)
 }
 
@@ -83,7 +83,7 @@ func stringToComplex(ts *TS, s Value, in input) (Value, exactness, *valError) {
 		return c, exactnessStrict, nil
 	}
 	if vm.PyErr_ExceptionMatches(ts, vm.PyExc_ValueError) {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return vm.NULL, noExactness, newValError(errComplexStrParsing(), in)
 	}
 	return vm.NULL, noExactness, errInternal

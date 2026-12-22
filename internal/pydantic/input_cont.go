@@ -291,7 +291,7 @@ func (in input) validateModelFields(ts *TS, strict, fromAttributes bool) (valida
 func fromAttributesApplicable(ts *TS, obj Value) bool {
 	module := vm.PyObject_GetAttr(ts, vm.TypeValue(vm.Py_TYPE(obj)), strDunderModule.value(ts))
 	if module.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return false
 	}
 	if !vm.PyUnicode_Check(module) {
@@ -518,7 +518,7 @@ func lastOfMapping(ts *TS, mapping Value) Value {
 	if vm.PyErr_Occurred(ts) != nil {
 		// orochi: the crate asks on after an exception, for ever when every
 		// call raises one. Here there is no last key then.
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return vm.NULL
 	}
 	return last
@@ -666,7 +666,7 @@ func extractSequenceIterable(ts *TS, v Value) (validatedSeq, bool) {
 	}
 	iter := vm.PyObject_GetIter(ts, v)
 	if iter.IsNULL() {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return validatedSeq{}, false
 	}
 	return validatedSeq{kind: seqIterator, py: iter}, true
@@ -686,7 +686,7 @@ func (s *validatedSeq) length(ts *TS) int {
 	}
 	n := vm.PyObject_Size(ts, s.py)
 	if n < 0 {
-		vm.PyErr_Clear(ts)
+		vm.X_PyErr_Clear(ts)
 		return -1
 	}
 	return n
@@ -918,7 +918,7 @@ func (in input) validateIter(ts *TS) (genericIterator, *valError) {
 	switch in.kind {
 	case inputPython:
 		if vm.PyObject_GetIter(ts, in.py).IsNULL() {
-			vm.PyErr_Clear(ts)
+			vm.X_PyErr_Clear(ts)
 			break
 		}
 		// The crate asks a second time.
