@@ -109,10 +109,10 @@ func uuidText(ts *TS, v Value) (string, bool) {
 	b, _ := vm.PyLong_AsBigCopy(n)
 	switch {
 	case b.Sign() < 0:
-		setError(ts, vm.PyExc_OverflowError, "can't convert negative int to unsigned")
+		setError(ts, vm.PyExc_ValueError, "can't convert negative int to unsigned")
 		return "", false
 	case b.BitLen() > 128:
-		setError(ts, vm.PyExc_OverflowError, "int too big to convert")
+		setError(ts, vm.PyExc_OverflowError, "Python int larger than 128 bits")
 		return "", false
 	}
 	var raw [16]byte
