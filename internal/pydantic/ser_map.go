@@ -82,14 +82,7 @@ func pairOf(ts *TS, item Value, key, value *Value) int {
 
 // castMapping is cast::<PyMapping>: it raises TypeError unless v is one.
 func castMapping(ts *TS, v Value) bool {
-	if vm.PyDict_Check(v) {
-		return true
-	}
-	mapping := vm.PyImport_ImportModuleAttrString(ts, "collections.abc", "Mapping")
-	if mapping.IsNULL() {
-		return false
-	}
-	if !isInstanceQuiet(ts, v, mapping) {
+	if !isMapping(ts, v) {
 		notInstance(ts, v, "Mapping")
 		return false
 	}
