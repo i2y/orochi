@@ -55,6 +55,12 @@ func (e *sslEngine) socketObject() (*PySocketSockObject, bool) {
 	return cast[PySocketSockObject](sockptr), true
 }
 
+// socketBlocks is whether the socket is blocking or has a timeout.
+func (e *sslEngine) socketBlocks() bool {
+	sock, ok := e.socketObject()
+	return ok && sock.sock_timeout != 0
+}
+
 func sslBIOPeek(bio *PySSLMemoryBIO, n int) []byte {
 	bio.mu.Lock()
 	defer bio.mu.Unlock()
