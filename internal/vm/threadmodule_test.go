@@ -1072,3 +1072,35 @@ done.acquire()
 print('end')
 `)
 }
+
+// TestThreadRLockSubclassArguments checks which arguments RLock.__new__
+// refuses: those of a subclass with an __init__ of its own go to it.
+func TestThreadRLockSubclassArguments(t *testing.T) {
+	checkThreadProgram(t, `import _thread`+threadShow+`
+class A(_thread.RLock):
+    def __init__(self, a, *, b):
+        self.args = a, b
+x = A(1, b=2)
+print(x.args, x.acquire(), x.locked(), x.release())
+show('A()', lambda: A())
+class B(_thread.RLock):
+    pass
+show('B(1)', lambda: B(1))
+show('B(x=1)', lambda: B(x=1))
+class C(A):
+    pass
+print(C(3, b=4).args)
+class D(_thread.RLock):
+    def __new__(cls, *args, **kwargs):
+        return super().__new__(cls)
+show('D(1)', lambda: type(D(1)).__name__)
+show('D(x=1)', lambda: type(D(x=1)).__name__)
+del A.__init__
+show('A(1, b=2)', lambda: A(1, b=2))
+show('RLock.__new__(A, 1)', lambda: _thread.RLock.__new__(A, 1))
+show('RLock(1)', lambda: _thread.RLock(1))
+show('RLock(x=1)', lambda: _thread.RLock(x=1))
+show('lock(1)', lambda: _thread.lock(1))
+show('lock(x=1)', lambda: _thread.lock(x=1))
+`)
+}

@@ -302,6 +302,40 @@ func TestPymainFinalization(t *testing.T) {
 			"atexit.register(f)\n" +
 			"print('end')"}},
 
+		// The threads that an atexit function starts are waited for, and what
+		// they register is called, until nothing is left.
+		{name: "atexit starts threads", args: []string{"-c", `import atexit, threading, time
+def run(n):
+    print('run', n, flush=True)
+    time.sleep(0.1)
+    if n:
+        atexit.register(start, n - 1)
+    print('ran', n, flush=True)
+def start(n):
+    print('start', n, flush=True)
+    threading.Thread(target=run, args=(n,)).start()
+atexit.register(start, 2)
+print('end')`}},
+		{name: "atexit starts a daemon thread", args: []string{"-c", `import atexit, threading, time
+@atexit.register
+def start():
+    print('start', flush=True)
+    threading.Thread(target=time.sleep, args=(60,), daemon=True).start()
+print('end')`}},
+		{name: "subinterpreter's atexit starts a thread", args: []string{"-c", `from concurrent import interpreters
+interp = interpreters.create()
+interp.exec("""if True:
+    import atexit, threading, time
+    def run():
+        time.sleep(0.1)
+        print('sub', flush=True)
+    def start():
+        threading.Thread(target=run).start()
+    atexit.register(start)
+    """)
+interp.close()
+print('end')`}},
+
 		{name: "gc callbacks", args: []string{"-c", "import gc, sys\n" +
 			"gc.callbacks.append(lambda phase, info, w=sys.stderr.write: w(phase + ' ' + str(info['generation']) + '\\n'))\n" +
 			"print('end')"}},
