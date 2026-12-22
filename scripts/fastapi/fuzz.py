@@ -17,6 +17,7 @@ import os
 import pathlib
 import random
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -41,7 +42,7 @@ SCALARS = [
     ('UUID', '', ["UUID('12345678-1234-5678-1234-567812345678')"]), ('bytes', 's', ["b'abc'", "'é'.encode()"]), ('PositiveInt', '', ['1']), ('NonNegativeInt', '', ['0']),
     ('StrictInt', '', ['1']), ('StrictStr', '', ["'a'"]), ('StrictBool', '', ['True']), ('StrictFloat', '', ['1.5']), ('FiniteFloat', '', ['2.5']),
     ('PositiveFloat', '', ['0.5']), ('AnyUrl', '', ["AnyUrl('http://example.com/a?b=c')"]), ('HttpUrl', '', ["HttpUrl('https://example.com')"]),
-    ('IPv4Address', '', ["IPv4Address('127.0.0.1')"]), ('IPv6Address', '', ["IPv6Address('::1')"]), ('IPv4Network', '', ["IPv4Network('10.0.0.0/8')"]),
+    ('IPv4Address', '', ["IPv4Address('127.0.0.1')"]), ('IPv6Address', '', ["IPv6Address('::1')"]), ('IPv4Network', '', ["IPv4Network('10.0.0.0/30')"]),
     ('SecretStr', '', ["SecretStr('hidden')"]), ('AwareDatetime', '', ['datetime(2024, 1, 2, tzinfo=timezone.utc)']), ('NaiveDatetime', '', ['datetime(2024, 1, 2)']),
     ('Base64Bytes', '', ["b'YWJj'"]), ('Base64Str', '', ["'YWJj'"]), ('ByteSize', '', ['ByteSize(1024)']), ('Fraction', '', ['Fraction(1, 3)']), ('pathlib.PurePosixPath', '', ["pathlib.PurePosixPath('/a/b')"]),
     ('re.Pattern', '', ["re.compile('a+')"]), ('Any', '', ['1', "'any'", 'None', "{'a': [1]}"]), ('None', '', ['None']), ('object', '', ['1', "'o'"]), ('complex', '', ['1+2j']),
@@ -791,7 +792,7 @@ class Asker:
         known = {
             'date': ['2024-02-29', '1999-12-31', '2024-02-30', '1700000000'], 'date-time': ['2024-01-02T03:04:05Z', '2024-01-02 03:04:05.123456+05:30', '2024-01-02', '1700000000.5', '2024-01-02T03:04'],
             'time': ['01:02:03', '23:59', '12:00:00.5Z', '25:00'], 'duration': ['P1DT2H', 'PT0.5S', '1 day, 02:03:04', '-P3D', '12:30'], 'uuid': ['12345678-1234-5678-1234-567812345678', '{12345678-1234-5678-1234-567812345678}', '1234567812345678123456781234567g'],
-            'uri': ['http://example.com', 'https://é.example/a b?c=d#e', 'ftp://u:p@h:21/', 'http://', 'HTTP://EXAMPLE.com:80'], 'ipv4': ['1.2.3.4', '1.2.3.400'], 'ipv6': ['::1', 'fe80::1%x'], 'ipv4network': ['10.0.0.0/8', '10.0.0.1/8'],
+            'uri': ['http://example.com', 'https://é.example/a b?c=d#e', 'ftp://u:p@h:21/', 'http://', 'HTTP://EXAMPLE.com:80'], 'ipv4': ['1.2.3.4', '1.2.3.400'], 'ipv6': ['::1', 'fe80::1%x'], 'ipv4network': ['10.0.0.0/30', '10.0.0.1/30'],
             'base64': ['YWJj', 'YWJ', '!!!'], 'path': ['/a/../b', 'x'], 'regex': ['a+', '(', '[a-z]{2}'], 'password': ['secret'], 'binary': ['bytes'], 'json-string': ['1', '[1, "a"]', '{"a": 1}', '{'],
         }.get(f)  # fmt: skip
         if known:
@@ -1196,6 +1197,25 @@ class Fuzzer:
                 size //= 2
 
 
+class Traced(Child):
+    """A Python whose cases are written to a file: before each the seed, the side and the number of requests, after it the resident memory."""
+
+    def __init__(self, command, seconds, temp, side, file):
+        super().__init__(command, seconds, temp)
+        self.side, self.file = side, file
+
+    def run(self, case):
+        if self.file is None:
+            return super().run(case)
+        self.file.write(f'{case["id"]} {self.side} {len(case["requests"])} requests ')
+        self.file.flush()
+        out = super().run(case)
+        size = subprocess.run(['ps', '-o', 'rss=', '-p', str(self.process.pid)], capture_output=True, text=True).stdout.strip() if self.process else ''
+        self.file.write(f'{int(size or 0) // 1024} MB\n')
+        self.file.flush()
+        return out
+
+
 def make(seed, first, count):
     """The case of a seed. The requests come from the document of the original."""
     case = {'id': seed, 'source': Maker(seed).application(), 'requests': []}
@@ -1228,6 +1248,7 @@ def main():
     a.add_argument('--tries', type=int, default=300, help='steps for reducing one difference (default 300)')
     a.add_argument('--source', action='store_true', help='print the application and the results of the original, too')
     a.add_argument('--record', help='write the cases with the results of the original to this file for fuzz_child.py and compare nothing; long cases and those that do not load are left out')
+    a.add_argument('--trace', help='write the seed, the side and the memory of each case to this file')
     a.add_argument('--minutes', type=float, help='start no case after this time')
     o = a.parse_args()
     end = time.monotonic() + 60 * (o.minutes or 0)
@@ -1240,8 +1261,9 @@ def main():
             if not name.startswith('pydantic_core'):
                 os.symlink(os.path.join(site, name), os.path.join(ours, name))
         child = str(HERE / 'fuzz_child.py')
-        first = Child([sys.executable, '-B', child, json.dumps([site, *more])], o.seconds, temp)
-        second = Child([os.path.abspath(o.python), child, json.dumps([ours, *more])] if o.python else first.command, o.seconds, temp)
+        trace = open(o.trace, 'w') if o.trace else None
+        first = Traced([sys.executable, '-B', child, json.dumps([site, *more])], o.seconds, temp, 'original', trace)
+        second = Traced([os.path.abspath(o.python), child, json.dumps([ours, *more])] if o.python else first.command, o.seconds, temp, 'orochi', trace)
         f = Fuzzer(first, second, o.tries)
         bad, shown, flaky, order, clean, asked, statuses, recorded = 0, collections.Counter(), [], 0, 0, 0, collections.Counter(), []
         kinds = collections.defaultdict(list)
