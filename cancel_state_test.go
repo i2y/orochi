@@ -193,3 +193,23 @@ while True: pass`)
 		})
 	}
 }
+
+// TestExecutorWithBusyThread checks that Execute returns after its time limit
+// and that Close returns while a thread of the session keeps the GIL in a
+// builtin.
+func TestExecutorWithBusyThread(t *testing.T) {
+	e := newTestExecutor(t, ExecOptions{Limits: Limits{Timeout: 500 * time.Millisecond}, CancelGrace: 200 * time.Millisecond})
+	watchdog := time.AfterFunc(time.Minute, func() { panic("the Executor did not stop") })
+	defer watchdog.Stop()
+	for _, code := range []string{
+		"import itertools, threading\nfor _ in range(2): threading.Thread(target=lambda: sum(itertools.count())).start()\nwhile True: pass",
+		"while True: pass",
+	} {
+		if res := execute(t, e, code); res.Stop != StopTime {
+			t.Errorf("the cell stopped with %v (%v)", res.Stop, res.Exception)
+		}
+	}
+	if err := e.Close(); err != nil {
+		t.Error(err)
+	}
+}
