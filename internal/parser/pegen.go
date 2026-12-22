@@ -92,6 +92,12 @@ func initialize_token(p *Parser, parserToken *Token, newToken *tokenizer.Token, 
 }
 
 func _PyPegen_fill_token(p *Parser) int {
+	if p.Fill&255 == 255 && p.Check != nil {
+		if exc := p.Check(); exc != nil {
+			p.Tok.Err = exc
+			return -1
+		}
+	}
 	var newToken tokenizer.Token
 	type_ := p.Tok.Get(&newToken)
 	for type_ == tokenizer.TYPE_IGNORE {

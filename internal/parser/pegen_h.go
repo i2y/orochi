@@ -139,6 +139,7 @@ type Parser struct {
 	IntMaxStrDigits int
 	// ParseInt: see ParserOptions.
 	ParseInt func(digits string) (*big.Int, *pyerr.Exception)
+	Check    func() *pyerr.Exception // see ParserOptions
 	// ProgramText: see ParserOptions.
 	ProgramText func(filename string, lineno int, encoding string) (string, bool)
 }

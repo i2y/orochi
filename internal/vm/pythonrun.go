@@ -83,7 +83,7 @@ func (fe *frontEnd) parserOptions() *parser.ParserOptions {
 		// No limit: the parser takes zero for the default.
 		digits = -1
 	}
-	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits, ParseInt: fe.parseInt, Codecs: fe, ProgramText: fe.programText}
+	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits, ParseInt: fe.parseInt, Check: fe.check, Codecs: fe, ProgramText: fe.programText}
 }
 
 // warn issues a warning of the parser or the compiler as
@@ -130,6 +130,15 @@ func (fe *frontEnd) warn(category, msg, filename string, lineno int) *pyerr.Exce
 	}
 	fe.raised[stand] = exc
 	return stand
+}
+
+// check looks for the end of the Run and the memory limit
+// (parser.ParserOptions.Check).
+func (fe *frontEnd) check() *pyerr.Exception {
+	if fe.ts.visitsLook.Load() && cancel_visits(fe.ts, 256) != 0 {
+		return fe.standIn(PyErr_GetRaisedException(fe.ts))
+	}
+	return nil
 }
 
 // parseInt converts the decimal digits of an int literal (longWork).

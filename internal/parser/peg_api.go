@@ -61,6 +61,11 @@ type ParserOptions struct {
 	// text comes from the tokenizer's buffers.
 	ProgramText func(filename string, lineno int, encoding string) (string, bool)
 
+	// Check is called once in 256 tokens. It returns the exception that ends
+	// the parse of a long source, which nothing else stops: the interrupt of
+	// the program or MemoryError. nil: no check.
+	Check func() *pyerr.Exception
+
 	// PromptWriter is where the interactive input of a file writes its
 	// prompts: C's stderr, to which PyOS_StdioReadline writes them (nil:
 	// os.Stderr). WriteStderr is PySys_WriteStderr, with which it writes
@@ -82,6 +87,7 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 	p.Tok.Codecs = opts.Codecs
 	p.ProgramText = opts.ProgramText
 	p.ParseInt = opts.ParseInt
+	p.Check = opts.Check
 	if opts.PromptWriter != nil {
 		p.Tok.PromptWriter = opts.PromptWriter
 	}

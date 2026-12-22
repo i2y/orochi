@@ -408,6 +408,8 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   also when the function is a builtin, as in `sum(map(numbers.count, numbers))`: `map`, `filter`,
   `sum`, `min`, `max`, `sort` and `sorted` with a key, `functools.reduce`, and the iterators of
   `itertools` that call a function. `math.factorial`, `comb` and `perm` stop between two products.
+  The parser of `compile`, `exec`, `eval` and `ast.parse` looks once in 256 tokens; the compiler
+  that runs after it does not.
   As a call does, they all go on while a handler of the interrupt runs, within its grace. They
   take no steps of `Options.MaxSteps`: only a `ctx` that ends stops them.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
@@ -573,7 +575,7 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
 - A structure that grows by small objects is found by the collections. When one leaves the memory
   over the limit, the threads that run Python code then raise `MemoryError` at their next check (a
   loop's backward jump, a call, the iterators that can run without end, the code that checks the
-  signals, the visit of a nested container), if a collection at the check still finds the
+  signals, the visit of a nested container, the parser of a source), if a collection at the check still finds the
   memory over the limit. Threads that wait
   (for a lock, I/O or the GIL) are left alone, as in CPython it is the threads that allocate that
   fail. The memory passes the limit by what the program allocates while a collection runs: a few
