@@ -191,7 +191,7 @@ func debugAddress(v Value, pretty bool) string {
 func rustDebugFloat(f float64) string {
 	abs := math.Abs(f)
 	if math.IsNaN(f) || math.IsInf(f, 0) || abs < 1e16 && (abs == 0 || abs >= 1e-4) {
-		s := rustFloatString(f)
+		s := rustFloatText(f)
 		if abs < 1e16 && !strings.Contains(s, ".") {
 			s += ".0"
 		}

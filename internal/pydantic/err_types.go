@@ -872,7 +872,7 @@ func (c *ctxValue) display(ts *TS, kind fieldKind) string {
 func displayNumber(ts *TS, v Value) string {
 	switch {
 	case vm.PyFloat_Check(v):
-		return rustFloatString(vm.PyFloat_AS_DOUBLE(v))
+		return rustFloatText(vm.PyFloat_AS_DOUBLE(v))
 	case vm.PyLong_Check(v):
 		if n, overflow := vm.PyLong_AsLongAndOverflow(v); overflow == 0 {
 			return strconv.FormatInt(n, 10)
@@ -884,38 +884,6 @@ func displayNumber(ts *TS, v Value) string {
 		return toStringLossy(v)
 	}
 	return displayObject(ts, v)
-}
-
-// rustFloatString is Rust's format!("{f}"): the shortest digits that give f
-// back, without an exponent and filled with zeros.
-func rustFloatString(f float64) string {
-	switch {
-	case math.IsNaN(f):
-		return "NaN"
-	case math.IsInf(f, 0):
-		if f < 0 {
-			return "-inf"
-		}
-		return "inf"
-	}
-	s := strconv.FormatFloat(f, 'e', -1, 64)
-	sign := ""
-	if s[0] == '-' {
-		sign, s = "-", s[1:]
-	}
-	mantissa, exponent, _ := strings.Cut(s, "e")
-	exp, _ := strconv.Atoi(exponent)
-	digits := strings.Replace(mantissa, ".", "", 1)
-	point := exp + 1 // digits before the point
-	switch {
-	case digits == "0":
-		return sign + "0"
-	case point <= 0:
-		return sign + "0." + strings.Repeat("0", -point) + digits
-	case point >= len(digits):
-		return sign + digits + strings.Repeat("0", point-len(digits))
-	}
-	return sign + digits[:point] + "." + digits[point:]
 }
 
 // contextDict is py_dict: the context as a new dict, or None when it has
