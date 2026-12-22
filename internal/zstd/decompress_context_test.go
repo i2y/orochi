@@ -2,6 +2,8 @@ package zstd
 
 import (
 	"bytes"
+	"encoding/binary"
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -96,5 +98,47 @@ func TestNegativePosition(t *testing.T) {
 	}
 	if _, err := dctx.DecompressStream(&OutBuffer{Dst: make([]byte, 10), Pos: -1}, &InBuffer{Src: frame}); err != Error_dstSize_tooSmall {
 		t.Errorf("output position -1: %v", err)
+	}
+}
+
+// The sizes of a skippable frame and of a window have 32 bits, which an int does
+// not hold on a 32-bit platform.
+func TestSizesOf32Bits(t *testing.T) {
+	for _, size := range []uint32{1<<31 - 1, 1 << 31, 1<<32 - 9, 1<<32 - 1} {
+		frame := binary.LittleEndian.AppendUint32([]byte{0x50, 0x2A, 0x4D, 0x18}, size)
+		dctx := CreateDCtx()
+		in := InBuffer{Src: frame}
+		left := uint64(size)
+		for i := range 5 {
+			hint, err := dctx.DecompressStream(&OutBuffer{Dst: make([]byte, 10)}, &in)
+			if want := int(min(left, uint64(math.MaxInt))); err != nil || hint != want || in.Pos != len(in.Src) {
+				t.Fatalf("frame of %d bytes, call %d: %d %v, want %d", size, i, hint, err, want)
+			}
+			in = InBuffer{Src: make([]byte, 1000)}
+			left -= 1000
+		}
+		dctx.Free()
+		if _, err := FindFrameCompressedSize(frame); err != Error_srcSize_wrong && err != Error_frameParameter_unsupported {
+			t.Errorf("frame of %d bytes: %v", size, err)
+		}
+	}
+
+	// the largest window, 1<<31, and the largest below it
+	for _, window := range []byte{21 << 3, 20<<3 | 7} {
+		dctx := CreateDCtx()
+		if err := dctx.SetParameter(D_windowLogMax, WINDOWLOG_MAX); err != nil {
+			t.Fatal(err)
+		}
+		frame := []byte{0x28, 0xB5, 0x2F, 0xFD, 0, window, 1 | 5<<3, 0, 0, 'h', 'e', 'l', 'l', 'o'}
+		out := OutBuffer{Dst: make([]byte, 10)}
+		_, err := dctx.DecompressStream(&out, &InBuffer{Src: frame})
+		if math.MaxInt == 1<<31-1 && window == 21<<3 {
+			if err != Error_frameParameter_windowTooLarge {
+				t.Errorf("window %#x: %v", window, err)
+			}
+		} else if err != nil || string(out.Dst[:out.Pos]) != "hello" {
+			t.Errorf("window %#x: %q %v", window, out.Dst[:out.Pos], err)
+		}
+		dctx.Free()
 	}
 }

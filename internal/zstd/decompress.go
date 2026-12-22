@@ -14,6 +14,7 @@
 package zstd
 
 import (
+	"math"
 	"sync"
 
 	"github.com/i2y/orochi/internal/bigarray"
@@ -110,7 +111,7 @@ type DCtx struct {
 	prefixOwner    *DDict // the dictionary which prefix is, &notADict for the output, nil for NULL
 	extOwner       *DDict // the same for ext
 
-	expected         int
+	expected         uint // like size_t: a skippable frame may have more bytes than an int holds with 32 bits
 	fParams          FrameHeader
 	decodedSize      uint64
 	bType            blockType // used in decompressContinue, store blockType between block header decoding and block decompression stages
@@ -146,7 +147,7 @@ type DCtx struct {
 	// so that a small input with a large window does not take the memory.
 	inBuff            []byte
 	inBuffSize        int
-	inPos             int
+	inPos             uint
 	outBuff           []byte
 	outBuffSize       int
 	outStart          int
@@ -677,14 +678,14 @@ func (dctx *DCtx) Decompress(dst, src []byte) (int, error) {
 // nextSrcSizeToDecompressWithInputSize is similar to dctx.expected, but when a
 // block input can be streamed, we allow taking a partial block as the input.
 // Currently only raw uncompressed blocks can be streamed.
-func (dctx *DCtx) nextSrcSizeToDecompressWithInputSize(inputSize int) int {
+func (dctx *DCtx) nextSrcSizeToDecompressWithInputSize(inputSize int) uint {
 	if !(dctx.stage == ds_decompressBlock || dctx.stage == ds_decompressLastBlock) {
 		return dctx.expected
 	}
 	if dctx.bType != bt_raw {
 		return dctx.expected
 	}
-	return max(1, min(inputSize, dctx.expected))
+	return max(1, min(uint(inputSize), dctx.expected))
 }
 
 func (dctx *DCtx) isSkipFrame() bool { return dctx.stage == ds_skipFrame }
@@ -697,7 +698,7 @@ func (dctx *DCtx) isSkipFrame() bool { return dctx.stage == ds_skipFrame }
 // not here, because DecompressStream decodes the headers of frames.
 func (dctx *DCtx) decompressContinue(b []byte, op, dstCapacity int, src []byte) (int, ErrorCode) {
 	// Sanity check
-	if len(src) != dctx.nextSrcSizeToDecompressWithInputSize(len(src)) && dctx.stage != ds_skipFrame {
+	if uint(len(src)) != dctx.nextSrcSizeToDecompressWithInputSize(len(src)) && dctx.stage != ds_skipFrame {
 		return 0, Error_srcSize_wrong
 	}
 	dctx.checkContinuity(b, op, dstCapacity)
@@ -712,7 +713,7 @@ func (dctx *DCtx) decompressContinue(b []byte, op, dstCapacity int, src []byte) 
 		if cBlockSize > dctx.blockSizeMax() {
 			return 0, Error_corruption_detected // Block Size Exceeds Maximum
 		}
-		dctx.expected = cBlockSize
+		dctx.expected = uint(cBlockSize)
 		dctx.bType = bp.blockType
 		dctx.rleSize = int(bp.origSize)
 		if cBlockSize != 0 {
@@ -737,7 +738,7 @@ func (dctx *DCtx) decompressContinue(b []byte, op, dstCapacity int, src []byte) 
 			dctx.expected = 0 // Streaming not supported
 		case bt_raw:
 			rSize, code = dctx.copyRawBlock(b, op, dstCapacity, src)
-			dctx.expected -= rSize
+			dctx.expected -= uint(rSize)
 		default: // bt_rle
 			rSize, code = dctx.setRleBlock(b, op, dstCapacity, src[0], dctx.rleSize)
 			dctx.expected = 0 // Streaming not supported
@@ -802,7 +803,7 @@ func (dctx *DCtx) endOfBlock(lastBlock bool) ErrorCode {
 }
 
 func (dctx *DCtx) decompressBegin() {
-	dctx.expected = startingInputLength(dctx.format)
+	dctx.expected = uint(startingInputLength(dctx.format))
 	dctx.stage = ds_getFrameHeaderSize
 	dctx.decodedSize = 0
 	dctx.forgetOutput()
@@ -996,7 +997,7 @@ func decodingBufferSize(windowSize, frameContentSize uint64, blockSizeMax int) u
 }
 
 func (dctx *DCtx) updateOversizedDuration(neededInBuffSize, neededOutBuffSize int) {
-	if dctx.inBuffSize+dctx.outBuffSize >= (neededInBuffSize+neededOutBuffSize)*WORKSPACETOOLARGE_FACTOR {
+	if uint64(dctx.inBuffSize)+uint64(dctx.outBuffSize) >= (uint64(neededInBuffSize)+uint64(neededOutBuffSize))*WORKSPACETOOLARGE_FACTOR {
 		dctx.oversizedDuration++
 	} else {
 		dctx.oversizedDuration = 0
@@ -1143,7 +1144,7 @@ func (dctx *DCtx) loadHeader(output *OutBuffer, op, ip *int, src []byte, headerF
 	dctx.decompressBegin_usingDDict(getDDict())
 
 	if dctx.format == f_zstd1 && isSkippable(dctx.headerBuffer[:]) { // skippable frame
-		dctx.expected = int(readLE32(dctx.headerBuffer[:], FRAMEIDSIZE))
+		dctx.expected = uint(readLE32(dctx.headerBuffer[:], FRAMEIDSIZE))
 		dctx.stage = ds_skipFrame
 	} else {
 		if code := dctx.decodeFrameHeader(dctx.headerBuffer[:dctx.lhSize]); code != 0 {
@@ -1166,7 +1167,11 @@ func (dctx *DCtx) loadHeader(output *OutBuffer, op, ip *int, src []byte, headerF
 	neededInBuffSize := max(dctx.blockSizeMax(), 4 /* frame checksum */)
 	neededOutBuffSize := 0
 	if !dctx.stableOutBuffer {
-		neededOutBuffSize = int(decodingBufferSize(dctx.fParams.WindowSize, dctx.fParams.FrameContentSize, dctx.blockSizeMax()))
+		size := decodingBufferSize(dctx.fParams.WindowSize, dctx.fParams.FrameContentSize, dctx.blockSizeMax())
+		if size > math.MaxInt-WILDCOPY_OVERLENGTH {
+			return false, Error_frameParameter_windowTooLarge
+		}
+		neededOutBuffSize = int(size)
 	}
 	dctx.updateOversizedDuration(neededInBuffSize, neededOutBuffSize)
 
@@ -1260,11 +1265,12 @@ func (dctx *DCtx) decompressStream(output *OutBuffer, input *InBuffer) (int, Err
 				dctx.streamStage = dss_init
 				break
 			}
-			if iend-ip >= neededInSize { // decode directly from src
-				if code := dctx.decompressContinueStream(output, &op, src[ip:ip+neededInSize]); code != 0 {
+			if uint(iend-ip) >= neededInSize { // decode directly from src
+				block := src[ip : ip+int(neededInSize)]
+				if code := dctx.decompressContinueStream(output, &op, block); code != 0 {
 					return 0, code
 				}
-				ip += neededInSize
+				ip += len(block)
 				// Function modifies the stage so we must continue
 				continue
 			}
@@ -1279,20 +1285,21 @@ func (dctx *DCtx) decompressStream(output *OutBuffer, input *InBuffer) (int, Err
 			neededInSize := dctx.expected
 			toLoad := neededInSize - dctx.inPos
 			// At this point we shouldn't be decompressing a block that we can stream.
-			loadedSize := min(toLoad, iend-ip)
+			loadedSize := min(toLoad, uint(iend-ip))
+			loadedSrc := src[ip : ip+int(loadedSize)]
 			isSkipFrame := dctx.isSkipFrame()
 			if !isSkipFrame {
-				if toLoad > dctx.inBuffSize-dctx.inPos {
+				if toLoad > uint(dctx.inBuffSize)-dctx.inPos {
 					return 0, Error_corruption_detected // should never happen
 				}
-				if len(dctx.inBuff) < neededInSize {
-					inBuff := make([]byte, min(max(neededInSize, 64), dctx.inBuffSize))
-					copy(inBuff, dctx.inBuff[:min(dctx.inPos, len(dctx.inBuff))])
+				if uint(len(dctx.inBuff)) < neededInSize {
+					inBuff := make([]byte, min(max(int(neededInSize), 64), dctx.inBuffSize))
+					copy(inBuff, dctx.inBuff[:min(dctx.inPos, uint(len(dctx.inBuff)))])
 					dctx.inBuff = inBuff
 				}
-				copy(dctx.inBuff[dctx.inPos:], src[ip:ip+loadedSize])
+				copy(dctx.inBuff[dctx.inPos:], loadedSrc)
 			}
-			ip += loadedSize
+			ip += len(loadedSrc)
 			dctx.inPos += loadedSize
 			if loadedSize < toLoad { // not enough input, wait for more
 				break
@@ -1369,7 +1376,9 @@ func (dctx *DCtx) decompressStream(output *OutBuffer, input *InBuffer) (int, Err
 	if dctx.stage == ds_decompressBlock {
 		nextSrcSizeHint += blockHeaderSize // preload header of next block
 	}
-	return nextSrcSizeHint - dctx.inPos, 0 // without the part already loaded
+	// orochi: without the part already loaded. A 32-bit int does not hold every
+	// size of a skippable frame.
+	return int(min(nextSrcSizeHint-dctx.inPos, math.MaxInt)), 0
 }
 
 // expectOutBuffer remembers output for checkOutBuffer.
