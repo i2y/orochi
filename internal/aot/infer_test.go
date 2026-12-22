@@ -73,14 +73,16 @@ func forms(a *analysis) []string {
 	return out
 }
 
+type formTest struct {
+	name, src, code string
+	// want are forms that the listing has in this order, and ret is the
+	// type that the code returns.
+	want []string
+	ret  string
+}
+
 func TestForms(t *testing.T) {
-	tests := []struct {
-		name, src, code string
-		// want are forms that the listing has in this order, and ret is the
-		// type that the code returns.
-		want []string
-		ret  string
-	}{
+	tests := []formTest{
 		{"generic", "def f(a, b: int):\n    return a + b\n", "f",
 			[]string{"Add(object, int) -> object generic", "Return(object)"}, "object"},
 		{"attribute", "def f(a, b: int):\n    a.x = b\n    return a.x\n", "f",
@@ -155,7 +157,7 @@ func TestForms(t *testing.T) {
 		{"never-returns", "def g():\n    raise ValueError\ndef f():\n    g()\n    return 1\n", "f",
 			[]string{"Call(function g, NULL)"}, "never"},
 	}
-	for _, tt := range tests {
+	for _, tt := range append(tests, attributeForms...) {
 		t.Run(tt.name, func(t *testing.T) {
 			a := codeNamed(t, analyzed(t, "m.py", []byte(tt.src)), tt.code)
 			got := forms(a)
@@ -210,8 +212,9 @@ func TestFixedPoint(t *testing.T) {
 				}
 				p := unit.mi.picker
 				p.stores(a)
+				p.attrStores(a)
 				if len(p.queue) != 0 {
-					t.Errorf("%s: the type of a variable changes", c.code.QualName)
+					t.Errorf("%s: the type of a variable or of an attribute changes", c.code.QualName)
 				}
 			}
 		})

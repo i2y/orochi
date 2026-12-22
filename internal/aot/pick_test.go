@@ -965,6 +965,8 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpCheckFast:          "def f(a: int):\n    if a:\n        b = 1\n    return b\n",
 	bytecode.OpLoadGlobal:         "def g(a: int):\n    return a\ndef f(a: int):\n    return g(a)\n",
 	bytecode.OpLoadMethod:         "import math\ndef f(x: float):\n    return math.sqrt(x)\n",
+	bytecode.OpLoadAttr:           "class C:\n    x = 1\ndef f(c: C):\n    return c.x\n",
+	bytecode.OpStoreAttr:          "class C:\n    x = 1\ndef f(c: C):\n    c.x = 2\n",
 	bytecode.OpNegative:           "def f(a: int):\n    return -a\n",
 	bytecode.OpIntrinsic1:         "def f(x: float):\n    return +x\n",
 	bytecode.OpInvert:             "def f(a: int):\n    return ~a\n",

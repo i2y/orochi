@@ -747,6 +747,16 @@ const (
 	// arguments, before it has done anything: ord of a str that has not one
 	// character. The interpreter makes the call, which raises.
 	StopBuiltinError
+	// StopAttr (LoadAttr and StoreAttr): the object has no such attribute,
+	// or the interpreter has to load or store it: a property or another
+	// descriptor, a class with attribute functions of its own, an object
+	// that is no instance of the class that it was expected to be and gets
+	// its attributes in another way. Nothing has happened then.
+	StopAttr
+	// StopAttrType (LoadAttr): the value of the attribute is not of the type
+	// that the analysis found. The interpreter loads it again, which has no
+	// side effects.
+	StopAttrType
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -785,6 +795,8 @@ var stopNames = [...]string{
 	StopItemType:         "item of another type",
 	StopUnpackLength:     "unpacking of another length",
 	StopBuiltinError:     "builtin raises",
+	StopAttr:             "attribute for the interpreter",
+	StopAttrType:         "attribute of another type",
 }
 
 func (k StopKind) String() string {

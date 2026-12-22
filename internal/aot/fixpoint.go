@@ -55,9 +55,9 @@ func (p *picker) push(c *candidate) {
 // only grows, and what followed from the types before would stay. Each
 // candidate changes a few times at most (guessStep), so this ends.
 func analyzePickUnits(units []*pickUnit) {
-	linkClasses(units)
+	classes := linkClasses(units)
 	for {
-		fixedPoint(units)
+		fixedPoint(units, classes)
 		judge(units)
 		if !changeGuesses(units) {
 			return
@@ -67,7 +67,8 @@ func analyzePickUnits(units []*pickUnit) {
 
 // fixedPoint runs the analyses of all the candidates until nothing changes
 // that they share.
-func fixedPoint(units []*pickUnit) {
+func fixedPoint(units []*pickUnit, classes *classTable) {
+	classes.reset()
 	p := &picker{units: units, users: map[any][]*candidate{}}
 	for _, unit := range units {
 		unit.mi.picker, unit.mi.vars = p, map[string]*variable{}
@@ -77,9 +78,17 @@ func fixedPoint(units []*pickUnit) {
 		}
 	}
 	p.run()
-	// A variable that no code that runs gives a value has one that the
-	// analysis does not see.
-	for _, unit := range units {
+	for p.unknownVariables() || p.unknownFields(classes) {
+		p.run()
+	}
+}
+
+// unknownVariables decides, after the fixed point, on the variables to which
+// no code that runs gives a value: they have one that the analysis does not
+// see. It reports whether there are any.
+func (p *picker) unknownVariables() bool {
+	found := false
+	for _, unit := range p.units {
 		names := make([]string, 0, len(unit.mi.vars))
 		for name := range unit.mi.vars {
 			names = append(names, name)
@@ -89,10 +98,11 @@ func fixedPoint(units []*pickUnit) {
 			if v := unit.mi.vars[name]; v.typ.Kind == KindNever {
 				v.typ = TypeObject
 				p.changed(v)
+				found = true
 			}
 		}
 	}
-	p.run()
+	return found
 }
 
 func (p *picker) run() {
@@ -107,6 +117,7 @@ func (p *picker) run() {
 			p.changed(c)
 		}
 		p.stores(a)
+		p.attrStores(a)
 	}
 }
 

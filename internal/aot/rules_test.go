@@ -10,9 +10,9 @@ import (
 )
 
 // TestRules checks the table of the rules: each accepted operation has a
-// rule, each rule an emitter (but the one of LoadAttr, which only says why
-// it is not compiled, and the one of LoadName, which gives types to the code
-// of a module, which is analyzed and not compiled).
+// rule, each rule an emitter (but the last one of LoadAttr, which only says
+// why it is not compiled, and the one of LoadName, which gives types to the
+// code of a module, which is analyzed and not compiled).
 func TestRules(t *testing.T) {
 	noEmitter := map[bytecode.Op]bool{bytecode.OpLoadAttr: true, bytecode.OpLoadName: true}
 	for i, rules := range rulesOf {

@@ -291,6 +291,7 @@ func init() {
 		// they compile otherwise.
 		ordRules,  // ord.go
 		callRules, // infer_call.go
+		attrRules, // infer_attr.go
 		// The operations on numbers, lists and tuples, and calls.
 		coreRules, // rules_core.go
 	} {

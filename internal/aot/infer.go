@@ -216,7 +216,6 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 	add(ReasonContainer, "in or not in", bytecode.OpIn, bytecode.OpNotIn)
 	add(ReasonString, "an f-string", bytecode.OpBuildString, bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpConvertValue)
 	add(ReasonString, "a t-string", bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate)
-	add(ReasonAttribute, "an attribute assignment", bytecode.OpStoreAttr)
 	add(ReasonAttribute, "an attribute deletion", bytecode.OpDeleteAttr)
 	add(ReasonAttribute, "super()", bytecode.OpLoadSuperAttr)
 	add(ReasonWith, "with", bytecode.OpLoadSpecial, bytecode.OpWithExceptStart)

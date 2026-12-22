@@ -290,6 +290,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 			return a[0] < b[0] || a[0] == b[0] && a[1] < b[1]
 		})
 	}
+	g.writeSites()
 	src := g.file(bodies.Bytes(), mods)
 	out, err := format.Source(src)
 	if err != nil {
@@ -314,6 +315,10 @@ type generator struct {
 	funcs   []*genFunc
 	byFunc  map[*Function]*genFunc
 	useMath bool
+	sites   []*siteGen
+	// decls is Go that stands before the functions: declarations of
+	// package variables. inits is the end of the function init.
+	decls, inits bytes.Buffer
 }
 
 // genFunc is a function of the program.
@@ -324,6 +329,8 @@ type genFunc struct {
 	index int
 	hash  [32]byte
 	sites [][2]int // the stops of the generated code: instruction and kind, sorted
+	// nsites is the number of the aotrt.Sites that the code has.
+	nsites int
 }
 
 func (gf *genFunc) funcVar() string { return "aotFunc_" + gf.id }
@@ -391,6 +398,7 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 		}
 		b.WriteString(")\n\n")
 	}
+	b.Write(g.decls.Bytes())
 	b.WriteString("func init() {\n")
 	for _, gf := range g.funcs {
 		fn := gf.fn
@@ -411,6 +419,7 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 		fmt.Fprintf(&b, "\t\tEntry: %s,\n\t}\n", gf.entry())
 		fmt.Fprintf(&b, "\taotrt.Register(&%s)\n", gf.funcVar())
 	}
+	b.Write(g.inits.Bytes())
 	b.WriteString("}\n\n")
 	if g.opts.Counters {
 		n := len(g.funcs)
@@ -504,6 +513,8 @@ type funcGen struct {
 	dirty  [][]bool // per instruction: the locals whose variables may differ from the frame
 	labels map[int]bool
 	flags  []bool // per local: it has a bound flag
+
+	objects objectViews // what the code knows of the objects in the registers
 
 	vars   map[string]string // declared variables: their Go types
 	read   map[string]bool   // variables the code reads
@@ -943,6 +954,7 @@ func (fg *funcGen) generate() error {
 		}
 		if fg.labels[pc] {
 			fg.line("L%d:", pc)
+			fg.dropViews()
 		}
 		clear(fg.ntemps)
 		ti := &fn.Instrs[pc]
@@ -952,6 +964,7 @@ func (fg *funcGen) generate() error {
 		if err := ti.rule.emit(fg, pc, fg.co.Instrs[pc], ti.info); err != nil {
 			return fmt.Errorf("instruction %d (%s): %v", pc, fg.co.Instrs[pc].Op, err)
 		}
+		fg.keepViews(pc)
 	}
 	// The stop blocks.
 	states := make([]int, 0, len(fg.stops))
@@ -1164,6 +1177,7 @@ func (fg *funcGen) assemble() {
 			}
 		}
 	}
+	fg.viewsLine(w)
 	w.Write(fg.body.Bytes())
 	w.Write(fg.tail.Bytes())
 	w.WriteString("}\n\n")

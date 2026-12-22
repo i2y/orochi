@@ -149,7 +149,7 @@ type moduleInfo struct {
 	// scope is what the module says of the names of types and classes.
 	scope *classScope
 	// classes are the classes of the program.
-	classes classTable
+	classes *classTable
 	// vars are the variables of the module that its code assigns, as far as
 	// an analysis asked for them (variable).
 	vars map[string]*variable

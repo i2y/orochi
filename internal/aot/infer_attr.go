@@ -1,0 +1,205 @@
+package aot
+
+import (
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// This file has the rules of the attributes of objects, and what the analysis
+// learns of the attributes of the program's classes: the types of what its
+// code stores in them. gen_attr.go has the emitters.
+//
+// What the interpreter does (LOAD_ATTR and STORE_ATTR of an object whose class
+// has no attribute functions of its own): the attribute is a data descriptor
+// of the class, such as a slot or a property; else a value of the object;
+// else a value or a method of the class. Compiled code does the ones that run
+// no Python code (vm.AOTSite): the values and the slots of an object, and the
+// values of a class. It stops before the instruction at any other one, at one
+// that is not there, and at a value that is not of the type that the analysis
+// found.
+
+var attrRules = []rule{
+	{ops(bytecode.OpLoadAttr), inferObjectLoad, emitObjectLoad},
+	{ops(bytecode.OpStoreAttr), inferObjectStore, emitObjectStore},
+}
+
+// fieldFact names the type of an attribute of the instances of a class, for
+// analysis.uses.
+type fieldFact struct {
+	class *class
+	name  string
+}
+
+// classOf returns the class of the program of which a value of the type t is
+// expected to be an instance, or nil.
+func (mi *moduleInfo) classOf(t Type) *class {
+	if t.Kind == KindOptional {
+		t = *t.Elem // None has none of the attributes
+	}
+	if t.Kind != KindInstance || mi.classes == nil {
+		return nil
+	}
+	return mi.classes.classes[t.Name]
+}
+
+// field returns what class.field says of the attribute name of the class c,
+// and has the code analyzed again when that changes.
+func (a *analysis) field(c *class, name string) (Type, bool) {
+	a.uses(fieldFact{c, name})
+	return c.field(name)
+}
+
+// object judges the object in register r, whose attribute name the
+// instruction loads or stores: its class, or done with info when the
+// instruction needs no more than that.
+func (st *state) object(r int32) (c *class, info opInfo, done bool) {
+	t := st.typ(r)
+	if t.Kind == KindNone {
+		// None has no such attribute, as far as programs go: the
+		// interpreter raises AttributeError.
+		return nil, opInfo{Stops: []StopKind{StopAttr}, NoNext: true}, true
+	}
+	c = st.a.mod.classOf(t)
+	if c != nil && t.Kind == KindOptional {
+		info.NextIs = []regType{{r, *t.Elem}}
+	}
+	return c, info, false
+}
+
+func inferObjectLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	c, info, done := st.object(in.B)
+	if done {
+		return info, true
+	}
+	if c == nil {
+		return opInfo{}, false // the next rule says why
+	}
+	name := st.name(in.C)
+	t, ok := st.a.field(c, name)
+	switch {
+	case !ok:
+		return st.refuse(ReasonAttribute, "the attribute %s of %s, which is no value that the program stores there", name, c.key)
+	case t.Kind == KindNever:
+		// Before the analysis has seen what is stored, nothing goes on after
+		// the load.
+		return opInfo{NoNext: true}, true
+	}
+	if in.A == in.B {
+		info.NextIs = nil
+	}
+	info.Writes, info.Stops = []regType{{in.A, t}}, []StopKind{StopAttr}
+	if !t.Kind.IsAny() {
+		info.Stops = append(info.Stops, StopAttrType)
+	}
+	return info, true
+}
+
+func inferObjectStore(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	c, info, done := st.object(in.A)
+	if done {
+		return info, true
+	}
+	name := st.name(in.B)
+	if _, ok := st.data(in.C); !ok {
+		return opInfo{}, false
+	}
+	if c == nil {
+		return st.refuseTypes(ReasonAttribute, []int32{in.A}, "an assignment to the attribute %s of %s", name, st.typ(in.A))
+	}
+	for _, k := range c.family {
+		if k.defs[name] != nil || k.defs["__setattr__"] != nil {
+			return st.refuse(ReasonAttribute, "an assignment to the attribute %s of %s, which is no value of the object", name, c.key)
+		}
+	}
+	info.Stops = []StopKind{StopAttr}
+	return info, true
+}
+
+// reset forgets what the analysis found.
+func (t *classTable) reset() {
+	t.loose = map[string]*attribute{}
+	for _, c := range t.order {
+		for _, x := range c.attrs {
+			x.stored, x.any = Type{}, false
+		}
+	}
+}
+
+// changed says that what field returns for the attribute name may be another
+// type for the classes cs.
+func (p *picker) fieldChanged(cs []*class, name string) {
+	for _, c := range cs {
+		p.changed(fieldFact{c, name})
+	}
+}
+
+// attrStores joins the types that the analyzed code stores in attributes into
+// theirs.
+func (p *picker) attrStores(a *analysis) {
+	if !slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool { return in.Op == bytecode.OpStoreAttr }) {
+		return
+	}
+	table := a.mod.classes
+	a.quiet = true
+	a.each(func(pc int, in []aval, f *form) {
+		ins := a.co.Instrs[pc]
+		if ins.Op != bytecode.OpStoreAttr {
+			return
+		}
+		name, t := a.co.Names[ins.B], dataType(in[ins.C].typ)
+		if c := a.mod.classOf(in[ins.A].typ); c != nil {
+			if x := c.attr(name); !Join(x.stored, t).Equal(x.stored) {
+				x.stored = Join(x.stored, t)
+				p.fieldChanged(c.family, name)
+			}
+			return
+		}
+		// An object of any class: what is known of the value counts for all
+		// the classes that have the attribute.
+		if t.Kind == KindObject || in[ins.A].typ.Kind == KindNone {
+			return
+		}
+		x := table.loose[name]
+		if x == nil {
+			x = &attribute{}
+			table.loose[name] = x
+		}
+		if !Join(x.stored, t).Equal(x.stored) {
+			x.stored = Join(x.stored, t)
+			p.fieldChanged(table.order, name)
+		}
+	})
+	a.quiet = false
+}
+
+// unknownFields decides, after the fixed point, on the attributes that code
+// reads and of which nothing says what they hold: they are not there, or the
+// analysis does not see who stores them. One that is only seen to hold None
+// gets its values from such code too. It reports whether there are any.
+func (p *picker) unknownFields(table *classTable) bool {
+	read := map[*class][]string{}
+	for fact := range p.users {
+		if f, ok := fact.(fieldFact); ok {
+			read[f.class] = append(read[f.class], f.name)
+		}
+	}
+	found := false
+	for _, c := range table.order {
+		slices.Sort(read[c])
+		for _, name := range read[c] {
+			t, ok := c.field(name)
+			switch {
+			case !ok || t.Kind != KindNever && t.Kind != KindNone:
+				continue
+			case t.Kind == KindNever:
+				c.attr(name).any = true
+			default:
+				c.attr(name).stored = TypeObject
+			}
+			p.fieldChanged(c.family, name)
+			found = true
+		}
+	}
+	return found
+}

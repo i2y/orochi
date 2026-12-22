@@ -37,6 +37,8 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpCheckFast, "a read of a local that may be unbound", "stop if unbound"},
 	{bytecode.OpLoadGlobal, "a global name: an accepted function, math, a builtin", "function, module math, builtin"},
 	{bytecode.OpLoadMethod, "math.f in math.f(...)", "module math -> math function, NULL"},
+	{bytecode.OpLoadAttr, "a.x of an instance of a class of the program", "instance -> the type that the program stores there (StopAttr, StopAttrType)"},
+	{bytecode.OpStoreAttr, "a.x = y of an instance of a class of the program", "instance, any data type (StopAttr)"},
 	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float"},
 	{bytecode.OpIntrinsic1, "+x (INTRINSIC_UNARY_POSITIVE only)", "int -> int, bool -> int, float -> float"},
 	{bytecode.OpInvert, "~x", "int -> int (not bool: deprecated, it warns)"},

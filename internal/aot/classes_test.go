@@ -168,7 +168,7 @@ def f(n: Node, p: Point, l: "list[Node]"): pass
 }
 
 // classTableOf returns the class table of a program.
-func classTableOf(t *testing.T, entry string, files map[string]string) classTable {
+func classTableOf(t *testing.T, entry string, files map[string]string) *classTable {
 	t.Helper()
 	pp, _ := testScopes(t, entry, files)
 	var units []*pickUnit
@@ -276,7 +276,7 @@ class Loop(Loop): pass
 		{"__main__:Q", "__main__:Q", "__main__:Q", "outside"},
 		{"__main__:Loop", "__main__:Loop", "__main__:Loop", "outside"},
 	} {
-		c := table[tt.key]
+		c := table.classes[tt.key]
 		if c == nil {
 			t.Errorf("no class %s", tt.key)
 			continue
@@ -308,7 +308,7 @@ class Loop(Loop): pass
 		{"Base", "nothing", ""},
 	} {
 		var got []string
-		for _, d := range table["__main__:"+tt.class].methods(tt.name) {
+		for _, d := range table.classes["__main__:"+tt.class].methods(tt.name) {
 			got = append(got, d.qualname)
 		}
 		if s := strings.Join(got, " "); s != tt.want {
@@ -330,7 +330,7 @@ class Loop(Loop): pass
 		{"P", "left", "__main__:P | None"},
 		{"P", "pair", "tuple[int, str]"},
 	} {
-		typ, ok := table["__main__:"+tt.class].field(tt.name)
+		typ, ok := table.classes["__main__:"+tt.class].field(tt.name)
 		got := typ.String()
 		if !ok || typ.Kind == KindNever {
 			got = "-"
