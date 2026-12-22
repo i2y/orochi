@@ -2149,7 +2149,7 @@ resume:
 						if kwnames == nil {
 							code := fn.funcCode
 							if positional == code.coArgcount && code.coSimpleCall {
-								if code.coAOT != nil {
+								if aotHasEntry(code) {
 									if res, entered := aotEnterGeneric(ts, frame, pc, fn, args); entered {
 										if res.IsNULL() {
 											goto fail
@@ -2562,7 +2562,7 @@ resume:
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
 							code := pyfn.funcCode
-							if positional == code.coArgcount && code.coSimpleCall && code.coAOT != nil {
+							if positional == code.coArgcount && code.coSimpleCall && aotHasEntry(code) {
 								if res, entered := aotEnterGeneric(ts, frame, pc, pyfn, args); entered {
 									if res.IsNULL() {
 										goto fail

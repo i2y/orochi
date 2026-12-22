@@ -1757,7 +1757,7 @@ func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, calla
 		interp.simpleCallCaches[key] = struct{}{}
 	}
 	ownerCode.code[pc].Op = bytecode.OpCallPySimple
-	if fn.funcCode.coAOT != nil {
+	if aotHasEntry(fn.funcCode) {
 		fillAOTCallCache(ownerCode, pc)
 	}
 }

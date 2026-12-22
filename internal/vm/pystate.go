@@ -621,6 +621,10 @@ type ThreadState struct {
 	// one: PyThreadState_HostScope makes it, and PyThreadState_Clear and
 	// PyThreadState_EndHostScope end it.
 	hostScope *HostScope
+
+	// aotRec is the deopt buffer of the frameless compiled code that runs on
+	// the thread (aot_fast.go), nil until its first record.
+	aotRec *AOTRec
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:

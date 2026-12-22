@@ -66,7 +66,9 @@ type Value = vm.Value
 // Function is a Python function object.
 type Function = vm.PyFunctionObject
 
-// Func is a compiled function: the key of its code object and its entry.
+// Func is what is compiled of a code object: its key, and its entry
+// (Func.Entry, for calls with positional arguments), its loops (Func.Loops)
+// or both. The code object of a module has the qualified name <module>.
 type Func = vm.AOTFunc
 
 // Arg is the representation that a parameter needs.
@@ -79,6 +81,10 @@ const (
 	ArgBool  = vm.AOTArgBool  // bool: True or False
 	ArgList  = vm.AOTArgList  // list[T]: an exact list, whose items are checked where they are read
 	ArgTuple = vm.AOTArgTuple // tuple[T, ...]: an exact tuple, whose items are checked where they are read
+	ArgAny   = vm.AOTArgAny   // any object: nothing is checked
+	ArgStr   = vm.AOTArgStr   // str: an exact str
+	ArgDict  = vm.AOTArgDict  // dict[K, V]: an exact dict, whose keys and values are checked where they are read
+	ArgSet   = vm.AOTArgSet   // set[T]: an exact set
 )
 
 // Math names a function of the math module that compiled code computes.
