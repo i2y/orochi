@@ -101,6 +101,8 @@ def run(src, name):
 		"genexp inline2":     "def f(x):\n    return all(i for i in x), any(i for i in x), tuple(i for i in x)",
 		"genexp inline line": "def f(x): return all(i for i in x), all(i for i in x)",
 		"finally":            "def f():\n    try:\n        return 1\n    finally:\n        g = lambda: 1\n        g()\n",
+		"finally nan":        "def f(x):\n    try:\n        if x: return 1\n    finally:\n        g = lambda: 1e999 - 1e999\n",
+		"finally zeros":      "def f(x):\n    try:\n        if x: return 1\n    finally:\n        g = lambda: (0.0, -0.0)\n",
 		"finally two exits":  "def f():\n    for i in x:\n        try:\n            if i: break\n            continue\n        finally:\n            q = [j for j in range(i)]\n    return q",
 		"class equal":        "class A:\n    def f(self): return 1\n    def g(self): return 1\n",
 		"default lambdas":    "def f(a=lambda: 1, b=lambda: 1): pass",
