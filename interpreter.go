@@ -502,8 +502,8 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 // Every later Run returns the error too. Close then closes what the
 // interpreter has open, without running atexit functions or finalizers or
 // flushing files. The other interpreters and the rest of the program are
-// unaffected; the orochi command, as python, ends with the signal SIGBUS
-// instead.
+// unaffected. The orochi command ends instead, with Go's report of the fault
+// and the status 2, where python ends with the signal SIGBUS.
 var ErrInterpreterEnded = errors.New("orochi: the interpreter has ended: its code read or wrote memory of a mapped file that is no longer there")
 
 // guardRun calls fn, and then done, if it is not nil, to end the use of ts:
