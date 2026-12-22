@@ -68,3 +68,12 @@ for doc in ('a\n    b\n\0\n    c', 'a\n    b\n    \0\n      c', 'a\n  \0', '\0\n
     print(ascii(ns['f'].__doc__))
 `)
 }
+
+// types.__all__ has the order of the dict of _types.
+func TestTypesAll(t *testing.T) {
+	checkSameAsCPython(t, `
+import types, _types
+print(types.__all__)
+print([n for n in vars(_types) if n[0] != '_'])
+`)
+}
