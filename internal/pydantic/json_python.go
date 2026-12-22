@@ -308,7 +308,7 @@ func argPartialMode(ts *TS, v Value, name string) (partialMode, bool) {
 // that in is, in UTF-8, and how exactly in is one. The caller does not change
 // the bytes: they are those of a bytes object or a str where they can.
 func jsonBytes(ts *TS, in input) ([]byte, exactness, *valError) {
-	if in.kind == inputJSON {
+	if in.js != nil {
 		if in.js.Kind() == jiter.Str {
 			return bytesOf(in.js.Str()), exactnessStrict, nil
 		}

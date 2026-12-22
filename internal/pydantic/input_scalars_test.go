@@ -21,3 +21,5 @@ func TestInputUnion(t *testing.T) {
 	needSchemaTypes(t, "bool", "int", "float", "str", "union")
 	runPrograms(t, "input_union")
 }
+
+func TestInputKeys(t *testing.T) { runPrograms(t, "input_keys") }
