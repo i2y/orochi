@@ -7,13 +7,22 @@ import "testing"
 // TestPosixNullPath calls the functions that take a path or a descriptor
 // with the int -1, which path_converter turns into no descriptor and no
 // string: C passes a NULL path to the system call, which answers EFAULT
-// (statvfs, pathconf and the xattr functions are not in orochi). The
-// functions with a nullable path are called with None.
+// (statvfs, pathconf and the xattr functions are not in orochi). The C
+// library function utimensat of some Linux systems answers EINVAL itself,
+// that of others leaves it to the system: the test takes both. The functions
+// with a nullable path are called with None.
 func TestPosixNullPath(t *testing.T) {
 	checkPosixProgram(t, `
 posix.chdir(D)
 posix.close(posix.open('f', posix.O_WRONLY | posix.O_CREAT, 0o644))
 posix.mkdir('d')
+def utime(*args, **kw):
+    try:
+        posix.utime(*args, **kw)
+    except OSError as e:
+        if e.errno == 22:
+            raise OSError(14, posix.strerror(14), e.filename) from None
+        raise
 show('stat', posix.stat, -1)
 show('stat follow', posix.stat, -1, follow_symlinks=True)
 show('stat nofollow', posix.stat, -1, follow_symlinks=False)
@@ -26,12 +35,12 @@ show('chmod dir_fd', posix.chmod, -1, 0o700, dir_fd=3)
 show('chown', posix.chown, -1, -1, -1)
 show('chown nofollow', posix.chown, -1, -1, -1, follow_symlinks=False)
 show('chown dir_fd', posix.chown, -1, -1, -1, dir_fd=3)
-show('utime', posix.utime, -1)
-show('utime None', posix.utime, -1, None)
-show('utime times', posix.utime, -1, (1, 2))
-show('utime ns', posix.utime, -1, ns=(1, 2))
-show('utime nofollow', posix.utime, -1, None, follow_symlinks=False)
-show('utime dir_fd', posix.utime, -1, None, dir_fd=3)
+show('utime', utime, -1)
+show('utime None', utime, -1, None)
+show('utime times', utime, -1, (1, 2))
+show('utime ns', utime, -1, ns=(1, 2))
+show('utime nofollow', utime, -1, None, follow_symlinks=False)
+show('utime dir_fd', utime, -1, None, dir_fd=3)
 show('truncate', posix.truncate, -1, 0)
 show('truncate big', posix.truncate, -1, 2**40)
 show('listdir', lambda: sorted(posix.listdir(-1)))

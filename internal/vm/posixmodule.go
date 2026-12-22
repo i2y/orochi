@@ -2617,8 +2617,9 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
 	if path.nullC() {
-		// C passes a NULL path to the system call (an int of -1 is no
-		// descriptor and no string), which the kernel refuses.
+		// C passes a NULL path to utimensat (an int of -1 is no
+		// descriptor and no string), which refuses it. The C library of
+		// some Linux systems says EINVAL before it asks the system.
 		result = posix_result(ts, unix.EFAULT)
 	} else if sb != nil && path.fd != -1 {
 		// orochi: a change through a descriptor of the code (sandbox.go,

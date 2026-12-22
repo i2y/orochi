@@ -26,7 +26,8 @@ func _Py_Dev_Converter(ts *ThreadState, obj Value, p *dev_t) int {
 		if result == -1 && PyErr_Occurred(ts) != nil {
 			return 0
 		}
-		if overflow == 0 && result == int64(NODEV) {
+		nodev := NODEV
+		if overflow == 0 && result == int64(nodev) {
 			*p = NODEV
 			return 1
 		}
@@ -116,7 +117,7 @@ func os_mknod_impl(ts *ThreadState, module Value, path *path_t, mode int, device
 func major_minor_conv(value uint32) Value {
 	nodev := NODEV
 	if have_NODEV && value == uint32(nodev) {
-		return PyLong_FromLong(int64(int32(NODEV)))
+		return PyLong_FromLong(int64(int32(uint32(nodev))))
 	}
 	return PyLong_FromUnsignedLong(uint64(value))
 }

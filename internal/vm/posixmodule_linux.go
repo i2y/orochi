@@ -76,9 +76,9 @@ func st_birthtimespec(st *STRUCT_STAT) unix.Timespec { return unix.Timespec{} }
 // dev_t is <sys/types.h>'s dev_t.
 type dev_t = uint64
 
-// NODEV: linux has none (have_NODEV is false, NODEV is not used).
-const NODEV = dev_t(0)
-const have_NODEV = false
+// NODEV is <sys/param.h>'s NODEV (have_NODEV: it is defined).
+const NODEV = ^dev_t(0)
+const have_NODEV = true
 
 // dev_major, dev_minor and dev_makedev are glibc's major, minor and
 // makedev (HAVE_DEVICE_MACROS).
@@ -119,9 +119,12 @@ func posix_mknodat(ts *ThreadState, dirfd int, path string, mode uint32, dev dev
 	return posix_result(ts, unix.Mknodat(dirfd, path, mode, int(dev)))
 }
 
-// _PyLong_FromDev returns the int of the device number dev (linux has no
-// NODEV).
+// _PyLong_FromDev returns the int of the device number dev.
 func _PyLong_FromDev(dev dev_t) Value {
+	// NODEV
+	if dev == NODEV {
+		return PyLong_FromLongLong(int64(dev))
+	}
 	return PyLong_FromUnsignedLongLong(uint64(dev))
 }
 
