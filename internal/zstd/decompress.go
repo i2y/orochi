@@ -89,11 +89,11 @@ const (
 // DCtx is ZSTD_DCtx, a context for decompression. It may not be used by several
 // goroutines at the same time.
 type DCtx struct {
-	LLTptr  *seqTable
-	MLTptr  *seqTable
-	OFTptr  *seqTable
-	HUFptr  *HUF_DTable
-	entropy entropyDTables
+	LLTptr      *seqTable
+	MLTptr      *seqTable
+	OFTptr      *seqTable
+	HUFptr      *HUF_DTable
+	*dworkspace // nil until the first frame, see decompressBegin
 
 	// The window. orochi: C has pointers to the start and the end of the current
 	// segment of the output (prefixStart, previousDstEnd) and to the end of the
@@ -161,9 +161,19 @@ type DCtx struct {
 	// literals
 	lits              []byte // the literals of the block and WILDCOPY_OVERLENGTH more bytes
 	litSize           int
-	litBuffer         []byte
 	litBufferLocation litLocation
 }
+
+// dworkspace is the memory of a DCtx that is worth to be used again by another
+// one. A frame may only read what it has written there itself: litEntropy and
+// fseEntropy are false before the tables have a meaning.
+type dworkspace struct {
+	entropy   entropyDTables
+	litBuffer []byte
+}
+
+// dworkspacePool has the workspaces that Free gave back.
+var dworkspacePool = sync.Pool{New: func() any { return new(dworkspace) }}
 
 func (dctx *DCtx) resetParameters() {
 	dctx.format = f_zstd1
@@ -174,30 +184,28 @@ func (dctx *DCtx) resetParameters() {
 	dctx.maxBlockSizeParam = 0
 }
 
-// dctxPool has contexts that Free gave back.
-var dctxPool sync.Pool
-
 // CreateDCtx is ZSTD_createDCtx.
 func CreateDCtx() *DCtx {
 	initDefaultDTables()
-	dctx, _ := dctxPool.Get().(*DCtx)
-	if dctx == nil {
-		dctx = new(DCtx)
-	}
+	dctx := new(DCtx)
 	dctx.resetParameters()
 	return dctx
 }
 
 // Free is ZSTD_freeDCtx. A context which is not freed is garbage collected; Free
-// lets CreateDCtx use its memory again. The context may not be used after it.
+// lets other contexts use its memory again.
+//
+// orochi: a context may be freed twice and used after it: it is like a new one,
+// and shares nothing with the contexts that have its memory now.
 func (dctx *DCtx) Free() {
 	if dctx == nil {
 		return
 	}
-	litBuffer := dctx.litBuffer
+	if dctx.dworkspace != nil {
+		dworkspacePool.Put(dctx.dworkspace)
+	}
 	*dctx = DCtx{}
-	dctx.litBuffer = litBuffer
-	dctxPool.Put(dctx)
+	dctx.resetParameters()
 }
 
 func (dctx *DCtx) clearDict() {
@@ -804,6 +812,9 @@ func (dctx *DCtx) decompressBegin() {
 	dctx.fseEntropy = false
 	dctx.dictID = 0
 	dctx.bType = bt_reserved
+	if dctx.dworkspace == nil {
+		dctx.dworkspace = dworkspacePool.Get().(*dworkspace)
+	}
 	dctx.entropy.rep = repStartValue // initial repcodes
 	dctx.LLTptr = &dctx.entropy.LLTable
 	dctx.MLTptr = &dctx.entropy.MLTable
