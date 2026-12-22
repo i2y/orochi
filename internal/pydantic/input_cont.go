@@ -351,10 +351,6 @@ func (d *validatedDict) iterate(ts *TS) (dictIter, *valError) {
 		if it.src.IsNULL() {
 			return it, newValError(errMappingType(pyErrString(ts)), pythonInput(d.py))
 		}
-	case dictJSON:
-		if len(d.js) != 0 {
-			it.jsonKey = new(jiter.Value)
-		}
 	case dictGetAttr:
 		vm.PyErr_SetString(ts, vm.PyExc_SystemError, "pydantic_core: the attributes of an object cannot be iterated over")
 		return it, errInternal
@@ -380,6 +376,16 @@ func (it *dictIter) next(ts *TS) (key, value input, ok bool, err *valError) {
 	return item.key, item.value, item.ok, item.err
 }
 
+// jsonKeyInput returns the key of m as an input that is good until the next
+// call.
+func (it *dictIter) jsonKeyInput(m *jiter.Member) input {
+	if it.jsonKey == nil {
+		it.jsonKey = new(jiter.Value)
+	}
+	*it.jsonKey = jiter.StrValue(m.Key)
+	return jsonKeyInput(it.jsonKey)
+}
+
 func (it *dictIter) read(ts *TS) dictItem {
 	if vm.X_Py_CheckVisit(ts) {
 		return dictItem{err: errInternal}
@@ -391,8 +397,7 @@ func (it *dictIter) read(ts *TS) dictItem {
 		}
 		m := &it.js[it.pos]
 		it.pos++
-		*it.jsonKey = jiter.StrValue(m.Key)
-		return dictItem{key: jsonKeyInput(it.jsonKey), value: jsonInput(&m.Value), ok: true}
+		return dictItem{key: it.jsonKeyInput(m), value: jsonInput(&m.Value), ok: true}
 	case dictMapping:
 		items := vm.ObjectOf[vm.ListObject](it.src).ObItem
 		if it.pos >= len(items) {

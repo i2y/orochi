@@ -102,6 +102,15 @@ func (v *dictValidator) debugNode() any {
 		debugField{"name", v.name})
 }
 
+// keyLoc is the key in the location of an error. member is the item when it is
+// one of a JSON object.
+func (item *dictItem) keyLoc(ts *TS, member *jiter.Member) locItem {
+	if member != nil {
+		return locText(member.Key)
+	}
+	return item.key.locItem(ts)
+}
+
 func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
 	dict, e, err := v.class.input(in, ts, st.strictOr(v.strict))
 	if err != nil {
@@ -123,9 +132,11 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 	var errors []lineError
 	allowPartial := st.allowPartial
 	it.enumerateLastPartial(allowPartial)
+	_, strKeys := v.keyValidator.(*strValidator)
 	for {
 		var item dictItem
 		var isLast bool
+		var member *jiter.Member // the item, when it is one of a JSON object
 		if it.kind == dictJSON {
 			// As step does, which costs more than a short key.
 			if it.pos >= len(it.js) {
@@ -134,10 +145,9 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 			if vm.X_Py_CheckVisit(ts) {
 				return vm.NULL, errInternal
 			}
-			m := &it.js[it.pos]
+			member = &it.js[it.pos]
 			it.pos++
-			*it.jsonKey = jiter.StrValue(m.Key)
-			item.key, item.value = jsonKeyInput(it.jsonKey), jsonInput(&m.Value)
+			item.value = jsonInput(&member.Value)
 			isLast = it.partial && it.pos == len(it.js)
 		} else if item, isLast = it.step(ts); !item.ok && item.err == nil {
 			break
@@ -146,7 +156,18 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 		if item.err != nil {
 			return vm.NULL, item.err
 		}
-		outputKey, err := v.keyValidator.validate(ts, item.key, st)
+		var outputKey Value
+		var err *valError
+		switch {
+		case member == nil:
+			outputKey, err = v.keyValidator.validate(ts, item.key, st)
+		case strKeys:
+			// As strValidator does, without an input for the key.
+			st.floorExactness(exactnessStrict)
+			outputKey, err = newOrError(newPyString(ts, member.Key, false, st.extra.cacheStr))
+		default:
+			outputKey, err = v.keyValidator.validate(ts, it.jsonKeyInput(member), st)
+		}
 		if err != nil {
 			if err.kind == omitErr {
 				continue
@@ -155,7 +176,7 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 				return vm.NULL, err
 			}
 			outputKey = vm.NULL
-			errors = appendLines(errors, err.withOuterLocation(locText("[key]")), item.key.locItem(ts))
+			errors = appendLines(errors, err.withOuterLocation(locText("[key]")), item.keyLoc(ts, member))
 		}
 		if isLast {
 			st.allowPartial = allowPartial
@@ -173,7 +194,7 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 				return vm.NULL, err
 			}
 			if !isLast {
-				errors = appendLines(errors, err, item.key.locItem(ts))
+				errors = appendLines(errors, err, item.keyLoc(ts, member))
 			}
 			continue
 		}
