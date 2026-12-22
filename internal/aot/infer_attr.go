@@ -154,13 +154,23 @@ func (p *picker) fieldChanged(cs []*class, name string) {
 // attrStores joins the types that the analyzed code stores in attributes into
 // theirs.
 func (p *picker) attrStores(a *analysis) {
-	if !slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool { return in.Op == bytecode.OpStoreAttr }) {
+	if !slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool {
+		return in.Op == bytecode.OpStoreAttr || in.Op == bytecode.OpCall || in.Op == bytecode.OpCallKw
+	}) {
 		return
 	}
 	table := a.mod.classes
 	a.quiet = true
 	a.each(func(pc int, in []aval, f *form) {
 		ins := a.co.Instrs[pc]
+		if n, ok := f.Data.(*newObject); ok && n.fields != nil {
+			for i, r := range n.stores(ins, f.Call) {
+				if r >= 0 {
+					fieldFact{n.class, n.fields[i]}.learn(p, dataType(in[r].typ).seen().bare())
+				}
+			}
+			return
+		}
 		if ins.Op != bytecode.OpStoreAttr {
 			return
 		}

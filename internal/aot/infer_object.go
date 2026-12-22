@@ -388,21 +388,25 @@ func (st *state) callFuncs(in bytecode.Instr, call *Call, m *boundMethod, args [
 // callClass is the call in of the class c.
 func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []string) (opInfo, bool) {
 	var init *defInfo
+	var data *class
 	for _, k := range c.mro {
 		switch x := k.attrs["__init__"]; {
 		case k.outside, k.enum, k.defs["__new__"] != nil, k.attrs["__new__"] != nil:
 			return st.refuse(ReasonNew, "a call of the class %s, which has a base, a decorator, a metaclass or a __new__ that may do more", c.key)
-		case init != nil:
+		case init != nil, data != nil:
 		case k.defs["__init__"] != nil:
 			init = k.defs["__init__"]
 			if static, ok := k.plain(init); static || !ok || init.cand == nil {
 				return st.refuse(ReasonNew, "a call of the class %s, whose __init__ has a decorator or no code", c.key)
 			}
 		case k.dataclass:
-			return st.refuse(ReasonNew, "a call of the data class %s", c.key)
+			data = k
 		case x != nil && x.value.Kind != KindNever:
 			return st.refuse(ReasonNew, "a call of the class %s, whose __init__ is no def", c.key)
 		}
+	}
+	if data != nil {
+		return st.callData(in, c, data, args, kwnames)
 	}
 	call := &Call{Kind: CallNew, Name: c.key, Args: args, Keywords: len(kwnames), Result: c.instance()}
 	if init == nil {
@@ -438,6 +442,9 @@ func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []s
 type newObject struct {
 	class  *class
 	values int // how many attributes the __init__ of the class and its bases store
+	// fields are the fields of a data class, in the order of the parameters of
+	// its __init__.
+	fields []string
 }
 
 func newObjectOf(c *class) *newObject {
@@ -451,7 +458,7 @@ func newObjectOf(c *class) *newObject {
 			}
 		}
 	}
-	return &newObject{c, len(names)}
+	return &newObject{class: c, values: len(names)}
 }
 
 // newParams returns the sources of the parameters of an __init__ from params,

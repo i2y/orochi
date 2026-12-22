@@ -188,6 +188,17 @@ func NewInit(ts *Thread, s *NewSite) *Function { return vm.AOTNewInit(ts, s) }
 // __init__ or the TypeError for an r that is not None.
 func InitResult(ts *Thread, obj, r Value) Value { return vm.AOTInitResult(ts, obj, r) }
 
+// NewData returns a new object of the class of s, a data class, whose fields
+// (NewSite.Fields) have the values xs, in the order of the parameters of its
+// __init__ and NULL (NoValue) for a default. It is NULL when the interpreter has
+// to make the call. room is that of the code (Room for code with a frame).
+func NewData(ts *Thread, s *NewSite, room int, xs ...Value) Value {
+	return vm.AOTNewData(ts, s, room, xs...)
+}
+
+// NoValue is NULL.
+func NoValue() Value { return vm.NULL }
+
 // Operators of instances. Code calls the method of a + b, -a or a == b, which a
 // view found (MemberOperator), as it calls another method, where PlainRight and
 // MayOperate allow it. A frameless method never returns NotImplemented, it stops

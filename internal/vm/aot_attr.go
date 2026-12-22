@@ -627,6 +627,9 @@ type AOTNewSite struct {
 	Init  *AOTFunc
 	// Values is how many attributes the object is expected to get.
 	Values int
+	// Fields are the fields of a data class, whose __init__ stores its
+	// parameters in them, for AOTNewData; Init is nil then.
+	Fields []string
 
 	slot int // its index in aotEnv.news; 0 before AOTRegisterNew
 }
@@ -637,7 +640,7 @@ var aotNewSites int
 
 // AOTRegisterNew registers s, as AOTRegisterSite does.
 func AOTRegisterNew(s *AOTNewSite) {
-	if s == nil || s.Class == nil || s.Class.Kind != AOTGlobalClass || s.Values < 0 {
+	if s == nil || s.Class == nil || s.Class.Kind != AOTGlobalClass || s.Values < 0 || s.Init != nil && s.Fields != nil {
 		panic("orochi: AOTRegisterNew of an incomplete AOTNewSite")
 	}
 	if s.slot == 0 {
@@ -652,6 +655,7 @@ type aotNewState struct {
 	epoch   uint64
 	version uint32 // the version of t for which that is so
 	t       *TypeObject
+	data    *aotDataInit // for a site with fields
 }
 
 // AOTNew returns a new object of the class of s as the call of the class
@@ -713,7 +717,11 @@ func (env *aotEnv) findNew(ts *ThreadState, s *AOTNewSite) {
 	if !assign_version_tag(ts, t) || !isFunc(t.TpNew, object_new) || t.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 || t.layout == nil || t.layout.extOffset == 0 || !aotPlainNames(ts, t) {
 		return
 	}
-	if s.Init == nil {
+	if s.Fields != nil {
+		if state.data = aotFindData(ts, t, s.Fields); state.data == nil {
+			return
+		}
+	} else if s.Init == nil {
 		if !isFunc(t.TpInit, object_init) {
 			return
 		}

@@ -350,14 +350,18 @@ func (fg *funcGen) callChoice(pc int, in bytecode.Instr, call *Call, m methodCho
 	return nil
 }
 
-// newObjects returns the variable of the aotrt.NewSite of the calls of the class
-// that the name class holds, with the compiled __init__ init, or nil.
-func (g *generator) newObjects(class *globalVar, init *genFunc, values int) string {
+// classSite returns the Go fields of the aotrt.NewSite of the calls of the class that the
+// name class holds, with the compiled __init__ init, or nil.
+func classSite(class *globalVar, init *genFunc, values int) string {
 	fields := "Class: &" + class.name()
 	if init != nil {
 		fields += ", Init: &" + init.funcVar()
 	}
-	fields += ", Values: " + strconv.Itoa(values)
+	return fields + ", Values: " + strconv.Itoa(values)
+}
+
+// newObjects returns the variable of the aotrt.NewSite with the Go fields.
+func (g *generator) newObjects(fields string) string {
 	i := slices.Index(g.news, fields)
 	if i < 0 {
 		i = len(g.news)
@@ -380,7 +384,11 @@ func (fg *funcGen) callNew(pc int, in bytecode.Instr, call *Call, n *newObject) 
 	}
 	obj := fg.temp("aotrt.Value")
 	if call.ref == nil {
-		fg.line("%s = aotrt.New(ts, &%s)", obj, fg.g.newObjects(class, nil, n.values))
+		if n.fields != nil {
+			fg.newData(pc, in, call, n, class, obj)
+		} else {
+			fg.line("%s = aotrt.New(ts, &%s)", obj, fg.g.newObjects(classSite(class, nil, n.values)))
+		}
 		fg.stopIf(StopNew, obj+".IsNULL()", pc)
 		fg.assign(int(in.A), call.Result.Kind, obj)
 		return nil
@@ -390,7 +398,7 @@ func (fg *funcGen) callNew(pc int, in bytecode.Instr, call *Call, n *newObject) 
 		return fmt.Errorf("the __init__ %s is not a function of the program", call.ref.key)
 	}
 	fg.gf.asks = true
-	site := fg.g.newObjects(class, callee.gf, n.values)
+	site := fg.g.newObjects(classSite(class, callee.gf, n.values))
 	if !callee.gf.fast || call.hasDefaults() {
 		fg.line("%s = aotrt.NewInit(ts, &%s)", fg.scratch("callee"), site)
 		fg.stopIf(StopNew, "callee == nil", pc)

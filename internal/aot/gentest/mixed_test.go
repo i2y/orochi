@@ -73,7 +73,7 @@ func TestForcedStops(t *testing.T) {
 	var prog strings.Builder
 	prog.WriteString(diffPrelude + fewer)
 	for i, m := range mods {
-		if m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule || m.Name == gentest.ClosuresModule || m.Name == gentest.OperatorsModule {
+		if m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule || m.Name == gentest.ClosuresModule || m.Name == gentest.OperatorsModule || m.Name == gentest.DataModule {
 			continue
 		}
 		fmt.Fprintf(&prog, "import %s as mod\n", m.Name)

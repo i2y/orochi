@@ -98,6 +98,10 @@ const (
 	// TestOperators.
 	OperatorsModule = "opers"
 
+	// DataModule is the module of the calls of data classes, for
+	// TestDataClasses.
+	DataModule = "datas"
+
 	// SitesModule is the module of the functions whose parameters have the
 	// types of the calls in the module, which TestCallSites calls with others.
 	SitesModule = "sites"
