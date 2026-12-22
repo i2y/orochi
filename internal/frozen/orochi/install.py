@@ -170,6 +170,10 @@ def _built_in():
     from importlib import metadata
     from orochi._packaging.utils import canonicalize_name
 
+    if not hasattr(os, "__file__"):
+        # The standard library has no directory in which they are found, when a
+        # Go program gives the interpreter its own (orochi.Options.Path).
+        return {}
     stdlib = os.path.dirname(os.__file__)
     return {canonicalize_name(d.name): d.version
             for d in metadata.distributions(path=[stdlib])}
