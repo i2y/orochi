@@ -1391,3 +1391,157 @@ for f, n in (nested, 13), (withs, 20), (handlers, 19), (cases, 17), (star, 12), 
             next(run(f, source, target))
 `)
 }
+
+// A local variable that a debugger sets between two statements, or that a jump
+// goes back to, is read from the variable, however it was bound: the compiler
+// must not read the register that the value came from.
+func TestDebuggerSetsLocalsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, warnings, contextlib
+warnings.simplefilter('ignore')
+class CM:
+    def __init__(s, v): s.v = v
+    def __enter__(s): return s.v
+    def __exit__(s, *a): return False
+def run(f, frm, to=None, **sets):
+    b = f.__code__.co_firstlineno; n = 0
+    def trace(frame, event, arg):
+        nonlocal n
+        if frame.f_code is not f.__code__: return None
+        if event == 'line' and frame.f_lineno == b + frm and not n:
+            n = 1
+            for k, v in sets.items(): frame.f_locals[k] = v
+            if to is not None: frame.f_lineno = b + to
+        return trace
+    sys.settrace(trace)
+    try: r = f()
+    except Exception as e: r = repr(e)
+    finally: sys.settrace(None)
+    return r
+def a1():
+    x = 2
+    y = x
+    if y:
+        r = y
+    else: return 'else', x, y
+    y = 0
+    return r, x, y
+def a2():
+    x = len('ab')
+    if x:
+        r = x
+    else: return 'else', x
+    x = 0
+    return r, x
+def a3():
+    x = y = len('ab')
+    if x:
+        r = x, y
+    else: return 'else', x, y
+    x = 0
+    return r, x, y
+def a4():
+    with CM(3) as x:
+        if x:
+            r = x
+        else: return 'else', x
+        x = 0
+        return r, x
+def a5():
+    for x in 3, 4:
+        if x:
+            r = x
+        else: return 'else', x
+        x = 0
+        return r, x
+def a6():
+    import sys as x
+    if x:
+        r = 'sys'
+    else: return 'else', x
+    x = 0
+    return r, x
+def a7():
+    x: int = 3
+    if x:
+        r = x
+    else: return 'else', x
+    x = 0
+    return r, x
+def a8():
+    y = (x := len('abc'))
+    if x:
+        r = x, y
+    else: return 'else', x, y
+    x = 0
+    return r, x, y
+def a9():
+    if x := len('abc'):
+        r = x
+        q = x
+    x = 0
+    return r, x, q
+def b1():
+    x, y = 3, 4
+    if x:
+        r = x, y
+    else: return 'else', x, y
+    x = 0
+    return r, x, y
+def b2():
+    def x(): pass
+    if x:
+        r = 'fn'
+    else: return 'else', x
+    x = 0
+    return r, x
+def b3():
+    match len('abc'):
+        case x:
+            if x:
+                r = x
+            else: return 'else', x
+            x = 0
+            return r, x
+def b4():
+    try: raise ValueError(1)
+    except ValueError as x:
+        if x:
+            r = str(x)
+        else: return 'else', x
+        x = 0
+        return r, x
+def b5():
+    x = 5; x += 1
+    if x:
+        r = x
+    else: return 'else', x
+    x = 0
+    return r, x
+def b6(x):
+    y = x
+    z = y
+    r = z + 1
+    return r, x, y, z
+def b7():
+    x = [1]
+    y = x
+    y += [2]
+    return x, y
+print('jump')
+for f, frm, to in ((a1, 7, 3), (a2, 6, 2), (a3, 6, 2), (a4, 6, 2), (a5, 6, 2), (a6, 6, 2), (a7, 6, 2), (a8, 6, 2), (a9, 5, 2), (b1, 6, 2), (b2, 6, 2), (b3, 7, 3), (b4, 7, 3), (b5, 6, 2)):
+    print(f.__name__, run(f, frm, to))
+print('set')
+for f, at in ((a1, 3), (a1, 4), (a2, 2), (a2, 3), (a3, 2), (a3, 3), (a4, 2), (a4, 3), (a5, 2), (a5, 3), (a6, 2), (a7, 2), (a7, 3), (a8, 2), (a8, 3), (a9, 2), (a9, 3), (b1, 2), (b1, 3), (b2, 2), (b3, 3), (b3, 4), (b4, 3), (b5, 2), (b5, 3)):
+    print(f.__name__, at, run(f, at, x=0), run(f, at, y=0) if 'y' in f.__code__.co_varnames else '')
+g = lambda: b6(1)
+for v in 'xyz':
+  for at in 1, 2, 3, 4:
+    b = b6.__code__.co_firstlineno
+    def tr(fr, e, a):
+        if fr.f_code is b6.__code__:
+            if e == 'line' and fr.f_lineno == b + at: fr.f_locals[v] = 50
+            return tr
+    sys.settrace(tr); r = b6(1); sys.settrace(None); print(v, at, r)
+`)
+}

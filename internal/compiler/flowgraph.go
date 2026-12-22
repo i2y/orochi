@@ -716,7 +716,7 @@ func (b *basicblock) optimize() {
 				}
 				switch target.in.Op {
 				case bytecode.OpJump, inst.in.Op:
-					if b.jumpThread(target) {
+					if (target.in.Op != bytecode.OpJump || target.in.Flags&jumpNoInterrupt == 0) && b.jumpThread(target) {
 						i--
 					}
 				case bytecode.OpJumpIfFalse, bytecode.OpJumpIfTrue:
@@ -852,6 +852,10 @@ func (g *cfgBuilder) jumpTargets() map[*basicblock]bool {
 // next block only when nothing jumps to it, and are invalidated by every write.
 // This is the register-machine counterpart of CPython leaving a loaded value
 // on its stack: it avoids one MOVE for most loads of a fast local.
+//
+// Only a temporary is a copy: a load of a local variable reads the variable and
+// not the register that it was stored from, as a debugger can change the
+// variable or jump to the load between the two.
 func (g *cfgBuilder) propagateRegisterCopies() {
 	jumpedTo := g.jumpTargets()
 	var co bytecode.Code
@@ -888,12 +892,7 @@ func (g *cfgBuilder) propagateRegisterCopies() {
 					}
 				}
 			}
-			// The restore of an inlined comprehension's local stores what
-			// LOAD_FAST_AND_CLEAR saved, which may be NULL: it does not make
-			// the local a copy of the saved register (a load of the local that
-			// follows its check would read the saved register, which the
-			// check says nothing of).
-			if in.Op == bytecode.OpMove && in.A != in.B && in.Flags&storeFastMaybeNull == 0 {
+			if in.Op == bytecode.OpMove && in.A != in.B && in.A >= tempRegBase && in.A < cellRegBase {
 				copies[in.A] = in.B
 			}
 			if copyPropagationBarrier(in.Op) {

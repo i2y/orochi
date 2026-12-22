@@ -1144,8 +1144,13 @@ type jumpStacks struct {
 	blocks [][]jumpSlot
 	marked []bool
 	liveIn [][]uint64
-	// preds has the instructions before each one (temporary).
+	// preds has the instructions before each one (temporary), and loops those
+	// that are a FOR_ITER.
 	preds [][]int32
+	loops []int32
+	// seen has the number of the last search that came to an instruction.
+	seen     []int32
+	searches int32
 	// subjects has the subject of a match statement for the instructions where
 	// CPython has the POP_TOP of it, at the start of the body of a case.
 	subjects map[int]jumpSlot
@@ -1179,6 +1184,11 @@ func mark_stacks(code *PyCodeObject, instrs []bytecode.Instr) *jumpStacks {
 	s.liveIn = jumpLiveInRegisters(code, ends)
 	if n == 0 {
 		return s
+	}
+	for i := range instrs {
+		if instrs[i].Op == bytecode.OpForIter {
+			s.loops = append(s.loops, int32(i))
+		}
 	}
 	handlerOf := make([]int, n)
 	for i := range handlerOf {
@@ -1359,9 +1369,7 @@ func (s *jumpStacks) at(pc int) []jumpSlot {
 	var temps []jumpSlot
 	for r := s.code.coNlocalsplus; r < s.code.coFramesize; r++ {
 		if s.live(pc, r, stack) {
-			if t := s.temporary(pc, int32(r)); t.kind != 0 {
-				temps = append(temps, t)
-			}
+			temps = append(temps, s.temporary(pc, int32(r)))
 		}
 	}
 	if t, ok := s.subjects[pc]; ok {
@@ -1401,32 +1409,15 @@ func (s *jumpStacks) live(pc, r int, stack []jumpSlot) bool {
 	if !jumpBitSet(s.liveIn[pc], r) || slices.ContainsFunc(stack, func(e jumpSlot) bool { return e.reg == int32(r) }) {
 		return false
 	}
-	for i := range pc {
-		if in := &s.instrs[i]; in.Op == bytecode.OpForIter && in.B == int32(r) && pc < int(in.C) {
+	for _, i := range s.loops {
+		if int(i) >= pc {
+			break
+		}
+		if in := &s.instrs[i]; in.B == int32(r) && pc < int(in.C) {
 			return false
 		}
 	}
 	return true
-}
-
-// copies returns the values of local variables that a jump to pc has to put in
-// temporary registers: the compiler reads a variable from the register that it
-// was stored from, where CPython has LOAD_FAST.
-func (s *jumpStacks) copies(frame *_PyInterpreterFrame, pc int) []jumpMove {
-	var moves []jumpMove
-	for r := s.code.coNlocalsplus; r < s.code.coFramesize; r++ {
-		if !s.live(pc, r, s.blocks[pc]) {
-			continue
-		}
-		if t := s.temporary(pc, int32(r)); t.kind == 0 {
-			v := frame.localsplus[t.reg]
-			if v.IsNULL() {
-				v = Py_None // what the variable is going to have
-			}
-			moves = append(moves, jumpMove{int32(r), v})
-		}
-	}
-	return moves
 }
 
 // findSubjects finds the bodies of the cases of match statements. The subject
@@ -1482,9 +1473,15 @@ func (s *jumpStacks) findSubjects() {
 // temporary returns the entry for the value in register r before the
 // instruction at pc, with the instruction that has written it, or the handler
 // that begins with it. Where several paths meet, all of them have written the
-// same kind. A value that has been stored in a local variable since is not on
-// CPython's stack any more: the result has the kind 0 and the variable.
+// same kind.
 func (s *jumpStacks) temporary(pc int, r int32) jumpSlot {
+	return s.temporaryAfter(pc, r, 0)
+}
+
+// temporaryAfter is temporary for a value that moves instructions have copied
+// from one temporary register to another. Two registers that a loop swaps have
+// no first copy.
+func (s *jumpStacks) temporaryAfter(pc int, r int32, moves int) jumpSlot {
 	if s.preds == nil {
 		s.preds = make([][]int32, len(s.instrs))
 		for i := range s.instrs {
@@ -1492,9 +1489,8 @@ func (s *jumpStacks) temporary(pc int, r int32) jumpSlot {
 		}
 	}
 	locals := int32(s.code.coNlocalsplus)
-	var stored []int32 // the local variables written after the instruction
-	seen := make([]bool, len(s.instrs))
-	seen[pc] = true
+	visit := s.search()
+	visit(int32(pc))
 	queue := []int{pc}
 	for len(queue) != 0 {
 		at := queue[0]
@@ -1509,8 +1505,7 @@ func (s *jumpStacks) temporary(pc int, r int32) jumpSlot {
 			if h.Lasti && h.Reg+1 == r {
 				return jumpSlot{kind: jumpLasti, reg: r, def: int32(at)}
 			}
-			if !seen[h.Start] {
-				seen[h.Start] = true
+			if visit(h.Start) {
 				queue = append(queue, int(h.Start))
 			}
 		}
@@ -1521,7 +1516,9 @@ func (s *jumpStacks) temporary(pc int, r int32) jumpSlot {
 				kind := jumpObject
 				switch {
 				case in.Op == bytecode.OpMove && in.B >= locals:
-					kind = cmp.Or(s.temporary(int(x), in.B).kind, jumpObject)
+					if moves < 100 {
+						kind = s.temporaryAfter(int(x), in.B, moves+1).kind
+					}
 				case in.Op == bytecode.OpLoadNull,
 					r == in.A+1 && (in.Op == bytecode.OpLoadMethod || in.Op == bytecode.OpLoadSuperAttr):
 					kind = jumpNull
@@ -1531,21 +1528,29 @@ func (s *jumpStacks) temporary(pc int, r int32) jumpSlot {
 				}
 				return jumpSlot{kind: kind, reg: r, def: x}
 			}
-			if in.Op == bytecode.OpMove && in.B == r && in.A < locals && !slices.Contains(stored, in.A) {
-				return jumpSlot{reg: in.A}
-			}
-			for _, w := range writes {
-				if w < locals {
-					stored = append(stored, w)
-				}
-			}
-			if !seen[x] {
-				seen[x] = true
+			if visit(x) {
 				queue = append(queue, int(x))
 			}
 		}
 	}
 	return jumpSlot{kind: jumpObject, reg: r, def: -1}
+}
+
+// search starts a search of the instructions. The result marks an instruction
+// and reports whether the search comes to it for the first time.
+func (s *jumpStacks) search() func(pc int32) bool {
+	if s.seen == nil {
+		s.seen = make([]int32, len(s.instrs))
+	}
+	s.searches++
+	number := s.searches
+	return func(pc int32) bool {
+		if s.seen[pc] == number {
+			return false
+		}
+		s.seen[pc] = number
+		return true
+	}
 }
 
 // jumpSuccessors calls add with the instructions that can run after the one at
@@ -1711,12 +1716,11 @@ func (s *jumpStacks) fits(v Value, pc int, r int32) bool {
 // exception handlers. The register compactor gives a register to several
 // values, so the paths end where it is written.
 func (s *jumpStacks) firstUse(pc int, r int32, handlers bool) (bytecode.Op, int, bool) {
-	seen := make([]bool, len(s.instrs))
-	seen[pc] = true
+	visit := s.search()
+	visit(int32(pc))
 	queue := []int{pc}
 	add := func(x int32) {
-		if x >= 0 && int(x) < len(seen) && !seen[x] {
-			seen[x] = true
+		if x >= 0 && int(x) < len(s.instrs) && visit(x) {
 			queue = append(queue, int(x))
 		}
 	}
@@ -1889,7 +1893,6 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		}
 		if compatible_stack(startStack, targetStack) {
 			if moves, ok := stacks.moves(self.fFrame, startSlots, target, addr); ok {
-				moves = append(moves, stacks.copies(self.fFrame, addr)...)
 				err = 0
 				if targetStack > bestStack {
 					bestStack = targetStack
