@@ -104,6 +104,15 @@ func (c *idleCollector) tick(interp *Interpreter, delay time.Duration) {
 	}
 	c.running = true
 	c.mu.Unlock()
+	// Deferred, as the end of the run can end this goroutine (runtime_end.go).
+	defer func() {
+		c.mu.Lock()
+		c.running = false
+		if c.cond.L != nil {
+			c.cond.Broadcast()
+		}
+		c.mu.Unlock()
+	}()
 	c.armed.Store(false)
 	if interp.ceval.gil.locked.Load() != 0 {
 		// A thread runs. The longer they do, the less often this looks.
@@ -111,12 +120,6 @@ func (c *idleCollector) tick(interp *Interpreter, delay time.Duration) {
 	} else {
 		c.run(interp)
 	}
-	c.mu.Lock()
-	c.running = false
-	if c.cond.L != nil {
-		c.cond.Broadcast()
-	}
-	c.mu.Unlock()
 }
 
 // run closes what the program dropped.
@@ -177,10 +180,22 @@ func (c *idleCollector) attached(interp *Interpreter, f func(ts *ThreadState)) {
 		return
 	}
 	ts.idleCollector = true
-	PyEval_AcquireThread(ts)
-	f(ts)
-	PyThreadState_Clear(ts)
-	_PyThreadState_DeleteCurrent(ts)
+	run_thread(ts, func() {
+		PyEval_AcquireThread(ts)
+		f(ts)
+		PyThreadState_Clear(ts)
+		_PyThreadState_DeleteCurrent(ts)
+	})
+}
+
+// idle_end stops the collections of the interpreter of ts, whose run a memory
+// fault has ended (runtime_end.go). It does not wait for one that is under
+// way, which ends when it wants the GIL.
+func idle_end(ts *ThreadState) {
+	c := &ts.interp.fin.idle
+	c.mu.Lock()
+	c.stopped = true
+	c.mu.Unlock()
 }
 
 // stop ends the work of c for good, at the end of the interpreter of ts. It
