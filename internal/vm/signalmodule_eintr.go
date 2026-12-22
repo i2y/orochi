@@ -518,10 +518,11 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 // call fails in C. It returns 0 when the call may go on: fd is ready, the
 // call does not block (fd is in non-blocking mode: the call fails with
 // EAGAIN as it would), the call fails at once (fd is not open, or not for
-// what the call does: EBADF) or the wait cannot watch fd (the call then
-// blocks as it would, and no signal interrupts it). A zero eintr does not
-// wait. The wait first checks, without waiting, whether fd is ready, and
-// asks for the mode of fd (F_GETFL) only when it is not.
+// what the call does: EBADF; or a socket that is not connected) or the wait
+// cannot watch fd (the call then blocks as it would, and no signal
+// interrupts it). A zero eintr does not wait. The wait first checks,
+// without waiting, whether fd is ready, and asks for the mode of fd
+// (F_GETFL) only when it is not.
 func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
 	if e.none() || fd < 0 || fd_ready_now(ts, fd, events) || !fd_may_block(fd, events) {
 		return 0
@@ -556,16 +557,17 @@ func fd_blocks(fd int) bool {
 // fd_may_block is fd_blocks for a read (events unix.POLLIN) or a write
 // (unix.POLLOUT), which fails with EBADF when fd is open for the other one
 // only: the write end of a pipe never gets readable, nor the read end
-// writable.
+// writable. A stream socket that is not connected fails with ENOTCONN.
 func fd_may_block(fd int, events int16) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
 	if err != nil || flags&unix.O_NONBLOCK != 0 {
 		return false
 	}
+	other := unix.O_WRONLY
 	if events&unix.POLLOUT != 0 {
-		return flags&unix.O_ACCMODE != unix.O_RDONLY
+		other = unix.O_RDONLY
 	}
-	return flags&unix.O_ACCMODE != unix.O_WRONLY
+	return flags&unix.O_ACCMODE != other && !sock_send_fails_now(fd)
 }
 
 // fd_wait_ready waits until fd is ready for events, at most timeout
