@@ -33,6 +33,16 @@
 //     PyMem_SetMemoryLimit sets Go's memory limit too, so that the
 //     collector runs as the memory nears the limit.
 //
+// A collection does not free what a finalizer has to look at first, with all
+// that it refers to: an object with a `__del__`, or a coroutine, task or
+// generator that was dropped unfinished. Finalizers run Python code, which an
+// allocation cannot do. So the threads run them, and collect, at their next
+// check in the eval breaker once the large blocks have taken half of the room
+// that was left (mem_near), and also before they raise MemoryError there
+// (_PyMem_HandleBitAtSafePoint). orochi: a large block that does not fit beside
+// such an object that was dropped after that check is refused, where CPython
+// has freed the object when its last reference went.
+//
 // Memory that Go's runtime does not allocate is not counted, such as the
 // maps of the mmap module.
 
@@ -43,8 +53,11 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
+	"weak"
 
 	"github.com/i2y/orochi/internal/bigarray"
 )
@@ -72,6 +85,12 @@ var (
 	memSince atomic.Int64
 	// memOver reports whether memInUse is over memLimit.
 	memOver atomic.Bool
+
+	// memInterps are the interpreters, for mem_near.
+	memInterps struct {
+		sync.Mutex
+		list []weak.Pointer[Interpreter]
+	}
 
 	// memMu serializes the measurements.
 	memMu sync.Mutex
@@ -253,8 +272,79 @@ func mem_reserve(n int64) bool {
 			return false
 		}
 	}
-	memSince.Add(n)
+	if since := memSince.Add(n); since-n < (limit-memInUse.Load())/2 && since >= (limit-memInUse.Load())/2 {
+		mem_near()
+	}
 	return true
+}
+
+// mem_near asks the threads that run Python code to run the finalizers of what
+// the program has dropped (_PyMem_HandleBitAtSafePoint). It runs in the
+// allocation of a large block, which can hold one of the locks: then it leaves
+// the threads of that interpreter alone.
+func mem_near() {
+	if !memInterps.TryLock() {
+		return
+	}
+	defer memInterps.Unlock()
+	for _, wi := range memInterps.list {
+		interp := wi.Value()
+		if interp == nil || !interp.headMutex().TryLock() {
+			continue
+		}
+		for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
+			if tstate.state.Load() == _Py_THREAD_ATTACHED {
+				_Py_set_eval_breaker_bit(tstate, _PY_MEMORY_BIT)
+			}
+		}
+		HEAD_UNLOCK(interp)
+	}
+}
+
+// mem_add_interp adds a new interpreter to memInterps, without those that are
+// gone.
+func mem_add_interp(interp *Interpreter) {
+	memInterps.Lock()
+	defer memInterps.Unlock()
+	memInterps.list = append(slices.DeleteFunc(memInterps.list, func(wi weak.Pointer[Interpreter]) bool {
+		return wi.Value() == nil
+	}), weak.Make(interp))
+}
+
+const (
+	// memRounds is the number of collections that _PyMem_HandleBitAtSafePoint
+	// runs at most: an object with a finalizer that only another one refers to
+	// takes one more each.
+	memRounds = 8
+	// memFinalizersWait is how long it waits for Go to queue the finalizers
+	// that a collection found.
+	memFinalizersWait = 100 * time.Millisecond
+)
+
+// _PyMem_HandleBitAtSafePoint is _PyMem_HandleBit for the eval breaker, where
+// Python code can run: it runs the finalizers of what the program has dropped,
+// and collects what they let go, before it raises MemoryError.
+func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
+	if ts.rawFile > 0 || _PyInterpreterState_GetFinalizing(ts.interp) != nil {
+		return _PyMem_HandleBit(ts)
+	}
+	_Py_unset_eval_breaker_bit(ts, _PY_MEMORY_BIT)
+	ts.memoryVisits = 0
+	fs := &ts.interp.fin
+	for round := 1; ; round++ {
+		fs.unwindSweep(ts)
+		if !memOver.Load() && (round > 1 || !fs.armedExcept(nil)) {
+			// The next collection, which the allocation runs, frees the rest.
+			return 0
+		}
+		mem_collect()
+		waitGoFinalizers(memFinalizersWait)
+		fs.queueDeadReports(ts)
+		if n := runPendingFinalizers(ts); memOver.Load() && (n == 0 || round == memRounds) {
+			PyErr_NoMemory(ts)
+			return -1
+		}
+	}
 }
 
 // mem_collect runs a collection and measures the memory in use after it,

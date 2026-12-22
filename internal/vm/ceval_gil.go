@@ -1348,7 +1348,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 
 	// orochi: the memory limit of the process (memlimit.go), if the memory
 	// is still over it.
-	if (breaker&_PY_MEMORY_BIT) != 0 && _PyMem_HandleBit(tstate) != 0 {
+	if (breaker&_PY_MEMORY_BIT) != 0 && _PyMem_HandleBitAtSafePoint(tstate) != 0 {
 		return -1
 	}
 

@@ -309,6 +309,52 @@ def retrieved():
 	}
 }
 
+// TestMemoryLimitDroppedObjects: a program near the limit that drops objects
+// with a finalizer, or unfinished ones, gets no MemoryError for the memory that
+// these hold, also when Go starts no collection before the limit.
+func TestMemoryLimitDroppedObjects(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import asyncio, warnings
+warnings.simplefilter("ignore")
+loop = asyncio.new_event_loop()
+loop.set_exception_handler(lambda loop, context: None)
+def run(): loop.run_until_complete(asyncio.sleep(0))
+async def waits(block): await loop.create_future()
+async def fails(block): raise ValueError
+def pauses(block):
+    try: yield
+    finally: len(block)
+class Finalized:
+    def __init__(self, held): self.held = held
+    def __del__(self): self.held
+def coroutine(): c = waits(bytes(20 << 20))
+def task(): loop.create_task(waits(bytes(20 << 20))); run()
+def failed(): loop.create_task(fails(bytes(20 << 20))); run(); run()
+def generator(): g = pauses(bytes(20 << 20)); next(g)
+def deleted(): f = Finalized(bytes(20 << 20))
+def chain(): f = Finalized(Finalized(bytes(20 << 20)))
+def small(): f = Finalized([bytes(20 << 10) for i in range(1 << 10)])
+`); err != nil {
+		t.Fatal(err)
+	}
+	limit := setTestMemoryLimit(t, 100<<20)
+	for _, name := range []string{"coroutine", "task", "failed", "generator", "deleted", "chain", "small"} {
+		p := startPeakSampler()
+		if err := it.Exec(context.Background(), "for i in range(30): "+name+"()"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if peak := p.end(); peak > limit+(100<<20) {
+			t.Errorf("%s: the memory peaked %d MiB over the limit", name, (peak-limit)>>20)
+		}
+	}
+	if err := it.Exec(context.Background(), "loop.close()"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestUnfinishedObjectsHeapGrowth: the heap of a program that drops much data
 // with failed and unfinished tasks and unawaited coroutines stays far below
 // all that it drops, at the GC percent of cmd/orochi. The account of these

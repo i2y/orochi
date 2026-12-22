@@ -232,6 +232,7 @@ type frameSweepSentinel struct {
 // cycle. The finalizer runs on a runtime goroutine, so it only sets eval
 // breaker bits; Python threads sweep when they next hold the GIL.
 func startFrameSweepSentinel(interp *Interpreter) {
+	mem_add_interp(interp)
 	sentinel := &frameSweepSentinel{interp: weak.Make(interp)}
 	runtime.SetFinalizer(sentinel, frameSweepCycle)
 }
