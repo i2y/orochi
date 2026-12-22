@@ -1,4 +1,4 @@
-// Translates Parser/tokenizer/utf8_tokenizer.c from CPython 3.14.6.
+// Translates Parser/tokenizer/utf8_tokenizer.c from CPython 3.15.3.
 package tokenizer
 
 /* Set up tokenizer for UTF-8 string */

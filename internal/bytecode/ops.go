@@ -19,7 +19,7 @@ package bytecode
 //     OpCheckFast where CPython emits LOAD_FAST_CHECK.
 //   - The CPython instruction that an operation corresponds to is named in
 //     brackets; its semantics, error messages included, are that
-//     instruction's in Python/bytecodes.c of CPython 3.14.6.
+//     instruction's in Python/bytecodes.c of CPython 3.15.3.
 const (
 	OpNop Op = iota // do nothing [NOP]
 

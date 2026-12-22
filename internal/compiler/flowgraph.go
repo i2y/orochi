@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/flowgraph.c: the control-flow and
+// Translated from CPython 3.15.3 Python/flowgraph.c: the control-flow and
 // line-number cleanup passes, adapted to orochi's register instruction
 // sequence.
 //

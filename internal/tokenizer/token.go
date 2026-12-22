@@ -1,4 +1,4 @@
-// Translates Parser/token.c and Include/internal/pycore_token.h from CPython 3.14.6.
+// Translates Parser/token.c and Include/internal/pycore_token.h from CPython 3.15.3.
 package tokenizer
 
 /* Token types */

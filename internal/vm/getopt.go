@@ -1,5 +1,5 @@
 // Translates Python/getopt.c and Include/internal/pycore_getopt.h of
-// CPython 3.14.6: the parser of the command line's options, modified (by
+// CPython 3.15.3: the parser of the command line's options, modified (by
 // Georg Brandl) to support --help and --version.
 //
 // orochi: the C globals _PyOS_opterr, _PyOS_optind, _PyOS_optarg and

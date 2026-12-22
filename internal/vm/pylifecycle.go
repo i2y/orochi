@@ -1,4 +1,4 @@
-// Translates the parts of Python/pylifecycle.c of CPython 3.14.6 that start
+// Translates the parts of Python/pylifecycle.c of CPython 3.15.3 that start
 // an interpreter for a run of the command line and end it: the
 // pre-initialization and the initialization from a PyConfig, the sys and
 // builtins modules, the standard streams and the __main__ module, the

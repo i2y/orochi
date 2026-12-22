@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// The sysconfig data module of a POSIX build of CPython 3.14.6
+// The sysconfig data module of a POSIX build of CPython 3.15.3
 // (Lib/sysconfig/__init__.py's _get_sysconfigdata_name and the
 // _sysconfigdata_*.py file generated from the build's Makefile). orochi:
 // there is no CPython configure or Makefile run, so the module is built

@@ -1,5 +1,5 @@
 // Translates Python/_warnings.c and Python/clinic/_warnings.c.h of CPython
-// 3.14.6: the warnings machinery in C. It decides what becomes of a
+// 3.15.3: the warnings machinery in C. It decides what becomes of a
 // warning (the filters, the registries of the warnings already shown, the
 // "error" action that raises it), shows it with warnings._showwarnmsg, or
 // itself when the warnings module of the standard library is not there,

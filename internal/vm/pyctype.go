@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Include/pyctype.h and Python/pyctype.c:
+// Translated from CPython 3.15.3 Include/pyctype.h and Python/pyctype.c:
 // the locale-independent character classes of bytes.
 //
 // orochi: C's macros index _Py_ctype_table, whose classes are ASCII's;

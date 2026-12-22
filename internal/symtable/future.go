@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/future.c: future-statement parsing.
+// Translated from CPython 3.15.3 Python/future.c: future-statement parsing.
 // The CO_FUTURE_* values are from Include/cpython/code.h and the feature names
 // and PyCF_ALLOW_TOP_LEVEL_AWAIT from Include/cpython/compile.h.
 

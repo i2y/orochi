@@ -1,7 +1,7 @@
 //go:build !darwin && !linux
 
 // Stand-ins of initconfig_unix.go's functions (Py_EncodeLocale of
-// Python/fileutils.c of CPython 3.14.6, and setlocale(LC_CTYPE, ...)) for
+// Python/fileutils.c of CPython 3.15.3, and setlocale(LC_CTYPE, ...)) for
 // the platforms, Windows among them, that fileutils.go, whose C library
 // they call, is not translated for; and ioModuleBuilt, false on them.
 

@@ -1,5 +1,5 @@
 // Translates Python/sysmodule.c and Python/clinic/sysmodule.c.h of
-// CPython 3.14.6: the sys module. With it is what other C files give the
+// CPython 3.15.3: the sys module. With it is what other C files give the
 // sys module: PyFloat_GetInfo of Objects/floatobject.c, PyLong_GetInfo of
 // Objects/longobject.c, PyThread_GetInfo of Python/thread.c, Py_GetVersion
 // of Python/getversion.c, Py_GetBuildInfo (Modules/getbuildinfo.c),

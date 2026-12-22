@@ -1,4 +1,4 @@
-// Finalization (PEP 442) of orochi's objects: the parts of CPython 3.14.6's
+// Finalization (PEP 442) of orochi's objects: the parts of CPython 3.15.3's
 // Objects/object.c (PyObject_CallFinalizer, PyObject_CallFinalizerFromDealloc),
 // Python/gc.c (finalize_garbage, PyObject_GC_IsFinalized, _PyGC_FINALIZED) and
 // Python/pylifecycle.c (the module teardown of finalize_modules, which drops

@@ -1,4 +1,4 @@
-// Translates Python/suggestions.c of CPython 3.14.6: the "Did you mean"
+// Translates Python/suggestions.c of CPython 3.15.3: the "Did you mean"
 // suggestions of AttributeError, NameError and ImportError messages.
 
 package vm

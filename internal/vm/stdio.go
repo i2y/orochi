@@ -4,7 +4,7 @@
 // over an io.BufferedReader or io.BufferedWriter over an io.FileIO that
 // create_stdio of Python/pylifecycle.c makes, as one object over a Go
 // io.Reader or io.Writer. Its methods translate those of
-// Modules/_io/textio.c of CPython 3.14.6 that the standard streams use,
+// Modules/_io/textio.c of CPython 3.15.3 that the standard streams use,
 // with what the buffered and raw layers below them do folded in.
 //
 // orochi: how the stand-in differs from CPython's streams:

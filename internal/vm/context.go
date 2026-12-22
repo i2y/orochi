@@ -25,7 +25,7 @@
 //     (initStaticTypes, typeobject.go), so one call is enough.
 //   - PyUnicodeWriter_Format, which unicode_format.go does not have, is
 //     unicode_from_format writing to the writer, which is what it does.
-//   - There is no _PyContext_Fini in CPython 3.14.6: PyThreadState_Clear
+//   - There is no _PyContext_Fini in CPython 3.15.3: PyThreadState_Clear
 //     clears tstate->context and PyInterpreterState_Clear the watchers.
 
 package vm

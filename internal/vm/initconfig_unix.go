@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The parts of the start-up (initconfig.go, pylifecycle.go) of CPython
-// 3.14.6 that call the C library of fileutils.go, which is translated for
+// 3.15.3 that call the C library of fileutils.go, which is translated for
 // darwin and linux: Py_EncodeLocale (Python/fileutils.c) and
 // setlocale(LC_CTYPE, ...); and ioModuleBuilt, which says whether the _io
 // module (iomodule.go), built for darwin and linux too, is there for the
