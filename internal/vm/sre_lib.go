@@ -492,6 +492,12 @@ func sre_ucs_count[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE,
 		return state.ptr - ptr
 	}
 
+	// orochi: a pattern that begins with a repeat counts from each position of
+	// the text. The matches look at the signals once for 4096 operations, but
+	// here one operation takes as long as the text.
+	if ptr-state.ptr >= 0x1000 && PyErr_CheckSignals(ts) != 0 {
+		return SRE_ERROR_INTERRUPTED
+	}
 	return ptr - state.ptr
 }
 
