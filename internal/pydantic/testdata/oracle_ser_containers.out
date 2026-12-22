@@ -1,0 +1,831 @@
+
+== list of int
+  [1]
+    python -> [1]
+    json   -> [1]
+    text   -> b'[1]'
+  []
+    python -> []
+    json   -> []
+    text   -> b'[]'
+  ['x']
+    python -> ['x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> ['x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'["x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  (1,)
+    python -> (1,)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+  set{1}
+    python -> set{1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  L[1]
+    python -> [1]
+    json   -> [1]
+    text   -> b'[1]'
+
+== list of anything
+  [1]
+    python -> [1]
+    json   -> [1]
+    text   -> b'[1]'
+  [b'x']
+    python -> [b'x']
+    json   -> ['x']
+    text   -> b'["x"]'
+
+== list of set
+  [frozenset{1}]
+    python -> [frozenset{1}]
+    json   -> [[1]]
+    text   -> b'[[1]]'
+
+== tuple of int
+  (1,)
+    python -> (1,)
+    json   -> [1]
+    text   -> b'[1]'
+  ()
+    python -> ()
+    json   -> []
+    text   -> b'[]'
+  ('x',)
+    python -> ('x',)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> ['x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'["x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  [1, 'x']
+    python -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+    json   -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+    text   -> b'[1,"x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+  set{1}
+    python -> set{1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value={1}, input_type=set])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value={1}, input_type=set])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value={1}, input_type=set])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value='x', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  L[1]
+    python -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value=[1], input_type=L])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value=[1], input_type=L])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, ...]` - serialized value may not be as expected [input_value=[1], input_type=L])
+
+== tuple of anything
+  (1,)
+    python -> (1,)
+    json   -> [1]
+    text   -> b'[1]'
+  (b'x',)
+    python -> (b'x',)
+    json   -> ['x']
+    text   -> b'["x"]'
+
+== tuple of set
+  (frozenset{1},)
+    python -> (frozenset{1},)
+    json   -> [[1]]
+    text   -> b'[[1]]'
+
+== set of int
+  set{1}
+    python -> set{1}
+    json   -> [1]
+    text   -> b'[1]'
+  set{}
+    python -> set{}
+    json   -> []
+    text   -> b'[]'
+  set{'x'}
+    python -> set{'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> ['x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'["x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  [1, 'x']
+    python -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+    json   -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+    text   -> b'[1,"x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+  (1,)
+    python -> (1,)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  L[1]
+    python -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `set[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+
+== set of anything
+  set{1}
+    python -> set{1}
+    json   -> [1]
+    text   -> b'[1]'
+  set{b'x'}
+    python -> set{b'x'}
+    json   -> ['x']
+    text   -> b'["x"]'
+
+== set of set
+  set{frozenset{1}}
+    python -> set{frozenset{1}}
+    json   -> [[1]]
+    text   -> b'[[1]]'
+
+== frozenset of int
+  frozenset{1}
+    python -> frozenset{1}
+    json   -> [1]
+    text   -> b'[1]'
+  frozenset{}
+    python -> frozenset{}
+    json   -> []
+    text   -> b'[]'
+  frozenset{'x'}
+    python -> frozenset{'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> ['x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'["x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  [1, 'x']
+    python -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+    json   -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+    text   -> b'[1,"x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+  (1,)
+    python -> (1,)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+  set{1}
+    python -> set{1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  L[1]
+    python -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `frozenset[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+
+== frozenset of anything
+  frozenset{1}
+    python -> frozenset{1}
+    json   -> [1]
+    text   -> b'[1]'
+  frozenset{b'x'}
+    python -> frozenset{b'x'}
+    json   -> ['x']
+    text   -> b'["x"]'
+
+== frozenset of set
+  frozenset{frozenset{1}}
+    python -> frozenset{frozenset{1}}
+    json   -> [[1]]
+    text   -> b'[[1]]'
+
+== deque of int
+  deque([1], None)
+    python -> deque([1], None)
+    json   -> [1]
+    text   -> b'[1]'
+  deque([], None)
+    python -> deque([], None)
+    json   -> []
+    text   -> b'[]'
+  deque(['x'], None)
+    python -> deque(['x'], None)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> ['x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'["x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  [1, 'x']
+    python -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+    json   -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+    text   -> b'[1,"x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=[1, 'x'], input_type=list])
+  (1,)
+    python -> (1,)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+  set{1}
+    python -> set{1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value={1}, input_type=set])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value='x', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  L[1]
+    python -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `deque[int]` - serialized value may not be as expected [input_value=[1], input_type=L])
+
+== deque of anything
+  deque([1], None)
+    python -> deque([1], None)
+    json   -> [1]
+    text   -> b'[1]'
+  deque([b'x'], None)
+    python -> deque([b'x'], None)
+    json   -> ['x']
+    text   -> b'["x"]'
+
+== deque of set
+  deque([frozenset{1}], None)
+    python -> deque([frozenset{1}], None)
+    json   -> [[1]]
+    text   -> b'[[1]]'
+
+== generator
+  <generator>
+    python -> SerializationIterator(index=0, iterator=<generator object gen.<locals>.<genexpr> at 0x..>)
+    json   -> [1, 2, 3]
+    text   -> b'[1,2,3]'
+  [1, 2]
+    python -> [1, 2]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=[1, 2], input_type=list])
+    json   -> [1, 2]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=[1, 2], input_type=list])
+    text   -> b'[1,2]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=[1, 2], input_type=list])
+  <of str>
+    python -> SerializationIterator(index=0, iterator=<str_ascii_iterator object at 0x..>)
+    json   -> ['a', 'b']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='b', input_type=str])
+    text   -> b'["a","b"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='b', input_type=str])
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=1, input_type=int])
+  'ab'
+    python -> 'ab'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value='ab', input_type=str])
+    json   -> 'ab'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value='ab', input_type=str])
+    text   -> b'"ab"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value='ab', input_type=str])
+  (1,)
+    python -> (1,)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `generator` - serialized value may not be as expected [input_value=(1,), input_type=tuple])
+
+== deque with maxlen
+  deque([1, 2], 5)
+    python -> deque([1, 2], 5)
+    json   -> [1, 2]
+    text   -> b'[1,2]'
+
+== positional tuple
+  (1, 'a')
+    python -> (1, 'a')
+    json   -> [1, 'a']
+    text   -> b'[1,"a"]'
+  (1,)
+    python -> (1,)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)
+  (1, 'a', 2)
+    python -> (1, 'a', 2)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)
+    json   -> [1, 'a', 2]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)
+    text   -> b'[1,"a",2]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)
+  ('x', 1)
+    python -> ('x', 1)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> ['x', 1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'["x",1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+  [1, 'a']
+    python -> [1, 'a']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, str]` - serialized value may not be as expected [input_value=[1, 'a'], input_type=list])
+    json   -> [1, 'a']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, str]` - serialized value may not be as expected [input_value=[1, 'a'], input_type=list])
+    text   -> b'[1,"a"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `tuple[int, str]` - serialized value may not be as expected [input_value=[1, 'a'], input_type=list])
+  P[1, 'a']
+    python -> (1, 'a')
+    json   -> [1, 'a']
+    text   -> b'[1,"a"]'
+
+== positional tuple with more
+  (1, 'a', 2, 3)
+    python -> (1, 'a', 2, 3)
+    json   -> [1, 'a', 2, 3]
+    text   -> b'[1,"a",2,3]'
+  (1, 'a', 'x')
+    python -> (1, 'a', 'x')
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> [1, 'a', 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'[1,"a","x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  (1,)
+    python -> (1,)
+    json   -> [1]
+    text   -> b'[1]'
+
+== variadic_item_index=0
+  (1, 'a')
+    python -> (1, 'a')
+    json   -> [1, 'a']
+    text   -> b'[1,"a"]'
+  (1, 2, 'a')
+    python -> (1, 2, 'a')
+    json   -> [1, 2, 'a']
+    text   -> b'[1,2,"a"]'
+  (1, 'a', 'b')
+    python -> (1, 'a', 'b')
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+    json   -> [1, 'a', 'b']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+    text   -> b'[1,"a","b"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+  ()
+    python -> ()
+    json   -> []
+    text   -> b'[]'
+
+== variadic_item_index=1
+  (1, 'a')
+    python -> (1, 'a')
+    json   -> [1, 'a']
+    text   -> b'[1,"a"]'
+  (1, 2, 'a')
+    python -> (1, 2, 'a')
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=2, input_type=int])
+    json   -> [1, 2, 'a']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=2, input_type=int])
+    text   -> b'[1,2,"a"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=2, input_type=int])
+  (1, 'a', 'b')
+    python -> (1, 'a', 'b')
+    json   -> [1, 'a', 'b']
+    text   -> b'[1,"a","b"]'
+  ()
+    python -> ()
+    json   -> []
+    text   -> b'[]'
+
+== dict of int to int
+  {1: 2}
+    python -> {1: 2}
+    json   -> {'1': 2}
+    text   -> b'{"1":2}'
+  {'a': 2}
+    python -> {'a': 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+    json   -> {'a': 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+    text   -> b'{"a":2}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+  {1: 'x'}
+    python -> {1: 'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> {'1': 'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'{"1":"x"}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  {1: 2}
+    python -> {1: 2}
+    json   -> {'1': 2}
+    text   -> b'{"1":2}'
+  OrderedDict{3: 4}
+    python -> {3: 4}
+    json   -> {'3': 4}
+    text   -> b'{"3":4}'
+  [1]
+    python -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== dict of anything
+  {1: 2, 'a': 3}
+    python -> {1: 2, 'a': 3}
+    json   -> {'1': 2, 'a': 3}
+    text   -> b'{"1":2,"a":3}'
+  {'include': set{'a'}} -> {'a': 1}
+    text -> b'{"a":1}'
+  {'exclude': set{'a', 3}} -> {'b': 2}
+    text -> b'{"b":2}'
+  {'include': set{'__all__'}} -> {'a': 1, 'b': 2, 3: 3}
+    text -> b'{"a":1,"b":2,"3":3}'
+  {'exclude': {'a': True}} -> {'b': 2, 3: 3}
+    text -> b'{"b":2,"3":3}'
+  {'include': {'a': set{'z'}}} -> {'a': 1}
+    text -> b'{"a":1}'
+  in the schema -> {'a': 1}
+  in the schema and the call -> {'a': 1, 'b': 2}
+
+== ordered-dict of int to int
+  OrderedDict{1: 2}
+    python -> OrderedDict{1: 2}
+    json   -> {'1': 2}
+    text   -> b'{"1":2}'
+  OrderedDict{'a': 2}
+    python -> OrderedDict{'a': 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+    json   -> {'a': 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+    text   -> b'{"a":2}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+  OrderedDict{1: 'x'}
+    python -> OrderedDict{1: 'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> {'1': 'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'{"1":"x"}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  {1: 2}
+    python -> {1: 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `ordered-dict[int, int]` - serialized value may not be as expected [input_value={1: 2}, input_type=dict])
+    json   -> {'1': 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `ordered-dict[int, int]` - serialized value may not be as expected [input_value={1: 2}, input_type=dict])
+    text   -> b'{"1":2}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `ordered-dict[int, int]` - serialized value may not be as expected [input_value={1: 2}, input_type=dict])
+  OrderedDict{3: 4}
+    python -> OrderedDict{3: 4}
+    json   -> {'3': 4}
+    text   -> b'{"3":4}'
+  [1]
+    python -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `ordered-dict[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `ordered-dict[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `ordered-dict[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== ordered-dict of anything
+  OrderedDict{1: 2, 'a': 3}
+    python -> OrderedDict{1: 2, 'a': 3}
+    json   -> {'1': 2, 'a': 3}
+    text   -> b'{"1":2,"a":3}'
+  {'include': set{'a'}} -> OrderedDict{'a': 1}
+    text -> b'{"a":1}'
+  {'exclude': set{'a', 3}} -> OrderedDict{'b': 2}
+    text -> b'{"b":2}'
+  {'include': set{'__all__'}} -> OrderedDict{'a': 1, 'b': 2, 3: 3}
+    text -> b'{"a":1,"b":2,"3":3}'
+  {'exclude': {'a': True}} -> OrderedDict{'b': 2, 3: 3}
+    text -> b'{"b":2,"3":3}'
+  {'include': {'a': set{'z'}}} -> OrderedDict{'a': 1}
+    text -> b'{"a":1}'
+  in the schema -> OrderedDict{'a': 1}
+  in the schema and the call -> OrderedDict{'a': 1, 'b': 2}
+
+== counter of int to int
+  Counter{1: 2}
+    python -> Counter{1: 2}
+    json   -> {'1': 2}
+    text   -> b'{"1":2}'
+  Counter{'a': 2}
+    python -> Counter{'a': 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+    json   -> {'a': 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+    text   -> b'{"a":2}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+  Counter{1: 'x'}
+    python -> Counter{1: 'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> {'1': 'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'{"1":"x"}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  {1: 2}
+    python -> {1: 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value={1: 2}, input_type=dict])
+    json   -> {'1': 2}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value={1: 2}, input_type=dict])
+    text   -> b'{"1":2}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value={1: 2}, input_type=dict])
+  OrderedDict{3: 4}
+    python -> OrderedDict{3: 4}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value=OrderedDict({3: 4}), input_type=OrderedDict])
+    json   -> {'3': 4}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value=OrderedDict({3: 4}), input_type=OrderedDict])
+    text   -> b'{"3":4}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value=OrderedDict({3: 4}), input_type=OrderedDict])
+  [1]
+    python -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+    json   -> [1]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+    text   -> b'[1]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `counter[int, int]` - serialized value may not be as expected [input_value=[1], input_type=list])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== counter of anything
+  Counter{1: 2, 'a': 3}
+    python -> Counter{1: 2, 'a': 3}
+    json   -> {'1': 2, 'a': 3}
+    text   -> b'{"1":2,"a":3}'
+  {'include': set{'a'}} -> Counter{'a': 1}
+    text -> b'{"a":1}'
+  {'exclude': set{'a', 3}} -> Counter{'b': 2}
+    text -> b'{"b":2}'
+  {'include': set{'__all__'}} -> Counter{'a': 1, 'b': 2, 3: 3}
+    text -> b'{"a":1,"b":2,"3":3}'
+  {'exclude': {'a': True}} -> Counter{'b': 2, 3: 3}
+    text -> b'{"b":2,"3":3}'
+  {'include': {'a': set{'z'}}} -> Counter{'a': 1}
+    text -> b'{"a":1}'
+  in the schema -> Counter{'a': 1}
+  in the schema and the call -> Counter{'a': 1, 'b': 2}
+
+== keys
+  {1.5: 1, nan: 2}
+    python -> {1.5: 1, nan: 2}
+    json   -> {'1.5': 1, 'nan': 2}
+    text   -> b'{"1.5":1,"nan":2}'
+
+== keys of lists
+  {(1, 2): 1}
+    python -> {(1, 2): 1}
+    json   -> {'1,2': 1}
+    text   -> b'{"1,2":1}'
+
+== keys of None
+  {None: 1, 2: 2}
+    python -> {None: 1, 2: 2}
+    json   -> {'None': 1, '2': 2}
+    text   -> b'{"None":1,"2":2}'

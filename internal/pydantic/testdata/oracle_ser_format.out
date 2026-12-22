@@ -1,0 +1,438 @@
+
+== format, when_used=always
+  1.234
+    python -> '1.23'
+    json   -> '1.23'
+    text   -> b'"1.23"'
+  None
+    python -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: TypeError: unsupported format string passed to NoneType.__format__
+    json   -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: TypeError: unsupported format string passed to NoneType.__format__
+    text   -> raises PydanticSerializationError: Error serializing to JSON: Error calling `format(value, '0.2f')`: TypeError: unsupported format string passed to NoneType.__format__
+  'x'
+    python -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+    json   -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+    text   -> raises PydanticSerializationError: Error serializing to JSON: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+  Decimal('1.555')
+    python -> '1.56'
+    json   -> '1.56'
+    text   -> b'"1.56"'
+
+== to-string, when_used=always
+  1.5
+    python -> '1.5'
+    json   -> '1.5'
+    text   -> b'"1.5"'
+  None
+    python -> 'None'
+    json   -> 'None'
+    text   -> b'"None"'
+  re.compile('x')
+    python -> "re.compile('x')"
+    json   -> "re.compile('x')"
+    text   -> b'"re.compile(\'x\')"'
+
+== format, when_used=unless-none
+  1.234
+    python -> '1.23'
+    json   -> '1.23'
+    text   -> b'"1.23"'
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  'x'
+    python -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+    json   -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+    text   -> raises PydanticSerializationError: Error serializing to JSON: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+  Decimal('1.555')
+    python -> '1.56'
+    json   -> '1.56'
+    text   -> b'"1.56"'
+
+== to-string, when_used=unless-none
+  1.5
+    python -> '1.5'
+    json   -> '1.5'
+    text   -> b'"1.5"'
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  re.compile('x')
+    python -> "re.compile('x')"
+    json   -> "re.compile('x')"
+    text   -> b'"re.compile(\'x\')"'
+
+== format, when_used=json
+  1.234
+    python -> 1.234
+    json   -> '1.23'
+    text   -> b'"1.23"'
+  None
+    python -> None
+    json   -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: TypeError: unsupported format string passed to NoneType.__format__
+    text   -> raises PydanticSerializationError: Error serializing to JSON: Error calling `format(value, '0.2f')`: TypeError: unsupported format string passed to NoneType.__format__
+  'x'
+    python -> 'x'
+    json   -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+    text   -> raises PydanticSerializationError: Error serializing to JSON: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+  Decimal('1.555')
+    python -> Decimal('1.555')
+    json   -> '1.56'
+    text   -> b'"1.56"'
+
+== to-string, when_used=json
+  1.5
+    python -> 1.5
+    json   -> '1.5'
+    text   -> b'"1.5"'
+  None
+    python -> None
+    json   -> 'None'
+    text   -> b'"None"'
+  re.compile('x')
+    python -> re.compile('x')
+    json   -> "re.compile('x')"
+    text   -> b'"re.compile(\'x\')"'
+
+== format, when_used=json-unless-none
+  1.234
+    python -> 1.234
+    json   -> '1.23'
+    text   -> b'"1.23"'
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  'x'
+    python -> 'x'
+    json   -> raises PydanticSerializationError: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+    text   -> raises PydanticSerializationError: Error serializing to JSON: Error calling `format(value, '0.2f')`: ValueError: Unknown format code 'f' for object of type 'str'
+  Decimal('1.555')
+    python -> Decimal('1.555')
+    json   -> '1.56'
+    text   -> b'"1.56"'
+
+== to-string, when_used=json-unless-none
+  1.5
+    python -> 1.5
+    json   -> '1.5'
+    text   -> b'"1.5"'
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  re.compile('x')
+    python -> re.compile('x')
+    json   -> "re.compile('x')"
+    text   -> b'"re.compile(\'x\')"'
+
+== format of a date
+  datetime.datetime(2020, 1, 2, 0, 0)
+    python -> datetime.datetime(2020, 1, 2, 0, 0)
+    json   -> '2020'
+    text   -> b'"2020"'
+
+== an empty format
+  5
+    python -> 5
+    json   -> '5'
+    text   -> b'"5"'
+
+== keys with format
+  {5: 1.5}
+    python -> {5: 1.5}
+    json   -> {'0005': '1.5'}
+    text   -> b'{"0005":"1.5"}'
+
+== simple_ser_schema int
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema str
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+    json   -> 'x'
+    text   -> b'"x"'
+
+== simple_ser_schema float
+  1
+    python -> 1
+    json   -> 1.0
+    text   -> b'1.0'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `float` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `float` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `float` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema bool
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bool` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema none
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `none` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema bytes
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `bytes` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema bytearray
+  SchemaSerializer -> SchemaError: Unknown serialization schema type: `bytearray`
+
+== simple_ser_schema list
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[any]` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[any]` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[any]` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[any]` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[any]` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[any]` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema dict
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[any, any]` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[any, any]` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[any, any]` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[any, any]` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[any, any]` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `dict[any, any]` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema datetime
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema url
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `url` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `url` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `url` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `url` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `url` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `url` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema uuid
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `uuid` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `uuid` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `uuid` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `uuid` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `uuid` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `uuid` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== simple_ser_schema json
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+    json   -> 'x'
+    text   -> b'"x"'
+
+== simple_ser_schema any
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+    json   -> 'x'
+    text   -> b'"x"'
+
+== model_ser_schema
+  N<a=5 set=set{'a'}>
+    python -> {'a': 5}
+    json   -> {'a': 5}
+    text   -> b'{"a":5}'
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `N` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `N` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `N` - serialized value may not be as expected [input_value=1, input_type=int])
+
+== wrong schemas
+  {'type': 'any', 'serialization': {'type': 'nope'}}
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `nope`
+  {'type': 'any', 'serialization': {}}
+    SchemaSerializer -> 'built'
+  {'type': 'any', 'serialization': {'type': 'function-plain'}}
+    SchemaSerializer -> SchemaError Error building `function-plain` serializer:
+        KeyError: 'function'
+  {'type': 'any', 'serialization': {'type': 'function-plain', 'function': <class str>, 'when_used': 'x'}}
+    SchemaSerializer -> SchemaError Error building `function-plain` serializer:
+        SchemaError: Invalid value for `when_used`: "x"
+  {'type': 'any', 'serialization': {'type': 'function-wrap'}}
+    SchemaSerializer -> SchemaError Error building `function-wrap` serializer:
+        KeyError: 'function'
+  {'type': 'any', 'serialization': {'type': 'format'}}
+    SchemaSerializer -> SchemaError Error building `format` serializer:
+        KeyError: 'formatting_string'
+  {'type': 'any', 'serialization': {'type': 'format', 'formatting_string': 1}}
+    SchemaSerializer -> SchemaError Error building `format` serializer:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'any', 'serialization': {'type': 'format', 'formatting_string': '', 'when_used': 'x'}}
+    SchemaSerializer -> SchemaError Error building `format` serializer:
+        SchemaError: Invalid value for `when_used`: "x"
+  {'type': 'any', 'serialization': {'type': 'model'}}
+    SchemaSerializer -> SchemaError Error building `model` serializer:
+        KeyError: 'cls'
+  {'type': 'any', 'serialization': 5}
+    SchemaSerializer -> raises TypeError: 'int' object is not an instance of 'dict'

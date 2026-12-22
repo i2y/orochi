@@ -1,0 +1,328 @@
+
+== plain, when_used=always
+  1
+    python -> '<1>'
+    json   -> '<1>'
+    text   -> b'"<1>"'
+  None
+    python -> '<None>'
+    json   -> '<None>'
+    text   -> b'"<None>"'
+  'x'
+    python -> '<x>'
+    json   -> '<x>'
+    text   -> b'"<x>"'
+
+== wrap, when_used=always
+  1
+    python -> [1, 'wrapped']
+    json   -> [1, 'wrapped']
+    text   -> b'[1,"wrapped"]'
+  None
+    python -> [None, 'wrapped']
+    json   -> [None, 'wrapped']
+    text   -> b'[null,"wrapped"]'
+
+== plain, when_used=unless-none
+  1
+    python -> '<1>'
+    json   -> '<1>'
+    text   -> b'"<1>"'
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  'x'
+    python -> '<x>'
+    json   -> '<x>'
+    text   -> b'"<x>"'
+
+== wrap, when_used=unless-none
+  1
+    python -> [1, 'wrapped']
+    json   -> [1, 'wrapped']
+    text   -> b'[1,"wrapped"]'
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== plain, when_used=json
+  1
+    python -> 1
+    json   -> '<1>'
+    text   -> b'"<1>"'
+  None
+    python -> None
+    json   -> '<None>'
+    text   -> b'"<None>"'
+  'x'
+    python -> 'x'
+    json   -> '<x>'
+    text   -> b'"<x>"'
+
+== wrap, when_used=json
+  1
+    python -> 1
+    json   -> [1, 'wrapped']
+    text   -> b'[1,"wrapped"]'
+  None
+    python -> None
+    json   -> [None, 'wrapped']
+    text   -> b'[null,"wrapped"]'
+
+== plain, when_used=json-unless-none
+  1
+    python -> 1
+    json   -> '<1>'
+    text   -> b'"<1>"'
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  'x'
+    python -> 'x'
+    json   -> '<x>'
+    text   -> b'"<x>"'
+
+== wrap, when_used=json-unless-none
+  1
+    python -> 1
+    json   -> [1, 'wrapped']
+    text   -> b'[1,"wrapped"]'
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== return_schema
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+
+== a wrong return_schema for JSON
+  1
+    python -> <object object at 0x..>
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=<object object at 0x..>, input_type=object])
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'object'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'object'>
+
+== a return value that has no JSON
+  1
+    python -> <class int>
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class 'type'>
+
+== info
+  {} -> [1, "SerializationInfo(include=None, exclude=None, context=None, mode='python', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", True, 'python', False, None, None, None, None, False, False, False, False, False, False, None]
+  {'mode': 'json', 'context': {'c': 1}, 'include': set{'a'}, 'exclude': {'b': True}, 'by_alias': True, 'exclude_unset': True, 'exclude_defaults': True, 'exclude_none': True, 'exclude_computed_fields': True, 'round_trip': True, 'serialize_as_any': True, 'polymorphic_serialization': True} -> 1
+  {'mode': 'own', 'by_alias': False} -> [1, "SerializationInfo(include=None, exclude=None, context=None, mode='own', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", True, 'own', False, None, None, None, False, False, False, False, False, False, False, None]
+  text -> b'[1,"SerializationInfo(include=None, exclude=None, context=5, mode=\'json\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)",true,"json",true,5,null,null,null,false,false,false,false,false,false,null]'
+
+== the handler of wrap
+  python -> [1, 'SerializationCallable(serializer=int)', True, "'wrong'\n      ~ UserWarning: Pydantic serializer warnings:\n          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='wrong', input_type=str])", '1', '1', "raises TypeError: SerializationCallable.__call__() missing 1 required positional argument: 'value'", 'raises TypeError: SerializationCallable.__call__() takes from 1 to 2 positional arguments but 3 were given']
+  json -> [1, 'SerializationCallable(serializer=int)', True, "'wrong'\n      ~ UserWarning: Pydantic serializer warnings:\n          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='wrong', input_type=str])", '1', '1', "raises TypeError: SerializationCallable.__call__() missing 1 required positional argument: 'value'", 'raises TypeError: SerializationCallable.__call__() takes from 1 to 2 positional arguments but 3 were given']
+  text -> b'[1,"SerializationCallable(serializer=int)",true,"\'wrong\'\\n      ~ UserWarning: Pydantic serializer warnings:\\n          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'wrong\', input_type=str])","1","1","raises TypeError: SerializationCallable.__call__() missing 1 required positional argument: \'value\'","raises TypeError: SerializationCallable.__call__() takes from 1 to 2 positional arguments but 3 were given"]'
+  include -> [1, 'SerializationCallable(serializer=int)', True, "'wrong'\n      ~ UserWarning: Pydantic serializer warnings:\n          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='wrong', input_type=str])", '1', 'raises PydanticOmit: PydanticOmit()', "raises TypeError: SerializationCallable.__call__() missing 1 required positional argument: 'value'", 'raises TypeError: SerializationCallable.__call__() takes from 1 to 2 positional arguments but 3 were given']
+  python -> [1, 'SerializationCallable(serializer=int)', True, "'wrong'\n      ~ UserWarning: Pydantic serializer warnings:\n          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='wrong', input_type=str])", '1', '1', "raises TypeError: SerializationCallable.__call__() missing 1 required positional argument: 'value'", 'raises TypeError: SerializationCallable.__call__() takes from 1 to 2 positional arguments but 3 were given']
+  json -> [1, 'SerializationCallable(serializer=int)', True, "'wrong'\n      ~ UserWarning: Pydantic serializer warnings:\n          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='wrong', input_type=str])", '1', '1', "raises TypeError: SerializationCallable.__call__() missing 1 required positional argument: 'value'", 'raises TypeError: SerializationCallable.__call__() takes from 1 to 2 positional arguments but 3 were given']
+  text -> b'[1,"SerializationCallable(serializer=int)",true,"\'wrong\'\\n      ~ UserWarning: Pydantic serializer warnings:\\n          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'wrong\', input_type=str])","1","1","raises TypeError: SerializationCallable.__call__() missing 1 required positional argument: \'value\'","raises TypeError: SerializationCallable.__call__() takes from 1 to 2 positional arguments but 3 were given"]'
+  include -> [1, 'SerializationCallable(serializer=int)', True, "'wrong'\n      ~ UserWarning: Pydantic serializer warnings:\n          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='wrong', input_type=str])", '1', 'raises PydanticOmit: PydanticOmit()', "raises TypeError: SerializationCallable.__call__() missing 1 required positional argument: 'value'", 'raises TypeError: SerializationCallable.__call__() takes from 1 to 2 positional arguments but 3 were given']
+  in a list -> raises PydanticSerializationError: Error calling function `<lambda>`: TypeError: can only concatenate str (not "int") to str
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  kept -> 1
+  used later -> 5
+  the filter of an index -> [[2], [1, 2], '{1: set{0}}']
+
+== plain that raises
+  'value'
+    python -> raises PydanticSerializationError: Error calling function `bad`: ValueError: a value error
+    json   -> raises PydanticSerializationError: Error calling function `bad`: ValueError: a value error
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `bad`: ValueError: a value error
+  'type'
+    python -> raises PydanticSerializationError: Error calling function `bad`: TypeError: a type error
+    json   -> raises PydanticSerializationError: Error calling function `bad`: TypeError: a type error
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `bad`: TypeError: a type error
+  'serialization'
+    python -> raises PydanticSerializationError: own error
+    json   -> raises PydanticSerializationError: own error
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: own error
+  'unexpected'
+    python -> 'unexpected'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(own warning)
+    json   -> 'unexpected'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(own warning)
+    text   -> b'"unexpected"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(own warning)
+  'unexpected empty'
+    python -> 'unexpected empty'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected Value)
+    json   -> 'unexpected empty'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected Value)
+    text   -> b'"unexpected empty"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected Value)
+  'omit'
+    python -> raises PydanticSerializationError: Error calling function `bad`: PydanticOmit: PydanticOmit()
+    json   -> raises PydanticSerializationError: Error calling function `bad`: PydanticOmit: PydanticOmit()
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `bad`: PydanticOmit: PydanticOmit()
+  'custom'
+    python -> raises PydanticSerializationError: Error calling function `bad`: PydanticCustomError: b
+    json   -> raises PydanticSerializationError: Error calling function `bad`: PydanticCustomError: b
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `bad`: PydanticCustomError: b
+  'recursion'
+    python -> raises PydanticSerializationError: Error calling function `bad`: RecursionError
+    json   -> raises PydanticSerializationError: Error calling function `bad`: RecursionError
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `bad`: RecursionError
+  'key'
+    python -> raises PydanticSerializationError: Error calling function `bad`: KeyError: 'k'
+    json   -> raises PydanticSerializationError: Error calling function `bad`: KeyError: 'k'
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `bad`: KeyError: 'k'
+
+== wrap that raises
+  'value'
+    python -> raises PydanticSerializationError: Error calling function `<lambda>`: ValueError: a value error
+    json   -> raises PydanticSerializationError: Error calling function `<lambda>`: ValueError: a value error
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `<lambda>`: ValueError: a value error
+  'type'
+    python -> raises PydanticSerializationError: Error calling function `<lambda>`: TypeError: a type error
+    json   -> raises PydanticSerializationError: Error calling function `<lambda>`: TypeError: a type error
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `<lambda>`: TypeError: a type error
+  'serialization'
+    python -> raises PydanticSerializationError: own error
+    json   -> raises PydanticSerializationError: own error
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: own error
+  'unexpected'
+    python -> 'unexpected'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(own warning)
+    json   -> 'unexpected'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(own warning)
+    text   -> b'"unexpected"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(own warning)
+
+== omit in containers
+  [1, 2, 3]
+    python -> raises PydanticSerializationError: Error calling function `<lambda>`: PydanticOmit: PydanticOmit()
+    json   -> raises PydanticSerializationError: Error calling function `<lambda>`: PydanticOmit: PydanticOmit()
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `<lambda>`: PydanticOmit: PydanticOmit()
+
+== omit in a dict
+  {1: 1, 2: 2, 3: 3}
+    python -> raises PydanticSerializationError: Error calling function `<lambda>`: PydanticOmit: PydanticOmit()
+    json   -> raises PydanticSerializationError: Error calling function `<lambda>`: PydanticOmit: PydanticOmit()
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `<lambda>`: PydanticOmit: PydanticOmit()
+
+== no function
+  1
+    python -> raises PydanticSerializationError: Error calling function `5`: TypeError: 'int' object is not callable
+    json   -> raises PydanticSerializationError: Error calling function `5`: TypeError: 'int' object is not callable
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `5`: TypeError: 'int' object is not callable
+
+== too few parameters
+  1
+    python -> raises PydanticSerializationError: Error calling function `<lambda>`: TypeError: <lambda>() takes 0 positional arguments but 1 was given
+    json   -> raises PydanticSerializationError: Error calling function `<lambda>`: TypeError: <lambda>() takes 0 positional arguments but 1 was given
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `<lambda>`: TypeError: <lambda>() takes 0 positional arguments but 1 was given
+
+== serializers of fields
+  M<a=1 b=2 c=3 set=set{'a'}>
+    python -> {'a': ['M', 1, 'a', 'python'], 'b': ['M', 2, 'b'], 'c': -3}
+    json   -> {'a': ['M', 1, 'a', 'json'], 'b': ['M', 2, 'b'], 'c': -3}
+    text   -> b'{"a":["M",1,"a","json"],"b":["M",2,"b"],"c":-3}'
+
+== a field serializer outside a model
+  1
+    python -> raises PydanticSerializationError: Error calling function `ser_a`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found
+    json   -> raises PydanticSerializationError: Error calling function `ser_a`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found
+    text   -> raises PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `ser_a`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found
+
+== of a model
+  M<a=1 b=2 c=3 set=set{'a'}>
+    python -> {'wrapped': {'a': 1, 'b': 2, 'c': 3}}
+    json   -> {'wrapped': {'a': 1, 'b': 2, 'c': 3}}
+    text   -> b'{"wrapped":{"a":1,"b":2,"c":3}}'
+
+== keys
+  {1: 2}
+    python -> {'k1': 4}
+    json   -> {'k1': 4}
+    text   -> b'{"k1":4}'
+
+== keys with a return_schema
+  {1: 2}
+    python -> {2: 2}
+    json   -> {'2': 2}
+    text   -> b'{"2":2}'
+
+== functions of validators
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  b'x'
+    python -> b'x'
+    json   -> 'x'
+    text   -> b'"x"'
+
+== function-wrap
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== function-before
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== function-after with serialization
+  1
+    python -> '1'
+    json   -> '1'
+    text   -> b'"1"'

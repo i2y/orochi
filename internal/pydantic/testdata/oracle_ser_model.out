@@ -1,0 +1,319 @@
+
+== model
+  A<a=1 b='q' c=[1, {'k': None}] x=5 y=3 set=set{'a', 'b', 'c', 'x', 'y'}>
+    python -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    json   -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text   -> b'{"a":1,"b":"q","c":[1,{"k":null}],"y":3}'
+  A<a=1 b='B' c=None x=9 y=0 set=set{'a'}>
+    python -> {'a': 1, 'b': 'B', 'c': None}
+    json   -> {'a': 1, 'b': 'B', 'c': None}
+    text   -> b'{"a":1,"b":"B","c":null}'
+  SubA<a=1 set=set{'a'}>
+    python -> {'a': 1}
+    json   -> {'a': 1}
+    text   -> b'{"a":1}'
+  B<a=1 set=set{'a'}>
+    python -> {'a': 1}
+    json   -> {'a': 1}
+    text   -> b'{"a":1}'
+  {'a': 1}
+    python -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+    json   -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+    text   -> b'{"a":1}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=1, input_type=int])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  A<a='wrong' b=5 set=set{'a', 'b'}>
+    python -> {'a': 'wrong', 'b': 5}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='wrong', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='b', input_value=5, input_type=int])
+    json   -> {'a': 'wrong', 'b': 5}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='wrong', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='b', input_value=5, input_type=int])
+    text   -> b'{"a":"wrong","b":5}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='wrong', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='b', input_value=5, input_type=int])
+
+== options
+  {'by_alias': True} full -> {'a': 1, 'bee': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"a":1,"bee":"q","c":[1,{"k":null}],"y":3}'
+  {'by_alias': True} part -> {'a': 1, 'bee': 'B', 'c': None}
+    text -> b'{"a":1,"bee":"B","c":null}'
+  {'by_alias': False} full -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"a":1,"b":"q","c":[1,{"k":null}],"y":3}'
+  {'by_alias': False} part -> {'a': 1, 'b': 'B', 'c': None}
+    text -> b'{"a":1,"b":"B","c":null}'
+  {'exclude_unset': True} full -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"a":1,"b":"q","c":[1,{"k":null}],"y":3}'
+  {'exclude_unset': True} part -> {'a': 1}
+    text -> b'{"a":1}'
+  {'exclude_defaults': True} full -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"a":1,"b":"q","c":[1,{"k":null}],"y":3}'
+  {'exclude_defaults': True} part -> {'a': 1}
+    text -> b'{"a":1}'
+  {'exclude_none': True} full -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"a":1,"b":"q","c":[1,{"k":null}],"y":3}'
+  {'exclude_none': True} part -> {'a': 1, 'b': 'B'}
+    text -> b'{"a":1,"b":"B"}'
+  {'round_trip': True} full -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"a":1,"b":"q","c":[1,{"k":null}],"y":3}'
+  {'round_trip': True} part -> {'a': 1, 'b': 'B', 'c': None}
+    text -> b'{"a":1,"b":"B","c":null}'
+  {'include': set{'a', 'b'}} full -> {'a': 1, 'b': 'q'}
+    text -> b'{"a":1,"b":"q"}'
+  {'include': set{'a', 'b'}} part -> {'a': 1, 'b': 'B'}
+    text -> b'{"a":1,"b":"B"}'
+  {'include': set{'bee'}} full -> {}
+    text -> b'{}'
+  {'include': set{'bee'}} part -> {}
+    text -> b'{}'
+  {'exclude': set{'a'}} full -> {'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"b":"q","c":[1,{"k":null}],"y":3}'
+  {'exclude': set{'a'}} part -> {'b': 'B', 'c': None}
+    text -> b'{"b":"B","c":null}'
+  {'exclude': {'a': True, 'c': set{0}}} full -> {'b': 'q', 'c': [{'k': None}], 'y': 3}
+    text -> b'{"b":"q","c":[{"k":null}],"y":3}'
+  {'exclude': {'a': True, 'c': set{0}}} part -> {'b': 'B', 'c': None}
+    text -> b'{"b":"B","c":null}'
+  {'include': {'c': {1: set{'k'}}}} full -> {'c': [{'k': None}]}
+    text -> b'{"c":[{"k":null}]}'
+  {'include': {'c': {1: set{'k'}}}} part -> {'c': None}
+    text -> b'{"c":null}'
+  {'include': set{'a', 'x'}} full -> {'a': 1}
+    text -> b'{"a":1}'
+  {'include': set{'a', 'x'}} part -> {'a': 1}
+    text -> b'{"a":1}'
+  {'include': set{'a', 'c'}, 'exclude': set{'a'}} full -> {'c': [1, {'k': None}]}
+    text -> b'{"c":[1,{"k":null}]}'
+  {'include': set{'a', 'c'}, 'exclude': set{'a'}} part -> {'c': None}
+    text -> b'{"c":null}'
+  {'exclude_none': True, 'by_alias': True, 'exclude_unset': True} full -> {'a': 1, 'bee': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"a":1,"bee":"q","c":[1,{"k":null}],"y":3}'
+  {'exclude_none': True, 'by_alias': True, 'exclude_unset': True} part -> {'a': 1}
+    text -> b'{"a":1}'
+  {'include': {}} full -> {}
+    text -> b'{}'
+  {'include': {}} part -> {}
+    text -> b'{}'
+  {'include': set{'zz'}} full -> {}
+    text -> b'{}'
+  {'include': set{'zz'}} part -> {}
+    text -> b'{}'
+  {'exclude': set{'__all__'}} full -> {}
+    text -> b'{}'
+  {'exclude': set{'__all__'}} part -> {}
+    text -> b'{}'
+  {'include': set{'__all__'}} full -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text -> b'{"a":1,"b":"q","c":[1,{"k":null}],"y":3}'
+  {'include': set{'__all__'}} part -> {'a': 1, 'b': 'B', 'c': None}
+    text -> b'{"a":1,"b":"B","c":null}'
+  {'mode': 'other'} full -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+  {'mode': 'other'} part -> {'a': 1, 'b': 'B', 'c': None}
+
+== serialize_by_alias in the config
+  A<a=1 b='q' c=[1, {'k': None}] x=5 y=3 set=set{'a', 'b', 'c', 'x', 'y'}>
+    python -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    json   -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text   -> b'{"a":1,"b":"q","c":[1,{"k":null}],"y":3}'
+  by_alias=False wins -> {'a': 1, 'b': 'q', 'c': [1, {'k': None}], 'y': 3}
+
+== the config of the model
+  A<a=1 b='q' c=[1, {'k': None}] x=5 y=3 set=set{'a', 'b', 'c', 'x', 'y'}>
+    python -> {'a': 1, 'bee': 'q', 'c': [1, {'k': None}], 'y': 3}
+    json   -> {'a': 1, 'bee': 'q', 'c': [1, {'k': None}], 'y': 3}
+    text   -> b'{"a":1,"bee":"q","c":[1,{"k":null}],"y":3}'
+
+== extra
+  {} -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  {'mode': 'json'} -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  {'exclude_none': True} -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  {'include': set{'e'}} -> {}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  {'exclude': set{'a', 'e'}} -> {}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  {'exclude_unset': True} -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  {'exclude_defaults': True} -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  text -> b'{"a":1}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  extras_schema -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  no extra attribute -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+
+== computed fields
+  {} -> {'a': 3, 'area': 6, 'none': None}
+    text -> b'{"a":3,"area":6,"none":null}'
+  {'by_alias': True} -> {'a': 3, 'Area': 6, 'none': None}
+    text -> b'{"a":3,"Area":6,"none":null}'
+  {'exclude_none': True} -> {'a': 3, 'area': 6}
+    text -> b'{"a":3,"area":6}'
+  {'include': set{'area'}} -> {'area': 6}
+    text -> b'{"area":6}'
+  {'exclude': set{'area'}} -> {'a': 3, 'none': None}
+    text -> b'{"a":3,"none":null}'
+  {'exclude_computed_fields': True} -> {'a': 3}
+    text -> b'{"a":3}'
+  {'round_trip': True} -> {'a': 3}
+    text -> b'{"a":3}'
+  {'exclude_unset': True} -> {'a': 3, 'area': 6, 'none': None}
+    text -> b'{"a":3,"area":6,"none":null}'
+  {'exclude_defaults': True} -> {'a': 3, 'area': 6, 'none': None}
+    text -> b'{"a":3,"area":6,"none":null}'
+  a wrong type -> {'a': 3, 'area': 6}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='area', input_value=6, input_type=int])
+  a wrong type, text -> b'{"a":3,"area":6}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='area', input_value=6, input_type=int])
+  a property that raises -> raises ValueError: from the property
+  a property that raises, text -> raises PydanticSerializationError: Error serializing to JSON: ValueError: from the property
+  a property that is not there -> raises AttributeError: 'C' object has no attribute 'nope'
+  serialization_exclude_if -> {'a': 3}
+
+== subclasses
+  {} -> {'n': {'a': 1}}
+    text -> b'{"n":{"a":1}}'
+  {'serialize_as_any': True} -> B<n=SubA<a=1 more=2 set=set{'a', 'more'}> set=set{'n'}>
+    text -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.B'>
+  {'polymorphic_serialization': True} -> {'n': {'a': 1, 'more': 2}}
+    text -> b'{"n":{"a":1,"more":2}}'
+  {'polymorphic_serialization': False} -> {'n': {'a': 1}}
+    text -> b'{"n":{"a":1}}'
+  {'serialize_as_any': True, 'polymorphic_serialization': False} -> B<n=SubA<a=1 more=2 set=set{'a', 'more'}> set=set{'n'}>
+    text -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.B'>
+  in the config -> {'a': 1}
+  another class without a serializer -> {'n': {}}
+
+== root model
+  python -> [1, 2]
+  text -> b'[1,2]'
+  exclude -> [2]
+  wrong -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [field_name='root', input_value='x', input_type=str])
+  exclude_unset -> [1]
+  as key -> b'{"<__main__.A object at 0x..>":1}'
+
+== typed-dict
+  {'a': 1} -> {'a': 1}
+    text -> b'{"a":1}'
+  {'a': 1, 'b': 'B', 'c': 5, 'y': 0} -> {'a': 1, 'b': 'B'}
+    text -> b'{"a":1,"bee":"B"}'
+  {'b': 'q', 'y': 1} -> {'b': 'q', 'y': 1}
+    text -> b'{"bee":"q","y":1}'
+  {'a': 1, 'zz': 1} -> {'a': 1}
+    text -> b'{"a":1}'
+  {} -> {}
+    text -> b'{}'
+  1 -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value=1, input_type=int])
+    text -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value=1, input_type=int])
+  {'a': 'x'} -> {'a': 'x'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+    text -> b'{"a":"x"}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+  {'exclude_defaults': True} -> {'a': 1, 'y': 1}
+  {'exclude_none': True} -> {'a': 1, 'b': 'B', 'y': 1}
+  {'include': set{'a'}} -> {'a': 1}
+  {'exclude': set{'b'}} -> {'a': 1, 'y': 1}
+  extra -> {'a': 1, 'zz': 'x'}
+
+== dataclass
+  D(a=1, b='B') -> {'a': 1, 'b': 'B'}
+    text -> b'{"a":1,"bee":"B"}'
+  SubD(a=1, b='x', c=5) -> {'a': 1, 'b': 'x'}
+    text -> b'{"a":1,"bee":"x"}'
+  D(a='x', b='B') -> {'a': 'x', 'b': 'B'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+    text -> b'{"a":"x","bee":"B"}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+  1 -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `D` - serialized value may not be as expected [input_value=1, input_type=int])
+    text -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `D` - serialized value may not be as expected [input_value=1, input_type=int])
+  {'a': 1} -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `D` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+    text -> b'{"a":1}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `D` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+  {'exclude_defaults': True} -> {'a': 1}
+  {'include': set{'a'}} -> {'a': 1}
+  {'exclude': set{'a'}} -> {'b': 'B'}
+  {'serialize_as_any': True} -> {'a': 1, 'b': 'B', 'c': 0}
+  {'exclude_unset': True} -> {'a': 1, 'b': 'B'}
+  {'polymorphic_serialization': True} -> {'a': 1, 'b': 'B'}
+
+== named-tuple
+  P[1, 'a'] -> (1, 'a')
+    json -> [1, 'a']
+    text -> b'[1,"a"]'
+  P['x', 2] -> ('x', 2)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=2, input_type=int])
+    json -> ['x', 2]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=2, input_type=int])
+    text -> b'["x",2]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=2, input_type=int])
+  (1, 'a') -> (1, 'a')
+    json -> [1, 'a']
+    text -> b'[1,"a"]'
+  1 -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `P` - serialized value may not be as expected [input_value=1, input_type=int])
+    json -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `P` - serialized value may not be as expected [input_value=1, input_type=int])
+    text -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `P` - serialized value may not be as expected [input_value=1, input_type=int])
+  include -> (1,)

@@ -1,0 +1,118 @@
+
+== names
+['ArgsKwargs', 'CoreConfig', 'CoreSchema', 'CoreSchemaType', 'ErrorDetails', 'InitErrorDetails', 'ModelFieldsSet', 'MultiHostUrl', 'PydanticCustomError', 'PydanticKnownError', 'PydanticOmit', 'PydanticSerializationError', 'PydanticSerializationUnexpectedValue', 'PydanticUndefined', 'PydanticUndefinedType', 'PydanticUseDefault', 'SchemaError', 'SchemaSerializer', 'SchemaValidator', 'Some', 'TzInfo', 'UNSET', 'Url', 'ValidationError', '__version__', 'from_json', 'to_json', 'to_jsonable_python']
+2.50.5 2.50.5 255
+['ArgsKwargs', 'MultiHostUrl', 'PydanticCustomError', 'PydanticKnownError', 'PydanticOmit', 'PydanticSerializationError', 'PydanticSerializationUnexpectedValue', 'PydanticUndefined', 'PydanticUndefinedType', 'PydanticUseDefault', 'SchemaError', 'SchemaSerializer', 'SchemaValidator', 'Some', 'TzInfo', 'Url', 'ValidationError', 'build_info', 'build_profile', 'from_json', 'list_all_errors', 'to_json', 'to_jsonable_python']
+
+== classes
+ArgsKwargs pydantic_core._pydantic_core ArgsKwargs () final
+   ['args', 'kwargs']
+MultiHostUrl pydantic_core._pydantic_core MultiHostUrl () can be a base
+   ['build', 'fragment', 'hosts', 'path', 'query', 'query_params', 'scheme', 'unicode_string']
+PydanticCustomError pydantic_core._pydantic_core PydanticCustomError (<class 'ValueError'>, <class 'Exception'>, <class 'BaseException'>) can be a base
+   ['context', 'message', 'message_template', 'type']
+PydanticKnownError pydantic_core._pydantic_core PydanticKnownError (<class 'ValueError'>, <class 'Exception'>, <class 'BaseException'>) final
+   ['context', 'message', 'message_template', 'type']
+PydanticOmit pydantic_core._pydantic_core PydanticOmit (<class 'Exception'>, <class 'BaseException'>) final
+   []
+PydanticSerializationError pydantic_core._pydantic_core PydanticSerializationError (<class 'ValueError'>, <class 'Exception'>, <class 'BaseException'>) final
+   []
+PydanticSerializationUnexpectedValue pydantic_core._pydantic_core PydanticSerializationUnexpectedValue (<class 'ValueError'>, <class 'Exception'>, <class 'BaseException'>) final
+   []
+PydanticUndefinedType pydantic_core._pydantic_core PydanticUndefinedType () final
+   ['new']
+PydanticUseDefault pydantic_core._pydantic_core PydanticUseDefault (<class 'Exception'>, <class 'BaseException'>) final
+   []
+SchemaError pydantic_core._pydantic_core SchemaError (<class 'Exception'>, <class 'BaseException'>) final
+   ['error_count', 'errors']
+SchemaSerializer pydantic_core._pydantic_core SchemaSerializer () final
+   ['to_json', 'to_python']
+SchemaValidator pydantic_core._pydantic_core SchemaValidator () final
+   ['get_default_value', 'isinstance_python', 'title', 'validate_assignment', 'validate_json', 'validate_python', 'validate_strings']
+Some pydantic_core._pydantic_core Some () final
+   ['value']
+TzInfo pydantic_core._pydantic_core TzInfo (<class 'datetime.tzinfo'>,) final
+   ['dst', 'fromutc', 'tzname', 'utcoffset']
+Url pydantic_core._pydantic_core Url () can be a base
+   ['build', 'fragment', 'host', 'password', 'path', 'port', 'query', 'query_params', 'scheme', 'unicode_host', 'unicode_string', 'username']
+ValidationError pydantic_core._pydantic_core ValidationError (<class 'ValueError'>, <class 'Exception'>, <class 'BaseException'>) can be a base
+   ['error_count', 'errors', 'from_exception_data', 'json', 'title']
+from_json pydantic_core._pydantic_core (data, *, allow_inf_nan=True, cache_strings=..., allow_partial=...)
+list_all_errors pydantic_core._pydantic_core ()
+to_json pydantic_core._pydantic_core (value, *, indent=None, ensure_ascii=False, include=None, exclude=None, by_alias=True, exclude_none=False, round_trip=False, timedelta_mode="iso8601", temporal_mode="iso8601", bytes_mode="utf8", inf_nan_mode="constants", serialize_unknown=False, fallback=None, serialize_as_any=False, polymorphic_serialization=None, context=None)
+to_jsonable_python pydantic_core._pydantic_core (value, *, include=None, exclude=None, by_alias=True, exclude_none=False, round_trip=False, timedelta_mode="iso8601", temporal_mode="iso8601", bytes_mode="utf8", inf_nan_mode="constants", serialize_unknown=False, fallback=None, serialize_as_any=False, polymorphic_serialization=None, context=None)
+
+== text signatures
+SchemaValidator (schema, config=None, _use_prebuilt=True)
+   get_default_value ($self, *, strict=None, context=None)
+   isinstance_python ($self, input, *, strict=None, extra=None, from_attributes=None, context=None, self_instance=None, by_alias=None, by_name=None)
+   validate_assignment ($self, obj, field_name, field_value, *, strict=None, extra=None, from_attributes=None, context=None, by_alias=None, by_name=None)
+   validate_json ($self, input, *, strict=None, extra=None, context=None, self_instance=None, allow_partial=..., by_alias=None, by_name=None)
+   validate_python ($self, input, *, strict=None, extra=None, from_attributes=None, context=None, self_instance=None, allow_partial=..., by_alias=None, by_name=None)
+   validate_strings ($self, input, *, strict=None, extra=None, context=None, allow_partial=..., by_alias=None, by_name=None)
+SchemaSerializer (schema, config=None, _use_prebuilt=True)
+   to_json ($self, value, *, indent=None, ensure_ascii=False, include=None, exclude=None, by_alias=None, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, warnings=..., fallback=None, serialize_as_any=False, polymorphic_serialization=None, context=None)
+   to_python ($self, value, *, mode=None, include=None, exclude=None, by_alias=None, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, warnings=..., fallback=None, serialize_as_any=False, polymorphic_serialization=None, context=None)
+Url (url, *, preserve_empty_path=False)
+   build ($cls, *, scheme, host, username=None, password=None, port=None, path=None, query=None, fragment=None)
+   query_params ($self)
+   unicode_host ($self)
+   unicode_string ($self)
+MultiHostUrl (url, *, preserve_empty_path=False)
+   build ($cls, *, scheme, hosts=None, path=None, query=None, fragment=None, host=None, username=None, password=None, port=None)
+   hosts ($self)
+   query_params ($self)
+   unicode_string ($self)
+ArgsKwargs (args, kwargs=None)
+Some (value)
+PydanticCustomError (error_type, message_template, context=None, /)
+   message ($self)
+PydanticKnownError (error_type, context=None, /)
+   message ($self)
+ValidationError (title, line_errors, input_type="python", hide_input=False)
+   error_count ($self)
+   errors ($self, *, include_url=True, include_context=True, include_input=True)
+   from_exception_data ($cls, title, line_errors, input_type="python", hide_input=False)
+   json ($self, *, indent=None, include_url=True, include_context=True, include_input=True)
+TzInfo (seconds=0.0)
+   dst ($self, dt)
+   fromutc ($self, dt)
+   tzname ($self, dt)
+   utcoffset ($self, dt)
+
+== undefined
+PydanticUndefined PydanticUndefined PydanticUndefinedType True True True True True
+PydanticUndefinedType() -> raises NotImplementedError: Creating instances of "UndefinedType" is not supported
+
+== Some
+Some(5) Some(5) 5 ('value',) True
+hash -> True
+
+== subclassing
+SchemaValidator -> raises TypeError: type 'pydantic_core._pydantic_core.SchemaValidator' is not an acceptable base type
+SchemaSerializer -> raises TypeError: type 'pydantic_core._pydantic_core.SchemaSerializer' is not an acceptable base type
+Url -> <class Sub>
+MultiHostUrl -> <class Sub>
+ArgsKwargs -> raises TypeError: type 'pydantic_core._pydantic_core.ArgsKwargs' is not an acceptable base type
+Some -> raises TypeError: type 'pydantic_core._pydantic_core.Some' is not an acceptable base type
+PydanticCustomError -> <class Sub>
+PydanticKnownError -> raises TypeError: type 'pydantic_core._pydantic_core.PydanticKnownError' is not an acceptable base type
+ValidationError -> <class Sub>
+SchemaError -> raises TypeError: type 'pydantic_core._pydantic_core.SchemaError' is not an acceptable base type
+PydanticOmit -> raises TypeError: type 'pydantic_core._pydantic_core.PydanticOmit' is not an acceptable base type
+PydanticUseDefault -> raises TypeError: type 'pydantic_core._pydantic_core.PydanticUseDefault' is not an acceptable base type
+PydanticSerializationError -> raises TypeError: type 'pydantic_core._pydantic_core.PydanticSerializationError' is not an acceptable base type
+PydanticSerializationUnexpectedValue -> raises TypeError: type 'pydantic_core._pydantic_core.PydanticSerializationUnexpectedValue' is not an acceptable base type
+PydanticUndefinedType -> raises TypeError: type 'pydantic_core._pydantic_core.PydanticUndefinedType' is not an acceptable base type
+TzInfo -> raises TypeError: type 'pydantic_core._pydantic_core.TzInfo' is not an acceptable base type
+
+== gather_schemas_for_cleaning
+({}, [])
+({'a': {'type': 'definition-ref', 'schema_ref': 'a'}}, [])
+({'a': None, 'b': {'type': 'definition-ref', 'schema_ref': 'b'}}, [])
+({'r': None}, [])
+({}, [{'type': 'str', 'metadata': {'pydantic_internal_union_discriminator': 'k'}}])
+a missing definition -> raises MissingDefinitionError: x
+its attribute -> 'q'
+no schema -> raises TypeError: 'int' object is not an instance of 'dict'
+no type -> raises KeyError: 'type'

@@ -1,0 +1,297 @@
+
+== datetime
+  datetime.datetime(2020, 1, 2, 3, 4, 5)
+    python -> datetime.datetime(2020, 1, 2, 3, 4, 5)
+    json   -> '2020-01-02T03:04:05'
+    text   -> b'"2020-01-02T03:04:05"'
+  datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc)
+    python -> datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc)
+    json   -> '2020-01-02T03:04:05.000060Z'
+    text   -> b'"2020-01-02T03:04:05.000060Z"'
+  datetime.datetime(1969, 12, 31, 23, 59, 59, 500000)
+    python -> datetime.datetime(1969, 12, 31, 23, 59, 59, 500000)
+    json   -> '1969-12-31T23:59:59.500000'
+    text   -> b'"1969-12-31T23:59:59.500000"'
+  datetime.datetime(2020, 1, 2, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))
+    python -> datetime.datetime(2020, 1, 2, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))
+    json   -> '2020-01-02T00:00:00+05:30'
+    text   -> b'"2020-01-02T00:00:00+05:30"'
+  datetime.datetime(1, 1, 1, 0, 0)
+    python -> datetime.datetime(1, 1, 1, 0, 0)
+    json   -> '0001-01-01T00:00:00'
+    text   -> b'"0001-01-01T00:00:00"'
+  datetime.datetime(9999, 12, 31, 23, 59, 59, 999999)
+    python -> datetime.datetime(9999, 12, 31, 23, 59, 59, 999999)
+    json   -> '9999-12-31T23:59:59.999999'
+    text   -> b'"9999-12-31T23:59:59.999999"'
+  datetime.date(2020, 1, 2)
+    python -> datetime.date(2020, 1, 2)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=datetime.date(2020, 1, 2), input_type=date])
+    json   -> '2020-01-02'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=datetime.date(2020, 1, 2), input_type=date])
+    text   -> b'"2020-01-02"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=datetime.date(2020, 1, 2), input_type=date])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value='x', input_type=str])
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [input_value=1, input_type=int])
+
+== date
+  datetime.date(2020, 1, 2)
+    python -> datetime.date(2020, 1, 2)
+    json   -> '2020-01-02'
+    text   -> b'"2020-01-02"'
+  datetime.date(1, 1, 1)
+    python -> datetime.date(1, 1, 1)
+    json   -> '0001-01-01'
+    text   -> b'"0001-01-01"'
+  datetime.datetime(2020, 1, 2, 3, 4, 5)
+    python -> datetime.datetime(2020, 1, 2, 3, 4, 5)
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `date` - serialized value may not be as expected [input_value=datetime.datetime(2020, 1, 2, 3, 4, 5), input_type=datetime])
+    json   -> '2020-01-02T03:04:05'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `date` - serialized value may not be as expected [input_value=datetime.datetime(2020, 1, 2, 3, 4, 5), input_type=datetime])
+    text   -> b'"2020-01-02T03:04:05"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `date` - serialized value may not be as expected [input_value=datetime.datetime(2020, 1, 2, 3, 4, 5), input_type=datetime])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `date` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `date` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `date` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== time
+  datetime.time(1, 2, 3)
+    python -> datetime.time(1, 2, 3)
+    json   -> '01:02:03'
+    text   -> b'"01:02:03"'
+  datetime.time(1, 2, 3, 400)
+    python -> datetime.time(1, 2, 3, 400)
+    json   -> '01:02:03.000400'
+    text   -> b'"01:02:03.000400"'
+  datetime.time(1, 0, tzinfo=datetime.timezone.utc)
+    python -> datetime.time(1, 0, tzinfo=datetime.timezone.utc)
+    json   -> '01:00:00Z'
+    text   -> b'"01:00:00Z"'
+  datetime.time(1, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))
+    python -> datetime.time(1, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))
+    json   -> '01:00:00+05:30'
+    text   -> b'"01:00:00+05:30"'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `time` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `time` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `time` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== timedelta
+  datetime.timedelta(0)
+    python -> datetime.timedelta(0)
+    json   -> 'PT0S'
+    text   -> b'"PT0S"'
+  datetime.timedelta(days=1)
+    python -> datetime.timedelta(days=1)
+    json   -> 'P1D'
+    text   -> b'"P1D"'
+  datetime.timedelta(days=1, seconds=2, microseconds=3)
+    python -> datetime.timedelta(days=1, seconds=2, microseconds=3)
+    json   -> 'P1DT2.000003S'
+    text   -> b'"P1DT2.000003S"'
+  datetime.timedelta(days=-1)
+    python -> datetime.timedelta(days=-1)
+    json   -> '-P1D'
+    text   -> b'"-P1D"'
+  datetime.timedelta(days=-1, seconds=86399, microseconds=500000)
+    python -> datetime.timedelta(days=-1, seconds=86399, microseconds=500000)
+    json   -> '-PT0.5S'
+    text   -> b'"-PT0.5S"'
+  datetime.timedelta(days=400, seconds=3661)
+    python -> datetime.timedelta(days=400, seconds=3661)
+    json   -> 'P1Y35DT1H1M1S'
+    text   -> b'"P1Y35DT1H1M1S"'
+  datetime.timedelta(microseconds=1)
+    python -> datetime.timedelta(microseconds=1)
+    json   -> 'PT0.000001S'
+    text   -> b'"PT0.000001S"'
+  datetime.timedelta(seconds=1, microseconds=500000)
+    python -> datetime.timedelta(seconds=1, microseconds=500000)
+    json   -> 'PT1.5S'
+    text   -> b'"PT1.5S"'
+  datetime.timedelta(days=999999999, seconds=82800)
+    python -> datetime.timedelta(days=999999999, seconds=82800)
+    json   -> 'P2739726Y9DT23H'
+    text   -> b'"P2739726Y9DT23H"'
+  1
+    python -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `timedelta` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> 1
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `timedelta` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'1'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `timedelta` - serialized value may not be as expected [input_value=1, input_type=int])
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `timedelta` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `timedelta` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `timedelta` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== {'ser_json_timedelta': 'float'}
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5) -> '2020-01-02T03:04:05' | b'"2020-01-02T03:04:05"'
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc) -> '2020-01-02T03:04:05.000060Z' | b'"2020-01-02T03:04:05.000060Z"'
+  datetime datetime.datetime(1969, 12, 31, 23, 59, 59, 500000) -> '1969-12-31T23:59:59.500000' | b'"1969-12-31T23:59:59.500000"'
+  datetime datetime.datetime(2020, 1, 2, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800))) -> '2020-01-02T00:00:00+05:30' | b'"2020-01-02T00:00:00+05:30"'
+  datetime datetime.datetime(1, 1, 1, 0, 0) -> '0001-01-01T00:00:00' | b'"0001-01-01T00:00:00"'
+  datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999) -> '9999-12-31T23:59:59.999999' | b'"9999-12-31T23:59:59.999999"'
+  date datetime.date(2020, 1, 2) -> '2020-01-02' | b'"2020-01-02"'
+  date datetime.date(1960, 1, 1) -> '1960-01-01' | b'"1960-01-01"'
+  time datetime.time(1, 2, 3, 500) -> '01:02:03.000500' | b'"01:02:03.000500"'
+  timedelta datetime.timedelta(0) -> 0.0 | b'0.0'
+  timedelta datetime.timedelta(days=1) -> 86400.0 | b'86400.0'
+  timedelta datetime.timedelta(days=1, seconds=2, microseconds=3) -> 86402.000003 | b'86402.000003'
+  timedelta datetime.timedelta(days=-1) -> -86400.0 | b'-86400.0'
+  timedelta datetime.timedelta(days=-1, seconds=86399, microseconds=500000) -> -0.5 | b'-0.5'
+  timedelta datetime.timedelta(days=400, seconds=3661) -> 34563661.0 | b'34563661.0'
+  timedelta datetime.timedelta(microseconds=1) -> 1e-06 | b'1e-6'
+  timedelta datetime.timedelta(seconds=1, microseconds=500000) -> 1.5 | b'1.5'
+  timedelta datetime.timedelta(days=999999999, seconds=82800) -> 86399999996400.0 | b'86399999996400.0'
+  any datetime.datetime(2020, 1, 2, 3, 4, 5) -> '2020-01-02T03:04:05' | b'"2020-01-02T03:04:05"'
+  any datetime.date(2020, 1, 2) -> '2020-01-02' | b'"2020-01-02"'
+  any datetime.time(1, 0) -> '01:00:00' | b'"01:00:00"'
+  any datetime.timedelta(days=1) -> 86400.0 | b'86400.0'
+  any {datetime.timedelta(days=1): datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc), datetime.date(1970, 1, 2): datetime.time(0, 1)} -> {'86400': '2020-01-02T03:04:05.000060Z', '1970-01-02': '00:01:00'} | b'{"86400":"2020-01-02T03:04:05.000060Z","1970-01-02":"00:01:00"}'
+
+== {'ser_json_temporal': 'seconds'}
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5) -> 1577934245.0 | b'1577934245.0'
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc) -> 1577934245.00006 | b'1577934245.00006'
+  datetime datetime.datetime(1969, 12, 31, 23, 59, 59, 500000) -> -0.5 | b'-0.5'
+  datetime datetime.datetime(2020, 1, 2, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800))) -> 1577903400.0 | b'1577903400.0'
+  datetime datetime.datetime(1, 1, 1, 0, 0) -> -62135596800.0 | b'-62135596800.0'
+  datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999) -> 253402300800.0 | b'253402300800.0'
+  date datetime.date(2020, 1, 2) -> 1577923200.0 | b'1577923200.0'
+  date datetime.date(1960, 1, 1) -> -315619200.0 | b'-315619200.0'
+  time datetime.time(1, 2, 3, 500) -> 3723.0005 | b'3723.0005'
+  timedelta datetime.timedelta(0) -> 0.0 | b'0.0'
+  timedelta datetime.timedelta(days=1) -> 86400.0 | b'86400.0'
+  timedelta datetime.timedelta(days=1, seconds=2, microseconds=3) -> 86402.000003 | b'86402.000003'
+  timedelta datetime.timedelta(days=-1) -> -86400.0 | b'-86400.0'
+  timedelta datetime.timedelta(days=-1, seconds=86399, microseconds=500000) -> -0.5 | b'-0.5'
+  timedelta datetime.timedelta(days=400, seconds=3661) -> 34563661.0 | b'34563661.0'
+  timedelta datetime.timedelta(microseconds=1) -> 1e-06 | b'1e-6'
+  timedelta datetime.timedelta(seconds=1, microseconds=500000) -> 1.5 | b'1.5'
+  timedelta datetime.timedelta(days=999999999, seconds=82800) -> 86399999996400.0 | b'86399999996400.0'
+  any datetime.datetime(2020, 1, 2, 3, 4, 5) -> 1577934245.0 | b'1577934245.0'
+  any datetime.date(2020, 1, 2) -> 1577923200.0 | b'1577923200.0'
+  any datetime.time(1, 0) -> 3600.0 | b'3600.0'
+  any datetime.timedelta(days=1) -> 86400.0 | b'86400.0'
+  any {datetime.timedelta(days=1): datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc), datetime.date(1970, 1, 2): datetime.time(0, 1)} -> {'86400': 60.0} | b'{"86400":1577934245.00006,"86400":60.0}'
+
+== {'ser_json_temporal': 'milliseconds'}
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5) -> 1577934245000.0 | b'1577934245000.0'
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc) -> 1577934245000.06 | b'1577934245000.06'
+  datetime datetime.datetime(1969, 12, 31, 23, 59, 59, 500000) -> -500.0 | b'-500.0'
+  datetime datetime.datetime(2020, 1, 2, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800))) -> 1577903400000.0 | b'1577903400000.0'
+  datetime datetime.datetime(1, 1, 1, 0, 0) -> -62135596800000.0 | b'-62135596800000.0'
+  datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999) -> 253402300800000.0 | b'253402300800000.0'
+  date datetime.date(2020, 1, 2) -> 1577923200000.0 | b'1577923200000.0'
+  date datetime.date(1960, 1, 1) -> -315619200000.0 | b'-315619200000.0'
+  time datetime.time(1, 2, 3, 500) -> 3723000.5 | b'3723000.5'
+  timedelta datetime.timedelta(0) -> 0.0 | b'0.0'
+  timedelta datetime.timedelta(days=1) -> 86400000.0 | b'86400000.0'
+  timedelta datetime.timedelta(days=1, seconds=2, microseconds=3) -> 86402000.003 | b'86402000.003'
+  timedelta datetime.timedelta(days=-1) -> -86400000.0 | b'-86400000.0'
+  timedelta datetime.timedelta(days=-1, seconds=86399, microseconds=500000) -> -500.0 | b'-500.0'
+  timedelta datetime.timedelta(days=400, seconds=3661) -> 34563661000.0 | b'34563661000.0'
+  timedelta datetime.timedelta(microseconds=1) -> 0.001 | b'0.001'
+  timedelta datetime.timedelta(seconds=1, microseconds=500000) -> 1500.0 | b'1500.0'
+  timedelta datetime.timedelta(days=999999999, seconds=82800) -> 8.63999999964e+16 | b'8.63999999964e+16'
+  any datetime.datetime(2020, 1, 2, 3, 4, 5) -> 1577934245000.0 | b'1577934245000.0'
+  any datetime.date(2020, 1, 2) -> 1577923200000.0 | b'1577923200000.0'
+  any datetime.time(1, 0) -> 3600000.0 | b'3600000.0'
+  any datetime.timedelta(days=1) -> 86400000.0 | b'86400000.0'
+  any {datetime.timedelta(days=1): datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc), datetime.date(1970, 1, 2): datetime.time(0, 1)} -> {'86400000': 60000.0} | b'{"86400000":1577934245000.06,"86400000":60000.0}'
+
+== {'ser_json_temporal': 'iso8601', 'ser_json_timedelta': 'float'}
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5) -> '2020-01-02T03:04:05' | b'"2020-01-02T03:04:05"'
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc) -> '2020-01-02T03:04:05.000060Z' | b'"2020-01-02T03:04:05.000060Z"'
+  datetime datetime.datetime(1969, 12, 31, 23, 59, 59, 500000) -> '1969-12-31T23:59:59.500000' | b'"1969-12-31T23:59:59.500000"'
+  datetime datetime.datetime(2020, 1, 2, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800))) -> '2020-01-02T00:00:00+05:30' | b'"2020-01-02T00:00:00+05:30"'
+  datetime datetime.datetime(1, 1, 1, 0, 0) -> '0001-01-01T00:00:00' | b'"0001-01-01T00:00:00"'
+  datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999) -> '9999-12-31T23:59:59.999999' | b'"9999-12-31T23:59:59.999999"'
+  date datetime.date(2020, 1, 2) -> '2020-01-02' | b'"2020-01-02"'
+  date datetime.date(1960, 1, 1) -> '1960-01-01' | b'"1960-01-01"'
+  time datetime.time(1, 2, 3, 500) -> '01:02:03.000500' | b'"01:02:03.000500"'
+  timedelta datetime.timedelta(0) -> 'PT0S' | b'"PT0S"'
+  timedelta datetime.timedelta(days=1) -> 'P1D' | b'"P1D"'
+  timedelta datetime.timedelta(days=1, seconds=2, microseconds=3) -> 'P1DT2.000003S' | b'"P1DT2.000003S"'
+  timedelta datetime.timedelta(days=-1) -> '-P1D' | b'"-P1D"'
+  timedelta datetime.timedelta(days=-1, seconds=86399, microseconds=500000) -> '-PT0.5S' | b'"-PT0.5S"'
+  timedelta datetime.timedelta(days=400, seconds=3661) -> 'P1Y35DT1H1M1S' | b'"P1Y35DT1H1M1S"'
+  timedelta datetime.timedelta(microseconds=1) -> 'PT0.000001S' | b'"PT0.000001S"'
+  timedelta datetime.timedelta(seconds=1, microseconds=500000) -> 'PT1.5S' | b'"PT1.5S"'
+  timedelta datetime.timedelta(days=999999999, seconds=82800) -> 'P2739726Y9DT23H' | b'"P2739726Y9DT23H"'
+  any datetime.datetime(2020, 1, 2, 3, 4, 5) -> '2020-01-02T03:04:05' | b'"2020-01-02T03:04:05"'
+  any datetime.date(2020, 1, 2) -> '2020-01-02' | b'"2020-01-02"'
+  any datetime.time(1, 0) -> '01:00:00' | b'"01:00:00"'
+  any datetime.timedelta(days=1) -> 'P1D' | b'"P1D"'
+  any {datetime.timedelta(days=1): datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc), datetime.date(1970, 1, 2): datetime.time(0, 1)} -> {'P1D': '2020-01-02T03:04:05.000060Z', '1970-01-02': '00:01:00'} | b'{"P1D":"2020-01-02T03:04:05.000060Z","1970-01-02":"00:01:00"}'
+
+== {'ser_json_temporal': 'milliseconds', 'ser_json_timedelta': 'float'}
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5) -> 1577934245000.0 | b'1577934245000.0'
+  datetime datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc) -> 1577934245000.06 | b'1577934245000.06'
+  datetime datetime.datetime(1969, 12, 31, 23, 59, 59, 500000) -> -500.0 | b'-500.0'
+  datetime datetime.datetime(2020, 1, 2, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800))) -> 1577903400000.0 | b'1577903400000.0'
+  datetime datetime.datetime(1, 1, 1, 0, 0) -> -62135596800000.0 | b'-62135596800000.0'
+  datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999) -> 253402300800000.0 | b'253402300800000.0'
+  date datetime.date(2020, 1, 2) -> 1577923200000.0 | b'1577923200000.0'
+  date datetime.date(1960, 1, 1) -> -315619200000.0 | b'-315619200000.0'
+  time datetime.time(1, 2, 3, 500) -> 3723000.5 | b'3723000.5'
+  timedelta datetime.timedelta(0) -> 0.0 | b'0.0'
+  timedelta datetime.timedelta(days=1) -> 86400000.0 | b'86400000.0'
+  timedelta datetime.timedelta(days=1, seconds=2, microseconds=3) -> 86402000.003 | b'86402000.003'
+  timedelta datetime.timedelta(days=-1) -> -86400000.0 | b'-86400000.0'
+  timedelta datetime.timedelta(days=-1, seconds=86399, microseconds=500000) -> -500.0 | b'-500.0'
+  timedelta datetime.timedelta(days=400, seconds=3661) -> 34563661000.0 | b'34563661000.0'
+  timedelta datetime.timedelta(microseconds=1) -> 0.001 | b'0.001'
+  timedelta datetime.timedelta(seconds=1, microseconds=500000) -> 1500.0 | b'1500.0'
+  timedelta datetime.timedelta(days=999999999, seconds=82800) -> 8.63999999964e+16 | b'8.63999999964e+16'
+  any datetime.datetime(2020, 1, 2, 3, 4, 5) -> 1577934245000.0 | b'1577934245000.0'
+  any datetime.date(2020, 1, 2) -> 1577923200000.0 | b'1577923200000.0'
+  any datetime.time(1, 0) -> 3600000.0 | b'3600000.0'
+  any datetime.timedelta(days=1) -> 86400000.0 | b'86400000.0'
+  any {datetime.timedelta(days=1): datetime.datetime(2020, 1, 2, 3, 4, 5, 60, tzinfo=datetime.timezone.utc), datetime.date(1970, 1, 2): datetime.time(0, 1)} -> {'86400000': 60000.0} | b'{"86400000":1577934245000.06,"86400000":60000.0}'
