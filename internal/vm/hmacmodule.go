@@ -14,8 +14,8 @@
 //   - HMAC_Hash_Kind, narrow_hmac_hash_kind and the detection of the CPU
 //     features choose between HACL*'s implementations of BLAKE2, which give
 //     the same results; there is one here.
-//   - The type _hmac.HMAC is a static type that stands for the heap type of
-//     HMAC_Type_spec (see cheaptypes.go).
+//   - The type _hmac.HMAC is a static type with the slot wrappers of the heap
+//     type that C makes from HMAC_Type_spec (specSlots).
 //   - The table of the digests (hinfo_table) never changes, so the module
 //     objects share one.
 //   - The functions compute_md5 ... compute_blake2b_32, whose code
@@ -672,6 +672,7 @@ func PyInit__hmac(ts *ThreadState) Value {
 func init() {
 	HMAC_Type = TypeObject{
 		TpName:      "_hmac.HMAC",
+		specSlots:   true,
 		TpBasicsize: 72, // sizeof(HMACObject)
 		TpRepr:      HMACObject_repr,
 		TpMethods:   HMACObject_methods,
