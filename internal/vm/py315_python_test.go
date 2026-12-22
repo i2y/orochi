@@ -364,3 +364,27 @@ for name in 'jsn', 'json.foo', 'json.decodr', 'email.mime.txt', 'zzzzzzzzzz', 'o
 		t.Errorf("got %d\n%s%s\nwant\n%s", gotStatus, got, gotErr, want)
 	}
 }
+
+// TestPureScriptBuiltins checks that a script that may use no globals but
+// builtins is refused when the builtins are not a dict.
+func TestPureScriptBuiltins(t *testing.T) {
+	ts := newTestThreadState(t)
+	code := Py_CompileStringExFlags(ts, []byte("print(1)"), "test", Py_file_input, nil, 0)
+	if code.IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	for _, builtins := range []Value{PyDictProxy_New(ts, PyDict_New()), PyLong_FromLong(5), internedValue(ts, "print")} {
+		saved := ts.interp.builtins
+		ts.interp.builtins = builtinsField(builtins)
+		r := verify_script(ts, asCode(code), false, true)
+		ts.interp.builtins = saved
+		if r == 0 {
+			t.Errorf("%s: no error", Py_TYPE(builtins).TpName)
+			continue
+		}
+		if got := formatExceptionForPanic(ts); !strings.Contains(got, "TypeError: unsupported builtins ") {
+			t.Errorf("%s: %s", Py_TYPE(builtins).TpName, got)
+		}
+		PyErr_Clear(ts)
+	}
+}
