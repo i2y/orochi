@@ -1,6 +1,9 @@
 package vm
 
-import "unsafe"
+import (
+	"slices"
+	"unsafe"
+)
 
 // The attributes and the methods of objects in compiled code.
 //
@@ -45,6 +48,11 @@ const (
 	// AOTMemberMethod asks which of Funcs obj.Name(...) calls with obj as the
 	// first argument.
 	AOTMemberMethod
+	// AOTMemberStatic is AOTMemberMethod for a static method, which gets no
+	// first argument, and AOTMemberClass for a class method, whose first
+	// argument is the type of obj.
+	AOTMemberStatic
+	AOTMemberClass
 	// AOTMemberGetter asks which of Funcs is the getter of the property Name.
 	AOTMemberGetter
 	// AOTMemberSuper asks which of Funcs super().Name is in the compiled
@@ -93,7 +101,7 @@ func AOTRegisterSite(s *AOTSite) {
 			}
 			in = m.In
 		}
-		funcs := m.Kind == AOTMemberMethod || m.Kind == AOTMemberGetter || m.Kind == AOTMemberSuper
+		funcs := m.Kind >= AOTMemberMethod && m.Kind <= AOTMemberSuper
 		if (m.Kind == AOTMemberSuper) != (m.In != nil) || m.Kind < AOTMemberLoad || m.Kind > AOTMemberIsInstance || (m.Kind == AOTMemberIsInstance) != (m.Class != nil) ||
 			(m.Kind == AOTMemberIsInstance) == (m.Name != "") || funcs != (len(m.Funcs) > 0) || len(m.Funcs) >= aotNoIndex {
 			panic("orochi: AOTRegisterSite of an incomplete AOTMember " + m.Name)
@@ -229,6 +237,16 @@ func (v *AOTView) Store(values []Value, k uint8, x Value) bool {
 // Which returns the answer of the member k, which asks for a method, a getter
 // or a class, or a number that is none.
 func (v *AOTView) Which(k uint8) uint16 { return v.index[k%aotMembers] }
+
+// Method returns the function that a call of the method calls which the member
+// k asks for (AOTMemberMethod, AOTMemberStatic or AOTMemberClass), compiled or
+// not, or NULL when the call is none of that kind.
+func (v *AOTView) Method(k uint8) Value {
+	if more := v.more(); more != nil {
+		return more.class[k%aotMembers].get()
+	}
+	return NULL
+}
 
 // Super is Which for a member that asks for a method of super().
 func (v *AOTView) Super(k uint8) uint16 {
@@ -422,9 +440,20 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 			case !store && known && !descr.IsNULL() && Py_TYPE(descr).TpDescrGet == nil:
 				more.class[i] = cacheValueOf(descr)
 			}
-		case AOTMemberMethod:
-			if getattr && known && own < 0 && !descr.IsNULL() {
-				v.index[i] = aotEnvOf(ts).which(m.Funcs, descr)
+		case AOTMemberMethod, AOTMemberStatic, AOTMemberClass:
+			f := descr
+			switch {
+			case f.IsNULL():
+			case m.Kind == AOTMemberStatic && Py_IS_TYPE(f, &PyStaticMethod_Type):
+				f = cast[staticmethod](f.O).smCallable
+			case m.Kind == AOTMemberClass && Py_IS_TYPE(f, &PyClassMethod_Type):
+				f = cast[classmethod](f.O).cmCallable
+			case m.Kind != AOTMemberMethod:
+				f = NULL
+			}
+			if getattr && known && own < 0 && !f.IsNULL() && Py_IS_TYPE(f, &PyFunction_Type) {
+				more.class[i] = cacheValueOf(f)
+				v.index[i] = aotEnvOf(ts).which(m.Funcs, f)
 			}
 		case AOTMemberGetter:
 			if getattr && data && Py_IS_TYPE(descr, &PyProperty_Type) {
@@ -461,21 +490,22 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 	return true
 }
 
-// which returns the index of the compiled function among funcs that f is,
-// or aotNoIndex. f has to be the function object that the last check of a
-// closure found for it: the records of the calls are for that one
-// (aotRecordFunction).
+// which returns the index of the compiled function among funcs that f is, once
+// it is ready (aot_method.go), or aotNoIndex.
 func (env *aotEnv) which(funcs []*AOTFunc, f Value) uint16 {
 	if f.IsNULL() || !Py_IS_TYPE(f, &PyFunction_Type) {
 		return aotNoIndex
 	}
 	fn := asFunction(f)
-	for i, x := range funcs {
-		if fn.funcCode.coAOT == x && uint(x.slot) < uint(len(env.funcs)) && env.funcs[x.slot].fn == fn && env.funcs[x.slot].epoch == env.epoch {
-			return uint16(i)
-		}
+	i := slices.Index(funcs, fn.funcCode.coAOT)
+	switch {
+	case i < 0:
+		return aotNoIndex
+	case !env.methodReady(funcs[i], fn):
+		env.want(funcs[i], fn)
+		return aotNoIndex
 	}
-	return aotNoIndex
+	return uint16(i)
 }
 
 // superCell returns the cell __class__, whose class super() starts from, of
@@ -598,8 +628,9 @@ func AOTRegisterNew(s *AOTNewSite) {
 // aotNewState is what a site knows of its class in an epoch: the class when
 // its call is CALL_ALLOC_AND_ENTER_INIT, else nil.
 type aotNewState struct {
-	epoch uint64
-	t     *TypeObject
+	epoch   uint64
+	version uint32 // the version of t for which that is so
+	t       *TypeObject
 }
 
 // AOTNew returns a new object of the class of s as the call of the class
@@ -608,7 +639,7 @@ type aotNewState struct {
 // was checked.
 func AOTNew(ts *ThreadState, s *AOTNewSite) Value {
 	env := ts.aotEnv
-	if env == nil || s.slot >= len(env.news) || env.news[s.slot].epoch != env.epoch {
+	if env == nil || s.slot >= len(env.news) || env.news[s.slot].epoch != env.epoch || env.news[s.slot].t == nil || env.news[s.slot].t.TpVersionTag != env.news[s.slot].version {
 		env = aotEnvOf(ts)
 		env.findNew(ts, s)
 	}
@@ -640,7 +671,7 @@ func (env *aotEnv) findNew(ts *ThreadState, s *AOTNewSite) {
 		return
 	}
 	t := asType(cls)
-	if !isFunc(t.TpNew, object_new) || t.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 || t.layout == nil || t.layout.extOffset == 0 || !aotPlainNames(ts, t) {
+	if !assign_version_tag(ts, t) || !isFunc(t.TpNew, object_new) || t.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 || t.layout == nil || t.layout.extOffset == 0 || !aotPlainNames(ts, t) {
 		return
 	}
 	if s.Init == nil {
@@ -650,7 +681,7 @@ func (env *aotEnv) findNew(ts *ThreadState, s *AOTNewSite) {
 	} else if !isFunc(t.TpInit, slot_tp_init) || env.which([]*AOTFunc{s.Init}, _PyType_Lookup(ts, t, _Py_ID.__init__)) != 0 {
 		return
 	}
-	state.t = t
+	state.t, state.version = t, t.TpVersionTag
 }
 
 // AOTLoadMember returns the attribute that the member k of the site s asks

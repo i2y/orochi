@@ -112,6 +112,10 @@ type AOTFunc struct {
 	Start func(ts *ThreadState, frame *AOTFrame) int
 	// Loops are the compiled loops of the code object.
 	Loops []AOTLoop
+	// Closure is, of a function that frameless code calls as a method, the
+	// names that it reads (AOTReady), or nil when there are none. It is
+	// registered.
+	Closure *AOTClosure
 
 	slot int // its index in aotEnv.funcs; 0 before AOTRegister
 }

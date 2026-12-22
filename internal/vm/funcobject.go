@@ -917,6 +917,9 @@ func cm_set_callable(ts *ThreadState, cm *classmethod, self, callable Value) int
 		// cm_init() sets the same callable than cm_new()
 		return 0
 	}
+	if !cm.cmCallable.IsNULL() {
+		aotChanged(ts) // orochi: compiled code knows the callable (aotPlanView)
+	}
 	cm.cmCallable = callable
 	return functools_wraps(ts, self, cm.cmCallable)
 }

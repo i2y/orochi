@@ -124,6 +124,14 @@ type aotEnv struct {
 	views     []AOTView
 	news      []aotNewState
 	viewEpoch uint64
+	// methods are the methods that sites met, and methodEpoch is the epoch in
+	// which their names were looked up (aot_method.go).
+	methods     []aotMethod
+	methodEpoch uint64
+	// strict is set while names are looked up that no caller waits for: what
+	// is not what an earlier look of the epoch found does not hold then, and
+	// changes nothing.
+	strict bool
 	// moves are the dicts whose tables the running check has to move
 	// (watch).
 	moves []*DictObject
@@ -154,6 +162,7 @@ type aotGlobalState struct {
 type aotFuncState struct {
 	epoch, pass uint64
 	fn          *PyFunctionObject
+	ready       uint64 // the epoch in which fn may be called as a method
 }
 
 // aotFileState is the globals and builtins of the functions of a file.
@@ -234,6 +243,10 @@ func aotCheckSlow(ts *ThreadState, k *AOTClosure, code *PyCodeObject, globals, b
 	for range 8 {
 		epoch := env.epoch
 		ok := env.look(ts, k, code, globals, builtins)
+		if env.epoch == epoch && env.methodEpoch != epoch {
+			env.lookMethods(ts)
+			env.methodEpoch = epoch
+		}
 		for _, mp := range env.moves {
 			dictLazyStoreInvalidate(mp)
 		}
@@ -295,6 +308,9 @@ func (env *aotEnv) look(ts *ThreadState, k *AOTClosure, code *PyCodeObject, glob
 		if s.epoch == env.epoch && (s.entry != entry || entry == nil && !Is(s.value, v)) {
 			// Another check of this epoch found something else: the module
 			// is loaded twice.
+			if env.strict {
+				return false
+			}
 			env.changed()
 		}
 		s.epoch, s.value, s.entry, s.dict = env.epoch, v, entry, mp
@@ -372,7 +388,14 @@ func (env *aotEnv) find(ts *ThreadState, g *AOTGlobal, code *PyCodeObject) (v Va
 		mp = asModule(env.globals[g.Of.slot].value).mdDict
 		entry, _ = env.entry(ts, mp, name, how)
 	default: // AOTGlobalClass
-		return env.classAttr(ts, asType(env.globals[g.Of.slot].value), name), nil, nil
+		// Any change of the attributes of a watched class starts an epoch. So
+		// one that no name is looked up in is not watched.
+		t := asType(env.globals[g.Of.slot].value)
+		if !assign_version_tag(ts, t) {
+			return NULL, nil, nil
+		}
+		t.aotWatch = env
+		return env.classAttr(ts, t, name), nil, nil
 	}
 	if entry == nil {
 		return NULL, nil, nil
@@ -425,11 +448,7 @@ func (env *aotEnv) holds(ts *ThreadState, g *AOTGlobal, v Value) bool {
 			return false
 		}
 		t := asType(v)
-		if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 || t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 || !assign_version_tag(ts, t) {
-			return false
-		}
-		t.aotWatch = env
-		return true
+		return t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE == 0
 	case AOTGlobalBuiltin:
 		return AOTIsBuiltin(v, g.Builtin)
 	case AOTGlobalMath:
@@ -466,6 +485,9 @@ func (env *aotEnv) function(f *AOTFunc, fn *PyFunctionObject) bool {
 			return false // two functions made of one def statement
 		}
 		if s.epoch == env.epoch {
+			if env.strict {
+				return false
+			}
 			env.changed()
 		}
 	}

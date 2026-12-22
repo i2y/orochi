@@ -36,10 +36,26 @@ import "github.com/i2y/orochi/internal/vm"
 //	default: // the interpreter has to look the method up
 //	}
 //
-// All these run no Python code and raise nothing. Members that name
-// functions or classes have an answer only when the closure of the code
-// names them too and was checked: the functions as GlobalFunc, the classes
-// as GlobalClass.
+// All these run no Python code and raise nothing. A member that names a class
+// has an answer only when the closure of the code names it too, as a
+// GlobalClass, and was checked. The functions of members need not be in the
+// closure: Which has no answer for a function object that a site meets for the
+// first time, and the next check of a closure, whichever it is, looks up what
+// the function needs (Func.Closure). So the code that enters frameless code
+// with such a site checks its closure also when that is empty.
+//
+// Code with a frame can run Python code between the load of a method and its
+// call. It holds the function object:
+//
+//	r3 = v.Method(2) // NULL: the interpreter has to look the method up
+//	...
+//	if !checked || !aotrt.Ready(ts, r3, &aotF_7) {
+//		if !aotrt.MakeReady(ts, f, &aotK_1, r3, &aotF_7) {
+//			// The interpreter makes the call.
+//		}
+//		checked = true
+//	}
+//	r, st = aotFast_7(ts, room-1, ...)
 
 // SiteMember is one question of a Site.
 type SiteMember = vm.AOTMember
@@ -54,6 +70,11 @@ const (
 	// MemberMethod: which of Funcs a call obj.Name(...) calls with obj as the
 	// first argument (View.Which: its index, or 1<<16 - 1 for none).
 	MemberMethod = vm.AOTMemberMethod
+	// MemberStatic: the same for a static method, called without the object,
+	// and MemberClass for a class method, whose first argument is the type of
+	// the object.
+	MemberStatic = vm.AOTMemberStatic
+	MemberClass  = vm.AOTMemberClass
 	// MemberGetter: which of Funcs is the getter of the property Name.
 	MemberGetter = vm.AOTMemberGetter
 	// MemberSuper: which of Funcs super().Name(...) calls in the method In
@@ -70,8 +91,23 @@ const (
 type Site = vm.AOTSite
 
 // View is what a Site knows of an object. Its methods Values, Load, Store,
-// Which and Super are described above.
+// Which, Super and Method are described above.
 type View = vm.AOTView
+
+// Ready reports whether code with a frame may call the frameless code of f for
+// the function v, the method that it has loaded. Its closure was checked, and
+// no Python code ran since.
+func Ready(ts *Thread, v Value, f *Func) bool { return vm.AOTReady(ts, v, f) }
+
+// MakeReady checks the closure k, as CheckFrame does, and what f needs, and
+// reports whether the frameless code of f may be called for v now.
+func MakeReady(ts *Thread, fr *Frame, k *Closure, v Value, f *Func) bool {
+	return vm.AOTMakeReady(ts, fr, k, v, f)
+}
+
+// MethodValue is the function object that frameless code calls f for, after a
+// view has answered with f: the callable of a record.
+func MethodValue(ts *Thread, f *Func) Value { return vm.AOTMethodValue(ts, f) }
 
 // RegisterSite registers s, in an init function. A site has at most 16
 // members.
@@ -109,8 +145,8 @@ func StoreMembers(ts *Thread, s *Site, obj Value, xs ...Value) int {
 // NewSite is a call of a class in compiled code: Class is the global that it
 // is, Init the compiled function of its __init__, or nil for a class that has
 // none and is called without arguments, and Values how many attributes the
-// object is expected to get. The closure of the code names Class, and
-// __init__ as a GlobalFunc with Of = Class.
+// object is expected to get. The closure of the code names Class. __init__ is
+// made ready as the methods are (see above).
 type NewSite = vm.AOTNewSite
 
 // RegisterNew registers s, in an init function.
