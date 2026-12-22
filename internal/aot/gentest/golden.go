@@ -219,6 +219,7 @@ func newThreadState(lib string) (*vm.ThreadState, error) {
 	var out strings.Builder
 	var config vm.PyConfig
 	vm.PyConfig_InitIsolatedConfig(&config)
+	config.UseHashSeed = 1 // PYTHONHASHSEED=0, which an isolated configuration ignores
 	config.Stdin = strings.NewReader("")
 	config.Stdout = &out
 	config.Stderr = &out

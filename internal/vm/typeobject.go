@@ -7,7 +7,6 @@
 package vm
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -153,7 +152,10 @@ func registerStaticType(t *TypeObject) { staticTypes = append(staticTypes, t) }
 // initStaticTypes readies the static types once.
 func initStaticTypes() {
 	staticTypesOnce.Do(func() {
-		_Py_HashSecret = hashSecretFromEnv()
+		// The hashes of the static strings are made below, with the
+		// secret that the first run's configuration has set by now
+		// (pycore_init_runtime); it is random for a caller without one.
+		_Py_HashRandomization_Init(&PyConfig{})
 		interp := &Interpreter{
 			interned:         make(map[string]*StrObject),
 			staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
@@ -235,23 +237,6 @@ func initStaticTypes() {
 		freezeSharedObjects(ts)
 		staticTypesReady = true
 	})
-}
-
-// hashSecretFromEnv returns the hash secret that PYTHONHASHSEED asks for:
-// random when it is unset, empty, "random" or not a valid seed, else from its
-// integer.
-func hashSecretFromEnv() hashSecret {
-	seed := os.Getenv("PYTHONHASHSEED")
-	if seed == "" || seed == "random" {
-		return newHashSecret(false, 0)
-	}
-	// The conversion of config_init_hash_seed, which reports a bad value as
-	// CPython does unless -E or -I ignores the environment.
-	n, endptr, erange := strtoulEndptr(seed)
-	if endptr != len(seed) || n > MAX_HASH_SEED || erange {
-		return newHashSecret(false, 0)
-	}
-	return newHashSecret(true, uint32(n))
 }
 
 // formatExceptionForPanic describes the exception being raised, for

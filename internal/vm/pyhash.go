@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"math"
 	"math/bits"
+	"sync"
 	"unsafe"
 )
 
@@ -22,10 +23,24 @@ const (
 	_PyHASH_MULTIPLIER = 1000003
 )
 
-// _Py_HashSecret is the key of SipHash, from PYTHONHASHSEED (CPython's
+// hashSecret is the key of SipHash (CPython's
 // _Py_HashSecret_t: 24 bytes, of which SipHash uses the first 16).
 type hashSecret struct {
 	k0, k1 uint64
+}
+
+// hashSecretOnce guards the setting of _Py_HashSecret (CPython's
+// _Py_HashSecret_Initialized; orochi: runs in several goroutines may start at
+// the same time).
+var hashSecretOnce sync.Once
+
+// _Py_HashRandomization_Init sets the hash secret as config says, unless an
+// earlier run of the process has set it. orochi: rand.Read does not fail.
+func _Py_HashRandomization_Init(config *PyConfig) PyStatus {
+	hashSecretOnce.Do(func() {
+		_Py_HashSecret = newHashSecret(config.UseHashSeed != 0, uint32(config.HashSeed))
+	})
+	return _PyStatus_OK()
 }
 
 // newHashSecret returns the hash secret for the seed: random when

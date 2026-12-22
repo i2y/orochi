@@ -704,9 +704,12 @@ func pycore_init_runtime(runtime *_PyRuntimeState, config *PyConfig) PyStatus {
 	_PyRuntimeState_SetFinalizing(runtime, nil)
 
 	// orochi: _Py_InitVersion (Py_GetVersion makes the version each
-	// time), _Py_DumpTraceback_Init and _Py_HashRandomization_Init (the
-	// hash secret is the process's, set from PYTHONHASHSEED by
-	// hashSecretFromEnv in typeobject.go) have nothing to do.
+	// time) and _Py_DumpTraceback_Init have nothing to do.
+
+	status = _Py_HashRandomization_Init(config)
+	if _PyStatus_EXCEPTION(status) {
+		return status
+	}
 
 	status = _PyImport_Init(runtime, config)
 	if _PyStatus_EXCEPTION(status) {

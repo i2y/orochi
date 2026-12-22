@@ -1068,10 +1068,6 @@ func config_get_xoption_value(config *PyConfig, name string) (string, bool) {
 }
 
 // config_init_hash_seed reads PYTHONHASHSEED.
-// orochi: the hash secret itself is set from PYTHONHASHSEED once per
-// process (hashSecretFromEnv in typeobject.go, from the process's
-// environment and even under -E); here the variable is checked and sets
-// use_hash_seed and hash_seed, which sys.flags.hash_randomization shows.
 func config_init_hash_seed(config *PyConfig) PyStatus {
 	seed_text := config_get_env(config, "PYTHONHASHSEED")
 
@@ -1093,6 +1089,18 @@ func config_init_hash_seed(config *PyConfig) PyStatus {
 		config.HashSeed = 0
 	}
 	return _PyStatus_OK()
+}
+
+// PyConfig_SetProcessHashSeed gives config the hash seed that PYTHONHASHSEED
+// of the process's environment asks for, if it has a valid value (orochi's:
+// for a Go program that embeds an interpreter, whose configuration is
+// isolated and has an environment of its own).
+func PyConfig_SetProcessHashSeed(config *PyConfig) {
+	env := PyConfig{UseEnvironment: 1} // Environ nil: the process's
+	if status := config_init_hash_seed(&env); !_PyStatus_EXCEPTION(status) {
+		config.UseHashSeed = env.UseHashSeed
+		config.HashSeed = env.HashSeed
+	}
 }
 
 // config_wstr_to_int converts the decimal wstr to *result as wcstol does,

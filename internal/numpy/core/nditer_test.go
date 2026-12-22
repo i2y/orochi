@@ -373,6 +373,7 @@ del sys, types, _np, _core
 	var output strings.Builder
 	var config vm.PyConfig
 	vm.PyConfig_InitIsolatedConfig(&config)
+	config.UseHashSeed = 1 // PYTHONHASHSEED=0, which an isolated configuration ignores
 	config.Stdin = strings.NewReader("")
 	config.Stdout = &output
 	config.Stderr = &output

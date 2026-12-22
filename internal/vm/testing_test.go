@@ -226,11 +226,50 @@ func reprOf(t testing.TB, ts *ThreadState, v Value) string {
 	return asStr(mustOK(t, ts, PyObject_Repr(ts, v))).goString()
 }
 
+// orochiProcessArgs is the environment variable that makes the test binary
+// orochi's command line, with the arguments (argv[0] first) that it holds,
+// separated by \x1f: for what a process does once, such as setting the hash
+// secret.
+const orochiProcessArgs = "OROCHI_TEST_PROCESS_ARGS"
+
+// runOrochiProcess runs orochi in a process of its own, with exactly the
+// environment env, and returns what it prints to both streams.
+func runOrochiProcess(t testing.TB, env []string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(append([]string{}, env...), orochiProcessArgs+"="+strings.Join(append([]string{"orochi"}, args...), "\x1f"))
+	out, err := cmd.CombinedOutput()
+	if exitErr := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exitErr) {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// runCPythonProcess runs the reference as runOrochiProcess runs orochi.
+func runCPythonProcess(t testing.TB, env []string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(cpython(t), args...)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if exitErr := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exitErr) {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
 // TestMain fixes the hash secret as PYTHONHASHSEED=0 does, so that the
 // iteration order of sets matches CPython run with PYTHONHASHSEED=0.
 func TestMain(m *testing.M) {
+	if args, ok := os.LookupEnv(orochiProcessArgs); ok {
+		os.Unsetenv(orochiProcessArgs)
+		pythonhome := setupTestPythonhome()
+		status := py_BytesMain(strings.Split(args, "\x1f"), os.Stdin, os.Stdout, os.Stderr, nil)
+		os.RemoveAll(pythonhome)
+		os.Exit(status)
+	}
 	nameTestProcess()
 	os.Setenv("PYTHONHASHSEED", "0")
+	_Py_HashRandomization_Init(&PyConfig{UseHashSeed: 1}) // for the tests with a configuration that ignores it
 	pythonhome := setupTestPythonhome()
 	if testStdlibDir != "" {
 		os.Setenv("PYTHONPATH", testStdlibDir)
