@@ -649,7 +649,8 @@ available.
   - A goroutine of orochi passes each signal on to its handler, where the C
     handler of CPython marks it at once, so the Python handler runs a little
     later. On a busy machine, a signal that came just before
-    `signal.signal()` replaced the handler can run the new handler.
+    `signal.signal()` replaced the handler can run the new handler, and the
+    last signal of a timer can come just after `signal.setitimer()` stopped it.
   - A write that the kernel has begun (larger than the room of a pipe) is not
     interrupted; on macOS, neither is a send of a datagram, or with ancillary
     data or flags such as `MSG_OOB`, larger than the room of the socket, once
