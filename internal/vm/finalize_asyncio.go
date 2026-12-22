@@ -1170,22 +1170,29 @@ func (fs *finalizerState) demote(ts *ThreadState) {
 	clear(fs.coroSites[:])
 	fs.registerYoung(ts, false)
 
-	for i, fut := range fs.youngFutures {
-		fs.youngFutures[i] = nil
+	// The copy of an exception can run the program's code (the __eq__ of a key
+	// of its dict), which can set and retrieve exceptions, or collect.
+	young := fs.youngFutures
+	fs.youngFutures = nil
+	for i, fut := range young {
+		young[i] = nil
 		self := valueOf(fut)
 		if !fut.FutLogTb || fut.FutRecord != nil || !futureReportsItself(self) {
 			continue
 		}
 		fs.nextSeq++
-		r := &futureRecord{wp: weak.Make(self.O), seq: fs.nextSeq,
-			report: takeFutureReport(ts, get_asyncio_state_by_def(ts, self), fut)}
+		seq := fs.nextSeq
+		report := takeFutureReport(ts, get_asyncio_state_by_def(ts, self), fut)
+		if !fut.FutLogTb || fut.FutRecord != nil {
+			continue
+		}
+		r := &futureRecord{wp: weak.Make(self.O), seq: seq, report: report}
 		fut.FutRecord = r
 		fs.futures = append(fs.futures, r)
 	}
-	if cap(fs.youngFutures) > youngSpareMax {
-		fs.youngFutures = nil
+	if fs.youngFutures == nil && cap(young) <= youngSpareMax {
+		fs.youngFutures = young[:0]
 	}
-	fs.youngFutures = fs.youngFutures[:0]
 
 	running := runningTasks(ts)
 	fs.forTaskLists(ts, func(head *asyncioTaskNode) {
