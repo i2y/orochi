@@ -368,6 +368,11 @@ func slice_richcompare(ts *ThreadState, v, w Value, op int) Value {
 // slice_hash is hash(slice), computed as tuplehash() computes it.
 func slice_hash(ts *ThreadState, op Value) Py_hash_t {
 	v := asSlice(op)
+	// orochi: a slice can hold a slice, and so on, as a tuple (tuple_hash).
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return -1
+	}
+	defer _Py_LeaveRecursiveCall(ts)
 	acc := uint64(_PyTuple_HASH_XXPRIME_5)
 	for _, com := range [3]Value{v.start, v.stop, v.step} {
 		lane := uint64(PyObject_Hash(ts, com))

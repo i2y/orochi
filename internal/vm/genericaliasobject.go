@@ -553,6 +553,12 @@ func ga_getitem(ts *ThreadState, self, item Value) Value {
 // ga_hash is hash(GenericAlias).
 func ga_hash(ts *ThreadState, self Value) Py_hash_t {
 	alias := cast[gaobject](self.O)
+	// orochi: an alias can be the origin of an alias, and so on: CPython
+	// recurses here and in the functions below without a check.
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return -1
+	}
+	defer _Py_LeaveRecursiveCall(ts)
 	// TODO: Hash in the hash for the origin
 	h0 := PyObject_Hash(ts, alias.origin)
 	if h0 == -1 {
@@ -584,14 +590,22 @@ func set_orig_class(ts *ThreadState, obj, self Value) Value {
 // ga_call is the tp_call of GenericAlias: it calls the origin.
 func ga_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
 	alias := cast[gaobject](self.O)
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL // orochi: see ga_hash
+	}
 	obj := PyObject_Call(ts, alias.origin, args, kwds)
+	_Py_LeaveRecursiveCall(ts)
 	return set_orig_class(ts, obj, self)
 }
 
 // ga_vectorcall is the vectorcall of a GenericAlias whose origin has one.
 func ga_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	alias := cast[gaobject](self.O)
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL // orochi: see ga_hash
+	}
 	obj := PyObject_Vectorcall(ts, alias.origin, args, kwnames)
+	_Py_LeaveRecursiveCall(ts)
 	return set_orig_class(ts, obj, self)
 }
 
@@ -643,7 +657,10 @@ func ga_getattro(ts *ThreadState, self Value, name *StrObject) Value {
 				goto generic_getattr
 			}
 		}
-		return PyObject_GetAttr(ts, alias.origin, name.value())
+		if PyType_Check(alias.origin) {
+			return PyObject_GetAttr(ts, alias.origin, name.value())
+		}
+		return held_getattr(ts, alias.origin, name.value())
 	}
 
 generic_getattr:

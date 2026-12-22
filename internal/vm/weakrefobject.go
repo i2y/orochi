@@ -331,7 +331,13 @@ func weakref_hash_lock_held(ts *ThreadState, self *PyWeakReference) Py_hash_t {
 		PyErr_SetString(ts, PyExc_TypeError, "weak object has gone away")
 		return -1
 	}
+	// orochi: a subclass of weakref.ref can have weak references to its
+	// instances, so that obj is a reference too, and so on.
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return -1
+	}
 	self.hash = PyObject_Hash(ts, obj)
+	_Py_LeaveRecursiveCall(ts)
 	return self.hash
 }
 

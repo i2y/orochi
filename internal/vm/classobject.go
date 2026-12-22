@@ -130,7 +130,7 @@ func method_getattro(ts *ThreadState, obj Value, name *StrObject) Value {
 		}
 		return descr
 	}
-	return PyObject_GetAttr(ts, im.imFunc, name.value())
+	return held_getattr(ts, im.imFunc, name.value())
 }
 
 // method_new is method(function, instance).
@@ -193,7 +193,11 @@ func method_repr(ts *ThreadState, op Value) Value {
 func method_hash(ts *ThreadState, self Value) Py_hash_t {
 	a := asMethod(self)
 	x := PyObject_GenericHash(ts, a.imSelf)
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return -1 // orochi: see method_vectorcall
+	}
 	y := PyObject_Hash(ts, a.imFunc)
+	_Py_LeaveRecursiveCall(ts)
 	if y == -1 {
 		return -1
 	}

@@ -1007,12 +1007,24 @@ type mappingproxyobject struct {
 
 func mappingproxy_len(ts *ThreadState, self Value) int {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_Size(ts, pp.mapping)
+	// orochi: the mapping can be a proxy of a proxy, and so on: CPython
+	// recurses here and in the functions below without a check.
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return -1
+	}
+	res := PyObject_Size(ts, pp.mapping)
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 func mappingproxy_getitem(ts *ThreadState, self, key Value) Value {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_GetItem(ts, pp.mapping, key)
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return NULL // orochi: see mappingproxy_len
+	}
+	res := PyObject_GetItem(ts, pp.mapping, key)
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 var mappingproxy_as_mapping = PyMappingMethods{
@@ -1027,7 +1039,12 @@ func mappingproxy_or(ts *ThreadState, left, right Value) Value {
 	if PyObject_TypeCheck(right, &PyDictProxy_Type) {
 		right = cast[mappingproxyobject](right.O).mapping
 	}
-	return PyNumber_Or(ts, left, right)
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return NULL // orochi: see mappingproxy_len
+	}
+	res := PyNumber_Or(ts, left, right)
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 func mappingproxy_ior(ts *ThreadState, self, other Value) Value {
@@ -1045,7 +1062,12 @@ func mappingproxy_contains(ts *ThreadState, self, key Value) int {
 	if PyDict_CheckExact(pp.mapping) {
 		return PyDict_Contains(ts, pp.mapping, key)
 	} else {
-		return PySequence_Contains(ts, pp.mapping, key)
+		if _Py_EnterRecursiveCall(ts, "") != 0 {
+			return -1 // orochi: see mappingproxy_len
+		}
+		res := PySequence_Contains(ts, pp.mapping, key)
+		_Py_LeaveRecursiveCall(ts)
+		return res
 	}
 }
 
@@ -1116,12 +1138,22 @@ var mappingproxy_methods = []PyMethodDef{
 
 func mappingproxy_getiter(ts *ThreadState, self Value) Value {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_GetIter(ts, pp.mapping)
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return NULL // orochi: see mappingproxy_len
+	}
+	res := PyObject_GetIter(ts, pp.mapping)
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 func mappingproxy_hash(ts *ThreadState, self Value) Py_hash_t {
 	pp := cast[mappingproxyobject](self.O)
-	return PyObject_Hash(ts, pp.mapping)
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return -1 // orochi: see mappingproxy_len
+	}
+	res := PyObject_Hash(ts, pp.mapping)
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 func mappingproxy_str(ts *ThreadState, self Value) Value {
