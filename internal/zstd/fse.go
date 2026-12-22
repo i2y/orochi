@@ -127,31 +127,3 @@ func FSE_bitCost(symbolTT *[64]FSE_symbolCompressionTransform, tableLog, symbolV
 	bitMultiplier := uint32(1) << (accuracyLog & 31)
 	return (minNbBits+1)*bitMultiplier - normalizedDeltaFromThreshold
 }
-
-// ---- symbol decompression ----
-
-// FSE_decode is FSE_decode_t, a cell of the decompression table.
-type FSE_decode struct {
-	newState uint16
-	symbol   uint8
-	nbBits   uint8
-}
-
-// FSE_DState is FSE_DState_t.
-type FSE_DState struct {
-	state uint64
-	table []FSE_decode
-}
-
-func FSE_initDState(DStatePtr *FSE_DState, bitD *BIT_DStream, table []FSE_decode, tableLog uint32) {
-	DStatePtr.state = BIT_readBits(bitD, tableLog)
-	BIT_reloadDStream(bitD)
-	DStatePtr.table = table
-}
-
-func FSE_decodeSymbol(DStatePtr *FSE_DState, bitD *BIT_DStream) uint8 {
-	DInfo := DStatePtr.table[DStatePtr.state]
-	lowBits := BIT_readBits(bitD, uint32(DInfo.nbBits))
-	DStatePtr.state = uint64(DInfo.newState) + lowBits
-	return DInfo.symbol
-}

@@ -60,19 +60,18 @@ func loadDEntropy(entropy *entropyDTables, dict []byte) (int, ErrorCode) {
 	for _, t := range []struct {
 		table            *seqTable
 		maxValue, maxLog uint32
-		baseValue        []uint32
-		nbAdditionalBits []uint8
+		info             *seqInfo
 	}{
-		{&entropy.OFTable, MaxOff, OffFSELog, OF_base[:], OF_bits[:]},
-		{&entropy.MLTable, MaxML, MLFSELog, ML_base[:], ML_bits[:]},
-		{&entropy.LLTable, MaxLL, LLFSELog, LL_base[:], LL_bits[:]},
+		{&entropy.OFTable, MaxOff, OffFSELog, &OF_info},
+		{&entropy.MLTable, MaxML, MLFSELog, &ML_info},
+		{&entropy.LLTable, MaxLL, LLFSELog, &LL_info},
 	} {
 		var nCount [MaxSeq + 1]int16
 		maxValue, tableLog, headerSize, code := FSE_readNCount(nCount[:], t.maxValue, dict[ip:])
 		if code != 0 || maxValue > t.maxValue || tableLog > t.maxLog {
 			return 0, Error_dictionary_corrupted
 		}
-		buildFSETable(t.table, nCount[:maxValue+1], t.baseValue, t.nbAdditionalBits, tableLog)
+		buildFSETable(t.table, nCount[:maxValue+1], t.info, tableLog)
 		ip += headerSize
 	}
 

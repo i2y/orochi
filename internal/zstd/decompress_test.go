@@ -3,6 +3,7 @@ package zstd
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"math/rand"
 	"os"
@@ -17,7 +18,8 @@ import (
 // 1.6.0 (macOS, arm64) returned for them: frames of many levels, parameters and
 // dictionaries, frames put together from random literals and sequences, and
 // damaged ones of both kinds. testdata/decompress.c is the program that made the
-// results; it does the same calls as streamCase.run.
+// results; it does the same calls as streamCase.run. All texts, dictionaries and
+// damages come from random generators, nothing is taken from another source.
 //
 // The file starts with the number of dictionaries and the dictionaries; then
 // comes case after case. A number is a uvarint, a string has its length before
@@ -271,6 +273,26 @@ func TestDecompressDamaged(t *testing.T) {
 			GetFrameContentSize(src)
 			GetDictID_fromFrame(src)
 		}
+	}
+}
+
+// TestDecompressOverrun has a frame in whose four Huffman streams one ends too
+// early. libzstd 1.6.0 does not notice it and decodes bits it has seen before, so
+// this must do the same. The hash is that of its output.
+func TestDecompressOverrun(t *testing.T) {
+	src, err := hex.DecodeString("28b52ffd002fed010006530e841220200c000c000b0002d09189302c20ac18027b074009384676c003420473a1055000ee07" +
+		"28eafc11145aa307080029d413d0c12afdb10100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := make([]byte, 1000)
+	dctx := CreateDCtx()
+	defer dctx.Free()
+	n, err := dctx.Decompress(dst, src)
+	h := traceHash(14695981039346656037)
+	h.output(dst[:n])
+	if err != nil || n != 304 || h != 0x157093c862f0ef30 {
+		t.Errorf("%d bytes, hash %x, %v", n, h, err)
 	}
 }
 

@@ -145,33 +145,6 @@ func HUF_initRemainingDStream(bit *BIT_DStream, args *HUF_DecompressFastArgs, sr
 
 // ---- single-symbol decoding ----
 
-// HUF_rescaleStats increases the tableLog to targetTableLog and rescales the
-// stats. If tableLog > targetTableLog this is a no-op. It returns the new
-// tableLog.
-func HUF_rescaleStats(huffWeight []byte, rankVal *[HUF_TABLELOG_MAX + 1]uint32, tableLog, targetTableLog uint32) uint32 {
-	if tableLog > targetTableLog {
-		return tableLog
-	}
-	if tableLog < targetTableLog {
-		scale := targetTableLog - tableLog
-		// Increase the weight for all non-zero probability symbols by scale.
-		for s, w := range huffWeight {
-			if w != 0 {
-				huffWeight[s] = w + byte(scale)
-			}
-		}
-		// Update rankVal to reflect the new weights. All weights except 0 get moved
-		// to weight + scale. Weights [1, scale] are empty.
-		for s := targetTableLog; s > scale; s-- {
-			rankVal[s] = rankVal[s-scale]
-		}
-		for s := scale; s > 0; s-- {
-			rankVal[s] = 0
-		}
-	}
-	return targetTableLog
-}
-
 // fillCells sets all cells to D.
 func fillCells[T uint16 | uint32](cells []T, D T) {
 	n := min(len(cells), 8)
@@ -185,7 +158,8 @@ func fillCells[T uint16 | uint32](cells []T, D T) {
 
 // HUF_readDTableX1 returns the size of the table description at the start of src.
 func HUF_readDTableX1(DTable *HUF_DTable, src []byte) (int, ErrorCode) {
-	var rankVal, rankStart [HUF_TABLELOG_MAX + 1]uint32
+	var rankVal [HUF_TABLELOG_MAX + 1]uint32
+	var rankStart [16]uint32
 	var symbols, huffWeight [HUF_SYMBOLVALUE_MAX + 1]byte
 
 	nbSymbols, tableLog, iSize, code := HUF_readStats(huffWeight[:], &rankVal, src)
@@ -194,9 +168,14 @@ func HUF_readDTableX1(DTable *HUF_DTable, src []byte) (int, ErrorCode) {
 	}
 
 	// Table header
-	tableLog = HUF_rescaleStats(huffWeight[:nbSymbols], &rankVal, tableLog, HUF_DECODER_FAST_TABLELOG)
+	// orochi: HUF_rescaleStats adds scale to the weights and to their places in
+	// rankVal. Here only the loop that fills the table adds it.
+	scale := uint32(0)
+	if tableLog < HUF_DECODER_FAST_TABLELOG {
+		scale = HUF_DECODER_FAST_TABLELOG - tableLog
+	}
 	DTable.tableType = 0
-	DTable.tableLog = uint8(tableLog)
+	DTable.tableLog = uint8(tableLog + scale)
 
 	// Compute symbols and rankStart given rankVal: rankVal already contains the
 	// number of values of each weight. symbols contains the symbols ordered by
@@ -208,8 +187,9 @@ func HUF_readDTableX1(DTable *HUF_DTable, src []byte) (int, ErrorCode) {
 		nextRankStart += rankVal[n]
 	}
 	for n, w := range huffWeight[:nbSymbols] {
-		symbols[uint8(rankStart[w])] = byte(n)
-		rankStart[w]++
+		start := &rankStart[w&15]
+		symbols[uint8(*start)] = byte(n)
+		*start++
 	}
 
 	// fill DTable: all entries of each weight in order. That way length is a
@@ -218,7 +198,7 @@ func HUF_readDTableX1(DTable *HUF_DTable, src []byte) (int, ErrorCode) {
 	dt := DTable.x1[:]
 	for w := uint32(1); w < tableLog+1; w++ {
 		symbolCount := rankVal[w]
-		length := 1 << w >> 1
+		length := 1 << ((w + scale) & 15) >> 1
 		nbBits := uint16(tableLog + 1 - w)
 		syms := symbols[symbol : symbol+symbolCount]
 		switch length {
@@ -230,12 +210,33 @@ func HUF_readDTableX1(DTable *HUF_DTable, src []byte) (int, ErrorCode) {
 			dt = dt[len(syms):]
 		case 2:
 			for _, c := range syms {
-				*(*[2]uint16)(dt) = [2]uint16{uint16(c)<<8 | nbBits, uint16(c)<<8 | nbBits}
+				D, cells := uint16(c)<<8|nbBits, (*[2]uint16)(dt)
+				cells[0], cells[1] = D, D
 				dt = dt[2:]
+			}
+		case 4:
+			for _, c := range syms {
+				D, cells := uint16(c)<<8|nbBits, (*[4]uint16)(dt)
+				cells[0], cells[1], cells[2], cells[3] = D, D, D, D
+				dt = dt[4:]
+			}
+		case 8:
+			for _, c := range syms {
+				D, cells := uint16(c)<<8|nbBits, (*[8]uint16)(dt)
+				cells[0], cells[1], cells[2], cells[3] = D, D, D, D
+				cells[4], cells[5], cells[6], cells[7] = D, D, D, D
+				dt = dt[8:]
 			}
 		default:
 			for _, c := range syms {
-				fillCells(dt[:length], uint16(c)<<8|nbBits)
+				D, cells := uint16(c)<<8|nbBits, (*[16]uint16)(dt)
+				cells[0], cells[1], cells[2], cells[3] = D, D, D, D
+				cells[4], cells[5], cells[6], cells[7] = D, D, D, D
+				cells[8], cells[9], cells[10], cells[11] = D, D, D, D
+				cells[12], cells[13], cells[14], cells[15] = D, D, D, D
+				for o := 16; o < length; o += 16 {
+					*(*[16]uint16)(dt[o:]) = *cells
+				}
 				dt = dt[length:]
 			}
 		}
@@ -244,18 +245,43 @@ func HUF_readDTableX1(DTable *HUF_DTable, src []byte) (int, ErrorCode) {
 	return iSize, 0
 }
 
-// HUF_decodeStreamX1 fills p. When the bitstream has not enough bits, the rest of
-// p has no meaning.
+// HUF_decodeStreamX1 fills p.
 func HUF_decodeStreamX1(p []byte, bitD *BIT_DStream, dt *[1 << HUF_TABLELOG_MAX]uint16, dtLog uint8) {
 	shift := (64 - uint(dtLog)) & 63
 	buf := bitD.buf
 	bitContainer, bitsConsumed, ptr := bitD.bitContainer, uint(bitD.bitsConsumed), bitD.ptr
 
-	// up to 4 symbols at a time
-	for len(p) > 3 && bitsConsumed <= 64 && ptr >= 8 {
-		ptr -= int(bitsConsumed >> 3)
+	// up to 5 symbols at a time
+	if dtLog <= 11 {
+		for len(p) >= 5 && ptr >= bitContainerSize {
+			ptr -= int(bitsConsumed >> 3)
+			bitContainer = binary.LittleEndian.Uint64(buf[ptr:])
+			b := bitContainer << (bitsConsumed & 7)
+			D0 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
+			b <<= D0 & 63
+			D1 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
+			b <<= D1 & 63
+			D2 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
+			b <<= D2 & 63
+			D3 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
+			b <<= D3 & 63
+			D4 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
+			q := (*[5]byte)(p)
+			q[0], q[1], q[2], q[3], q[4] = byte(D0>>8), byte(D1>>8), byte(D2>>8), byte(D3>>8), byte(D4>>8)
+			p = p[5:]
+			bitsConsumed = bitsConsumed&7 + uint(D0&0xFF) + uint(D1&0xFF) + uint(D2&0xFF) + uint(D3&0xFF) + uint(D4&0xFF)
+		}
+	}
+	for ptr > 0 {
+		// BIT_reloadDStream: afterwards there are 57 bits or ptr is 0
+		nbBytes := min(int(bitsConsumed>>3), ptr)
+		ptr -= nbBytes
+		bitsConsumed -= uint(nbBytes) * 8
 		bitContainer = binary.LittleEndian.Uint64(buf[ptr:])
-		b := bitContainer << (bitsConsumed & 7)
+		if bitsConsumed > 7 || len(p) < 4 {
+			break
+		}
+		b := bitContainer << (bitsConsumed & 63)
 		D0 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
 		b <<= D0 & 63
 		D1 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
@@ -263,35 +289,21 @@ func HUF_decodeStreamX1(p []byte, bitD *BIT_DStream, dt *[1 << HUF_TABLELOG_MAX]
 		D2 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
 		b <<= D2 & 63
 		D3 := dt[b>>shift&(1<<HUF_TABLELOG_MAX-1)]
-		p[0] = byte(D0 >> 8)
-		p[1] = byte(D1 >> 8)
-		p[2] = byte(D2 >> 8)
-		p[3] = byte(D3 >> 8)
+		q := (*[4]byte)(p)
+		q[0], q[1], q[2], q[3] = byte(D0>>8), byte(D1>>8), byte(D2>>8), byte(D3>>8)
 		p = p[4:]
-		bitsConsumed = bitsConsumed&7 + uint(D0&0xFF) + uint(D1&0xFF) + uint(D2&0xFF) + uint(D3&0xFF)
-	}
-	bitD.bitContainer, bitD.bitsConsumed, bitD.ptr = bitContainer, uint32(bitsConsumed), ptr
-	if len(p) > 3 {
-		for BIT_reloadDStream(bitD) == BIT_DStream_unfinished && len(p) > 3 {
-			for i := range p[:4] {
-				D := dt[BIT_lookBitsFast(bitD, uint32(dtLog))&(1<<HUF_TABLELOG_MAX-1)]
-				bitD.bitsConsumed += uint32(D & 0xFF)
-				p[i] = byte(D >> 8)
-			}
-			p = p[4:]
-		}
-	} else {
-		BIT_reloadDStream(bitD)
+		bitsConsumed += uint(D0&0xFF) + uint(D1&0xFF) + uint(D2&0xFF) + uint(D3&0xFF)
 	}
 
-	// no more data to retrieve from bitstream, no need to reload
-	bitContainer, bitsConsumed = bitD.bitContainer, uint(bitD.bitsConsumed)
+	// No more data to retrieve from the bitstream, no need to reload. A corrupted
+	// stream may end before p is full: after the fast loop nothing looks for that,
+	// so the bits which C takes then matter.
 	for i := range p {
 		D := dt[bitContainer<<(bitsConsumed&63)>>shift&(1<<HUF_TABLELOG_MAX-1)]
 		bitsConsumed += uint(D & 0xFF)
 		p[i] = byte(D >> 8)
 	}
-	bitD.bitsConsumed = uint32(bitsConsumed)
+	bitD.bitContainer, bitD.bitsConsumed, bitD.ptr = bitContainer, uint32(bitsConsumed), ptr
 }
 
 func HUF_decompress1X1_usingDTable(dst, cSrc []byte, DTable *HUF_DTable) ErrorCode {

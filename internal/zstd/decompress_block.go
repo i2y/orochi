@@ -59,8 +59,21 @@ func (d seqSymbol) nbAdditionalBits() uint32 { return uint32(d>>16) & 0xFF }
 func (d seqSymbol) nbBits() uint32           { return uint32(d>>24) & 0xFF }
 func (d seqSymbol) baseValue() uint64        { return uint64(d >> 32) }
 
-func makeSeqSymbol(nextState uint16, nbAdditionalBits, nbBits uint8, baseValue uint32) seqSymbol {
-	return seqSymbol(nextState) | seqSymbol(nbAdditionalBits)<<16 | seqSymbol(nbBits)<<24 | seqSymbol(baseValue)<<32
+// seqInfo has the part of a seqSymbol that depends on the symbol only:
+// nbAdditionalBits and baseValue.
+type seqInfo [64]seqSymbol
+
+var (
+	LL_info = makeSeqInfo(LL_base[:], LL_bits[:])
+	OF_info = makeSeqInfo(OF_base[:], OF_bits[:])
+	ML_info = makeSeqInfo(ML_base[:], ML_bits[:])
+)
+
+func makeSeqInfo(baseValue []uint32, nbAdditionalBits []uint8) (info seqInfo) {
+	for s := range baseValue {
+		info[s] = seqSymbol(nbAdditionalBits[s])<<16 | seqSymbol(baseValue[s])<<32
+	}
+	return info
 }
 
 // seqTable is a table of ZSTD_seqSymbol with its header. orochi: the header's
@@ -83,9 +96,9 @@ type entropyDTables struct {
 var LL_defaultDTable, OF_defaultDTable, ML_defaultDTable seqTable
 
 var initDefaultDTables = sync.OnceFunc(func() {
-	buildFSETable(&LL_defaultDTable, LL_defaultNorm[:], LL_base[:], LL_bits[:], LL_defaultNormLog)
-	buildFSETable(&OF_defaultDTable, OF_defaultNorm[:], OF_base[:], OF_bits[:], OF_defaultNormLog)
-	buildFSETable(&ML_defaultDTable, ML_defaultNorm[:], ML_base[:], ML_bits[:], ML_defaultNormLog)
+	buildFSETable(&LL_defaultDTable, LL_defaultNorm[:], &LL_info, LL_defaultNormLog)
+	buildFSETable(&OF_defaultDTable, OF_defaultNorm[:], &OF_info, OF_defaultNormLog)
+	buildFSETable(&ML_defaultDTable, ML_defaultNorm[:], &ML_info, ML_defaultNormLog)
 })
 
 // LITBUFFEREXTRASIZE is ZSTD_LITBUFFEREXTRASIZE.
@@ -291,61 +304,34 @@ func setBytes(p []byte, b byte) {
 	}
 }
 
-func buildSeqTable_rle(dt *seqTable, baseValue uint32, nbAddBits uint8) {
+func buildSeqTable_rle(dt *seqTable, info seqSymbol) {
 	dt.tableLog = 0
-	dt.cells[0] = makeSeqSymbol(0, nbAddBits, 0, baseValue)
+	dt.cells[0] = info
 }
 
 // buildFSETable generates the FSE decoding table for one symbol (ll, ml or off).
 // It cannot fail if the input is valid: all inputs are presumed validated at
 // this stage. orochi: normalizedCounter has the counters of the symbols up to
 // maxSymbolValue.
-func buildFSETable(dt *seqTable, normalizedCounter []int16, baseValue []uint32, nbAdditionalBits []uint8, tableLog uint32) {
-	var symbolNext [MaxSeq + 1]uint16
+func buildFSETable(dt *seqTable, normalizedCounter []int16, info *seqInfo, tableLog uint32) {
+	var symbolNext [64]uint16
 	var symbols [1 << MaxFSELog]uint8
-	tableSize := uint32(1) << tableLog
-	highThreshold := tableSize - 1
-
-	// Init, lay down lowprob symbols
-	dt.tableLog = tableLog
-	for s, n := range normalizedCounter {
-		if n == -1 {
-			symbols[highThreshold&(1<<MaxFSELog-1)] = uint8(s)
-			highThreshold--
-			symbolNext[s] = 1
-		} else {
-			symbolNext[s] = uint16(n)
-		}
-	}
-
-	// Spread symbols
-	tableMask := tableSize - 1
-	step := FSE_TABLESTEP(tableSize)
-	position := uint32(0)
-	for s, n := range normalizedCounter {
-		for i := 0; i < int(n); i++ {
-			symbols[position&(1<<MaxFSELog-1)] = uint8(s)
-			position = (position + step) & tableMask
-			for position > highThreshold { // lowprob area
-				position = (position + step) & tableMask
-			}
-		}
-	}
+	spreadSymbols(&symbols, symbolNext[:], normalizedCounter, tableLog)
 
 	// Build Decoding table
-	cells := dt.cells[:tableSize]
-	for u := range cells {
-		symbol := symbols[u]
-		nextState := uint32(symbolNext[symbol])
-		symbolNext[symbol]++
+	dt.tableLog = tableLog
+	tableSize := uint32(1) << (tableLog & 31)
+	for u, symbol := range symbols[:tableSize] {
+		nextState := uint32(symbolNext[symbol&63])
+		symbolNext[symbol&63]++
 		nbBits := tableLog - highbit32(nextState)
-		cells[u] = makeSeqSymbol(uint16(nextState<<nbBits-tableSize), nbAdditionalBits[symbol], uint8(nbBits), baseValue[symbol])
+		dt.cells[u&(1<<MaxFSELog-1)] = info[symbol&63] | seqSymbol(nbBits)<<24 | seqSymbol(nextState<<(nbBits&31)-tableSize)
 	}
 }
 
 // buildSeqTable returns the number of bytes read from src.
 func buildSeqTable(DTableSpace *seqTable, DTablePtr **seqTable, encType symbolEncodingType, maxSymbolValue, maxLog uint32, src []byte,
-	baseValue []uint32, nbAdditionalBits []uint8, defaultTable *seqTable, flagRepeatTable bool) (int, ErrorCode) {
+	info *seqInfo, defaultTable *seqTable, flagRepeatTable bool) (int, ErrorCode) {
 	switch encType {
 	case set_rle:
 		if len(src) == 0 {
@@ -355,7 +341,7 @@ func buildSeqTable(DTableSpace *seqTable, DTablePtr **seqTable, encType symbolEn
 		if uint32(symbol) > maxSymbolValue {
 			return 0, Error_corruption_detected
 		}
-		buildSeqTable_rle(DTableSpace, baseValue[symbol], nbAdditionalBits[symbol])
+		buildSeqTable_rle(DTableSpace, info[symbol&63])
 		*DTablePtr = DTableSpace
 		return 1, 0
 	case set_basic:
@@ -375,7 +361,7 @@ func buildSeqTable(DTableSpace *seqTable, DTablePtr **seqTable, encType symbolEn
 		if tableLog > maxLog {
 			return 0, Error_corruption_detected
 		}
-		buildFSETable(DTableSpace, norm[:maxSV+1], baseValue, nbAdditionalBits, tableLog)
+		buildFSETable(DTableSpace, norm[:maxSV+1], info, tableLog)
 		*DTablePtr = DTableSpace
 		return headerSize, 0
 	}
@@ -430,19 +416,19 @@ func (dctx *DCtx) decodeSeqHeaders(src []byte) (nbSeq, size int, code ErrorCode)
 
 	// Build DTables
 	hSize, code := buildSeqTable(&dctx.entropy.LLTable, &dctx.LLTptr, LLtype, MaxLL, LLFSELog, src[ip:],
-		LL_base[:], LL_bits[:], &LL_defaultDTable, dctx.fseEntropy)
+		&LL_info, &LL_defaultDTable, dctx.fseEntropy)
 	if code != 0 {
 		return 0, 0, Error_corruption_detected
 	}
 	ip += hSize
 	hSize, code = buildSeqTable(&dctx.entropy.OFTable, &dctx.OFTptr, OFtype, MaxOff, OffFSELog, src[ip:],
-		OF_base[:], OF_bits[:], &OF_defaultDTable, dctx.fseEntropy)
+		&OF_info, &OF_defaultDTable, dctx.fseEntropy)
 	if code != 0 {
 		return 0, 0, Error_corruption_detected
 	}
 	ip += hSize
 	hSize, code = buildSeqTable(&dctx.entropy.MLTable, &dctx.MLTptr, MLtype, MaxML, MLFSELog, src[ip:],
-		ML_base[:], ML_bits[:], &ML_defaultDTable, dctx.fseEntropy)
+		&ML_info, &ML_defaultDTable, dctx.fseEntropy)
 	if code != 0 {
 		return 0, 0, Error_corruption_detected
 	}
