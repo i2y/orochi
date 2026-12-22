@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -453,7 +454,6 @@ func emitUnary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	op, A, B, C, res := binaryBase(in.Op), int(in.A), int(in.B), int(in.C), fg.fn.Instrs[pc].Result.Kind
 	lk, rk := fg.kind(pc, B), fg.kind(pc, C)
-	floats := lk == KindFloat && rk == KindFloat
 	switch res {
 	case KindFloat:
 		if op == bytecode.OpTrueDivide && lk != KindFloat && rk != KindFloat {
@@ -475,11 +475,8 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			return nil
 		}
 		a, b := fg.floatOf(pc, B), fg.floatOf(pc, C)
+		nans := slices.Contains(info.Stops, StopNaN)
 		nan2 := fmt.Sprintf("%s != %s && %s != %s", a, a, b, b)
-		// Two NaN operands: the result is the one that the machine code
-		// puts first, which may not be the interpreter's. One register
-		// twice is one NaN.
-		floats = floats && B != C
 		xf := fg.scratch("xf")
 		switch op {
 		case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpTrueDivide:
@@ -497,13 +494,16 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			case bytecode.OpTrueDivide:
 				fg.line("%s = %s / %s", xf, a, b)
 			}
-			if floats {
-				fg.stopIf(StopNaNOperands, fmt.Sprintf("%s != %s && %s", xf, xf, nan2), pc)
+			if cond := xf + " != " + xf; nans {
+				if op == bytecode.OpAdd || op == bytecode.OpSubtract {
+					cond += " && " + nan2
+				}
+				fg.stopIf(StopNaN, cond, pc)
 			}
 		case bytecode.OpFloorDivide, bytecode.OpRemainder:
 			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			if floats {
-				fg.stopIf(StopNaNOperands, nan2, pc)
+			if nans {
+				fg.stopIf(StopNaN, nan2, pc)
 			}
 			name := "FloatFloorDiv"
 			if op == bytecode.OpRemainder {
@@ -511,8 +511,8 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			}
 			fg.line("%s, _ = aotrt.%s(%s, %s)", xf, name, a, b)
 		case bytecode.OpPower:
-			if floats {
-				fg.stopIf(StopNaNOperands, nan2, pc)
+			if nans {
+				fg.stopIf(StopNaN, nan2, pc)
 			}
 			fg.line("%s, %s = aotrt.FloatPow(%s, %s)", xf, fg.scratch("ok"), a, b)
 			fg.stopIf(StopFloatPow, "!ok", pc)

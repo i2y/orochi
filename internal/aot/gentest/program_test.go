@@ -590,7 +590,7 @@ for label, call in [
 // of a builtin and of a math function, which the generated code makes at
 // the Call (StopGlobal, StopMathAttr) for the LoadGlobal and the LoadMethod
 // that loaded the callable; every stop has a kind (none counts under 0).
-// The other way, a StopNaNOperands in the Stops of a reachable
+// The other way, a StopNaN in the Stops of a reachable
 // instruction, a StopPendingBreaker in those of the entry or of a Call, and the
 // stops of a call in frameless code, are
 // stops of the generated code there: the picker and the generator
@@ -652,7 +652,7 @@ func TestProgramSites(t *testing.T) {
 				op := fn.Code.Instrs[pc].Op
 				for _, kind := range fn.Stops(pc) {
 					switch kind {
-					case aot.StopNaNOperands, aot.StopCallRoom, aot.StopCallLeft:
+					case aot.StopNaN, aot.StopCallRoom, aot.StopCallLeft:
 					case aot.StopPendingBreaker:
 						if pc != 0 && op != bytecode.OpCall {
 							continue

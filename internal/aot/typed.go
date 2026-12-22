@@ -574,16 +574,20 @@ const (
 	// differs from dividing the converted operands, so the interpreter
 	// computes it.
 	StopWideDivide
-	// StopNaNOperands (Add, Subtract, Multiply, TrueDivide, FloorDivide,
-	// Remainder, Power and their in-place forms, of two floats in two
-	// registers): both operands are NaNs. Which NaN the operation gives
-	// (its sign and payload) is the one that the machine code puts first,
-	// and Go may order the operands of the interpreter's a + b otherwise,
-	// so the interpreter computes it. For + - * / the test follows the
-	// operation (the result is a NaN and both operands are); for // % **
-	// it precedes the call of the interpreter's core. One register read
-	// twice (x + x) is one NaN and has no such stop.
-	StopNaNOperands
+	// StopNaN (Add, Subtract, Multiply, TrueDivide, FloorDivide, Remainder,
+	// Power and their in-place forms, with a float): the machine code may
+	// give another NaN (its sign and payload) than the interpreter, which
+	// computes it instead. Of two NaNs the result is the one that the machine
+	// code puts first, and Go may order the operands of the interpreter's
+	// a + b otherwise: + and - test after the operation that the result and
+	// both operands are NaNs; // % ** test the operands before the call of
+	// the interpreter's core. One register read twice (x + x) is one NaN and
+	// has no such stop. A product or a quotient stops when it is a NaN: Go
+	// compiles x * -1.0 and (-x) * y to instructions that change the sign of
+	// the result, also of a NaN, and x * 1.0 to none, where the
+	// multiplication makes a signaling NaN a quiet one. One factor or divisor
+	// that is a constant of which that is not so has no such stop.
+	StopNaN
 	// StopGlobal (LoadGlobal): the name does not resolve to the object the
 	// code was compiled for (Instr.Global), which the runtime resolves once
 	// (design 3.2) and then compares by identity: for GlobalFunc the
@@ -834,7 +838,7 @@ var stopNames = [...]string{
 	StopCallResult:       "callee result of another type",
 	StopCallLocals:       "frame locals changed during the call",
 	StopCallBreaker:      "eval breaker after the call",
-	StopNaNOperands:      "two NaN operands",
+	StopNaN:              "NaN",
 	StopPendingLocals:    "frame locals changed by pending work",
 	StopPendingBreaker:   "eval breaker after pending work",
 	StopIndex:            "index out of range",

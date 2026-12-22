@@ -279,7 +279,7 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	}
 	t4f = x0f
 	xf = float64(t3f * t4f)
-	if xf != xf && t3f != t3f && t4f != t4f {
+	if xf != xf {
 		goto s5
 	}
 	t3f = xf
@@ -306,7 +306,7 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	}
 	t5f = x0f
 	xf = float64(t4f * t5f)
-	if xf != xf && t4f != t4f && t5f != t5f {
+	if xf != xf {
 		goto s8
 	}
 	t4f = xf
@@ -591,6 +591,9 @@ func aotFast_forms_Smean(ts *aotrt.Thread, room int, l0_a float64, l1_b float64,
 		goto s2
 	}
 	xf = t3f / float64(l2_n)
+	if xf != xf {
+		goto s2
+	}
 	t3f = xf
 	return t3f, aotrt.Returned
 s1:

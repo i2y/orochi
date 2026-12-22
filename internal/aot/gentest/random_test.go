@@ -232,7 +232,7 @@ func checkRandomFloors(t *testing.T, o randomOutcomes, accepted int, kinds map[a
 		aot.StopNegativeExponent,
 		aot.StopIntConversion,
 		aot.StopMathError,
-		aot.StopNaNOperands,
+		aot.StopNaN,
 	} {
 		if kinds[k] == 0 {
 			t.Errorf("the semantic stop %s did not fire", k)

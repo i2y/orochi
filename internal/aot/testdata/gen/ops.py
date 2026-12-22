@@ -1075,3 +1075,63 @@ def poly(x: float, a: int) -> float:
 
 def ints(a: int, b: int) -> int:
     return (a * 31 + b) ^ (a >> 3) | (b << 2) & 0xffff
+
+
+# Products and quotients that Go compiles to a change of the sign, or to
+# nothing, where the interpreter multiplies: of a NaN and of the NaN of an
+# infinity times 0.0 it is another result.
+def mul_minus_one(x: float) -> float:
+    return x * -1.0
+
+
+def minus_one_mul(x: float) -> float:
+    return -1 * x
+
+
+def div_minus_one(x: float) -> float:
+    return x / -1.0
+
+
+def mul_one(x: float) -> float:
+    return x * 1
+
+
+def div_one(x: float) -> float:
+    return x / 1.0
+
+
+def neg_mul(x: float, y: float) -> float:
+    return -x * y
+
+
+def mul_neg(x: float, y: float) -> float:
+    return x * -y
+
+
+def neg_mul_neg(x: float, y: float) -> float:
+    return -x * -y
+
+
+def neg_neg_mul(x: float, y: float) -> float:
+    return -(-x * y)
+
+
+def neg_square(x: float) -> float:
+    y = -x
+    return y * y
+
+
+def neg_div(x: float, y: float) -> float:
+    return -x / y
+
+
+def neg_mul_plain(x: float) -> float:
+    return -x * 0.5 + -x * 2 - -x / 4.0
+
+
+def neg_mul_zero(x: float, a: int) -> float:
+    return -x * 0.0 * a
+
+
+def abs_mul_neg(x: float, y: float) -> float:
+    return abs(-x * y) * -y
