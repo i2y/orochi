@@ -56,7 +56,32 @@ func time_clockid_converter(ts *ThreadState, obj Value, p *int32) bool {
 	return true
 }
 
+// sandbox_clock_known reports whether clk_id is a clock that the module has
+// a name for. On linux other numbers name the clocks of other processes and
+// those of descriptors (clock_getcpuclockid(3)).
+func sandbox_clock_known(clk_id int32) bool {
+	for _, c := range time_clock_macros {
+		if c.value == int64(clk_id) {
+			return true
+		}
+	}
+	return false
+}
+
+// sandbox_denies_clock reports whether a sandbox refuses the clock clk_id: it
+// raises the PermissionError then.
+func sandbox_denies_clock(ts *ThreadState, clk_id int32) bool {
+	if ts.interp.sandbox == nil || sandbox_clock_known(clk_id) {
+		return false
+	}
+	sandboxForbid(ts)
+	return true
+}
+
 func time_clock_gettime_impl(ts *ThreadState, module Value, clk_id int32) Value {
+	if sandbox_denies_clock(ts, clk_id) { // orochi: sandbox.go
+		return NULL
+	}
 	var tp unix.Timespec
 	if err := unix.ClockGettime(clk_id, &tp); err != nil {
 		PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
@@ -66,6 +91,9 @@ func time_clock_gettime_impl(ts *ThreadState, module Value, clk_id int32) Value 
 }
 
 func time_clock_gettime_ns_impl(ts *ThreadState, module Value, clk_id int32) Value {
+	if sandbox_denies_clock(ts, clk_id) { // orochi: sandbox.go
+		return NULL
+	}
 	var tsp unix.Timespec
 	if err := unix.ClockGettime(clk_id, &tsp); err != nil {
 		PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
@@ -193,6 +221,9 @@ func time_clock_getres(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 
+	if sandbox_denies_clock(ts, int32(clk_id)) { // orochi: sandbox.go
+		return NULL
+	}
 	ret = clock_getres(ts, int32(clk_id), &tp)
 	if ret != 0 {
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
