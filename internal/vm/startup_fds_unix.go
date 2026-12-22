@@ -68,13 +68,13 @@ func UseCFileDescriptors() {
 	}
 }
 
-// runtime_child_fds returns the descriptors of the runtime that a child of
-// fork inherits. It closes them first, so that they are not open for the
+// runtime_child_fds returns the descriptors that a child of fork inherits
+// and that are not open for Python code: the runtime's and orochi's own. It closes them first, so that they are not open for the
 // file actions of posix_spawn and the pass_fds of subprocess, as in CPython.
 func runtime_child_fds() []int {
 	var fds []int
 	for fd := 3; fd < 1024; fd++ {
-		if runtime_owns_fd(fd) {
+		if hidden_fd(fd) {
 			fds = append(fds, fd)
 		}
 	}
