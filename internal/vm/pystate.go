@@ -212,10 +212,12 @@ type Interpreter struct {
 	idRefcount    atomic.Int64
 	requiresIdref int
 
-	// starting, sessions, ending and endDeferred order the threads that use
-	// the interpreter and the one that ends it (orochi's; interplife.go).
+	// starting, sessions, leaving, ending and endDeferred order the threads
+	// that use the interpreter and the one that ends it (orochi's;
+	// interplife.go).
 	starting    atomic.Bool
 	sessions    int
+	leaving     int
 	ending      bool
 	endDeferred bool
 
