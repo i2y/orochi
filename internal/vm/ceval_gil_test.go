@@ -7,6 +7,7 @@ package vm
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -375,8 +376,13 @@ func TestThreadStatesList(t *testing.T) {
 	if a.threadId == 0 || b.threadId == 0 || a.threadId == b.threadId || a.threadId == g.ts.threadId {
 		t.Fatalf("thread identifiers %d, %d, %d", g.ts.threadId, a.threadId, b.threadId)
 	}
-	if PyThread_get_thread_native_id(a) != a.threadId {
-		t.Fatal("the native identifier is not the identifier")
+	native := map[uint64]bool{uint64(os.Getpid()): true} // the first thread's
+	for _, ts := range []*ThreadState{a, b} {
+		id := PyThread_get_thread_native_id(ts)
+		if id != native_thread_id(ts.threadId) || native[id] {
+			t.Errorf("the native identifier of thread %d is %d", ts.threadId, id)
+		}
+		native[id] = true
 	}
 	if !_Py_IsMainThread(g.ts) || _Py_IsMainThread(a) {
 		t.Fatal("_Py_IsMainThread")
