@@ -5,6 +5,7 @@ package orochi
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -101,8 +102,23 @@ func TestRunCancelSystem(t *testing.T) {
 
 // TestRunCancelHandlerWaits checks that the waits of the handlers of the
 // interrupt wait, within the grace, until they end, without spinning: the
-// cancellation woke the waits of the thread once, when the context ended.
+// cancellation woke the waits of the thread once, when the context ended. It
+// runs in a child, since it measures the CPU time of the process: that of a
+// collection counts too, which a wait may start, and the heap that the other
+// tests leave is large.
 func TestRunCancelHandlerWaits(t *testing.T) {
+	const env = "OROCHI_TEST_HANDLER_WAITS"
+	if os.Getenv(env) == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRunCancelHandlerWaits$", "-test.timeout=60s", "-test.v")
+		cmd.Env = append(os.Environ(), env+"=1")
+		cmd.WaitDelay = 5 * time.Second
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Count(string(out), "--- PASS: ") != 6 {
+			t.Fatalf("the child ended with %v\n%s", err, out)
+		}
+		return
+	}
+
 	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 5 * time.Second })
 	defer closeTestInterpreter(t, it)
 	for _, test := range []struct{ name, wait string }{
