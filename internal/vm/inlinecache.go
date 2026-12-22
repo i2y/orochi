@@ -1555,7 +1555,10 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 //
 //go:noinline
 func builtinShadowCacheHit(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) (Value, bool) {
-	if !cacheGlobalsIs(c, globals) || cacheBuiltins(c) != builtins || builtins.maVersion != c.auxVersion {
+	if !cacheGlobalsIs(c, globals) || cacheBuiltins(c) != builtins || builtins.maVersion != c.auxVersion ||
+		!DK_IS_UNICODE(globals.maKeys) {
+		// Among keys that are not all exact strs the probe below could run an
+		// __eq__, which can change the builtins: the full lookup's order.
 		return NULL, false
 	}
 	value, ok := builtinEntryCacheHit(cacheDictEntry(c), name)
@@ -1635,7 +1638,10 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		return value
 	}
 	entry, ok := dictEntryForStr(ts, builtins, name)
-	if !ok {
+	if !ok || !DK_IS_UNICODE(globals.maKeys) {
+		// Of globals whose keys are not all exact strs, dictEntryForStr does
+		// not tell whether they have the name (specialize_load_global takes no
+		// such globals either).
 		*c = inlineCache{}
 		return value
 	}
