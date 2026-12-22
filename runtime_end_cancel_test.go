@@ -192,7 +192,8 @@ func TestMappedFileCutCancelledClose(t *testing.T) {
 	for i, code := range []string{
 		"threading.Thread(target=lambda: (time.sleep(0.018 + 0.001 * ROUND), cut()[0])).start()",
 		"import atexit\ndef f():\n    try: time.sleep(60)\n    finally: cut()[0]\natexit.register(f)",
-		"def f():\n    try: time.sleep(60)\n    except KeyboardInterrupt: cut()[0]\nthreading.Thread(target=f).start()\nimport atexit; atexit.register(cut)",
+		// Without a fault, as the grace was over first, f sleeps on after Close.
+		"def f():\n    try: time.sleep(2)\n    except KeyboardInterrupt: cut()[0]\nthreading.Thread(target=f).start()\nimport atexit; atexit.register(cut)",
 	} {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			nothingLeft(t, func(round int) {
