@@ -3,6 +3,7 @@
 package parser
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -234,13 +235,15 @@ func _PyPegen_byte_offset_to_character_offset(line string, colOffset int) int {
 	return byteOffsetToCharacterOffsetRaw(data, colOffset)
 }
 
+// lineAt returns the line lineno (from 1) of buf without its newline, and
+// whether buf has it.
 func lineAt(buf []byte, lineno int) (string, bool) {
 	if lineno <= 0 {
 		return "", false
 	}
 	start := 0
 	for l := 1; l < lineno; l++ {
-		n := strings.IndexByte(string(buf[start:]), '\n')
+		n := bytes.IndexByte(buf[start:], '\n')
 		if n < 0 {
 			return "", false
 		}

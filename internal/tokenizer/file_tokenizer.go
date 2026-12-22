@@ -165,7 +165,8 @@ func tok_concatenate_interactive_new_line(tok *State, line []byte) int {
 	currentSize := tok.InteractiveSrcEnd - tok.InteractiveSrcStart
 	newSize := currentSize + lineSize + 1
 	if cap(tok.InteractiveSrc) < newSize {
-		newStr := make([]byte, currentSize, newSize)
+		// orochi: C reallocates for each line, mostly in place.
+		newStr := make([]byte, currentSize, 2*newSize)
 		copy(newStr, tok.InteractiveSrc)
 		tok.InteractiveSrc = newStr
 	}
