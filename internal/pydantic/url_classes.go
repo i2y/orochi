@@ -263,6 +263,14 @@ func (h *rustHasher) byte(b byte) {
 }
 
 func (h *rustHasher) string(s string) {
+	shift := h.length % 8 * 8
+	for ; len(s) >= 8; s = s[8:] {
+		m := uint64(s[0]) | uint64(s[1])<<8 | uint64(s[2])<<16 | uint64(s[3])<<24 |
+			uint64(s[4])<<32 | uint64(s[5])<<40 | uint64(s[6])<<48 | uint64(s[7])<<56
+		h.word(h.tail | m<<shift)
+		h.tail = m >> (64 - shift)
+		h.length += 8
+	}
 	for i := range len(s) {
 		h.byte(s[i])
 	}
