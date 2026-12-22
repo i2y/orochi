@@ -2675,16 +2675,24 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 
 	if dellen == 0 && table_chars != nil {
 		/* If no deletions are required, use faster code */
-		for i = inlen - 1; i >= 0; i-- {
-			c = int(input[in])
-			in++
-			output[out] = table_chars[c]
-			if int(output[out]) != c {
-				changed = 1
-			}
-			out++
+		// orochi: a table of a known size and an output of the length of
+		// the input need no check of the indexes, and 8 bytes are read and
+		// written at once.
+		tbl := (*[256]byte)(table_chars)
+		src, dst := input, output
+		for len(src) >= 8 && len(dst) >= 8 {
+			w := *(*[8]byte)(unsafe.Pointer(unsafe.StringData(src)))
+			*(*[8]byte)(dst) = [8]byte{tbl[w[0]], tbl[w[1]], tbl[w[2]], tbl[w[3]],
+				tbl[w[4]], tbl[w[5]], tbl[w[6]], tbl[w[7]]}
+			src, dst = src[8:], dst[8:]
 		}
-		if changed == 0 && PyBytes_CheckExact(input_obj) {
+		for i := 0; i < len(src); i++ {
+			dst[i] = tbl[src[i]]
+		}
+		/* Check if anything changed (for returning original object) */
+		/* We save this check until the end so that the compiler will */
+		/* unroll the loop above leading to MUCH faster code. */
+		if PyBytes_CheckExact(input_obj) && string(output) == input {
 			result = input_obj
 		}
 		PyBuffer_Release(ts, &del_table_view)
