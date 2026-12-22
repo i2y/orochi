@@ -604,3 +604,77 @@ import os
 print('9:', getattr(os, '__path__', None))
 `)
 }
+
+// TestPy315LazyImportDeclarationLocation checks the file, function and line
+// that the errors of a lazy import name: for code that was compiled, code
+// that marshal read (with and without its positions decoded before), a
+// declaration of several lines, from imports, submodules and an error that
+// has a cause already, which gets a note.
+func TestPy315LazyImportDeclarationLocation(t *testing.T) {
+	checkSameAsCPython(t, lazyModSetup+`
+import marshal
+w('causemod.py', 'try:\n    1/0\nexcept ZeroDivisionError as e:\n    raise RuntimeError("late") from e\n')
+src = '''"""doc"""
+
+lazy import no_such_module_1
+x = 1
+lazy from no_such_module_2 import (
+    aaa,
+    bbb as ccc,
+)
+
+
+lazy import lpkg.nothing
+lazy import raisemod, causemod
+lazy from lpkg import missing
+if x:
+    lazy import no_such_module_3 as short
+'''
+def report(e):
+    print('  ', type(e).__name__, str(e).replace(d, 'TMP'), getattr(e, '__notes__', None))
+    c = e.__cause__
+    if c is not None:
+        print('   cause', type(c).__name__, str(c).replace(d, 'TMP'))
+def tryall(code):
+    g = {'__name__': 'm'}
+    exec(code, g)
+    del code
+    for expr in ('no_such_module_1', 'aaa', 'ccc', 'lpkg.nothing', 'raisemod', 'causemod', 'missing', 'short', 'no_such_module_1'):
+        print(expr)
+        try:
+            eval(expr, g)
+        except Exception as e:
+            report(e)
+c = compile(src, 'the_file.py', 'exec')
+tryall(c)
+tryall(marshal.loads(marshal.dumps(c)))
+c = marshal.loads(marshal.dumps(c))
+print(len(list(c.co_lines())) > 3)
+tryall(c)
+tryall(c.replace(co_filename='other.py', co_name='renamed', co_firstlineno=101))
+`)
+}
+
+// TestPy315LazyImportFreesModuleCode checks that the placeholder of a lazy
+// import does not keep the code of its module alive. orochi: CPython's does
+// (lz_code), but the code object is smaller there.
+func TestPy315LazyImportFreesModuleCode(t *testing.T) {
+	src := lazyModSetup + `
+import gc, marshal, weakref
+c = compile('lazy import lazmod_a\nlazy from lpkg import sub\ndef f(): return lazmod_a.x\n', 'f.py', 'exec')
+codes = [marshal.loads(marshal.dumps(c)), c]
+del c
+while codes:
+    g = {'__name__': 'm'}
+    exec(codes[-1], g)
+    ref = weakref.ref(codes.pop())
+    for i in range(3): gc.collect()
+    print(ref() is None, type(dict.__getitem__(g, 'lazmod_a')).__name__)
+print(g['f']())
+`
+	want := "True lazy_import\nTrue lazy_import\nlazmod_a executing\n42\n"
+	got, stderr, status := runOrochiArgs([]string{"-I"}, src)
+	if got != want || status != 0 {
+		t.Errorf("got %q, status %d, want %q\n%s", got, status, want, stderr)
+	}
+}

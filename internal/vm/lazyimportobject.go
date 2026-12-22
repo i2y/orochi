@@ -20,9 +20,59 @@ type PyLazyImportObject struct {
 	lzBuiltins    Value // roots own the mapping; projections retain the root
 	lzFrom        Value
 	lzAttr        Value
-	lzCode        *PyCodeObject // declaration location
-	lzInstrOffset int
+	lzDeclaration *lazyImportDeclaration // lz_code and lz_instr_offset
 	lzActive      atomic.Int32
+}
+
+// lazyImportDeclaration is the location of a lazy import's declaration, for
+// the errors of its resolution. orochi: C keeps the code object and the
+// offset of the instruction. A code object that has run also holds its
+// decoded instructions and an inline cache for each, about 100 bytes per
+// instruction, and a placeholder that nothing resolves would keep those of
+// its module as long as the module lives. So this keeps only what the
+// message needs of the code object, and the module's code can be freed once
+// it has run.
+type lazyImportDeclaration struct {
+	filename *StrObject
+	name     *StrObject
+	// line is the line of the instruction, when linetable is empty.
+	line int
+	// linetable is the encoded positions of the ninstr instructions of a
+	// code object that marshal read and nothing has decoded yet, as most
+	// placeholders never need the line.
+	linetable           string
+	ninstr, firstlineno int
+	instr               int
+}
+
+// newLazyImportDeclaration returns the location of the instruction that
+// frame is at.
+func newLazyImportDeclaration(frame *_PyInterpreterFrame) *lazyImportDeclaration {
+	co := _PyFrame_GetCode(frame)
+	d := &lazyImportDeclaration{
+		filename: co.coFilename,
+		name:     co.coName,
+		instr:    _PyInterpreterFrame_LASTI(frame),
+	}
+	if co.coPositions.Load() == nil && co.coLinetable != "" {
+		d.linetable, d.ninstr, d.firstlineno = co.coLinetable, len(co.code), co.coFirstlineno
+	} else {
+		d.line = PyCode_Addr2Line(co, d.instr*2)
+	}
+	return d
+}
+
+// lineno returns the line of the declaration, as PyCode_Addr2Line does for
+// the code object.
+func (d *lazyImportDeclaration) lineno() int {
+	if d.linetable == "" {
+		return d.line
+	}
+	positions := marshal_decode_linetable(d.linetable, d.ninstr, d.firstlineno)
+	if d.instr >= len(positions) {
+		return -1
+	}
+	return int(positions[d.instr].Line)
 }
 
 // PyLazyImport_Type is the lazy_import type, initialized in init below.
@@ -57,15 +107,13 @@ func _PyLazyImport_New(ts *ThreadState, frame *_PyInterpreterFrame, builtins, na
 	}
 
 	m := &PyLazyImportObject{
-		Object:        Object{ObType: &PyLazyImport_Type},
-		lzBuiltins:    builtins,
-		lzFrom:        name,
-		lzAttr:        fromlist,
-		lzInstrOffset: -1,
+		Object:     Object{ObType: &PyLazyImport_Type},
+		lzBuiltins: builtins,
+		lzFrom:     name,
+		lzAttr:     fromlist,
 	}
 	if frame != nil {
-		m.lzCode = _PyFrame_GetCode(frame)
-		m.lzInstrOffset = _PyInterpreterFrame_LASTI(frame)
+		m.lzDeclaration = newLazyImportDeclaration(frame)
 	}
 	return valueOf(m)
 }
@@ -221,7 +269,7 @@ func lazy_import_replay_from(ts *ThreadState, mod Value, lz *PyLazyImportObject)
 // lazy_import_add_exception_cause preserves the resolution error and
 // attaches the import's declaration location.
 func lazy_import_add_exception_cause(ts *ThreadState, lz *PyLazyImportObject) {
-	if PyErr_Occurred(ts) == nil || lz.lzCode == nil || lz.lzInstrOffset < 0 {
+	if PyErr_Occurred(ts) == nil || lz.lzDeclaration == nil || lz.lzDeclaration.instr < 0 {
 		return
 	}
 	exc := PyErr_GetRaisedException(ts)
@@ -234,12 +282,12 @@ func lazy_import_add_exception_cause(ts *ThreadState, lz *PyLazyImportObject) {
 	if name.IsNULL() {
 		return
 	}
-	lineno := PyCode_Addr2Line(lz.lzCode, lz.lzInstrOffset*2)
-	filename, ok := PyUnicode_AsUTF8AndCheck(ts, lz.lzCode.coFilename)
+	lineno := lz.lzDeclaration.lineno()
+	filename, ok := PyUnicode_AsUTF8AndCheck(ts, lz.lzDeclaration.filename)
 	if !ok {
 		return
 	}
-	funcname, ok := PyUnicode_AsUTF8AndCheck(ts, lz.lzCode.coName)
+	funcname, ok := PyUnicode_AsUTF8AndCheck(ts, lz.lzDeclaration.name)
 	if !ok {
 		return
 	}
@@ -476,8 +524,7 @@ func _PyLazyImport_LoadChild(ts *ThreadState, declaration, name Value) Value {
 		return NULL
 	}
 	child := asLazyImport(lz)
-	child.lzCode = source.lzCode
-	child.lzInstrOffset = source.lzInstrOffset
+	child.lzDeclaration = source.lzDeclaration
 	result := _PyImport_LoadLazyImportTstate(ts, lz)
 	if !result.IsNULL() && PyModule_Check(result) &&
 		PyUnicode_Compare(ts, source.lzFrom, name) != 0 &&
