@@ -502,46 +502,47 @@ files at run time. Building it needs Go 1.27. The state on 2026-12-16:
 | platform | state |
 |---|---|
 | macOS on Apple silicon (`darwin/arm64`) | The development platform. The Go test suite passes, and the test modules above were run here. |
-| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests: CPython is built there with GCC, whose `char` is unsigned on arm64 and which fuses multiplies and adds (format characters above 0x7f, locale grouping, complex division, `statistics`), and orochi gives the results of the other platforms. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](https://github.com/i2y/orochi#building-and-testing)). |
+| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests. Four compare the last bits of floating-point results (complex division, `statistics`): the CPython that they compare with is built with GCC, which does not fuse multiplies and adds there, and orochi gives the results of macOS. Two compare the version of the C library, which is newer in the container than the one orochi's modules follow. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](https://github.com/i2y/orochi#building-and-testing)). |
 | macOS on Intel (`darwin/amd64`), Windows on x86-64 (`windows/amd64`) | The binary builds, but has not been run. |
 | Other targets | Not supported. 32-bit targets and FreeBSD do not build; others were not tried. |
 
 <details>
 <summary>CPython's tests of the interfaces to the operating system, on macOS and on Linux</summary>
 
-Each module run as above, on darwin/arm64 and in a linux/arm64 container
-(2026-12-16):
+The modules of CPython 3.15.3, each run with `-m test`, on darwin/arm64 and in
+a linux/arm64 container (2026-12-22, tests counted by unittest, with the
+skipped ones):
 
 | module | tests | macOS | Linux |
 |---|---:|---|---|
-| test_fcntl | 12 | OK | OK |
+| test_fcntl | 14 | OK | OK |
 | test_ioctl | 4 | OK | OK |
 | test_select | 6 | OK | OK |
 | test_poll | 7 | OK | OK |
-| test_epoll | 10 | (Linux only) | OK |
-| test_kqueue | 8 | OK | (macOS only) |
+| test_epoll | 11 | (Linux only) | OK |
+| test_kqueue | 22 | OK | (macOS only) |
 | test_selectors | 121 | OK | OK |
-| test_posix | 179 | OK | OK |
-| test_os | 375 | 5 failures, 3 errors | 5 failures, 3 errors |
+| test_os.test_posix | 186 | 2 errors | 3 errors |
+| test_os.test_os | 368 | 3 failures | 3 failures |
 | test_stat | 22 | OK | OK |
-| test_shutil | 224 | OK | OK |
-| test_tempfile | 118 | 1 failure, 1 error | 1 failure, 1 error |
-| test_subprocess | 353 | 4 failures, 7 errors | 6 failures, 8 errors |
-| test_signal | 57 | 5 failures | 5 failures |
-| test_time | 63 | OK | OK |
-| test_locale | 43 | OK | OK |
-| test_utf8_mode | 12 | OK | 2 failures |
-| test_c_locale_coercion | 6 | OK | OK |
+| test_shutil | 229 | OK | OK |
+| test_tempfile | 124 | 1 error | 1 error |
+| test_subprocess | 368 | 1 failure, 6 errors | 1 failure, 7 errors |
+| test_signal | 57 | OK | OK |
+| test_time | 52 | OK | OK |
+| test_locale | 68 (Linux: 45) | OK | OK |
+| test_utf8_mode | 12 | OK | OK |
+| test_c_locale_coercion | 8 | OK | OK |
 | test_pty | 6 | 2 errors | 2 errors |
 | test_wait4 | | skipped (needs `os.fork`) | skipped (needs `os.fork`) |
 
 Most failures are in what needs a process started without `subprocess`
-(`os.fork`, `os.spawnv`, `preexec_fn`, `pty.fork`), in the timing of
-finalization, and in the delivery of signals. Two
-differences are Linux's own: with `-X utf8=0` in the C locale, the command
-line is decoded as UTF-8 instead of ASCII (`test_utf8_mode`), and a child of
-`subprocess` with `close_fds` keeps one descriptor it should not
-(`test_subprocess`).
+(`os.fork`, `preexec_fn`, `pty.fork`), in the messages of `os.spawnv`, in the
+timing of finalization, and in a program started with a closed descriptor 0
+to 2, on which Go's runtime opens `/dev/null`. One error is Linux's own in
+each of two modules: `test_subprocess` runs one more test of `preexec_fn`
+there, and the user of the container has no entry in `/etc/passwd`
+(`test_os.test_posix`), so CPython has that error too.
 
 </details>
 
