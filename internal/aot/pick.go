@@ -131,6 +131,8 @@ type moduleInfo struct {
 	file *programFile
 	// scope is what the module says of the names of types and classes.
 	scope *classScope
+	// classes are the classes of the program.
+	classes classTable
 	// imports are the live module-level import bindings by local name.
 	imports map[string][]*importBinding
 	// funcRefs and moduleRefs are the cross-module resolutions made during
@@ -201,6 +203,7 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 // this ends. A rejection of a callee in one module propagates to its
 // callers in the other modules here, at the same fixed point.
 func analyzePickUnits(units []*pickUnit) {
+	linkClasses(units)
 	for {
 		changed := false
 		for _, unit := range units {

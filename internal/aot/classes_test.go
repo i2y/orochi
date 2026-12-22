@@ -3,6 +3,8 @@ package aot
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -161,6 +163,208 @@ def f(n: Node, p: Point, l: "list[Node]"): pass
 	for name, want := range map[string]string{"n": "Node", "p": "object", "l": "list[Node]"} {
 		if typ, _ := s.annotation(es[name]); typ.String() != want {
 			t.Errorf("%s: %s, want %s", name, typ, want)
+		}
+	}
+}
+
+// classTableOf returns the class table of a program.
+func classTableOf(t *testing.T, entry string, files map[string]string) classTable {
+	t.Helper()
+	pp, _ := testScopes(t, entry, files)
+	var units []*pickUnit
+	for _, f := range pp.files {
+		f.unit = preparePickUnit(f.path, f.ast, f.code, pp, f)
+		units = append(units, f.unit)
+	}
+	return linkClasses(units)
+}
+
+func classNames(cs []*class) string {
+	var names []string
+	for _, c := range cs {
+		names = append(names, c.key)
+	}
+	return strings.Join(names, " ")
+}
+
+func TestClassTable(t *testing.T) {
+	table := classTableOf(t, "app.py", map[string]string{
+		"app.py": `import enum
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import ClassVar, Generic, TypeVar
+from shapes import Shape as S
+import shapes, threading
+
+class Base(ABC):
+    n = 0
+    label: str = "base"
+    def __init__(self, v):
+        self.v: float = v
+        if v:
+            self.w: "list[int]" = []
+        self.u = v
+    @abstractmethod
+    def run(self): ...
+    def name(self): return self.label
+
+class A(Base):
+    def run(self): return 1
+    def other(self): pass
+
+class B(Base):
+    def run(self): return 2
+    name = None
+
+class C(A, B):
+    n = 1.5
+    def run(self): return 3
+
+class D(S):
+    def area(self): return 0
+
+class E(shapes.Shape):
+    __private = 3
+    def __hidden(self): pass
+
+class G(Generic[TypeVar("T")]):
+    pass
+
+class H(G[int], tag=1):
+    pass
+
+class Color(enum.IntEnum):
+    RED = 1
+
+class T(threading.Thread):
+    pass
+
+class M(metaclass=ABC):
+    pass
+
+@dataclass(frozen=True)
+class P:
+    x: float
+    y: float = 0.0
+    kind: ClassVar[str] = "p"
+    left: "P | None" = None
+    pair: tuple = (1, "a")
+
+@threading.local
+class Q:
+    pass
+
+class X(A, Base): pass
+class Y(Base, A): pass
+class Loop(Loop): pass
+`,
+		"shapes.py": `class Shape:
+    def area(self): raise NotImplementedError
+    def scale(self): return self.area()
+`,
+	})
+	for _, tt := range []struct{ key, mro, family, flags string }{
+		{"__main__:Base", "__main__:Base", "__main__:Base __main__:A __main__:C __main__:B __main__:X __main__:Y", ""},
+		{"__main__:C", "__main__:C __main__:A __main__:B __main__:Base", "__main__:C __main__:A __main__:B __main__:Base", ""},
+		{"__main__:D", "__main__:D shapes:Shape", "__main__:D shapes:Shape", ""},
+		{"shapes:Shape", "shapes:Shape", "shapes:Shape __main__:D __main__:E", ""},
+		{"__main__:H", "__main__:H __main__:G", "__main__:H __main__:G", ""},
+		{"__main__:Color", "__main__:Color", "__main__:Color", "outside enum"},
+		{"__main__:T", "__main__:T", "__main__:T", "outside"},
+		{"__main__:M", "__main__:M", "__main__:M", ""},
+		{"__main__:P", "__main__:P", "__main__:P", ""},
+		{"__main__:Q", "__main__:Q", "__main__:Q", "outside"},
+		{"__main__:Loop", "__main__:Loop", "__main__:Loop", "outside"},
+	} {
+		c := table[tt.key]
+		if c == nil {
+			t.Errorf("no class %s", tt.key)
+			continue
+		}
+		if got := classNames(c.mro); got != tt.mro {
+			t.Errorf("%s: MRO %s, want %s", tt.key, got, tt.mro)
+		}
+		family := strings.Fields(classNames(c.family))
+		want := strings.Fields(tt.family)
+		slices.Sort(family)
+		slices.Sort(want)
+		if !slices.Equal(family, want) {
+			t.Errorf("%s: family %s, want %s", tt.key, family, want)
+		}
+		flags := strings.TrimSpace(map[bool]string{true: "outside "}[c.outside] + map[bool]string{true: "enum"}[c.enum])
+		if flags != tt.flags {
+			t.Errorf("%s: %q, want %q", tt.key, flags, tt.flags)
+		}
+	}
+	for _, tt := range []struct{ class, name, want string }{
+		{"Base", "run", "Base.run A.run C.run B.run"},
+		{"A", "run", "A.run C.run"},
+		{"C", "run", "C.run"},
+		{"Base", "name", "Base.name"},
+		{"B", "name", ""},
+		{"D", "scale", "Shape.scale"},
+		{"E", "_E__hidden", "E.__hidden"},
+		{"E", "__hidden", ""},
+		{"Base", "nothing", ""},
+	} {
+		var got []string
+		for _, d := range table["__main__:"+tt.class].methods(tt.name) {
+			got = append(got, d.qualname)
+		}
+		if s := strings.Join(got, " "); s != tt.want {
+			t.Errorf("%s.%s: %s, want %s", tt.class, tt.name, s, tt.want)
+		}
+	}
+	for _, tt := range []struct{ class, name, want string }{
+		{"Base", "n", "object"}, // 0 here and 1.5 in C
+		{"Base", "label", "str"},
+		{"Base", "v", "float"},
+		{"A", "v", "float"},
+		{"C", "w", "list[int]"},
+		{"Base", "u", "-"}, // only a store says what it holds
+		{"Base", "run", "-"},
+		{"E", "_E__private", "int"},
+		{"P", "x", "float"},
+		{"P", "y", "float"},
+		{"P", "kind", "str"},
+		{"P", "left", "__main__:P | None"},
+		{"P", "pair", "tuple[int, str]"},
+	} {
+		typ, ok := table["__main__:"+tt.class].field(tt.name)
+		got := typ.String()
+		if !ok || typ.Kind == KindNever {
+			got = "-"
+		}
+		if got != tt.want {
+			t.Errorf("%s.%s: %s, want %s", tt.class, tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestRefine(t *testing.T) {
+	node := InstanceOf("Node")
+	for _, tt := range []struct {
+		declared, seen Type
+		want           string
+	}{
+		{Type{}, Type{}, "never"},
+		{Type{}, TypeInt, "int"},
+		{TypeFloat, Type{}, "float"},
+		{TypeFloat, TypeInt, "int"},
+		{TypeFloat, TypeObject, "float"},
+		{TypeObject, TypeInt, "int"},
+		{OptionalOf(node), TypeNone, "Node | None"},
+		{OptionalOf(node), node, "Node | None"},
+		{OptionalOf(node), OptionalOf(node), "Node | None"},
+		{node, InstanceOf("Other"), "Node"},
+		{ListOf(node), ListOf(Type{}), "list[Node]"},
+		{ListOf(node), ListOf(TypeObject), "list[Node]"},
+		{ListOf(TypeObject), ListOf(TypeInt), "list[int]"},
+		{DictOf(TypeStr, TypeObject), DictOf(TypeObject, TypeInt), "dict[str, int]"},
+		{TupleOfItems(TypeInt, TypeInt), TupleOf(TypeInt), "tuple[int, int]"},
+	} {
+		if got := refine(tt.declared, tt.seen).String(); got != tt.want {
+			t.Errorf("refine(%s, %s) = %s, want %s", tt.declared, tt.seen, got, tt.want)
 		}
 	}
 }

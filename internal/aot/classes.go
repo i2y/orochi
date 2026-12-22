@@ -20,6 +20,25 @@ type class struct {
 	qualname string
 	scope    *classScope
 	node     *ast.ClassDef
+
+	// The rest is what linkClasses finds (classtable.go).
+
+	// bases are the bases that are classes of the program, and subs the
+	// classes of the program that have it as a base.
+	bases, subs []*class
+	// outside is set when a base, a decorator or the metaclass comes from
+	// elsewhere, so that the class can have more attributes than the
+	// program names.
+	outside bool
+	// enum is set for an enumeration, whose attributes are its members.
+	enum bool
+	// mro are the class and its bases in the order in which an attribute is
+	// looked up. family is mro and the classes that derive from the class.
+	mro, family []*class
+	// defs are the methods, and attrs what is known of the other attributes
+	// that the statements of the class and of its methods name.
+	defs  map[string]*defInfo
+	attrs map[string]*attribute
 }
 
 // classScope is what the top level of a module says of the names of types.
