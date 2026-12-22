@@ -4258,7 +4258,7 @@ func unicodeiter_reduce(ts *ThreadState, op Value) Value {
 }
 
 func unicodeiter_setstate(ts *ThreadState, op, state Value) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	it := cast[unicodeiterobject](op.O)

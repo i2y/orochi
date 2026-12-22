@@ -1902,7 +1902,7 @@ skip_optional:
 }
 
 func _io__Buffered_seek_impl(ts *ThreadState, self *buffered, targetobj Value, whence int) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	var target, n Py_off_t
