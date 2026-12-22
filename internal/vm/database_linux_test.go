@@ -269,6 +269,32 @@ func TestDatabaseServicesProtocols(t *testing.T) {
 	}
 }
 
+// TestDatabaseNsswitchNotValid checks that a line that is not valid counts
+// for every database, when it is for one that the C library knows.
+func TestDatabaseNsswitchNotValid(t *testing.T) {
+	r := new_test_resolver(t)
+	r.write("passwd", "a:x:1:2\n")
+	r.write("services", "n 9/tcp\n")
+	r.write("hosts", "10.0.0.1 h\n")
+	for _, c := range []struct {
+		nsswitch string
+		found    bool
+	}{
+		{"ethers: files [\n", false}, {"shadow_compat: [ files [x\n", true}, {"gshadow: files [x=y]\n", false},
+		{"passwd: files [\npasswd: files\n", false}, {"passwd: files\npasswd: files [\n", false},
+		{" initgroups:files [\n", false}, {"hosts: files [\n", false}, {"hosts files\n", true},
+		{"foo: files [\n", true}, {"automount: files [\n", true}, {"Ethers: files [\n", true},
+		{"#ethers: files [\n", true}, {"ethers: files [", true}, {"ethers:\n", true}, {": files [\n", true},
+	} {
+		r.write("nsswitch.conf", c.nsswitch)
+		l := r.lookup()
+		_, errno := l.host_sources()
+		if got := []bool{passwd_database.by_id(l, 1) != nil, len(passwd_database.all(l)) == 1, l.service_name(9, "tcp") == "n", errno == 0}; slices.Contains(got, !c.found) {
+			t.Errorf("%q: found %v, want %v", c.nsswitch, got, c.found)
+		}
+	}
+}
+
 // TestDatabaseSourcesCache checks that a lookup sees a change of
 // nsswitch.conf after its lines are remembered, also one of the same length.
 func TestDatabaseSourcesCache(t *testing.T) {
