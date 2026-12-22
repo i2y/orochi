@@ -2479,6 +2479,8 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 
 	/* Swap out the current tstate, which we know must belong
 	   to the main interpreter. */
+	// orochi: each subinterpreter's thread state takes the cancellation of
+	// the finalization over, which comes back when it is deleted (cancel.go).
 	_PyThreadState_Detach(final_tstate)
 
 	/* Clean up all remaining subinterpreters. */
@@ -2494,6 +2496,7 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 		cancel_handover(final_tstate, tstate)
 
 		/* Enter the subinterpreter. */
+		cancel_handover(final_tstate, tstate)
 		_PyThreadState_Attach(tstate)
 
 		/* Destroy the subinterpreter. */
