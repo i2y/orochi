@@ -332,6 +332,7 @@ func memoryview_track(ts *ThreadState, mv *PyMemoryViewObject, mbuf *_PyManagedB
 		mbuf:    mbuf,
 		view:    weak.Make(mv),
 		exports: l,
+		interp:  interpreterWeakPointer(ts.interp),
 	}
 	mv.exportState = st
 	l.mu.Lock()
@@ -401,11 +402,15 @@ func memoryview_buffer_has_release(buf *Py_buffer) bool {
 // only weakly. Another exporter keeps its reference, which its holder's
 // cleanup then keeps alive (see exportsOf), and gets its buffer back on a
 // thread of ts's interpreter (memoryview_holder_cleanup).
+//
+// The exporter may get a release that runs Python code later, when the program
+// sets __release_buffer__ of its class or assigns its __class__
+// (memoryview_release_buffer).
 func (st *memoryview_export_state) track(ts *ThreadState, exporter Value) {
 	e := memoryview_exporter_for(exporter)
+	st.interp = interpreterWeakPointer(ts.interp)
 	if e == nil {
 		st.queued = true
-		st.interp = interpreterWeakPointer(ts.interp)
 		finalizerReleaseRegistered(ts)
 		return
 	}
@@ -517,7 +522,12 @@ func memoryview_give_back_export(ts *ThreadState, st *memoryview_export_state) {
 		// Releasing the export of one view of the managed buffer, as
 		// memory_dealloc would: the count of the buffer's views decides
 		// when the one master export goes back.
-		memoryview_release_mbuf(ts, st.mbuf)
+		if memoryview_drop_view(st.mbuf) {
+			var master Py_buffer
+			if mbuf_take_master(st.mbuf, &master) {
+				memoryview_release_buffer(ts, st, &master)
+			}
+		}
 		return
 	case memoryviewExportUnpackIter:
 		if it := st.unpackiter.Value(); it != nil {
@@ -539,7 +549,35 @@ func memoryview_give_back_export(ts *ThreadState, st *memoryview_export_state) {
 		}
 	}
 	if buf := st.releaseBuffer(); buf != nil {
+		memoryview_release_buffer(ts, st, buf)
+	}
+}
+
+// memoryview_release_buffer is PyBuffer_Release of buf, the buffer of st,
+// where no Python code may run: on a goroutine of Go's runtime, or while the
+// exporter is resized or closed. A release that runs Python code, which the
+// exporter has got since st was made, is queued for a thread of the
+// interpreter. st.queued says that this is such a thread.
+func memoryview_release_buffer(ts *ThreadState, st *memoryview_export_state, buf *Py_buffer) {
+	if st.queued {
 		PyBuffer_Release(ts, buf)
+		return
+	}
+	obj := buf.Obj
+	if obj.IsNULL() {
+		return
+	}
+	if e := memoryview_exporter_for(obj); e != nil {
+		// e's function, as another thread may change the type's meanwhile.
+		e.release(ts, obj, buf)
+		buf.Obj = NULL
+		return
+	}
+	if interp := st.interp.Value(); interp != nil {
+		interp.fin.releases.Add(1)
+		finalizerEnqueueAction(st.interp, 0, func(ts *ThreadState) {
+			PyBuffer_Release(ts, buf)
+		})
 	}
 }
 

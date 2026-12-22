@@ -61,3 +61,57 @@ for new in bytearray, Sub, lambda x: array.array('B', x):
     loop(new(b'abcd')); kept(new(b'abcd'))
 `)
 }
+
+// TestReleaseMethodSetLater gives the class of an exporter a
+// __release_buffer__ while an object holds its buffer. The collection and the
+// resize that find that object dropped cannot run Python code themselves.
+func TestReleaseMethodSetLater(t *testing.T) {
+	inChild(t, func() {
+		checkSameAsCPython(t, `
+import array, gc, mmap, pickle, re, struct, sys, time
+sys.unraisablehook = lambda u: print('unraisable', type(u.exc_value).__name__)
+holders = {
+    'PickleBuffer': pickle.PickleBuffer,
+    'finditer': lambda b: re.finditer(b'a', b),
+    'iter_unpack': lambda b: struct.iter_unpack('2s', b),
+    'memoryview': memoryview,
+}
+def drop(new, hold, release):
+    class Sub(new[0]): pass
+    b = Sub(*new[1:])
+    h = hold(b)
+    Sub.__release_buffer__ = release
+    return b
+def collect():
+    for i in range(3):
+        gc.collect()
+        time.sleep(0.01)
+log = []
+def release(self, view): log.append(view.nbytes)
+def clears(self, view):
+    log.append(view.nbytes)
+    self.clear()
+for new in (bytearray, b'aaaa'), (array.array, 'B', b'aaaa'), (mmap.mmap, -1, 64):
+    for name, hold in holders.items():
+        # A view of another exporter than an mmap is found by its next resize.
+        if name == 'memoryview' and new[0] is not mmap.mmap: continue
+        b = drop(new, hold, release)
+        collect()
+        print(new[0].__name__, name, log)
+        log.clear()
+        if new[0] is mmap.mmap:
+            b.close()
+            print(b.closed)
+for name, hold in holders.items():
+    if name == 'memoryview': continue
+    for i in range(3):
+        b = drop((bytearray, b'abcd' * 10), hold, clears)
+        for k in range(100):
+            try: b[1:3] = b''
+            except BufferError: collect()
+            else: break
+        print(name, log, len(b))
+        log.clear()
+`)
+	})
+}
