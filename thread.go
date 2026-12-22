@@ -49,8 +49,8 @@ func (t *Thread) check() {
 		if t.detached.Load() {
 			panic("orochi: Thread used inside the function of Thread.Detach, which runs without the GIL; use it after Detach returns")
 		}
-		// The host can have recovered the panic that ended the interpreter.
-		vm.PyThreadState_ExitEnded(t.ts)
+		// The host can have recovered the panic that ends the interpreter.
+		vm.PyThreadState_HostUse(t.ts)
 		panic("orochi: Thread used while it does not hold the GIL (for example, inside the function of Thread.Detach)")
 	}
 }
@@ -386,6 +386,7 @@ func (t *Thread) Traceback(e *Exception) string {
 // cyclic chains; ordinary chains are much shorter.
 func formatExceptionTracebacks(t *Thread, err error) {
 	formatExceptionTracebacksAt(t, err, 0)
+	vm.PyThreadState_HostReturn(t.ts) // Unwrap of err is the host's
 }
 
 func formatExceptionTracebacksAt(t *Thread, err error, depth int) {
@@ -713,7 +714,9 @@ func (t *Thread) Iter(obj Object, fn func(Object) error) error {
 		var item vm.Value
 		switch vm.PyIter_NextItem(t.ts, iter, &item) {
 		case 1:
-			if err := fn(t.wrap(item)); err != nil {
+			err := fn(t.wrap(item))
+			vm.PyThreadState_HostReturn(t.ts)
+			if err != nil {
 				return err
 			}
 		case 0:

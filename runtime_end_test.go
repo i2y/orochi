@@ -368,6 +368,59 @@ func TestMappedFileCutHostPanicMeanwhile(t *testing.T) {
 	closeSoon(t, it)
 }
 
+// errorFunc is an error whose text a function of the host makes.
+type errorFunc func() string
+
+func (f errorFunc) Error() string { return f() }
+
+// TestMappedFileCutHostRecovers checks functions of the host that recover a
+// fault that came while the thread had released the GIL: the interpreter ends
+// when they use it again, or return.
+func TestMappedFileCutHostRecovers(t *testing.T) {
+	var after atomic.Int64
+	module := NewModule("host", Members{
+		"after": Func("after", func(*Thread, Args) (Object, error) { after.Add(1); return None, nil }),
+		"use": Func("use", func(th *Thread, args Args) (res Object, err error) {
+			defer func() {
+				if recover() != nil {
+					res, err = th.NewInt(1), nil
+				}
+			}()
+			return th.Call(args.Arg(0))
+		}),
+		"iter": Func("iter", func(th *Thread, args Args) (Object, error) {
+			return None, th.Iter(args.Arg(1), func(Object) error {
+				defer func() { recover() }()
+				th.Call(args.Arg(0))
+				return nil
+			})
+		}),
+		"error": Func("error", func(th *Thread, args Args) (Object, error) {
+			return None, errorFunc(func() string {
+				defer func() { recover() }()
+				th.Call(args.Arg(0))
+				return ""
+			})
+		}),
+	})
+	for _, call := range []string{"host.use(fault)", "host.iter(fault, (host.after() for _ in range(3)))", "host.error(fault)"} {
+		after.Store(0)
+		it := startFaultInterpreter(t, func(o *Options) { o.Modules = []*Module{module} })
+		var r any
+		err := func() error {
+			defer func() { r = recover() }()
+			return it.Exec(context.Background(), "import hashlib, host; m = cut()\ndef fault(): hashlib.sha256(m)\n"+call+"\nhost.after()")
+		}()
+		if r != nil {
+			t.Errorf("%s: panic %v", call, r)
+		}
+		if n := after.Load(); n > 1 || n == 1 && !strings.Contains(call, "iter") {
+			t.Errorf("%s: the code went on", call)
+		}
+		checkEnded(t, it, err)
+	}
+}
+
 // TestMappedFileCutClose checks what Close gives back: descriptors, locks of
 // SQLite, goroutines and the memory of the interpreter. It runs no Python
 // code.
