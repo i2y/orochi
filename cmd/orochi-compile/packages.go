@@ -26,17 +26,20 @@ import (
 // not embedded.
 const packagesDir = ".site-packages"
 
-// A goPackage is a package whose extension module orochi has in Go. The
-// binary takes the Python files of name from orochi too, in place of those of
-// a -path, whose extension module cannot be loaded.
+// A goPackage is a module of orochi that a Go program has only when it imports
+// a Go package for it, which the binary does when the program imports the
+// module. One with a version is the module of a distribution whose extension
+// module cannot be loaded: the binary takes its Python files from orochi too,
+// in place of those of a -path.
 type goPackage struct {
 	name       string // the module, also the name of the distribution
-	version    string
+	version    string // of the distribution, or ""
 	importPath string // what the binary imports for it
 }
 
 var goPackages = []goPackage{
 	{"pydantic_core", "2.50.5", orochiModule + "/pydantic"},
+	{"orochi.serve", "", orochiModule + "/serve"},
 }
 
 // goPackageOf returns the package of goPackages that has the entry name of a
@@ -48,7 +51,7 @@ func goPackageOf(name string) (p *goPackage, version string) {
 		stem, version, _ = strings.Cut(stem, "-")
 	}
 	for i := range goPackages {
-		if goPackages[i].name == stem {
+		if goPackages[i].version != "" && goPackages[i].name == stem {
 			return &goPackages[i], version
 		}
 	}
@@ -264,8 +267,15 @@ func importedGoPackages(files []stdlibzip.File) []*goPackage {
 	var found []*goPackage
 	for i := range goPackages {
 		p := &goPackages[i]
+		parts := strings.Split(p.name, ".")
 		if slices.ContainsFunc(files, func(f stdlibzip.File) bool {
-			return strings.HasSuffix(f.Name, ".py") && bytes.Contains(f.Data, []byte(p.name)) && aot.ImportsModule(f.Name, f.Data, p.name)
+			// The parts of the name may be apart: from orochi import serve.
+			for _, part := range parts {
+				if !bytes.Contains(f.Data, []byte(part)) {
+					return false
+				}
+			}
+			return strings.HasSuffix(f.Name, ".py") && aot.ImportsModule(f.Name, f.Data, p.name)
 		}) {
 			found = append(found, p)
 		}

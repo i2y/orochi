@@ -282,13 +282,19 @@ func TestPackageFolders(t *testing.T) {
 	}
 }
 
-// TestGoPackages checks that the binary takes the Go of pydantic_core when a
-// file imports it, and only then.
+// TestGoPackages checks that the binary takes the Go of pydantic_core and of
+// orochi.serve when a file imports them, and only then.
 func TestGoPackages(t *testing.T) {
 	for _, tc := range []struct {
 		source string
 		want   bool
 	}{
+		{"import orochi.serve", true},
+		{"def f():\n    from orochi import (json, serve as s)", true},
+		{"from orochi.serve import run", true},
+		{"import orochi\nserve = 1", false},
+		{"from orochi import json\nx = 'orochi.serve'", false},
+		{"from .orochi import serve", false},
 		{"import pydantic_core", true},
 		{"import os, pydantic_core.core_schema as cs", true},
 		{"def f():\n    try:\n        from pydantic_core import SchemaValidator\n    except ImportError: pass", true},
