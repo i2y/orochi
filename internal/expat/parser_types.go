@@ -395,6 +395,7 @@ type Parser struct {
 	groupSize                     uint
 	namespaceSeparator            byte
 	parentParser                  *Parser
+	processing                    bool // callProcessor is running
 	parsingStatus                 parsingStatus
 	isParamEntity                 bool
 	useForeignDTD                 bool

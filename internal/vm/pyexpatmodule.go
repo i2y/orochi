@@ -1020,6 +1020,12 @@ func pyexpatParse(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, k
 }
 
 func pyexpatParseImpl(ts *ThreadState, self *xmlparseobject, data Value, isfinal bool) Value {
+	// avoid re-entrant calls to XML_Parse(), as CPython 3.15 does
+	if self.inCallback != 0 {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"cannot call Parse() from within a handler")
+		return NULL
+	}
 	state := pyexpat_get_state(ts)
 	if state == nil {
 		return NULL
@@ -1119,6 +1125,12 @@ func pyexpatParseFile(ts *ThreadState, selfV Value, cls *TypeObject, args []Valu
 }
 
 func pyexpatParseFileImpl(ts *ThreadState, self *xmlparseobject, file Value) Value {
+	// avoid re-entrant calls to XML_GetBuffer() or XML_ParseBuffer(), as CPython 3.15 does
+	if self.inCallback != 0 {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"cannot call ParseFile() from within a handler")
+		return NULL
+	}
 	state := pyexpat_get_state(ts)
 	if state == nil {
 		return NULL

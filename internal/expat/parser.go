@@ -392,6 +392,8 @@ func (p *Parser) startParsing() bool {
 }
 
 func (p *Parser) callProcessor(data []byte, start, end int) (int, XMLError) {
+	p.processing = true
+	defer func() { p.processing = false }()
 	haveNow := end - start
 	if p.reparseDeferralEnabled && !p.parsingStatus.finalBuffer {
 		hadBefore := p.partialTokenBytesBefore
@@ -447,9 +449,18 @@ func (p *Parser) setErrorEndPtr(enc *encoding, pos int) {
 	}
 }
 
+// isCalledFromInsideHandler reports whether the parser is at work, so that the
+// caller is one of its handlers. As in later versions of expat, the functions
+// that parse refuse such a call: it would change the buffer, the tags and the
+// position under the call that is running.
+func (p *Parser) isCalledFromInsideHandler() bool { return p.processing }
+
 // GetBuffer is XML_GetBuffer. The returned slice must be filled before
 // ParseBuffer(len, isFinal) is called.
 func (p *Parser) GetBuffer(length int) []byte {
+	if p.isCalledFromInsideHandler() {
+		return nil
+	}
 	if length < 0 {
 		p.errorCode = XML_ERROR_NO_MEMORY
 		return nil
@@ -506,6 +517,9 @@ func (p *Parser) GetBuffer(length int) []byte {
 }
 
 func (p *Parser) Parse(s []byte, isFinal bool) XMLStatus {
+	if p.isCalledFromInsideHandler() {
+		return XML_STATUS_ERROR
+	}
 	if s == nil && len(s) != 0 {
 		p.errorCode = XML_ERROR_INVALID_ARGUMENT
 		return XML_STATUS_ERROR
@@ -536,6 +550,9 @@ func (p *Parser) Parse(s []byte, isFinal bool) XMLStatus {
 
 func (p *Parser) ParseBuffer(length int, isFinal bool) XMLStatus {
 	result := XML_STATUS_OK
+	if p.isCalledFromInsideHandler() {
+		return XML_STATUS_ERROR
+	}
 	if length < 0 {
 		p.errorCode = XML_ERROR_INVALID_ARGUMENT
 		return XML_STATUS_ERROR
@@ -622,6 +639,9 @@ func (p *Parser) StopParser(resumable bool) XMLStatus {
 
 func (p *Parser) ResumeParser() XMLStatus {
 	result := XML_STATUS_OK
+	if p.isCalledFromInsideHandler() {
+		return XML_STATUS_ERROR
+	}
 	if p.parsingStatus.parsing != XML_SUSPENDED {
 		p.errorCode = XML_ERROR_NOT_SUSPENDED
 		return XML_STATUS_ERROR
