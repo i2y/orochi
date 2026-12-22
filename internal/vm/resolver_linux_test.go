@@ -1365,6 +1365,24 @@ func TestResolverDNSRecords(t *testing.T) {
 	}
 }
 
+// TestResolverDNSLate checks that a response that comes after the timeout
+// counts in the next attempt.
+func TestResolverDNSLate(t *testing.T) {
+	for _, options := range []string{"", " single-request"} {
+		t.Run("options"+options, func(t *testing.T) {
+			t.Parallel()
+			s := start_dns_test_server(t, func(name string, qtype uint16, _ bool, query []byte) []byte {
+				time.Sleep(3 * time.Second)
+				return dns_test_response(query, 0, 0, dns_test_record(name, qtype, "192.0.2.1"))
+			})
+			r := new_test_resolver(t)
+			r.dnsPort = s.port
+			r.write("resolv.conf", "nameserver 127.0.0.1\noptions timeout:2 attempts:2"+options+"\n")
+			r.check("late.test.", unix.AF_INET, 0, "192.0.2.1")
+		})
+	}
+}
+
 func FuzzResolverDNSResponse(f *testing.F) {
 	query, _ := append_dns_name(make([]byte, dnsHeaderSize), "a.test")
 	query = append(query, 0, dnsTypeA, 0, dnsClassIN)

@@ -348,6 +348,8 @@ func (q *dns_question) take(msg []byte) {
 // dns_ask asks the servers of c in turn until every question is answered. It
 // returns false when the interpreter stops the lookup.
 func (l *name_lookup) dns_ask(c *dns_config, questions ...*dns_question) bool {
+	sockets := dns_sockets{}
+	defer sockets.close()
 	first := 0
 	if c.rotate {
 		first = int(l.r.rotation.Add(1)-1) % len(c.servers)
@@ -364,7 +366,7 @@ func (l *name_lookup) dns_ask(c *dns_config, questions ...*dns_question) bool {
 				return true
 			}
 			server := c.servers[(first+i)%len(c.servers)]
-			if !l.dns_ask_server(c, server, open) {
+			if !l.dns_ask_server(c, server, sockets, open) {
 				return false
 			}
 		}
@@ -372,19 +374,42 @@ func (l *name_lookup) dns_ask(c *dns_config, questions ...*dns_question) bool {
 	return true
 }
 
+// dns_sockets are the UDP sockets of a lookup: one for each server, or for
+// each server and question when the questions are asked one by one (question
+// is nil otherwise). They stay open until the lookup ends, so that a response
+// that needs longer than the timeout counts in the next attempt.
+type dns_sockets map[dns_socket_key]int
+
+type dns_socket_key struct {
+	server   netip.AddrPort
+	question *dns_question
+}
+
+func (s dns_sockets) close() {
+	for _, fd := range s {
+		unix.Close(fd)
+	}
+}
+
+// forget closes a socket after an error.
+func (s dns_sockets) forget(key dns_socket_key) {
+	unix.Close(s[key])
+	delete(s, key)
+}
+
 // dns_ask_server asks one server: over UDP, all questions at once unless an
 // option says one by one, and over TCP when a response is truncated or an
 // option says so (RFC 7766).
-func (l *name_lookup) dns_ask_server(c *dns_config, server netip.AddrPort, questions []*dns_question) bool {
+func (l *name_lookup) dns_ask_server(c *dns_config, server netip.AddrPort, sockets dns_sockets, questions []*dns_question) bool {
 	timeout := time.Duration(max(c.timeout, 1)) * time.Second
 	if !c.useTCP {
 		if c.oneByOne {
-			for i := range questions {
-				if !l.dns_ask_udp(server, questions[i:i+1], timeout) {
+			for i, q := range questions {
+				if !l.dns_ask_udp(sockets, dns_socket_key{server, q}, questions[i:i+1], timeout) {
 					return false
 				}
 			}
-		} else if !l.dns_ask_udp(server, questions, timeout) {
+		} else if !l.dns_ask_udp(sockets, dns_socket_key{server, nil}, questions, timeout) {
 			return false
 		}
 	}
@@ -448,20 +473,24 @@ func dns_socket(server netip.AddrPort, socktype int) (int, error) {
 
 // dns_ask_udp sends questions to a server and waits for the responses. It
 // returns false when the interpreter stops the lookup.
-func (l *name_lookup) dns_ask_udp(server netip.AddrPort, questions []*dns_question, timeout time.Duration) bool {
+func (l *name_lookup) dns_ask_udp(sockets dns_sockets, key dns_socket_key, questions []*dns_question, timeout time.Duration) bool {
 	open := make([]*dns_question, len(questions))
 	copy(open, questions)
 	for _, q := range open {
 		q.outcome = dnsNoAnswer
 	}
-	fd, err := dns_socket(server, unix.SOCK_DGRAM)
-	if err != nil {
-		return true
+	fd, known := sockets[key]
+	if !known {
+		var err error
+		if fd, err = dns_socket(key.server, unix.SOCK_DGRAM); err != nil {
+			return true
+		}
+		sockets[key] = fd
 	}
-	defer unix.Close(fd)
 	deadline := time.Now().Add(timeout)
 	for _, q := range open {
 		if _, err := unix.Write(fd, q.message); err != nil && err != unix.EAGAIN && err != unix.EINTR {
+			sockets.forget(key)
 			return true // as when nothing listens there
 		}
 	}
@@ -476,6 +505,7 @@ func (l *name_lookup) dns_ask_udp(server netip.AddrPort, questions []*dns_questi
 			continue
 		}
 		if err != nil {
+			sockets.forget(key)
 			return true // nothing listens there
 		}
 		msg := buf[:n]
