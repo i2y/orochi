@@ -199,10 +199,6 @@ func (s *classScope) symbol(e ast.ExprTy) (symbol, bool) {
 	return symbol{}, false
 }
 
-// annotation returns the type that the annotation e in the module says; false
-// when it says none, and the value is any object.
-func (mi *moduleInfo) annotation(e ast.ExprTy) (Type, bool) { return mi.scope.annotation(e) }
-
 // typeNames are the types of the names of types outside the program.
 var typeNames = map[string]Type{
 	"builtins.int":   TypeInt,
