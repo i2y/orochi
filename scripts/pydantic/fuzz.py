@@ -909,6 +909,8 @@ def main():
             for seed in range(o.seed, o.seed + o.cases):
                 case = Maker(seed, types, o.only, o.texts).case(seed)
                 t = as_text(case)
+                if 'definition-ref' in t['schema'] and 'twice' in t['schema']:
+                    continue  # a list that doubles in each of 255 levels takes all memory in both
                 if o.trace:
                     pathlib.Path(o.trace).write_text(f'{seed}\n')
                 x = first.run(t)

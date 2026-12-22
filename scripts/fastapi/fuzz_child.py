@@ -285,10 +285,12 @@ def results(cases):
         for case in cases:
             if app is None or app.source != case['source']:
                 app = App(case['source'])
+            # A request for /openapi.json may change the document, so that comes first.
+            before = [app.loaded, *app.documents()]
             answers = [loop.run_until_complete(app.ask(q)) for q in case['requests']]
             if len(answers) > 1:
                 answers.append(loop.run_until_complete(app.together(case['requests'], answers)))
-            yield case, [app.loaded, *app.documents(), *answers]
+            yield case, [*before, *answers]
     finally:
         loop.run_until_complete(loop.shutdown_default_executor())
         loop.close()
