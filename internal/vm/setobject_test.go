@@ -1253,3 +1253,31 @@ func TestSetCAPI(t *testing.T) {
 func init() {
 	registerStaticType(&setTestKeyType)
 }
+
+// TestSetLookupRestarts looks up a key in sets that each __eq__ changes, so
+// that the search starts again 100000 times, with a small limit of the
+// stack: the lookup called itself for each start.
+func TestSetLookupRestarts(t *testing.T) {
+	src := `
+class K:
+    def __hash__(self): return 1
+    def __eq__(self, other):
+        global n
+        n += 1
+        if n < 100000:
+            s.clear()
+            s.add(K())
+        return False
+for f in lambda: K() in s, lambda: s.discard(K()), lambda: s.add(K()), lambda: s.remove(K()):
+    n = 0
+    s = {K()}
+    try: print(f(), end=' ')
+    except KeyError: print('KeyError', end=' ')
+    print(n, len(s))
+`
+	stdout, stderr := runOrochiInChild(t, 8<<20, src)
+	if stderr != "" {
+		t.Fatalf("got:\n%s%.2000s", stdout, stderr)
+	}
+	checkSameAsCPython(t, src)
+}
