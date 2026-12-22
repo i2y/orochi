@@ -10,7 +10,11 @@
 
 package vm
 
-import "golang.org/x/sys/unix"
+import (
+	"runtime"
+
+	"golang.org/x/sys/unix"
+)
 
 var posix_constants_pathconf = []constdef{
 	{"PC_ASYNC_IO", pcASYNC_IO},
@@ -184,13 +188,18 @@ func confstr_names() []constdef {
 
 // confstr_values are the values that are not empty of the names of
 // posix_constants_confstr, but the versions.
-//
-// orochi: amd64 may have options of the compiler for some of the CS_XBS5
-// names, where this has the empty strings of arm64.
 var confstr_values = map[string]string{
 	"CS_PATH":            "/bin:/usr/bin",
 	"CS_LFS64_CFLAGS":    "-D_LARGEFILE64_SOURCE",
 	"CS_LFS64_LINTFLAGS": "-D_LARGEFILE64_SOURCE",
+}
+
+func init() {
+	if runtime.GOARCH == "amd64" {
+		// x86-64 has a 32-bit ABI too; arm64 has empty strings here.
+		confstr_values["CS_XBS5_LP64_OFF64_CFLAGS"] = "-m64"
+		confstr_values["CS_XBS5_LP64_OFF64_LDFLAGS"] = "-m64"
+	}
 }
 
 // posix_confstr is confstr(3). ok is true for each name, whose value may be
