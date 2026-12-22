@@ -4,6 +4,7 @@
 package pydantic
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/i2y/orochi/internal/vm"
@@ -304,6 +305,49 @@ func (v *literalValidator) validate(ts *TS, in input, _ *validationState) (Value
 }
 
 func (v *literalValidator) getName() string { return v.name }
+
+func (v *literalValidator) debugNode() any {
+	return debugVariant("Literal", "LiteralValidator",
+		debugField{"lookup", v.lookup}, debugField{"expected_repr", v.expectedRepr}, debugField{"name", v.name})
+}
+
+func (l *literalLookup[T]) debugNode() any {
+	optional := func(present bool, v any) any {
+		if !present {
+			return debugNone
+		}
+		return debugSome{v}
+	}
+	id := func(n int) any { return debugOptionalUsize(n - 1) }
+	var pyValues, values debugList
+	for _, k := range l.expectedPyValues {
+		pyValues = append(pyValues, debugTuple{"", []any{k.key, k.id}})
+	}
+	for _, v := range l.values {
+		values = append(values, v)
+	}
+	return debugStruct{"LiteralLookup", []debugField{
+		{"expected_bool", optional(l.trueID != 0 || l.falseID != 0,
+			debugStruct{"BoolLiteral", []debugField{{"true_id", id(l.trueID)}, {"false_id", id(l.falseID)}}})},
+		{"expected_int", optional(l.expectedInt != nil, debugIndexes(l.expectedInt))},
+		{"expected_str", optional(l.expectedStr != nil, debugIndexes(l.expectedStr))},
+		{"expected_py_dict", debugOptional(l.expectedPyDict)},
+		{"expected_py_values", optional(l.expectedPyValues != nil, pyValues)},
+		{"expected_py_primitives", debugOptional(l.expectedPyPrimitives)},
+		{"values", values},
+	}}
+}
+
+// debugIndexes is a hash table of indexes, in the order of the indexes; the
+// crate's has the order of its random keys.
+func debugIndexes[K comparable](m map[K]int) debugMap {
+	var entries debugMap
+	for k, id := range m {
+		entries = append(entries, debugField{debugText(k, false), id})
+	}
+	slices.SortFunc(entries, func(a, b debugField) int { return a.value.(int) - b.value.(int) })
+	return entries
+}
 
 // reprStrings returns the repr of each value.
 func reprStrings(ts *TS, values []Value) ([]string, bool) {
