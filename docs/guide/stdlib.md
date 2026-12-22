@@ -10,7 +10,7 @@ import json, re, sqlite3, decimal, asyncio, http.client, zipfile, ssl
 
 The command always has the whole library. The first time a module is imported, its compiled bytecode is cached in your user cache directory, under `orochi`. Release builds already contain the compiled bytecode of the standard library.
 
-Left out: the test suites, `idlelib`, `tkinter` and `turtledemo`. So are the HTML, CSS and JavaScript files of `profiling.sampling`, the sampling profiler, which cannot run without the missing `_remote_debugging`. A few modules that need C libraries orochi does not have are missing, such as `ctypes`, `readline` and `curses`. See [Compatibility](../reference/compatibility.md#missing).
+Left out: the test suites, `idlelib`, `tkinter` and `turtledemo`. So are the HTML, CSS and JavaScript files of `profiling.sampling`, the sampling profiler, which cannot look into another process in orochi. A few modules that need C libraries orochi does not have are missing, such as `ctypes`, `readline` and `curses`. See [Compatibility](../reference/compatibility.md#missing).
 
 ## In your Go program
 
