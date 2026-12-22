@@ -84,6 +84,9 @@ func member_get_one(ts *ThreadState, obj Value, name string, type_ int, addr uns
 	case Py_T_BOOL:
 		return PyBool_FromLong(*(*int8)(addr) != 0)
 	case Py_T_BYTE:
+		if testcapimodule_CHAR_MIN == 0 { // C's char is unsigned
+			return PyLong_FromLong(int64(*(*uint8)(addr)))
+		}
 		return PyLong_FromLong(int64(*(*int8)(addr)))
 	case Py_T_UBYTE:
 		return PyLong_FromUnsignedLong(uint64(*(*uint8)(addr)))
@@ -175,7 +178,7 @@ func member_set_one(ts *ThreadState, name string, type_ int, addr unsafe.Pointer
 		*(*int8)(addr) = int8(long_val)
 		/* XXX: For compatibility, only warn about truncations
 		   for now. */
-		if (long_val > math.MaxInt8) || (long_val < math.MinInt8) {
+		if (long_val > testcapimodule_CHAR_MAX) || (long_val < testcapimodule_CHAR_MIN) {
 			return warn("Truncation of value to char")
 		}
 	case Py_T_UBYTE:
