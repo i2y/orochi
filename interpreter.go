@@ -225,6 +225,12 @@ func New(opts Options) (*Interpreter, error) {
 		if status.Func != "" {
 			msg = status.Func + ": " + msg
 		}
+		// The exception behind the status, which the command prints.
+		if ts != nil {
+			if exc := vm.PyErr_GetRaisedException(ts); !exc.IsNULL() {
+				msg += ": " + describeException(ts, interp, exc).Error()
+			}
+		}
 		return nil, fmt.Errorf("orochi: %s", msg)
 	}
 	if ts == nil {
