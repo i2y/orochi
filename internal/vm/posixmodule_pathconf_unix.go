@@ -16,6 +16,11 @@ func os_fpathconf_impl(ts *ThreadState, module Value, fd int, name int) int64 {
 		return -1
 	}
 	defer sandboxFdDone(ts, fd)
+	if sandbox_denies_confname(ts, posix_constants_pathconf, name) {
+		ts.errno = int(unix.EINVAL)
+		posix_error(ts)
+		return -1
+	}
 	limit, err := posix_fpathconf(fd, name)
 	if err != nil {
 		posix_result(ts, err)
@@ -33,6 +38,9 @@ func os_pathconf_impl(ts *ThreadState, module Value, path *path_t, name int) int
 		// orochi: a descriptor of the code (sandbox_fds.go), or a Read
 		// entry (sandbox.go).
 		conf := func(fd int) (err error) {
+			if sandbox_denies_confname(ts, posix_constants_pathconf, name) {
+				return unix.EINVAL
+			}
 			limit, err = posix_fpathconf(fd, name)
 			return err
 		}
@@ -67,6 +75,10 @@ func os_confstr_impl(ts *ThreadState, module Value, name int) Value {
 		// values are directories of the user, made when they are missing
 		// (sandbox.go).
 		return sandboxForbid(ts)
+	}
+	if sandbox_denies_confname(ts, confstr_names(), name) {
+		ts.errno = int(unix.EINVAL)
+		return posix_error(ts)
 	}
 	value, ok, err := posix_confstr(name)
 	if err != nil {

@@ -77,6 +77,10 @@ func os_posix_openpt_impl(ts *ThreadState, module Value, oflag int) int {
 	// O_NOCTTY; the fd is made non-inheritable below in any case.
 	oflag |= unix.O_CLOEXEC
 
+	// orochi: the flags of posix_openpt(3) (sandbox.go).
+	if sandboxDeniesFlags(ts, oflag, unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK) {
+		return -1
+	}
 	fd := posix_result_n[int](ts)(posix_openpt(oflag))
 	if fd == -1 {
 		posix_error(ts)

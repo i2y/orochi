@@ -5,6 +5,16 @@ package vm
 
 import "golang.org/x/sys/unix"
 
+// sandbox_file_flags are the flags of a file that a sandbox lets through: the
+// ones that the module stat has names for, which shutil.copystat takes from
+// another file. The system decides which of them the user may change.
+const sandbox_file_flags = UF_NODUMP | UF_IMMUTABLE | UF_APPEND | UF_OPAQUE | UF_COMPRESSED | UF_TRACKED | UF_DATAVAULT |
+	UF_HIDDEN | SF_ARCHIVED | SF_IMMUTABLE | SF_APPEND | SF_RESTRICTED | SF_NOUNLINK | SF_FIRMLINK | SF_DATALESS
+
+// SF_RESTRICTED is the flag of <sys/stat.h> for files that only entitled
+// programs may write.
+const SF_RESTRICTED = 0x00080000
+
 // os_chflags_impl is os.chflags (HAVE_CHFLAGS, HAVE_LCHFLAGS).
 func os_chflags_impl(ts *ThreadState, module Value, path *path_t, flags uint64, follow_symlinks int) Value {
 	var result int
@@ -14,6 +24,9 @@ func os_chflags_impl(ts *ThreadState, module Value, path *path_t, flags uint64, 
 	}
 
 	sb := ts.interp.sandbox
+	if sandboxDeniesFlags(ts, int(flags), sandbox_file_flags) { // orochi: sandbox.go
+		return NULL
+	}
 	_save := PyEval_SaveThread(ts)
 	if sb != nil {
 		// orochi: a Write entry (sandbox.go).

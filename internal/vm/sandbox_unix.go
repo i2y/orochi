@@ -850,7 +850,8 @@ func (sb *Sandbox) openWith(path string, flags int, mode uint32,
 		if err := sbNeed(at.perm, need); err != nil {
 			return err
 		}
-		nfd, err := openat(at.dirfd, at.name, flags|unix.O_NOFOLLOW, mode)
+		// A terminal does not become the one of the process (O_NOCTTY).
+		nfd, err := openat(at.dirfd, at.name, flags|unix.O_NOFOLLOW|unix.O_NOCTTY, mode)
 		if err != nil {
 			if follow && (err == unix.ELOOP || err == unix.ENOTDIR) {
 				return sbCheckSymlink(at.dirfd, at.name, err)

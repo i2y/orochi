@@ -14,6 +14,9 @@ const (
 // RWF_NOWAIT is a flag of preadv2 and pwritev2.
 const RWF_NOWAIT = 0
 
+// sandbox_rwf_flags are linux's flags of preadv2 and pwritev2.
+const sandbox_rwf_flags = 0
+
 // preadv2 is preadv: flags is 0.
 func preadv2(fd int, iov [][]byte, offset int64, flags int) (int, error) {
 	return unix.Preadv(fd, iov, offset)

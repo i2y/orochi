@@ -152,6 +152,10 @@ func os_preadv_impl(ts *ThreadState, module Value, fd int, buffers Value, offset
 		return -1
 	}
 
+	if sandboxDeniesFlags(ts, flags, sandbox_rwf_flags) { // orochi: sandbox.go
+		return -1
+	}
+
 	iov, buf, ok := iov_setup(ts, buffers, cnt, PyBUF_WRITABLE)
 	if !ok {
 		return -1
@@ -287,6 +291,9 @@ func os_pwritev_impl(ts *ThreadState, module Value, fd int, buffers Value, offse
 
 	if !HAVE_PWRITEV2 && flags != 0 {
 		argument_unavailable_error(ts, "pwritev2", "flags")
+		return -1
+	}
+	if sandboxDeniesFlags(ts, flags, sandbox_rwf_flags) { // orochi: sandbox.go
 		return -1
 	}
 

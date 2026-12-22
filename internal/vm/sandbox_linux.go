@@ -24,6 +24,16 @@ const sbOpenPathFlag = unix.O_PATH
 // sbOpenLinkFlags are the flags of open that open a symbolic link itself.
 const sbOpenLinkFlags = unix.O_PATH | unix.O_NOFOLLOW
 
+// sandbox_open_flags are the flags of os.open that a sandbox allows, those of
+// open(2): Sandbox.openWith decides about each.
+const sandbox_open_flags = unix.O_ACCMODE | unix.O_APPEND | unix.O_CLOEXEC | unix.O_CREAT | unix.O_DIRECT |
+	unix.O_DIRECTORY | unix.O_DSYNC | unix.O_EXCL | unix.O_LARGEFILE | unix.O_NOATIME | unix.O_NOCTTY |
+	unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_PATH | unix.O_SYNC | unix.O_TMPFILE | unix.O_TRUNC
+
+// sandbox_pipe_flags are the flags of os.pipe2 that a sandbox allows: pipe(2),
+// without O_NOTIFICATION_PIPE, which has the number of O_EXCL.
+const sandbox_pipe_flags = unix.O_CLOEXEC | unix.O_NONBLOCK | unix.O_DIRECT
+
 // sbMkdirNoTerminalSlash: linux's mkdir does not follow a link named with
 // a slash at its end (Go's rootMkdir).
 const sbMkdirNoTerminalSlash = true

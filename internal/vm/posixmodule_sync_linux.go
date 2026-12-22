@@ -105,6 +105,11 @@ func os_posix_fallocate_impl(ts *ThreadState, module Value, fd int, offset int64
 
 // os_posix_fadvise_impl is os.posix_fadvise (HAVE_POSIX_FADVISE).
 func os_posix_fadvise_impl(ts *ThreadState, module Value, fd int, offset int64, length int64, advice int) Value {
+	// orochi: sandbox.go
+	if sandboxDeniesValue(ts, advice, unix.FADV_NORMAL, unix.FADV_RANDOM, unix.FADV_SEQUENTIAL,
+		unix.FADV_WILLNEED, unix.FADV_DONTNEED, unix.FADV_NOREUSE) {
+		return NULL
+	}
 	return posix_file_range(ts, fd, false, func(eintr) error { return unix.Fadvise(fd, offset, length, advice) })
 }
 

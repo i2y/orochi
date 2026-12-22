@@ -50,6 +50,9 @@ func os_sendfile_impl(ts *ThreadState, module Value, out_fd int, in_fd int, offs
 			"count cannot be negative")
 		return NULL
 	}
+	if sandboxDeniesFlags(ts, flags, 0) { // orochi: darwin has no flags (sandbox.go)
+		return NULL
+	}
 
 	if !headers.IsNULL() {
 		if !PySequence_Check(headers) {

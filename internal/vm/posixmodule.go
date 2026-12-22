@@ -1491,6 +1491,9 @@ func os_access_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_f
 	var result int
 
 	sb := ts.interp.sandbox
+	if sandboxDeniesFlags(ts, mode, unix.R_OK|unix.W_OK|unix.X_OK) { // orochi: sandbox.go
+		return -1
+	}
 	_save := PyEval_SaveThread(ts)
 	if sb != nil {
 		// orochi: a Read entry, and W_OK is false where the sandbox does
@@ -3121,6 +3124,9 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 	}
 
 	sb := ts.interp.sandbox
+	if sandboxDeniesFlags(ts, flags, sandbox_open_flags) { // orochi: sandbox.go
+		return -1
+	}
 	collected := false
 	for {
 		// orochi: a signal interrupts the open of a FIFO (intr_call), as
@@ -3586,6 +3592,9 @@ func os_pipe2_impl(ts *ThreadState, module Value, flags int) Value {
 	var fds [2]int
 	var res int
 
+	if sandboxDeniesFlags(ts, flags, sandbox_pipe_flags) { // orochi: sandbox.go
+		return NULL
+	}
 	res = pipe2(ts, fds[:], flags)
 	if res != 0 {
 		return posix_error(ts)
@@ -5267,6 +5276,10 @@ func os__fcopyfile_impl(ts *ThreadState, module Value, in_fd int, out_fd int, fl
 	var ret int
 
 	sb := ts.interp.sandbox
+	// orochi: the flags that the module has names for (sandbox.go).
+	if sandboxDeniesFlags(ts, flags, posix_COPYFILE_ACL|posix_COPYFILE_STAT|posix_COPYFILE_XATTR|posix_COPYFILE_DATA) {
+		return NULL
+	}
 	if sb != nil {
 		// orochi: descriptors of the code (sandbox_fds.go).
 		if !sandboxFdUse(ts, in_fd) {

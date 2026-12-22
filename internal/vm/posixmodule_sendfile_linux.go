@@ -189,6 +189,10 @@ func os_splice_impl(ts *ThreadState, module Value, src int, dst int, count int, 
 	if !ok {
 		return NULL
 	}
+	// orochi: sandbox.go
+	if sandboxDeniesFlags(ts, int(flags), unix.SPLICE_F_MOVE|unix.SPLICE_F_NONBLOCK|unix.SPLICE_F_MORE) {
+		return NULL
+	}
 	var wait func(e eintr) int
 	if count != 0 {
 		wait = func(e eintr) int { return splice_wait(ts, e, src, dst, flags&unix.SPLICE_F_NONBLOCK != 0) }

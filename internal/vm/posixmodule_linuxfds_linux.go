@@ -39,11 +39,19 @@ func new_fd(ts *ThreadState, fn func() (int, error)) Value {
 // os_memfd_create_impl is os.memfd_create (HAVE_MEMFD_CREATE).
 func os_memfd_create_impl(ts *ThreadState, module Value, name Value, flags uint32) Value {
 	bytes := PyBytes_AS_STRING(name)
+	// orochi: a sandbox has no memory of huge pages, as mmap has none there
+	// (sandbox.go).
+	if sandboxDeniesFlags(ts, int(flags), unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING|unix.MFD_NOEXEC_SEAL|unix.MFD_EXEC) {
+		return NULL
+	}
 	return new_fd(ts, func() (int, error) { return unix.MemfdCreate(bytes, int(flags)) })
 }
 
 // os_eventfd_impl is os.eventfd (HAVE_EVENTFD, EFD_CLOEXEC).
 func os_eventfd_impl(ts *ThreadState, module Value, initval uint32, flags int) Value {
+	if sandboxDeniesFlags(ts, flags, unix.EFD_CLOEXEC|unix.EFD_NONBLOCK|unix.EFD_SEMAPHORE) { // orochi: sandbox.go
+		return NULL
+	}
 	/* initval is limited to uint32_t, internal counter is uint64_t */
 	return new_fd(ts, func() (int, error) { return unix.Eventfd(uint(initval), flags) })
 }
@@ -116,6 +124,11 @@ func build_itimerspec_ns(ts *ThreadState, curr_value *unix.ItimerSpec) Value {
 // os_timerfd_create_impl is os.timerfd_create (HAVE_TIMERFD_CREATE).
 func os_timerfd_create_impl(ts *ThreadState, module Value, clockid int, flags int) Value {
 	flags |= TFD_CLOEXEC // PEP 446: always create non-inheritable FD
+	// orochi: not the clocks that wake a machine that sleeps (sandbox.go).
+	if sandboxDeniesValue(ts, clockid, unix.CLOCK_REALTIME, unix.CLOCK_MONOTONIC, unix.CLOCK_BOOTTIME) ||
+		sandboxDeniesFlags(ts, flags, unix.TFD_CLOEXEC|unix.TFD_NONBLOCK) {
+		return NULL
+	}
 	return new_fd(ts, func() (int, error) { return unix.TimerfdCreate(clockid, flags) })
 }
 
@@ -123,6 +136,10 @@ func os_timerfd_create_impl(ts *ThreadState, module Value, clockid int, flags in
 // 0 with what it was in *old_value, or -1 with an exception.
 func timerfd_settime(ts *ThreadState, fd int, flags int, initial, interval PyTime_t, old_value *unix.ItimerSpec) int {
 	var it_value, it_interval timespec
+	// orochi: sandbox.go
+	if sandboxDeniesFlags(ts, flags, unix.TFD_TIMER_ABSTIME|unix.TFD_TIMER_CANCEL_ON_SET) {
+		return -1
+	}
 	if _PyTime_AsTimespec(ts, initial, &it_value) < 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "invalid initial value")
 		return -1
@@ -213,6 +230,9 @@ func os_getrandom_impl(ts *ThreadState, module Value, size int, flags int) Value
 	if size < 0 {
 		ts.errno = int(unix.EINVAL)
 		return posix_error(ts)
+	}
+	if sandboxDeniesFlags(ts, flags, unix.GRND_NONBLOCK|unix.GRND_RANDOM) { // orochi: sandbox.go
+		return NULL
 	}
 
 	bytes := PyBytes_FromStringAndSizeNULL(ts, size)

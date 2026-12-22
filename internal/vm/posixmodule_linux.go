@@ -1083,6 +1083,11 @@ func os_statx_impl(ts *ThreadState, module Value, path *path_t, mask uint32, fla
 		flags |= unix.AT_SYMLINK_NOFOLLOW
 	}
 
+	// orochi: the flags that the module has names for (sandbox.go).
+	if sandboxDeniesFlags(ts, flags, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT|unix.AT_STATX_FORCE_SYNC|unix.AT_STATX_DONT_SYNC) {
+		return NULL
+	}
+
 	/* Future bits may refer to members beyond the current size of struct
 	   statx, so we need to mask them off to prevent memory corruption. */
 	mask &= _Py_STATX_KNOWN

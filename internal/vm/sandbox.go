@@ -45,6 +45,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -218,9 +219,39 @@ func sandboxForbid(ts *ThreadState) Value {
 	return sandboxRaise(ts, errSandboxForbidden, NULL)
 }
 
+// sandboxDeniesFlags reports whether flags, an argument of a system call,
+// has a bit that is not one of known, which a sandbox does not let through:
+// it raises the PermissionError then. Without a sandbox the system decides.
+func sandboxDeniesFlags(ts *ThreadState, flags, known int) bool {
+	if ts.interp.sandbox == nil || flags&^known == 0 {
+		return false
+	}
+	sandboxForbid(ts)
+	return true
+}
+
+// sandboxDeniesValue reports whether value, an argument of a system call, is
+// not one of known, which a sandbox does not let through: it raises the
+// PermissionError then. Without a sandbox the system decides.
+func sandboxDeniesValue(ts *ThreadState, value int, known ...int) bool {
+	if ts.interp.sandbox == nil || slices.Contains(known, value) {
+		return false
+	}
+	sandboxForbid(ts)
+	return true
+}
+
 // posix_COPYFILE_DATA is <copyfile.h>'s COPYFILE_DATA (posix._COPYFILE_DATA):
 // a copy of the data only, which _fcopyfile makes without the metadata.
 const posix_COPYFILE_DATA = 1 << 3
+
+// The other flags of _fcopyfile that the module has names for
+// (posix._COPYFILE_ACL, _COPYFILE_STAT and _COPYFILE_XATTR).
+const (
+	posix_COPYFILE_ACL   = 1 << 0
+	posix_COPYFILE_STAT  = 1 << 1
+	posix_COPYFILE_XATTR = 1 << 2
+)
 
 // sandbox_at_functions are the *at functions of posix._have_functions,
 // which an interpreter with a sandbox does not have: os.supports_dir_fd is

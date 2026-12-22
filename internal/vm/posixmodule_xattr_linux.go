@@ -67,6 +67,32 @@ func xattr_call(ts *ThreadState, path *path_t, name string, follow_symlinks int,
 	return posix_result(ts, err)
 }
 
+// sandbox_xattr_check is the check of a change of the attribute attr in a
+// sandbox: nil for the attributes of users (user.*) and the access control
+// lists, which are the rights of the file as its mode is. The others are for
+// the system, for example the capabilities of a program (security.*), and a
+// host that runs as root could change them (xattr(7)).
+func sandbox_xattr_check(attr string) error {
+	if strings.HasPrefix(attr, "user.") || attr == "system.posix_acl_access" || attr == "system.posix_acl_default" {
+		return nil
+	}
+	return errSandboxForbidden
+}
+
+// sandbox_denies_xattr reports whether a sandbox refuses a change of the
+// attribute attr of path: it raises the PermissionError then, which
+// shutil.copystat takes for an attribute that cannot be copied.
+func sandbox_denies_xattr(ts *ThreadState, path *path_t, attr string) bool {
+	if ts.interp.sandbox == nil {
+		return false
+	}
+	err := sandbox_xattr_check(attr)
+	if err != nil {
+		sandboxRaise(ts, err, path.object)
+	}
+	return err != nil
+}
+
 // path_narrow is path.narrow, or none when it is NULL.
 func path_narrow(path *path_t, none string) string {
 	if path.narrow == nil {
@@ -118,6 +144,10 @@ func os_setxattr_impl(ts *ThreadState, module Value, path *path_t, attribute *pa
 	}
 
 	attr := *attribute.narrow
+	// orochi: sandbox.go
+	if sandboxDeniesFlags(ts, flags, unix.XATTR_CREATE|unix.XATTR_REPLACE) || sandbox_denies_xattr(ts, path, attr) {
+		return NULL
+	}
 	if xattr_call(ts, path, path_narrow(path, ""), follow_symlinks, true, xattr_calls{
 		func(fd int) error { return unix.Fsetxattr(fd, attr, data, flags) },
 		func(name string) error { return unix.Setxattr(name, attr, data, flags) },
@@ -140,6 +170,9 @@ func os_removexattr_impl(ts *ThreadState, module Value, path *path_t, attribute 
 	}
 
 	attr := *attribute.narrow
+	if sandbox_denies_xattr(ts, path, attr) { // orochi: sandbox.go
+		return NULL
+	}
 	if xattr_call(ts, path, path_narrow(path, ""), follow_symlinks, true, xattr_calls{
 		func(fd int) error { return unix.Fremovexattr(fd, attr) },
 		func(name string) error { return unix.Removexattr(name, attr) },
