@@ -1689,6 +1689,10 @@ func (g *programGen) intOp(d int) string {
 	case 0, 1, 2, 3, 4:
 		return "(" + g.expr(tInt, d) + " + " + g.expr(tInt, d) + ")"
 	case 5, 6:
+		if r.chance(10) {
+			g.grew = true
+			return "(-9223372036854775800 - " + g.expr(tInt, d) + ")"
+		}
 		return "(" + g.expr(tInt, d) + " - " + g.expr(tInt, d) + ")"
 	case 7, 8, 9:
 		g.grew = true
