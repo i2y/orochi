@@ -112,6 +112,11 @@ const (
 	// monWrapNotTaken is on the instruction after the SEND of an async for
 	// loop while BRANCH_LEFT is active: CPython's NOT_TAKEN after END_SEND.
 	monWrapNotTaken = 1 << 5
+	// monWrapAfterCall is on the instruction after a call whose result nothing
+	// reads, or that is written to a local variable, while INSTRUCTION is
+	// active: CPython has a POP_TOP or STORE_FAST on the line of the call,
+	// where a trace function that the call has set sees the first opcode event.
+	monWrapAfterCall = 1 << 6
 )
 
 // The values of a frame's monPending.
@@ -119,6 +124,9 @@ const (
 	// monPendingJump: a comparison with bytecode.InstrFlagJumpAfter runs, and
 	// the JUMP event comes after it.
 	monPendingJump = 1 << 0
+	// monPendingInstruction: a call runs that is before an instruction with
+	// monWrapAfterCall.
+	monPendingInstruction = 1 << 1
 )
 
 // monLineThrown is the monLine of a frame that throw() or close() has resumed
@@ -175,6 +183,15 @@ func (md *pyCodeMonitoring) setResumed(pc int) {
 		md.resumed = append(md.resumed, make([]bool, pc+1-len(md.resumed))...)
 	}
 	md.resumed[pc] = true
+}
+
+// pendingInstruction returns monPendingInstruction for a call at pc that has
+// monWrapAfterCall on the instruction after it, and else 0.
+func (md *pyCodeMonitoring) pendingInstruction(pc int) uint8 {
+	if pc+1 < len(md.wrappers) && md.wrappers[pc+1]&monWrapAfterCall != 0 {
+		return monPendingInstruction
+	}
+	return 0
 }
 
 // sendTo returns the index of the SEND that ends at pc.
@@ -337,6 +354,19 @@ func updateActiveMonitors(interp *Interpreter, co *PyCodeObject, md *pyCodeMonit
 	}
 }
 
+// monitoringDropsResult reports whether in is a call whose result is not in
+// live, the registers that are read after it.
+func monitoringDropsResult(co *PyCodeObject, in *bytecode.Instr, live []uint64) bool {
+	switch in.Op {
+	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx:
+	default:
+		if !isCallSpecializedOp(in.Op) {
+			return false
+		}
+	}
+	return int(in.A) < co.coNlocalsplus || !jumpBitSet(live, int(in.A))
+}
+
 // isComparisonOp reports whether op is one of the comparisons, to whose flags
 // bytecode.InstrFlagJumpAfter belongs.
 func isComparisonOp(op bytecode.Op) bool {
@@ -419,6 +449,10 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	instructionActive := md.active[PY_MONITORING_EVENT_INSTRUCTION] != 0
 	any := false
 	first := int(co.coFirsttraceable)
+	var liveIn [][]uint64
+	if instructionActive {
+		liveIn = jumpLiveInRegisters(co, true)
+	}
 	for pc, in := range md.generic {
 		if pc < first || pc == first && in.Op == bytecode.OpNop {
 			continue
@@ -431,6 +465,9 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		}
 		if instructionActive {
 			wrap[pc] |= monWrapInstruction
+			if pc != 0 && monitoringDropsResult(co, &md.generic[pc-1], liveIn[pc]) {
+				wrap[pc] |= monWrapAfterCall
+			}
 		}
 		if event, ok := monitoringEventForOp(in.Op); ok && md.active[event] != 0 {
 			// A backward OpJump is JUMP_BACKWARD_NO_INTERRUPT (the yield from
@@ -563,6 +600,9 @@ func instrumentExecutingCode(interp *Interpreter) {
 			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
 				co := asCode(frame.fExecutable)
 				updateCodeInstrumentation(interp, co)
+				if md := co.coMonitoring; md != nil {
+					frame.monPending |= md.pendingInstruction(frame.instrPtr)
+				}
 			}
 		}
 	}
@@ -1479,6 +1519,17 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	pending := frame.monPending
 	if pending != 0 {
 		frame.monPending = 0
+		if pending&monPendingInstruction != 0 && kinds&monWrapAfterCall != 0 {
+			frame.instrPtr = pc - 1
+			if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1) != 0 {
+				return pc - 1, monStepFailed
+			}
+			if pc < len(md.wrappers) {
+				kinds = md.wrappers[pc]
+			} else {
+				kinds = 0
+			}
+		}
 	}
 	frame.instrPtr = pc
 
@@ -1522,6 +1573,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
 			return pc, monStepFailed
 		}
+		frame.monPending |= md.pendingInstruction(pc)
 	}
 
 	generic := &md.generic[pc]
