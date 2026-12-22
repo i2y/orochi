@@ -910,3 +910,90 @@ for d in big:
             print(len(d), size, deferral, feed(pieces, None, deferral))
 `)
 }
+
+// TestViewsOfPartOfABuffer checks the functions that take a bytes-like object
+// with a memoryview of a part of a longer one, of which they take the part
+// only.
+func TestViewsOfPartOfABuffer(t *testing.T) {
+	checkSameAsCPython(t, `
+import array, _pickle, pickle, pyexpat, _elementtree, sqlite3, marshal, zlib, _bz2, _lzma, io
+def t(name, f, data, *rest):
+    data = bytes(data)
+    n = len(data) + 16
+    whole = b'<<<<<<<<' + data + b'>' * (8 + -n % 8)
+    for exporter in whole, bytearray(whole), array.array('B', whole), array.array('Q', whole):
+        view = memoryview(exporter)
+        view = view.cast('B')[8:8 + len(data)] if view.itemsize > 1 else view[8:8 + len(data)]
+        try: r = f(view, *rest)
+        except Exception as e: r = type(e).__name__, str(e)
+        print(name, type(exporter).__name__, r)
+def expat(data, *cut):
+    out = []
+    p = pyexpat.ParserCreate()
+    p.StartElementHandler = lambda *a: out.append(a)
+    p.CharacterDataHandler = out.append
+    p.Parse(data[:len(data) // 2])
+    return out, p.Parse(data[len(data) // 2:], True)
+t('expat', expat, b'<a b="c">d<e/></a>')
+t('expat cut', expat, b'<a b="c">d<e/>')
+t('expat empty', expat, b'')
+def element(data):
+    p = _elementtree.XMLParser()
+    p.feed(data[:5]); p.feed(data[5:])
+    return p.close().tag
+t('XMLParser', element, b'<a b="c">d<e/></a>')
+class File:
+    def __init__(self, data): self.data = data
+    def read(self, n):
+        r, self.data = self.data[:n], self.data[n:]
+        return r
+    def readline(self): return self.read(5)
+class File2(File):
+    def readinto(self, b):
+        r = self.read(len(b))
+        b[:len(r)] = r
+        return len(r)
+for data in pickle.dumps([1, 'abc', b'x' * 9]), pickle.dumps([1, 'abc'], 0), pickle.dumps(b'y' * 300)[:-9], b'':
+    t('loads', _pickle.loads, data)
+    t('load', lambda v: _pickle.load(File(v)), data)
+    t('load readinto', lambda v: _pickle.Unpickler(File2(v)).load(), data)
+t('PickleBuffer', lambda v: _pickle.loads(_pickle.dumps(pickle.PickleBuffer(v), 5)), b'abcdefgh')
+def outofband(v):
+    buffers = []
+    d = _pickle.dumps(pickle.PickleBuffer(v), 5, buffer_callback=buffers.append)
+    return bytes(_pickle.loads(d, buffers=buffers)), bytes(_pickle.loads(d, buffers=[v]))
+t('out of band', outofband, b'abcdefgh')
+con = sqlite3.connect(':memory:')
+con.create_function('f', 0, lambda: value)
+con.execute('create table t(a)')
+con.execute('insert into t values (zeroblob(8))')
+con.commit()
+def query(v):
+    global value
+    value = v
+    return con.execute('select ?, f(), hex(f())', (v,)).fetchone()
+t('parameter', query, b'abcdefgh')
+def blob(v):
+    with con.blobopen('t', 'a', 1) as b:
+        b.write(v[:4]); b[4:8] = v[4:]
+        b.seek(0)
+        return b.read()
+t('blob', blob, b'abcdefgh')
+def deserialize(v):
+    c = sqlite3.connect(':memory:')
+    c.deserialize(v)
+    r = c.execute('select a from t').fetchall(), len(c.serialize())
+    c.close()
+    return r
+t('deserialize', deserialize, con.serialize())
+con.close()
+t('marshal', marshal.loads, marshal.dumps([1, 'abc', b'x' * 9]))
+t('marshal cut', marshal.loads, marshal.dumps([1, 'abc', b'x' * 9])[:-3])
+t('zlib', lambda v: zlib.decompress(zlib.compress(v)) + zlib.crc32(v).to_bytes(4) + zlib.adler32(v).to_bytes(4), b'abcdefgh')
+t('decompress', lambda v: zlib.decompressobj().decompress(v), zlib.compress(b'abcdefgh'))
+t('bz2', lambda v: (lambda c: c.compress(v) + c.flush())(_bz2.BZ2Compressor()), b'abcdefgh')
+t('bz2 decompress', lambda v: (lambda d: (d.decompress(v), d.eof, d.unused_data))(_bz2.BZ2Decompressor()), (lambda c: c.compress(b'q' * 9) + c.flush())(_bz2.BZ2Compressor()))
+t('lzma', lambda v: (lambda c: c.compress(v) + c.flush())(_lzma.LZMACompressor()), b'abcdefgh')
+t('lzma decompress', lambda v: (lambda d: (d.decompress(v), d.eof, d.unused_data))(_lzma.LZMADecompressor()), (lambda c: c.compress(b'q' * 9) + c.flush())(_lzma.LZMACompressor()))
+`)
+}
