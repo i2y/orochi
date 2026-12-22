@@ -184,20 +184,36 @@ func sqliteSettleClose(ts *ThreadState, self *sqliteConnection) {
 // fails for a lock that a dropped object may have, it runs it again. The first
 // time it does not wait as long as the connection's timeout says, if there is
 // such an object: the lock may be this process's own. A finalizer may close
-// self: then there is an exception, and the result is an error.
+// self: then there is an exception, and the result is an error. The result is
+// sqliteRefused, with an exception, when self is the target of a backup.
 //
 // db is the handle of sqliteUseDB, which the caller still uses.
 func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call func(tls *libc.TLS) int32) int32 {
+	return sqliteRetryEntered(ts, self, db, sql, true, call)
+}
+
+// sqliteRetryEntered is sqliteRetry. enter is false for a statement in
+// progress, which needs no sqliteEnter.
+func sqliteRetryEntered(ts *ThreadState, self *sqliteConnection, db, sql uintptr, enter bool, call func(tls *libc.TLS) int32) int32 {
 	tls := sqliteThreadTLS(ts)
 	if self.db != db || !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
+		if enter && !sqliteEnter(ts, self) {
+			return sqliteRefused
+		}
 		block := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
 		rc := call(tls)
 		block.end()
 		PyEval_RestoreThread(save)
+		if enter {
+			sqliteLeave(self)
+		}
 		return rc
 	}
 
+	if enter && !sqliteEnter(ts, self) {
+		return sqliteRefused
+	}
 	block := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
 	// The timeout that the program set, also with PRAGMA busy_timeout. The
@@ -220,6 +236,9 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call 
 	locked := sqliteIsLockError(tls, db, rc)
 	sqlite3.Xsqlite3_mutex_leave(tls, mutex)
 	PyEval_RestoreThread(save)
+	if enter {
+		sqliteLeave(self)
+	}
 	if !locked || PyErr_Occurred(ts) != nil {
 		return rc
 	}
@@ -229,11 +248,17 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call 
 	if !sqliteStillOpen(ts, self, db) {
 		return sqlite3.SQLITE_MISUSE
 	}
+	if enter && !sqliteEnter(ts, self) {
+		return sqliteRefused
+	}
 	block = sqliteBlock(ts, db)
 	save = PyEval_SaveThread(ts)
 	rc = call(tls)
 	block.end()
 	PyEval_RestoreThread(save)
+	if enter {
+		sqliteLeave(self)
+	}
 	return rc
 }
 
@@ -339,6 +364,7 @@ func sqliteConnectionReleaseBlobs(ts *ThreadState, self *sqliteConnection) {
 // A finalizer that closed con has left an exception (sqliteRetry).
 func sqliteSetErrorOfCall(ts *ThreadState, con *sqliteConnection, tls *libc.TLS, db uintptr, rc int32) {
 	switch {
+	case rc == sqliteRefused:
 	case con.db != db && PyErr_Occurred(ts) != nil:
 	case sqliteClosedInCall(ts, con, db):
 		sqliteSetErrorFromCode(ts, con.state, tls, sqlite3.SQLITE_MISUSE)

@@ -87,6 +87,9 @@ type sqliteConnection struct {
 	// backups counts the backups in progress that write to the database of the
 	// connection in more than one step (sqliteCheckNoTarget).
 	backups int
+	// entered counts the calls of SQLite that sqliteEnter let through and that
+	// have not returned.
+	entered int
 	// closedBy is the id of the thread state that closed the connection.
 	closedBy uint64
 }

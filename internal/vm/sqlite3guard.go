@@ -131,14 +131,65 @@ func sqliteSchemaLockedError(ts *ThreadState, self *sqliteConnection) {
 	PyErr_SetString(ts, asType(self.state.OperationalError), "database schema is locked")
 }
 
-// sqliteCheckNoTarget reports whether no backup to the database of self is in
-// progress, or raises SQLite's error for a second one. The end of any
-// statement of self that reads a database would end the transaction of the
-// backup, and SQLite's next step dereferences NULL. A backup in one step does
-// not count (sqliteBackupAtOnce).
+// sqliteCheckNoTarget reports whether no backup in several steps to the database
+// of self is in progress, or raises SQLite's error for a second one. The end of
+// any statement that reads a database ends the transaction of the backup, and
+// SQLite's next step dereferences NULL. A backup in one step does not count
+// (sqliteBackupAtOnce).
 func sqliteCheckNoTarget(ts *ThreadState, self *sqliteConnection) bool {
 	if self.backups != 0 {
 		PyErr_SetString(ts, asType(self.state.OperationalError), "destination database is in use")
+		return false
+	}
+	return true
+}
+
+// sqliteRefused is the result, one that SQLite does not have, of a call that
+// sqliteEnter refused.
+const sqliteRefused = -1
+
+// sqliteEnter is called right before a call of SQLite with the handle of self
+// that can start a statement gives up the GIL, and sqliteLeave when it has it
+// again. It returns false, with an exception, when self is the target of a
+// backup: the check at the start of the method can be long ago. The next step
+// of a statement in progress needs neither: SQLite refuses to start a backup to
+// a database that a statement reads.
+func sqliteEnter(ts *ThreadState, self *sqliteConnection) bool {
+	if self.backups != 0 {
+		return sqliteCheckNoTarget(ts, self)
+	}
+	self.entered++
+	return true
+}
+
+func sqliteLeave(self *sqliteConnection) {
+	self.entered--
+}
+
+// sqliteBecomeTarget makes target the target of a backup of source in several
+// steps: from now on sqliteEnter lets no call through, and those before have
+// returned. The caller uses their handles targetDB and db, and lowers
+// target.backups when the backup has ended. sqliteBecomeTarget returns false
+// with an exception when one of them is a target already, when another thread
+// closes one, or when a signal or the end of the Run ends the wait.
+func sqliteBecomeTarget(ts *ThreadState, source, target *sqliteConnection, db, targetDB uintptr) bool {
+	if !sqliteCheckNoTarget(ts, source) || !sqliteCheckNoTarget(ts, target) {
+		return false
+	}
+	target.backups++
+	tls := sqliteThreadTLS(ts)
+	// Where this thread runs a callback of a call with target, the other calls
+	// wait for the mutex until that one ends, which is after the backup.
+	if sqliteMutexHeld(tls, sqlite3.Xsqlite3_db_mutex(tls, targetDB)) == 0 {
+		for wait := PyTime_t(20_000); target.entered != 0; wait = min(2*wait, 5_000_000) {
+			if pysleep(ts, wait) < 0 || PyErr_CheckSignals(ts) < 0 || _PyThreadState_CheckCancel(ts) != 0 {
+				target.backups--
+				return false
+			}
+		}
+	}
+	if !sqliteStillOpen(ts, source, db) || !sqliteStillOpen(ts, target, targetDB) {
+		target.backups--
 		return false
 	}
 	return true

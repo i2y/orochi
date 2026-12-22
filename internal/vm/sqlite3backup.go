@@ -115,7 +115,8 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	zdest := sqliteCString(tls, "main")
 	zsource := sqliteCString(tls, name)
 	// orochi: a dropped cursor of either connection (sqlite3dropped.go).
-	if !sqliteSettleReads(ts, self) || !sqliteSettleConnection(ts, target) {
+	if !sqliteSettleReads(ts, self) || !sqliteSettleConnection(ts, target) ||
+		pages > 0 && !sqliteBecomeTarget(ts, self, target, db, targetDB) { // orochi: sqlite3guard.go
 		libc.Xfree(tls, zdest)
 		libc.Xfree(tls, zsource)
 		return NULL
@@ -123,15 +124,22 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	if pages < 0 {
 		return sqliteBackupAtOnce(ts, self, target, db, targetDB, tls, zdest, zsource, progress, sleep)
 	}
-	target.backups++
 	defer func() { target.backups-- }()
+	mutex, targetMutex := sqlite3.Xsqlite3_db_mutex(tls, db), sqlite3.Xsqlite3_db_mutex(tls, targetDB)
+	var failed sqliteDBError
 	save := PyEval_SaveThread(ts)
+	sqliteMutexEnterBoth(tls, mutex, targetMutex)
 	backup := sqlite3.Xsqlite3_backup_init(tls, targetDB, zdest, db, zsource)
+	if backup == 0 {
+		failed = sqliteReadDBError(tls, targetDB)
+	}
+	sqliteMutexLeave(tls, targetMutex)
+	sqliteMutexLeave(tls, mutex)
 	PyEval_RestoreThread(save)
 	libc.Xfree(tls, zdest)
 	libc.Xfree(tls, zsource)
 	if backup == 0 {
-		sqliteSetErrorFromDB(ts, self.state, tls, targetDB)
+		failed.set(ts, self.state)
 		return NULL
 	}
 
@@ -209,6 +217,14 @@ func sqliteBackupAtOnce(ts *ThreadState, self, target *sqliteConnection, db, tar
 	defer libc.Xfree(tls, zsource)
 	mutex, targetMutex := sqlite3.Xsqlite3_db_mutex(tls, db), sqlite3.Xsqlite3_db_mutex(tls, targetDB)
 	for {
+		// Another thread may start a backup in more than one step.
+		if !sqliteEnter(ts, self) {
+			return NULL
+		}
+		if !sqliteEnter(ts, target) {
+			sqliteLeave(self)
+			return NULL
+		}
 		var rc, remaining, pagecount int32
 		var failed sqliteDBError
 		call := sqliteBlock2(ts, db, targetDB)
@@ -228,6 +244,8 @@ func sqliteBackupAtOnce(ts *ThreadState, self, target *sqliteConnection, db, tar
 		sqliteMutexLeave(tls, mutex)
 		call.end()
 		PyEval_RestoreThread(save)
+		sqliteLeave(self)
+		sqliteLeave(target)
 
 		if backup != 0 && !Is(progress, Py_None) {
 			res := PyObject_Vectorcall(ts, progress,
@@ -237,8 +255,7 @@ func sqliteBackupAtOnce(ts *ThreadState, self, target *sqliteConnection, db, tar
 			}
 		}
 		if rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED {
-			// Another thread can have started a backup to either meanwhile.
-			if !sqliteBackupWait(ts, self, tls, sleep) || !sqliteCheckNoTarget(ts, self) || !sqliteCheckNoTarget(ts, target) {
+			if !sqliteBackupWait(ts, self, tls, sleep) {
 				return NULL
 			}
 			continue
@@ -274,10 +291,13 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 		}
 	}
 	self := sqliteConnectionCAST(selfV)
-	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) ||
-		!sqliteCheckNoTarget(ts, self) { // orochi: sqlite3guard.go
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	if !sqliteEnter(ts, self) { // orochi: sqlite3guard.go
+		return NULL
+	}
+	defer sqliteLeave(self)
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
 	tls := sqliteThreadTLS(ts)
@@ -383,6 +403,13 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 		sqliteSchemaLockedError(ts, self)
 		return NULL
 	}
+	if !sqliteEnter(ts, self) { // orochi: sqlite3guard.go
+		if haveView {
+			PyBuffer_Release(ts, &view)
+		}
+		return NULL
+	}
+	defer sqliteLeave(self)
 	tls := sqliteThreadTLS(ts)
 	size := uint64(len(data))
 	bufptr := sqlite3.Xsqlite3_malloc64(tls, size)
