@@ -245,9 +245,9 @@ def area(s: Shape) -> float:
     return s.area()
 
 
-def describe(s: Shape, k: float):
+def describe(s: Shape, k: float) -> float:
     s.grow(k)
-    return s.describe(), s.corners()
+    return s.describe() + s.corners()
 
 
 def chained(s: Shape) -> float:

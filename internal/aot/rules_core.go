@@ -137,7 +137,11 @@ func inferLoadGlobal(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if err != nil {
 		return st.refuseFor(err)
 	}
-	return opInfo{Writes: []regType{{in.A, t}}, Stops: []StopKind{StopGlobal}, Global: g}, true
+	stops := []StopKind{StopGlobal}
+	if code := st.a.co.Instrs; t.Kind == KindBuiltin && t.Name == "super" && pc+3 < len(code) && code[pc+3].Op == bytecode.OpLoadSuperAttr {
+		stops = append(stops, StopMethod) // see superCall
+	}
+	return opInfo{Writes: []regType{{in.A, t}}, Stops: stops, Global: g}, true
 }
 
 // inferLoadName is inferLoadGlobal for the code of the module, whose locals

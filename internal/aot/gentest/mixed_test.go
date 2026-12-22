@@ -66,13 +66,14 @@ func addStops(seen map[[3]int]bool, c counts, sites func(i int) [][2]int) siteSt
 
 // TestForcedStops runs the functions of the corpus with code that stops at
 // tests where nothing is wrong. What the interpreter does from there has to
-// give the same results, exceptions and tracebacks.
+// give the same results, exceptions and tracebacks. (TestDefs, TestObjects and
+// TestMethods do this for the modules that it leaves out.)
 func TestForcedStops(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	var prog strings.Builder
 	prog.WriteString(diffPrelude + fewer)
 	for i, m := range mods {
-		if m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule {
+		if m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule {
 			continue
 		}
 		fmt.Fprintf(&prog, "import %s as mod\n", m.Name)

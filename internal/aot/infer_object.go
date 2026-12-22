@@ -244,7 +244,7 @@ func (st *state) classMethod(in bytecode.Instr, c *class) (opInfo, bool) {
 // LoadSuperAttr is at pc, in a method of a class of the program. The three
 // instructions before it load super, the class and the object, and have no
 // effect: where the interpreter has to make the call, it goes on at the first of
-// them. The state is that before one of them or before the LoadSuperAttr.
+// them, which has the stop of the LoadSuperAttr (StopMethod). The state is that before one of them or before the LoadSuperAttr.
 func (st *state) superCall(pc int) (m *boundMethod, ok bool) {
 	a := st.a
 	d, code := a.cand.def, a.co.Instrs
@@ -293,7 +293,6 @@ func inferSuperLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	return opInfo{
 		Writes: []regType{{in.A, Type{Kind: KindBound, Name: boundName(m.class, m.name, true)}}, {in.A + 1, st.typ(in.B + 2)}},
-		Stops:  []StopKind{StopMethod},
 		Data:   m,
 	}, true
 }
@@ -351,11 +350,13 @@ func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwna
 	}
 	call.Args = args
 	var all argBinding
+	others := false
 	for _, ref := range m.refs {
 		b := st.bind(ref.key, ref, args, kwnames)
 		all.later = all.later || b.later
 		if !b.ok {
-			continue // the interpreter calls that one
+			others = true // the interpreter calls that one
+			continue
 		}
 		all.defaults = all.defaults || b.defaults
 		all.learns = append(all.learns, b.learns...)
@@ -368,6 +369,9 @@ func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwna
 	}
 	switch {
 	case call.ref != nil:
+		if others {
+			return all.info(st, in, call, StopCallee, StopMethod), true
+		}
 		return all.info(st, in, call, StopCallee), true
 	case all.later:
 		return laterCall(in), true

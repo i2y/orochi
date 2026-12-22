@@ -43,10 +43,20 @@ def show(name, call, *objects):
     except RecursionError:
         r = 'raises RecursionError'
     except Exception as e:
-        r = 'raises ' + ''.join(traceback.format_exception(e))
+        r = 'raises ' + format_exception(e)
     print(name, r, *[fmt(o) for o in objects])
 
-show('the modules that a traceback imports', lambda: 1 / 0)
+def format_exception(e, real={'super': super, 'isinstance': isinstance}):
+    # The standard library gets the builtins that a program has replaced.
+    names = vars(builtins)
+    replaced = {name: names.get(name) for name in real if names.get(name) is not real[name]}
+    names.update({name: real[name] for name in replaced})
+    try:
+        return ''.join(traceback.format_exception(e))
+    finally:
+        for name, v in replaced.items():
+            if v is None: del names[name]
+            else: names[name] = v
 
 # Classes that the compiler does not know.
 class Meta(type):
@@ -201,8 +211,12 @@ func methodCounts(t *testing.T, c counts) {
 // TestMethods calls classes and methods in compiled code: of the classes that
 // it expects and of others, in all orders.
 func TestMethods(t *testing.T) {
-	_, c := kernelCompare(t, methodsPrelude+"all_calls(2)\n")
+	prog := methodsPrelude + "all_calls(2)\n"
+	want, c := kernelCompare(t, prog)
 	methodCounts(t, c)
+	for _, n := range forced {
+		compareMixed(t, prog, want, n)
+	}
 }
 
 // changesProgram changes the classes, their methods and the names that the

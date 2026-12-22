@@ -812,11 +812,12 @@ const (
 	// that is no instance of the class that it was expected to be and gets
 	// its attributes in another way. Nothing has happened then.
 	StopAttr
-	// StopMethod (LoadMethod and LoadSuperAttr of a method of an instance or a
-	// class, isinstance): the object is None, or its attribute of the name is
-	// not one of the compiled functions that the analysis found, or the code
-	// meets the function for the first time, or the class is not the one that
-	// its name holds.
+	// StopMethod (LoadMethod of a method of an instance or a class, the
+	// LoadGlobal of super().name, isinstance, and Call of a method that can be a
+	// function which does not take the arguments): the object is None, or its
+	// attribute of the name is not one of the compiled functions that the
+	// analysis found, or the code meets the function for the first time, or the
+	// class is not the one that its name holds.
 	StopMethod
 	// StopNew (Call of a class, before the call): the class does not make its
 	// objects in the plain way or has another __init__ than the compiled one,
@@ -1284,7 +1285,7 @@ func (f *Function) Stops(pc int) []StopKind {
 			out = append(out, k)
 		}
 	}
-	if ti.Call != nil && ti.Call.Kind == CallFunc {
+	if len(ti.Call.Callees()) != 0 {
 		out = append(out, StopCallRoom, StopCallLeft)
 	}
 	if ti.Reachable && f.Code.Instrs[pc].Op == bytecode.OpJumpBackward {

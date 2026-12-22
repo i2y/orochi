@@ -60,7 +60,7 @@ func (fg *funcGen) methodValue(r int, fns []*genFunc) string {
 	return "aotrt.MethodValue(ts, " + f + ")"
 }
 
-// boundMethods returns what the KindBound type t of a register stands for.
+// boundMethod returns what the KindBound type t of a register stands for.
 func (fg *funcGen) boundMethod(t Type) *boundMethod {
 	for pc := range fg.fn.Instrs {
 		info := &fg.fn.Instrs[pc].info
@@ -305,9 +305,18 @@ func (fg *funcGen) callMethod(pc int, in bytecode.Instr, call *Call) error {
 			if index != "" {
 				which = fmt.Sprintf("%s == %d", index, slices.Index(fns, callee.gf))
 			}
-			fg.line("if %s {\ngoto i%d%s\n}", which, pc, callee.label)
+			if index != "" && i == len(fns)-1 {
+				fg.line("goto i%d%s", pc, callee.label) // the LoadMethod has tested the index
+			} else {
+				fg.line("if %s {\ngoto i%d%s\n}", which, pc, callee.label)
+			}
 		}
-		fg.stopNow(StopCallee, pc)
+		switch {
+		case len(callees) < len(fns):
+			fg.stopNow(StopMethod, pc)
+		case fg.framed():
+			fg.stopNow(StopCallee, pc)
+		}
 	}
 	end := false
 	for i, callee := range callees {
@@ -342,7 +351,7 @@ func (fg *funcGen) callMethod(pc int, in bytecode.Instr, call *Call) error {
 	return nil
 }
 
-// newSite returns the variable of the aotrt.NewSite of the calls of the class
+// newObjects returns the variable of the aotrt.NewSite of the calls of the class
 // that the name class holds, with the compiled __init__ init, or nil.
 func (g *generator) newObjects(class *globalVar, init *genFunc, values int) string {
 	fields := "Class: &" + class.name()

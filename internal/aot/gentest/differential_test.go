@@ -285,7 +285,7 @@ func diffKinds(fn *aot.Function) string {
 func TestDifferential(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	for i, m := range mods {
-		if m.Name == gentest.RandomModule || m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule {
+		if m.Name == gentest.RandomModule || m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule {
 			continue
 		}
 		t.Run(m.Name, func(t *testing.T) {

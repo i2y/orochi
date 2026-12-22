@@ -263,7 +263,11 @@ func checkTyped(t *testing.T, f *Function) {
 				}
 			}
 		case bytecode.OpLoadGlobal:
-			if ti.Global == nil || !slices.Equal(ti.Stops, []StopKind{StopGlobal}) {
+			stops := []StopKind{StopGlobal}
+			if ti.Global != nil && ti.Global.Name == "super" {
+				stops = append(stops, StopMethod)
+			}
+			if ti.Global == nil || !slices.Equal(ti.Stops, stops) {
 				t.Errorf("%s: %d: LoadGlobal %v stops %v", f.QualName, pc, ti.Global, ti.Stops)
 			} else if i := slices.IndexFunc(f.Globals, func(g Global) bool { return g.Name == ti.Global.Name }); i < 0 || ti.Global != &f.Globals[i] {
 				t.Errorf("%s: %d: global %s not in the function's globals", f.QualName, pc, ti.Global.Name)
