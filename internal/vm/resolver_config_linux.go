@@ -18,11 +18,15 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
 
 /* --- reading lines --------------------------------------------------------- */
+
+// line_readers keeps the buffers of each_line for the next file.
+var line_readers = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 16<<10) }}
 
 // maxConfigLine is the length from which on a line is skipped.
 const maxConfigLine = 16 << 20
@@ -78,7 +82,12 @@ func (l *name_lookup) each_line(path string, f func(line []byte, ended bool) boo
 		return nil
 	}
 
-	r := bufio.NewReaderSize(config_reader{l, fd}, 16<<10)
+	r := line_readers.Get().(*bufio.Reader)
+	r.Reset(config_reader{l, fd})
+	defer func() {
+		r.Reset(nil)
+		line_readers.Put(r)
+	}()
 	var long []byte  // the start of a line that is longer than r's buffer
 	tooLong := false // the line is skipped
 	for {
@@ -479,7 +488,7 @@ func parse_c_number(s string) (uint64, bool) {
 func (l *name_lookup) service_ports(service string) map[string]uint16 {
 	ports := map[string]uint16{}
 	l.each_service(func(s service_line) bool {
-		if _, known := ports[string(s.protocol)]; !known && has_name(s.names, service) {
+		if _, known := ports[string(s.protocol)]; !known && s.has(service) {
 			ports[string(s.protocol)] = s.port
 		}
 		return true

@@ -305,7 +305,7 @@ func sysconf_SC_NPROCESSORS_ONLN() int {
 // valid list it counts those of /proc/stat (proc_stat(5)), and without these
 // the ones that the process may run on (sched_getaffinity(2)).
 func count_processors(listFile, statFile string) int {
-	if text, err := os.ReadFile(listFile); err == nil {
+	if text, err := read_sysfs(listFile); err == nil {
 		if n := count_cpu_list(string(text)); n > 0 {
 			return n
 		}
@@ -327,6 +327,23 @@ func count_processors(listFile, statFile string) int {
 		return set.Count()
 	}
 	return runtime.NumCPU()
+}
+
+// read_sysfs reads a small file of sysfs. The kernel gives such a file whole
+// to one read (sysfs in its documents), which spares os.ReadFile's other
+// system calls.
+func read_sysfs(path string) ([]byte, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer unix.Close(fd)
+	var buf [512]byte
+	n, err := unix.Read(fd, buf[:])
+	if err != nil || n == len(buf) {
+		return os.ReadFile(path)
+	}
+	return buf[:n], nil
 }
 
 // count_cpu_list counts the processors in a list as the kernel writes it

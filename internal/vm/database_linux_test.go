@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -113,8 +114,18 @@ func TestDatabaseLookups(t *testing.T) {
 	check("a line for NIS by number", uid(7), "none")
 	check("another case", user("A"), "none")
 	check("the last line", uid(4294967295), "last:x:4294967295:1:::")
+	r.write("group", "#a:x:1:u\nab:x:12:u\n \ta:x: +01\x00:9\nb\x00:x:3:u\n:x:4:u\nc:x:5\x00,u\nd::6")
+	gid := func(id uint32) string { return group_text(group_database.by_id(r.lookup(), id)) }
+	gname := func(name string) string { return group_text(group_database.by_name(r.lookup(), name)) }
+	check("a number with spaces, a plus sign and a NUL", gid(1)+" "+gname("a"), `a:x:1:[] a:x:1:[]`)
+	check("a NUL in the name", gid(3)+" "+gname("b"), "none none")
+	check("an empty name", gid(4)+" "+gname(""), `:x:4:["u"] :x:4:["u"]`)
+	check("the other lines", gid(5)+" "+gid(6)+" "+gid(12), `c:x:5:[] d::6:[] ab:x:12:["u"]`)
 	if p := passwd_database.by_name(r.lookup(), "long"); p == nil || len(p.pwGecos) != 3<<20 {
 		t.Errorf("a line of 3 MiB is not read")
+	}
+	if err := os.Remove(filepath.Join(r.dir, "group")); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(r.dir, "group"), 0o755); err != nil {
 		t.Fatal(err)
@@ -189,7 +200,7 @@ func TestDatabaseSources(t *testing.T) {
 func TestDatabaseServicesProtocols(t *testing.T) {
 	r := new_test_resolver(t)
 	by_name := func(name string, protocol cstring) string {
-		s := r.lookup().find_service(protocol, func(s service_line) bool { return has_name(s.names, name) })
+		s := r.lookup().find_service(protocol, func(s service_line) bool { return s.has(name) })
 		if s == nil {
 			return "none"
 		}
@@ -258,6 +269,39 @@ func TestDatabaseServicesProtocols(t *testing.T) {
 	}
 }
 
+// TestDatabaseSourcesCache checks that a lookup sees a change of
+// nsswitch.conf after its lines are remembered, also one of the same length.
+func TestDatabaseSourcesCache(t *testing.T) {
+	r := new_test_resolver(t)
+	r.write("passwd", "a:x:1:2\n")
+	r.write("nsswitch.conf", "passwd: files\n")
+	found := func() bool { return passwd_database.by_name(r.lookup(), "a") != nil }
+	if !found() || len(r.sources) != 0 {
+		t.Errorf("a new file is not read, or remembered: %v", r.sources)
+	}
+	time.Sleep(2100 * time.Millisecond)
+	if !found() || !found() || len(r.sources) != 1 {
+		t.Errorf("the lines of an older file are not remembered: %v", r.sources)
+	}
+	for range 3 {
+		r.write("nsswitch.conf", "passwd: nosuc\n")
+		if found() {
+			t.Error("the change of the file is not seen")
+		}
+		r.write("nsswitch.conf", "passwd: files\n")
+		if !found() {
+			t.Error("the second change of the file is not seen")
+		}
+	}
+	if err := os.Remove(filepath.Join(r.dir, "nsswitch.conf")); err != nil || !found() || !found() {
+		t.Errorf("a is not found without the file (%v)", err)
+	}
+	r.write("nsswitch.conf", "passwd: nosuc\n")
+	if found() {
+		t.Error("the new file is not seen")
+	}
+}
+
 // TestDatabaseStop checks that a lookup of pwd and grp ends when the
 // interpreter is stopped.
 func TestDatabaseStop(t *testing.T) {
@@ -276,6 +320,56 @@ func TestDatabaseStop(t *testing.T) {
 	if _, found := posix_getpwuid_r(ts, 0); found {
 		t.Error("the lookup of a stopped interpreter goes on")
 	}
+}
+
+// TestDatabaseConcurrent makes lookups at the same time while the files are
+// replaced. Each sees one state of a file. It is for the race detector too.
+func TestDatabaseConcurrent(t *testing.T) {
+	r := new_test_resolver(t)
+	replace := func(name, content string) {
+		r.write(name+".new", content)
+		if err := os.Rename(filepath.Join(r.dir, name+".new"), filepath.Join(r.dir, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	state := func(i int) {
+		lines := strings.Repeat("filler:x:9:9:::\n", 5000*(i%2))
+		replace("passwd", fmt.Sprintf("%sa:x:1:%d\n%sb:x:2:%d", lines, i, lines, i))
+		replace("services", fmt.Sprintf("a %d/tcp b%d\n", i+1, i+1))
+		replace("nsswitch.conf", []string{"passwd: files\n", "passwd: compat\n", "#\n"}[i%3])
+	}
+	state(0)
+	stop := make(chan struct{})
+	var writer, readers sync.WaitGroup
+	writer.Go(func() {
+		for i := 1; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+				state(i % 1000)
+			}
+		}
+	})
+	for range 4 {
+		readers.Go(func() {
+			for range 100 {
+				l := r.lookup()
+				if all := passwd_database.all(l); len(all) < 2 || all[len(all)-1].pwName != "b" || all[len(all)/2-1].pwGid != all[len(all)-1].pwGid {
+					t.Errorf("%d users of two files", len(all))
+				}
+				if passwd_database.by_id(l, 2) == nil {
+					t.Error("b is not found")
+				}
+				if s := l.find_service(cstring{}, func(s service_line) bool { return s.has("a") }); s == nil || s.s_aliases[0] != fmt.Sprintf("b%d", ntohs(uint16(s.s_port))) {
+					t.Errorf("the service is %v", s)
+				}
+			}
+		})
+	}
+	readers.Wait()
+	close(stop)
+	writer.Wait()
 }
 
 // FuzzDatabaseFiles checks that a reader finds every entry that it lists,
@@ -316,9 +410,8 @@ func FuzzDatabaseFiles(f *testing.F) {
 			}
 		}
 		l.each_service(func(s service_line) bool {
-			name, _ := next_field(s.names)
-			if ports := l.service_ports(string(name)); len(ports) == 0 {
-				t.Errorf("the service %q is listed and not found", name)
+			if ports := l.service_ports(string(s.name)); len(ports) == 0 {
+				t.Errorf("the service %q is listed and not found", s.name)
 			}
 			return false
 		})

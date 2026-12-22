@@ -16,9 +16,41 @@ import (
 	"bytes"
 	"strconv"
 	"strings"
+	"time"
 )
 
 /* --- sources ------------------------------------------------------------------ */
+
+// sources_of returns the sources of a database (database_sources), and
+// remembers them until nsswitch.conf changes. A change within the resolution
+// of the file's times would go unseen, so a file that changed in the last
+// seconds is read again. ok is false when the line or the file is not valid.
+func (l *name_lookup) sources_of(database string) (sources []name_source, ok bool) {
+	r := l.r
+	id := identify_file(r.nsswitchPath)
+	r.mu.Lock()
+	if r.sourcesFile != id {
+		r.sources, r.sourcesFile = nil, id
+	}
+	sources, ok = r.sources[database]
+	r.mu.Unlock()
+	if ok {
+		return sources, true
+	}
+	sources, errno := l.database_sources(database, "files")
+	age := time.Since(time.Unix(id.ctime.Unix()))
+	if errno == 0 && age > 2*time.Second && !l.stop.interrupted() && identify_file(r.nsswitchPath) == id {
+		r.mu.Lock()
+		if r.sourcesFile == id {
+			if r.sources == nil {
+				r.sources = map[string][]name_source{}
+			}
+			r.sources[database] = sources
+		}
+		r.mu.Unlock()
+	}
+	return sources, errno == 0
+}
 
 // find_entry asks the sources of a database for one entry. ask returns
 // false for a source that does not exist here, and nil with the status of a
@@ -26,8 +58,8 @@ import (
 // sources for the action merge; it is nil for a database that has none, in
 // which such a lookup fails.
 func find_entry[E any](l *name_lookup, database string, merge func(a, b *E) *E, ask func(source string) (*E, service_status, bool)) *E {
-	sources, errno := l.database_sources(database, "files")
-	if errno != 0 {
+	sources, ok := l.sources_of(database)
+	if !ok {
 		return nil
 	}
 	var found *E
@@ -72,8 +104,8 @@ func find_entry[E any](l *name_lookup, database string, merge func(a, b *E) *E, 
 // says whether its entries count: with [SUCCESS=continue] the list goes on
 // with the next source, if there is one.
 func list_entries(l *name_lookup, database string, exists func(source string) bool, list func(source string) service_status) {
-	sources, errno := l.database_sources(database, "files")
-	if errno != 0 {
+	sources, ok := l.sources_of(database)
+	if !ok {
 		return
 	}
 	for i, s := range sources {
@@ -264,11 +296,38 @@ const (
 	verdictUnavailable // the source would have to ask NIS
 )
 
-// scan reads the file of the database until judge decides on a line. A file
-// that cannot be read is an unavailable source.
-func (d *account_database[E]) scan(l *name_lookup, judge func(e *E, a account) account_verdict) (found *E, status service_status) {
+// may_have_name reports whether a line of passwd(5) or group(5) can matter to
+// a lookup of a name: it starts with the name, or it is for NIS.
+func may_have_name(line []byte, name string) bool {
+	line = bytes.TrimLeft(line, " \t\n\v\f\r")
+	return len(line) > 0 && (line[0] == '+' || line[0] == '-' || bytes.HasPrefix(line, []byte(name)))
+}
+
+// may_have_id reports the same for a lookup of a number, the third field.
+func may_have_id(line []byte, id uint32) bool {
+	line = bytes.TrimLeft(line, " \t\n\v\f\r")
+	if len(line) > 0 && (line[0] == '+' || line[0] == '-') {
+		return true
+	}
+	if i := bytes.IndexByte(line, 0); i >= 0 {
+		line = line[:i]
+	}
+	_, rest, _ := bytes.Cut(line, []byte(":"))
+	_, rest, _ = bytes.Cut(rest, []byte(":"))
+	number, _, _ := bytes.Cut(rest, []byte(":"))
+	n, ok := parse_id(number)
+	return ok && n == id
+}
+
+// scan reads the file of the database until judge decides on a line. It
+// parses only the lines that may matter. A file that cannot be read is an
+// unavailable source.
+func (d *account_database[E]) scan(l *name_lookup, may func(line []byte) bool, judge func(e *E, a account) account_verdict) (found *E, status service_status) {
 	status = statusNotFound
 	err := l.each_line(d.path(l.r), func(line []byte, _ bool) bool {
+		if !may(line) {
+			return true
+		}
 		e, a, ok := d.parse(line)
 		if !ok {
 			return true
@@ -305,7 +364,8 @@ func (d *account_database[E]) by_name(l *name_lookup, name string) *E {
 		if !d.exists(source) {
 			return nil, statusUnavailable, false
 		}
-		e, status := d.scan(l, func(e *E, a account) account_verdict {
+		may := func(line []byte) bool { return may_have_name(line, name) }
+		e, status := d.scan(l, may, func(e *E, a account) account_verdict {
 			switch {
 			case !a.nis:
 				if a.name == name {
@@ -329,7 +389,8 @@ func (d *account_database[E]) by_id(l *name_lookup, id uint32) *E {
 		if !d.exists(source) {
 			return nil, statusUnavailable, false
 		}
-		e, status := d.scan(l, func(e *E, a account) account_verdict {
+		may := func(line []byte) bool { return may_have_id(line, id) }
+		e, status := d.scan(l, may, func(e *E, a account) account_verdict {
 			switch {
 			case !a.nis:
 				if a.id == id {
@@ -348,7 +409,7 @@ func (d *account_database[E]) by_id(l *name_lookup, id uint32) *E {
 // duplicates included.
 func (d *account_database[E]) all(l *name_lookup) (out []*E) {
 	list_entries(l, d.name, d.exists, func(source string) service_status {
-		_, status := d.scan(l, func(e *E, a account) account_verdict {
+		_, status := d.scan(l, func([]byte) bool { return true }, func(e *E, a account) account_verdict {
 			switch {
 			case !a.nis || source == "files":
 				out = append(out, e)
@@ -366,9 +427,15 @@ func (d *account_database[E]) all(l *name_lookup) (out []*E) {
 
 // service_line is a line of services(5): name port/protocol alias...
 type service_line struct {
-	names    []byte // the name and the aliases
+	name     []byte
+	aliases  []byte // separated by spaces
 	port     uint16
 	protocol []byte // may be empty
+}
+
+// has reports whether a name is that of the service or one of its aliases.
+func (s service_line) has(name string) bool {
+	return string(s.name) == name || has_name(s.aliases, name)
 }
 
 // each_service calls f for the lines of services(5), until it returns false.
@@ -385,8 +452,7 @@ func (l *name_lookup) each_service(f func(s service_line) bool) {
 		if len(name) == 0 || !ok || !given && len(aliases) != 0 {
 			return true
 		}
-		names := append(append(append([]byte(nil), name...), ' '), aliases...)
-		return f(service_line{names, uint16(port), bytes.TrimLeft(protocol, "/")})
+		return f(service_line{name, aliases, uint16(port), bytes.TrimLeft(protocol, "/")})
 	})
 }
 
@@ -422,9 +488,8 @@ func (l *name_lookup) find_service(protocol cstring, matches func(s service_line
 		if !protocol.isNULL() && string(s.protocol) != c_string(protocol.s) || !matches(s) {
 			return true
 		}
-		words := field_texts(s.names)
-		found = &servent{s_name: words[0], s_port: int(htons(s.port)), s_proto: string(s.protocol)}
-		found.s_aliases = words[1:]
+		found = &servent{s_name: string(s.name), s_port: int(htons(s.port)), s_proto: string(s.protocol)}
+		found.s_aliases = field_texts(s.aliases)
 		return false
 	})
 	return found
@@ -455,7 +520,7 @@ func (l *name_lookup) find_protocol(name string) (found *protoent) {
 
 func libc_getservbyname(ts *ThreadState, name string, proto cstring) *servent {
 	name = c_string(name)
-	return system_resolver.begin(ts).find_service(proto, func(s service_line) bool { return has_name(s.names, name) })
+	return system_resolver.begin(ts).find_service(proto, func(s service_line) bool { return s.has(name) })
 }
 
 // libc_getservbyport takes the port in the byte order of the network.
