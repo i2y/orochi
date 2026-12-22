@@ -197,7 +197,8 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 		return nil
 	}
 	tls := sqliteThreadTLS(ts)
-	db := connection.db
+	db := sqliteUseDB(connection)
+	defer sqliteUnuseDB(ts, connection)
 	maxLength := sqlite3.Xsqlite3_limit(tls, db, sqlite3.SQLITE_LIMIT_SQL_LENGTH, -1)
 	if len(sqlC) > int(maxLength) {
 		PyErr_SetString(ts, asType(connection.state.DataError), "query string is too large")
@@ -224,7 +225,7 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	}
 	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, state, tls, db)
+		sqliteSetErrorFromCall(ts, state, tls, db, rc)
 		return nil
 	}
 	if sqliteLStripSQL(sqlC[tailOff:]) != "" {

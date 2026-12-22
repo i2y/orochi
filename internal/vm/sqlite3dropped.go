@@ -11,7 +11,7 @@
 // (sqliteRetry), a statement that would read an old snapshot, or miss what a
 // Blob wrote, collects first (sqliteSettleReads), as starting a process does,
 // and closing a connection releases what is left of it
-// (sqliteConnectionRelease). A dropped connection keeps its transaction in
+// (sqliteStmtsRelease). A dropped connection keeps its transaction in
 // CPython too, where it is part of a reference cycle.
 
 package vm
@@ -150,7 +150,9 @@ func sqliteSettleConnection(ts *ThreadState, self *sqliteConnection) bool {
 func sqliteRetry(ts *ThreadState, self *sqliteConnection, sql uintptr, call func(tls *libc.TLS) int32) int32 {
 	tls := sqliteThreadTLS(ts)
 	db := self.db
-	if !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
+	if db == 0 || !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
+		// (db is 0 when an adapter closed self: call has a handle that is in
+		// use, see sqliteUseDB.)
 		block := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
 		rc := call(tls)
@@ -219,6 +221,9 @@ func sqliteIsLockError(tls *libc.TLS, db uintptr, rc int32) bool {
 // an error. It returns false with an exception when a finalizer closed self.
 func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 	db := self.db
+	if db == 0 {
+		return sqliteStillOpen(ts, self, db)
+	}
 	if len(self.state.blobs) > 0 {
 		self.state.blobs.settle(ts, collectLookup, nil)
 		if !sqliteStillOpen(ts, self, db) {
@@ -278,8 +283,8 @@ func sqliteSnapshotIsOld(tls *libc.TLS, db uintptr) bool {
 	return false
 }
 
-// sqliteConnectionRelease finalizes the statements that cursors of self still
-// have, and closes its Blobs: self is about to be closed, after which no
+// sqliteStmtsRelease finalizes the statements that cursors of a connection
+// still have, and closes its Blobs: its handle is about to be closed, and no
 // cursor can fetch (those that are alive when a connection is initialized
 // again can, and keep their statements). In CPython the statements go with the
 // cursors, which the program may have dropped long ago. If one were left,
@@ -287,14 +292,14 @@ func sqliteSnapshotIsOld(tls *libc.TLS, db uintptr) bool {
 // commits of a database in WAL mode in the -wal file, where a copy of the
 // database file does not have them. A statement that a call uses
 // goes at its end.
-func sqliteConnectionRelease(ts *ThreadState, self *sqliteConnection) {
-	if self.stmts == nil {
+func sqliteStmtsRelease(ts *ThreadState, state *sqliteState, stmts *sqliteStmtSet) {
+	if stmts == nil {
 		return
 	}
-	for _, h := range slices.Clone(self.state.blobs) {
-		if h.blob.stmts == self.stmts {
+	for _, h := range slices.Clone(state.blobs) {
+		if h.blob.stmts == stmts {
 			sqliteCloseBlob(ts, h.blob)
 		}
 	}
-	self.stmts.finalize(ts, func(s *sqliteStmtState) bool { return true })
+	stmts.finalize(ts, func(s *sqliteStmtState) bool { return true })
 }
