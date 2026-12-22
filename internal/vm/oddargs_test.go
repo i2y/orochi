@@ -367,3 +367,24 @@ for e in '''(N\n or N) and N@(N\n or N) and (\nN)@(N\n and N) or (\nN)@N or (N\n
             print(repr(s), bits, bad, g.get('r'), out)
 `)
 }
+
+// TestLZMALargeData compresses and decompresses more data than the first
+// arrays of the coders hold, in one piece and in chunks.
+func TestLZMALargeData(t *testing.T) {
+	checkSameAsCPython(t, `
+import lzma, zlib
+data = bytes((i * i >> 7 ^ i * 5 >> 3) & 255 for i in range(300000))
+data += bytes(100000) + data[:250000] + data[1000:] + b'abc' * 200000 + data[::-1]
+print(len(data), zlib.crc32(data))
+D = {'id': lzma.FILTER_DELTA, 'dist': 3}
+for kw in {}, {'preset': 1}, {'preset': 9}, {'format': lzma.FORMAT_ALONE}, {'filters': [D, {'id': lzma.FILTER_LZMA2, 'dict_size': 1 << 17}]}, \
+          {'filters': [{'id': lzma.FILTER_X86}, {'id': lzma.FILTER_LZMA2, 'preset': 6}]}, {'filters': [{'id': lzma.FILTER_LZMA2, 'mf': lzma.MF_HC4, 'dict_size': 1 << 20}]}:
+    for chunk in len(data), 70001, 9999:
+        c = lzma.LZMACompressor(**kw)
+        out = b''.join([c.compress(data[i:i + chunk]) for i in range(0, len(data), chunk)] + [c.flush()])
+        print(chunk, len(out), zlib.crc32(out))
+        d = lzma.LZMADecompressor()
+        got = b''.join([d.decompress(out[i:i + chunk]) for i in range(0, len(out), chunk)])
+        print(got == data, d.eof)
+`)
+}
