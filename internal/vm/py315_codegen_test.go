@@ -671,3 +671,30 @@ print('done')
 		t.Errorf("got %q, %q", out, stderr)
 	}
 }
+
+// TestCodegenBoolOpTests counts the calls of __bool__: a value that decides
+// an inner and or or is not tested again by the outer one.
+func TestCodegenBoolOpTests(t *testing.T) {
+	checkSameAsCPython(t, `
+import itertools
+log=[]
+class V:
+    def __init__(s,n,v): s.n=n; s.v=v
+    def __bool__(s): log.append(s.n); return s.v
+    def __repr__(s): return s.n
+exprs=['a and b or c','a or b and c','a or b and c or d or e','not (a and b) or c','(a or b) and c','a if b and c or d else e','not a and b','(a and b) and c','(a or b) or c','not (not a or b)',
+ '(a and b or c) and (d or e)','[1 for x in "q" if a and b or c]','a or not b or c', '(a if b else c) and d','(a or b) if (c and d) else e', 'a and (b or c) and d', 'a and b == c or d', '(x := a and b) or c', '(a and b, c)[0] or d']
+for e in exprs:
+    src=[f'def f(a,b,c,d,e):\n  return {e}', f'def f(a,b,c,d,e):\n  if {e}: return 1\n  return 2', f'def f(a,b,c,d,e):\n  r=[]\n  while {e}:\n    r.append(1)\n    if len(r)>2: break\n  return r', f'def f(a,b,c,d,e):\n  z = {e}\n  return z',
+     f'def f(a,b,c,d,e):\n  assert {e}\n  return z']
+    for s in src:
+        ns={'z':5}; exec(s,ns)
+        for vals in itertools.product([0, 1], repeat=5 if 'e' in s[25:] else 4):
+            vals = (*vals, 0)[:5]
+            log.clear()
+            args=[V(n,bool(v)) for n,v in zip('abcde',vals)]
+            try: r=ns['f'](*args)
+            except AssertionError as ex: r='AE'
+            print(repr(s),vals,r,''.join(log))
+`)
+}
