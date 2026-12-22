@@ -532,12 +532,8 @@ func posix_system(ts *ThreadState, command string) int {
 	if quitOK && quit.disp != SIG_IGN {
 		child.dfl = append(child.dfl, int(unix.SIGQUIT))
 	}
-	if state := sighub_state(ts.interp); state != nil {
-		child.mask = exec_child_sigset(state.mask)
-	} else {
-		child.mask = exec_child_sigset(0)
-	}
 	sighub.mu.Unlock()
+	child.mask = sighub_child_mask(ts)
 	child.nofile, child.restoreNofile = nofile_restore()
 
 	pid, errno := posix_system_fork(child)

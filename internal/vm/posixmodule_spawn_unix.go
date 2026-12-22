@@ -476,12 +476,8 @@ func posix_spawn_child_new(ts *ThreadState, argv, envp []string) *posix_spawn_ch
 	}
 	sighub.mu.Lock()
 	child.ign, child.dfl = exec_signal_actions()
-	if state := sighub_state(ts.interp); state != nil {
-		child.mask = exec_child_sigset(state.mask)
-	} else {
-		child.mask = exec_child_sigset(0)
-	}
 	sighub.mu.Unlock()
+	child.mask = sighub_child_mask(ts)
 	child.nofile, child.restoreNofile = nofile_restore()
 	return child
 }
