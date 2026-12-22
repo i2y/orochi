@@ -82,6 +82,10 @@ const (
 	// SitesModule is the module of the functions whose parameters have the
 	// types of the calls in the module, which TestCallSites calls with others.
 	SitesModule = "sites"
+
+	// NestModule is the module of the calls inside calls, for
+	// TestNestedArguments.
+	NestModule = "nest"
 )
 
 // Module is a module of the corpus.

@@ -135,6 +135,77 @@ func TestArguments(t *testing.T) {
 	}
 }
 
+// nestProgram calls the functions of the module nest, which stop at each depth
+// before and after the calls that they make.
+const nestProgram = `
+import gc, traceback
+import nest
+
+def show(what, call):
+    try:
+        r = call()
+    except Exception as e:
+        r = type(e).__name__, str(e), [(f.name, f.lineno) for f in traceback.extract_tb(e.__traceback__)[1:]]
+    print(what, r)
+
+def calls(what):
+    for name in sorted(vars(nest)):
+        f = getattr(nest, name)
+        if name.startswith('mid_'):
+            for a in range(3):
+                show((what, name, a), lambda: (f(a), f(a, 60), f(a, c=61), f(c=62, a=a), f(a, c=63, b=64)))
+        elif name.startswith('out_'):
+            for a in range(3):
+                for c in range(3):
+                    show((what, name, a, c), lambda: (f(a, c=c), f(a, 600, c=c), f(a, 600, 601, 602, c=c), f(d=603, a=a, c=c)))
+                    show((what, name, a, c), lambda: (f(a, z=604, c=c, b=605), f(a, 600, 601, c=c, y=606), f(b=607, c=c, a=a)))
+
+original = dict(vars(nest))
+calls('as they are')
+show('needs', lambda: nest.needs(1, c=2, b=3))
+
+def collect():
+    gc.collect()
+    return 0
+
+nest.tick = collect
+calls('collecting')
+nest.tick = original['tick']
+# Functions with other parameters under the names: the interpreter makes these
+# calls, some of which miss arguments.
+def python(a=30, b=31, *args, c=32, **kw):
+    return 'python', a, b, args, c, kw
+for other in (nest.needs, nest.many, nest.out_pos, nest.out_rest_ll, python):
+    for name in ('pos', 'key', 'rest', 'kwrest'):
+        setattr(nest, name, other)
+    if other in (nest.out_pos, nest.out_rest_ll):
+        # Not in a circle.
+        nest.mid_pos = nest.mid_rest_l = nest.many
+    calls(other.__name__)
+    vars(nest).update(original)
+`
+
+// TestNestedArguments checks that a call that binds its arguments, to
+// parameters with defaults, by keywords, or to *args and **kwargs, inside
+// another such call takes none of the arguments of that one: aotArgs gives
+// them the same buffer.
+func TestNestedArguments(t *testing.T) {
+	_, c := kernelCompare(t, nestProgram)
+	mods, reports := pickCorpus(t)
+	for i, m := range mods {
+		if m.Name != gentest.NestModule {
+			continue
+		}
+		for _, v := range reports[i].Verdicts {
+			if !v.Accepted {
+				t.Errorf("%s is rejected: %s: %s", v.QualName, v.Reason, v.Message)
+			} else if c.entries[funcIndex(m.Name+"."+v.QualName)] == 0 {
+				t.Errorf("the compiled code of %s did not run", v.QualName)
+			}
+		}
+	}
+}
+
 // sitesProgram calls the functions of the module sites with arguments of all
 // kinds: of the types that the calls in the module have, and of others.
 const sitesProgram = `
