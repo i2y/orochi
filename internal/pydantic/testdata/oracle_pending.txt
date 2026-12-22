@@ -26,6 +26,7 @@ oracle_val_definitions
 oracle_val_dict
 oracle_val_float
 oracle_val_function
+oracle_val_function_fields
 oracle_val_generator
 oracle_val_int
 oracle_val_list
