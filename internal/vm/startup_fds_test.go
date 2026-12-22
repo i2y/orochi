@@ -12,7 +12,7 @@ import (
 // of subprocess and for the functions of terminals.
 func TestRuntimeDescriptorsInChildren(t *testing.T) {
 	var fds []int
-	for fd := range 1024 {
+	for fd := range 4096 {
 		if runtime_owns_fd(fd) {
 			fds = append(fds, fd)
 		}

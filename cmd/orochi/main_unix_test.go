@@ -133,7 +133,7 @@ elif sys.argv[1] == 'dup2':
         except OSError as e:
             assert e.errno == errno.EBADF, e
             busy.append(fd)
-    assert len(busy) <= 3 and min(busy) > 200, busy
+    assert len(busy) <= 3 and all(fd > 200 for fd in busy), busy
     os.closerange(3, 1024)
 for i in range(3):
     thread = threading.Thread(target=time.sleep, args=(0.01,))
