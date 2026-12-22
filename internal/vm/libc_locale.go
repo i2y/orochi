@@ -154,6 +154,13 @@ func libc_current_ctype(ts *ThreadState) *libc_ctype {
 	if ts.libcCtype != nil {
 		return ts.libcCtype
 	}
+	// Each search of a regular expression comes here: this is
+	// libc_current_locale for a run whose locale is known.
+	if rt := ts.interp.config.runtime; rt != nil {
+		if loc := rt.libc_locale.Load(); loc != nil {
+			return loc.ctype
+		}
+	}
 	return libc_current_locale(ts).ctype
 }
 
