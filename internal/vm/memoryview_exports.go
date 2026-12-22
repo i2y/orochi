@@ -630,9 +630,9 @@ const (
 // value reports whether v is a memoryview or another
 // object-held export of the exporter the scan is for. A cell counts as its
 // contents, because a cell or free variable is the variable the frame
-// holds, and so does the callable iterator that finditer() returns, through
-// its bound search method to its scanner. It does not look into containers
-// and instances, which near does.
+// holds, and so do the iterator of a memoryview and the callable iterator that
+// finditer() returns, through its bound search method to its scanner. It does
+// not look into containers and instances, which near does.
 //
 // For the scan mode a memoryview counts when its managed buffer was
 // stamped with the exporter's counters and the stamp is current: an older
@@ -668,6 +668,14 @@ func (s *memoryview_scan) value(v Value) bool {
 		}
 		if PyCell_Check(v) {
 			v = PyCell_GET(asCell(v))
+			continue
+		}
+		if Py_IS_TYPE(v, &_PyMemoryIter_Type) {
+			seq := cast[memoryiterobject](v.O).itSeq
+			if seq == nil {
+				return false
+			}
+			v = valueOf(seq)
 			continue
 		}
 		if st := memoryview_holder_state(v); st != nil {
