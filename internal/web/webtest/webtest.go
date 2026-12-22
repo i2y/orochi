@@ -6,6 +6,7 @@ package webtest
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -125,7 +126,7 @@ var addresses = regexp.MustCompile(`"(client|server)": \["127\.0\.0\.1", \d+\]`)
 func writeResponse(out *strings.Builder, resp *http.Response, once bool) {
 	body, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if ownText(resp, body) {
+	if ownText(resp, body) || renamed[resp.StatusCode] {
 		fmt.Fprintf(out, "%d\n", resp.StatusCode)
 	} else {
 		fmt.Fprintf(out, "%s\n", resp.Status)
@@ -146,9 +147,17 @@ func writeResponse(out *strings.Builder, resp *http.Response, once bool) {
 	for _, line := range lines {
 		out.WriteString(line + "\n")
 	}
+	if resp.Header.Get("Content-Encoding") == "gzip" {
+		// It has the time.
+		if r, e := gzip.NewReader(bytes.NewReader(body)); e == nil {
+			body, _ = io.ReadAll(r)
+		}
+	}
 	var scope map[string]any
+	isScope := bytes.HasPrefix(body, []byte("{")) && json.Unmarshal(addresses.ReplaceAll(body, []byte(`"$1": "address"`)), &scope) == nil &&
+		(scope["http_version"] != nil || scope["REQUEST_METHOD"] != nil)
 	switch {
-	case bytes.HasPrefix(body, []byte("{")) && json.Unmarshal(addresses.ReplaceAll(body, []byte(`"$1": "address"`)), &scope) == nil:
+	case isScope:
 		// A scope of ASGI. The order of different headers, the versions of
 		// the specification and the extensions are not the same.
 		delete(scope, "asgi")
@@ -165,7 +174,7 @@ func writeResponse(out *strings.Builder, resp *http.Response, once bool) {
 		out.WriteString("\n" + text.String())
 	case ownText(resp, body):
 		out.WriteString("\n(a text of the server's own)\n")
-	case len(body) > 300:
+	case len(body) > 300 && resp.Header.Get("Content-Type") != "application/json":
 		fmt.Fprintf(out, "\n%q... %d bytes\n", body[:20], len(body))
 	default:
 		fmt.Fprintf(out, "\n%q\n", body)
@@ -177,6 +186,11 @@ func writeResponse(out *strings.Builder, resp *http.Response, once bool) {
 		fmt.Fprintf(out, "trailers: %v\n", resp.Trailer)
 	}
 }
+
+// renamed has the status codes to which Go and Python give different names:
+// RFC 9110 has new ones for 413, 414, 416 and 422, which Go does not use, and
+// the case of 418 is not the same.
+var renamed = map[int]bool{413: true, 414: true, 416: true, 418: true, 422: true}
 
 // ownText reports whether body is what a server says about a request that it
 // does not understand.

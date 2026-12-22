@@ -148,12 +148,6 @@ net/http has its own text for a status without a name.
 
 "body"
 [open]
-=== status 418
-The names of the status differ.
-418 I'm a teapot
-
-"body"
-[open]
 === status 599
 net/http has its own text for a status without a name.
 599 status code 599
