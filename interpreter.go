@@ -371,7 +371,10 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 	i.closedAtomic.Store(true)
 	i.stateMu.Unlock()
 
-	if rc != 0 {
+	// rc tells that sys.stdout or sys.stderr was not flushed. The end of ctx
+	// interrupts the flush like the other code of the finalization, which is no
+	// failure.
+	if rc != 0 && (ctx == nil || ctx.Err() == nil) {
 		return fmt.Errorf("orochi: interpreter finalization failed")
 	}
 	return nil

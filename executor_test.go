@@ -649,3 +649,30 @@ func TestExecutorModules(t *testing.T) {
 		t.Errorf("%s", resultJSON(res))
 	}
 }
+
+// TestExecutorCloseInterruptsFlush checks that Close returns no error when the
+// end of its grace interrupts the flush of sys.stdout or sys.stderr at the end
+// of the interpreter: the output is dropped then.
+func TestExecutorCloseInterruptsFlush(t *testing.T) {
+	for _, name := range []string{"stdout", "stderr"} {
+		e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, CancelGrace: 50 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := execute(t, e, `
+import sys
+class Stream:
+    closed = False
+    def write(self, s):
+        return len(s)
+    def flush(self):
+        while True:
+            pass
+sys.`+name+` = sys.__`+name+`__ = Stream()
+`)
+		checkStop(t, res, StopFinished, "")
+		if err := e.Close(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
