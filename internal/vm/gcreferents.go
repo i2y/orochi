@@ -289,7 +289,7 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		f := asFunction(obj)
 		visitPointer(s, f.funcCode)
 		visitPointer(s, f.funcGlobals)
-		visitPointer(s, f.funcBuiltins)
+		s.visit(builtinsValue(f.funcBuiltins))
 		s.visit(f.funcModule)
 		visitPointer(s, f.funcDefaults)
 		visitPointer(s, f.funcKwdefaults)

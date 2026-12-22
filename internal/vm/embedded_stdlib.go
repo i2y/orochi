@@ -440,7 +440,7 @@ func runEmbeddedBootstrap(ts *ThreadState, methods []PyMethodDef, root, cacheDir
 		return NULL
 	}
 	builtins := PyEval_GetBuiltins(ts)
-	if builtins == nil || PyDict_SetItemString(ts, dict, "__builtins__", builtins.value()) < 0 {
+	if builtins.IsNULL() || PyDict_SetItemString(ts, dict, "__builtins__", builtins) < 0 {
 		return NULL
 	}
 	for i := range methods {

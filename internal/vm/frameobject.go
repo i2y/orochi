@@ -857,11 +857,11 @@ Return the built-in variables in the frame.
 [clinic start generated code]*/
 
 func frame_builtins_get_impl(ts *ThreadState, self *PyFrameObject) Value {
-	builtins := self.fFrame.fBuiltins
-	if builtins == nil {
+	builtins := builtinsValue(self.fFrame.fBuiltins)
+	if builtins.IsNULL() {
 		return Py_None
 	}
-	return builtins.value()
+	return builtins
 }
 
 func frame_builtins_get(ts *ThreadState, self Value, closure any) Value {
@@ -2234,9 +2234,5 @@ func PyEval_GetFrameGlobals(ts *ThreadState) Value {
 // PyEval_GetFrameBuiltins returns the builtins of the running frame, or the
 // interpreter's when no frame runs.
 func PyEval_GetFrameBuiltins(ts *ThreadState) Value {
-	builtins := _PyEval_GetBuiltins(ts)
-	if builtins == nil {
-		return NULL
-	}
-	return builtins.value()
+	return _PyEval_GetBuiltins(ts)
 }

@@ -550,10 +550,10 @@ func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 		return -1
 	}
 	builtins := PyEval_GetBuiltins(ts)
-	if builtins == nil {
+	if builtins.IsNULL() {
 		return -1
 	}
-	if PyDict_SetItemString(ts, dict, "__builtins__", builtins.value()) < 0 {
+	if PyDict_SetItemString(ts, dict, "__builtins__", builtins) < 0 {
 		return -1
 	}
 

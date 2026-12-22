@@ -1063,7 +1063,7 @@ func PyEval_GetFuncDesc(fn Value) string {
 // fromlist, level) with the __import__ of the builtins of frame.
 func _PyEval_ImportName(ts *ThreadState, frame *_PyInterpreterFrame, name, fromlist, level Value) Value {
 	var importFunc Value
-	if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), _Py_ID.__import__.value(), &importFunc) < 0 {
+	if PyMapping_GetOptionalItem(ts, builtinsValue(frame.fBuiltins), _Py_ID.__import__.value(), &importFunc) < 0 {
 		return NULL
 	}
 	if importFunc.IsNULL() {
@@ -1500,7 +1500,7 @@ func _PyEval_LoadName(ts *ThreadState, frame *_PyInterpreterFrame, name *StrObje
 	if !value.IsNULL() {
 		return value
 	}
-	if PyMapping_GetOptionalItem(ts, frame.fBuiltins.value(), name.value(), &value) < 0 {
+	if PyMapping_GetOptionalItem(ts, builtinsValue(frame.fBuiltins), name.value(), &value) < 0 {
 		return NULL
 	}
 	if value.IsNULL() {

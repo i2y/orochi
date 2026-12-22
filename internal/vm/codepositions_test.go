@@ -102,7 +102,7 @@ func TestCodePositionsDecodedAtFirstNeed(t *testing.T) {
 
 	// A code object of a traceback decodes its positions, the others not.
 	d := PyDict_New()
-	if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+	if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	v, msg := marshalTestLoad(ts, marshalTestDump(t, ts,

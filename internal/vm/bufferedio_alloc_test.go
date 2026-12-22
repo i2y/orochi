@@ -14,7 +14,7 @@ func TestBufferedBufferAllocatedAtFirstUse(t *testing.T) {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	d := PyDict_New()
-	if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+	if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	run := func(src string) {

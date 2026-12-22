@@ -811,7 +811,7 @@ func TestImpInitFrozen(t *testing.T) {
 			return attrs("__hello__", basics...)
 		}},
 		{"sys.modules['__hello__'].__builtins__ is builtins.__dict__", func() Value {
-			return impIs(attrOf(ts, module("__hello__"), "__builtins__"), PyEval_GetBuiltins(ts).value())
+			return impIs(attrOf(ts, module("__hello__"), "__builtins__"), PyEval_GetBuiltins(ts))
 		}},
 		{"[c.__doc__ for c in (__import__('__hello__').TestFrozenUtf8_1, __import__('__hello__').TestFrozenUtf8_2, " +
 			"__import__('__hello__').TestFrozenUtf8_4)]", func() Value {
@@ -987,7 +987,7 @@ func newImportTest(t *testing.T, external bool) *impEndToEnd {
 		if !have {
 			mod := PyImport_AddModuleRef(ts, "_thread")
 			d := PyModule_GetDict(ts, mod)
-			if mod.IsNULL() || PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 ||
+			if mod.IsNULL() || PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
 				PyRun_StringFlags(ts, []byte(importTestThread), Py_file_input, d, d, nil).IsNULL() {
 				t.Fatalf("the _thread stand-in: %s", formatExceptionForPanic(ts))
 			}

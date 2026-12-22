@@ -680,7 +680,7 @@ func newGADeepEnv(t *testing.T) *gaDeepEnv {
 	ts := newInitializedThreadState(t)
 	t.Cleanup(func() { Py_FinalizeEx(ts) })
 	globals := PyDict_New()
-	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 {
+	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	return &gaDeepEnv{t: t, ts: ts, globals: globals}

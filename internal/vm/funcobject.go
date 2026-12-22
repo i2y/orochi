@@ -42,27 +42,63 @@ func asFunction(op Value) *PyFunctionObject { return cast[PyFunctionObject](op.O
 // PyFunction_GET_CODE returns the code object of the function op.
 func PyFunction_GET_CODE(op Value) Value { return asFunction(op).funcCode.value() }
 
-// _PyDict_LoadBuiltinsFromGlobals returns the dict of globals["__builtins__"],
-// or the builtins of the running frame when globals has none.
+// nonDictBuiltins stands in a frame or a function for a __builtins__ that is
+// no dict (types.MappingProxyType(...), or any other object).
+//
+// orochi: f_builtins and func_builtins are PyObject * in C. Nearly every one
+// is a dict, and the loads of a global compare and read it as one, so the
+// fields are *DictObject here, and any other object is kept in a box whose
+// type is not a dict's: the paths for dicts, which check the exact type, do
+// not take it, and no cache is filled from it. builtinsValue unwraps it.
+type nonDictBuiltins struct {
+	DictObject
+	builtins Value
+}
+
+var nonDictBuiltins_Type = TypeObject{TpName: "non-dict builtins"}
+
+// builtinsValue returns the object that the field fBuiltins or funcBuiltins
+// d holds, or NULL when d is nil.
+func builtinsValue(d *DictObject) Value {
+	if d == nil {
+		return NULL
+	}
+	if d.ObType == &nonDictBuiltins_Type {
+		return cast[nonDictBuiltins](header(d)).builtins
+	}
+	return d.value()
+}
+
+// builtinsField returns what the fields fBuiltins and funcBuiltins hold for
+// builtins.
+func builtinsField(builtins Value) *DictObject {
+	if PyDict_Check(builtins) {
+		return asDict(builtins)
+	}
+	b := &nonDictBuiltins{builtins: builtins}
+	b.ObType = &nonDictBuiltins_Type
+	return &b.DictObject
+}
+
+// _PyDict_LoadBuiltinsFromGlobals returns globals["__builtins__"] (its dict
+// when it is a module), or the builtins of the running frame when globals has
+// none.
 func _PyDict_LoadBuiltinsFromGlobals(ts *ThreadState, globals *DictObject) *DictObject {
 	var ref Value
 	if PyDict_GetItemRef(ts, globals.value(), _Py_ID.__builtins__.value(), &ref) < 0 {
 		return nil
 	}
 	if ref.IsNULL() {
-		return _PyEval_GetBuiltins(ts)
+		if frame := _PyThreadState_GetFrame(ts); frame != nil {
+			return frame.fBuiltins
+		}
+		return ts.interp.builtins
 	}
 	builtins := ref
 	if PyModule_Check(builtins) {
 		builtins = _PyModule_GetDict(builtins).value()
 	}
-	if !PyDict_Check(builtins) {
-		// orochi: CPython keeps a non-dict __builtins__ and fails when the
-		// function looks a builtin up; a function's builtins are a dict
-		// here.
-		return _PyEval_GetBuiltins(ts)
-	}
-	return asDict(builtins)
+	return builtinsField(builtins)
 }
 
 // PyFunction_NewWithQualName returns a function of code with globals;
@@ -699,10 +735,7 @@ func _PyFunction_VerifyStateless(ts *ThreadState, fn Value) int {
 		return -1
 	}
 	// Check the builtins.
-	var builtinsns Value
-	if op.funcBuiltins != nil {
-		builtinsns = op.funcBuiltins.value()
-	}
+	builtinsns := builtinsValue(op.funcBuiltins)
 	if !builtinsns.IsNULL() && !PyDict_Check(builtinsns) {
 		PyErr_Format(ts, PyExc_TypeError,
 			"unsupported builtins %R", builtinsns)
@@ -1032,7 +1065,7 @@ func init() {
 			objectMember[PyFunctionObject]("__doc__", func(f *PyFunctionObject) *Value { return &f.funcDoc }, ""),
 			readonlyValueMember("__globals__", func(f *PyFunctionObject) Value { return f.funcGlobals.value() }),
 			objectMember[PyFunctionObject]("__module__", func(f *PyFunctionObject) *Value { return &f.funcModule }, ""),
-			readonlyValueMember("__builtins__", func(f *PyFunctionObject) Value { return f.funcBuiltins.value() }),
+			readonlyValueMember("__builtins__", func(f *PyFunctionObject) Value { return builtinsValue(f.funcBuiltins) }),
 		},
 		TpGetset: []PyGetSetDef{
 			{Name: "__code__", Get: func_get_code, Set: func_set_code},

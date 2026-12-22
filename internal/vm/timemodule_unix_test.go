@@ -95,7 +95,7 @@ for tz in ['America/New_York', '', 'UTC', 'Asia/Tokyo', 'EST5EDT', '',
 				}
 				return Py_None
 			}), MlFlags: METH_VARARGS}, NULL, NULL)
-		builtins := objectValue(&PyEval_GetBuiltins(ts).Object)
+		builtins := PyEval_GetBuiltins(ts)
 		if setenv.IsNULL() || unsetenv.IsNULL() ||
 			PyDict_SetItemString(ts, builtins, "_timetest_setenv", setenv) < 0 ||
 			PyDict_SetItemString(ts, builtins, "_timetest_unsetenv", unsetenv) < 0 ||

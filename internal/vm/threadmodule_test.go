@@ -207,7 +207,7 @@ func runThreadProgram(t *testing.T, src string) (string, string, int) {
 				return false
 			}
 			co := Py_CompileStringExFlags(ts, src, filename, Py_file_input, nil, -1)
-			if co.IsNULL() || PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 ||
+			if co.IsNULL() || PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
 				PyEval_EvalCode(ts, co, asDict(d), d).IsNULL() {
 				failure = name + ": " + formatExceptionForPanic(ts)
 				return false
@@ -1030,7 +1030,7 @@ lock = _bootstrap._ModuleLock('m')
 assert lock.acquire() and lock.release() is None
 `
 	globals := PyDict_New()
-	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts).value()) < 0 ||
+	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
 		PyRun_StringFlags(ts, []byte(src), Py_file_input, globals, globals, nil).IsNULL() {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
