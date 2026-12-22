@@ -932,7 +932,10 @@ nothing can wake its threads. It collects when it waits only while a socket, a f
 writes or a cursor with a lock is open that the program may have dropped. A goroutine then closes
 what Go has found, without running Python code. The interpreters of a process share a budget for
 this, 20 ms and then a hundredth of the time. A program that closes what it opens has no such
-collections, and none run while nothing happens in the program.
+collections, and none run while nothing happens in the program. When a program wakes up again and
+again, the time to the next collection doubles after each one that finds nothing, up to 10 s or 200
+times the CPU time of the collection, until the program opens something. So a socket that a server
+dropped long after it was opened can stay open for that long.
 
 Not covered: a program that is killed, a `ZipFile` that is closed after the handle of its
 `open(name, 'w')` was dropped (a `ValueError`), and, in an embedding program, what only a finalizer

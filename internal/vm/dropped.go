@@ -155,9 +155,8 @@ const (
 	failuresShare = 5
 )
 
-// allows reports whether a collection may start.
-func (b *collectBudget) allows(burst, share time.Duration) bool {
-	now := time.Now()
+// allows reports whether a collection may start now.
+func (b *collectBudget) allows(now time.Time, burst, share time.Duration) bool {
 	if b.at.IsZero() {
 		b.left = burst
 	} else {
@@ -289,7 +288,7 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 	case collectFailure:
 		budget, burst, share = &fs.failures, failuresBurst, failuresShare
 	}
-	if !budget.allows(burst, share) && (how != collectLookup || fs.newest <= fs.looked) {
+	if !budget.allows(time.Now(), burst, share) && (how != collectLookup || fs.newest <= fs.looked) {
 		return false
 	}
 	var spent time.Duration

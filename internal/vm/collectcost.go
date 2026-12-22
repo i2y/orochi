@@ -21,17 +21,21 @@ func startCollection() collectionStart {
 	return collectionStart{time.Now(), goCollectorTime(), processCPUTime()}
 }
 
-// took returns how long the collection that began at s kept the program
-// waiting, and the CPU time that it took on all processors, which is many times
-// that when the heap is big. Neither is more than the CPU time that the process
-// has used: Go measures the work of its collector by the clock too, so both
-// grow with the load of the machine.
+// took is collectionCost for the collection that began at s.
 func (s collectionStart) took() (pause, cpu time.Duration) {
-	pause = time.Since(s.at)
-	cpu = max(pause, goCollectorTime()-s.marking)
-	if s.process > 0 {
-		used := processCPUTime() - s.process
-		pause, cpu = min(pause, used), min(cpu, used)
+	return collectionCost(time.Since(s.at), goCollectorTime()-s.marking, processCPUTime()-s.process)
+}
+
+// collectionCost returns how long a collection kept the program waiting, and
+// the CPU time that it took on all processors, which is many times that when the
+// heap is big. It gets the time that has passed, the growth of goCollectorTime
+// and the CPU time that the process has used, or 0 when that is not known.
+// Neither result is more than that: Go measures the work of its collector by the
+// clock too, so both grow with the load of the machine.
+func collectionCost(passed, collector, process time.Duration) (pause, cpu time.Duration) {
+	pause, cpu = passed, max(passed, collector)
+	if process > 0 {
+		pause, cpu = min(pause, process), min(cpu, process)
 	}
 	return pause, cpu
 }
@@ -68,6 +72,9 @@ func waitAtMost(limit time.Duration) patience {
 // over reports whether to give up. It is called after each look.
 func (p *patience) over() bool {
 	p.turns++
-	waited := time.Since(p.start)
+	return p.overAfter(time.Since(p.start))
+}
+
+func (p *patience) overAfter(waited time.Duration) bool {
 	return waited >= p.limit && (p.turns >= patienceTurns || p.limit == 0) || waited >= patienceEnd
 }

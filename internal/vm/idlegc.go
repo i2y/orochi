@@ -32,10 +32,11 @@
 // subinterpreters with a GIL of their own, has no wait that it could wake, and
 // Go's collector is the whole program's. It collects only while the program
 // may have dropped something that somebody waits for: a socket, a file object
-// that writes or a lock of sqlite3 (idleDropped in dropped_files.go). These
-// collections have a budget, which the runs of the process share, as those
-// that wait are not limited by the processors. What they find is closed on a
-// thread state of the collector's own when that runs no Python code
+// that writes or a lock of sqlite3 (idleDropped in dropped_files.go). While it
+// opens no new one, those that find nothing come at longer and longer intervals
+// here too. These collections have a budget, which the runs of the process
+// share, as those that wait are not limited by the processors. What they find is
+// closed on a thread state of the collector's own when that runs no Python code
 // (runQueueNative in finalize.go): other finalizers wait for a thread of the
 // program.
 
@@ -57,6 +58,12 @@ const (
 	// idle_share-th of the time.
 	idle_burst = 20 * time.Millisecond
 	idle_share = 100
+	// For each of them, idle_quiet_cost times the CPU time of a collection is
+	// the longest time between two that find nothing, when that is more than
+	// idle_backoff_max, and idle_recheck the time between two looks at the
+	// threads meanwhile.
+	idle_quiet_cost = 200
+	idle_recheck    = 200 * time.Millisecond
 )
 
 // idleBudget bounds the collections of the runs without signals.
@@ -87,13 +94,17 @@ type idleCollector struct {
 	backoff time.Duration
 
 	// Of a run without signals: watch is set while there is an object that
-	// the program may drop, seen is the number of the newest object of the
-	// registry of finalizers that a collection has seen, which the mutex
-	// guards, and closing, which it guards too, is closed when tick has closed
-	// what it found.
+	// the program may drop, and opened when there is a new one. seen is the
+	// number of the newest object of the registry of finalizers that a
+	// collection has seen, which the mutex guards, and closing, which it guards
+	// too, is closed when tick has closed what it found.
 	watch   atomic.Bool
 	seen    uint64
 	closing chan struct{}
+	opened  atomic.Bool
+
+	// collections counts the collections, for tests.
+	collections atomic.Uint64
 }
 
 // idle_start makes the run whose main thread is tstate collect when it is
@@ -135,6 +146,7 @@ func idle_stop(tstate *ThreadState) {
 // idleDropped reports, in a run of interp without signals.
 func idle_watch(interp *Interpreter) {
 	if c := interp.ceval.gil.idle; c != nil && c.wake == nil && c.tstate.interp == interp {
+		c.opened.Store(true)
 		c.watch.Store(true)
 	}
 }
@@ -187,10 +199,16 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	c.sampled = c.drops
 	queued := c.wake != nil && idle_queued(interp) || c.wake == nil && interp.fin.nativeQueued()
 	wait := idle_interval
+	if c.opened.Swap(false) {
+		c.next, c.backoff = time.Time{}, 0
+	}
 	if drops <= idle_drops {
 		wait = 0
 		if !queued {
 			wait = max(time.Until(c.next), 0)
+			if c.wake == nil {
+				wait = min(wait, idle_recheck)
+			}
 			if unwindCollecting() {
 				wait = idle_interval // it queues what this would
 			}
@@ -205,7 +223,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 			return
 		}
 		idleBudget.mu.Lock()
-		if !idleBudget.allows(idle_burst, idle_share) {
+		if !idleBudget.allows(time.Now(), idle_burst, idle_share) {
 			wait = time.Second
 		}
 		idleBudget.mu.Unlock()
@@ -227,19 +245,22 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		start := startCollection()
 		collectGoGarbage()
 		_, took := start.took()
+		c.collections.Add(1)
+		queued = idle_queued(interp)
+		pause, cost := idle_cost*took, time.Duration(0)
 		if c.wake == nil {
+			queued = interp.fin.nativeQueued()
+			pause, cost = 0, took
 			idleBudget.mu.Lock()
 			idleBudget.left -= took
 			idleBudget.mu.Unlock()
 		}
-		if queued = idle_queued(interp); queued {
+		if queued {
 			c.backoff = 0
 		} else {
-			c.backoff = min(max(2*c.backoff, idle_interval), idle_backoff_max)
+			c.backoff = idle_pause(c.backoff, cost)
 		}
-		if c.wake != nil {
-			c.next = time.Now().Add(max(idle_cost*took, c.backoff))
-		}
+		c.next = time.Now().Add(max(pause, c.backoff))
 	}
 	if queued && c.wake == nil {
 		c.closeNative(gil) // of idle_queued: other finalizers stay queued
@@ -257,6 +278,13 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		interp.fin.idleWake.Store(true)
 		c.wake()
 	}
+}
+
+// idle_pause returns the time to the next collection after one that found
+// nothing. last is the time before that one, and cost the CPU time that it took
+// when that counts.
+func idle_pause(last, cost time.Duration) time.Duration {
+	return min(max(2*last, idle_interval), max(idle_backoff_max, idle_quiet_cost*cost))
 }
 
 // closeNative closes what the last collection of a run without signals found,

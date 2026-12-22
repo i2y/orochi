@@ -108,7 +108,7 @@ class Waits:
     def __del__(self): began.set(); never.wait()
 def drop(): Waits()
 `, filepath.Join(t.TempDir(), "a"))+src)
-			if d := time.Since(start); err == nil && name != "own" || d > 4*time.Second {
+			if d := time.Since(start); err == nil && name != "own" || d > 20*time.Second {
 				t.Errorf("Exec returned %v after %v", err, d)
 			}
 			if err := it.Exec(context.Background(), "never.set()"); err != nil {
