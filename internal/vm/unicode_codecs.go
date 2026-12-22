@@ -610,10 +610,6 @@ func unicodeFromEncodedBuffer(ts *ThreadState, obj Value, encoding, errors cstri
 // PyUnicode_Decode decodes the bytes s with encoding and the error handler
 // errors: UTF-8, UTF-16, UTF-32, ASCII and Latin-1 directly, the other
 // codecs through the codec registry (_PyCodec_DecodeText).
-//
-// orochi: the decoder of the codec registry gets a bytes object holding
-// s where C passes a memoryview of s (PyBuffer_FillInfo and
-// PyMemoryView_FromBuffer): orochi has no memoryview yet.
 func PyUnicode_Decode(ts *ThreadState, s string, encoding, errors cstring) Value {
 	var buffer, unicode Value
 
@@ -661,7 +657,14 @@ func PyUnicode_Decode(ts *ThreadState, s string, encoding, errors cstring) Value
 	}
 
 	/* Decode via the codec registry */
-	buffer = PyBytes_FromStringAndSize(s) // orochi: see above
+	var info Py_buffer // orochi: here, as it escapes to the heap
+	if PyBuffer_FillInfo(ts, &info, NULL, []byte(s), 1, PyBUF_FULL_RO) < 0 {
+		return NULL
+	}
+	buffer = PyMemoryView_FromBuffer(ts, &info)
+	if buffer.IsNULL() {
+		return NULL
+	}
 	unicode = _PyCodec_DecodeText(ts, buffer, encoding, errors)
 	if unicode.IsNULL() {
 		return NULL
