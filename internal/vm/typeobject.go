@@ -1414,7 +1414,11 @@ func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleO
 
 // type_vectorcall is the tp_vectorcall of type: type(x) without a tuple.
 func type_vectorcall(ts *ThreadState, metatype Value, args []Value, kwnames *TupleObject) Value {
-	if len(args) == 1 && asType(metatype) == &PyType_Type {
+	nargs := len(args) // PyVectorcall_NARGS(nargsf)
+	if kwnames != nil {
+		nargs -= len(kwnames.ObItem)
+	}
+	if nargs == 1 && asType(metatype) == &PyType_Type {
 		if !_PyArg_NoKwnames(ts, "type", kwnames) {
 			return NULL
 		}
