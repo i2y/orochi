@@ -27,13 +27,36 @@ package vm
 // calls for its next item take less than 128 MB of stack.
 const maxIteratorDepth = 200000
 
+func init() {
+	registerStaticTypeInit(func(ts *ThreadState) int {
+		for _, t := range []*TypeObject{
+			&PyMap_Type, &PyFilter_Type, &PyZip_Type, &PyEnum_Type,
+			&accumulate_type, &batched_type, &chain_type, &compress_type,
+			&cycle_type, &dropwhile_type, &filterfalse_type, &groupby_type,
+			&_grouper_type, &islice_type, &pairwise_type, &starmap_type,
+			&takewhile_type, &tee_type, &ziplongest_type,
+			&_PyWeakref_ProxyType, &_PyWeakref_CallableProxyType,
+		} {
+			t.iterNests = true
+		}
+		return 0
+	})
+}
+
+// iterator_nests reports whether the iterator it can have a depth: a look at
+// its type, which is all that most iterators cost here. An instance of a
+// class can be one of a subclass of map.
+func iterator_nests(it Value) bool {
+	tp := Py_TYPE(it)
+	return tp.iterNests || tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0
+}
+
 // iterator_depth returns the depth of the iterator it.
 func iterator_depth(it Value) int32 {
-	tp := Py_TYPE(it)
-	if tp == &PyListIter_Type || tp == &PyTupleIter_Type || tp == &PyRangeIter_Type || tp == &PyGen_Type {
+	if !iterator_nests(it) {
 		return 0
 	}
-	switch tp = gcSolidBase(tp); tp {
+	switch gcSolidBase(Py_TYPE(it)) {
 	case &PyMap_Type:
 		return _mapobject_CAST(it).depth
 	case &PyFilter_Type:
@@ -84,6 +107,13 @@ func iterator_depth(it Value) int32 {
 // iterator_depth_over returns the depth of an iterator that runs over it, or
 // -1 with RecursionError set when that is too deep.
 func iterator_depth_over(ts *ThreadState, it Value) int32 {
+	if !iterator_nests(it) {
+		return 1
+	}
+	return iterator_depth_over_nested(ts, it)
+}
+
+func iterator_depth_over_nested(ts *ThreadState, it Value) int32 {
 	depth := iterator_depth(it) + 1
 	if depth > maxIteratorDepth {
 		PyErr_SetString(ts, PyExc_RecursionError, "maximum depth of iterators over iterators exceeded")

@@ -199,6 +199,10 @@ type TypeObject struct {
 	// inherits).
 	specSlots bool
 
+	// iterNests is set on the iterators over iterators, which know their
+	// depth (iternest.go).
+	iterNests bool
+
 	// The fields that only the types of the test modules use
 	// (typeslots_testcapi.go).
 	typeTestcapi
