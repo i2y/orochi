@@ -572,6 +572,9 @@ func assign_version_tag(ts *ThreadState, t *TypeObject) bool {
 		// (this includes `tp_versions_used == _Py_ATTR_CACHE_UNUSED`)
 		return false
 	}
+	if t.basesChanging != 0 {
+		return false // see type_set_bases
+	}
 	for _, b := range t.TpBases.ObItem {
 		if !assign_version_tag(ts, asType(b)) {
 			return false
@@ -978,6 +981,7 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 	var bestBase *TypeObject
 	oldBases := lookup_tp_bases(t)
 	oldBase := t.TpBase
+	oldMro := lookup_tp_mro(t)
 	check := type_validate_new_bases(ts, t, newBases, &bestBase)
 	if check != NEW_BASES_OK {
 		raise_new_bases_error(ts, check, bestBase, oldBase)
@@ -986,8 +990,17 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 	t.TpBases = newBases
 	t.TpBase = bestBase
 
+	// orochi: the mro() of a subclass's metaclass can look attributes up in t
+	// while t has its new MRO and its new bases do not list it as a subclass
+	// yet, so that a change of theirs would not end a version that t took now;
+	// nor would the undo below. So t, and with it its subclasses, takes none
+	// before the bases are settled. C gives it one, and finds attributes of the
+	// new bases in t after an assignment that failed.
 	var temp []mroUndo
-	if mro_hierarchy_for_complete_type(ts, t, &temp) < 0 {
+	t.basesChanging++
+	r := mro_hierarchy_for_complete_type(ts, t, &temp)
+	t.basesChanging--
+	if r < 0 {
 		// undo: roll back the MROs this call set, newest first.
 		for i := len(temp) - 1; i >= 0; i-- {
 			u := temp[i]
@@ -997,7 +1010,9 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 			}
 		}
 		// bail: restore the bases, unless a reentrant call replaced them.
-		if lookup_tp_bases(t) == newBases {
+		// orochi: the call may have been given the same tuple, which its MRO
+		// tells. C then restores the old bases and leaves the new MRO.
+		if lookup_tp_bases(t) == newBases && lookup_tp_mro(t) == oldMro {
 			t.TpBases = oldBases
 			t.TpBase = oldBase
 		}

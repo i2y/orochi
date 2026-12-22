@@ -216,6 +216,9 @@ type TypeObject struct {
 	// than the index of the type's dict in Interpreter.staticDicts, else 0
 	// (static_shared.go).
 	staticIndex int32
+	// basesChanging counts the assignments of __bases__ under way, during
+	// which the type takes no version tag (type_set_bases).
+	basesChanging int32
 }
 
 // Type flags (Include/object.h).
