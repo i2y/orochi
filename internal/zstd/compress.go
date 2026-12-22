@@ -63,6 +63,7 @@ type cwksp struct {
 	tables        []uint32
 	tableEnd      int
 	tableValidEnd int
+	tablesAreNew  bool // the tables are as make returned them: zeroed
 
 	tagTable      []uint8
 	sequences     []seqDef
@@ -88,6 +89,13 @@ func (ws *cwksp) reserve_table(size int) []uint32 {
 
 func (ws *cwksp) mark_tables_dirty() { ws.tableValidEnd = 0 }
 
+// newTables replaces the tables by zeroed ones of the size elements.
+func (ws *cwksp) newTables(size int) {
+	ws.tables = nil // so that a collection can free them first
+	ws.tables = make([]uint32, size)
+	ws.tablesAreNew = true
+}
+
 func (ws *cwksp) mark_tables_clean() { ws.tableValidEnd = max(ws.tableValidEnd, ws.tableEnd) }
 
 // clean_tables zeroes the part of the allocated tables not already marked clean.
@@ -105,7 +113,7 @@ func (ws *cwksp) clear_tables() { ws.tableEnd = 0 }
 // The contents are not cleared.
 func resizeBytes(b []byte, size int) []byte {
 	if cap(b) < size || cap(b) > WORKSPACETOOLARGE_FACTOR*size+1<<16 {
-		return allocBytes(size)
+		return make([]byte, size)
 	}
 	return b[:size]
 }
@@ -138,7 +146,6 @@ type CCtx struct {
 	appliedParams         cctxParams
 	dictID                uint32
 	dictContentSize       int
-	workspace             cwksp
 	blockSizeMax          int
 	pledgedSrcSizePlusOne uint64 // this way, 0 (default) == unknown
 	consumedSrcSize       uint64
@@ -146,24 +153,16 @@ type CCtx struct {
 	xxhState              XXH64_state
 
 	isFirstBlock bool
-	initialized  bool
 
-	seqStore       seqStore    // sequences storage ptrs
-	ldmState       ldmState    // long distance matching state
-	ldmSequences   []rawSeq    // Storage for the ldm output sequences
-	externSeqStore rawSeqStore // Mutable reference to external sequences
-	blockState     blockState
-	tmpWorkspace   *tmpWorkspace
+	*cctxWork // nil between two frames
 
 	// Whether we are streaming or not
 	bufferedPolicy bufferedPolicy
 
 	// streaming
-	inBuff             []byte
 	inToCompress       int
 	inBuffPos          int
 	inBuffTarget       int
-	outBuff            []byte
 	outBuffContentSize int
 	outBuffFlushedSize int
 	streamStage        cStreamStage
@@ -181,6 +180,23 @@ type CCtx struct {
 
 	// Multi-threading
 	mtctx *mtCCtx
+}
+
+// cctxWork is the large part of ZSTD_CCtx: the tables, the buffers and what
+// goes with them. A context has it only during a frame; see cctxWorkPool.
+type cctxWork struct {
+	workspace   cwksp
+	initialized bool
+
+	seqStore       seqStore    // sequences storage ptrs
+	ldmState       ldmState    // long distance matching state
+	ldmSequences   []rawSeq    // Storage for the ldm output sequences
+	externSeqStore rawSeqStore // Mutable reference to external sequences
+	blockState     blockState
+	tmpWorkspace   *tmpWorkspace
+
+	inBuff  []byte
+	outBuff []byte
 
 	// Workspace for block splitter
 	blockSplitCtx blockSplitCtx
@@ -191,6 +207,27 @@ func CreateCCtx() *CCtx {
 	cctx := &CCtx{}
 	cctx.reset(Reset_parameters)
 	return cctx
+}
+
+// Free is ZSTD_freeCCtx. A context which is not freed is garbage collected; Free
+// lets other contexts use the memory of a frame that was not ended.
+func (cctx *CCtx) Free() {
+	if cctx != nil {
+		cctx.reset(Reset_session_and_parameters)
+	}
+}
+
+// releaseWork hands the tables and buffers of the context back.
+func (cctx *CCtx) releaseWork() {
+	if w := cctx.cctxWork; w != nil {
+		cctx.cctxWork = nil
+		w.blockState.matchState.window.forget()
+		w.blockState.matchState.dictMatchState = nil
+		w.blockState.matchState.ldmSeqStore = nil
+		w.ldmState.window.forget()
+		w.externSeqStore = rawSeqStore{}
+		cctxWorks.put(w)
+	}
 }
 
 // clearAllDicts clears all of the dictionaries in the CCtx.
@@ -489,7 +526,7 @@ func (params *cctxParams) setParameter(param CParameter, value int) ErrorCode {
 		params.overlapLog = cParam_clampBounds(param, value)
 		return 0
 	case c_rsyncable:
-		params.rsyncable = cParam_clampBounds(C_overlapLog, value) != 0
+		params.rsyncable = cParam_clampBounds(C_overlapLog, value)
 		return 0
 
 	case C_targetCBlockSize:
@@ -565,11 +602,110 @@ func (params *cctxParams) setParameter(param CParameter, value int) ErrorCode {
 		params.deterministicRefPrefix = value != 0
 	case c_maxBlockSize:
 		params.maxBlockSize = value
-	case c_blockDelimiters, c_validateSequences, c_prefetchCDictTables, c_enableSeqProducerFallback, c_repcodeResolution:
-		// orochi: these change nothing in the output of the functions
-		// that are translated.
+	// orochi: the next five change nothing in what the functions that are
+	// translated do. They are kept for GetParameter.
+	case c_blockDelimiters:
+		params.blockDelimiters = value
+	case c_validateSequences:
+		params.validateSequences = value
+	case c_prefetchCDictTables:
+		params.prefetchCDictTables = value
+	case c_enableSeqProducerFallback:
+		params.enableMatchFinderFallback = value
+	case c_repcodeResolution:
+		params.searchForExternalRepcodes = value
 	}
 	return 0
+}
+
+// GetParameter returns the requested compression parameter value.
+func (cctx *CCtx) GetParameter(param CParameter) (int, error) {
+	value, err := cctx.requestedParams.getParameter(param)
+	return value, err.err()
+}
+
+func (params *cctxParams) getParameter(param CParameter) (int, ErrorCode) {
+	switch param {
+	case c_format:
+		return int(params.format), 0
+	case C_compressionLevel:
+		return params.compressionLevel, 0
+	case C_windowLog:
+		return int(params.cParams.windowLog), 0
+	case C_hashLog:
+		return int(params.cParams.hashLog), 0
+	case C_chainLog:
+		return int(params.cParams.chainLog), 0
+	case C_searchLog:
+		return int(params.cParams.searchLog), 0
+	case C_minMatch:
+		return int(params.cParams.minMatch), 0
+	case C_targetLength:
+		return int(params.cParams.targetLength), 0
+	case C_strategy:
+		return int(params.cParams.strategy), 0
+	case C_contentSizeFlag:
+		return int(bool2u32(params.fParams.contentSizeFlag)), 0
+	case C_checksumFlag:
+		return int(bool2u32(params.fParams.checksumFlag)), 0
+	case C_dictIDFlag:
+		return int(bool2u32(!params.fParams.noDictIDFlag)), 0
+	case c_forceMaxWindow:
+		return int(bool2u32(params.forceWindow)), 0
+	case c_forceAttachDict:
+		return int(params.attachDictPref), 0
+	case c_literalCompressionMode:
+		return int(params.literalCompressionMode), 0
+	case C_nbWorkers:
+		return params.nbWorkers, 0
+	case C_jobSize:
+		return params.jobSize, 0
+	case C_overlapLog:
+		return params.overlapLog, 0
+	case c_rsyncable:
+		return params.rsyncable, 0
+	case c_enableDedicatedDictSearch:
+		return int(bool2u32(params.enableDedicatedDictSearch)), 0
+	case C_enableLongDistanceMatching:
+		return int(params.ldmParams.enableLdm), 0
+	case C_ldmHashLog:
+		return int(params.ldmParams.hashLog), 0
+	case C_ldmMinMatch:
+		return int(params.ldmParams.minMatchLength), 0
+	case C_ldmBucketSizeLog:
+		return int(params.ldmParams.bucketSizeLog), 0
+	case C_ldmHashRateLog:
+		return int(params.ldmParams.hashRateLog), 0
+	case C_targetCBlockSize:
+		return params.targetCBlockSize, 0
+	case c_srcSizeHint:
+		return params.srcSizeHint, 0
+	case c_stableInBuffer:
+		return int(params.inBufferMode), 0
+	case c_stableOutBuffer:
+		return int(params.outBufferMode), 0
+	case c_blockDelimiters:
+		return params.blockDelimiters, 0
+	case c_validateSequences:
+		return params.validateSequences, 0
+	case c_splitAfterSequences:
+		return int(params.postBlockSplitter), 0
+	case c_blockSplitterLevel:
+		return params.preBlockSplitter_level, 0
+	case c_useRowMatchFinder:
+		return int(params.useRowMatchFinder), 0
+	case c_deterministicRefPrefix:
+		return int(bool2u32(params.deterministicRefPrefix)), 0
+	case c_prefetchCDictTables:
+		return params.prefetchCDictTables, 0
+	case c_enableSeqProducerFallback:
+		return params.enableMatchFinderFallback, 0
+	case c_maxBlockSize:
+		return params.maxBlockSize, 0
+	case c_repcodeResolution:
+		return params.searchForExternalRepcodes, 0
+	}
+	return 0, Error_parameter_unsupported
 }
 
 // SetPledgedSrcSize is ZSTD_CCtx_setPledgedSrcSize.
@@ -663,6 +799,7 @@ func (cctx *CCtx) reset(reset ResetDirective) ErrorCode {
 		if cctx.mtctx != nil {
 			cctx.mtctx.waitForPendingJobs()
 		}
+		cctx.releaseWork()
 		cctx.streamStage = zcss_init
 		cctx.pledgedSrcSizePlusOne = 0
 		cctx.stableIn_notConsumed = 0 // input pending in the abandoned frame
@@ -923,9 +1060,9 @@ func advanceHashSalt(ms *matchState) {
 
 // matchStateTableSizes returns the sizes of the three tables of a match state,
 // and hashLog3.
-func matchStateTableSizes(ms *matchState, cParams *compressionParameters, useRowMatchFinder paramSwitch, forWho resetTarget) (hSize, chainSize, h3Size int, hashLog3 uint32) {
+func matchStateTableSizes(cParams *compressionParameters, useRowMatchFinder paramSwitch, dedicatedDictSearch bool, forWho resetTarget) (hSize, chainSize, h3Size int, hashLog3 uint32) {
 	// disable chain table allocation for fast or row-based strategies
-	if allocateChainTable(cParams.strategy, useRowMatchFinder, ms.dedicatedDictSearch && forWho == resetTarget_CDict) {
+	if allocateChainTable(cParams.strategy, useRowMatchFinder, dedicatedDictSearch && forWho == resetTarget_CDict) {
 		chainSize = 1 << cParams.chainLog
 	}
 	hSize = 1 << cParams.hashLog
@@ -937,11 +1074,16 @@ func matchStateTableSizes(ms *matchState, cParams *compressionParameters, useRow
 }
 
 func reset_matchState(ms *matchState, ws *cwksp, cParams *compressionParameters, useRowMatchFinder paramSwitch, crp compResetPolicy, forceResetIndex indexResetPolicy, forWho resetTarget) {
-	hSize, chainSize, h3Size, hashLog3 := matchStateTableSizes(ms, cParams, useRowMatchFinder, forWho)
+	hSize, chainSize, h3Size, hashLog3 := matchStateTableSizes(cParams, useRowMatchFinder, ms.dedicatedDictSearch, forWho)
 
 	if forceResetIndex == irp_reset {
 		ms.window.init()
 		ws.mark_tables_dirty()
+		if ws.tablesAreNew {
+			// orochi: C clears them, as malloc does not.
+			ws.tableValidEnd = len(ws.tables)
+			ws.tablesAreNew = false
+		}
 	}
 
 	ms.hashLog3 = hashLog3
@@ -1016,8 +1158,6 @@ func dictTooBig(loadedDictSize int) bool { return loadedDictSize > CHUNKSIZE_MAX
 // is used, or the dictionary is being attached / copied, then pass 0.
 // note : params are assumed fully validated at this stage.
 func (zc *CCtx) resetCCtx_internal(requested *cctxParams, pledgedSrcSize uint64, loadedDictSize int, crp compResetPolicy, zbuff bufferedPolicy) ErrorCode {
-	ws := &zc.workspace
-
 	zc.isFirstBlock = true
 
 	// Set applied params early so we can modify them for LDM,
@@ -1043,6 +1183,12 @@ func (zc *CCtx) resetCCtx_internal(requested *cctxParams, pledgedSrcSize uint64,
 	}
 	maxNbLdmSeq := ldm_getMaxNbSeq(params.ldmParams, blockSize)
 
+	hSize, chainSize, h3Size, _ := matchStateTableSizes(&params.cParams, params.useRowMatchFinder, false, resetTarget_CCtx)
+	neededSpace := hSize + chainSize + h3Size
+	if zc.cctxWork == nil {
+		zc.cctxWork = cctxWorks.get(neededSpace)
+	}
+	ws := &zc.workspace
 	ms := &zc.blockState.matchState
 	needsIndexReset := irp_continue
 	if indexTooCloseToMax(&ms.window) || dictTooBig(loadedDictSize) || !zc.initialized {
@@ -1050,8 +1196,6 @@ func (zc *CCtx) resetCCtx_internal(requested *cctxParams, pledgedSrcSize uint64,
 	}
 
 	// Check if workspace is large enough, alloc a new one if needed
-	hSize, chainSize, h3Size, _ := matchStateTableSizes(ms, &params.cParams, params.useRowMatchFinder, resetTarget_CCtx)
-	neededSpace := hSize + chainSize + h3Size
 	if len(ws.tables) > WORKSPACETOOLARGE_FACTOR*neededSpace {
 		ws.oversizedRuns++
 	} else {
@@ -1059,9 +1203,7 @@ func (zc *CCtx) resetCCtx_internal(requested *cctxParams, pledgedSrcSize uint64,
 	}
 	if len(ws.tables) < neededSpace || ws.oversizedRuns > WORKSPACETOOLARGE_MAXDURATION {
 		needsIndexReset = irp_reset
-		freeTables(ws.tables)
-		ws.tables = nil // so that a collection can free them first
-		ws.tables = allocTables(neededSpace)
+		ws.newTables(neededSpace)
 		ws.tagTable = nil
 		ws.oversizedRuns = 0
 	}
@@ -2308,6 +2450,65 @@ func (zc *CCtx) compressBlock_internal(dst []byte, src, srcSize int, frame bool)
 	return cSize, err
 }
 
+// compressBlock_targetCBlockSize compresses the block of srcSize bytes at the
+// position src of the window into sub-blocks.
+func (zc *CCtx) compressBlock_targetCBlockSize(dst []byte, src, srcSize int, lastBlock bool) (int, ErrorCode) {
+	compress, err := zc.buildSeqStore(src, srcSize)
+	if err != 0 {
+		return 0, err // buildSeqStore failed
+	}
+	cSize, err := zc.compressBlock_targetCBlockSize_body(dst, zc.blockState.matchState.window.prefix[src:src+srcSize], compress, lastBlock)
+	if err != 0 {
+		return 0, err
+	}
+	zc.setOffcodeRepeatCheck()
+	return cSize, 0
+}
+
+func (zc *CCtx) compressBlock_targetCBlockSize_body(dst, src []byte, compress, lastBlock bool) (int, ErrorCode) {
+	if compress {
+		if
+		// We don't want to emit our first block as a RLE even if it qualifies because
+		// doing so will cause the decoder (cli only) to throw a "should consume all input error."
+		// This is only an issue for zstd <= v1.4.3
+		!zc.isFirstBlock && maybeRLE(&zc.seqStore) && isRLE(src) {
+			return rleCompressBlock(dst, src[0], len(src), lastBlock)
+		}
+		// Attempt superblock compression.
+		//
+		// Note that compressed size of compressSuperBlock() is not bound by the
+		// standard CompressBound(). This is a problem, because even if we have
+		// space now, taking an extra byte now could cause us to run out of space later
+		// and violate CompressBound().
+		//
+		// Define blockBound(blockSize) = blockSize + blockHeaderSize.
+		//
+		// In order to respect CompressBound() we must attempt to emit a raw
+		// uncompressed block in these cases:
+		//   * cSize == 0: Return code for an uncompressed block.
+		//   * err == Error_dstSize_tooSmall: We may have expanded beyond blockBound(len(src)).
+		//     noCompressBlock() will return dstSize_tooSmall if we are really out of
+		//     output space.
+		//   * cSize >= blockBound(len(src)): We have expanded the block too much so
+		//     emit an uncompressed block.
+		cSize, err := zc.compressSuperBlock(dst, src, lastBlock)
+		if err != Error_dstSize_tooSmall {
+			if err != 0 {
+				return 0, err // compressSuperBlock failed
+			}
+			maxCSize := len(src) - minGain(len(src), zc.appliedParams.cParams.strategy)
+			if cSize != 0 && cSize < maxCSize+blockHeaderSize {
+				zc.blockState.confirmRepcodesAndEntropyTables()
+				return cSize, 0
+			}
+		}
+	}
+
+	// Superblock compression failed, attempt to emit a single no compress block.
+	// The decoder will be able to stream this block since it is uncompressed.
+	return noCompressBlock(dst, src, lastBlock)
+}
+
 func (ms *matchState) overflowCorrectIfNeeded(ws *cwksp, params *cctxParams, ip, iend int) {
 	cycleLog := cycleLog(params.cParams.chainLog, params.cParams.strategy)
 	maxDist := uint32(1) << params.cParams.windowLog
@@ -2524,12 +2725,12 @@ func (cctx *CCtx) referenceExternalSequences(seq []rawSeq) {
 }
 
 func (cctx *CCtx) compressContinue_internal(dst, src []byte, frame, lastFrameChunk bool) (int, ErrorCode) {
-	ms := &cctx.blockState.matchState
 	fhSize := 0
 
-	if cctx.stage == cs_created {
+	if cctx.stage == cs_created || cctx.cctxWork == nil {
 		return 0, Error_stage_wrong // missing init (compressBegin)
 	}
+	ms := &cctx.blockState.matchState
 
 	if frame && cctx.stage == cs_init {
 		var err ErrorCode
@@ -2946,8 +3147,8 @@ func (cdict *CDict) init_internal(dict []byte, dictLoadMethod dictLoadMethod, di
 
 	// Reset the state to no dictionary
 	reset_compressedBlockState(&cdict.cBlockState)
-	hSize, chainSize, h3Size, _ := matchStateTableSizes(&cdict.matchState, &params.cParams, params.useRowMatchFinder, resetTarget_CDict)
-	cdict.workspace.tables = allocTables(hSize + chainSize + h3Size)
+	hSize, chainSize, h3Size, _ := matchStateTableSizes(&params.cParams, params.useRowMatchFinder, params.enableDedicatedDictSearch, resetTarget_CDict)
+	cdict.workspace.newTables(hSize + chainSize + h3Size)
 	reset_matchState(&cdict.matchState, &cdict.workspace, &params.cParams, params.useRowMatchFinder, crp_makeClean, irp_reset, resetTarget_CDict)
 	// (Maybe) load the dictionary
 	// Skips loading the dictionary if it is < 8 bytes.
@@ -3065,14 +3266,8 @@ func (cctx *CCtx) compress_usingCDict(dst, src []byte, cdict *CDict) (int, Error
 		return 0, err // will check if cdict != nil
 	}
 	n, err := cctx.compressEnd(dst, src)
-	cctx.forgetBuffers()
+	cctx.releaseWork()
 	return n, err
-}
-
-// forgetBuffers drops the references to the buffers of the caller.
-func (cctx *CCtx) forgetBuffers() {
-	cctx.blockState.matchState.window.forget()
-	cctx.ldmState.window.forget()
 }
 
 // ---- Streaming ----
@@ -3414,9 +3609,6 @@ func (cctx *CCtx) compressStream2(output *OutBuffer, input *InBuffer, endOp EndD
 	}
 	if _, err := cctx.compressStream_generic(output, input, endOp); err != 0 {
 		return 0, err
-	}
-	if cctx.streamStage == zcss_init {
-		cctx.forgetBuffers()
 	}
 	cctx.setBufferExpectations(output, input)
 	return cctx.outBuffContentSize - cctx.outBuffFlushedSize, 0 // remaining to flush

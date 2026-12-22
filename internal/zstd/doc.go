@@ -46,10 +46,9 @@
 //   - the legacy formats before zstd 0.8 (lib/legacy), which the library
 //     decompresses only when it is built with ZSTD_LEGACY_SUPPORT, and the
 //     deprecated functions (lib/deprecated);
-//   - the superblock compressor (zstd_compress_superblock.c), which only the
-//     parameter ZSTD_c_targetCBlockSize selects;
 //   - the external sequence producer and the functions that take or give
-//     sequences;
+//     sequences; their parameters are checked and kept, as in C;
+//   - the pool of threads that contexts can share (ZSTD_createThreadPool);
 //   - tracing (zstd_trace.h), static allocation (ZSTD_initStatic*) and custom
 //     allocators (ZSTD_customMem).
 package zstd

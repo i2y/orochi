@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -44,6 +45,7 @@ type cRequest struct {
 	dict     []byte
 	pledged  int // -1: not given
 	ops      []cOp
+	joined   bool // compare the output of all the ops together
 }
 
 func (q *cRequest) String() string {
@@ -63,6 +65,8 @@ type cResult struct {
 	out   [][]byte
 	hints []uint64 // the results of CompressStream2, folded
 	err   string
+
+	corrections uint32 // how often the indices were reduced
 }
 
 // runCompress does the request with cctx, which it resets.
@@ -119,12 +123,15 @@ func runCompress(cctx *CCtx, q *cRequest) (res cResult) {
 				return res
 			}
 			hints = hints*31 + r
-			if r == 0 {
-				break
+			if r == 0 || q.joined && o.end == E_continue && in.Pos == len(in.Src) && ob.Pos < len(ob.Dst) {
+				break // as the module does it with workers
 			}
 		}
 		res.out = append(res.out, out)
 		res.hints = append(res.hints, hints)
+		if cctx.cctxWork != nil {
+			res.corrections = cctx.blockState.matchState.window.nbOverflowCorrections
+		}
 	}
 	return res
 }
@@ -260,15 +267,19 @@ func startReference(t *testing.T) func(q *cRequest) cResult {
 }
 
 // compareCompress does the request with both.
-func compareCompress(t *testing.T, ref func(*cRequest) cResult, cctx *CCtx, q *cRequest) {
+func compareCompress(t *testing.T, ref func(*cRequest) cResult, cctx *CCtx, q *cRequest) (got cResult) {
 	t.Helper()
 	want := ref(q)
-	got := runCompress(cctx, q)
+	got = runCompress(cctx, q)
 	if want.err != "" || got.err != "" {
 		if got.err == "" || !strings.Contains(want.err, got.err) {
 			t.Fatalf("%v: error %q, want %q", q, got.err, want.err)
 		}
-		return
+		return got
+	}
+	if q.joined {
+		got.out = [][]byte{bytes.Join(got.out, nil)}
+		want.out = [][]byte{bytes.Join(want.out, nil)}
 	}
 	for i := range want.out {
 		g, w := got.out[i], want.out[i]
@@ -281,6 +292,7 @@ func compareCompress(t *testing.T, ref func(*cRequest) cResult, cctx *CCtx, q *c
 		}
 	}
 	checkRoundTrip(t, q, got)
+	return got
 }
 
 // checkRoundTrip decompresses the output of a request.
@@ -441,10 +453,15 @@ func randomRequest(r *rand.Rand, corpora map[string][]byte, names []string, maxL
 	if r.Intn(2) == 0 {
 		param(C_windowLog, 10, 18)
 	} else {
-		maybe(C_windowLog, 10, 23)
+		param(C_windowLog, 10, 23) // the default is 27 for long distance matching
 	}
-	maybe(C_hashLog, 6, 18)
-	maybe(C_chainLog, 6, 18)
+	if q.level > 12 { // the tables are large
+		param(C_hashLog, 6, 18)
+		param(C_chainLog, 6, 18)
+	} else {
+		maybe(C_hashLog, 6, 18)
+		maybe(C_chainLog, 6, 18)
+	}
 	maybe(C_searchLog, 1, 7)
 	maybe(C_minMatch, 3, 7)
 	if r.Intn(3) == 0 {
@@ -459,6 +476,21 @@ func randomRequest(r *rand.Rand, corpora map[string][]byte, names []string, maxL
 		maybe(C_ldmMinMatch, 4, 100)
 		maybe(C_ldmBucketSizeLog, 1, 8)
 		maybe(C_ldmHashRateLog, 0, 8)
+	}
+	if r.Intn(4) == 0 {
+		param(C_targetCBlockSize, 1, 1<<uint(10+r.Intn(8)))
+	}
+	if r.Intn(4) == 0 { // parameters without a name in Python
+		maybe(c_forceMaxWindow, 0, 1)
+		maybe(c_forceAttachDict, 0, 3)
+		maybe(c_literalCompressionMode, 0, 2)
+		maybe(c_srcSizeHint, 0, 1<<20)
+		maybe(c_enableDedicatedDictSearch, 0, 1)
+		maybe(c_splitAfterSequences, 0, 2)
+		maybe(c_useRowMatchFinder, 0, 2)
+		maybe(c_deterministicRefPrefix, 0, 1)
+		maybe(c_maxBlockSize, 1024, 1<<17)
+		maybe(c_blockSplitterLevel, 0, 6)
 	}
 
 	if r.Intn(2) == 0 {
@@ -511,6 +543,96 @@ func TestCompressRandom(t *testing.T) {
 	}
 }
 
+// Every number of a parameter, at and between its bounds and outside, is
+// accepted or refused as in C, and has the same effect. The parameters without a
+// name in Python can be given by their number.
+func TestCompressParameters(t *testing.T) {
+	ref := startReference(t)
+	cctx := CreateCCtx()
+	src := testCorpora()["source"][:3000]
+	accepted := 0
+	for _, keys := range [][2]int{{98, 110}, {128, 132}, {158, 166}, {198, 204}, {398, 404}, {498, 502}, {998, 1021}, {8, 12}, {0, 2}} {
+		for key := keys[0]; key <= keys[1]; key++ {
+			values := []int{math.MinInt32, -1, 0, 1, 2, 3, 7, 1000, 100000, math.MaxInt32}
+			if b, err := CParamGetBounds(CParameter(key)); err == nil {
+				values = append(values, b.LowerBound-1, b.LowerBound, (b.LowerBound+b.UpperBound)/2, b.UpperBound)
+				if b.UpperBound < math.MaxInt32 {
+					values = append(values, b.UpperBound+1)
+				}
+			}
+			for _, value := range values {
+				q := &cRequest{name: "parameter", params: [][2]int{{key, value}}, pledged: -1, ops: []cOp{{src: src, end: E_end}}}
+				if key == int(c_format) && value == int(f_zstd1_magicless) {
+					continue // checkRoundTrip cannot read it
+				}
+				want := ref(q)
+				if strings.Contains(want.err, "illegal compression level") {
+					continue // the module checks the level itself
+				}
+				if strings.HasPrefix(want.err, "ValueError") {
+					if err := cctx.SetParameter(CParameter(key), value); err == nil {
+						t.Errorf("parameter %d = %d is accepted, want %s", key, value, want.err)
+					}
+					cctx.Reset(Reset_session_and_parameters)
+					continue
+				}
+				accepted++
+				compareCompress(t, ref, cctx, q)
+			}
+		}
+	}
+	t.Log(accepted, "accepted")
+}
+
+// The output of the multithreaded compressor depends on the number of workers
+// only by the size of the jobs, not on the time that they take.
+func TestCompressWorkers(t *testing.T) {
+	ref := startReference(t)
+	cctx := CreateCCtx()
+	var src []byte
+	for _, name := range testCorpusNames {
+		b := testCorpora()[name]
+		src = append(src, b[:min(len(b), 250<<10)]...)
+	}
+	for seed := range 24 {
+		r := rand.New(rand.NewSource(int64(seed)))
+		q := &cRequest{
+			name:    fmt.Sprint("seed ", seed),
+			params:  [][2]int{{int(C_strategy), 1 + seed%6}, {int(C_windowLog), 10 + r.Intn(10)}, {int(C_nbWorkers), 1 + r.Intn(4)}},
+			pledged: -1,
+			joined:  true,
+		}
+		param := func(p CParameter, lo, hi int) {
+			if r.Intn(2) == 0 {
+				q.params = append(q.params, [2]int{int(p), lo + r.Intn(hi-lo+1)})
+			}
+		}
+		param(C_jobSize, 1, 1<<20)
+		param(C_overlapLog, 0, 9)
+		param(C_checksumFlag, 0, 1)
+		param(C_enableLongDistanceMatching, 0, 1)
+		param(C_targetCBlockSize, 0, 20000)
+		param(c_rsyncable, 0, 1)
+		if r.Intn(3) == 0 {
+			q.dictMode = 1 + r.Intn(3)
+			q.level = 1 + r.Intn(8)
+			q.params = append(q.params, [2]int{int(C_compressionLevel), q.level}) // that of the CDict in Python
+			q.dict = src[r.Intn(1<<20):][:1+r.Intn(100000)]
+		}
+		data := src[r.Intn(len(src)/2):]
+		if r.Intn(3) == 0 {
+			q.pledged = len(data)
+		}
+		for len(data) > 0 && r.Intn(5) != 0 {
+			n := min(len(data), 1+r.Intn(1<<20))
+			q.ops = append(q.ops, cOp{src: data[:n], end: EndDirective(r.Intn(8) / 7)})
+			data = data[n:]
+		}
+		q.ops = append(q.ops, cOp{src: data, end: E_end})
+		compareCompress(t, ref, cctx, q)
+	}
+}
+
 // The indices of positions are reduced before they go beyond 32 bits. The
 // result is the same with a low limit.
 func TestCompressIndexOverflow(t *testing.T) {
@@ -541,8 +663,7 @@ func TestCompressIndexOverflow(t *testing.T) {
 			src = src[n:]
 		}
 		q.ops = append(q.ops, cOp{end: E_end})
-		compareCompress(t, ref, cctx, q)
-		corrections += cctx.blockState.matchState.window.nbOverflowCorrections
+		corrections += compareCompress(t, ref, cctx, q).corrections
 	}
 	if corrections == 0 {
 		t.Error("no correction")

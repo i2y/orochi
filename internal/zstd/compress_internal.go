@@ -405,7 +405,7 @@ type cctxParams struct {
 	nbWorkers  int
 	jobSize    int
 	overlapLog int
-	rsyncable  bool
+	rsyncable  int
 
 	// Long distance matching parameters
 	ldmParams ldmParams
@@ -437,6 +437,14 @@ type cctxParams struct {
 
 	// Always load a dictionary in ext-dict mode (not prefix mode)?
 	deterministicRefPrefix bool
+
+	// Parameters of the functions that take sequences and of the external
+	// sequence producer, and a request to prefetch.
+	blockDelimiters           int
+	validateSequences         int
+	prefetchCDictTables       int
+	enableMatchFinderFallback int
+	searchForExternalRepcodes int
 }
 
 // bufferedPolicy is ZSTD_buffered_policy_e: whether this compression proceeds
