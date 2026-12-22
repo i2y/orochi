@@ -11,12 +11,11 @@ import (
 // TestSyslogModule compares the module with CPython's. No message reaches
 // the log: the mask lets none of them pass.
 func TestSyslogModule(t *testing.T) {
-	head := ""
 	if runtime.GOOS == "darwin" {
 		// The mask that a process starts with is the C library's.
-		head = "import syslog\nprint([syslog.setlogmask(n) for n in (0, 7, 0, 8, -1, 0, 1 << 32, 1)])\n"
+		checkChildSameAsCPython(t, "import syslog\nprint([syslog.setlogmask(n) for n in (0, 7, 0, 8, -1, 0, 1 << 32, 1)])\n")
 	}
-	checkSameAsCPython(t, head+`
+	checkSameAsCPython(t, `
 import syslog, sys
 print({k: v for k, v in vars(syslog).items() if k.isupper() and k.startswith("LOG_") and isinstance(v, int)})
 print(sorted(vars(syslog).keys() - {"__file__"}), syslog.__doc__)
