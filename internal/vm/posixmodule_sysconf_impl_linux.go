@@ -239,7 +239,11 @@ func posix_sysconf(name int) (int64, int) {
 	case sc_MINSIGSTKSZ:
 		return min_signal_stack(), 0
 	case sc_SIGSTKSZ:
-		// Four times the minimum, in whole pages.
+		// Four times the minimum: in whole pages on arm64, and as it is on
+		// x86-64, where it is no less than the SIGSTKSZ of <signal.h>.
+		if amd64 {
+			return max(4*min_signal_stack(), 8192), 0
+		}
 		page := int64(os.Getpagesize())
 		return (4*min_signal_stack() + page - 1) / page * page, 0
 	}
@@ -252,14 +256,6 @@ func posix_sysconf(name int) (int64, int) {
 			return 64, 0
 		}
 		return 0, 0
-	}
-	if amd64 {
-		switch name {
-		case 125, 126, 176, 177, 237, 238:
-			// XBS5_, V6_ and V7_ILP32_OFF32 and _OFFBIG: x86-64 has a
-			// 32-bit environment, arm64 has none.
-			return 1, 0
-		}
 	}
 	if value, ok := sysconf_fixed[name]; ok {
 		return value, 0
