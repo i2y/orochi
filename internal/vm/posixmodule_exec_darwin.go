@@ -75,6 +75,12 @@ func exec_fexecve(fd int, argv, envp []string) int {
 // option of the shell.
 var posix_system_argv = []string{"sh", "-c"}
 
+// system_drops_SIGCHLD says that a program whose main thread calls system does
+// not see the SIGCHLD of the shell when it has no other child: system blocks
+// the signal, and the wait4 that takes the last child of a process discards
+// its pending SIGCHLD (observed with sigpending).
+const system_drops_SIGCHLD = true
+
 // exec_child_mask is darwin's sigset_t, which the child of posix_system
 // gives itself.
 type exec_child_mask uint32

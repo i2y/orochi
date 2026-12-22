@@ -60,9 +60,11 @@
 //     SIGCHLD is not blocked for the calling thread, as Go's runtime takes
 //     the signals on any thread: its Python handler runs once for the shell
 //     at the end of the call, as with the C library of linux; on darwin,
-//     CPython's main thread does not see the SIGCHLD of the shell. The shell
-//     has the environment of the time of the call: another thread can change
-//     it as soon as the GIL is free. The shell starts as a program of os.execv does (above), without pending
+//     where CPython's main thread does not see the SIGCHLD of the shell when
+//     the process has no other child, the hub leaves it out
+//     (sighub_hold_chld). The shell has the environment of the time of the
+//     call: another thread can change it as soon as the GIL is free. The
+//     shell starts as a program of os.execv does (above), without pending
 //     signals. The cancellation of the Run, which C does not have, kills
 //     the shell (not what it started), as subprocess.run does when an
 //     exception ends its wait.
@@ -532,6 +534,10 @@ func posix_system(ts *ThreadState, command string, environ []string) int {
 		}
 		sighub.mu.Unlock()
 	}()
+
+	if system_drops_SIGCHLD && state != nil && state == eintr_state(ts) {
+		defer sighub_hold_chld()()
+	}
 
 	status := -1
 	// The hub has had the SIGCHLD of the shell when this returns, as C's

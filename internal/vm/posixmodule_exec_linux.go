@@ -89,6 +89,10 @@ func exec_fexecve(fd int, argv, envp []string) int {
 // an option.
 var posix_system_argv = []string{"sh", "-c", "--"}
 
+// system_drops_SIGCHLD is false: the SIGCHLD of the shell, which system
+// blocks, is there when it returns (observed).
+const system_drops_SIGCHLD = false
+
 // exec_child_mask is the kernel's signal set that the child of
 // posix_system gives itself.
 type exec_child_mask uint64
