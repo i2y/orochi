@@ -391,13 +391,20 @@ func (fs *finalizerState) runQueued(ts *ThreadState) int {
 // finalizers that run no Python code, and when the whole run waits
 // (idlegc.go), what the call may wait for, also those that do and the
 // callbacks of the weak references. Those that would ask for the lock of a
-// buffered file that a thread has stay queued: it would refuse them.
+// buffered file that a thread has stay queued: it would refuse them. An action in
+// Python code may write to sys.stderr, as the reports about tasks do.
 func (fs *finalizerState) runInFileCall(ts *ThreadState) {
 	if !fs.idleWake.Swap(false) {
 		fs.runQueueNative(ts)
 		return
 	}
-	fs.runQueueWhere(ts, func(q *finQueued) bool { return q.o == nil || !usesBusyFile(q.o) })
+	stderrBusy := usesBusyFile(PySys_GetObject(ts, "stderr").O)
+	fs.runQueueWhere(ts, func(q *finQueued) bool {
+		if q.action != nil {
+			return q.runs == actionNative || !stderrBusy
+		}
+		return q.o == nil || !usesBusyFile(q.o)
+	})
 	runWeakrefQueue(ts, true)
 }
 

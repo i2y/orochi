@@ -211,7 +211,7 @@ func newdbmobject(ts *ThreadState, state *_dbm_state, file string, flags, mode i
 	wi := interpreterWeakPointer(ts.interp)
 	finalizerReleaseRegistered(ts)
 	runtime.AddCleanup(dp, func(h *dbm_handle) {
-		finalizerEnqueueAction(wi, 0, func(ts *ThreadState) { dbm_release(ts, h) })
+		finalizerEnqueueAction(wi, 0, actionNative, func(ts *ThreadState) { dbm_release(ts, h) })
 	}, dp.di_dbm)
 	return valueOf(dp)
 }

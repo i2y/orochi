@@ -157,6 +157,24 @@ type finEntry struct {
 	goFinalizer bool
 }
 
+// actionKind is what an action of the queue (finQueued.action) runs. The zero value
+// is right for any action: it waits until Python code may run, and it does run.
+type actionKind uint8
+
+const (
+	// actionPython gives something back and may run Python code: the
+	// __release_buffer__ of a class, or the finalize of a window function when a
+	// statement of sqlite3 ends.
+	actionPython actionKind = iota
+	// actionNative runs no Python code, so it may run in a call of a file.
+	actionNative
+	// actionReport only shows a message, about a coroutine, a task or a future
+	// (finalize_asyncio.go), or about a file or a socket (finalize_messages.go).
+	// That is Python code: the exception handler of the loop, showwarning, or the
+	// write method of sys.stderr. A cancelled Run drops it (dropInterrupted).
+	actionReport
+)
+
 // finQueued is an object whose Go finalizer has run, with the sequence
 // number it was registered with, which orders the objects that Go found in
 // one collection (Go's order is arbitrary; creation order is the nearest to
@@ -170,9 +188,8 @@ type finQueued struct {
 	// action, when set, is a function that a cleanup of Go's runtime has
 	// queued (finalizerEnqueueAction); o is then nil.
 	action func(ts *ThreadState)
-	// report says that action reports a coroutine, a task or a future
-	// (finalize_asyncio.go), which calls Python code.
-	report bool
+	// runs says what kind of code action runs.
+	runs actionKind
 	// collected is set, and the rest empty, for the note that a collection
 	// of Go's has ended (gcSentinel).
 	collected bool
@@ -634,13 +651,13 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 // statements, cursors and blobs of _sqlite3). gc.collect() runs the actions
 // of the objects it finds, as it runs their finalizers. The cleanup that
 // calls it was counted by finalizerReleaseRegistered when it was registered.
-// Those with a lower rank run first.
-func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, action func(ts *ThreadState)) {
+// Those with a lower rank run first. runs says what action runs.
+func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, runs actionKind, action func(ts *ThreadState)) {
 	interp := wi.Value()
 	if interp == nil {
 		return
 	}
-	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action})
+	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action, runs: runs})
 	interp.fin.releases.Add(-1)
 }
 
@@ -786,7 +803,7 @@ func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
 // more.
 func (q *finQueued) dropPython() bool {
 	if q.o == nil {
-		return q.report
+		return q.runs == actionReport
 	}
 	if !pythonFinalizer(q.o) {
 		return false
@@ -862,9 +879,9 @@ func (fs *finalizerState) nativeQueued() bool {
 }
 
 // native reports whether the finalizer of q runs no Python code: a release
-// of a handle, a socket, or a file object of C all the way down.
+// of a handle that says so, a socket, or a file object of C all the way down.
 func (q *finQueued) native() bool {
-	return q.action != nil || q.o != nil && nativeFinalizer(q.o)
+	return q.action != nil && q.runs == actionNative || q.o != nil && nativeFinalizer(q.o)
 }
 
 // finalizerCall is a finalizer that a thread runs: its object (nil for a

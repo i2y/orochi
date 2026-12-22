@@ -469,7 +469,7 @@ log, a = [], A()
 	wi := interpreterWeakPointer(g.ts.interp)
 	var log []string
 	for _, rank := range []uint8{1, 0, 1, 0} {
-		finalizerEnqueueAction(wi, rank, func(ts *ThreadState) {
+		finalizerEnqueueAction(wi, rank, actionNative, func(ts *ThreadState) {
 			log = append(log, fmt.Sprint(rank, reprOf(t, ts, g.get("log"))))
 		})
 	}

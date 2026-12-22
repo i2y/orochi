@@ -1252,7 +1252,7 @@ func (fs *finalizerState) queueDeadReports(ts *ThreadState) {
 	for wp, r := range fs.coros {
 		if wp.Value() == nil {
 			delete(fs.coros, wp)
-			fs.enqueue(ts.interp, finQueued{action: r.report, report: true, seq: r.seq})
+			fs.enqueue(ts.interp, finQueued{action: r.report, runs: actionReport, seq: r.seq})
 		}
 	}
 	fs.forTaskLists(ts, func(head *asyncioTaskNode) {
@@ -1261,7 +1261,7 @@ func (fs *finalizerState) queueDeadReports(ts *ThreadState) {
 			if node.object() == nil {
 				asyncioLListRemove(node)
 				if r := node.report; r != nil {
-					q := finQueued{action: r.report, report: true, seq: r.seq}
+					q := finQueued{action: r.report, runs: actionReport, seq: r.seq}
 					if r.waiterType == nil {
 						// It is in no cycle: its deallocator comes before
 						// that of its coroutine.
@@ -1280,7 +1280,7 @@ func (fs *finalizerState) queueDeadReports(ts *ThreadState) {
 		case f.wp.Value() != nil:
 			live = append(live, f)
 		case f.report != nil:
-			fs.enqueue(ts.interp, finQueued{action: f.report.report, report: true, seq: f.seq})
+			fs.enqueue(ts.interp, finQueued{action: f.report.report, runs: actionReport, seq: f.seq})
 		}
 	}
 	clear(fs.futures[len(live):])

@@ -2133,13 +2133,9 @@ func sock_finalize(ts *ThreadState, self Value) {
 	exc := PyErr_GetRaisedException(ts)
 
 	if get_sock_fd(s) != INVALID_SOCKET {
-		if PyErr_ResourceWarning(ts, self, 1, "unclosed %R", self) != 0 {
-			/* Spurious errors can appear at shutdown */
-			if PyErr_ExceptionMatches(ts, PyExc_Warning) {
-				PyErr_FormatUnraisable(ts, "Exception ignored while "+
-					"finalizing socket %R", self)
-			}
-		}
+		// orochi: finalizerWarn (finalize_messages.go).
+		finalizerWarn(ts, self, "unclosed %R", self, "Exception ignored while "+
+			"finalizing socket %R")
 
 		/* Only close the socket *after* logging the ResourceWarning warning
 		   to allow the logger to call socket methods like
