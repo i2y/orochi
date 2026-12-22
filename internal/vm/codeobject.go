@@ -1643,22 +1643,30 @@ type branchesiterator struct {
 // the same units as co_lines and f_lasti.
 func branchesiter_next(ts *ThreadState, self Value) Value {
 	bi := cast[branchesiterator](self.O)
-	code := bi.bi_code.code
+	code := monitoringBaseInstructions(bi.bi_code)
 	for bi.bi_offset < len(code) {
 		pc, in := bi.bi_offset, code[bi.bi_offset]
 		bi.bi_offset++
+		src, left := pc, int32(pc+1)
 		var target int32
 		switch in.Op {
 		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
 			target = in.B
 		case bytecode.OpForIter:
 			target = in.C
+		case bytecode.OpEndAsyncFor:
+			// The branch is the end of the SEND of the loop.
+			src = asyncForSend(bi.bi_code, code, pc)
+			if src < 0 {
+				continue
+			}
+			left, target = code[src].C, int32(pc+1)
 		default:
 			continue
 		}
 		return tupleFromSlice([]Value{
-			MakeInt(int64(2 * pc)),
-			MakeInt(int64(2 * (pc + 1))),
+			MakeInt(int64(2 * src)),
+			MakeInt(int64(2 * left)),
 			MakeInt(int64(2 * target)),
 		}).value()
 	}

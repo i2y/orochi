@@ -554,6 +554,86 @@ calls = [('bare', 0), ('bare', 1), ('bare_finally', 0), ('bare_nested', 0), ('no
 `+exceptionProbe)
 }
 
+// The branches of async for, as events and in co_branches().
+func TestMonitoringAsyncFor(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+mon = sys.monitoring
+E = mon.events
+async def gen():
+    yield 1
+    yield 2
+class It:
+    def __init__(self, n, error=None): self.n = n; self.error = error
+    def __aiter__(self): return self
+    async def __anext__(self):
+        self.n -= 1
+        if self.n < 0: raise self.error or StopAsyncIteration
+        return self.n
+async def loop(it):
+    r = []
+    async for x in it:
+        if x == 7:
+            r.pop()
+            break
+        r.append(x)
+    else:
+        r.append('else')
+    async for x in \
+        gen(): pass
+    return r + [y async for y in gen() if y]
+async def nested():
+    async for x in gen():
+        async for x in gen():
+            await gen().__anext__()
+def run(c):
+    try: c.send(None)
+    except StopIteration as e: return e.value
+    except Exception as e: return repr(e)
+for f in (loop, nested):
+    lines = {o: line for s, e, line in f.__code__.co_lines() for o in range(s, e, 2)}
+    first = f.__code__.co_firstlineno
+    print(f.__name__, len(list(f.__code__.co_branches())),
+          [(lines[a] - first, lines[b] - first) for a, b, c in f.__code__.co_branches()])
+for f, *argss in (loop, (It(2),), (It(0),), (It(9),), (It(1, ValueError('x')),)), (nested, ()):
+    for events in (E.BRANCH_LEFT, E.BRANCH_RIGHT, E.BRANCH_LEFT | E.BRANCH_RIGHT, E.LINE | E.BRANCH_LEFT | E.BRANCH_RIGHT | E.JUMP):
+        for args in argss:
+            log = []
+            first = f.__code__.co_firstlineno
+            mon.use_tool_id(1, 'a')
+            for name in ('BRANCH_LEFT', 'BRANCH_RIGHT', 'JUMP', 'LINE'):
+                mon.register_callback(1, getattr(E, name), lambda *a, n=name: log.append((n, sys._getframe(1).f_lineno - first)))
+            seen = {}
+            branches = {a: (b, c) for a, b, c in f.__code__.co_branches()}
+            def left(code, src, dest):
+                log.append(('BRANCH_LEFT', sys._getframe(1).f_lineno - first, src not in branches or branches[src][0] == dest))
+            def right(code, src, dest):
+                log.append(('BRANCH_RIGHT', sys._getframe(1).f_lineno - first, src not in branches or branches[src][1] == dest))
+            mon.register_callback(1, E.BRANCH_LEFT, left)
+            mon.register_callback(1, E.BRANCH_RIGHT, right)
+            mon.set_local_events(1, f.__code__, events)
+            if args and isinstance(args[0], It): args = (It(args[0].n, args[0].error),)
+            print(f.__name__, events, run(f(*args)))
+            mon.set_local_events(1, f.__code__, 0)
+            mon.free_tool_id(1)
+            for x in log: print('  ', *x)
+# The callback of BRANCH is called for no async for, and DISABLE turns one direction off.
+for name, events in ('BRANCH', E.BRANCH), ('BRANCH_LEFT', E.BRANCH_LEFT), ('BRANCH_RIGHT', E.BRANCH_RIGHT):
+    n = 0
+    def cb(*args):
+        global n
+        n += 1
+        return mon.DISABLE
+    mon.use_tool_id(1, 'a')
+    mon.register_callback(1, getattr(E, name), cb)
+    mon.set_local_events(1, nested.__code__, events)
+    run(nested())
+    print(name, n)
+    mon.free_tool_id(1)
+    mon.restart_events()
+`)
+}
+
 // A line event fires when the instruction before is on another line, or has none:
 // handlers, throw(), one-line statements and tools that turn LINE on in a call.
 func TestLineEvents(t *testing.T) {

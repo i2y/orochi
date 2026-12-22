@@ -106,6 +106,9 @@ const (
 	// while LINE is active, so the previous instruction for CPython's
 	// same-line suppression is exact.
 	monWrapTrack = 1 << 3
+	// monWrapNotTaken is on the instruction after the SEND of an async for
+	// loop while BRANCH_LEFT is active: CPython's NOT_TAKEN after END_SEND.
+	monWrapNotTaken = 1 << 4
 )
 
 // monLineThrown is the monLine of a frame that throw() or close() has resumed
@@ -162,6 +165,11 @@ func (md *pyCodeMonitoring) setResumed(pc int) {
 		md.resumed = append(md.resumed, make([]bool, pc+1-len(md.resumed))...)
 	}
 	md.resumed[pc] = true
+}
+
+// sendTo returns the index of the SEND that ends at pc.
+func (md *pyCodeMonitoring) sendTo(pc int) int {
+	return slices.IndexFunc(md.generic, func(in bytecode.Instr) bool { return in.Op == bytecode.OpSend && int(in.C) == pc })
 }
 
 func monitoringBit(v uint32) uint16 { return uint16(1) << v }
@@ -263,6 +271,24 @@ func initializeMonitoringLines(co *PyCodeObject, instrs []bytecode.Instr) []bool
 		}
 	}
 	return starts
+}
+
+// asyncForSend returns the index of the SEND of the async for loop that the
+// END_ASYNC_FOR at pc ends, the first one of the instructions that pc is the
+// handler of, or -1. It stands for the END_SEND after it, which CPython finds
+// with END_ASYNC_FOR's operand.
+func asyncForSend(co *PyCodeObject, instrs []bytecode.Instr, pc int) int {
+	for _, h := range co.coExceptiontable {
+		if int(h.Target) != pc {
+			continue
+		}
+		for i := int(h.Start); i < int(h.End) && i < len(instrs); i++ {
+			if instrs[i].Op == bytecode.OpSend {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // monitoringEventForOp is orochi's counterpart of EVENT_FOR_OPCODE. Dynamic
@@ -408,6 +434,13 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		case bytecode.OpSend:
 			if md.active[PY_MONITORING_EVENT_STOP_ITERATION] != 0 {
 				wrap[pc] |= monWrapEvent
+			}
+		case bytecode.OpEndAsyncFor:
+			if in.Flags&bytecode.InstrFlagNotTaken != 0 && md.active[PY_MONITORING_EVENT_BRANCH_LEFT] != 0 {
+				if send := asyncForSend(co, md.generic, pc); send >= 0 {
+					wrap[md.generic[send].C] |= monWrapNotTaken
+					any = true
+				}
 			}
 		}
 		if wrap[pc] != 0 {
@@ -986,13 +1019,17 @@ func monitoringIsInstrumented(co *PyCodeObject, pc int) bool {
 	if md == nil || !md.inPlace || pc < 0 || pc >= len(md.generic) {
 		return false
 	}
-	if md.lineStarts[pc] && monitoringEventTools(co, PY_MONITORING_EVENT_LINE, pc) != 0 ||
+	if md.lineStarts[pc] && md.generic[pc].Op != bytecode.OpSend && monitoringEventTools(co, PY_MONITORING_EVENT_LINE, pc) != 0 ||
 		monitoringEventTools(co, PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
 		return true
 	}
 	event := PY_MONITORING_EVENT_BRANCH_RIGHT
-	if md.generic[pc].Op == bytecode.OpForIter {
+	switch md.generic[pc].Op {
+	case bytecode.OpForIter:
 		event = PY_MONITORING_EVENT_BRANCH_LEFT
+	case bytecode.OpSend:
+		// The END_SEND of an async for loop has no event of its own.
+		return false
 	}
 	return monitoringEventTools(co, event, pc) != 0
 }
@@ -1392,6 +1429,15 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	kinds := md.wrappers[pc]
 	frame.instrPtr = pc
 
+	if kinds&monWrapNotTaken != 0 {
+		dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, md.sendTo(pc), pc)
+		if dest < 0 {
+			return pc, monStepFailed
+		}
+		if dest != pc {
+			return dest, monStepRedirect
+		}
+	}
 	if kinds&monWrapTrack != 0 {
 		prevLine, line := frame.monLine, monitoringLine(co, pc)
 		frame.monLine = line
@@ -1443,10 +1489,8 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 				}
 			case PY_MONITORING_EVENT_BRANCH_RIGHT:
 				if generic.Op == bytecode.OpEndAsyncFor {
-					// END_ASYNC_FOR's source is the corresponding END_SEND in
-					// CPython. orochi compounds the two; its own branch edge is
-					// to the next instruction.
-					dest := monitoringJump(ts, frame, event, pc, pc+1)
+					// Pretend jump as we need source offset for monitoring
+					dest := monitoringJump(ts, frame, event, asyncForSend(co, md.generic, pc), pc+1)
 					if dest < 0 {
 						return pc, monStepFailed
 					}
