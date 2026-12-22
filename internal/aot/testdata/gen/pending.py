@@ -63,3 +63,20 @@ def lens(xs: list[int]) -> int:
         s += abs(n - i)
         i += 1
     return s
+
+
+def oneline(n: int) -> int: return n + 1
+
+
+def onecall(n: int) -> int: return abs(n) + oneline(n)
+
+
+def lines(n: int) -> int:
+    # The checks: the entry and the back edge, and the entry of oneline,
+    # whose code starts with the body, which is on the line of the def.
+    t = 0
+    i = 0
+    while i < n:
+        t += oneline(i)
+        i += 1
+    return t
