@@ -750,6 +750,11 @@ func tuple_subtype_new(ts *ThreadState, typ *TypeObject, iterable Value) Value {
 	var tmp, newobj, item Value
 	var i, n int
 
+	if typ.structseq != nil {
+		// orochi: a __new__ that Python code gave the type hides its own from
+		// the check of tp_new_wrapper. C makes an object without the fields.
+		return PyErr_Format(ts, PyExc_TypeError, "tuple.__new__(%s) is not safe, use %s.__new__()", typ.TpName, typ.TpName)
+	}
 	tmp = tuple_new_impl(ts, &PyTuple_Type, iterable)
 	if tmp.IsNULL() {
 		return NULL

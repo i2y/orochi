@@ -144,3 +144,48 @@ func TestStructSeq(t *testing.T) {
 		{"sorted(type(sys.flags).__dict__)", func() Value { return sorted(attrOf(ts, typ("flags"), "__dict__")) }},
 	})
 }
+
+// TestStructSequenceOtherObjects gives tuples and other struct sequences the
+// class of a struct sequence type, and makes one with tuple.__new__: their
+// members were read where the object has none, which ended the process.
+func TestStructSequenceOtherObjects(t *testing.T) {
+	checkChildProgram(t, `
+import os, time
+class S(tuple): __slots__ = ()
+class R(tuple): __slots__ = ()
+def show(f, *args):
+    try: print(f(*args))
+    except TypeError as e: print(e)
+for o in S(), S((1, 2)), os.uname_result('abcde'):
+    show(setattr, o, '__class__', os.terminal_size)
+show(setattr, os.terminal_size((1, 2)), '__class__', os.uname_result)
+show(setattr, os.terminal_size((1, 2)), '__class__', S)
+s = S((1, 2)); s.__class__ = R; print(type(s).__name__, s)
+time.struct_time.__new__ = os.terminal_size.__new__ = lambda cls, *args: None
+show(tuple.__new__, os.terminal_size, (1,)); show(tuple.__new__, time.struct_time, (1,))
+`, `__class__ assignment: 'os.terminal_size' object layout differs from 'S'
+__class__ assignment: 'os.terminal_size' object layout differs from 'S'
+__class__ assignment: 'os.terminal_size' object layout differs from 'posix.uname_result'
+__class__ assignment: 'posix.uname_result' object layout differs from 'os.terminal_size'
+__class__ assignment: 'S' object layout differs from 'os.terminal_size'
+R (1, 2)
+tuple.__new__(os.terminal_size) is not safe, use os.terminal_size.__new__()
+tuple.__new__(time.struct_time) is not safe, use time.struct_time.__new__()
+`)
+}
+
+// TestStructsOfEqualSize checks that a static type of the size of its base
+// has the Go struct of its base: C, and shape_differs here, take the two for
+// the same. Struct sequence types cannot be subclassed, and has_struct_of_base
+// tells them apart where a class is assigned.
+func TestStructsOfEqualSize(t *testing.T) {
+	for _, typ := range staticTypes {
+		if typ.TpBase == nil || shape_differs(typ, typ.TpBase) || has_struct_of_base(typ) {
+			continue
+		}
+		if typ.structseq != nil && typ.TpFlags&Py_TPFLAGS_BASETYPE == 0 {
+			continue
+		}
+		t.Errorf("%s (%v) has the size of its base %s (%v), flags %#x", typ.TpName, typ.layout.goType, typ.TpBase.TpName, typ.TpBase.layout.goType, typ.TpFlags)
+	}
+}

@@ -3476,7 +3476,21 @@ func object_set_class(ts *ThreadState, self, value Value, closure any) int {
 // of its base.
 func compatible_with_tp_base(child *TypeObject) bool {
 	parent := child.TpBase
-	return parent != nil && child.TpBasicsize == parent.TpBasicsize && child.TpItemsize == parent.TpItemsize
+	return parent != nil && child.TpBasicsize == parent.TpBasicsize && child.TpItemsize == parent.TpItemsize &&
+		has_struct_of_base(child)
+}
+
+// has_struct_of_base reports whether the instances of t are the Go struct of
+// those of its base, or that extended for the instances of classes.
+//
+// orochi: C compares sizes only. A struct sequence type without hidden fields
+// has the size of tuple, but its instances are another struct here, and in C
+// too an instance of another subclass of tuple may have fewer items than the
+// members of the type read.
+func has_struct_of_base(t *TypeObject) bool {
+	l, base := t.layout, t.TpBase.layout
+	return l == base || l != nil && base != nil &&
+		(l.goType == base.goType || base.extended != nil && l.goType == base.extended.goType)
 }
 
 // same_slots_added reports whether a and b add the same __slots__ to the
@@ -3484,6 +3498,9 @@ func compatible_with_tp_base(child *TypeObject) bool {
 func same_slots_added(a, b *TypeObject) bool {
 	base := a.TpBase
 	if base != b.TpBase {
+		return false
+	}
+	if !has_struct_of_base(a) || !has_struct_of_base(b) {
 		return false
 	}
 	size := base.TpBasicsize
