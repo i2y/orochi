@@ -61,6 +61,45 @@ time.sleep(5)
 	}
 }
 
+// The command starts with the signal mask that it inherits, as python3
+// does: a blocked signal stays pending, whoever sends it, and takes its
+// action when it is unblocked. Its own children get the mask too. (The
+// signals that Go's runtime unblocks when it starts, SIGTERM among them, are
+// not inherited.)
+func TestCommandInheritsSignalMask(t *testing.T) {
+	child := `import os, signal, subprocess, sys
+mask = {signal.SIGUSR1, signal.SIGUSR2}
+assert signal.pthread_sigmask(signal.SIG_BLOCK, []) == mask
+if sys.argv[1] == 'outer':
+    subprocess.run([sys.executable, '-I', '-c', sys.argv[2], 'inner'], check=True)
+signal.raise_signal(signal.SIGUSR1)
+os.kill(os.getpid(), signal.SIGUSR2)
+assert signal.sigwait([signal.SIGUSR2]) == signal.SIGUSR2
+assert signal.sigpending() == {signal.SIGUSR1}, signal.sigpending()
+got = []
+signal.signal(signal.SIGUSR1, lambda s, f: got.append(s))
+signal.pthread_sigmask(signal.SIG_UNBLOCK, mask)
+assert got == [signal.SIGUSR1], got
+os.kill(os.getpid(), signal.SIGUSR1)
+assert got == [signal.SIGUSR1] * 2, got
+if sys.argv[1] == 'outer':
+    os.kill(os.getpid(), signal.SIGUSR2)
+    signal.pause()
+`
+	src := `import os, signal, subprocess, sys
+child = sys.argv[1]
+args = [sys.executable, '-I', '-c', child, 'outer', child]
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR1, signal.SIGUSR2])
+print(subprocess.run(args, start_new_session=True).returncode, flush=True)
+`
+	cmd := exec.Command(os.Args[0], "-I", "-c", src, child)
+	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
+	out, err := cmd.CombinedOutput()
+	if want := fmt.Sprintf("-%d\n", int(syscall.SIGUSR2)); err != nil || string(out) != want {
+		t.Errorf("%v, output:\n%s\nwant:\n%s", err, out, want)
+	}
+}
+
 // orochi -m venv DIR makes an environment with pip, as CPython's does: venv
 // starts DIR/bin/orochi-main -m ensurepip, which installs the pip wheel that
 // the embedded standard library carries. The environment's python is a

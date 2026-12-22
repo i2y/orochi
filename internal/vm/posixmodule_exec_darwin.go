@@ -45,6 +45,14 @@ func exec_thread_setmask(mask sigset_t, old *exec_thread_sigset) int {
 	return int(int32(r1))
 }
 
+// exec_thread_getmask returns the mask of the calling thread.
+func exec_thread_getmask() sigset_t {
+	var old exec_thread_sigset
+	posix_syscall(posix_exec_pthread_sigmask_trampoline_addr, uintptr(SIG_SETMASK), 0,
+		uintptr(unsafe.Pointer(&old)))
+	return sigset_t(old)
+}
+
 // exec_thread_setmask_back gives the calling thread the mask old.
 func exec_thread_setmask_back(old *exec_thread_sigset) {
 	posix_syscall(posix_exec_pthread_sigmask_trampoline_addr, uintptr(SIG_SETMASK),

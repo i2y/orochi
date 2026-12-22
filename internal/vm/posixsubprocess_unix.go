@@ -21,12 +21,14 @@
 //     are gone with it.
 //   - Linux's vfork path is not used: the child always comes from fork
 //     (clone(SIGCHLD) on linux). vfork is an optimization here because
-//     the child never runs Python; pthread_sigmask is not needed for it.
+//     the child never runs Python.
 //   - Go's runtime has its own fork protocol (syscall.runtime_BeforeFork
 //     and runtime_AfterFork/InChild, as syscall.forkAndExecInChild calls
 //     them): signals are blocked across fork and the child clears Go's
 //     handlers and restores the mask. This is needed for the exec'ed
-//     program not to inherit Go's blocked mask or handlers.
+//     program not to inherit Go's blocked mask or handlers. The child then
+//     gets the mask of the run, which signal.pthread_sigmask sets
+//     (signalmodule_unix.go), as CPython's has its thread's.
 //   - The child gets the soft RLIMIT_NOFILE that the process started
 //     with, which CPython's has, where Go's runtime raised the process's
 //     at start-up (fdlimit_unix.go).
@@ -252,6 +254,7 @@ type posixsubprocessChildParams struct {
 	direntBuf       []byte
 	restoreNofile   bool        // set nofile before exec
 	nofile          unix.Rlimit // RLIMIT_NOFILE (fdlimit_unix.go)
+	mask            exec_child_mask
 }
 
 // posixsubprocess_charp_data returns the argv/envp pointer of a
@@ -442,6 +445,7 @@ func child_exec(params *posixsubprocessChildParams) {
 	// restore the mask before the exec; then apply CPython's restoration
 	// of the signals Python ignores. See the top of the file.
 	posixsubprocess_runtime_AfterForkInChild()
+	exec_child_setmask(&params.mask)
 	if params.restore_signals {
 		posixsubprocess_child_restore_signals()
 	}
@@ -769,6 +773,7 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 	}
 
 	params.nofile, params.restoreNofile = nofile_restore()
+	params.mask = sighub_child_mask(ts)
 
 	pid, errno := do_fork_exec(params)
 	if errno != 0 {

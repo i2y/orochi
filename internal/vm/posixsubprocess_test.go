@@ -79,6 +79,13 @@ def sigchild(restore):
 signal.signal(signal.SIGINT, lambda signum, frame: None)
 print('restore-signals', sigchild(True), sigchild(False))
 
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR1, signal.SIGCHLD])
+maskchild = 'import signal; print(sorted(signal.pthread_sigmask(signal.SIG_BLOCK, [])))'
+for kw in dict(cwd='/'), dict(close_fds=False), dict(restore_signals=False):
+    print('mask', subprocess.check_output([py, '-c', maskchild], **kw).decode().strip())
+signal.pthread_sigmask(signal.SIG_SETMASK, [])
+print('mask', subprocess.check_output([py, '-c', maskchild], cwd='/').decode().strip())
+
 r = subprocess.run([py, '-c', 'import os; print(os.getenv("OROCHI_MARK"), os.getcwd())'], env={'OROCHI_MARK': 'yes'}, cwd='/', stdout=subprocess.PIPE)
 print('env', r.stdout.decode().strip())
 

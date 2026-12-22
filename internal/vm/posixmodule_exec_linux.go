@@ -32,6 +32,13 @@ func exec_thread_setmask(mask sigset_t, old *exec_thread_sigset) int {
 	return 0
 }
 
+// exec_thread_getmask returns the mask of the calling thread.
+func exec_thread_getmask() sigset_t {
+	var old unix.Sigset_t
+	unix.PthreadSigmask(unix.SIG_SETMASK, nil, &old)
+	return sigset_t(old.Val[0])
+}
+
 // exec_thread_setmask_back gives the calling thread the mask old.
 func exec_thread_setmask_back(old *exec_thread_sigset) {
 	unix.PthreadSigmask(unix.SIG_SETMASK, old, nil)

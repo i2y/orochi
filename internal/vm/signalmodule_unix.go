@@ -47,7 +47,8 @@
 //     keeps pending only the SIGURG that it sends itself (Go's preemption
 //     signals would be pending at all times).
 //   - Signal masks are the run's, not the thread's: pthread_sigmask blocks
-//     signals for the run, whose signals the hub then catches and keeps
+//     signals for the run (the command's run starts with what is left of the
+//     mask that the process inherited, see UseCSignalDefaults), whose signals the hub then catches and keeps
 //     pending (sigpending) until they are unblocked, when they take their
 //     action (the default action of SIG_DFL too: terminating, stopping or
 //     ignoring as the C library's does); the system's rules for a blocked
@@ -293,9 +294,17 @@ func sighub_setaction(ts *ThreadState, sig int, a sighub_sigaction) (sighub_siga
 // it takes a signal over and gives it back. The command calls it before
 // Python starts (orochi's). An inherited SIG_IGN of these signals is not
 // kept: the runtime replaced it before main.
+//
+// The first run then starts with the signal mask that the process
+// inherited, as python3 does, but for the signals that the runtime unblocks
+// in its threads before main (SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGCHLD and
+// the synchronous faults), whose inherited state is lost.
 func UseCSignalDefaults() {
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
+	// The runtime gives each of its threads the mask that the process
+	// started with, so any thread has it.
+	sighub.inherited = exec_thread_getmask()
 	for sig := 1; sig < Py_NSIG; sig++ {
 		if !sig_runtime_ignores(sig) || sighub.set[sig] {
 			continue
@@ -427,6 +436,10 @@ var sighub struct {
 	// receivedEvent is closed (and made again) at each.
 	received      [Py_NSIG]uint64
 	receivedEvent chan struct{}
+
+	// inherited is the mask that the process started with, which its first
+	// run takes over (UseCSignalDefaults, sighub_inherit).
+	inherited sigset_t
 }
 
 // sighub_action returns the action that the handler of a sigaction is:
@@ -501,6 +514,7 @@ func sighub_register(tstate *ThreadState) *_signals_runtime_state {
 	sighub.runs[key] = state
 	sighub.runsMu.Unlock()
 	tstate.interp.signals.state.Store(state)
+	sighub_inherit(state)
 	// A run that is dropped without _PySignal_Fini leaves the hub when it
 	// is collected.
 	runtime.AddCleanup(rt, func(key weak.Pointer[_PyRuntimeState]) {
@@ -511,6 +525,40 @@ func sighub_register(tstate *ThreadState) *_signals_runtime_state {
 		}
 	}, key)
 	return state
+}
+
+// sighub_inherit makes the mask that the process inherited, when the
+// command asked for it, the mask of its first run, whose state is state:
+// the hub keeps the signals of it pending, as those that pthread_sigmask
+// blocks. The threads of the process still block them in the kernel, where
+// the hub would never see them, so a thread that blocks nothing is made to
+// receive them, for good. The caller holds sighub.mu.
+func sighub_inherit(state *_signals_runtime_state) {
+	mask := sighub.inherited
+	if mask == 0 {
+		return
+	}
+	sighub.inherited = 0
+	for sig := 1; sig < Py_NSIG; sig++ {
+		if !sigaddset_valid(sig) {
+			mask.del(sig)
+		}
+	}
+	state.mask = mask
+	for sig := 1; sig < Py_NSIG; sig++ {
+		if mask.has(sig) {
+			sighub_apply(sig)
+		}
+	}
+	ready := make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		var old exec_thread_sigset
+		exec_thread_setmask(0, &old)
+		close(ready)
+		select {}
+	}()
+	<-ready
 }
 
 // sighub_unregister removes the run of state from the hub, and gives the
@@ -1139,6 +1187,18 @@ func pthread_sigmask(ts *ThreadState, how int, set sigset_t, oset *sigset_t) int
 		sighub_deliver(sig, state, true, infos[i])
 	}
 	return 0
+}
+
+// sighub_child_mask returns the mask of the run of ts, for the child of a
+// fork, which starts another program with it.
+func sighub_child_mask(ts *ThreadState) exec_child_mask {
+	state := sighub_state(ts.interp)
+	if state == nil {
+		return exec_child_sigset(0)
+	}
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	return exec_child_sigset(state.mask)
 }
 
 // sigpending is the C library's sigpending for the run of ts.
