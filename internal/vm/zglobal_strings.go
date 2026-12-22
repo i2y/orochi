@@ -186,7 +186,6 @@ var _Py_ID struct {
 	__typing_subst__                    *StrObject
 	__typing_unpacked_tuple_args__      *StrObject
 	__warningregistry__                 *StrObject
-	__weakref__                         *StrObject
 	__xor__                             *StrObject
 	_abc_impl                           *StrObject
 	_asyncio_future_blocking            *StrObject
@@ -293,7 +292,6 @@ var _Py_ID struct {
 	message                             *StrObject
 	metaclass                           *StrObject
 	mode                                *StrObject
-	module                              *StrObject
 	modules                             *StrObject
 	mro                                 *StrObject
 	msg                                 *StrObject
@@ -549,7 +547,6 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__typing_subst__, "__typing_subst__"},
 	{&_Py_ID.__typing_unpacked_tuple_args__, "__typing_unpacked_tuple_args__"},
 	{&_Py_ID.__warningregistry__, "__warningregistry__"},
-	{&_Py_ID.__weakref__, "__weakref__"},
 	{&_Py_ID.__xor__, "__xor__"},
 	{&_Py_ID._abc_impl, "_abc_impl"},
 	{&_Py_ID._asyncio_future_blocking, "_asyncio_future_blocking"},
@@ -656,7 +653,6 @@ var globalStrings = [...]struct {
 	{&_Py_ID.message, "message"},
 	{&_Py_ID.metaclass, "metaclass"},
 	{&_Py_ID.mode, "mode"},
-	{&_Py_ID.module, "module"},
 	{&_Py_ID.modules, "modules"},
 	{&_Py_ID.mro, "mro"},
 	{&_Py_ID.msg, "msg"},
