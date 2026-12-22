@@ -66,6 +66,11 @@ type ParserOptions struct {
 	// identifier of a parse that is not ASCII. nil: the function itself.
 	Normalize func(id string) (string, *pyerr.Exception)
 
+	// Check is called once in 256 tokens. It returns the exception that ends
+	// the parse of a long source, which nothing else stops: the interrupt of
+	// the program or MemoryError. nil: no check.
+	Check func() *pyerr.Exception
+
 	// PromptWriter is where the interactive input of a file writes its
 	// prompts: C's stderr, to which PyOS_StdioReadline writes them (nil:
 	// os.Stderr). WriteStderr is PySys_WriteStderr, with which it writes
@@ -100,6 +105,7 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 	p.Tok.Codecs = opts.Codecs
 	p.ProgramText = opts.ProgramText
 	p.ParseInt = opts.ParseInt
+	p.Check = opts.Check
 	p.UcnhashCAPI = opts.UcnhashCAPI
 	p.Normalize = opts.Normalize
 	if opts.PromptWriter != nil {
