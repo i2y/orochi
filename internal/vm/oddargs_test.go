@@ -366,3 +366,27 @@ t(marshal.load, f)
 t(marshal.load, f)
 `)
 }
+
+// TestOddArgsSqliteBackup checks backup of a connection that was not
+// initialized, and to objects that are not connections.
+func TestOddArgsSqliteBackup(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import sqlite3
+C = sqlite3.Connection
+new = C.__new__(C)
+good = sqlite3.connect(':memory:')
+closed = sqlite3.connect(':memory:')
+closed.close()
+for c in new, closed, good:
+    t(c.backup)
+    t(c.backup, tuple)
+    t(c.backup, 5)
+    if c is not new:
+        t(c.backup, c)
+        t(c.backup, good, pages='a')
+        t(c.backup, good, progress=5)
+        t(c.backup, good, name=5)
+        t(c.backup, good, sleep='a')
+t(good.backup, closed)
+`)
+}
