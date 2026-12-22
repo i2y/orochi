@@ -1193,8 +1193,8 @@ func is_builtin(ts *ThreadState, name Value) int {
 	return 0
 }
 
-// create_builtin returns the built-in module name, made for spec, None
-// when there is no such module, or NULL with an exception.
+// create_builtin returns the built-in module name, made for spec, or NULL
+// with an exception.
 func create_builtin(ts *ThreadState, name, spec Value) Value {
 	var info _Py_ext_module_loader_info
 	if _Py_ext_module_loader_info_init_for_builtin(ts, &info, name) < 0 {

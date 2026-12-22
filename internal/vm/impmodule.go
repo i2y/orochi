@@ -830,7 +830,7 @@ func _imp__set_lazy_attributes(ts *ThreadState, module Value, args []Value) Valu
 		return NULL
 	}
 	if !PyUnicode_Check(args[1]) {
-		PyErr_SetString(ts, PyExc_TypeError, "name must be a str")
+		_PyArg_BadArgument(ts, "_set_lazy_attributes", "argument 2", "str", args[1])
 		return NULL
 	}
 	return _imp__set_lazy_attributes_impl(ts, module, args[0], args[1])

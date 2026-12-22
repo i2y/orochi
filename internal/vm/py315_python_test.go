@@ -139,3 +139,24 @@ None disallowed in pattern list
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
 }
+
+// TestImpArguments checks the errors of the functions of _imp that changed.
+func TestImpArguments(t *testing.T) {
+	checkSameAsCPython(t, `
+import _imp
+from types import SimpleNamespace as NS
+def t(f, *a):
+    try:
+        print(f(*a))
+    except Exception as e:
+        print(type(e).__name__, e)
+t(_imp._set_lazy_attributes)
+t(_imp._set_lazy_attributes, 1, 2)
+t(_imp._set_lazy_attributes, 1, None)
+t(_imp._set_lazy_attributes, 1, "x.y")
+t(_imp.create_builtin, NS(name=""))
+t(_imp.create_builtin, NS(name=3))
+t(_imp.create_builtin, NS(name="no_such_module"))
+t(_imp.create_builtin, NS(name="a\0b"))
+`)
+}
