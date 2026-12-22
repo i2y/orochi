@@ -17,6 +17,10 @@
 //     or are about to (_PyXI_Enter): it is not destroyed meanwhile
 //     (InterpreterError, "interpreter running"), and when the last reference
 //     to it goes, the last session ends it (endDeferred).
+//   - leaving counts the sessions among them whose code has ended, so that
+//     is_running() is false, but whose thread states are not deleted yet. A
+//     program that asks is_running() first expects no error, so destroy()
+//     waits for them (interp_wait_leaving). They run no Python code any more.
 //   - making, of the runtime, counts the threads that make one and have let
 //     go of the GIL of their own interpreter (_PyXI_NewInterpreter): the
 //     interpreter may not be in the list of the runtime yet.
@@ -60,6 +64,31 @@ func interp_begin_end(interp *Interpreter) int {
 	}
 	interp.ending = true
 	return interpEndBegun
+}
+
+// interp_wait_leaving waits, after interp_begin_end has returned
+// interpInSession, until the sessions of interp that are about to end have
+// ended. It returns 1 when they have, 0 when another session runs code, and -1
+// with an exception set when a signal handler raises one or the Run of ts is
+// cancelled.
+func interp_wait_leaving(ts *ThreadState, interp *Interpreter) int {
+	for pause := 20 * time.Microsecond; ; pause = min(2*pause, time.Millisecond) {
+		HEAD_LOCK(interp.runtime)
+		sessions, leaving := interp.sessions, interp.leaving
+		HEAD_UNLOCK(interp.runtime)
+		switch {
+		case sessions == 0:
+			return 1
+		case sessions != leaving:
+			return 0
+		}
+		_PyThreadState_Detach(ts)
+		time.Sleep(pause)
+		_PyThreadState_Attach(ts)
+		if PyErr_CheckSignals(ts) != 0 {
+			return -1
+		}
+	}
 }
 
 // interp_begin_making counts the thread of ts as one that makes an
@@ -111,10 +140,18 @@ func interp_begin_session(ts *ThreadState, interp *Interpreter) bool {
 	return false
 }
 
-// interp_end_session ends a session of interp_begin_session, whose thread
-// state is deleted.
+// interp_leave_session says that a session of interp runs no more code.
+func interp_leave_session(interp *Interpreter) {
+	HEAD_LOCK(interp.runtime)
+	interp.leaving++
+	HEAD_UNLOCK(interp.runtime)
+}
+
+// interp_end_session ends a session of interp_begin_session, after
+// interp_leave_session, when its thread state is deleted.
 func interp_end_session(interp *Interpreter) {
 	HEAD_LOCK(interp.runtime)
+	interp.leaving--
 	interp.sessions--
 	HEAD_UNLOCK(interp.runtime)
 }

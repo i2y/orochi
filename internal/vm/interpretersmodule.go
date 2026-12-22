@@ -810,7 +810,16 @@ func interp_destroy(ts *ThreadState, self Value, args *TupleObject, kwds *DictOb
 	// Destroy the interpreter.
 	// orochi: unless another thread is about to run code in it, or makes or
 	// ends it (interplife.go).
-	switch interp_begin_end(interp) {
+	began := interp_begin_end(interp)
+	for began == interpInSession {
+		if r := interp_wait_leaving(ts, interp); r < 0 {
+			return NULL
+		} else if r == 0 {
+			break
+		}
+		began = interp_begin_end(interp)
+	}
+	switch began {
 	case interpStarting:
 		PyErr_Format(ts, PyExc_InterpreterError,
 			"cannot destroy interpreter %R (not ready)", id)

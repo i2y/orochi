@@ -396,6 +396,10 @@ func _exit_session(session *_PyXI_session) {
 	session.main_ns = NULL
 	session._preserved = NULL
 
+	if session.prev_tstate != session.init_tstate {
+		interp_leave_session(tstate.interp) // orochi: interplife.go
+	}
+
 	// Ensure this thread no longer owns __main__.
 	if session.running {
 		_PyInterpreterState_SetNotRunningMain(tstate.interp)

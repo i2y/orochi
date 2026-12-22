@@ -136,6 +136,27 @@ print(len(I.list_all()))
 `, "", 0)
 }
 
+// TestInterpreterDestroyedAfterItRan destroys interpreters as soon as
+// is_running() is false, while the thread that ran code in them may still
+// clean up.
+func TestInterpreterDestroyedAfterItRan(t *testing.T) {
+	checkChild(t, interpLifePrologue+`
+seen = set()
+for _ in range(30):
+    i = I.create()
+    t = th(lambda: seen.add(step(I.exec, i, 'import time; time.sleep(.002)')))
+    was = False
+    while t.is_alive():
+        now = I.is_running(i)
+        if was and not now:
+            break
+        was = now
+    seen.add(step(I.destroy, i))
+    t.join()
+print(seen, len(I.list_all()))
+`, "{('ok', None)} 1\n", "", 0)
+}
+
 // TestInterpretersOfDaemonsAtExit ends a program whose daemon threads make,
 // use and destroy interpreters, or are in the middle of the end of one.
 func TestInterpretersOfDaemonsAtExit(t *testing.T) {
@@ -204,6 +225,36 @@ func TestInterpreterEndOrder(t *testing.T) {
 		t.Error("a session in an interpreter that has ended")
 	}
 	PyErr_Clear(main)
+
+	// The one that ends it waits for a session whose code has ended, until its
+	// Run is cancelled, but not for one that runs code.
+	sub = newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	interp = sub.interp
+	_PyThreadState_Swap(runtime, sub, main)
+	if !interp_begin_session(main, interp) || interp_begin_end(interp) != interpInSession {
+		t.Fatal("no session")
+	}
+	if got := interp_wait_leaving(main, interp); got != 0 {
+		t.Errorf("interp_wait_leaving with a session that runs code: %d", got)
+	}
+	interp_leave_session(interp)
+	main.cancel = &ThreadCancel{ts: main}
+	main.cancel.stage.Store(cancelHard)
+	if got := interp_wait_leaving(main, interp); got != -1 || !PyErr_ExceptionMatches(main, PyExc_KeyboardInterrupt) {
+		t.Errorf("interp_wait_leaving when the Run is cancelled: %d", got)
+	}
+	main.cancel = nil
+	PyErr_Clear(main)
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		interp_end_session(interp)
+	}()
+	if got := interp_wait_leaving(main, interp); got != 1 || interp.sessions != 0 || interp.leaving != 0 {
+		t.Errorf("interp_wait_leaving with a session that has ended: %d", got)
+	}
+	_PyThreadState_Swap(runtime, main, sub)
+	Py_EndInterpreter(sub)
+	_PyThreadState_Attach(main)
 
 	// The finalization waits for one that is being made.
 	_PyThreadState_Detach(main)
