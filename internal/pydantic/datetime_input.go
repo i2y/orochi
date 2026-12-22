@@ -81,15 +81,6 @@ func extractF64(ts *TS, v Value) (float64, bool) {
 	return f, true
 }
 
-// tryF64 is extractF64 without the exception.
-func tryF64(ts *TS, v Value) (float64, bool) {
-	f, ok := extractF64(ts, v)
-	if !ok {
-		vm.PyErr_Clear(ts)
-	}
-	return f, ok
-}
-
 // intAttribute is v.getattr(name)?.extract()? for an integer type.
 func intAttribute(ts *TS, v Value, name internedString, least, most int64) (int64, bool) {
 	a := vm.PyObject_GetAttr(ts, v, name.value(ts))

@@ -129,7 +129,7 @@ func compareLines(t *testing.T, want, got string) {
 }
 
 func TestModule(t *testing.T) {
-	runPrograms(t, "module")
+	runPrograms(t, "module", "schema_validator")
 }
 
 func TestRecursionGuard(t *testing.T) {

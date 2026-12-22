@@ -4,6 +4,8 @@
 
 package pydantic
 
+import "github.com/i2y/orochi/internal/vm"
+
 // validator is the trait Validator. The validators of a schema form a tree
 // that never changes once it is built; the interpreter that built it is the
 // only one that uses it, but several of its threads can.
@@ -18,8 +20,8 @@ type validator interface {
 	getName() string
 }
 
-// The methods of the trait that few validators have. Who needs one looks for
-// it by type assertion when the tree is built, or in a call that is rare.
+// The methods of the trait that few validators have: call them with
+// defaultValue and validateAssignment.
 
 // defaultValuer is default_value: false when there is no default. outerLoc is
 // nil or the location of the default in the errors.
@@ -31,6 +33,24 @@ type defaultValuer interface {
 // field of obj.
 type assignValidator interface {
 	validateAssignment(ts *TS, obj Value, field string, value Value, st *validationState) (Value, *valError)
+}
+
+// defaultValue is default_value for any validator: false when v has no
+// default.
+func defaultValue(ts *TS, v validator, outerLoc *locItem, st *validationState) (Value, bool, *valError) {
+	if d, ok := v.(defaultValuer); ok {
+		return d.defaultValue(ts, outerLoc, st)
+	}
+	return vm.NULL, false, nil
+}
+
+// validateAssignment is validate_assignment for any validator.
+func validateAssignment(ts *TS, v validator, obj Value, field string, value Value, st *validationState) (Value, *valError) {
+	if a, ok := v.(assignValidator); ok {
+		return a.validateAssignment(ts, obj, field, value, st)
+	}
+	setError(ts, vm.PyExc_TypeError, "validate_assignment is not supported for "+v.getName())
+	return vm.NULL, errInternal
 }
 
 // definitionsBuilder collects the definitions of a SchemaValidator.
@@ -51,6 +71,54 @@ func registerValidator(typ string, build buildValidatorFunc) {
 		panic("pydantic: two validators for the schema type " + typ)
 	}
 	validatorBuilders[typ] = build
+}
+
+/* ----- building */
+
+// buildValidator is build_validator: the validator of schema, with config, a
+// dict or NULL. It returns false with an exception set on failure.
+func buildValidator(ts *TS, schema, config Value, defs *definitionsBuilder) (validator, bool) {
+	if !vm.PyDict_Check(schema) {
+		notInstance(ts, schema, "dict")
+		return nil, false
+	}
+	v, ok := schemaReq(ts, schema, strType)
+	if !ok {
+		return nil, false
+	}
+	typ, ok := extractStr(ts, v)
+	if !ok {
+		return nil, false
+	}
+	if defs.usePrebuilt {
+		// If there is a SchemaValidator on the type already, use it.
+		if prebuilt := prebuiltValidatorOf(ts, typ, schema); prebuilt != nil {
+			return prebuilt, true
+		}
+	}
+	build := validatorBuilders[typ]
+	if build == nil {
+		if typ == "invalid" {
+			return nil, raiseSchemaError(ts, "Cannot construct schema with `InvalidSchema` member.")
+		}
+		return nil, raiseSchemaError(ts, "Unknown schema type: \"%s\"", typ)
+	}
+	// orochi: a schema that is too deep, or that is in itself, raises
+	// RecursionError, where the crate runs out of stack. The error comes as it
+	// is, because each level would add its line to the text.
+	if vm.Py_EnterRecursiveCall(ts, " while building a validator") < 0 {
+		defs.tooDeep = true
+		return nil, false
+	}
+	result, ok := build(ts, schema, config, defs)
+	vm.Py_LeaveRecursiveCall(ts)
+	if !ok {
+		if !defs.tooDeep {
+			raiseSchemaError(ts, "Error building \"%s\" validator:\n  %s", typ, takeErrorText(ts))
+		}
+		return nil, false
+	}
+	return result, true
 }
 
 /* ----- validation_state.rs */

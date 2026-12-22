@@ -62,6 +62,9 @@ type moduleState struct {
 	classes   [numClasses]*vm.TypeObject
 	interned  []Value
 	undefined Value // PydanticUndefined
+	// validation is the state of the last validation, for the next one
+	// (takeState).
+	validation *validationState
 }
 
 var stateSlot = vm.NewInterpSlot[moduleState]()

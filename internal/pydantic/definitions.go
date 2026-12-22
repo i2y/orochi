@@ -3,6 +3,8 @@
 
 package pydantic
 
+import "strings"
+
 // definition is one entry of a definitions table. A definition-ref keeps the
 // pointer (DefinitionRef), which is also the node of the recursion guard.
 //
@@ -38,6 +40,15 @@ func (d *definition[T]) getOrInitName(init func(value T) string) string {
 	return d.name
 }
 
+// debugNode is the Debug of a DefinitionRef: the name only, as the definition
+// can refer to itself.
+func (d *definition[T]) debugNode() any {
+	if d.named {
+		return d.name
+	}
+	return "..."
+}
+
 // definitionTable is Definitions. The order is that of the first use of each
 // reference; the crate's is that of a hash table with random keys.
 type definitionTable[T any] struct {
@@ -51,6 +62,8 @@ type definitionsBuilderOf[T any] struct {
 	// usePrebuilt says whether the validators and serializers that complete
 	// model classes have are used.
 	usePrebuilt bool
+	// tooDeep is set when the build ends because the schema is too deep.
+	tooDeep bool
 }
 
 func newDefinitionsBuilder[T any](usePrebuilt bool) *definitionsBuilderOf[T] {
@@ -94,4 +107,18 @@ func (b *definitionsBuilderOf[T]) finish(ts *TS) (*definitionTable[T], bool) {
 		}
 	}
 	return &b.table, true
+}
+
+// debugText is Definitions' Debug, which never spreads over lines.
+func (t *definitionTable[T]) debugText() string {
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, d := range t.list {
+		if i != 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(debugText(d.value, false))
+	}
+	b.WriteByte(']')
+	return b.String()
 }
