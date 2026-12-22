@@ -19,6 +19,16 @@ func TestTypedDict(t *testing.T) {
 	runFieldPrograms(t, "fields_typed_dict", "int", "str", "function-plain", "union")
 }
 
+func TestDataclass(t *testing.T) {
+	runFieldPrograms(t, "fields_dataclass", "int", "str", "function-plain", "function-wrap", "union")
+}
+
 func TestNamedTuple(t *testing.T) {
 	runFieldPrograms(t, "fields_named_tuple", "int", "str", "function-plain", "union")
+}
+
+func TestAttributes(t *testing.T) { runFieldPrograms(t, "fields_attributes", "model-fields") }
+
+func TestHostileFields(t *testing.T) {
+	runFieldPrograms(t, "fields_hostile", "int", "function-plain", "nullable", "definitions", "dataclass")
 }
