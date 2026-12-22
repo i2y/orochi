@@ -28,21 +28,19 @@ for i in range(2):
     signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR2])
 os.execv(python, [python, '-c', probe])
 `, cpytest.Path(t))
-	cmd := cpytest.Command(t, "-c", `
+	run := func(args ...string) string {
+		cmd := cpytest.Command(t, append([]string{"-c", `
 import os, signal, sys
-pid = os.posix_spawn(sys.argv[1], sys.argv[1:], os.environ, setsigmask=[signal.SIGUSR1])
-sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
-`, os.Args[0], "-test.run=^"+t.Name()+"$")
-	cmd.Env = append(cmd.Env, signalModeEnv+"=program", signalProgramEnv+"="+src)
-	out, errOut, end := signalRun(t, cmd)
-	usr1 := "[<Signals.SIGUSR1: 30>]\n"
-	both := "[<Signals.SIGUSR1: 30>, <Signals.SIGUSR2: 31>]\n"
-	if !__APPLE__ {
-		usr1 = strings.ReplaceAll(usr1, "30", "10")
-		both = strings.NewReplacer("30", "10", "31", "12").Replace(both)
+print(os.waitstatus_to_exitcode(os.waitpid(os.posix_spawn(sys.argv[1], sys.argv[1:], os.environ, setsigmask=[signal.SIGUSR1]), 0)[1]))
+`}, args...)...)
+		cmd.Env = append(cmd.Env, signalModeEnv+"=program", signalProgramEnv+"="+src)
+		out, errOut, end := signalRun(t, cmd)
+		return out + errOut + end
 	}
-	want := usr1 + usr1 + "0\n" + usr1 + both + both + "0\n" + both + both
-	if out != want || errOut != "" || end != "exit 0" {
-		t.Errorf("%s, stderr %q, output:\n%swant:\n%s", end, errOut, out, want)
+	// The shell of os.system may start its command with an empty mask, as
+	// Debian's does, so what CPython prints is not the same everywhere.
+	want := run(cpytest.Path(t), "-c", src)
+	if got := run(os.Args[0], "-test.run=^"+t.Name()+"$"); got != want || !strings.Contains(want, "SIGUSR1") {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
