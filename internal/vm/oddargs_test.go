@@ -167,6 +167,37 @@ targets None disallowed in expression list
 	}
 }
 
+// TestBoolOpTruthOnce counts the calls of __bool__ in nested boolean
+// operations and conditional expressions.
+func TestBoolOpTruthOnce(t *testing.T) {
+	checkSameAsCPython(t, `
+class V:
+    def __init__(s, k, v): s.k = k; s.v = v
+    def __bool__(s): out.append(s.k); return s.v
+    def __repr__(s): return s.k
+def tree(d):
+    yield 'N'
+    if d:
+        for op in ' and ', ' or ':
+            for l in tree(d - 1):
+                for r in tree(d - 1): yield '(' + l + op + r + ')'
+        for l in tree(d - 1): yield 'not ' + l
+        yield '(N if N else N)'
+        if d == 2:
+            for l in tree(1):
+                for f in '(N if N else %s)', '(%s if N else N)', '((N if N else %s) and N)', '((N if N else %s) or N)', '((%s if N else N) or N)', '((%s if N else N) and N)', '(N and (%s if N else N) or N)', '((q := %s) or N)', '(N or N and %s or N)':
+                    yield f % l
+for e in tree(2):
+    for f in 'r = %s', 'r = 1 if %s else 2', 'def f(): return %s\nr = f()', 'r = [1 for _ in (1,) if %s]':
+        p = (f % e).split('N'); m = len(p) - 1
+        s = p[0] + ''.join('v%d' % i + x for i, x in enumerate(p[1:]))
+        c = compile(s, 'f', 'exec')
+        for bits in range(1 << m):
+            out = []; g = {'out': out, **{'v%d' % i: V('v%d' % i, bool(bits >> i & 1)) for i in range(m)}}
+            exec(c, g); print(repr(s), bits, g['r'], out)
+`)
+}
+
 // TestObjectsThatHoldThemselves calls objects that an __init__ or a
 // __setstate__ made to hold themselves. CPython runs out of its stack for
 // all of them but the staticmethod. The check for a closed file takes any
@@ -215,5 +246,37 @@ t(type('', (E,), {}).g)
 t(type, '', (bool,), {})
 import enum, collections, typing
 t(type, 'a\0b', (), {})
+`)
+}
+
+// TestBoolOpLines compares the line events and the truth calls of nested
+// boolean operations whose operands are on lines of their own.
+func TestBoolOpLines(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class V:
+    def __init__(s, k, v): s.k = k; s.v = v
+    def __bool__(s):
+        out.append(s.k)
+        if s.v == 2: raise ZeroDivisionError(s.k)
+        return bool(s.v)
+    def __repr__(s): return s.k
+def tr(f, ev, arg):
+    if f.f_code.co_filename == 'f':
+        out.append((ev, f.f_lineno))
+        return tr
+for e in '''(N\n or N) and N@(N\n or N) and (\nN)@(N\n and N) or (\nN)@N or (N\n and N) or (\nN or N)@N\n or (N\n or (N\n or N)\n or N)\n or N@N\n and (N\n and (N\n and N)\n and N)\n and N@((N\n and N)\n or N)\n and (N\n or N)@(N\n or (N\n and (N\n or N)))\n and N@((N\n or 1)\n and (0\n or N))\n or N@(N\n and N\n and ()) or (\nN)@N\n and ('x'\n and N)\n and N@N\n or (None\n or N) or (0 or 1)\n or N@(N\n and (0\n and N))\n or N@(N\n and (5\n or N))\n and N@(N\n or not N)\n and N@(N\n or (N if N else N))\n and N'''.split('@'):
+    p = e.split('N'); m = len(p) - 1
+    s = p[0] + ''.join('v%d' % i + x for i, x in enumerate(p[1:]))
+    c = compile('r = (' + s + ')', 'f', 'exec')
+    for bits in range(1 << m):
+        for bad in (None, *range(m)):
+            out = []
+            g = {'v%d' % i: V('v%d' % i, 2 if i == bad else bits >> i & 1) for i in range(m)}
+            sys.settrace(tr)
+            try: exec(c, g)
+            except ZeroDivisionError: pass
+            sys.settrace(None)
+            print(repr(s), bits, bad, g.get('r'), out)
 `)
 }
