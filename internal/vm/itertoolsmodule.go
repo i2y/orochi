@@ -1376,7 +1376,7 @@ func cycle_next(ts *ThreadState, op Value) Value {
 	if index < len(saved) {
 		item = saved[index] // PyList_GetItemRef(lz->saved, index)
 	} else {
-		// Code that found the list with gc.get_referents took items from it.
+		// Only when the list has lost items, which no program reaches (gcPrivateFields).
 		item = PyList_GetItemRef(ts, lz.saved, index)
 	}
 	index++
