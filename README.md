@@ -527,7 +527,7 @@ Each module run as above, on darwin/arm64 and in a linux/arm64 container
 | test_subprocess | 353 | 4 failures, 7 errors | 6 failures, 8 errors |
 | test_signal | 57 | 5 failures | 5 failures |
 | test_time | 63 | OK | OK |
-| test_locale | 43 | OK | 3 failures, 1 error (before `_locale` was built in) |
+| test_locale | 43 | OK | OK |
 | test_utf8_mode | 12 | OK | 2 failures |
 | test_c_locale_coercion | 6 | OK | OK |
 | test_pty | 6 | 2 errors | 2 errors |
