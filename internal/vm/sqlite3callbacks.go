@@ -54,7 +54,7 @@ type sqliteCallbackContext struct {
 	callable     Value
 	state        *sqliteState
 	registration uintptr
-	// db is the connection of a trace, progress or authorizer callback.
+	// db is the handle of the connection.
 	db uintptr
 }
 
@@ -73,8 +73,8 @@ func sqliteNextCallbackID() uintptr {
 	return sqliteCallbacks.next
 }
 
-func sqliteRegisterCallbackContext(callable Value, state *sqliteState) uintptr {
-	ctx := &sqliteCallbackContext{callable: callable, state: state}
+func sqliteRegisterCallbackContext(callable Value, state *sqliteState, db uintptr) uintptr {
+	ctx := &sqliteCallbackContext{callable: callable, state: state, db: db}
 	sqliteCallbacks.Lock()
 	if sqliteCallbacks.m == nil {
 		sqliteCallbacks.m = make(map[uintptr]*sqliteCallbackContext)
@@ -345,7 +345,7 @@ func sqliteAggregateInstance(ts *ThreadState, tls *libc.TLS, context uintptr, cr
 /* --- function, aggregate and window trampolines ---------------------------- */
 
 func sqliteFuncTrampoline(tls *libc.TLS, context uintptr, argc int32, argv uintptr) {
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
+	sqliteWithCallbackGIL(tls, sqlite3.Xsqlite3_context_db_handle(tls, context), func(ts *ThreadState) {
 		ctx := sqliteUserDataCtx(tls, context)
 		if ctx == nil {
 			return
@@ -369,7 +369,7 @@ func sqliteFuncTrampoline(tls *libc.TLS, context uintptr, argc int32, argv uintp
 }
 
 func sqliteStepTrampoline(tls *libc.TLS, context uintptr, argc int32, params uintptr) {
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
+	sqliteWithCallbackGIL(tls, sqlite3.Xsqlite3_context_db_handle(tls, context), func(ts *ThreadState) {
 		ctx := sqliteUserDataCtx(tls, context)
 		if ctx == nil {
 			return
@@ -417,7 +417,7 @@ func sqliteStepTrampoline(tls *libc.TLS, context uintptr, argc int32, params uin
 }
 
 func sqliteFinalTrampoline(tls *libc.TLS, context uintptr) {
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
+	sqliteWithCallbackGIL(tls, sqlite3.Xsqlite3_context_db_handle(tls, context), func(ts *ThreadState) {
 		mem, id, instance := sqliteAggregateInstance(ts, tls, context, false)
 		if mem == 0 || id == 0 || instance.IsNULL() {
 			// No rows matched, or initialization failed before an instance
@@ -452,7 +452,7 @@ func sqliteFinalTrampoline(tls *libc.TLS, context uintptr) {
 }
 
 func sqliteInverseTrampoline(tls *libc.TLS, context uintptr, argc int32, params uintptr) {
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
+	sqliteWithCallbackGIL(tls, sqlite3.Xsqlite3_context_db_handle(tls, context), func(ts *ThreadState) {
 		ctx := sqliteUserDataCtx(tls, context)
 		if ctx == nil {
 			return
@@ -482,7 +482,7 @@ func sqliteInverseTrampoline(tls *libc.TLS, context uintptr, argc int32, params 
 }
 
 func sqliteValueTrampoline(tls *libc.TLS, context uintptr) {
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
+	sqliteWithCallbackGIL(tls, sqlite3.Xsqlite3_context_db_handle(tls, context), func(ts *ThreadState) {
 		ctx := sqliteUserDataCtx(tls, context)
 		if ctx == nil {
 			return
@@ -522,11 +522,11 @@ var (
 
 func sqliteCollationTrampoline(tls *libc.TLS, context uintptr, len1 int32, data1 uintptr, len2 int32, data2 uintptr) int32 {
 	result := int32(0)
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
-		ctx := sqliteCallbackContextOf(context)
-		if ctx == nil {
-			return
-		}
+	ctx := sqliteCallbackContextOf(context)
+	if ctx == nil {
+		return result
+	}
+	sqliteWithCallbackGIL(tls, ctx.db, func(ts *ThreadState) {
 		if PyErr_Occurred(ts) != nil {
 			return
 		}
@@ -584,8 +584,7 @@ func sqliteAuthorizerTrampoline(tls *libc.TLS, context uintptr, action int32, ar
 // sqliteAuthorizerCall calls the authorizer of ctx (authorizer_callback).
 func sqliteAuthorizerCall(tls *libc.TLS, ctx *sqliteCallbackContext, action int32, arg1, arg2, dbname, source uintptr) int32 {
 	rc := int32(sqlite3.SQLITE_DENY)
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
-		defer sqliteUnlockSchema(ctx.db, sqliteLockSchema(ctx.db)) // orochi: sqlite3guard.go
+	sqliteWithCallbackGIL(tls, ctx.db, func(ts *ThreadState) {
 		// PyObject_CallFunction(callable, "issss", ...): a string that is
 		// not UTF-8 fails the call.
 		var strs [4]Value
@@ -618,12 +617,11 @@ func sqliteAuthorizerCall(tls *libc.TLS, ctx *sqliteCallbackContext, action int3
 
 func sqliteProgressTrampoline(tls *libc.TLS, context uintptr) int32 {
 	rc := int32(0)
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
-		ctx := sqliteCallbackContextOf(context)
-		if ctx == nil {
-			return
-		}
-		defer sqliteUnlockSchema(ctx.db, sqliteLockSchema(ctx.db)) // orochi: sqlite3guard.go
+	ctx := sqliteCallbackContextOf(context)
+	if ctx == nil {
+		return rc
+	}
+	sqliteWithCallbackGIL(tls, ctx.db, func(ts *ThreadState) {
 		ret := PyObject_CallNoArgs(ts, ctx.callable)
 		if ret.IsNULL() {
 			rc = -1
@@ -641,12 +639,11 @@ func sqliteTraceTrampoline(tls *libc.TLS, typ uint32, context uintptr, stmt, sql
 	if typ != uint32(sqlite3.SQLITE_TRACE_STMT) {
 		return 0
 	}
-	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
-		ctx := sqliteCallbackContextOf(context)
-		if ctx == nil {
-			return
-		}
-		defer sqliteUnlockSchema(ctx.db, sqliteLockSchema(ctx.db)) // orochi: sqlite3guard.go
+	ctx := sqliteCallbackContextOf(context)
+	if ctx == nil {
+		return 0
+	}
+	sqliteWithCallbackGIL(tls, ctx.db, func(ts *ThreadState) {
 		var pyStatement Value
 		expanded := sqlite3.Xsqlite3_expanded_sql(tls, stmt)
 		if expanded == 0 {
@@ -732,7 +729,7 @@ func sqliteCreateFunctionImpl(ts *ThreadState, self *sqliteConnection, name stri
 	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
-	id := sqliteRegisterCallbackContext(fn, self.state)
+	id := sqliteRegisterCallbackContext(fn, self.state, db)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	rc := sqlite3.Xsqlite3_create_function_v2(tls, db, zname, int32(narg), flags,
@@ -821,7 +818,7 @@ func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObje
 	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
-	id := sqliteRegisterCallbackContext(unpacked[2], self.state)
+	id := sqliteRegisterCallbackContext(unpacked[2], self.state, db)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	rc := sqlite3.Xsqlite3_create_function_v2(tls, db, zname, int32(narg), sqlite3.SQLITE_UTF8,
@@ -872,7 +869,7 @@ func sqliteConnectionCreateWindowFunction(ts *ThreadState, selfV Value, cls *Typ
 		rc = sqlite3.Xsqlite3_create_window_function(tls, db, zname, int32(numParams), sqlite3.SQLITE_UTF8,
 			0, 0, 0, 0, 0, 0)
 	} else {
-		id := sqliteRegisterCallbackContext(unpacked[2], self.state)
+		id := sqliteRegisterCallbackContext(unpacked[2], self.state, db)
 		rc = sqlite3.Xsqlite3_create_window_function(tls, db, zname, int32(numParams), sqlite3.SQLITE_UTF8,
 			id, sqliteStepPtr, sqliteFinalPtr, sqliteValuePtr, sqliteInversePtr, sqliteDestructorPtr)
 		if rc != sqlite3.SQLITE_OK {
@@ -921,7 +918,7 @@ func sqliteConnectionCreateCollation(ts *ThreadState, selfV Value, cls *TypeObje
 			PyErr_SetString(ts, PyExc_TypeError, "parameter must be callable")
 			return NULL
 		}
-		id = sqliteRegisterCallbackContext(callable, self.state)
+		id = sqliteRegisterCallbackContext(callable, self.state, db)
 		rc = sqlite3.Xsqlite3_create_collation_v2(tls, db, zname, sqlite3.SQLITE_UTF8,
 			id, sqliteCollationPtr, sqliteDestructorPtr)
 	}

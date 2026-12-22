@@ -273,3 +273,93 @@ ProgrammingError Base Connection.__init__ not called.
 [(1,)]
 `)
 }
+
+// TestSqlite3CallbackEmptyStatements checks that an authorizer cannot change
+// the schema with a statement that follows empty ones or a byte order mark,
+// which SQLite skips, or with a PRAGMA.
+func TestSqlite3CallbackEmptyStatements(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+con = sqlite3.connect(':memory:')
+con.executescript('create table t(a); create index i on t(a); insert into t values (1)')
+acts = [';drop table t', '\ufeffdrop table t', '; ;-- comment\n;/* */\ufeff; drop index i',
+        'pragma schema_version = 9', 'pragma optimize(0x10002)', ';;select a from t']
+def authorizer(*args):
+    if acts:
+        con.set_authorizer(None)
+        t(con.execute, acts.pop(0))
+    return sqlite3.SQLITE_OK
+while acts:
+    con.set_authorizer(authorizer)
+    t(con.execute, f'select a, {len(acts)} from t where a > 0')
+con.set_authorizer(None)
+t(con.execute, ';drop table t')
+`, `OperationalError database schema is locked
+[(1, 6)]
+OperationalError database schema is locked
+[(1, 5)]
+OperationalError database schema is locked
+[(1, 4)]
+OperationalError database schema is locked
+[(1, 3)]
+OperationalError database schema is locked
+[(1, 2)]
+[(1,)]
+[(1, 1)]
+[]
+`)
+}
+
+// TestSqlite3PlannerCallbacks checks a collation and a deterministic function
+// that use their connection after another connection changed the schema. The
+// planner calls them with the samples of ANALYZE, in the middle of the
+// compilation of a statement.
+func TestSqlite3PlannerCallbacks(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+import os, tempfile
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'a.db')
+    con = sqlite3.connect(path, isolation_level=None)
+    other = sqlite3.connect(path, isolation_level=None)
+    kind = None
+    calls = 0
+    def act(k):
+        global kind, calls
+        if k != kind: return
+        kind = None
+        calls += 1
+        other.execute(f'create table n{calls}(a, b, c, d)')
+        try: con.execute('select count(*) from t').fetchall()
+        except sqlite3.OperationalError as e: errors.add(str(e))
+        for i in range(20): con.execute(f'select {i}, "{"z" * i * 13}" as q').fetchall()
+        kind = k
+    def collation(a, b):
+        act('collation')
+        return (a > b) - (a < b)
+    def function(x):
+        act('function')
+        return x
+    con.create_collation('c', collation)
+    con.create_function('f', 1, function, deterministic=True)
+    con.executescript('create table t(a text collate c, b); create index i on t(a, b); create table l(m)')
+    for i in range(6):
+        con.execute(f'create trigger u{i} after update on t begin insert into l values (new.a || {i}); end')
+    con.executemany('insert into t values (?, ?)', [('k%04d' % (i % 200), i) for i in range(600)])
+    con.execute('analyze')
+    errors = set()
+    for kind in 'collation', 'function':
+        k, calls = kind, 0
+        for i in range(3):
+            con.execute(f"explain update t set b = {i} /* {k} */ where a > f('k0100') and a < 'k0150'").fetchall()
+        kind = None
+        print(k, calls > 0, errors)
+        for i in range(calls): other.execute(f'drop table n{i + 1}')
+    t(con.execute, "update t set b = 0 where a > f('k0100') and a < 'k0150'")
+    t(con.execute, 'select count(*) from l')
+    con.close()
+    other.close()
+`, `collation True {'database schema has changed'}
+function True {'database schema has changed'}
+[]
+[(882,)]
+`)
+}
