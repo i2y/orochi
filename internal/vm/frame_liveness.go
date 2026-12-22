@@ -285,17 +285,35 @@ func python_sweep_all_frames(ts *ThreadState) {
 // of one thread can race another thread's first use of the same code
 // object, so sync.Once publishes it.
 func (code *PyCodeObject) liveInRegisters() [][]uint64 {
+	return code.liveness().regs
+}
+
+// frameRegisterHeld reports whether the temporary register r of a frame of
+// code at the instruction pc holds a value that CPython's evaluation stack
+// would hold: it is live, and not the output that the instruction has yet to
+// write, whose memory can still have the value of a call that has returned
+// (_PyThreadState_PopFrame clears nothing).
+func (l *codeLiveIn) frameRegisterHeld(pc, r int) bool {
+	if pc < 0 || pc >= len(l.regs) {
+		return false
+	}
+	live, word := l.regs[pc], uint(r)/64
+	return int(word) < len(live) && live[word]&(uint64(1)<<(uint(r)%64)) != 0 && int(l.stale[pc]) != r
+}
+
+// liveness returns the liveness of code, which it computes once.
+func (code *PyCodeObject) liveness() *codeLiveIn {
 	l := code.coLiveIn.Load()
 	if l == nil {
 		code.coLiveIn.CompareAndSwap(nil, new(codeLiveIn))
 		l = code.coLiveIn.Load()
 	}
 	l.once.Do(func() {
-		l.regs = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
+		l.regs, l.stale = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
 			Instrs:   monitoringBaseInstructions(code),
 			Handlers: code.coExceptiontable,
 			NRegs:    code.coStacksize,
 		}, code.coNlocalsplus)
 	})
-	return l.regs
+	return l
 }

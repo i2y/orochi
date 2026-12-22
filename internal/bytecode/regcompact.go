@@ -164,7 +164,7 @@ func clearBit(bs []uint64, r int32) { bs[uint(r)/64] &^= 1 << (uint(r) % 64) }
 // writes the handler's entry registers; CompactRegisters keeps them apart
 // from what is live at the handler's target.
 func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
-	return liveness(co, locals)
+	return liveness(co, locals, false)
 }
 
 // liveness is compactLiveness, which is also what an observer of the
@@ -180,7 +180,14 @@ func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
 // that turns an escaping StopIteration into a RuntimeError), and it gave
 // `return await f(n - 1) + await f(n - 2)` 20 temporaries where 4 do,
 // which every coroutine of it carried.
-func liveness(co *Code, locals int) (in, out [][]uint64) {
+//
+// With observer, a PushExcInfo has no edge into the handler that protects it.
+// It is the first instruction of a handler and cannot raise, so the register
+// that it writes, and that the next handler restores the exception from, has
+// no value that anything reads before it; the edge would make it live in the
+// whole try body, where its memory can have a value of an earlier call. The
+// compactor keeps the edge.
+func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 	n := len(co.Instrs)
 	total := locals + co.NRegs
 	uses := make([][]uint64, n)
@@ -273,6 +280,9 @@ func liveness(co *Code, locals int) (in, out [][]uint64) {
 		if fall {
 			add(pc + 1)
 		}
+		if observer && ins.Op == OpPushExcInfo {
+			continue
+		}
 		for _, h := range co.Handlers {
 			if int(h.Start) <= pc && pc < int(h.End) {
 				hsucc[pc] = append(hsucc[pc], int(h.Target))
@@ -320,7 +330,7 @@ func liveness(co *Code, locals int) (in, out [][]uint64) {
 // instruction kills its register on the paths that leave the instruction
 // normally. The bit sets must not be changed.
 func LiveInRegisters(co *Code, locals int) [][]uint64 {
-	in, _ := liveness(co, locals)
+	in, _ := liveness(co, locals, false)
 	return in
 }
 
@@ -328,17 +338,28 @@ func LiveInRegisters(co *Code, locals int) [][]uint64 {
 // instruction added at that instruction. A sweep may hold a slice of the
 // outputs while Go code of the instruction runs, so those registers are
 // live there even when no later instruction reads the old values.
-func LiveInOrWrittenRegisters(co *Code, locals int) [][]uint64 {
-	in, _ := liveness(co, locals)
+//
+// stale is, for each instruction, the temporary register that is in its set
+// only as its one output, or -1: until the instruction ends, that register
+// has a value that nothing reads, which can be one that an earlier call left
+// in the memory of the frame.
+func LiveInOrWrittenRegisters(co *Code, locals int) (in [][]uint64, stale []int32) {
+	in, _ = liveness(co, locals, true)
+	stale = make([]int32, len(co.Instrs))
 	total := locals + co.NRegs
 	for pc, ins := range co.Instrs {
-		for _, r := range regEffectsOf(co, ins).write {
+		stale[pc] = -1
+		write := regEffectsOf(co, ins).write
+		for _, r := range write {
 			if int(r) >= locals && int(r) < total {
+				if len(write) == 1 && in[pc][uint(r)/64]&(1<<(uint(r)%64)) == 0 {
+					stale[pc] = r
+				}
 				in[pc][uint(r)/64] |= 1 << (uint(r) % 64)
 			}
 		}
 	}
-	return in
+	return in, stale
 }
 
 // compactBlock is a unit assigned to contiguous physical temporary

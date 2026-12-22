@@ -152,8 +152,9 @@ type PyCodeObject struct {
 
 // codeLiveIn is the liveness of a code object, computed once under once.
 type codeLiveIn struct {
-	once sync.Once
-	regs [][]uint64
+	once  sync.Once
+	regs  [][]uint64
+	stale []int32 // the output of each instruction (bytecode.LiveInOrWrittenRegisters)
 }
 
 // PyCode_Type is the type of code objects.
