@@ -1,0 +1,1060 @@
+numbers
+Decimal is_finite {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal is_finite {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal is_finite {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal is_finite {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal is_finite {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal is_finite {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal is_finite {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal is_finite {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal is_finite {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal is_finite serialize as any "'1'" 'b\'"1"\''
+Decimal is_finite serialize as int "'1'" 'b\'"1"\''
+Decimal is_finite serialize as float "'1'" "b'1.0'"
+Decimal is_finite serialize as decimal "'1'" 'b\'"1"\''
+Decimal is_finite serialize as str "'1'" 'b\'"1"\''
+Decimal is_finite gt "Decimal('5')"
+Decimal is_finite multiple_of "Decimal('5')"
+Decimal is_finite max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal is_finite decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal is_finite {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal is_finite {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal is_finite {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal is_finite {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal is_finite {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal is_finite {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal is_finite {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal is_finite {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal is_finite {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal is_finite {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal is_finite serialize as any "'1'" 'b\'"1"\''
+Decimal is_finite serialize as int "'1'" 'b\'"1"\''
+Decimal is_finite serialize as float "'1'" "b'1.0'"
+Decimal is_finite serialize as decimal "'1'" 'b\'"1"\''
+Decimal is_finite serialize as str "'1'" 'b\'"1"\''
+Decimal is_finite gt "Decimal('5')"
+Decimal is_finite multiple_of "Decimal('5')"
+Decimal is_finite max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal is_finite decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal is_nan {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal is_nan {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal is_nan {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal is_nan {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal is_nan {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal is_nan {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal is_nan {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal is_nan {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal is_nan {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal is_nan {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal is_nan {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal is_nan {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal is_nan {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal is_nan {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal is_nan serialize as any "'1'" 'b\'"1"\''
+Decimal is_nan serialize as int "'1'" 'b\'"1"\''
+Decimal is_nan serialize as float "'1'" "b'1.0'"
+Decimal is_nan serialize as decimal "'1'" 'b\'"1"\''
+Decimal is_nan serialize as str "'1'" 'b\'"1"\''
+Decimal is_nan gt "Decimal('5')"
+Decimal is_nan multiple_of "Decimal('5')"
+Decimal is_nan max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal is_nan decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_tuple {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_tuple {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_tuple {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_tuple {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_tuple {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_tuple {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_tuple {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_tuple {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_tuple {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_tuple serialize as any "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as int "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as float "'1'" "b'1.0'"
+Decimal as_tuple serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_tuple serialize as str "'1'" 'b\'"1"\''
+Decimal as_tuple gt "Decimal('5')"
+Decimal as_tuple multiple_of "Decimal('5')"
+Decimal as_tuple max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_tuple decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __mod__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal __mod__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal __mod__ {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal __mod__ {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal __mod__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal __mod__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal __mod__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal __mod__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal __mod__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal __mod__ serialize as any "'1'" 'b\'"1"\''
+Decimal __mod__ serialize as int "'1'" 'b\'"1"\''
+Decimal __mod__ serialize as float "'1'" "b'1.0'"
+Decimal __mod__ serialize as decimal "'1'" 'b\'"1"\''
+Decimal __mod__ serialize as str "'1'" 'b\'"1"\''
+Decimal __mod__ gt "Decimal('5')"
+Decimal __mod__ multiple_of "Decimal('5')"
+Decimal __mod__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __mod__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __mod__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal __mod__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal __mod__ {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal __mod__ {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal __mod__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal __mod__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal __mod__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal __mod__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal __mod__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal __mod__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal __mod__ serialize as any "'1'" 'b\'"1"\''
+Decimal __mod__ serialize as int "'1'" 'b\'"1"\''
+Decimal __mod__ serialize as float "'1'" "b'1.0'"
+Decimal __mod__ serialize as decimal "'1'" 'b\'"1"\''
+Decimal __mod__ serialize as str "'1'" 'b\'"1"\''
+Decimal __mod__ gt "Decimal('5')"
+Decimal __mod__ multiple_of "Decimal('5')"
+Decimal __mod__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __mod__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal __lt__ __le__ __gt__ __ge__ serialize as any "'1'" 'b\'"1"\''
+Decimal __lt__ __le__ __gt__ __ge__ serialize as int "'1'" 'b\'"1"\''
+Decimal __lt__ __le__ __gt__ __ge__ serialize as float "'1'" "b'1.0'"
+Decimal __lt__ __le__ __gt__ __ge__ serialize as decimal "'1'" 'b\'"1"\''
+Decimal __lt__ __le__ __gt__ __ge__ serialize as str "'1'" 'b\'"1"\''
+Decimal __lt__ __le__ __gt__ __ge__ gt "Decimal('5')"
+Decimal __lt__ __le__ __gt__ __ge__ multiple_of "Decimal('5')"
+Decimal __lt__ __le__ __gt__ __ge__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __lt__ __le__ __gt__ __ge__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal __lt__ __le__ __gt__ __ge__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal __lt__ __le__ __gt__ __ge__ serialize as any "'1'" 'b\'"1"\''
+Decimal __lt__ __le__ __gt__ __ge__ serialize as int "'1'" 'b\'"1"\''
+Decimal __lt__ __le__ __gt__ __ge__ serialize as float "'1'" "b'1.0'"
+Decimal __lt__ __le__ __gt__ __ge__ serialize as decimal "'1'" 'b\'"1"\''
+Decimal __lt__ __le__ __gt__ __ge__ serialize as str "'1'" 'b\'"1"\''
+Decimal __lt__ __le__ __gt__ __ge__ gt "Decimal('5')"
+Decimal __lt__ __le__ __gt__ __ge__ multiple_of "Decimal('5')"
+Decimal __lt__ __le__ __gt__ __ge__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __lt__ __le__ __gt__ __ge__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __str__ {'type': 'int', 'gt': 0, 'multiple_of': 1} 'int_from_float Input should be a valid integer, got a number with a fractional part' 'int_type Input should be a valid integer'
+Decimal __str__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.5' '1.5'
+Decimal __str__ {'type': 'str'} 'Boom: fail' 'string_type Input should be a valid string'
+Decimal __str__ {'type': 'decimal'} "Decimal('1.5')" "Decimal('1.5')"
+Decimal __str__ {'type': 'decimal', 'max_digits': 3} "Decimal('1.5')" "Decimal('1.5')"
+Decimal __str__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1.5')" "Decimal('1.5')"
+Decimal __str__ {'type': 'decimal', 'multiple_of': Decimal('1')} 'multiple_of Input should be a multiple of 1' 'multiple_of Input should be a multiple of 1'
+Decimal __str__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1.5')" "Decimal('1.5')"
+Decimal __str__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(3, 2)' 'is_instance_of Input should be an instance of Fraction'
+Decimal __str__ {'type': 'complex'} '(1.5+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal __str__ {'type': 'bool'} 'bool_type Input should be a valid boolean' 'bool_type Input should be a valid boolean'
+Decimal __str__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal __str__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1, microseconds=500000)' 'time_delta_type Input should be a valid timedelta'
+Decimal __str__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1.5' '1.5'
+unraisable Boom fail
+unraisable Boom fail
+Decimal __str__ serialize as any "'<unprintable Lying object>'" 'b\'"<unprintable Lying object>"\''
+unraisable Boom fail
+unraisable Boom fail
+Decimal __str__ serialize as int "'<unprintable Lying object>'" 'b\'"<unprintable Lying object>"\''
+unraisable Boom fail
+Decimal __str__ serialize as float "'<unprintable Lying object>'" "b'1.5'"
+unraisable Boom fail
+unraisable Boom fail
+Decimal __str__ serialize as decimal "'<unprintable Lying object>'" 'b\'"<unprintable Lying object>"\''
+unraisable Boom fail
+unraisable Boom fail
+Decimal __str__ serialize as str "'<unprintable Lying object>'" 'b\'"<unprintable Lying object>"\''
+Decimal __str__ gt "Decimal('5')"
+Decimal __str__ multiple_of 'multiple_of Input should be a multiple of 1.5'
+Decimal __str__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal __str__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_integer_ratio {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_integer_ratio {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} 'fraction_type Fraction input should be an integer, float, string or Fraction object' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as float "'1'" "b'1.0'"
+Decimal as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Decimal as_integer_ratio gt "Decimal('5')"
+Decimal as_integer_ratio multiple_of "Decimal('5')"
+Decimal as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_integer_ratio {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_integer_ratio {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} 'fraction_parsing Input is not a valid fraction' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as float "'1'" "b'1.0'"
+Decimal as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Decimal as_integer_ratio gt "Decimal('5')"
+Decimal as_integer_ratio multiple_of "Decimal('5')"
+Decimal as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_integer_ratio {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_integer_ratio {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} "TypeError: '>' not supported between instances of 'str' and 'int'" 'is_instance_of Input should be an instance of Fraction'
+Decimal as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as float "'1'" "b'1.0'"
+Decimal as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Decimal as_integer_ratio gt "Decimal('5')"
+Decimal as_integer_ratio multiple_of "Decimal('5')"
+Decimal as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_integer_ratio {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_integer_ratio {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 3)' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as float "'1'" "b'1.0'"
+Decimal as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Decimal as_integer_ratio gt "Decimal('5')"
+Decimal as_integer_ratio multiple_of "Decimal('5')"
+Decimal as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Decimal as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Decimal as_integer_ratio {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+Decimal as_integer_ratio {'type': 'decimal'} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'max_digits': 3} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" "Decimal('1')"
+Decimal as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} 'Boom: fail' 'is_instance_of Input should be an instance of Fraction'
+Decimal as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Decimal as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Decimal as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Decimal as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Decimal as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Decimal as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as float "'1'" "b'1.0'"
+Decimal as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Decimal as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Decimal as_integer_ratio gt "Decimal('5')"
+Decimal as_integer_ratio multiple_of "Decimal('5')"
+Decimal as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Decimal as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} "TypeError: 'int' object is not an instance of 'tuple'" 'int_type Input should be a valid integer'
+Fraction as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Fraction as_integer_ratio {'type': 'str'} 'string_type Input should be a valid string' 'string_type Input should be a valid string'
+Fraction as_integer_ratio {'type': 'decimal'} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'max_digits': 3} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'decimal_places': 1} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} 'Lying(1, 1)' 'Lying(1, 1)'
+Fraction as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Fraction as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Fraction as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Fraction as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Fraction as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Fraction as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as float "'1'" "b'1.0'"
+Fraction as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Fraction as_integer_ratio gt 'SchemaError: Error building "decimal" validator:\n  ValueError: \'gt\' must be coercible to a Decimal instance'
+Fraction as_integer_ratio multiple_of 'SchemaError: Error building "decimal" validator:\n  ValueError: \'multiple_of\' must be coercible to a Decimal instance'
+Fraction as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} 'ValueError: expected tuple of length 2, but got tuple of length 3' 'int_type Input should be a valid integer'
+Fraction as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Fraction as_integer_ratio {'type': 'str'} 'string_type Input should be a valid string' 'string_type Input should be a valid string'
+Fraction as_integer_ratio {'type': 'decimal'} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'max_digits': 3} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'decimal_places': 1} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} 'Lying(1, 1)' 'Lying(1, 1)'
+Fraction as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Fraction as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Fraction as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Fraction as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Fraction as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Fraction as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as float "'1'" "b'1.0'"
+Fraction as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Fraction as_integer_ratio gt 'SchemaError: Error building "decimal" validator:\n  ValueError: \'gt\' must be coercible to a Decimal instance'
+Fraction as_integer_ratio multiple_of 'SchemaError: Error building "decimal" validator:\n  ValueError: \'multiple_of\' must be coercible to a Decimal instance'
+Fraction as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} 'ValueError: expected tuple of length 2, but got tuple of length 0' 'int_type Input should be a valid integer'
+Fraction as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Fraction as_integer_ratio {'type': 'str'} 'string_type Input should be a valid string' 'string_type Input should be a valid string'
+Fraction as_integer_ratio {'type': 'decimal'} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'max_digits': 3} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'decimal_places': 1} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} 'Lying(1, 1)' 'Lying(1, 1)'
+Fraction as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Fraction as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Fraction as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Fraction as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Fraction as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Fraction as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as float "'1'" "b'1.0'"
+Fraction as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Fraction as_integer_ratio gt 'SchemaError: Error building "decimal" validator:\n  ValueError: \'gt\' must be coercible to a Decimal instance'
+Fraction as_integer_ratio multiple_of 'SchemaError: Error building "decimal" validator:\n  ValueError: \'multiple_of\' must be coercible to a Decimal instance'
+Fraction as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction as_integer_ratio {'type': 'int', 'gt': 0, 'multiple_of': 1} 'int_parsing_size Unable to parse input string as an integer, exceeded maximum size' 'int_type Input should be a valid integer'
+Fraction as_integer_ratio {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Fraction as_integer_ratio {'type': 'str'} 'string_type Input should be a valid string' 'string_type Input should be a valid string'
+Fraction as_integer_ratio {'type': 'decimal'} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'max_digits': 3} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'decimal_places': 1} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'multiple_of': Decimal('1')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction as_integer_ratio {'type': 'fraction', 'gt': Fraction(0, 1)} 'Lying(1, 1)' 'Lying(1, 1)'
+Fraction as_integer_ratio {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Fraction as_integer_ratio {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Fraction as_integer_ratio {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Fraction as_integer_ratio {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Fraction as_integer_ratio {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Fraction as_integer_ratio serialize as any "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as int "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as float "'1'" "b'1.0'"
+Fraction as_integer_ratio serialize as decimal "'1'" 'b\'"1"\''
+Fraction as_integer_ratio serialize as str "'1'" 'b\'"1"\''
+Fraction as_integer_ratio gt 'SchemaError: Error building "decimal" validator:\n  ValueError: \'gt\' must be coercible to a Decimal instance'
+Fraction as_integer_ratio multiple_of 'SchemaError: Error building "decimal" validator:\n  ValueError: \'multiple_of\' must be coercible to a Decimal instance'
+Fraction as_integer_ratio max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction as_integer_ratio decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'str'} 'string_type Input should be a valid string' 'string_type Input should be a valid string'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'decimal'} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'decimal', 'max_digits': 3} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'decimal', 'decimal_places': 1} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'decimal', 'multiple_of': Decimal('1')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Boom: fail' 'Boom: fail'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+Fraction __lt__ __gt__ __le__ __ge__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+Fraction __lt__ __gt__ __le__ __ge__ serialize as any "'1'" 'b\'"1"\''
+Fraction __lt__ __gt__ __le__ __ge__ serialize as int "'1'" 'b\'"1"\''
+Fraction __lt__ __gt__ __le__ __ge__ serialize as float "'1'" "b'1.0'"
+Fraction __lt__ __gt__ __le__ __ge__ serialize as decimal "'1'" 'b\'"1"\''
+Fraction __lt__ __gt__ __le__ __ge__ serialize as str "'1'" 'b\'"1"\''
+Fraction __lt__ __gt__ __le__ __ge__ gt 'SchemaError: Error building "decimal" validator:\n  ValueError: \'gt\' must be coercible to a Decimal instance'
+Fraction __lt__ __gt__ __le__ __ge__ multiple_of 'SchemaError: Error building "decimal" validator:\n  ValueError: \'multiple_of\' must be coercible to a Decimal instance'
+Fraction __lt__ __gt__ __le__ __ge__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+Fraction __lt__ __gt__ __le__ __ge__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+int __float__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' '1'
+int __float__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} 'float_type Input should be a valid number' 'float_type Input should be a valid number'
+int __float__ {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+int __float__ {'type': 'decimal'} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __float__ {'type': 'decimal', 'max_digits': 3} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __float__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __float__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __float__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __float__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+int __float__ {'type': 'complex'} 'complex_type Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' 'is_instance_of Input should be an instance of complex'
+int __float__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+int __float__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+int __float__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+int __float__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+int __float__ serialize as any '1' "b'1'"
+int __float__ serialize as int '1' "b'1'"
+int __float__ serialize as float 'Boom: fail' "b'1'"
+int __float__ serialize as decimal '1' "b'1'"
+int __float__ serialize as str '1' "b'1'"
+int __float__ gt "Decimal('5')"
+int __float__ multiple_of "Decimal('5')"
+int __float__ max_digits "Decimal('5')"
+int __float__ decimal_places "Decimal('5')"
+int __index__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' '1'
+int __index__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+int __index__ {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+int __index__ {'type': 'decimal'} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __index__ {'type': 'decimal', 'max_digits': 3} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __index__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __index__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __index__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __index__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+int __index__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+int __index__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+int __index__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+int __index__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+int __index__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+int __index__ serialize as any '1' "b'1'"
+int __index__ serialize as int '1' "b'1'"
+int __index__ serialize as float '1.0' "b'1.0'"
+int __index__ serialize as decimal '1' "b'1'"
+int __index__ serialize as str '1' "b'1'"
+int __index__ gt "Decimal('5')"
+int __index__ multiple_of "Decimal('5')"
+int __index__ max_digits "Decimal('5')"
+int __index__ decimal_places "Decimal('5')"
+int __lt__ __gt__ __mod__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' '1'
+int __lt__ __gt__ __mod__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+int __lt__ __gt__ __mod__ {'type': 'str'} "'1'" 'string_type Input should be a valid string'
+int __lt__ __gt__ __mod__ {'type': 'decimal'} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __lt__ __gt__ __mod__ {'type': 'decimal', 'max_digits': 3} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __lt__ __gt__ __mod__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __lt__ __gt__ __mod__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __lt__ __gt__ __mod__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+int __lt__ __gt__ __mod__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+int __lt__ __gt__ __mod__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+int __lt__ __gt__ __mod__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+int __lt__ __gt__ __mod__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+int __lt__ __gt__ __mod__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+int __lt__ __gt__ __mod__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+int __lt__ __gt__ __mod__ serialize as any '1' "b'1'"
+int __lt__ __gt__ __mod__ serialize as int '1' "b'1'"
+int __lt__ __gt__ __mod__ serialize as float '1.0' "b'1.0'"
+int __lt__ __gt__ __mod__ serialize as decimal '1' "b'1'"
+int __lt__ __gt__ __mod__ serialize as str '1' "b'1'"
+int __lt__ __gt__ __mod__ gt "Decimal('5')"
+int __lt__ __gt__ __mod__ multiple_of "Decimal('5')"
+int __lt__ __gt__ __mod__ max_digits "Decimal('5')"
+int __lt__ __gt__ __mod__ decimal_places "Decimal('5')"
+float __float__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+float __float__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+float __float__ {'type': 'str'} "'1.0'" 'string_type Input should be a valid string'
+float __float__ {'type': 'decimal'} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float __float__ {'type': 'decimal', 'max_digits': 3} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float __float__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float __float__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float __float__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float __float__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+float __float__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+float __float__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+float __float__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+float __float__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+float __float__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+float __float__ serialize as any '1.0' "b'1.0'"
+float __float__ serialize as int '1.0' "b'1.0'"
+float __float__ serialize as float '1.0' "b'1.0'"
+float __float__ serialize as decimal '1.0' "b'1.0'"
+float __float__ serialize as str '1.0' "b'1.0'"
+float __float__ gt "Decimal('5')"
+float __float__ multiple_of "Decimal('5')"
+float __float__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+float __float__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+float is_integer __int__ __trunc__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+float is_integer __int__ __trunc__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' '1.0'
+float is_integer __int__ __trunc__ {'type': 'str'} "'1.0'" 'string_type Input should be a valid string'
+float is_integer __int__ __trunc__ {'type': 'decimal'} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float is_integer __int__ __trunc__ {'type': 'decimal', 'max_digits': 3} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float is_integer __int__ __trunc__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float is_integer __int__ __trunc__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float is_integer __int__ __trunc__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1.0')" 'is_instance_of Input should be an instance of Decimal'
+float is_integer __int__ __trunc__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+float is_integer __int__ __trunc__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+float is_integer __int__ __trunc__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+float is_integer __int__ __trunc__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+float is_integer __int__ __trunc__ {'type': 'timedelta'} 'datetime.timedelta(seconds=1)' 'time_delta_type Input should be a valid timedelta'
+float is_integer __int__ __trunc__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+float is_integer __int__ __trunc__ serialize as any '1.0' "b'1.0'"
+float is_integer __int__ __trunc__ serialize as int '1.0' "b'1.0'"
+float is_integer __int__ __trunc__ serialize as float '1.0' "b'1.0'"
+float is_integer __int__ __trunc__ serialize as decimal '1.0' "b'1.0'"
+float is_integer __int__ __trunc__ serialize as str '1.0' "b'1.0'"
+float is_integer __int__ __trunc__ gt "Decimal('5')"
+float is_integer __int__ __trunc__ multiple_of "Decimal('5')"
+float is_integer __int__ __trunc__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+float is_integer __int__ __trunc__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+bytearray decode {'type': 'int', 'gt': 0, 'multiple_of': 1} 'int_type Input should be a valid integer' 'int_type Input should be a valid integer'
+bytearray decode {'type': 'float', 'lt': 9, 'multiple_of': 0.5} 'float_type Input should be a valid number' 'float_type Input should be a valid number'
+bytearray decode {'type': 'str'} 'string_unicode Input should be a valid string, unable to parse raw data as a unicode string' 'string_type Input should be a valid string'
+bytearray decode {'type': 'decimal'} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+bytearray decode {'type': 'decimal', 'max_digits': 3} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+bytearray decode {'type': 'decimal', 'decimal_places': 1} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+bytearray decode {'type': 'decimal', 'multiple_of': Decimal('1')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+bytearray decode {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+bytearray decode {'type': 'fraction', 'gt': Fraction(0, 1)} 'fraction_type Fraction input should be an integer, float, string or Fraction object' 'is_instance_of Input should be an instance of Fraction'
+bytearray decode {'type': 'complex'} 'complex_type Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' 'is_instance_of Input should be an instance of complex'
+bytearray decode {'type': 'bool'} 'bool_type Input should be a valid boolean' 'bool_type Input should be a valid boolean'
+bytearray decode {'type': 'date'} 'date_type Input should be a valid date' 'date_type Input should be a valid date'
+bytearray decode {'type': 'timedelta'} 'time_delta_type Input should be a valid timedelta' 'time_delta_type Input should be a valid timedelta'
+bytearray decode {'type': 'literal', 'expected': [1, 'a', 1.5]} "literal_error Input should be 1, 'a' or 1.5" "literal_error Input should be 1, 'a' or 1.5"
+bytearray decode serialize as any "'a'" 'b\'"a"\''
+bytearray decode serialize as int "'a'" 'b\'"a"\''
+bytearray decode serialize as float "'a'" 'b\'"a"\''
+bytearray decode serialize as decimal "'a'" 'b\'"a"\''
+bytearray decode serialize as str "'a'" 'b\'"a"\''
+bytearray decode gt 'SchemaError: Error building "decimal" validator:\n  ValueError: \'gt\' must be coercible to a Decimal instance'
+bytearray decode multiple_of 'SchemaError: Error building "decimal" validator:\n  ValueError: \'multiple_of\' must be coercible to a Decimal instance'
+bytearray decode max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+bytearray decode decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+str __str__ {'type': 'int', 'gt': 0, 'multiple_of': 1} '1' 'int_type Input should be a valid integer'
+str __str__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} '1.0' 'float_type Input should be a valid number'
+str __str__ {'type': 'str'} "'1'" "'1'"
+str __str__ {'type': 'decimal'} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+str __str__ {'type': 'decimal', 'max_digits': 3} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+str __str__ {'type': 'decimal', 'decimal_places': 1} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+str __str__ {'type': 'decimal', 'multiple_of': Decimal('1')} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+str __str__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} "Decimal('1')" 'is_instance_of Input should be an instance of Decimal'
+str __str__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'Fraction(1, 1)' 'is_instance_of Input should be an instance of Fraction'
+str __str__ {'type': 'complex'} '(1+0j)' 'is_instance_of Input should be an instance of complex'
+str __str__ {'type': 'bool'} 'True' 'bool_type Input should be a valid boolean'
+str __str__ {'type': 'date'} 'date_from_datetime_inexact Datetimes provided to dates should have zero time - e.g. be exact dates' 'date_type Input should be a valid date'
+str __str__ {'type': 'timedelta'} 'time_delta_parsing Input should be a valid timedelta, "day" identifier in duration not correctly formatted' 'time_delta_type Input should be a valid timedelta'
+str __str__ {'type': 'literal', 'expected': [1, 'a', 1.5]} "literal_error Input should be 1, 'a' or 1.5" "literal_error Input should be 1, 'a' or 1.5"
+str __str__ serialize as any "'1'" 'b\'"1"\''
+str __str__ serialize as int "'1'" 'b\'"1"\''
+str __str__ serialize as float "'1'" 'b\'"1"\''
+str __str__ serialize as decimal "'1'" 'b\'"1"\''
+str __str__ serialize as str "'1'" 'b\'"1"\''
+str __str__ gt "Decimal('5')"
+str __str__ multiple_of "Decimal('5')"
+str __str__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+str __str__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+complex __complex__ {'type': 'int', 'gt': 0, 'multiple_of': 1} 'int_type Input should be a valid integer' 'int_type Input should be a valid integer'
+complex __complex__ {'type': 'float', 'lt': 9, 'multiple_of': 0.5} 'float_type Input should be a valid number' 'float_type Input should be a valid number'
+complex __complex__ {'type': 'str'} 'string_type Input should be a valid string' 'string_type Input should be a valid string'
+complex __complex__ {'type': 'decimal'} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+complex __complex__ {'type': 'decimal', 'max_digits': 3} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+complex __complex__ {'type': 'decimal', 'decimal_places': 1} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+complex __complex__ {'type': 'decimal', 'multiple_of': Decimal('1')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+complex __complex__ {'type': 'decimal', 'allow_inf_nan': True, 'le': Decimal('9')} 'decimal_type Decimal input should be an integer, float, string or Decimal object' 'is_instance_of Input should be an instance of Decimal'
+complex __complex__ {'type': 'fraction', 'gt': Fraction(0, 1)} 'fraction_type Fraction input should be an integer, float, string or Fraction object' 'is_instance_of Input should be an instance of Fraction'
+complex __complex__ {'type': 'complex'} '(1+0j)' '(1+0j)'
+complex __complex__ {'type': 'bool'} 'bool_type Input should be a valid boolean' 'bool_type Input should be a valid boolean'
+complex __complex__ {'type': 'date'} 'date_type Input should be a valid date' 'date_type Input should be a valid date'
+complex __complex__ {'type': 'timedelta'} 'time_delta_type Input should be a valid timedelta' 'time_delta_type Input should be a valid timedelta'
+complex __complex__ {'type': 'literal', 'expected': [1, 'a', 1.5]} '1' '1'
+complex __complex__ serialize as any "'1+0j'" 'b\'"1+0j"\''
+complex __complex__ serialize as int "'1+0j'" 'b\'"1+0j"\''
+complex __complex__ serialize as float "'1+0j'" 'b\'"1+0j"\''
+complex __complex__ serialize as decimal "'1+0j'" 'b\'"1+0j"\''
+complex __complex__ serialize as str "'1+0j'" 'b\'"1+0j"\''
+complex __complex__ gt 'SchemaError: Error building "decimal" validator:\n  ValueError: \'gt\' must be coercible to a Decimal instance'
+complex __complex__ multiple_of 'SchemaError: Error building "decimal" validator:\n  ValueError: \'multiple_of\' must be coercible to a Decimal instance'
+complex __complex__ max_digits 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+complex __complex__ decimal_places 'SchemaError: Error building "decimal" validator:\n  TypeError: \'Lying\' object cannot be interpreted as an integer'
+time zones
+raises datetime 'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)' 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+raises datetime 'SchemaError: Error building "datetime" validator:\n  Boom: fail' 'datetime_object_invalid Invalid datetime object, got Boom: fail'
+raises datetime ["'datetime_object_invalid Invalid datetime object, got Boom: fail'", "'datetime_object_invalid Invalid datetime object, got Boom: fail'", "'datetime_object_invalid Invalid datetime object, got Boom: fail'", "'datetime_object_invalid Invalid datetime object, got Boom: fail'"]
+raises date 'Boom: fail' 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+raises date 'SchemaError: Error building "date" validator:\n  ValueError: \'gt\' must be coercible to a date instance' 'Boom: fail'
+raises time 'datetime.time(0, 0, tzinfo=Zone)' 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+raises time 'SchemaError: Error building "time" validator:\n  Boom: fail' 'Boom: fail'
+raises time ["'Boom: fail'", "'Boom: fail'", "'Boom: fail'", "'Boom: fail'"]
+none datetime 'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)' 'b\'"2020-05-05T00:00:00"\''
+none datetime 'datetime.datetime(2020, 5, 5, 12, 0, tzinfo=datetime.timezone.utc)' 'greater_than Input should be greater than 2020-05-05T12:00:00Z'
+none datetime ["'timezone_aware Input should have timezone info'", "'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)'", "'timezone_aware Input should have timezone info'", "'timezone_aware Input should have timezone info'"]
+none date 'datetime.date(2020, 5, 5)' 'b\'"2020-05-05T00:00:00"\''
+none date 'SchemaError: Error building "date" validator:\n  ValueError: \'gt\' must be coercible to a date instance' 'greater_than Input should be greater than 2020-05-05'
+none time 'datetime.time(0, 0, tzinfo=Zone)' 'b\'"00:00:00"\''
+none time 'datetime.time(12, 0, tzinfo=datetime.timezone.utc)' 'greater_than Input should be greater than 12:00:00Z'
+none time ["'timezone_aware Input should have timezone info'", "'datetime.time(0, 0, tzinfo=Zone)'", "'timezone_aware Input should have timezone info'", "'timezone_aware Input should have timezone info'"]
+int datetime 'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)' "PydanticSerializationError: Error serializing to JSON: AttributeError: 'int' object has no attribute 'total_seconds'"
+int datetime 'SchemaError: Error building "datetime" validator:\n  AttributeError: \'int\' object has no attribute \'total_seconds\'' "datetime_object_invalid Invalid datetime object, got AttributeError: 'int' object has no attribute 'total_seconds'"
+int datetime ['"datetime_object_invalid Invalid datetime object, got AttributeError: \'int\' object has no attribute \'total_seconds\'"', '"datetime_object_invalid Invalid datetime object, got AttributeError: \'int\' object has no attribute \'total_seconds\'"', '"datetime_object_invalid Invalid datetime object, got AttributeError: \'int\' object has no attribute \'total_seconds\'"', '"datetime_object_invalid Invalid datetime object, got AttributeError: \'int\' object has no attribute \'total_seconds\'"']
+int date "AttributeError: 'int' object has no attribute 'total_seconds'" "PydanticSerializationError: Error serializing to JSON: AttributeError: 'int' object has no attribute 'total_seconds'"
+int date 'SchemaError: Error building "date" validator:\n  ValueError: \'gt\' must be coercible to a date instance' "AttributeError: 'int' object has no attribute 'total_seconds'"
+int time 'datetime.time(0, 0, tzinfo=Zone)' "PydanticSerializationError: Error serializing to JSON: AttributeError: 'int' object has no attribute 'total_seconds'"
+int time 'SchemaError: Error building "time" validator:\n  AttributeError: \'int\' object has no attribute \'total_seconds\'' "AttributeError: 'int' object has no attribute 'total_seconds'"
+int time ['"AttributeError: \'int\' object has no attribute \'total_seconds\'"', '"AttributeError: \'int\' object has no attribute \'total_seconds\'"', '"AttributeError: \'int\' object has no attribute \'total_seconds\'"', '"AttributeError: \'int\' object has no attribute \'total_seconds\'"']
+hour datetime 'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)' 'b\'"2020-05-05T00:00:00+01:00"\''
+hour datetime 'datetime.datetime(2020, 5, 5, 12, 0, tzinfo=datetime.timezone.utc)' 'greater_than Input should be greater than 2020-05-05T12:00:00Z'
+hour datetime ["'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)'", "'timezone_naive Input should not have timezone info'", "'timezone_offset Timezone offset of 0 required, got 3600'", "'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)'"]
+hour date 'datetime.date(2020, 5, 5)' 'b\'"2020-05-05T00:00:00+01:00"\''
+hour date 'SchemaError: Error building "date" validator:\n  ValueError: \'gt\' must be coercible to a date instance' 'greater_than Input should be greater than 2020-05-05'
+hour time 'datetime.time(0, 0, tzinfo=Zone)' 'b\'"00:00:00+01:00"\''
+hour time 'datetime.time(12, 0, tzinfo=datetime.timezone.utc)' 'greater_than Input should be greater than 12:00:00Z'
+hour time ["'datetime.time(0, 0, tzinfo=Zone)'", "'timezone_naive Input should not have timezone info'", "'timezone_offset Timezone offset of 0 required, got 3600'", "'datetime.time(0, 0, tzinfo=Zone)'"]
+days datetime 'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)' 'b\'"2020-05-05T00:00:00+48:00"\''
+days datetime 'datetime.datetime(2020, 5, 5, 12, 0, tzinfo=datetime.timezone.utc)' 'greater_than Input should be greater than 2020-05-05T12:00:00Z'
+days datetime ["'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)'", "'timezone_naive Input should not have timezone info'", "'timezone_offset Timezone offset of 0 required, got 172800'", "'timezone_offset Timezone offset of 3600 required, got 172800'"]
+days date 'datetime.date(2020, 5, 5)' 'b\'"2020-05-05T00:00:00+48:00"\''
+days date 'SchemaError: Error building "date" validator:\n  ValueError: \'gt\' must be coercible to a date instance' 'greater_than Input should be greater than 2020-05-05'
+days time 'datetime.time(0, 0, tzinfo=Zone)' 'b\'"00:00:00+48:00"\''
+days time 'datetime.time(12, 0, tzinfo=datetime.timezone.utc)' 'greater_than Input should be greater than 12:00:00Z'
+days time ["'datetime.time(0, 0, tzinfo=Zone)'", "'timezone_naive Input should not have timezone info'", "'timezone_offset Timezone offset of 0 required, got 172800'", "'timezone_offset Timezone offset of 3600 required, got 172800'"]
+microseconds datetime 'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)' 'b\'"2020-05-05T00:00:00Z"\''
+microseconds datetime 'datetime.datetime(2020, 5, 5, 12, 0, tzinfo=datetime.timezone.utc)' 'greater_than Input should be greater than 2020-05-05T12:00:00Z'
+microseconds datetime ["'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)'", "'timezone_naive Input should not have timezone info'", "'datetime.datetime(2020, 5, 5, 0, 0, tzinfo=Zone)'", "'timezone_offset Timezone offset of 3600 required, got 0'"]
+microseconds date 'datetime.date(2020, 5, 5)' 'b\'"2020-05-05T00:00:00Z"\''
+microseconds date 'SchemaError: Error building "date" validator:\n  ValueError: \'gt\' must be coercible to a date instance' 'greater_than Input should be greater than 2020-05-05'
+microseconds time 'datetime.time(0, 0, tzinfo=Zone)' 'b\'"00:00:00Z"\''
+microseconds time 'datetime.time(12, 0, tzinfo=datetime.timezone.utc)' 'greater_than Input should be greater than 12:00:00Z'
+microseconds time ["'datetime.time(0, 0, tzinfo=Zone)'", "'timezone_naive Input should not have timezone info'", "'datetime.time(0, 0, tzinfo=Zone)'", "'timezone_offset Timezone offset of 3600 required, got 0'"]
+time.localtime
+raises date past 'Boom: fail' 'Boom: fail'
+raises date future 'Boom: fail' 'Boom: fail'
+raises datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+raises datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+none date past 'Boom: fail' 'Boom: fail'
+none date future 'Boom: fail' 'Boom: fail'
+none datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+none datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+no attribute date past 'Boom: fail' 'Boom: fail'
+no attribute date future 'Boom: fail' 'Boom: fail'
+no attribute datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+no attribute datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+'x' date past 'Boom: fail' 'Boom: fail'
+'x' date future 'Boom: fail' 'Boom: fail'
+'x' datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+'x' datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+1099511627776 date past 'Boom: fail' 'Boom: fail'
+1099511627776 date future 'Boom: fail' 'Boom: fail'
+1099511627776 datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+1099511627776 datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+1.5 date past 'Boom: fail' 'Boom: fail'
+1.5 date future 'Boom: fail' 'Boom: fail'
+1.5 datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+1.5 datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+None date past 'Boom: fail' 'Boom: fail'
+None date future 'Boom: fail' 'Boom: fail'
+None datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+None datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+3600 date past 'Boom: fail' 'Boom: fail'
+3600 date future 'Boom: fail' 'Boom: fail'
+3600 datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+3600 datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+86400 date past 'Boom: fail' 'Boom: fail'
+86400 date future 'Boom: fail' 'Boom: fail'
+86400 datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+86400 datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+-604800 date past 'Boom: fail' 'Boom: fail'
+-604800 date future 'Boom: fail' 'Boom: fail'
+-604800 datetime past 'Boom: fail' 'Boom: fail' 'Boom: fail'
+-604800 datetime future 'Boom: fail' 'Boom: fail' 'Boom: fail'
+patched classes
+Decimal None decimal "Decimal('1')"
+Decimal None str 'string_type Input should be a valid string'
+Decimal 5 decimal "Decimal('1')"
+Decimal 5 str 'string_type Input should be a valid string'
+Fraction None fraction 'fraction_type Fraction input should be an integer, float, string or Fraction object'
+Fraction 5 fraction 'fraction_type Fraction input should be an integer, float, string or Fraction object'
+UUID None uuid "TypeError: 'None' is not an instance of 'type'"
+UUID 5 uuid "TypeError: 'int' object is not an instance of 'type'"
+deepcopy None default '1'
+deepcopy 5 default '1'
+deque None deque "TypeError: 'None' is not an instance of 'type'"
+deque 5 deque "TypeError: 'int' object is not an instance of 'type'"
+prebuilt validators and serializers
+Holder SchemaSerializer True '[5]' "b'[5]'"
+Holder SchemaSerializer False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder SchemaSerializer None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder SchemaSerializer 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder int True '[5]' "b'[5]'"
+Holder int False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder int None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder int 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder Fails True '[5]' "b'[5]'"
+Holder Fails False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder Fails None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder Fails 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder SchemaSerializer True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder SchemaSerializer False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder SchemaSerializer None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder SchemaSerializer 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder int True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder int False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder int None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder int 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder Fails True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder Fails False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder Fails None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Holder Fails 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails SchemaSerializer True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails SchemaSerializer False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails SchemaSerializer None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails SchemaSerializer 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails int True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails int False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails int None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails int 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails Fails True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails Fails False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails Fails None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+Fails Fails 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int SchemaSerializer True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int SchemaSerializer False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int SchemaSerializer None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int SchemaSerializer 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int int True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int int False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int int None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int int 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int Fails True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int Fails False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int Fails None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+int Fails 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator SchemaSerializer True '[5]' "b'[5]'"
+SchemaValidator SchemaSerializer False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator SchemaSerializer None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator SchemaSerializer 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator int True '[5]' "b'[5]'"
+SchemaValidator int False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator int None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator int 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator Fails True '[5]' "b'[5]'"
+SchemaValidator Fails False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator Fails None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+SchemaValidator Fails 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType SchemaSerializer True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType SchemaSerializer False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType SchemaSerializer None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType SchemaSerializer 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType int True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType int False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType int None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType int 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType Fails True 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType Fails False 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType Fails None 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"
+NoneType Fails 5 'model_type Input should be a valid dictionary or instance of Model' "b'[5]'"

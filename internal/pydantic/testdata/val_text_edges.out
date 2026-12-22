@@ -1,0 +1,1427 @@
+white space
+str 0x0 '\x00a\x00'
+str 0x1 '\x01a\x01'
+str 0x2 '\x02a\x02'
+str 0x3 '\x03a\x03'
+str 0x4 '\x04a\x04'
+str 0x5 '\x05a\x05'
+str 0x6 '\x06a\x06'
+str 0x7 '\x07a\x07'
+str 0x8 '\x08a\x08'
+str 0x9 'a'
+str 0xa 'a'
+str 0xb 'a'
+str 0xc 'a'
+str 0xd 'a'
+str 0xe '\x0ea\x0e'
+str 0xf '\x0fa\x0f'
+str 0x10 '\x10a\x10'
+str 0x11 '\x11a\x11'
+str 0x12 '\x12a\x12'
+str 0x13 '\x13a\x13'
+str 0x14 '\x14a\x14'
+str 0x15 '\x15a\x15'
+str 0x16 '\x16a\x16'
+str 0x17 '\x17a\x17'
+str 0x18 '\x18a\x18'
+str 0x19 '\x19a\x19'
+str 0x1a '\x1aa\x1a'
+str 0x1b '\x1ba\x1b'
+str 0x1c '\x1ca\x1c'
+str 0x1d '\x1da\x1d'
+str 0x1e '\x1ea\x1e'
+str 0x1f '\x1fa\x1f'
+str 0x20 'a'
+str 0x7f '\x7fa\x7f'
+str 0x85 'a'
+str 0xa0 'a'
+str 0xad '\xada\xad'
+str 0x1680 'a'
+str 0x180e '\u180ea\u180e'
+str 0x2000 'a'
+str 0x2001 'a'
+str 0x2002 'a'
+str 0x2003 'a'
+str 0x2004 'a'
+str 0x2005 'a'
+str 0x2006 'a'
+str 0x2007 'a'
+str 0x2008 'a'
+str 0x2009 'a'
+str 0x200a 'a'
+str 0x200b '\u200ba\u200b'
+str 0x200c '\u200ca\u200c'
+str 0x200d '\u200da\u200d'
+str 0x200e '\u200ea\u200e'
+str 0x200f '\u200fa\u200f'
+str 0x2028 'a'
+str 0x2029 'a'
+str 0x202f 'a'
+str 0x205f 'a'
+str 0x2060 '\u2060a\u2060'
+str 0x3000 'a'
+str 0xfeff '\ufeffa\ufeff'
+int 0x0 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x2 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x3 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x4 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x5 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x6 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x7 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x8 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x9 1
+int 0xa 1
+int 0xb 1
+int 0xc 1
+int 0xd 1
+int 0xe ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0xf ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x10 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x11 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x12 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x13 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x14 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x15 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x16 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x17 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x18 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x19 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1a ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1b ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1c ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1d ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1e ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1f ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x20 1
+int 0x7f ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x85 1
+int 0xa0 1
+int 0xad ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1680 1
+int 0x180e ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x2000 1
+int 0x2001 1
+int 0x2002 1
+int 0x2003 1
+int 0x2004 1
+int 0x2005 1
+int 0x2006 1
+int 0x2007 1
+int 0x2008 1
+int 0x2009 1
+int 0x200a 1
+int 0x200b ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x200c ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x200d ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x200e ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x200f ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x2028 1
+int 0x2029 1
+int 0x202f 1
+int 0x205f 1
+int 0x2060 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x3000 1
+int 0xfeff ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+float 0x0 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x2 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x3 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x4 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x5 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x6 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x7 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x8 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x9 1.0
+float 0xa 1.0
+float 0xb 1.0
+float 0xc 1.0
+float 0xd 1.0
+float 0xe ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0xf ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x10 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x11 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x12 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x13 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x14 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x15 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x16 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x17 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x18 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x19 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1a ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1b ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1c ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1d ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1e ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1f ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x20 1.0
+float 0x7f ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x85 1.0
+float 0xa0 1.0
+float 0xad ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1680 1.0
+float 0x180e ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x2000 1.0
+float 0x2001 1.0
+float 0x2002 1.0
+float 0x2003 1.0
+float 0x2004 1.0
+float 0x2005 1.0
+float 0x2006 1.0
+float 0x2007 1.0
+float 0x2008 1.0
+float 0x2009 1.0
+float 0x200a 1.0
+float 0x200b ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x200c ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x200d ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x200e ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x200f ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x2028 1.0
+float 0x2029 1.0
+float 0x202f 1.0
+float 0x205f 1.0
+float 0x2060 ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x3000 1.0
+float 0xfeff ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+bool 0x0 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x1 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x3 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x4 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x5 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x6 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x7 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x8 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x9 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xa ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xb ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xc ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xd ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xe ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xf ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x10 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x11 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x12 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x13 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x14 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x15 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x16 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x17 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x18 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x19 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x1a ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x1b ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x1c ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x1d ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x1e ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x1f ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x20 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x7f ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x85 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xa0 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xad ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x1680 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x180e ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2000 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2001 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2002 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2003 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2004 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2005 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2006 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2007 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2008 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2009 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x200a ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x200b ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x200c ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x200d ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x200e ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x200f ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2028 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2029 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x202f ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x205f ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x2060 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0x3000 ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+bool 0xfeff ('bool_parsing', 'Input should be a valid boolean, unable to interpret input')
+decimal 0x0 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x1 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x2 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x3 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x4 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x5 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x6 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x7 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x8 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x9 Decimal('1')
+decimal 0xa Decimal('1')
+decimal 0xb Decimal('1')
+decimal 0xc Decimal('1')
+decimal 0xd Decimal('1')
+decimal 0xe ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0xf ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x10 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x11 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x12 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x13 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x14 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x15 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x16 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x17 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x18 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x19 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x1a ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x1b ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x1c Decimal('1')
+decimal 0x1d Decimal('1')
+decimal 0x1e Decimal('1')
+decimal 0x1f Decimal('1')
+decimal 0x20 Decimal('1')
+decimal 0x7f ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x85 Decimal('1')
+decimal 0xa0 Decimal('1')
+decimal 0xad ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x1680 Decimal('1')
+decimal 0x180e ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x2000 Decimal('1')
+decimal 0x2001 Decimal('1')
+decimal 0x2002 Decimal('1')
+decimal 0x2003 Decimal('1')
+decimal 0x2004 Decimal('1')
+decimal 0x2005 Decimal('1')
+decimal 0x2006 Decimal('1')
+decimal 0x2007 Decimal('1')
+decimal 0x2008 Decimal('1')
+decimal 0x2009 Decimal('1')
+decimal 0x200a Decimal('1')
+decimal 0x200b ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x200c ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x200d ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x200e ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x200f ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x2028 Decimal('1')
+decimal 0x2029 Decimal('1')
+decimal 0x202f Decimal('1')
+decimal 0x205f Decimal('1')
+decimal 0x2060 ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x3000 Decimal('1')
+decimal 0xfeff ('decimal_parsing', 'Input should be a valid decimal')
+fraction 0x0 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x1 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x2 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x3 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x4 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x5 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x6 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x7 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x8 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x9 Fraction(1, 1)
+fraction 0xa Fraction(1, 1)
+fraction 0xb Fraction(1, 1)
+fraction 0xc Fraction(1, 1)
+fraction 0xd Fraction(1, 1)
+fraction 0xe ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0xf ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x10 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x11 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x12 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x13 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x14 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x15 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x16 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x17 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x18 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x19 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x1a ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x1b ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x1c Fraction(1, 1)
+fraction 0x1d Fraction(1, 1)
+fraction 0x1e Fraction(1, 1)
+fraction 0x1f Fraction(1, 1)
+fraction 0x20 Fraction(1, 1)
+fraction 0x7f ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x85 Fraction(1, 1)
+fraction 0xa0 Fraction(1, 1)
+fraction 0xad ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x1680 Fraction(1, 1)
+fraction 0x180e ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x2000 Fraction(1, 1)
+fraction 0x2001 Fraction(1, 1)
+fraction 0x2002 Fraction(1, 1)
+fraction 0x2003 Fraction(1, 1)
+fraction 0x2004 Fraction(1, 1)
+fraction 0x2005 Fraction(1, 1)
+fraction 0x2006 Fraction(1, 1)
+fraction 0x2007 Fraction(1, 1)
+fraction 0x2008 Fraction(1, 1)
+fraction 0x2009 Fraction(1, 1)
+fraction 0x200a Fraction(1, 1)
+fraction 0x200b ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x200c ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x200d ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x200e ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x200f ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x2028 Fraction(1, 1)
+fraction 0x2029 Fraction(1, 1)
+fraction 0x202f Fraction(1, 1)
+fraction 0x205f Fraction(1, 1)
+fraction 0x2060 ('fraction_parsing', 'Input is not a valid fraction')
+fraction 0x3000 Fraction(1, 1)
+fraction 0xfeff ('fraction_parsing', 'Input is not a valid fraction')
+complex 0x0 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x1 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x2 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x3 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x4 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x5 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x6 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x7 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x8 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x9 (1+0j)
+complex 0xa (1+0j)
+complex 0xb (1+0j)
+complex 0xc (1+0j)
+complex 0xd (1+0j)
+complex 0xe ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0xf ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x10 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x11 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x12 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x13 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x14 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x15 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x16 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x17 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x18 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x19 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x1a ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x1b ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x1c ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x1d ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x1e ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x1f ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x20 (1+0j)
+complex 0x7f ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x85 (1+0j)
+complex 0xa0 (1+0j)
+complex 0xad ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x1680 (1+0j)
+complex 0x180e ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x2000 (1+0j)
+complex 0x2001 (1+0j)
+complex 0x2002 (1+0j)
+complex 0x2003 (1+0j)
+complex 0x2004 (1+0j)
+complex 0x2005 (1+0j)
+complex 0x2006 (1+0j)
+complex 0x2007 (1+0j)
+complex 0x2008 (1+0j)
+complex 0x2009 (1+0j)
+complex 0x200a (1+0j)
+complex 0x200b ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x200c ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x200d ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x200e ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x200f ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x2028 (1+0j)
+complex 0x2029 (1+0j)
+complex 0x202f (1+0j)
+complex 0x205f (1+0j)
+complex 0x2060 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x3000 (1+0j)
+complex 0xfeff ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+uuid 0x0 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x00` at 0')
+uuid 0x1 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x01` at 0')
+uuid 0x2 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x02` at 0')
+uuid 0x3 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x03` at 0')
+uuid 0x4 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x04` at 0')
+uuid 0x5 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x05` at 0')
+uuid 0x6 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x06` at 0')
+uuid 0x7 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x07` at 0')
+uuid 0x8 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x08` at 0')
+uuid 0x9 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\t` at 0')
+uuid 0xa ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\n` at 0')
+uuid 0xb ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x0b` at 0')
+uuid 0xc ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x0c` at 0')
+uuid 0xd ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\r` at 0')
+uuid 0xe ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x0e` at 0')
+uuid 0xf ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x0f` at 0')
+uuid 0x10 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x10` at 0')
+uuid 0x11 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x11` at 0')
+uuid 0x12 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x12` at 0')
+uuid 0x13 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x13` at 0')
+uuid 0x14 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x14` at 0')
+uuid 0x15 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x15` at 0')
+uuid 0x16 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x16` at 0')
+uuid 0x17 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x17` at 0')
+uuid 0x18 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x18` at 0')
+uuid 0x19 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x19` at 0')
+uuid 0x1a ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x1a` at 0')
+uuid 0x1b ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x1b` at 0')
+uuid 0x1c ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x1c` at 0')
+uuid 0x1d ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x1d` at 0')
+uuid 0x1e ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x1e` at 0')
+uuid 0x1f ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x1f` at 0')
+uuid 0x20 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found ` ` at 0')
+uuid 0x7f ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x7f` at 0')
+uuid 0x85 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\x85` at 0')
+uuid 0xa0 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\xa0` at 0')
+uuid 0xad ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\xad` at 0')
+uuid 0x1680 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u1680` at 0')
+uuid 0x180e ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u180e` at 0')
+uuid 0x2000 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2000` at 0')
+uuid 0x2001 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2001` at 0')
+uuid 0x2002 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2002` at 0')
+uuid 0x2003 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2003` at 0')
+uuid 0x2004 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2004` at 0')
+uuid 0x2005 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2005` at 0')
+uuid 0x2006 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2006` at 0')
+uuid 0x2007 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2007` at 0')
+uuid 0x2008 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2008` at 0')
+uuid 0x2009 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2009` at 0')
+uuid 0x200a ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u200a` at 0')
+uuid 0x200b ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u200b` at 0')
+uuid 0x200c ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u200c` at 0')
+uuid 0x200d ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u200d` at 0')
+uuid 0x200e ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u200e` at 0')
+uuid 0x200f ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u200f` at 0')
+uuid 0x2028 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2028` at 0')
+uuid 0x2029 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2029` at 0')
+uuid 0x202f ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u202f` at 0')
+uuid 0x205f ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u205f` at 0')
+uuid 0x2060 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u2060` at 0')
+uuid 0x3000 ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\u3000` at 0')
+uuid 0xfeff ('uuid_parsing', 'Input should be a valid UUID, invalid character: found `\ufeff` at 0')
+date 0x0 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x1 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x3 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x4 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x5 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x6 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x7 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x8 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x9 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xa ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xb ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xc ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xd ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xe ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xf ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x10 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x11 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x12 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x13 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x14 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x15 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x16 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x17 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x18 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x19 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x1a ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x1b ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x1c ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x1d ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x1e ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x1f ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x20 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x7f ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x85 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xa0 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xad ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x1680 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x180e ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2000 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2001 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2002 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2003 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2004 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2005 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2006 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2007 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2008 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2009 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x200a ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x200b ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x200c ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x200d ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x200e ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x200f ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2028 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2029 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x202f ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x205f ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x2060 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0x3000 ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+date 0xfeff ('date_from_datetime_parsing', 'Input should be a valid date or datetime, invalid character in year')
+datetime 0x0 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x1 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x3 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x4 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x5 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x6 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x7 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x8 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x9 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xa ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xb ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xc ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xd ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xe ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xf ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x10 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x11 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x12 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x13 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x14 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x15 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x16 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x17 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x18 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x19 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x1a ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x1b ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x1c ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x1d ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x1e ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x1f ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x20 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x7f ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x85 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xa0 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xad ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x1680 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x180e ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2000 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2001 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2002 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2003 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2004 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2005 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2006 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2007 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2008 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2009 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x200a ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x200b ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x200c ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x200d ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x200e ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x200f ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2028 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2029 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x202f ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x205f ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x2060 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0x3000 ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+datetime 0xfeff ('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year')
+time 0x0 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x1 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x3 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x4 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x5 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x6 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x7 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x8 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x9 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xa ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xb ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xc ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xd ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xe ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xf ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x10 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x11 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x12 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x13 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x14 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x15 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x16 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x17 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x18 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x19 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x1a ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x1b ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x1c ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x1d ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x1e ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x1f ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x20 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x7f ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x85 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xa0 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xad ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x1680 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x180e ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2000 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2001 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2002 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2003 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2004 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2005 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2006 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2007 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2008 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2009 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x200a ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x200b ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x200c ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x200d ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x200e ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x200f ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2028 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2029 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x202f ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x205f ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x2060 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0x3000 ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+time 0xfeff ('time_parsing', 'Input should be in a valid time format, invalid character in hour')
+timedelta 0x0 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x1 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x3 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x4 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x5 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x6 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x7 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x8 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x9 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xa ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xb ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xc ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xd ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xe ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xf ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x10 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x11 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x12 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x13 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x14 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x15 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x16 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x17 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x18 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x19 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x1a ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x1b ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x1c ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x1d ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x1e ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x1f ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x20 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x7f ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x85 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xa0 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xad ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x1680 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x180e ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2000 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2001 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2002 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2003 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2004 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2005 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2006 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2007 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2008 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2009 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x200a ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x200b ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x200c ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x200d ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x200e ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x200f ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2028 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2029 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x202f ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x205f ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x2060 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0x3000 ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+timedelta 0xfeff ('time_delta_parsing', 'Input should be a valid timedelta, invalid digit in duration')
+url 0x0 Url('http://a/')
+url 0x1 Url('http://a/')
+url 0x2 Url('http://a/')
+url 0x3 Url('http://a/')
+url 0x4 Url('http://a/')
+url 0x5 Url('http://a/')
+url 0x6 Url('http://a/')
+url 0x7 Url('http://a/')
+url 0x8 Url('http://a/')
+url 0x9 Url('http://a/')
+url 0xa Url('http://a/')
+url 0xb Url('http://a/')
+url 0xc Url('http://a/')
+url 0xd Url('http://a/')
+url 0xe Url('http://a/')
+url 0xf Url('http://a/')
+url 0x10 Url('http://a/')
+url 0x11 Url('http://a/')
+url 0x12 Url('http://a/')
+url 0x13 Url('http://a/')
+url 0x14 Url('http://a/')
+url 0x15 Url('http://a/')
+url 0x16 Url('http://a/')
+url 0x17 Url('http://a/')
+url 0x18 Url('http://a/')
+url 0x19 Url('http://a/')
+url 0x1a Url('http://a/')
+url 0x1b Url('http://a/')
+url 0x1c Url('http://a/')
+url 0x1d Url('http://a/')
+url 0x1e Url('http://a/')
+url 0x1f Url('http://a/')
+url 0x20 Url('http://a/')
+url 0x7f ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x85 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0xa0 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0xad ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x1680 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x180e ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2000 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2001 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2002 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2003 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2004 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2005 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2006 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2007 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2008 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2009 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x200a ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x200b ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x200c ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x200d ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x200e ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x200f ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2028 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2029 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x202f ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x205f ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x2060 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0x3000 ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+url 0xfeff ('url_parsing', 'Input should be a valid URL, relative URL without a base')
+digits
+int 0xb2 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0xb3 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0xb9 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0xbc ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x660 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x663 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x6f9 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x7c0 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x966 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x9ef ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0xe50 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0xf21 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1040 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x17e0 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1810 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x2160 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x216b ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x2460 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x3007 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x4e00 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x4e8c ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x3021 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0xff10 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0xff19 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1d7ce ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1d7d7 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x1f100 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+int 0x10107 ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer') ('int_parsing', 'Input should be a valid integer, unable to parse string as an integer')
+float 0xb2 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0xb3 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0xb9 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0xbc ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x660 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x663 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x6f9 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x7c0 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x966 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x9ef ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0xe50 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0xf21 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1040 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x17e0 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1810 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x2160 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x216b ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x2460 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x3007 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x4e00 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x4e8c ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x3021 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0xff10 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0xff19 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1d7ce ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1d7d7 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x1f100 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+float 0x10107 ('float_parsing', 'Input should be a valid number, unable to parse string as a number') ('float_parsing', 'Input should be a valid number, unable to parse string as a number')
+decimal 0xb2 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0xb3 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0xb9 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0xbc ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x660 Decimal('0') Decimal('10')
+decimal 0x663 Decimal('3') Decimal('13')
+decimal 0x6f9 Decimal('9') Decimal('19')
+decimal 0x7c0 Decimal('0') Decimal('10')
+decimal 0x966 Decimal('0') Decimal('10')
+decimal 0x9ef Decimal('9') Decimal('19')
+decimal 0xe50 Decimal('0') Decimal('10')
+decimal 0xf21 Decimal('1') Decimal('11')
+decimal 0x1040 Decimal('0') Decimal('10')
+decimal 0x17e0 Decimal('0') Decimal('10')
+decimal 0x1810 Decimal('0') Decimal('10')
+decimal 0x2160 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x216b ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x2460 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x3007 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x4e00 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x4e8c ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x3021 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0xff10 Decimal('0') Decimal('10')
+decimal 0xff19 Decimal('9') Decimal('19')
+decimal 0x1d7ce Decimal('0') Decimal('10')
+decimal 0x1d7d7 Decimal('9') Decimal('19')
+decimal 0x1f100 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+decimal 0x10107 ('decimal_parsing', 'Input should be a valid decimal') ('decimal_parsing', 'Input should be a valid decimal')
+complex 0xb2 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0xb3 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0xb9 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0xbc ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x660 0j (10+0j)
+complex 0x663 (3+0j) (13+0j)
+complex 0x6f9 (9+0j) (19+0j)
+complex 0x7c0 0j (10+0j)
+complex 0x966 0j (10+0j)
+complex 0x9ef (9+0j) (19+0j)
+complex 0xe50 0j (10+0j)
+complex 0xf21 (1+0j) (11+0j)
+complex 0x1040 0j (10+0j)
+complex 0x17e0 0j (10+0j)
+complex 0x1810 0j (10+0j)
+complex 0x2160 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x216b ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x2460 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x3007 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x4e00 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x4e8c ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x3021 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0xff10 0j (10+0j)
+complex 0xff19 (9+0j) (19+0j)
+complex 0x1d7ce 0j (10+0j)
+complex 0x1d7d7 (9+0j) (19+0j)
+complex 0x1f100 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+complex 0x10107 ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex') ('complex_type', 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex')
+letters
+'1A_\u03a9\u2019' '1a_\u03c9\u2019' '1A_\u03a9\u2019' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03a3\u2019\xdf-.\xad\u03c3\u0345\u0391' '\u03c3\u2019\xdf-.\xad\u03c3\u0345\u03b1' '\u03a3\u2019SS-.\xad\u03a3\u0399\u0391' ('string_too_long', 'String should have at most 6 characters')
+'\u0130\u180e. I\u0391' 'i\u0307\u180e. i\u03b1' '\u0130\u180e. I\u0391' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03a31\u0301\u1e9e' '\u03c31\u0301\xdf' '\u03a31\u0301\u1e9e' '\u03c31\u0301\xdf'
+'\u0345\u180e- \u0345' '\u0345\u180e- \u0345' '\u0399\u180e- \u0399' '\u0345\u180e- \u0345'
+'\u03b1\u01c5' '\u03b1\u01c6' '\u0391\u01c4' '\u03b1\u01c6'
+'\u03b1\u03b1\u03a3\u180e\u03a3\u0301-\u0301' '\u03b1\u03b1\u03c3\u180e\u03c2\u0301-\u0301' '\u0391\u0391\u03a3\u180e\u03a3\u0301-\u0301' ('string_too_long', 'String should have at most 6 characters')
+"\u180e\u0345'" "\u180e\u0345'" "\u180e\u0399'" "\u180e\u0345'"
+'\u0301I\U00010400\xad\u0301\u0345' '\u0301i\U00010428\xad\u0301\u0345' '\u0301I\U00010400\xad\u0301\u0399' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+" '\u03a3A" " '\u03c3a" " '\u03a3A" ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+"\u0345\u03b1:\u03c2a'\u2019" "\u0345\u03b1:\u03c2a'\u2019" "\u0399\u0391:\u03a3A'\u2019" ('string_too_long', 'String should have at most 6 characters')
+'\u01c5' '\u01c6' '\u01c4' '\u01c6'
+"\u03c2'A\u2019'\u0130" "\u03c2'a\u2019'i\u0307" "\u03a3'A\u2019'\u0130" ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u0345\u0130\u0130\u03a9\u0345\u03c3' '\u0345i\u0307i\u0307\u03c9\u0345\u03c3' '\u0399\u0130\u0130\u03a9\u0399\u03a3' '\u0345i\u0307i\u0307\u03c9\u0345\u03c3'
+'\u03a31A\u180e ' '\u03c31a\u180e ' '\u03a31A\u180e ' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'I' 'i' 'I' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'A i\u2019\u03a3\xdf\u03c3' 'a i\u2019\u03c3\xdf\u03c3' 'A I\u2019\u03a3SS\u03a3' ('string_too_long', 'String should have at most 6 characters')
+'\u01c5\u0301\u0391' '\u01c6\u0301\u03b1' '\u01c4\u0301\u0391' '\u01c6\u0301\u03b1'
+'\u2019\xdfA\u0131' '\u2019\xdfa\u0131' '\u2019SSAI' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u0131:-\xdf\u0391i' '\u0131:-\xdf\u03b1i' 'I:-SS\u0391I' '\u0131:-\xdf\u03b1i'
+"\u180e'\u03c3\u1e9e\u03c2\u0301" "\u180e'\u03c3\xdf\u03c2\u0301" "\u180e'\u03a3\u1e9e\u03a3\u0301" "\u180e'\u03c3\xdf\u03c2\u0301"
+'\u0131\u01c5A\u03b1a:' '\u0131\u01c6a\u03b1a:' 'I\u01c4A\u0391A:' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+"\u03c2'\U00010400a'\u0345_\u03c2\xad" "\u03c2'\U00010428a'\u0345_\u03c2\xad" "\u03a3'\U00010400A'\u0399_\u03a3\xad" ('string_too_long', 'String should have at most 6 characters')
+"1\u03a9'" "1\u03c9'" "1\u03a9'" "1\u03c9'"
+'\u03451\u03c3\u03c2\u01c5I \u03c3' '\u03451\u03c3\u03c2\u01c6i \u03c3' '\u03991\u03a3\u03a3\u01c4I \u03a3' ('string_too_long', 'String should have at most 6 characters')
+'1\u01c5A\u2019' '1\u01c6a\u2019' '1\u01c4A\u2019' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\xdf\xad\u1e9e\u03b1\u03c3' '\xdf\xad\xdf\u03b1\u03c3' 'SS\xad\u1e9e\u0391\u03a3' '\xdf\xad\xdf\u03b1\u03c3'
+'_' '_' '_' '_'
+'a\u2019\u0301\u03b11i\u03b1\xad' 'a\u2019\u0301\u03b11i\u03b1\xad' 'A\u2019\u0301\u03911I\u0391\xad' ('string_too_long', 'String should have at most 6 characters')
+'\u0391\u0345\u1e9eA\u03b1\u03c3\u180e' '\u03b1\u0345\xdfa\u03b1\u03c3\u180e' '\u0391\u0399\u1e9eA\u0391\u03a3\u180e' ('string_too_long', 'String should have at most 6 characters')
+"'\u03b1\xdf\u01c5\u180e\u0345\u0131" "'\u03b1\xdf\u01c6\u180e\u0345\u0131" "'\u0391SS\u01c4\u180e\u0399I" ('string_too_long', 'String should have at most 6 characters')
+"\u0130\u03a91a\u0130:'\u0130" "i\u0307\u03c91ai\u0307:'i\u0307" "\u0130\u03a91A\u0130:'\u0130" ('string_too_long', 'String should have at most 6 characters')
+'\u03b1\u0391 \u2019I\u0345\xad' '\u03b1\u03b1 \u2019i\u0345\xad' '\u0391\u0391 \u2019I\u0399\xad' ('string_too_long', 'String should have at most 6 characters')
+'\u180ea\u0345\u03c2\u0130:\u0131_' '\u180ea\u0345\u03c2i\u0307:\u0131_' '\u180eA\u0399\u03a3\u0130:I_' ('string_too_long', 'String should have at most 6 characters')
+'\u180e\u0131A\u03c2__-A\u03a9' '\u180e\u0131a\u03c2__-a\u03c9' '\u180eIA\u03a3__-A\u03a9' ('string_too_long', 'String should have at most 6 characters')
+'-' '-' '-' '-'
+'AI\u03a9\U00010400:' 'ai\u03c9\U00010428:' 'AI\u03a9\U00010400:' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+":-\u03a9\u03a9'a\xad\u0345" ":-\u03c9\u03c9'a\xad\u0345" ":-\u03a9\u03a9'A\xad\u0399" ('string_too_long', 'String should have at most 6 characters')
+'\u0130' 'i\u0307' '\u0130' 'i\u0307'
+"-:a\U00010400:\xdf'\u2019\u0131" "-:a\U00010428:\xdf'\u2019\u0131" "-:A\U00010400:SS'\u2019I" ('string_too_long', 'String should have at most 6 characters')
+'A:\xadA1\u2019' 'a:\xada1\u2019' 'A:\xadA1\u2019' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'A\u2019\u0345\u180e\u180e\u03a9\xdf' 'a\u2019\u0345\u180e\u180e\u03c9\xdf' 'A\u2019\u0399\u180e\u180e\u03a9SS' ('string_too_long', 'String should have at most 6 characters')
+'a\u0131\u03b1\u0131\u0345\u0301' 'a\u0131\u03b1\u0131\u0345\u0301' 'AI\u0391I\u0399\u0301' 'a\u0131\u03b1\u0131\u0345\u0301'
+"\u180e\u0130'\u03a9\u03c21" "\u180ei\u0307'\u03c9\u03c21" "\u180e\u0130'\u03a9\u03a31" "\u180ei\u0307'\u03c9\u03c21"
+'\u0345\u01c5-i\u0131\U00010400\u1e9e' '\u0345\u01c6-i\u0131\U00010428\xdf' '\u0399\u01c4-II\U00010400\u1e9e' ('string_too_long', 'String should have at most 6 characters')
+'\u01c5I-\u180e\xad' '\u01c6i-\u180e\xad' '\u01c4I-\u180e\xad' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'1\u03a3\u0301\u0345i' '1\u03c3\u0301\u0345i' '1\u03a3\u0301\u0399I' '1\u03c3\u0301\u0345i'
+'\u01c5\xad\u0345.-\U00010400\u0345\xad' '\u01c6\xad\u0345.-\U00010428\u0345\xad' '\u01c4\xad\u0399.-\U00010400\u0399\xad' ('string_too_long', 'String should have at most 6 characters')
+'\u0130' 'i\u0307' '\u0130' 'i\u0307'
+'\u0345\u03c3\u03b1\u0391' '\u0345\u03c3\u03b1\u03b1' '\u0399\u03a3\u0391\u0391' '\u0345\u03c3\u03b1\u03b1'
+'\u0345\u0130\u0301I\u03c3\u1e9e' '\u0345i\u0307\u0301i\u03c3\xdf' '\u0399\u0130\u0301I\u03a3\u1e9e' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'A \U00010400\u01c5\u03c2i\u0301.' 'a \U00010428\u01c6\u03c2i\u0301.' 'A \U00010400\u01c4\u03a3I\u0301.' ('string_too_long', 'String should have at most 6 characters')
+'\u03a3A :\u180e\u1e9e' '\u03c3a :\u180e\xdf' '\u03a3A :\u180e\u1e9e' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03a9\u2019' '\u03c9\u2019' '\u03a9\u2019' '\u03c9\u2019'
+"A\u03c3I\u01c5'\u0391'I\u0131" "a\u03c3i\u01c6'\u03b1'i\u0131" "A\u03a3I\u01c4'\u0391'II" ('string_too_long', 'String should have at most 6 characters')
+"i'A\u2019\u03b1\u1e9e" "i'a\u2019\u03b1\xdf" "I'A\u2019\u0391\u1e9e" ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u2019i\xadIA\xdf\u03b1' '\u2019i\xadia\xdf\u03b1' '\u2019I\xadIASS\u0391' ('string_too_long', 'String should have at most 6 characters')
+'\u01c5 i' '\u01c6 i' '\u01c4 I' '\u01c6 i'
+'\u0301\u03b1\u01c5\u03c2A\u2019\U00010400\u03a3' '\u0301\u03b1\u01c6\u03c2a\u2019\U00010428\u03c2' '\u0301\u0391\u01c4\u03a3A\u2019\U00010400\u03a3' ('string_too_long', 'String should have at most 6 characters')
+'\u0391ai\u01c5I\u03b1a' '\u03b1ai\u01c6i\u03b1a' '\u0391AI\u01c4I\u0391A' ('string_too_long', 'String should have at most 6 characters')
+"\u1e9e\u1e9e.\u0130'\u0130\u03a9" "\xdf\xdf.i\u0307'i\u0307\u03c9" "\u1e9e\u1e9e.\u0130'\u0130\u03a9" ('string_too_long', 'String should have at most 6 characters')
+' \u180e\u0345\u01c5\u01c5:1' ' \u180e\u0345\u01c6\u01c6:1' ' \u180e\u0399\u01c4\u01c4:1' ('string_too_long', 'String should have at most 6 characters')
+'\u0130:\u1e9e\u03a3a' 'i\u0307:\xdf\u03c3a' '\u0130:\u1e9e\u03a3A' 'i\u0307:\xdf\u03c3a'
+"\u0130'\u03b1\u0130\u03a3" "i\u0307'\u03b1i\u0307\u03c2" "\u0130'\u0391\u0130\u03a3" "i\u0307'\u03b1i\u0307\u03c2"
+'\U00010400\u01c5' '\U00010428\u01c6' '\U00010400\u01c4' '\U00010428\u01c6'
+".'\u03c3_\u03b1\u2019 \u03a3" ".'\u03c3_\u03b1\u2019 \u03c3" ".'\u03a3_\u0391\u2019 \u03a3" ('string_too_long', 'String should have at most 6 characters')
+'II:.\u0130_\u03c3.' 'ii:.i\u0307_\u03c3.' 'II:.\u0130_\u03a3.' ('string_too_long', 'String should have at most 6 characters')
+":\u180e\u03b11''\u0130\u01c5" ":\u180e\u03b11''i\u0307\u01c6" ":\u180e\u03911''\u0130\u01c4" ('string_too_long', 'String should have at most 6 characters')
+'\u0131\xad\u180e\u01c51\u0391\u03a3-' '\u0131\xad\u180e\u01c61\u03b1\u03c2-' 'I\xad\u180e\u01c41\u0391\u03a3-' ('string_too_long', 'String should have at most 6 characters')
+"''I" "''i" "''I" ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+"\u01c5'1\u0131\u03a3\xdf" "\u01c6'1\u0131\u03c3\xdf" "\u01c4'1I\u03a3SS" "\u01c6'1\u0131\u03c3\xdf"
+'A\U000104001\u2019i\u03b1' 'a\U000104281\u2019i\u03b1' 'A\U000104001\u2019I\u0391' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03a3' '\u03c3' '\u03a3' '\u03c3'
+'I\xdf\U00010400\u0391\U00010400' 'i\xdf\U00010428\u03b1\U00010428' 'ISS\U00010400\u0391\U00010400' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u0301\u03a3\u1e9e-_\u1e9e\u01c5i\u03a9' '\u0301\u03c3\xdf-_\xdf\u01c6i\u03c9' '\u0301\u03a3\u1e9e-_\u1e9e\u01c4I\u03a9' ('string_too_long', 'String should have at most 6 characters')
+'\u180e\u2019 \u0130 \U00010400\u180e1' '\u180e\u2019 i\u0307 \U00010428\u180e1' '\u180e\u2019 \u0130 \U00010400\u180e1' ('string_too_long', 'String should have at most 6 characters')
+"'\xdf\u2019-" "'\xdf\u2019-" "'SS\u2019-" "'\xdf\u2019-"
+"'\u2019" "'\u2019" "'\u2019" "'\u2019"
+'\u03a9' '\u03c9' '\u03a9' '\u03c9'
+"i'\xad-\u0130'\u03b1" "i'\xad-i\u0307'\u03b1" "I'\xad-\u0130'\u0391" ('string_too_long', 'String should have at most 6 characters')
+'\u0130\u03a9I' 'i\u0307\u03c9i' '\u0130\u03a9I' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'aI\u03b1\u1e9eiI_\u03c3' 'ai\u03b1\xdfii_\u03c3' 'AI\u0391\u1e9eII_\u03a3' ('string_too_long', 'String should have at most 6 characters')
+'1.' '1.' '1.' '1.'
+'\u2019\u03c2_\u03c2\U00010400' '\u2019\u03c2_\u03c2\U00010428' '\u2019\u03a3_\u03a3\U00010400' '\u2019\u03c2_\u03c2\U00010428'
+'a' 'a' 'A' 'a'
+'\u03c2 \u03a9\u0130\u03c3\u0391\u2019' '\u03c2 \u03c9i\u0307\u03c3\u03b1\u2019' '\u03a3 \u03a9\u0130\u03a3\u0391\u2019' ('string_too_long', 'String should have at most 6 characters')
+'.\u01c5' '.\u01c6' '.\u01c4' '.\u01c6'
+'\u03a9\u03b1' '\u03c9\u03b1' '\u03a9\u0391' '\u03c9\u03b1'
+'\u03a9\xdf\u03b1\u0345\u01c5' '\u03c9\xdf\u03b1\u0345\u01c6' '\u03a9SS\u0391\u0399\u01c4' '\u03c9\xdf\u03b1\u0345\u01c6'
+'\u1e9e_\u0345' '\xdf_\u0345' '\u1e9e_\u0399' '\xdf_\u0345'
+'\u01c5\u0301' '\u01c6\u0301' '\u01c4\u0301' '\u01c6\u0301'
+'I' 'i' 'I' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\U00010400 ' '\U00010428 ' '\U00010400 ' '\U00010428 '
+':\u03c3' ':\u03c3' ':\u03a3' ':\u03c3'
+'1 ' '1 ' '1 ' '1 '
+'\u03a3\u1e9e\u03c2' '\u03c3\xdf\u03c2' '\u03a3\u1e9e\u03a3' '\u03c3\xdf\u03c2'
+'\U00010400\u01c5\u0130\u0130A\xad' '\U00010428\u01c6i\u0307i\u0307a\xad' '\U00010400\u01c4\u0130\u0130A\xad' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+"\u03c3\u03b1\u03a9'\u03b1i" "\u03c3\u03b1\u03c9'\u03b1i" "\u03a3\u0391\u03a9'\u0391I" "\u03c3\u03b1\u03c9'\u03b1i"
+"'II\u01c5.:\u03c2I." "'ii\u01c6.:\u03c2i." "'II\u01c4.:\u03a3I." ('string_too_long', 'String should have at most 6 characters')
+"\u2019-'\u0131\u03b1" "\u2019-'\u0131\u03b1" "\u2019-'I\u0391" "\u2019-'\u0131\u03b1"
+'\u180eA\xdf1' '\u180ea\xdf1' '\u180eASS1' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u0345\u03b1\u03a9\u03a3\xada\u03c2' '\u0345\u03b1\u03c9\u03c3\xada\u03c2' '\u0399\u0391\u03a9\u03a3\xadA\u03a3' ('string_too_long', 'String should have at most 6 characters')
+'\u03c2' '\u03c2' '\u03a3' '\u03c2'
+'\u0131\u01c5' '\u0131\u01c6' 'I\u01c4' '\u0131\u01c6'
+'. \xdf\u0130a\u0391_\u0131' '. \xdfi\u0307a\u03b1_\u0131' '. SS\u0130A\u0391_I' ('string_too_long', 'String should have at most 6 characters')
+'I' 'i' 'I' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03c3\u180e\u03b1\u1e9e\U00010400_.' '\u03c3\u180e\u03b1\xdf\U00010428_.' '\u03a3\u180e\u0391\u1e9e\U00010400_.' ('string_too_long', 'String should have at most 6 characters')
+'\u03c2\U00010400' '\u03c2\U00010428' '\u03a3\U00010400' '\u03c2\U00010428'
+'\u2019\u0301\u03b1\u03a9\u01c5 A\u2019' '\u2019\u0301\u03b1\u03c9\u01c6 a\u2019' '\u2019\u0301\u0391\u03a9\u01c4 A\u2019' ('string_too_long', 'String should have at most 6 characters')
+"'a\u01c5\u03a9" "'a\u01c6\u03c9" "'A\u01c4\u03a9" "'a\u01c6\u03c9"
+'_  \u03b11\u2019' '_  \u03b11\u2019' '_  \u03911\u2019' '_  \u03b11\u2019'
+"\xad'_\xad\u1e9e\u180e" "\xad'_\xad\xdf\u180e" "\xad'_\xad\u1e9e\u180e" "\xad'_\xad\xdf\u180e"
+'\u0131\u03c3ii\u03011' '\u0131\u03c3ii\u03011' 'I\u03a3II\u03011' '\u0131\u03c3ii\u03011'
+' \u03c2\u0391' ' \u03c2\u03b1' ' \u03a3\u0391' ' \u03c2\u03b1'
+'\u03c3' '\u03c3' '\u03a3' '\u03c3'
+'\u0301\u0301\u03c3' '\u0301\u0301\u03c3' '\u0301\u0301\u03a3' '\u0301\u0301\u03c3'
+"\u0130\U00010400-A\u03a3\u1e9e\u0130'" "i\u0307\U00010428-a\u03c3\xdfi\u0307'" "\u0130\U00010400-A\u03a3\u1e9e\u0130'" ('string_too_long', 'String should have at most 6 characters')
+'a\xdf\xdf\u0391\u0301\u03b1\xad' 'a\xdf\xdf\u03b1\u0301\u03b1\xad' 'ASSSS\u0391\u0301\u0391\xad' ('string_too_long', 'String should have at most 6 characters')
+'\u03c2A\u180e' '\u03c2a\u180e' '\u03a3A\u180e' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u180e\u0130\u03b1I:\u0391:' '\u180ei\u0307\u03b1i:\u03b1:' '\u180e\u0130\u0391I:\u0391:' ('string_too_long', 'String should have at most 6 characters')
+"-'\U00010400" "-'\U00010428" "-'\U00010400" "-'\U00010428"
+'\u03c3\u0130\u03c3A' '\u03c3i\u0307\u03c3a' '\u03a3\u0130\u03a3A' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'a\u03c3\u03a9\u03a3\U00010400\xdf' 'a\u03c3\u03c9\u03c3\U00010428\xdf' 'A\u03a3\u03a9\u03a3\U00010400SS' 'a\u03c3\u03c9\u03c3\U00010428\xdf'
+"\u180e\u03b1\u0391_\U00010400a'\xdf" "\u180e\u03b1\u03b1_\U00010428a'\xdf" "\u180e\u0391\u0391_\U00010400A'SS" ('string_too_long', 'String should have at most 6 characters')
+'1\u0345\u03c3\u0301' '1\u0345\u03c3\u0301' '1\u0399\u03a3\u0301' '1\u0345\u03c3\u0301'
+'i' 'i' 'I' 'i'
+'\U00010400\u03c2\u01c5 ' '\U00010428\u03c2\u01c6 ' '\U00010400\u03a3\u01c4 ' '\U00010428\u03c2\u01c6 '
+"\U00010400'\u0345\xdfA'" "\U00010428'\u0345\xdfa'" "\U00010400'\u0399SSA'" ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'1\u03a9' '1\u03c9' '1\u03a9' '1\u03c9'
+'\u0345-.\u0345\U00010400\u0301\u03c3\xad' '\u0345-.\u0345\U00010428\u0301\u03c3\xad' '\u0399-.\u0399\U00010400\u0301\u03a3\xad' ('string_too_long', 'String should have at most 6 characters')
+'1:\u03a3\xdf\u03c3\xdf-' '1:\u03c3\xdf\u03c3\xdf-' '1:\u03a3SS\u03a3SS-' ('string_too_long', 'String should have at most 6 characters')
+'\u0345\u03c3\u03c3I\u2019\u2019\u0131' '\u0345\u03c3\u03c3i\u2019\u2019\u0131' '\u0399\u03a3\u03a3I\u2019\u2019I' ('string_too_long', 'String should have at most 6 characters')
+'\u0391\u03a9\u03c2._\u0130' '\u03b1\u03c9\u03c2._i\u0307' '\u0391\u03a9\u03a3._\u0130' '\u03b1\u03c9\u03c2._i\u0307'
+'\u0130\u03c3' 'i\u0307\u03c3' '\u0130\u03a3' 'i\u0307\u03c3'
+'\xad\u03c3\u0130 ' '\xad\u03c3i\u0307 ' '\xad\u03a3\u0130 ' '\xad\u03c3i\u0307 '
+'\u03c3' '\u03c3' '\u03a3' '\u03c3'
+"\u2019\u1e9e\xdf'\xad" "\u2019\xdf\xdf'\xad" "\u2019\u1e9eSS'\xad" "\u2019\xdf\xdf'\xad"
+'\u03c3' '\u03c3' '\u03a3' '\u03c3'
+'\u0345\u03a9\u0131\xad' '\u0345\u03c9\u0131\xad' '\u0399\u03a9I\xad' '\u0345\u03c9\u0131\xad'
+'\u0301I.\u03c2a_\u0391' '\u0301i.\u03c2a_\u03b1' '\u0301I.\u03a3A_\u0391' ('string_too_long', 'String should have at most 6 characters')
+'I\u0345' 'i\u0345' 'I\u0399' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u180e1' '\u180e1' '\u180e1' '\u180e1'
+'\u01c5\u03a3\xdfI' '\u01c6\u03c3\xdfi' '\u01c4\u03a3SSI' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u0130\u1e9ei- \u0131' 'i\u0307\xdfi- \u0131' '\u0130\u1e9eI- I' 'i\u0307\xdfi- \u0131'
+'1\u03a3-' '1\u03c3-' '1\u03a3-' '1\u03c3-'
+'\u03a9\xdf\u2019.I' '\u03c9\xdf\u2019.i' '\u03a9SS\u2019.I' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+"\u03b1'" "\u03b1'" "\u0391'" "\u03b1'"
+'\u03c2--:\u2019 a\u03b1' '\u03c2--:\u2019 a\u03b1' '\u03a3--:\u2019 A\u0391' ('string_too_long', 'String should have at most 6 characters')
+'I\u03c2\u0130' 'i\u03c2i\u0307' 'I\u03a3\u0130' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03a9\u03c2_\u1e9e' '\u03c9\u03c2_\xdf' '\u03a9\u03a3_\u1e9e' '\u03c9\u03c2_\xdf'
+':\u03c3\u0130\u03a9' ':\u03c3i\u0307\u03c9' ':\u03a3\u0130\u03a9' ':\u03c3i\u0307\u03c9'
+'\u03c3\u03a9\u0301_' '\u03c3\u03c9\u0301_' '\u03a3\u03a9\u0301_' '\u03c3\u03c9\u0301_'
+'A\u0391\u03c2\u1e9e-' 'a\u03b1\u03c2\xdf-' 'A\u0391\u03a3\u1e9e-' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+" --I\u03a3'" " --i\u03c2'" " --I\u03a3'" ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'i\u03a3\xdf' 'i\u03c3\xdf' 'I\u03a3SS' 'i\u03c3\xdf'
+'\u2019\u03a9\xad' '\u2019\u03c9\xad' '\u2019\u03a9\xad' '\u2019\u03c9\xad'
+'1' '1' '1' '1'
+'\u03a9' '\u03c9' '\u03a9' '\u03c9'
+':\u0391__ I\u03b1' ':\u03b1__ i\u03b1' ':\u0391__ I\u0391' ('string_too_long', 'String should have at most 6 characters')
+"\u03c2'\u0345\u03b1:\u0130" "\u03c2'\u0345\u03b1:i\u0307" "\u03a3'\u0399\u0391:\u0130" "\u03c2'\u0345\u03b1:i\u0307"
+"'\u03c3\u03c2I-1" "'\u03c3\u03c2i-1" "'\u03a3\u03a3I-1" ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03a3\u03a3\u0391\u03c3\u03b1\u2019A\u1e9e\u180e' '\u03c3\u03c3\u03b1\u03c3\u03b1\u2019a\xdf\u180e' '\u03a3\u03a3\u0391\u03a3\u0391\u2019A\u1e9e\u180e' ('string_too_long', 'String should have at most 6 characters')
+'\u01c5\u03a3.\u0131\u1e9e' '\u01c6\u03c3.\u0131\xdf' '\u01c4\u03a3.I\u1e9e' '\u01c6\u03c3.\u0131\xdf'
+'A\u0301a' 'a\u0301a' 'A\u0301A' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03a3\u0345i\u01c5\u2019\u0345' '\u03c3\u0345i\u01c6\u2019\u0345' '\u03a3\u0399I\u01c4\u2019\u0399' '\u03c3\u0345i\u01c6\u2019\u0345'
+':\u0131' ':\u0131' ':I' ':\u0131'
+'\xad\u03a9\u03b1' '\xad\u03c9\u03b1' '\xad\u03a9\u0391' '\xad\u03c9\u03b1'
+'-\u1e9e_\u1e9e\u0391aa\xdf' '-\xdf_\xdf\u03b1aa\xdf' '-\u1e9e_\u1e9e\u0391AASS' ('string_too_long', 'String should have at most 6 characters')
+'\xdf\u01c5\u1e9e\u0345' '\xdf\u01c6\xdf\u0345' 'SS\u01c4\u1e9e\u0399' '\xdf\u01c6\xdf\u0345'
+'\u03c3-\U00010400\u0345I\u0130\u0130\u01c5' '\u03c3-\U00010428\u0345ii\u0307i\u0307\u01c6' '\u03a3-\U00010400\u0399I\u0130\u0130\u01c4' ('string_too_long', 'String should have at most 6 characters')
+'\u0391' '\u03b1' '\u0391' '\u03b1'
+'\u2019\u180e\u1e9e' '\u2019\u180e\xdf' '\u2019\u180e\u1e9e' '\u2019\u180e\xdf'
+'\u0301' '\u0301' '\u0301' '\u0301'
+'\u03c3' '\u03c3' '\u03a3' '\u03c3'
+'\u0130\u03a9A ' 'i\u0307\u03c9a ' '\u0130\u03a9A ' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+"\u0301\u0301:\u2019\u0301'I\u0131" "\u0301\u0301:\u2019\u0301'i\u0131" "\u0301\u0301:\u2019\u0301'II" ('string_too_long', 'String should have at most 6 characters')
+'--_.AA' '--_.aa' '--_.AA' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u2019\U00010400\u2019\u180e' '\u2019\U00010428\u2019\u180e' '\u2019\U00010400\u2019\u180e' '\u2019\U00010428\u2019\u180e'
+'\u01c5' '\u01c6' '\u01c4' '\u01c6'
+' A\u03b1\u03b1\u2019.\u0130 ' ' a\u03b1\u03b1\u2019.i\u0307 ' ' A\u0391\u0391\u2019.\u0130 ' ('string_too_long', 'String should have at most 6 characters')
+'\u0391' '\u03b1' '\u0391' '\u03b1'
+' \u0391-' ' \u03b1-' ' \u0391-' ' \u03b1-'
+'\u0301__-a' '\u0301__-a' '\u0301__-A' '\u0301__-a'
+'\U00010400\u0130\u180eI\u01c5\u03c2_\u0301' '\U00010428i\u0307\u180ei\u01c6\u03c2_\u0301' '\U00010400\u0130\u180eI\u01c4\u03a3_\u0301' ('string_too_long', 'String should have at most 6 characters')
+'\u03a9\u03a3\u0391\u0131\u01c5i\u01c5' '\u03c9\u03c3\u03b1\u0131\u01c6i\u01c6' '\u03a9\u03a3\u0391I\u01c4I\u01c4' ('string_too_long', 'String should have at most 6 characters')
+'\u2019 \u03a3' '\u2019 \u03c3' '\u2019 \u03a3' '\u2019 \u03c3'
+"\U00010400\u03a3\u01c5'\u0131 " "\U00010428\u03c3\u01c6'\u0131 " "\U00010400\u03a3\u01c4'I " "\U00010428\u03c3\u01c6'\u0131 "
+'\u0130I\u03a9\u03a9 \xdf_\u2019i' 'i\u0307i\u03c9\u03c9 \xdf_\u2019i' '\u0130I\u03a9\u03a9 SS_\u2019I' ('string_too_long', 'String should have at most 6 characters')
+'\U00010400\u03c3I\u03b1_\u1e9eAi\u03a3' '\U00010428\u03c3i\u03b1_\xdfai\u03c2' '\U00010400\u03a3I\u0391_\u1e9eAI\u03a3' ('string_too_long', 'String should have at most 6 characters')
+"\u0301''\u03c2\u03a3\u03c2-A\u01c5" "\u0301''\u03c2\u03c3\u03c2-a\u01c6" "\u0301''\u03a3\u03a3\u03a3-A\u01c4" ('string_too_long', 'String should have at most 6 characters')
+"'\u03a3:\u03a9.\u03c2\u03c3" "'\u03c3:\u03c9.\u03c2\u03c3" "'\u03a3:\u03a9.\u03a3\u03a3" ('string_too_long', 'String should have at most 6 characters')
+"\U00010400'" "\U00010428'" "\U00010400'" "\U00010428'"
+'\u03a9_\u20191\u01c5\u01c5' '\u03c9_\u20191\u01c6\u01c6' '\u03a9_\u20191\u01c4\u01c4' '\u03c9_\u20191\u01c6\u01c6'
+'\u0301\u0130\u0131\u03c2\u0391.a_I' '\u0301i\u0307\u0131\u03c2\u03b1.a_i' '\u0301\u0130I\u03a3\u0391.A_I' ('string_too_long', 'String should have at most 6 characters')
+' \u03a3\U00010400  \u0345-' ' \u03c3\U00010428  \u0345-' ' \u03a3\U00010400  \u0399-' ('string_too_long', 'String should have at most 6 characters')
+'\u0301\U00010400\u01c5a a\u0391\u2019\u03a9' '\u0301\U00010428\u01c6a a\u03b1\u2019\u03c9' '\u0301\U00010400\u01c4A A\u0391\u2019\u03a9' ('string_too_long', 'String should have at most 6 characters')
+"\u03a9\u03a9A.\u0391\u0301''_" "\u03c9\u03c9a.\u03b1\u0301''_" "\u03a9\u03a9A.\u0391\u0301''_" ('string_too_long', 'String should have at most 6 characters')
+'_\u01c5\u03c2\u0345\u03c2' '_\u01c6\u03c2\u0345\u03c2' '_\u01c4\u03a3\u0399\u03a3' '_\u01c6\u03c2\u0345\u03c2'
+'-\u0345.\xad\u03c2ii' '-\u0345.\xad\u03c2ii' '-\u0399.\xad\u03a3II' ('string_too_long', 'String should have at most 6 characters')
+'1\u1e9e\u1e9e.\u1e9e\u0130\u0131\u01c5.' '1\xdf\xdf.\xdfi\u0307\u0131\u01c6.' '1\u1e9e\u1e9e.\u1e9e\u0130I\u01c4.' ('string_too_long', 'String should have at most 6 characters')
+'\u1e9e:\u03c2\u01c5a' '\xdf:\u03c2\u01c6a' '\u1e9e:\u03a3\u01c4A' '\xdf:\u03c2\u01c6a'
+'\u1e9e\u03a3\u03b1' '\xdf\u03c3\u03b1' '\u1e9e\u03a3\u0391' '\xdf\u03c3\u03b1'
+"'i" "'i" "'I" "'i"
+'\u01c5i\u0345\u1e9e\u0301a\u01c5\u0391\xad' '\u01c6i\u0345\xdf\u0301a\u01c6\u03b1\xad' '\u01c4I\u0399\u1e9e\u0301A\u01c4\u0391\xad' ('string_too_long', 'String should have at most 6 characters')
+'1\u03c2\u03c3\u0130\u03b1\u2019' '1\u03c2\u03c3i\u0307\u03b1\u2019' '1\u03a3\u03a3\u0130\u0391\u2019' '1\u03c2\u03c3i\u0307\u03b1\u2019'
+'\u03c2a\u0301\u180e\xdf\xad .\u03a9' '\u03c2a\u0301\u180e\xdf\xad .\u03c9' '\u03a3A\u0301\u180eSS\xad .\u03a9' ('string_too_long', 'String should have at most 6 characters')
+'\u2019\u0391\u03a3\u0301\U00010400\u0345\u0391\u03c2' '\u2019\u03b1\u03c3\u0301\U00010428\u0345\u03b1\u03c2' '\u2019\u0391\u03a3\u0301\U00010400\u0399\u0391\u03a3' ('string_too_long', 'String should have at most 6 characters')
+'\u03b1A\u01c5-\u0391i' '\u03b1a\u01c6-\u03b1i' '\u0391A\u01c4-\u0391I' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'1a\u2019-_\u0345\u03a9I' '1a\u2019-_\u0345\u03c9i' '1A\u2019-_\u0399\u03a9I' ('string_too_long', 'String should have at most 6 characters')
+'A\u0391' 'a\u03b1' 'A\u0391' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u0301\u0301' '\u0301\u0301' '\u0301\u0301' '\u0301\u0301'
+'A\u0345\xdf\U000104001-' 'a\u0345\xdf\U000104281-' 'A\u0399SS\U000104001-' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'. ' '. ' '. ' '. '
+'\xdf \u03a3\u0391\u01c5A\u03b1\U00010400\u03a3' '\xdf \u03c3\u03b1\u01c6a\u03b1\U00010428\u03c2' 'SS \u03a3\u0391\u01c4A\u0391\U00010400\u03a3' ('string_too_long', 'String should have at most 6 characters')
+' a1\u03c2\u0130-1\u03a9' ' a1\u03c2i\u0307-1\u03c9' ' A1\u03a3\u0130-1\u03a9' ('string_too_long', 'String should have at most 6 characters')
+'\u03a3\u0391_\u0130A' '\u03c3\u03b1_i\u0307a' '\u03a3\u0391_\u0130A' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+"a \u03b1'" "a \u03b1'" "A \u0391'" "a \u03b1'"
+"\xad\u03a9-_\u03c2i\u0391'" "\xad\u03c9-_\u03c2i\u03b1'" "\xad\u03a9-_\u03a3I\u0391'" ('string_too_long', 'String should have at most 6 characters')
+'a\u180e\u03c2\u0131\u1e9e\u03c3.' 'a\u180e\u03c2\u0131\xdf\u03c3.' 'A\u180e\u03a3I\u1e9e\u03a3.' ('string_too_long', 'String should have at most 6 characters')
+'.:\U000104001\u03c2\u03b1:' '.:\U000104281\u03c2\u03b1:' '.:\U000104001\u03a3\u0391:' ('string_too_long', 'String should have at most 6 characters')
+'I\u0130' 'ii\u0307' 'I\u0130' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u0345I\u180e \u180e.\u03c2' '\u0345i\u180e \u180e.\u03c2' '\u0399I\u180e \u180e.\u03a3' ('string_too_long', 'String should have at most 6 characters')
+'A\u03b1_\u03c2\u03a3\u2019-\u03b1' 'a\u03b1_\u03c2\u03c2\u2019-\u03b1' 'A\u0391_\u03a3\u03a3\u2019-\u0391' ('string_too_long', 'String should have at most 6 characters')
+'_\u03a3\u03a3:I\xdf' '_\u03c3\u03c3:i\xdf' '_\u03a3\u03a3:ISS' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u180e\u0131\u03c2\u03c3\u0301\u0301_' '\u180e\u0131\u03c2\u03c3\u0301\u0301_' '\u180eI\u03a3\u03a3\u0301\u0301_' ('string_too_long', 'String should have at most 6 characters')
+'\u03a3\u0130\u0131\u03c2:\u01c5\u2019\U00010400' '\u03c3i\u0307\u0131\u03c2:\u01c6\u2019\U00010428' '\u03a3\u0130I\u03a3:\u01c4\u2019\U00010400' ('string_too_long', 'String should have at most 6 characters')
+'\u0131\u03a3\u03c3\u0345 --\u0131' '\u0131\u03c3\u03c3\u0345 --\u0131' 'I\u03a3\u03a3\u0399 --I' ('string_too_long', 'String should have at most 6 characters')
+'\u180ei\U00010400\xad\u01c5\xadi' '\u180ei\U00010428\xad\u01c6\xadi' '\u180eI\U00010400\xad\u01c4\xadI' ('string_too_long', 'String should have at most 6 characters')
+'\u0301' '\u0301' '\u0301' '\u0301'
+'\u1e9e' '\xdf' '\u1e9e' '\xdf'
+'_\u180e\u2019\u2019\u1e9e \u03a3' '_\u180e\u2019\u2019\xdf \u03c3' '_\u180e\u2019\u2019\u1e9e \u03a3' ('string_too_long', 'String should have at most 6 characters')
+"a\u03b1'" "a\u03b1'" "A\u0391'" "a\u03b1'"
+'\u1e9e\u2019\u03c2A' '\xdf\u2019\u03c2a' '\u1e9e\u2019\u03a3A' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+' \u1e9e\u0301:' ' \xdf\u0301:' ' \u1e9e\u0301:' ' \xdf\u0301:'
+"\u0130A'" "i\u0307a'" "\u0130A'" ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\U00010400' '\U00010428' '\U00010400' '\U00010428'
+'-\u0345' '-\u0345' '-\u0399' '-\u0345'
+'\u03c2\u03c2\U00010400 \u03c3\u1e9e\u03b1\u0301' '\u03c2\u03c2\U00010428 \u03c3\xdf\u03b1\u0301' '\u03a3\u03a3\U00010400 \u03a3\u1e9e\u0391\u0301' ('string_too_long', 'String should have at most 6 characters')
+'1' '1' '1' '1'
+'a\u01c5\xdf\u03b1\xdf.\u03c2A' 'a\u01c6\xdf\u03b1\xdf.\u03c2a' 'A\u01c4SS\u0391SS.\u03a3A' ('string_too_long', 'String should have at most 6 characters')
+'\u03a3' '\u03c3' '\u03a3' '\u03c3'
+'_\u1e9e\u03c2' '_\xdf\u03c2' '_\u1e9e\u03a3' '_\xdf\u03c2'
+'\u03b1-\xadAa' '\u03b1-\xadaa' '\u0391-\xadAA' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+"\u03b1'\u0131\u03a9" "\u03b1'\u0131\u03c9" "\u0391'I\u03a9" "\u03b1'\u0131\u03c9"
+"\u03c2'\u0391\u0391\xad A'A" "\u03c2'\u03b1\u03b1\xad a'a" "\u03a3'\u0391\u0391\xad A'A" ('string_too_long', 'String should have at most 6 characters')
+'Ii\xdf\u180e.i\u03b1:' 'ii\xdf\u180e.i\u03b1:' 'IISS\u180e.I\u0391:' ('string_too_long', 'String should have at most 6 characters')
+'I' 'i' 'I' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'1' '1' '1' '1'
+'\u03b1.\u0130\U00010400\u03a9\u03c3\u03a3' '\u03b1.i\u0307\U00010428\u03c9\u03c3\u03c2' '\u0391.\u0130\U00010400\u03a9\u03a3\u03a3' ('string_too_long', 'String should have at most 6 characters')
+'-' '-' '-' '-'
+'\u1e9e.\u0131\u03a9' '\xdf.\u0131\u03c9' '\u1e9e.I\u03a9' '\xdf.\u0131\u03c9'
+"_'\u03c3_" "_'\u03c3_" "_'\u03a3_" "_'\u03c3_"
+".\u03c3\u03a9 A-\u03a3I'" ".\u03c3\u03c9 a-\u03c3i'" ".\u03a3\u03a9 A-\u03a3I'" ('string_too_long', 'String should have at most 6 characters')
+'\xdf\u0391\xad\u0391Ai\u0131:' '\xdf\u03b1\xad\u03b1ai\u0131:' 'SS\u0391\xad\u0391AII:' ('string_too_long', 'String should have at most 6 characters')
+" '\u180e\u0345i\U00010400\u03c2" " '\u180e\u0345i\U00010428\u03c2" " '\u180e\u0399I\U00010400\u03a3" ('string_too_long', 'String should have at most 6 characters')
+'\u03c31\u0301\u0131\u01c5 \u0391\u0131' '\u03c31\u0301\u0131\u01c6 \u03b1\u0131' '\u03a31\u0301I\u01c4 \u0391I' ('string_too_long', 'String should have at most 6 characters')
+'\u2019IA\u2019\u1e9e' '\u2019ia\u2019\xdf' '\u2019IA\u2019\u1e9e' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\xdfA\u03c2' '\xdfa\u03c2' 'SSA\u03a3' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u03a3ii\u0301i\xdf\u03c3\u03c3' '\u03c3ii\u0301i\xdf\u03c3\u03c3' '\u03a3II\u0301ISS\u03a3\u03a3' ('string_too_long', 'String should have at most 6 characters')
+'\u0391a' '\u03b1a' '\u0391A' '\u03b1a'
+'Aa:' 'aa:' 'AA:' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'\u0130_\u03b11\u0391' 'i\u0307_\u03b11\u03b1' '\u0130_\u03911\u0391' 'i\u0307_\u03b11\u03b1'
+':\u2019\u03a3\xad:' ':\u2019\u03c3\xad:' ':\u2019\u03a3\xad:' ':\u2019\u03c3\xad:'
+'\u0345\xad_.\u03a9:i' '\u0345\xad_.\u03c9:i' '\u0399\xad_.\u03a9:I' ('string_too_long', 'String should have at most 6 characters')
+'\u2019\u0345\u01c5\u03b1i\u03c31A' '\u2019\u0345\u01c6\u03b1i\u03c31a' '\u2019\u0399\u01c4\u0391I\u03a31A' ('string_too_long', 'String should have at most 6 characters')
+'\u0391\u03a3\xdf\u03c3\u03a9\u2019\u01c5\u0130\U00010400' '\u03b1\u03c3\xdf\u03c3\u03c9\u2019\u01c6i\u0307\U00010428' '\u0391\u03a3SS\u03a3\u03a9\u2019\u01c4\u0130\U00010400' ('string_too_long', 'String should have at most 6 characters')
+'\u03a3' '\u03c3' '\u03a3' '\u03c3'
+'\u0391\u1e9e1\u0131\u01c5\xdf\u01c5' '\u03b1\xdf1\u0131\u01c6\xdf\u01c6' '\u0391\u1e9e1I\u01c4SS\u01c4' ('string_too_long', 'String should have at most 6 characters')
+'I\u03a9\u0391\u03a9' 'i\u03c9\u03b1\u03c9' 'I\u03a9\u0391\u03a9' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+'1\U00010400' '1\U00010428' '1\U00010400' '1\U00010428'
+'\u03c3\u03c2' '\u03c3\u03c2' '\u03a3\u03a3' '\u03c3\u03c2'
+"'\xad\u0131I1\u2019\u03c2\xad" "'\xad\u0131i1\u2019\u03c2\xad" "'\xadII1\u2019\u03a3\xad" ('string_too_long', 'String should have at most 6 characters')
+"\u0391 -':" "\u03b1 -':" "\u0391 -':" "\u03b1 -':"
+"''\u03a3-a\u0131\U00010400\u0130" "''\u03c3-a\u0131\U00010428i\u0307" "''\u03a3-AI\U00010400\u0130" ('string_too_long', 'String should have at most 6 characters')
+' \u03b1\xad\u0301:a\u01c5\u0301' ' \u03b1\xad\u0301:a\u01c6\u0301' ' \u0391\xad\u0301:A\u01c4\u0301' ('string_too_long', 'String should have at most 6 characters')
+'\u03c2\u03b1A\u03c2\xad\u1e9e\xdf\u01c5' '\u03c2\u03b1a\u03c2\xad\xdf\xdf\u01c6' '\u03a3\u0391A\u03a3\xad\u1e9eSS\u01c4' ('string_too_long', 'String should have at most 6 characters')
+'\xad \u0345\u0301\u03b1\u0130\u0345\U00010400\u0131' '\xad \u0345\u0301\u03b1i\u0307\u0345\U00010428\u0131' '\xad \u0399\u0301\u0391\u0130\u0399\U00010400I' ('string_too_long', 'String should have at most 6 characters')
+'iA\u03a3\u03b1\u1e9e:i\u0130' 'ia\u03c3\u03b1\xdf:ii\u0307' 'IA\u03a3\u0391\u1e9e:I\u0130' ('string_too_long', 'String should have at most 6 characters')
+'I\u0301I.\U00010400\u0345\u1e9eI_' 'i\u0301i.\U00010428\u0345\xdfi_' 'I\u0301I.\U00010400\u0399\u1e9eI_' ('string_too_long', 'String should have at most 6 characters')
+"\u2019a'\u01c5\u0391" "\u2019a'\u01c6\u03b1" "\u2019A'\u01c4\u0391" "\u2019a'\u01c6\u03b1"
+':\u1e9eA\u180e' ':\xdfa\u180e' ':\u1e9eA\u180e' ('string_pattern_mismatch', "String should match pattern '^[^A-Z]*$'")
+':\u0130\xad\u03a9\xad\u03c2\u2019\u0391\u03a9' ':i\u0307\xad\u03c9\xad\u03c2\u2019\u03b1\u03c9' ':\u0130\xad\u03a9\xad\u03a3\u2019\u0391\u03a9' ('string_too_long', 'String should have at most 6 characters')
+'a\u0391' 'a\u03b1' 'A\u0391' 'a\u03b1'
+'\u180e\xad' '\u180e\xad' '\u180e\xad' '\u180e\xad'
+'\u180e-i\u0345\u03c3' '\u180e-i\u0345\u03c3' '\u180e-I\u0399\u03a3' '\u180e-i\u0345\u03c3'
+' \u0345\xada1-:\u0391\u1e9e' ' \u0345\xada1-:\u03b1\xdf' ' \u0399\xadA1-:\u0391\u1e9e' ('string_too_long', 'String should have at most 6 characters')
+"\u0391'\u03c2'\u03a9a" "\u03b1'\u03c2'\u03c9a" "\u0391'\u03a3'\u03a9A" "\u03b1'\u03c2'\u03c9a"
+"\u180e\u1e9e\u03c2\u03c2'\u03c2\u0345" "\u180e\xdf\u03c2\u03c2'\u03c2\u0345" "\u180e\u1e9e\u03a3\u03a3'\u03a3\u0399" ('string_too_long', 'String should have at most 6 characters')
+'\u0391' '\u03b1' '\u0391' '\u03b1'
+'\u1e9e\u0391\xdf\u1e9e\u03c2.\u1e9e\u03a3i' '\xdf\u03b1\xdf\xdf\u03c2.\xdf\u03c3i' '\u1e9e\u0391SS\u1e9e\u03a3.\u1e9e\u03a3I' ('string_too_long', 'String should have at most 6 characters')
+"'\xad\u0391\U00010400\u0131aA\u03c2\xdf" "'\xad\u03b1\U00010428\u0131aa\u03c2\xdf" "'\xad\u0391\U00010400IAA\u03a3SS" ('string_too_long', 'String should have at most 6 characters')
+'\u0391\u0345-.\u0391\u01c5I' '\u03b1\u0345-.\u03b1\u01c6i' '\u0391\u0399-.\u0391\u01c4I' ('string_too_long', 'String should have at most 6 characters')
+'\u03c2\xad' '\u03c2\xad' '\u03a3\xad' '\u03c2\xad'
+" \u1e9e\u0391:'I\xdf\u2019\u1e9e" " \xdf\u03b1:'i\xdf\u2019\xdf" " \u1e9e\u0391:'ISS\u2019\u1e9e" ('string_too_long', 'String should have at most 6 characters')
+'\u0301' '\u0301' '\u0301' '\u0301'
+'\u03b1 \U00010400\xad\u0345\u0301a_\u03a9' '\u03b1 \U00010428\xad\u0345\u0301a_\u03c9' '\u0391 \U00010400\xad\u0399\u0301A_\u03a9' ('string_too_long', 'String should have at most 6 characters')
+"\u03c2\u03b1'\u03c3\u180e\xad\xdf'\xdf" "\u03c2\u03b1'\u03c3\u180e\xad\xdf'\xdf" "\u03a3\u0391'\u03a3\u180e\xadSS'SS" ('string_too_long', 'String should have at most 6 characters')
+"_i\xad\u0131:'\u03451\xad" "_i\xad\u0131:'\u03451\xad" "_I\xadI:'\u03991\xad" ('string_too_long', 'String should have at most 6 characters')
+'\xdf\u0130 -\u03a9' '\xdfi\u0307 -\u03c9' 'SS\u0130 -\u03a9' '\xdfi\u0307 -\u03c9'
+'\u03b1\u01c5' '\u03b1\u01c6' '\u0391\u01c4' '\u03b1\u01c6'
+many strings
+True True True
+False True True
+all True True
+keys True True
+none True True
+nesting
+list 9 19
+list 9 True
+list 9 1
+list 9 1
+list 100 201
+list 100 True
+list 100 1
+list 100 1
+list 199 399
+list 199 True
+list 199 1
+list 199 1
+list 200 401
+list 200 True
+list 200 1
+list 200 1
+list 201 403
+list 201 True
+list 201 1
+list 201 1
+list 254 509
+list 254 True
+list 254 ValueError 'recursion limit exceeded at line 1 column 202'
+list 254 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+list 255 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+list 255 True
+list 255 ValueError 'recursion limit exceeded at line 1 column 202'
+list 255 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+list 256 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+list 256 True
+list 256 ValueError 'recursion limit exceeded at line 1 column 202'
+list 256 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+list 300 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+list 300 True
+list 300 ValueError 'recursion limit exceeded at line 1 column 202'
+list 300 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+dict 9 55
+dict 9 True
+dict 9 1
+dict 9 1
+dict 100 601
+dict 100 True
+dict 100 1
+dict 100 1
+dict 199 1195
+dict 199 True
+dict 199 1
+dict 199 1
+dict 200 1201
+dict 200 True
+dict 200 1
+dict 200 1
+dict 201 1207
+dict 201 True
+dict 201 1
+dict 201 1
+dict 254 1525
+dict 254 True
+dict 254 ValueError 'recursion limit exceeded at line 1 column 202'
+dict 254 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+dict 255 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+dict 255 True
+dict 255 ValueError 'recursion limit exceeded at line 1 column 202'
+dict 255 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+dict 256 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+dict 256 True
+dict 256 ValueError 'recursion limit exceeded at line 1 column 202'
+dict 256 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+dict 300 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+dict 300 True
+dict 300 ValueError 'recursion limit exceeded at line 1 column 202'
+dict 300 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+tuple 9 19
+tuple 9 True
+tuple 9 1
+tuple 9 1
+tuple 100 201
+tuple 100 True
+tuple 100 1
+tuple 100 1
+tuple 199 399
+tuple 199 True
+tuple 199 1
+tuple 199 1
+tuple 200 401
+tuple 200 True
+tuple 200 1
+tuple 200 1
+tuple 201 403
+tuple 201 True
+tuple 201 1
+tuple 201 1
+tuple 254 509
+tuple 254 True
+tuple 254 ValueError 'recursion limit exceeded at line 1 column 202'
+tuple 254 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+tuple 255 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+tuple 255 True
+tuple 255 ValueError 'recursion limit exceeded at line 1 column 202'
+tuple 255 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+tuple 256 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+tuple 256 True
+tuple 256 ValueError 'recursion limit exceeded at line 1 column 202'
+tuple 256 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+tuple 300 PydanticSerializationError Error serializing to JSON: ValueError: Maximum serialization depth exceeded
+tuple 300 True
+tuple 300 ValueError 'recursion limit exceeded at line 1 column 202'
+tuple 300 ValidationError "1 validation error for any\n  Invalid JSON: recursion limit exceeded at line 1 column 202 [type=json_invalid, input_value=b'[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]', input_type=bytes]"
+large patterns
+(?:(?:\w){10}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\w){100}){10} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\w){100}){100} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\w){500}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\w){1000}){10} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\w){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:.){10}){50} fits
+(?:(?:.){100}){10} fits
+(?:(?:.){100}){100} fits
+(?:(?:.){500}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:.){1000}){10} fits
+(?:(?:.){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:a){10}){50} fits
+(?:(?:a){100}){10} fits
+(?:(?:a){100}){100} fits
+(?:(?:a){500}){50} fits
+(?:(?:a){1000}){10} fits
+(?:(?:a){1000}){200} fits
+(?:(?:[^a]){10}){50} fits
+(?:(?:[^a]){100}){10} fits
+(?:(?:[^a]){100}){100} fits
+(?:(?:[^a]){500}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:[^a]){1000}){10} fits
+(?:(?:[^a]){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\pL){10}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\pL){100}){10} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\pL){100}){100} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\pL){500}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\pL){1000}){10} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\pL){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:(?i)k){10}){50} fits
+(?:(?:(?i)k){100}){10} fits
+(?:(?:(?i)k){100}){100} fits
+(?:(?:(?i)k){500}){50} fits
+(?:(?:(?i)k){1000}){10} fits
+(?:(?:(?i)k){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:é){10}){50} fits
+(?:(?:é){100}){10} fits
+(?:(?:é){100}){100} fits
+(?:(?:é){500}){50} fits
+(?:(?:é){1000}){10} fits
+(?:(?:é){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\d){10}){50} fits
+(?:(?:\d){100}){10} fits
+(?:(?:\d){100}){100} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\d){500}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\d){1000}){10} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:\d){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:(a|b)){10}){50} fits
+(?:(?:(a|b)){100}){10} fits
+(?:(?:(a|b)){100}){100} fits
+(?:(?:(a|b)){500}){50} fits
+(?:(?:(a|b)){1000}){10} fits
+(?:(?:(a|b)){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:(?:)){10}){50} fits
+(?:(?:(?:)){100}){10} fits
+(?:(?:(?:)){100}){100} fits
+(?:(?:(?:)){500}){50} fits
+(?:(?:(?:)){1000}){10} fits
+(?:(?:(?:)){1000}){200} fits
+(?:(?:\b){10}){50} fits
+(?:(?:\b){100}){10} fits
+(?:(?:\b){100}){100} fits
+(?:(?:\b){500}){50} fits
+(?:(?:\b){1000}){10} fits
+(?:(?:\b){1000}){200} fits
+(?:(?:[ab]){10}){50} fits
+(?:(?:[ab]){100}){10} fits
+(?:(?:[ab]){100}){100} fits
+(?:(?:[ab]){500}){50} fits
+(?:(?:[ab]){1000}){10} fits
+(?:(?:[ab]){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:(?-u:a)){10}){50} fits
+(?:(?:(?-u:a)){100}){10} fits
+(?:(?:(?-u:a)){100}){100} fits
+(?:(?:(?-u:a)){500}){50} fits
+(?:(?:(?-u:a)){1000}){10} fits
+(?:(?:(?-u:a)){1000}){200} fits
+(?:(?:[\w--\d]){10}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:[\w--\d]){100}){10} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:[\w--\d]){100}){100} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:[\w--\d]){500}){50} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:[\w--\d]){1000}){10} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:[\w--\d]){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
+(?:(?:abc){10}){50} fits
+(?:(?:abc){100}){10} fits
+(?:(?:abc){100}){100} fits
+(?:(?:abc){500}){50} fits
+(?:(?:abc){1000}){10} fits
+(?:(?:abc){1000}){200} '" validator:\n  SchemaError: Compiled regex exceeds size limit of 10485760 bytes.'
