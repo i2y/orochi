@@ -39,11 +39,18 @@ func containerTypesOf(ts *TS) *containerTypes {
 	return t
 }
 
-// importOnce returns *place, which it fills with the attribute name of module
-// at the first call, or NULL with an exception set.
+// importOnce returns *place, which it fills with the class name of module at
+// the first call that finds one, or NULL with an exception set.
 func importOnce(ts *TS, place *Value, module, name string) Value {
 	if place.IsNULL() {
-		*place = vm.PyImport_ImportModuleAttrString(ts, module, name)
+		class := vm.PyImport_ImportModuleAttrString(ts, module, name)
+		if class.IsNULL() {
+			return vm.NULL
+		}
+		if _, ok := asClass(ts, class); !ok {
+			return vm.NULL
+		}
+		*place = class
 	}
 	return *place
 }
