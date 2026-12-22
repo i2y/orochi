@@ -1,19 +1,14 @@
-//go:build darwin || linux
+//go:build darwin
 
 // The strftime of the C library that Modules/timemodule.c of CPython
-// 3.14.6 calls, through wcsftime, on darwin and linux: strftime.c as
-// Apple's Libc has it (stdtime/FreeBSD/strftime.c, tzcode's strftime with
-// FreeBSD's padding flags) in the LC_TIME locale of the run
-// (libc_locale.go), inside Apple's wcsftime.c (locale/FreeBSD).
+// 3.15.3 calls, through wcsftime, on darwin: strftime.c as Apple's Libc
+// has it (stdtime/FreeBSD/strftime.c, tzcode's strftime with FreeBSD's
+// padding flags) in the LC_TIME locale of the run (libc_locale.go), inside
+// Apple's wcsftime.c (locale/FreeBSD). timemodule_strftime_linux.go is
+// linux's.
 //
-// orochi:
-//   - On linux, CPython's C library is glibc, whose strftime
-//     (time/strftime_l.c) differs: it takes the flags _ - 0 ^ # and a width
-//     before any conversion, prints an unknown conversion with its %, and
-//     has conversions of its own (%P, %Ok ...). This translation stands in
-//     for it there, with tm_gmtoff for %z as glibc takes it (TM_GMTOFF).
-//   - The warning of YEAR_2000_NAME goes to C's stderr, the run's standard
-//     error (see pylifecycle.go), not to sys.stderr.
+// orochi: the warning of YEAR_2000_NAME goes to C's stderr, the run's
+// standard error (see pylifecycle.go), not to sys.stderr.
 
 // The notice of strftime.c (stdtime/FreeBSD of Apple's Libc):
 /*
@@ -40,114 +35,6 @@ import (
 	"math"
 	"os"
 )
-
-// lc_time_T is an LC_TIME locale (FreeBSD's struct lc_time_T).
-type lc_time_T struct {
-	mon       [MONSPERYEAR]string
-	month     [MONSPERYEAR]string
-	wday      [DAYSPERWEEK]string
-	weekday   [DAYSPERWEEK]string
-	X_fmt     string
-	x_fmt     string
-	c_fmt     string
-	am        string
-	pm        string
-	date_fmt  string
-	alt_month [MONSPERYEAR]string
-	md_order  string
-	ampm_fmt  string
-}
-
-// The notice of timelocal.c (stdtime/FreeBSD of Apple's Libc):
-/*
- * Copyright (c) 2001 Alexey Zelkin <phantom@FreeBSD.org>
- * Copyright (c) 1997 FreeBSD Inc.
- * All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
- * 1. Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *
- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
- * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
- * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
- * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
- * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
- * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
- * SUCH DAMAGE.
- */
-
-// _C_time_locale is the LC_TIME of the C locale (FreeBSD's timelocal.c).
-var _C_time_locale = lc_time_T{
-	mon: [MONSPERYEAR]string{
-		"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-		"Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-	},
-	month: [MONSPERYEAR]string{
-		"January", "February", "March", "April", "May", "June",
-		"July", "August", "September", "October", "November", "December",
-	},
-	wday: [DAYSPERWEEK]string{
-		"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat",
-	},
-	weekday: [DAYSPERWEEK]string{
-		"Sunday", "Monday", "Tuesday", "Wednesday",
-		"Thursday", "Friday", "Saturday",
-	},
-
-	/* X_fmt */
-	X_fmt: "%H:%M:%S",
-
-	/*
-	 * x_fmt
-	 * Since the C language standard calls for
-	 * "date, using locale's date format," anything goes.
-	 * Using just numbers (as here) makes Quakers happier;
-	 * it's also compatible with SVR4.
-	 */
-	x_fmt: "%m/%d/%y",
-
-	/*
-	 * c_fmt
-	 */
-	c_fmt: "%a %b %e %H:%M:%S %Y",
-
-	/* am */
-	am: "AM",
-
-	/* pm */
-	pm: "PM",
-
-	/* date_fmt */
-	date_fmt: "%a %b %e %H:%M:%S %Z %Y",
-
-	/* alt_month
-	 * Standalone months forms for %OB
-	 */
-	alt_month: [MONSPERYEAR]string{
-		"January", "February", "March", "April", "May", "June",
-		"July", "August", "September", "October", "November", "December",
-	},
-
-	/* md_order
-	 * Month / day order in dates
-	 */
-	md_order: "md",
-
-	/* ampm_fmt
-	 * To determine 12-hour clock format time (empty, if N/A)
-	 */
-	ampm_fmt: "%I:%M:%S %p",
-}
 
 const (
 	IN_NONE = 0
@@ -610,37 +497,33 @@ func _fmt(ts *ThreadState, format string, t *tm, s []byte, pt, ptlim int, warnp 
 					if t.tm_isdst < 0 {
 						continue
 					}
-					if TM_GMTOFF {
-						diff = t.tm_gmtoff
+					/*
+					** C99 says that the UTC offset must
+					** be computed by looking only at
+					** tm_isdst. This requirement is
+					** incorrect, since it means the code
+					** must rely on magic (in this case
+					** altzone and timezone), and the
+					** magic might not have the correct
+					** offset. Doing things correctly is
+					** tricky and requires disobeying C99;
+					** see GNU C strftime for details.
+					** For now, punt and conform to the
+					** standard, even though it's incorrect.
+					**
+					** C99 says that %z must be replaced by the
+					** empty string if the time zone is not
+					** determinable, so output nothing if the
+					** appropriate variables are not available.
+					 */
+					lt := get_libc_time(ts)
+					lt.lcl_rwlock.Lock()
+					if t.tm_isdst == 0 {
+						diff = -lt.timezone
 					} else {
-						/*
-						** C99 says that the UTC offset must
-						** be computed by looking only at
-						** tm_isdst. This requirement is
-						** incorrect, since it means the code
-						** must rely on magic (in this case
-						** altzone and timezone), and the
-						** magic might not have the correct
-						** offset. Doing things correctly is
-						** tricky and requires disobeying C99;
-						** see GNU C strftime for details.
-						** For now, punt and conform to the
-						** standard, even though it's incorrect.
-						**
-						** C99 says that %z must be replaced by the
-						** empty string if the time zone is not
-						** determinable, so output nothing if the
-						** appropriate variables are not available.
-						 */
-						lt := get_libc_time(ts)
-						lt.lcl_rwlock.Lock()
-						if t.tm_isdst == 0 {
-							diff = -lt.timezone
-						} else {
-							diff = -lt.altzone
-						}
-						lt.lcl_rwlock.Unlock()
+						diff = -lt.altzone
 					}
+					lt.lcl_rwlock.Unlock()
 					if diff < 0 {
 						sign = "-"
 						diff = -diff

@@ -1711,6 +1711,16 @@ func tmcomp(atmp, btmp *tm) int {
 	return int(result)
 }
 
+// has_dst reports whether the zone has a type of daylight saving time.
+func (sp *tzstate) has_dst() bool {
+	for i := range sp.typecnt {
+		if sp.ttis[i].tt_isdst != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func time2sub(ts *ThreadState, lt *libc_time, tmp *tm, offset int64, okayp *bool, do_norm_secs bool) time_t {
 	var sp *tzstate
 	var dir int
@@ -1790,7 +1800,8 @@ func time2sub(ts *ThreadState, lt *libc_time, tmp *tm, offset int64, okayp *bool
 		return WRONG
 	}
 	/* Don't go below 1900 for POLA */
-	if yourtm.tm_year < 0 {
+	// orochi: that is Apple's. mktime(3) of linux has no such limit.
+	if runtime.GOOS == "darwin" && yourtm.tm_year < 0 {
 		return WRONG
 	}
 	if yourtm.tm_sec >= 0 && yourtm.tm_sec < SECSPERMIN {
@@ -1867,8 +1878,14 @@ func time2sub(ts *ThreadState, lt *libc_time, tmp *tm, offset int64, okayp *bool
 		// orochi: Apple's mktime (unix03, __DARWIN_UNIX03), as CPython on
 		// macOS shows: in a zone of one type, a positive tm_isdst asks for
 		// no other time.
-		if sp.typecnt == 1 && yourtm.tm_isdst > 0 {
+		if sp.typecnt == 1 && yourtm.tm_isdst > 0 && runtime.GOOS != "linux" {
 			yourtm.tm_isdst = 0 /* alternative time does not apply */
+		}
+		// On linux, as CPython shows, it is an hour ahead in a zone that has
+		// no type with it.
+		if runtime.GOOS == "linux" && yourtm.tm_isdst > 0 && !sp.has_dst() {
+			t -= SECSPERHOUR
+			break
 		}
 		if yourtm.tm_isdst < 0 || mytm.tm_isdst == yourtm.tm_isdst {
 			break

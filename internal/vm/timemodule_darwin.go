@@ -41,11 +41,6 @@ const TZDIR = "/var/db/timezone/zoneinfo"
 // (<stdio.h>).
 const FILENAME_MAX = 1024
 
-// TM_GMTOFF says whether strftime's %z takes the offset from tm_gmtoff;
-// Apple's strftime.c is built without it and takes timezone or altzone
-// by tm_isdst.
-const TM_GMTOFF = false
-
 // sizeof_time_char is sizeof(wchar_t).
 const sizeof_time_char = 4
 
