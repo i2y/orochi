@@ -12,8 +12,8 @@ functions and modules, `Detach`, the options), the cancellation of running code 
 embedded standard library (package `stdlib`), the single-binary `orochi` command, the
 interpreters that Python code makes (`concurrent.interpreters`, PEP 734, and
 `concurrent.futures.InterpreterPoolExecutor`; see "Limitations"), the executor of the code of AI
-agents (`Executor`, `RunCode`), in process, with its MCP server (`orochi --mcp`, package
-`mcpserver`), and Go values as Python objects (`Class`).
+agents (`Executor`, `RunCode`), in process or in a child process (`ChildProcess`), with its MCP
+server (`orochi --mcp`, package `mcpserver`), and Go values as Python objects (`Class`).
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
@@ -136,11 +136,12 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - calls: `Call(fn, args...)`, `CallKw(fn, args, kwargs)`, `CallMethod(obj, name, args...)`;
   - items: `Item`, `SetItem`, `DelItem`, `Len`, `Contains`;
   - iteration: `Iter(obj, func(Object) error)`;
-  - text and tests: `Repr`, `Str`, `Truth`, `Compare(a, op, b)`, `IsInstance`, `Type`.
+  - text and tests: `Repr`, `Str`, `Truth`, `Compare(a, op, b)` (`op` is a `CompareOp`: `LT`,
+    `LE`, `EQ`, `NE`, `GT` or `GE`), `IsInstance`, `Type`.
 - Conversions:
   - from Python: `Int` (int64), `BigInt`, `Float`, `String`, `Bytes`, `Bool`, and a
     reflection-based `ToGo(obj, &dst)` (dict to map or struct, list and tuple to slice);
-  - to Python: `NewInt`, `NewStr`, `NewBytes`, `NewList`, `NewDict`, `NewTuple`, and
+  - to Python: `NewInt`, `NewBigInt`, `NewStr`, `NewBytes`, `NewList`, `NewDict`, `NewTuple`, and
     `FromGo(any)`.
   - `None`, `True` and `False` are package-level `Object`s.
 - Errors:
@@ -177,8 +178,10 @@ add := orochi.Func("add", func(t *orochi.Thread, args orochi.Args) (orochi.Objec
 mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
 ```
 
-- `Func` makes a `builtin_function_or_method`. `Args` holds the positional and keyword arguments
-  as vectorcall passes them, so a call allocates nothing. A host function must use the Thread it
+- `Func` makes a `builtin_function_or_method` (its Go type is `*HostFunction`). `Args` holds the
+  positional and keyword arguments as vectorcall passes them, so a call allocates nothing:
+  `Len()` and `Arg(i)` give the positional ones, `KeywordCount()`, `Keywords()` and
+  `Keyword(name)` the others, and `Unpack` converts. A host function must use the Thread it
   is given and must not call `Run` while it holds the GIL (inside `Thread.Detach` it may: see
   "Blocking in Go code: Detach"). A host function that blocks should detach the thread.
 - `FuncOf(name, goFunc)` converts by reflection, as Ramune's `Register[F]` does: `func(a, b int)
@@ -897,7 +900,8 @@ The options (`ExecOptions`):
   so that a stream of reads does not starve a write. A call that waits when the Execute ends is
   not made: the code gets `ToolError`, and the `Result` stops as the end of the Execute says. Both
   backends have the same limits, applied in the host.
-- **The limits of each Execute** (`Limits`; a zero field is its default): `Timeout` (30 seconds;
+- **The limits of each Execute** (`Limits`; a zero field is its default, which has a name:
+  `DefaultTimeout`, `DefaultMaxOutput` and so on): `Timeout` (30 seconds;
   negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step
   budget of "Cancellation and budgets"; none by default), `MaxOutput` (the bytes of stdout and
   stderr together that the `Result` keeps, 1 MiB; the rest is dropped and counted, and the code
@@ -914,7 +918,7 @@ The options (`ExecOptions`):
 
 The `Result` of an Execute:
 
-- `Stop`: `finished`; `exception` (an exception that the code did not catch); `exit` (`SystemExit`:
+- `Stop`, a `StopReason` (the constants `StopFinished`, `StopException` and so on): `finished`; `exception` (an exception that the code did not catch); `exit` (`SystemExit`:
   `sys.exit`, `exit()`, `raise SystemExit`, with `ExitCode` as the python command makes its exit
   status, and the text of a code that is not an int in `Stderr`); `memory` (`MemoryError`); `time`
   (the `Timeout` or the deadline of `ctx`); `cancelled` (`ctx` was cancelled); `steps`;
@@ -933,7 +937,7 @@ The `Result` of an Execute:
   runs without it and the expression is evaluated after it, as IPython does. Each Execute is
   compiled as the module `<cell-N>`, whose source is in `linecache` for the tracebacks, and the
   `__future__` imports of one Execute hold for the next, as the REPL's do.
-- `Exception`: the exception that ended the code. `Type` is its type as the last line of the
+- `Exception`, an `ExceptionInfo`: the exception that ended the code. `Type` is its type as the last line of the
   traceback names it (`ValueError`, `json.decoder.JSONDecodeError`), `Message` is `str()` of it,
   and `Traceback` is what `traceback.format_exception` makes of it, from the frames of the code
   on: a syntax error has the line and the caret of CPython. For a stop of a limit it is the
