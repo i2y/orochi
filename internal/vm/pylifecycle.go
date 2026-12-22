@@ -2251,8 +2251,10 @@ func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 	// gh-140257: Threads have already been cleared, but daemon threads may
 	// still access eval_breaker atomically via take_gil() right before they
 	// hang. Use an atomic store to prevent data races during finalization.
-	// orochi: there is no instrumentation_version (see ceval_gil.go).
-	tstate.evalBreakerBits.Store(0)
+	// orochi: there is no instrumentation_version (see ceval_gil.go). The
+	// bounds of the finalization stay (cancel.go): the last finalizers, those
+	// of the standard streams among them, are still to run.
+	tstate.evalBreakerBits.And(_PY_CANCEL_BIT | _PY_STEPS_BIT)
 
 	// orochi: the monitoring tools and PyConfig_Clear: see above.
 
@@ -2642,6 +2644,9 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 			// XXX Some graceful way to always get a thread state?
 			Py_FatalError("finalize_subinterpreters: thread state allocation failed")
 		}
+		// orochi: the bounds of the finalization go with the thread, and
+		// come back when tstate is deleted (cancel.go).
+		cancel_handover(final_tstate, tstate)
 
 		/* Enter the subinterpreter. */
 		cancel_handover(final_tstate, tstate)
