@@ -44,12 +44,6 @@ type pymainCase struct {
 	// structure, when set, compares the outputs with it instead of
 	// byte for byte (-VV, whose build information differs).
 	structure func(t *testing.T, got, want pymainResult)
-
-	// differs, when set, says why orochi's run differs from CPython's;
-	// want is then what orochi gives, and the test fails when the runs
-	// stop differing, so that the entry can go.
-	differs string
-	want    pymainResult
 }
 
 // pymainResult is what a run printed and its exit status.
@@ -275,7 +269,6 @@ func TestPymain(t *testing.T) {
 		// stdin is not a terminal (see pythonrun_interactive_test.go).
 		{name: "-i", args: []string{"-i", "-c", "x = 1"}},
 
-		// What is not translated.
 		{name: "-m", args: []string{"-m", "json.tool"}},
 	}
 	runPymainCases(t, python, progname, cases)
@@ -402,15 +395,10 @@ print('end')`}},
 			"            w('repr: ' + r(mod) + '\\n')\n" +
 			"        except:\n" +
 			"            w('repr raised: ' + r(ei()) + '\\n')\n" +
-			"sys.addaudithook(hook)"},
-			differs: "_PyImport_ImportlibModuleRepr (moduleobject.go) makes the repr itself when there is no " +
-				"importlib, as before the start-up sets it up, where CPython calls importlib's _module_repr, " +
-				"and so fails once _PyImport_ClearCore has dropped importlib",
-			want: pymainResult{"", "repr: <module None>\n", 0}},
+			"sys.addaudithook(hook)"}},
 
-		// The messages of -v, but for the modules that orochi does not
-		// import (there are no importers of files yet: see
-		// pylifecycle.go) and those of their deallocation ("# destroy").
+		// The messages of -v about the finalization, but for those of the
+		// deallocation of the modules ("# destroy").
 		{name: "-v", args: []string{"-S", "-v", "-c", "import sys; sys.ps1 = 1"},
 			structure: func(t *testing.T, got, want pymainResult) {
 				lines := func(s string) []string {
@@ -458,15 +446,6 @@ print('end')`}},
 // import at the start-up with -S.
 var finalizationLine = regexp.MustCompile(`^# (clear |restore |cleanup\[[23]\] (removing|wiping) (sys|builtins|_frozen_importlib|_imp|_thread|_warnings|_weakref|__main__)$)`)
 
-// noTraceback is why an uncaught exception is shown as CPython shows it
-// when it cannot import the traceback module: the import system has no
-// importers of files yet, so PyErr_Display falls back to C's display
-// (print_exception), which shows the source lines of files only (not
-// those of -c's "<string>", which linecache keeps), no carets, and a
-// SyntaxError otherwise than the traceback module does, as `python3 -c
-// "import sys; sys.modules['traceback'] = None; exec('1 +')"` shows.
-const noTraceback = "the traceback module, a source file of Lib/, cannot be imported: the import system has no importers of files yet"
-
 // pymainCPython returns the path of CPython 3.15 and its program name
 // (sys.orig_argv[0]), and skips the test when there is no CPython 3.15.
 func pymainCPython(t *testing.T) (python, progname string) {
@@ -499,13 +478,6 @@ func runPymainCases(t *testing.T, python, progname string, cases []pymainCase) {
 			if c.structure != nil {
 				c.structure(t, got, want)
 				return
-			}
-			if c.differs != "" {
-				if got == want {
-					t.Errorf("orochi now runs as CPython does; remove the difference (%s)", c.differs)
-				}
-				t.Logf("differs from CPython: %s\nCPython: %+v", c.differs, want)
-				want = c.want
 			}
 			if got.status != want.status {
 				t.Errorf("exit status %d, want %d", got.status, want.status)
