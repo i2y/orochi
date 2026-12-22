@@ -916,6 +916,24 @@ func PyLong_AsNativeBytes(ts *ThreadState, vv Value, buffer []byte, flags int) i
 	return res
 }
 
+// pyLong_AsNativeBytesUnsigned converts obj to the unsigned C integer of
+// len(buf) bytes as PyLong_AsNativeBytes with Py_ASNATIVEBYTES_UNSIGNED_BUFFER
+// does, warning as CPython 3.15's converters do when its value does not fit.
+func pyLong_AsNativeBytesUnsigned(ts *ThreadState, obj Value, buf []byte) bool {
+	bytes_ := PyLong_AsNativeBytes(ts, obj, buf,
+		Py_ASNATIVEBYTES_NATIVE_ENDIAN|Py_ASNATIVEBYTES_ALLOW_INDEX|Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
+	if bytes_ < 0 {
+		return false
+	}
+	if bytes_ > len(buf) {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"integer value out of range", 1) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // PyLong_FromNativeBytes returns the int that buffer holds as a C integer,
 // signed unless flags say the buffer is unsigned.
 func PyLong_FromNativeBytes(ts *ThreadState, buffer []byte, flags int) Value {

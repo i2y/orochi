@@ -230,6 +230,10 @@ type _PyRuntimeState struct {
 	// interpreters share (C's process-global _globals,
 	// interpqueuesmodule.go).
 	interpqueues interpqueues_globals
+
+	// uuid is the generator of time-based UUIDs of the _uuid module
+	// (uuidmodule.go).
+	uuid uuid_time_state
 }
 
 // _PyRuntimeState_Init sets runtime to the state of a run that has not

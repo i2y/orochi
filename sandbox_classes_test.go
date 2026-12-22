@@ -101,6 +101,8 @@ var sandboxClassTable = map[string]sbEntry{
 	// makes them (docs/go-api.md).
 	"_interpreters": {class: sbPure},
 	"_interpqueues": {class: sbPure},
+	// zoneinfo.ZoneInfo opens its files with io.open.
+	"_zoneinfo": {class: sbPure},
 
 	// builtins: open is _io.open; input and print use sys.stdin and
 	// sys.stdout; __import__ reads through the checked functions.
@@ -111,7 +113,8 @@ var sandboxClassTable = map[string]sbEntry{
 	"builtins.print": {class: sbFDObject},
 
 	// Information about the system.
-	"grp": {class: sbInfo}, "pwd": {class: sbInfo}, "_scproxy": {class: sbInfo},
+	"_uuid": {class: sbInfo}, // the clock; the node is random (TestSandboxUUIDNode)
+	"grp":   {class: sbInfo}, "pwd": {class: sbInfo}, "_scproxy": {class: sbInfo},
 	"resource":           {class: sbInfo},
 	"resource.setrlimit": {class: sbProcess, call: "resource.setrlimit(resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))"},
 	"resource.prlimit":   {class: sbProcess, call: "resource.prlimit(0, resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))"},

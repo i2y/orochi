@@ -68,24 +68,6 @@ func fcntl_PyArg_Parse(ts *ThreadState, arg Value, format string, ptrs ...any) b
 	return false
 }
 
-// pyLong_AsNativeBytesUnsigned converts obj to the unsigned C integer of
-// len(buf) bytes as PyLong_AsNativeBytes with Py_ASNATIVEBYTES_UNSIGNED_BUFFER
-// does, warning as CPython 3.15's converters do when its value does not fit.
-func pyLong_AsNativeBytesUnsigned(ts *ThreadState, obj Value, buf []byte) bool {
-	bytes_ := PyLong_AsNativeBytes(ts, obj, buf,
-		Py_ASNATIVEBYTES_NATIVE_ENDIAN|Py_ASNATIVEBYTES_ALLOW_INDEX|Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
-	if bytes_ < 0 {
-		return false
-	}
-	if bytes_ > len(buf) {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"integer value out of range", 1) < 0 {
-			return false
-		}
-	}
-	return true
-}
-
 /*[clinic input]
 module fcntl
 [clinic start generated code]*/
