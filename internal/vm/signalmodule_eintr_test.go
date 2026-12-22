@@ -233,12 +233,15 @@ with asyncio.Runner() as runner:
 func TestSignalInterruptFdClosed(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", eintrPrelude+`
-import os, select, stat
+import fcntl, os, select, stat
+# The ends of the pipes that are open. For darwin a kqueue is a FIFO too, but
+# one open for reading and writing: Go's runtime makes one when it first
+# needs it, and must keep it.
 def fds():
     found = set()
     for name in os.listdir('/dev/fd'):
         try:
-            if stat.S_ISFIFO(os.fstat(int(name)).st_mode):
+            if stat.S_ISFIFO(os.fstat(int(name)).st_mode) and fcntl.fcntl(int(name), fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDWR:
                 found.add(int(name))
         except OSError:
             pass
