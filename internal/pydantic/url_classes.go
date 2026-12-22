@@ -47,6 +47,9 @@ type multiHostUrlObject struct {
 
 // newURLObject makes an instance of t, which is Url or a subclass.
 func newURLObject(ts *TS, t *vm.TypeObject, url *pyURL) Value {
+	if url.hasEmptyPath() && !vm.X_PyMem_Fits(len(url.lib.String())) {
+		return vm.PyErr_NoMemory(ts)
+	}
 	self := vm.PyType_GenericAlloc(ts, t, 0)
 	if !self.IsNULL() {
 		o := vm.ObjectOf[urlObject](self)

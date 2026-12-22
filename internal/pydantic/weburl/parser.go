@@ -23,6 +23,8 @@ const (
 	RelativeUrlWithCannotBeABaseBase
 	SetHostOnCannotBeABaseUrl
 	Overflow
+	// OutOfMemory is an error of ParseWithin only: its function fits said no.
+	OutOfMemory
 )
 
 var parseErrorTexts = [...]string{
@@ -36,6 +38,7 @@ var parseErrorTexts = [...]string{
 	RelativeUrlWithCannotBeABaseBase: "relative URL with a cannot-be-a-base base",
 	SetHostOnCannotBeABaseUrl:        "a cannot-be-a-base URL doesn’t have a host to set",
 	Overflow:                         "URLs more than 4 GB are not supported",
+	OutOfMemory:                      "out of memory",
 }
 
 func (e ParseError) Error() string { return parseErrorTexts[e] }
@@ -193,6 +196,49 @@ type parser struct {
 	base      *URL
 	violation func(SyntaxViolation)
 	context   parseContext
+	// fits is nil, or for a long input the function that is asked before each
+	// large allocation.
+	fits func(size int) bool
+}
+
+// largeInput is the length from which ParseWithin asks for the memory.
+const largeInput = 32 << 10
+
+// reserve makes buf large enough for the serialization of the input text, but
+// for a host that gets longer.
+func (p *parser) reserve(text string) bool {
+	set := pathSet.add("'")
+	if strings.IndexByte(text, '@') >= 0 {
+		set = userinfoSet.add("'")
+	}
+	size := len(text) + 16
+	for i := 0; i < len(text); i++ {
+		if set.encodes(text[i]) {
+			size += 2
+		}
+	}
+	if !p.fits(size) {
+		return false
+	}
+	p.buf = make([]byte, 0, size)
+	return true
+}
+
+// hostFits asks for the memory to parse the host text. An ASCII host is copied
+// at most twice. Another one is also there as runes, and is at its longest
+// after its mapping.
+func (p *parser) hostFits(text string) bool {
+	if p.fits == nil || len(text) < largeInput {
+		return true
+	}
+	n := 2
+	for i := 0; i < len(text); i++ {
+		if text[i] >= utf8.RuneSelf || text[i] == '%' {
+			n = 10
+			break
+		}
+	}
+	return p.fits(n * len(text))
 }
 
 func (p *parser) report(v SyntaxViolation) {
@@ -534,7 +580,7 @@ loop:
 }
 
 func (p *parser) parseHostAndPort(in urlInput, u *URL, st schemeType) (urlInput, ParseError) {
-	host, rest, err := parseURLHost(in, st)
+	host, rest, err := p.parseURLHost(in, st)
 	if err != 0 {
 		return in, err
 	}
@@ -577,7 +623,7 @@ func cutHostText(in urlInput, ends func(c byte) bool) (string, urlInput) {
 	return host, urlInput{in.s[i:]}
 }
 
-func parseURLHost(in urlInput, st schemeType) (parsedHost, urlInput, ParseError) {
+func (p *parser) parseURLHost(in urlInput, st schemeType) (parsedHost, urlInput, ParseError) {
 	inBrackets := false
 	text, rest := cutHostText(in, func(c byte) bool {
 		switch c {
@@ -600,6 +646,9 @@ func parseURLHost(in urlInput, st schemeType) (parsedHost, urlInput, ParseError)
 	} else if text == "" {
 		return parsedHost{}, in, EmptyHost
 	}
+	if !p.hostFits(text) {
+		return parsedHost{}, in, OutOfMemory
+	}
 	host, err := parse(text)
 	return host, rest, err
 }
@@ -612,6 +661,9 @@ func (p *parser) parseFileHost(in urlInput) (parsedHost, urlInput, ParseError) {
 	}
 	if text == "" {
 		return parsedHost{}, rest, 0
+	}
+	if !p.hostFits(text) {
+		return parsedHost{}, in, OutOfMemory
 	}
 	host, err := parseHost(text)
 	if err != 0 {

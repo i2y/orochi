@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unsafe"
 )
 
 // This file is a translation of the parts of url 2.5.8, src/lib.rs (rust-url, MIT OR Apache-2.0), that pydantic-core uses.
@@ -35,15 +36,36 @@ func Parse(input string) (*URL, error) { return ParseWith(input, nil, nil) }
 
 // ParseWith parses input, which may be relative if there is a base. violation is called for each syntax violation; it may be nil.
 func ParseWith(input string, base *URL, violation func(SyntaxViolation)) (*URL, error) {
+	return ParseWithin(input, base, violation, nil)
+}
+
+// ParseWithin is ParseWith with a function that says whether an allocation of so many bytes may be made. For a long input it is asked
+// before the parser copies; when it says no, the error is OutOfMemory.
+func ParseWithin(input string, base *URL, violation func(SyntaxViolation), fits func(size int) bool) (*URL, error) {
 	p := parser{base: base, violation: violation, context: inURLParser}
-	var space [128]byte
-	p.buf = space[:0]
+	if fits != nil && len(input) >= largeInput {
+		p.fits = fits
+		if !p.reserve(input) {
+			return nil, OutOfMemory
+		}
+	} else {
+		var space [128]byte
+		p.buf = space[:0]
+	}
 	u, err := p.parseURL(input)
 	if err != 0 {
 		return nil, err
 	}
-	if int64(len(p.buf)) > math.MaxUint32 {
+	n := len(p.buf)
+	if int64(n) > math.MaxUint32 {
 		return nil, Overflow
+	}
+	if p.fits != nil && n > 0 && cap(p.buf)-n <= n/8 {
+		u.serialization = unsafe.String(&p.buf[0], n) // nothing changes it any more
+		return u, nil
+	}
+	if p.fits != nil && !fits(n) {
+		return nil, OutOfMemory
 	}
 	u.serialization = string(p.buf)
 	return u, nil
