@@ -23,7 +23,11 @@ func TestMultiprocessingInHost(t *testing.T) {
 	}
 	defer interp.Close()
 	err = interp.Exec(context.Background(), `
-import multiprocessing, os, subprocess, sys
+import os, sys
+if sys.platform == 'linux':
+    # There it is the python3 that PATH finds.
+    sys.executable = os.readlink('/proc/self/exe')
+import multiprocessing, subprocess
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import resource_tracker
 def attempt(f):

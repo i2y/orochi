@@ -1160,11 +1160,12 @@ These details follow CPython or Go convention as shown:
    The formatted text matches the command: ordinary exceptions include their traceback and
    chained causes; `SystemExit` has empty text for integer or `None` codes and `str(code)` plus
    a newline otherwise.
-9. **`sys.executable` is the Go program.** `subprocess.run([sys.executable, ...])` starts the Go
-   program again, not a Python interpreter. `multiprocessing` starts its processes with
-   `sys.executable` too, which would run the Go program, and the Python code that starts the
-   processes, again and again: it raises `RuntimeError` instead. To use it, give it the path of
-   an interpreter, such as the `orochi` command, with `multiprocessing.set_executable`.
+9. **On macOS, `sys.executable` is the Go program.** `subprocess.run([sys.executable, ...])` starts
+   the Go program again, not a Python interpreter. `multiprocessing` starts its processes with
+   `sys.executable` too, so the Go program would run the same Python code again and again:
+   `multiprocessing` raises `RuntimeError` instead. To use it, give it the path of an interpreter,
+   such as the `orochi` command, with `multiprocessing.set_executable`. On Linux, as in a C program
+   that embeds CPython, `sys.executable` is the `python3` that `PATH` finds, or empty.
 10. **Interpreters are independent.** Interpreters made with `New` may be open at once and run in
    parallel, each with its own GIL, modules and host modules. An `Object` belongs to the
    interpreter that made it. "Process-wide state" says what they share. Direct use of
