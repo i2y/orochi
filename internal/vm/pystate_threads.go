@@ -20,8 +20,10 @@
 //     to the thread state); any other thread state gets a new one when it is
 //     bound, its thread being one that orochi did not start. Identifiers
 //     are never reused. The native identifier (PyThread_get_thread_native_id,
-//     the kernel's thread id in CPython) is the identifier, as a goroutine
-//     has no kernel thread of its own. PyThread_get_thread_ident and
+//     the kernel's thread id in CPython) is made of the process's id and the
+//     identifier (native_thread_id), as a goroutine has no kernel thread of
+//     its own: it tells the thread from those of other processes too, as the
+//     kernel's does. PyThread_get_thread_ident and
 //     PyThread_get_thread_native_id take the thread state the caller runs
 //     and return its thread's identifiers.
 //   - There is no current thread state (CPython's _Py_tss_tstate and the
@@ -63,6 +65,7 @@ package vm
 
 import (
 	"math"
+	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -229,6 +232,17 @@ var threadIdents atomic.Uint64
 
 // newThreadIdent returns the identifier of a new thread.
 func newThreadIdent() PyThread_ident_t { return threadIdents.Add(1) }
+
+// native_thread_id returns the native identifier of the thread whose
+// identifier is ident. The process's first thread has the process's id, as
+// on linux, and the others numbers that no process has.
+func native_thread_id(ident PyThread_ident_t) PyThread_ident_t {
+	pid := PyThread_ident_t(os.Getpid())
+	if ident == 1 {
+		return pid
+	}
+	return pid<<32 + ident
+}
 
 // PyThread_init_thread initializes the thread library. orochi: there is
 // nothing to initialize.
@@ -487,7 +501,7 @@ func bind_tstate(tstate *ThreadState) {
 		tstate.threadId = newThreadIdent()
 	}
 	// PY_HAVE_THREAD_NATIVE_ID
-	tstate.nativeThreadId = tstate.threadId
+	tstate.nativeThreadId = native_thread_id(tstate.threadId)
 
 	// orochi: no mimalloc state (tstate_mimalloc_bind).
 
