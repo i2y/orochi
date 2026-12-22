@@ -799,6 +799,10 @@ Mapped memory (`mmap`):
   `MAP_HUGETLB`, `MAP_LOCKED` and `MADV_HWPOISON`, and every value that is not in the list raise
   `PermissionError`.
 - SQLite does not map database files: `PRAGMA mmap_size` has no effect.
+- Code that cuts a file short while it is mapped, and then uses the memory that is gone, ends its
+  interpreter and not your program (see "Behavior of the package").
+- Do not let a `Write` folder hold programs or libraries that your program or its users run: on
+  macOS, a change to one that is in use can end the processes that use it.
 
 Flags and modes:
 
@@ -1252,10 +1256,11 @@ These details follow CPython or Go convention as shown:
    parallel, each with its own GIL, modules and host modules. An `Object` belongs to the
    interpreter that made it. "Process-wide state" says what they share. Direct use of
    `internal/vm` is internal and is not part of the API.
-10. **A mapped file that gets shorter ends the interpreter, not the program.** When a file that the
+11. **A mapped file that gets shorter ends the interpreter, not the program.** When a file that the
     code has mapped (`mmap`) is cut short, by the code or by any other program, or a file with holes
-    is on a disk that is full, part of the mapped memory is gone. `python` and the `orochi` command
-    end with the signal `SIGBUS` when the code then uses that part. In a Go program:
+    is on a disk that is full, part of the mapped memory is gone. When the code then uses that part,
+    `python` ends with the signal `SIGBUS`, and the `orochi` command with Go's report of the fault
+    and the status 2. In a Go program:
     - The `Run` returns `ErrInterpreterEnded`. The code does not see an exception, as it stopped in
       the middle of an operation: no `except`, `finally` or `__exit__` runs.
     - The interpreter has ended, with its subinterpreters. Its other Runs and its threads stop when
