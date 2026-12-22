@@ -179,6 +179,11 @@ func parallel(dir, name, cache string, compiled bool) string {
 func steps(dir, name, cache string) string {
 	e := newEmbedded(dir, cache)
 	defer e.it.Close()
+	// The first traceback imports this module. A run whose steps are used up has
+	// one second for its traceback, too little for that under the race detector.
+	if err := e.it.Exec(context.Background(), "import traceback"); err != nil {
+		panic(err)
+	}
 	var b strings.Builder
 	b.WriteString(e.text(e.run(context.Background(), name)))
 	total := e.lines

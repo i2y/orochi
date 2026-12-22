@@ -41,7 +41,7 @@ TOOL = 4
 
 pure = []  # functions without arguments and side effects
 invariants = {}  # the name of a function -> a function of its locals
-counts = dict.fromkeys((*NAMES, "looks", "checks", "broken"), 0)
+counts = dict.fromkeys((*NAMES, "looks", "checks", "moved", "broken"), 0)
 broken = []
 stopping = False
 busy = False
@@ -71,16 +71,27 @@ def look(frame):
                     fine = check(values)
                 except KeyError:
                     fine = True  # a local that is not bound yet
-                if not fine:
+                if not fine and moved(frame, values):
+                    # The thread of the frame went on after its locals were
+                    # read, and before a list among them was looked at.
+                    counts["moved"] += 1
+                elif not fine:
                     counts["broken"] += 1
                     if len(broken) < 5:
-                        broken.append(f"{code.co_qualname} line {frame.f_lineno}: {values}")
+                        shown = ", ".join([f"{name}={value!r:.60}" for name, value in values.items()])
+                        broken.append(f"{code.co_qualname} line {frame.f_lineno}: {shown}")
         elif frame.f_code in ANYWHERE:
             # It may stand between two statements that make a condition true
             # together.
             conditions = False
         frame = frame.f_back
         n += 1
+
+
+def moved(frame, values):
+    """Says whether values are no longer the locals of a frame."""
+    now = dict(frame.f_locals)
+    return now.keys() != values.keys() or any([now[name] is not values[name] for name in now])
 
 
 def store_again(frame):
