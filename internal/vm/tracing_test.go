@@ -1545,3 +1545,80 @@ for v in 'xyz':
     sys.settrace(tr); r = b6(1); sys.settrace(None); print(v, at, r)
 `)
 }
+
+// The truth of a condition of a comprehension is asked at the condition: a
+// __bool__ sees its line, and the traceback of its error has its position, also
+// where the jump of the condition has the line of the element.
+func TestComprehensionConditionLocation(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, traceback
+class B:
+    def __init__(self, v): self.v = v
+    def __bool__(self):
+        f = sys._getframe(1)
+        log.append(('bool', f.f_lineno - f.f_code.co_firstlineno))
+        if self.v is None: raise ValueError
+        return self.v
+    def __eq__(self, other): return self
+    def __contains__(self, item): return self
+    __hash__ = None
+def one(x): return [y for y in x if y]
+def lines(x):
+    return [
+        y
+        for y in x
+        if y
+    ]
+def compared(x):
+    return {
+        1
+        for y in x
+        if y == 1
+        if not y
+    }
+def nested(x, b):
+    return {
+        1: 2
+        for y in x
+        if (y and
+            b
+            or not b)
+    }
+def contained(x):
+    return list(
+        1
+        for y in x
+        if 1 in
+           y
+    )
+async def waited(x):
+    return [
+        1
+        for y in x
+        if await
+           ident(y)
+    ]
+async def ident(y): return y
+def run(co):
+    if not hasattr(co, 'send'): return co
+    try: co.send(None)
+    except StopIteration as e: return e.value
+def trace(frame, event, arg):
+    if frame.f_code.co_name in ('__bool__', 'ident', '__eq__', '__contains__'): return None
+    if event == 'line': log.append(('line', frame.f_lineno - frame.f_code.co_firstlineno))
+    return trace
+t, f, bad = B(True), B(False), B(None)
+for traced in False, True:
+    for func, *args in ((one, [t, f, bad]), (lines, [t, f, bad]), (compared, [f, t, bad]), (nested, [t, f], f), (nested, [t], bad), (nested, [f], bad),
+                        (contained, [t, f, bad]), (waited, [t, f, bad])):
+        log = []
+        if traced: sys.settrace(trace)
+        try: print(func.__name__, repr(run(func(*args))).split(' ')[0])
+        except ValueError as e:
+            sys.settrace(None)
+            first = func.__code__.co_firstlineno
+            print(func.__name__, [(p.lineno - first, p.end_lineno - first, p.colno, p.end_colno) for p in traceback.extract_tb(e.__traceback__)[1:-1]])
+        finally: sys.settrace(None)
+        print(log)
+`)
+}
