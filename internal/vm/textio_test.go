@@ -1032,6 +1032,15 @@ for name in ['encoding', 'buffer', 'errors', 'newlines', 'closed', 'name', 'line
              '_CHUNK_SIZE']:
     tshow('detached ' + name, lambda: getattr(t, name))
 tshow('detach arg', lambda: W().detach(1))
+for i, after in enumerate([lambda t, b: b.close(), lambda t, b: t.close(), lambda t, b: t.detach(), lambda t, b: t.__init__(b, 'no-such-codec')]):
+    b = K(_io.BytesIO(b'one\ntwo\nthree\n'))
+    t = K(T(b, 'ascii'))
+    tshow('BytesIO next', lambda: next(t))
+    tshow('BytesIO after', lambda: after(t, b))
+    for name in ['read', 'readline', '__next__', 'flush', 'tell', 'truncate']:
+        tshow('BytesIO %d %s' % (i, name), getattr(t, name))
+    tshow('BytesIO %d write' % i, lambda: t.write('x'))
+    tshow('BytesIO %d seek' % i, lambda: t.seek(0))
 class FailIO(LogIO):
     fail_flush = None
     fail_close = None

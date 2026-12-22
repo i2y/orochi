@@ -1033,16 +1033,20 @@ func set_newline(ts *ThreadState, self *textio, newline *string) int {
 // orochi: C 3.14 does not check, and crashes; 3.15 does.
 func buffer_access_safe(ts *ThreadState, self *textio) Value {
 	if self.buffer.IsNULL() {
-		if self.ok <= 0 {
-			PyErr_SetString(ts, PyExc_ValueError,
-				"I/O operation on uninitialized object")
-		} else {
-			PyErr_SetString(ts, PyExc_ValueError,
-				"underlying buffer has been detached")
-		}
-		return NULL
+		return buffer_access_error(ts, self)
 	}
 	return self.buffer
+}
+
+func buffer_access_error(ts *ThreadState, self *textio) Value {
+	if self.ok <= 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"I/O operation on uninitialized object")
+	} else {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"underlying buffer has been detached")
+	}
+	return NULL
 }
 
 func buffer_getattr(ts *ThreadState, self *textio, attr_name Value) Value {
@@ -1810,6 +1814,12 @@ func textio_CHECK_CLOSED(ts *ThreadState, self *textio) bool {
 	if Py_IS_TYPE(valueOf(self), self.state.PyTextIOWrapper_Type) {
 		if !self.raw.IsNULL() {
 			r = _PyFileIO_closed(self.raw)
+		} else if buffer := self.buffer; !buffer.IsNULL() && Py_IS_TYPE(buffer, self.state.PyBytesIO_Type) && self.ok > 0 && self.detached == 0 {
+			// orochi: the closed attribute of a BytesIO, without a lookup
+			// for each line that is read.
+			if bytesio_CAST(buffer).buf.IsNULL() {
+				r = 1
+			}
 		} else {
 			_res = _io_TextIOWrapper_closed_get_impl(ts, self)
 			if _res.IsNULL() {
