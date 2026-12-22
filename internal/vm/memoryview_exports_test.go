@@ -585,16 +585,17 @@ func TestMemoryviewExportsScannerCycle(t *testing.T) {
 import re, weakref, gc
 class Bytes(bytearray): pass
 class Str(str): pass
-def check(data, holder):
+def check(cls, value, holder):
+    data = cls(value)
     data.holder = holder(data)
     r = weakref.ref(data)
     del data
     gc.collect(); gc.collect()
     print(r() is None)
-check(Bytes(b'ab'), lambda b: re.finditer(b'a', b))
-check(Bytes(b'ab'), lambda b: re.compile(b'a').scanner(b))
-check(Bytes(b'ab'), lambda b: re.compile(b'b').finditer(b, 1))
-check(Str('ab'), lambda b: re.finditer('a', b))
+check(Bytes, b'ab', lambda b: re.finditer(b'a', b))
+check(Bytes, b'ab', lambda b: re.compile(b'a').scanner(b))
+check(Bytes, b'ab', lambda b: re.compile(b'b').finditer(b, 1))
+check(Str, 'ab', lambda b: re.finditer('a', b))
 `)
 	if want := "True\nTrue\nTrue\nTrue\n"; out != want || errOut != "" || status != 0 {
 		t.Errorf("got %q, stderr %q, status %d", out, errOut, status)
