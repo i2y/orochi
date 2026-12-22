@@ -607,6 +607,9 @@ available.
   memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns
   0. CPython's tests of such cycles (test_finalization, parts of test_gc)
   fail for this reason.
+- **Identity of numbers.** Most ints and floats are not objects of their own,
+  so `is` compares their values: `float("nan") is float("nan")` is True, and a
+  list, set or dict takes two NaNs with the same bits for the same one.
 - **Bytecode.** orochi compiles to its own register bytecode: `co_code` is
   not CPython's, and the `.pyc` magic number is orochi's own (compiled files
   are not shared with CPython). Modules that decode `co_code` with CPython's
@@ -617,6 +620,14 @@ available.
   built into the binary, and NumPy's are being translated (see the
   [roadmap](#roadmap)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
+- **Source of the standard library.** The library is inside the binary, not in
+  files. For the modules that CPython freezes (`os`, `io`, `abc`, `codecs`,
+  `collections.abc` and others) and for the classes in them,
+  `inspect.getsource` raises `OSError`. It finds the source of their functions
+  and of the library's other Python modules.
+- **Closed standard streams.** When the process starts with descriptor 0, 1 or
+  2 closed, Go's runtime opens `/dev/null` on it: `sys.stdin`, `sys.stdout` or
+  `sys.stderr` is a stream on it, where CPython has None.
 - **Threads.** A GIL serializes Python code, as in CPython.
 - **Signals.** Go's runtime takes the signals, so orochi emulates the `EINTR`
   that a signal gives a blocking call in C (DESIGN.md, Signals). A signal with
@@ -690,8 +701,11 @@ available.
   implements securely (a default context lists 9 ciphers, CPython's 17; no
   DHE, CCM, ARIA or CAMELLIA suites), no X448 or finite-field groups, no
   `msg_callback`, and no TLS 1.3 channel binding. `num_tickets` and
-  `OP_NO_TICKET` have no effect. A peer's certificate must also parse with
-  Go's x509 parser, even under `CERT_NONE`. A client sends a server name
+  `OP_NO_TICKET` have no effect. `set_ciphersuites` does not restrict the TLS
+  1.3 cipher suite of a connection, and `set_client_sigalgs` and
+  `set_server_sigalgs` restrict only the signatures that this side makes. A
+  peer's certificate must also parse with Go's x509 parser, even under
+  `CERT_NONE`. A client sends a server name
   without its trailing dot, and a server refuses a client hello whose server
   name has one. Some
   alerts differ: `bad_certificate` where OpenSSL sends `unknown_ca`, and
