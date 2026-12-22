@@ -827,15 +827,22 @@ func wcsftime(ts *ThreadState, wcs []rune, format []rune, timeptr *tm) int {
 		ts.errno = time_EINVAL
 		return 0
 	}
-	dst := make([]byte, maxsize)
-	if strftime_l(ts, dst, string(sformat), timeptr) == 0 {
+	// orochi: the size that time.strftime starts with fits on the stack.
+	var dstbuf [1024]byte
+	dst := dstbuf[:]
+	if maxsize > len(dst) {
+		dst = make([]byte, maxsize)
+	}
+	size := strftime_l(ts, dst[:maxsize], string(sformat), timeptr)
+	if size == 0 {
 		return 0
 	}
-	dstp := 0 // orochi: -1 is NULL.
+	out := string(dst[:size+1]) // with the terminating null
+	dstp := 0                   // orochi: -1 is NULL.
 	n := 0
 	for n < maxsize {
 		var wc rune
-		r := libc_mbrtowc(ts, ctype, &wc, string(dst[dstp:]))
+		r := libc_mbrtowc(ts, ctype, &wc, out[dstp:])
 		if r == 0 {
 			wcs[n] = 0
 			dstp = -1

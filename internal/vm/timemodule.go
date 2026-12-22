@@ -478,11 +478,14 @@ func time_strftime1(ts *ThreadState, outbuf *[]rune, bufsize *int,
 			PyErr_NoMemory(ts)
 			return NULL
 		}
-		*outbuf = slices.Grow((*outbuf)[:0], *bufsize)[:*bufsize]
+		if cap(*outbuf) < *bufsize {
+			*outbuf = make([]rune, *bufsize)
+		}
+		wcs := (*outbuf)[:*bufsize]
 		if _MSC_VER {
 			ts.errno = 0
 		}
-		buflen = wcsftime(ts, *outbuf, format, tm)
+		buflen = wcsftime(ts, wcs, format, tm)
 		if _MSC_VER {
 			/* VisualStudio .NET 2005 does this properly */
 			if buflen == 0 && ts.errno == time_EINVAL {
@@ -502,7 +505,7 @@ func time_strftime1(ts *ThreadState, outbuf *[]rune, bufsize *int,
 		// PyUnicode_FromWideChar(*outbuf, buflen): wcsftime's wide
 		// characters are code points (orochi: Windows' UTF-16 too, see
 		// timemodule_windows.go).
-		return PyUnicode_FromRunes((*outbuf)[:buflen])
+		return PyUnicode_FromRunes(wcs[:buflen])
 	}
 }
 
@@ -512,9 +515,11 @@ func time_strftime(ts *ThreadState, module Value, args *TupleObject) Value {
 	var format_arg Value
 	var format_size int
 	var format []rune
-	var outbuf []rune
-	var fmtlen int
 	bufsize := 1024
+	// orochi: the first buffer is on the stack.
+	var firstbuf [1024]rune
+	outbuf := firstbuf[:0]
+	var fmtlen int
 	var writer *PyUnicodeWriter
 	var i int
 
