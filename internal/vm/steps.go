@@ -12,6 +12,9 @@
 //     there;
 //   - an item of the iterators that can run without end, counted at their
 //     check (_PyIter_CheckBounds): n steps for a check once in n items;
+//   - an item that is converted for another interpreter, and a few more
+//     where that fails (_get_xidata, _set_xid_lookup_failure and
+//     _PyObject_GetXIData);
 //   - a call of PyErr_CheckSignals, which the code that runs long without
 //     the eval loop makes, such as the regular expression matcher (once in
 //     4096 of its operations).

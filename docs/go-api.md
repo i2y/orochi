@@ -376,7 +376,8 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   checks the signals (regular expressions), the iterators of builtins that can run without end or
   for very long (`itertools.count`, `repeat`, `cycle`, `product` and the other combinatoric
   iterators, `iter(callable, sentinel)` and those of `range`), so that a loop of builtins over them
-  such as `sum(itertools.count())` stops too, where `SIGINT` does not stop it in CPython, and a
+  such as `sum(itertools.count())` stops too, where `SIGINT` does not stop it in CPython, the
+  conversion of a value for another interpreter (`_interpqueues.put`), at each item, and a
   blocking wait, which the cancellation wakes as a signal does: `time.sleep`, locks, conditions, events, queues, joins of threads, `select`, `poll`,
   `kqueue` and `epoll` (so asyncio's event loop), reads and writes of pipes, terminals and sockets
   (those of `ssl` too), connects, the lookup of a host name, `os.waitpid` (so `subprocess`) and
@@ -467,6 +468,7 @@ for a thread. A step is one of the checks that the interpreter makes as the code
   item, which the iterators of `range` and, for the most part, of `itertools.count` and
   `itertools.repeat` take 1,024 at a time, once in 1,024 items (a `for` loop over a `range` takes
   its items itself, without these steps);
+- an item of a value that is converted for another interpreter, and a few more where that fails;
 - a check of the signals by Go code that runs long: the regular expression matcher makes one in
   4,096 of its operations, and the arithmetic of ints of more than some 40,000 digits one in about
   a millisecond of its work.
