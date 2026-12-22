@@ -11,7 +11,8 @@
 // orochi selects the BSD-style license; it is the file LICENSE of this folder.
 //
 // orochi: as in cover.go, the messages for the console and the thread pool are
-// left out.
+// left out, and so is ZDICT_trainFromBuffer_fastCover, the trainer with given
+// parameters, which CPython's module cannot reach.
 
 package zstd
 
@@ -24,15 +25,13 @@ import (
 
 // zdict_fastCover_params is ZDICT_fastCover_params_t of zdict.h.
 type zdict_fastCover_params struct {
-	k                       uint32 // segment size: 0 < k, reasonable range [16, 2048+]
-	d                       uint32 // dmer size: 0 < d <= k, reasonable range [6, 16]
-	f                       uint32 // log of size of frequency array: 0 < f <= 31, 0 means default (20)
-	steps                   uint32 // number of steps, only used for optimization: 0 means default (40)
-	splitPoint              float64
-	accel                   uint32 // acceleration level: 0 < accel <= 10, 0 means default (1)
-	shrinkDict              bool
-	shrinkDictMaxRegression uint32
-	zParams                 Params
+	k          uint32 // segment size: 0 < k, reasonable range [16, 2048+]
+	d          uint32 // dmer size: 0 < d <= k, reasonable range [6, 16]
+	f          uint32 // log of size of frequency array: 0 < f <= 31, 0 means default (20)
+	steps      uint32 // number of steps, only used for optimization: 0 means default (40)
+	splitPoint float64
+	accel      uint32 // acceleration level: 0 < accel <= 10, 0 means default (1)
+	zParams    Params
 }
 
 /*-*************************************
@@ -356,7 +355,6 @@ func FASTCOVER_convertToCoverParams(fastCoverParams *zdict_fastCover_params) zdi
 		steps:      fastCoverParams.steps,
 		splitPoint: fastCoverParams.splitPoint,
 		zParams:    fastCoverParams.zParams,
-		shrinkDict: fastCoverParams.shrinkDict,
 	}
 }
 
@@ -369,46 +367,6 @@ func FASTCOVER_convertToFastCoverParams(coverParams *zdict_cover_params, fastCov
 	fastCoverParams.f = f
 	fastCoverParams.accel = accel
 	fastCoverParams.zParams = coverParams.zParams
-	fastCoverParams.shrinkDict = coverParams.shrinkDict
-}
-
-// trainFromBuffer_fastCover is ZDICT_trainFromBuffer_fastCover. It returns the
-// size of the dictionary at the start of dictBuffer.
-func trainFromBuffer_fastCover(dictBuffer, samples []byte, samplesSizes []int, parameters zdict_fastCover_params) (int, ErrorCode) {
-	/* Assign splitPoint and f if not provided */
-	parameters.splitPoint = 1.0
-	if parameters.f == 0 {
-		parameters.f = DEFAULT_F
-	}
-	if parameters.accel == 0 {
-		parameters.accel = DEFAULT_ACCEL
-	}
-	/* Convert to cover parameter */
-	coverParams := FASTCOVER_convertToCoverParams(&parameters)
-	/* Checks */
-	if !FASTCOVER_checkParameters(&coverParams, len(dictBuffer), parameters.f, parameters.accel) {
-		return 0, Error_parameter_outOfBound
-	}
-	if len(samplesSizes) == 0 {
-		return 0, Error_srcSize_wrong
-	}
-	if len(dictBuffer) < DICTSIZE_MIN {
-		return 0, Error_dstSize_tooSmall
-	}
-	/* Assign corresponding FASTCOVER_accel to accelParams*/
-	accelParams := FASTCOVER_defaultAccelParameters[parameters.accel]
-	/* Initialize context */
-	ctx, err := FASTCOVER_ctx_init(samples, samplesSizes, coverParams.d, parameters.splitPoint,
-		parameters.f, accelParams)
-	if err != 0 {
-		return 0, err
-	}
-	/* Build the dictionary */
-	/* Initialize array to keep track of frequency of dmer within activeSegment */
-	segmentFreqs := make([]uint16, 1<<parameters.f)
-	tail := FASTCOVER_buildDictionary(ctx, ctx.freqs, dictBuffer, &coverParams, segmentFreqs)
-	nbFinalizeSamples := ctx.nbTrainSamples * int(ctx.accelParams.finalize) / 100
-	return finalizeDictionary(dictBuffer, dictBuffer[tail:], samples, samplesSizes[:nbFinalizeSamples], coverParams.zParams)
 }
 
 // optimizeTrainFromBuffer_fastCover is ZDICT_optimizeTrainFromBuffer_fastCover.
@@ -480,7 +438,6 @@ func optimizeTrainFromBuffer_fastCover(dictBuffer, samples []byte, samplesSizes 
 			data.d = d
 			data.splitPoint = splitPoint
 			data.steps = kSteps
-			data.shrinkDict = false
 			/* Check the parameters */
 			if !FASTCOVER_checkParameters(&data, len(dictBuffer), f, accel) {
 				continue

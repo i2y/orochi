@@ -20,7 +20,7 @@ Which parts apply to which distribution:
 
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
-3. Other C libraries translated to Go: zlib, bzip2, liblzma, zstd, expat, libmpdec, HACL*, CORE-MATH, NumPy
+3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, zstd
 4. Notices that the embedded standard library carries, and packaging
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
@@ -754,77 +754,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 3.4 zstd 1.6.0 (internal/zstd, used by internal/vm/zstdmodule*.go)
-
-Go translation of the parts of zstd 1.6.0's lib/common, lib/compress, lib/decompress and lib/dictBuilder that
-CPython's module uses; the header of each Go file names the C files it translates. zstd is dual-licensed; orochi
-selects the BSD license. SPDX: BSD-3-Clause. Source: internal/zstd/LICENSE, identical to LICENSE of the release.
-The XXH64 functions of xxHash (internal/zstd/xxhash.go, from lib/common/xxhash.h, Copyright (c) Yann Collet - Meta
-Platforms, Inc) are under the same license there.
-
-```text
-BSD License
-
-For Zstandard software
-
-Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without modification,
-are permitted provided that the following conditions are met:
-
- * Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
- * Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
- * Neither the name Facebook, nor Meta, nor the names of its contributors may
-   be used to endorse or promote products derived from this software without
-   specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
-ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
-
-The suffix sort of the dictionary builder (internal/zstd/divsufsort.go, from lib/dictBuilder/divsufsort.c) is
-libdivsufsort-lite. SPDX: MIT.
-
-```text
-divsufsort.c for libdivsufsort-lite
-Copyright (c) 2003-2008 Yuta Mori All Rights Reserved.
-
-Permission is hereby granted, free of charge, to any person
-obtaining a copy of this software and associated documentation
-files (the "Software"), to deal in the Software without
-restriction, including without limitation the rights to use,
-copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the
-Software is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
-OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
-HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### 3.5 Expat 2.11.0 (internal/expat, used by internal/vm/pyexpatmodule.go)
+### 3.4 Expat 2.11.0 (internal/expat, used by internal/vm/pyexpatmodule.go)
 
 Go translation of xmlparse.c, xmltok*.c and xmlrole.c, as vendored by CPython 3.15.3 (Modules/expat).
 SPDX: MIT. Source: internal/expat/COPYING, identical to Modules/expat/COPYING of CPython 3.15.3.
@@ -853,7 +783,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 3.6 libmpdec 2.5.1 and _decimal (internal/mpdec, used by internal/vm/decimal*.go)
+### 3.5 libmpdec 2.5.1 and _decimal (internal/mpdec, used by internal/vm/decimal*.go)
 
 Go translation of libmpdec as vendored by CPython 3.14.6 (Modules/_decimal/libmpdec), and of
 Modules/_decimal/_decimal.c (whose header carries the same text with Copyright (c) 2008-2012 Stefan Krah).
@@ -886,7 +816,7 @@ OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ```
 
-### 3.7 HACL* (BLAKE2b and BLAKE2s: internal/vm/blake2_hacl.go)
+### 3.6 HACL* (BLAKE2b and BLAKE2s: internal/vm/blake2_hacl.go)
 
 Go translation of Modules/_hacl/Hacl_Hash_Blake2b.c and Hacl_Hash_Blake2s.c with the headers they use, as vendored
 by CPython 3.14.6 (HACL* revision 8ba599b2f6c9701b3dc961db895b0856a2210f76). SPDX: MIT. The files
@@ -921,7 +851,7 @@ Modules/_hacl/Hacl_Hash_Blake2b.c of CPython 3.14.6.
  * SOFTWARE.
 ```
 
-### 3.8 CORE-MATH (internal/coremath, used by internal/vm/libm.go and internal/numpy)
+### 3.7 CORE-MATH (internal/coremath, used by internal/vm/libm.go and internal/numpy)
 
 Go translation of CORE-MATH's correctly rounded functions, at its commit df4d068f2408344133a0963b08b80ef6b0752fd2:
 those of src/binary64 for acos, acosh, asin, asinh, atan, atan2, atanh, cbrt, cos, cosh, erf, erfc, exp, exp2,
@@ -1022,7 +952,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 3.9 NumPy 2.5.5 (internal/numpy; internal/numpy/fpstatus is used by internal/coremath)
+### 3.8 NumPy 2.5.5 (internal/numpy; internal/numpy/fpstatus is used by internal/coremath)
 
 Go translation of parts of NumPy 2.5.5's C sources. internal/numpy/fpstatus, the floating-point status functions of
 numpy/_core/src/npymath/ieee754.cpp, is in every build, through internal/coremath. internal/numpy/core, dragon4 and
@@ -1063,6 +993,48 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### 3.9 zstd 1.6.0 (internal/zstd, used by internal/vm/zstdmodule*.go)
+
+Go translation of the parts of zstd 1.6.0's lib/common, lib/compress, lib/decompress and lib/dictBuilder that
+CPython's module uses (not lib/dictBuilder/divsufsort.c, which has another license); the header of each Go file names
+the C files it translates. zstd is dual-licensed; orochi selects the BSD license. SPDX: BSD-3-Clause.
+Source: internal/zstd/LICENSE, identical to LICENSE of the release.
+The XXH64 functions of xxHash (internal/zstd/xxhash.go, from lib/common/xxhash.h, Copyright (c) Yann Collet - Meta
+Platforms, Inc) are under the same license there.
+
+```text
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ---

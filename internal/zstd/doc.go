@@ -46,6 +46,9 @@
 //   - the legacy formats before zstd 0.8 (lib/legacy), which the library
 //     decompresses only when it is built with ZSTD_LEGACY_SUPPORT, and the
 //     deprecated functions (lib/deprecated);
+//   - the trainers of dictionaries that ZDICT_trainFromBuffer does not use: the
+//     COVER one, the fast COVER one with given parameters and the legacy one,
+//     with its suffix sort (lib/dictBuilder/divsufsort.c);
 //   - the external sequence producer and the functions that take or give
 //     sequences; their parameters are checked and kept, as in C;
 //   - the pool of threads that contexts can share (ZSTD_createThreadPool);
