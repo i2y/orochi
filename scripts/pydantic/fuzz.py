@@ -928,8 +928,8 @@ def main():
                     break
                 case = Maker(seed, types, o.only, o.texts).case(seed)
                 t = as_text(case)
-                if 'definition-ref' in t['schema'] and 'twice' in t['schema']:
-                    continue  # a list that doubles in each of 255 levels takes all memory in both
+                if 'definition-ref' in t['schema'] and re.search(r"'function': (to_text|twice|w_twice|tell)\b", t['schema']):
+                    continue  # a value that doubles in each of 255 levels takes all memory in both
                 if o.trace:
                     pathlib.Path(o.trace).write_text(f'{seed}\n')
                 x = first.run(t)
