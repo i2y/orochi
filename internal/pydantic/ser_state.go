@@ -58,17 +58,6 @@ func (e *serExtra) serializeByAliasOr(serializeByAlias optBool) bool {
 	return e.byAlias.orOpt(serializeByAlias).or(false)
 }
 
-// modeText returns the name of the mode.
-func (e *serExtra) modeText() string {
-	switch e.mode {
-	case serModePython:
-		return "python"
-	case serModeJSON:
-		return "json"
-	}
-	return e.modeName
-}
-
 // serModeOf is From<Option<&str>> for SerMode.
 func serModeOf(name string) serMode {
 	switch name {
