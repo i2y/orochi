@@ -29,7 +29,7 @@ import (
 )
 
 // sqliteHandle is an object that the program may drop while it has a lock:
-// cursor or blob says what it holds.
+// cursor or blob says what it holds, and obj is the Blob.
 type sqliteHandle struct {
 	obj    weak.Pointer[Object]
 	cursor *sqliteCursorRelease
@@ -97,7 +97,11 @@ func (l *sqliteHandles) state(ts *ThreadState, set *sqliteStmtSet) dropState {
 		if set != nil && h.set() != set {
 			continue
 		}
-		if o := h.obj.Value(); o == nil {
+		if h.cursor != nil {
+			if !h.cursor.inFrames(ts) {
+				return dropMaybe
+			}
+		} else if o := h.obj.Value(); o == nil {
 			return dropGone
 		} else if !framesHold(ts, o) {
 			return dropMaybe
@@ -153,10 +157,10 @@ func sqliteSettleClose(ts *ThreadState, self *sqliteConnection) {
 			if !h.holds() || h.set() != self.stmts {
 				continue
 			}
-			// Without a generator that keeps it, a cursor that Go has found
-			// dead needs nothing but the release of its statement.
-			if o := h.obj.Value(); o != nil && !framesHold(ts, o) {
-				if state := generatorHolds(ts, o); state != dropNone {
+			// Without a generator that keeps it, a dropped cursor needs
+			// nothing but the release of its statement.
+			if !h.cursor.inFrames(ts) {
+				if state := generatorHolds(ts, h.cursor.addr); state != dropNone {
 					return state
 				}
 			}
