@@ -173,6 +173,7 @@
 package vm
 
 import (
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -1048,6 +1049,10 @@ func PyInit__sqlite3(ts *ThreadState) Value {
 }
 
 func init() {
+	gcPrivateFields[reflect.TypeOf(sqliteConnection{})] = []string{"blobs", "cursors"}
+	gcPrivateFields[reflect.TypeOf(sqliteCursor{})] = []string{"rowCastMap"}
+	// Its state, of the connection, is not entered.
+	gcReflectFollow[reflect.TypeOf(sqliteCallbackContext{})] = true
 	registerStaticType(&sqlitePrepareProtocolType)
 	registerStaticType(&sqliteConnectionType)
 	registerStaticType(&sqliteCursorType)

@@ -56,6 +56,7 @@ package vm
 import (
 	"encoding/binary"
 	"io"
+	"reflect"
 	"runtime"
 	"strings"
 	"unsafe"
@@ -3871,6 +3872,7 @@ var (
 )
 
 func init() {
+	gcPrivateFields[reflect.TypeOf(textio{})] = []string{"pending_bytes"}
 	/* Do not set Py_TPFLAGS_HAVE_GC so that tp_traverse and tp_clear are inherited */
 	PyTextIOBase_Type = TypeObject{
 		TpName: "_io._TextIOBase",
