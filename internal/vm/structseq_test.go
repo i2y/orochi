@@ -136,3 +136,60 @@ func TestStructSeq(t *testing.T) {
 		{"sys.thread_info.version", func() Value { return attrOf(ts, attr("thread_info"), "version") }},
 	})
 }
+
+// TestStructSequenceOtherObjects gives tuples and other struct sequences the
+// class of a struct sequence type, and makes one with tuple.__new__: their
+// members were read where the object has none, which ended the process.
+func TestStructSequenceOtherObjects(t *testing.T) {
+	checkChildProgram(t, `
+import os, time
+class S(tuple): __slots__ = ()
+class R(tuple): __slots__ = ()
+def show(f, *args):
+    try: print(f(*args))
+    except TypeError as e: print(e)
+for o in S(), S((1, 2)), os.uname_result('abcde'):
+    show(setattr, o, '__class__', os.terminal_size)
+show(setattr, os.terminal_size((1, 2)), '__class__', os.uname_result)
+show(setattr, os.terminal_size((1, 2)), '__class__', S)
+s = S((1, 2)); s.__class__ = R; print(type(s).__name__, s)
+import datetime
+class Z(datetime.tzinfo): __slots__ = ()
+class Y: __slots__ = ()
+show(setattr, Z(), '__class__', Y)
+time.struct_time.__new__ = os.terminal_size.__new__ = lambda cls, *args: None
+show(tuple.__new__, os.terminal_size, (1,)); show(tuple.__new__, time.struct_time, (1,))
+`, `__class__ assignment: 'os.terminal_size' object layout differs from 'S'
+__class__ assignment: 'os.terminal_size' object layout differs from 'S'
+__class__ assignment: 'os.terminal_size' object layout differs from 'posix.uname_result'
+__class__ assignment: 'posix.uname_result' object layout differs from 'os.terminal_size'
+__class__ assignment: 'S' object layout differs from 'os.terminal_size'
+R (1, 2)
+__class__ assignment: 'Y' object layout differs from 'Z'
+tuple.__new__(os.terminal_size) is not safe, use os.terminal_size.__new__()
+tuple.__new__(time.struct_time) is not safe, use time.struct_time.__new__()
+`)
+}
+
+// TestStructsOfEqualSize checks that the Go struct of a static type of the
+// size of its base has the size of the struct of its base: C, and
+// shape_differs here, take the two for the same when they look for the base
+// that lays out the instances of a class. Types that cannot be a base, such as
+// those of struct sequences, may differ: has_struct_of_base tells them apart
+// where a class is assigned.
+func TestStructsOfEqualSize(t *testing.T) {
+	newInitializedThreadState(t)
+	checked := 0
+	for _, typ := range staticTypes {
+		if typ.TpBase == nil || typ.TpFlags&Py_TPFLAGS_BASETYPE == 0 || shape_differs(typ, typ.TpBase) {
+			continue
+		}
+		checked++
+		if !has_struct_of_base(typ) {
+			t.Errorf("%s (%v) has the size of its base %s (%v)", typ.TpName, typ.layout.goType, typ.TpBase.TpName, typ.TpBase.layout.goType)
+		}
+	}
+	if checked < 20 {
+		t.Errorf("only %d types of the size of their base", checked)
+	}
+}
