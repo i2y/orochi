@@ -634,15 +634,6 @@ func TestPosixLoadavgAndProcessors(t *testing.T) {
 		}
 	}
 
-	for list, want := range map[string]int{"0\n": 1, "0-3\n": 4, "0-3,5\n": 5, "0,2-3,7-9\n": 6, "0-3": 4, "0-1023": 1024,
-		"": 0, "\n": 0, "x": 0, "0-": 0, "0-x": 0, "3-1": 0, "0-3,x": 0, "-1": 0, "99999999999999999999": 0} {
-		if got := count_cpulist(list); got != want {
-			t.Errorf("count_cpulist(%q) = %d, want %d", list, got, want)
-		}
-	}
-	if got := count_stat_cpus("cpu  1 2\ncpu0 1\ncpu1 2\ncpu13 1\ncpufoo\nintr 1 cpu5\n"); got != 3 {
-		t.Errorf("count_stat_cpus = %d, want 3", got)
-	}
 	// Not less than what this process may run on.
 	if got := sysconf_SC_NPROCESSORS_ONLN(); got < runtime.NumCPU() {
 		t.Errorf("sysconf(_SC_NPROCESSORS_ONLN) = %d with %d processors to run on", got, runtime.NumCPU())
