@@ -752,3 +752,40 @@ show('splitroot null', posix._path_splitroot_ex, 'a\0b')
 show('splitroot keyword', posix._path_splitroot_ex, p='/a')
 `, nil)
 }
+
+// Reads of more bytes than any allocation can have.
+func TestPosixHugeSizes(t *testing.T) {
+	checkSameAsCPython(t, `import os, sys, socket, mmap, select, random, io, zlib, tempfile, _random
+# Sizes that no allocation can have: MemoryError or OverflowError.
+def show(name, f):
+    for n in sizes:
+        try: r = f(n)
+        except (MemoryError, OverflowError, ValueError, OSError) as e: r = type(e).__name__
+        else: r = type(r).__name__
+        print(name, n, r)
+sizes = (2**62, 2**63 - 40, 2**63 - 1)
+fd = os.open(os.devnull, os.O_RDWR)
+a, b = socket.socketpair()
+b.setblocking(False)
+show('recv', b.recv)
+show('recvfrom', b.recvfrom)
+show('recvmsg', b.recvmsg)
+show('recvmsg anc', lambda n: b.recvmsg(1, n))
+show('getsockopt', lambda n: b.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE, n))
+show('getrandbits', random.getrandbits)
+show('randbytes', random.randbytes)
+show('urandom', os.urandom)
+show('zlib.decompress', lambda n: zlib.decompress(zlib.compress(b'x'), bufsize=n))
+show('decompressobj', lambda n: zlib.decompressobj().decompress(zlib.compress(b'x'), n))
+show('flush', lambda n: zlib.decompressobj().flush(n))
+show('BytesIO.read', lambda n: io.BytesIO(b'x').read(n))
+show('truncate', lambda n: io.BytesIO(b'x').seek(n))
+m = mmap.mmap(-1, 100)
+show('mmap.read', m.read)
+show('mmap.madvise', lambda n: m.madvise(mmap.MADV_NORMAL, 0, n))
+show('mmap', lambda n: mmap.mmap(-1, n))
+if sys.platform == 'linux':
+    show('os.read', lambda n: os.read(fd, n))
+    show('os.pread', lambda n: os.pread(os.open('/etc/passwd', os.O_RDONLY), n, 10**6))
+`)
+}
