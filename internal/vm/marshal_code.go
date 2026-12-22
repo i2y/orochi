@@ -892,43 +892,53 @@ func (a aval) norm() aval {
 	return a
 }
 
-// constKinds returns the aval of the constant c. The tuples' are
-// remembered, as marshal data can hold a tuple many times.
-func (v *marshalVerifier) constKinds(c Value) aval {
+// constKind returns the kind of the constant c.
+func constKind(c Value) uint16 {
 	switch {
 	case Is(c, Py_None):
-		return avOf(mkNone)
+		return mkNone
 	case PyUnicode_Check(c):
-		return avOf(mkStr)
+		return mkStr
 	case PyTuple_Check(c):
-		if a, ok := v.constTuples[c.O]; ok {
-			return a
-		}
-		items := asTuple(c).ObItem
-		a := aval{k: mkTuple, tlen: int32(len(items))}
-		if int(a.tlen) != len(items) {
-			a.tlen = -1
-		}
-		for i, item := range items {
-			ik := v.constKinds(item).k
-			a.elems |= ik
-			if i < len(a.pos) {
-				a.pos[i] = ik
-			}
-		}
-		v.steps += int64(len(items))
-		if v.constTuples == nil {
-			v.constTuples = make(map[*Object]aval)
-		}
-		v.constTuples[c.O] = a
-		return a
+		return mkTuple
 	case PyList_Check(c):
 		// The list is the constant's: it is the same list each time.
-		return avOf(mkList)
+		return mkList
 	case PyDict_Check(c):
-		return avOf(mkDict)
+		return mkDict
 	}
-	return avOf(mkOther)
+	return mkOther
+}
+
+// constKinds returns the aval of the constant c. The tuples' are
+// remembered, as marshal data can hold a tuple many times. It looks at the
+// items of a tuple, and not at theirs, which code.replace can nest as deep
+// as the memory allows.
+func (v *marshalVerifier) constKinds(c Value) aval {
+	if !PyTuple_Check(c) {
+		return avOf(constKind(c))
+	}
+	if a, ok := v.constTuples[c.O]; ok {
+		return a
+	}
+	items := asTuple(c).ObItem
+	a := aval{k: mkTuple, tlen: int32(len(items))}
+	if int(a.tlen) != len(items) {
+		a.tlen = -1
+	}
+	for i, item := range items {
+		ik := constKind(item)
+		a.elems |= ik
+		if i < len(a.pos) {
+			a.pos[i] = ik
+		}
+	}
+	v.steps += int64(len(items))
+	if v.constTuples == nil {
+		v.constTuples = make(map[*Object]aval)
+	}
+	v.constTuples[c.O] = a
+	return a
 }
 
 // fail records the first error of the verification.
