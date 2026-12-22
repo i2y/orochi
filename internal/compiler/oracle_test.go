@@ -322,6 +322,13 @@ func TestOracleCorpus(t *testing.T) {
 		"class C(Base, metaclass=M):\n    pass\n",
 		"def f():\n    try:\n        return 1\n    finally:\n        x = 2\n",
 		"while x:\n    continue\n",
+		// Small exit blocks and exits without a line are copied for each jump
+		// to them, with the handlers around them.
+		"def f(a, b, c):\n    assert ((a and b and c) if c\n       else (a\n       and ())), 'm'\n",
+		"def f(a, b, c):\n    assert (a and b\n       and c), (a,\n       b)\n    return 1\n",
+		"def f(a):\n try:\n  try:\n   if a: return 1\n  finally:\n   g()\n except E:\n  pass\n finally:\n  h()\n",
+		"def f(a):\n for x in a:\n  with x:\n   if x: break\n   try: g()\n   except E: continue\n else: return 2\n",
+		"async def f(a):\n async with a:\n  async for x in a:\n   try:\n    if x: return\n   finally:\n    await g()\n",
 	}
 	for _, src := range corpus {
 		t.Run(fmt.Sprintf("case%d", len(src)), func(t *testing.T) {

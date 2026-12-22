@@ -442,8 +442,8 @@ func (g *cfgBuilder) removeRedundantNopsAndJumps() {
 // size is b_iused: the number of instructions that C has for the block.
 //
 // orochi: a load of a local that may be unbound is a CheckFast and a Move, Not
-// has no TO_BOOL, and MakeFunction has the code object and the attributes of
-// the function.
+// has no TO_BOOL, MakeFunction has the code object and the attributes of the
+// function, and the call of AssertionError has a NULL that C's does not have.
 func (b *basicblock) size() int {
 	n := len(b.instr)
 	for i := range b.instr {
@@ -456,6 +456,10 @@ func (b *basicblock) size() int {
 			}
 		case bytecode.OpNot:
 			n++
+		case bytecode.OpLoadNull:
+			if i > 0 && b.instr[i-1].in.Op == bytecode.OpLoadCommonConstant && b.instr[i-1].in.B == bytecode.CommonConstantAssertionError {
+				n--
+			}
 		}
 	}
 	return n
