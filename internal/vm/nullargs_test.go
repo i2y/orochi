@@ -30,3 +30,24 @@ func TestLongAsFixedWidthLeavesValue(t *testing.T) {
 		t.Errorf("a conversion stores %d %d %d %d", i32, u32, i64, u64)
 	}
 }
+
+// TestSentinelNewNull checks that PySentinel_New tells an empty module name
+// and repr from NULL ones, as C's does.
+func TestSentinelNewNull(t *testing.T) {
+	ts := listThreadState(t)
+	for _, c := range []struct {
+		module, repr         cstring
+		wantModule, wantRepr string
+	}{
+		{cstring{}, cstring{}, "None", "S"},
+		{cstr(""), cstr(""), "''", ""},
+		{cstr("m"), cstr("r"), "'m'", "r"},
+	} {
+		s := PySentinel_New(ts, "S", c.module, c.repr)
+		module := asStr(PyObject_Repr(ts, PyObject_GetAttrString(ts, s, "__module__"))).goString()
+		repr := asStr(PyObject_Repr(ts, s)).goString()
+		if module != c.wantModule || repr != c.wantRepr {
+			t.Errorf("module %+v, repr %+v: __module__ %s, repr() %q", c.module, c.repr, module, repr)
+		}
+	}
+}

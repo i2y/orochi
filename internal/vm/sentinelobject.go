@@ -49,18 +49,17 @@ func sentinel_new_with_module(t *TypeObject, name, module, repr Value) Value {
 	})
 }
 
-// PySentinel_New is the C API: a sentinel of the name, the module and the
-// custom repr, all as UTF-8 (moduleName and repr may be empty for None and
-// none).
-func PySentinel_New(ts *ThreadState, name, moduleName, repr string) Value {
+// PySentinel_New is the C API: a sentinel of the name, the module (NULL:
+// None) and the custom repr (NULL: none), all as UTF-8.
+func PySentinel_New(ts *ThreadState, name string, moduleName, repr cstring) Value {
 	nameObj := PyUnicode_FromString(name)
 	var reprObj Value
-	if repr != "" {
-		reprObj = PyUnicode_FromString(repr)
+	if !repr.isNULL() {
+		reprObj = PyUnicode_FromString(repr.s)
 	}
 	moduleObj := Py_None
-	if moduleName != "" {
-		moduleObj = PyUnicode_FromString(moduleName)
+	if !moduleName.isNULL() {
+		moduleObj = PyUnicode_FromString(moduleName.s)
 	}
 	return sentinel_new_with_module(&PySentinel_Type, nameObj, moduleObj, reprObj)
 }
