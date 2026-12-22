@@ -531,14 +531,16 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
             got.append(ss.recv(100))
         except Exception as e:
             got.append((type(e).__name__, str(e)))
-    t = threading.Thread(target=server)
-    t.start()
     first = bytearray(b'a' * 10)
     try:
         print('send', cs.send(first))
     except ssl.SSLWantReadError:
         print('send wants read')
     first[:] = b'x' * 10
+    # The server begins only now: a server that answers while the first
+    # call still runs lets that call end the handshake and send its data.
+    t = threading.Thread(target=server)
+    t.start()
     for i in range(100):
         select.select([cs], [], [], 5)
         try:
