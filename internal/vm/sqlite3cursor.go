@@ -837,7 +837,7 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor, db uintptr) int
 		if PyErr_Occurred(ts) != nil {
 			sqlitePrintOrClearCallbackError(ts, self.connection.state)
 		}
-		sqliteSetErrorFromDB(ts, self.connection.state, tls, db)
+		sqliteSetErrorFromCall(ts, self.connection.state, tls, db, rc)
 		return -1
 	}
 	pending.chunks = append(pending.chunks, chunk)
@@ -1096,7 +1096,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			if PyErr_Occurred(ts) != nil {
 				sqlitePrintOrClearCallbackError(ts, state)
 			}
-			sqliteSetErrorFromDB(ts, state, tls, db)
+			sqliteSetErrorFromCall(ts, state, tls, db, rc)
 			return retErr()
 		}
 		if sqliteBuildRowCastMap(ts, self) != 0 {
@@ -1216,7 +1216,7 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 		PyEval_RestoreThread(save)
 		libc.Xfree(tls, commit)
 		if rc != sqlite3.SQLITE_OK {
-			sqliteSetErrorFromDB(ts, self.connection.state, tls, db)
+			sqliteSetErrorFromCall(ts, self.connection.state, tls, db, rc)
 			return NULL
 		}
 	}
@@ -1254,7 +1254,7 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	tls.Free(2 * sqlitePtrBytes)
 	libc.Xfree(tls, cscript)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.connection.state, tls, db)
+		sqliteSetErrorFromCall(ts, self.connection.state, tls, db, rc)
 		return NULL
 	}
 	return selfV

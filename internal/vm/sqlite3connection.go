@@ -224,7 +224,7 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	tls.Free(sqlitePtrBytes)
 	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, db)
+		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
 		return -1
 	}
 	return 0

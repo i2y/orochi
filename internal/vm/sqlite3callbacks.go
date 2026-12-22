@@ -895,7 +895,7 @@ func sqliteConnectionCreateCollation(ts *ThreadState, selfV Value, cls *TypeObje
 		if id != 0 {
 			sqliteUnregisterCallbackContext(id)
 		}
-		sqliteSetErrorFromDB(ts, self.state, tls, db)
+		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
 		return NULL
 	}
 	return Py_None

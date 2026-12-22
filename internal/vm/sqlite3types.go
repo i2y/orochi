@@ -214,7 +214,7 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	}
 	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, state, tls, db)
+		sqliteSetErrorFromCall(ts, state, tls, db, rc)
 		return nil
 	}
 	if sqliteLStripSQL(sqlC[tailOff:]) != "" {

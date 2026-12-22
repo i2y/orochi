@@ -87,7 +87,6 @@ def work(f, results):
     try:
         for _ in range(200): f()
     except sqlite3.Error as e: results.append(e)
-    except SystemError: pass  # another thread has reset the error code of the database, as in C
     except StopIteration: pass
 for repeat in range(40):
     con = sqlite3.connect(':memory:', check_same_thread=False, isolation_level=None)

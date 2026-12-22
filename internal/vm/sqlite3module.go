@@ -671,6 +671,16 @@ func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db
 	return errorcode
 }
 
+// sqliteSetErrorFromCall is sqliteSetErrorFromDB after a call that returned
+// the error rc. orochi: another thread can have used db since that call, so
+// that db has no error any more. C returns NULL without an exception then,
+// which is a SystemError; here the exception is that of rc.
+func sqliteSetErrorFromCall(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr, rc int32) {
+	if sqliteSetErrorFromDB(ts, state, tls, db) == sqlite3.SQLITE_OK && PyErr_Occurred(ts) == nil {
+		sqliteSetErrorFromCode(ts, state, tls, rc)
+	}
+}
+
 func sqliteSetErrorFromCode(ts *ThreadState, state *sqliteState, tls *libc.TLS, code int32) {
 	excClass := sqliteExceptionClass(ts, state, code)
 	if excClass.IsNULL() {

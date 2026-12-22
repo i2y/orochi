@@ -149,7 +149,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	rc = sqlite3.Xsqlite3_backup_finish(tls, backup)
 	PyEval_RestoreThread(save)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, targetDB)
+		sqliteSetErrorFromCall(ts, self.state, tls, targetDB, rc)
 		return NULL
 	}
 	return Py_None
@@ -282,7 +282,7 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 		PyBuffer_Release(ts, &view)
 	}
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, db)
+		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
 		return NULL
 	}
 	return Py_None
@@ -381,7 +381,7 @@ func sqliteConnectionSetconfigImpl(ts *ThreadState, self *sqliteConnection, op, 
 	tls := sqliteThreadTLS(ts)
 	rc, actual := sqliteDBConfigBool(tls, db, op, enable)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, db)
+		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
 		return NULL
 	}
 	if enable != actual {
@@ -427,7 +427,7 @@ func sqliteConnectionGetconfig(ts *ThreadState, selfV, arg Value) Value {
 	tls := sqliteThreadTLS(ts)
 	rc, current := sqliteDBConfigBool(tls, db, op, -1)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, db)
+		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
 		return NULL
 	}
 	return PyBool_FromLong(current != 0)

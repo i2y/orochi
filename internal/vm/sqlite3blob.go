@@ -509,7 +509,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		return NULL
 	}
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, db)
+		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
 		return NULL
 	}
 	v := PyType_GenericAlloc(ts, self.state.BlobType, 0)
