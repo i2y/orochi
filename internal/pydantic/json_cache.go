@@ -67,16 +67,47 @@ func extractPartialMode(ts *TS, v Value) (partialMode, bool) {
 	return 0, false
 }
 
-// stringCacheSize is the number of slots of a cache, a power of two. orochi:
-// the crate has 16,384 slots of a cache for all threads; a Go program can have
-// many interpreters, and each has a cache of its own.
-const stringCacheSize = 4096
+// A cache has cacheMinSlots slots at first and grows to cacheMaxSlots, both
+// powers of two, as it fills. orochi: the crate has one cache of 16,384 slots
+// for all threads; a Go program can have many interpreters, and each has a
+// cache of its own.
+const (
+	cacheMinSlots = 1 << 10
+	cacheMaxSlots = 1 << 14
+)
 
 // stringCache holds strs of 2 to 63 bytes of UTF-8 by their hash. Only one
 // parse uses it at a time: it holds the GIL, and no Python code runs in it.
 type stringCache struct {
 	seed    uint64
-	entries [stringCacheSize]stringCacheEntry
+	entries []stringCacheEntry
+	used    int // how many entries have a str
+}
+
+func newStringCache() *stringCache {
+	return &stringCache{seed: rand.Uint64(), entries: make([]stringCacheEntry, cacheMinSlots)}
+}
+
+// cacheProbes is how many slots in a row can have a str.
+const cacheProbes = 5
+
+// grow doubles the slots. A str whose slots are all taken is dropped.
+func (c *stringCache) grow() {
+	old := c.entries
+	c.entries, c.used = make([]stringCacheEntry, 2*len(old)), 0
+	for _, e := range old {
+		if e.str == nil {
+			continue
+		}
+		first := int(e.hash % uint64(len(c.entries)))
+		for i := first; i < min(first+cacheProbes, len(c.entries)); i++ {
+			if c.entries[i].str == nil {
+				c.entries[i] = e
+				c.used++
+				break
+			}
+		}
+	}
 }
 
 type stringCacheEntry struct {
@@ -97,7 +128,7 @@ var jsonSlot = vm.NewInterpSlot[jsonParseState]()
 func jsonParseStateOf(ts *TS) *jsonParseState {
 	st := jsonSlot.Get(ts)
 	if st == nil {
-		st = &jsonParseState{strings: &stringCache{seed: rand.Uint64()}}
+		st = &jsonParseState{strings: newStringCache()}
 		jsonSlot.Set(ts, st)
 	}
 	return st
@@ -133,11 +164,11 @@ func cacheHash(seed uint64, u string) uint64 {
 // get returns the str of the UTF-8 u, which has 2 to 63 bytes.
 func (c *stringCache) get(ts *TS, u string, ascii bool) Value {
 	hash := cacheHash(c.seed, u)
-	first := int(hash % stringCacheSize)
+	first := int(hash % uint64(len(c.entries)))
 	slot := first
 	// Up to five slots in a row are looked at for the str or for an empty
 	// slot; when there is neither, the str takes the place of the first.
-	for i := first; i < min(first+5, stringCacheSize); i++ {
+	for i := first; i < min(first+cacheProbes, len(c.entries)); i++ {
 		e := &c.entries[i]
 		if e.str == nil {
 			slot = i
@@ -148,7 +179,16 @@ func (c *stringCache) get(ts *TS, u string, ascii bool) Value {
 		}
 	}
 	v := newStrUTF8(ts, u, ascii)
+	if v.IsNULL() {
+		return v
+	}
+	if c.entries[slot].str == nil {
+		c.used++
+	}
 	c.entries[slot] = stringCacheEntry{hash: hash, str: vm.ObjectOf[vm.StrObject](v)}
+	if c.used > len(c.entries)/2 && len(c.entries) < cacheMaxSlots {
+		c.grow()
+	}
 	return v
 }
 

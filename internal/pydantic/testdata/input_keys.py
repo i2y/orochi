@@ -126,3 +126,19 @@ for discriminator in 'kind', ['meta', 'kind'], [['kind'], ['meta', 'kind']], ['t
         '{"kind": "cow"}', '{"lives": 9}', '{"meta": {"kind": "cat"}, "kind": "dog"}', '{"meta": {"kind": "cat"}, "lives": 1}', '{"meta": 1}', '{"tags": [0, "dog"], "barks": 0}', '{"tags": ["dog"]}', '{"kind": "dog", "kind": "cat", "lives": 1}', '"cat"', '[]', '1',
     ]:
         both(v, text)
+
+print('many fields')
+for n in 1, 63, 64, 65, 130:
+    fields = {f'f{i}': field(cs.int_schema(), required=False) for i in range(n)}
+    text = json.dumps({f'f{i}': i for i in reversed(range(n + 2))})
+    for extra in 'ignore', 'allow', 'forbid':
+        both(SchemaValidator(cs.typed_dict_schema(fields, extra_behavior=extra)), text)
+        both(SchemaValidator(cs.typed_dict_schema(fields, extra_behavior=extra)), json.dumps({f'f{i}': i for i in range(0, n, 3)}))
+
+print('many strs')
+v = SchemaValidator(cs.dict_schema(cs.str_schema(), cs.str_schema()))
+for prefix in '', 'k', '\xe9', 'a longer key, more than one word \u732b ', '\U0001f431':
+    # More than there is room for in a cache of strs, twice.
+    want = {f'{prefix}{i}': f'{i} {prefix}' for i in range(12000)}
+    text = json.dumps(want, ensure_ascii=False)
+    print(v.validate_json(text) == want, v.validate_json(json.dumps(want)) == want, len(v.validate_json(text)))
