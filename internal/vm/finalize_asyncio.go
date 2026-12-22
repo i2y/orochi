@@ -20,15 +20,24 @@
 //     youth of what is unfinished (demote). Only these few objects pay for
 //     what notices their death.
 //
-// What notices the death of a generator, a coroutine or an awaitable of an
-// async generator is a Go finalizer (registerFinalizer). Go never frees a
-// cycle that contains an object with a finalizer, and a task that waits is
-// always part of one: the future it waits for calls it back. So a task has no
-// finalizer. When it is demoted, a record (taskReport) takes what the message
-// shows, without the references that lead back to the task: names, the code
-// and the position of the coroutine, but no locals. A weak pointer tells that
-// Go freed the task, which shows it is dead even if it was part of a cycle,
-// and the message is then made with a stand-in, a task built from the record.
+// What notices the death of a generator, of a coroutine that has started or
+// of an awaitable of an async generator is a Go finalizer
+// (registerFinalizer). Go never frees a cycle that contains an object with a
+// finalizer. A coroutine that nobody awaits is often part of one (`self.c =
+// self.run()`), so one that has not started has no finalizer but a weak
+// pointer and a record (coroRecord) of what the warning shows. Its state says
+// so (FRAME_CREATED_RECORDED), and whatever starts or closes it drops the
+// record.
+//
+// A task that waits is always part of a cycle: the future it waits for calls
+// it back. So a task has no finalizer, and the coroutines that it runs have
+// one only while they wait where closing them runs code of the program
+// (settleCoroutines). When a task is demoted, a record (taskReport) takes what
+// the message shows, without the references that lead back to the task: names,
+// the code and the position of the coroutine, but no locals. A weak pointer
+// tells that Go freed the task, which shows it is dead even if it was part of
+// a cycle, and the message is then made with a stand-in, a task built from the
+// record.
 // A step of the task, or another change that the message would show, makes it
 // young again (task_touch), so that a record is never out of date.
 //
@@ -41,14 +50,18 @@
 // are finalized themselves (finalizeAsyncObjects).
 //
 // How this differs from CPython:
-//   - A task whose coroutine waits inside a `try` or `with` (as asyncio.sleep()
-//     and Queue.get() do) is reported at exit and not before: closing that
-//     coroutine runs code, so it has a Go finalizer, and Go never frees the
-//     cycle that it forms with the task (finalize.go).
+//   - A task that waits inside a `try` or `with` of the program is reported at
+//     exit and not before, and its memory stays until then: closing its
+//     coroutine runs the handler, so the coroutine has a Go finalizer, and Go
+//     never frees the cycle that it forms with the task (finalize.go). The
+//     handlers of asyncio's own waits (asyncioWaits) are no such code.
 //   - The message comes at the next collection, or at exit, and not when the
 //     last reference goes. A coroutine that a statement makes and drops
 //     (`f()` for `await f()`) is the exception: it is reported there, as
 //     CPython does (coroutineDiscarded).
+//   - The source of the warning about a coroutine that a collection found
+//     (warnings.catch_warnings(record=True)) is a closed coroutine that stands
+//     in for it.
 //   - context['task'], context['future'] and context['exception'], which a
 //     handler of the event loop gets, are the stand-ins when a collection
 //     found the object: another identity, frames without locals, no
@@ -61,6 +74,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"unsafe"
 	"weak"
 
@@ -82,12 +96,17 @@ type youngAwaitable struct {
 	seq uint64
 }
 
-// futureRecordsMax is the number of the futures with exceptions nobody
-// retrieved that keep a record. The record's copy of an exception shares its
-// arguments and attributes, and one that leads back to the future keeps it
-// alive: the limit bounds what such futures can hold. The oldest records go
-// first, and with them the messages of their futures.
-const futureRecordsMax = 256
+// futureReportsMax is the number of the futures with exceptions nobody
+// retrieved that keep a report although a collection found them alive. The
+// report's copy of an exception shares its arguments and attributes, and one
+// that leads back to the future keeps it alive: the limit bounds what such
+// futures can hold. The oldest reports go first; their futures are still
+// reported at exit.
+const futureReportsMax = 256
+
+// youngSpareMax is the capacity up to which the memory of a list of young
+// objects is kept for the next ones.
+const youngSpareMax = 4096
 
 // asyncReports is the state of an interpreter's tracked objects (interp.fin
 // embeds it). The GIL guards it.
@@ -101,8 +120,11 @@ type asyncReports struct {
 	// youngFutures are the futures and tasks with an exception that nobody
 	// had retrieved when it was set.
 	youngFutures []*FutureObj
-	// futures are the ones that went through a collection.
-	futures []futureRecord
+	// futures are the ones that went through a collection, oldest first.
+	futures []*futureRecord
+	// coros are the coroutines that have not started and went through a
+	// collection. Their state is FRAME_CREATED_RECORDED.
+	coros map[weak.Pointer[Object]]*coroRecord
 	// unscheduled is the list of the tasks whose first step could not be
 	// scheduled: they are pending, but asyncio.all_tasks() must not list
 	// them.
@@ -115,11 +137,26 @@ type asyncReports struct {
 	sentinel bool
 }
 
+// coroRecord is what the warning about a coroutine that was never awaited
+// shows. It does not refer to the arguments of the coroutine.
+type coroRecord struct {
+	seq    uint64
+	coro   coroReport
+	origin Value
+}
+
 // futureRecord is a future with an unretrieved exception that went through a
-// collection.
+// collection. report is nil when the future is reported at exit only: its
+// exception cannot be copied, or too many futures have one
+// (futureReportsMax).
 type futureRecord struct {
 	wp     weak.Pointer[Object]
 	report *futureReport
+	// seq is its number in the order of creation, counted when a
+	// collection first found it.
+	seq uint64
+	// retrieved is set when the future needs no report any more.
+	retrieved bool
 }
 
 // gcSentinel is an object that nothing refers to: its Go finalizer runs
@@ -145,7 +182,7 @@ func (fs *finalizerState) afterCollection(ts *ThreadState) {
 	fs.sentinel = false
 	fs.queueDeadReports(ts)
 	fs.demote(ts)
-	waiting := len(fs.futures) > 0
+	waiting := len(fs.futures) > 0 || len(fs.coros) > 0
 	fs.forTaskLists(ts, func(head *asyncioTaskNode) {
 		waiting = waiting || !asyncioLListEmpty(head)
 	})
@@ -158,18 +195,18 @@ func (fs *finalizerState) afterCollection(ts *ThreadState) {
 
 // trackYoung lists gen, a new generator or coroutine.
 func (fs *finalizerState) trackYoung(ts *ThreadState, gen *PyGenObject) {
-	fs.nextSeq++
 	n := len(fs.young)
 	if n > 0 && fs.young[n-1].gen.giFrameState == FRAME_CLEARED {
 		// The one before it has finished, as in a loop that runs one after
-		// the other.
-		fs.young[n-1] = youngGen{gen: gen, seq: fs.nextSeq}
-		return
-	}
-	if n == cap(fs.young) {
+		// the other: gen takes its place.
+		n--
+	} else if n == cap(fs.young) {
 		fs.growYoung(ts)
+		n = len(fs.young)
 	}
-	fs.young = append(fs.young, youngGen{gen: gen, seq: fs.nextSeq})
+	fs.nextSeq++
+	fs.young = fs.young[:n+1]
+	fs.young[n] = youngGen{gen: gen, seq: fs.nextSeq}
 }
 
 // growYoung makes room in the full list fs.young: it drops what needs no
@@ -201,7 +238,7 @@ func (fs *finalizerState) growYoung(ts *ThreadState) {
 // coroutine, as it is now can have an effect that a program sees.
 func genNeedsFinalizer(gen *PyGenObject) bool {
 	switch gen.giFrameState {
-	case FRAME_CLEARED:
+	case FRAME_CLEARED, FRAME_CREATED_RECORDED:
 		return false
 	case FRAME_CREATED:
 		if gen.ObType == &PyCoro_Type {
@@ -241,31 +278,96 @@ func awaitableNeedsFinalizer(o *Object) bool {
 	return cast[PyAsyncGenAThrow](o).agtState == AWAITABLE_STATE_INIT
 }
 
-// coroutineCreated tracks gen, a new coroutine of a call of fn that has
-// something to finalize or that its caller does not await at once
-// (awaitedAtOnce).
-func coroutineCreated(ts *ThreadState, gen *PyGenObject, fn *PyFunctionObject) {
+// recordCoroutine makes the record of gen, a coroutine that has not started.
+func (fs *finalizerState) recordCoroutine(gen *PyGenObject, seq uint64) {
+	if fs.coros == nil {
+		fs.coros = make(map[weak.Pointer[Object]]*coroRecord)
+	}
+	r := &coroRecord{seq: seq, origin: gen.giOriginOrFinalizer}
+	r.coro.take(valueOf(gen))
+	r.coro.finished = true
+	fs.coros[weak.Make(valueOf(gen).O)] = r
+	gen.giFrameState = FRAME_CREATED_RECORDED
+}
+
+// dropCoroRecord drops the record of gen, whose state is
+// FRAME_CREATED_RECORDED, and puts it back in FRAME_CREATED. It returns the
+// record's number.
+func (fs *finalizerState) dropCoroRecord(gen *PyGenObject) uint64 {
+	wp := weak.Make(valueOf(gen).O)
+	var seq uint64
+	if r := fs.coros[wp]; r != nil {
+		seq = r.seq
+		delete(fs.coros, wp)
+	}
+	gen.giFrameState = FRAME_CREATED
+	return seq
+}
+
+// coroutineStarts drops the record of gen, which starts now: from here on it
+// needs a finalizer if closing it can run code.
+func (fs *finalizerState) coroutineStarts(ts *ThreadState, gen *PyGenObject) {
+	seq := fs.dropCoroRecord(gen)
+	if codeGenFinalizable(_PyGen_GetCode(gen)) {
+		fs.registerGenerator(ts, gen, seq)
+	}
+}
+
+// registerGenerator registers gen, a generator or coroutine, with a Go
+// finalizer. giHooksInited says that it has one (settleCoroutines); its type
+// has no hooks.
+func (fs *finalizerState) registerGenerator(ts *ThreadState, gen *PyGenObject, seq uint64) {
+	fs.register(ts, valueOf(gen), finOther, true, seq)
+	gen.giHooksInited = true
+}
+
+// report makes the warning of r, as _PyGen_Finalize does.
+func (r *coroRecord) report(ts *ThreadState) {
+	exc := PyErr_GetRaisedException(ts)
+	coro := r.coro.standIn(ts)
+	_PyGen_CAST(coro).giOriginOrFinalizer = r.origin
+	_PyErr_WarnUnawaitedCoroutine(ts, coro)
+	PyErr_SetRaisedException(ts, exc)
+}
+
+// coroutineAwaited reports whether the next instruction awaits the coroutine
+// that the running instruction makes. It is the short answer for `await f()`,
+// which coroutineCreated finds as well.
+func coroutineAwaited(ts *ThreadState) bool {
+	frame := ts.currentFrame
+	if frame == nil {
+		return false
+	}
+	instrs := _PyFrame_GetCode(frame).code
+	next := frame.instrPtr + 1
+	return uint(next) < uint(len(instrs)) && instrs[next].Op == bytecode.OpGetAwaitable &&
+		next > 0 && instrs[next-1].Op != bytecode.OpCallEx
+}
+
+// coroutineCreated tracks gen, a new coroutine of a call of fn, unless its
+// caller awaits it at once and finalizing it later has no effect
+// (codeGenFinalizable of its code, finalizable).
+func coroutineCreated(ts *ThreadState, gen *PyGenObject, fn *PyFunctionObject, finalizable bool) {
 	fs := &ts.interp.fin
 	if frame := ts.currentFrame; frame != nil {
 		code := _PyFrame_GetCode(frame)
-		if pc := uint(frame.instrPtr); pc < uint(len(code.code)) {
+		if pc := frame.instrPtr; pc >= 0 && pc+1 < len(code.code) {
 			in := &code.code[pc]
-			// A call that stores into a variable is no expression statement.
-			if int(in.A) >= code.coNlocalsplus {
-				site := &fs.coroSites[pc%coroSitesLen]
-				if (site.in != in || site.unused) && coroutineDiscarded(frame, code, int(pc), site, fn) {
+			site := &fs.coroSites[uint(pc)%coroSitesLen]
+			if site.in != in {
+				*site = coroSite{in: in, use: callResultUse(code, pc)}
+			}
+			if site.use != resultStored {
+				if site.use == resultAwaited && !finalizable {
+					return
+				}
+				if site.use == resultUnused && coroutineDiscarded(frame, in, fn) {
 					// CPython's POP_TOP drops the only reference.
 					finalizeObject(ts, valueOf(gen))
 					return
 				}
 			}
 		}
-	}
-	if n := len(fs.young); n > 0 && fs.young[n-1].gen.giFrameState == FRAME_CLEARED {
-		// As in trackYoung.
-		fs.nextSeq++
-		fs.young[n-1] = youngGen{gen: gen, seq: fs.nextSeq}
-		return
 	}
 	fs.trackYoung(ts, gen)
 }
@@ -277,34 +379,80 @@ func awaitedAtOnce(ts *ThreadState) bool {
 	if frame == nil {
 		return false
 	}
-	instrs := _PyFrame_GetCode(frame).code
-	next := frame.instrPtr + 1
-	return uint(next) < uint(len(instrs)) && instrs[next].Op == bytecode.OpGetAwaitable
+	code := _PyFrame_GetCode(frame)
+	pc := frame.instrPtr
+	return pc >= 0 && pc < len(code.code) && resultAwaitedAt(code, pc)
 }
 
-// coroSite is a call instruction that made a coroutine, with whether its
-// result is unused (callResultUnused).
+// resultAwaitedAt reports whether the instruction after the call at pc of
+// code awaits its result, directly or after moves of it (`c = f()`,
+// `await c`). It is false for a call with `*args`: they can come from an
+// iterator that makes coroutines too (`await g(*map(f, items))`).
+func resultAwaitedAt(code *PyCodeObject, pc int) bool {
+	if code.code[pc].Op == bytecode.OpCallEx {
+		return false
+	}
+	result := code.code[pc].A
+	from := result
+	for _, in := range code.code[pc+1:] {
+		switch {
+		case in.Op == bytecode.OpGetAwaitable:
+			return in.B == result || in.B == from
+		case in.Op != bytecode.OpMove || in.B != result:
+			return false
+		}
+		from = in.A
+	}
+	return false
+}
+
+// resultUse is what the code after a call does with its result.
+type resultUse uint8
+
+const (
+	// resultStored is every use but the other two.
+	resultStored resultUse = iota
+	// resultAwaited: the next instruction awaits it (resultAwaitedAt).
+	resultAwaited
+	// resultUnused: nothing reads it, as after an expression statement.
+	resultUnused
+)
+
+// coroSite is a call instruction that made a coroutine, with the use of its
+// result.
 type coroSite struct {
-	in     *bytecode.Instr
-	unused bool
+	in  *bytecode.Instr
+	use resultUse
 }
 
 // coroSitesLen is the number of entries of asyncReports.coroSites, a power
 // of two.
 const coroSitesLen = 64
 
-// coroutineDiscarded reports whether the instruction at pc of code, which
-// frame runs, is a call of fn whose result nothing uses, an expression
-// statement. site is its entry of coroSites.
-func coroutineDiscarded(frame *_PyInterpreterFrame, code *PyCodeObject, pc int, site *coroSite, fn *PyFunctionObject) bool {
-	in := &code.code[pc]
-	if site.in != in {
-		*site = coroSite{in: in, unused: callResultUnused(code, pc)}
+// callResultUse finds the use of the result of the call at pc of code.
+func callResultUse(code *PyCodeObject, pc int) resultUse {
+	switch {
+	case resultAwaitedAt(code, pc):
+		return resultAwaited
+	case callResultUnused(code, pc):
+		return resultUnused
 	}
-	if !site.unused {
-		return false
+	return resultStored
+}
+
+// coroutineDiscarded reports whether in, a call whose result is unused that
+// frame runs, is the call of fn that made a coroutine.
+func coroutineDiscarded(frame *_PyInterpreterFrame, in *bytecode.Instr, fn *PyFunctionObject) bool {
+	// The call may be one of C code that called fn and kept the coroutine:
+	// the call of another function, or an iterator or a mapping that gives
+	// the arguments (`f(*map(f, items))`).
+	if in.Op == bytecode.OpCallEx {
+		args, kwargs := frame.localsplus[in.B+2], frame.localsplus[in.B+3]
+		if args.IsNULL() || !PyTuple_CheckExact(args) && !PyList_CheckExact(args) ||
+			!kwargs.IsNULL() && !PyDict_CheckExact(kwargs) {
+			return false
+		}
 	}
-	// The call may be one of C code that called fn and kept the coroutine.
 	callable := frame.localsplus[in.B]
 	if callable.IsNULL() {
 		return false
@@ -372,23 +520,28 @@ func registerUnused(code *PyCodeObject, pc int, reg int32) bool {
 /* ----- tasks */
 
 // forTaskLists calls f with the list heads of the pending tasks of ts's
-// interpreter.
+// interpreter. The GIL guards the lists of tasks, but not the list of the
+// threads, whose lock f may take.
 func (fs *finalizerState) forTaskLists(ts *ThreadState, f func(head *asyncioTaskNode)) {
-	if fs.unscheduled.next != nil {
-		f(&fs.unscheduled)
-	}
-	if ts.interp.asyncioTasksHead.next != nil {
-		f(&ts.interp.asyncioTasksHead)
-	}
+	var buf [8]*asyncioTaskNode
+	heads := append(buf[:0], &fs.unscheduled, &ts.interp.asyncioTasksHead)
+	HEAD_LOCK(ts.interp)
 	for t := ts.interp.threads.head; t != nil; t = t.next {
-		if t.asyncioTasksHead.next != nil {
-			f(&t.asyncioTasksHead)
+		heads = append(heads, &t.asyncioTasksHead)
+	}
+	HEAD_UNLOCK(ts.interp)
+	for _, head := range heads {
+		if head.next != nil {
+			f(head)
 		}
 	}
 }
 
 // taskReport is what the message about a pending task that died shows.
 type taskReport struct {
+	// seq is the task's number in the order of creation
+	// (asyncioTaskNode.seq).
+	seq              uint64
 	typ              *TypeObject
 	name             Value
 	cancelsRequested int
@@ -420,7 +573,7 @@ func (r *coroReport) take(coro Value) {
 	}
 	gen := _PyGen_CAST(coro)
 	*r = coroReport{typ: Py_TYPE(coro), name: gen.giName, qualname: gen.giQualname, code: _PyGen_GetCode(gen),
-		instrPtr: gen.giIframe.instrPtr, finished: FRAME_STATE_FINISHED(gen.giFrameState)}
+		instrPtr: gen.iframe().instrPtr, finished: FRAME_STATE_FINISHED(gen.giFrameState)}
 }
 
 // standIn returns a coroutine that shows what r has. Its state is that of a
@@ -464,12 +617,26 @@ func task_touch(task *TaskObj) {
 	}
 }
 
-// taskRunning reports whether a thread of ts's interpreter runs a step of
-// task: its report would be out of date when the step ends.
-func taskRunning(ts *ThreadState, task *TaskObj) bool {
-	self := valueOf(task)
+// runningTasks returns the tasks of which the threads of ts's interpreter run
+// a step.
+func runningTasks(ts *ThreadState) []Value {
+	var running []Value
+	HEAD_LOCK(ts.interp)
 	for t := ts.interp.threads.head; t != nil; t = t.next {
-		if Is(t.asyncioRunningTask, self) {
+		if !t.asyncioRunningTask.IsNULL() {
+			running = append(running, t.asyncioRunningTask)
+		}
+	}
+	HEAD_UNLOCK(ts.interp)
+	return running
+}
+
+// taskRunning reports whether a thread runs a step of task, where running
+// are the runningTasks: its report would be out of date when the step ends.
+func taskRunning(running []Value, task *TaskObj) bool {
+	self := valueOf(task)
+	for _, t := range running {
+		if Is(t, self) {
 			return true
 		}
 	}
@@ -479,30 +646,90 @@ func taskRunning(ts *ThreadState, task *TaskObj) bool {
 }
 
 // demoteTask ends the youth of the task of node.
-func (fs *finalizerState) demoteTask(ts *ThreadState, state *asyncio_state, node *asyncioTaskNode) {
+func (fs *finalizerState) demoteTask(ts *ThreadState, state *asyncio_state, node *asyncioTaskNode, running []Value) {
 	task := castTask(objectValue(node.young))
-	if taskRunning(ts, task) {
+	if taskRunning(running, task) {
 		return
 	}
-	dropStartedFinalizer(task.TaskCoro)
+	fs.settleCoroutines(ts, task.TaskCoro)
 	node.takeReport(state, task)
 	node.task = weak.Make(node.young)
 	node.young = nil
 }
 
-// dropStartedFinalizer takes the Go finalizer off coro, the coroutine of a
-// task, when registerYoung gave it one only because it had not started, and it
-// has now. The task waits, so coro is part of a cycle, which Go would never
-// free.
-func dropStartedFinalizer(coro Value) {
-	if coro.IsNULL() || !PyCoro_CheckExact(coro) {
-		return
+// settleCoroutines gives coro, the coroutine of a task that is demoted, and
+// the coroutines and generators that it awaits the Go finalizers that they
+// need where they are suspended now, and takes the other ones off. They are
+// part of a cycle with the task, which Go never frees while one of them has a
+// finalizer. When the task goes on, it is young again, and this is called
+// again before Go can free it.
+func (fs *finalizerState) settleCoroutines(ts *ThreadState, coro Value) {
+	for !coro.IsNULL() && (PyCoro_CheckExact(coro) || PyGen_CheckExact(coro)) {
+		gen := _PyGen_CAST(coro)
+		switch needs := suspendedNeedsFinalizer(gen); {
+		case needs && !gen.giHooksInited:
+			// It was registered when it was made; this is its finalizer only.
+			fs.nextSeq++
+			gen.giHooksInited = true
+			setGoFinalizer(ts, coro, fs.nextSeq)
+		case !needs && gen.giHooksInited:
+			gen.giHooksInited = false
+			runtime.SetFinalizer(coro.O, nil)
+		}
+		coro = _PyGen_yf(gen)
 	}
-	gen := _PyGen_CAST(coro)
-	if gen.giHooksInited && !genNeedsFinalizer(gen) {
-		gen.giHooksInited = false
-		runtime.SetFinalizer(coro.O, nil)
+}
+
+// suspendedNeedsFinalizer is genNeedsFinalizer for a generator or coroutine
+// that a waiting task runs, where it is suspended now.
+func suspendedNeedsFinalizer(gen *PyGenObject) bool {
+	if !genNeedsFinalizer(gen) {
+		return false
 	}
+	switch gen.giFrameState {
+	case FRAME_CREATED:
+		return false // a generator or coroutine that the lists have
+	case FRAME_SUSPENDED, FRAME_SUSPENDED_YIELD_FROM:
+		code := _PyGen_GetCode(gen)
+		return !isAsyncioWait(code) && yieldHandlerObservable(code, gen.iframe().instrPtr)
+	}
+	return true
+}
+
+// asyncioWaits are the coroutines of asyncio that wait inside a `try` or
+// `with`, by their qualified name, with their file, and whose handler nobody
+// sees run when their task is dead. Most make a future, and the handler
+// withdraws it from the object that would set its result: a timer, a lock, an
+// event, a queue, a stream. That object holds the future while the task waits,
+// and the future holds the task, so a dead task shows that the object is dead
+// too. The handlers of wait_for (its Timeout) and readline (which looks for two
+// exceptions of asyncio) change nothing else either. (Condition.wait is not
+// one: its handler acquires the lock, which others can hold.)
+var asyncioWaits = map[string]string{
+	"sleep":                          "tasks.py",
+	"wait_for":                       "tasks.py",
+	"_wait":                          "tasks.py",
+	"Event.wait":                     "locks.py",
+	"Lock.acquire":                   "locks.py",
+	"Semaphore.acquire":              "locks.py",
+	"Queue.get":                      "queues.py",
+	"Queue.put":                      "queues.py",
+	"StreamReader.readline":          "streams.py",
+	"StreamReader._wait_for_data":    "streams.py",
+	"FlowControlMixin._drain_helper": "streams.py",
+}
+
+// isAsyncioWait reports whether code is one of asyncioWaits.
+func isAsyncioWait(code *PyCodeObject) bool {
+	if code.coQualname == nil || code.coFilename == nil {
+		return false
+	}
+	file, ok := asyncioWaits[code.coQualname.goString()]
+	if !ok {
+		return false
+	}
+	name := strings.ReplaceAll(code.coFilename.goString(), "\\", "/")
+	return strings.HasSuffix(name, "/asyncio/"+file)
 }
 
 // takeReport fills the report of node's task, or drops it when the task's
@@ -519,7 +746,7 @@ func (node *asyncioTaskNode) takeReport(state *asyncio_state, task *TaskObj) {
 		node.report = &taskReport{}
 	}
 	r := node.report
-	*r = taskReport{typ: reportType(t, state.TaskType), name: task.TaskName,
+	*r = taskReport{seq: node.seq, typ: reportType(t, state.TaskType), name: task.TaskName,
 		cancelsRequested: task.TaskNumCancelsRequested, sourceTb: task.FutSourceTb, loop: weak.Make(task.FutLoop.O)}
 	r.coro.take(task.TaskCoro)
 	waiter := task.TaskFutWaiter
@@ -552,8 +779,9 @@ func (node *asyncioTaskNode) takeReport(state *asyncio_state, task *TaskObj) {
 }
 
 // standIn returns a pending task that shows what r has. depth bounds the
-// chain of tasks that wait for each other.
-func (r *taskReport) standIn(ts *ThreadState, state *asyncio_state, depth int) *TaskObj {
+// chain of tasks that wait for each other. closed is set when CPython's
+// collector has closed the task's coroutine before it makes the message.
+func (r *taskReport) standIn(ts *ThreadState, state *asyncio_state, depth int, closed bool) *TaskObj {
 	obj := PyType_GenericAlloc(ts, r.typ, 0)
 	if obj.IsNULL() {
 		return nil
@@ -567,13 +795,15 @@ func (r *taskReport) standIn(ts *ThreadState, state *asyncio_state, depth int) *
 	task.FutSourceTb = r.sourceTb
 	task.TaskName = r.name
 	task.TaskNumCancelsRequested = r.cancelsRequested
-	task.TaskCoro = r.coro.standIn(ts)
+	coro := r.coro
+	coro.finished = coro.finished || closed
+	task.TaskCoro = coro.standIn(ts)
 	if r.waiterType == nil {
 		return task
 	}
 	var waiter *FutureObj
 	if r.waiterTask != nil && depth > 0 {
-		other := r.waiterTask.standIn(ts, state, depth-1)
+		other := r.waiterTask.standIn(ts, state, depth-1, r.waiterTask.waiterType != nil && r.waiterTask.seq < r.seq)
 		if other == nil {
 			return nil
 		}
@@ -652,17 +882,22 @@ func futureExceptionSet(ts *ThreadState, fut *FutureObj) {
 // futureExceptionRetrieved is called when the exception of fut, if it has
 // one, needs no report any more.
 func futureExceptionRetrieved(ts *ThreadState, fut *FutureObj) {
+	if !fut.FutLogTb {
+		return
+	}
 	fut.FutLogTb = false
-	if fut.FutRecorded {
-		fut.FutRecorded = false
-		fs := &ts.interp.fin
-		for i := range fs.futures {
-			if fs.futures[i].wp.Value() == valueOf(fut).O {
-				fs.futures = append(fs.futures[:i], fs.futures[i+1:]...)
-				clear(fs.futures[len(fs.futures) : len(fs.futures)+1])
-				break
-			}
-		}
+	if r := fut.FutRecord; r != nil {
+		// queueDeadReports drops it from the list.
+		r.report, r.retrieved = nil, true
+		fut.FutRecord = nil
+		return
+	}
+	// The one that failed last is often retrieved first: its exception and
+	// the frames of the traceback need not wait for a collection.
+	fs := &ts.interp.fin
+	if n := len(fs.youngFutures); n > 0 && fs.youngFutures[n-1] == fut {
+		fs.youngFutures[n-1] = nil
+		fs.youngFutures = fs.youngFutures[:n-1]
 	}
 }
 
@@ -904,57 +1139,68 @@ func (c *excCopier) copyGlobals(ts *ThreadState, globals *DictObject) *DictObjec
 // after a collection. The next collection finds the dead among them.
 func (fs *finalizerState) demote(ts *ThreadState) {
 	clear(fs.coroSites[:])
-	fs.registerYoung(ts, true)
+	fs.registerYoung(ts, false)
 
 	for i, fut := range fs.youngFutures {
 		fs.youngFutures[i] = nil
 		self := valueOf(fut)
-		if !fut.FutLogTb || fut.FutRecorded || !futureReportsItself(self) {
+		if !fut.FutLogTb || fut.FutRecord != nil || !futureReportsItself(self) {
 			continue
 		}
-		report := takeFutureReport(ts, get_asyncio_state_by_def(ts, self), fut)
-		if report == nil {
-			continue
-		}
-		fut.FutRecorded = true
-		fs.futures = append(fs.futures, futureRecord{wp: weak.Make(self.O), report: report})
+		fs.nextSeq++
+		r := &futureRecord{wp: weak.Make(self.O), seq: fs.nextSeq,
+			report: takeFutureReport(ts, get_asyncio_state_by_def(ts, self), fut)}
+		fut.FutRecord = r
+		fs.futures = append(fs.futures, r)
+	}
+	if cap(fs.youngFutures) > youngSpareMax {
+		fs.youngFutures = nil
 	}
 	fs.youngFutures = fs.youngFutures[:0]
-	if n := len(fs.futures) - futureRecordsMax; n > 0 {
-		fs.futures = append([]futureRecord(nil), fs.futures[n:]...)
-	}
 
+	running := runningTasks(ts)
 	fs.forTaskLists(ts, func(head *asyncioTaskNode) {
 		for node := head.next; node != head; node = node.next {
 			if node.young != nil {
-				fs.demoteTask(ts, get_asyncio_state_by_def(ts, objectValue(node.young)), node)
+				fs.demoteTask(ts, get_asyncio_state_by_def(ts, objectValue(node.young)), node, running)
 			}
 		}
 	})
 }
 
 // registerYoung registers the generators, coroutines and awaitables that are
-// young and need a finalizer, and empties their lists.
-func (fs *finalizerState) registerYoung(ts *ThreadState, goFinalizer bool) {
+// young and need a finalizer, or makes their records, and empties their lists.
+// atExit is set at the finalization of the interpreter, which finalizes them
+// itself.
+func (fs *finalizerState) registerYoung(ts *ThreadState, atExit bool) {
 	for _, y := range fs.young {
-		if genNeedsFinalizer(y.gen) {
-			fs.register(ts, valueOf(y.gen), finOther, goFinalizer, y.seq)
-			// For a generator or coroutine, which has no hooks: it has a
-			// Go finalizer (dropStartedFinalizer).
-			y.gen.giHooksInited = goFinalizer
+		switch {
+		case !genNeedsFinalizer(y.gen):
+		case atExit:
+			fs.register(ts, valueOf(y.gen), finOther, false, y.seq)
+		case y.gen.giFrameState == FRAME_CREATED && y.gen.ObType == &PyCoro_Type:
+			fs.recordCoroutine(y.gen, y.seq)
+		default:
+			fs.registerGenerator(ts, y.gen, y.seq)
 		}
 	}
 	if fs.young != nil {
 		clear(fs.young)
-		fs.young, fs.youngSpare = nil, fs.young[:0]
+		if cap(fs.young) <= youngSpareMax {
+			fs.youngSpare = fs.young[:0]
+		}
+		fs.young = nil
 	}
 	for _, y := range fs.awaitables {
 		if awaitableNeedsFinalizer(y.o) {
-			fs.register(ts, objectValue(y.o), finOther, goFinalizer, y.seq)
+			fs.register(ts, objectValue(y.o), finOther, !atExit, y.seq)
 		}
 	}
 	clear(fs.awaitables)
 	fs.awaitables = fs.awaitables[:0]
+	if cap(fs.awaitables) > youngSpareMax {
+		fs.awaitables = nil
+	}
 }
 
 // futureReportsItself reports whether the finalizer of fut's type is one of
@@ -964,16 +1210,28 @@ func futureReportsItself(fut Value) bool {
 	return isFunc(f, FutureObj_finalize) || isFunc(f, TaskObj_finalize)
 }
 
-// queueDeadReports queues the messages about the tasks and futures that Go
-// has freed.
+// queueDeadReports queues the messages about the coroutines, tasks and
+// futures that Go has freed.
 func (fs *finalizerState) queueDeadReports(ts *ThreadState) {
+	for wp, r := range fs.coros {
+		if wp.Value() == nil {
+			delete(fs.coros, wp)
+			fs.enqueue(ts.interp, finQueued{action: r.report, seq: r.seq})
+		}
+	}
 	fs.forTaskLists(ts, func(head *asyncioTaskNode) {
 		for node := head.next; node != head; {
 			next := node.next
 			if node.object() == nil {
 				asyncioLListRemove(node)
 				if r := node.report; r != nil {
-					fs.enqueue(ts.interp, finQueued{action: r.report})
+					q := finQueued{action: r.report, seq: r.seq}
+					if r.waiterType == nil {
+						// It is in no cycle: its deallocator comes before
+						// that of its coroutine.
+						q.seq = 0
+					}
+					fs.enqueue(ts.interp, q)
 				}
 			}
 			node = next
@@ -981,20 +1239,28 @@ func (fs *finalizerState) queueDeadReports(ts *ThreadState) {
 	})
 	live := fs.futures[:0]
 	for _, f := range fs.futures {
-		if f.wp.Value() != nil {
+		switch {
+		case f.retrieved:
+		case f.wp.Value() != nil:
 			live = append(live, f)
-		} else {
-			fs.enqueue(ts.interp, finQueued{action: f.report.report})
+		case f.report != nil:
+			fs.enqueue(ts.interp, finQueued{action: f.report.report, seq: f.seq})
 		}
 	}
 	clear(fs.futures[len(live):])
 	fs.futures = live
+	for i := range len(live) - futureReportsMax {
+		live[i].report = nil
+	}
 }
 
 // report makes the message of r, as TaskObj_finalize does.
 func (r *taskReport) report(ts *ThreadState) {
 	state := get_asyncio_state(ts, asyncioModuleOfType(r.typ))
-	task := r.standIn(ts, state, 8)
+	// A task that waits is freed with its cycle: CPython's collector then
+	// finalizes the objects oldest first, and the coroutine is older than
+	// its task.
+	task := r.standIn(ts, state, 8, r.waiterType != nil)
 	if task == nil {
 		PyErr_Clear(ts)
 		return
@@ -1024,7 +1290,7 @@ func (fs *finalizerState) finalizeAsyncObjects(ts *ThreadState) {
 		}
 	})
 	for _, f := range fs.futures {
-		if o := f.wp.Value(); o != nil {
+		if o := f.wp.Value(); o != nil && !f.retrieved {
 			live = append(live, objectValue(o))
 		}
 	}
@@ -1040,5 +1306,12 @@ func (fs *finalizerState) finalizeAsyncObjects(ts *ThreadState) {
 		}
 	}
 
-	fs.registerYoung(ts, false)
+	for wp, r := range fs.coros {
+		if o := wp.Value(); o != nil {
+			cast[PyGenObject](o).giFrameState = FRAME_CREATED
+			fs.register(ts, objectValue(o), finOther, false, r.seq)
+		}
+	}
+	clear(fs.coros)
+	fs.registerYoung(ts, true)
 }

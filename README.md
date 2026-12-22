@@ -689,10 +689,10 @@ available.
   `Task was destroyed but it is pending!` and
   `Task exception was never retrieved` are reported at the next garbage
   collection or at exit, not when the last reference goes (a statement `f()`
-  that drops its coroutine is reported at once). A pending task whose coroutine
-  waits inside a `try` or `with` is reported only at exit. The task, future and
-  exception that an exception handler of the event loop gets can be copies
-  without callbacks and local variables (DESIGN.md, Finalization).
+  that drops its coroutine is reported at once). A pending task that waits
+  inside a `try` or `with` of the program is reported only at exit. The task,
+  future and exception that an exception handler of the event loop gets can be
+  copies without callbacks and local variables (DESIGN.md, Finalization).
 
 <!-- --8<-- [end:status] -->
 

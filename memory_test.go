@@ -214,3 +214,37 @@ n = grow()
 		t.Fatalf("n is %s", got)
 	}
 }
+
+// TestMemoryLimitUnfinishedObjects: coroutines, tasks, generators and futures
+// that a program drops unfinished do not count as memory in use, though
+// orochi keeps account of them to report them.
+func TestMemoryLimitUnfinishedObjects(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import asyncio, warnings
+warnings.simplefilter("ignore")
+loop = asyncio.new_event_loop()
+loop.set_exception_handler(lambda loop, context: None)
+def run(): loop.run_until_complete(asyncio.sleep(0))
+async def waits(block): await loop.create_future()
+async def fails(block): raise ValueError
+def coroutine(): c = waits(bytes(20 << 20))
+def task(): loop.create_task(waits(bytes(20 << 20))); run()
+def failed(): loop.create_task(fails(bytes(20 << 20))); run(); run()
+def retrieved():
+    a, b = (loop.create_task(fails(bytes(20 << 20))) for i in range(2)); run(); run()
+    a.exception(); b.exception()
+`); err != nil {
+		t.Fatal(err)
+	}
+	setTestMemoryLimit(t, 100<<20)
+	for _, name := range []string{"coroutine", "task", "failed", "retrieved"} {
+		if err := it.Exec(context.Background(), "for i in range(30): "+name+"()"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := it.Exec(context.Background(), "loop.close()"); err != nil {
+		t.Fatal(err)
+	}
+}

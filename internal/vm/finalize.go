@@ -408,8 +408,7 @@ func (fs *finalizerState) register(ts *ThreadState, obj Value, kind finKind, goF
 		wp: weak.Make(obj.O), seq: seq, kind: kind, goFinalizer: goFinalizer,
 	})
 	if goFinalizer {
-		wi := interpreterWeakPointer(ts.interp)
-		runtime.SetFinalizer(obj.O, func(o *Object) { finalizerEnqueue(wi, o, seq) })
+		setGoFinalizer(ts, obj, seq)
 	}
 }
 
@@ -438,6 +437,12 @@ func finalizerSwap(ts *ThreadState, a, b Value) {
 	runtime.SetFinalizer(b.O, func(o *Object) { finalizerEnqueue(wi, o, aSeq) })
 }
 
+// setGoFinalizer gives obj, an object of the registry, its Go finalizer.
+func setGoFinalizer(ts *ThreadState, obj Value, seq uint64) {
+	wi := interpreterWeakPointer(ts.interp)
+	runtime.SetFinalizer(obj.O, func(o *Object) { finalizerEnqueue(wi, o, seq) })
+}
+
 // armed reports whether e's object is alive and still has a Go finalizer
 // that can run its tp_finalize: one that neither a close (finalizerRelease)
 // nor the finalization at exit (finalizeLiveObjects) took off, of an object
@@ -452,8 +457,11 @@ func (e *finEntry) armed() bool {
 	if o == nil || genFinishedForFinalizer(o) {
 		return false
 	}
-	if o.ObType == &PyCoro_Type && !genNeedsFinalizer(cast[PyGenObject](o)) {
-		return false // it has started since (dropStartedFinalizer)
+	switch o.ObType {
+	case &PyGen_Type, &PyCoro_Type:
+		if gen := cast[PyGenObject](o); !gen.giHooksInited || !genNeedsFinalizer(gen) {
+			return false // it has started since, or is a task's (settleCoroutines)
+		}
 	}
 	v := Value{O: o}
 	return !isFinalizedObject(v) && !releasedObjects.has(v)

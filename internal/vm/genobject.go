@@ -20,6 +20,11 @@ const (
 	FRAME_SUSPENDED_YIELD_FROM_LOCKED int8 = 3
 	FRAME_EXECUTING                   int8 = 4
 	FRAME_CLEARED                     int8 = 5
+	// FRAME_CREATED_RECORDED is FRAME_CREATED for a coroutine that
+	// finalizerState.coros has a record of (orochi's; finalize_asyncio.go).
+	// The evaluator's own resumptions leave it to gen_send_ex, as they do a
+	// running frame.
+	FRAME_CREATED_RECORDED int8 = 6
 )
 
 // FRAME_STATE_SUSPENDED reports whether s is a suspended state.
@@ -187,6 +192,9 @@ func _PyGen_Finalize(ts *ThreadState, self Value) {
 	exc := PyErr_GetRaisedException(ts)
 	// If `gen` is a coroutine, and if it was never awaited on, issue a
 	// RuntimeWarning.
+	if gen.giFrameState == FRAME_CREATED_RECORDED {
+		ts.interp.fin.dropCoroRecord(gen)
+	}
 	if _PyGen_GetCode(gen).coFlags&CO_COROUTINE != 0 && gen.giFrameState == FRAME_CREATED {
 		_PyErr_WarnUnawaitedCoroutine(ts, self)
 	} else {
@@ -216,6 +224,9 @@ func _PyGen_ClearFrame(ts *ThreadState, gen *PyGenObject) int {
 		PyErr_SetString(ts, PyExc_RuntimeError,
 			"cannot clear an suspended frame")
 		return -1
+	}
+	if frameState == FRAME_CREATED_RECORDED {
+		ts.interp.fin.dropCoroRecord(gen)
 	}
 	gen.giFrameState = FRAME_CLEARED
 	if _PyGen_GetCode(gen).coFlags&CO_COROUTINE != 0 {
@@ -299,7 +310,7 @@ func gen_send_ex(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value) P
 		frame.instrPtr++
 	} else {
 		*presult = NULL
-		if frameState == FRAME_CREATED && !arg.IsNULL() && !Is(arg, Py_None) {
+		if (frameState == FRAME_CREATED || frameState == FRAME_CREATED_RECORDED) && !arg.IsNULL() && !Is(arg, Py_None) {
 			msg := "can't send non-None value to a just-started generator"
 			if PyCoro_CheckExact(valueOf(gen)) {
 				msg = NON_INIT_CORO_MSG
@@ -324,6 +335,9 @@ func gen_send_ex(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value) P
 				return PYGEN_RETURN
 			}
 			return PYGEN_ERROR
+		}
+		if frameState == FRAME_CREATED_RECORDED {
+			ts.interp.fin.coroutineStarts(ts, gen)
 		}
 	}
 	gen.giFrameState = FRAME_EXECUTING
@@ -452,6 +466,10 @@ func gen_close(ts *ThreadState, self Value) Value {
 	gen := _PyGen_CAST(self)
 
 	frameState := gen.giFrameState
+	if frameState == FRAME_CREATED_RECORDED {
+		ts.interp.fin.dropCoroRecord(gen)
+		frameState = FRAME_CREATED
+	}
 	if frameState == FRAME_CREATED {
 		gen.giFrameState = FRAME_CLEARED
 		gen_clear_frame(ts, gen)
@@ -569,6 +587,10 @@ func _gen_throw(ts *ThreadState, gen *PyGenObject, closeOnGenexit bool, typ, val
 		}
 		gen_set_exception(ts, typ, val, tb)
 		return NULL
+	}
+	if frameState == FRAME_CREATED_RECORDED {
+		ts.interp.fin.coroutineStarts(ts, gen)
+		frameState = FRAME_CREATED
 	}
 
 	// orochi: the subiterator is in a frame register; take it before the
@@ -784,7 +806,7 @@ func gen_getsuspended(ts *ThreadState, self Value, closure any) Value {
 // and ag_getstate.
 func frameStateString(frameState int8, created, suspended, running, closed *StrObject) Value {
 	switch frameState {
-	case FRAME_CREATED:
+	case FRAME_CREATED, FRAME_CREATED_RECORDED:
 		return created.value()
 	case FRAME_SUSPENDED, FRAME_SUSPENDED_YIELD_FROM, FRAME_SUSPENDED_YIELD_FROM_LOCKED:
 		return suspended.value()
@@ -997,8 +1019,8 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	// generator is registered when its hooks are initialized
 	// (async_gen_init_hooks).
 	if code.coFlags&CO_COROUTINE != 0 {
-		if codeGenFinalizable(code) || !awaitedAtOnce(ts) {
-			coroutineCreated(ts, gen, fn)
+		if finalizable := codeGenFinalizable(code); finalizable || !coroutineAwaited(ts) {
+			coroutineCreated(ts, gen, fn, finalizable)
 		}
 	} else if code.coFlags&CO_ASYNC_GENERATOR == 0 && codeGenFinalizable(code) {
 		ts.interp.fin.trackYoung(ts, gen)

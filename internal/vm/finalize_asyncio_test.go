@@ -346,13 +346,14 @@ class R(asyncio.Task):
     def __repr__(self): return self.missing
 class F(asyncio.Future): pass
 t = R(waits(F(loop=loop)), loop=loop, name="r"); run(); t.cancel(); del t; gc.collect()
+t = loop.create_task(two(None, None), name="n"); loop._ready.clear(); del t; gc.collect()
 for c in reports: print(c["task"])
 def poke(what):
     try: what()
     except BaseException as e: print(type(e).__name__, e)
 for c in list(reports):
     t = c["task"]; co = t.get_coro(); w = t._fut_waiter
-    for what in (lambda: co.send(None), lambda: co.throw(ValueError), co.close, co.cr_frame.clear,
+    for what in (lambda: co.send(None), lambda: co.throw(ValueError), co.close, lambda: co.cr_frame.clear(),
                  lambda: print(dict(co.cr_frame.f_locals), co.cr_running, co.cr_await, co.cr_origin),
                  lambda: co.cr_frame.f_locals.update(x=1, f=2),
                  lambda: t.print_stack(file=sys.stdout), t.get_stack, t.get_context, t.result, t.exception,
@@ -367,10 +368,11 @@ print("done")
 		t.Errorf("exit status %d, stderr:\n%s", status, errs)
 	}
 	for _, want := range []string{
-		"<Task pending name='a' coro=<two() running at <string>:37> wait_for=<Future pending cb=[Task.task_wakeup()]>>\n",
-		"<Task pending name='i' coro=<inner() running at <string>:34> wait_for=<Future pending cb=[Task.task_wakeup()]>>\n",
-		"<Task pending name='o' coro=<waits() running at <string>:26> wait_for=<Task pending name='i' coro=<inner() running at <string>:34> " +
+		"<Task pending name='a' coro=<two() done, defined at <string>:35> wait_for=<Future pending cb=[Task.task_wakeup()]>>\n",
+		"<Task pending name='i' coro=<inner() done, defined at <string>:32> wait_for=<Future pending cb=[Task.task_wakeup()]>>\n",
+		"<Task pending name='o' coro=<waits() done, defined at <string>:25> wait_for=<Task pending name='i' coro=<inner() done, defined at <string>:32> " +
 			"wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[Task.task_wakeup()]>>\n",
+		"<Task pending name='n' coro=<two() running at <string>:35>>\n",
 		"\ndone\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -423,9 +425,10 @@ drop()
 	}
 }
 
-// TestFutureRecordsBounded: the futures with an unretrieved exception that
-// went through a collection keep a bounded number of records.
-func TestFutureRecordsBounded(t *testing.T) {
+// TestFutureReportsBounded: the futures with an unretrieved exception that a
+// collection found alive keep a bounded number of reports, and a future whose
+// exception is retrieved leaves the list.
+func TestFutureReportsBounded(t *testing.T) {
 	g := newGILTest(t)
 	if err := g.run(g.ts, `
 import asyncio, gc
@@ -438,8 +441,18 @@ gc.collect()
 `); err != "" {
 		t.Fatal(err)
 	}
-	if n := len(g.ts.interp.fin.futures); n != futureRecordsMax {
-		t.Errorf("%d records, want %d", n, futureRecordsMax)
+	fs := &g.ts.interp.fin
+	if n := len(fs.futures); n != 300 {
+		t.Errorf("%d records, want 300", n)
+	}
+	reports := 0
+	for _, r := range fs.futures {
+		if r.report != nil {
+			reports++
+		}
+	}
+	if reports != futureReportsMax {
+		t.Errorf("%d reports, want %d", reports, futureReportsMax)
 	}
 	if err := g.run(g.ts, "futs[299].exception(); f = None; futs.clear(); gc.collect(); loop.close()\nout = log == list(range(44, 299))"); err != "" {
 		t.Fatal(err)
@@ -447,7 +460,312 @@ gc.collect()
 	if got := reprOf(t, g.ts, g.get("out")); got != "True" {
 		t.Errorf("reports %s, want the ones of 44 to 298", reprOf(t, g.ts, g.get("log")))
 	}
-	if n := len(g.ts.interp.fin.futures); n != 0 {
+	if n := len(fs.futures); n != 0 {
 		t.Errorf("%d records are left", n)
 	}
+}
+
+// TestRetrievedExceptionIsNotKept: a future whose exception is retrieved
+// before the next failure does not wait for a collection in a list.
+func TestRetrievedExceptionIsNotKept(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+import asyncio
+loop = asyncio.new_event_loop()
+for i in range(50):
+    f = loop.create_future(); f.set_exception(ValueError(i)); f.exception()
+loop.close()
+`); err != "" {
+		t.Fatal(err)
+	}
+	if n := len(g.ts.interp.fin.youngFutures); n != 0 {
+		t.Errorf("%d futures are held", n)
+	}
+}
+
+// TestPendingTaskReprSameAsCPython: the message shows the task as CPython
+// does, whose collector closes the coroutine of a waiting task first. (The
+// callbacks of the task itself are left out: a stand-in has none.)
+func TestPendingTaskReprSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, asyncioReports+`
+loop.set_exception_handler(lambda loop, context: print(context["message"], repr(context["task"]).replace("> cb=[Task.task_wakeup()]>", ">>")))
+async def inner(f):
+    x = 1
+    await f
+async def younger(): await loop.create_task(inner(loop.create_future()), name="younger")
+async def nothing(): pass
+t = loop.create_task(waits(loop.create_future()), name="a"); run(); del t; gc.collect()
+t = loop.create_task(outer(loop.create_future()), name="b"); run(); t.cancel(); t.uncancel(); del t; gc.collect()
+i = loop.create_task(inner(loop.create_future()), name="older")
+t = loop.create_task(waits(i), name="c"); run(); run(); del t, i; gc.collect()
+t = loop.create_task(younger(), name="d"); run(); run(); run(); del t; gc.collect()
+a = loop.create_task(waits(loop.create_future()), name="e"); b = loop.create_task(waits(loop.create_future()), name="f"); run()
+del b, a; gc.collect()
+t = loop.create_task(nothing(), name="g"); loop._ready.clear(); del t; gc.collect()
+loop.close()
+`)
+}
+
+// TestManyExceptionsNeverRetrievedSameAsCPython: every future and task that
+// dies with an unretrieved exception is reported, however many there are, and
+// so are the ones that are alive at the exit.
+func TestManyExceptionsNeverRetrievedSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import asyncio, gc
+loop = asyncio.new_event_loop()
+log = []
+loop.set_exception_handler(lambda loop, context: log.append(context["exception"].args[0]))
+async def fails(i): raise ValueError(i)
+def make(n):
+    for i in range(n): loop.create_task(fails(i))
+    for i in range(3): loop.run_until_complete(asyncio.sleep(0))
+make(1000); gc.collect(); gc.collect()
+print(len(log), sorted(log) == list(range(1000)))
+class Handler:
+    n = 0
+    def __call__(self, loop, context):
+        self.n += 1
+        if self.n in (1, 600): print("alive at the exit", self.n)
+loop.set_exception_handler(Handler())
+futs = [loop.create_future() for i in range(600)]
+for i, f in enumerate(futs): f.set_exception(ValueError(i))
+gc.collect()
+`)
+}
+
+// TestCoroutineOfArgumentsSameAsCPython: a coroutine that an iterator or a
+// mapping makes while the call of the same function reads its arguments is not
+// the one that the statement drops.
+func TestCoroutineOfArgumentsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, showWarnings+`
+import itertools
+async def f(*args, **kwargs): return len(args)
+a, b = itertools.tee(map(f, [1, 2]))
+f(*a); gc.collect()
+print("dropped")
+for c in b:
+    try: c.send(None)
+    except StopIteration as e: print(e.value)
+class Keys:
+    def keys(self): return ["a", "b"]
+    __getitem__ = staticmethod(f)
+class Dict(dict): pass
+f(**Keys()); gc.collect()
+f(*(1, 2), **{"a": 1})
+f(*[1], **Dict(b=2)); gc.collect()
+async def drops(*args): pass
+async def main():
+    await drops(*map(f, [1, 2])); gc.collect()
+    x = drops(*map(f, [3])); await x; gc.collect()
+    await f(*[1]); y = f(**{}); await y
+    print("awaited")
+try: main().send(None)
+except StopIteration: pass
+del a, b, c; gc.collect()
+`)
+}
+
+// TestAwaitedAtOnceIsNotTracked: the coroutines that the next instruction
+// awaits, or the next statement from a variable, are not listed.
+func TestAwaitedAtOnceIsNotTracked(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+import asyncio
+async def f(): pass
+async def awaits():
+    for i in range(200):
+        await f()
+        c = f()
+        await c
+async def stores():
+    c, x = f(), 1
+    await c
+`); err != "" {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		src    string
+		listed bool
+	}{{"awaits().send(None)", false}, {"stores().send(None)", true}} {
+		g.ts.interp.fin.demote(g.ts)
+		if err := g.run(g.ts, "try: "+c.src+"\nexcept StopIteration: pass"); err != "" {
+			t.Fatal(err)
+		}
+		listed := false
+		for _, y := range g.ts.interp.fin.young {
+			listed = listed || asStr(y.gen.giName).goString() == "f"
+		}
+		if listed != c.listed {
+			t.Errorf("%s: listed %t, want %t", c.src, listed, c.listed)
+		}
+	}
+}
+
+// TestDroppedTaskInWaitSameAsCPython: a pending task that is dropped is
+// reported and freed at the next collection, also when its coroutine has a
+// `try` that it is not in, when it waits in a coroutine of asyncio that has
+// one, and when it awaits a coroutine that a collection found unstarted.
+func TestDroppedTaskInWaitSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, asyncioReports+`
+import weakref
+class Data: pass
+def show(loop, context): print("REPORT", context["message"], context["task"].get_name())
+loop.set_exception_handler(show)
+def drop(co, name, *args):
+    data = Data()
+    async def holds():
+        held = data
+        await co(*args)
+    async def awaits(): await holds()
+    loop.create_task(awaits(), name=name)
+    for i in range(3): run()
+    return weakref.ref(data)
+def check(co, name, *args):
+    ref = drop(co, name, *args)
+    gc.collect(); gc.collect()
+    print(name, ref() is None)
+def future(): return asyncio.get_running_loop().create_future()
+async def after_try():
+    try: await asyncio.sleep(0)
+    finally: print("finally")
+    await future()
+async def before_try():
+    await future()
+    try: await asyncio.sleep(0)
+    finally: print("not reached")
+async def put():
+    q = asyncio.Queue(1); await q.put(1); await q.put(2)
+async def lock():
+    l = asyncio.Lock(); await l.acquire(); await l.acquire()
+async def stored():
+    c = asyncio.Event().wait(); gc.collect(); await c
+check(after_try, "after_try")
+check(before_try, "before_try")
+check(lambda: asyncio.Event().wait(), "Event.wait")
+check(lambda: asyncio.Queue().get(), "Queue.get")
+check(put, "Queue.put")
+check(lock, "Lock.acquire")
+check(lambda: asyncio.Semaphore(0).acquire(), "Semaphore.acquire")
+check(lambda: asyncio.wait_for(future(), None), "wait_for")
+check(lambda: asyncio.wait([future()]), "wait")
+check(lambda: asyncio.StreamReader().readline(), "StreamReader.readline")
+check(stored, "stored")
+print("the waits still clean up")
+async def main():
+    e, q, l, s = asyncio.Event(), asyncio.Queue(), asyncio.Lock(), asyncio.Semaphore(0)
+    await l.acquire()
+    def sizes(): return len(e._waiters), len(q._getters), len(l._waiters), len(s._waiters)
+    waits = e.wait(), q.get(), l.acquire(), s.acquire(), asyncio.sleep(0.001, "slept"), e.wait(), q.get()
+    ts = [asyncio.create_task(w) for w in waits]
+    await asyncio.sleep(0); gc.collect(); gc.collect()
+    print(sizes())
+    ts[-1].cancel(); ts[-2].cancel(); await asyncio.sleep(0)
+    print(sizes())
+    e.set(); q.put_nowait(5); l.release(); s.release()
+    print(await asyncio.gather(*ts[:-2]), [t.cancelled() for t in ts[-2:]], sizes())
+loop.run_until_complete(main())
+print("a wait that no task runs")
+q = asyncio.Queue()
+async def by_hand():
+    c = q.get(); c.send(None); print(len(q._getters))
+    del c; gc.collect(); print(len(q._getters))
+loop.run_until_complete(by_hand())
+loop.close()
+`)
+}
+
+// TestTaskEntersTryAfterCollectionSameAsCPython: a coroutine that a collection
+// found outside its `try` still runs the handler when it is dropped inside.
+func TestTaskEntersTryAfterCollectionSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, asyncioReports+`
+async def later(f):
+    await f
+    try: await asyncio.sleep(0)
+    finally: print("finally")
+def enter():
+    f = loop.create_future()
+    t = loop.create_task(later(f)); run(); gc.collect()
+    f.set_result(1); run(); gc.collect()
+    print(t)
+    loop._ready.clear()
+enter(); gc.collect()
+print("collected")
+loop.close()
+`)
+}
+
+// TestDroppedAsyncObjectsWithFrameObjectSameAsCPython: the reports about
+// tasks and coroutines whose frames have been looked at, which orochi moves
+// out of the coroutine at the next suspension (detachGenFrame).
+func TestDroppedAsyncObjectsWithFrameObjectSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, showWarnings+`
+import asyncio, inspect
+loop = asyncio.new_event_loop()
+loop.set_exception_handler(lambda loop, context: print("REPORT", context["message"], context["task"].get_coro().__name__))
+def run():
+    for i in range(3): loop.run_until_complete(asyncio.sleep(0))
+async def waits():
+    try: await asyncio.sleep(0)
+    finally: pass
+    await loop.create_future()
+async def outer(): await waits()
+def look(f):
+    t = loop.create_task(f()); loop.run_until_complete(asyncio.sleep(0)); t.get_stack(); t.get_coro().cr_frame.f_locals; gc.collect(); run()
+look(waits); gc.collect(); gc.collect()
+look(outer); gc.collect(); gc.collect()
+async def tried():
+    try: await asyncio.sleep(0); await Pause()
+    finally: print("finally")
+class Pause:
+    def __await__(self): yield "paused"
+c = tried(); gc.collect(); c.cr_frame.f_locals; print(c.send(None)); print(c.send(None)); print(inspect.getcoroutinestate(c), c.cr_frame.f_lineno)
+del c; gc.collect()
+print("at the exit"); warnings.simplefilter("ignore", ResourceWarning)
+async def cleans():
+    try: await asyncio.sleep(0); await loop.create_future()
+    finally: print("cleaned up")
+look(cleans); gc.collect(); gc.collect()
+`)
+}
+
+// TestUnawaitedCoroutineInCycleSameAsCPython: a coroutine that is never
+// awaited is reported and freed though it is part of a cycle, and one that a
+// collection found unstarted behaves as any other.
+func TestUnawaitedCoroutineInCycleSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, showWarnings+`
+import inspect, weakref
+class Service:
+    def __init__(self): self.c = self.run(1)
+    async def run(self, x):
+        try: await Pause()
+        finally: print("finally", x)
+        return x
+class Pause:
+    def __await__(self): yield "paused"
+ref = weakref.ref(Service()); gc.collect()
+print("collected", ref() is None)
+def state(c): print(inspect.getcoroutinestate(c), c.cr_running, c.cr_suspended, c.cr_frame is not None, c.cr_await is not None, c.cr_frame and sorted(c.cr_frame.f_locals))
+def make():
+    c = Service().run(2); gc.collect(); state(c); return c
+def new():
+    c = Service().run(2); gc.collect(); return c
+def attempt(f, *args):
+    try: print(f(*args))
+    except BaseException as e: print(type(e).__name__, e)
+c = make(); attempt(c.send, 5); state(c); attempt(c.send, None); state(c); attempt(c.send, None); state(c)
+c = make(); attempt(c.throw, ValueError("thrown")); state(c)
+c = make(); attempt(c.close); state(c); attempt(c.send, None)
+c = make(); attempt(c.cr_frame.clear); state(c)
+c = make(); attempt(c.send, 5); del c; gc.collect()
+c = new(); w = c.__await__(); del c; gc.collect(); attempt(next, w); del w; gc.collect()
+print("suspended and dropped")
+c = new(); attempt(c.send, None); del c; gc.collect()
+async def outer(c): return await c
+c = outer(make()); gc.collect(); attempt(c.send, None); attempt(c.send, None)
+print("origin")
+sys.set_coroutine_origin_tracking_depth(1)
+async def plain(): pass
+c = plain(); gc.collect(); del c; gc.collect()
+c = Service(); gc.collect(); del c; gc.collect()
+`)
 }

@@ -60,9 +60,9 @@ type FutureObj struct {
 	FutAwaitedByIsSet bool
 	FutLogTb          bool
 	FutBlocking       bool
-	// FutRecorded is set while finalizerState.futures has the future
-	// (orochi's).
-	FutRecorded bool
+	// FutRecord is the future's entry of finalizerState.futures, if it has
+	// one (orochi's).
+	FutRecord *futureRecord
 
 	dict        *DictObject
 	weakreflist *weakrefList
@@ -249,6 +249,8 @@ type asyncioTaskNode struct {
 	young  *Object
 	task   weak.Pointer[Object]
 	report *taskReport
+	// seq is the number of the task in the order of creation.
+	seq uint64
 }
 
 // object returns the task of node, or nil when Go has collected it.
@@ -310,7 +312,10 @@ func asyncioTaskNodeFor(ts *ThreadState, obj *Object) *asyncioTaskNode {
 		node = &asyncioTaskNode{}
 	}
 	node.young = obj
-	ts.interp.fin.armSentinel(ts)
+	fs := &interp.fin
+	fs.nextSeq++
+	node.seq = fs.nextSeq
+	fs.armSentinel(ts)
 	return node
 }
 
