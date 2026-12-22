@@ -1609,7 +1609,7 @@ func sys_getunicodeinternedsize(ts *ThreadState, module Value, args []Value, kwn
 	// _PyUnicode_InternedSize, _PyUnicode_InternedSize_Immortal
 	size := len(staticInterned)
 	if _only_immortal == 0 {
-		size += len(ts.interp.interned)
+		size += internedSize(ts.interp)
 	}
 	return PyLong_FromLong(int64(size))
 }
