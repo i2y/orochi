@@ -528,6 +528,31 @@ for name, args in ('set_trace_callback', ()), ('set_progress_handler', (1,)), ('
 `, "[(1,)]\n[(1,)]\n[(1,)]\n")
 }
 
+// TestSqlite3BlobOpenAndClose checks blobopen() while another thread closes the
+// connection. In CPython close() waits for the end of the call.
+func TestSqlite3BlobOpenAndClose(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+import os, tempfile, threading
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'a.db')
+    con = sqlite3.connect(path)
+    con.executescript('create table t(a); insert into t values (zeroblob(10))')
+    con.close()
+    con = sqlite3.connect(path, check_same_thread=False)
+    threads = []
+    def progress():
+        if not threads:
+            threads.append(threading.Thread(target=con.close))
+            threads[0].start()
+            threads[0].join()
+    con.set_progress_handler(progress, 1)
+    t(con.blobopen, 't', 'a', 1)
+    t(con.blobopen, 't', 'a', 1)
+`, `InterfaceError bad parameter or other API misuse
+ProgrammingError Cannot operate on a closed database.
+`)
+}
+
 // TestSqlite3StatementOfCall checks __call__ of a subclass of Connection that
 // makes no statement.
 func TestSqlite3StatementOfCall(t *testing.T) {
