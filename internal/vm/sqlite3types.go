@@ -207,6 +207,9 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 		return nil
 	}
 
+	if !sqliteEnter(ts, connection) { // orochi: sqlite3guard.go
+		return nil
+	}
 	csql := sqliteCString(tls, sqlC)
 	defer libc.Xfree(tls, csql)
 	out := tls.Alloc(2 * sqlitePtrBytes)
@@ -215,6 +218,7 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sqlC)+1), out, out+sqlitePtrSize)
 	call.end()
 	PyEval_RestoreThread(save)
+	sqliteLeave(connection)
 	stmt, tail := sqliteLoadPtr(out), sqliteLoadPtr(out+sqlitePtrSize)
 	tls.Free(2 * sqlitePtrBytes)
 	tailOff := len(sqlC)

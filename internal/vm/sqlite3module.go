@@ -685,6 +685,13 @@ type sqliteDBError struct {
 }
 
 func sqliteReadDBError(tls *libc.TLS, db uintptr) sqliteDBError {
+	if db != 0 {
+		// orochi: without the mutex, which can give up the GIL, another
+		// thread frees the message before it is copied.
+		mutex := sqlite3.Xsqlite3_db_mutex(tls, db)
+		sqliteMutexEnter(tls, mutex)
+		defer sqliteMutexLeave(tls, mutex)
+	}
 	return sqliteDBError{sqlite3.Xsqlite3_errcode(tls, db), sqlite3.Xsqlite3_extended_errcode(tls, db),
 		sqliteGoString(sqlite3.Xsqlite3_errmsg(tls, db))}
 }

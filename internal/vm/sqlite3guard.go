@@ -133,9 +133,9 @@ func sqliteSchemaLockedError(ts *ThreadState, self *sqliteConnection) {
 
 // sqliteCheckNoTarget reports whether no backup in several steps to the database
 // of self is in progress, or raises SQLite's error for a second one. The end of
-// any statement that reads a database ends the transaction of the backup, and
-// SQLite's next step dereferences NULL. A backup in one step does not count
-// (sqliteBackupAtOnce).
+// any statement that reads a database, be it the schema for a compilation, ends
+// the transaction of the backup, and SQLite's next step dereferences NULL. A
+// backup in one step does not count (sqliteBackupAtOnce).
 func sqliteCheckNoTarget(ts *ThreadState, self *sqliteConnection) bool {
 	if self.backups != 0 {
 		PyErr_SetString(ts, asType(self.state.OperationalError), "destination database is in use")
@@ -148,12 +148,19 @@ func sqliteCheckNoTarget(ts *ThreadState, self *sqliteConnection) bool {
 // sqliteEnter refused.
 const sqliteRefused = -1
 
+// sqliteReads reports whether a statement of db that reads a database is in
+// progress, also a temporary or an attached one, which sqlite3_backup_init does
+// not look at. The caller has the mutex of db.
+func sqliteReads(db uintptr) bool {
+	return libc.AtomicLoadNInt32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FnVdbeRead), 0) != 0
+}
+
 // sqliteEnter is called right before a call of SQLite with the handle of self
-// that can start a statement gives up the GIL, and sqliteLeave when it has it
-// again. It returns false, with an exception, when self is the target of a
-// backup: the check at the start of the method can be long ago. The next step
-// of a statement in progress needs neither: SQLite refuses to start a backup to
-// a database that a statement reads.
+// that can start or compile a statement gives up the GIL, and sqliteLeave when
+// it has it again. It returns false, with an exception, when self is the target
+// of a backup: the check at the start of the method can be long ago. The next
+// step of a statement in progress needs neither: a backup does not start while
+// a statement of its target reads (sqliteReads).
 func sqliteEnter(ts *ThreadState, self *sqliteConnection) bool {
 	if self.backups != 0 {
 		return sqliteCheckNoTarget(ts, self)

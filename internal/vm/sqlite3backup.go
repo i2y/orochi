@@ -133,8 +133,10 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	var failed sqliteDBError
 	save := PyEval_SaveThread(ts)
 	sqliteMutexEnterBoth(tls, mutex, targetMutex)
-	backup := sqlite3.Xsqlite3_backup_init(tls, targetDB, zdest, db, zsource)
-	if backup == 0 {
+	var backup uintptr
+	if sqliteReads(targetDB) { // orochi: sqlite3guard.go
+		failed = sqliteDBError{sqlite3.SQLITE_ERROR, sqlite3.SQLITE_ERROR, "destination database is in use"}
+	} else if backup = sqlite3.Xsqlite3_backup_init(tls, targetDB, zdest, db, zsource); backup == 0 {
 		failed = sqliteReadDBError(tls, targetDB)
 	}
 	sqliteMutexLeave(tls, targetMutex)
