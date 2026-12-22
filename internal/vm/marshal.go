@@ -101,6 +101,8 @@ const (
 	WFERR_CODE_NOT_ALLOWED = 4
 	// orochi: the interrupt of the cancelled Run is raised (_Py_CheckVisit).
 	WFERR_INTERRUPTED = 5
+	// orochi: CPython 3.15's. 3.14's C writes past the end of its list.
+	WFERR_SET_CHANGED_SIZE = 6
 )
 
 // marshal_BUFSIZ is C's BUFSIZ, the size of the buffer of
@@ -721,8 +723,17 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		// they have been scrambled by hash randomization). To ensure this, we
 		// use an order equivalent to sorted(v, key=marshal.dumps):
 		pairs := PyList_New(n)
+		// orochi: marshalling an element can run Python code (an audit hook,
+		// or the __buffer__() method of the element), which can add elements
+		// to the set or remove some, so n is not trusted to still be the size
+		// of the set, as in CPython 3.15.
 		i := 0
+		changed := false
 		for _PySet_NextEntryRef(v, &pos, &value, &hash) {
+			if i == n {
+				changed = true
+				break
+			}
 			dump := _PyMarshal_WriteObjectToString(ts, value, p.version, p.allow_code, p.refcnt)
 			if dump.IsNULL() {
 				p.error = WFERR_UNMARSHALLABLE
@@ -733,6 +744,10 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			i++
 		}
 		if p.error == WFERR_UNMARSHALLABLE || p.error == WFERR_NOMEMORY {
+			return
+		}
+		if changed || i != n {
+			p.error = WFERR_SET_CHANGED_SIZE
 			return
 		}
 		if PyList_Sort(ts, pairs.value()) != 0 {
@@ -2024,6 +2039,9 @@ func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow
 	if wf.error != WFERR_OK {
 		switch wf.error {
 		case WFERR_INTERRUPTED:
+		case WFERR_SET_CHANGED_SIZE:
+			PyErr_SetString(ts, PyExc_RuntimeError,
+				"set changed size during iteration")
 		case WFERR_NOMEMORY:
 			PyErr_NoMemory(ts)
 		case WFERR_NESTEDTOODEEP:
