@@ -4,7 +4,10 @@ package vm
 // module run with orochi and with CPython 3.14, whose outputs must be the
 // same (checkFunctoolsProgram, in functoolsmodule_test.go).
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // operatorPrelude follows functoolsPrelude: D is a class whose methods
 // return what they are called with, and fresh() makes the operands of the
@@ -316,4 +319,36 @@ rec = mc('m', l)
 l.append(rec)
 show('repr recursive', lambda: rec)
 `)
+}
+
+// TestOperatorGettersRecursion calls getters that their own classes hold as
+// the method, the property or the item access that the getter calls. CPython
+// crashes; Go ended the process at the limit of its stack.
+func TestOperatorGettersRecursion(t *testing.T) {
+	checkChildProgram(t, `
+from operator import attrgetter, itemgetter, methodcaller
+def t(f, *args):
+    try: print(f(*args))
+    except (RecursionError, TypeError) as e: print(e)
+def x(name, value): return type('A', (), {name: value})()
+a = x('a', None)
+type(a).a = methodcaller('a', a)
+t(type(a).a, a)
+type(a).a = methodcaller('a', a, k=1)
+t(lambda: a.a(a))
+a = x('a', property(attrgetter('a'))); t(lambda: a.a)
+a = x('a', property(attrgetter('a', 'b'))); t(lambda: a.a)
+a = x('a', property(attrgetter('a.b'))); t(lambda: a.a)
+a = x('__getitem__', None)
+type(a).__getitem__ = itemgetter(a); t(lambda: a[a])
+type(a).__getitem__ = itemgetter(a, a); t(lambda: a[a])
+for i in range(30000): # the count is right after calls that return and calls that raise
+    methodcaller('upper')('a'); itemgetter(1)([1, 2]); itemgetter(0, 1)([1, 2]); attrgetter('real', 'imag')(1)
+    for f in methodcaller('b'), itemgetter(5), itemgetter(0, 5), attrgetter('b'), attrgetter('real', 'b'):
+        try: f([1])
+        except (AttributeError, IndexError): pass
+print('end')
+`, "maximum recursion depth exceeded while calling a Python object\n"+
+		"methodcaller() takes no keyword arguments\n"+
+		strings.Repeat("maximum recursion depth exceeded while calling a Python object\n", 5)+"end\n")
 }
