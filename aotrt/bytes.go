@@ -43,7 +43,7 @@ func BytesRepeat(ts *Thread, v Value, n int64) (r Value, ok bool) { return vm.AO
 // ByteArrayPop v.pop(index) and ByteArrayClear v.clear().
 func ByteArrayExtend(ts *Thread, v, b Value) bool       { return vm.AOTByteArrayExtend(ts, v, b) }
 func ByteArrayAppend(ts *Thread, v Value, i int64) bool { return vm.AOTByteArrayAppend(ts, v, i) }
-func ByteArrayPop(ts *Thread, v Value, index int64) (i int64, ok bool) {
+func ByteArrayPop(ts *Thread, v Value, index int64) bool {
 	return vm.AOTByteArrayPop(ts, v, index)
 }
 func ByteArrayClear(ts *Thread, v Value) bool { return vm.AOTByteArrayClear(ts, v) }

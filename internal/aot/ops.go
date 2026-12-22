@@ -224,7 +224,7 @@ var mathFuncs = func() map[string]*MathFunc {
 //	chr(i)       int, bool -> str (StopBuiltinError)
 //	ord(c)       str -> int (StopBuiltinError)
 //	bytes(x)     int, bytes, bytearray, list, tuple -> bytes (StopStr);
-//	             bytearray(x) too
+//	             bytearray(x) too, and both without an argument
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
 //	super()      without arguments, only for super().method(...)
 var Builtins = []string{"abs", "ascii", "bool", "bytearray", "bytes", "chr", "float", "int", "isinstance", "len", "max", "min", "ord", "range", "repr", "str", "super"}

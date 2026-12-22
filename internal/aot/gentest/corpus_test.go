@@ -50,7 +50,8 @@ func TestCorpusAccepted(t *testing.T) {
 // TestCorpusCovers checks that the two corpora, the modules and the
 // program, have every operation of the picker's table, every stop kind,
 // every math function and builtin (range with one, two and three
-// arguments, len of a list and of a tuple), calls of classes and of methods and
+// arguments, len of a list and of a tuple), every method of a builtin type that
+// compiled code calls, calls of classes and of methods of the program, and
 // calls of compiled functions with a result of each kind, in the code that the
 // picker accepted. (TestProgramSites checks that the
 // generated code tests each kind, and TestMain that each one fires.)
@@ -79,6 +80,8 @@ func TestCorpusCovers(t *testing.T) {
 				}
 				if c := in.Call; c != nil {
 					switch c.Kind {
+					case aot.CallTypeMethod:
+						calls[c.Name] = true
 					case aot.CallMethod:
 						calls["method"] = true
 						if len(c.Others) != 0 {
@@ -118,6 +121,7 @@ func TestCorpusCovers(t *testing.T) {
 		want = append(want, "math."+m.Name)
 	}
 	want = append(want, aot.Builtins...)
+	want = append(want, aot.MethodNames()...)
 	for _, k := range []aot.Kind{aot.KindInt, aot.KindFloat, aot.KindBool, aot.KindNone, aot.KindNever, aot.KindList, aot.KindTuple} {
 		want = append(want, "func -> "+k.String())
 	}

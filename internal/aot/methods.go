@@ -2,6 +2,8 @@ package aot
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -210,6 +212,10 @@ func finds(function string) *method {
 }
 
 var methods map[string]*method
+
+// MethodNames returns the names of the methods of builtin types that compiled
+// code calls, as in list.append.
+func MethodNames() []string { return slices.Sorted(maps.Keys(methods)) }
 
 func init() {
 	methods = map[string]*method{

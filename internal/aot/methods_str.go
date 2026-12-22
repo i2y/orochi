@@ -260,7 +260,10 @@ func searches(self Kind, function string, result Type, stops ...StopKind) *metho
 			}
 			sub := c.data(fg, pc, 0)
 			if c.args[0].Kind == KindTuple {
-				return fg.get(StopStr, pc, "aotrt.%sAny(ts, %s, %s, %s, %s)", function, self, sub, bounds[0], bounds[1])
+				any := fg.temp("bool")
+				fg.line("%s, %s = aotrt.%sAny(ts, %s, %s, %s, %s)", any, fg.scratch("ok"), function, self, sub, bounds[0], bounds[1])
+				fg.stopIf(StopStr, "!ok", pc)
+				return any
 			}
 			call := fmt.Sprintf("aotrt.%s(%s, %s, %s, %s)", function, self, sub, bounds[0], bounds[1])
 			if len(stops) == 0 {

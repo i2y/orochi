@@ -175,9 +175,10 @@ func TestAOTByteArray(t *testing.T) {
 			check("extend", AOTByteArrayExtend(ts, a, v), call("extend", v))
 		}
 		for _, i := range []int64{0, -1, 5, 1000000, -1000000} {
-			got, ok := AOTByteArrayPop(ts, a, i)
+			got, known := AOTByteArrayItem(a, i)
+			ok := AOTByteArrayPop(ts, a, i)
 			want := call("pop", MakeInt(i))
-			if ok && !want.IsNULL() && !Is(MakeInt(got), want) {
+			if ok != known || ok && !want.IsNULL() && !Is(MakeInt(got), want) {
 				t.Errorf("pop(%d): %d", i, got)
 			}
 			check("pop", ok, want)
@@ -195,7 +196,7 @@ func TestAOTByteArray(t *testing.T) {
 	if AOTByteArrayAppend(ts, a, 1) || AOTByteArrayExtend(ts, a, PyBytes_FromString("x")) || AOTByteArrayClear(ts, a) || AOTByteArrayExtend(ts, a, a) {
 		t.Error("the size changes with a memoryview")
 	}
-	if _, ok := AOTByteArrayPop(ts, a, 0); ok || PyErr_Occurred(ts) != nil || reprOf(t, ts, a) != before {
+	if AOTByteArrayPop(ts, a, 0) || PyErr_Occurred(ts) != nil || reprOf(t, ts, a) != before {
 		t.Error("pop with a memoryview")
 	}
 	if !AOTByteArrayStore(a, 0, 1) {

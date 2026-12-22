@@ -206,12 +206,31 @@ view.release()
 show('no view', lambda: octets.a_extend_in_place(a, b'de'))
 print(a)
 
+show('not found', lambda: octets.b_index(b'abc', b'x'))
+show('join', lambda: octets.b_join_ints(b'-', [1]))
+show('no utf-8', lambda: octets.b_decode(b'ab\xff'))
+show('no ascii', lambda: octets.b_decode_ascii(b'ab\xe9'))
+show('large', lambda: octets.a_append(bytearray(b'x'), 256))
+show('empty', lambda: octets.a_pop(bytearray()))
+show('itself', lambda: octets.a_extend_itself(bytearray(b'xy')))
+view = memoryview(a)
+show('append with a view', lambda: octets.a_append(a, 1))
+show('extend with a view', lambda: octets.a_extend(a, b'xyz'))
+show('pop with a view', lambda: octets.a_pop(a))
+show('clear with a view', lambda: octets.a_clear(a))
+print(a, bytes(view))
+view.release()
+show('clear', lambda: octets.a_clear(a))
+
 print([octets.b_slice(b, 0, 9) is b for b in (b'ab', b'a', b'', bytes([1, 2]))], octets.b_slice(b'abc', 1, 1) is bytes(),
       octets.b_slice(b'abc', 1, 2) is octets.b_slice(b'xbx', 1, 2), octets.b_concat(b'', a_b := bytes([7, 8])) is a_b)
 `)
 	aotCheckOutput(t, out, "index raises IndexError index out of range", "step raises ValueError slice step cannot be zero",
 		"value raises ValueError byte must be in range(0, 256)", "place raises IndexError bytearray index out of range",
-		"negative count raises ValueError negative count", "view raises BufferError", "store with a view bytearray bytearray(b'Zbc')")
+		"negative count raises ValueError negative count", "view raises BufferError", "store with a view bytearray bytearray(b'Zbc')",
+		"not found raises ValueError subsection not found", "join raises TypeError sequence item 0", "no utf-8 raises UnicodeDecodeError", "no ascii raises UnicodeDecodeError",
+		"large raises ValueError byte must be in range(0, 256)", "empty raises IndexError pop from empty bytearray", "itself bytearray bytearray(b'xyxy')",
+		"append with a view raises BufferError", "extend with a view raises BufferError", "pop with a view raises BufferError", "clear with a view raises BufferError")
 	checkStops(t, c, []stopCase{
 		{"octets", "b_item", aot.StopIndex, 0, "before"},
 		{"octets", "b_step", aot.StopStr, 0, "before"},
@@ -219,6 +238,15 @@ print([octets.b_slice(b, 0, 9) is b for b in (b'ab', b'a', b'', bytes([1, 2]))],
 		{"octets", "b_has_int", aot.StopStr, 0, "before"},
 		{"octets", "width_bytes", aot.StopStr, 0, "before"},
 		{"octets", "a_extend_in_place", aot.StopStr, 0, "before"},
+		{"octets", "b_index", aot.StopStr, 0, "before"},
+		{"octets", "b_join_ints", aot.StopStr, 0, "before"},
+		{"octets", "b_decode", aot.StopStr, 0, "before"},
+		{"octets", "a_append", aot.StopStr, 0, "before"},
+		{"octets", "a_extend", aot.StopStr, 0, "before"},
+		{"octets", "a_extend_itself", aot.StopStr, 0, "before"},
+		{"octets", "a_pop", aot.StopIndex, 0, "before"},
+		{"octets", "a_pop", aot.StopStr, 0, "before"},
+		{"octets", "a_clear", aot.StopStr, 0, "before"},
 	})
 }
 
