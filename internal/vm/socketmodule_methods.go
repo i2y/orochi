@@ -570,6 +570,8 @@ func internal_connect(ts *ThreadState, s *PySocketSockObject, addr *sock_addr_t,
 		if e = eintr_start_restartable(ts); !sock_connect_restarts {
 			e = e.every()
 		}
+	} else if sock_made_blocking(ts, s) {
+		e.cancel, e.stage, e.pre = cancel_wait(ts)
 	}
 	_save := PyEval_SaveThread(ts)
 	res = intr_call(ts, e, intr_once, func() int {

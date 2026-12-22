@@ -10,6 +10,9 @@ type cancelHub struct{}
 
 func (h *cancelHub) init(ts *ThreadState) {}
 
+// event returns nil, a channel that is never ready.
+func (h *cancelHub) event() <-chan struct{} { return nil }
+
 func (h *cancelHub) wake() {}
 
 func (h *cancelHub) close() {}

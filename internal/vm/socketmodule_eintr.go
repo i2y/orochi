@@ -57,6 +57,11 @@
 //     linux's accept follows SO_RCVTIMEO, darwin's does not
 //     (sock_accept_rcvtimeo).
 //
+// The cancellation of a Run (cancel.go) interrupts all these waits too, as a
+// signal without SA_RESTART does. It also interrupts the calls of a socket
+// with a timeout or in non-blocking mode that wait all the same, because
+// another object of the socket put it in blocking mode (sock_made_blocking).
+//
 // The waits of the sockets with a timeout poll (internal_select), which C
 // never restarts: every signal interrupts them (poll_intr).
 
@@ -325,7 +330,13 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 		if capped && space > 0 {
 			n = min(n, space)
 		}
-		k := call(sent, n, flags)
+		var k int
+		if e.cancel != nil {
+			// Another thread may take the room first.
+			k = intr_call(ts, e, intr_partial, func() int { return call(sent, n, flags) })
+		} else {
+			k = call(sent, n, flags)
+		}
 		if k < 0 {
 			room.close()
 			return sock_send_partial(ts, sent)
