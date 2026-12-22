@@ -278,3 +278,75 @@ func TestSocketLinuxGetsockaddrarg(t *testing.T) {
 		}
 	}
 }
+
+// TestSocketSendmsgAfalg compares socket.sendmsg_afalg: its arguments, and
+// the kernel's ciphers and hashes through it.
+func TestSocketSendmsgAfalg(t *testing.T) {
+	checkSameAsCPython(t, socketFamiliesPrelude+`
+f = _socket.socket.sendmsg_afalg
+print(f, f.__doc__, f.__text_signature__, list(vars(_socket.socket)).index('sendmsg_afalg') > 0)
+show('family', udp.sendmsg_afalg)
+show('family', udp.sendmsg_afalg, 1, 2, 3, x=4)
+s = over(AF_ALG)
+for args, kwds in [((), {}), (([],), {}), (([], 1), {}), (([], 1, 2, 3, 4, 5), {}), ((), {'x': 1}), ((), {'op': -1}),
+                   ((), {'op': None}), ((), {'op': 1.0}), ((), {'op': 2**40}), ((), {'op': True, 'assoclen': -1}),
+                   ((), {'op': 1, 'assoclen': 2**40}), ((), {'op': 1, 'assoclen': 'x'}), ((), {'op': 1, 'assoclen': None}),
+                   ((), {'op': 1, 'iv': 'x'}), ((), {'op': 1, 'iv': None}), ((), {'op': 1, 'flags': 'x'}),
+                   ((), {'op': 1, 'flags': 2**40}), ((5,), {'op': 1}), ((['x'],), {'op': 1}), ((None,), {'op': 1}),
+                   ((b'ab',), {'op': 1}), (([b'x'],), {'msg': [], 'op': 1}), ((), {'msg': 5, 'op': 1})]:
+    show((args, kwds), s.sendmsg_afalg, *args, **kwds)
+s.close()
+
+def alg(type, name):
+    s = socket(AF_ALG, SOCK_SEQPACKET, 0)
+    try:
+        s.bind((type, name))
+    except FileNotFoundError as e:
+        print('no', name)
+        s.close()
+        return None
+    return s
+try:
+    s = alg('hash', 'sha256')
+except OSError as e:
+    print('no AF_ALG', e.errno)
+    sys.exit()
+if s:
+    show('name', s.getsockname)
+    print(s.accept()[1])
+    op, _ = s.accept()
+    op.sendall(b'abc')
+    print(op.recv(512).hex())
+    show('hash', op.sendmsg_afalg, [b'ab', b'c'], op=ALG_OP_ENCRYPT, flags=MSG_MORE)
+    op.close(); s.close()
+s = alg('skcipher', 'cbc(aes)')
+if s:
+    key, iv, text = bytes(range(16)), bytes(range(16, 32)), b'Single block msg' * 3
+    show('key', s.setsockopt, SOL_ALG, ALG_SET_KEY, key[:5])
+    s.setsockopt(SOL_ALG, ALG_SET_KEY, key)
+    op, _ = s.accept()
+    print(op.sendmsg_afalg(op=ALG_OP_ENCRYPT, iv=iv, flags=MSG_MORE), op.sendall(text))
+    secret = op.recv(len(text))
+    print(secret.hex())
+    print(op.sendmsg_afalg([secret[:16], bytearray(secret[16:])], op=ALG_OP_DECRYPT, iv=memoryview(iv)))
+    print(op.recv(len(text)))
+    show('iv', op.sendmsg_afalg, [text], op=ALG_OP_ENCRYPT, iv=b'short')
+    show('iv', op.sendmsg_afalg, [text], op=ALG_OP_ENCRYPT, iv=b'')
+    show('op', op.sendmsg_afalg, [text], op=5, iv=iv)
+    op.close(); s.close()
+s = alg('aead', 'gcm(aes)')
+if s:
+    key, iv, plain, assoc = bytes(range(16)), bytes(range(12)), b'plain text' * 3, b'associated'
+    s.setsockopt(SOL_ALG, ALG_SET_KEY, key)
+    s.setsockopt(SOL_ALG, ALG_SET_AEAD_AUTHSIZE, None, 16)
+    op, _ = s.accept()
+    print(op.sendmsg_afalg([assoc, plain], op=ALG_OP_ENCRYPT, iv=iv, assoclen=len(assoc)))
+    out = op.recv(len(assoc) + len(plain) + 16)
+    print(out[len(assoc):].hex())
+    op.close()
+    op, _ = s.accept()
+    print(op.sendmsg_afalg([assoc + out[len(assoc):]], op=ALG_OP_DECRYPT, iv=iv, assoclen=len(assoc)))
+    print(op.recv(len(assoc) + len(plain))[len(assoc):])
+    op.close(); s.close()
+`)
+}

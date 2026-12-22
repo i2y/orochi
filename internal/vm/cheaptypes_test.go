@@ -11,7 +11,6 @@ import (
 // types in C and static types here (specSlots): Py_TPFLAGS_HEAPTYPE in
 // __flags__, the names in their dicts, __module__ of their instances,
 // __annotations__ and __annotate__, __sizeof__ and gc.is_tracked.
-// socket.sendmsg_afalg of Linux is left out: orochi does not have it.
 func TestCHeapTypes(t *testing.T) {
 	checkSameAsCPython(t, `
 import _blake2, _bz2, _csv, _elementtree, _hashlib, _hmac, _io, _lzma, _md5, _multibytecodec, _multiprocessing
@@ -41,7 +40,7 @@ seen.sort(key=lambda t: (t.__module__, t.__qualname__))
 for t in seen:
     print(t.__module__, t.__qualname__, t.__flags__ >> 9 & 1, t.__flags__ >> 1 & 1, gc.is_tracked(t), type.__sizeof__(t))
     if t.__qualname__ not in ('code', 'NoneType', 'Connection', 'ScandirIterator', 'TextIOWrapper'):
-        print(sorted(n for n in vars(t) if n != 'sendmsg_afalg'))
+        print(sorted(vars(t)))
     print(repr(vars(t).get('__module__')), attribute(t, '__annotations__'), attribute(t, '__annotate__'))
     print([n for n in ('__annotations_cache__', '__annotate_func__') if n in vars(t)])
     for name, value in ('__annotations__', {}), ('__annotate__', None), ('__module__', 'x'), ('x', 1):
