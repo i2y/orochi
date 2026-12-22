@@ -501,7 +501,7 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 	}
 	e.interp = interp
 	e.session, e.cancelSession = context.WithCancel(context.Background())
-	err, _ = interp.runMain(context.Background(), 0, false, func(t *Thread) error {
+	err, _ = interp.runMain(context.Background(), 0, 0, false, func(t *Thread) error {
 		if err := e.setup(t, moduleName, len(opts.Tools) != 0); err != nil {
 			return err
 		}
@@ -713,16 +713,17 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	res := &Result{}
 	// The bindings of the cell stay for the description of its exception,
 	// whose str() may use them, and end after it.
-	err, steps := e.interp.runMain(runCtx, e.limits.MaxSteps, true, func(t *Thread) error {
+	err, steps := e.interp.runMain(runCtx, e.grace, e.limits.MaxSteps, true, func(t *Thread) error {
 		return e.runCell(t, code, filename, res)
 	})
 	res.Steps = steps
 	// The exception is described, and the output flushed, within a grace
-	// of their own: they run Python code (str() and the traceback module),
-	// which a limit that has passed would interrupt at once.
+	// of their own, and no more than it: they run Python code (str() and
+	// the traceback module), which a limit that has passed would interrupt
+	// at once. What the grace cuts short is made without Python code.
 	describeCtx, cancel := context.WithTimeout(context.Background(), max(e.grace, time.Second))
 	described := false
-	e.interp.runMain(describeCtx, 0, false, func(t *Thread) error {
+	e.interp.runMain(describeCtx, 0, 0, false, func(t *Thread) error {
 		described = true
 		e.describe(t, err, runCtx, res)
 		e.flush(t)
@@ -731,7 +732,7 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	cancel()
 	if !described {
 		// The bindings of the cell end before the next Execute even so.
-		e.interp.runMain(context.Background(), 0, false, func(*Thread) error { return nil })
+		e.interp.runMain(context.Background(), 0, 0, false, func(*Thread) error { return nil })
 	}
 	res.ToolCalls = int(x.toolCallsMade.Load())
 	res.ResultSize = x.resultSize.Load()
@@ -881,7 +882,7 @@ func (e *Executor) describe(t *Thread, err error, runCtx context.Context, res *R
 	}
 	if res.Stop == StopExit {
 		var text string
-		res.ExitCode, text = systemExitCode(t.ts, exc.Object.value)
+		res.ExitCode, text = systemExitCode(t.ts, exc.Object.value, exc.Message)
 		if text != "" {
 			e.sink.write(true, []byte(text))
 		}
@@ -908,7 +909,7 @@ func (e *Executor) describe(t *Thread, err error, runCtx context.Context, res *R
 	if s, err := t.Str(exc.Object); err == nil {
 		info.Message = s
 	}
-	info.Traceback = captureExceptionTraceback(t.ts, exc.Object.value)
+	info.Traceback = captureExceptionTraceback(t.ts, exc.Object.value, info.Message)
 	if isInstance(t, exc.Object, e.moduleNotFound) {
 		if name, err := t.Attr(exc.Object, "name"); err == nil && vm.PyUnicode_Check(name.value) {
 			info.MissingModule, _ = vm.PyUnicode_AsGoString(name.value)
@@ -949,12 +950,12 @@ func isInstance(t *Thread, obj, cls Object) bool {
 
 // systemExitCode is the exit status that the python command makes of the
 // SystemExit exc (_Py_HandleSystemExitAndKeyboardInterrupt), and the text
-// that it writes to stderr then.
-func systemExitCode(ts *vm.ThreadState, exc vm.Value) (int, string) {
+// that it writes to stderr then. message is str(exc).
+func systemExitCode(ts *vm.ThreadState, exc vm.Value, message string) (int, string) {
 	code := vm.PyObject_GetAttrString(ts, exc, "code")
 	if code.IsNULL() {
 		vm.PyErr_Clear(ts)
-		return 1, captureExceptionTraceback(ts, exc)
+		return 1, captureExceptionTraceback(ts, exc, message)
 	}
 	if vm.Is(code, vm.Py_None) {
 		return 0, ""
@@ -967,7 +968,7 @@ func systemExitCode(ts *vm.ThreadState, exc vm.Value) (int, string) {
 		}
 		return int(int32(v)), ""
 	}
-	return 1, formatSystemExitAsCommand(ts, exc)
+	return 1, systemExitText(ts, exc, message)
 }
 
 // flush flushes the session's sys.stdout and sys.stderr, the objects of the
@@ -1046,7 +1047,9 @@ def modules(path, tools, unavailable):
 // it: those of the standard library that the import system finds and whose
 // C part orochi has, the built-in ones, the top-level ones of
 // ExecOptions.Path that the sandbox lets the code list, and the module of
-// the tools. It imports none of them.
+// the tools. It imports none of them. The import system is the session's,
+// which the code can change, so Limits.Timeout bounds it as it bounds an
+// Execute.
 func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -1056,11 +1059,13 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 	if e.closed {
 		return nil, fmt.Errorf("orochi: Executor is closed")
 	}
+	ctx, cancel := e.limitContext(ctx, time.Now())
+	defer cancel()
 	if e.cfg != nil {
 		return e.modulesChild(ctx)
 	}
 	var names []string
-	err, _ := e.interp.runMain(ctx, 0, false, func(t *Thread) error {
+	err, _ := e.interp.runMain(ctx, e.grace, 0, false, func(t *Thread) error {
 		code, err := t.Compile(modulesSource, "<modules>", "exec")
 		if err != nil {
 			return err

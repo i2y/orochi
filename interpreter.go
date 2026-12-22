@@ -103,6 +103,16 @@ type Options struct {
 // before it kills it.
 const DefaultCancelGrace = time.Second
 
+// The allowance of the end of a Run (vm.PyThreadState_StartEpilogue): how
+// long, and for how many steps, the Python code that formats the tracebacks
+// of the Run's error may go on after the Run's ctx is done or its step
+// budget has run out. The first formatting of an interpreter imports the
+// traceback module, in about 17,000 steps.
+const (
+	epilogueTime  = time.Second
+	epilogueSteps = 1_000_000
+)
+
 // ErrMaxSteps is the error of a Run whose Python code took more steps than
 // its budget (Options.MaxSteps, Thread.SetMaxSteps). The error that Run
 // returns then wraps it and the Python exception, KeyboardInterrupt, as it
@@ -200,6 +210,7 @@ func New(opts Options) (*Interpreter, error) {
 		config.SiteImport = 0
 	}
 	config.Sandbox = sandbox
+	config.Embedded = 1
 
 	ts, status := vm.Py_InitializeFromConfig(&config)
 	if status.Type != 0 {
@@ -286,7 +297,10 @@ func (i *Interpreter) cacheBuiltinTypes() error {
 }
 
 // Close finalizes the interpreter. It runs atexit handlers and waits for
-// non-daemon Python threads, as Py_FinalizeEx does. Close is idempotent. It returns an error if a Run is
+// non-daemon Python threads, as Py_FinalizeEx does. Nothing bounds them:
+// Close does not return while a handler, a finalizer or such a thread runs
+// on. An Executor, whose Close interrupts them, is the way to run code that
+// is not trusted. Close is idempotent. It returns an error if a Run is
 // still active in another goroutine.
 func (i *Interpreter) Close() error {
 	return i.closeContext(nil, 0)
@@ -316,10 +330,10 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 	i.closing = true
 	i.stateMu.Unlock()
 
-	vm.PyEval_RestoreThread(i.mainTS)
 	if ctx != nil {
 		vm.PyThreadState_WatchContext(i.mainTS, ctx, grace)
 	}
+	vm.PyEval_RestoreThread(i.mainTS)
 	rc := vm.Py_FinalizeEx(i.mainTS)
 	if cancel := vm.PyThreadState_Cancellation(i.mainTS); cancel != nil {
 		cancel.Release()
@@ -375,10 +389,21 @@ func cancelGrace(d time.Duration) time.Duration {
 // interrupted; it can watch Thread.Context. Threads that the Python code
 // started keep running. See docs/go-api.md, "Cancellation and budgets".
 //
+// Run formats the tracebacks of the Python exceptions in the error that it
+// returns (Exception.Traceback), which runs Python code: it is part of the
+// Run, under the same bounds. When ctx is done, before or during it, the
+// formatting has one second more, and then the traceback is a plainer one,
+// made without running Python code. So whatever the Python code does, Run
+// returns within Options.CancelGrace and one second of the end of ctx, and
+// the Go code that runs then. The end of ctx during the formatting does not
+// change the error.
+//
 // With a step budget (Options.MaxSteps, Thread.SetMaxSteps), the Python
 // code is interrupted in the same way when it takes more steps than the
 // budget, at the check that goes past it, and Run returns an error that
-// wraps ErrMaxSteps and the Python exception.
+// wraps ErrMaxSteps and the Python exception. The formatting of the
+// tracebacks takes steps of the budget too, and 1,000,000 more when it runs
+// out.
 func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	if i == nil {
 		return fmt.Errorf("orochi: nil Interpreter")
@@ -404,8 +429,10 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		return fmt.Errorf("orochi: cannot create Python thread state")
 	}
 	thread.ts = ts
-	vm.PyEval_AcquireThread(ts)
+	// The Run watches ctx before it takes the GIL, for which the program's
+	// threads can make it wait as long as sys.setswitchinterval says.
 	vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
+	vm.PyEval_AcquireThread(ts)
 	if i.maxSteps > 0 {
 		vm.PyThreadState_SetMaxSteps(ts, i.maxSteps, ErrMaxSteps)
 	}
@@ -415,16 +442,17 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		// The bindings of the Run's classes end with it, while the GIL is
 		// held (PyThreadState_Clear would end them too).
 		vm.PyThreadState_EndHostScope(ts)
+		// The Run's bounds hold until its thread state is cleared, which
+		// can call callbacks of weak references.
 		vm.PyThreadState_Clear(ts)
+		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
+			cancel.Release()
+		}
 		vm.PyEval_ReleaseThread(ts)
 		vm.PyThreadState_Delete(ts)
 	}()
 	err := fn(thread)
-	// The budget ends with fn: the formatting of the tracebacks below
-	// takes no steps.
-	vm.PyThreadState_SetMaxSteps(ts, 0, nil)
 	if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
-		cancel.Release()
 		if cause := cancel.Interrupted(); cause != nil {
 			err = &interruptedError{cause: cause, err: err}
 		}
@@ -438,14 +466,15 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 // runMain is Run on the interpreter's main thread state, for the Executes
 // of an Executor: the code runs as a program's does, in the main thread
 // (threading.main_thread(), whose threads are not daemons by default), and
-// the state of that thread stays from one call to the next. maxSteps is the
-// step budget of the call (0 for none), and steps the steps that it took.
+// the state of that thread stays from one call to the next. grace is the
+// grace of the handlers once ctx is done, maxSteps the step budget of the
+// call (0 for none), and steps the steps that it took.
 // Unlike Run, it leaves the tracebacks of the error unformatted. The
 // bindings of the main thread state (Class.Bind) end at the end of the
 // call, as a Run's do, unless keep is set: then they stay until the end of
 // a later runMain without keep. A panic of fn ends them either way. The
 // caller makes sure that no two runMains run at once.
-func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, keep bool, fn func(*Thread) error) (err error, steps int64) {
+func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps int64, keep bool, fn func(*Thread) error) (err error, steps int64) {
 	if err := ctx.Err(); err != nil {
 		return err, 0
 	}
@@ -458,8 +487,8 @@ func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, keep bool, fn
 
 	ts := i.mainTS
 	thread.ts = ts
+	vm.PyThreadState_WatchContext(ts, ctx, grace)
 	vm.PyEval_RestoreThread(ts)
-	vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
 	start := vm.PyThreadState_Steps(ts)
 	if maxSteps > 0 {
 		vm.PyThreadState_SetMaxSteps(ts, maxSteps, ErrMaxSteps)
@@ -468,6 +497,11 @@ func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, keep bool, fn
 	returned := false
 	defer func() {
 		thread.active.Store(false)
+		vm.PyThreadState_SetMaxSteps(ts, 0, nil)
+		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
+			cancel.Release()
+		}
+		vm.PyThreadState_UnwatchContext(ts)
 		// The main thread state stays, but the bindings that the call made
 		// end with it, as a Run's do, unless the caller keeps them for
 		// its next call.
@@ -478,14 +512,11 @@ func (i *Interpreter) runMain(ctx context.Context, maxSteps int64, keep bool, fn
 	}()
 	err = fn(thread)
 	steps = vm.PyThreadState_Steps(ts) - start
-	vm.PyThreadState_SetMaxSteps(ts, 0, nil)
 	if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
-		cancel.Release()
 		if cause := cancel.Interrupted(); cause != nil {
 			err = &interruptedError{cause: cause, err: err}
 		}
 	}
-	vm.PyThreadState_UnwatchContext(ts)
 	returned = true
 	return err, steps
 }

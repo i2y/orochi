@@ -76,7 +76,8 @@ type Exception struct {
 	// prints. It is filled when the exception leaves a Run in an error
 	// chain, or when Thread.Traceback is called. For SystemExit it is what
 	// the command prints instead: empty for an integer or nil code, or
-	// str(code) followed by a newline.
+	// str(code) followed by a newline. When the Run is interrupted and the
+	// formatting takes too long, it is a plainer text (see Interpreter.Run).
 	Traceback string
 
 	tracebackFormatted bool

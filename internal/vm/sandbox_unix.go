@@ -39,6 +39,7 @@ package vm
 
 import (
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1160,6 +1161,13 @@ func (sb *Sandbox) readFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readRegularFd(fd, path, math.MaxInt64-1)
+}
+
+// readRegularFd reads the file of fd, whose path is path, and closes it. It
+// refuses a file larger than limit and one that is not a regular file, such
+// as a FIFO or a device, whose read could block or have no end.
+func readRegularFd(fd int, path string, limit int64) ([]byte, error) {
 	f := os.NewFile(uintptr(fd), path)
 	defer f.Close()
 	var st unix.Stat_t
@@ -1167,9 +1175,34 @@ func (sb *Sandbox) readFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
-		return nil, unix.EINVAL // not a FIFO or a device
+		return nil, unix.EINVAL
 	}
-	return io.ReadAll(f)
+	if st.Size > limit {
+		return nil, unix.EFBIG
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		return nil, unix.EFBIG
+	}
+	return data, err
+}
+
+// readRegularFile reads the regular file at path, of limit bytes at most,
+// in the sandbox of the interpreter of ts when it has one: a source line
+// that PyErr_FormatExceptionNoCode shows. It does not block.
+func readRegularFile(ts *ThreadState, path string, limit int64) ([]byte, error) {
+	const flags = unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NONBLOCK | unix.O_NOCTTY
+	var fd int
+	var err error
+	if sb := ts.interp.sandbox; sb != nil {
+		fd, err = sb.Open(path, flags, 0)
+	} else {
+		fd, err = unix.Open(path, flags, 0)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return readRegularFd(fd, path, limit)
 }
 
 // sandboxFcntl returns the class of the fcntl command cmd.

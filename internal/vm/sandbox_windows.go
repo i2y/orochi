@@ -22,6 +22,19 @@ func (sb *Sandbox) readFile(path string) ([]byte, error) {
 	return nil, errors.New("orochi: the sandbox is not implemented on windows")
 }
 
+// readRegularFile reads the regular file at path, of limit bytes at most:
+// a source line that PyErr_FormatExceptionNoCode shows.
+func readRegularFile(ts *ThreadState, path string, limit int64) ([]byte, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > limit {
+		return nil, errors.New("orochi: not a regular file, or too large")
+	}
+	return os.ReadFile(path)
+}
+
 // Open stands for the open of the sandbox, which Windows does not have.
 func (sb *Sandbox) Open(path string, flags int, mode uint32) (int, error) {
 	return -1, errors.New("orochi: the sandbox is not implemented on windows")
