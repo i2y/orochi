@@ -536,6 +536,12 @@ type sslEngine struct {
 	sendMu        sync.Mutex
 	writersActive atomic.Int32
 
+	// writeMu is held by the one thread that is in SSL_write, writeOwner:
+	// the output slot takes a second SSL_write for a retry of the first,
+	// which returns what the first wrote.
+	writeMu    PyMutex
+	writeOwner *ThreadState
+
 	stateMu          sync.Mutex
 	state            tls.ConnectionState
 	verifiedChain    []*x509.Certificate // SSL_get0_verified_chain, nil for NULL
@@ -1537,6 +1543,13 @@ func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sen
 	if e.hasSocket {
 		return e.waitForSocketOp(ts, op, watchInput, sends)
 	}
+	// Another thread can wait for input too, and inputWaitCh wakes one: that
+	// one wakes the next. A thread that does not wait for input leaves the
+	// signal alone.
+	var inputWaitCh chan struct{}
+	if watchInput {
+		inputWaitCh = e.inputWaitCh
+	}
 	for {
 		select {
 		case <-op.done:
@@ -1557,9 +1570,10 @@ func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sen
 		case <-op.done:
 			PyEval_RestoreThread(save)
 			return op.result, true
-		case <-e.inputWaitCh:
+		case <-inputWaitCh:
 			PyEval_RestoreThread(save)
-			if watchInput && e.inputUnchanged() {
+			if e.inputUnchanged() {
+				e.signalInputWait()
 				return sslOpResult{}, false
 			}
 		case req := <-e.callbackCh:
@@ -1793,6 +1807,17 @@ func (e *sslEngine) hasFailed() bool {
 }
 
 func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []byte) Value {
+	for {
+		data, again := sslSocketReadOnce(ts, self, size, hasBuffer, mem)
+		if !again {
+			return data
+		}
+	}
+}
+
+// sslSocketReadOnce is one SSL_read. again is whether it read nothing on a
+// socket with a timeout or a blocking one, where the caller reads again.
+func sslSocketReadOnce(ts *ThreadState, self Value, size int, hasBuffer bool, mem []byte) (data Value, again bool) {
 	obj := sslSocketCast(self)
 	e := obj.engine
 	state := ssl_get_state(ts)
@@ -1802,15 +1827,15 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 	}
 	if !hasBuffer && size < 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "size should not be negative")
-		return NULL
+		return NULL, false
 	}
 	if !hasBuffer && size == 0 {
-		return PyBytes_FromStringAndSize("")
+		return PyBytes_FromStringAndSize(""), false
 	}
 	if hasBuffer && (size <= 0 || size > len(mem)) {
 		size = len(mem)
 		if size == 0 {
-			return MakeInt(0)
+			return MakeInt(0), false
 		}
 	}
 	if size != 0 {
@@ -1826,16 +1851,16 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 			// ssl_read_internal returns 0 at once (SSL_ERROR_ZERO_RETURN).
 			if sent {
 				fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", 2713)
-				return NULL
+				return NULL, false
 			}
 			if hasBuffer {
-				return MakeInt(0)
+				return MakeInt(0), false
 			}
-			return PyBytes_FromStringAndSize("")
+			return PyBytes_FromStringAndSize(""), false
 		}
 		if failed {
 			fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", 2713)
-			return NULL
+			return NULL, false
 		}
 	}
 	res, complete := e.runInputOperation(ts, sslOpRead, 2713, false, func() sslOpResult {
@@ -1850,18 +1875,18 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		} else {
 			sslRaiseWantRead(ts, state, 2713)
 		}
-		return NULL
+		return NULL, false
 	}
 	if errors.Is(res.err, errSSLPumpRaised) {
 		// A timeout or socket error of the pump, already raised. The
 		// operation may still finish later; the connection keeps its state.
-		return NULL
+		return NULL, false
 	}
 	e.stateMu.Lock()
 	e.state = res.state
 	e.stateMu.Unlock()
 
-	var data []byte
+	var plain []byte
 	var dataString string
 	var err error
 	if size != 0 {
@@ -1874,7 +1899,7 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 			if buffer.IsNULL() {
 				dataString = string(e.plain[e.plainOff : e.plainOff+n])
 			} else {
-				data = append([]byte(nil), e.plain[e.plainOff:e.plainOff+n]...)
+				plain = append([]byte(nil), e.plain[e.plainOff:e.plainOff+n]...)
 			}
 			e.consumePlainLocked(n)
 			if e.plainPendingLocked() == 0 {
@@ -1901,12 +1926,17 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 		}
 		e.plainMu.Unlock()
 	}
-	if err == nil && size != 0 && len(data) == 0 && dataString == "" {
+	if err == nil && size != 0 && len(plain) == 0 && dataString == "" {
 		// TLS 1.3 post-handshake control records can make crypto/tls finish
 		// a read without producing application data. OpenSSL reports that as
 		// WANT_READ; a zero return is reserved for close_notify.
+		// Another thread that read at the same time can have taken the data
+		// too.
+		if e.hasSocket && e.socketBlocks() {
+			return NULL, true
+		}
 		sslRaiseWantRead(ts, state, 2713)
-		return NULL
+		return NULL, false
 	}
 	if err != nil && e.peerClosed(err) {
 		// The end of the peer's records is a clean end of the stream:
@@ -1924,18 +1954,45 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 	}
 	if err != nil {
 		e.raiseError(ts, state, err, 2713)
-		return NULL
+		return NULL, false
 	}
 	if !buffer.IsNULL() {
-		copy(mem, data)
-		return MakeInt(int64(len(data)))
+		copy(mem, plain)
+		return MakeInt(int64(len(plain))), false
 	}
-	return PyBytes_FromStringAndSize(dataString)
+	return PyBytes_FromStringAndSize(dataString), false
+}
+
+// lockWriter waits until no other thread is in SSL_write. It returns false
+// with an exception when a signal handler raised one.
+func (e *sslEngine) lockWriter(ts *ThreadState) bool {
+	for {
+		switch _PyMutex_LockTimed(ts, &e.writeMu, -1, _PY_LOCK_DETACH|_PY_LOCK_HANDLE_SIGNALS) {
+		case PY_LOCK_ACQUIRED:
+			e.writeOwner = ts
+			return true
+		case PY_LOCK_INTR:
+			if PyErr_CheckSignals(ts) != 0 {
+				return false
+			}
+		}
+	}
+}
+
+func (e *sslEngine) unlockWriter() {
+	e.writeOwner = nil
+	PyMutex_Unlock(&e.writeMu)
 }
 
 func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 	obj := sslSocketCast(self)
 	e := obj.engine
+	if e.writeOwner != ts { // a callback of the handshake can write
+		if !e.lockWriter(ts) {
+			return NULL
+		}
+		defer e.unlockWriter()
+	}
 	state := ssl_get_state(ts)
 	e.stateMu.Lock()
 	e.handshakeStarted = true
