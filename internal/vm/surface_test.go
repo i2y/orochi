@@ -41,6 +41,10 @@ var surfaceByDesign = []surfaceGroup{
 	{"orochi has all its modules built in", []string{
 		"~ sys.builtin_module_names | value",
 	}},
+	{"posix has the spawn functions, which os.py makes from os.fork (posixKnownExtra)", []string{
+		"+ posix.P_NOWAIT", "+ posix.P_NOWAITO", "+ posix.P_WAIT",
+		"+ posix.spawnv", "+ posix.spawnve", "+ posix.spawnvp", "+ posix.spawnvpe",
+	}},
 	{"the bytecode is orochi's own, and its caches are not CPython's specialized instructions", []string{
 		"~ _imp.pyc_magic_number_token | value",
 		"~ _opcode.ENABLE_SPECIALIZATION | value",
