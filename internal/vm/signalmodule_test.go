@@ -1379,6 +1379,36 @@ signal.pthread_kill(u.ident, S)
 print('sent to the wait', u.end(), pending(), u.call(pending))
 print('main unblocks', unblock(), took(), pending())
 
+# Another process sends the signal: a wait of main ends at once when the
+# other threads block it, and goes on when main blocks it.
+def outside():
+    time.sleep(0.2)
+    return subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()]).returncode
+class Stop(Exception):
+    pass
+def stop(s, f):
+    raise Stop
+def main_waits(seconds):
+    start = time.monotonic()
+    try:
+        time.sleep(seconds)
+        r = 'slept'
+    except Stop:
+        r = 'stopped'
+    return r, time.monotonic() - start < 5
+signal.signal(S, stop)
+u.call(block)
+u.begin(outside)
+print('from outside, main takes it', main_waits(10), u.end())
+signal.signal(S, lambda s, f: got.append(s))
+block()
+u.begin(outside)
+print('from outside, all block it', main_waits(1), u.end(), pending(), got)
+print('a thread unblocks it', u.call(unblock), took(), pending())
+u.begin(outside)
+print('from outside, a thread takes it', main_waits(1), u.end(), took(), pending())
+unblock()
+
 # A child starts with the mask of the thread that starts it.
 def child(name):
     p = subprocess.run(['/bin/sh', '-c', 'kill -%s $$; echo blocked' % name], stdout=subprocess.PIPE)

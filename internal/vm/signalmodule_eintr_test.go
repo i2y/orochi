@@ -310,7 +310,9 @@ raising('select again', select.select, [r], [], [], 10)
 // process) or to the main thread (pthread_kill) does. One that another
 // thread raises (raise_signal) runs its C handler on that thread, and
 // _thread.interrupt_main sends no signal, so neither does: the wait goes
-// on until its time is up, and the handler runs after it.
+// on until its time is up, and the handler runs after it. The kernel gives
+// a signal from another process to any thread that does not block it, now
+// and then to the sending one, so that one blocks it.
 func TestSignalInterruptsBySender(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", eintrPrelude+`
@@ -320,12 +322,15 @@ r, w = os.pipe()
 def boom1(n, f):
     raise Alarm('usr1')
 signal.signal(signal.SIGUSR1, boom1)
+def outside():
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+    subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()])
 senders = [
     ('interrupt_main', lambda: _thread.interrupt_main(signal.SIGUSR1)),
     ('raise_signal', lambda: signal.raise_signal(signal.SIGUSR1)),
     ('kill', lambda: os.kill(os.getpid(), signal.SIGUSR1)),
     ('pthread_kill', lambda: signal.pthread_kill(main, signal.SIGUSR1)),
-    ('outside', lambda: subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()])),
+    ('outside', outside),
 ]
 lock = _thread.allocate_lock()
 lock.acquire()
