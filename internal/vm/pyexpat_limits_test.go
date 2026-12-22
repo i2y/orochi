@@ -69,3 +69,82 @@ for i in range(3000): p.Parse(b'<b attribute="value &e; &e;" other="&e;"/><!-- c
 print(p.Parse(b'</a>', True))
 `)
 }
+
+// Another thread uses the parser while a handler runs: the exception of the next handler reaches the thread that parses.
+func TestPyexpatOtherThread(t *testing.T) {
+	checkSameAsCPython(t, `import threading, sys
+from xml.parsers import expat
+def case(name, touch, ns=2):
+    p = expat.ParserCreate()
+    in_h, go = threading.Event(), threading.Event()
+    names = []
+    def start(n, a):
+        names.append((n, threading.current_thread() is main))
+        if n == 'b':
+            in_h.set(); go.wait(5)
+        if n == 'd':
+            raise KeyError('from handler')
+    p.StartElementHandler = start
+    main = threading.current_thread()
+    seen = []
+    done = threading.Event()
+    def other():
+        in_h.wait(5)
+        try:
+            touch(p)
+        except Exception as e:
+            seen.append(('touch', type(e).__name__, str(e)))
+        go.set()
+        if ns == 3:
+            done.wait(5)
+        try:
+            for i in range(3):
+                len('x')
+            seen.append('other ok')
+        except BaseException as e:
+            seen.append(('other got', type(e).__name__, str(e)))
+    t = threading.Thread(target=other); t.start()
+    try:
+        r = p.Parse(b'<a><b/><c/><d/><e/></a>', True)
+        print(name, 'rv', r, names)
+    except BaseException as e:
+        print(name, type(e).__name__, e, names)
+    done.set(); t.join(); print('   ', seen)
+for ns in (2, 3):
+    case('handler', lambda p: setattr(p, 'EndElementHandler', None), ns)
+    case('buffer_text', lambda p: setattr(p, 'buffer_text', True), ns)
+    case('buffer_size', lambda p: setattr(p, 'buffer_size', 100), ns)
+    case('SetBase', lambda p: p.SetBase('x'), ns)
+    case('nothing', lambda p: None, ns)
+# ParseFile with a read() during which another thread sets a handler
+class F:
+    def __init__(s): s.n = 0
+    def read(s, n):
+        s.n += 1
+        if s.n == 1: return b'<a><b/>'
+        if s.n == 2:
+            t = threading.Thread(target=lambda: setattr(p, 'EndElementHandler', None)); t.start(); t.join()
+            return b'<c/><d/>'
+        return b''
+p = expat.ParserCreate()
+def st(n, a):
+    if n == 'c': raise KeyError('file handler')
+p.StartElementHandler = st
+try: print('ParseFile rv', p.ParseFile(F()))
+except BaseException as e: print('ParseFile', type(e).__name__, e)
+# The same with ElementTree's parser.
+import xml.etree.ElementTree as ET
+class Target:
+    def start(self, tag, attrs):
+        if tag == 'b':
+            t = threading.Thread(target=other); t.start(); t.join()
+        if tag == 'd': raise KeyError('target')
+def other():
+    for f in (lambda: parser._setevents([], ('start',)), lambda: parser._setevents([], ('end',))):
+        try: print('other', f())
+        except Exception as e: print('other', type(e).__name__)
+parser = ET.XMLParser(target=Target())
+try: parser.feed('<a><b/><c/><d/></a>')
+except Exception as e: print(type(e).__name__, e)
+`)
+}

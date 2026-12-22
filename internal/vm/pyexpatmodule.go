@@ -19,11 +19,10 @@
 //     its TpGetset whose closure is the handler number.
 //   - The module state (the type, ExpatError and the interned "read") is
 //     one per interpreter, made when first needed, as zlibmodule.go does.
-//   - The thread state of the expat callbacks is the one of the call
-//     that started parsing, kept in the parser object while it runs (C
-//     has the GIL instead); setting a handler attribute or buffer_text
-//     can flush the character buffer in the same way, so every entry
-//     point of the object refreshes it.
+//   - The expat callbacks have no thread state argument, as in C: they run
+//     on the thread that has the GIL (pyexpatTS), which is the one that
+//     parses, or one that sets a handler attribute or buffer_text and
+//     flushes the character buffer while another one is in a handler.
 //   - XML_ParserFree, xmlparse_dealloc, xmlparse_clear and the GC
 //     traversal are left out: Go's collector frees the parser, its
 //     handlers and expat's state. A subparser keeps its parent alive
@@ -131,7 +130,7 @@ type xmlparseobject struct {
 	reparseDeferralEnabled bool
 	intern                 Value
 	handlers               [xhNumHandlers]Value
-	ts                     *ThreadState // orochi: see the header
+	interp                 *Interpreter // orochi: see the header
 }
 
 func xmlparseobject_CAST(op Value) *xmlparseobject { return cast[xmlparseobject](op.O) }
@@ -376,7 +375,12 @@ func pyexpatStringIntern(ts *ThreadState, self *xmlparseobject, s expat.XMLStrin
 
 // pyexpatTS returns the thread state the parser's callbacks run on (see
 // the header).
-func pyexpatTS(self *xmlparseobject) *ThreadState { return self.ts }
+func pyexpatTS(self *xmlparseobject) *ThreadState { return gilHolder(self.interp) }
+
+// gilHolder returns the thread state of the interpreter that has the GIL, for
+// a callback without a thread state argument that runs with the GIL: C's
+// _PyThreadState_GET().
+func gilHolder(interp *Interpreter) *ThreadState { return interp.ceval.gil.lastHolder.Load() }
 
 // callCharacterHandler is call_character_handler.
 func pyexpatCallCharacterHandler(self *xmlparseobject, data []byte) int {
@@ -1017,7 +1021,6 @@ func pyexpatParse(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, k
 
 func pyexpatParseImpl(ts *ThreadState, self *xmlparseobject, data Value, isfinal bool) Value {
 	state := pyexpat_get_state(ts)
-	self.ts = ts
 
 	var s []byte
 	var view Py_buffer
@@ -1114,7 +1117,6 @@ func pyexpatParseFile(ts *ThreadState, selfV Value, cls *TypeObject, args []Valu
 
 func pyexpatParseFileImpl(ts *ThreadState, self *xmlparseobject, file Value) Value {
 	state := pyexpat_get_state(ts)
-	self.ts = ts
 	var readmethod Value
 	if PyObject_GetOptionalAttr(ts, file, state.strRead, &readmethod) < 0 {
 		return NULL
@@ -1151,7 +1153,6 @@ const pyexpat_SetBase__doc__ = "SetBase($self, base, /)\n--\n\nSet the base URL 
 
 func pyexpatSetBase(ts *ThreadState, selfV Value, arg Value) Value {
 	self := xmlparseobject_CAST(selfV)
-	self.ts = ts
 	base, ok := pyexpatStrArg(ts, "SetBase", "argument", "str", arg)
 	if !ok {
 		return NULL
@@ -1551,7 +1552,6 @@ func xmlparseHandlerGetter(ts *ThreadState, obj Value, closure any) Value {
 
 func xmlparseHandlerSetter(ts *ThreadState, obj, v Value, closure any) int {
 	self := xmlparseobject_CAST(obj)
-	self.ts = ts
 	handlernum := closure.(int)
 	if v.IsNULL() {
 		PyErr_SetString(ts, PyExc_RuntimeError, "Cannot delete attribute")
@@ -1608,7 +1608,6 @@ func xmlparseBufferTextGetter(ts *ThreadState, obj Value, closure any) Value {
 
 func xmlparseBufferTextSetter(ts *ThreadState, obj, v Value, closure any) int {
 	self := xmlparseobject_CAST(obj)
-	self.ts = ts
 	if v.IsNULL() {
 		PyErr_SetString(ts, PyExc_RuntimeError, "Cannot delete attribute")
 		return -1
@@ -1637,7 +1636,6 @@ func xmlparseBufferSizeGetter(ts *ThreadState, obj Value, closure any) Value {
 
 func xmlparseBufferSizeSetter(ts *ThreadState, obj, v Value, closure any) int {
 	self := xmlparseobject_CAST(obj)
-	self.ts = ts
 	if v.IsNULL() {
 		PyErr_SetString(ts, PyExc_RuntimeError, "Cannot delete attribute")
 		return -1
@@ -1792,7 +1790,7 @@ func pyexpatNewxmlparseobjectShell(ts *ThreadState, state *pyexpatState) *xmlpar
 	self.parent = NULL
 	self.intern = NULL
 	pyexpatClearHandlers(self, true)
-	self.ts = ts
+	self.interp = ts.interp
 	return self
 }
 
@@ -1844,7 +1842,7 @@ func pyexpatHashSecret() []byte {
 // template buffer with the encoding of the declaration's name, strict
 // single-byte result in the map; a replacement character is -1.
 func pyexpatUnknownEncodingHandler(self *xmlparseobject, name expat.XMLString, info *expat.XMLEncoding) int {
-	return PyUnknownEncodingHandler(self.ts, name, info)
+	return PyUnknownEncodingHandler(pyexpatTS(self), name, info)
 }
 
 // PyUnknownEncodingHandler is PyUnknownEncodingHandler, the

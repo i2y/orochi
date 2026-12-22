@@ -45,9 +45,8 @@
 //     str, is a map[string]Value: nothing sees it but makeuniversal.
 //   - The handlers that XMLParser gives expat are Go functions with the
 //     object as userData, as pyexpatmodule.go's are; as there, they use the
-//     thread state of the call that started parsing, which the parser keeps
-//     in the object (ts) and every entry point refreshes. The unknown
-//     encoding handler of pyexpat takes that thread state as its data.
+//     thread state that has the GIL (gilHolder). The unknown encoding
+//     handler of pyexpat takes that thread state as its data.
 //     ParserCreate_MM has no memory suite (ExpatMemoryHandler has no
 //     counterpart: Go's allocation is expat's here).
 //   - Left out: the deallocators and the clear and traverse functions of
@@ -2899,8 +2898,8 @@ type XMLParserObject struct {
 
 	state *elementtreestate
 
-	// ts is the thread state of the call that is parsing (see the header).
-	ts *ThreadState
+	// interp is the interpreter of the object (see the header).
+	interp *Interpreter
 }
 
 func XMLParserObject_CAST(op Value) *XMLParserObject { return cast[XMLParserObject](op.O) }
@@ -2992,7 +2991,7 @@ func expat_set_error(ts *ThreadState, st *elementtreestate, error_code expat.XML
 
 func expat_default_handler(userData any, data_in []byte) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 	data_len := len(data_in)
 
 	if data_len < 2 || data_in[0] != '&' {
@@ -3038,7 +3037,7 @@ func expat_default_handler(userData any, data_in []byte) {
 func expat_start_handler(userData any, tag_in expat.XMLString,
 	attrib_in []expat.XMLString) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 	var res Value
 	var attrib Value
 
@@ -3088,7 +3087,7 @@ func expat_start_handler(userData any, tag_in expat.XMLString,
 
 func expat_data_handler(userData any, data_in []byte) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 
 	if PyErr_Occurred(ts) != nil {
 		return
@@ -3109,7 +3108,7 @@ func expat_data_handler(userData any, data_in []byte) {
 
 func expat_end_handler(userData any, tag_in expat.XMLString) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 
 	if PyErr_Occurred(ts) != nil {
 		return
@@ -3131,7 +3130,7 @@ func expat_end_handler(userData any, tag_in expat.XMLString) {
 func expat_start_ns_handler(userData any, prefix_in expat.XMLString,
 	uri_in expat.XMLString) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 
 	if PyErr_Occurred(ts) != nil {
 		return
@@ -3172,7 +3171,7 @@ func expat_start_ns_handler(userData any, prefix_in expat.XMLString,
 
 func expat_end_ns_handler(userData any, prefix_in expat.XMLString) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 
 	if PyErr_Occurred(ts) != nil {
 		return
@@ -3197,7 +3196,7 @@ func expat_end_ns_handler(userData any, prefix_in expat.XMLString) {
 
 func expat_comment_handler(userData any, comment_in expat.XMLString) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 
 	if PyErr_Occurred(ts) != nil {
 		return
@@ -3229,7 +3228,7 @@ func expat_start_doctype_handler(userData any,
 	pubid expat.XMLString,
 	has_internal_subset int) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 	var sysid_obj, pubid_obj Value
 
 	if PyErr_Occurred(ts) != nil {
@@ -3276,7 +3275,7 @@ func expat_start_doctype_handler(userData any,
 func expat_pi_handler(userData any, target_in expat.XMLString,
 	data_in expat.XMLString) {
 	self := userData.(*XMLParserObject)
-	ts := self.ts
+	ts := gilHolder(self.interp)
 
 	if PyErr_Occurred(ts) != nil {
 		return
@@ -3386,7 +3385,7 @@ func _elementtree_XMLParser___init__(ts *ThreadState, self Value, args *TupleObj
 }
 
 func _elementtree_XMLParser___init___impl(ts *ThreadState, self *XMLParserObject, target Value, encoding expat.XMLString) int {
-	self.ts = ts
+	self.interp = ts.interp
 	self.entity = PyDict_New()
 
 	self.names = make(map[string]Value)
@@ -3496,8 +3495,8 @@ func _elementtree_XMLParser___init___impl(ts *ThreadState, self *XMLParserObject
 		self.parser,
 		func(userData any, name expat.XMLString, info *expat.XMLEncoding) int {
 			// orochi: the data of the handler is the thread state (see the
-			// header), which is the parser's current one.
-			return capi.DefaultUnknownEncodingHandler(self.ts, name, info)
+			// header).
+			return capi.DefaultUnknownEncodingHandler(gilHolder(self.interp), name, info)
 		}, nil)
 
 	return 0
@@ -3551,7 +3550,6 @@ func _elementtree_XMLParser_close_impl(ts *ThreadState, self *XMLParserObject) V
 	if !_check_xmlparser(ts, self) {
 		return NULL
 	}
-	self.ts = ts
 	st := self.state
 	res := expat_parse(ts, st, self, nil, true)
 	if res.IsNULL() {
@@ -3584,7 +3582,6 @@ func _elementtree_XMLParser_flush_impl(ts *ThreadState, self *XMLParserObject) V
 		return NULL
 	}
 
-	self.ts = ts
 	st := self.state
 
 	if st.expat_capi.SetReparseDeferralEnabled == nil {
@@ -3634,7 +3631,6 @@ func _elementtree_XMLParser_feed_impl(ts *ThreadState, self *XMLParserObject, da
 	if !_check_xmlparser(ts, self) {
 		return NULL
 	}
-	self.ts = ts
 	st := self.state
 	if PyUnicode_Check(data) {
 		data_ptr, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(data))
@@ -3688,7 +3684,6 @@ func _elementtree_XMLParser__parse_whole_impl(ts *ThreadState, self *XMLParserOb
 	if !_check_xmlparser(ts, self) {
 		return NULL
 	}
-	self.ts = ts
 	reader := PyObject_GetAttrString(ts, file, "read")
 	if reader.IsNULL() {
 		return NULL
@@ -3774,7 +3769,6 @@ func _elementtree_XMLParser__setevents_impl(ts *ThreadState, self *XMLParserObje
 	if !_check_xmlparser(ts, self) {
 		return NULL
 	}
-	self.ts = ts
 	st := self.state
 	if !TreeBuilder_CheckExact(self.target) {
 		PyErr_SetString(ts, PyExc_TypeError,
