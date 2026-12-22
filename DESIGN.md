@@ -558,7 +558,7 @@ This section follows Ekuma's approach where Go and Python allow it.
   runs. pyc files hold generic instructions, and `bytecode.Specialize`
   (`internal/bytecode/specialize.go`) rewrites them in place, without
   moving any index, through a table of rules that each have an inverse (constant-operand
-  forms, fusion flags, move chains). `co_code`, marshal and code comparison see the generic
+  forms, fusion flags, move chains). The code units, marshal and code comparison see the generic
   instructions (`bytecode.Generalize`). Call sites adapt as they run: a `CALL` of the same exact
   Python function (or a bound method of it, whose `self` is unpacked into the argument window)
   becomes `OpCallPySimple`, which binds any number of positional arguments and, for a callee
@@ -1128,8 +1128,9 @@ Python/legacy_tracing.c of CPython 3.15.3.
   instruction, and `monPending`, the event that the next instruction fires for this one.
 - LINE events follow `initialize_lines`: the compiler's position table is reduced to the
   set of line starts, and a line event fires at one of them when the instruction before was on
-  another line or there was none. Instruction offsets in callbacks are orochi's own instruction indexes times two,
-  consistent with `f_lasti`, `co_positions` and `co_lines`.
+  another line or there was none. Inside, an event has the index of its instruction;
+  `monitoringOffsets` makes the offsets of a callback from it, in CPython's code units as those of
+  `f_lasti`, `co_positions` and `co_lines` are.
 - `sys.settrace` and `sys.setprofile` are tools 7 and 6 of the monitoring machinery
   (PY_MONITORING_SYS_TRACE_ID and PY_MONITORING_SYS_PROFILE_ID), as in legacy_tracing.c: their callbacks translate
   the monitoring events into call/line/return/exception/opcode and c_call/c_return/
