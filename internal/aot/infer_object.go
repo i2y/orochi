@@ -2,7 +2,6 @@ package aot
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -18,19 +17,12 @@ import (
 // on.
 
 var objectRules = []rule{
-	{ops(bytecode.OpLoadGlobal, bytecode.OpLoadName), inferClassLoad, emitObject},
-	{ops(bytecode.OpLoadMethod), inferMethodLoad, emitObject},
-	{ops(bytecode.OpCall), inferObjectCall, emitObject},
-	{ops(bytecode.OpCall), inferIsInstance, emitObject},
-	{ops(bytecode.OpLoadDeref), inferClassCell, nil},
-	{ops(bytecode.OpLoadSuperAttr), inferSuperLoad, nil},
-}
-
-// notYet says that no Go is written for the instruction.
-func (st *state) notYet(what string) { st.not(ReasonUnsupportedOp, "%s", what) }
-
-func emitObject(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	return fmt.Errorf("no Go for %s", in.Op)
+	{ops(bytecode.OpLoadGlobal, bytecode.OpLoadName), inferClassLoad, emitLoadGlobal},
+	{ops(bytecode.OpLoadMethod), inferMethodLoad, emitMethodLoad},
+	{ops(bytecode.OpCall), inferObjectCall, emitObjectCall},
+	{ops(bytecode.OpCall), inferIsInstance, emitIsInstance},
+	{ops(bytecode.OpLoadDeref), inferClassCell, emitClassCell},
+	{ops(bytecode.OpLoadSuperAttr), inferSuperLoad, emitSuperLoad},
 }
 
 // maxOverrides is the most functions that a method call chooses between.
@@ -172,11 +164,10 @@ func inferClassLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if c == nil {
 		return opInfo{}, false // the next rule says what it is
 	}
-	st.notYet("the class " + c.key)
 	return opInfo{
 		Writes: []regType{{in.A, Type{Kind: KindClass, Name: c.key}}},
 		Stops:  []StopKind{StopGlobal},
-		Global: &Global{Name: name, Kind: GlobalClass},
+		Global: &Global{Name: name, Kind: GlobalClass, class: c.key},
 	}, true
 }
 
@@ -191,7 +182,7 @@ func inferMethodLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	c, info, done := st.object(in.B)
 	switch {
 	case done:
-		st.notYet("a method of None")
+		info.Stops = []StopKind{StopMethod}
 		return info, true
 	case c == nil:
 		return opInfo{}, false
@@ -214,8 +205,7 @@ func inferMethodLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		info.NextIs = nil
 	}
 	info.Writes = []regType{{in.A, Type{Kind: KindBound, Name: boundName(c, name, false)}}, {in.A + 1, self}}
-	st.notYet("the method " + name + " of " + c.key)
-	info.Data = m
+	info.Stops, info.Data = []StopKind{StopMethod}, m
 	return info, true
 }
 
@@ -243,59 +233,67 @@ func (st *state) classMethod(in bytecode.Instr, c *class) (opInfo, bool) {
 	}
 	ref := c.ref(d)
 	st.a.mod.funcRefs[ref.key] = ref
-	st.notYet("the method " + name + " of the class " + c.key)
 	return opInfo{
 		Writes: []regType{{in.A, Type{Kind: KindFunc, Name: ref.key}}, {in.A + 1, Type{Kind: KindNull}}},
+		Stops:  []StopKind{StopMethod},
 		Data:   &classFunc{c, name, ref},
 	}, true
 }
 
-// superAt reports whether the instruction at pc is the LoadSuperAttr of a call
-// super().name(...) in a method of a class of the program, and returns that
-// class. The three instructions before it load super, the class and the object,
-// and have no effect: where the interpreter has to go on, it does at the first
-// of them.
-func (a *analysis) superAt(pc int) *class {
+// superCall returns the method that the call super().name(...) calls whose
+// LoadSuperAttr is at pc, in a method of a class of the program. The three
+// instructions before it load super, the class and the object, and have no
+// effect: where the interpreter has to make the call, it goes on at the first of
+// them. The state is that before one of them or before the LoadSuperAttr.
+func (st *state) superCall(pc int) (m *boundMethod, ok bool) {
+	a := st.a
 	d, code := a.cand.def, a.co.Instrs
-	if pc < 3 || pc >= len(code) || d.class == "" || a.mod.classes == nil {
-		return nil
+	if pc < 3 || pc >= len(code) || code[pc].Op != bytecode.OpLoadSuperAttr {
+		return nil, false
 	}
-	in, first := code[pc], code[pc-3]
-	if in.Op != bytecode.OpLoadSuperAttr || in.Flags != 1 || first.Op != bytecode.OpLoadGlobal || a.co.Names[first.B] != "super" || first.A != in.B ||
-		code[pc-2].Op != bytecode.OpLoadDeref || a.co.LocalsPlusNames[code[pc-2].B] != "__class__" || code[pc-2].A != in.B+1 ||
-		code[pc-1].Op != bytecode.OpMove || code[pc-1].A != in.B+2 || code[pc-1].B != 0 || a.target(pc) || a.target(pc-1) || a.target(pc-2) {
-		return nil
+	in, first, cell, self := code[pc], code[pc-3], code[pc-2], code[pc-1]
+	if in.Flags != 1 || d.class == "" || a.mod.classes == nil ||
+		first.Op != bytecode.OpLoadGlobal || a.co.Names[first.B] != "super" || first.A != in.B ||
+		cell.Op != bytecode.OpLoadDeref || a.co.LocalsPlusNames[cell.B] != "__class__" || cell.A != in.B+1 ||
+		self.Op != bytecode.OpMove || self.A != in.B+2 || self.B != 0 || a.target(pc) || a.target(pc-1) || a.target(pc-2) {
+		return nil, st.refused(ReasonAttribute, "super() that is not called without arguments in a method")
 	}
-	return a.mod.classes.classes[functionKey(a.mod.file, d.class)]
-}
-
-func inferClassCell(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	c := st.a.superAt(pc + 2)
-	if c == nil {
-		return opInfo{}, false
-	}
-	return opInfo{Writes: []regType{{in.A, Type{Kind: KindClass, Name: c.key}}}}, true
-}
-
-func inferSuperLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	c := st.a.superAt(pc)
-	if c == nil {
-		return st.refuse(ReasonAttribute, "super() that is not called without arguments in a method")
-	}
-	name, self := st.name(in.C), st.typ(in.B+2)
+	c := a.mod.classes.classes[functionKey(a.mod.file, d.class)]
+	name := a.co.Names[in.C]
 	if callee := st.typ(in.B); callee.Kind != KindBuiltin || callee.Name != "super" {
-		return st.refuse(ReasonShadowed, "super is bound in the module")
+		return nil, st.refused(ReasonShadowed, "super is bound in the module")
 	}
-	if !self.Kind.IsData() || st.isLocal(in.A) || st.isLocal(in.A+1) {
-		return st.refuse(ReasonAttribute, "super() of %s", self)
+	if t := st.typ(0); c == nil || !t.Kind.IsAny() || st.isLocal(in.A) || st.isLocal(in.A+1) {
+		return nil, st.refused(ReasonAttribute, "super() of %s", t)
 	}
 	m, why := c.table.boundMethod(c, name, true)
 	if m == nil || m.static {
-		return st.refuse(ReasonAttribute, "a call of super().%s in %s, %s", name, c.key, cmp.Or(why, "which is a static method"))
+		return nil, st.refused(ReasonAttribute, "a call of super().%s in %s, %s", name, c.key, cmp.Or(why, "which is a static method"))
 	}
-	st.notYet("super()." + name)
+	return m, true
+}
+
+// refused is refuse for a function that is no rule: it returns false.
+func (st *state) refused(reason Reason, format string, args ...any) bool {
+	st.refuse(reason, format, args...)
+	return false
+}
+
+func inferClassCell(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if _, ok := st.superCall(pc + 2); !ok {
+		return opInfo{}, false
+	}
+	return opInfo{Writes: []regType{{in.A, Type{Kind: KindSelf}}}}, true
+}
+
+func inferSuperLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	m, ok := st.superCall(pc)
+	if !ok {
+		return opInfo{}, false
+	}
 	return opInfo{
-		Writes: []regType{{in.A, Type{Kind: KindBound, Name: boundName(c, name, true)}}, {in.A + 1, self}},
+		Writes: []regType{{in.A, Type{Kind: KindBound, Name: boundName(m.class, m.name, true)}}, {in.A + 1, st.typ(in.B + 2)}},
+		Stops:  []StopKind{StopMethod},
 		Data:   m,
 	}, true
 }
@@ -313,8 +311,11 @@ func inferIsInstance(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if !ok {
 		return opInfo{}, false
 	}
-	call := &Call{Kind: CallBuiltin, Name: "isinstance", Args: []Type{t, st.typ(in.B + 3)}, Result: TypeBool}
-	return callInfo(in, call, []StopKind{StopCallee}), true
+	return opInfo{
+		Writes: []regType{{in.A, TypeBool}},
+		Stops:  []StopKind{StopGlobal, StopCRecursion, StopMethod},
+		Call:   &Call{Kind: CallBuiltin, Name: "isinstance", Args: []Type{t, st.typ(in.B + 3)}, Result: TypeBool},
+	}, true
 }
 
 func inferObjectCall(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
@@ -397,7 +398,9 @@ func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []s
 		if len(args) > 0 {
 			return st.refuse(ReasonCallArgs, "calls %s, which has no __init__, with arguments", c.key)
 		}
-		return callInfo(in, call, []StopKind{StopCallee}), true
+		info := callInfo(in, call, []StopKind{StopCallee, StopNew})
+		info.Flushes, info.Data = false, newObjectOf(c)
+		return info, true
 	}
 	call.ref = c.ref(init)
 	b := st.bind(call.ref.key, call.ref, append([]Type{InstanceOf(c.key)}, args...), kwnames)
@@ -415,7 +418,29 @@ func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []s
 		return st.refuse(ReasonNew, "a call of the class %s, whose __init__ returns %s", c.key, ret)
 	}
 	call.Params = newParams(b.params, len(args)+1)
-	return callInfo(in, call, b.stops(StopCallee)), true
+	info := callInfo(in, call, b.stops(StopCallee, StopNew))
+	info.Data = newObjectOf(c)
+	return info, true
+}
+
+// newObject is a call of a class: opInfo.Data.
+type newObject struct {
+	class  *class
+	values int // how many attributes the __init__ of the class and its bases store
+}
+
+func newObjectOf(c *class) *newObject {
+	names := map[string]bool{}
+	for _, k := range c.mro {
+		if d := k.defs["__init__"]; d != nil && d.cand != nil {
+			for _, in := range d.cand.code.Instrs {
+				if in.Op == bytecode.OpStoreAttr && in.A == 0 {
+					names[d.cand.code.Names[in.B]] = true
+				}
+			}
+		}
+	}
+	return &newObject{c, len(names)}
 }
 
 // newParams returns the sources of the parameters of an __init__ from params,

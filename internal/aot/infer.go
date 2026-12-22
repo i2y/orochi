@@ -608,6 +608,8 @@ func (a *analysis) check() *result {
 	for r := range res.locals {
 		if t, ok := localKinds[r].single(); ok {
 			res.locals[r] = t
+		} else if co.LocalsPlusKinds[r]&coFastFree != 0 {
+			res.locals[r] = TypeObject // the cell
 		}
 	}
 	// One return type.

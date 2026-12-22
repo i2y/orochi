@@ -51,7 +51,7 @@ func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	switch g := ti.Global; {
 	case g == nil:
 		return fmt.Errorf("a global with no resolution")
-	case g.Kind != GlobalFunc && g.Kind != GlobalMath && g.Kind != GlobalModule && g.Kind != GlobalBuiltin:
+	case g.Kind != GlobalFunc && g.Kind != GlobalMath && g.Kind != GlobalModule && g.Kind != GlobalBuiltin && g.Kind != GlobalClass:
 		return fmt.Errorf("the global %s of kind %s", g.Name, g.Kind)
 	case g.Kind == GlobalModule && (g.Module == nil || ti.Result.Kind != KindModule):
 		return fmt.Errorf("the global %s of a module with no module", g.Name)
@@ -655,7 +655,7 @@ func (fg *funcGen) compareRoom(pc int) {
 // arguments.
 func (fg *funcGen) callOf(pc int, in bytecode.Instr) (*Call, []int, error) {
 	call := fg.fn.Instrs[pc].Call
-	if call == nil || len(call.Args) != int(in.C) {
+	if call == nil || call.explicit() != int(in.C) {
 		return nil, nil, fmt.Errorf("no call target")
 	}
 	args := make([]int, in.C)

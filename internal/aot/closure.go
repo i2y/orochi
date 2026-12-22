@@ -76,6 +76,8 @@ func (g *generator) staticVar(gf *genFunc, s static) (*globalVar, error) {
 		return global("GlobalFunc", "Func: &"+callee.funcVar())
 	case x.Kind == GlobalMath || x.Kind == GlobalModule:
 		return global("GlobalModule")
+	case x.Kind == GlobalClass:
+		return global("GlobalClass")
 	case x.Kind == GlobalBuiltin:
 		return global("GlobalBuiltin", "Builtin: "+builtinConst(x.Name))
 	}
@@ -136,13 +138,30 @@ func (g *generator) closure(gf *genFunc) []*globalVar {
 	return list
 }
 
+// asksObjects reports whether the code of gf, or of a frameless function that it
+// calls by name, asks objects for functions. A check of a closure makes these
+// ready (aotrt/attr.go).
+func (g *generator) asksObjects(gf *genFunc) bool {
+	seen := map[*genFunc]bool{}
+	var asks func(gf *genFunc) bool
+	asks = func(gf *genFunc) bool {
+		if seen[gf] {
+			return false
+		}
+		seen[gf] = true
+		return gf.asks || slices.ContainsFunc(gf.calls, asks)
+	}
+	return asks(gf)
+}
+
 // addClosure declares and registers the closure of gf, and reports whether it
-// has names. All the functions are generated.
+// needs one. All the functions are generated.
 func (g *generator) addClosure(gf *genFunc) bool {
 	list := g.closure(gf)
-	if len(list) == 0 {
+	if len(list) == 0 && !g.asksObjects(gf) {
 		return false
 	}
+	gf.checked = true
 	names := make([]string, len(list))
 	for i, v := range list {
 		names[i] = "&" + v.name()

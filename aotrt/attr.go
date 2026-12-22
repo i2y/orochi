@@ -105,9 +105,23 @@ func MakeReady(ts *Thread, fr *Frame, k *Closure, v Value, f *Func) bool {
 	return vm.AOTMakeReady(ts, fr, k, v, f)
 }
 
+// CheckMethod is Check for the entry of f, whose code asks for methods of
+// super(): these are those of the class of the function fn itself, which is made
+// ready as the methods are.
+func CheckMethod(ts *Thread, fn *Function, k *Closure, f *Func) bool {
+	return vm.AOTCheckMethod(ts, fn, k, f)
+}
+
+// FuncValue is the function fn as an object. Code with a frame that asks for
+// methods of super() makes its own function ready with it (Ready, MakeReady).
+func FuncValue(fn *Function) Value { return vm.AOTFuncValue(fn) }
+
 // MethodValue is the function object that frameless code calls f for, after a
 // view has answered with f: the callable of a record.
 func MethodValue(ts *Thread, f *Func) Value { return vm.AOTMethodValue(ts, f) }
+
+// MethodFunc is MethodValue as a function, for the defaults of a call.
+func MethodFunc(ts *Thread, f *Func) *Function { return vm.AOTMethodFunc(ts, f) }
 
 // RegisterSite registers s, in an init function. A site has at most 16
 // members.
@@ -158,3 +172,13 @@ func RegisterNew(s *NewSite) { vm.AOTRegisterNew(s) }
 // code calls __init__ with it next; where that leaves, the record of the call
 // has the object (Rec.Init).
 func New(ts *Thread, s *NewSite) Value { return vm.AOTNew(ts, s) }
+
+// NewInit is the function object of the __init__ that New finds for s, for code
+// with a frame that calls one that has a frame too, or nil when the interpreter
+// has to make the call. While no Python code runs, New has an object then.
+func NewInit(ts *Thread, s *NewSite) *Function { return vm.AOTNewInit(ts, s) }
+
+// InitResult is the result of the call of a class whose __init__, called with
+// the new object obj, returned r: obj, or the zero Value with the exception of
+// __init__ or the TypeError for an r that is not None.
+func InitResult(ts *Thread, obj, r Value) Value { return vm.AOTInitResult(ts, obj, r) }

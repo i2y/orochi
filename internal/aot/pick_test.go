@@ -108,9 +108,15 @@ func checkArgs(t *testing.T, call *Call) bool {
 		return slices.EqualFunc(call.Args, call.Func.Params, passes)
 	}
 	used := make([]int, len(call.Args))
+	made := 0
 	for i, s := range call.Params {
 		p := call.Func.Params[i]
 		switch s.Kind {
+		case SourceNew:
+			made++
+			if call.Kind != CallNew || !passes(call.Result, p) && call.Result.Kind != KindNever {
+				t.Errorf("the parameter %d: %s is the new object", i, p)
+			}
 		case SourceArg:
 			used[s.Arg]++
 			if !passes(call.Args[s.Arg], p) {
@@ -118,12 +124,19 @@ func checkArgs(t *testing.T, call *Call) bool {
 			}
 		case SourceRest, SourceKwRest:
 			for _, arg := range s.Rest {
-				used[arg]++
+				if arg < 0 {
+					made++
+				} else {
+					used[arg]++
+				}
 			}
 			if want := map[SourceKind]Kind{SourceRest: KindTuple, SourceKwRest: KindDict}[s.Kind]; p.Kind != want {
 				t.Errorf("the parameter %d is %s for the rest of the arguments", i, p)
 			}
 		}
+	}
+	if (made == 1) != (call.Kind == CallNew) {
+		t.Errorf("the new object is %d arguments of a %s call", made, call.Kind)
 	}
 	return len(call.Params) == len(call.Func.Params) && !slices.ContainsFunc(used, func(n int) bool { return n != 1 })
 }
@@ -203,8 +216,22 @@ func checkTyped(t *testing.T, f *Function) {
 			if ti.Call == nil {
 				t.Fatalf("%s: %d: Call without a target", f.QualName, pc)
 			}
-			if len(ti.Call.Args) != int(in.C) {
+			if ti.Call.explicit() != int(in.C) {
 				t.Errorf("%s: %d: %d argument types for %d arguments", f.QualName, pc, len(ti.Call.Args), in.C)
+			}
+			if ti.Call.Kind == CallMethod || ti.Call.Kind == CallNew && ti.Call.ref != nil {
+				first := *ti.Call
+				first.Others = nil
+				calls := []Call{first}
+				for _, o := range ti.Call.Others {
+					first.Name, first.Func, first.Params = o.Name, o.Func, o.Params
+					calls = append(calls, first)
+				}
+				for i := range calls {
+					if calls[i].Func == nil || !checkArgs(t, &calls[i]) {
+						t.Errorf("%s: %d: call of the method %s: callee %v", f.QualName, pc, calls[i].Name, calls[i].Func)
+					}
+				}
 			}
 			if ti.Call.Kind == CallFunc {
 				if ti.Call.Func == nil || ti.Call.Func.QualName != ti.Call.Name || !checkArgs(t, ti.Call) {
@@ -845,7 +872,7 @@ func TestRejected(t *testing.T) {
 		{"star-dict-comprehension", "def f(n: int) -> int:\n    d = {**{i: n} for i in range(n)}\n    return n\n", "f", ReasonComp, 2},
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
-		{"class-call", "class K:\n    pass\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonUnsupportedOp, 4},
+		{"class-call", "class K:\n    def __new__(cls): return 1\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonNew, 4},
 		{"raise", "def f(n: int) -> int:\n    if n:\n        raise n\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
@@ -1025,11 +1052,13 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpBuildTuple:         "def f(a: int, b: int):\n    return (a, b)\n",
 	bytecode.OpBuildList:          "def f(x: float, y: float):\n    return [x, y]\n",
 	bytecode.OpReturn:             "def f(a: int):\n    return a\n",
+	bytecode.OpLoadDeref:          "class A:\n    def f(self): return 1\nclass C(A):\n    def f(self): return super().f()\n",
+	bytecode.OpLoadSuperAttr:      "class A:\n    def f(self): return 1\nclass C(A):\n    def f(self): return super().f()\n",
 }
 
 // TestAcceptedOps compiles the construct of each row of AcceptedOps, finds
-// the operation in the function's disassembly, and checks that the picker
-// accepts the function.
+// the operation in the disassembly of the function f or C.f, and checks that the
+// picker accepts it.
 func TestAcceptedOps(t *testing.T) {
 	seen := map[bytecode.Op]bool{}
 	for _, row := range AcceptedOps {
@@ -1047,6 +1076,9 @@ func TestAcceptedOps(t *testing.T) {
 		}
 		rep := mustPick(t, src)
 		v := rep.Verdict("f")
+		if v == nil {
+			v = rep.Verdict("C.f")
+		}
 		if v == nil || !v.Accepted {
 			t.Errorf("%s: sample rejected: %+v", row.Op, v)
 			continue

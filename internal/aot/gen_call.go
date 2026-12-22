@@ -13,11 +13,35 @@ import (
 // calledFunc is a function of the program that the code calls.
 type calledFunc struct {
 	gf *genFunc
-	// fn is the Go of its function object, which a function with a frame gets.
+	// fn is the Go of its function object, which a function with a frame gets,
+	// and which has the defaults of one that has no name.
 	fn string
 	// name is a name that holds the function object, of a frameless function:
 	// the closure of the code has it.
 	name *globalVar
+	// method is instead the Go of the function object that was found through an
+	// object, in code with a frame.
+	method string
+	// obj is the Go of the new object when the callee is its __init__: the
+	// result of the call.
+	obj string
+	// label ends the labels of the call, when the instruction has one for each
+	// of several callees.
+	label string
+}
+
+// at is the label of the call at pc with the first letter kind.
+func (callee *calledFunc) at(kind string, pc int) string {
+	return kind + strconv.Itoa(pc) + callee.label
+}
+
+// result is the kind of the result of the call.
+func (callee *calledFunc) result() Kind {
+	k := callee.gf.fn.Return.Kind
+	if callee.obj != "" && k != KindNever {
+		return KindInstance
+	}
+	return k
 }
 
 // emitCallFunc writes the call of a function of the program by a name (Call
@@ -60,8 +84,7 @@ func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 // nothing that the tests looked at can change before callCompiled.
 //
 // Before the call of a frameless function code with a frame checks the closure
-// (checked says that it did so, and that no Python code has run since) and the
-// room of the recursions. Pending work waits for the next check of the code.
+// (checkNames) and the room of the Python calls. Pending work waits for the next check of the code.
 // In frameless code only the room can be missing, or there is pending work,
 // which the interpreter does at the callee's entry.
 func (fg *funcGen) beforeCall(pc int, callee calledFunc, other string) {
@@ -74,13 +97,11 @@ func (fg *funcGen) beforeCall(pc int, callee calledFunc, other string) {
 	case !callee.gf.fast:
 		fg.stopIf(StopCallee, anyOf(other, "!aotrt.CanCall(ts)"), pc)
 	default:
-		room := ""
-		if fg.g.compares(callee.gf) {
-			room = "!aotrt.StrRoom(ts)"
+		if callee.method != "" {
+			fg.ready(StopCallee, callee.method, callee.gf, pc)
+		} else {
+			fg.checkNames(StopCallee, pc)
 		}
-		fg.line("if !%s {", fg.scratch("checked"))
-		fg.stopIf(StopCallee, anyOf(fmt.Sprintf("!aotrt.CheckFrame(ts, f, &%s)", fg.gf.closure()), room), pc)
-		fg.line("checked = true\n}")
 		fg.line("%s = aotrt.Room(ts)", fg.scratch("room"))
 		fg.stopIf(StopCallee, anyOf("room <= 0", other), pc)
 	}
@@ -97,11 +118,13 @@ func anyOf(conds ...string) string {
 // result goes into register A.
 func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) error {
 	if callee.gf.fast {
-		fg.gf.addCall(callee.gf)
-		if fg.framed() {
-			return fg.callFastInFrame(pc, A, callee.gf, args)
+		if callee.name != nil {
+			fg.gf.addCall(callee.gf)
 		}
-		fg.callInFast(pc, A, callee.gf, args)
+		if fg.framed() {
+			return fg.callFastInFrame(pc, A, callee, args)
+		}
+		fg.callInFast(pc, A, callee, args)
 		return nil
 	}
 	if !fg.framed() {
@@ -113,23 +136,28 @@ func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) err
 	// interpreter after the call: those live after it, and the result.
 	fg.writeLocals(&fg.body, pc, fg.dirty[pc])
 	fg.line("aotrt.SetPC(f, %d)", pc)
-	fg.line("%s = %s(%s)", fg.scratch("r"), callee.gf.body(), strings.Join(append([]string{"ts", callee.fn}, args...), ", "))
+	made := callee.gf.body() + "(" + strings.Join(append([]string{"ts", callee.fn}, args...), ", ") + ")"
+	if callee.obj != "" {
+		made = "aotrt.InitResult(ts, " + callee.obj + ", " + made + ")"
+	}
+	fg.line("%s = %s", fg.scratch("r"), made)
 	fg.body.WriteString(fg.ranPython())
-	res := callee.gf.fn.Return.Kind
+	res := callee.result()
 	x, err := fg.callResult(&fg.body, pc, A, res)
 	if err != nil || res == KindNever {
 		return err
 	}
-	fg.afterCall(pc, A, res)
+	c := callee.at("c", pc)
+	fg.afterCall(pc, A, res, c)
 	// StopCallLocals: the locals of the frame, which code that ran
 	// during the call may have written through a frame object's f_locals.
-	if reload := fg.reloadLocals(pc, A); reload != "" {
+	if reload := fg.reloadLocals(pc, A, c); reload != "" {
 		fg.line("if aotrt.HasFrameObject(f) {\n%s}", reload)
 	}
 	// StopCallBreaker: monitoring or a step budget, which the callee may
 	// have turned on.
-	fg.line("if aotrt.NoEntry(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, fmt.Sprintf("c%d", pc)))
-	fg.assign(A, res, x)
+	fg.line("if aotrt.NoEntry(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, c))
+	fg.assignResult(pc, A, res, x)
 	return nil
 }
 
@@ -157,10 +185,10 @@ func (fg *funcGen) callResult(w *bytes.Buffer, pc, A int, res Kind) (x string, e
 	return x, nil
 }
 
-// afterCall writes the block c<pc> of the stops after the call at pc, whose
-// result, of kind res, is in its scratch variable.
-func (fg *funcGen) afterCall(pc, A int, res Kind) {
-	fmt.Fprintf(&fg.tail, "c%d:\n%s", pc, fg.liveAfter(pc))
+// afterCall writes the block with the label c of the stops after the call at pc,
+// whose result, of kind res, is in its scratch variable.
+func (fg *funcGen) afterCall(pc, A int, res Kind, c string) {
+	fmt.Fprintf(&fg.tail, "%s:\n%s", c, fg.liveAfter(pc))
 	if len(layouts[res].vars) == 0 {
 		fmt.Fprintf(&fg.tail, "aotrt.SetNone(f, %d)\n", A)
 	} else {
@@ -201,9 +229,9 @@ func (fg *funcGen) kwNames(pc, r int) string {
 func (fg *funcGen) defaultOf(callee calledFunc, i int, kwonly bool) string {
 	var v *globalVar
 	switch {
-	case !callee.gf.fast && kwonly:
+	case callee.name == nil && kwonly:
 		return fmt.Sprintf("aotrt.KwDefault(ts, %s, %d)", callee.fn, i)
-	case !callee.gf.fast:
+	case callee.name == nil:
 		return fmt.Sprintf("aotrt.Default(%s, %d)", callee.fn, i)
 	case kwonly:
 		v = fg.g.global(callee.name, "Kind: aotrt.GlobalKwDefault", "Name: "+strconv.Quote(callee.gf.fn.Code.LocalsPlusNames[i]))
@@ -220,6 +248,9 @@ func (fg *funcGen) defaultOf(callee calledFunc, i int, kwonly bool) string {
 func (fg *funcGen) callArgs(pc int, in bytecode.Instr, call *Call, callee calledFunc) ([]string, error) {
 	params := callee.gf.fn.Params
 	first := int(in.B) + 2
+	if call.Self {
+		first--
+	}
 	sources := call.Params
 	if sources == nil {
 		if len(call.Args) != len(params) {
@@ -260,9 +291,15 @@ func (fg *funcGen) callArgs(pc int, in bytecode.Instr, call *Call, callee called
 		case SourceRest:
 			items := make([]string, len(s.Rest))
 			for j, arg := range s.Rest {
-				items[j] = fg.box(pc, first+arg)
+				if arg < 0 {
+					items[j] = callee.obj
+				} else {
+					items[j] = fg.box(pc, first+arg)
+				}
 			}
 			exprs[i] = "aotrt.BuildTuple(" + strings.Join(items, ", ") + ")"
+		case SourceNew:
+			exprs[i] = callee.obj
 		case SourceKwRest:
 			items := []string{"ts"}
 			npos := len(call.Args) - call.Keywords

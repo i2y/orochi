@@ -792,6 +792,16 @@ const (
 	// that is no instance of the class that it was expected to be and gets
 	// its attributes in another way. Nothing has happened then.
 	StopAttr
+	// StopMethod (LoadMethod and LoadSuperAttr of a method of an instance or a
+	// class, isinstance): the object is None, or its attribute of the name is
+	// not one of the compiled functions that the analysis found, or the code
+	// meets the function for the first time, or the class is not the one that
+	// its name holds.
+	StopMethod
+	// StopNew (Call of a class, before the call): the class does not make its
+	// objects in the plain way or has another __init__ than the compiled one,
+	// or the code meets this __init__ for the first time.
+	StopNew
 	// StopAttrType (LoadAttr): the value of the attribute is not of the type
 	// that the analysis found. The interpreter loads it again, which has no
 	// side effects.
@@ -853,6 +863,8 @@ var stopNames = [...]string{
 	StopBuiltinError:     "builtin raises",
 	StopAttr:             "attribute for the interpreter",
 	StopAttrType:         "attribute of another type",
+	StopMethod:           "method for the interpreter",
+	StopNew:              "object made by the interpreter",
 	StopStr:              "str operation raises",
 	StopCallRoom:         "recursion limit or pending work at a call",
 	StopCallLeft:         "callee stopped",
@@ -972,6 +984,15 @@ type Call struct {
 	ref *funcRef
 }
 
+// explicit is the number of the arguments that the call instruction counts: all
+// but the object of a method call.
+func (c *Call) explicit() int {
+	if c.Self {
+		return len(c.Args) - 1
+	}
+	return len(c.Args)
+}
+
 // Callees returns the functions of the program that the call c can run.
 func (c *Call) Callees() []*Function {
 	if c == nil || c.Func == nil {
@@ -1057,6 +1078,8 @@ type Global struct {
 	ref       *funcRef
 	moduleRef *moduleRef
 	attrRefs  map[string]*funcRef
+	// class is the key of the class (GlobalClass only).
+	class string
 }
 
 // ProgramModule is one source file of a program. A file reached under two

@@ -638,12 +638,7 @@ type aotNewState struct {
 // the call. The closure of the code names the class and its __init__, and
 // was checked.
 func AOTNew(ts *ThreadState, s *AOTNewSite) Value {
-	env := ts.aotEnv
-	if env == nil || s.slot >= len(env.news) || env.news[s.slot].epoch != env.epoch || env.news[s.slot].t == nil || env.news[s.slot].t.TpVersionTag != env.news[s.slot].version {
-		env = aotEnvOf(ts)
-		env.findNew(ts, s)
-	}
-	t := env.news[s.slot].t
+	t := aotNewType(ts, s)
 	if t == nil {
 		return NULL
 	}
@@ -655,6 +650,29 @@ func AOTNew(ts *ThreadState, s *AOTNewSite) Value {
 	}
 	return obj
 }
+
+// aotNewType is the class of s, or nil when the interpreter has to call it.
+func aotNewType(ts *ThreadState, s *AOTNewSite) *TypeObject {
+	env := ts.aotEnv
+	if env == nil || s.slot >= len(env.news) || env.news[s.slot].epoch != env.epoch || env.news[s.slot].t == nil || env.news[s.slot].t.TpVersionTag != env.news[s.slot].version {
+		env = aotEnvOf(ts)
+		env.findNew(ts, s)
+	}
+	return env.news[s.slot].t
+}
+
+// AOTNewInit is the function object of the __init__ of the class of s, or nil
+// when the interpreter has to call the class; see aotrt.NewInit.
+func AOTNewInit(ts *ThreadState, s *AOTNewSite) *PyFunctionObject {
+	if aotNewType(ts, s) == nil {
+		return nil
+	}
+	return ts.aotEnv.funcs[s.Init.slot].fn
+}
+
+// AOTInitResult is the result of a call of a class whose __init__ returned r;
+// see aotrt.InitResult.
+func AOTInitResult(ts *ThreadState, obj, r Value) Value { return aotInitResult(ts, obj, r) }
 
 // findNew finds what AOTNew needs for s.
 //

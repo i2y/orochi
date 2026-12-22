@@ -42,7 +42,7 @@ type ArgSource struct {
 // callRules are the rules of the calls with keywords.
 var callRules = []rule{
 	{ops(bytecode.OpLoadConst), inferKwNames, emitKwNames},
-	{ops(bytecode.OpCallKw), inferCallKw, emitCallFunc},
+	{ops(bytecode.OpCallKw), inferCallKw, emitCallKw},
 }
 
 // bindArgs returns where each of the parameters sig gets its value in a call

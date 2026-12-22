@@ -35,8 +35,10 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpLoadCommonConstant, "the constants True, False, -1 and '' (LOAD_COMMON_CONSTANT)", "bool, int, str"},
 	{bytecode.OpLoadNull, "the empty self slot of a call f(...)", "NULL"},
 	{bytecode.OpCheckFast, "a read of a local that may be unbound", "stop if unbound"},
-	{bytecode.OpLoadGlobal, "a global name: an accepted function, math, a builtin", "function, module math, builtin"},
-	{bytecode.OpLoadMethod, "math.f in math.f(...)", "module math -> math function, NULL"},
+	{bytecode.OpLoadGlobal, "a global name: an accepted function, math, a builtin, a class of the program", "function, module math, builtin, class"},
+	{bytecode.OpLoadMethod, "math.f in math.f(...); a.f of an instance or a class of the program", "module math -> math function, NULL; instance -> method, object (StopMethod); class -> function, NULL (StopMethod)"},
+	{bytecode.OpLoadDeref, "__class__, for super()", "-"},
+	{bytecode.OpLoadSuperAttr, "super().f in a call super().f(...)", "instance -> method, object (StopMethod)"},
 	{bytecode.OpLoadAttr, "a.x of an instance of a class of the program", "instance -> the type that the program stores there (StopAttr, StopAttrType)"},
 	{bytecode.OpStoreAttr, "a.x = y of an instance of a class of the program", "instance, any data type (StopAttr)"},
 	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float"},
@@ -96,8 +98,8 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpUnpackSequence, "a, b = xs", "list[T] or tuple[T, ...] -> T in each target (StopUnpackLength, StopItemType)"},
 	{bytecode.OpBuildTuple, "(a, b), a, b", "one or more of one type of int, float, bool -> tuple[T, ...]"},
 	{bytecode.OpBuildList, "[a, b]", "one or more of one type of int, float, bool -> list[T]"},
-	{bytecode.OpCall, "f(...) of an accepted function, math.f(...), a builtin", "see the call tables"},
-	{bytecode.OpCallKw, "f(..., name=...) of an accepted function", "as OpCall of the function"},
+	{bytecode.OpCall, "f(...) of an accepted function, math.f(...), a builtin; a.f(...) of accepted methods; C(...) of a class whose __init__ is accepted or that has none", "see the call tables"},
+	{bytecode.OpCallKw, "f(..., name=...) of an accepted function, method or class", "as OpCall of the function"},
 	{bytecode.OpReturn, "return, the end of the function", "int, float, bool, None"},
 }
 
@@ -198,10 +200,12 @@ var mathFuncs = func() map[string]*MathFunc {
 //	len(xs)      list, tuple, str -> int
 //	chr(i)       int, bool -> str (StopBuiltinError)
 //	ord(c)       str -> int (StopBuiltinError)
-var Builtins = []string{"abs", "ascii", "bool", "chr", "float", "int", "len", "max", "min", "ord", "range", "repr", "str"}
+//	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
+//	super()      without arguments, only for super().method(...)
+var Builtins = []string{"abs", "ascii", "bool", "chr", "float", "int", "isinstance", "len", "max", "min", "ord", "range", "repr", "str", "super"}
 
 var builtinNames = func() map[string]bool {
-	m := map[string]bool{"isinstance": true, "super": true} // of objectRules
+	m := make(map[string]bool, len(Builtins))
 	for _, b := range Builtins {
 		m[b] = true
 	}

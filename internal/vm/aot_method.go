@@ -110,8 +110,42 @@ func AOTMakeReady(ts *ThreadState, frame *AOTFrame, k *AOTClosure, v Value, f *A
 	return AOTCheckFrame(ts, frame, k) && AOTReady(ts, v, f)
 }
 
+// AOTCheckMethod is AOTCheck for the entry of f, called for its function object
+// fn, which super() in its code needs; see aotrt.CheckMethod.
+func AOTCheckMethod(ts *ThreadState, fn *PyFunctionObject, k *AOTClosure, f *AOTFunc) bool {
+	return AOTCheck(ts, fn, k) && ts.aotEnv.methodReady(f, fn) || aotMakeMethod(ts, fn, k, f)
+}
+
+//go:noinline
+func aotMakeMethod(ts *ThreadState, fn *PyFunctionObject, k *AOTClosure, f *AOTFunc) bool {
+	env := aotEnvOf(ts)
+	env.want(f, fn)
+	return AOTCheck(ts, fn, k) && env.methodReady(f, fn)
+}
+
+// AOTFuncValue is the function fn as an object.
+func AOTFuncValue(fn *PyFunctionObject) Value { return valueOf(fn) }
+
 // AOTMethodValue is the function object of the calls of f in frameless code,
 // after a view named f or a check of a closure that names it.
 func AOTMethodValue(ts *ThreadState, f *AOTFunc) Value {
 	return valueOf(ts.aotEnv.funcs[f.slot].fn)
+}
+
+// AOTMethodFunc is AOTMethodValue as a function.
+func AOTMethodFunc(ts *ThreadState, f *AOTFunc) *PyFunctionObject {
+	return ts.aotEnv.funcs[f.slot].fn
+}
+
+// aotEnterInit is the entry of compiled code (aotEnterGeneric, aotEnterBound)
+// for the CALL at pc of a class whose __init__ is fn. The first of args is the
+// new object, which is the result.
+func aotEnterInit(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *PyFunctionObject, args []Value, kwnames *TupleObject) (res Value, entered bool) {
+	obj := args[0]
+	if code := fn.funcCode; kwnames != nil || len(args) != code.coArgcount || !code.coSimpleCall {
+		res, entered = aotEnterBound(ts, frame, pc, fn, args, kwnames)
+	} else {
+		res, entered = aotEnterGeneric(ts, frame, pc, fn, args)
+	}
+	return aotInitResult(ts, obj, res), entered
 }

@@ -313,6 +313,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		bodies.Write(fg.out.Bytes())
 	}
 	g.writeSites()
+	g.writeNews()
 	src := g.file(bodies.Bytes(), mods)
 	out, err := format.Source(src)
 	if err != nil {
@@ -338,6 +339,7 @@ type generator struct {
 	byFunc  map[*Function]*genFunc
 	useMath bool
 	sites   []*siteGen
+	news    []string // the fields of the aotrt.NewSites
 	// decls are declarations of the package that stand before the functions,
 	// and inits lines of init, after the registrations of the functions.
 	decls, inits bytes.Buffer
@@ -364,6 +366,10 @@ type genFunc struct {
 	// where it calls frameless functions, and calls are these functions.
 	needs []*globalVar
 	calls []*genFunc
+	// asks says that the code asks objects for the functions of their methods,
+	// or classes for their __init__, self that it asks super(), and checked that
+	// the closure is written.
+	asks, self, checked bool
 }
 
 func (gf *genFunc) funcVar() string { return "aotFunc_" + gf.id }
@@ -450,6 +456,9 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 		fmt.Fprintf(&b, "\t\tFirstlineno: %d,\n", fn.FirstLineNo)
 		fmt.Fprintf(&b, "\t\tHash: [32]byte{%s},\n", strings.Join(hash, ", "))
 		fmt.Fprintf(&b, "\t\tArgs: []aotrt.Arg{%s},\n", strings.Join(args, ", "))
+		if gf.fast && gf.checked {
+			fmt.Fprintf(&b, "\t\tClosure: &%s,\n", gf.closure())
+		}
 		fmt.Fprintf(&b, "\t\tEntry: %s,\n\t}\n", gf.entry())
 		fmt.Fprintf(&b, "\taotrt.Register(&%s)\n", gf.funcVar())
 	}
@@ -571,7 +580,8 @@ type funcGen struct {
 	dirty  [][]bool // per instruction: the locals whose variables may differ from the frame
 	labels map[int]bool
 	flags  []bool // per local: it has a bound flag
-	// entersFast says that the code has a frame and calls frameless functions.
+	// entersFast says that the code has a frame and checks its closure: it calls
+	// frameless functions, or asks views about functions and classes.
 	entersFast bool
 
 	objects objectViews // what the code knows of the objects in the registers
@@ -602,9 +612,21 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 	}
 	for pc := range gf.fn.Instrs {
 		ti := &gf.fn.Instrs[pc]
-		fg.entersFast = fg.entersFast || !gf.fast && ti.Reachable && g.callsFast(ti.Call)
+		fg.entersFast = fg.entersFast || !gf.fast && ti.Reachable && (g.callsFast(ti.Call) || ti.asksClosure())
 	}
 	return fg
+}
+
+// asksClosure reports whether code with a frame checks its closure for the
+// instruction, whatever it calls: for a class or for super().
+func (ti *Instr) asksClosure() bool {
+	switch x := ti.info.Data.(type) {
+	case *newObject, *classFunc:
+		return true
+	case *boundMethod:
+		return x.super
+	}
+	return ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"
 }
 
 // callsFast reports whether call calls a frameless function.
@@ -904,7 +926,7 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 	for r := 0; r < fg.nloc; r++ {
 		t := fg.fn.Locals[r]
-		if !dirty[r] || t.Kind == KindNever {
+		if !dirty[r] || t.Kind == KindNever || fg.co.LocalsPlusKinds[r]&coFastFree != 0 {
 			continue
 		}
 		switch fg.slot(q, r).Binding {
@@ -1073,7 +1095,7 @@ func (fg *funcGen) generate() error {
 	for _, q := range states {
 		fmt.Fprintf(&fg.tail, "s%d:\n", q)
 		if !fg.framed() {
-			fg.record(&fg.tail, "Before", q, fn.Instrs[q].Live)
+			fg.record(&fg.tail, "Before", q, fn.Instrs[q].Live, "")
 			continue
 		}
 		fg.writeState(&fg.tail, q)
@@ -1267,6 +1289,9 @@ func (fg *funcGen) assemble() {
 		fmt.Fprintf(w, "aotCountEnter(%d)\n", gf.index)
 	}
 	w.WriteString("f := aotrt.Push(ts, fn)\n")
+	if slices.ContainsFunc(fg.co.LocalsPlusKinds, func(k byte) bool { return k&coFastFree != 0 }) {
+		w.WriteString("aotrt.MakeCells(f)\n")
+	}
 	fg.writeCode(w)
 }
 
@@ -1422,37 +1447,37 @@ func (fg *funcGen) liveTemps(pc int) []int {
 // result, after code that ran during the call may have written them through
 // a frame object's f_locals: a local whose value does not have the
 // representation of its type, or that is bound where the compiled code has
-// it unbound or the other way, stops (StopCallLocals).
-func (fg *funcGen) reloadLocals(pc, skip int) string {
+// it unbound or the other way, stops (StopCallLocals), at the label c.
+func (fg *funcGen) reloadLocals(pc, skip int, c string) string {
 	var reload bytes.Buffer
 	for r := 0; r < fg.nloc; r++ {
-		if r == skip {
+		if r == skip || fg.co.LocalsPlusKinds[r]&coFastFree != 0 {
 			continue
 		}
 		t := fg.fn.Locals[r]
 		s := fg.slot(pc, r)
 		switch {
 		case t.Kind == KindNever || s.Binding == Unset:
-			fmt.Fprintf(&reload, "if !aotrt.Local(f, %d).IsNULL() {\n%s\n}\n", r, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
+			fmt.Fprintf(&reload, "if !aotrt.Local(f, %d).IsNULL() {\n%s\n}\n", r, fg.gotoStop(StopCallLocals, pc, c))
 		case s.Binding == Set:
-			reload.WriteString(fg.reloadLocal(r, t.Kind, fmt.Sprintf("aotrt.Local(f, %d)", r), pc))
+			reload.WriteString(fg.reloadLocal(r, t.Kind, fmt.Sprintf("aotrt.Local(f, %d)", r), pc, c))
 		default:
 			flag := fg.use(fg.flagName(r), "bool")
 			fmt.Fprintf(&reload, "%s = aotrt.Local(f, %d)\nif %s.IsNULL() == %s {\n%s\n}\nif %s {\n%s}\n",
-				fg.scratch("v"), r, "v", flag, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)), flag, fg.reloadLocal(r, t.Kind, "v", pc))
+				fg.scratch("v"), r, "v", flag, fg.gotoStop(StopCallLocals, pc, c), flag, fg.reloadLocal(r, t.Kind, "v", pc, c))
 		}
 	}
 	return reload.String()
 }
 
 // reloadLocal returns the code that takes local r, of kind k, from the
-// frame's value v after a call, and goes to the block c<pc> when v does not
-// have the representation of k.
-func (fg *funcGen) reloadLocal(r int, k Kind, v string, pc int) string {
+// frame's value v after a call, and goes to the label c when v does not have the
+// representation of k.
+func (fg *funcGen) reloadLocal(r int, k Kind, v string, pc int, c string) string {
+	stop := fg.gotoStop(StopCallLocals, pc, c)
 	if k == KindNone {
-		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
+		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, stop)
 	}
-	stop := fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc))
 	if k.IsAny() {
 		x := fg.regVar(r, k)
 		return fmt.Sprintf("if %s = %s; %s.IsNULL() {\n%s\n}\n", x, v, x, stop)

@@ -63,13 +63,14 @@ func (f *Function) callsFramed() bool {
 }
 
 // A static is an object that a register holds and that a name says: a global
-// of the module, or the attribute attr of one that is a module; or it is the
-// constant konst-1 of the code. Code whose closure was checked needs no
+// of the module, or the attribute attr of one that is a module or a class; or it
+// is the constant konst-1 of the code. Code whose closure was checked needs no
 // variable for it.
 type static struct {
 	global *Global
 	attr   string
 	konst  int
+	method *Function // the attribute attr of a class
 }
 
 // fn returns the function of the program that the static is, or nil.
@@ -77,6 +78,8 @@ func (s static) fn() *Function {
 	switch {
 	case s.global == nil:
 		return nil
+	case s.method != nil:
+		return s.method
 	case s.attr == "":
 		return s.global.Func
 	}
@@ -142,7 +145,7 @@ func (f *Function) statics() ([]map[int32]static, error) {
 // and no data.
 func (k Kind) isStatic() bool {
 	switch k {
-	case KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin:
+	case KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin, KindClass:
 		return true
 	}
 	return false
@@ -176,7 +179,11 @@ func (f *Function) staticsAfter(pc int, in map[int32]static) map[int32]static {
 		}
 	case bytecode.OpLoadMethod:
 		if owner, ok := in[ins.B]; ok && owner.attr == "" {
-			out[ins.A] = static{global: owner.global, attr: ti.Attr}
+			x := static{global: owner.global, attr: ti.Attr}
+			if m, ok := ti.info.Data.(*classFunc); ok {
+				x.attr, x.method = m.name, m.ref.cand.fn
+			}
+			out[ins.A] = x
 		}
 	case bytecode.OpMove:
 		if x, ok := in[ins.B]; ok {

@@ -79,6 +79,10 @@ const (
 	// TestObjects.
 	ObjectsModule = "objs"
 
+	// MethodsModule is the module of the calls of classes and methods, for
+	// TestMethods.
+	MethodsModule = "meths"
+
 	// SitesModule is the module of the functions whose parameters have the
 	// types of the calls in the module, which TestCallSites calls with others.
 	SitesModule = "sites"
