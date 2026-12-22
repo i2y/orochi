@@ -1081,9 +1081,9 @@ func odictiter_nextkey(ts *ThreadState, di *odictiterobject) Value {
 
 func odictiter_iternext(ts *ThreadState, op Value) Value {
 	di := cast[odictiterobject](op.O)
-	// orochi: two keys that have become equal since they were stored are
-	// found at the same node, and the iterator goes round between them without
-	// end, as in C.
+	// orochi: keys that dict.clear(od) took out of the dict are all found at
+	// one node, and so are keys that have become equal since they were stored.
+	// The iterator can go round between such nodes without end, as in C.
 	di.items++
 	if di.items&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
 		return NULL

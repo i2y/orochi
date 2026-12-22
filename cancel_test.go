@@ -150,7 +150,8 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"elementtext", "import _elementtree\ne = _elementtree.Element('a')\nfor i in range(60):\n    p = _elementtree.Element('a')\n    p.append(e)\n    p.append(e)\n    e = p\nnext(e.itertext())\n", false},
 		{"seqiter", "class S:\n    __getitem__ = staticmethod(abs)\nsum(S())\n", false},
 		{"reversed", "class S:\n    __getitem__ = staticmethod(abs)\n    def __len__(self):\n        return 1 << 62\nmin(reversed(S()))\n", false},
-		// The second key is found at the node of the first.
+		// Two keys are found at the same node.
+		{"odict_cleared", "import collections\nd = collections.OrderedDict([(1, 1), (2, 2)])\ndict.clear(d)\ncollections.deque(reversed(d), maxlen=0)\n", false},
 		{"odict", "import collections\nclass K(int):\n    __hash__ = int.__hash__\n    def __eq__(self, other): return False\nd = collections.OrderedDict([(K(1), 1), (K(1), 2)])\ndel K.__eq__\ncollections.deque(d, maxlen=0)\n", false},
 		// Loops of Go code over a list that they make longer.
 		{"extend", "l = [0]\nl.extend(map(abs, l))\n", false},
