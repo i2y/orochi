@@ -107,7 +107,10 @@ func parse_envlist(ts *ThreadState, env Value, envc_ptr *int) []string {
 	if i < 0 {
 		return nil
 	}
-	envlist := make([]string, 0, i+1)
+	if i >= maxSsize/8 { // PyMem_NEW
+		PyErr_NoMemory(ts)
+		return nil
+	}
 	keys = PyMapping_Keys(ts, env)
 	if keys.IsNULL() {
 		return nil
@@ -121,6 +124,7 @@ func parse_envlist(ts *ThreadState, env Value, envc_ptr *int) []string {
 			"env.keys() or env.values() is not a list")
 		return nil
 	}
+	envlist := []string{}
 
 	for pos := 0; pos < i; pos++ {
 		// The 'key' and 'val' must be strong references because of

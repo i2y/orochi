@@ -424,3 +424,22 @@ for shift in range(31):
         result(os.waitpid, child.pid, 0)
 `)
 }
+
+// TestExecveEnvironmentSize checks an environment whose len() is not that of
+// its keys and values.
+func TestExecveEnvironmentSize(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import os
+class Env:
+    def __init__(self, size): self.size = size
+    def __len__(self): return self.size
+    def __getitem__(self, key): return '1'
+    def keys(self): return ['A', 'B']
+    def values(self): return ['1', '2']
+for size in 3, 1000, 2**60, 2**62, 2**63 - 1, 2**63, -1:
+    for f in os.execve, os.posix_spawn:
+        try: f('/nonexistent/program', ['x'], Env(size))
+        except Exception as e: print(size, type(e).__name__, e)
+`)
+}
