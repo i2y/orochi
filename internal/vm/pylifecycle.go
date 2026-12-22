@@ -2653,7 +2653,6 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 		cancel_handover(final_tstate, tstate)
 
 		/* Enter the subinterpreter. */
-		cancel_handover(final_tstate, tstate)
 		_PyThreadState_Attach(tstate)
 
 		/* Destroy the subinterpreter. */
