@@ -89,7 +89,8 @@ var gcUnwind struct {
 	// the mutex.
 	run atomic.Pointer[unwindRun]
 	// used is the live heap that the last unwinding left if it freed less than an
-	// eighth: until next, a heap of that size is not taken for garbage.
+	// eighth: until next, a heap of that size is not taken for garbage, unless
+	// a collection has found it gone.
 	used uint64
 	next time.Time
 	// ran is the number of the finalizers that have run in the process, and
@@ -157,8 +158,8 @@ func unwindQueued(interp *Interpreter) {
 }
 
 // unwindCycle lowers the base to the live heap that a collection of Go's has
-// found. It runs after each of them, on a goroutine of the runtime
-// (frameSweepCycle).
+// found, and forgets the heap in use when less than half of it is left. It runs
+// after each of them, on a goroutine of the runtime (frameSweepCycle).
 func unwindCycle() {
 	gcUnwind.cycle.Store(gcUnwind.ran.Load())
 	if gcUnwind.base.Load() == 0 {
@@ -167,6 +168,9 @@ func unwindCycle() {
 	live := liveHeap()
 	gcUnwind.Lock()
 	gcUnwind.base.Store(min(gcUnwind.base.Load(), live))
+	if live < gcUnwind.used/2 {
+		gcUnwind.used = 0
+	}
 	gcUnwind.Unlock()
 }
 
