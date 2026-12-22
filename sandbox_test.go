@@ -1350,3 +1350,13 @@ else:
 		t.Errorf("the file outside changed: %q, %v", b, err)
 	}
 }
+
+// TestSandboxNamedEscape checks that a \N{...} escape, whose decoder imports
+// unicodedata, works in an interpreter that may read nothing but the
+// standard library.
+func TestSandboxNamedEscape(t *testing.T) {
+	out := runSandboxed(t, Sandbox{}, nil, nil, `
+print(eval(r"'\N{BULLET}'") == chr(8226), 'unicodedata' in sys.modules)
+`)
+	checkLines(t, out, "True True")
+}
