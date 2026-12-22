@@ -28,6 +28,9 @@ func (s String) Text() string {
 	return viewString(s.Bytes)
 }
 
+// View returns the string, valid until the parser takes the next string.
+func (s String) View() string { return viewString(s.Bytes) }
+
 // viewString returns a string that shares the bytes of b.
 func viewString(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
 

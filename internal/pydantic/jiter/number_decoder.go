@@ -44,10 +44,11 @@ func (n Number) Float() float64 { return math.Float64frombits(n.bits) }
 // a view of the parsed text.
 func (n Number) Text() string { return viewString(n.text) }
 
-func intNumber(i int64) Number     { return Number{Kind: Int, bits: uint64(i)} }
 func floatNumber(f float64) Number { return Number{Kind: Float, bits: math.Float64bits(f)} }
 
-// bigFromText converts the text of a BigInt.
+// BigInt returns the value of a BigInt.
+func (n Number) BigInt() *big.Int { return bigFromText(n.Text()) }
+
 func bigFromText(text string) *big.Int {
 	i, _ := new(big.Int).SetString(text, 10)
 	return i
