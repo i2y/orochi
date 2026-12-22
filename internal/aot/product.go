@@ -256,11 +256,11 @@ func (f *Function) successors(pc int) []int {
 const (
 	savedMove    = 0   // of a register, a constant or a name that is known
 	savedTyped   = 4   // arithmetic, a comparison, an item, an attribute, a jump
-	savedUnknown = 1   // one of these with a test of operands of which nothing is known
-	savedIter    = 0   // a step of an iterator of which nothing is known
+	savedUnknown = 2   // one of these with a test of operands of which nothing is known
+	savedIter    = -1  // a step of an iterator of which nothing is known
 	savedCall    = 10  // of a compiled function
 	savedQuick   = 1   // an instruction in its generic form that first tries the part without Python code
-	savedGuess   = -3  // one of which that part takes a kind of operand that is not known: where it does not, both parts run
+	savedGuess   = -1  // one with an operand of which nothing is known: it saves 5 to 10, or costs 8 where both parts run
 	savedGeneric = -3  // any other instruction in its generic form
 	savedAnyIter = -6  // a step of an iterator in its generic form
 	savedAnyCall = -10 // a call in its generic form
