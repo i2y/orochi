@@ -169,6 +169,10 @@ type _PyRuntimeState struct {
 	// atexit.callbacks).
 	atexitCallbacks []func()
 
+	// finalizationRounds is how often make_pre_finalization_calls may
+	// repeat, 0 for no limit, as in CPython.
+	finalizationRounds int
+
 	// unhandledKeyboardInterrupt is set when a KeyboardInterrupt ended the
 	// program's code (CPython's signals.unhandled_keyboard_interrupt), in
 	// any interpreter of the run: Py_RunMain then exits as SIGINT would.
@@ -1868,7 +1872,8 @@ func make_pre_finalization_calls(tstate *ThreadState, subinterpreters bool) {
 	/* Each of these functions can start one another, e.g. a pending call
 	 * could start a thread or vice versa. To ensure that we properly clean
 	 * call everything, we run these in a loop until none of them run anything. */
-	for {
+	pause := 20 * time.Microsecond
+	for round := 1; ; round++ {
 		// Wrap up existing "threading"-module-created, non-daemon threads.
 		wait_for_thread_shutdown(tstate)
 
@@ -1910,13 +1915,27 @@ func make_pre_finalization_calls(tstate *ThreadState, subinterpreters bool) {
 			break
 		}
 
+		// orochi: C's loop has no other end: an exit function whose thread
+		// registers it again keeps the process running. The end of a Go
+		// program's interpreter must not depend on the code that ran in it:
+		// it stops here once the context of the finalization is done, when
+		// the interrupt ends what the functions above run (cancel.go), or
+		// after the rounds that the program allows.
+		if c := tstate.cancel; c != nil && c.stage.Load() != cancelNone {
+			break
+		}
+		if limit := interp.runtime.finalizationRounds; limit > 0 && round >= limit {
+			break
+		}
+
 		// orochi: when threading is no longer in sys.modules, nothing above
 		// waits for the thread that still runs, and C's loop spins with the
 		// GIL that the thread needs to end. Release it for a moment.
 		if has_threads {
 			_PyThreadState_Detach(tstate)
-			time.Sleep(time.Millisecond)
+			time.Sleep(pause)
 			_PyThreadState_Attach(tstate)
+			pause = min(2*pause, time.Millisecond)
 		}
 	}
 }
@@ -2243,6 +2262,14 @@ func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 	}
 
 	// orochi: the watchers: see above.
+}
+
+// PyThreadState_LimitFinalization makes the finalization of the run of ts
+// repeat the wait for the threads, the exit functions and the pending calls,
+// which can start one another, at most rounds times (orochi's: for a Go
+// program that closes an interpreter; 0 is no limit).
+func PyThreadState_LimitFinalization(ts *ThreadState, rounds int) {
+	ts.interp.runtime.finalizationRounds = rounds
 }
 
 // Py_FinalizeEx ends the run of the interpreter of ts (see _Py_Finalize).
@@ -2576,6 +2603,8 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 
 	/* Swap out the current tstate, which we know must belong
 	   to the main interpreter. */
+	// orochi: each subinterpreter's thread state takes the cancellation of
+	// the finalization over, which comes back when it is deleted (cancel.go).
 	_PyThreadState_Detach(final_tstate)
 
 	/* Clean up all remaining subinterpreters. */
@@ -2588,6 +2617,7 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 		}
 
 		/* Enter the subinterpreter. */
+		cancel_handover(final_tstate, tstate)
 		_PyThreadState_Attach(tstate)
 
 		/* Destroy the subinterpreter. */

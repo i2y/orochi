@@ -285,9 +285,15 @@ func (i *Interpreter) cacheBuiltinTypes() error {
 	return nil
 }
 
+// closeRounds is how often Close repeats the wait for the threads and the
+// atexit handlers when these start or register new ones.
+const closeRounds = 100
+
 // Close finalizes the interpreter. It runs atexit handlers and waits for
-// non-daemon Python threads, as Py_FinalizeEx does. Close is idempotent. It returns an error if a Run is
-// still active in another goroutine.
+// non-daemon Python threads, as Py_FinalizeEx does, and again for the ones that these
+// start or register, up to 100 times: handlers and threads that start one
+// another without an end do not keep Close from returning. Close is idempotent. It returns
+// an error if a Run is still active in another goroutine.
 func (i *Interpreter) Close() error {
 	return i.closeContext(nil, 0)
 }
@@ -320,6 +326,7 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 	if ctx != nil {
 		vm.PyThreadState_WatchContext(i.mainTS, ctx, grace)
 	}
+	vm.PyThreadState_LimitFinalization(i.mainTS, closeRounds)
 	rc := vm.Py_FinalizeEx(i.mainTS)
 	if cancel := vm.PyThreadState_Cancellation(i.mainTS); cancel != nil {
 		cancel.Release()
