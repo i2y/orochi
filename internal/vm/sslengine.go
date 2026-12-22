@@ -488,6 +488,13 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 		}
 		eof := t.inbio.eofWritten
 		generation := t.inbio.generation
+		var notify chan struct{}
+		if !eof {
+			if t.inbio.notify == nil {
+				t.inbio.notify = make(chan struct{})
+			}
+			notify = t.inbio.notify
+		}
 		t.inbio.mu.Unlock()
 		if eof {
 			t.eofHit.Store(true)
@@ -499,7 +506,7 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 			t.engine.signalInputWait()
 		}
 		select {
-		case <-t.inbio.notify:
+		case <-notify:
 			if t.engine != nil {
 				t.engine.inputWaiting.Store(false)
 				t.engine.signalInputWait()
@@ -1505,7 +1512,6 @@ func sslNewMemoryBIOForEngine(ts *ThreadState) (*PySSLMemoryBIO, Value) {
 		return nil, NULL
 	}
 	bio := sslMemoryBIOCast(v)
-	bio.notify = make(chan struct{}, 1)
 	return bio, v
 }
 
