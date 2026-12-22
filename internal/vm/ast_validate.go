@@ -596,6 +596,10 @@ func validate_pattern(ts *ThreadState, p ast.PatternTy, star_ok int) int {
 		keys := v.Keys
 		for i := 0; i < len(keys); i++ {
 			key := keys[i]
+			if none_in_list(ts, key == nil, "expression") {
+				ret = 0
+				break
+			}
 			if key.NodeKind() == ast.Constant_kind {
 				switch key.(*ast.Constant).Value.(type) {
 				case ast.NoneType, bool:
@@ -887,6 +891,9 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			return 0
 		}
 		for i := 0; i < len(v.Handlers); i++ {
+			if none_in_list(ts, v.Handlers[i] == nil, "except handler") {
+				return 0
+			}
 			handler := v.Handlers[i].(*ast.ExceptHandler)
 			if VALIDATE_POSITIONS(ts, handler.GetLoc()) == 0 {
 				return 0
@@ -917,6 +924,9 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			return 0
 		}
 		for i := 0; i < len(v.Handlers); i++ {
+			if none_in_list(ts, v.Handlers[i] == nil, "except handler") {
+				return 0
+			}
 			handler := v.Handlers[i].(*ast.ExceptHandler)
 			if (handler.Type != nil &&
 				validate_expr(ts, handler.Type, ast.Load) == 0) ||
@@ -1000,9 +1010,24 @@ func validate_exprs(ts *ThreadState, exprs []ast.ExprTy, ctx ast.ExprContextTy, 
 	return 1
 }
 
+// none_in_list raises ValueError if an item of a list of nodes was None.
+//
+// orochi: validate_stmts and validate_exprs do this in C. The other lists
+// (the patterns, the keys of a mapping pattern, the except handlers and the
+// type parameters) are not checked there, and CPython crashes.
+func none_in_list(ts *ThreadState, none bool, what string) bool {
+	if none {
+		PyErr_Format(ts, PyExc_ValueError, "None disallowed in %s list", what)
+	}
+	return none
+}
+
 func validate_patterns(ts *ThreadState, patterns []ast.PatternTy, star_ok int) int {
 	for i := 0; i < len(patterns); i++ {
 		pattern := patterns[i]
+		if none_in_list(ts, pattern == nil, "pattern") {
+			return 0
+		}
 		if validate_pattern(ts, pattern, star_ok) == 0 {
 			return 0
 		}
@@ -1041,10 +1066,11 @@ func validate_type_params(ts *ThreadState, tps []ast.TypeParamTy) int {
 	var i int
 	for i = 0; i < len(tps); i++ {
 		tp := tps[i]
-		if tp != nil {
-			if validate_typeparam(ts, tp) == 0 {
-				return 0
-			}
+		if none_in_list(ts, tp == nil, "type parameter") {
+			return 0
+		}
+		if validate_typeparam(ts, tp) == 0 {
+			return 0
 		}
 	}
 	return 1
