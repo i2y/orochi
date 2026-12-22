@@ -99,7 +99,7 @@ func (u *pyURL) queryParams(ts *TS) Value {
 			return list
 		}
 		query = rest
-		if vm.PyList_Append(ts, list, vm.PyTuple_Pack(vm.PyUnicode_FromString(name), vm.PyUnicode_FromString(value))) < 0 {
+		if vm.X_Py_CheckVisit(ts) || vm.PyList_Append(ts, list, vm.PyTuple_Pack(vm.PyUnicode_FromString(name), vm.PyUnicode_FromString(value))) < 0 {
 			return vm.NULL
 		}
 	}
@@ -462,7 +462,7 @@ func multiHostURLHosts(ts *TS, self Value) Value {
 	u := &vm.ObjectOf[multiHostUrlObject](self).url
 	list := vm.ValueOf(vm.PyList_New(0))
 	for i := range u.extra {
-		if !appendHost(ts, list, &u.extra[i]) {
+		if vm.X_Py_CheckVisit(ts) || !appendHost(ts, list, &u.extra[i]) {
 			return vm.NULL
 		}
 	}

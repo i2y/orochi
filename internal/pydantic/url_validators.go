@@ -247,7 +247,7 @@ func (v *multiHostURLValidator) getURL(ts *TS, in input, strict bool) (multiHost
 	if err := v.checkLength(s, in); err != nil {
 		return multiHostURL{}, vm.NULL, err
 	}
-	u, err := parseMultiHostURL(s, in, strict, v.preserveEmptyPath)
+	u, err := parseMultiHostURL(ts, s, in, strict, v.preserveEmptyPath)
 	return u, vm.NULL, err
 }
 
@@ -339,7 +339,7 @@ func parseURL(s string, in input, strict bool) (*weburl.URL, *valError) {
 const placeholderScheme = "x"
 
 // parseMultiHostURL is parse_multihost_url.
-func parseMultiHostURL(s string, in input, strict, preserveEmptyPath bool) (multiHostURL, *valError) {
+func parseMultiHostURL(ts *TS, s string, in input, strict, preserveEmptyPath bool) (multiHostURL, *valError) {
 	fail := func(message string) (multiHostURL, *valError) {
 		return multiHostURL{}, newValError(errUrlParsing(message), in)
 	}
@@ -412,6 +412,9 @@ hosts:
 	u.extra = make([]weburl.URL, len(hosts))
 	noHost := false
 	for i, host := range hosts {
+		if vm.X_Py_CheckVisit(ts) {
+			return multiHostURL{}, errInternal
+		}
 		extra, err := parseURL(extraPrefix+host, in, strict)
 		if err != nil {
 			return multiHostURL{}, err
