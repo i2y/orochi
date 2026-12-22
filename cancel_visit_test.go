@@ -126,8 +126,10 @@ func TestCancelVisits(t *testing.T) {
 	}
 }
 
-// TestCancelVisitsOfSubclasses checks that the end of the context stops the
-// changes of a class that visit its subclasses once for each way to them.
+// TestCancelVisitsOfSubclasses checks that the changes of a class do not go on
+// for ever where there are more ways to its subclasses than a computer walks:
+// the end of the context stops the assignment of __bases__, and that of a
+// special method ends by itself.
 func TestCancelVisitsOfSubclasses(t *testing.T) {
 	for _, src := range []string{"top.__len__ = lambda self: 0", "top.__bases__ = (Base,)"} {
 		t.Run(src, func(t *testing.T) {
@@ -140,7 +142,7 @@ func TestCancelVisitsOfSubclasses(t *testing.T) {
 			if err := it.Exec(context.Background(), setup); err != nil {
 				t.Fatal(err)
 			}
-			err, late := runUntilDeadline(it, src)
+			err, late := runUntilDeadline(it, src+"\nwhile True: pass")
 			checkInterrupted(t, err, context.DeadlineExceeded)
 			if late > 20*time.Second { // about 2 s on an idle machine
 				t.Errorf("the Run ended %v after its context", late)
