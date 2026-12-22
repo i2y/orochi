@@ -758,16 +758,18 @@ func sock_getaddrinfo(ts *ThreadState, node, service cstring, hints addrinfo) ([
 	return r.res, r.error, ok
 }
 
-// sock_gethost makes call, a lookup of the netdb library, one at a time
-// (netdb_lock), as a sock_lookup.
+// sock_gethost makes call, a lookup of the netdb library, as a sock_lookup:
+// one at a time (netdb_lock) where the library has no reentrant functions.
 func sock_gethost(ts *ThreadState, call func(ts *ThreadState) (hostent, int)) (hostent, int, bool) {
 	type result struct {
 		h     hostent
 		error int
 	}
 	r, ok := sock_lookup(ts, func(ts *ThreadState) result {
-		netdb_lock.Lock()
-		defer netdb_lock.Unlock()
+		if USE_GETHOSTBYNAME_LOCK {
+			netdb_lock.Lock()
+			defer netdb_lock.Unlock()
+		}
 		h, error := call(ts)
 		return result{h, error}
 	})
