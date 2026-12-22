@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/aot"
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // programTreeCase is one file tree. The integration test at the end of
@@ -757,16 +758,17 @@ func TestProgramModuleCall(t *testing.T) {
 	if len(g.Attrs) != 1 || g.Attrs[0] != "f" || len(g.AttrFuncs) != 1 || g.AttrFuncs[0] == nil {
 		t.Fatalf("kernels attrs = %v funcs %v, want f linked", g.Attrs, g.AttrFuncs)
 	}
-	var moduleAttrStops int
-	for i := range run.Instrs {
-		for _, stop := range run.Instrs[i].Stops {
-			if stop == aot.StopModuleAttr {
-				moduleAttrStops++
+	var loads int
+	for pc, in := range run.Code.Instrs {
+		if in.Op == bytecode.OpLoadMethod {
+			loads++
+			if stops := run.Stops(pc); !slices.Equal(stops, []aot.StopKind{aot.StopGlobal}) {
+				t.Fatalf("the stops of the attribute are %v, want %v", stops, aot.StopGlobal)
 			}
 		}
 	}
-	if moduleAttrStops != 1 {
-		t.Fatalf("StopModuleAttr count = %d, want 1", moduleAttrStops)
+	if loads != 1 {
+		t.Fatalf("%d loads of an attribute, want 1", loads)
 	}
 	calls := callsOf(run)
 	if len(calls) != 1 || calls[0].Name != "kernels:f" || calls[0].Func != g.AttrFuncs[0] {

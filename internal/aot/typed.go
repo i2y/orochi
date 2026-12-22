@@ -276,10 +276,9 @@ func (k Kind) IsItem() bool { return k == KindInt || k == KindFloat || k == Kind
 // A register of an object kind (KindFunc, KindMathModule, KindModule,
 // KindMathFunc, KindBuiltin) holds the object that the global (or the
 // attribute of math or of a module of the program) held when the compiled
-// code loaded it, at the LoadGlobal (LoadMethod) whose StopGlobal
-// (StopMathAttr, StopModuleAttr) test checked that it is the object the
-// code was compiled for; the generated code keeps that Value, so that it
-// can write the register back. A register of KindRange or KindRangeIter
+// code loaded it, at the LoadGlobal or the LoadMethod, whose StopGlobal test
+// checked that it is the object the code was compiled for; the generated code
+// keeps that Value, so that it can write the register back. A register of KindRange or KindRangeIter
 // must be written back as the interpreter's range object (start, stop,
 // step and length as ints) or range iterator (PyRangeIter_Type with start
 // the next value it gives, the step, and len the count of values it has
@@ -660,41 +659,36 @@ const (
 	// multiplication makes a signaling NaN a quiet one. One factor or divisor
 	// that is a constant of which that is not so has no such stop.
 	StopNaN
-	// StopGlobal (LoadGlobal): the name does not resolve to the object the
-	// code was compiled for (Instr.Global), which the runtime resolves once
-	// (design 3.2) and then compares by identity: for GlobalFunc the
+	// StopGlobal (LoadGlobal; LoadMethod of math or of a module of the
+	// program): a name or an attribute that the code uses does not resolve to
+	// the object the code was compiled for (Instr.Global), which the runtime
+	// resolves once and then compares by identity: for GlobalFunc the
 	// function object that the def bound (its code the code object compiled
 	// for the def, its globals this frame's), for GlobalMath the
 	// interpreter's own module math, for GlobalBuiltin the interpreter's own
-	// builtin, found in the builtins with the name absent from the globals.
+	// builtin, found in the builtins with the name absent from the globals; for
+	// an attribute the module's type is ModuleType exactly (a module's
+	// __class__ can be set to a subclass, whose descriptors take precedence
+	// over the module's dict), and its dict holds math's own function or the
+	// function of the module of the program.
 	// It also holds when the name is not bound at all (a call before the def
 	// ran: the interpreter raises NameError), and when the frame's globals
 	// or builtins are not exact dicts (LoadGlobal would call a subclass's
 	// __getitem__). Code that ran since the function's entry (a callee that
 	// continued in the interpreter, a signal handler, another thread when
 	// the GIL was released) may have rebound the name, so the test belongs
-	// to every LoadGlobal, not only to the entry. Such code runs only during
-	// a Call of an accepted function (compiled code holds the GIL, runs no
-	// other Python code, and stops at the eval breaker), so the generated
-	// code may test a name once after the entry and once after each such
-	// call, and at the LoadGlobal only read the outcome; the same holds for
-	// StopMathAttr and StopCallee.
+	// to every load, not only to the entry. The generated code tests all the
+	// names that it uses at once (closure.go), at the first load after the
+	// entry and at the first after each instruction in which Python code can
+	// run, and with it at a call before which there is no such load. What it
+	// loaded before other code ran is what the interpreter uses too: of a
+	// builtin and of a function of math the operation is known, and of a
+	// function of the program the call asks again (StopCallee).
 	StopGlobal
 	// StopGlobalType (LoadGlobal or LoadAttr of a variable of a module of
 	// the program): the value is of another type than those that the code of
 	// the module stores (GlobalVar).
 	StopGlobalType
-	// StopMathAttr (LoadMethod): the module's type is not exactly
-	// ModuleType (a module's __class__ can be set to a subclass, whose
-	// descriptors take precedence over the module's dict), or its dict does
-	// not hold the math module's own function under the name. The
-	// interpreter then loads whatever the attribute is.
-	StopMathAttr
-	// StopModuleAttr (LoadMethod of a module of the program): the module's
-	// type is not exactly ModuleType, or the attribute is not the function
-	// object of the accepted Function that the picker resolved it to. The
-	// interpreter then loads whatever the attribute is and makes the call.
-	StopModuleAttr
 	// StopCallee (Call of an accepted function, before the call): the
 	// callable is not a function whose code is the code object compiled for
 	// the callee (its __code__ was replaced, which the LoadGlobal's identity
@@ -712,15 +706,14 @@ const (
 	// is known is not of the type that the parameter was compiled for. The
 	// interpreter makes the call.
 	StopArgument
-	// StopCRecursion: an operation that the interpreter performs through a
-	// call that counts the C recursion (_Py_EnterRecursiveCallTstate) and
-	// raises RecursionError when too little of it is left. The C count of
-	// compiled code is one more than the interpreter's at the same point
-	// (design.md, the corrections of 3.3), so the runtime's tests of the
-	// room (aotrt.CompareRoom, aotrt.CallRoom, aotrt.MathRoom) are one
-	// higher than the interpreter's, and compiled code stops where the
-	// interpreter's operation would raise; the interpreter performs it and
-	// raises. The operations:
+	// StopCRecursion: an operation in which the interpreter counts the C
+	// recursion (_Py_EnterRecursiveCallTstate) and raises RecursionError when
+	// too little of it is left. The C count of compiled code is one more than
+	// the interpreter's at the same point (design.md, the corrections of 3.3),
+	// so the runtime's test of the room (aotrt.CompareRoom) is one higher than
+	// the interpreter's, and compiled code stops where the interpreter's
+	// operation would raise; the interpreter performs it and raises. The
+	// operations:
 	//   - comparisons with a bool or None operand (Lt to Ne), which go
 	//     through PyObject_RichCompare;
 	//   - comparisons of an int and a float, where float_richcompare
@@ -728,38 +721,13 @@ const (
 	//   - min and max (min_max's PyObject_RichCompareBool);
 	//   - math.floor and math.ceil of an int or a bool (the call of
 	//     int.__floor__ or int.__ceil__);
-	//   - the calls of the METH_O builtins and math functions (abs, sqrt,
-	//     floor, ...), whose cache hit (CALL_BUILTIN_O) counts the C
-	//     recursion. The picker gives it to every call of a math function;
-	//     the runtime knows which are METH_O, and aotrt.MathRoom holds for
-	//     the others;
-	//   - the first run of a Call of abs, min, max, len or a function of
-	//     math, whose cache is empty: the interpreter fills the cache and
-	//     makes the call on its generic path, which counts the C recursion
-	//     once (twice for min and max and for floor and ceil of an int or a
-	//     bool), and compiled code fills the cache only where that raises
-	//     nothing (aotrt.FillRoom). The cache hit of len (CALL_LEN) counts
-	//     no recursion.
+	//   - the functions that make the text of a value (aotrt.StrRoom).
+	// The call of a function of one argument (METH_O: abs, chr, sqrt, ...)
+	// counts it once, for which a running frame has room. The interpreter's
+	// first run of such a call, whose inline cache is empty, counts it once
+	// more; compiled code does what the later ones do, from the first one on,
+	// and so raises one call from Go deeper than the interpreter would.
 	StopCRecursion
-	// StopCallCache (Call of abs, min, max, len or a function of math): the
-	// Call's inline cache is not the hit at which the interpreter calls the
-	// function itself (CALL_BUILTIN_O, CALL_BUILTIN_FAST,
-	// CALL_BUILTIN_FAST_WITH_KEYWORDS) or computes the length (CALL_LEN of
-	// the cached len), and compiled code cannot make it the
-	// hit as the interpreter's run of the instruction would: the cache is of
-	// another kind (a call of another callable filled it, or the site gave
-	// up), or the instruction has events of monitoring. (The frame sweep
-	// drops the cache of a CALL_LEN and leaves the instruction; compiled
-	// code refills it as the interpreter does, aotrt.RefillLen.) The
-	// interpreter's generic call counts the C recursion and raises at one
-	// less than the hit; compiled code computes only the hit's result, so it
-	// stops, and the interpreter makes the call. At the first run of the
-	// Call, where the interpreter fills the cache with the hit, compiled
-	// code fills it with the interpreter's code (aotrt.MathFill, FillO,
-	// FillFastKw, FillLen) and goes on. The calls of range, int, float and bool have
-	// no such stop: both of the interpreter's paths call the type's
-	// vectorcall, which counts no recursion.
-	StopCallCache
 	// StopCallError (after the call): the callee raised. The compiled code
 	// continues the frame in the interpreter at the Call with throwflag,
 	// which adds this frame's traceback entry and unwinds.
@@ -814,11 +782,13 @@ const (
 	// object's f_locals, so DoPending compares them with the values that
 	// they had before the work (vm.Is), and the compiled code stops when one
 	// differs: another value, a value of another representation, a local
-	// bound where the compiled code has it unbound or the other way. Unlike a call (StopCallLocals),
-	// it reloads none: it goes on only with its own values, so that the Go
-	// compiler's facts about them in a loop hold. The frame continues in
-	// the interpreter where the interpreter goes on after the check: after
-	// the entry's NOP, at the JumpBackward's target, after the call.
+	// bound where the compiled code has it unbound or the other way. It stops
+	// too when a temporary holds what a global held that holds something else
+	// now. Unlike a call (StopCallLocals), it reloads none: it goes on only
+	// with its own values, so that the Go compiler's facts about them in a
+	// loop hold. The frame continues in the interpreter where the interpreter
+	// goes on after the check: after the entry's NOP, at the JumpBackward's
+	// target, after the call.
 	StopPendingLocals
 	// StopPendingBreaker (where StopPendingLocals is): monitoring or a step
 	// budget is on after the pending work (aotrt.NoEntry): a signal handler
@@ -959,13 +929,10 @@ var stopNames = [...]string{
 	StopWideDivide:       "int / int beyond 2**53",
 	StopGlobal:           "global changed",
 	StopGlobalType:       "global of another type",
-	StopMathAttr:         "math attribute changed",
-	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
 	StopDefault:          "default of another type",
 	StopArgument:         "argument of another type",
 	StopCRecursion:       "C recursion near the limit",
-	StopCallCache:        "call cache not the hit",
 	StopCallError:        "callee raised",
 	StopCallResult:       "callee result of another type",
 	StopCallLocals:       "frame locals changed during the call",
@@ -1017,8 +984,7 @@ func (k StopKind) After() bool {
 // and calls nothing that could change a frame.
 func (k StopKind) framed() bool {
 	switch k {
-	case StopGlobal, StopMathAttr, StopModuleAttr, StopCallee, StopCRecursion, StopCallCache,
-		StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker:
+	case StopGlobal, StopCallee, StopCRecursion, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker:
 		return true
 	}
 	return false
@@ -1187,9 +1153,8 @@ func (k GlobalKind) String() string {
 }
 
 // Global is a name that a function reads with LoadGlobal and the object it
-// was compiled for. The runtime checks these identities (StopGlobal,
-// StopMathAttr); the binding of the module's names at run time is not
-// otherwise assumed.
+// was compiled for. The runtime checks these identities (StopGlobal); the
+// binding of the module's names at run time is not otherwise assumed.
 type Global struct {
 	Name string
 	Kind GlobalKind

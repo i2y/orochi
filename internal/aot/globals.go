@@ -62,19 +62,19 @@ func (mi *moduleInfo) globalVariable(a *analysis, name string, depth int) (*vari
 }
 
 // loadVariable is the form of an instruction that loads the variable v of the
-// type t into register A, whose absence is a stop of kind missing.
-func (st *state) loadVariable(in bytecode.Instr, v *variable, t Type, missing StopKind) opInfo {
+// type t into register A.
+func (st *state) loadVariable(in bytecode.Instr, v *variable, t Type) opInfo {
 	if t.Kind == KindNever {
 		// Before the analysis has seen what the variable is given, nothing
 		// goes on after the load.
-		return opInfo{Writes: []regType{{in.A, t}}, NoNext: true, Stops: []StopKind{missing}}
+		return opInfo{Writes: []regType{{in.A, t}}, NoNext: true, Stops: []StopKind{StopGlobal}}
 	}
 	if t.Kind == KindNone || !t.Kind.IsAny() && layouts[t.Kind].as == "" {
 		// A variable that only gets None in the code that is analyzed gets its
 		// value elsewhere.
 		t = TypeObject
 	}
-	info := opInfo{Stops: []StopKind{missing}}
+	info := opInfo{Stops: []StopKind{StopGlobal}}
 	if !t.Kind.IsAny() {
 		info.Stops = append(info.Stops, StopGlobalType)
 	}
@@ -95,7 +95,7 @@ func inferLoadVariable(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if !ok || builtinNames[name] && (t.Kind.IsAny() || t.Kind == KindNone) {
 		return opInfo{}, false
 	}
-	info := st.loadVariable(in, v, t, StopGlobal)
+	info := st.loadVariable(in, v, t)
 	info.Global = &Global{Name: name, Kind: GlobalVar}
 	return info, true
 }
@@ -141,7 +141,7 @@ func inferStoreGlobal(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if layouts[t.Kind].box == "" && t.Kind != KindNone {
 		return st.refuse(ReasonGlobalWrite, "writes %s to the global %s", t, st.name(in.B))
 	}
-	return opInfo{Stops: []StopKind{StopGlobal}}, true
+	return opInfo{Stops: []StopKind{StopGlobal}, NewNames: true}, true
 }
 
 func emitStoreGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
@@ -152,8 +152,6 @@ func emitStoreGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 		return nil
 	}
 	fg.stopIf(StopGlobal, fmt.Sprintf("!aotrt.SetGlobal(ts, f, %d, %d, %s)", pc, in.B, fg.box(pc, int(in.A))), pc)
-	// A new name can move the variables to a larger table, where only another
-	// check of the closure finds them.
 	fg.body.WriteString(fg.ranPython())
 	return nil
 }
@@ -171,7 +169,7 @@ func inferLoadModuleVariable(st *state, pc int, in bytecode.Instr) (opInfo, bool
 		if !mathConstants[attr] {
 			return st.refuse(ReasonMathAttr, "math.%s, which is not called", attr)
 		}
-		return st.loadVariable(in, nil, TypeFloat, StopMathAttr), true
+		return st.loadVariable(in, nil, TypeFloat), true
 	case KindModule:
 		mref := st.a.mod.moduleRefs[owner.Name]
 		if mref == nil || mref.file == nil || mref.file.unit == nil || st.a.mod.prog.byName[mref.key+"."+attr] != nil {
@@ -181,7 +179,7 @@ func inferLoadModuleVariable(st *state, pc int, in bytecode.Instr) (opInfo, bool
 		if !ok {
 			return opInfo{}, false
 		}
-		return st.loadVariable(in, v, t, StopModuleAttr), true
+		return st.loadVariable(in, v, t), true
 	}
 	return opInfo{}, false
 }
@@ -200,7 +198,7 @@ func emitLoadModuleVariable(fg *funcGen, pc int, in bytecode.Instr, info opInfo)
 		fg.line("%s = %s", fg.scratch("v"), fg.variable(fg.gf.need(of), fg.co.Names[in.C]).value())
 		return fg.assignVariable(pc, int(in.A), info)
 	}
-	fg.line("%s, %s = aotrt.LoadModuleAttr(ts, f, %d, %d, %s)", fg.scratch("v"), fg.scratch("ok"), pc, in.C, fg.regVar(B, fg.kind(pc, B)))
-	fg.stopIf(info.Stops[0], "!ok", pc)
+	fg.line("%s, %s = aotrt.LoadModuleAttr(ts, f, %d, %d, %s)", fg.scratch("v"), fg.scratch("ok"), pc, in.C, fg.data(pc, B))
+	fg.stopIf(StopGlobal, "!ok", pc)
 	return fg.assignVariable(pc, int(in.A), info)
 }

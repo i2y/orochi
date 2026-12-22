@@ -8,10 +8,204 @@ import (
 	"strings"
 )
 
-// This file writes the closures of the generated code: the names that
-// frameless code depends on (aotrt/closure.go), which the code that enters it
-// checks. Each name is a package variable, aotG_<n>, and each function that
-// enters frameless code has a list of names, aotK_<id>.
+// This file writes the closures of the generated code: the names that code
+// depends on (aotrt/closure.go). Each name is a package variable, aotG_<n>, and
+// each function that is entered from the interpreter has a list of names,
+// aotK_<id>: its own, and those of the frameless functions that it calls.
+//
+// The entry of a frameless function checks the closure, and nothing changes
+// while such code runs. Code with a frame checks it where it reads a name
+// (checkNames), if Python code can have run since the last check: closureHolds
+// or else the variable checked says that none has. An object that a register
+// got by a name needs no variable and no test after that, up to the next
+// instruction that runs Python code (genFunc.statics): it is what the name
+// holds. Behind such an instruction the register has a variable, which its use
+// compares with what the name holds then. Two places where Python code runs
+// are not on the way of the compiled code: pending work, and a frameless
+// function that stopped. There the closure is checked again, and the registers
+// are compared with their names (namesHold).
+
+// closureHolds stands for a register in the statics of code with a frame: it is
+// there where the code has checked its closure on every path, and no Python code
+// has run since.
+const closureHolds int32 = -1
+
+// closureChecked reports whether the closure holds before the instruction pc,
+// whatever the path to it.
+func (fg *funcGen) closureChecked(pc int) bool {
+	_, ok := fg.gf.statics[pc][closureHolds]
+	return ok
+}
+
+// keepNames finds the registers of code with a frame that need a variable for
+// an object that they got by a name: those that hold it while Python code runs,
+// or have it by several names, and the local variables.
+func (fg *funcGen) keepNames() {
+	fg.kept = make([]bool, fg.nreg)
+	if !fg.framed() {
+		return
+	}
+	for r := range fg.nloc {
+		fg.kept[r] = true
+	}
+	for pc := range fg.fn.Instrs {
+		ti := &fg.fn.Instrs[pc]
+		if !ti.Reachable {
+			continue
+		}
+		keep := func(r int32, held bool) {
+			if !held && fg.kind(pc, int(r)).isStatic() {
+				fg.kept[r] = true
+			}
+		}
+		for _, r := range ti.Live {
+			_, held := fg.gf.statics[pc][r]
+			keep(r, held)
+		}
+		if fg.g.runsPython(ti) {
+			for _, r := range slices.Concat(ti.LiveAfter, ti.LiveRaised) {
+				keep(r, false)
+			}
+		}
+	}
+}
+
+// loadName writes the load of a name into register A by the instruction pc:
+// the closure gets the name, and code with a frame checks it (stop).
+func (fg *funcGen) loadName(pc, A int, stop StopKind) error {
+	x, ok := fg.fn.staticsAfter(pc, fg.gf.statics[pc])[int32(A)]
+	if !ok {
+		return fmt.Errorf("a name with no resolution")
+	}
+	v, err := fg.g.staticVar(fg.gf, x)
+	if err != nil {
+		return err
+	}
+	fg.gf.need(v)
+	if fg.framed() {
+		fg.checkNames(pc, stop)
+		if fg.kept[A] {
+			fg.assign(A, fg.fn.Instrs[pc].Result.Kind, v.value())
+		}
+	}
+	return nil
+}
+
+// checkNames has code with a frame check its closure before the instruction
+// pc, unless it has done so and no Python code has run since.
+func (fg *funcGen) checkNames(pc int, stop StopKind) {
+	fg.asked = true
+	if fg.closureChecked(pc) {
+		return
+	}
+	fg.line("if !%s {", fg.scratch("checked"))
+	fg.checkRoom(pc, stop, fg.namesChanged())
+}
+
+// checkRoom writes the end of a block that makes the check of the closure
+// (checkNames, ready), changed is the Go condition that it does not hold. It
+// checks too that the frameless functions that the code calls have room, which
+// the frame has for all of them: neither recursion goes on in the frame itself.
+func (fg *funcGen) checkRoom(pc int, stop StopKind, changed string) {
+	room, noRoom := fg.roomTest()
+	fg.body.WriteString(room)
+	fg.stopIf(stop, anyOf(noRoom, changed), pc)
+	fg.line("checked = true\n}")
+}
+
+// namesChanged is the Go condition that the closure of code with a frame does
+// not hold.
+func (fg *funcGen) namesChanged() string {
+	return fmt.Sprintf("!aotrt.CheckFrame(ts, f, &%s)", fg.gf.closure())
+}
+
+// roomTest returns the statement that asks for the room of the calls of
+// frameless functions and the Go condition that they have none, both "" when
+// the code makes no such calls.
+func (fg *funcGen) roomTest() (room, none string) {
+	if !fg.callsFast {
+		return "", ""
+	}
+	if fg.compares {
+		none = "!aotrt.StrRoom(ts)"
+	}
+	return fg.scratch("room") + " = aotrt.Room(ts)\n", anyOf("room <= 0", none)
+}
+
+// held returns the Go of the object that register r holds before the
+// instruction pc by a name, of whose value nothing has changed since: "" where
+// it does not, and the register has a variable.
+func (fg *funcGen) held(pc, r int) string {
+	x, ok := fg.gf.statics[pc][int32(r)]
+	if !ok || x.konst > 0 && fg.framed() {
+		return ""
+	}
+	v, err := fg.g.staticVar(fg.gf, x)
+	if err != nil {
+		panic(fmt.Sprintf("aot: r%d at %d: %v", r, pc, err))
+	}
+	return fg.gf.need(v).value()
+}
+
+// object returns the Go of the object that register r, of the kind k of a name,
+// holds before the instruction pc.
+func (fg *funcGen) object(pc, r int, k Kind) string {
+	if v := fg.held(pc, r); v != "" {
+		return v
+	}
+	return fg.regVar(r, k)
+}
+
+// writeHeld writes to w the code that writes the registers that live across the
+// instruction pc and hold what a name holds to the frame, before Python code
+// runs outside the way of the compiled code, which could change that.
+func (fg *funcGen) writeHeld(w *bytes.Buffer, pc int) {
+	ti := &fg.fn.Instrs[pc]
+	for _, regs := range [][]int32{ti.LiveAfter, ti.LiveRaised} {
+		for _, r := range regs {
+			if fg.held(pc, int(r)) != "" {
+				fg.setReg(w, pc, int(r), fg.slot(pc, int(r)).Type)
+			}
+		}
+	}
+}
+
+// setRegAfter writes the code that writes register r, which lives across the
+// instruction pc, to the frame, after Python code has run in or after the
+// instruction: an object that the register got by a name is in the variable, or
+// in the frame (writeHeld).
+func (fg *funcGen) setRegAfter(w *bytes.Buffer, pc, r int) {
+	t := fg.slot(pc, r).Type
+	switch {
+	case !t.Kind.isStatic():
+		fg.setTemp(w, pc, r)
+	case fg.held(pc, r) == "" || fg.g.runsPython(&fg.fn.Instrs[pc]):
+		fmt.Fprintf(w, "%s, %d, %s)\n", layouts[t.Kind].set, r, fg.regVar(r, t.Kind))
+	}
+}
+
+// namesHold returns the code for where Python code has run outside the way of
+// the compiled code, which has written the registers regs to the frame: those
+// that hold what a name held have to hold what it holds now, as their use does
+// not test it. holds says that the code that follows takes the closure to be
+// checked, as it is where there are such registers. Where it no longer holds,
+// the code goes on in the interpreter (stop, a jump).
+func (fg *funcGen) namesHold(pc int, regs []int32, holds bool, stop string) string {
+	switch {
+	case !fg.names:
+		return ""
+	case !holds:
+		return "checked = false\n"
+	}
+	var other []string
+	for _, r := range regs {
+		if v := fg.held(pc, int(r)); v != "" {
+			other = append(other, fmt.Sprintf("!aotrt.Is(aotrt.Local(f, %d), %s)", r, v))
+		}
+	}
+	room, none := fg.roomTest()
+	return fmt.Sprintf("%sif %s {\n%s\n}\n", room, anyOf(append([]string{none, fg.namesChanged()}, other...)...), stop)
+}
 
 // globalVar is a name that frameless code depends on.
 type globalVar struct {

@@ -120,14 +120,14 @@ func (fg *funcGen) stopUnless(index, answer string, n, q int) {
 // closure names.
 func (fg *funcGen) loadClassMethod(pc int, in bytecode.Instr) error {
 	A, B := int(in.A), int(in.B)
-	if !fg.framed() {
-		return fg.needName(pc, A)
+	if fg.held(pc, B) != "" {
+		return fg.loadName(pc, A, StopMethod)
 	}
 	class, err := fg.className(pc, B)
 	if err != nil {
 		return err
 	}
-	fg.checkNames(StopMethod, pc)
+	fg.checkNames(pc, StopMethod)
 	fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.Is(%s, %s)", fg.regVar(B, KindClass), class.value()), pc)
 	x := fg.fn.staticsAfter(pc, map[int32]static{in.B: *fg.staticOf(pc, B, isClass(fg.slot(pc, B).Type.Name))})[in.A]
 	v, err := fg.g.staticVar(fg.gf, x)
@@ -161,36 +161,16 @@ func (fg *funcGen) className(pc, r int) (*globalVar, error) {
 	return fg.gf.need(v), nil
 }
 
-// checkNames writes the check of the closure in code with a frame, and of the
-// room for the C recursion of the frameless functions that it calls. The variable
-// checked says that both were made, and that no Python code ran since.
-func (fg *funcGen) checkNames(stop StopKind, pc int) {
-	fg.line("if !%s {", fg.scratch("checked"))
-	fg.stopIf(stop, anyOf(fmt.Sprintf("!aotrt.CheckFrame(ts, f, &%s)", fg.gf.closure()), fg.noRoom()), pc)
-	fg.line("checked = true\n}")
-}
-
-// noRoom is the Go condition that there is no room for the comparisons of the
-// frameless functions that the code calls, or "" when they make none.
-func (fg *funcGen) noRoom() string {
-	for pc := range fg.fn.Instrs {
-		if ti := &fg.fn.Instrs[pc]; ti.Reachable && slices.ContainsFunc(ti.Call.Callees(), func(f *Function) bool {
-			callee := fg.g.byFunc[f]
-			return callee != nil && callee.fast && fg.g.compares(callee)
-		}) {
-			return "!aotrt.StrRoom(ts)"
-		}
-	}
-	return ""
-}
-
 // ready writes the test that frameless code can be called for the function
 // object fn (Go) of the code of gf, or that super() can be asked for in it.
 func (fg *funcGen) ready(stop StopKind, fn string, gf *genFunc, pc int) {
-	fg.gf.asks = true
-	fg.line("if !%s || !aotrt.Ready(ts, %s, &%s) {", fg.scratch("checked"), fn, gf.funcVar())
-	fg.stopIf(stop, anyOf(fmt.Sprintf("!aotrt.MakeReady(ts, f, &%s, %s, &%s)", fg.gf.closure(), fn, gf.funcVar()), fg.noRoom()), pc)
-	fg.line("checked = true\n}")
+	fg.gf.asks, fg.asked = true, true
+	unchecked := ""
+	if !fg.closureChecked(pc) {
+		unchecked = "!" + fg.scratch("checked")
+	}
+	fg.line("if %s {", anyOf(unchecked, fmt.Sprintf("!aotrt.Ready(ts, %s, &%s)", fn, gf.funcVar())))
+	fg.checkRoom(pc, stop, fmt.Sprintf("!aotrt.MakeReady(ts, f, &%s, %s, &%s)", fg.gf.closure(), fn, gf.funcVar()))
 }
 
 // emitClassCell writes nothing: only super() reads the cell, and asks a view.
@@ -203,7 +183,9 @@ func emitSuperLoad(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, m, first := int(in.A), info.Data.(*boundMethod), pc-3
 	fns, self := fg.g.callFuncs(m), "&"+fg.gf.funcVar()
 	if fg.framed() {
-		fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinSuper)", fg.regVar(int(in.B), KindBuiltin)), first)
+		if fg.held(pc, int(in.B)) == "" {
+			fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinSuper)", fg.regVar(int(in.B), KindBuiltin)), first)
+		}
 		fg.ready(StopMethod, "aotrt.FuncValue(fn)", fg.gf, first)
 		// What an earlier view found can be older than the check.
 		fg.dropViews()
@@ -226,13 +208,12 @@ func emitIsInstance(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	if err != nil {
 		return err
 	}
+	fg.isBuiltin(pc, int(in.B), "Isinstance")
 	if fg.framed() {
-		fg.stopIf(StopGlobal, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinIsinstance)", fg.regVar(int(in.B), KindBuiltin)), pc)
-		// The first run of the call counts the C recursion once, its cache hit
-		// does not.
-		fg.stopIf(StopCRecursion, "!aotrt.CallRoom(ts)", pc)
-		fg.checkNames(StopMethod, pc)
-		fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.Is(%s, %s)", fg.regVar(x+1, KindClass), class.value()), pc)
+		if fg.held(pc, x+1) == "" {
+			fg.checkNames(pc, StopMethod)
+			fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.Is(%s, %s)", fg.regVar(x+1, KindClass), class.value()), pc)
+		}
 		fg.dropViews()
 	}
 	if len(layouts[fg.kind(pc, x)].vars) == 0 || goType(fg.kind(pc, x)) != "aotrt.Value" {
@@ -388,35 +369,28 @@ func (g *generator) newObjects(class *globalVar, init *genFunc, values int) stri
 // callNew writes the call at pc of a class: the new object, once nothing can
 // stop the call any more, and the call of its __init__.
 func (fg *funcGen) callNew(pc int, in bytecode.Instr, call *Call, n *newObject) error {
-	class, err := fg.className(pc, int(in.B))
+	B := int(in.B)
+	class, err := fg.className(pc, B)
 	if err != nil {
 		return err
 	}
-	other := ""
-	if fg.framed() {
-		other = fmt.Sprintf("!aotrt.Is(%s, %s)", fg.regVar(int(in.B), KindClass), class.value())
+	if fg.held(pc, B) == "" {
+		fg.checkNames(pc, StopCallee)
+		fg.stopIf(StopCallee, fmt.Sprintf("!aotrt.Is(%s, %s)", fg.regVar(B, KindClass), class.value()), pc)
 	}
 	obj := fg.temp("aotrt.Value")
 	if call.ref == nil {
-		if fg.framed() {
-			fg.checkNames(StopCallee, pc)
-			fg.stopIf(StopCallee, other, pc)
-		}
 		fg.line("%s = aotrt.New(ts, &%s)", obj, fg.g.newObjects(class, nil, n.values))
 		fg.stopIf(StopNew, obj+".IsNULL()", pc)
 		fg.assign(int(in.A), call.Result.Kind, obj)
 		return nil
 	}
-	callee := calledFunc{gf: fg.g.byFunc[call.Func], fn: "callee", obj: obj}
+	callee := calledFunc{gf: fg.g.byFunc[call.Func], fn: "callee", held: true, obj: obj}
 	if callee.gf == nil {
 		return fmt.Errorf("the __init__ %s is not a function of the program", call.ref.key)
 	}
 	fg.gf.asks = true
 	site := fg.g.newObjects(class, callee.gf, n.values)
-	if fg.framed() {
-		fg.checkNames(StopCallee, pc)
-		fg.stopIf(StopCallee, other, pc)
-	}
 	if !callee.gf.fast || call.hasDefaults() {
 		fg.line("%s = aotrt.NewInit(ts, &%s)", fg.scratch("callee"), site)
 		fg.stopIf(StopNew, "callee == nil", pc)

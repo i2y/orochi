@@ -217,13 +217,10 @@ show('math restored', lambda: stops.root(4.0))
 	aotCheckOutput(t, out, "hook replaced int 1200\n", "hook deleted raises NameError name 'hook' is not defined\n",
 		"math is a class float -4.0\n", "math is another module float 102.0\n",
 		"math.sqrt deleted raises AttributeError module 'math' has no attribute 'sqrt'\n", "math restored float 6.0\n")
+	// The code checks all the names that it uses where it loads the first one.
 	checkStops(t, c, []stopCase{
-		{"stops", "inner", aot.StopCallee, 0, "before"},
-		{"stops", "inner", aot.StopGlobal, 0, "before"},
-		{"stops", "root", aot.StopMathAttr, 0, "before"},
-		// The other module's floor, a lambda, is not math.floor: the
-		// call stops before it.
-		{"stops", "root", 0, bytecode.OpCall, "before"},
+		{"stops", "inner", aot.StopGlobal, bytecode.OpLoadGlobal, "before"},
+		{"stops", "root", aot.StopGlobal, bytecode.OpLoadGlobal, "before"},
 	})
 }
 
@@ -265,7 +262,7 @@ mon.free_tool_id(TOOL)
 	aotCheckOutput(t, out, "17\n17\n", "('PY_RETURN', 'inner',", "('PY_RETURN', 'outer',")
 	checkStops(t, c, []stopCase{
 		{"stops", "outer", aot.StopCallBreaker, 0, "after"},
-		{"stops", "inner", aot.StopCallee, 0, "before"},
+		{"stops", "inner", aot.StopGlobal, bytecode.OpLoadGlobal, "before"},
 	})
 }
 

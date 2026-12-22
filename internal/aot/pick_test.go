@@ -493,8 +493,8 @@ def steps(x: float, n: int) -> int:
 `)
 	f := accepted(t, rep, "hyp", "(x: float, y: float) -> float")
 	wantStops(t, f, bytecode.OpLoadGlobal, 5, StopGlobal)
-	wantStops(t, f, bytecode.OpLoadMethod, 5, StopMathAttr)
-	wantStops(t, f, bytecode.OpCall, 5, StopCallCache, StopCRecursion, StopMathError, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpLoadMethod, 5, StopGlobal)
+	wantStops(t, f, bytecode.OpCall, 5, StopMathError, StopPendingLocals, StopPendingBreaker)
 	wantStops(t, f, bytecode.OpMultiply, 5, StopNaN)
 	wantStops(t, f, bytecode.OpAdd, 5, StopNaN)
 	if len(f.Globals) != 1 || f.Globals[0].Kind != GlobalMath || !slices.Equal(f.Globals[0].Attrs, []string{"sqrt"}) {
@@ -512,8 +512,8 @@ def steps(x: float, n: int) -> int:
 	accepted(t, rep, "root", "(n: int) -> float")
 	f = accepted(t, rep, "steps", "(x: float, n: int) -> int")
 	pcs := instrs(f, bytecode.OpCall, 14)
-	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopCallCache, StopCRecursion, StopIntConversion, StopPendingLocals, StopPendingBreaker}) ||
-		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker}) {
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopIntConversion, StopPendingLocals, StopPendingBreaker}) ||
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopCRecursion, StopPendingLocals, StopPendingBreaker}) {
 		t.Errorf("floor(float), ceil(int) stops:\n%s", f.Dump())
 	}
 }
@@ -628,7 +628,7 @@ def conv(a: int, x: float, b: bool) -> float:
     return float(a) + int(x) + abs(a) + abs(x) + int(b) + bool(x)
 `)
 	f := accepted(t, rep, "clamp", "(a: int, lo: int, hi: int) -> int")
-	wantStops(t, f, bytecode.OpCall, 3, StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpCall, 3, StopCRecursion, StopPendingLocals, StopPendingBreaker)
 	f = accepted(t, rep, "conv", "(a: int, x: float, b: bool) -> float")
 	var stops [][]StopKind
 	for _, pc := range instrs(f, bytecode.OpCall, 6) {
@@ -637,8 +637,8 @@ def conv(a: int, x: float, b: bool) -> float:
 	want := [][]StopKind{
 		{StopPendingLocals, StopPendingBreaker},
 		{StopIntConversion, StopPendingLocals, StopPendingBreaker},
-		{StopCallCache, StopCRecursion, StopIntOverflow, StopPendingLocals, StopPendingBreaker},
-		{StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker},
+		{StopIntOverflow, StopPendingLocals, StopPendingBreaker},
+		{StopPendingLocals, StopPendingBreaker},
 		{StopPendingLocals, StopPendingBreaker},
 		{StopPendingLocals, StopPendingBreaker},
 	}
@@ -692,7 +692,7 @@ def other():
 		t.Errorf("globals %+v", f.Globals)
 	}
 	g := accepted(t, rep, "g", "(x: float) -> float")
-	wantStops(t, g, bytecode.OpLoadAttr, 14, StopMathAttr, StopGlobalType)
+	wantStops(t, g, bytecode.OpLoadAttr, 14, StopGlobal, StopGlobalType)
 	h := accepted(t, rep, "h", "(n: int) -> int")
 	wantStops(t, h, bytecode.OpStoreGlobal, 18, StopGlobal)
 	accepted(t, rep, "last", "(n: int) -> int | None")
@@ -738,7 +738,7 @@ def call(a: int) -> float:
 	wantStops(t, f, bytecode.OpGetItem, 3, StopIndex, StopItemType)
 	f = accepted(t, rep, "store", "(xs: list[bool], i: int, x: float) -> int")
 	wantStops(t, f, bytecode.OpStoreItem, 6, StopIndex)
-	wantStops(t, f, bytecode.OpCall, 7, StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpCall, 7) // len: CALL_LEN has no check of the eval breaker
 	f = accepted(t, rep, "loop", "(xs: list[float], t: tuple[bool, bool, bool]) -> float")
 	wantStops(t, f, bytecode.OpGetIter, 11)
 	wantStops(t, f, bytecode.OpForIter, 11, StopItemType)
@@ -1000,7 +1000,7 @@ def ranges(a: int, b: int, c: int) -> int:
 	}
 
 	f = accepted(t, rep, "root", "(x: float) -> float")
-	wantStops(t, f, bytecode.OpCall, 14, StopCallCache, StopCRecursion, StopMathError, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpCall, 14, StopMathError, StopPendingLocals, StopPendingBreaker)
 
 	// v is bound only in the loop: read after it, it may be unbound.
 	f = accepted(t, rep, "last", "(n: int) -> int")

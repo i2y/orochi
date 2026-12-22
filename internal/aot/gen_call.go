@@ -17,8 +17,11 @@ type calledFunc struct {
 	// and which has the defaults of one that has no name.
 	fn string
 	// name is a name that holds the function object, of a frameless function:
-	// the closure of the code has it.
+	// the closure of the code has it. held says that the code has checked its
+	// closure where a register got the function, and that nothing has changed
+	// since.
 	name *globalVar
+	held bool
 	// method is instead the Go of the function object that was found through an
 	// object, in code with a frame.
 	method string
@@ -86,15 +89,16 @@ func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	// Whether the callable is another function than the one that the code was
 	// compiled for. Of frameless code the closure says that it is not.
 	B, other := int(in.B), ""
+	callee.held = fg.held(pc, B) != ""
 	if callee.gf.fast {
 		if callee.name, err = fg.nameOf(pc, B, callee.gf); err != nil {
 			return err
 		}
-		if fg.framed() {
+		if !callee.held {
 			other = fmt.Sprintf("!aotrt.Is(%s, %s)", fg.regVar(B, KindFunc), callee.name.value())
 		}
 	} else if fg.framed() {
-		fg.line("%s = aotrt.Callee(%s, &%s)", fg.scratch("callee"), fg.regVar(B, KindFunc), callee.gf.funcVar())
+		fg.line("%s = aotrt.Callee(%s, &%s)", fg.scratch("callee"), fg.object(pc, B, KindFunc), callee.gf.funcVar())
 		other = "callee == nil"
 	}
 	fg.beforeCall(pc, callee, other)
@@ -112,9 +116,9 @@ func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 // nothing that the tests looked at can change before callCompiled.
 //
 // Before the call of a frameless function code with a frame checks the closure
-// (checkNames) and the room of the Python calls. Pending work waits for the next check of the code.
-// In frameless code only the room can be missing, or there is pending work,
-// which the interpreter does at the callee's entry.
+// and the room of the recursions (checkNames, ready). Pending work waits for the
+// next check of the code. In frameless code only the room can be missing, or
+// there is pending work, which the interpreter does at the callee's entry.
 func (fg *funcGen) beforeCall(pc int, callee calledFunc, other string) {
 	switch {
 	case !fg.framed():
@@ -129,13 +133,15 @@ func (fg *funcGen) beforeCall(pc int, callee calledFunc, other string) {
 	case !callee.gf.fast:
 		fg.stopIf(StopCallee, anyOf(other, "!aotrt.CanCall(ts)"), pc)
 	default:
-		if callee.method != "" {
+		switch {
+		case callee.method != "":
 			fg.ready(StopCallee, callee.method, callee.gf, pc)
-		} else {
-			fg.checkNames(StopCallee, pc)
+		case !callee.held:
+			fg.checkNames(pc, StopCallee)
 		}
-		fg.line("%s = aotrt.Room(ts)", fg.scratch("room"))
-		fg.stopIf(StopCallee, anyOf("room <= 0", other), pc)
+		if other != "" {
+			fg.stopIf(StopCallee, other, pc)
+		}
 	}
 }
 
@@ -235,7 +241,7 @@ func (fg *funcGen) afterCall(pc, A int, res Kind, c string) {
 func (fg *funcGen) liveAfter(pc int) string {
 	var live bytes.Buffer
 	for _, r := range fg.fn.Instrs[pc].LiveAfter {
-		fg.setTemp(&live, pc, int(r))
+		fg.setRegAfter(&live, pc, int(r))
 	}
 	return live.String()
 }

@@ -54,7 +54,7 @@ var (
 		{Kind: aotrt.MemberLoad, Name: "by"},
 	}}
 	aotSite_forms_Sfar_0 = aotrt.Site{Members: []aotrt.SiteMember{
-		{Kind: aotrt.MemberIsInstance, Class: &aotG_5},
+		{Kind: aotrt.MemberIsInstance, Class: &aotG_7},
 	}}
 	aotSite_forms_Sfar_1 = aotrt.Site{Members: []aotrt.SiteMember{
 		{Kind: aotrt.MemberMethod, Name: "norm", Funcs: []*aotrt.Func{&aotFunc_forms_SPoint_0norm, &aotFunc_forms_SMoved_0norm}},
@@ -63,7 +63,7 @@ var (
 
 // The classes that compiled code calls.
 var (
-	aotN_0 = aotrt.NewSite{Class: &aotG_5, Init: &aotFunc_forms_SMoved_0____init____, Values: 3}
+	aotN_0 = aotrt.NewSite{Class: &aotG_7, Init: &aotFunc_forms_SMoved_0____init____, Values: 3}
 )
 
 // The names that frameless code depends on, and for each function that enters
@@ -71,17 +71,21 @@ var (
 var (
 	aotG_0 = aotrt.Global{Kind: aotrt.GlobalModule, Path: "forms.py", Name: "math"}
 	aotG_1 = aotrt.Global{Kind: aotrt.GlobalMath, Name: "sqrt", Math: aotrt.MathSqrt, Of: &aotG_0}
-	aotG_2 = aotrt.Global{Kind: aotrt.GlobalFunc, Path: "forms.py", Name: "fib", Func: &aotFunc_forms_Sfib}
-	aotG_3 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "super", Builtin: aotrt.BuiltinSuper}
-	aotG_4 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "isinstance", Builtin: aotrt.BuiltinIsinstance}
-	aotG_5 = aotrt.Global{Kind: aotrt.GlobalClass, Path: "forms.py", Name: "Moved"}
+	aotG_2 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "range", Builtin: aotrt.BuiltinRange}
+	aotG_3 = aotrt.Global{Kind: aotrt.GlobalFunc, Path: "forms.py", Name: "fib", Func: &aotFunc_forms_Sfib}
+	aotG_4 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "len", Builtin: aotrt.BuiltinLen}
+	aotG_5 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "super", Builtin: aotrt.BuiltinSuper}
+	aotG_6 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "isinstance", Builtin: aotrt.BuiltinIsinstance}
+	aotG_7 = aotrt.Global{Kind: aotrt.GlobalClass, Path: "forms.py", Name: "Moved"}
 
 	aotK_forms_SPoint_0norm         = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_0, &aotG_1}}
-	aotK_forms_Sfib                 = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_2}}
-	aotK_forms_SMoved_0____init____ = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_3}}
-	aotK_forms_SMoved_0norm         = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_3}}
-	aotK_forms_Sfar                 = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_4, &aotG_5}}
-	aotK_forms_Smoved               = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_5}}
+	aotK_forms_Striangle            = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_2}}
+	aotK_forms_Sfib                 = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_3}}
+	aotK_forms_Sdouble              = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_2, &aotG_4}}
+	aotK_forms_SMoved_0____init____ = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_5}}
+	aotK_forms_SMoved_0norm         = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_5}}
+	aotK_forms_Sfar                 = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_6, &aotG_7}}
+	aotK_forms_Smoved               = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_7}}
 )
 
 func init() {
@@ -209,7 +213,9 @@ func init() {
 	}
 	aotrt.Register(&aotFunc_forms_Smoved)
 	aotrt.RegisterClosure(&aotK_forms_SPoint_0norm)
+	aotrt.RegisterClosure(&aotK_forms_Striangle)
 	aotrt.RegisterClosure(&aotK_forms_Sfib)
+	aotrt.RegisterClosure(&aotK_forms_Sdouble)
 	aotrt.RegisterClosure(&aotK_forms_SMoved_0____init____)
 	aotrt.RegisterClosure(&aotK_forms_SMoved_0norm)
 	aotrt.RegisterClosure(&aotK_forms_Sfar)
@@ -513,11 +519,10 @@ func aotBody_forms_Striangle(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) a
 		t3nx     int64
 		t3sp     int64
 		t3st     int64
-		t3v      aotrt.Value
 		t4i      int64
 		t5i      int64
+		checked  bool
 		ok       bool
-		v        aotrt.Value
 		xi       int64
 	)
 	if aotrt.Breaker(ts) {
@@ -526,15 +531,13 @@ func aotBody_forms_Striangle(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) a
 q0:
 	t3i = 0
 	l1_total = t3i
-	v, ok = aotrt.LoadGlobal(ts, f, 3, 0)
-	if !ok {
-		goto s3
+	if !checked {
+		if !aotrt.CheckFrame(ts, f, &aotK_forms_Striangle) {
+			goto s3
+		}
+		checked = true
 	}
-	t3v = v
 	t5i = l0_n
-	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinRange) {
-		goto s6
-	}
 	t3lo, t3hi, t3st = 0, t5i, 1
 	if aotrt.Pending(ts) {
 		goto p6
@@ -585,6 +588,7 @@ p0:
 	case aotrt.PendingBreaker:
 		goto w0
 	}
+	checked = false
 	goto q0
 w0:
 	return aotrt.Continue(ts, f, 1)
@@ -598,6 +602,9 @@ p6:
 	case aotrt.PendingLocals:
 		goto w6
 	case aotrt.PendingBreaker:
+		goto w6
+	}
+	if !aotrt.CheckFrame(ts, f, &aotK_forms_Striangle) {
 		goto w6
 	}
 	goto q6
@@ -616,6 +623,9 @@ p12:
 	case aotrt.PendingBreaker:
 		goto w12
 	}
+	if !aotrt.CheckFrame(ts, f, &aotK_forms_Striangle) {
+		goto w12
+	}
 	goto r12
 w12:
 	return aotrt.Continue(ts, f, 8)
@@ -623,13 +633,6 @@ s3:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetInt(f, 1, l1_total)
 	return aotrt.Continue(ts, f, 3)
-s6:
-	aotrt.SetInt(f, 0, l0_n)
-	aotrt.SetInt(f, 1, l1_total)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	return aotrt.Continue(ts, f, 6)
 s7:
 	aotrt.SetInt(f, 0, l0_n)
 	aotrt.SetInt(f, 1, l1_total)
@@ -802,7 +805,7 @@ s8:
 	{
 		rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 8)
 		rec.Int(0, l0_n)
-		rec.Value(1, aotrt.GlobalValue(ts, &aotG_2))
+		rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
 		rec.Int(3, t3i)
 	}
 	return 0, aotrt.Deopt
@@ -810,7 +813,7 @@ s9:
 	{
 		rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 9)
 		rec.Int(0, l0_n)
-		rec.Value(1, aotrt.GlobalValue(ts, &aotG_2))
+		rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
 		rec.Int(3, t3i)
 	}
 	return 0, aotrt.Deopt
@@ -818,7 +821,7 @@ s13:
 	{
 		rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 13)
 		rec.Int(0, l0_n)
-		rec.Value(1, aotrt.GlobalValue(ts, &aotG_2))
+		rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
 		rec.Int(3, t3i)
 		rec.Int(4, t4i)
 	}
@@ -827,7 +830,7 @@ s14:
 	{
 		rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 14)
 		rec.Int(0, l0_n)
-		rec.Value(1, aotrt.GlobalValue(ts, &aotG_2))
+		rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
 		rec.Int(3, t3i)
 		rec.Int(4, t4i)
 	}
@@ -1168,64 +1171,36 @@ func aotEntry_forms_Sdouble(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.V
 func aotBody_forms_Sdouble(ts *aotrt.Thread, fn *aotrt.Function, l0_xs aotrt.Value) aotrt.Value {
 	f := aotrt.Push(ts, fn)
 	var (
-		l1_i   int64
-		l1_iok bool
-		t2hi   int64
-		t2ln   int64
-		t2lo   int64
-		t2nx   int64
-		t2sp   int64
-		t2st   int64
-		t2v    aotrt.Value
-		t3i    int64
-		t4i    int64
-		t4v    aotrt.Value
-		t6v    aotrt.Value
-		ok     bool
-		v      aotrt.Value
-		x0i    int64
-		x0v    aotrt.Value
-		xi     int64
+		l1_i    int64
+		l1_iok  bool
+		t2hi    int64
+		t2ln    int64
+		t2lo    int64
+		t2nx    int64
+		t2sp    int64
+		t2st    int64
+		t3i     int64
+		t4i     int64
+		t4v     aotrt.Value
+		t6v     aotrt.Value
+		checked bool
+		ok      bool
+		x0i     int64
+		x0v     aotrt.Value
+		xi      int64
 	)
 	if aotrt.Breaker(ts) {
 		goto p0
 	}
 q0:
-	v, ok = aotrt.LoadGlobal(ts, f, 1, 0)
-	if !ok {
-		goto s1
+	if !checked {
+		if !aotrt.CheckFrame(ts, f, &aotK_forms_Sdouble) {
+			goto s1
+		}
+		checked = true
 	}
-	t2v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 3, 1)
-	if !ok {
-		goto s3
-	}
-	t4v = v
 	t6v = l0_xs
-	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinLen) {
-		goto s6
-	}
-	if !(aotrt.HitLen(f, 6, t4v) || aotrt.RefillLen(ts, f, 6, t4v)) {
-		if !aotrt.FillRoom(ts, 1) {
-			goto s6
-		}
-		aotrt.SetValue(f, 4, t4v)
-		aotrt.SetNull(f, 5)
-		aotrt.SetValue(f, 6, t6v)
-		if !aotrt.FillLen(ts, f, 6) {
-			goto s6
-		}
-		t4i = aotrt.ListLen(t6v)
-		if aotrt.Pending(ts) {
-			goto p6
-		}
-		goto q6
-	}
 	t4i = aotrt.ListLen(t6v)
-q6:
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinRange) {
-		goto s7
-	}
 	t2lo, t2hi, t2st = 0, t4i, 1
 	if aotrt.Pending(ts) {
 		goto p7
@@ -1288,25 +1263,10 @@ p0:
 	case aotrt.PendingBreaker:
 		goto w0
 	}
+	checked = false
 	goto q0
 w0:
 	return aotrt.Continue(ts, f, 1)
-p6:
-	aotrt.SetValue(f, 0, l0_xs)
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	aotrt.SetInt(f, 4, t4i)
-	switch aotrt.DoPending(ts, f, 6, 2) {
-	case aotrt.PendingRaised:
-		return aotrt.ContinueError(ts, f, 6)
-	case aotrt.PendingLocals:
-		goto w6
-	case aotrt.PendingBreaker:
-		goto w6
-	}
-	goto q6
-w6:
-	return aotrt.Continue(ts, f, 7)
 p7:
 	aotrt.SetValue(f, 0, l0_xs)
 	aotrt.SetRange(ts, f, 2, t2lo, t2hi, t2st)
@@ -1316,6 +1276,9 @@ p7:
 	case aotrt.PendingLocals:
 		goto w7
 	case aotrt.PendingBreaker:
+		goto w7
+	}
+	if !aotrt.CheckFrame(ts, f, &aotK_forms_Sdouble) {
 		goto w7
 	}
 	goto q7
@@ -1333,31 +1296,15 @@ p16:
 	case aotrt.PendingBreaker:
 		goto w16
 	}
+	if !aotrt.CheckFrame(ts, f, &aotK_forms_Sdouble) {
+		goto w16
+	}
 	goto r16
 w16:
 	return aotrt.Continue(ts, f, 9)
 s1:
 	aotrt.SetValue(f, 0, l0_xs)
 	return aotrt.Continue(ts, f, 1)
-s3:
-	aotrt.SetValue(f, 0, l0_xs)
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	return aotrt.Continue(ts, f, 3)
-s6:
-	aotrt.SetValue(f, 0, l0_xs)
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetValue(f, 6, t6v)
-	return aotrt.Continue(ts, f, 6)
-s7:
-	aotrt.SetValue(f, 0, l0_xs)
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	aotrt.SetInt(f, 4, t4i)
-	return aotrt.Continue(ts, f, 7)
 s8:
 	aotrt.SetValue(f, 0, l0_xs)
 	aotrt.SetRange(ts, f, 2, t2lo, t2hi, t2st)
@@ -1870,9 +1817,9 @@ s5:
 		rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 5)
 		rec.Value(0, l0_p)
 		rec.Float(1, l1_limit)
-		rec.Value(2, aotrt.GlobalValue(ts, &aotG_4))
+		rec.Value(2, aotrt.GlobalValue(ts, &aotG_6))
 		rec.Value(4, t4v)
-		rec.Value(5, aotrt.GlobalValue(ts, &aotG_5))
+		rec.Value(5, aotrt.GlobalValue(ts, &aotG_7))
 	}
 	return false, aotrt.Deopt
 s7:
@@ -1965,7 +1912,7 @@ s5:
 		rec := aotrt.Before(ts, &aotFunc_forms_Smoved, 5)
 		rec.Float(0, l0_x)
 		rec.Float(1, l1_y)
-		rec.Value(2, aotrt.GlobalValue(ts, &aotG_5))
+		rec.Value(2, aotrt.GlobalValue(ts, &aotG_7))
 		rec.Float(4, t4f)
 		rec.Float(5, t5f)
 	}

@@ -300,7 +300,9 @@ func TestDifferential(t *testing.T) {
 			fmt.Fprintf(&prog, "import %s as mod\n%s\n", m.Name, diffPrelude)
 			accepted := reports[i].Accepted()
 			for _, fn := range accepted {
-				fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+				if fn.QualName == fn.Name { // the functions call the methods
+					fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+				}
 			}
 			out, c := kernelCompare(t, prog.String())
 			for _, fn := range accepted {

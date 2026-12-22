@@ -528,9 +528,9 @@ func inferStrBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		}
 		result, stops = TypeInt, []StopKind{StopStr}
 	case name == "chr" && isIndex(arg.Kind):
-		result, stops = TypeStr, append(styleStops(callO), StopBuiltinError)
+		result, stops = TypeStr, []StopKind{StopBuiltinError}
 	case name == "len" && arg.Kind == KindStr:
-		result, stops = TypeInt, styleStops(callO)
+		result = TypeInt
 	case name == "bool" && arg.Kind == KindStr:
 		result = TypeBool
 	case name == "int" && arg.Kind == KindStr:
@@ -540,7 +540,7 @@ func inferStrBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case name == "str" && hasText(arg.Kind):
 		result, stops = TypeStr, []StopKind{StopCRecursion, StopStr}
 	case (name == "repr" || name == "ascii") && hasText(arg.Kind):
-		result, stops = TypeStr, append(styleStops(callO), StopStr)
+		result, stops = TypeStr, []StopKind{StopCRecursion, StopStr}
 	default:
 		// No refusal: the rules after this one look at the call.
 		return opInfo{}, false
@@ -556,18 +556,18 @@ func emitStrBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, arg := int(in.A), int(in.B)+2
 	switch name := info.Call.Name; name {
 	case "chr":
-		fg.builtinCall(pc, in, "Chr", callO, func() {
+		fg.builtinCall(pc, in, "Chr", func() {
 			v := fg.temp("aotrt.Value")
 			fg.line("%s, %s = aotrt.Chr(ts, %s)", v, fg.scratch("ok"), fg.intOf(pc, arg))
 			fg.stopIf(StopBuiltinError, "!ok", pc)
 			fg.assign(A, KindStr, v)
 		})
 	case "len":
-		fg.callLen(pc, A, int(in.B), []int{arg})
+		fg.callLen(pc, in, arg)
 	case "bool":
-		fg.builtinCall(pc, in, "Bool", callType, func() { fg.assign(A, KindBool, "aotrt.StrTruth("+fg.data(pc, arg)+")") })
+		fg.builtinCall(pc, in, "Bool", func() { fg.assign(A, KindBool, "aotrt.StrTruth("+fg.data(pc, arg)+")") })
 	case "int":
-		fg.builtinCall(pc, in, "Int", callType, func() {
+		fg.builtinCall(pc, in, "Int", func() {
 			call := fmt.Sprintf("aotrt.StrInt(ts, %s)", fg.data(pc, arg))
 			if in.C == 2 {
 				call = fmt.Sprintf("aotrt.StrIntBase(ts, %s, %s)", fg.data(pc, arg), fg.intOf(pc, arg+1))
@@ -577,23 +577,23 @@ func emitStrBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			fg.assign(A, KindInt, "xi")
 		})
 	case "float":
-		fg.builtinCall(pc, in, "Float", callType, func() {
+		fg.builtinCall(pc, in, "Float", func() {
 			fg.line("%s, %s = aotrt.StrFloat(ts, %s)", fg.scratch("xf"), fg.scratch("ok"), fg.data(pc, arg))
 			fg.stopIf(StopStr, "!ok", pc)
 			fg.assign(A, KindFloat, "xf")
 		})
 	case "str":
-		fg.builtinCall(pc, in, "Str", callType, func() {
+		fg.builtinCall(pc, in, "Str", func() {
 			fg.room(pc)
 			fg.textOf(pc, A, arg, "")
 		})
 	case "repr":
-		fg.builtinCall(pc, in, "Repr", callO, func() {
+		fg.builtinCall(pc, in, "Repr", func() {
 			fg.room(pc)
 			fg.textOf(pc, A, arg, "StrRepr")
 		})
 	case "ascii":
-		fg.builtinCall(pc, in, "Ascii", callO, func() {
+		fg.builtinCall(pc, in, "Ascii", func() {
 			fg.room(pc)
 			fg.textOf(pc, A, arg, "StrASCII")
 		})

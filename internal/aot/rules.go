@@ -97,6 +97,8 @@ type opInfo struct {
 	// before the instruction, since Python code that runs in it can look at
 	// them (generic, the call of a compiled function).
 	Flushes bool
+	// NewNames is set when the instruction can add a name to the module.
+	NewNames bool
 
 	// Call is the target of a call whose callee is known, and Global the
 	// resolution of a global name.

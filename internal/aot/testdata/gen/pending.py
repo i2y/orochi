@@ -91,3 +91,17 @@ def retry(n: int) -> int:
         except ValueError:
             continue
     return -1
+
+
+def same(a: int) -> int:
+    return a
+
+
+def held(n: int, xs: list[int]) -> int:
+    # A handler that runs after the call of min changes same, which the code
+    # has loaded for the call that follows, or what its name says.
+    for i in range(n):
+        xs[0] = i
+        xs[1] = same(min(i, n))
+        i += 1
+    return n

@@ -301,9 +301,9 @@ func emitBytesBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error
 	A, arg := int(in.A), int(in.B)+2
 	switch name := info.Call.Name; name {
 	case "bytes":
-		fg.builtinCall(pc, in, "Bytes", callType, func() { fg.bytesResult(pc, A, TypeBytes, "aotrt.BytesOf(ts, %s)", fg.box(pc, arg)) })
+		fg.builtinCall(pc, in, "Bytes", func() { fg.bytesResult(pc, A, TypeBytes, "aotrt.BytesOf(ts, %s)", fg.box(pc, arg)) })
 	case "bytearray":
-		fg.builtinCall(pc, in, "Bytearray", callType, func() {
+		fg.builtinCall(pc, in, "Bytearray", func() {
 			fg.bytesResult(pc, A, TypeByteArray, "aotrt.ByteArrayOf(ts, %s)", fg.box(pc, arg))
 		})
 	default:

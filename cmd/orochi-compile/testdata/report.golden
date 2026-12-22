@@ -10,7 +10,7 @@ main.py:53: same_names: accepted, frameless (x: int) -> int; reads fb twin_a.f,g
 main.py:57: raises_across: accepted, frameless (a: int, b: int) -> int; reads idiv; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 main.py:61: via_rejected: rejected [callee-rejected] line 62: calls rejects:bad, which is not accepted (global: the global eval is not an accepted function, math or a supported builtin)
 main.py:65: via_back: accepted, frameless (x: int) -> int; reads back.via_main; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
-main.py:69: loop_attr: accepted (n: int) -> int; reads geom.area,poke range; stops: int64 overflow 2, range beyond the int64 iterator 1, global changed 3, module attribute changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 3, eval breaker after pending work 3
+main.py:69: loop_attr: accepted (n: int) -> int; reads geom.area,poke range; stops: int64 overflow 2, range beyond the int64 iterator 1, global changed 5, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 3, eval breaker after pending work 3
 main.py:76: kern_calls: accepted, frameless (a: int, x: float, p: bool) -> float; reads kern.ab,at2,eq_none,fl,hi,lo,lt_bool,lt_mixed; stops: NaN 5, recursion limit or pending work at a call 8, callee stopped 8
 main.py:87: kern_here: accepted, frameless (a: int, x: float, p: bool) -> bool
 main.py:96: by_variable: accepted, frameless (x: float) -> float; reads R settings; stops: NaN 2, global of another type 2
@@ -39,6 +39,25 @@ kern.py:27: ab: accepted, frameless (a: int) -> int; reads abs; stops: int64 ove
 kern.py:31: fl: accepted, frameless (a: int) -> int; reads math.floor
 kern.py:35: sq: accepted, frameless (x: float) -> float; reads math.sqrt; stops: math domain or range error 1
 kern.py:39: at2: accepted, frameless (x: float, y: float) -> float; reads math.atan2; stops: math domain or range error 1
+names.py: 18 functions, 18 accepted
+names.py:15: Box.__init__: accepted, frameless (self: names:Box, v: int) -> None; stops: attribute for the interpreter 1
+names.py:18: Box.get: accepted, frameless (self: names:Box) -> int; stops: int64 overflow 1, attribute for the interpreter 1, attribute of another type 1
+names.py:22: change: accepted, frameless (xs: list[int]) -> int; stops: int64 overflow 1, index out of range 1, item of another type 1
+names.py:26: target: accepted, frameless (a: int) -> int; stops: int64 overflow 1
+names.py:30: func: accepted, frameless (xs: list[int]) -> int; reads change target; stops: recursion limit or pending work at a call 2, callee stopped 2
+names.py:34: attr: accepted, frameless (xs: list[int]) -> int; reads change geom.area; stops: recursion limit or pending work at a call 2, callee stopped 2
+names.py:38: builtin: accepted, frameless (xs: list[int]) -> int; reads abs change; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
+names.py:42: builtins: accepted, frameless (xs: list[int]) -> int; reads abs change max; stops: int64 overflow 1, recursion limit or pending work at a call 2, callee stopped 2
+names.py:46: of_math: accepted, frameless (xs: list[int]) -> float; reads change math.sqrt; stops: math domain or range error 1, recursion limit or pending work at a call 1, callee stopped 1
+names.py:50: make: accepted, frameless (xs: list[int]) -> int; reads Box change; stops: method for the interpreter 1, object made by the interpreter 1, recursion limit or pending work at a call 3, callee stopped 3
+names.py:54: later: accepted, frameless (xs: list[int]) -> float; reads Box abs change geom.area math.sqrt target; stops: int64 overflow 3, math domain or range error 1, method for the interpreter 1, object made by the interpreter 1, recursion limit or pending work at a call 5, callee stopped 5
+names.py:59: deep: accepted, frameless (xs: list[int]) -> int; reads func target; stops: recursion limit or pending work at a call 3, callee stopped 3
+names.py:63: func_loop: accepted (xs: list[int]) -> int; reads change range target; stops: int64 overflow 2, range beyond the int64 iterator 1, global changed 3, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 3, eval breaker after pending work 3
+names.py:70: attr_loop: accepted (xs: list[int]) -> int; reads change geom.area range; stops: int64 overflow 2, range beyond the int64 iterator 1, global changed 4, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 3, eval breaker after pending work 3
+names.py:77: builtin_loop: accepted (xs: list[int]) -> int; reads abs change max range; stops: int64 overflow 3, range beyond the int64 iterator 1, global changed 5, callee code replaced 2, C recursion near the limit 1, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 5, eval breaker after pending work 5
+names.py:84: math_loop: accepted (xs: list[int]) -> float; reads change math.sqrt range; stops: math domain or range error 1, range beyond the int64 iterator 1, NaN 1, global changed 4, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 4, eval breaker after pending work 4
+names.py:91: make_loop: accepted (xs: list[int]) -> int; reads Box change range; stops: int64 overflow 2, range beyond the int64 iterator 1, global changed 3, callee code replaced 3, callee raised 3, callee result of another type 3, frame locals changed during the call 3, eval breaker after the call 3, frame locals changed by pending work 3, eval breaker after pending work 3, method for the interpreter 1, object made by the interpreter 1
+names.py:98: later_loop: accepted (xs: list[int]) -> float; reads Box abs change geom.area math.sqrt range target; stops: int64 overflow 3, math domain or range error 1, range beyond the int64 iterator 1, NaN 1, global changed 9, callee code replaced 5, callee raised 5, callee result of another type 5, frame locals changed during the call 5, eval breaker after the call 5, frame locals changed by pending work 5, eval breaker after pending work 5, method for the interpreter 1, object made by the interpreter 1
 rejects.py: 5 functions, 2 accepted
 rejects.py:5: bad: rejected [global] line 6: the global eval is not an accepted function, math or a supported builtin
 rejects.py:9: worse: rejected [callee-rejected] line 10: calls rejects:bad, which is not accepted (global: the global eval is not an accepted function, math or a supported builtin)
@@ -67,7 +86,7 @@ lzy.py: 6 functions, 6 accepted
 lzy.py:10: by_attr: accepted, frameless (x: int) -> int; reads lzy_mod.inc; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 lzy.py:14: by_from: accepted, frameless (x: int) -> int; reads lazy_twice; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 lzy.py:18: by_math: accepted, frameless (x: float) -> float; reads math.sqrt; stops: math domain or range error 1, NaN 1
-lzy.py:22: loop: accepted (n: int) -> int; reads lzy_mod.inc range; stops: int64 overflow 1, range beyond the int64 iterator 1, global changed 2, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 3, eval breaker after pending work 3
+lzy.py:22: loop: accepted (n: int) -> int; reads lzy_mod.inc range; stops: int64 overflow 1, range beyond the int64 iterator 1, global changed 3, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 3, eval breaker after pending work 3
 lzy.py:29: outer: accepted, frameless (n: int) -> int; reads by_attr by_from; stops: int64 overflow 1, recursion limit or pending work at a call 2, callee stopped 2
 lzy.py:33: fails: accepted, frameless (x: int) -> int; reads lzy_bad.f; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 cyc_b.py: 2 functions, 2 accepted
@@ -84,6 +103,7 @@ unfollowed imports:
 main.py:9: __main__: import sys not followed (builtin)
 geom.py:4: geom: import math not followed (builtin)
 kern.py:4: kern: import math not followed (builtin)
+names.py:7: names: import math not followed (builtin)
 lzy.py:4: lzy: import math not followed (builtin)
 lzy_mod.py:1: lzy_mod: import sys not followed (builtin)
 lzy_bad.py:1: lzy_bad: import sys not followed (builtin)

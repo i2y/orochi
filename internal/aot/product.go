@@ -51,7 +51,7 @@ func (f *Function) framelessCode() bool {
 			return false
 		}
 	}
-	_, err := f.statics()
+	_, err := f.statics(nil)
 	return err == nil
 }
 
@@ -96,7 +96,8 @@ func (f *Function) callsFramed() bool {
 // A static is an object that a register holds and that a name says: a global
 // of the module, or the attribute attr of one that is a module or a class; or it
 // is the constant konst-1 of the code. Code whose closure was checked needs no
-// variable for it.
+// variable for it, as long as no Python code runs that could change what the
+// name says.
 type static struct {
 	global *Global
 	attr   string
@@ -121,9 +122,10 @@ func (s static) fn() *Function {
 }
 
 // statics returns the statics that the registers hold before each instruction
-// that the code reaches. The error says which live register holds an object
-// that has not one name on all paths.
-func (f *Function) statics() ([]map[int32]static, error) {
+// that the code reaches. after, when it is not nil, changes those after the
+// instruction pc. The error says which live register holds an object that has
+// not one name on all paths.
+func (f *Function) statics(after func(pc int, out map[int32]static)) ([]map[int32]static, error) {
 	n := len(f.Code.Instrs)
 	in := make([]map[int32]static, n)
 	if n == 0 {
@@ -134,6 +136,9 @@ func (f *Function) statics() ([]map[int32]static, error) {
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
 		out := f.staticsAfter(pc, in[pc])
+		if after != nil {
+			after(pc, out)
+		}
 		for _, s := range f.successors(pc) {
 			if s < 0 || s >= n {
 				return in, fmt.Errorf("instruction %d goes to %d, outside the code", pc, s)

@@ -51,8 +51,9 @@ package aot
 //     a result of another type, the Go stops before the instruction
 //     (stopIf), and the interpreter does it. Such an operation needs nothing
 //     of the frame, so all code can have it; the few parts that a frame has
-//     and frameless code has not (the inline caches, the check of pending
-//     work) are in primitives like builtinCall, or stand under framed().
+//     and frameless code has not (the check of the closure, the check of
+//     pending work) are in primitives like loadName and builtinCall, or stand
+//     under framed().
 //   - opGeneric: the Go calls the function that the interpreter calls for
 //     the instruction (aotrt/ops.go), which can run any Python code and
 //     raise: generic writes that call and all that belongs around it. Only
@@ -123,8 +124,12 @@ package aot
 //	fg.goTo(pc, target)
 //	                 the statement that jumps to the instruction target, which
 //	                 ends an `if` or stands alone
-//	fg.builtinCall(pc, in, name, style, compute)
+//	fg.builtinCall(pc, in, name, compute)
 //	                 the Call of a builtin: compute writes the builtin's work
+//	fg.object(pc, r, kind)
+//	                 the object of a function, a module, a class or a builtin in
+//	                 register r, which has a variable only where Python code can
+//	                 have run since it was loaded (closure.go)
 //	fg.generic(pc, op)
 //	                 a generic operation
 //	fg.framed()      whether the code has the frame f. Without it, a function
@@ -272,10 +277,6 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 				id += "_L" + strconv.Itoa(fn.FirstLineNo)
 			}
 			gf := &genFunc{mod: m, fn: fn, id: id, index: len(g.funcs), hash: hash, fast: fn.Frameless && !opts.Framed}
-			if len(fn.Instrs) == len(fn.Code.Instrs) {
-				// Where a register has not one name, its use says so.
-				gf.statics, _ = fn.statics()
-			}
 			g.funcs = append(g.funcs, gf)
 			g.byFunc[fn] = gf
 		}
@@ -286,6 +287,18 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 			return nil, fmt.Errorf("aot: %s.%s and %s.%s have one Go name", other.mod.Name, other.fn.QualName, gf.mod.Name, gf.fn.QualName)
 		}
 		ids[gf.id] = gf
+		if fn := gf.fn; len(fn.Instrs) == len(fn.Code.Instrs) {
+			// Where a register has not one name, its use says so.
+			gf.statics, _ = fn.statics(func(pc int, out map[int32]static) {
+				switch ti := &fn.Instrs[pc]; {
+				case gf.fast:
+				case g.runsPython(ti):
+					clear(out)
+				case g.asksNames(ti):
+					out[closureHolds] = static{}
+				}
+			})
+		}
 	}
 	// The entries are written when the code of all functions says which names
 	// it depends on.
@@ -361,10 +374,12 @@ type genFunc struct {
 	// nsites is the number of the aotrt.Sites that the code has.
 	nsites int
 	fast   bool // the code is frameless
-	// statics are Function.statics.
+	// statics are the registers whose objects the closure has (Function.statics):
+	// in code with a frame those that they got after Python code ran last, and
+	// closureHolds.
 	statics []map[int32]static
-	// needs are the names that the code depends on, where it is frameless and
-	// where it calls frameless functions, and calls are these functions.
+	// needs are the names that the code depends on, and calls the frameless
+	// functions that it calls, whose names it needs too.
 	needs []*globalVar
 	calls []*genFunc
 	// asks says that the code asks objects for the functions of their methods,
@@ -587,9 +602,15 @@ type funcGen struct {
 	// per local: a comprehension clears it, so that the frame can have an old
 	// value of it
 	cleared []bool
-	// entersFast says that the code has a frame and checks its closure: it calls
-	// frameless functions, or asks views about functions and classes.
-	entersFast bool
+	// names says that the code has a frame and checks its closure
+	// (checkNames, ready), callsFast that it calls frameless functions, and
+	// compares that one of these makes a comparison that counts the C recursion.
+	names, callsFast, compares bool
+	// asked says that the instruction has had the closure checked.
+	asked bool
+	// kept says which registers have a variable for the objects that they get
+	// by a name (keepNames).
+	kept []bool
 
 	objects objectViews // what the code knows of the objects in the registers
 
@@ -619,29 +640,59 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 	}
 	for pc := range gf.fn.Instrs {
 		ti := &gf.fn.Instrs[pc]
-		fg.entersFast = fg.entersFast || !gf.fast && ti.Reachable && (g.callsFast(ti.Call) || ti.asksClosure())
+		if gf.fast || !ti.Reachable {
+			continue
+		}
+		fg.names = fg.names || g.asksNames(ti)
+		for _, f := range ti.Call.Callees() {
+			if g.isFast(f) {
+				fg.callsFast = true
+				fg.compares = fg.compares || g.compares(g.byFunc[f])
+			}
+		}
 	}
+	fg.keepNames()
 	return fg
 }
 
-// asksClosure reports whether code with a frame checks its closure for the
-// instruction, whatever it calls: for a class or for super().
-func (ti *Instr) asksClosure() bool {
+// asksNames reports whether code with a frame has its closure checked for the
+// instruction ti (checkNames, ready), which generate verifies: where it loads a
+// name, calls a frameless function, and for a class or for super(). Not for a
+// variable of a module, which need not be there yet: it is looked up where it is
+// read.
+func (g *generator) asksNames(ti *Instr) bool {
 	switch x := ti.info.Data.(type) {
 	case *newObject, *classFunc:
 		return true
 	case *boundMethod:
-		return x.super
+		if x.super {
+			return true
+		}
 	}
-	return ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"
+	return ti.Global != nil && ti.Global.Kind != GlobalVar || ti.Attr != "" || g.callsFast(ti.Call) ||
+		ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"
 }
 
 // callsFast reports whether call calls a frameless function.
 func (g *generator) callsFast(call *Call) bool {
-	return slices.ContainsFunc(call.Callees(), func(f *Function) bool {
-		callee := g.byFunc[f]
-		return callee != nil && callee.fast
-	})
+	return slices.ContainsFunc(call.Callees(), g.isFast)
+}
+
+// isFast reports whether the function f of the program is frameless.
+func (g *generator) isFast(f *Function) bool {
+	gf := g.byFunc[f]
+	return gf != nil && gf.fast
+}
+
+// runsPython reports whether Python code may run in the instruction ti of code
+// with a frame before the next one: not what runs in pending work, or where a
+// frameless function stopped, after which the code tests what its registers
+// hold (namesHold). An instruction that can add a name to the module counts as
+// one: only another check of the closure finds the names then.
+func (g *generator) runsPython(ti *Instr) bool {
+	callees := ti.Call.Callees()
+	fast := len(callees) > 0 && !slices.ContainsFunc(callees, func(f *Function) bool { return !g.isFast(f) })
+	return ti.info.Class == opGeneric || ti.info.Flushes && !fast || ti.info.NewNames
 }
 
 // line writes a line of the body.
@@ -798,6 +849,9 @@ func (fg *funcGen) unboxInto(stop StopKind, pc int, k Kind, v, x string) string 
 // regVar returns the variable of the value of register r, whose kind is k
 // (a data kind, an object kind), read.
 func (fg *funcGen) regVar(r int, k Kind) string {
+	if k.isStatic() && !fg.kept[r] {
+		panic(fmt.Sprintf("aot: r%d has no variable for %s", r, k))
+	}
 	return fg.use(fg.regName(r, k), goType(k))
 }
 
@@ -807,9 +861,15 @@ func (fg *funcGen) slot(pc, r int) Slot { return fg.fn.Instrs[pc].In[r] }
 // kind returns the kind of register r before instruction pc.
 func (fg *funcGen) kind(pc, r int) Kind { return fg.slot(pc, r).Type.Kind }
 
-// data returns the Go expression of the data value of register r before
-// pc (int, float or bool).
-func (fg *funcGen) data(pc, r int) string { return fg.regVar(r, fg.kind(pc, r)) }
+// data returns the Go expression of the value of register r before pc, of a kind
+// that one variable holds.
+func (fg *funcGen) data(pc, r int) string {
+	if k := fg.kind(pc, r); !k.isStatic() {
+		return fg.regVar(r, k)
+	} else {
+		return fg.object(pc, r, k)
+	}
+}
 
 // intOf returns the int64 expression of register r (an int or a bool).
 func (fg *funcGen) intOf(pc, r int) string {
@@ -931,6 +991,9 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 		fg.recordReg(w, pc, r, t, vars)
 		return
 	}
+	if t.Kind.isStatic() {
+		vars = func() []string { return []string{fg.object(pc, r, t.Kind)} }
+	}
 	fmt.Fprintf(w, "%s, %s)\n", l.set, strings.Join(append([]string{strconv.Itoa(r)}, vars()...), ", "))
 }
 
@@ -998,7 +1061,7 @@ func (fg *funcGen) afterAt(pc, at int) string {
 func (fg *funcGen) raised(pc int) string {
 	var w bytes.Buffer
 	for _, r := range fg.fn.Instrs[pc].LiveRaised {
-		fg.setTemp(&w, pc, int(r))
+		fg.setRegAfter(&w, pc, int(r))
 	}
 	return w.String() + "return " + fg.unwind(pc)
 }
@@ -1036,7 +1099,7 @@ func (fg *funcGen) countKind(kind StopKind, pc int) string {
 // stopIf writes the test of a stop of kind before instruction q: when cond
 // holds, the code jumps to the stop block of q. Frameless code needs no test
 // of the room of the C recursion: what enters it has made the test
-// (countsCompare).
+// (compares).
 func (fg *funcGen) stopIf(kind StopKind, cond string, q int) {
 	if kind == StopCRecursion && !fg.framed() {
 		return
@@ -1081,7 +1144,7 @@ func (fg *funcGen) moves(pc, s int) string {
 		if !to.Type.Kind.IsAny() || r >= fg.nloc && !slices.Contains(live, int32(r)) {
 			continue
 		}
-		t := fg.slot(pc, r).Type
+		t := fg.fn.Instrs[pc].In[r].Type
 		for _, ws := range written {
 			for _, w := range ws {
 				if int(w.Reg) == r {
@@ -1157,6 +1220,7 @@ func (fg *funcGen) generate() error {
 			fg.dropViews()
 		}
 		clear(fg.ntemps)
+		fg.asked = false
 		ti := &fn.Instrs[pc]
 		if ti.info.Class == opLeave {
 			fg.stopNow(StopRaise, pc)
@@ -1167,6 +1231,9 @@ func (fg *funcGen) generate() error {
 		}
 		if err := ti.rule.emit(fg, pc, fg.co.Instrs[pc], ti.info); err != nil {
 			return fmt.Errorf("instruction %d (%s): %v", pc, fg.co.Instrs[pc].Op, err)
+		}
+		if fg.framed() && fg.g.asksNames(ti) && !fg.asked && !fg.closureChecked(pc) {
+			return fmt.Errorf("instruction %d (%s) takes the closure to be checked", pc, fg.co.Instrs[pc].Op)
 		}
 		if slices.Contains(fg.succs[pc], pc+1) && !fg.moved {
 			if m := fg.moves(pc, pc+1); m != "" {
@@ -1402,7 +1469,7 @@ func (fg *funcGen) writeEntry(w *bytes.Buffer) []string {
 func (fg *funcGen) assemble() {
 	gf, fn := fg.gf, fg.fn
 	w := &fg.out
-	if fg.entersFast {
+	if fg.names {
 		fg.g.addClosure(gf)
 	}
 	params := fg.writeEntry(w)
@@ -1480,7 +1547,8 @@ func (fg *funcGen) pendingAfter(pc int) {
 // set: the state before instruction state is written, and aotrt.DoPending
 // does the work as the interpreter does it at pc. An exception unwinds the
 // frame from pc. When the work wrote a local through a frame object's
-// f_locals (StopPendingLocals), or turned monitoring or a step budget on
+// f_locals or changed what a name holds that a register got by the name
+// (StopPendingLocals), or turned monitoring or a step budget on
 // (StopPendingBreaker), the frame continues in the interpreter at the
 // instruction next (the block w<pc>). Otherwise the code goes on at the
 // label resume, with the values it holds: the work assigns none of the
@@ -1495,8 +1563,10 @@ func (fg *funcGen) pendingWork(pc, state, next int, resume string) {
 		fmt.Fprintf(w, "aotCountPending(%d, %d)\n", fg.gf.index, pc)
 	}
 	fg.writeState(w, state)
+	fg.writeHeld(w, pc)
 	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\n%s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
-		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), fg.ranPython(), resume)
+		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop),
+		fg.namesHold(state, fg.fn.Instrs[state].Live, fg.closureChecked(state), fg.gotoStop(StopPendingLocals, pc, stop)), resume)
 	fmt.Fprintf(w, "%s:\nreturn %s\n", stop, fg.afterAt(pc, next))
 }
 
@@ -1545,7 +1615,7 @@ func (fg *funcGen) generic(pc int, op genericOp) {
 	fmt.Fprintf(&fg.tail, "g%d:\n", pc)
 	for _, r := range fg.liveTemps(pc + 1) {
 		if !slices.ContainsFunc(op.Results, func(res regValue) bool { return res.Reg == r }) {
-			fg.setTemp(&fg.tail, pc, r)
+			fg.setRegAfter(&fg.tail, pc, r)
 		}
 	}
 	for _, res := range op.Results {

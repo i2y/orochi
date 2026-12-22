@@ -140,6 +140,6 @@ print('real', lists.iter_mutated([1, 2, 3]))
 		t.Errorf("lists.iter_mutated: %d stops %s; want 1, %s", c.stops[i], kindsOf(c, i), aot.StopItemType)
 	}
 	checkStops(t, c, []stopCase{
-		{"lists", "hook", aot.StopCallee, 0, "before"},
+		{"lists", "hook", aot.StopGlobal, 0, "before"},
 	})
 }

@@ -78,7 +78,9 @@ func TestForcedStops(t *testing.T) {
 		}
 		fmt.Fprintf(&prog, "import %s as mod\n", m.Name)
 		for _, fn := range reports[i].Accepted() {
-			fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+			if fn.QualName == fn.Name {
+				fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+			}
 		}
 	}
 	dir := filepath.Join(corpusDirs(t, "geni"), "geni")
@@ -109,7 +111,9 @@ func TestForcedProgramStops(t *testing.T) {
 		}
 		fmt.Fprintf(&driver, "mod = sys.modules[%q]\n", m.Names[0])
 		for _, fn := range m.Report.Accepted() {
-			fmt.Fprintf(&driver, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+			if fn.QualName == fn.Name {
+				fmt.Fprintf(&driver, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+			}
 		}
 	}
 	dir := filepath.Join(programDirs(t, "progi"), "progi")

@@ -202,12 +202,12 @@ func Mixed(root, lib string) ([]byte, error) {
 
 // FramelessLoops chooses the forms of the functions of the packages mixed and
 // progmixed, given the reports of their modules by name: a function with a loop
-// needs no frame (aot.FramelessLoops), but for those of the modules calls and
-// __main__, whose frames call frameless code.
+// needs no frame (aot.FramelessLoops), but for those of the modules calls, names
+// and __main__, whose frames call frameless code.
 func FramelessLoops(reports map[string]*aot.Report) {
 	var taken []*aot.Report
 	for name, r := range reports {
-		if name != "calls" && name != "__main__" {
+		if name != "calls" && name != "names" && name != "__main__" {
 			taken = append(taken, r)
 		}
 	}

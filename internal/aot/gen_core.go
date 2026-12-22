@@ -51,36 +51,14 @@ func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	case g.Kind == GlobalModule && (g.Module == nil || ti.Result.Kind != KindModule):
 		return fmt.Errorf("the global %s of a module with no module", g.Name)
 	}
-	if !fg.framed() {
-		return fg.needName(pc, int(in.A))
-	}
-	// The value is checked where it is used: a module's attribute at
-	// the LoadMethod, a callable at the Call.
-	fg.line("%s, %s = aotrt.LoadGlobal(ts, f, %d, %d)", fg.scratch("v"), fg.scratch("ok"), pc, in.B)
-	fg.stopIf(StopGlobal, "!ok", pc)
-	fg.assign(int(in.A), ti.Result.Kind, "v")
-	return nil
+	return fg.loadName(pc, int(in.A), StopGlobal)
 }
 
 func emitLoadMethod(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	A, B, C := int(in.A), int(in.B), int(in.C)
-	switch k := fg.kind(pc, B); k {
-	case KindMathModule, KindModule:
-		if !fg.framed() {
-			return fg.needName(pc, A)
-		}
-	}
-	switch k := fg.kind(pc, B); k {
-	case KindMathModule:
-		fg.line("%s, %s = aotrt.LoadModuleAttr(ts, f, %d, %d, %s)", fg.scratch("v"), fg.scratch("ok"), pc, C, fg.regVar(B, KindMathModule))
-		fg.stopIf(StopMathAttr, "!ok", pc)
-		fg.assign(A, KindMathFunc, "v")
-		return nil
-	case KindModule:
-		return fg.moduleAttr(pc, A, B, C)
-	default:
+	if k := fg.kind(pc, int(in.B)); k != KindMathModule && k != KindModule {
 		return fmt.Errorf("an attribute of %s", k)
 	}
+	return fg.loadName(pc, int(in.A), StopGlobal)
 }
 
 func emitNot(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
@@ -264,75 +242,14 @@ func (fg *funcGen) forIterSeq(pc, A, B, C int, k Kind) {
 	fg.assign(A, t.Kind, x)
 }
 
-// moduleAttr writes the LoadMethod A = B.<name C> of a module of the
-// program (StopModuleAttr): the attribute through the instruction's cache
-// when B is exactly a module that has it in its dict, and then only when it
-// is a function whose code is compiled to the accepted function that the
-// picker resolved the attribute to (Global.AttrFuncs). The interpreter
-// otherwise loads whatever the attribute is.
-func (fg *funcGen) moduleAttr(pc, A, B, C int) error {
-	ti := &fg.fn.Instrs[pc]
-	attr, owner := ti.Attr, fg.slot(pc, B).Type
-	if attr == "" || attr != fg.co.Names[C] {
-		return fmt.Errorf("the attribute %q of %s is not the instruction's name %q", attr, owner, fg.co.Names[C])
-	}
-	target, err := fg.moduleAttrFunc(owner, attr)
-	if err != nil {
-		return err
-	}
-	callee := fg.g.byFunc[target]
-	if callee == nil {
-		return fmt.Errorf("%s.%s is not a function of the program", owner.Name, attr)
-	}
-	if ti.Result.Kind != KindFunc {
-		return fmt.Errorf("%s.%s gives %s", owner.Name, attr, ti.Result)
-	}
-	fg.line("%s, %s = aotrt.LoadModuleAttr(ts, f, %d, %d, %s)", fg.scratch("v"), fg.scratch("ok"), pc, C, fg.regVar(B, KindModule))
-	fg.stopIf(StopModuleAttr, "!ok", pc)
-	fg.stopIf(StopModuleAttr, fmt.Sprintf("aotrt.Callee(v, &%s) == nil", callee.funcVar()), pc)
-	fg.assign(A, KindFunc, "v")
-	return nil
-}
-
-// moduleAttrFunc returns the typed form of the attribute attr of the module
-// owner (a KindModule) that the function reads: the one of the globals of
-// that module, which all have the same Attrs and AttrFuncs. The module is
-// known by the name of its Type, the first name of Global.Module other than
-// __main__.
-func (fg *funcGen) moduleAttrFunc(owner Type, attr string) (*Function, error) {
-	var found *Function
-	for i := range fg.fn.Globals {
-		g := &fg.fn.Globals[i]
-		if g.Kind != GlobalModule || g.Module == nil || moduleDisplayName(g.Module.Names) != owner.Name {
-			continue
-		}
-		if len(g.AttrFuncs) != len(g.Attrs) {
-			return nil, fmt.Errorf("the global %s has %d attributes and %d functions", g.Name, len(g.Attrs), len(g.AttrFuncs))
-		}
-		for j, a := range g.Attrs {
-			if a != attr {
-				continue
-			}
-			fn := g.AttrFuncs[j]
-			switch {
-			case fn == nil:
-				return nil, fmt.Errorf("%s.%s has no typed form", owner.Name, attr)
-			case found != nil && found != fn:
-				return nil, fmt.Errorf("%s.%s resolves to two functions", owner.Name, attr)
-			}
-			found = fn
-		}
-	}
-	if found == nil {
-		return nil, fmt.Errorf("no global of %s has the attribute %s", owner, attr)
-	}
-	return found, nil
-}
-
 // move writes Move A = B.
 func (fg *funcGen) move(pc, A, B int) {
 	k := fg.kind(pc, B)
-	if A == B || !fg.framed() && k.isStatic() {
+	switch {
+	case A == B || k.isStatic() && !fg.kept[A]:
+		return
+	case k.isStatic():
+		fg.assign(A, k, fg.object(pc, B, k))
 		return
 	}
 	if vars := layouts[k].vars; len(vars) > 1 {
@@ -635,54 +552,13 @@ func mathConst(name string) string {
 	return "aotrt.Math" + strings.ToUpper(name[:1]) + name[1:]
 }
 
-// fillCall writes the test of cache, the cache condition of the hit of the
-// Call at pc of a builtin function (a math function, abs, min, max or len) whose
-// callable is in register B and whose arguments are in args, and the first
-// run of the Call where it does not hold. The interpreter's first run of a
-// Call whose cache is empty fills the cache and then makes the call on its
-// generic path, which counts the C recursion n times, one inside the other:
-// the code stops before the fill where that would raise RecursionError
-// (StopCRecursion, aotrt.FillRoom); otherwise it writes the call's
-// registers (the callable, the NULL of the self slot and the arguments: the
-// fill and its dry run read them, as the interpreter's do), fills the cache
-// with the interpreter's own code (fill), and stops where the cache is not
-// the hit after all (StopCallCache). Then the hit's tests that follow hold,
-// and the code computes the call as at the hit, or, where first is not nil,
-// what first writes at the end of the block of the first run: the first run
-// of len computes the length and checks the eval breaker there, which its
-// hit does not. fillCall reports whether it wrote that block. Nothing else of the frame
-// is written: no Python code runs in the fill. The registers are
-// temporaries, which the code writes to the frame only here and where it
-// stops; the interpreter's run of the Call has the same values there. (A
-// Call whose registers were locals would stop at its first run.)
-func (fg *funcGen) fillCall(pc, B int, args []int, cache, fill string, n int, first func()) bool {
-	regs := append([]int{B, B + 1}, args...)
-	for _, r := range regs {
-		if r < fg.nloc {
-			fg.stopIf(StopCallCache, "!"+cache, pc)
-			return false
-		}
-	}
-	fg.line("if !%s {", cache)
-	fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.FillRoom(ts, %d)", n), pc)
-	for _, r := range regs {
-		fg.setReg(&fg.body, pc, r, fg.slot(pc, r).Type)
-	}
-	fg.stopIf(StopCallCache, "!"+fill, pc)
-	if first != nil {
-		first()
-	}
-	fg.line("}")
-	return true
-}
-
 // emitCallMath writes the call of a function of the math module.
 func emitCallMath(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	call, args, err := fg.callOf(pc, in)
 	if err != nil {
 		return err
 	}
-	if err := fg.callMath(pc, int(in.A), int(in.B), args, call); err != nil {
+	if err := fg.callMath(pc, int(in.A), args, call); err != nil {
 		return err
 	}
 	if fg.framed() {
@@ -691,164 +567,83 @@ func emitCallMath(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	return nil
 }
 
-// mathCall is the call of the function name of aotrt that computes the math
-// function m: in frameless code that of its form without a frame.
-func (fg *funcGen) mathCall(name string, pc int, m string, args ...string) string {
-	first := []string{"ts", "f", strconv.Itoa(pc), m}
-	if !fg.framed() {
-		name = "Fast" + name
-		first = []string{"ts", m}
-		switch name {
-		case "FastSqrt":
-			first = nil
-		case "FastMathTest", "FastMathToInt":
-			first = []string{m}
-		}
-	} else if name == "Sqrt" {
-		first = first[:3]
+func (fg *funcGen) callMath(pc, A int, args []int, call *Call) error {
+	m, mf := mathConst(call.Name), mathFuncs[call.Name]
+	if mf == nil || len(args) != mf.NArgs {
+		return fmt.Errorf("math.%s of %d arguments", call.Name, len(args))
 	}
-	return "aotrt." + name + "(" + strings.Join(append(first, args...), ", ") + ")"
-}
-
-func (fg *funcGen) callMath(pc, A, B int, args []int, call *Call) error {
-	m := mathConst(call.Name)
-	// The callable (StopMathAttr: the attribute was math's function when it
-	// was loaded, but the call tests what the register holds), the cache
-	// of the CALL, or its first run, and the C recursion of its hit (and of
-	// int.__floor__ and int.__ceil__, which the generic call of the first
-	// run counts after the call's own count). The runtime's functions below
-	// test the hit again.
-	// Frameless code has no cache, and its closure says what is called.
-	intFloor := (call.Name == "floor" || call.Name == "ceil") && fg.kind(pc, args[0]) != KindFloat
-	if fg.framed() {
-		fg.stopIf(StopMathAttr, fmt.Sprintf("!aotrt.IsMath(%s, %s)", fg.regVar(B, KindMathFunc), m), pc)
-		depth := 1
-		if intFloor {
-			depth = 2
+	// compute writes the call of the function name of aotrt, whose first result
+	// goes to the scratch variable x. The second says that the function does not
+	// raise; those without a stop never do.
+	compute := func(x, name string, args ...string) {
+		ok := "_"
+		if mf.Stop != 0 {
+			ok = fg.scratch("ok")
 		}
-		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.MathCache(f, %d, %s)", pc, m), fmt.Sprintf("aotrt.MathFill(ts, f, %d, %s)", pc, m), depth, nil)
-		if intFloor {
-			// int.__floor__ and int.__ceil__ count the C recursion as a
-			// comparison does, after the call's own count.
-			fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
-		} else {
-			fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.MathRoom(ts, %s)", m), pc)
+		fg.line("%s, %s = aotrt.%s(%s)", fg.scratch(x), ok, name, strings.Join(args, ", "))
+		if mf.Stop != 0 {
+			fg.stopIf(mf.Stop, "!ok", pc)
 		}
+		fg.assign(A, mf.Result, x)
 	}
-	kind := StopMathError
-	if mathFuncs[call.Name] != nil && mathFuncs[call.Name].Stop == 0 {
-		// copysign and fabs cannot fail, nor can the tests: ok is false only
-		// where the hit, tested above, is not. Frameless code has no hit.
-		kind = StopCallCache
-	}
-	fails := kind != StopCallCache || fg.framed()
-	okVar := func() string {
-		if !fails {
-			return "_"
-		}
-		return fg.scratch("ok")
-	}
+	k := fg.kind(pc, args[0])
 	switch call.Name {
 	case "floor", "ceil":
-		if !intFloor {
-			fg.line("%s, %s = %s", fg.scratch("xi"), okVar(), fg.mathCall("MathToInt", pc, m, fg.data(pc, args[0])))
-			fg.stopIf(StopIntConversion, "!ok", pc)
-			fg.assign(A, KindInt, "xi")
+		if k != KindFloat {
+			// int.__floor__ and int.__ceil__ return the int. They count the C
+			// recursion as a comparison does, after the call's own count.
+			fg.compareRoom(pc)
+			fg.assign(A, KindInt, fg.intOf(pc, args[0]))
 			return nil
 		}
-		// int.__floor__ and int.__ceil__ return the int (aotrt.MathOfInt's
-		// conditions, tested above one by one).
-		fg.assign(A, KindInt, fg.intOf(pc, args[0]))
-		return nil
+		compute("xi", "FastMathToInt", m, fg.data(pc, args[0]))
 	case "isfinite", "isinf", "isnan":
-		fg.line("%s, %s = %s", fg.scratch("xb"), okVar(), fg.mathCall("MathTest", pc, m, fg.floatOf(pc, args[0])))
-		if fails {
-			fg.stopIf(kind, "!ok", pc)
-		}
-		fg.assign(A, KindBool, "xb")
-		return nil
+		compute("xb", "FastMathTest", m, fg.floatOf(pc, args[0]))
 	case "atan2", "copysign", "fmod", "pow":
-		if len(args) != 2 {
-			return fmt.Errorf("math.%s of %d arguments", call.Name, len(args))
-		}
-		fg.line("%s, %s = %s", fg.scratch("xf"), okVar(), fg.mathCall("Math2", pc, m, fg.floatOf(pc, args[0]), fg.floatOf(pc, args[1])))
+		compute("xf", "FastMath2", "ts", m, fg.floatOf(pc, args[0]), fg.floatOf(pc, args[1]))
 	case "sqrt":
-		fg.line("%s, %s = %s", fg.scratch("xf"), okVar(), fg.mathCall("Sqrt", pc, m, fg.floatOf(pc, args[0])))
+		compute("xf", "FastSqrt", fg.floatOf(pc, args[0]))
 	case "log", "log2", "log10":
-		if k := fg.kind(pc, args[0]); k == KindInt || k == KindBool {
+		if k != KindFloat {
 			// loghelper's int path.
-			fg.line("%s, %s = %s", fg.scratch("xf"), okVar(), fg.mathCall("MathLogInt", pc, m, fg.intOf(pc, args[0])))
+			compute("xf", "FastMathLogInt", "ts", m, fg.intOf(pc, args[0]))
 			break
 		}
 		fallthrough
 	default:
-		if mathFuncs[call.Name] == nil || len(args) != 1 {
-			return fmt.Errorf("math.%s of %d arguments", call.Name, len(args))
-		}
-		fg.line("%s, %s = %s", fg.scratch("xf"), okVar(), fg.mathCall("Math1", pc, m, fg.floatOf(pc, args[0])))
+		compute("xf", "FastMath1", "ts", m, fg.floatOf(pc, args[0]))
 	}
-	if fails {
-		fg.stopIf(kind, "!ok", pc)
-	}
-	fg.assign(A, KindFloat, "xf")
 	return nil
 }
 
-// callStyle is how the interpreter calls a builtin, and so what it does
-// before the builtin's own work.
-type callStyle uint8
-
-const (
-	// callType: the vectorcall of a type (int, float, bool, range, str).
-	callType callStyle = iota
-	// callO: a function of one argument (METH_O), at whose cache hit
-	// (CALL_BUILTIN_O) the interpreter calls it itself and counts the C
-	// recursion once.
-	callO
-	// callFastKw: a function that takes its arguments as an array and
-	// keywords (METH_FASTCALL | METH_KEYWORDS), and compares or iterates in
-	// C code (min, max), so that the first run counts the C recursion twice.
-	callFastKw
-)
-
-// styleStops are the stops of what builtinCall writes before a call of style.
-func styleStops(style callStyle) []StopKind {
-	if style == callType {
-		return nil
+// builtinCall writes the Call in at pc of the builtin aotrt.Builtin<name>.
+// compute writes the builtin's own work: it stops where the builtin would
+// raise, and assigns the result to register A. builtinCall adds, in code with a
+// frame, the check of the eval breaker that ends the interpreter's call. The
+// callable is the builtin: it was when the code loaded it, whatever ran after
+// that.
+//
+// The interpreter counts the C recursion in a call of a function of one
+// argument (METH_O), once in a call that its inline cache knows and once more in
+// the first run of the call, whose cache is empty. The running frame has room
+// for the first. Compiled code does as the interpreter does with the cache
+// filled, and leaves the caches as they are. A builtin that compares, or
+// calls a method of a type, counts once more, and compute tests the room for
+// that (compareRoom).
+func (fg *funcGen) builtinCall(pc int, in bytecode.Instr, name string, compute func()) {
+	fg.isBuiltin(pc, int(in.B), name)
+	compute()
+	if fg.framed() {
+		fg.pendingAfter(pc)
 	}
-	return []StopKind{StopCallCache, StopCRecursion}
 }
 
-// builtinCall writes the Call in at pc of the builtin aotrt.Builtin<name>,
-// which the interpreter calls in the given style. compute writes the
-// builtin's own work: it stops where the builtin would raise, and assigns the
-// result to register A. builtinCall writes what is around that: the test
-// that the callable is the builtin, the call's cache and the C recursion
-// (styleStops), and the check of the eval breaker that ends the
-// interpreter's call. Frameless code needs only the work: its closure says that
-// the name is the builtin.
-func (fg *funcGen) builtinCall(pc int, in bytecode.Instr, name string, style callStyle, compute func()) {
-	if !fg.framed() {
-		compute()
-		return
+// isBuiltin panics unless the typed form says that register r holds the builtin
+// aotrt.Builtin<name> before the instruction pc.
+func (fg *funcGen) isBuiltin(pc, r int, name string) {
+	if t := fg.slot(pc, r).Type; t.Kind != KindBuiltin || builtinConst(t.Name) != "aotrt.Builtin"+name {
+		panic(fmt.Sprintf("aot: r%d is %s, not the builtin %s, at %d", r, t, name, pc))
 	}
-	args := make([]int, in.C)
-	for i := range args {
-		args[i] = int(in.B) + 2 + i
-	}
-	// The call tests what the global's register holds.
-	fg.stopIf(StopGlobal, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.Builtin%s)", fg.regVar(int(in.B), KindBuiltin), name), pc)
-	switch style {
-	case callO:
-		// CALL_BUILTIN_O's cache, or the first run of the call, and the C
-		// recursion of its hit.
-		fg.fillCall(pc, int(in.B), args, fmt.Sprintf("aotrt.CacheO(f, %d)", pc), fmt.Sprintf("aotrt.FillO(ts, f, %d)", pc), 1, nil)
-		fg.stopIf(StopCRecursion, "!aotrt.CallRoom(ts)", pc)
-	case callFastKw:
-		fg.fillCall(pc, int(in.B), args, fmt.Sprintf("aotrt.HitFastKw(f, %d)", pc), fmt.Sprintf("aotrt.FillFastKw(ts, f, %d)", pc), 2, nil)
-	}
-	compute()
-	fg.pendingAfter(pc)
 }
 
 // emitCallBuiltin writes the call of a builtin.
@@ -866,7 +661,7 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 		if A < fg.nloc {
 			return fmt.Errorf("a range in a local")
 		}
-		fg.builtinCall(pc, in, "Range", callType, func() {
+		fg.builtinCall(pc, in, "Range", func() {
 			lo, hi, st := "0", fg.intOf(pc, args[0]), "1"
 			if len(args) > 1 {
 				lo, hi = hi, fg.intOf(pc, args[1])
@@ -879,7 +674,7 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 				fg.declare(tempName(A, KindRange, "st"), "int64"), lo, hi, st)
 		})
 	case "int":
-		fg.builtinCall(pc, in, "Int", callType, func() {
+		fg.builtinCall(pc, in, "Int", func() {
 			if fg.kind(pc, args[0]) == KindFloat {
 				fg.line("%s, %s = aotrt.FloatToInt(%s)", fg.scratch("xi"), fg.scratch("ok"), fg.data(pc, args[0]))
 				fg.stopIf(StopIntConversion, "!ok", pc)
@@ -889,9 +684,9 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 			fg.assign(A, KindInt, fg.intOf(pc, args[0]))
 		})
 	case "float":
-		fg.builtinCall(pc, in, "Float", callType, func() { fg.assign(A, KindFloat, fg.floatOf(pc, args[0])) })
+		fg.builtinCall(pc, in, "Float", func() { fg.assign(A, KindFloat, fg.floatOf(pc, args[0])) })
 	case "bool":
-		fg.builtinCall(pc, in, "Bool", callType, func() {
+		fg.builtinCall(pc, in, "Bool", func() {
 			if fg.kind(pc, args[0]) == KindNone {
 				fg.assign(A, KindBool, "false")
 			} else {
@@ -899,7 +694,7 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 			}
 		})
 	case "abs":
-		fg.builtinCall(pc, in, "Abs", callO, func() {
+		fg.builtinCall(pc, in, "Abs", func() {
 			switch fg.kind(pc, args[0]) {
 			case KindInt:
 				fg.line("%s, %s = aotrt.AbsInt(%s)", fg.scratch("xi"), fg.scratch("ok"), fg.data(pc, args[0]))
@@ -917,7 +712,7 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 		if call.Name == "max" {
 			name, goOp = "Max", ">"
 		}
-		fg.builtinCall(pc, in, name, callFastKw, func() {
+		fg.builtinCall(pc, in, name, func() {
 			// min_max: the second argument when it compares less (greater)
 			// than the first, through PyObject_RichCompareBool, which counts
 			// the C recursion.
@@ -933,39 +728,19 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 			fg.assign(A, k, x)
 		})
 	case "len":
-		fg.callLen(pc, A, int(in.B), args)
+		fg.callLen(pc, in, args[0])
 	default:
 		return fmt.Errorf("the builtin %s", call.Name)
 	}
 	return nil
 }
 
-// callLen writes the call of len of a container: CALL_LEN's cache,
-// which compiled code refills where the frame sweep dropped it, as the
-// interpreter does (RefillLen), or the first run of the call, whose generic
-// call counts the C recursion once and ends with CALL's _CHECK_PERIODIC: the
-// block of the first run computes the length, makes that check and goes on
-// after the call, at q<pc>. The hit counts no recursion and has no such check
-// (bytecodes.c), so it goes on without one.
-func (fg *funcGen) callLen(pc, A, B int, args []int) {
-	length := func() { fg.assign(A, KindInt, fg.lenOf(pc, args[0])) }
-	if !fg.framed() {
-		length()
-		return
-	}
-	callable := fg.regVar(B, KindBuiltin)
-	fg.stopIf(StopGlobal, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinLen)", callable), pc)
-	hit := fmt.Sprintf("(aotrt.HitLen(f, %d, %s) || aotrt.RefillLen(ts, f, %d, %s))", pc, callable, pc, callable)
-	first := fg.fillCall(pc, B, args, hit, fmt.Sprintf("aotrt.FillLen(ts, f, %d)", pc), 1, func() {
-		length()
-		fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\ngoto q%d", pc, pc)
-	})
-	length()
-	if first {
-		fg.line("q%d:", pc)
-		fmt.Fprintf(&fg.tail, "p%d:\n", pc)
-		fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc))
-	}
+// callLen writes the call of len of the container in the register arg. The
+// interpreter has an instruction for it (CALL_LEN), which does not check the
+// eval breaker after the call.
+func (fg *funcGen) callLen(pc int, in bytecode.Instr, arg int) {
+	fg.isBuiltin(pc, int(in.B), "Len")
+	fg.assign(int(in.A), KindInt, fg.lenOf(pc, arg))
 }
 
 // ret writes Return A.

@@ -1,8 +1,7 @@
-"""The first runs of the calls of builtin functions whose cache hits compiled
-code computes: math functions of METH_O and of METH_FASTCALL, abs, min,
-max and len. The tests of cold_test.go call each loop once, so that its code meets
-each call with the call's cache empty and runs on with the cache filled, and
-call the other functions once each, or a new code object of the function
+"""The first runs of the calls of builtin functions: math functions of METH_O
+and of METH_FASTCALL, abs, min, max and len. The tests of cold_test.go call each
+loop once, so that its code meets each call with the call's inline cache empty,
+and call the other functions once each, or a new code object of the function
 each time, with arguments that raise and near the recursion limit."""
 
 import math

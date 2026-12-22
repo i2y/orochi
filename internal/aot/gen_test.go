@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,7 +110,7 @@ func TestGenerateIdentifiers(t *testing.T) {
 	// Each module's F calls its own f.
 	for _, m := range []string{"a__b", "a_0b"} {
 		call := "r = aotBody_" + m + "_Sf(ts, callee, "
-		if !bytes.Contains(src, []byte(call)) || !bytes.Contains(src, []byte("aotrt.Callee(t1v, &aotFunc_"+m+"_Sf)")) {
+		if !bytes.Contains(src, []byte(call)) || !calleeOf(string(src), "aotFunc_"+m+"_Sf") {
 			t.Errorf("the F of %s does not call its own f:\n%s", m, src)
 		}
 	}
@@ -120,6 +121,12 @@ func TestGenerateIdentifiers(t *testing.T) {
 			}
 		}
 	}
+}
+
+// calleeOf reports whether the code src with a frame takes the function fn from
+// its closure and calls it.
+func calleeOf(src, fn string) bool {
+	return regexp.MustCompile(`aotrt\.Callee\(aotrt\.GlobalValue\(ts, &aotG_\d+\), &` + fn + `\)`).MatchString(src)
 }
 
 // TestIdentStem checks that identStem is one-to-one on names that differ
@@ -260,7 +267,7 @@ func TestGenerateCalleeByFunction(t *testing.T) {
 	}
 	body := src[bytes.Index(src, []byte("func aotBody_b_Sg(")):]
 	body = body[:bytes.Index(body, []byte("\n}\n"))]
-	if !bytes.Contains(body, []byte("aotrt.Callee(t1v, &aotFunc_a_Sf)")) || !bytes.Contains(body, []byte("r = aotBody_a_Sf(ts, callee, ")) ||
+	if !calleeOf(string(body), "aotFunc_a_Sf") || !bytes.Contains(body, []byte("r = aotBody_a_Sf(ts, callee, ")) ||
 		bytes.Contains(body, []byte("_b_Sf")) {
 		t.Errorf("b.g does not call a.f:\n%s", body)
 	}
@@ -398,10 +405,10 @@ func TestGenModules(t *testing.T) {
 }
 
 // TestGenerateProgram checks the Go of the calls between the modules of a
-// program: a module attribute is loaded through the instruction's cache
-// and checked against the compiled function of the attribute's typed form
-// (StopModuleAttr), and each call is the callee's own body, found by its
-// *Function; a KindFunc's name in a Program (module:qualname) is not read.
+// program: a module attribute is a name of the closure, which says that it is
+// the compiled function of the attribute's typed form, and each call is the
+// callee's own body, found by its *Function; a KindFunc's name in a Program
+// (module:qualname) is not read.
 func TestGenerateProgram(t *testing.T) {
 	_, gen := genProgram(t, genProgramFiles)
 	src, err := Generate(gen, GenOptions{Package: "gen", Framed: true})
@@ -413,17 +420,22 @@ func TestGenerateProgram(t *testing.T) {
 		return string(b[:bytes.Index(b, []byte("\n}\n"))])
 	}
 	g := body("aotBody_____main_____Sg")
-	for _, want := range []string{
-		"aotrt.LoadModuleAttr(ts, f, ", "aotrt.Callee(v, &aotFunc_m_Sf) == nil", "r = aotBody_m_Sf(ts, callee, ",
-		"aotrt.Callee(v, &aotFunc_p_0q_Sh) == nil", "r = aotBody_p_0q_Sh(ts, callee, ",
-		"r = aotBody_n_Sf(ts, callee, ", "aotrt.Callee(v, &aotFunc_n_Sback) == nil",
-	} {
-		if !strings.Contains(g, want) {
-			t.Errorf("__main__.g has no %q:\n%s", want, g)
+	for _, m := range []string{"m_Sf", "n_Sf", "p_0q_Sh", "n_Sback"} {
+		if !calleeOf(g, "aotFunc_"+m) || !strings.Contains(g, "r = aotBody_"+m+"(ts, callee, ") {
+			t.Errorf("__main__.g does not call %s:\n%s", m, g)
 		}
 	}
-	if back := body("aotBody_n_Sback"); !strings.Contains(back, "aotrt.Callee(v, &aotFunc_____main_____Sown) == nil") {
+	if back := body("aotBody_n_Sback"); !calleeOf(back, "aotFunc_____main_____Sown") {
 		t.Errorf("n.back does not call the entry's own through main:\n%s", back)
+	}
+	for _, name := range []string{
+		`Kind: aotrt.GlobalModule, Path: "main.py", Name: "m"}`,
+		`Name: "f", Func: &aotFunc_m_Sf, Of: &aotG_`,
+		`Kind: aotrt.GlobalFunc, Path: "main.py", Name: "nf", Func: &aotFunc_n_Sf}`,
+	} {
+		if !bytes.Contains(src, []byte(name)) {
+			t.Errorf("no closure has the name %s", name)
+		}
 	}
 	// The names of the types are not read: renaming them changes nothing.
 	for _, m := range gen {
@@ -460,8 +472,8 @@ func TestGenerateProgram(t *testing.T) {
 		{func(g *Global) {
 			g.AttrFuncs[0] = mustPick(t, "def f(x: int) -> int:\n    return x\n").Verdict("f").Func
 		}, "m.f is not a function of the program"},
-		{func(g *Global) { g.AttrFuncs[0] = nil }, "m.f has no typed form"},
-		{func(g *Global) { g.Attrs[0] = "other" }, "no global of module m has the attribute f"},
+		{func(g *Global) { g.AttrFuncs[0] = nil }, "m.f is not a function of the program"},
+		{func(g *Global) { g.Attrs[0] = "other" }, "m.f is not a function of the program"},
 	} {
 		_, gen := genProgram(t, genProgramFiles)
 		fn := gen[0].Report.Verdict("g").Func
@@ -473,5 +485,67 @@ func TestGenerateProgram(t *testing.T) {
 		if _, err := Generate(gen, GenOptions{Package: "gen", Framed: true}); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("Generate returned %v, want an error with %q", err, test.want)
 		}
+	}
+}
+
+// TestGenerateNames checks the calls in code with a frame of functions and
+// modules that a register gets by one name, by several, and before Python code
+// runs: in the first case the code tests the closure only, in the others what
+// the register holds.
+func TestGenerateNames(t *testing.T) {
+	_, gen := genProgram(t, map[string]string{
+		"main.py": `import m
+import n
+from m import f as mf, f as mg
+
+
+def one(x: int) -> int:
+    return mf(x)
+
+
+def modules(c: bool, x: int) -> int:
+    y = (m if c else n).f(x)
+    return y + 1
+
+
+def names(c: bool, x: int) -> int:
+    y = (mf if c else mg)(x)
+    return y + 1
+
+
+def nested(x: int) -> int:
+    return mf(m.f(x))
+`,
+		"m.py": "def f(x: int) -> int:\n    return x + 1\n",
+		"n.py": "def f(x: int) -> int:\n    return x + 2\n",
+	})
+	src, err := Generate(gen, GenOptions{Package: "gen", Framed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name   string
+		held   bool // some call takes the function from the closure
+		tested bool // some call takes the function from a variable
+	}{
+		{"one", true, false},
+		{"names", false, true},
+		{"nested", true, true},
+	} {
+		if v := gen[0].Report.Verdict(test.name); !v.Accepted {
+			t.Fatalf("%s is rejected: %s: %s", test.name, v.Reason, v.Message)
+		}
+		b := src[bytes.Index(src, []byte("func aotBody_____main_____S"+test.name+"(")):]
+		body := string(b[:bytes.Index(b, []byte("\n}\n"))])
+		if held := calleeOf(body, "aotFunc_m_Sf"); held != test.held {
+			t.Errorf("%s: calls of a function of the closure: %t, want %t:\n%s", test.name, held, test.held, body)
+		}
+		if tested := regexp.MustCompile(`aotrt\.Callee\(t\d+v, &aotFunc_m_Sf\)`).MatchString(body); tested != test.tested {
+			t.Errorf("%s: calls of a function in a variable: %t, want %t:\n%s", test.name, tested, test.tested, body)
+		}
+	}
+	// What two modules have in common is no attribute that the types know.
+	if v := gen[0].Report.Verdict("modules"); v.Accepted {
+		t.Errorf("the attribute of one of two modules has a type:\n%s", v.Func.Dump())
 	}
 }
