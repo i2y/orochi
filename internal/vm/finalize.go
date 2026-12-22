@@ -572,6 +572,24 @@ func finalizerRestoreWeakrefs(ts *ThreadState, obj Value) {
 	}
 }
 
+// finalizeLiveImports imports warnings when a file object of a class of
+// Python code is alive, before the finalization of the interpreter of ts
+// makes imports fail: GzipFile.__del__ imports it for its ResourceWarning
+// before it closes the file, and would leave the file without its last data
+// (as CPython 3.14's does). No other finalizer of the standard library
+// imports a module.
+func finalizeLiveImports(ts *ThreadState) {
+	for i := range ts.interp.fin.registry {
+		e := &ts.interp.fin.registry[i]
+		if o := e.wp.Value(); o != nil && o.ObType.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && isFileObject(Value{O: o}) && e.armed() {
+			if PyImport_ImportModule(ts, "warnings").IsNULL() {
+				PyErr_Clear(ts)
+			}
+			return
+		}
+	}
+}
+
 // finalizeLiveObjects finalizes the objects of ts's interpreter that are
 // registered, still alive and have a sequence number above after (the
 // finalization of the interpreter: Py_FinalizeEx, where CPython's module
@@ -622,13 +640,21 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 			return
 		}
 		done = last
-		objs := others
+		objs, ran := others, false
 		if len(ios) != 0 || fs.daemons != nil {
 			slices.Reverse(ios)
 			objs = finalizationOrder(ts, append(others, ios...))
 		}
 		for _, v := range objs {
+			if ran && isFileObject(v) {
+				// What the finalizers so far printed is written before a
+				// file over the buffer of a standard stream, as programs
+				// put one in sys.stdout, closes that buffer.
+				flush_std_files(ts)
+				ran = false
+			}
 			finalizeObject(ts, v)
+			ran = ran || !isFileObject(v)
 		}
 	}
 }

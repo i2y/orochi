@@ -79,6 +79,90 @@ func TestFinalizeAtExitGzipFile(t *testing.T) {
 	}
 }
 
+// TestFinalizeAtExitSysSameAsCPython: a finalizer that runs at the exit finds
+// sys.argv, sys.path, sys.meta_path and the like None and sys.stdout and
+// sys.stderr the streams of the start-up, so it cannot import a module that
+// is not loaded.
+func TestFinalizeAtExitSysSameAsCPython(t *testing.T) {
+	const class = `
+import sys
+class O:
+    def __init__(self, name): self.name = name
+    def __del__(self):
+        print(self.name, sys.argv, sys.path, sys.meta_path, sys.path_hooks, sys.path_importer_cache)
+        print(self.name, sys.stdout is sys.__stdout__, sys.stderr is sys.__stderr__, sys.last_exc, sys.ps1)
+        try: import colorsys
+        except ImportError as e: print(self.name, e)
+        print(self.name, G)
+G = 'global'
+`
+	for _, src := range []string{
+		"a = O('module')",
+		"a = O('cycle'); a.me = a",
+		"def f(x=O('default')): pass",
+		"class K: attr = O('class attribute')",
+		"import io; sys.stdout = io.StringIO(); a = O('stdout')",
+		"import io; sys.stderr = open('/dev/null', 'w'); a = O('stderr')",
+		"sys.ps1 = sys.last_exc = 'x'; a = O('last_exc')",
+		// An object of a module that the program imported.
+		"import types; m = sys.modules['m'] = types.ModuleType('m'); m.a = O('other module'); del m",
+		// sys.stdout has the last reference to the object that it is.
+		`
+class W:
+    def write(self, s): sys.__stdout__.write(s.upper())
+    def flush(self): sys.__stdout__.flush()
+    def __del__(self): sys.__stdout__.write('w closed\n')
+sys.stdout = W()
+a = O('replaced')
+print('main')
+`,
+		// The warning about a file is made after sys.meta_path is gone.
+		"import warnings; warnings.simplefilter('always'); f = open('/dev/null')",
+	} {
+		t.Run("", func(t *testing.T) { checkSameAsCPython(t, class+src) })
+	}
+	t.Run("subinterpreter", func(t *testing.T) {
+		checkSameAsCPython(t, "import _interpreters\nid = _interpreters.create('legacy')\n_interpreters.exec(id, '''"+
+			class+"sys.stdout = None\na = O('sub')\n''')\n_interpreters.destroy(id)\nprint('main')")
+	})
+}
+
+// TestFinalizeAtExitLoadedModules: a finalizer that runs at the exit can
+// import a module that is loaded, which CPython's can only when its object
+// dies before the modules are removed.
+func TestFinalizeAtExitLoadedModules(t *testing.T) {
+	out, errOut, status := runOrochi(`
+import json
+class O:
+    def __del__(self):
+        import json as j
+        from json import dumps
+        print(j is json, dumps([1]))
+o = O()
+`)
+	if out != "True [1]\n" || errOut != "" || status != 0 {
+		t.Errorf("stdout %q, stderr %q, status %d", out, errOut, status)
+	}
+}
+
+// TestFinalizeAtExitPrintAfterStdout: what a finalizer prints is written
+// when the program put a file over the buffer of sys.stdout in sys.stdout,
+// which closes that buffer (CPython raises ValueError in the finalizer: it
+// is closed by then).
+func TestFinalizeAtExitPrintAfterStdout(t *testing.T) {
+	out, errOut, status := runOrochi(`
+import io, sys
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+class O:
+    def __del__(self): print('from __del__')
+o = O()
+print('main')
+`)
+	if out != "main\nfrom __del__\n" || errOut != "" || status != 0 {
+		t.Errorf("stdout %q, stderr %q, status %d", out, errOut, status)
+	}
+}
+
 // TestFinalizeAtExitCycle: objects that refer to each other are all
 // finalized, once each.
 func TestFinalizeAtExitCycle(t *testing.T) {

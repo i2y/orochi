@@ -64,7 +64,9 @@
 //     caller's among them, which it detaches (finalize_interp_delete), so
 //     that Py_InitializeFromConfig can start the run again from the same
 //     configuration; Go's collector frees them. Before the modules are
-//     destroyed, and again after the interpreter is cleared, it finalizes
+//     destroyed (in finalize_modules, once the attributes of sys that hold
+//     a program's values are None), and again after the interpreter is
+//     cleared, it finalizes
 //     the objects that are still alive and have a finalizer (`__del__`,
 //     flushing and closing files: finalizeLiveObjects in finalize.go), and
 //     so does Py_EndInterpreter for a subinterpreter. There are no
@@ -1608,6 +1610,7 @@ func finalize_modules(tstate *ThreadState) {
 	modules := _PyImport_GetModules(interp)
 	if modules.IsNULL() {
 		// Already done
+		finalizeLiveObjects(tstate, interp.fin.stdioSeq) // orochi: see below.
 		return
 	}
 	verbose := _PyInterpreterState_GetConfig(interp).Verbose
@@ -1620,6 +1623,20 @@ func finalize_modules(tstate *ThreadState) {
 	//
 	// XXX Perhaps these precautions are obsolete. Who knows?
 	finalize_modules_delete_special(tstate, verbose)
+
+	// orochi: finalize the objects that are still alive, those that the
+	// modules hold among them, which CPython drops from here on, as it
+	// removes the modules and collects them (and Go never frees the cycles
+	// that contain an object with a Go finalizer). So their finalizers
+	// (`__del__`, flushing and closing files) find sys.path, sys.argv,
+	// sys.meta_path and the others above None and sys.stdout the stream of
+	// the start-up, as in CPython: they cannot import a module that is not
+	// loaded. But they find the loaded modules, their globals and
+	// sys.modules intact, where CPython's find sys.modules empty in most
+	// cases: its GzipFile.__del__ then fails to import warnings, and what
+	// the file still holds is lost. The standard streams wait until the
+	// modules are gone.
+	finalizeLiveObjects(tstate, interp.fin.stdioSeq)
 
 	// Remove all modules from sys.modules, hoping that garbage collection
 	// can reclaim most of them: set all sys.modules values to None.
@@ -1920,15 +1937,8 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	 */
 	PyGC_Collect(tstate)
 
-	// orochi: finalize the objects that are still alive, those that the
-	// modules hold among them, which CPython's destruction of the modules
-	// below drops (and Go never frees the cycles that contain an object
-	// with a Go finalizer). Their finalizers (`__del__`, flushing and
-	// closing files) run with the modules intact. The standard streams
-	// wait until the modules are gone (finalize_modules).
-	finalizeLiveObjects(tstate, tstate.interp.fin.stdioSeq)
-
 	/* Destroy all modules */
+	finalizeLiveImports(tstate) // orochi: see there.
 	_PyImport_FiniExternal(tstate, tstate.interp)
 	finalize_modules(tstate)
 
@@ -2425,9 +2435,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 
 	// XXX Call something like _PyImport_Disable() here?
 
-	// orochi: see above.
-	finalizeLiveObjects(tstate, tstate.interp.fin.stdioSeq)
-
+	finalizeLiveImports(tstate) // orochi: see there.
 	_PyImport_FiniExternal(tstate, tstate.interp)
 	finalize_modules(tstate)
 	_PyImport_FiniCore(tstate, tstate.interp)
