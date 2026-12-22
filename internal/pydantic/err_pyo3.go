@@ -9,6 +9,7 @@ package pydantic
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -326,12 +327,28 @@ func extractBool(ts *TS, v Value) (bool, bool) {
 	if vm.PyBool_Check(v) {
 		return vm.Is(v, vm.Py_True), true
 	}
-	if name := vm.Py_TYPE(v).TpName; name == "numpy.bool" || name == "numpy.bool_" {
+	if isNumPyBool(ts, vm.Py_TYPE(v)) {
+		if vm.Py_TYPE(v).NbBool == nil {
+			setError(ts, vm.PyExc_TypeError, "object of type '"+displayObject(ts, vm.TypeValue(vm.Py_TYPE(v)))+"' does not define a '__bool__' conversion")
+			return false, false
+		}
 		r := vm.PyObject_IsTrue(ts, v)
 		return r > 0, r >= 0
 	}
 	notInstance(ts, v, "bool")
 	return false, false
+}
+
+// isNumPyBool says whether t is NumPy's bool, by its names.
+func isNumPyBool(ts *TS, t *vm.TypeObject) bool {
+	is := func(name Value, texts ...string) bool {
+		if name.IsNULL() {
+			vm.X_PyErr_Clear(ts)
+			return false
+		}
+		return vm.PyUnicode_Check(name) && slices.Contains(texts, toStringLossy(name))
+	}
+	return is(vm.PyType_GetModuleName(ts, t), "numpy") && is(vm.PyType_GetName(ts, t), "bool_", "bool")
 }
 
 // extractStr is extract::<&str>: the text of a str, or false with TypeError or

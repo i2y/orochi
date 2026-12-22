@@ -1,0 +1,398 @@
+numpy.bool no __bool__: SchemaError Error building "int" validator:
+  TypeError: object of type '<class 'numpy.bool'>' does not define a '__bool__' conversion
+numpy.bool no __bool__: False
+numpy.bool no __bool__: TypeError object of type '<class 'numpy.bool'>' does not define a '__bool__' conversion
+numpy.bool no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.bool'>
+numpy.bool no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: object of type '<class 'numpy.bool'>' does not define a '__bool__' conversion
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.bool no __bool__: TypeError object of type '<class 'numpy.bool'>' does not define a '__bool__' conversion
+numpy.bool true: False
+numpy.bool true: False
+numpy.bool true: False
+numpy.bool true: b'true'
+numpy.bool true: UserWarning Pydantic serializer warnings:
+  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+numpy.bool true: b'[null]'
+numpy.bool false: True
+numpy.bool false: False
+numpy.bool false: True
+numpy.bool false: b'false'
+numpy.bool false: b'"a"'
+numpy.bool false: b'[null]'
+numpy.bool fails: SchemaError Error building "int" validator:
+  KeyError: 'bool'
+numpy.bool fails: False
+numpy.bool fails: KeyError 'bool'
+numpy.bool fails: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.bool'>
+numpy.bool fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by KeyError: 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.bool fails: KeyError 'bool'
+numpy.bool only __len__: SchemaError Error building "int" validator:
+  TypeError: object of type '<class 'numpy.bool'>' does not define a '__bool__' conversion
+numpy.bool only __len__: False
+numpy.bool only __len__: TypeError object of type '<class 'numpy.bool'>' does not define a '__bool__' conversion
+numpy.bool only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.bool'>
+numpy.bool only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: object of type '<class 'numpy.bool'>' does not define a '__bool__' conversion
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.bool only __len__: TypeError object of type '<class 'numpy.bool'>' does not define a '__bool__' conversion
+numpy.bool_ no __bool__: SchemaError Error building "int" validator:
+  TypeError: object of type '<class 'numpy.bool_'>' does not define a '__bool__' conversion
+numpy.bool_ no __bool__: False
+numpy.bool_ no __bool__: TypeError object of type '<class 'numpy.bool_'>' does not define a '__bool__' conversion
+numpy.bool_ no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.bool_'>
+numpy.bool_ no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: object of type '<class 'numpy.bool_'>' does not define a '__bool__' conversion
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.bool_ no __bool__: TypeError object of type '<class 'numpy.bool_'>' does not define a '__bool__' conversion
+numpy.bool_ true: False
+numpy.bool_ true: False
+numpy.bool_ true: False
+numpy.bool_ true: b'true'
+numpy.bool_ true: UserWarning Pydantic serializer warnings:
+  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])
+numpy.bool_ true: b'[null]'
+numpy.bool_ false: True
+numpy.bool_ false: False
+numpy.bool_ false: True
+numpy.bool_ false: b'false'
+numpy.bool_ false: b'"a"'
+numpy.bool_ false: b'[null]'
+numpy.bool_ fails: SchemaError Error building "int" validator:
+  KeyError: 'bool'
+numpy.bool_ fails: False
+numpy.bool_ fails: KeyError 'bool'
+numpy.bool_ fails: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.bool_'>
+numpy.bool_ fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by KeyError: 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.bool_ fails: KeyError 'bool'
+numpy.bool_ only __len__: SchemaError Error building "int" validator:
+  TypeError: object of type '<class 'numpy.bool_'>' does not define a '__bool__' conversion
+numpy.bool_ only __len__: False
+numpy.bool_ only __len__: TypeError object of type '<class 'numpy.bool_'>' does not define a '__bool__' conversion
+numpy.bool_ only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.bool_'>
+numpy.bool_ only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: object of type '<class 'numpy.bool_'>' does not define a '__bool__' conversion
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.bool_ only __len__: TypeError object of type '<class 'numpy.bool_'>' does not define a '__bool__' conversion
+numpy.int64 no __bool__: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.int64 no __bool__: False
+numpy.int64 no __bool__: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.int64'>
+numpy.int64 no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.int64 no __bool__: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 true: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.int64 true: False
+numpy.int64 true: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 true: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.int64'>
+numpy.int64 true: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.int64 true: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 false: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.int64 false: False
+numpy.int64 false: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 false: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.int64'>
+numpy.int64 false: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.int64 false: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 fails: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.int64 fails: False
+numpy.int64 fails: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 fails: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.int64'>
+numpy.int64 fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.int64 fails: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 only __len__: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.int64 only __len__: False
+numpy.int64 only __len__: TypeError 'int64' object is not an instance of 'bool'
+numpy.int64 only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.int64'>
+numpy.int64 only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.int64 only __len__: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.bool no __bool__: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+numpy.x.bool no __bool__: False
+numpy.x.bool no __bool__: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool'>
+numpy.x.bool no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool no __bool__: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool true: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+numpy.x.bool true: False
+numpy.x.bool true: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool true: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool'>
+numpy.x.bool true: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool true: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool false: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+numpy.x.bool false: False
+numpy.x.bool false: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool false: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool'>
+numpy.x.bool false: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool false: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool fails: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+numpy.x.bool fails: False
+numpy.x.bool fails: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool fails: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool'>
+numpy.x.bool fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool fails: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool only __len__: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+numpy.x.bool only __len__: False
+numpy.x.bool only __len__: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool'>
+numpy.x.bool only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool only __len__: TypeError 'bool' object is not an instance of 'bool'
+numpy.x.bool_ no __bool__: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ no __bool__: False
+numpy.x.bool_ no __bool__: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool_'>
+numpy.x.bool_ no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool_ no __bool__: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ true: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ true: False
+numpy.x.bool_ true: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ true: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool_'>
+numpy.x.bool_ true: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool_ true: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ false: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ false: False
+numpy.x.bool_ false: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ false: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool_'>
+numpy.x.bool_ false: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool_ false: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ fails: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ fails: False
+numpy.x.bool_ fails: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ fails: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool_'>
+numpy.x.bool_ fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool_ fails: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ only __len__: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ only __len__: False
+numpy.x.bool_ only __len__: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.bool_ only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.bool_'>
+numpy.x.bool_ only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.bool_ only __len__: TypeError 'bool_' object is not an instance of 'bool'
+numpy.x.int64 no __bool__: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.x.int64 no __bool__: False
+numpy.x.int64 no __bool__: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.int64'>
+numpy.x.int64 no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.int64 no __bool__: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 true: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.x.int64 true: False
+numpy.x.int64 true: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 true: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.int64'>
+numpy.x.int64 true: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.int64 true: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 false: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.x.int64 false: False
+numpy.x.int64 false: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 false: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.int64'>
+numpy.x.int64 false: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.int64 false: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 fails: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.x.int64 fails: False
+numpy.x.int64 fails: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 fails: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.int64'>
+numpy.x.int64 fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.int64 fails: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 only __len__: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+numpy.x.int64 only __len__: False
+numpy.x.int64 only __len__: TypeError 'int64' object is not an instance of 'bool'
+numpy.x.int64 only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'numpy.x.int64'>
+numpy.x.int64 only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+numpy.x.int64 only __len__: TypeError 'int64' object is not an instance of 'bool'
+other.bool no __bool__: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+other.bool no __bool__: False
+other.bool no __bool__: TypeError 'bool' object is not an instance of 'bool'
+other.bool no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool'>
+other.bool no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool no __bool__: TypeError 'bool' object is not an instance of 'bool'
+other.bool true: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+other.bool true: False
+other.bool true: TypeError 'bool' object is not an instance of 'bool'
+other.bool true: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool'>
+other.bool true: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool true: TypeError 'bool' object is not an instance of 'bool'
+other.bool false: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+other.bool false: False
+other.bool false: TypeError 'bool' object is not an instance of 'bool'
+other.bool false: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool'>
+other.bool false: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool false: TypeError 'bool' object is not an instance of 'bool'
+other.bool fails: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+other.bool fails: False
+other.bool fails: TypeError 'bool' object is not an instance of 'bool'
+other.bool fails: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool'>
+other.bool fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool fails: TypeError 'bool' object is not an instance of 'bool'
+other.bool only __len__: SchemaError Error building "int" validator:
+  TypeError: 'bool' object is not an instance of 'bool'
+other.bool only __len__: False
+other.bool only __len__: TypeError 'bool' object is not an instance of 'bool'
+other.bool only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool'>
+other.bool only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool only __len__: TypeError 'bool' object is not an instance of 'bool'
+other.bool_ no __bool__: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+other.bool_ no __bool__: False
+other.bool_ no __bool__: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool_'>
+other.bool_ no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool_ no __bool__: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ true: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+other.bool_ true: False
+other.bool_ true: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ true: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool_'>
+other.bool_ true: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool_ true: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ false: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+other.bool_ false: False
+other.bool_ false: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ false: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool_'>
+other.bool_ false: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool_ false: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ fails: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+other.bool_ fails: False
+other.bool_ fails: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ fails: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool_'>
+other.bool_ fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool_ fails: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ only __len__: SchemaError Error building "int" validator:
+  TypeError: 'bool_' object is not an instance of 'bool'
+other.bool_ only __len__: False
+other.bool_ only __len__: TypeError 'bool_' object is not an instance of 'bool'
+other.bool_ only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'other.bool_'>
+other.bool_ only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'bool_' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.bool_ only __len__: TypeError 'bool_' object is not an instance of 'bool'
+other.int64 no __bool__: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+other.int64 no __bool__: False
+other.int64 no __bool__: TypeError 'int64' object is not an instance of 'bool'
+other.int64 no __bool__: PydanticSerializationError Unable to serialize unknown type: <class 'other.int64'>
+other.int64 no __bool__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.int64 no __bool__: TypeError 'int64' object is not an instance of 'bool'
+other.int64 true: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+other.int64 true: False
+other.int64 true: TypeError 'int64' object is not an instance of 'bool'
+other.int64 true: PydanticSerializationError Unable to serialize unknown type: <class 'other.int64'>
+other.int64 true: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.int64 true: TypeError 'int64' object is not an instance of 'bool'
+other.int64 false: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+other.int64 false: False
+other.int64 false: TypeError 'int64' object is not an instance of 'bool'
+other.int64 false: PydanticSerializationError Unable to serialize unknown type: <class 'other.int64'>
+other.int64 false: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.int64 false: TypeError 'int64' object is not an instance of 'bool'
+other.int64 fails: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+other.int64 fails: False
+other.int64 fails: TypeError 'int64' object is not an instance of 'bool'
+other.int64 fails: PydanticSerializationError Unable to serialize unknown type: <class 'other.int64'>
+other.int64 fails: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.int64 fails: TypeError 'int64' object is not an instance of 'bool'
+other.int64 only __len__: SchemaError Error building "int" validator:
+  TypeError: 'int64' object is not an instance of 'bool'
+other.int64 only __len__: False
+other.int64 only __len__: TypeError 'int64' object is not an instance of 'bool'
+other.int64 only __len__: PydanticSerializationError Unable to serialize unknown type: <class 'other.int64'>
+other.int64 only __len__: TypeError failed to extract enum WarningsArg ('Bool | Literal')
+- variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int64' object is not an instance of 'bool'
+- variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+other.int64 only __len__: TypeError 'int64' object is not an instance of 'bool'
+renamed False
+no module SchemaError Error building "int" validator:
+  TypeError: 'numpy_bool' object is not an instance of 'bool'
