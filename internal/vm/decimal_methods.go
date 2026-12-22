@@ -537,9 +537,11 @@ func decDictGetItemString(ts *ThreadState, dict Value, key string, dst *string) 
 
 // decValidateLconv is mpd_validate_lconv.
 func decValidateLconv(spec *mpdec.Spec) bool {
-	for i := 0; i < len(spec.Grouping); i++ {
-		if spec.Grouping[i] >= 0x80 { // a negative char
-			return false
+	if mpdec.CHAR_MAX == 127 { // CHAR_MAX == SCHAR_MAX
+		for i := 0; i < len(spec.Grouping); i++ {
+			if spec.Grouping[i] >= 0x80 { // a negative char
+				return false
+			}
 		}
 	}
 	if n := len(spec.Dot); n == 0 || n > 4 {

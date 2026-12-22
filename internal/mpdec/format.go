@@ -31,6 +31,7 @@
 package mpdec
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -50,6 +51,19 @@ type Spec struct {
 }
 
 const mpdDefaultDotplace = int64(1)
+
+// CHAR_MAX is the CHAR_MAX of the platform's C, which ends a grouping: char
+// has no sign on Linux but for the architectures below.
+var CHAR_MAX = func() byte {
+	if runtime.GOOS != "linux" {
+		return 127
+	}
+	switch runtime.GOARCH {
+	case "386", "amd64", "loong64", "mips", "mipsle", "mips64", "mips64le":
+		return 127
+	}
+	return 255
+}()
 
 // ParseFmtStr is mpd_parse_fmt_str(). caps selects the default type
 // ('G' vs 'g'). The second return value reports a valid parse.
@@ -240,7 +254,7 @@ func (d *mbstr) addSepDot(sign byte, hasSign bool, src string, dot string, rest 
 		consume = int64(spec.Grouping[0])
 	}
 	for {
-		if len(spec.Grouping) == 0 || spec.Grouping[g] == 0 || spec.Grouping[g] == 0xff || consume > nSrc {
+		if len(spec.Grouping) == 0 || spec.Grouping[g] == 0 || spec.Grouping[g] == CHAR_MAX || consume > nSrc {
 			consume = nSrc
 		}
 		nSrc -= consume
