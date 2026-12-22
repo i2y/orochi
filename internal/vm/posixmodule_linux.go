@@ -929,6 +929,8 @@ var all_ins_constants = []posix_int_constant{
 // stand for os.utime with a file descriptor, with dir_fd and with
 // follow_symlinks=False, which futimens and utimensat provide.
 var have_functions = []have_function{
+	{"HAVE_EVENTFD"},
+	{"HAVE_TIMERFD_CREATE"},
 	{"HAVE_FACCESSAT"},
 	{"HAVE_FCHDIR"},
 	{"HAVE_FCHMOD"},
@@ -948,6 +950,7 @@ var have_functions = []have_function{
 	{"HAVE_LCHOWN"},
 	{"HAVE_LSTAT"},
 	{"HAVE_LUTIMES"},
+	{"HAVE_MEMFD_CREATE"},
 	{"HAVE_MKDIRAT"},
 	{"HAVE_MKFIFOAT"},
 	{"HAVE_MKNODAT"},

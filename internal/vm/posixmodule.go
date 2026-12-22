@@ -16,16 +16,8 @@
 //   - Left out, and their HAVE_* names with them from _have_functions:
 //     fork, fork1 and forkpty, so register_at_fork only keeps the
 //     callables it is given (no Python code runs in a forked child, so they
-//     are never called); extended
-//     attributes (getxattr, setxattr, removexattr, listxattr); sendfile,
-//     copy_file_range and splice; memfd_create, eventfd and
-//     the timerfd functions; getrandom (urandom is
-//     here); statvfs and fstatvfs (the statvfs_result type is made, as
-//     CPython makes it); confstr, fpathconf and pathconf and their name tables; chflags, lchflags and chroot; mkfifo, mknod, major,
-//     minor and makedev; readv, writev, pwrite, preadv
-//     and pwritev (the modules above do not use them); lockf,
-//     posix_fallocate, posix_fadvise, sync and fdatasync; plock, which
-//     the C libraries of darwin and linux do not have; the Windows functions.
+//     are never called); plock, which the C libraries of darwin and linux do
+//     not have; the Windows functions.
 //   - In other files: execv, execve, system and the wait functions
 //     (posixmodule_exec_unix.go); posix_spawn, posix_spawnp and the spawn*
 //     functions, which CPython has in Lib/os.py
@@ -33,6 +25,16 @@
 //     (posixmodule_process_unix.go, posixmodule_setids_unix.go);
 //     terminals (posixmodule_tty_unix.go); sched_param and the functions of
 //     linux alone (posixmodule_sched_linux.go).
+//   - The functions for files that the modules above do not use are in
+//     files of their own: posixmodule_vectorio_unix.go (readv, writev,
+//     pwrite, preadv, pwritev), posixmodule_sendfile_darwin.go and
+//     posixmodule_sendfile_linux.go (sendfile, copy_file_range, splice),
+//     posixmodule_statvfs_unix.go, posixmodule_pathconf_unix.go (pathconf,
+//     fpathconf, confstr), posixmodule_sync_unix.go (chroot, sync, lockf),
+//     posixmodule_sync_linux.go (fdatasync, posix_fallocate,
+//     posix_fadvise), posixmodule_chflags_darwin.go, posixmodule_mknod.go,
+//     posixmodule_xattr_linux.go and posixmodule_linuxfds_linux.go
+//     (memfd_create, eventfd, timerfd, getrandom).
 //   - errno is the field errno of the thread state, ts.errno, as in
 //     fileutils.go: the C library functions set it (posix_result and
 //     posix_result_n for those that golang.org/x/sys/unix gives, and
@@ -7214,7 +7216,17 @@ var posix_methods = posix_methods_of(
 	OS_SET_BLOCKING_METHODDEF,
 	OS_SCANDIR_METHODDEF,
 	OS_FSPATH_METHODDEF,
+	OS_GETRANDOM_METHODDEF,
+	OS_MEMFD_CREATE_METHODDEF,
+	OS_EVENTFD_METHODDEF,
+	OS_EVENTFD_READ_METHODDEF,
+	OS_EVENTFD_WRITE_METHODDEF,
 	OS_WAITSTATUS_TO_EXITCODE_METHODDEF,
+	OS_TIMERFD_CREATE_METHODDEF,
+	OS_TIMERFD_SETTIME_METHODDEF,
+	OS_TIMERFD_SETTIME_NS_METHODDEF,
+	OS_TIMERFD_GETTIME_METHODDEF,
+	OS_TIMERFD_GETTIME_NS_METHODDEF,
 	OS__INPUTHOOK_METHODDEF,
 	OS__IS_INPUTHOOK_INSTALLED_METHODDEF,
 	OS__CREATE_ENVIRON_METHODDEF,
