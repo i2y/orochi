@@ -666,11 +666,94 @@ func validationErrorJSON(ts *TS, self Value, args []Value, kwnames *vm.TupleObje
 	if !jsonArgs.parse(ts, args, kwnames, a[:]) {
 		return vm.NULL
 	}
-	if _, ok := argOptUsize(ts, a[0], "indent"); !ok {
+	indent, ok := argOptUsize(ts, a[0], "indent")
+	if !ok {
 		return vm.NULL
 	}
-	if _, ok := boolArgs(ts, jsonArgs.keywordOnly[1:], a[1:]); !ok {
+	include, ok := boolArgs(ts, jsonArgs.keywordOnly[1:], a[1:])
+	if !ok {
 		return vm.NULL
 	}
-	return notImplemented(ts, "ValidationError.json")
+	r := reportOf(self)
+	if indent > maxIndent {
+		return vm.PyErr_NoMemory(ts)
+	}
+	run := newSerRun(ts)
+	if run == nil {
+		return vm.NULL
+	}
+	defer run.release(ts)
+	w := &run.w
+	w.indent = indent
+	run.st.config.infNan = infNanConstants
+	run.st.extra.mode = serModeJSON
+	run.st.extra.serializeUnknown = true
+	url := urlPrefix(ts, include[0])
+	array := w.beginArray(len(r.lines))
+	for i := range r.lines {
+		if vm.X_Py_CheckVisit(ts) {
+			return vm.NULL
+		}
+		array = w.beginValue(array)
+		if !r.lines[i].writeJSON(ts, w, &run.st, r.inputType, url, include[1], include[2]) {
+			setError(ts, vm.PyExc_ValueError, "Error serializing ValidationError to JSON: "+serErrorMessage(ts, w))
+			return vm.NULL
+		}
+		w.endValue()
+	}
+	w.endArray(array)
+	return vm.PyUnicode_FromString(string(w.buf))
+}
+
+// writeJSON is PyLineErrorSerializer: it writes the line as asDict has it, but
+// also the link of a custom error. The failure is in w or an exception.
+func (l *lineError) writeJSON(ts *TS, w *jsonWriter, st *serState, inputType inputKind, urlPrefix string, includeContext, includeInput bool) bool {
+	object := w.beginObject(-1)
+	text := func(key internedString, s string) {
+		object = w.key(object, key.String())
+		w.str(s)
+		w.endValue()
+	}
+	infer := func(key internedString, v Value) bool {
+		object = w.key(object, key.String())
+		if !inferSerialize(ts, v, w, st) {
+			return false
+		}
+		w.endValue()
+		return true
+	}
+	typ := l.typ.typeString()
+	text(strType, typ)
+	object = w.key(object, strLoc.String())
+	loc := w.beginArray(len(l.loc))
+	for i := len(l.loc) - 1; i >= 0; i-- {
+		loc = w.beginValue(loc)
+		if item := &l.loc[i]; item.isInt {
+			w.int64(item.index)
+		} else {
+			w.str(item.text)
+		}
+		w.endValue()
+	}
+	w.endArray(loc)
+	w.endValue()
+	message, ok := l.typ.renderMessage(ts, inputType == inputPython)
+	if !ok {
+		return false
+	}
+	text(strMsg, message)
+	if includeInput && !infer(strInput, l.input.py) {
+		return false
+	}
+	if includeContext {
+		context := l.typ.contextDict(ts)
+		if context.IsNULL() || !vm.Is(context, vm.Py_None) && !infer(strCtx, context) {
+			return false
+		}
+	}
+	if urlPrefix != "" {
+		text(strUrl, urlPrefix+typ)
+	}
+	w.endObject(object)
+	return true
 }

@@ -11,7 +11,7 @@ import (
 
 func TestErrors(t *testing.T) {
 	runPrograms(t, "err_types", "err_validation", "err_exceptions", "err_markers", "err_classes", "err_changes",
-		"err_convert", "oracle_err_types")
+		"err_convert", "err_json")
 }
 
 func init() {
