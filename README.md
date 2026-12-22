@@ -626,8 +626,10 @@ available.
   its end a moment later, when the threads of the program wait, or after the
   next collection. What only Python code releases waits for that too: a lock
   or a transaction in the `with` statement of a generator that a program
-  leaves before its end, and a dropped `TemporaryDirectory`. In an embedding
-  program it always waits for the next collection. Close them.
+  leaves before its end, a dropped `TemporaryDirectory` and the connection of a
+  dropped `http.client.HTTPResponse`. In an embedding program it stays until
+  Python code runs again after a collection, so a thread that waits for it can
+  wait for ever. Close them.
 - **sqlite3 cursors with rows left.** A cursor that the program drops before
   it has fetched all rows of a query keeps its lock on the database until the
   next collection. orochi collects when a call of the same program meets the
