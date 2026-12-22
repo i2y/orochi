@@ -54,6 +54,9 @@ func mmap_add_platform_constants(ts *ThreadState, module Value) int {
 	return 0
 }
 
+// mmap_add_madvise_constants adds the MADV_* constants that <sys/mman.h>
+// defines. MADV_SOFT_OFFLINE is not among them: only the kernel's
+// <linux/mman.h>, which mmapmodule.c does not include, has it.
 func mmap_add_madvise_constants(ts *ThreadState, module Value) int {
 	constants := []struct {
 		name  string
@@ -70,7 +73,6 @@ func mmap_add_madvise_constants(ts *ThreadState, module Value) int {
 		{"MADV_HWPOISON", 100},
 		{"MADV_MERGEABLE", 12},
 		{"MADV_UNMERGEABLE", 13},
-		{"MADV_SOFT_OFFLINE", 101},
 		{"MADV_HUGEPAGE", 14},
 		{"MADV_NOHUGEPAGE", 15},
 		{"MADV_DONTDUMP", 16},

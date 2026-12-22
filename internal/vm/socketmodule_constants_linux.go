@@ -10,7 +10,8 @@ import "golang.org/x/sys/unix"
 // socket_constants are the integer constants that socket_exec adds on
 // linux: the ADD_INT_MACRO and ADD_INT_CONST calls that the preprocessor
 // keeps with the headers of the C library and of the kernel that CPython includes,
-// in C's order with C's comments, and their values. orochi: the macros
+// in C's order with C's comments, and their values. The kernel's headers are those
+// of Linux 6.8 (fcntlmodule_linux.go), without SO_PASSRIGHTS (Linux 6.16). orochi: the macros
 // are those of golang.org/x/sys/unix and of the netdb.h, netinet/in.h
 // and net/ethernet.h of the C library, not checked against a CPython on linux (see
 // socketmodule_linux.go).
@@ -123,7 +124,7 @@ var socket_constants = []socket_constant{
 	{"TIPC_SUB_SERVICE", unix.TIPC_SUB_SERVICE},
 	/* doesn't seem to be available everywhere */
 	{"TIPC_SUB_CANCEL", unix.TIPC_SUB_CANCEL},
-	{"TIPC_WAIT_FOREVER", unix.TIPC_WAIT_FOREVER},
+	{"TIPC_WAIT_FOREVER", -1},
 	{"TIPC_PUBLISHED", unix.TIPC_PUBLISHED},
 	{"TIPC_WITHDRAWN", unix.TIPC_WITHDRAWN},
 	{"TIPC_SUBSCR_TIMEOUT", unix.TIPC_SUBSCR_TIMEOUT},
