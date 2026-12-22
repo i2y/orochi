@@ -440,7 +440,7 @@ time.sleep(0.3)
 }
 
 // bufferedLockHeld leaves a buffered file whose lock a daemon thread holds
-// for good, which the end of the interpreter flushes.
+// for good.
 const bufferedLockHeld = `
 import io
 class R(io.RawIOBase):
@@ -461,11 +461,30 @@ go.wait()
 // sys.unraisablehook.
 func TestCloseWithHeldBuffer(t *testing.T) {
 	it := startTestInterpreter(t, nil)
-	if err := it.Exec(context.Background(), boundsPrelude+bufferedLockHeld); err != nil {
+	if err := it.Exec(context.Background(), boundsPrelude+bufferedLockHeld+`
+class Flushes:
+    def __init__(self): self.f = f
+    def __del__(self): self.f.flush()
+flushes = Flushes()
+`); err != nil {
 		t.Fatal(tracebackOf(err))
 	}
 	bounded(t, "Close", func() { closeTestInterpreter(t, it) })
 	if got := it.stderr.String(); !strings.Contains(got, "could not acquire lock for a buffered file") {
+		t.Errorf("stderr: %q", got)
+	}
+}
+
+// TestCloseLeavesHeldBuffer: Close leaves a file alone whose lock a daemon
+// thread holds, as the exit of the python command does: it does not wait for
+// the lock and reports nothing.
+func TestCloseLeavesHeldBuffer(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	if err := it.Exec(context.Background(), boundsPrelude+bufferedLockHeld); err != nil {
+		t.Fatal(tracebackOf(err))
+	}
+	bounded(t, "Close", func() { closeTestInterpreter(t, it) })
+	if got := it.stderr.String(); got != "" {
 		t.Errorf("stderr: %q", got)
 	}
 }
