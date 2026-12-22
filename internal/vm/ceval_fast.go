@@ -1822,6 +1822,11 @@ eval:
 						parentInstr := instrAt(parentInstrs, parentPC)
 						if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
 							gen := runningGen(ts)
+							if gen.giOnlyAwaited {
+								// The driver takes it back, with a call
+								// (coroReturn).
+								return frame, pc + 1, regs
+							}
 							ts.pyRecursionRemaining++
 							gen.giFrameState = FRAME_CLEARED
 							ts.excInfo = gen.giExcState.previous

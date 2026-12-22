@@ -334,6 +334,9 @@ type ThreadState struct {
 
 	interp *Interpreter
 
+	// genFree are finished coroutines to make generators in (genreuse.go).
+	genFree [genSizes]genFreeList
+
 	// errno is C's errno, which is per thread as a thread state is: the
 	// functions that set errno in C set it, and their callers read it
 	// (see the top of fileutils.go).

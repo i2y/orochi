@@ -219,6 +219,7 @@ func (fs *finalizerState) trackYoung(ts *ThreadState, gen *PyGenObject) {
 		fs.growYoung(ts)
 		n = len(fs.young)
 	}
+	gen.giTracked = true
 	fs.nextSeq++
 	fs.young = fs.young[:n+1]
 	fs.young[n] = youngGen{gen: gen, seq: fs.nextSeq}

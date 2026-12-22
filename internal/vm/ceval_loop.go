@@ -2496,6 +2496,9 @@ resume:
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
 				}
+				if Py_IS_TYPE(res, &PyCoro_Type) {
+					coroMarkAwaited(ts, code, pc, callable, res)
+				}
 				regs[in.A] = res
 				// _CHECK_PERIODIC, the end of CALL, which a call C inlines
 				// leaves out: C inlines the call of any Python function
@@ -2616,6 +2619,9 @@ resume:
 				}
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
+				}
+				if Py_IS_TYPE(res, &PyCoro_Type) {
+					coroMarkAwaited(ts, code, pc, fn, res)
 				}
 				regs[in.A] = res
 				// _CHECK_PERIODIC
@@ -2878,6 +2884,14 @@ resume:
 
 			case bytecode.OpReturn: // RETURN_VALUE
 				retval := regs[in.A]
+				if frame.gen != nil && frame.gen.giOnlyAwaited {
+					if parent := coroReturn(ts, frame, retval); parent != nil {
+						frame = parent
+						code, instrs, regs, pc = loadFrame(frame)
+						pc = int(instrAt(instrs, pc).C)
+						continue
+					}
+				}
 				// A constructor frame (CALL_ALLOC_AND_ENTER_INIT) returns the
 				// new object in place of None. CPython's _Py_InitCleanup shim
 				// frame checks the value in EXIT_INIT_CHECK once __init__ has

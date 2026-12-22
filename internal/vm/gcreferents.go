@@ -172,6 +172,7 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 			}
 			if !v.IsNULL() {
 				v = virtualIterable(v)
+				genShown(v)
 			}
 		}
 		s.visit(v)
