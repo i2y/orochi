@@ -3,6 +3,7 @@ package aot_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -585,6 +586,60 @@ func TestProgramImportContextsAndUnfollowed(t *testing.T) {
 	requireUnfollowed(t, prog, "json", aot.ImportStdlib)
 	requireUnfollowed(t, prog, "missing_inside", aot.ImportNotFound)
 	requireUnfollowed(t, prog, "missing_total", aot.ImportNotFound)
+}
+
+// TestProgramBrokenModules checks the modules that do not compile: their
+// imports are not followed, the rest of the program is picked, and only a
+// broken entry is an error.
+func TestProgramBrokenModules(t *testing.T) {
+	root := t.TempDir()
+	for name, src := range map[string]string{
+		"app.py":          "import good\ntry:\n    import bad\nexcept SyntaxError:\n    pass\nimport bad\nimport pkg.mod\nfrom ret import f\n\ndef run(x: int) -> int:\n    return good.g(x)\n\ndef no(x: int) -> int:\n    return bad.g(x)\n",
+		"good.py":         "def g(x: int) -> int:\n    return x + 1\n",
+		"bad.py":          "def g(x: int) -> int:\n    return x +\n",
+		"ret.py":          "return 1\n",
+		"pkg/mod.py":      "X = 1\n",
+		"pkg/__init__.py": "print 'python 2'\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := mkdirAll(filepath.Dir(path)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeFile(path, src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog, err := aot.PickProgram(filepath.Join(root, "app.py"), unitProgramOptions())
+	if err != nil {
+		t.Fatalf("PickProgram: %v", err)
+	}
+	requireModulePaths(t, prog, "app.py", "good.py")
+	for _, name := range []string{"bad", "pkg.mod", "ret"} {
+		requireUnfollowed(t, prog, name, aot.ImportSyntaxError)
+	}
+	requireAccepted(t, prog, "app.py", "run")
+	for _, v := range prog.Modules[0].Report.Verdicts {
+		if v.QualName == "no" && v.Accepted {
+			t.Errorf("a function that calls a function of a broken module is accepted")
+		}
+	}
+	var broken []string
+	for _, m := range prog.Broken {
+		broken = append(broken, m.Path+": "+m.Error())
+	}
+	want := []string{
+		"bad.py: SyntaxError: invalid syntax (bad.py, line 2)",
+		"pkg/__init__.py: SyntaxError: Missing parentheses in call to 'print'. Did you mean print(...)? (pkg/__init__.py, line 1)",
+		"ret.py: SyntaxError: 'return' outside function (ret.py, line 1)",
+	}
+	if !slices.Equal(broken, want) {
+		t.Errorf("broken modules %q, want %q", broken, want)
+	}
+
+	_, err = aot.PickProgram(filepath.Join(root, "bad.py"), unitProgramOptions())
+	if err == nil || err.Error() != "SyntaxError: invalid syntax (bad.py, line 2)" {
+		t.Errorf("PickProgram of a broken entry: %v", err)
+	}
 }
 
 func TestProgramAliasesAndReexports(t *testing.T) {

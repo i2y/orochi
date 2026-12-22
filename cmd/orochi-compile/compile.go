@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/format"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -186,6 +187,7 @@ func writePackage(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 		}
 	}
 	fmt.Fprintf(cfg.stderr, "orochi-compile: %s\n", summary(prog))
+	writeBroken(cfg.stderr, prog)
 	fmt.Fprintf(cfg.stderr, "orochi-compile: wrote the package %s to %s\n", pkg, dir)
 	return nil
 }
@@ -332,6 +334,7 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	fmt.Fprintf(cfg.stderr, "orochi-compile: embedded %d .py files under %s, %d bytes (program.zip: %d bytes)\n",
 		len(embedded), prog.Root, size, zipData.Len())
 	fmt.Fprintf(cfg.stderr, "orochi-compile: %s\n", summary(prog))
+	writeBroken(cfg.stderr, prog)
 
 	pkgFiles, err := packageFiles(cfg, prog, gen, "compiled", binaryPackageDoc)
 	if err != nil {
@@ -678,4 +681,13 @@ func checkEmbedded(prog *aot.Program, files []stdlibzip.File) error {
 		}
 	}
 	return nil
+}
+
+// writeBroken writes a line for each module of the program that does not
+// compile: importing it raises the exception when the program runs, as in
+// the interpreter.
+func writeBroken(w io.Writer, prog *aot.Program) {
+	for _, m := range prog.Broken {
+		fmt.Fprintf(w, "orochi-compile: importing %s will raise %v\n", m.Path, m.Err)
+	}
 }

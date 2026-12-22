@@ -59,6 +59,9 @@ const (
 	// ImportOutsideRoot: resolving the import would pick a file outside the
 	// root (for example through a symbolic link).
 	ImportOutsideRoot ImportReason = "outside-root"
+	// ImportSyntaxError: the source of the name's module, or of one of its
+	// packages, does not compile. The import raises the error when it runs.
+	ImportSyntaxError ImportReason = "syntax-error"
 	// ImportNonConstant: the ImportName instruction's operands are not the
 	// compiler's constant level and fromlist. This is not expected of the
 	// current compiler; it is recorded rather than guessed.
@@ -191,6 +194,11 @@ type programDiscovery struct {
 
 	unfollowed []UnfollowedImport
 	seenBad    map[string]bool
+
+	// broken are the modules whose source does not compile, by path, and
+	// brokenOrder the same in the order in which discovery found them.
+	broken      map[string]*BrokenModule
+	brokenOrder []*BrokenModule
 }
 
 func newProgramDiscovery(entry string, opts ProgramOptions) (*programDiscovery, error) {
@@ -216,6 +224,7 @@ func newProgramDiscovery(entry string, opts ProgramOptions) (*programDiscovery, 
 		byPath:   map[string]*programFile{},
 		byName:   map[string]*programFile{},
 		seenBad:  map[string]bool{},
+		broken:   map[string]*BrokenModule{},
 	}
 	return d, nil
 }
@@ -230,6 +239,10 @@ func nameSet(names []string) map[string]bool {
 
 func (d *programDiscovery) discover() error {
 	if _, err := d.addFile(d.entry, "__main__"); err != nil {
+		// The program cannot run without its entry.
+		if broken := (*BrokenModule)(nil); errors.As(err, &broken) {
+			return broken.Err
+		}
 		return err
 	}
 	for head := 0; head < len(d.queue); head++ {
@@ -353,6 +366,10 @@ func (d *programDiscovery) resolve(name string) (resolution, error) {
 				res.external = ImportOutsideRoot
 				return res, nil
 			}
+			if broken := (*BrokenModule)(nil); errors.As(err, &broken) {
+				res.external = ImportSyntaxError
+				return res, nil
+			}
 			if err != nil {
 				return res, err
 			}
@@ -443,6 +460,9 @@ func (d *programDiscovery) addFile(path, moduleName string) (*programFile, error
 		}
 		return f, nil
 	}
+	if broken := d.broken[key]; broken != nil {
+		return nil, broken
+	}
 	rel, err := filepath.Rel(d.root, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return nil, errOutsideRoot
@@ -464,7 +484,10 @@ func (d *programDiscovery) addFile(path, moduleName string) (*programFile, error
 	rel = filepath.ToSlash(rel)
 	mod, code, err := compileModuleSource(rel, src)
 	if err != nil {
-		return nil, err
+		broken := &BrokenModule{Path: rel, Err: err}
+		d.broken[key] = broken
+		d.brokenOrder = append(d.brokenOrder, broken)
+		return nil, broken
 	}
 	f := &programFile{
 		abs:        abs,
@@ -539,5 +562,6 @@ func (d *programDiscovery) pick() (*Program, error) {
 		Entry:      filepath.ToSlash(entryRel),
 		Modules:    mods,
 		Unfollowed: append([]UnfollowedImport(nil), d.unfollowed...),
+		Broken:     d.brokenOrder,
 	}, nil
 }

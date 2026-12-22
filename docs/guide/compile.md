@@ -64,7 +64,7 @@ mandelbrot.py:2: mandel_point: accepted (cr: float, ci: float, limit: int) -> in
 mandelbrot.py:14: mandelbrot: accepted (w: int, h: int, limit: int) -> int; reads mandel_point range; stops: int64 overflow 1, zero divisor 2, range beyond the int64 iterator 2, two NaN operands 2, global changed 3, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 5, eval breaker after pending work 5
 ```
 
-A rejected function has its reason and line, such as `rejected [missing-annotation] line 2: the parameter n has no annotation`. orochi-compile finds the program's modules by following the import statements of the script and of each module it finds, without running any of the program's code. It does not follow imports of the standard library, or imports whose module names are computed (`importlib.import_module(name)`). Their modules run in the interpreter.
+A rejected function has its reason and line, such as `rejected [missing-annotation] line 2: the parameter n has no annotation`. orochi-compile finds the program's modules by following the import statements of the script and of each module it finds, without running any of the program's code. It does not follow imports of the standard library, or imports whose module names are computed (`importlib.import_module(name)`). Their modules run in the interpreter. A module of the program that has a syntax error does not stop the build: `orochi-compile` names it, and the program raises the `SyntaxError` when it imports the module.
 
 ## The interpreter's results, always
 
