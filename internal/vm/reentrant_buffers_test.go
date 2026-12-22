@@ -143,6 +143,103 @@ error iterative unpacking requires a buffer of a multiple of 3 bytes
 	})
 }
 
+// TestDroppedHolderReleasesInPython drops a finditer(), an iter_unpack() and
+// a PickleBuffer over an object with a method __release_buffer__ before they
+// are at their end. The method runs on a thread of the interpreter, not on
+// the goroutine of Go's collector, which ended the process.
+func TestDroppedHolderReleasesInPython(t *testing.T) {
+	inChild(t, func() {
+		checkSameAsCPython(t, reentrantPrologue+`
+import re, struct, pickle, sys, threading
+class Raises(Buf):
+    def __release_buffer__(self, view): super().__release_buffer__(view); raise ValueError('from release')
+class Kept(Buf):
+    def __release_buffer__(self, view): kept.append(self); super().__release_buffer__(view)
+kept = []
+sys.unraisablehook = lambda u: print('unraisable', type(u.exc_value).__name__, u.exc_value)
+def drop(make):
+    it = make()
+    if hasattr(it, '__next__'): next(it)
+for cls in Buf, Raises, Kept:
+    for name, make in (('finditer', lambda: re.finditer(b'a', cls(b'aaaa', 'finditer'))),
+                       ('scanner', lambda: re.compile(b'a').scanner(cls(b'aaaa', 'scanner'))),
+                       ('iter_unpack', lambda: struct.iter_unpack('b', cls(b'aaaa', 'iter_unpack'))),
+                       ('PickleBuffer', lambda: pickle.PickleBuffer(cls(b'aaaa', 'PickleBuffer')))):
+        drop(make)
+        gc.collect()
+        print('collected', name)
+print(len(kept), [k.name for k in kept])
+it = re.finditer(b'a', Buf(b'aa', 'used up'))
+print(len(list(it)))
+del it
+gc.collect()
+p = pickle.PickleBuffer(Buf(b'aa', 'released'))
+p.release(); p.release()
+t(memoryview, p)
+del p
+gc.collect()
+n = threading.Thread(target=lambda: [drop(lambda: re.finditer(b'a', Buf(b'aaaa', 'thread'))) for i in range(3)])
+n.start(); n.join()
+gc.collect()
+print('end')
+`)
+	})
+}
+
+// TestHoldersOfMemoryview releases a memoryview, and resizes its bytearray,
+// after what held it was dropped: the loop left with break is the common
+// case. A holder that is still there keeps its export.
+func TestHoldersOfMemoryview(t *testing.T) {
+	checkSameAsCPython(t, reentrantPrologue+`
+import re, struct, pickle, array, mmap
+def loop(make, data):
+    with memoryview(data) as m:
+        for x in make(m): break
+    return 'left'
+def called(make, data):
+    with memoryview(data) as m: make(m)
+    return 'left'
+def held(make, data):
+    m = memoryview(data)
+    it = [make(m)]
+    t(m.release)
+    print(len(m))
+    it.clear()
+    t(m.release)
+    return 'left'
+finditer = lambda m: re.finditer(b'a', m)
+iter_unpack = lambda m: struct.iter_unpack('b', m)
+mapped = mmap.mmap(-1, 4)
+mapped[:] = b'aaaa'
+for data in bytearray(b'aaaa'), b'aaaa', array.array('b', b'aaaa'), mapped:
+    print(type(data).__name__)
+    for make in finditer, iter_unpack:
+        t(loop, make, data)
+    for make in finditer, iter_unpack, pickle.PickleBuffer:
+        t(called, make, data)
+        t(held, make, data)
+data = bytearray(b'aaaa')
+for make in finditer, iter_unpack, pickle.PickleBuffer:
+    make(data)
+    data.append(97)
+    it = make(data)
+    t(data.append, 97)
+    it = None
+    data.append(97)
+print(data)
+print(pickle.loads(pickle.dumps(pickle.PickleBuffer(data), protocol=5)))
+data.clear()
+buffers = []
+data = bytearray(b'aaaa')
+s = pickle.dumps(pickle.PickleBuffer(data), protocol=5, buffer_callback=buffers.append)
+t(data.append, 97)
+print(pickle.loads(s, buffers=buffers) is data)
+buffers[0].release()
+data.append(97)
+print(data)
+`)
+}
+
 // TestMmapCloseAfterReturnedView closes a mapping after a function has
 // returned a memoryview of it that nothing keeps.
 func TestMmapCloseAfterReturnedView(t *testing.T) {

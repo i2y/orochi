@@ -7,8 +7,9 @@
 //     (registerStaticType), as it is in CPython. The PyObject_GC_UnTrack,
 //     FT_CLEAR_WEAKREFS, tp_free, traverse and clear functions disappear:
 //     the collector finds the references and the weak references are
-//     cleared in finalization. The checks of the results of tp_alloc are
-//     gone: a Go allocation does not fail.
+//     cleared in finalization. picklebuf_dealloc's release of the buffer is
+//     that of a holder in memoryview_exports.go. The checks of the results
+//     of tp_alloc are gone: a Go allocation does not fail.
 package vm
 
 /* PickleBuffer object implementation */
@@ -19,6 +20,10 @@ type PyPickleBufferObject struct {
 	/* The view exported by the original object */
 	view        Py_buffer
 	weakreflist *weakrefList
+	// orochi: exportState tracks the buffer until it is released
+	// (memoryview_exports.go); that of a dropped PickleBuffer goes back
+	// through the state's Go cleanup, as in C's dealloc.
+	exportState *memoryview_export_state
 }
 
 // PyPickleBufferObject_CAST returns the PickleBuffer op refers to.
@@ -49,6 +54,7 @@ func PyPickleBuffer_FromObject(ts *ThreadState, base Value) Value {
 	if PyObject_GetBuffer(ts, base, &self.view, PyBUF_FULL_RO) < 0 {
 		return NULL
 	}
+	memoryview_track_picklebuffer(ts, self)
 	return selfv
 }
 
@@ -79,8 +85,25 @@ func PyPickleBuffer_Release(ts *ThreadState, obj Value) int {
 		return -1
 	}
 	self := PyPickleBufferObject_CAST(obj)
-	PyBuffer_Release(ts, &self.view)
+	picklebuf_release_export(ts, self)
 	return 0
+}
+
+// picklebuf_release_export is C's PyBuffer_Release(&self->view), exactly
+// once across it, the Go cleanup of a dropped PickleBuffer and a scan
+// release (memoryview_exports.go).
+func picklebuf_release_export(ts *ThreadState, self *PyPickleBufferObject) {
+	st := self.exportState
+	if st == nil {
+		PyBuffer_Release(ts, &self.view)
+		return
+	}
+	self.view.Obj = NULL
+	if memoryview_export_withdraw(st) {
+		if buf := st.releaseBuffer(); buf != nil {
+			PyBuffer_Release(ts, buf)
+		}
+	}
 }
 
 // picklebuf_new is PickleBuffer.__new__.
@@ -102,6 +125,7 @@ func picklebuf_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *
 		// orochi: the reference counting of C's Py_DECREF(self) is gone
 		return NULL
 	}
+	memoryview_track_picklebuffer(ts, self)
 	return selfv
 }
 
@@ -174,7 +198,7 @@ const picklebuf_raw_doc = "raw($self, /)\n--\n\nReturn a memoryview of the raw m
 // picklebuf_release is PickleBuffer.release.
 func picklebuf_release(ts *ThreadState, op Value) Value {
 	self := PyPickleBufferObject_CAST(op)
-	PyBuffer_Release(ts, &self.view)
+	picklebuf_release_export(ts, self)
 	return Py_None
 }
 
