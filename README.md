@@ -496,12 +496,12 @@ Most failures come from the difference in object lifetime described under
 ### Platforms
 
 The `orochi` binary is statically linked: it needs no C library and no other
-files at run time. Building it needs Go 1.27. The state on 2026-12-16:
+files at run time. Building it needs Go 1.27. The state on 2026-12-22:
 
 | platform | state |
 |---|---|
 | macOS on Apple silicon (`darwin/arm64`) | The development platform. The Go test suite passes, and the test modules above were run here. |
-| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests. Four compare the last bits of floating-point results (complex division, `statistics`): the CPython that they compare with is built with GCC, which does not fuse multiplies and adds there, and orochi gives the results of macOS. Two compare the version of the C library, which is newer in the container than the one orochi's modules follow. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](https://github.com/i2y/orochi#building-and-testing)). |
+| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for seven tests. Five compare the last bits of floating-point results (complex division, `statistics`): the CPython that they compare with is built with GCC, which does not fuse multiplies and adds there, and orochi gives the results of macOS. Two compare the version of the C library, which is newer in the container than the one orochi's modules follow. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](https://github.com/i2y/orochi#building-and-testing)). |
 | macOS on Intel (`darwin/amd64`), Windows on x86-64 (`windows/amd64`) | The binary builds, but has not been run. |
 | Other targets | Not supported. 32-bit targets and FreeBSD do not build; others were not tried. |
 
