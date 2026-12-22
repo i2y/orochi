@@ -664,3 +664,55 @@ socket.create_connection(s.getsockname()).close(); s.close()
 		t.Error("the dropped socket was closed without a collection")
 	}
 }
+
+// TestDroppedHolderKeptBefore checks that a program sees what it has written
+// through an object of a Python class that was a variable, or that another one
+// hid, when the last collection ran, also when the budget is used up.
+func TestDroppedHolderKeptBefore(t *testing.T) {
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	fs.lookups = collectBudget{left: -time.Hour, at: time.Now()}
+	before := fs.collections
+	if err := g.run(g.ts, droppedPrelude+`
+import gzip, io
+out = []
+def size(name):
+    with gzip.open(P(name)) as f:
+        try: return len(f.read())
+        except EOFError: return -1
+for i in range(1, 4):
+    a = gzip.open(P("a"), "wb"); b = gzip.open(P("b"), "wb")
+    a.write(b"a" * i); b.write(b"b" * i)
+    del a; out.append(size("a"))
+    del b; out.append(size("b"))
+class App: pass
+app = App(); buf = io.BytesIO()
+old = gzip.GzipFile(fileobj=buf, mode="wb"); old.write(b"old")
+app.new = gzip.GzipFile(fileobj=buf, mode="wb")
+n = len(buf.getvalue()); del old; out.append(len(buf.getvalue()) > n)
+app.all = [gzip.GzipFile(fileobj=io.BytesIO(), mode="wb") for _ in range(100)]
+`); err != "" {
+		t.Fatal(err)
+	}
+	if got, want := reprOf(t, g.ts, g.get("out")), "[1, 1, 2, 2, 3, 3, True]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if n := fs.collections - before; n > 20 {
+		t.Errorf("%d collections, want one or two for each object", n)
+	}
+	// Those that the program keeps cost one collection each, and no more.
+	const look = "for _ in range(3):\n    for f in app.all: f.fileobj.getvalue()\n"
+	before = fs.collections
+	if err := g.run(g.ts, look); err != "" {
+		t.Fatal(err)
+	}
+	if n := fs.collections - before; n > 110 {
+		t.Errorf("%d collections for 100 objects", n)
+	}
+	if n := len(fs.kept); n > 256 {
+		t.Errorf("%d numbers are kept", n)
+	}
+	if err := g.run(g.ts, "app.new.close()\nfor f in app.all: f.close()\nshutil.rmtree(D)\n"); err != "" {
+		t.Error(err)
+	}
+}

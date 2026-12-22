@@ -152,6 +152,7 @@ func sqliteSettleConnection(ts *ThreadState, self *sqliteConnection) bool {
 // which raises an exception once self is closed.
 func sqliteSettleClose(ts *ThreadState, self *sqliteConnection) {
 	pending := func() dropState {
+		found := dropNone
 		for i := range self.state.cursors {
 			h := &self.state.cursors[i]
 			if !h.holds() || h.set() != self.stmts {
@@ -160,12 +161,14 @@ func sqliteSettleClose(ts *ThreadState, self *sqliteConnection) {
 			// Without a generator that keeps it, a dropped cursor needs
 			// nothing but the release of its statement.
 			if !h.cursor.inFrames(ts) {
-				if state := generatorHolds(ts, h.cursor.addr); state != dropNone {
+				state := generatorHolds(ts, h.cursor.addr)
+				if state == dropGone || state == dropMaybe && ts.interp.fin.enough() {
 					return state
 				}
+				found = max(found, state)
 			}
 		}
-		return dropNone
+		return found
 	}
 	if self.db == 0 || len(self.state.cursors) == 0 || pending() == dropNone {
 		return
