@@ -235,7 +235,7 @@ func _Py_union_type_or(ts *ThreadState, self, other Value) Value {
 
 // union_repr is repr(union): the args joined by " | ".
 func union_repr(ts *ThreadState, self Value) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	alias := cast[unionobject](self.O)

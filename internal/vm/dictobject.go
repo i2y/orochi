@@ -3111,7 +3111,7 @@ func dict_equal(ts *ThreadState, a, b *DictObject) int {
 }
 
 func dict_richcompare(ts *ThreadState, v, w Value, op int) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	var cmp int
@@ -4251,7 +4251,7 @@ func all_contained_in(ts *ThreadState, self, other Value) int {
 }
 
 func dictview_richcompare(ts *ThreadState, self, other Value, op int) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	var len_self, len_other int

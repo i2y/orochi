@@ -1469,7 +1469,7 @@ func abstract_issubclass(ts *ThreadState, derived, cls Value) int {
 		}
 		break
 	}
-	if _Py_CheckVisit(ts) != 0 || _Py_EnterRecursiveCallTstate(ts, " in __issubclass__") != 0 {
+	if _Py_CheckVisit(ts) || _Py_EnterRecursiveCallTstate(ts, " in __issubclass__") != 0 {
 		return -1
 	}
 	r := 0
@@ -1542,7 +1542,7 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 	if PyTuple_Check(cls) {
 		// Not a general sequence -- that opens up the road to recursion
 		// and stack overflow.
-		if _Py_CheckVisit(ts) != 0 || _Py_EnterRecursiveCallTstate(ts, " in __instancecheck__") != 0 {
+		if _Py_CheckVisit(ts) || _Py_EnterRecursiveCallTstate(ts, " in __instancecheck__") != 0 {
 			return -1
 		}
 		r := 0
@@ -1631,7 +1631,7 @@ func object_issubclass(ts *ThreadState, derived, cls Value) int {
 	}
 
 	if PyTuple_Check(cls) {
-		if _Py_CheckVisit(ts) != 0 || _Py_EnterRecursiveCallTstate(ts, " in __subclasscheck__") != 0 {
+		if _Py_CheckVisit(ts) || _Py_EnterRecursiveCallTstate(ts, " in __subclasscheck__") != 0 {
 			return -1
 		}
 		r := 0

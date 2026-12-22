@@ -72,7 +72,7 @@ func ga_repr_items_list(ts *ThreadState, writer *PyUnicodeWriter, p Value) int {
 
 // ga_repr is repr(GenericAlias): list[int], *tuple[int], tuple[()].
 func ga_repr(ts *ThreadState, self Value) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	alias := cast[gaobject](self.O)
@@ -371,7 +371,7 @@ func _unpack_args(ts *ThreadState, item Value) Value {
 // self with the type variables parameters substituted by item, as
 // self[item] does.
 func _Py_subs_parameters(ts *ThreadState, self, args, parameters, item Value) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	nparams := PyTuple_GET_SIZE(asTuple(parameters))
@@ -558,7 +558,7 @@ func ga_getitem(ts *ThreadState, self, item Value) Value {
 
 // ga_hash is hash(GenericAlias).
 func ga_hash(ts *ThreadState, self Value) Py_hash_t {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return -1
 	}
 	alias := cast[gaobject](self.O)

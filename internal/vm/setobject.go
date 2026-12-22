@@ -1999,7 +1999,7 @@ func set_issuperset_impl(ts *ThreadState, so *PySetObject, other Value) Value {
 // set_richcompare compares sets and frozensets: == and != by elements,
 // the others as subset and superset tests.
 func set_richcompare(ts *ThreadState, self, w Value, op int) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	v := asSet(self)

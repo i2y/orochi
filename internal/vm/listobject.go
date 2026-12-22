@@ -2628,10 +2628,10 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 		}
 
 		for i = 0; i < saved_ob_size; i++ {
-			keys[i] = NULL
-			if _Py_CheckVisit(ts) == 0 {
-				keys[i] = PyObject_CallOneArg(ts, keyfunc, saved_ob_item[i])
+			if _Py_CheckVisit(ts) {
+				goto keyfunc_fail
 			}
+			keys[i] = PyObject_CallOneArg(ts, keyfunc, saved_ob_item[i])
 			if keys[i].IsNULL() {
 				goto keyfunc_fail
 			}
@@ -3066,7 +3066,7 @@ func list_richcompare_impl(ts *ThreadState, v, w Value, op int) Value {
 
 // list_richcompare is list's tp_richcompare.
 func list_richcompare(ts *ThreadState, v, w Value, op int) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	return list_richcompare_impl(ts, v, w, op)

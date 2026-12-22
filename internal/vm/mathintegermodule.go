@@ -602,7 +602,7 @@ func factorial_partial_product(ts *ThreadState, start, stop, max_bits uint64) Va
 
 	// orochi: the interrupt of the Run and the memory limit (_Py_CheckVisit)
 	// stop the products of small ints, of which a large n has very many.
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 
@@ -954,7 +954,7 @@ func perm_comb_small(ts *ThreadState, n, k uint64, iscomb int) Value {
 	 *   P(n, k) = P(n, j) * P(n-j, k-j)
 	 *   C(n, k) = C(n, j) * C(n-j, k-j) // C(k, j)
 	 */
-	if _Py_CheckVisit(ts) != 0 { // orochi: see factorial_partial_product
+	if _Py_CheckVisit(ts) { // orochi: see factorial_partial_product
 		return NULL
 	}
 	j = k / 2

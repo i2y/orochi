@@ -657,7 +657,7 @@ func itertools_groupby_impl(ts *ThreadState, type_ *TypeObject, it, keyfunc Valu
 func groupby_step(ts *ThreadState, gbo *groupbyobject) int {
 	var newvalue, newkey Value
 
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return -1
 	}
 	newvalue = PyIter_Next(ts, gbo.it)
@@ -1495,7 +1495,7 @@ func dropwhile_next(ts *ThreadState, op Value) Value {
 
 	iternext = Py_TYPE(it).TpIternext
 	for {
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			return NULL
 		}
 		item = iternext(ts, it)
@@ -1625,13 +1625,13 @@ func takewhile_next(ts *ThreadState, op Value) Value {
 	it := lz.it
 	var ok int
 
+	if _Py_CheckVisit(ts) {
+		return NULL
+	}
 	if lz.stop == 1 {
 		return NULL
 	}
 
-	if _Py_CheckVisit(ts) != 0 {
-		return NULL
-	}
 	item = Py_TYPE(it).TpIternext(ts, it)
 	if item.IsNULL() {
 		return NULL
@@ -1936,7 +1936,7 @@ func starmap_next(ts *ThreadState, op Value) Value {
 	var args, result Value
 	it := lz.it
 
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	args = Py_TYPE(it).TpIternext(ts, it)
@@ -3234,7 +3234,7 @@ func accumulate_next(ts *ThreadState, op Value) Value {
 		lz.initial = Py_None
 		return lz.total
 	}
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	val = Py_TYPE(lz.it).TpIternext(ts, lz.it)
@@ -3514,7 +3514,7 @@ func filterfalse_next(ts *ThreadState, op Value) Value {
 
 	iternext = Py_TYPE(it).TpIternext
 	for {
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			return NULL
 		}
 		item = iternext(ts, it)

@@ -47,19 +47,20 @@ func _Py_LeaveRecursiveCall(ts *ThreadState) { _Py_LeaveRecursiveCallTstate(ts) 
 // code runs between them. So once the Run of ts is cancelled (cancel.go) or
 // the memory in use is over the limit (memlimit.go), which sets
 // visitsLook, each visit looks whether to raise the interrupt or MemoryError,
-// and returns -1 when it does. A call of an object, which checks the eval
+// and returns true when it does. A call of an object, which checks the eval
 // breaker when it returns, does not look: raised before the call of a lock's
 // __exit__, the interrupt would leave the lock held.
-func _Py_CheckVisit(ts *ThreadState) int {
-	if ts.visitsLook.Load() {
-		return cancel_visit(ts)
-	}
-	return 0
+//
+// The result is a bool, true with an exception set, as the compiler then
+// branches on the flag alone: the check takes four instructions, and seven
+// with -1 and 0.
+func _Py_CheckVisit(ts *ThreadState) bool {
+	return ts.visitsLook.Load() && cancel_visit(ts) != 0
 }
 
 // _Py_EnterRecursiveVisit is _Py_EnterRecursiveCallTstate with _Py_CheckVisit.
 func _Py_EnterRecursiveVisit(ts *ThreadState, where string) int {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return -1
 	}
 	return _Py_EnterRecursiveCallTstate(ts, where)
