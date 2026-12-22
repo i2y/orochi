@@ -346,6 +346,15 @@ def read(call, **k):
 for k in {}, {"buffering": 0}:
     show("read", lambda: read(lambda f: f.read(), **k)); show("read some", lambda: read(lambda f: f.read(3), **k))
     show("readinto", lambda: read(lambda f: f.readinto(bytearray(3)), **k))
+class Detaches(Closes):
+    def __del__(self): self.w.close(); self.f.detach()
+def detached(call, *a):
+    open(P("a"), "w").close(); f = open(P("a"), "rb"); Detaches(f)
+    try: return call(f, *a)
+    except ValueError as e: return str(e)
+for call in "readline", "read", "read1", "peek", "__next__", "readlines":
+    show(call, lambda: detached(lambda f: getattr(f, call)()))
+show("readinto", lambda: detached(lambda f: f.readinto(bytearray(3))))
 `)
 }
 

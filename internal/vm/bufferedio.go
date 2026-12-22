@@ -644,6 +644,11 @@ func IS_CLOSED(ts *ThreadState, self *buffered) int {
 
 // buffered_CHECK_CLOSED is C's CHECK_CLOSED.
 func buffered_CHECK_CLOSED(ts *ThreadState, self *buffered, error_msg string) bool {
+	// orochi: the finalizer of a dropped file, which a read runs, may have
+	// detached self since the caller's CHECK_INITIALIZED.
+	if self.ok <= 0 {
+		return buffered_CHECK_INITIALIZED(ts, self)
+	}
 	closed := IS_CLOSED(ts, self)
 	if closed < 0 {
 		return false
