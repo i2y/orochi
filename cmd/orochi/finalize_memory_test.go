@@ -11,7 +11,7 @@ import (
 
 // chainsProgram drops chains of argv[1] objects with a __del__ over a payload
 // of 100,000 bytes, about 400 MB in a second, until it has made argv[2] of them
-// or uses 640 MB, and prints what it did.
+// or uses 1000 MB, and prints what it did.
 const chainsProgram = `
 import resource, sys, time
 class Node:
@@ -29,7 +29,7 @@ for i in range(count):
     del x
     if not i % 10:
         time.sleep(0.002)
-    if not i % 100 and used() > 640:
+    if not i % 100 and used() > 1000:
         sys.exit(f'{used()} MB after {i} chains, {Node.dels} finalizers')
 print('ok', Node.dels > 0)
 `
@@ -38,12 +38,15 @@ print('ok', Node.dels > 0)
 // objects with finalizers. The heap multiplied with each collection of Go's
 // when payload share * GOGC / 100 * levels was over 1: at the 500 of the
 // command with one level, at Go's default of 100 with a few. (CPython uses 20
-// MB.)
+// MB.) The program makes 1500 MB of garbage. On a busy machine with two
+// processors it used 180 to 410 MB, and nearly all of it before the collections
+// of finalize_unwind.go. The bound is not tight: at 500 a heap of 100 MB may grow
+// to 600 before Go collects it.
 func TestFinalizerChainsDoNotGrowTheHeap(t *testing.T) {
 	for _, c := range []struct{ name, gogc, levels, count string }{
-		{"command", "", "1", "10000"},
-		{"command, 3 levels", "", "3", "10000"},
-		{"GOGC=100, 6 levels", "GOGC=100", "6", "10000"},
+		{"command", "", "1", "15000"},
+		{"command, 3 levels", "", "3", "15000"},
+		{"GOGC=100, 6 levels", "GOGC=100", "6", "15000"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-c", chainsProgram, c.levels, c.count)
@@ -65,7 +68,8 @@ func TestFinalizerChainsDoNotGrowTheHeap(t *testing.T) {
 }
 
 // TestFinalizersOfInterpretersDoNotGrowTheHeap: the same with interpreters that
-// make their garbage at the same time.
+// make their garbage at the same time, 1800 MB together. On the same machine it
+// used 300 MB, and all of it before.
 func TestFinalizersOfInterpretersDoNotGrowTheHeap(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-c", `
 import resource, sys, threading

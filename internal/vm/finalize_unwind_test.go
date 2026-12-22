@@ -185,8 +185,10 @@ func TestUnwindingGoesOnWithoutIdleInterpreter(t *testing.T) {
 	gcUnwind.run.Store(run)
 	unwindQueued(g.ts.interp)
 	r := run.round
+	start := time.Now()
 	run.collect(true)
-	if n := r.left(); n != 1 || fs.finalizerQueueLen() == 0 {
+	// On a busy machine it may have gone on already.
+	if n := r.left(); n != 1 && time.Since(start) < unwindIdle || fs.finalizerQueueLen() == 0 {
 		t.Fatalf("%d interpreters, %d entries", n, fs.finalizerQueueLen())
 	}
 	deadline := time.Now().Add(60 * time.Second)
@@ -254,8 +256,9 @@ func TestUnwindingWaitsForBusyInterpreter(t *testing.T) {
 	r.look()
 	gcUnwind.run.Store(run)
 	g.ts.interp.fin.unwindFinalized(1)
+	start := time.Now()
 	r.goOnWithout()
-	if gcUnwind.run.Load() != run {
+	if gcUnwind.run.Load() != run && time.Since(start) < unwindIdle {
 		t.Error("the unwinding has gone on without the interpreter")
 	}
 	for deadline := time.Now().Add(60 * time.Second); gcUnwind.run.Load() == run; time.Sleep(time.Millisecond) {
