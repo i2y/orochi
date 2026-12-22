@@ -709,13 +709,15 @@ func newRep(rep *[REP_NUM]uint32, offBase uint32, ll0 uint32) [REP_NUM]uint32 {
 // count returns the number of equal bytes at the positions pIn of in and pMatch
 // of m, up to the position pInLimit of in.
 //
-// orochi: the bounds are checked once for all the reads.
+// orochi: the bounds are checked once for all the reads, against the lengths of
+// the slices: the buffers are longer than what has been written to them.
 func count(in []byte, pIn int, m []byte, pMatch int, pInLimit int) int {
 	n := pInLimit - pIn
 	if n <= 0 {
 		return 0
 	}
-	a, b := in[pIn:][:n], m[pMatch:][:n]
+	a, b := in[pIn:], m[pMatch:]
+	a, b = a[:n:len(a)], b[:n:len(b)]
 	pa, pb := unsafe.Pointer(&a[0]), unsafe.Pointer(&b[0])
 	i := 0
 	for ; i < n-7; i += 8 {

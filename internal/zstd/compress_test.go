@@ -669,3 +669,56 @@ func TestCompressIndexOverflow(t *testing.T) {
 		t.Error("no correction")
 	}
 }
+
+// The reads of the match finders stay between the start and the length of their
+// slice, whatever the index: what lies between the length and the capacity is
+// left over from other data.
+func TestReadBounds(t *testing.T) {
+	array := make([]byte, 64)
+	for i := range array {
+		array[i] = byte(i * 7)
+	}
+	ok := func(f func()) (ok bool) {
+		defer func() { ok = recover() == nil }()
+		f()
+		return
+	}
+	for n := range 32 {
+		b := array[8 : 8+n] // there is memory on both sides
+		for i := -9; i <= n+1; i++ {
+			var v32 uint32
+			var v64 uint64
+			if got, want := ok(func() { v32 = readLE32(b, i) }), i >= 0 && i+4 <= n; got != want {
+				t.Fatalf("readLE32 at %d of %d bytes: read %v", i, n, got)
+			} else if want && v32 != binary.LittleEndian.Uint32(b[i:]) {
+				t.Fatalf("readLE32 at %d of %d bytes = %#x", i, n, v32)
+			}
+			if got, want := ok(func() { v64 = readLE64(b, i) }), i >= 0 && i+8 <= n; got != want {
+				t.Fatalf("readLE64 at %d of %d bytes: read %v", i, n, got)
+			} else if want && v64 != binary.LittleEndian.Uint64(b[i:]) {
+				t.Fatalf("readLE64 at %d of %d bytes = %#x", i, n, v64)
+			}
+			for limit := max(i, 0) + 1; limit <= n+1; limit++ {
+				want := i >= 0 && limit <= n
+				if got := ok(func() { count(b, i, array, 8, limit) }); got != want {
+					t.Fatalf("count from %d to %d of %d bytes: read %v", i, limit, n, got)
+				}
+				if got := ok(func() { count(array, 8, b, i, 8+limit-i) }); got != want {
+					t.Fatalf("count of a match from %d to %d of %d bytes: read %v", i, limit, n, got)
+				}
+			}
+		}
+	}
+	for n := range 40 {
+		a, b := make([]byte, n), make([]byte, n)
+		for differs := 0; differs <= n; differs++ {
+			clear(b)
+			if differs < n {
+				b[differs] = 1 << (differs & 7)
+			}
+			if got := count(a, 0, b, 0, n); got != differs {
+				t.Fatalf("count of %d bytes = %d, not %d", n, got, differs)
+			}
+		}
+	}
+}
