@@ -74,7 +74,7 @@ def missing(v):
     return Color.blue
 
 
-one('missing', cs.enum_schema(Color, list(Color), missing=missing), ['r', 'zz', 'none', 'wrong', 'raise', 'value', None], ['"zz"', '"none"'], ['zz'])
+one('missing', {**cs.enum_schema(Color, list(Color)), 'missing': missing}, ['r', 'zz', 'none', 'wrong', 'raise', 'value', None], ['"zz"', '"none"'], ['zz'])
 
 
 class WithMissing(Enum):
@@ -85,9 +85,9 @@ class WithMissing(Enum):
         return cls.a if v == 'first' else None
 
 
-one('_missing_ given as missing', cs.enum_schema(WithMissing, list(WithMissing), missing=WithMissing._missing_), ['first', 'second', 1])
+one('_missing_ given as missing', {**cs.enum_schema(WithMissing, list(WithMissing)), 'missing': WithMissing._missing_}, ['first', 'second', 1])
 one('_missing_ not given', cs.enum_schema(WithMissing, list(WithMissing)), ['first', 1])
-one('flag', cs.enum_schema(Bits, list(Bits), missing=Bits._missing_, sub_type='int'), [1, 3, 0, 8, Bits.x | Bits.y, 'x'])
+one('flag', {**cs.enum_schema(Bits, list(Bits), sub_type='int'), 'missing': Bits._missing_}, [1, 3, 0, 8, Bits.x | Bits.y, 'x'])
 
 
 class List(Enum):

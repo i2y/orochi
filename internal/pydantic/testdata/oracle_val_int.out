@@ -456,34 +456,34 @@
 == str() and repr() of the error
 1 validation error for constrained-int
   Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
-    For further information visit https://errors.pydantic.dev/2.14/v/int_parsing
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
 1 validation error for constrained-int
   Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
-    For further information visit https://errors.pydantic.dev/2.14/v/int_parsing
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
 1 validation error for constrained-int
   Input should be greater than or equal to 3 [type=greater_than_equal, input_value=2, input_type=int]
-    For further information visit https://errors.pydantic.dev/2.14/v/greater_than_equal
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than_equal
 1 validation error for constrained-int
   Input should be greater than or equal to 3 [type=greater_than_equal, input_value=2, input_type=int]
-    For further information visit https://errors.pydantic.dev/2.14/v/greater_than_equal
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than_equal
 1 validation error for constrained-int
   Input should be a valid integer, got a number with a fractional part [type=int_from_float, input_value=1.5, input_type=float]
-    For further information visit https://errors.pydantic.dev/2.14/v/int_from_float
+    For further information visit https://errors.pydantic.dev/latest/v/int_from_float
 1 validation error for constrained-int
   Input should be a valid integer, got a number with a fractional part [type=int_from_float, input_value=1.5, input_type=float]
-    For further information visit https://errors.pydantic.dev/2.14/v/int_from_float
+    For further information visit https://errors.pydantic.dev/latest/v/int_from_float
 1 validation error for constrained-int
   Input should be a valid integer [type=int_type, input_value=None, input_type=NoneType]
-    For further information visit https://errors.pydantic.dev/2.14/v/int_type
+    For further information visit https://errors.pydantic.dev/latest/v/int_type
 1 validation error for constrained-int
   Input should be a valid integer [type=int_type, input_value=None, input_type=NoneType]
-    For further information visit https://errors.pydantic.dev/2.14/v/int_type
+    For further information visit https://errors.pydantic.dev/latest/v/int_type
 1 validation error for constrained-int
   Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='yyyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=str]
-    For further information visit https://errors.pydantic.dev/2.14/v/int_parsing
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
 1 validation error for constrained-int
   Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='yyyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=str]
-    For further information visit https://errors.pydantic.dev/2.14/v/int_parsing
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
 
 == huge numbers
   py 4299 digits -> 4299 111111111111111111111111111111111111111111111111111111111111 ... 1111111111111111111111111111111111111111

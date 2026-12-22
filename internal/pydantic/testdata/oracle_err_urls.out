@@ -1,0 +1,29 @@
+3 validation errors for list[function-before[<lambda>(), constrained-int]]
+0
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/int_parsing
+1
+  Input should be greater than 5 [type=greater_than, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+2
+  Input should be a valid integer [type=int_type, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/int_type
+3 validation errors for list[function-before[<lambda>(), constrained-int]]
+0
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/int_parsing
+1
+  Input should be greater than 5 [type=greater_than, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+2
+  Input should be a valid integer [type=int_type, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/int_type
+[{'type': 'int_parsing', 'loc': (0,), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x', 'url': 'https://errors.pydantic.dev/2.14/v/int_parsing'}, {'type': 'greater_than', 'loc': (1,), 'msg': 'Input should be greater than 5', 'input': 1, 'ctx': {'gt': 5}, 'url': 'https://errors.pydantic.dev/2.14/v/greater_than'}, {'type': 'int_type', 'loc': (2,), 'msg': 'Input should be a valid integer', 'input': None, 'url': 'https://errors.pydantic.dev/2.14/v/int_type'}]
+[{'type': 'int_parsing', 'loc': (0,), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}, {'type': 'greater_than', 'loc': (1,), 'msg': 'Input should be greater than 5', 'input': 1, 'ctx': {'gt': 5}}, {'type': 'int_type', 'loc': (2,), 'msg': 'Input should be a valid integer', 'input': None}]
+[{"type":"int_parsing","loc":[0],"msg":"Input should be a valid integer, unable to parse string as an integer","input":"x","url":"https://errors.pydantic.dev/2.14/v/int_parsing"},{"type":"greater_than","loc":[1],"msg":"Input should be greater than 5","input":1,"ctx":{"gt":5},"url":"https://errors.pydantic.dev/2.14/v/greater_than"},{"type":"int_type","loc":[2],"msg":"Input should be a valid integer","input":null,"url":"https://errors.pydantic.dev/2.14/v/int_type"}]
+[{"type":"int_parsing","loc":[0],"msg":"Input should be a valid integer, unable to parse string as an integer","input":"x"},{"type":"greater_than","loc":[1],"msg":"Input should be greater than 5","input":1,"ctx":{"gt":5}},{"type":"int_type","loc":[2],"msg":"Input should be a valid integer","input":null}]
+2 validation errors for T
+  own [type=mine, input_value=1, input_type=int]
+  Field required [type=missing, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+[{'type': 'mine', 'loc': (), 'msg': 'own', 'input': 1}, {'type': 'missing', 'loc': (), 'msg': 'Field required', 'input': 1, 'url': 'https://errors.pydantic.dev/2.14/v/missing'}]

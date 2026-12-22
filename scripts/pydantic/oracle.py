@@ -25,6 +25,8 @@ RUN = """
 import sys
 site, folder, program, version = sys.argv[1:]
 sys.path[:0] = [folder, site]
+# str() of a ValidationError has links when pydantic can be imported: the programs run without it.
+sys.modules['pydantic'] = None
 import pydantic_core
 if pydantic_core.__version__ != version:
     sys.exit(f'pydantic_core is {pydantic_core.__version__}, not {version}')
