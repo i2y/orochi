@@ -183,7 +183,7 @@ func checkTyped(t *testing.T, f *Function) {
 		t.Errorf("%s: %d params, code has %d", f.QualName, len(f.Params), nparams)
 	}
 	for i, p := range f.Params {
-		if !f.Locals[i].Equal(p) {
+		if !sameLocal(p, f.Locals[i]) {
 			t.Errorf("%s: parameter %d: local type %s, param %s", f.QualName, i, f.Locals[i], p)
 		}
 	}
@@ -870,7 +870,7 @@ def methods(xs: list[int], d: dict[int, float], s: set[int], n: int):
 	f = accepted(t, rep, "two", "(c: bool, n: int) -> object")
 	wantStops(t, f, bytecode.OpGetItem, 31, StopIndex)
 	accepted(t, rep, "rejoined", "(c: bool, n: int) -> tuple[int, int]")
-	rejected(t, rep, "apart", ReasonMixedLocal, 46)
+	accepted(t, rep, "apart", "(n: int) -> int")
 	accepted(t, rep, "filled", "(d: dict[int, list[int]]) -> dict[int, list[int]]")
 	accepted(t, rep, "calls", "(n: int) -> int")
 	f = accepted(t, rep, "ops", "(xs: list[int], ys: list[int], d: dict[int, float], s: set[int], t: tuple[int, ...], n: int) -> "+
@@ -1201,22 +1201,13 @@ func TestRejected(t *testing.T) {
 		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
 		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
 		// The types.
-		{"mixed-local", "def f(n: int) -> int:\n    x = 1\n    if n:\n        x = 1.5\n    return 1\n", "f", ReasonMixedLocal, 4},
-		{"mixed-param", "def f(n: int) -> int:\n    n = n / 2\n    return 1\n", "f", ReasonMixedLocal, 2},
-		{"and-two-types", "def f(a: int, b: float) -> float:\n    return a and b\n", "f", ReasonMixedType, 2},
-		{"or-two-types", "def f(a: int, b: bool) -> int:\n    return a or b\n", "f", ReasonMixedType, 2},
-		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> float:\n    return (a if c else x) * 2 * 2 * 2\n", "f", ReasonMixedType, 2},
-		{"mixed-return", "def f(n: int):\n    if n:\n        return 1\n    return 1.5\n", "f", ReasonMixedReturn, 4},
-		// The implicit return None is on the line of the if whose false
-		// branch reaches it.
-		{"implicit-none", "def f(n: int):\n    if n:\n        return 1\n", "f", ReasonMixedReturn, 2},
+		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> float:\n    return (a if c else x) * 2 * 2 * 2\n", "f", ReasonOperandTypes, 2},
 		{"is-ints", "def f(a: int, b: int) -> bool:\n    return a is b\n", "f", ReasonOperandTypes, 2},
 		{"invert-bool", "def f(b: bool) -> int:\n    return ~b\n", "f", ReasonOperandTypes, 2},
 		{"shift-float", "def f(x: float) -> float:\n    return x << 1\n", "f", ReasonOperandTypes, 2},
 		{"order-none", "def f(a: int) -> bool:\n    return a < None\n", "f", ReasonOperandTypes, 2},
 		{"big-int", "def f() -> int:\n    return 100000000000000000000\n", "f", ReasonConst, 2},
 		{"complex", "def f() -> float:\n    x = 1j\n    return 1.0\n", "f", ReasonConst, 2},
-		{"write-back", "def f(c: bool, a: int, x: float, b: int, d: int) -> float:\n    return (a if c else x) + b // d\n", "f", ReasonWriteBack, 2},
 		// The globals and the calls.
 		{"call-arg-types", "def g(x: float) -> float:\n    return x\ndef f(n: int) -> float:\n    return g(n)\n", "f", ReasonCallArgs, 4},
 		{"call-arg-count", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(n, n)\n", "f", ReasonCallArgs, 4},
@@ -1381,8 +1372,9 @@ var opSamples = map[bytecode.Op]string{
 }
 
 // sameLocal reports whether a local whose type is want can have the type t at
-// an instruction: of a container, what is known of the items can change.
-func sameLocal(t, want Type) bool { return t.Equal(want) || t.Kind == want.Kind && t.Elem != nil }
+// an instruction: of a container, what is known of the items can change, and
+// want is the join of the types that the local has.
+func sameLocal(t, want Type) bool { return Join(t, want).Kind == want.Kind }
 
 // TestAcceptedOps compiles the construct of each row of AcceptedOps, finds
 // the operation in the disassembly of the function f or C.f, and checks that the

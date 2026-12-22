@@ -237,7 +237,7 @@ func (p *picker) stores(a *analysis) {
 			return
 		}
 		v := a.mod.variable(a.co.Names[ins.B])
-		if t := Join(v.typ, dataType(in[ins.A].typ).bare()); !t.Equal(v.typ) {
+		if t := Join(v.typ, dataType(in[ins.A].typ).seen().bare()); !t.Equal(v.typ) {
 			v.typ = t
 			p.changed(v)
 		}

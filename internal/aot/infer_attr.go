@@ -164,7 +164,7 @@ func (p *picker) attrStores(a *analysis) {
 		if ins.Op != bytecode.OpStoreAttr {
 			return
 		}
-		name, t := a.co.Names[ins.B], dataType(in[ins.C].typ).bare()
+		name, t := a.co.Names[ins.B], dataType(in[ins.C].typ).seen().bare()
 		if c := a.mod.classOf(in[ins.A].typ); c != nil {
 			if x := c.attr(name); !Join(x.stored, t).Equal(x.stored) {
 				x.stored = Join(x.stored, t)

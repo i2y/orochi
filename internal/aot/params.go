@@ -162,7 +162,7 @@ func (p *picker) settle(uncalled bool) bool {
 					continue
 				}
 				c.settled[i], settled = true, true
-				c.params[i] = TypeObject
+				c.params[i] = Type{Kind: KindObject, none: t.Kind == KindNone}
 				if t, ok := c.def.sig[i].defaultType(); ok && t.Kind != KindNone && layouts[t.Kind].arg != "" {
 					c.params[i] = t
 				}
@@ -231,7 +231,7 @@ func (a *analysis) called(c *candidate, args []Type) {
 	if p := a.mod.picker; p != nil && p.running && a.solved {
 		bare := make([]Type, len(args))
 		for i, t := range args {
-			bare[i] = t.bare()
+			bare[i] = t.seen().bare()
 		}
 		p.learn(c, bare)
 		return

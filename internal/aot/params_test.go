@@ -104,10 +104,8 @@ def f(x):
 `, "f 3 x=bigint | int", "-"},
 		{"a function that does not compile with the guess", `
 def f(x, y, n: int):
-    if n > 0:
-        return y
-    return x
-`, "f 3 x=int; y=float; n=int", "f(x: object, y: object, n: int) -> object"},
+    return n if x is y else 0
+`, "f 3 x=int; y=float; n=int", "f(x: object, y: object, n: int) -> int"},
 		{"a call with another type, for any object", `
 def same(x):
     return x
@@ -141,13 +139,11 @@ f(1.5)
 `, "f 9 x=int", "f(x: int) -> int"},
 		{"a caller of a function that does not compile with the guess", `
 def g(x, y, n: int):
-    if n > 0:
-        return y
-    return x
+    return n if x is y else 0
 def f(a, n: int):
     g(1, 2.5, n)
     return a + 1
-`, "g 3 x=int; y=float; n=int\nf 3 a=int; n=int", "g(x: object, y: object, n: int) -> object\nf(a: int, n: int) -> int"},
+`, "g 3 x=int; y=float; n=int\nf 3 a=int; n=int", "g(x: object, y: object, n: int) -> int\nf(a: int, n: int) -> int"},
 		{"recursion", `
 def fib(n):
     return n if n < 2 else fib(n - 1) + fib(n - 2)
@@ -258,6 +254,10 @@ func TestInferredParams(t *testing.T) {
 			"put(out: list[int], x: int) -> None; P.__init__(self: __main__:P) -> None; P.f(self: __main__:P) -> int"},
 		{"a-callee-that-stores-nothing-says-nothing", "def size(xs):\n    return len(xs)\ndef f():\n    xs = [1]\n    ys = [1.5]\n    size(xs)\n    size(ys)\n    return xs[0] + ys[0]\nf()\n",
 			"size(xs: list[object]) -> int; f() -> float"},
+		// A parameter that only gets None is any object for the function. The
+		// attribute holds what the others store there, or None.
+		{"attribute-that-starts-as-an-argument-of-None", "class N:\n    def __init__(self, v, next):\n        self.v = v\n        self.next = next\ndef f():\n    a = N(1, None)\n    a.next = N(2, None)\n    n = 0\n    while a is not None:\n        n += a.v\n        a = a.next\n    return n\nf()\n",
+			"N.__init__(self: __main__:N, v: int, next: object) -> None; f() -> int"},
 		{"items-that-nobody-stores", "class P:\n    def __init__(self):\n        self.xs = []\n        self.n = 1\n    def f(self):\n        for x in self.xs:\n            self.n = x\n        return self.xs\nP().f()\n",
 			"P.__init__(self: __main__:P) -> None; P.f(self: __main__:P) -> list[object]"},
 		{"call-with-an-unknown-of-a-function-for-any-object", "def g(x):\n    return x\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f(y: object) -> int"},

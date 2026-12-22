@@ -294,6 +294,11 @@ type Type struct {
 	// base that two classes have in common by it. It is nil for a type that
 	// was made of the name alone (InstanceOf).
 	class *class
+	// none says of any object that the program is only seen to pass None: that
+	// is no type for the code (the other value is what it is for), but what
+	// the code stores somewhere is None as far as the analysis sees. Equal
+	// does not look at it either.
+	none bool
 }
 
 // The data types.
@@ -448,10 +453,21 @@ func Join(t, u Type) Type {
 	return TypeObject
 }
 
-// sameSite returns t with the site of u where t has none.
+// sameSite returns t, which is equal to u or a join with it, with the site of
+// u where t has none.
 func (t Type) sameSite(u Type) Type {
 	if t.site == nil {
 		t.site = u.site
+	}
+	t.none = t.none && u.none
+	return t
+}
+
+// seen returns the type of the values of the type t that the program is seen
+// to have.
+func (t Type) seen() Type {
+	if t.none {
+		return TypeNone
 	}
 	return t
 }

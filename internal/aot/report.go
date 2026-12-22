@@ -44,7 +44,6 @@ const (
 	ReasonOperandTypes  Reason = "operand-types"
 	ReasonMixedType     Reason = "mixed-type"   // a register read with values of two types
 	ReasonMixedLocal    Reason = "mixed-local"  // a local that holds values of two types
-	ReasonMixedReturn   Reason = "mixed-return" // returns of two types
 	ReasonUnboundRead   Reason = "unbound-read" // a possibly unbound local read without a check
 	ReasonWriteBack     Reason = "write-back"   // a live register without one type where the code may stop
 

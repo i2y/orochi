@@ -33,7 +33,8 @@ type aval struct {
 	// unbound is set for a local that is unbound (NULL) on a path.
 	unbound bool
 	// alts are the different types of the paths, when there are several (of
-	// which typ is the join), sorted; at most maxAlts of them.
+	// which typ is the join), sorted; at most maxAlts of them. The register
+	// holds a Value then (funcGen.moves).
 	alts []Type
 }
 
@@ -54,7 +55,7 @@ func (v aval) types() []Type {
 }
 
 func (v aval) equal(w aval) bool {
-	return v.unbound == w.unbound && v.typ.Equal(w.typ) && slices.EqualFunc(v.alts, w.alts, Type.Equal)
+	return v.unbound == w.unbound && v.typ.Equal(w.typ) && v.typ.none == w.typ.none && slices.EqualFunc(v.alts, w.alts, Type.Equal)
 }
 
 func (v aval) join(w aval) aval {
@@ -103,9 +104,11 @@ func compareTypes(t, u Type) int {
 	return strings.Compare(t.String(), u.String())
 }
 
-// single returns the one type of v: one on every path, and never unbound.
+// single returns the type of v, which is bound on every path. Different types
+// on different paths are one, their join, when all of them are data; it is a
+// type that any object can have (Kind.IsAny).
 func (v aval) single() (Type, bool) {
-	if v.unbound || v.alts != nil || v.typ.Kind == KindNever {
+	if v.unbound || v.typ.Kind == KindNever || slices.ContainsFunc(v.alts, func(t Type) bool { return !t.Kind.IsData() }) {
 		return Type{}, false
 	}
 	return v.typ, true
@@ -513,13 +516,10 @@ func (a *analysis) check() *result {
 		return out
 	}
 	var rets aval
-	var firstReturn []typeAt // the first Return of each type
-	// The types of each local and the first instruction that gave each.
+	// The types of each local.
 	localKinds := make([]aval, a.nlocal)
-	firstWrite := make([][]typeAt, a.nlocal)
 	for i, t := range a.cand.params {
 		localKinds[i] = avalOf(t)
-		firstWrite[i] = []typeAt{{t, -1}}
 	}
 	globals := map[string]*Global{}
 	callees := map[string]bool{}
@@ -589,14 +589,12 @@ func (a *analysis) check() *result {
 		}
 		if ins.Op == bytecode.OpReturn {
 			t := dataType(in[ins.A].typ)
-			firstReturn = addTypeAt(firstReturn, t, pc)
 			rets = rets.join(avalOf(t))
 		}
 		for _, ws := range [][]regType{info.Writes, info.Next, info.Taken} {
 			for _, w := range ws {
 				if a.isLocal(w.Reg) && w.Type.Kind != KindNever {
 					localKinds[w.Reg] = localKinds[w.Reg].join(avalOf(w.Type))
-					firstWrite[w.Reg] = addTypeAt(firstWrite[w.Reg], w.Type, pc)
 				}
 			}
 		}
@@ -626,26 +624,6 @@ func (a *analysis) check() *result {
 			visit(b.start, in, &raises)
 		}
 	}
-	// Every local holds one type.
-	for r := 0; r < a.nlocal; r++ {
-		if _, ok := localKinds[r].single(); ok || localKinds[r].typ.Kind == KindNever {
-			continue
-		}
-		var parts []string
-		at := -1
-		for _, w := range firstWrite[r] {
-			t, pc := w.t, w.pc
-			if pc < 0 {
-				parts = append(parts, fmt.Sprintf("%s (the parameter's annotation)", t))
-				continue
-			}
-			parts = append(parts, fmt.Sprintf("%s (line %d)", t, a.line(pc)))
-			if pc > at {
-				at = pc
-			}
-		}
-		reject(a.reject(at, ReasonMixedLocal, "the local %s holds %s", co.LocalsPlusNames[r], strings.Join(parts, " and ")))
-	}
 	res.locals = make([]Type, a.nlocal)
 	for r := range res.locals {
 		if t, ok := localKinds[r].single(); ok {
@@ -653,16 +631,6 @@ func (a *analysis) check() *result {
 		} else if co.LocalsPlusKinds[r]&coFastFree != 0 {
 			res.locals[r] = TypeObject // the cell
 		}
-	}
-	// One return type.
-	if _, ok := rets.single(); !ok && len(firstReturn) != 0 {
-		var parts []string
-		at := -1
-		for _, r := range firstReturn {
-			parts = append(parts, fmt.Sprintf("%s (line %d)", r.t, a.line(r.pc)))
-			at = max(at, r.pc)
-		}
-		reject(a.reject(at, ReasonMixedReturn, "the function returns %s", strings.Join(parts, " and ")))
 	}
 	names := make([]string, 0, len(globals))
 	for name := range globals {
@@ -695,22 +663,6 @@ func (a *analysis) check() *result {
 	}
 	sort.Strings(res.callees)
 	return res
-}
-
-// typeAt is a type and the first instruction that gave it (-1: a
-// parameter's annotation).
-type typeAt struct {
-	t  Type
-	pc int
-}
-
-// addTypeAt adds t, which the instruction pc gives, to ts, the types in the
-// order of their first instructions, unless it is there.
-func addTypeAt(ts []typeAt, t Type, pc int) []typeAt {
-	if slices.ContainsFunc(ts, func(w typeAt) bool { return w.t.Equal(t) }) {
-		return ts
-	}
-	return append(ts, typeAt{t, pc})
 }
 
 // slotOf converts an abstract value to the typed form's Slot.
