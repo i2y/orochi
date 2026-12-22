@@ -204,25 +204,17 @@ func signaldictRichcompare(ts *ThreadState, v, w Value, op int) Value {
 		return Py_NotImplemented
 	}
 	sv := asSignalDict(v)
-	if sv.flags == nil || !PyDecSignalDict_Check(w) && !PyDict_Check(w) {
-		// C only raises for a nil target or a valid comparison candidate.
-		if PyDecSignalDict_Check(w) {
-			PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
-			return NULL
-		}
-		return Py_NotImplemented
+	// Before the checks of op and of the type of w, as in C.
+	if sv.flags == nil || PyDecSignalDict_Check(w) && asSignalDict(w).flags == nil {
+		PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
+		return NULL
 	}
-	if op != Py_EQ && op != Py_NE {
+	if op != Py_EQ && op != Py_NE || !PyDecSignalDict_Check(w) && !PyDict_Check(w) {
 		return Py_NotImplemented
 	}
 	var eq bool
 	if PyDecSignalDict_Check(w) {
-		sw := asSignalDict(w)
-		if sw.flags == nil {
-			PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
-			return NULL
-		}
-		eq = *sv.flags == *sw.flags
+		eq = *sv.flags == *asSignalDict(w).flags
 	} else {
 		flags := decDictAsFlags(ts, sv.state, w)
 		if flags&decErrors != 0 {
@@ -246,6 +238,13 @@ func signaldictRichcompare(ts *ThreadState, v, w Value, op int) Value {
 	return PyBool_FromLong(eq)
 }
 
+// signaldictInit is signaldict_init: the signal dict refers to no flags
+// until a context sets them.
+func signaldictInit(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
+	asSignalDict(self).flags = nil
+	return 0
+}
+
 func signaldictCopy(ts *ThreadState, self Value) Value {
 	sd := asSignalDict(self)
 	if sd.flags == nil {
@@ -267,6 +266,7 @@ func init() {
 		TpRichcompare: signaldictRichcompare,
 		TpIter:        signaldictIter,
 		TpMethods:     []PyMethodDef{{MlName: "copy", MlMeth: methNoargs(signaldictCopy), MlFlags: METH_NOARGS}},
+		TpInit:        signaldictInit,
 		TpNew:         PyType_GenericNew,
 		PyMappingMethods: PyMappingMethods{
 			MpLength:       signaldictLen,
