@@ -104,6 +104,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -1818,6 +1819,108 @@ func resolve_final_tstate(runtime *_PyRuntimeState, tstate *ThreadState) *Thread
 	return main_tstate
 }
 
+// interp_has_threads reports whether a thread of the threading module that
+// is not a daemon still runs in interp. The caller holds the head lock.
+func interp_has_threads(interp *Interpreter) bool {
+	/* This needs to check for non-daemon threads only, otherwise we get stuck
+	 * in an infinite loop. */
+	if interp.threads.head.next == nil {
+		// No other threads active, easy way out.
+		return false
+	}
+
+	for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
+		if tstate.whence == _PyThreadState_WHENCE_THREADING {
+			return true
+		}
+	}
+
+	return false
+}
+
+// interp_has_pending_calls reports whether interp has pending calls.
+func interp_has_pending_calls(interp *Interpreter) bool {
+	return interp.ceval.pending.npending.Load() != 0
+}
+
+// interp_has_atexit_callbacks reports whether the atexit module of interp
+// has functions to call.
+func interp_has_atexit_callbacks(interp *Interpreter) bool {
+	return PyList_GET_SIZE(asList(interp.atexit.callbacks)) != 0
+}
+
+// runtime_has_subinterpreters reports whether runtime has an interpreter
+// besides the main one. The caller holds the head lock.
+func runtime_has_subinterpreters(runtime *_PyRuntimeState) bool {
+	return runtime.interpreters.head.next != nil
+}
+
+// make_pre_finalization_calls waits for the threads of the threading module,
+// makes the pending calls, calls the exit functions and, with
+// subinterpreters, ends the subinterpreters, until none of them is left.
+// orochi: the finalization guards are left out (only C code takes them). C
+// stops the world and holds the mutex of the pending calls from the last
+// check until the interpreter is marked as finalizing; here the GIL, which
+// the caller does not release in between, does the first, and a pending call
+// that is added after the check is dropped, as after C's unlock.
+func make_pre_finalization_calls(tstate *ThreadState, subinterpreters bool) {
+	interp := tstate.interp
+	/* Each of these functions can start one another, e.g. a pending call
+	 * could start a thread or vice versa. To ensure that we properly clean
+	 * call everything, we run these in a loop until none of them run anything. */
+	for {
+		// Wrap up existing "threading"-module-created, non-daemon threads.
+		wait_for_thread_shutdown(tstate)
+
+		// Make any remaining pending calls.
+		_Py_FinishPendingCalls(tstate)
+
+		/* The interpreter is still entirely intact at this point, and the
+		 * exit funcs may be relying on that.  In particular, if some thread
+		 * or exit func is still waiting to do an import, the import machinery
+		 * expects Py_IsInitialized() to return true.  So don't say the
+		 * runtime is uninitialized until after the exit funcs have run.
+		 * Note that Threading.py uses an exit func to do a join on all the
+		 * threads created thru it, so this also protects pending imports in
+		 * the threads created via Threading.
+		 */
+
+		_PyAtExit_Call(tstate, tstate.interp)
+
+		if subinterpreters {
+			/* Clean up any lingering subinterpreters.
+			 * Two preconditions need to be met here:
+			 * 1. This has to happen before _PyRuntimeState_SetFinalizing is
+			 *    called, or else threads might get prematurely blocked.
+			 * 2. The world must not be stopped, as finalizers can run.
+			 */
+			finalize_subinterpreters(tstate)
+		}
+
+		HEAD_LOCK(interp.runtime)
+		has_subinterpreters := subinterpreters && runtime_has_subinterpreters(interp.runtime)
+		has_threads := interp_has_threads(interp)
+		should_continue := has_threads ||
+			interp_has_atexit_callbacks(interp) ||
+			interp_has_pending_calls(interp) ||
+			has_subinterpreters
+		HEAD_UNLOCK(interp.runtime)
+
+		if !should_continue {
+			break
+		}
+
+		// orochi: when threading is no longer in sys.modules, nothing above
+		// waits for the thread that still runs, and C's loop spins with the
+		// GIL that the thread needs to end. Release it for a moment.
+		if has_threads {
+			_PyThreadState_Detach(tstate)
+			time.Sleep(time.Millisecond)
+			_PyThreadState_Attach(tstate)
+		}
+	}
+}
+
 // _Py_Finalize ends the run of runtime: it waits for the threading
 // module's threads, calls the exit functions, ends the subinterpreters,
 // flushes the standard streams, clears the modules and the interpreter.
@@ -1839,33 +1942,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	// Block some operations.
 	tstate.interp.finalizing = 1
 
-	// Wrap up existing "threading"-module-created, non-daemon threads.
-	wait_for_thread_shutdown(tstate)
-
-	// Make any remaining pending calls.
-	_Py_FinishPendingCalls(tstate)
-
-	/* The interpreter is still entirely intact at this point, and the
-	 * exit funcs may be relying on that.  In particular, if some thread
-	 * or exit func is still waiting to do an import, the import machinery
-	 * expects Py_IsInitialized() to return true.  So don't say the
-	 * runtime is uninitialized until after the exit funcs have run.
-	 * Note that Threading.py uses an exit func to do a join on all the
-	 * threads created thru it, so this also protects pending imports in
-	 * the threads created via Threading.
-	 */
-
-	_PyAtExit_Call(tstate, tstate.interp)
-
-	/* Clean up any lingering subinterpreters.
-
-	   Two preconditions need to be met here:
-
-	    - This has to happen before _PyRuntimeState_SetFinalizing is
-	      called, or else threads might get prematurely blocked.
-	    - The world must not be stopped, as finalizers can run.
-	*/
-	finalize_subinterpreters(tstate)
+	make_pre_finalization_calls(tstate, true /*subinterpreters*/)
 
 	// orochi: the copies of show_ref_count, dump_refs, dump_refs_file and
 	// malloc_stats: see the top of the file.
@@ -2418,13 +2495,8 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	}
 	interp.finalizing = 1
 
-	// Wrap up existing "threading"-module-created, non-daemon threads.
-	wait_for_thread_shutdown(tstate)
+	make_pre_finalization_calls(tstate, false /*subinterpreters*/)
 
-	// Make any remaining pending calls.
-	_Py_FinishPendingCalls(tstate)
-
-	_PyAtExit_Call(tstate, tstate.interp)
 	// orochi: _PyEval_StopTheWorldAll, and _PyEval_StartTheWorldAll
 	// below, do nothing with the GIL: they stop the world of the
 	// free-threaded build.
@@ -2786,13 +2858,15 @@ func _Py_FatalError_PrintExc(tstate *ThreadState) int {
 /* Print fatal error message and abort */
 
 // fatal_error_dump_runtime writes the state of runtime to fd.
-func fatal_error_dump_runtime(fd io.Writer, runtime *_PyRuntimeState) {
+func fatal_error_dump_runtime(fd io.Writer, runtime *_PyRuntimeState, interp *Interpreter) {
 	putsNoraise(fd, "Python runtime state: ")
 	finalizing := _PyRuntimeState_GetFinalizing(runtime)
 	if finalizing != nil {
 		putsNoraise(fd, "finalizing (tstate=0x")
 		putsNoraise(fd, fmt.Sprintf("%016x", uintptr(unsafe.Pointer(finalizing))))
 		putsNoraise(fd, ")")
+	} else if interp != nil && interp.finalizing != 0 {
+		putsNoraise(fd, "finalizing")
 	} else if runtime.initialized != 0 {
 		putsNoraise(fd, "initialized")
 	} else if runtime.coreInitialized != 0 {
@@ -2871,7 +2945,7 @@ func fatal_error_tstate(runtime *_PyRuntimeState, tstate *ThreadState, interp *I
 		putsNoraise(fd, "\n")
 	}
 
-	fatal_error_dump_runtime(fd, runtime)
+	fatal_error_dump_runtime(fd, runtime, interp)
 
 	if has_tstate_and_gil {
 		/* If an exception is set, print the exception with its traceback */
