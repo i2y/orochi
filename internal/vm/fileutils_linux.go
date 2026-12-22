@@ -134,22 +134,27 @@ func _Py_closerange(first int, last int) {
 // (closefrom(3)). orochi: its caller has tried close_range(2), so this is
 // for a kernel or a seccomp filter without it: it closes the descriptors
 // that /proc/self/fd lists (proc(5)), or without /proc every number up to
-// the hard limit.
+// the hard limit. Those of the Go runtime and of orochi itself stay open, as
+// in runtime_closerange, whose ranges end below them: this has no end.
 func closefrom(lowfd int) {
 	lowfd = max(lowfd, 0)
 	// lowfd is to be closed anyway; first, so that there is a descriptor for
 	// the directory when the process has none left.
-	unix.Close(lowfd)
+	if !hidden_fd(lowfd) {
+		unix.Close(lowfd)
+	}
 	if closefrom_proc(lowfd) {
 		return
 	}
 	for fd, end := lowfd, posixsubprocess_max_fd(); fd < end; fd++ {
-		unix.Close(fd)
+		if !hidden_fd(fd) {
+			unix.Close(fd)
+		}
 	}
 }
 
 // closefrom_proc closes the descriptors from lowfd on that /proc/self/fd
-// lists, and returns false when it cannot be read. The directory's entries
+// lists, but the hidden ones, and returns false when it cannot be read. The directory's entries
 // that are not closed yet stay in the listing (POSIX, readdir).
 func closefrom_proc(lowfd int) bool {
 	dir, err := unix.Open("/proc/self/fd", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
@@ -173,7 +178,7 @@ func closefrom_proc(lowfd int) bool {
 			}
 			b = b[reclen:]
 			// "." and ".." are no numbers.
-			if fd, err := strconv.Atoi(entry.d_name); err == nil && fd >= lowfd && fd != dir {
+			if fd, err := strconv.Atoi(entry.d_name); err == nil && fd >= lowfd && fd != dir && !hidden_fd(fd) {
 				unix.Close(fd)
 			}
 		}

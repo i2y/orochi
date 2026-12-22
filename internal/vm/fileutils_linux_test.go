@@ -54,10 +54,16 @@ func TestFileutilsClosefrom(t *testing.T) {
 	for i := range 1000 { // more than one getdents
 		fds = append(fds, dup(low+i))
 	}
+	// Two that orochi has for itself stay open, the first number too.
+	for _, i := range []int{0, 500} {
+		own_fds_add(own_fd_entry{fd: fds[i]})
+		defer unix.Close(fds[i])
+		defer own_fds_remove(fds[i], nil)
+	}
 	closefrom(low)
-	for _, fd := range fds {
-		if isOpen(fd) {
-			t.Fatalf("descriptor %d is open", fd)
+	for i, fd := range fds {
+		if hidden := i == 0 || i == 500; isOpen(fd) != hidden {
+			t.Fatalf("descriptor %d: open %t, hidden from Python code %t", fd, !hidden, hidden)
 		}
 	}
 	if !isOpen(below) {
