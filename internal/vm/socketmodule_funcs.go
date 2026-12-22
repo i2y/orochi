@@ -392,6 +392,16 @@ func socket_socketpair(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !PyArg_ParseTuple(ts, args, "|iii:socketpair", &family, &type_, &proto) {
 		return NULL
 	}
+	if sb := ts.interp.sandbox; sb != nil {
+		// orochi: a pair is of AF_UNIX in a sandbox (sandbox_socket.go).
+		err := errSandboxForbidden
+		if family == unix.AF_UNIX {
+			err = sandbox_socket_check(sb, family, type_, proto)
+		}
+		if err != nil {
+			return sandboxRaise(ts, err, NULL)
+		}
+	}
 
 	collected := false
 again:

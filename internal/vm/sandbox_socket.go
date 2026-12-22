@@ -7,6 +7,7 @@ package vm
 import (
 	"net/netip"
 	"strconv"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -17,17 +18,153 @@ func sandbox_socket_family(family int) bool {
 	return family == unix.AF_INET || family == unix.AF_INET6 || family == unix.AF_UNIX
 }
 
-// sandbox_socket_type reports whether a sandbox allows sockets of the type
-// typ (with Linux's flags): streams, datagrams and sequenced packets. A
-// raw socket, which needs privileges, reads the packets of other
-// connections and writes packets whose headers choose where they go,
-// whatever address the call names.
-func sandbox_socket_type(typ int) bool {
-	switch typ &^ (SOCK_NONBLOCK | SOCK_CLOEXEC) {
-	case unix.SOCK_STREAM, unix.SOCK_DGRAM, unix.SOCK_SEQPACKET:
+// linux_IPPROTO_MPTCP is Linux's IPPROTO_MPTCP.
+const linux_IPPROTO_MPTCP = 262
+
+// sandbox_socket_proto reports whether a sandbox allows sockets of kind with
+// the protocol proto: TCP for the streams and UDP for the datagrams of the
+// internet families, which are their protocols by default, and none for
+// AF_UNIX. The other protocols have ways to name an address that the sandbox
+// does not see, and a socket of ICMP can get the answers to the messages of
+// other programs.
+func sandbox_socket_proto(kind sandbox_sock_kinds, proto int) bool {
+	switch {
+	case proto == 0:
 		return true
+	case kind&sandbox_sock_tcp != 0:
+		return proto == unix.IPPROTO_TCP
+	case kind&(sandbox_sock_udp4|sandbox_sock_udp6) != 0:
+		return proto == unix.IPPROTO_UDP
 	}
 	return false
+}
+
+// sandbox_socket_check is the check of a new socket: nil, or the error for
+// one that the sandbox does not allow. Its kinds are streams and datagrams,
+// and sequenced packets for AF_UNIX (sandbox_sock_kind). A raw socket, which
+// needs privileges, reads the packets of other connections and writes
+// packets whose headers choose where they go, whatever address the call
+// names. A socket of the internet needs a Net entry, as nothing can be
+// reached with it without one.
+func sandbox_socket_check(sb *Sandbox, family, typ, proto int) error {
+	kind := sandbox_sock_kind(family, typ)
+	if kind == 0 || !sandbox_socket_proto(kind, proto) {
+		return errSandboxForbidden
+	}
+	if kind&sandbox_sock_inet != 0 && !sb.HasNet() {
+		return errSandboxDenied
+	}
+	return nil
+}
+
+// sandbox_socket_adopt is the check of a socket that is made for the
+// descriptor fd, of the family family: its type and, where the system tells
+// it, its protocol, whatever the call gives. The code or the host made the
+// descriptor, so a socket of the internet needs no Net entry.
+func sandbox_socket_adopt(ts *ThreadState, fd, family int) error {
+	option := func(opt int) (int, bool) {
+		var v int32
+		size := socklen_t(unsafe.Sizeof(v))
+		r := libc_getsockopt(ts, fd, unix.SOL_SOCKET, opt, unsafe.Pointer(&v), &size)
+		return int(v), r == 0
+	}
+	typ, ok := option(unix.SO_TYPE)
+	kind := sandbox_sock_kind(family, typ)
+	if !ok || kind == 0 {
+		return errSandboxForbidden
+	}
+	if HAVE_SO_PROTOCOL {
+		proto, ok := option(SO_PROTOCOL)
+		// The streams that a Go host makes can be of Multipath TCP
+		// (net.ListenConfig).
+		if !ok || !sandbox_socket_proto(kind, proto) && !(kind&sandbox_sock_tcp != 0 && proto == linux_IPPROTO_MPTCP) {
+			return errSandboxForbidden
+		}
+	}
+	return nil
+}
+
+// sandbox_send_check is the check of the flags of a send, and
+// sandbox_recv_check that of a receive: the flags are those that the sandbox
+// knows (sandbox_send_flags and sandbox_recv_flags of the system).
+func sandbox_send_check(flags int) error {
+	if flags&^sandbox_send_flags != 0 {
+		return errSandboxForbidden
+	}
+	return nil
+}
+
+func sandbox_recv_check(flags int) error {
+	if flags&^sandbox_recv_flags != 0 {
+		return errSandboxForbidden
+	}
+	return nil
+}
+
+// sandbox_cmsg_check is the check of an ancillary data item that sendmsg
+// sends on a socket of family: descriptors (SCM_RIGHTS) on an AF_UNIX socket.
+// Other items can give a packet another way than the address of the call, or
+// an identity that is not the code's.
+func sandbox_cmsg_check(family, level, typ int) error {
+	if family == unix.AF_UNIX && level == unix.SOL_SOCKET && typ == unix.SCM_RIGHTS {
+		return nil
+	}
+	return errSandboxForbidden
+}
+
+// sandbox_send checks the flags of a send in a sandbox, and sandbox_recv
+// those of a receive. They return false with an exception raised.
+func sandbox_send(ts *ThreadState, flags int) bool {
+	return ts.interp.sandbox == nil || sandbox_allowed(ts, sandbox_send_check(flags))
+}
+
+func sandbox_recv(ts *ThreadState, flags int) bool {
+	return ts.interp.sandbox == nil || sandbox_allowed(ts, sandbox_recv_check(flags))
+}
+
+// sandbox_allowed raises the exception of err, the result of a check, and
+// reports whether there is none.
+func sandbox_allowed(ts *ThreadState, err error) bool {
+	if err != nil {
+		sandboxRaise(ts, err, NULL)
+	}
+	return err == nil
+}
+
+// sandbox_listen checks a listen of s: a socket of the internet that has no
+// address yet gets one then, a free port of every interface, which needs the
+// Net entry that a bind to it needs. It returns false with an exception
+// raised.
+func sandbox_listen(ts *ThreadState, s *PySocketSockObject) bool {
+	sb := ts.interp.sandbox
+	if sb == nil || s.sock_family == unix.AF_UNIX {
+		return true
+	}
+	var addrbuf sock_addr_t
+	addrlen := socklen_t(unsafe.Sizeof(addrbuf))
+	if libc_getsockname(ts, get_sock_fd(s), &addrbuf, &addrlen) < 0 {
+		s.errorhandler(ts)
+		return false
+	}
+	return sandbox_allowed(ts, sandbox_listen_check(sb, &addrbuf))
+}
+
+// sandbox_listen_check is the check of a listen of a socket with the address
+// addr.
+func sandbox_listen_check(sb *Sandbox, addr *sock_addr_t) error {
+	var port uint16
+	switch sockaddr_family(addr) {
+	case unix.AF_INET:
+		port = addr.in().Port
+	case unix.AF_INET6:
+		port = addr.in6().Port
+	default:
+		return errSandboxForbidden
+	}
+	if ip, ok := sandbox_sockaddr_ip(addr); port == 0 && (!ok || !sb.AllowsAddr(ip, 0)) {
+		return errSandboxDenied
+	}
+	return nil
 }
 
 // sandboxUnpin closes the descriptors that the AF_UNIX address of the last

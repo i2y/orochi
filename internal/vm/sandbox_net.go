@@ -232,6 +232,9 @@ func sandboxGlobal(addr netip.Addr) bool {
 	return !in(private) || in(exceptions)
 }
 
+// HasNet reports whether the sandbox has a Net entry.
+func (sb *Sandbox) HasNet() bool { return len(sb.net.rules) > 0 }
+
 // AllowsAddr reports whether the sandbox allows reaching addr at port
 // (bind and connect). port 0 (bind to any port) needs an entry without a
 // port.

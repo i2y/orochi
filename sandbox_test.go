@@ -862,14 +862,8 @@ def raw():
     except OSError as e:
         return type(e).__name__, e.errno, 'sandbox' in e.strerror
 t('raw socket', raw)
-def icmp():
-    # Allowed by the sandbox; the system may refuse it.
-    try:
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP).close()
-        return True
-    except OSError as e:
-        return 'sandbox' not in e.strerror
-t('icmp datagram', icmp)
+t('icmp datagram', socket.socket, socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
+t('protocols', lambda: [socket.socket(proto=socket.IPPROTO_TCP).close(), socket.socket(type=socket.SOCK_DGRAM, proto=socket.IPPROTO_UDP).close()])
 def adopt():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
         with socket.socket(fileno=os.dup(u.fileno())) as s:
@@ -925,7 +919,8 @@ t('gethostname', lambda: bool(socket.gethostname()))
 		family other: PermissionError 1
 		socketpair: ok [None, None]
 		raw socket: ok ('PermissionError', 1, True)
-		icmp datagram: ok True
+		icmp datagram: PermissionError 1
+		protocols: ok [None, None]
 		adopt a socket: ok True
 		adopt as another family: ok True
 		connect: ok True

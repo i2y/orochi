@@ -324,9 +324,12 @@ var sandboxClassTable = map[string]sbEntry{
 	"_socket.SocketType.bind":       {class: sbNet, call: "S.bind(('127.0.0.1', 0))"},
 	"_socket.SocketType.connect":    {class: sbNet, call: "S.connect(('127.0.0.1', 9))"},
 	"_socket.SocketType.connect_ex": {class: sbNet, call: "S.connect_ex(('127.0.0.1', 9))"},
+	"_socket.SocketType.listen":     {class: sbNet, call: "S.listen()"},
+	"_socket.SocketType.getsockopt": {class: sbProcess, call: "S.getsockopt(_socket.SOL_SOCKET, _socket.SO_DEBUG)"},
+	"_socket.SocketType.setsockopt": {class: sbProcess, call: "S.setsockopt(_socket.SOL_SOCKET, _socket.SO_DEBUG, 0)"},
 	"_socket.SocketType.sendto":     {class: sbNet, call: "U.sendto(b'x', ('127.0.0.1', 9))"},
 	"_socket.SocketType.sendmsg": {class: sbNet, call: "U.sendmsg([b'x'], [], 0, ('127.0.0.1', 9))",
-		fd: "U.sendmsg([b'x'], [(_socket.SOL_SOCKET, _socket.SCM_RIGHTS, HOST.to_bytes(4, sys.byteorder))])"},
+		fd: "P.sendmsg([b'x'], [(_socket.SOL_SOCKET, _socket.SCM_RIGHTS, HOST.to_bytes(4, sys.byteorder))])"},
 	"_socket.getaddrinfo":      {class: sbNet, call: "_socket.getaddrinfo('example.com', 80)"},
 	"_socket.gethostbyname":    {class: sbNet, call: "_socket.gethostbyname('example.com')"},
 	"_socket.gethostbyname_ex": {class: sbNet, call: "_socket.gethostbyname_ex('example.com')"},
@@ -340,7 +343,7 @@ var sandboxClassTable = map[string]sbEntry{
 	"_socket.if_nameindex":     {class: sbInfo},
 	"_socket.if_nametoindex":   {class: sbInfo},
 	"_socket.if_indextoname":   {class: sbInfo},
-	"_socket.socketpair":       {class: sbFDObject},
+	"_socket.socketpair":       {class: sbProcess, call: "_socket.socketpair(_socket.AF_INET)"},
 	"_socket.dup":              {class: sbFD, call: "_socket.dup(HOST)"},
 	"_socket.close":            {class: sbFD, call: "_socket.close(HOST)"},
 
@@ -523,7 +526,9 @@ func TestSandboxClasses(t *testing.T) {
 	if err := os.Symlink(filepath.Join(out, "secret"), filepath.Join(rw, "link-out")); err != nil {
 		t.Fatal(err)
 	}
-	sb := Sandbox{Read: []string{ro}, Write: []string{rw}}
+	// The entry for the network, an address that no check uses, lets the
+	// code make the sockets of the checks.
+	sb := Sandbox{Read: []string{ro}, Write: []string{rw}, Net: []string{"192.0.2.1:9"}}
 	// A descriptor of the host, outside the entries, for the functions
 	// that take a descriptor.
 	host := sandboxHostFile(t, out, "host")
@@ -596,6 +601,7 @@ HOST = int(HOST_)
 FD_RO = posix.open(RO + '/a.txt', posix.O_RDONLY)
 S = _socket.socket()
 U = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
+P, PEER = _socket.socketpair()
 M = _sqlite3.connect(':memory:')
 def ENTRY(name):
     return [e for e in posix.scandir(RW) if e.name == name][0]
