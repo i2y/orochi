@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -45,16 +46,34 @@ func multiprocessingSemUnlink(name string) int {
 // process. flock serializes them between processes.
 var multiprocessingSemMutex sync.Mutex
 
-// multiprocessingSemLocked runs op with the counter file's flock held.
-func multiprocessingSemLocked(fd uintptr, op func() int) int {
+// multiprocessingSemLocked runs op with the counter file's flock held. A
+// program can hold the flock for as long as it likes, through a descriptor of
+// its own: the wait for it keeps no other semaphore waiting, and fails with
+// EINTR when the cancellation of the Run of ts interrupts it.
+func multiprocessingSemLocked(ts *ThreadState, fd uintptr, op func() int) int {
 	multiprocessingSemMutex.Lock()
 	defer multiprocessingSemMutex.Unlock()
-	for {
-		if err := unix.Flock(int(fd), unix.LOCK_EX); err == nil {
+	var e eintr
+	for wait := time.Duration(0); ; wait = min(2*wait, 5*time.Millisecond) {
+		err := unix.Flock(int(fd), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
 			break
-		} else if err != unix.EINTR {
+		}
+		if err != unix.EINTR && err != unix.EWOULDBLOCK {
 			return int(err.(unix.Errno))
 		}
+		if wait == 0 {
+			wait = 25 * time.Microsecond
+			if ts.cancel != nil {
+				e = cancel_wait_detached(ts)
+			}
+		}
+		if e.cancelled() {
+			return EINTR
+		}
+		multiprocessingSemMutex.Unlock()
+		time.Sleep(wait)
+		multiprocessingSemMutex.Lock()
 	}
 	errno := op()
 	for {
@@ -104,9 +123,9 @@ func multiprocessingSemWriteCounter(fd uintptr, value int64) int {
 }
 
 // multiprocessingSemValue returns the semaphore's current value.
-func multiprocessingSemValue(fd uintptr) (int64, int) {
+func multiprocessingSemValue(ts *ThreadState, fd uintptr) (int64, int) {
 	var value int64
-	errno := multiprocessingSemLocked(fd, func() int {
+	errno := multiprocessingSemLocked(ts, fd, func() int {
 		var err int
 		value, err = multiprocessingSemReadCounter(fd)
 		return err
@@ -116,8 +135,8 @@ func multiprocessingSemValue(fd uintptr) (int64, int) {
 
 // multiprocessingSemTryAcquire decrements the counter if it is positive.
 // acquired is false without an error when it is zero.
-func multiprocessingSemTryAcquire(fd uintptr) (acquired bool, errno int) {
-	errno = multiprocessingSemLocked(fd, func() int {
+func multiprocessingSemTryAcquire(ts *ThreadState, fd uintptr) (acquired bool, errno int) {
+	errno = multiprocessingSemLocked(ts, fd, func() int {
 		value, err := multiprocessingSemReadCounter(fd)
 		if err != 0 {
 			return err
@@ -136,8 +155,8 @@ func multiprocessingSemTryAcquire(fd uintptr) (acquired bool, errno int) {
 
 // multiprocessingSemRelease increments the counter. checkMax is checked by
 // semaphore.c's release implementation before it posts, not here.
-func multiprocessingSemRelease(fd uintptr, checkMax int64) int {
-	return multiprocessingSemLocked(fd, func() int {
+func multiprocessingSemRelease(ts *ThreadState, fd uintptr, checkMax int64) int {
+	return multiprocessingSemLocked(ts, fd, func() int {
 		value, errno := multiprocessingSemReadCounter(fd)
 		if errno != 0 {
 			return errno
