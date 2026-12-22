@@ -793,18 +793,19 @@ An object may be dropped when Go has cleared the weak pointer to it, or when it 
 variable of the running functions nor a global of their modules. When another thread runs the
 finalizer of such an object, the call waits for it, half a second at most.
 
-What the collections cost is bounded (`collectBudget`). Those that find nothing get 20 ms and then a
-fiftieth of the time that passes. Where the call would otherwise fail or wait they get 200 ms and a
-fifth. A collection for an object that is newer than the last one is always allowed, so a program
-that writes a file, drops it and reads it sees its data. What a file object of C holds needs no
-collection. Such calls get 20 ms and a hundredth, whatever they find, and the CPU time of all
-processors counts for them, which is many times the duration. The time that a collection waits for a
-processor on a busy machine does not count (`collectcost.go`). When that is used up, or when more
-than 64 MiB of the Go heap are alive, orochi writes the buffer to the file, whether the object is
-dropped or not (`fileWriter.flush`). A program can then see data of a live file object earlier than
-in CPython. For the other objects a call can miss one when the budget is used up. In a program that
-closes its files the cost is a map entry for each file opened for writing and a look at an empty map
-for the other calls.
+What the collections cost is bounded (`collectBudget`). Those that find nothing get 20 ms and then
+a fiftieth of the time that passes. Where the call would otherwise fail or wait they get 200 ms and
+a fifth. The first collection for each object is always allowed, so a program that writes a file,
+drops it and reads it sees its data. An object that this collection finds alive, as the program
+keeps it, has the budget only. What a file object of C holds needs no collection. Such calls get 20
+ms and a hundredth, whatever they find, and the CPU time of all processors counts for them, which
+is many times the duration. The time that a collection waits for a processor on a busy machine does
+not count (`collectcost.go`). When that is used up, or when more than 64 MiB of the Go heap are
+alive, orochi writes the buffer to the file, whether the object is dropped or not
+(`fileWriter.flush`). A program can then see data of a live file object earlier than in CPython.
+For the other objects a call can miss one when the budget is used up. In a program that closes its
+files the cost is a map entry for each file opened for writing and a look at an empty map for the
+other calls.
 
 The finalizers that such a call runs are those of any object that Go has found, so they may be
 Python code. They do not run inside another finalizer, with the lock of a buffered file, or before

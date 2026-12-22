@@ -122,10 +122,15 @@ type droppedState struct {
 	// finalizersRan is the number of those that it had run then.
 	finalizersSlow bool
 	finalizersRan  uint64
-	// newest is the number of the newest object that a look has found and that
-	// the program may have dropped, and looked that of the newest object there
-	// was when the last collection for one began.
-	newest, looked uint64
+	// looking is set while collectDropped looks, and fresh are the numbers of
+	// the objects that this look has found, that the program may have dropped,
+	// and that are not in kept: those for which a collection has run, and which
+	// it has not freed if they are still there. kept is searched for the dead
+	// when it has keptMax.
+	looking bool
+	fresh   []uint64
+	kept    map[uint64]struct{}
+	keptMax int
 
 	// collections counts the collections of collectDropped.
 	collections uint64
@@ -180,8 +185,37 @@ const (
 
 // maybe is dropMaybe, for the object with the number seq.
 func (d *droppedState) maybe(seq uint64) dropState {
-	d.newest = max(d.newest, seq)
+	if d.looking {
+		if _, ok := d.kept[seq]; !ok {
+			d.fresh = append(d.fresh, seq)
+		}
+	}
 	return dropMaybe
+}
+
+// enough reports whether a look can end with the object for which maybe was
+// called. Behind one that the program keeps there may be one that it dropped.
+func (d *droppedState) enough() bool { return !d.looking || len(d.fresh) > 0 }
+
+// keepFresh moves the numbers in fresh to kept, before a collection.
+func (fs *finalizerState) keepFresh() {
+	if fs.kept == nil {
+		fs.kept = map[uint64]struct{}{}
+	}
+	for _, seq := range fs.fresh {
+		fs.kept[seq] = struct{}{}
+	}
+	if len(fs.kept) <= max(fs.keptMax, 64) {
+		return
+	}
+	alive := make(map[uint64]struct{}, len(fs.kept))
+	for i := range fs.registry {
+		e := &fs.registry[i]
+		if _, ok := fs.kept[e.seq]; ok && e.wp.Value() != nil {
+			alive[e.seq] = struct{}{}
+		}
+	}
+	fs.kept, fs.keptMax = alive, 2*len(alive)
 }
 
 // noteHolder records that obj, just registered with the number seq, may hold
@@ -231,8 +265,8 @@ const (
 //
 // It does nothing at the end of the interpreter, which finalizes every object,
 // and it does not collect when the budget of how is used up. Only for an object
-// that is newer than the last collection collectLookup always does: a program
-// that writes a file, drops it and reads it sees what it has written.
+// for which no collection has run yet collectLookup always does: a program that
+// writes a file, drops it and reads it sees what it has written.
 func collectDropped(ts *ThreadState, how collectHow, state func() dropState) bool {
 	fs := &ts.interp.fin
 	if _PyInterpreterState_GetFinalizing(ts.interp) != nil {
@@ -246,10 +280,14 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 	}()
 
 	ran := 0
-	fs.newest = 0
+	look := func() dropState {
+		fs.looking, fs.fresh = true, fs.fresh[:0]
+		defer func() { fs.looking = false }()
+		return state()
+	}
 	settled := func() bool {
 		ran = fs.runQueued(ts)
-		now := state()
+		now := look()
 		if now != dropGone || fs.active <= ts.finalizers {
 			return now == dropNone
 		}
@@ -260,20 +298,20 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 			save := PyEval_SaveThread(ts)
 			time.Sleep(wait)
 			PyEval_RestoreThread(save)
-			now = state()
+			now = look()
 		}
 		return now == dropNone
 	}
 	if settled() {
 		return true
 	}
-	if state() == dropGone {
+	if look() == dropGone {
 		// Go is about to queue it.
 		fs.finalizersWait()
 		if settled() {
 			return true
 		}
-		if state() == dropGone {
+		if look() == dropGone {
 			// A collection does not help: its finalizer may not run here, or
 			// takes too long.
 			return false
@@ -287,13 +325,13 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 	case collectFailure:
 		budget, burst, share = &fs.failures, failuresBurst, failuresShare
 	}
-	if !budget.allows(time.Now(), burst, share) && (how != collectLookup || fs.newest <= fs.looked) {
+	if !budget.allows(time.Now(), burst, share) && (how != collectLookup || len(fs.fresh) == 0) {
 		return false
 	}
 	var spent time.Duration
 	for range 10 {
 		python_sweep_all_frames(ts)
-		fs.looked = fs.nextSeq
+		fs.keepFresh()
 		start := startCollection()
 		collectGoGarbage()
 		fs.collections++
@@ -434,6 +472,7 @@ func frameFind(frame *_PyInterpreterFrame, addr uintptr) *Object {
 // dropGone when Go has found one dead that may be it.
 func generatorHolds(ts *ThreadState, addr uintptr) dropState {
 	fs := &ts.interp.fin
+	found := dropNone
 	look := func(g *Object, seq uint64) dropState {
 		switch g.ObType {
 		case &PyGen_Type, &PyCoro_Type, &PyAsyncGen_Type:
@@ -453,13 +492,15 @@ func generatorHolds(ts *ThreadState, addr uintptr) dropState {
 		if g := e.wp.Value(); g == nil {
 			dead = true
 		} else if state := look(g, e.seq); state != dropNone {
-			return state
+			if found = state; fs.enough() {
+				return found
+			}
 		}
 	}
 	if dead && fs.finalizersWait() {
 		return dropGone
 	}
-	return dropNone
+	return found
 }
 
 // dictHasValue reports whether one of files is one of the first 4096 values of
@@ -543,14 +584,16 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 			// The newest may be the one that reads what an older one left.
 			found = true
 			if !framesHold(ts, o) {
-				return true, fs.maybe(e.seq)
+				if state = fs.maybe(e.seq); fs.enough() {
+					return true, state
+				}
 			}
 		}
 	}
 	if dead && fs.finalizersWait() {
 		return true, dropGone
 	}
-	return found, dropNone
+	return found, state
 }
 
 // finalizersWait reports whether finalizers of objects that Go has found dead

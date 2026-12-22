@@ -240,13 +240,14 @@ func (w *fileWriter) holder(ts *ThreadState, files fileObjects) (found bool, sta
 	if last <= older {
 		return false, dropNone
 	}
-	if found, state = holderOf(ts, files, older, w.seq, 64); found || last <= w.holderSeq {
+	if found, state = holderOf(ts, files, older, w.seq, 64); found && (state != dropMaybe || ts.interp.fin.enough()) || last <= w.holderSeq {
 		return found, state
 	}
-	if found, state = holderOf(ts, files, w.holderSeq, last, 1024); !found {
+	newer, now := holderOf(ts, files, w.holderSeq, last, 1024)
+	if !newer {
 		w.holderSeq = last
 	}
-	return found, state
+	return found || newer, max(state, now)
 }
 
 // gone is the state of w when Go has found one of its objects dead: dropGone,
@@ -705,11 +706,9 @@ func settleBeforeClose(ts *ThreadState, self *buffered) {
 			// A finalizer has closed the file.
 			return dropNone
 		}
-		if _, state := holderOf(ts, fileObjects{&self.Object}, w.seq, ts.interp.fin.nextSeq, 1024); state != dropNone {
+		_, state := holderOf(ts, fileObjects{&self.Object}, w.seq, ts.interp.fin.nextSeq, 1024)
+		if state == dropGone || state == dropMaybe && ts.interp.fin.enough() || !w.hasText {
 			return state
-		}
-		if !w.hasText {
-			return dropNone
 		}
 		text := w.text.Value()
 		if text == nil {
@@ -718,7 +717,7 @@ func settleBeforeClose(ts *ThreadState, self *buffered) {
 		if t := cast[textio](text); t.detached == 0 && t.pending_bytes_count > 0 && !framesHold(ts, text) {
 			return ts.interp.fin.maybe(w.seq)
 		}
-		return dropNone
+		return state
 	}
 	settleQueue(ts)
 	if pending() != dropNone && !collectDropped(ts, collectLookup, pending) {
