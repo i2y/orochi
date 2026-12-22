@@ -274,13 +274,19 @@ def meanwhile(use):
 				}
 			}
 			run()
-			before := residentMemory(t)
-			for range times {
-				run()
+			// The memory of the process rises by a buffer or two in one of the
+			// first runs and stays there; what a call keeps comes each time.
+			var more [3]int
+			for i := range more {
+				before := residentMemory(t)
+				for range times {
+					run()
+				}
+				if more[i] = residentMemory(t) - before; more[i] <= times*size/4 {
+					return
+				}
 			}
-			if more := residentMemory(t) - before; more > times*size/4 {
-				t.Errorf("%d MB more after %d interpreters", more>>20, times)
-			}
+			t.Errorf("bytes more after %d interpreters, three times: %d", times, more)
 		})
 	}
 }
