@@ -52,7 +52,9 @@ func termios_tcgetattr_impl(ts *ThreadState, module Value, fd int) Value {
 	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
+	save := PyEval_SaveThread(ts)
 	mode, errno := termiosTcgetattr(fd)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -185,7 +187,9 @@ func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Va
 	/* Get the old mode, in case there are any hidden fields... */
 	state := get_termios_state(module)
 
+	save := PyEval_SaveThread(ts)
 	mode, errno := termiosTcgetattr(fd)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -258,7 +262,9 @@ func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Va
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
 
+	save = PyEval_SaveThread(ts)
 	errno = termiosTcsetattr(fd, when, mode)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -317,7 +323,9 @@ func termios_tcsendbreak_impl(ts *ThreadState, module Value, fd, duration int) V
 	}
 	state := get_termios_state(module)
 
+	save := PyEval_SaveThread(ts)
 	errno := termiosTcsendbreak(fd, duration)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -366,7 +374,9 @@ func termios_tcdrain_impl(ts *ThreadState, module Value, fd int) Value {
 	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
+	save := PyEval_SaveThread(ts)
 	errno := termiosTcdrain(fd)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -404,7 +414,9 @@ func termios_tcflush_impl(ts *ThreadState, module Value, fd, queue int) Value {
 	}
 	state := get_termios_state(module)
 
+	save := PyEval_SaveThread(ts)
 	errno := termiosTcflush(fd, queue)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -461,7 +473,9 @@ func termios_tcflow_impl(ts *ThreadState, module Value, fd, action int) Value {
 	}
 	state := get_termios_state(module)
 
+	save := PyEval_SaveThread(ts)
 	errno := termiosTcflow(fd, action)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -513,7 +527,9 @@ func termios_tcgetwinsize_impl(ts *ThreadState, module Value, fd int) Value {
 	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
+	save := PyEval_SaveThread(ts)
 	w, errno := termiosTcgetwinsize(fd)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -588,7 +604,9 @@ func termios_tcsetwinsize_impl(ts *ThreadState, module Value, fd int, winsz Valu
 
 	/* Get the old winsize because it might have
 	   more fields such as xpixel, ypixel. */
+	save := PyEval_SaveThread(ts)
 	w, errno := termiosTcgetwinsize(fd)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -603,7 +621,9 @@ func termios_tcsetwinsize_impl(ts *ThreadState, module Value, fd int, winsz Valu
 	w.Row = row
 	w.Col = col
 
+	save = PyEval_SaveThread(ts)
 	errno = termiosTcsetwinsize(fd, w)
+	PyEval_RestoreThread(save)
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
