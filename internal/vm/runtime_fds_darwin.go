@@ -16,8 +16,13 @@ func signal_note_fd(fd int) bool {
 	return int32(fd) == signal_note_fds[0].Load() || int32(fd) == signal_note_fds[1].Load()
 }
 
-// signal_note_scan is the count of numbers that signal_notify looks at.
-const signal_note_scan = 256
+// signal_note_scan bounds the numbers that signal_notify looks at, and
+// signal_note_free the free ones among them: the pipe gets the two lowest,
+// unless other threads of the process open descriptors meanwhile.
+const (
+	signal_note_scan = 256
+	signal_note_free = 16
+)
 
 // signal_notify is signal.Notify, which makes the pipe of the runtime at the
 // first call of the process: the two descriptors that are open after it, not
@@ -30,17 +35,17 @@ func signal_notify(c chan<- os.Signal, sig os.Signal) {
 		return
 	}
 	signal_note_done = true
-	var open [signal_note_scan]bool
-	for fd := range open {
-		_, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
-		open[fd] = err == nil
+	var free [signal_note_free]int
+	n := 0
+	for fd := 3; fd < signal_note_scan && n < len(free); fd++ {
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0); err != nil {
+			free[n] = fd
+			n++
+		}
 	}
 	signal.Notify(c, sig)
 	r, w := 0, 0
-	for fd := 3; fd < len(open); fd++ {
-		if open[fd] {
-			continue
-		}
+	for _, fd := range free[:n] {
 		flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
 		if err != nil || flags&unix.FD_CLOEXEC == 0 {
 			continue
