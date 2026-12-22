@@ -1,0 +1,144 @@
+// Tests of the buffer exporters and of the types that read buffers when
+// Python code that they call changes them half way: an argument's __index__,
+// an exporter's __buffer__ and __release_buffer__.
+
+package vm
+
+import (
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+)
+
+const reentrantPrologue = `
+import gc, warnings
+warnings.simplefilter('ignore', FutureWarning) # a second Struct.__init__()
+def t(f, *args):
+    try:
+        print(repr(f(*args)))
+    except Exception as e:
+        print(type(e).__name__, e)
+class Buf:
+    def __init__(self, data, name='Buf'): self.data = data; self.name = name
+    def __buffer__(self, flags): return memoryview(self.data)
+    def __release_buffer__(self, view): print('release', self.name); view.release()
+`
+
+// inChild runs f, whose failure is the end of the process or an endless
+// wait, in a process of its own: the test t of the test binary.
+func inChild(t *testing.T, f func()) {
+	t.Helper()
+	const env = "OROCHI_REENTRANT_TEST"
+	if os.Getenv(env) == t.Name() {
+		f()
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(os.Environ(), env+"="+t.Name())
+	timer := time.AfterFunc(2*time.Minute, func() { cmd.Process.Kill() })
+	defer timer.Stop()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if len(out) > 4000 {
+			out = out[:4000]
+		}
+		t.Fatalf("child: %v\n%s", err, out)
+	}
+}
+
+// checkOutput runs src, for which CPython has no defined result, and
+// compares what it prints with want.
+func checkOutput(t *testing.T, src, want string) {
+	t.Helper()
+	out, errOut, status := runOrochi(src)
+	if status != 0 || errOut != "" {
+		t.Errorf("exit status %d, stderr:\n%s", status, errOut)
+	}
+	if out != want {
+		t.Errorf("stdout differs:\n%s", lineDiff(out, want))
+	}
+}
+
+// TestStructInitDuringPack gives a Struct another format while it packs:
+// the values go where the format that it began with says. CPython reads the
+// codes that it has freed.
+func TestStructInitDuringPack(t *testing.T) {
+	inChild(t, func() {
+		checkOutput(t, reentrantPrologue+`
+import struct
+class Init:
+    def __init__(self, s, fmt, r=7): self.s = s; self.fmt = fmt; self.r = r
+    def __index__(self): self.s.__init__(self.fmt); return self.r
+    def __float__(self): self.s.__init__(self.fmt); return 1.5
+    def __bool__(self): self.s.__init__(self.fmt); return True
+for fmt in '', 'b', '100i', '0s', '3d':
+    for old, args in ('>hhh', (1, 2)), ('>4sh', (b'abcd',)), ('b', ()):
+        s = struct.Struct(old)
+        n = s.size
+        t(s.pack, Init(s, fmt), *args) if old != '>4sh' else t(s.pack, *args, Init(s, fmt))
+        print(s.size, end=' ')
+        s = struct.Struct(old)
+        b = bytearray(n)
+        t(s.pack_into, b, 0, Init(s, fmt), *args) if old != '>4sh' else t(s.pack_into, b, 0, *args, Init(s, fmt))
+        print(b)
+s = struct.Struct('>fh'); t(s.pack, Init(s, ''), 1)
+s = struct.Struct('>?h'); t(s.pack, Init(s, ''), 1)
+`, reentrantPackWant())
+	})
+}
+
+func reentrantPackWant() string {
+	var want string
+	for _, size := range []string{"0", "1", "400", "0", "24"} {
+		want += `b'\x00\x07\x00\x01\x00\x02'` + "\n" + size + " None\nbytearray(b'\\x00\\x07\\x00\\x01\\x00\\x02')\n" +
+			`b'abcd\x00\x07'` + "\n" + size + " None\nbytearray(b'abcd\\x00\\x07')\n" +
+			`b'\x07'` + "\n" + size + " None\nbytearray(b'\\x07')\n"
+	}
+	return want + `b'?\xc0\x00\x00\x00\x01'` + "\n" + `b'\x01\x00\x01'` + "\n"
+}
+
+// TestStructInitDuringIterUnpack gives the Struct of an iter_unpack()
+// another format between two items, and while iter_unpack() asks for the
+// buffer. CPython divides by zero, reads past the buffer or never ends.
+func TestStructInitDuringIterUnpack(t *testing.T) {
+	inChild(t, func() {
+		checkOutput(t, reentrantPrologue+`
+import struct, operator
+for fmt in '', '0s', '4h', '2b', '100q':
+    s = struct.Struct('>h')
+    it = s.iter_unpack(bytes(range(8)))
+    print(next(it), operator.length_hint(it))
+    s.__init__(fmt)
+    print(operator.length_hint(it))
+    t(list, it)
+class Init(Buf):
+    def __buffer__(self, flags): s.__init__(self.name); return super().__buffer__(flags)
+for fmt in '', '0s', '>i', '3b':
+    s = struct.Struct('>h')
+    t(lambda: list(s.iter_unpack(Init(bytes(range(8)), fmt))))
+`, `(1,) 3
+0
+error cannot iteratively unpack with a struct of length 0
+(1,) 3
+0
+error cannot iteratively unpack with a struct of length 0
+(1,) 3
+0
+error iterative unpacking requires a buffer of a multiple of 8 bytes
+(1,) 3
+3
+[(2, 3), (4, 5), (6, 7)]
+(1,) 3
+0
+error iterative unpacking requires a buffer of a multiple of 800 bytes
+release 
+error cannot iteratively unpack with a struct of length 0
+release 0s
+error cannot iteratively unpack with a struct of length 0
+release >i
+[(66051,), (67438087,)]
+release 3b
+error iterative unpacking requires a buffer of a multiple of 3 bytes
+`)
+	})
+}
