@@ -2146,6 +2146,16 @@ resume:
 				if Py_IS_TYPE(callable, &PyFunction_Type) {
 					fn := asFunction(callable)
 					if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
+						if code := fn.funcCode; aotHasEntry(code) && (kwnames != nil || positional != code.coArgcount || !code.coSimpleCall) {
+							if res, entered := aotEnterBound(ts, frame, pc, fn, args, kwnames); entered {
+								if res.IsNULL() {
+									goto fail
+								}
+								regs[in.A] = res
+								pc++
+								continue
+							}
+						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
 							code := fn.funcCode
@@ -2559,6 +2569,16 @@ resume:
 								goto fail
 							}
 							args = stack
+						}
+						if code := pyfn.funcCode; aotHasEntry(code) && (kwnames != nil || positional != code.coArgcount || !code.coSimpleCall) {
+							if res, entered := aotEnterBound(ts, frame, pc, pyfn, args, kwnames); entered {
+								if res.IsNULL() {
+									goto fail
+								}
+								regs[in.A] = res
+								pc++
+								continue
+							}
 						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {

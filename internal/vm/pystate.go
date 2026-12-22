@@ -523,6 +523,9 @@ type ThreadState struct {
 	frameChunks *frameChunk
 	framestack  *frameChunk
 
+	// aotArgs is the buffer of aotArgs (aot_callx.go).
+	aotArgs []Value
+
 	// sortState is the MergeState that the thread's next list.sort uses
 	// (list_sort_impl).
 	sortState *MergeState

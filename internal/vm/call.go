@@ -414,8 +414,15 @@ func _PyFunction_Vectorcall(ts *ThreadState, fn Value, stack []Value, kwnames *T
 	f := asFunction(fn)
 	// orochi: the compiled code of the function (aot.go), when its entry
 	// guards hold.
-	if aotHasEntry(f.funcCode) && kwnames == nil {
-		if res, ok := aotVectorcall(ts, f, stack); ok {
+	if code := f.funcCode; aotHasEntry(code) {
+		var res Value
+		var ok bool
+		if kwnames == nil && code.coSimpleCall && len(stack) == code.coArgcount {
+			res, ok = aotVectorcall(ts, f, stack)
+		} else {
+			res, ok = aotVectorcallBound(ts, f, stack, kwnames)
+		}
+		if ok {
 			return res
 		}
 	}

@@ -36,12 +36,13 @@ var boundKeywordOnly PyDictKeyEntry
 // without the full binder (too many or missing arguments, a missing
 // keyword-only default, a variadic or generator function, or a keyword
 // defaults table whose general keys could make even probing it run Python
-// code). Keyword-only lookups use the all-Unicode table directly, so making
-// the cache cannot execute a comparison.
+// code), or whose function is compiled (aotEnterBound). Keyword-only lookups
+// use the all-Unicode table directly, so making the cache cannot execute a
+// comparison.
 func makePythonCallGeneralCache(fn *PyFunctionObject, positional int) *pythonCallGeneralCache {
 	code := fn.funcCode
 	if positional > code.coArgcount || code.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) != CO_OPTIMIZED ||
-		code.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 {
+		code.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 || aotHasEntry(code) {
 		return nil
 	}
 	defcount := 0
@@ -96,7 +97,7 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 	code := fn.funcCode
 	positional := nargs - len(kwnames.ObItem)
 	if positional < 0 || positional > code.coArgcount || code.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) != CO_OPTIMIZED ||
-		code.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 {
+		code.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 || aotHasEntry(code) {
 		return nil
 	}
 	if n := code.coNfreevars; n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {

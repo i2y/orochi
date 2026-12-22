@@ -95,13 +95,15 @@ type AOTFunc struct {
 	Firstlineno int
 	// Hash is AOTCodeHash of the code object.
 	Hash [32]byte
-	// Args are the representations of the positional parameters.
+	// Args are the representations of the parameters, in the order of their
+	// registers: those by position, the keyword-only ones, *args (a tuple)
+	// and **kwargs (a dict).
 	Args []AOTArg
 	// Entry runs the function on args, whose representations are Args, and
 	// returns its result, or NULL with the exception set, or AOTRefused
 	// when it did nothing and the interpreter has to make the call. It is
-	// nil for a code object of which only loops are compiled, and for one
-	// whose calls bind more than positional arguments.
+	// nil for a code object of which only loops are compiled. It reads args
+	// before anything else runs.
 	Entry func(ts *ThreadState, fn *PyFunctionObject, args []Value) Value
 	// Start runs the code object from its first instruction in the frame that
 	// the interpreter has pushed for it, for the calls that Entry does not
@@ -172,7 +174,7 @@ func aotBind(co *PyCodeObject) {
 	var hash [32]byte
 	hashed := false
 	for _, f := range funcs {
-		if f.Entry != nil && (!co.coSimpleCall || len(f.Args) != co.coArgcount) || filename != f.Path && !strings.HasSuffix(filename, "/"+f.Path) {
+		if f.Entry != nil && !aotCanEnter(co, len(f.Args)) || filename != f.Path && !strings.HasSuffix(filename, "/"+f.Path) {
 			continue
 		}
 		if !hashed {
@@ -344,8 +346,9 @@ func (w *aotHashWriter) object(v Value, depth int) bool {
 
 // The calls of compiled code.
 
-// aotHasEntry reports whether a positional call of a function whose code is co
-// can run compiled code (AOTFunc.Entry).
+// aotHasEntry reports whether a call of a function whose code is co can run
+// compiled code (AOTFunc.Entry): aotEnterGeneric makes it when it is a simple
+// positional one (coSimpleCall), and aotEnterBound otherwise.
 func aotHasEntry(co *PyCodeObject) bool { return co.coAOT != nil && co.coAOT.Entry != nil }
 
 // AOTNoEntry reports whether compiled code may not run now: monitoring is
