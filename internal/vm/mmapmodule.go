@@ -922,6 +922,12 @@ func mmap_mmap_madvise_impl(ts *ThreadState, self *mmap_object, option, start in
 	if !mmap_check_valid(ts, self) {
 		return NULL
 	}
+	if ts.interp.sandbox != nil && !mmapSandboxAdvice(option) {
+		return sandboxForbid(ts) // orochi: advice about the machine's memory
+	}
+	if sandboxRecords(ts, uint64(option)) {
+		return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+	}
 	if err := unix.Madvise(mmap_data(self)[start:start+length], option); err != nil {
 		PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
 		return NULL
@@ -1253,6 +1259,19 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 	if PySys_Audit(ts, "mmap.__new__", fd, map_size, access, offset) < 0 {
 		return NULL
 	}
+	if ts.interp.sandbox != nil {
+		// orochi: MAP_FIXED would replace memory of the program, and
+		// the other flags that are refused take memory of the machine. The
+		// methods of the mapping read pages of every prot, so in a sandbox
+		// all pages are readable: reading one that is not is a fault.
+		if flags&^mmapSandboxFlags != 0 || prot&^(unix.PROT_READ|unix.PROT_WRITE|unix.PROT_EXEC) != 0 {
+			return sandboxForbid(ts)
+		}
+		if sandboxRecords(ts, uint64(flags)) {
+			return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+		}
+		prot |= unix.PROT_READ
+	}
 	if fd != -1 {
 		// orochi: a descriptor of the code, held until it is mapped
 		// (sandbox_fds.go). The copy that trackfd keeps is the
@@ -1320,16 +1339,6 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 		}
 	}
 	m_obj.flags = flags
-
-	if ts.interp.sandbox != nil {
-		// orochi: the pages are always readable in a sandbox, so that a
-		// read of a mapping that was made without PROT_READ (prot of 0, or
-		// write- or exec-only where the kernel does not imply read) raises
-		// no SIGBUS fault, which would end the host. The mmap object allows
-		// a read in every access mode but ACCESS_WRITE's checks, and a read
-		// of an unreadable page is a fatal fault in Go, not an exception.
-		prot |= unix.PROT_READ
-	}
 
 	_save := PyEval_SaveThread(ts)
 	data, err := unix.Mmap(fd, offset, map_size, prot, flags)

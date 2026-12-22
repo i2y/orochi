@@ -16,6 +16,7 @@
 package vm
 
 import (
+	"errors"
 	"strings"
 	"sync/atomic"
 	"weak"
@@ -199,6 +200,10 @@ func sqliteFreeSandboxAuth(a *sqliteSandboxAuth) {
 	sqliteCallbacks.Unlock()
 }
 
+// errSandboxIgnored is what check returns for a statement that SQLite is to
+// leave out.
+var errSandboxIgnored = errors.New("ignored")
+
 // check is the sandbox's part of the authorizer: ATTACH (and the one of
 // VACUUM INTO) by sqliteSandboxCheck, of a file name that SQLite knows when
 // it prepares the statement (not ATTACH ?), and the pragmas that set
@@ -218,6 +223,12 @@ func (a *sqliteSandboxAuth) check(action int32, arg1, arg2 uintptr) (error, stri
 		switch strings.ToLower(sqliteGoString(arg1)) {
 		case "temp_store_directory", "data_store_directory", "soft_heap_limit", "hard_heap_limit":
 			return errSandboxForbidden, ""
+		case "mmap_size":
+			// SQLite leaves a pragma out whose authorizer returns
+			// SQLITE_IGNORE. It reads the file then, and maps no page of it
+			// that goes away when the code cuts the file: using one is a
+			// fault, which ends the process.
+			return errSandboxIgnored, ""
 		}
 	}
 	return nil, ""
@@ -232,7 +243,9 @@ func sqliteSandboxAuthorizerTrampoline(tls *libc.TLS, context uintptr, action in
 	if a == nil {
 		return sqlite3.SQLITE_DENY
 	}
-	if err, name := a.check(action, arg1, arg2); err != nil {
+	if err, name := a.check(action, arg1, arg2); err == errSandboxIgnored {
+		return sqlite3.SQLITE_IGNORE
+	} else if err != nil {
 		if ts != nil {
 			ts.sandboxSQLite = sandboxSQLiteDenial{err: err, name: name}
 		}

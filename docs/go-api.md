@@ -761,11 +761,22 @@ Descriptors:
 - A subprocess gets the descriptors of `pass_fds` and its standard streams, which must be the
   code's; with `close_fds=False`, the code's inheritable descriptors, not the host's.
 
+Mapped memory (`mmap`):
+
+- The memory of a mapping is always readable, whatever `prot` says.
+- `mmap.mmap` and `madvise` have a list of flags. `MAP_FIXED`, which would replace memory
+  of the program, the flags and the advice that take memory of the whole machine, such as
+  `MAP_HUGETLB`, `MAP_LOCKED` and `MADV_HWPOISON`, and every value that is not in the list raise
+  `PermissionError`.
+- SQLite does not map database files: `PRAGMA mmap_size` has no effect.
+
 Processes:
 
 - Without `Exec`, `subprocess`, `os.system`, `os.execv` and `os.execve` are refused, and so are
   `os.wait`, `os.waitpid` and the other waits, which reap the children of the whole process, and
   `multiprocessing`'s semaphores. A child process is not sandboxed.
+- Without `Exec`, code may ask only about its own process: `resource.prlimit` raises `EPERM` for
+  the pid of another one, whether it exists or not.
 - Never allowed, as they change the whole process: `os.kill`, `signal.pthread_kill`,
   `signal.raise_signal`, `signal.pidfd_send_signal`, `signal.signal`, `signal.siginterrupt`,
   `signal.alarm`, `signal.setitimer`, `faulthandler.enable`, `faulthandler.register`,
