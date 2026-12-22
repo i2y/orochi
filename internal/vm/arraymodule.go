@@ -6,7 +6,7 @@
 // calls (at the end of the file).
 //
 // orochi: how this differs from CPython:
-//   - CPython 3.14 makes array.array and array.arrayiterator per module
+//   - CPython makes array.array and array.arrayiterator per module
 //     with PyType_FromModuleAndSpec (array_spec, arrayiter_spec), which
 //     orochi does not have yet: they are static types (Arraytype and
 //     PyArrayIter_Type, their names before CPython 3.10) with the specs'
@@ -2915,7 +2915,7 @@ func typecode_to_mformat_code(typecode string) machine_format_code {
 // make_array wraps the array constructor--i.e., array_new()--to allow the
 // creation of array objects from C code without having to deal directly
 // the tuple argument of array_new() (Internal). The typecode argument is
-// a Unicode character value, like 'i' or 'f' for example, representing
+// a string, like "i" or "f" for example, representing
 // an array type code. The items argument is a bytes or a list object from
 // which contains the initial value of the array.
 //
@@ -2951,7 +2951,7 @@ func make_array(ts *ThreadState, arraytype *TypeObject, typecode string, items V
 array._array_reconstructor
 
     arraytype: object(type="PyTypeObject *")
-    typecode: int(accept={str})
+    typecode: str
     mformat_code: int(type="enum machine_format_code")
     items: object
     /

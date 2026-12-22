@@ -1,5 +1,5 @@
 // Translates Modules/gcmodule.c and Modules/clinic/gcmodule.c.h of CPython
-// 3.14.6, the gc module, with the parts of Python/gc.c that it calls (the
+// 3.15.3, the gc module, with the parts of Python/gc.c that it calls (the
 // state of the collector, invoke_gc_callback, gc_select_generation,
 // gc_collect_main, show_stats_each_generations, _PyGC_GetReferrers,
 // _PyGC_GetObjects, the freeze family, PyGC_Enable and its siblings,
@@ -20,7 +20,11 @@
 //     long as finalizers ran, so that the objects they released are
 //     finalized and their weak references' callbacks run; otherwise it
 //     collects once: an object that a callback drops dies at the next
-//     collection, where CPython frees it at once. It returns 0, and
+//     collection, where CPython frees it at once. Go clears the weak
+//     references to the dead objects before the finalizers run, those
+//     without a callback too, which CPython clears after the finalizers:
+//     a finalizer sees None in a weak reference to another object that
+//     died in the same collection. It returns 0, and
 //     get_stats() counts 0 collected and 0 uncollectable objects: Go does
 //     not tell which objects it freed. The callbacks of gc.callbacks run,
 //     with those counts.
@@ -371,7 +375,8 @@ func gc_select_generation(gcstate *GCState) int {
 /* This is the main function.  Read this to understand how the
  * collection process works. */
 // orochi: Go's collector does the work of deduce_unreachable,
-// handle_weakrefs, finalize_garbage and delete_garbage (collectGoGarbage),
+// handle_weakref_callbacks, finalize_garbage, clear_weakrefs and
+// delete_garbage (collectGoGarbage),
 // and the callbacks of the weak references to what it collected run
 // (runPendingWeakrefCallbacks); m and n stay 0 (see the file's comment).
 func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {

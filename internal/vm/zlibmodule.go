@@ -45,10 +45,9 @@
 //     object with PyType_FromModuleAndSpec, which orochi does not have
 //     yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE and have
 //     _Py_TPFLAGS_STATIC_BUILTIN and Py_TPFLAGS_IMMUTABLETYPE, which
-//     PyType_Ready gives every static type (Compress and Decompress are
-//     mutable in CPython: setting an attribute of theirs raises TypeError
-//     here), their __dict__ has no __module__, and every zlib module object
-//     of every interpreter has the same types. The Go names of Compress and
+//     PyType_Ready gives every static type (CPython's are immutable too
+//     since 3.15), their __dict__ has no __module__, and every zlib module
+//     object of every interpreter has the same types. The Go names of Compress and
 //     Decompress are those of the static types that CPython had before
 //     they became heap types (Comptype, Decomptype); _ZlibDecompressor's
 //     is the one its clinic class names (ZlibDecompressorType).

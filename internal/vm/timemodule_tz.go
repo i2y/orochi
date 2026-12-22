@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The local time of the C library that Modules/timemodule.c and
-// Python/pytime.c of CPython 3.14.6 call on darwin and linux: localtime_r,
+// Python/pytime.c of CPython 3.15.3 call on darwin and linux: localtime_r,
 // mktime, tzset and the globals tzname, timezone, altzone and daylight. It
 // is a translation of localtime.c as Apple's Libc has it
 // (stdtime/FreeBSD/localtime.c: the tz code of 2009 of FreeBSD's

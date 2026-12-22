@@ -31,11 +31,11 @@
 //     CPython then handles EINTR.
 //   - The types (select.poll, select.epoll, select.kqueue, select.kevent)
 //     are static types, shared by all interpreters (registerStaticType), as
-//     posix's are (posixmodule.go). CPython 3.14 makes them heap types per
+//     posix's are (posixmodule.go). CPython makes them heap types per
 //     module object with PyType_FromModuleAndSpec, which orochi does not
 //     have. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is not
-//     in their __dict__, and they are immutable, where CPython's (without
-//     Py_TPFLAGS_IMMUTABLETYPE) take new attributes.
+//     in their __dict__, and all four are immutable, where CPython's kqueue
+//     and kevent (without Py_TPFLAGS_IMMUTABLETYPE) take new attributes.
 //   - The module state (_selectstate) is one per interpreter, made by the
 //     first _select_exec of the interpreter, not one per module object:
 //     get_select_state and _selectstate_by_type return it. It also holds

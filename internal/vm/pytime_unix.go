@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// The parts of Python/pytime.c of CPython 3.14.6 that darwin and linux
+// The parts of Python/pytime.c of CPython 3.15.3 that darwin and linux
 // share (see pytime.go): the system clock, clock_gettime(CLOCK_REALTIME),
 // and the broken-down times of localtime_r and gmtime_r.
 
