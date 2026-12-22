@@ -1320,6 +1320,16 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 	}
 	m_obj.flags = flags
 
+	if ts.interp.sandbox != nil {
+		// orochi: the pages are always readable in a sandbox, so that a
+		// read of a mapping that was made without PROT_READ (prot of 0, or
+		// write- or exec-only where the kernel does not imply read) raises
+		// no SIGBUS fault, which would end the host. The mmap object allows
+		// a read in every access mode but ACCESS_WRITE's checks, and a read
+		// of an unreadable page is a fatal fault in Go, not an exception.
+		prot |= unix.PROT_READ
+	}
+
 	_save := PyEval_SaveThread(ts)
 	data, err := unix.Mmap(fd, offset, map_size, prot, flags)
 	PyEval_RestoreThread(_save)

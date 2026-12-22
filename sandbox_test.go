@@ -423,6 +423,21 @@ t('mkdir in ro', os.mkdir, D + '/l/new')
 	`)
 }
 
+// TestSandboxMmapReadPermission checks that a mapping made without read
+// access in a sandbox is mapped readable instead, so that reading it does
+// not raise a SIGBUS fault that Go would turn into a fatal error of the
+// whole host process.
+func TestSandboxMmapReadPermission(t *testing.T) {
+	checkLines(t, runSandboxed(t, Sandbox{}, nil, nil, `
+import mmap
+t('prot0', lambda: mmap.mmap(-1, 4096, prot=0)[0])
+t('prot-write', lambda: mmap.mmap(-1, 4096, prot=mmap.PROT_WRITE)[0])
+`), `
+		prot0: ok 0
+		prot-write: ok 0
+	`)
+}
+
 // TestSandboxProcesses checks the subprocesses and the operations on the
 // whole process.
 func TestSandboxProcesses(t *testing.T) {
