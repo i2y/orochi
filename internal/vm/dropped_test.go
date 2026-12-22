@@ -774,3 +774,28 @@ shutil.rmtree(D)
 		t.Fatal(err)
 	}
 }
+
+// TestDroppedPipeReadDoesNotWait reads what a live file object writes to a pipe
+// while the finalizer of a dropped one waits for the reader of another pipe. The
+// machine can be busy, so one prompt read of five is enough.
+func TestDroppedPipeReadDoesNotWait(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import gc, select, threading, time
+def late():
+    r, w = os.pipe(); r2, w2 = os.pipe(); written = []
+    def drop():
+        full = open(w, "wb", 1 << 20); full.write(b"p" * 200000); del full
+        gc.collect()
+    def write(): time.sleep(0.1); written.append(time.monotonic()); os.write(w2, b"data")
+    thread = threading.Thread(target=drop); thread.start()
+    select.select([r], [], []); got = 0 # the finalizer has begun, and waits
+    other = threading.Thread(target=write); other.start()
+    data = os.read(r2, 10); delay = time.monotonic() - written[0]
+    while got < 200000: got += len(os.read(r, 100000))
+    thread.join(); other.join()
+    for fd in r, r2, w2: os.close(fd)
+    assert (data, got) == (b"data", 200000), (data, got)
+    return delay
+print(any(late() < 0.3 for _ in range(5)))
+`)
+}

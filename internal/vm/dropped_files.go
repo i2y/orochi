@@ -385,7 +385,7 @@ func settleFile(ts *ThreadState, st *unix.Stat_t, self *fileio) bool {
 	if set == nil || len(set.list) == 1 && self != nil && set.list[0] == self.writer {
 		return false
 	}
-	return set.settle(ts, self)
+	return set.settle(ts, self, nil)
 }
 
 // state is the state of the writers of set other than that of self.
@@ -399,12 +399,19 @@ func (set *fileWriters) state(ts *ThreadState, self *fileio) dropState {
 	return state
 }
 
-// settle is settleFile for the writers of set.
-func (set *fileWriters) settle(ts *ThreadState, self *fileio) bool {
+// settle is settleFile for the writers of set. It goes on as soon as ready, if
+// there is one, reports true.
+func (set *fileWriters) settle(ts *ThreadState, self *fileio, ready func() bool) bool {
+	state := func() dropState {
+		if ready != nil && ready() {
+			return dropNone
+		}
+		return set.state(ts, self)
+	}
 	fs := &ts.interp.fin
 	n := len(set.list)
 	ran := settleQueue(ts) > 0
-	switch set.state(ts, self) {
+	switch state() {
 	case dropNone:
 		return ran || len(set.list) != n
 	case dropMaybe:
@@ -418,7 +425,7 @@ func (set *fileWriters) settle(ts *ThreadState, self *fileio) bool {
 			how = collectFlushable
 		}
 		before := fs.collections
-		if collectDropped(ts, how, func() dropState { return set.state(ts, self) }) {
+		if collectDropped(ts, how, state) {
 			return true
 		}
 		collected := fs.collections != before
@@ -426,7 +433,7 @@ func (set *fileWriters) settle(ts *ThreadState, self *fileio) bool {
 		if !collected && set.flush(ts, self) {
 			return true
 		}
-		if set.state(ts, self) != dropGone {
+		if state() != dropGone {
 			break
 		}
 		// A collection of the program has found one in the meantime, which
@@ -655,7 +662,7 @@ func settleWrite(ts *ThreadState, self *fileio) {
 	}
 	settleRawHolders(ts, self)
 	if len(w.set.list) > 1 && w.key != pipeKey {
-		w.set.settle(ts, self)
+		w.set.settle(ts, self, nil)
 	}
 }
 
@@ -677,15 +684,21 @@ func settlePipe(ts *ThreadState, fd int) {
 		return
 	}
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-	if n, err := unix.Poll(fds, 0); err != nil || n > 0 {
+	// Also while it waits for the finalizer of a writer, of another pipe
+	// maybe, that another thread runs.
+	ready := func() bool {
+		n, err := unix.Poll(fds, 0)
+		return err != nil || n > 0
+	}
+	if ready() {
 		return
 	}
-	set.settle(ts, nil)
+	set.settle(ts, nil, ready)
 	for _, w := range set.list {
 		if raw := w.raw.Value(); raw != nil && !w.survived && !w.held(ts) {
 			before := fs.collections
 			collectDropped(ts, collectFailure, func() dropState {
-				if n, err := unix.Poll(fds, 0); err != nil || n > 0 {
+				if ready() {
 					return dropNone
 				}
 				return dropMaybe
@@ -723,7 +736,7 @@ func settleAllFiles(ts *ThreadState) {
 		sets = append(sets, set)
 	}
 	for _, set := range sets {
-		set.settle(ts, nil)
+		set.settle(ts, nil, nil)
 	}
 }
 
