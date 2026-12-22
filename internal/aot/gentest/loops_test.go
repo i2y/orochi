@@ -391,6 +391,41 @@ for c in text * 4:
         n ^= x
 print(n, c, x)
 `,
+	// Loops that end in their first turn, whose variables nothing reads.
+	"unread": `
+def first(n: int) -> int:
+    i = n
+    while i > 0:
+        i -= 1
+        for j in range(0, 4, 2):
+            break
+        1
+    return i
+def second(xs: list, n: int):
+    out = []
+    while n > 0:
+        n -= 1
+        for x in xs:
+            break
+        for i, x in enumerate(xs):
+            break
+        for a, b in zip(xs, xs):
+            break
+        for c in "text":
+            break
+        for k in {"a": 1}.items():
+            break
+        y = n * 2
+        out.append(n)
+    return out, x, i, a, b, c, k
+print(first(30), second([1, 2.5, "s"], 20))
+for q in range(30):
+    for w in range(q):
+        break
+    for z in [q, q]:
+        break
+print(q, w, z)
+`,
 	// The variables of a module through the dict of its globals: in the loop,
 	// through a value of which nothing is known, in the functions that the
 	// loop calls, and through an iterator.

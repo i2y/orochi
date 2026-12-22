@@ -1635,7 +1635,9 @@ func (fg *funcGen) writeCode(w *bytes.Buffer) {
 		}
 		w.WriteString(")\n")
 		for _, name := range names {
-			if !fg.read[name] {
+			// The instructions of a loop that read a variable can be left out
+			// after it was declared.
+			if !fg.read[name] || fg.loop != nil {
 				fmt.Fprintf(w, "_ = %s\n", name)
 			}
 		}
