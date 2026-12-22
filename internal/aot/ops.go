@@ -209,7 +209,8 @@ var mathFuncs = func() map[string]*MathFunc {
 // Builtins are the builtins the picker accepts, with their calls:
 //
 //	abs(x)       int -> int (StopIntOverflow), bool -> int, float -> float
-//	min(a, b)    two arguments of one type of int, float, bool -> that type:
+//	min(a, b)    two arguments of one type of int, float, bool, or more of int
+//	             or of float -> that type:
 //	             b if b < a else a (min_max's order, so NaNs and signed
 //	             zeros follow the arguments)
 //	max(a, b)    as min: b if b > a else a
@@ -227,6 +228,11 @@ var mathFuncs = func() map[string]*MathFunc {
 //	ord(c)       str -> int (StopBuiltinError)
 //	bytes(x)     int, bytes, bytearray, list, tuple -> bytes (StopStr);
 //	             bytearray(x) too, and both without an argument
+//	sum(v), sum(v, start)  of an iterable of numbers (StopBuiltinError)
+//	min(v), max(v), any(v), all(v), sorted(v)  of an iterable (StopBuiltinError),
+//	             min and max with default=, sorted with reverse=
+//	divmod(a, b), pow(a, b), pow(a, b, m), round(x), round(x, n)  numbers
+//	isinstance(x, t)  t one of bool, float, int, str -> bool
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
 //	super()      without arguments, only for super().method(...)
 //	list(x), tuple(x), set(x), dict(x)  nothing, or an iterable: a list, a
@@ -234,8 +240,8 @@ var mathFuncs = func() map[string]*MathFunc {
 //	             d.items(), or one of the next three; of pairs for a dict
 //	enumerate(x, i), zip(x, y, ...)  of iterables, for an iteration
 //	reversed(x)  a list or a range, for an iteration
-var Builtins = []string{"abs", "ascii", "bool", "bytearray", "bytes", "chr", "dict", "enumerate", "float", "format", "int", "isinstance", "len", "list", "max",
-	"min", "ord", "range", "repr", "reversed", "set", "str", "super", "tuple", "zip"}
+var Builtins = []string{"abs", "all", "any", "ascii", "bool", "bytearray", "bytes", "chr", "dict", "divmod", "enumerate", "float", "format", "int", "isinstance", "len", "list", "max",
+	"min", "ord", "pow", "range", "repr", "reversed", "round", "set", "sorted", "str", "sum", "super", "tuple", "zip"}
 
 var builtinNames = func() map[string]bool {
 	m := make(map[string]bool, len(Builtins))

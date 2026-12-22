@@ -3,6 +3,7 @@ package aot
 import (
 	"math"
 	"reflect"
+	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -645,7 +646,8 @@ func builtinType(name string, args []Type) (Type, []StopKind, bool) {
 			return TypeFloat, nil, true
 		}
 	case "min", "max":
-		if len(args) != 2 || !args[0].Equal(args[1]) || !isNum(args[0].Kind) {
+		if len(args) < 2 || !isNum(args[0].Kind) || len(args) > 2 && args[0].Kind == KindBool ||
+			slices.ContainsFunc(args, func(t Type) bool { return !t.Equal(args[0]) }) {
 			break
 		}
 		// min_max compares the arguments with PyObject_RichCompareBool.

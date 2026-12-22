@@ -149,6 +149,13 @@ const (
 	BuiltinAscii     = vm.AOTBuiltinASCII
 	BuiltinFormat    = vm.AOTBuiltinFormat
 
+	BuiltinAll        = vm.AOTBuiltinAll
+	BuiltinAny        = vm.AOTBuiltinAny
+	BuiltinDivmod     = vm.AOTBuiltinDivmod
+	BuiltinPow        = vm.AOTBuiltinPow
+	BuiltinRound      = vm.AOTBuiltinRound
+	BuiltinSorted     = vm.AOTBuiltinSorted
+	BuiltinSum        = vm.AOTBuiltinSum
 	BuiltinIsinstance = vm.AOTBuiltinIsinstance
 	BuiltinSuper      = vm.AOTBuiltinSuper
 

@@ -730,6 +730,9 @@ func (g *generator) asksNames(ti *Instr) bool {
 		if x.super {
 			return true
 		}
+	case *builtinCall:
+		// isinstance with a builtin type: the load of its name asks.
+		return false
 	}
 	return ti.Global != nil && ti.Global.Kind != GlobalVar && !ti.Global.interpreted() || ti.Attr != "" || g.callsFast(ti.Call) ||
 		ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"

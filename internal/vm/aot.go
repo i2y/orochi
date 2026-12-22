@@ -997,6 +997,13 @@ const (
 	AOTBuiltinSet
 	AOTBuiltinTuple
 	AOTBuiltinZip
+	AOTBuiltinAll
+	AOTBuiltinAny
+	AOTBuiltinDivmod
+	AOTBuiltinPow
+	AOTBuiltinRound
+	AOTBuiltinSorted
+	AOTBuiltinSum
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -1049,6 +1056,15 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinOrd:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ord)
+	case AOTBuiltinAll:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_all)
+	case AOTBuiltinAny:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_any)
+	case AOTBuiltinDivmod:
+		meth, ok := ml.MlMeth.(methFastcall)
+		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_divmod)
 	case AOTBuiltinIsinstance:
 		meth, ok := ml.MlMeth.(methFastcall)
 		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_isinstance)
@@ -1064,13 +1080,22 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinASCII:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ascii)
-	case AOTBuiltinMax, AOTBuiltinMin:
+	case AOTBuiltinMax, AOTBuiltinMin, AOTBuiltinPow, AOTBuiltinRound, AOTBuiltinSorted, AOTBuiltinSum:
 		meth, ok := ml.MlMeth.(methFastcallKw)
 		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {
 			return false
 		}
-		if b == AOTBuiltinMax {
+		switch b {
+		case AOTBuiltinMax:
 			return isFunc(meth, builtin_max)
+		case AOTBuiltinPow:
+			return isFunc(meth, builtin_pow)
+		case AOTBuiltinRound:
+			return isFunc(meth, builtin_round)
+		case AOTBuiltinSorted:
+			return isFunc(meth, builtin_sorted)
+		case AOTBuiltinSum:
+			return isFunc(meth, builtin_sum)
 		}
 		return isFunc(meth, builtin_min)
 	}

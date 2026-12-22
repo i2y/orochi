@@ -1380,7 +1380,7 @@ func TestRejected(t *testing.T) {
 		{"shadowed-by-import", "from os import abs\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
 		{"builtins-rebound", "__builtins__ = {}\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
 		{"other-builtin", "def f(n: int) -> int:\n    return hex(n)\n", "f", ReasonGlobal, 2},
-		{"builtin-three-args", "def f(a: int, b: int, c: int) -> int:\n    return min(a, b, c)\n", "f", ReasonBuiltinCall, 2},
+		{"builtin-three-args", "def f(a: int, b: int, x: float) -> float:\n    return min(a, b, x)\n", "f", ReasonBuiltinCall, 2},
 		{"builtin-two-types", "def f(a: int, x: float) -> float:\n    return max(a, x)\n", "f", ReasonBuiltinCall, 2},
 		{"range-float", "def f(x: float) -> int:\n    for i in range(x):\n        pass\n    return 1\n", "f", ReasonBuiltinCall, 2},
 		{"range-not-iterated", "def f(n: int) -> int:\n    r = range(n)\n    return n\n", "f", ReasonOperandTypes, 2},

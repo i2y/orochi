@@ -297,6 +297,7 @@ func init() {
 		// goes before the ones below it: it can compile an instruction that
 		// they compile otherwise.
 		ordRules,      // ord.go
+		builtinRules,  // builtins.go
 		callRules,     // infer_call.go
 		attrRules,     // infer_attr.go
 		objectRules,   // infer_object.go

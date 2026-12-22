@@ -1,0 +1,174 @@
+package vm
+
+import (
+	"math"
+	"math/bits"
+)
+
+// The builtins min, max, any and all over the items of an iterable, and round,
+// pow with three arguments and isinstance with a builtin type. As in
+// aot_iter.go, nothing here runs Python code or raises, and ok is false, with
+// nothing done, where the interpreter could: it makes the call then.
+//
+// orochi: none of this is CPython's.
+
+// aotAllItems returns the items of an iterable that is no iterator, in their
+// order. The caller does not keep the slice.
+func aotAllItems(ts *ThreadState, v Value) ([]Value, bool) {
+	if v.O == nil || v.O == smallIntObject || v.O == floatObject || ts.visitsLook.Load() {
+		return nil, false
+	}
+	if t := v.O.ObType; t != &PyList_Type && t != &PyTuple_Type {
+		if aotIsIter(v) {
+			return nil, false
+		}
+		l, ok := AOTListOf(ts, v)
+		if !ok {
+			return nil, false
+		}
+		v = l
+	}
+	return aotItems(v), true
+}
+
+// AOTMinOf is min(v, default=other) of an iterable: the first item that no
+// other is less than, as min_max compares them, and other when there are none.
+// ok is false for no items and a NULL other.
+func AOTMinOf(ts *ThreadState, v, other Value) (Value, bool) { return aotExtreme(ts, v, other, Py_LT) }
+
+// AOTMaxOf is max(v, default=other), the first item that no other is greater
+// than.
+func AOTMaxOf(ts *ThreadState, v, other Value) (Value, bool) { return aotExtreme(ts, v, other, Py_GT) }
+
+func aotExtreme(ts *ThreadState, v, other Value, op int) (Value, bool) {
+	items, ok := aotAllItems(ts, v)
+	if !ok || len(items) == 0 {
+		return other, ok && !other.IsNULL()
+	}
+	best := items[0]
+	for _, x := range items[1:] {
+		better, ok := AOTCompareSafe(ts, op, x, best)
+		if !ok {
+			return NULL, false
+		}
+		if better {
+			best = x
+		}
+	}
+	return best, true
+}
+
+// AOTAnyOf is any(v) of an iterable.
+func AOTAnyOf(ts *ThreadState, v Value) (r, ok bool) { return aotFindTruth(ts, v, true) }
+
+// AOTAllOf is all(v) of an iterable.
+func AOTAllOf(ts *ThreadState, v Value) (r, ok bool) {
+	found, ok := aotFindTruth(ts, v, false)
+	return !found, ok
+}
+
+// aotFindTruth reports whether an item of v is as true as want. The builtins
+// look at no item after the first such one, so what it is does not matter.
+func aotFindTruth(ts *ThreadState, v Value, want bool) (found, ok bool) {
+	items, ok := aotAllItems(ts, v)
+	if !ok {
+		return false, false
+	}
+	for _, x := range items {
+		truth, ok := AOTQuickTruth(x)
+		if !ok {
+			if aotClassOf(x) == aotOther {
+				return false, false
+			}
+			// An int beyond int64, or a bytes.
+			truth = PyObject_IsTrue(ts, x) > 0
+		}
+		if truth == want {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// AOTRound is round(x) of a float: the nearest int, of two the even one. ok is
+// false where that is no int64.
+func AOTRound(x float64) (int64, bool) { return AOTFloatToInt(math.RoundToEven(x)) }
+
+// AOTRoundDigits is round(x, n) of a float.
+func AOTRoundDigits(ts *ThreadState, x float64, n int64) (float64, bool) {
+	r, ok := aotDone(ts, float___round___impl(ts, MakeFloat(x), MakeInt(n)))
+	if !ok {
+		return 0, false
+	}
+	return AOTAsFloat(r)
+}
+
+// AOTDivmod is divmod(a, b) of ints, floats and bools.
+func AOTDivmod(ts *ThreadState, a, b Value) (Value, bool) {
+	if aotClassOf(a) != aotNumber || aotClassOf(b) != aotNumber {
+		return NULL, false
+	}
+	return aotDone(ts, PyNumber_Divmod(ts, a, b))
+}
+
+// AOTPowMod is pow(a, b, m) of ints, for b >= 0 and m > 0.
+func AOTPowMod(a, b, m int64) (int64, bool) {
+	if b < 0 || m <= 0 {
+		return 0, false
+	}
+	base, mod := a%m, uint64(m)
+	if base < 0 {
+		base += m
+	}
+	x, r := uint64(base), 1%mod
+	for ; b != 0; b >>= 1 {
+		if b&1 != 0 {
+			r = aotMulMod(r, x, mod)
+		}
+		x = aotMulMod(x, x, mod)
+	}
+	return int64(r), true
+}
+
+// aotMulMod is a * b % m, for a and b less than m.
+func aotMulMod(a, b, m uint64) uint64 {
+	hi, lo := bits.Mul64(a, b)
+	_, rem := bits.Div64(hi, lo, m)
+	return rem
+}
+
+// AOTIsInstance is isinstance(v, t) of a builtin type t. ok is false where
+// Python code can answer for the __class__ of v.
+func AOTIsInstance(ts *ThreadState, v Value, t AOTBuiltin) (r, ok bool) {
+	class := aotBuiltinType(t)
+	if class == nil {
+		return false, false
+	}
+	if PyObject_TypeCheck(v, class) {
+		return true, true
+	}
+	// object_isinstance asks v.__class__ next, which is the type unless the
+	// class has one of its own.
+	tp := Py_TYPE(v)
+	return false, isFunc(tp.TpGetattro, PyObject_GenericGetAttr) &&
+		descriptorIsClass(ts, _PyType_Lookup(ts, tp, _Py_ID.__class__), _Py_ID.__class__)
+}
+
+// aotBuiltinType returns the type that is the builtin b, or nil.
+func aotBuiltinType(b AOTBuiltin) *TypeObject {
+	switch b {
+	case AOTBuiltinBool:
+		return &PyBool_Type
+	case AOTBuiltinFloat:
+		return &PyFloat_Type
+	case AOTBuiltinInt:
+		return &PyLong_Type
+	case AOTBuiltinRange:
+		return &PyRange_Type
+	case AOTBuiltinStr:
+		return &PyUnicode_Type
+	case AOTBuiltinSuper:
+		return &PySuper_Type
+	}
+	return nil
+}
