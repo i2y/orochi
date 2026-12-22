@@ -1637,6 +1637,11 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, e *sslEngine, err e
 		errstr = "record layer failure"
 		reason = "RECORD_LAYER_FAILURE"
 	}
+	if strings.HasPrefix(msg, "tls: received unexpected handshake message") {
+		// ossl_statem_client_read_transition and its server twin.
+		errstr = "unexpected message"
+		reason = "UNEXPECTED_MESSAGE"
+	}
 	if msg == "tls: no key exchanges supported by both client and server" {
 		// A TLS 1.3 server with no group in common with the client
 		// (tls_parse_ctos_key_share's caller).
@@ -2047,6 +2052,17 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 			if e.plainPendingLocked() == 0 {
 				err = e.afterPlainErr
 				e.afterPlainErr = nil
+			}
+			if err != nil {
+				// crypto/tls has read the alert behind the data, which
+				// SSL_read leaves to the next call: it returns the data
+				// here, and crypto/tls gives the error again.
+				e.stateMu.Lock()
+				if !e.shutdownSent && e.peerClosed(err) {
+					e.receivedShutdown = true
+				}
+				e.stateMu.Unlock()
+				err = nil
 			}
 		} else {
 			err = res.err
