@@ -373,46 +373,14 @@ receive := orochi.Func("receive", func(t *orochi.Thread, args orochi.Args) (oroc
 The `ctx` given to `Run` cancels the Python code that the Run's function runs. When `ctx` is done:
 
 - The Run's thread raises `KeyboardInterrupt`, the exception of a request to stop from outside the
-  program, as a `SIGINT` handler raises it. It is raised at the thread's next check: a loop's
-  backward jump, a call, a return from a builtin, the periodic check of code that runs long and
-  checks the signals (regular expressions), the iterators of builtins that can run without end or
-  for very long (`itertools.count`, `repeat`, `cycle`, `product` and the other combinatoric
-  iterators, `iter(callable, sentinel)`, those of `range`, of an `OrderedDict` and of objects with
-  a `__getitem__`, of classes whose `__next__` is a builtin, and of the lines of an `io.IOBase`), so
-  that a loop of builtins over them such as `sum(itertools.count())` stops too, where `SIGINT` does not stop it in
-  CPython, a method that makes a list, a `bytearray` or an `array` of more than 2,048 items longer, a
-  lookup in a `dict` or a `set` that starts again because an `__eq__` changed it, the
-  conversion of a value for another interpreter (`_interpqueues.put`), at each item, that of
-  containers to Go values (`Thread.ToGo`, the parameters of a `FuncOf`), once in 1,024 items, and a
-  blocking wait, which the cancellation wakes as a signal does: `time.sleep`, locks, conditions, events, queues, joins of threads, `select`, `poll`,
-  `kqueue` and `epoll` (so asyncio's event loop), reads and writes of pipes, terminals and sockets
-  (those of `ssl` too), connects, the lookup of a host name, `os.waitpid` (so `subprocess`) and
-  `os.system`, whose shell is killed, the open of a FIFO, also by the functions that read a file
-  themselves (`ssl`'s certificates, for example), `fcntl.flock`, `lockf` and `ioctl`, `signal.pause`
-  and `sigwait`, and the statements of `sqlite3`, its backups and Blobs, with their waits for a
-  locked database. The
-  computations of `hashlib.pbkdf2_hmac` and `hashlib.scrypt` stop too, and so does the arithmetic of
-  large ints: products, quotients, powers, greatest common divisors, and the conversions from and
-  to decimal digits and `Decimal`.
+  program, as a `SIGINT` handler raises it. It is raised at the thread's next check: see [Where the
+  interrupt is raised](#where-the-interrupt-is-raised).
 - For a call that waits in the kernel, the interpreter sends the thread of the call a signal that
   the program does not see (`SIGEMT` on macOS, `SIGSTKFLT` on Linux) and that no other code uses.
 - The lookup of a host name cannot be stopped where it waits, in the resolver. The Run gives it
   up, and it goes on in a goroutine until it ends. There are at most 64 of them for an interpreter
   and 4,096 in the process: past that, a lookup first waits until one ends, for as long as its own
   Run lasts.
-- The builtins that visit the items of nested containers stop at the next container: comparisons,
-  `repr()`, `hash()`, `isinstance()` and `issubclass()` with tuples, `json`, `pickle`, `marshal`,
-  `ExceptionGroup.split`, the compilation of an `ast` tree. A list that holds the same list twice,
-  and so on for sixty levels, takes a few kilobytes and has more items than a computer visits in a
-  year. The builtins that call a function for each item, or add the items, stop between two items,
-  also when the function is a builtin, as in `sum(map(numbers.count, numbers))`: `map`, `filter`,
-  `sum`, `min`, `max`, `sort` and `sorted` with a key, `functools.reduce`, and the iterators of
-  `itertools` that call a function. `itertools.chain` stops between two iterables, and
-  `math.factorial`, `comb` and `perm` between two products.
-  The parser of `compile`, `exec`, `eval` and `ast.parse` looks once in 256 tokens; the compiler
-  that runs after it does not.
-  As a call does, they all go on while a handler of the interrupt runs, within its grace. They
-  take no steps of `Options.MaxSteps`: only a `ctx` that ends stops them.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
@@ -423,8 +391,8 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
 - The handlers run for `Options.CancelGrace` at most (`DefaultCancelGrace`, one second, when it is
   zero: `subprocess` waits a quarter of a second for a child before it kills it). Then the
   interrupt is raised at every check and in every wait, handlers and holders of the import lock
-  included, and every handler that ends raises it again, so the thread unwinds, running only the code of its handlers that makes no
-  call and no loop.
+  included, and every handler that ends raises it again, so the thread unwinds, running only the
+  code of its handlers that makes no call and no loop.
 - `Run` returns an error that wraps `ctx.Err()` and the Python exception, whose traceback shows
   where the code was: `errors.Is(err, context.DeadlineExceeded)` and `errors.As(err, &exc)` both
   hold. It returns this error even when the Run's function returned nil, and it returns what the
@@ -434,10 +402,11 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   the Run. When `ctx` is done, before the formatting or during it, the formatting may take one
   second and 1,000,000 steps more. Then it is interrupted, and the traceback is one that orochi
   makes without running Python code: the same lines without the `~~~^^^` marks, the hints such as
-  `Did you mean`, the notes and the `str()` of the program's own classes. An error that the code raised before it was interrupted is
-  returned as it is: the end of `ctx` during the formatting adds nothing to it.
+  `Did you mean`, the notes and the `str()` of the program's own classes. An error that the code
+  raised before it was interrupted is returned as it is: the end of `ctx` during the formatting adds
+  nothing to it.
 - So `Run` returns within `CancelGrace` and one second of the end of `ctx`, whatever the Python
-  code does, apart from the Go code listed below that runs at that time.
+  code does, apart from what [What it does not interrupt](#what-it-does-not-interrupt) lists.
 - The interpreter stays usable: a later Run with another context runs normally. What untrusted code
   left in it stays too: its finalizers, its threads and the functions that it replaced run in the
   later Runs, so give those a `ctx` that ends as well.
@@ -455,17 +424,75 @@ case errors.As(err, &exc):
 }
 ```
 
-What it does not interrupt:
+#### Where the interrupt is raised
+
+Python code checks at each backward jump of a loop, at each call and at each return from a builtin.
+The builtins, which are Go code, check too where they can run for long or without end. In CPython a
+`SIGINT` does not stop most of these, `sum(itertools.count())` for example. The checks are in:
+
+- Iterators that can run without end, or for very long: `itertools.count`, `repeat`, `cycle`,
+  `product` and the other combinatoric iterators, `iter(callable, sentinel)`, and the iterators of
+  `range`, of an `OrderedDict`, of objects with a `__getitem__`, of classes whose `__next__` is a
+  builtin, and of the lines of an `io.IOBase`. So `sum(itertools.count())` stops.
+- Methods that make a list, a `bytearray` or an `array` of more than 2,048 items longer, and
+  methods that set an iterator back (`__setstate__()` of an iterator, `seek()` of a file). A
+  builtin can call them for each item that it runs over, as `any(map(l.append, l))` does.
+- Loops that read a file to its end, to the end of a line or to that of a pickle: a check at each
+  read.
+- Nested containers: comparisons, `repr()`, `hash()`, `isinstance()` and `issubclass()` with
+  tuples, `json`, `pickle`, `marshal`, `ExceptionGroup.split` and the compilation of an `ast` tree
+  check at each container. A list that holds the same list twice, and so on for sixty levels, takes
+  a few kilobytes and has more items than a computer visits in a year.
+- Builtins that call a function for each item, or add the items, check between two items, also when
+  the function is a builtin, as in `sum(map(numbers.count, numbers))`: `map`, `filter`, `sum`,
+  `min` and `max` with a key, `sort` and `sorted` with a key, `functools.reduce`, and the iterators
+  of `itertools` that call a function. `itertools.chain` checks between two iterables.
+- Lookups in a `dict` or a `set` that start again because an `__eq__` changed it.
+- Conversions: that of a value for another interpreter (`_interpqueues.put`) checks at each item,
+  and that of containers to Go values (`Thread.ToGo`, the parameters of a `FuncOf`) once in 1,024
+  items.
+- Long computations: regular expressions, `hashlib.pbkdf2_hmac` and `hashlib.scrypt`, and the
+  arithmetic of large ints (products, quotients, powers, greatest common divisors, the conversions
+  from and to decimal digits and `Decimal`). `math.factorial`, `comb` and `perm` check between two
+  products.
+- The parser of `compile`, `exec`, `eval` and `ast.parse`, once in 256 tokens. The compiler that
+  runs after it does not check.
+- Waits, which the cancellation wakes as a signal does:
+    - `time.sleep`, locks, conditions, events, queues and joins of threads;
+    - `select`, `poll`, `kqueue` and `epoll`, so asyncio's event loop;
+    - reads and writes of pipes, terminals and sockets (those of `ssl` too), connects, and the
+      lookup of a host name;
+    - `os.waitpid`, so `subprocess`, and `os.system`, whose shell is killed;
+    - the open of a FIFO, also by the functions that read a file themselves, such as those of `ssl`
+      that read certificates;
+    - the locks of files (`fcntl.flock`, `fcntl.lockf`, `os.lockf`), `fcntl.ioctl`, `signal.pause`
+      and `signal.sigwait`;
+    - the statements of `sqlite3`, its backups and Blobs, with their waits for a locked database.
+
+While a handler of the interrupt runs, within its grace, these builtins run to their end, as calls
+do. The checks in nested containers, between two items and in the parser take no steps of
+`Options.MaxSteps`: only a `ctx` that ends stops them.
+
+#### What it does not interrupt
 
 - Go code: a host function, the function of `Thread.Detach`, a read from the `io.Reader` given as
-  `Stdin` or a write to an `io.Writer` given as `Stdout` or `Stderr`, and the computations of
-  builtins written in Go that do not check the signals, such as the arithmetic of `decimal` with a
-  precision of a million digits.
-  The interrupt is raised when they return. A host function can watch `Thread.Context()`, which
-  is the Run's `ctx`. A call on an SQLite connection that another thread uses waits like Go code,
-  as long as the other thread is in a call on it (a function of `create_function` that does not
-  return). Where that is not enough for untrusted code, the `ChildProcess` backend of the Executor
-  kills the process.
+  `Stdin` or a write to an `io.Writer` given as `Stdout` or `Stderr`, and one operation of a
+  builtin on a very large input. These can take seconds or minutes:
+    - the arithmetic of `decimal` with a precision of a million digits;
+    - the compression or the hash of one large buffer (30 MB took `lzma` ten seconds, 900 MB took
+      SHA3-512 three);
+    - `set()` and `dict.fromkeys()` of hundreds of thousands of ints that have the same hash;
+    - the sort of a list of many millions of items without a `key`;
+    - `time.strftime` with a format of many megabytes.
+
+    The interrupt is raised when they return. A host function can watch `Thread.Context()`, which
+    is the Run's `ctx`. A call on an SQLite connection that another thread uses waits like Go code,
+    as long as the other thread is in a call on it (a function of `create_function` that does not
+    return). Where that is not enough for untrusted code, the `ChildProcess` backend of the
+    Executor kills the process.
+- The queue of finalizers: when a collection has found objects with a `__del__` that the program
+  dropped, each `__del__` begins and is interrupted at once. A few hundred thousand of them take some
+  seconds.
 - Other threads: threads that the Python code started keep running, as `KeyboardInterrupt` reaches
   only the main thread in CPython. One that keeps the GIL in a builtin, as in
   `sum(itertools.count())`, gives it up to a Run whose `ctx` is done, and to `Close`, at the places
@@ -489,6 +516,8 @@ for a thread. A step is one of the checks that the interpreter makes as the code
   the most part, of `itertools.count` and `itertools.repeat` take 1,024 at a time, once in 1,024
   items (a `for` loop over a `range` takes its items itself, without these steps);
 - a lookup in a `dict` or a `set` that starts again;
+- a call of `__setstate__()` of an iterator or of `seek()` of a file, and each read of a loop that
+  reads a file to its end, to the end of a line or to that of a pickle;
 - an item of a value that is converted for another interpreter, and a few more where that fails;
 - an item of a container that is converted to a Go value (`Thread.ToGo`, the parameters of a
   `FuncOf`): 1,024 steps once in 1,024 items;
@@ -496,8 +525,9 @@ for a thread. A step is one of the checks that the interpreter makes as the code
   4,096 of its operations, and the arithmetic of ints of more than some 40,000 digits one in about
   a millisecond of its work.
 
-A method that makes a list longer takes no step: a builtin that makes the list longer that it runs
-over, as `any(map(l.append, l))` does, stops with the `ctx` or at the memory limit.
+A method that makes a list, a `bytearray` or an `array` longer takes no step: a builtin that makes
+the list longer that it runs over, as `any(map(l.append, l))` does, stops with the `ctx` or at the
+memory limit.
 
 So `for i in range(n): f(i)` takes 2n steps, n backward jumps and n calls of `f`, and every loop
 and every recursion takes steps. When the code takes more steps than the budget, the Run is
@@ -576,16 +606,19 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
 - A structure that grows by small objects is found by the collections. When one leaves the memory
   over the limit, the threads that run Python code then raise `MemoryError` at their next check (a
   loop's backward jump, a call, the iterators that can run without end, the code that checks the
-  signals, the visit of a nested container, the parser of a source), if a collection at the check still finds the
-  memory over the limit. Threads that wait
-  (for a lock, I/O or the GIL) are left alone, as in CPython it is the threads that allocate that
-  fail. The memory passes the limit by what the program allocates while a collection runs: a few
+  signals, the visit of a nested container, the parser of a source), if a collection at the check
+  still finds the memory over the limit. Threads that wait (for a lock, I/O or the GIL) are left
+  alone, as in CPython it is the threads that allocate that fail. The memory passes the limit by what the program allocates while a collection runs: a few
   MiB when a list of 1,000-byte objects grows past a limit of 300 MiB, up to a third of the limit
   for a long chain of small lists, whose marking cannot be done in parallel.
 - `SetMemoryLimit` sets Go's memory limit to the same value, so that the collector runs as the
   memory nears it. A host that wants another Go memory limit sets it after this call.
 - Python code can catch `MemoryError` and go on; code that holds on to its memory raises it again
   after each collection. A Run whose `ctx` is done is interrupted as usual.
+- The parser checks the limit, and the steps of `compile()` after it do not: a source of hundreds
+  of thousands of lines whose parse stays below the limit can pass it there.
+- A program that raises the recursion limit (`sys.setrecursionlimit`) and recurses without end gets
+  `MemoryError` late, at about three times the limit.
 - Memory that the Go runtime does not allocate is not counted: the maps of `mmap` and the memory of
   SQLite.
 
