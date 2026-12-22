@@ -645,12 +645,13 @@ func (fg *funcGen) box(pc, r int) string {
 // unbox writes the test that the Value v (a Go expression) is of type t, a
 // stop of kind stop before pc where it is not, and returns the Go expression
 // of the value as t is held. Of a container it tests the container alone: its
-// items are tested where they are read.
+// items are tested where they are read. Of a type that any object can have
+// (Kind.IsAny) it tests nothing.
 func (fg *funcGen) unbox(stop StopKind, pc int, t Type, v string) string {
-	switch t.Kind {
-	case KindObject:
+	switch {
+	case t.Kind.IsAny():
 		return v
-	case KindNone:
+	case t.Kind == KindNone:
 		fg.stopIf(stop, "!aotrt.IsNone("+v+")", pc)
 		return ""
 	}
@@ -1323,9 +1324,14 @@ func (fg *funcGen) reloadLocal(r int, k Kind, v string, pc int) string {
 	if k == KindNone {
 		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
 	}
+	stop := fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc))
+	if k.IsAny() {
+		x := fg.regVar(r, k)
+		return fmt.Sprintf("if %s = %s; %s.IsNULL() {\n%s\n}\n", x, v, x, stop)
+	}
 	as := layouts[k].as
 	if as == "" {
 		panic(fmt.Sprintf("aot: a local of %s", k))
 	}
-	return fmt.Sprintf("if %s, %s = aotrt.%s(%s); !ok {\n%s\n}\n", fg.regVar(r, k), fg.scratch("ok"), as, v, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
+	return fmt.Sprintf("if %s, %s = aotrt.%s(%s); !ok {\n%s\n}\n", fg.regVar(r, k), fg.scratch("ok"), as, v, stop)
 }

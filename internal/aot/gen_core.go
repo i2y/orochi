@@ -98,7 +98,7 @@ func emitIs(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	lk, rk := fg.kind(pc, B), fg.kind(pc, C)
 	var e string
 	switch {
-	case lk.mayBeNone() || rk.mayBeNone():
+	case lk.IsAny() || rk.IsAny():
 		if in.Op == bytecode.OpIsNot {
 			e = "!"
 		}
@@ -170,7 +170,7 @@ func emitJumpIfNone(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	k := fg.kind(pc, A)
 	switch {
 	case B == pc+1:
-	case k.mayBeNone():
+	case k.IsAny():
 		cond := "aotrt.IsNone(" + fg.box(pc, A) + ")"
 		if in.Op == bytecode.OpJumpIfNotNone {
 			cond = "!" + cond
@@ -661,10 +661,14 @@ func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	fg.stopIf(StopCallee, "callee == nil || !aotrt.CanCall(ts)", pc)
 	argExprs := []string{"ts", "callee"}
 	for i, r := range args {
-		if fg.kind(pc, r) != callee.fn.Params[i].Kind {
-			return fmt.Errorf("argument %d is %s for a parameter %s", i, fg.kind(pc, r), callee.fn.Params[i])
+		switch t, p := fg.slot(pc, r).Type, callee.fn.Params[i]; {
+		case !passes(t, p):
+			return fmt.Errorf("argument %d is %s for a parameter %s", i, t, p)
+		case p.Kind.IsAny():
+			argExprs = append(argExprs, fg.box(pc, r))
+		default:
+			argExprs = append(argExprs, fg.data(pc, r))
 		}
-		argExprs = append(argExprs, fg.data(pc, r))
 	}
 	// The code that the callee runs can read the frame's locals and its
 	// line (a frame object, a traceback): the frame gets them. The
@@ -682,44 +686,28 @@ func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	failed := fmt.Sprintf("if r.IsNULL() {\n%sreturn %s\n}\n%s%saotrt.SetValue(f, %d, r)\nreturn %s",
 		fg.countKind(StopCallError, pc), fg.unwind(pc), fg.countKind(StopCallResult, pc), live.String(), A, fg.after(pc))
 	var x string
-	switch res {
-	case KindNever:
+	switch l := &layouts[res]; {
+	case res == KindNever:
 		fg.line("%s", failed)
 		return nil
-	case KindInt:
-		x = fg.scratch("xi")
-		fg.line("%s, %s = aotrt.AsInt(r)", x, fg.scratch("ok"))
-		fg.line("if !ok {\n%s\n}", failed)
-	case KindFloat:
-		x = fg.scratch("xf")
-		fg.line("%s, %s = aotrt.AsFloat(r)", x, fg.scratch("ok"))
-		fg.line("if !ok {\n%s\n}", failed)
-	case KindBool:
-		x = fg.scratch("xb")
-		fg.line("%s, %s = aotrt.AsBool(r)", x, fg.scratch("ok"))
-		fg.line("if !ok {\n%s\n}", failed)
-	case KindNone:
+	case res == KindNone:
 		fg.line("if !aotrt.IsNone(r) {\n%s\n}", failed)
-	case KindList, KindTuple:
+	case res.IsAny():
 		x = fg.scratch("xl")
-		fg.line("%s, %s = aotrt.As%s(r)", x, fg.scratch("ok"), seqName(res))
-		fg.line("if !ok {\n%s\n}", failed)
-	default:
+		fg.line("if %s = r; r.IsNULL() {\n%s\n}", x, failed)
+	case l.as == "":
 		return fmt.Errorf("a call that returns %s", res)
+	default:
+		x = fg.scratch("x" + strings.Replace(l.vars[0].suffix, "v", "l", 1))
+		fg.line("%s, %s = aotrt.%s(r)", x, fg.scratch("ok"), l.as)
+		fg.line("if !ok {\n%s\n}", failed)
 	}
 	// The block of the stops after the call.
 	fmt.Fprintf(&fg.tail, "c%d:\n%s", pc, live.String())
-	switch res {
-	case KindNone:
+	if res == KindNone {
 		fmt.Fprintf(&fg.tail, "aotrt.SetNone(f, %d)\n", A)
-	case KindInt:
-		fmt.Fprintf(&fg.tail, "aotrt.SetInt(f, %d, xi)\n", A)
-	case KindFloat:
-		fmt.Fprintf(&fg.tail, "aotrt.SetFloat(f, %d, xf)\n", A)
-	case KindBool:
-		fmt.Fprintf(&fg.tail, "aotrt.SetBool(f, %d, xb)\n", A)
-	case KindList, KindTuple:
-		fmt.Fprintf(&fg.tail, "aotrt.SetValue(f, %d, xl)\n", A)
+	} else {
+		fmt.Fprintf(&fg.tail, "%s, %d, %s)\n", layouts[res].set, A, x)
 	}
 	fmt.Fprintf(&fg.tail, "return %s\n", fg.after(pc))
 	// StopCallLocals: the locals of the frame, which code that ran
@@ -1044,16 +1032,5 @@ func (fg *funcGen) ret(pc, A int) {
 		fg.line("if aotrt.HasFrameObject(f) {\n%s}", dirty.String())
 	}
 	fg.line("aotrt.Pop(ts, f, %d)", pc)
-	switch k := fg.kind(pc, A); k {
-	case KindInt:
-		fg.line("return aotrt.Int(%s)", fg.data(pc, A))
-	case KindFloat:
-		fg.line("return aotrt.Float(%s)", fg.data(pc, A))
-	case KindBool:
-		fg.line("return aotrt.Bool(%s)", fg.data(pc, A))
-	case KindList, KindTuple:
-		fg.line("return %s", fg.data(pc, A))
-	default:
-		fg.line("return aotrt.None()")
-	}
+	fg.line("return %s", fg.box(pc, A))
 }

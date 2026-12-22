@@ -173,7 +173,7 @@ func checkTyped(t *testing.T, f *Function) {
 				t.Errorf("%s: %d: %d argument types for %d arguments", f.QualName, pc, len(ti.Call.Args), in.C)
 			}
 			if ti.Call.Kind == CallFunc {
-				if ti.Call.Func == nil || ti.Call.Func.QualName != ti.Call.Name || !sameTypes(ti.Call.Func.Params, ti.Call.Args) {
+				if ti.Call.Func == nil || ti.Call.Func.QualName != ti.Call.Name || !slices.EqualFunc(ti.Call.Args, ti.Call.Func.Params, passes) {
 					t.Errorf("%s: %d: call of %s: callee %v", f.QualName, pc, ti.Call.Name, ti.Call.Func)
 				}
 				if !ti.Call.Result.Equal(ti.Call.Func.Return) {
@@ -799,7 +799,6 @@ func TestRejected(t *testing.T) {
 		{"global-delete", "G = 0\ndef f(n: int) -> int:\n    global G\n    del G\n    return n\n", "f", ReasonGlobalWrite, 4},
 		{"closure", "def f(n: int) -> int:\n    def g():\n        return n\n    return n\n", "f", ReasonClosure, 1},
 		{"nested-def", "def f(n: int) -> int:\n    def g():\n        return 1\n    return n\n", "f", ReasonNested, 2},
-		{"nested-inner", "def f(n: int) -> int:\n    def g(m: int) -> int:\n        return m\n    return n\n", "f.<locals>.g", ReasonNested, 2},
 		{"lambda", "def f(n: int) -> int:\n    g = lambda: 1\n    return n\n", "f", ReasonNested, 2},
 		{"generator", "def f(n: int) -> int:\n    yield n\n", "f", ReasonGenerator, 1},
 		{"async", "async def f(n: int) -> int:\n    return n\n", "f", ReasonAsync, 1},
@@ -811,32 +810,25 @@ func TestRejected(t *testing.T) {
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
 		{"class-call", "class K:\n    pass\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonGlobal, 4},
-		{"method", "class K:\n    def f(self, n: int) -> int:\n        return n\n", "K.f", ReasonMethod, 2},
-		{"static-method", "class K:\n    @staticmethod\n    def f(n: int) -> int:\n        return n\n", "K.f", ReasonMethod, 3},
-		{"decorated", "def d(g):\n    return g\n@d\ndef f(n: int) -> int:\n    return n\n", "f", ReasonDecorated, 3},
-		{"not-top", "if True:\n    def f(n: int) -> int:\n        return n\n", "f", ReasonNotTop, 2},
-		{"generic", "def f[T](n: int) -> int:\n    return n\n", "f", ReasonGeneric, 1},
 		{"raise", "def f(n: int) -> int:\n    if n:\n        raise n\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
 		// The signature.
-		{"missing-annotation", "def f(n) -> int:\n    return 1\n", "f", ReasonMissingAnnotation, 1},
-		{"bytes-annotation", "def f(n: bytes) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"quoted-annotation", "def f(n: 'int') -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"generic-annotation", "def f(n: list[str]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"bare-list-annotation", "def f(n: list) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"nested-list-annotation", "def f(n: list[list[int]]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"mixed-tuple-annotation", "def f(n: tuple[int, float]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
-		{"attribute-annotation", "import builtins\ndef f(n: builtins.int) -> int:\n    return 1\n", "f", ReasonAnnotation, 2},
+		{"missing-annotation", "def f(n) -> int:\n    return n + 1\n", "f", ReasonMissingAnnotation, 1},
+		{"bytes-annotation", "def f(n: bytes) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"quoted-annotation", "def f(n: 'int') -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"generic-annotation", "def f(n: list[str]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"bare-list-annotation", "def f(n: list) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"nested-list-annotation", "def f(n: list[list[int]]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"mixed-tuple-annotation", "def f(n: tuple[int, float]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"attribute-annotation", "import builtins\ndef f(n: builtins.int) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 2},
 		{"varargs", "def f(*args: int) -> int:\n    return 1\n", "f", ReasonVarargs, 1},
 		{"kwargs", "def f(**kw: int) -> int:\n    return 1\n", "f", ReasonKwargs, 1},
 		{"kwonly", "def f(a: int, *, b: int) -> int:\n    return a\n", "f", ReasonKwonly, 1},
-		{"defaults", "def f(a: int, b: int = 1) -> int:\n    return a\n", "f", ReasonDefaults, 1},
-		{"posonly-defaults", "def f(a: int = 1, /) -> int:\n    return a\n", "f", ReasonDefaults, 1},
 		// The types.
 		{"mixed-local", "def f(n: int) -> int:\n    x = 1\n    if n:\n        x = 1.5\n    return 1\n", "f", ReasonMixedLocal, 4},
 		{"mixed-param", "def f(n: int) -> int:\n    n = n / 2\n    return 1\n", "f", ReasonMixedLocal, 2},
@@ -861,7 +853,6 @@ func TestRejected(t *testing.T) {
 		{"call-number", "def f(n: int) -> int:\n    return n(1)\n", "f", ReasonCallShape, 2},
 		{"callee-rejected", "def g(x: int) -> int:\n    return {x}\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
 		{"call-list-for-tuple", "def g(t: tuple[int, ...]) -> int:\n    return 1\ndef f(xs: list[int]) -> int:\n    return g(xs)\n", "f", ReasonCallArgs, 4},
-		{"callee-unannotated", "def g(x):\n    return x\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
 		{"shadowed-builtin", "abs = None\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
 		{"shadowed-by-global", "def f(n: int) -> int:\n    return max(n, n)\ndef g() -> None:\n    global max\n    max = None\n", "f", ReasonShadowed, 2},
 		{"shadowed-by-import", "from os import abs\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
@@ -918,7 +909,7 @@ def top(n: int) -> int:
 	for _, v := range rep.Verdicts {
 		got = append(got, v.QualName+":"+string(v.Reason))
 	}
-	want := []string{"outer:closure", "outer.<locals>.inner:nested", "C.m:method", "C.D.k:method", "top:"}
+	want := []string{"outer:closure", "outer.<locals>.inner:closure", "C.m:", "C.D.k:", "top:"}
 	if !slices.Equal(got, want) {
 		t.Errorf("verdicts %v, want %v", got, want)
 	}

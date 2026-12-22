@@ -112,11 +112,15 @@ const (
 	// KindSet is an exact set whose items are meant to be of the type
 	// Type.Elem, checked where they are read. Generated code holds its Value.
 	KindSet
-	// KindInstance is an object whose class is the class Type.Name of the
-	// program or derives from it. Generated code holds its Value.
+	// KindInstance is any object, not NULL, that is expected to be an
+	// instance of the class Type.Name of the program (module:qualname in a
+	// Program, the qualname for Pick) or of a class that derives from it.
+	// Nothing tests that where the value comes from (Kind.IsAny). Generated
+	// code holds its Value.
 	KindInstance
-	// KindOptional is None or a value of the type Type.Elem, which is
-	// neither None nor an Optional. Generated code holds its Value.
+	// KindOptional is any object, not NULL, that is expected to be None or a
+	// value of the type Type.Elem, which is neither None nor an Optional;
+	// nothing tests it either. Generated code holds its Value.
 	KindOptional
 	// KindSelf is the self slot that the interpreter's own lookup of a
 	// method fills: the object of the method, or NULL. Only the Call reads
@@ -184,9 +188,12 @@ func (k Kind) IsScalar() bool {
 	return k == KindInt || k == KindFloat || k == KindBool || k == KindNone
 }
 
-// mayBeNone reports whether a value of kind k can be None and can be
-// something else.
-func (k Kind) mayBeNone() bool { return k == KindObject || k == KindOptional }
+// IsAny reports whether a value of kind k can be any object: of a KindObject
+// nothing is known, and a KindInstance and a KindOptional only say what the
+// object is expected to be. The code that relies on it tests it where it
+// does. A value of any other data kind is of that kind: it was tested where
+// it came from.
+func (k Kind) IsAny() bool { return k == KindObject || k == KindInstance || k == KindOptional }
 
 // IsSeq reports whether k is a sequence kind, list or tuple, or the
 // iterator of one.
@@ -798,9 +805,10 @@ type CallKind uint8
 
 const (
 	// CallFunc: an accepted function of the program (Call.Func). Its
-	// arguments have exactly the types of its parameters, so the runtime's
-	// guards on the argument representations hold, and their count is the
-	// callee's parameter count. The call goes through the callee's entry,
+	// arguments have the kinds of its parameters (any data for a parameter
+	// that can be any object, Kind.IsAny), so the runtime's guards on the
+	// argument representations hold, and their count is the callee's
+	// parameter count. The call goes through the callee's entry,
 	// which tests its other guards (design 3.2: monitoring, tracing, a step
 	// budget) and runs the callee in the interpreter when one fails; it
 	// pushes the callee's frame and counts it in the recursion limit as the
@@ -1005,9 +1013,9 @@ type Instr struct {
 	rule *rule
 }
 
-// Function is the typed form of an accepted function: a def at the top
-// level of the module whose every instruction the picker proved to behave
-// as in the interpreter on the compiled path.
+// Function is the typed form of an accepted function: a def of the module, at
+// any depth, whose every instruction the picker proved to behave as in the
+// interpreter on the compiled path.
 type Function struct {
 	Name, QualName string
 	Filename       string
@@ -1016,8 +1024,9 @@ type Function struct {
 	// generic instructions, before the specialization that the loader
 	// applies in place (which keeps the instruction indexes).
 	Code *bytecode.Code
-	// Params is the specialization: the type of each parameter, in order,
-	// from its annotation. The runtime enters the compiled code only when
+	// Params is the specialization: the type of each parameter, in the order
+	// of their registers, from its annotation, or any object (KindObject)
+	// where that gives none. The runtime enters the compiled code only when
 	// each argument has exactly that representation (see KindInt).
 	Params []Type
 	// Return is the static type of every value the compiled code returns,

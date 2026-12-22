@@ -13,7 +13,8 @@ type layout struct {
 	box string
 	// as is the function of aotrt that takes a Value and returns what the
 	// variable holds, and whether the Value is of the kind. It is empty for
-	// a kind that needs another test than that.
+	// None, which has a test of its own (IsNone), for the kinds that can be
+	// any object, and for those that never come out of a Value.
 	as string
 	// set is the start of the call that writes the value to a register of
 	// the frame f: the register and the variables follow.
@@ -58,8 +59,8 @@ var layouts = [lastKind + 1]layout{
 	KindStr:      valueLayout("%s", "AsStr", "ArgStr"),
 	KindDict:     valueLayout("%s", "AsDict", "ArgDict"),
 	KindSet:      valueLayout("%s", "AsSet", "ArgSet"),
-	KindInstance: valueLayout("%s", "", ""),
-	KindOptional: valueLayout("%s", "", ""),
+	KindInstance: valueLayout("%s", "", "ArgAny"),
+	KindOptional: valueLayout("%s", "", "ArgAny"),
 	KindObject:   valueLayout("%s", "", "ArgAny"),
 
 	// A range: its start, stop and step.

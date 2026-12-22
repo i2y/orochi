@@ -128,6 +128,30 @@ func (st *state) refuseFor(err *rejection) (opInfo, bool) {
 	return opInfo{}, false
 }
 
+// refuseTypes is refuse for the types of the operands in the registers regs.
+// Where one can be any object since it is a parameter that has no annotation,
+// or one that says nothing, that is the reason.
+func (st *state) refuseTypes(reason Reason, regs []int32, format string, args ...any) (opInfo, bool) {
+	d := st.a.cand.def
+	for _, r := range regs {
+		if r < 0 || int(r) >= len(d.sig) || !st.typ(r).Kind.IsAny() {
+			continue
+		}
+		var err *rejection
+		switch p := &d.sig[r]; {
+		case p.annotation == nil && (r > 0 || d.class == "") && p.kind != paramArgs && p.kind != paramKwargs:
+			err = &rejection{reason: ReasonMissingAnnotation, msg: "the parameter " + p.name + " has no annotation", pc: st.pc, line: p.line}
+		case p.annotation != nil && st.a.cand.params[r].Kind == KindObject:
+			err = &rejection{reason: ReasonAnnotation, pc: st.pc, line: p.annotation.GetLoc().Lineno,
+				msg: "the annotation of " + p.name + " is not one of int, float, bool, str, list[T], tuple[T, ...] and tuple[T, T, ..., T] (one T throughout), with T one of int, float, bool"}
+		default:
+			continue
+		}
+		return st.refuseFor(err)
+	}
+	return st.refuse(reason, format, args...)
+}
+
 // typ returns the type of register r, which the instruction reads: any
 // object (KindObject) for one that has different types on different paths.
 func (st *state) typ(r int32) Type {
@@ -174,7 +198,7 @@ func (st *state) data(r int32) (Type, bool) {
 func (st *state) scalar(r int32) (Type, bool) {
 	t := st.typ(r)
 	if !t.Kind.IsScalar() {
-		st.refuse(ReasonOperandTypes, "%s holds %s, not a number, a bool or None", st.a.regName(r), t)
+		st.refuseTypes(ReasonOperandTypes, []int32{r}, "%s holds %s, not a number, a bool or None", st.a.regName(r), t)
 		return t, false
 	}
 	return t, true

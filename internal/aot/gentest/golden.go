@@ -51,6 +51,10 @@ const (
 	// SequencesModule is the module of the seeded random functions of lists
 	// and tuples.
 	SequencesModule = "randseq"
+
+	// DefsModule is the module of the defs of every form, which TestDefs
+	// calls: methods, defs in functions, defaults. It has rejected defs too.
+	DefsModule = "defs"
 )
 
 // Module is a module of the corpus.

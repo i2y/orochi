@@ -9,6 +9,7 @@ package aot
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
@@ -16,18 +17,17 @@ import (
 
 // The flags of a code object (CPython's CO_*), and of its localsplus.
 const (
-	coOptimized          = 0x0001
-	coGenerator          = 0x0020
-	coCoroutine          = 0x0080
-	coIterableCoroutine  = 0x0100
-	coAsyncGenerator     = 0x0200
-	coVarargs            = 0x0004
-	coVarkeywords        = 0x0008
-	coFastHidden         = 0x10
-	coFastCell           = 0x40
-	coFastFree           = 0x80
-	makeFunctionNoDefsOK = 0x04 | 0x10 // annotations, __annotate__
-	intrinsicImportStar  = 2
+	coOptimized         = 0x0001
+	coGenerator         = 0x0020
+	coCoroutine         = 0x0080
+	coIterableCoroutine = 0x0100
+	coAsyncGenerator    = 0x0200
+	coVarargs           = 0x0004
+	coVarkeywords       = 0x0008
+	coFastHidden        = 0x10
+	coFastCell          = 0x40
+	coFastFree          = 0x80
+	intrinsicImportStar = 2
 )
 
 // Pick parses and compiles src, the source of the module file filename,
@@ -48,18 +48,20 @@ type defInfo struct {
 	name, qualname string
 	line           int
 	node           ast.StmtTy // *ast.FunctionDef or *ast.AsyncFunctionDef
-	where          Reason     // "" for the top level, else ReasonNested, ReasonMethod or ReasonNotTop
+	where          defCtx
+	class          string // the qualname of the class whose body has the def, "" for no method
+	sig            []param
 	verdict        *Verdict
 	cand           *candidate
 }
 
-// candidate is a def at the top level of the module whose signature and
-// structure the picker accepts: its instructions are analyzed.
+// candidate is a def whose structure the picker accepts: its instructions
+// are analyzed.
 type candidate struct {
 	def      *defInfo
 	code     *bytecode.Code
-	storePC  int // the instruction of the module's code that binds the def's name to the function, or -1
-	params   []Type
+	storePC  int    // the instruction of the module's code that binds the def's name to the function, or -1
+	params   []Type // the types of the parameters, in the order of def.sig
 	ret      Type
 	rejected bool
 	res      *result
@@ -114,8 +116,11 @@ type moduleInfo struct {
 	// mathPC is the instruction of the module's code that binds math by a
 	// plain `import math`, or -1.
 	mathPC int
-	// topDefs are the defs at the top level of the module by name;
-	// byQual the candidates by qualname.
+	// codes are the code objects in the module's, at any depth.
+	codes map[FuncKey][]*bytecode.Code
+	// topDefs are the defs by name that bind a global of the module: those
+	// at its top level and in its compound statements. byQual are the
+	// candidates by qualname.
 	topDefs map[string][]*defInfo
 	byQual  map[string]*candidate
 
@@ -162,7 +167,7 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 	for _, d := range defs {
 		d.verdict = &Verdict{Name: d.name, QualName: d.qualname, Line: d.line, At: d.line}
 		rep.Verdicts = append(rep.Verdicts, d.verdict)
-		if d.where == "" {
+		if d.where == ctxTop || d.where == ctxCompound {
 			mi.topDefs[d.name] = append(mi.topDefs[d.name], d)
 		}
 		if c := judgeStructure(mi, d); c != nil {
@@ -171,9 +176,9 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 			if mi.byQual[d.qualname] == nil {
 				mi.byQual[d.qualname] = c
 			} else {
-				// Two top-level defs of one name: neither can be a call
-				// target (resolve finds the name bound twice), but each
-				// is still judged.
+				// Two defs of one name: neither can be a call target
+				// (resolve finds the name bound twice), but each is still
+				// judged.
 				mi.byQual[d.qualname+fmt.Sprintf("@%d", d.line)] = c
 			}
 		}
@@ -225,6 +230,11 @@ func finishPickUnits(units []*pickUnit) {
 	for _, unit := range units {
 		for _, c := range unit.cands {
 			if c.rejected {
+				continue
+			}
+			if reason, msg, line := c.def.noEntry(); reason != "" {
+				v := c.def.verdict
+				v.Reason, v.Message, v.At = reason, msg, line
 				continue
 			}
 			c.fn = &Function{
@@ -285,6 +295,7 @@ func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName
 	mi := &moduleInfo{
 		filename: filename, code: code, writes: map[string][]int{}, otherWrites: map[string]bool{}, mathPC: -1,
 		imports: scanImportBindings(m, code, packageName), funcRefs: map[string]*funcRef{}, moduleRefs: map[string]*moduleRef{},
+		codes: map[FuncKey][]*bytecode.Code{},
 	}
 	for pc, in := range code.Instrs {
 		switch in.Op {
@@ -303,6 +314,8 @@ func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName
 			if c.Kind != bytecode.ConstCode || c.Code == nil {
 				continue
 			}
+			key := FuncKey{c.Code.QualName, c.Code.FirstLineNo}
+			mi.codes[key] = append(mi.codes[key], c.Code)
 			for _, in := range c.Code.Instrs {
 				switch in.Op {
 				case bytecode.OpStoreGlobal, bytecode.OpDeleteGlobal:
@@ -436,113 +449,53 @@ func collectDefs(body []ast.StmtTy, prefix string, ctx defCtx, out *[]*defInfo) 
 }
 
 func newDef(name, prefix string, line int, node ast.StmtTy, ctx defCtx) *defInfo {
-	d := &defInfo{name: name, qualname: prefix + name, line: line, node: node}
-	switch ctx {
-	case ctxCompound:
-		d.where = ReasonNotTop
-	case ctxClass:
-		d.where = ReasonMethod
-	case ctxFunction:
-		d.where = ReasonNested
+	d := &defInfo{name: name, qualname: prefix + name, line: line, node: node, where: ctx}
+	if ctx == ctxClass {
+		d.class = strings.TrimSuffix(prefix, ".")
 	}
 	return d
 }
 
-// judgeStructure checks where the def is, its signature and its code
-// object's structure. It returns the candidate, or nil after setting the
-// rejection in the verdict.
+// judgeStructure finds the code object of the def and checks its structure.
+// It returns the candidate, or nil after setting the rejection in the
+// verdict.
 func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 	v := d.verdict
 	rej := func(reason Reason, line int, format string, args ...any) *candidate {
 		v.Reason, v.Message, v.At = reason, fmt.Sprintf(format, args...), line
 		return nil
 	}
-	switch d.where {
-	case ReasonNested:
-		return rej(ReasonNested, d.line, "a def inside a function")
-	case ReasonMethod:
-		return rej(ReasonMethod, d.line, "a def inside a class body")
-	case ReasonNotTop:
-		return rej(ReasonNotTop, d.line, "a def inside a compound statement of the module")
-	}
 	fd, ok := d.node.(*ast.FunctionDef)
 	if !ok {
 		return rej(ReasonAsync, d.line, "async def")
 	}
-	if len(fd.DecoratorList) > 0 {
-		return rej(ReasonDecorated, fd.DecoratorList[0].GetLoc().Lineno, "a def with decorators")
-	}
-	if len(fd.TypeParams) > 0 {
-		return rej(ReasonGeneric, d.line, "a def with type parameters")
-	}
 	if fd.Name == "__annotate__" {
 		return rej(ReasonReserved, d.line, "the name of the compiler's annotation functions")
 	}
-	args := fd.Args
-	switch {
-	case args.Vararg != nil:
-		return rej(ReasonVarargs, args.Vararg.Lineno, "the parameter *%s", args.Vararg.Arg)
-	case args.Kwarg != nil:
-		return rej(ReasonKwargs, args.Kwarg.Lineno, "the parameter **%s", args.Kwarg.Arg)
-	case len(args.Kwonlyargs) > 0:
-		return rej(ReasonKwonly, args.Kwonlyargs[0].Lineno, "the keyword-only parameter %s", args.Kwonlyargs[0].Arg)
-	case len(args.Defaults) > 0:
-		return rej(ReasonDefaults, args.Defaults[0].GetLoc().Lineno, "a parameter with a default")
+	codes := mi.codes[FuncKey{d.qualname, d.firstLine()}]
+	if len(codes) != 1 {
+		return rej(ReasonNoCode, d.line, "%d code objects of the def were found", len(codes))
 	}
-	for _, kd := range args.KwDefaults {
-		if kd != nil {
-			return rej(ReasonDefaults, kd.GetLoc().Lineno, "a parameter with a default")
-		}
-	}
-	var params []Type
-	for _, p := range append(append([]ast.ArgTy(nil), args.Posonlyargs...), args.Args...) {
-		if p.Annotation == nil {
-			return rej(ReasonMissingAnnotation, p.Lineno, "the parameter %s has no annotation", p.Arg)
-		}
-		t, ok := annotationType(p.Annotation)
-		if !ok {
-			return rej(ReasonAnnotation, p.Annotation.GetLoc().Lineno,
-				"the annotation of %s is not one of int, float, bool, str, list[T], tuple[T, ...] and tuple[T, T, ..., T] (one T throughout), with T one of int, float, bool", p.Arg)
-		}
-		params = append(params, t)
-	}
-	// The code object: the module's code makes it with a MakeFunction.
-	var code *bytecode.Code
-	storePC := -1
-	found := 0
-	mc := mi.code
-	for pc, in := range mc.Instrs {
-		if in.Op != bytecode.OpMakeFunction {
-			continue
-		}
-		c := mc.Consts[in.B]
-		if c.Kind != bytecode.ConstCode || c.Code == nil || c.Code.Name != fd.Name || c.Code.FirstLineNo != fd.Lineno {
-			continue
-		}
-		found++
-		code = c.Code
-		if in.Flags&^makeFunctionNoDefsOK != 0 {
-			return rej(ReasonDefaults, d.line, "the function is made with defaults or a closure (flags %#x)", in.Flags)
-		}
-		if pc+1 < len(mc.Instrs) {
-			st := mc.Instrs[pc+1]
-			if (st.Op == bytecode.OpStoreName || st.Op == bytecode.OpStoreGlobal) && st.A == in.A && mc.Names[st.B] == fd.Name {
-				storePC = pc + 1
-			}
-		}
-	}
-	if found != 1 {
-		return rej(ReasonNoCode, d.line, "%d code objects of the def were found", found)
-	}
+	code := codes[0]
 	switch {
 	case code.Flags&(coCoroutine|coAsyncGenerator) != 0:
 		return rej(ReasonAsync, d.line, "a coroutine")
 	case code.Flags&(coGenerator|coIterableCoroutine) != 0:
 		return rej(ReasonGenerator, d.line, "a generator (yield in the body)")
-	case code.Flags&(coVarargs|coVarkeywords) != 0:
-		return rej(ReasonVarargs, d.line, "variable arguments")
-	case code.ArgCount != len(params) || code.KwOnlyArgCount != 0:
-		return rej(ReasonNoCode, d.line, "the code object has %d arguments, the def %d parameters", code.ArgCount, len(params))
+	}
+	d.sig = signature(fd.Args)
+	nparams := code.ArgCount + code.KwOnlyArgCount
+	for _, flag := range []int{coVarargs, coVarkeywords} {
+		if code.Flags&flag != 0 {
+			nparams++
+		}
+	}
+	if nparams != len(d.sig) || nparams > len(code.LocalsPlusNames) {
+		return rej(ReasonNoCode, d.line, "the code object has %d parameters, the def %d", nparams, len(d.sig))
+	}
+	params := make([]Type, len(d.sig))
+	for i := range params {
+		params[i] = mi.paramType(d, i)
 	}
 	for r, k := range code.LocalsPlusKinds {
 		switch {
@@ -572,17 +525,39 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 		}
 		return rej(ReasonHandlers, line, "the code has an exception table")
 	}
-	return &candidate{def: d, code: code, storePC: storePC, params: params}
+	return &candidate{def: d, code: code, storePC: mi.storeOf(code), params: params}
 }
 
-// annotationType returns the type of a parameter annotated with e: the
-// plain names int, float, bool and str; list[T], tuple[T, ...] and tuple[T,
+// storeOf returns the instruction of the module's code that binds a name to
+// the function that the module's code has just made of code, or -1.
+func (mi *moduleInfo) storeOf(code *bytecode.Code) int {
+	mc := mi.code
+	for pc, in := range mc.Instrs {
+		if in.Op != bytecode.OpMakeFunction || pc+1 >= len(mc.Instrs) {
+			continue
+		}
+		c := mc.Consts[in.B]
+		if c.Kind != bytecode.ConstCode || c.Code != code {
+			continue
+		}
+		st := mc.Instrs[pc+1]
+		if (st.Op == bytecode.OpStoreName || st.Op == bytecode.OpStoreGlobal) && st.A == in.A && mc.Names[st.B] == code.Name {
+			return pc + 1
+		}
+		return -1
+	}
+	return -1
+}
+
+// annotation returns the type that the annotation e gives, and false when it
+// gives none, which is no error (the type is then any object): the plain
+// names int, float, bool and str; list[T], tuple[T, ...] and tuple[T,
 // T, ..., T] with one T throughout, which is the same type as tuple[T, ...],
 // where T is int, float or bool. The annotation only chooses the
 // specialization: the entry guards check the arguments' representations
 // (an exact list or tuple), and the compiled code checks each item that it
 // reads.
-func annotationType(e ast.ExprTy) (Type, bool) {
+func (mi *moduleInfo) annotation(e ast.ExprTy) (Type, bool) {
 	item := func(e ast.ExprTy) (Type, bool) {
 		name, ok := e.(*ast.Name)
 		if !ok {
@@ -878,6 +853,9 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 			return Type{Kind: KindFunc, Name: ref.key}, &Global{Name: name, Kind: GlobalFunc, ref: ref}, nil
 		}
 		d := defs[0]
+		if len(d.decorators()) > 0 {
+			return Type{}, nil, a.reject(pc, ReasonGlobal, "the global %s is what the decorators of its def return", name)
+		}
 		ref := mi.localFuncRef(d)
 		if rej := rejectCallee(a, pc, ref); rej != nil {
 			return Type{}, nil, rej

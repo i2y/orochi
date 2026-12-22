@@ -191,7 +191,7 @@ func inferUnary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case in.Op == bytecode.OpInvert && t.Kind == KindBool:
 		return st.refuse(ReasonOperandTypes, "~ of a bool, which is deprecated and warns")
 	case in.Op == bytecode.OpInvert:
-		return st.refuse(ReasonOperandTypes, "~ of %s", t)
+		return st.refuseTypes(ReasonOperandTypes, []int32{in.B}, "~ of %s", t)
 	case t.Kind == KindFloat:
 		r = TypeFloat
 	case t.Kind == KindInt:
@@ -202,7 +202,7 @@ func inferUnary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case t.Kind == KindBool:
 		r = TypeInt
 	default:
-		return st.refuse(ReasonOperandTypes, "a unary operation on %s", t)
+		return st.refuseTypes(ReasonOperandTypes, []int32{in.B}, "a unary operation on %s", t)
 	}
 	return opInfo{Writes: []regType{{in.A, r}}, Stops: stops}, true
 }
@@ -307,7 +307,7 @@ func inferBinary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	k, stops, ok := binaryType(in.Op, l.Kind, r.Kind)
 	if !ok {
-		return st.refuse(ReasonOperandTypes, "%s of %s and %s", in.Op, l, r)
+		return st.refuseTypes(ReasonOperandTypes, []int32{in.B, in.C}, "%s of %s and %s", in.Op, l, r)
 	}
 	if l.Kind == KindFloat && r.Kind == KindFloat && in.B != in.C {
 		// Two NaNs, tested where the generated code tests them: before
@@ -341,7 +341,7 @@ func inferCompare(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		ok = isNum(l.Kind) && isNum(r.Kind)
 	}
 	if !ok {
-		return st.refuse(ReasonOperandTypes, "%s of %s and %s", in.Op, l, r)
+		return st.refuseTypes(ReasonOperandTypes, []int32{in.B, in.C}, "%s of %s and %s", in.Op, l, r)
 	}
 	info := opInfo{Writes: []regType{{in.A, TypeBool}}}
 	if compareCountsRecursion(l.Kind, r.Kind) {
@@ -374,7 +374,7 @@ func inferIs(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if !ok {
 		return opInfo{}, false
 	}
-	if l.Kind != KindNone && r.Kind != KindNone && (l.Kind != KindBool || r.Kind != KindBool) && !l.Kind.mayBeNone() && !r.Kind.mayBeNone() {
+	if l.Kind != KindNone && r.Kind != KindNone && (l.Kind != KindBool || r.Kind != KindBool) && !l.Kind.IsAny() && !r.Kind.IsAny() {
 		return st.refuse(ReasonOperandTypes, "%s of %s and %s", in.Op, l, r)
 	}
 	return opInfo{Writes: []regType{{in.A, TypeBool}}}, true
@@ -398,7 +398,7 @@ func inferJumpIf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 
 func inferJumpIfNone(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	t, ok := st.data(in.A)
-	if t.Kind.mayBeNone() {
+	if t.Kind.IsAny() {
 		return opInfo{}, ok
 	}
 	return jumps((t.Kind == KindNone) == (in.Op == bytecode.OpJumpIfNone)), ok
@@ -418,7 +418,7 @@ func inferGetIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case KindTuple:
 		return opInfo{Writes: []regType{{in.A, typeOf(KindTupleIter, t.Elem, nil)}}}, true
 	}
-	return st.refuse(ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t)
+	return st.refuseTypes(ReasonUnsupportedOp, []int32{in.B}, "iteration over %s (only for ... in range(...), a list or a tuple)", t)
 }
 
 func inferForIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
@@ -436,11 +436,11 @@ func inferForIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 func inferGetItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	seq := st.typ(in.B)
 	if seq.Kind != KindList && seq.Kind != KindTuple {
-		return st.refuse(ReasonContainer, "a subscript of %s (only of a list or a tuple)", seq)
+		return st.refuseTypes(ReasonContainer, []int32{in.B}, "a subscript of %s (only of a list or a tuple)", seq)
 	}
 	index := st.typ(in.C)
 	if index.Kind != KindInt {
-		return st.refuse(ReasonContainer, "a subscript of %s by %s (only by an int)", seq, index)
+		return st.refuseTypes(ReasonContainer, []int32{in.C}, "a subscript of %s by %s (only by an int)", seq, index)
 	}
 	return opInfo{Writes: []regType{{in.A, *seq.Elem}}, Stops: []StopKind{StopIndex, StopItemType}}, true
 }
@@ -448,11 +448,11 @@ func inferGetItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 func inferStoreItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	seq := st.typ(in.A)
 	if seq.Kind != KindList {
-		return st.refuse(ReasonContainer, "an item assignment of %s (only of a list)", seq)
+		return st.refuseTypes(ReasonContainer, []int32{in.A}, "an item assignment of %s (only of a list)", seq)
 	}
 	index := st.typ(in.B)
 	if index.Kind != KindInt {
-		return st.refuse(ReasonContainer, "an item assignment of %s by %s (only by an int)", seq, index)
+		return st.refuseTypes(ReasonContainer, []int32{in.B}, "an item assignment of %s by %s (only by an int)", seq, index)
 	}
 	if _, ok := st.data(in.C); !ok {
 		return opInfo{}, false
@@ -463,7 +463,7 @@ func inferStoreItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 func inferUnpack(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	seq := st.typ(in.B)
 	if seq.Kind != KindList && seq.Kind != KindTuple {
-		return st.refuse(ReasonContainer, "unpacking of %s (only of a list or a tuple)", seq)
+		return st.refuseTypes(ReasonContainer, []int32{in.B}, "unpacking of %s (only of a list or a tuple)", seq)
 	}
 	info := opInfo{Stops: []StopKind{StopUnpackLength}}
 	for i := int32(0); i < in.C; i++ {
@@ -543,18 +543,26 @@ func inferCallFunc(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return st.refuse(ReasonCalleeRejected, "calls %s, which is not accepted", callee.Name)
 	}
 	c := ref.cand
+	if reason, msg, _ := c.def.noEntry(); reason != "" {
+		return st.refuse(ReasonCalleeRejected, "calls %s, which is not accepted (%s: %s)", callee.Name, reason, msg)
+	}
 	if len(args) != len(c.params) {
 		return st.refuse(ReasonCallArgs, "calls %s with %d arguments; it has %d parameters", callee.Name, len(args), len(c.params))
 	}
 	for i, t := range args {
-		// A list (tuple) parameter takes a list (tuple) of any item type:
-		// the callee checks the items that it reads.
-		if !t.Equal(c.params[i]) && !(t.Kind.IsSeq() && t.Kind == c.params[i].Kind) {
+		if !passes(t, c.params[i]) {
 			return st.refuse(ReasonCallArgs, "calls %s with %s for the parameter %s: %s", callee.Name, t, c.code.LocalsPlusNames[i], c.params[i])
 		}
 	}
 	call := &Call{Kind: CallFunc, Name: callee.Name, Args: args, Result: c.ret, ref: ref}
 	return callInfo(in, call, []StopKind{StopCallee, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker}), true
+}
+
+// passes reports whether an argument of type arg can be given to a parameter
+// of type p: of its kind, for the callee checks the items of a list or a
+// tuple that it reads, or any data where the parameter can be any object.
+func passes(arg, p Type) bool {
+	return arg.Kind == p.Kind || p.Kind.IsAny() && arg.Kind.IsData()
 }
 
 // inferCallMath is the rule of the call of a function of math.
