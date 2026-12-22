@@ -338,3 +338,15 @@ print(td(1, 2, 3).total_seconds(), td(hours=1.5, milliseconds=7), td.max.total_s
 print('datetime' in sys.modules)
 `)
 }
+
+// The fractional parts of the arguments of timedelta are added without a
+// fused multiply-add, which arm64 has and which changed the half that is
+// rounded to even.
+func TestDatetimeTimedeltaFractions(t *testing.T) {
+	checkSameAsCPython(t, `
+from datetime import timedelta
+for days in 0.1, 0.3, -0.7, 1e-6, 123.456:
+    for us in 0, 0.5, 1.5, 2.5, -0.5:
+        print(days, us, repr(timedelta(days=days, microseconds=us)), repr(timedelta(hours=days, seconds=days, microseconds=us)))
+`)
+}

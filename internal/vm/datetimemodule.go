@@ -2145,7 +2145,9 @@ func accum(ts *ThreadState, tag string, sofar, num, factor Value, leftover *floa
 		 */
 		dnum = PyLong_AsDouble(ts, factor)
 
-		dnum *= fracpart
+		// orochi: the conversion keeps Go from fusing the product with the
+		// subtraction in Modf, which arm64 does.
+		dnum = float64(dnum * fracpart)
 		intpart, fracpart = math.Modf(dnum)
 		x = PyLong_FromDouble(ts, intpart)
 		if x.IsNULL() {
