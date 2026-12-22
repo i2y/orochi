@@ -12,7 +12,6 @@ package vm
 import (
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -390,53 +389,15 @@ func libc_sethostname(ts *ThreadState, name []byte) int {
    historical inet_addr syntax (octal, hexadecimal and the short
    forms). */
 
-func socket_parse_ipv4(s string) ([4]byte, bool) {
-	var out [4]byte
-	parts := strings.Split(s, ".")
-	if len(parts) != 4 {
-		return out, false
-	}
-	for i, part := range parts {
-		if part == "" {
-			return out, false
-		}
-		n := 0
-		for _, c := range []byte(part) {
-			if c < '0' || c > '9' {
-				return out, false
-			}
-			n = n*10 + int(c-'0')
-			if n > 255 {
-				return out, false
-			}
-		}
-		out[i] = byte(n)
-	}
-	return out, true
-}
-
-func socket_parse_numeric(s string, family int) (netip.Addr, bool) {
-	if family == unix.AF_INET {
-		b, ok := socket_parse_ipv4(s)
-		if !ok {
-			return netip.Addr{}, false
-		}
-		return netip.AddrFrom4(b), true
-	}
-	a, err := netip.ParseAddr(s)
-	if err != nil || a.Is4() {
-		return netip.Addr{}, false
-	}
-	return a, true
-}
-
+// libc_inet_pton behaves as inet_pton(3): four decimal numbers without
+// leading zeros for AF_INET, and no zone for AF_INET6.
 func libc_inet_pton(ts *ThreadState, family int, src string, dst []byte) int {
 	if family != unix.AF_INET && family != unix.AF_INET6 {
 		ts.errno = int(unix.EAFNOSUPPORT)
 		return -1
 	}
-	a, ok := socket_parse_numeric(src, family)
-	if !ok {
+	a, ok := parse_strict_address(src)
+	if !ok || a.Is4() != (family == unix.AF_INET) {
 		return 0
 	}
 	if family == unix.AF_INET {
@@ -603,7 +564,6 @@ func libc_inet_aton(src string, dst *[4]byte) int {
 func libc_inet_ntoa(src [4]byte) string {
 	return fmt.Sprintf("%d.%d.%d.%d", src[0], src[1], src[2], src[3])
 }
-
 
 /*
 /etc/services, as nss_files reads it: name port/protocol aliases, with
