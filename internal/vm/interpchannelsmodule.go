@@ -2143,8 +2143,15 @@ const channelsmod_destroy_doc = "channel_destroy(cid)\n" +
 
 func channelsmod_list_all(ts *ThreadState, self Value) Value {
 	channels := _global_channels(ts)
-	cids := _channels_list_all(channels)
-	ids := PyList_New(len(cids))
+	return interpchannels_list_ids(ts, self, channels, _channels_list_all(channels))
+}
+
+// interpchannels_list_ids makes the list of list_all() from cids. orochi:
+// the collector can remove a channel that no ChannelID names after its ID
+// was read, without the GIL. It is not in the list then, where C, whose
+// channels go with the GIL held, fails for an ID that is not found.
+func interpchannels_list_ids(ts *ThreadState, self Value, channels *_channels, cids []channel_id_and_info) Value {
+	ids := PyList_New(0).value()
 	state := interpchannels_get_module_state(ts, self)
 	for i := range cids {
 		cur := &cids[i]
@@ -2152,6 +2159,9 @@ func channelsmod_list_all(ts *ThreadState, self Value) Value {
 		err := newchannelid(ts, state.ChannelIDType, cur.id, 0,
 			channels, 0, 0,
 			&cidobj)
+		if err == ERR_CHANNEL_NOT_FOUND {
+			continue
+		}
 		if handle_channel_error(ts, err, self, cur.id) != 0 {
 			return NULL
 		}
@@ -2159,9 +2169,11 @@ func channelsmod_list_all(ts *ThreadState, self Value) Value {
 		item := PyTuple_Pack(cidobj,
 			PyLong_FromLong(int64(cur.defaults.unboundop)),
 			PyLong_FromLong(int64(cur.defaults.fallback)))
-		PyList_SET_ITEM(ids, i, item)
+		if PyList_Append(ts, ids, item) < 0 {
+			return NULL
+		}
 	}
-	return ids.value()
+	return ids
 }
 
 const channelsmod_list_all_doc = "channel_list_all() -> [cid]\n" +

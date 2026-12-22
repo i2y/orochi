@@ -1,6 +1,9 @@
 package vm
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 // TestInterpChannels compares the _interpchannels module with CPython's.
 // The channels are kept in variables: one without an ID object goes at once
@@ -188,4 +191,28 @@ print(gone(n))
 t.join()
 print(errors)
 `)
+}
+
+// TestInterpChannelsListAllCollected checks list_all() when the collector
+// removes a channel after its ID was read.
+func TestInterpChannelsListAllCollected(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	mod := PyImport_ImportModule(ts, "_interpchannels")
+	if mod.IsNULL() {
+		t.Fatal(PyErr_Occurred(ts))
+	}
+	cid := PyObject_CallMethodNoArgs(ts, mod, PyUnicode_FromString("create"))
+	if cid.IsNULL() {
+		t.Fatal(PyErr_Occurred(ts))
+	}
+	live := channelid_CAST(cid).cid
+	ids := interpchannels_list_ids(ts, mod, _global_channels(ts),
+		[]channel_id_and_info{{id: live + 1}, {id: live}, {id: live + 2}})
+	if ids.IsNULL() {
+		t.Fatal(PyErr_Occurred(ts))
+	}
+	if n := PyObject_Size(ts, ids); n != 1 {
+		t.Errorf("%d channels, want 1", n)
+	}
+	runtime.KeepAlive(cid)
 }
