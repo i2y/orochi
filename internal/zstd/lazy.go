@@ -893,8 +893,58 @@ func (s *lazySearch) rowFindBestMatch(ip int) (int, uint32) {
 	tagRow := s.tagTable[relRow:][:rowEntries]
 	head := uint32(tagRow[0]) & rowMask
 
-	// Cycle through the matches
-	for matches := row_getMatchMask(tagRow, uint8(hash), head); matches != 0 && nbAttempts > 0; matches &= matches - 1 {
+	// Cycle through the matches, from the nearest one. orochi: C has one loop for
+	// both segments. The first one here has no calls, which keeps its variables
+	// in registers.
+	matches := row_getMatchMask(tagRow, uint8(hash), head)
+	for ; matches != 0 && nbAttempts > 0; matches &= matches - 1 {
+		matchPos := (head + uint32(bits.TrailingZeros64(matches))) & rowMask
+		if matchPos == 0 {
+			continue
+		}
+		matchIndex := row[matchPos]
+		if matchIndex < lowLimit {
+			matches = 0
+			break
+		}
+		if matchIndex < dictLimit {
+			break
+		}
+		nbAttempts--
+		match := int(matchIndex) - base
+		// read 4B starting from (match + ml + 1 - sizeof(U32))
+		if readLE32(src, match+ml-3) != last {
+			continue
+		}
+		// potentially better. ip is 8 bytes before iLimit at least.
+		diff := readLE64(src, match) ^ u
+		currentMl := 0
+		for diff == 0 {
+			currentMl += 8
+			if ip+currentMl > iLimit-8 {
+				for ip+currentMl < iLimit && src[match+currentMl] == src[ip+currentMl] {
+					currentMl++
+				}
+				break
+			}
+			diff = readLE64(src, match+currentMl) ^ readLE64(src, ip+currentMl)
+		}
+		if diff != 0 {
+			currentMl += bits.TrailingZeros64(diff) >> 3
+		}
+
+		// Save best solution
+		if currentMl > ml {
+			ml = currentMl
+			offBase = OFFSET_TO_OFFBASE(curr - matchIndex)
+			if ip+currentMl == iLimit {
+				matches = 0
+				break // best possible, avoids read overflow on next attempt
+			}
+			last = readLE32(src, ip+ml-3)
+		}
+	}
+	for ; matches != 0 && nbAttempts > 0; matches &= matches - 1 {
 		matchPos := (head + uint32(bits.TrailingZeros64(matches))) & rowMask
 		if matchPos == 0 {
 			continue
@@ -904,31 +954,17 @@ func (s *lazySearch) rowFindBestMatch(ip int) (int, uint32) {
 			break
 		}
 		nbAttempts--
-		currentMl := 0
-		if matchIndex >= dictLimit {
-			match := int(matchIndex) - base
-			// read 4B starting from (match + ml + 1 - sizeof(U32))
-			if readLE32(src, match+ml-3) != last {
-				continue
-			}
-			// potentially better
-			currentMl = count(src, ip, src, match, iLimit)
-		} else {
-			match := int(matchIndex) - s.dictBase
-			if readLE32(s.ext, match) != first { // assumption : matchIndex <= dictLimit-4 (by table construction)
-				continue
-			}
-			currentMl = count_2segments(src, ip+4, s.ext, match+4, iLimit, len(s.ext), s.prefixStart) + 4
+		match := int(matchIndex) - s.dictBase
+		if readLE32(s.ext, match) != first { // assumption : matchIndex <= dictLimit-4 (by table construction)
+			continue
 		}
-
-		// Save best solution
+		currentMl := count_2segments(src, ip+4, s.ext, match+4, iLimit, len(s.ext), s.prefixStart) + 4
 		if currentMl > ml {
 			ml = currentMl
 			offBase = OFFSET_TO_OFFBASE(curr - matchIndex)
 			if ip+currentMl == iLimit {
 				break // best possible, avoids read overflow on next attempt
 			}
-			last = readLE32(src, ip+ml-3)
 		}
 	}
 

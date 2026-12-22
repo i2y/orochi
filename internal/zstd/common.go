@@ -16,6 +16,7 @@ package zstd
 import (
 	"encoding/binary"
 	"math/bits"
+	"unsafe"
 )
 
 // ---- zstd_internal.h: common constants ----
@@ -177,8 +178,18 @@ func readLE16(b []byte, i int) uint16 { return binary.LittleEndian.Uint16(b[i:])
 func readLE24(b []byte, i int) uint32 {
 	return uint32(binary.LittleEndian.Uint16(b[i:])) | uint32(b[i+2])<<16
 }
-func readLE32(b []byte, i int) uint32 { return binary.LittleEndian.Uint32(b[i:]) }
-func readLE64(b []byte, i int) uint64 { return binary.LittleEndian.Uint64(b[i:]) }
+
+// readLE32 and readLE64 are as binary.LittleEndian's functions for b[i:], in
+// fewer instructions: the bounds of the first and of the last byte are checked,
+// and no slice is made.
+func readLE32(b []byte, i int) uint32 {
+	_, _ = b[i], b[i+3]
+	return binary.LittleEndian.Uint32((*[4]byte)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(b)), i))[:])
+}
+func readLE64(b []byte, i int) uint64 {
+	_, _ = b[i], b[i+7]
+	return binary.LittleEndian.Uint64((*[8]byte)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(b)), i))[:])
+}
 
 func writeLE16(b []byte, i int, v uint16) { binary.LittleEndian.PutUint16(b[i:], v) }
 func writeLE24(b []byte, i int, v uint32) {

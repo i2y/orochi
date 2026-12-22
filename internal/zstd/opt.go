@@ -12,7 +12,10 @@
 
 package zstd
 
-import "math"
+import (
+	"math"
+	"math/bits"
+)
 
 const (
 	LITFREQ_ADD      = 2 // scaling factor for litFreq, so that frequencies adapt faster to new stats
@@ -597,6 +600,68 @@ func (s *btSearch) insertBtAndGetAllMatches(matches *[OPT_SIZE]match, ip int, re
 
 	hashTable[h] = curr // Update Hash Table
 
+	// orochi: C has one loop, the second one here. This one is for the matches
+	// that begin in the prefix, which are first; it has no calls, which keeps
+	// its variables in registers.
+	for prefixLow := max(matchLow, dictLimit); nbCompares != 0 && matchIndex >= prefixLow; nbCompares-- {
+		node := 2 * (matchIndex & btMask)
+		nextSmaller, nextLarger := &bt[node], &bt[node+1]
+		matchLength := min(commonLengthSmaller, commonLengthLarger) // guaranteed minimum nb of common bytes
+		match := int(matchIndex) - base
+		for {
+			if ip+matchLength > iLimit-8 {
+				for ip+matchLength < iLimit && src[match+matchLength] == src[ip+matchLength] {
+					matchLength++
+				}
+				break
+			}
+			if diff := readLE64(src, match+matchLength) ^ readLE64(src, ip+matchLength); diff != 0 {
+				matchLength += bits.TrailingZeros64(diff) >> 3
+				break
+			}
+			matchLength += 8
+		}
+
+		if matchLength > bestLength {
+			if matchLength > int(matchEndIdx-matchIndex) {
+				matchEndIdx = matchIndex + uint32(matchLength)
+			}
+			bestLength = matchLength
+			m := &matches[mnum]
+			m.off, m.len = OFFSET_TO_OFFBASE(curr-matchIndex), uint32(matchLength)
+			mnum++
+			if matchLength > OPT_NUM || ip+matchLength == iLimit { // equal : no way to know if inf or sup
+				if s.mode == dictMatchState {
+					nbCompares = 0 // break should also skip searching dms
+				}
+				matchIndex = 0 // not the second loop
+				break          // drop, to preserve bt consistency (miss a little bit of compression)
+			}
+		}
+
+		if src[match+matchLength] < src[ip+matchLength] {
+			// match smaller than current
+			*smallerPtr = matchIndex          // update smaller idx
+			commonLengthSmaller = matchLength // all smaller will now have at least this guaranteed common length
+			if matchIndex <= btLow {
+				smallerPtr = &dummy32
+				matchIndex = 0
+				break
+			} // beyond tree size, stop the search
+			smallerPtr = nextLarger  // new candidate => larger than match, which was smaller than current
+			matchIndex = *nextLarger // new matchIndex, larger than previous, closer to current
+		} else {
+			*largerPtr = matchIndex
+			commonLengthLarger = matchLength
+			if matchIndex <= btLow {
+				largerPtr = &dummy32
+				matchIndex = 0
+				break
+			} // beyond tree size, stop the search
+			largerPtr = nextSmaller
+			matchIndex = *nextSmaller
+		}
+	}
 	for ; nbCompares != 0 && matchIndex >= matchLow; nbCompares-- {
 		next := bt[2*(matchIndex&btMask):][:2]
 		matchLength := min(commonLengthSmaller, commonLengthLarger) // guaranteed minimum nb of common bytes
