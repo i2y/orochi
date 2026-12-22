@@ -762,7 +762,7 @@ func TestProgramModuleCall(t *testing.T) {
 	for pc, in := range run.Code.Instrs {
 		if in.Op == bytecode.OpLoadMethod {
 			loads++
-			if stops := run.Stops(pc); !slices.Equal(stops, []aot.StopKind{aot.StopGlobal}) {
+			if stops := run.Instrs[pc].Stops; !slices.Equal(stops, []aot.StopKind{aot.StopGlobal}) {
 				t.Fatalf("the stops of the attribute are %v, want %v", stops, aot.StopGlobal)
 			}
 		}

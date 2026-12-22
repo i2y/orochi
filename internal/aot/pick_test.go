@@ -1238,6 +1238,21 @@ def inside(a):
 
 def listed(a):
     return a + [1]
+
+def twice(x: float | None):
+    return x * 2
+
+def either(c: bool, a: int, x: float):
+    return (a if c else x) * 2 * 2 * 2
+
+K = 3
+K = "a"
+
+def times_k(n: int):
+    return n * K
+
+def inverted(a):
+    return ~a
 `)
 	want := func(name, sig string, op bytecode.Op, line int, stops ...StopKind) {
 		t.Helper()
@@ -1261,11 +1276,15 @@ def listed(a):
 	want("sizes", "(a: object) -> int", bytecode.OpAdd, 51, StopIntOverflow)
 	want("number", "(a: object) -> float", bytecode.OpAdd, 54, StopOperand, StopNaN)
 	want("lowest", "(a: object, n: int) -> object", bytecode.OpCall, 57, StopCRecursion, StopOperand, StopPendingLocals, StopPendingBreaker)
-	want("doubled", "(x: float | None) -> float", bytecode.OpMultiply, 62, StopOperand)
+	want("doubled", "(x: float | None) -> float", bytecode.OpMultiply, 62) // where it is no None
+	want("twice", "(x: float | None) -> float", bytecode.OpMultiply, 77, StopOperand)
+	want("either", "(c: bool, a: int, x: float) -> object", bytecode.OpMultiply, 80, StopOperand)
+	want("times_k", "(n: int) -> object", bytecode.OpMultiply, 86, StopOperand)
 	rejected(t, rep, "bits_of_float", ReasonOperandTypes, 65)
 	want("joined", "(a: object) -> str", bytecode.OpAdd, 68, StopOperand, StopStr)
 	want("inside", "(a: object) -> bool", bytecode.OpIn, 71, StopOperand)
-	rejected(t, rep, "listed", ReasonMissingAnnotation, 73)
+	rejected(t, rep, "listed", ReasonOperandTypes, 74)
+	rejected(t, rep, "inverted", ReasonMissingAnnotation, 88)
 }
 
 // TestRejected has one module per reason. Each rejects the function f at
@@ -1326,19 +1345,19 @@ func TestRejected(t *testing.T) {
 		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
 		// The signature.
-		{"missing-annotation", "def f(n) -> int:\n    return n[0]\n", "f", ReasonMissingAnnotation, 1},
-		{"complex-annotation", "def f(n: complex) -> int:\n    return n[0]\n", "f", ReasonAnnotation, 1},
+		{"missing-annotation", "def f(n) -> int:\n    return ~n\n", "f", ReasonMissingAnnotation, 1},
+		{"complex-annotation", "def f(n: complex) -> int:\n    return ~n\n", "f", ReasonAnnotation, 1},
 		{"bytes-and-int", "def f(n: bytes) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"generic-annotation", "def f(n: list[str]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"bare-list-annotation", "def f(n: list) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"nested-list-annotation", "def f(n: list[list[int]]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"mixed-tuple-annotation", "def f(n: tuple[int, float]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
-		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return n[0]\n", "f", ReasonAnnotation, 1},
-		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n[0]\n", "f", ReasonAnnotation, 1},
-		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return n[0]\n", "f", ReasonAnnotation, 1},
+		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return ~n\n", "f", ReasonAnnotation, 1},
+		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return ~n\n", "f", ReasonAnnotation, 1},
+		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return ~n\n", "f", ReasonAnnotation, 1},
 		// The types.
-		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> float:\n    return (a if c else x) * 2 * 2 * 2\n", "f", ReasonOperandTypes, 2},
+		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> int:\n    return ~(a if c else x)\n", "f", ReasonOperandTypes, 2},
 		{"is-ints", "def f(a: int, b: int) -> bool:\n    return a is b\n", "f", ReasonOperandTypes, 2},
 		{"invert-bool", "def f(b: bool) -> int:\n    return ~b\n", "f", ReasonOperandTypes, 2},
 		{"shift-float", "def f(x: float) -> float:\n    return x << 1\n", "f", ReasonOperandTypes, 2},
@@ -1376,7 +1395,7 @@ func TestRejected(t *testing.T) {
 		{"from-math-twice", "from math import sqrt\nfrom math import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 4},
 		{"from-math-other", "from math import perm\ndef f(x: int) -> int:\n    return perm(x)\n", "f", ReasonGlobal, 3},
 		{"from-cmath", "from cmath import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 3},
-		{"module-variable-of-two-types", "K = 3\nK = 'a'\ndef f(n: int) -> int:\n    return n * K\n", "f", ReasonOperandTypes, 4},
+		{"module-variable-of-two-types", "K = 3\nK = 'a'\ndef f(n: int) -> int:\n    return n + ~K\n", "f", ReasonOperandTypes, 4},
 		{"def-rebound", "def g(x: int) -> int:\n    return x\ng = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 5},
 		{"def-twice", "def g(x: int) -> int:\n    return x\ndef g(x: int) -> int:\n    return -x\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 6},
 		{"def-written-by-function", "def g(x: int) -> int:\n    return x\ndef h() -> None:\n    global g\n    g = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 7},

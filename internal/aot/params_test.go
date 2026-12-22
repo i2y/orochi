@@ -101,7 +101,7 @@ def f(x: float, y: int):
 		{"an int past int64 is any object", `
 def f(x):
     return x + 1
-`, "f 3 x=bigint | int", "-"},
+`, "f 3 x=bigint | int", "f(x: object) -> object"},
 		{"a function that does not compile with the guess", `
 def f(x, y, n: int):
     return n if x is y else 0
@@ -113,13 +113,21 @@ def f(x: float):
     return same(x)
 `, "same 9 x=int", "same(x: object) -> object\nf(x: float) -> object"},
 		{"a call with another type, which does not compile", `
+def inv(x):
+    return ~x
+def f(x: float):
+    return inv(x)
+def g(x: int):
+    return inv(x)
+`, "inv 9 x=int", "inv(x: int) -> int\n-\ng(x: int) -> int"},
+		{"a call with another type, for any number", `
 def inc(x):
     return x + 1
 def f(x: float):
     return inc(x)
 def g(x: int):
     return inc(x)
-`, "inc 9 x=int", "inc(x: int) -> int\n-\ng(x: int) -> int"},
+`, "inc 9 x=int", "inc(x: object) -> object\nf(x: float) -> object\ng(x: int) -> object"},
 		{"a call with another type for one of two", `
 def f(x, n):
     if n == 0:
@@ -161,7 +169,7 @@ def total(xs):
     for x in xs:
         t += x
     return t
-`, "total 1 xs=list[float | int]", "-"},
+`, "total 1 xs=list[float | int]", "total(xs: list[object]) -> float"},
 		{"a name that is no parameter and one that was never seen", `
 def f(x, y):
     return x + 1
@@ -179,11 +187,11 @@ class A:
 		{"a function that changed", `
 def f_changed(x):
     return x + 1
-`, "f_changed 1 x=int", "-"},
+`, "f_changed 1 x=int", "f_changed(x: object) -> object"},
 		{"no entry", `
 def f(x):
     return x + 1
-`, "g 1 x=int", "-"},
+`, "g 1 x=int", "f(x: object) -> object"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			prog := pickSource(t, test.src, profileOptions(recorded(test.calls)))
@@ -217,7 +225,7 @@ func TestInferredParams(t *testing.T) {
 		// types.
 		{"result-of-a-handler", "def g(x):\n    return x + 1\ndef f(n):\n    while True:\n        try:\n            n = n // 2 + 7 % n\n        except ZeroDivisionError:\n            break\n    return n * 1.5\ng(f(3))\n", "g(x: float) -> float; f(n: int) -> float"},
 		{"result-of-the-handler-of-a-call", "def g(x):\n    return x + 1\ndef h(n):\n    raise ValueError(n)\ndef f(n):\n    try:\n        return h(n)\n    except ValueError:\n        return n * 1.5\ng(f(3))\n", "g(x: float) -> float; h; f"},
-		{"through-a-function-that-does-not-compile", "def g(x):\n    return x + 1\ndef f(n):\n    x = 1\n    if n:\n        x = 1.5\n    return g(n) + x\nf(3)\n", "g(x: int) -> int; f"},
+		{"through-a-function-that-does-not-compile", "def g(x):\n    return x + 1\ndef f(n):\n    x = 1\n    if n:\n        x = 1.5\n    return g(n) + ~x\nf(3)\n", "g(x: int) -> int; f"},
 		{"two-types", "def f(x):\n    return x\nf(1)\nf(1.5)\n", "f(x: object) -> object"},
 		{"none-and-a-type", "def f(x):\n    return x is None\nf(None)\nf(1)\n", "f(x: int | None) -> bool"},
 		{"none-alone", "def f(x):\n    return x is None\nf(None)\n", "f(x: object) -> bool"},
@@ -226,9 +234,9 @@ func TestInferredParams(t *testing.T) {
 		{"no-call", "def f(x):\n    return x\n", "f(x: object) -> object"},
 		{"no-call-and-a-default", "def f(x, n=2, m=None):\n    return n\n", "f(x: object, n: int, m: object) -> int"},
 		{"default-of-a-call", "def f(x, n=2):\n    return x * n\nf(1.5)\n", "f(x: float, n: int) -> float"},
-		{"default-and-another-type", "def f(x, n=2):\n    return x * n\nf(1.5)\nf(1.5, n=0.5)\n", "f"},
+		{"default-and-another-type", "def f(x, n=2):\n    return x * n\nf(1.5)\nf(1.5, n=0.5)\n", "f(x: float, n: object) -> float"},
 		{"unused-default", "def f(x, n=''):\n    return x * n\nf(1.5, 2)\nf(3.5, 2)\n", "f(x: float, n: int) -> float"},
-		{"used-default-of-another-type", "def f(x, n=''):\n    return x * n\nf(1.5, 2)\nf(3)\n", "f"},
+		{"used-default-of-another-type", "def f(x, n=''):\n    return x * n\nf(1.5, 2)\nf(3)\n", "f(x: object, n: object) -> object"},
 		{"keywords", "def f(x, *, y):\n    return x * y\nf(y=1.5, x=2)\n", "f(x: int, y: float) -> float"},
 		{"rest", "def f(x, *rest):\n    return x + 1\nf(1, 2.5, None)\n", "f(x: int, rest: tuple[object, ...]) -> int"},
 		{"annotation", "def f(x: float, y):\n    return x * y\nf(1, 2)\n", "f(x: float, y: int) -> float"},
