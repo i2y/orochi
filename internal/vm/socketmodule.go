@@ -660,6 +660,9 @@ func sock_call(ts *ThreadState, s *PySocketSockObject,
 
 func init_sockobject(ts *ThreadState, state *socket_state, s *PySocketSockObject,
 	fd SOCKET_T, family, type_, proto int) int {
+	// orochi: C sets it last, and crashes when another thread uses a socket
+	// that internal_setblocking below, which lets it run, is still making.
+	s.state = state
 	set_sock_fd(s, fd)
 	s.sock_family = family
 
@@ -691,7 +694,6 @@ func init_sockobject(ts *ThreadState, state *socket_state, s *PySocketSockObject
 			}
 		}
 	}
-	s.state = state
 	ts.interp.fin.noteSocket(ts, &s.Object) // orochi: dropped.go
 	return 0
 }
