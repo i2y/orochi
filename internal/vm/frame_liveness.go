@@ -276,6 +276,14 @@ func python_sweep_all_frames(ts *ThreadState) {
 	}
 }
 
+// maxLivenessWords bounds the bit sets of liveness, of which the
+// analysis makes several with a bit for each register and instruction: a
+// t-string of 40000 parts, which has them all in registers as CPython has them
+// on its stack, would take gigabytes when its frame ends. In a larger code
+// object every register counts as live at every instruction, which keeps the
+// objects of finished expressions until their registers are written again.
+const maxLivenessWords = 1 << 21
+
 // liveInRegisters is the per-instruction liveness of the code object's
 // temporary registers, computed once. The current instruction's outputs
 // count as live because its Go code may hold a slice of them. It is the same dataflow analysis the
@@ -309,6 +317,17 @@ func (code *PyCodeObject) liveness() *codeLiveIn {
 		l = code.coLiveIn.Load()
 	}
 	l.once.Do(func() {
+		if n, words := len(code.code), (code.coNlocalsplus+code.coStacksize+63)/64; n*words > maxLivenessWords {
+			all := make([]uint64, words)
+			for i := range all {
+				all[i] = ^uint64(0)
+			}
+			l.regs, l.stale = make([][]uint64, n), make([]int32, n)
+			for pc := range l.regs {
+				l.regs[pc], l.stale[pc] = all, -1
+			}
+			return
+		}
 		l.regs, l.stale = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
 			Instrs:   monitoringBaseInstructions(code),
 			Handlers: code.coExceptiontable,
