@@ -217,6 +217,17 @@ func initStaticTypes() {
 		if internStr(interp, unicode_empty) != unicode_empty {
 			panic("orochi: two empty static strings")
 		}
+		// The other literals of struct _Py_global_strings: strings whose
+		// identity every interpreter shares.
+		for _, s := range []string{
+			"<dictcomp>", "<genexpr>", "<lambda>", "<listcomp>", "<module>",
+			"<NULL>", "<setcomp>", "<string>", "<unknown>", "}}", "{{", "%%",
+			".defaults", ".<locals>", ".format", "<GC>", ".generic_base",
+			"json.decoder", ".kwdefaults", "list index out of range",
+			"<native>", "1e309", ".type_params", "utf-8",
+		} {
+			PyUnicode_InternFromString(ts, s)
+		}
 		for _, s := range interp.interned {
 			s.interned = SSTATE_INTERNED_IMMORTAL
 			unicodeHash(s)
