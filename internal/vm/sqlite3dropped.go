@@ -142,6 +142,36 @@ func sqliteSettleConnection(ts *ThreadState, self *sqliteConnection) bool {
 	return sqliteStillOpen(ts, self, db)
 }
 
+// sqliteSettleClose is called before the program closes self. It closes the
+// generators that the program dropped and that have a cursor of self with rows
+// to fetch: a `with closing(con.execute(sql))` in one closes the cursor then,
+// which raises an exception once self is closed.
+func sqliteSettleClose(ts *ThreadState, self *sqliteConnection) {
+	pending := func() dropState {
+		for i := range self.state.cursors {
+			h := &self.state.cursors[i]
+			if !h.holds() || h.set() != self.stmts {
+				continue
+			}
+			// Without a generator that keeps it, a cursor that Go has found
+			// dead needs nothing but the release of its statement.
+			if o := h.obj.Value(); o != nil && !framesHold(ts, o) {
+				if state := generatorHolds(ts, o); state != dropNone {
+					return state
+				}
+			}
+		}
+		return dropNone
+	}
+	if self.db == 0 || len(self.state.cursors) == 0 || pending() == dropNone {
+		return
+	}
+	settleQueue(ts)
+	if pending() != dropNone {
+		collectDropped(ts, collectLookup, pending)
+	}
+}
+
 // sqliteRetry runs call, which runs sql, a C string or 0, and returns a result
 // code of SQLite for the connection self, without the GIL. When the call
 // fails for a lock that a dropped object may have, it runs it again. The first

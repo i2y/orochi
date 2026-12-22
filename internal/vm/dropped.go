@@ -294,6 +294,7 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 	}
 	var spent time.Duration
 	for range 10 {
+		fs.demote(ts) // before, the new generators are never found
 		python_sweep_all_frames(ts)
 		fs.looked = fs.nextSeq
 		start := startCollection()
@@ -412,26 +413,71 @@ func finalizingElsewhere(ts *ThreadState, is func(o *Object) bool) bool {
 func framesHold(ts *ThreadState, o *Object) bool {
 	frame := ts.currentFrame
 	for n := 0; frame != nil && n < 100; n, frame = n+1, frame.previous {
-		if !PyCode_Check(frame.fExecutable) {
-			continue
-		}
-		// The registers after the variables may still hold what an
-		// expression has used and dropped.
-		vars := frame.localsplus
-		vars = vars[:min(len(vars), _PyFrame_GetCode(frame).coNlocalsplus)]
-		for _, v := range vars {
-			if v.O == o {
-				return true
-			}
-			if v.O != nil && v.O.ObType == &PyCell_Type && cast[PyCellObject](v.O).obRef.O == o {
-				return true
-			}
-		}
-		if !frame.fLocals.IsNULL() && PyDict_Check(frame.fLocals) && dictHasValue(frame.fLocals, &fileObjects{o}) {
+		if frameHolds(frame, o) {
 			return true
 		}
 	}
 	return false
+}
+
+// frameHolds reports whether o is the value of a variable of frame, or of the
+// module whose code it runs.
+func frameHolds(frame *_PyInterpreterFrame, o *Object) bool {
+	if !PyCode_Check(frame.fExecutable) {
+		return false
+	}
+	// The registers after the variables may still hold what an expression has
+	// used and dropped.
+	vars := frame.localsplus
+	vars = vars[:min(len(vars), _PyFrame_GetCode(frame).coNlocalsplus)]
+	for _, v := range vars {
+		if v.O == o {
+			return true
+		}
+		if v.O != nil && v.O.ObType == &PyCell_Type && cast[PyCellObject](v.O).obRef.O == o {
+			return true
+		}
+	}
+	return !frame.fLocals.IsNULL() && PyDict_Check(frame.fLocals) && dictHasValue(frame.fLocals, &fileObjects{o})
+}
+
+// generatorHolds looks for a generator that has o as a variable, waits in a
+// `with` or a `try`, and may be dropped, among the 1024 newest objects with a
+// finalizer: dropMaybe when there is one, and dropGone when Go has found one
+// dead that may be it.
+func generatorHolds(ts *ThreadState, o *Object) dropState {
+	fs := &ts.interp.fin
+	look := func(g *Object, seq uint64) dropState {
+		switch g.ObType {
+		case &PyGen_Type, &PyCoro_Type, &PyAsyncGen_Type:
+			gen := cast[PyGenObject](g)
+			if FRAME_STATE_SUSPENDED(gen.giFrameState) && frameHolds(gen.iframe(), o) && !framesHold(ts, g) {
+				return fs.maybe(seq)
+			}
+		}
+		return dropNone
+	}
+	for i := len(fs.young) - 1; i >= 0; i-- {
+		if state := look(valueOf(fs.young[i].gen).O, fs.young[i].seq); state != dropNone {
+			return state
+		}
+	}
+	dead := false
+	for i := len(fs.registry) - 1; i >= max(0, len(fs.registry)-1024); i-- {
+		e := &fs.registry[i]
+		if e.kind != finOther {
+			continue
+		}
+		if g := e.wp.Value(); g == nil {
+			dead = true
+		} else if state := look(g, e.seq); state != dropNone {
+			return state
+		}
+	}
+	if dead && fs.finalizersWait() {
+		return dropGone
+	}
+	return dropNone
 }
 
 // dictHasValue reports whether one of files is one of the first 4096 values of
