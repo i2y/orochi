@@ -17,7 +17,12 @@ import (
 // returns the exit status for os.Exit. lib is the standard library
 // (stdlib.FS), files are the program's files, rooted at the directory of
 // the entry script, and entry is the slash-separated path in files of the
-// script.
+// script. packages are the directories in files that hold packages, as
+// site-packages does: they are at the end of sys.path, and importlib.metadata
+// finds the distributions in them. A file of files that has its bytecode in a
+// __pycache__ directory, as the standard library's have, is not compiled, and
+// that bytecode is not verified: files must be part of the executable, or as
+// trusted as it is.
 //
 // The command line (os.Args) is sys.argv, which Main does not parse for
 // the command's options, with the path that the binary was run by as
@@ -34,7 +39,7 @@ import (
 // and the bytecode cache of the standard library is the command's. When a
 // KeyboardInterrupt ended the program, Main ends the process by SIGINT, as
 // the command does.
-func Main(lib, files fs.FS, entry string) int {
+func Main(lib, files fs.FS, entry string, packages ...string) int {
 	vm.UseCFileDescriptors(runtimefds.Free)
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
@@ -64,7 +69,7 @@ func Main(lib, files fs.FS, entry string) int {
 	if userCacheDir, err := os.UserCacheDir(); err == nil {
 		cacheDir = userCacheDir + string(os.PathSeparator) + "orochi"
 	}
-	status := vm.AOTMain(os.Args, os.Stdin, os.Stdout, os.Stderr, lib, cacheDir, files, entry)
+	status := vm.AOTMain(os.Args, os.Stdin, os.Stdout, os.Stderr, lib, cacheDir, files, entry, packages)
 	vm.PairStatsDump()
 	if profile != nil {
 		pprof.StopCPUProfile()

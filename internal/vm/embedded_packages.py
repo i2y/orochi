@@ -9,6 +9,7 @@ class _EmbeddedDistribution(_metadata.Distribution):
 
     def __init__(self, info):
         self._info = info
+        self._parent = info.rpartition('/')[0]
         # pip reads _path of a PathDistribution, for the location that its
         # messages show and to see that the environment does not own the files.
         self._path = _pathlib.Path(_embedded_root, info)
@@ -20,7 +21,7 @@ class _EmbeddedDistribution(_metadata.Distribution):
         return _embedded_read(rel).decode('utf-8')
 
     def locate_file(self, path):
-        return _EmbeddedTraversable(_embedded_root, '').joinpath(path)
+        return _EmbeddedTraversable(_embedded_root, self._parent).joinpath(path)
 
 
 def _find_distributions(context=None):
@@ -45,3 +46,29 @@ def _find_distributions(context=None):
                     _metadata.DistributionFinder.Context(name=found))):
                 continue
             yield dist
+
+
+def _find_program_distributions(dirs, context=None):
+    # The distributions of the program of an orochi-compile binary, for the
+    # entries of the searched path that are in dirs, as MetadataPathFinder finds
+    # those of a directory: by the name of their .dist-info or .egg-info.
+    import sys
+
+    path = sys.path if context is None else context.path
+    name = None if context is None else context.name
+    if name is not None:
+        name = _metadata.Prepared.normalize(name)
+    for entry in path:
+        entry = str(entry)
+        root = _embedded_root_of(entry)
+        if root is None:
+            continue
+        rel = entry[len(root):].replace(_embedded_sep, '/').strip('/')
+        if rel not in dirs:
+            continue
+        for info in _embedded_listdir(rel):
+            stem, _, suffix = info.rpartition('.')
+            if suffix.lower() not in ('dist-info', 'egg-info') or _embedded_stat(rel + '/' + info) != 2:
+                continue
+            if name is None or name == _metadata.Prepared.normalize(stem.partition('-')[0]):
+                yield _EmbeddedDistribution(rel + '/' + info)

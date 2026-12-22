@@ -48,6 +48,10 @@ type embeddedPackagesFinder struct {
 	// globals are the globals of the importer's bootstrap, NULL until the
 	// first import.
 	globals Value
+	// dirs is NULL, or the tuple of the directories of packages in the
+	// program of an orochi-compile binary, whose importer globals are. Such a
+	// finder has no names: the entries of sys.path find the modules.
+	dirs Value
 }
 
 var embeddedPackagesFinder_Type TypeObject
@@ -109,8 +113,10 @@ func (f *embeddedPackagesFinder) importer(ts *ThreadState) Value {
 			v, _, _ := embeddedRead(ts, files, args)
 			return v
 		}), MlFlags: METH_FASTCALL},
-		// The files have no bytecode of their own, as those of the program.
-		{MlName: "_embedded_code", MlMeth: methFastcall(embeddedProgramCode), MlFlags: METH_FASTCALL},
+		// The files have no bytecode of their own.
+		{MlName: "_embedded_code", MlMeth: methFastcall(func(ts *ThreadState, _ Value, args []Value) Value {
+			return embeddedCode(ts, false, args)
+		}), MlFlags: METH_FASTCALL},
 		{MlName: "_embedded_listdir", MlMeth: methFastcall(func(ts *ThreadState, _ Value, args []Value) Value {
 			return embeddedListdir(ts, files, args)
 		}), MlFlags: METH_FASTCALL},
@@ -190,6 +196,9 @@ func embeddedPackagesFindDistributions(ts *ThreadState, self Value, args *TupleO
 			PyErr_SetString(ts, PyExc_SystemError, "the importer of the embedded packages has no _find_distributions")
 			return NULL
 		}
+	}
+	if dirs := cast[embeddedPackagesFinder](self.O).dirs; !dirs.IsNULL() {
+		return PyObject_CallFunctionObjArgs(ts, PyDict_GetItemString(ts, globals, "_find_program_distributions"), dirs, context)
 	}
 	return PyObject_CallOneArg(ts, find, context)
 }
