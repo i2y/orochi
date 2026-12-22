@@ -717,6 +717,8 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 		for _, q := range *list {
 			switch {
 			case !q.native():
+				// Such a file can become native with nothing added to the queue.
+				waiting = waiting || q.o != nil && nativeOnceUnused(q.o)
 				left = append(left, q)
 			case q.late || waits[q.o]:
 				waiting = true

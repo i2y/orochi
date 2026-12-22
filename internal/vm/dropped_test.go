@@ -805,3 +805,40 @@ del files; gc.collect()
 		t.Errorf("%d walks through the queue for 2000 objects", n)
 	}
 }
+
+// TestDroppedFileOverUsedBuffer: a dropped file object over a buffered file that
+// another thread is using is closed at the next look of a call of a file after the
+// thread is done, though nothing else has come to the queue.
+func TestDroppedFileOverUsedBuffer(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, droppedPrelude+`
+import gc, io
+raw = open(P("a"), "wb"); gc.collect()
+def drop(): io.TextIOWrapper(raw).write("text")
+drop()
+`); err != "" {
+		t.Fatal(err)
+	}
+	fs := &g.ts.interp.fin
+	raw := cast[buffered](g.get("raw").O)
+	raw.owner = 99 // as in a write of another thread
+	for deadline := time.Now().Add(60 * time.Second); fs.finalizerQueueLen() == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the collector has not found the file object")
+		}
+		python_sweep_all_frames(g.ts)
+		collectGoGarbage()
+	}
+	for range 2 {
+		if n := fs.runQueueNative(g.ts); n != 0 {
+			t.Fatalf("%d finalizers while the buffer is in use", n)
+		}
+	}
+	raw.owner = 0
+	if n := fs.runQueueNative(g.ts); n != 1 {
+		t.Errorf("%d finalizers after that", n)
+	}
+	if err := g.run(g.ts, "assert read('a') == b'text'; shutil.rmtree(D)"); err != "" {
+		t.Error(err)
+	}
+}

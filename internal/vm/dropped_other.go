@@ -24,3 +24,5 @@ func (d *droppedState) noteSocket(ts *ThreadState, s *Object) {}
 
 // nativeFinalizer is dropped_files.go's.
 func nativeFinalizer(o *Object) bool { return false }
+
+func nativeOnceUnused(o *Object) bool { return false }
