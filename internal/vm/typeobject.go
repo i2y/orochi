@@ -9,7 +9,6 @@ package vm
 import (
 	"os"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -239,15 +238,18 @@ func initStaticTypes() {
 }
 
 // hashSecretFromEnv returns the hash secret that PYTHONHASHSEED asks for:
-// random when it is unset, empty or "random", else from its integer.
+// random when it is unset, empty, "random" or not a valid seed, else from its
+// integer.
 func hashSecretFromEnv() hashSecret {
 	seed := os.Getenv("PYTHONHASHSEED")
 	if seed == "" || seed == "random" {
 		return newHashSecret(false, 0)
 	}
-	n, err := strconv.ParseUint(seed, 10, 32)
-	if err != nil {
-		panic(`orochi: PYTHONHASHSEED must be "random" or an integer in range [0; 4294967295]`)
+	// The conversion of config_init_hash_seed, which reports a bad value as
+	// CPython does unless -E or -I ignores the environment.
+	n, endptr, erange := strtoulEndptr(seed)
+	if endptr != len(seed) || n > MAX_HASH_SEED || erange {
+		return newHashSecret(false, 0)
 	}
 	return newHashSecret(true, uint32(n))
 }
