@@ -121,6 +121,9 @@ type analysis struct {
 	nlocal int
 	nregs  int
 	in     [][]aval // the state before each instruction; nil when unreached
+	// widened says that a call made a callee take more types than were
+	// guessed, so that all candidates are analyzed again.
+	widened bool
 
 	targets []bool // the instructions where a jump or a handler lands
 }

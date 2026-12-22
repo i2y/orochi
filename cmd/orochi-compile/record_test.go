@@ -488,3 +488,177 @@ func TestRecordErrors(t *testing.T) {
 		t.Error("a profile was written for no run")
 	}
 }
+
+// typesProgram is a program without annotations. Its first argument chooses
+// the types that its functions meet.
+const typesProgram = `import sys
+import traceback
+from kernels import *
+
+M = 2 ** 63 - 1
+
+
+class I(int):
+    def __add__(self, other):
+        return "I+"
+
+
+values = {
+    "ints": ([3, 1, 2], [1, 2, 3], 20),
+    "floats": ([1.5, -0.0, 2.25], [0.5, 1.0, 1e308], 15),
+    "large": ([M, M, 1], [M - 1, -M - 1, 2], 10),
+    "mixed": ([1, 2.5, True], [True, None, "s"], 10),
+    "odd": ([I(4), "x", None], (1, 2, 3), 5),
+}
+
+
+def show(name, f, *args):
+    try:
+        r = f(*args)
+        print(name, type(r).__name__, repr(r))
+    except Exception:
+        print(name, "raises", traceback.format_exc())
+
+
+for which in sys.argv[1:]:
+    xs, ys, n = values[which]
+    for i in range(3):
+        show("dot", dot, xs, ys)
+        show("fib", fib, n)
+        show("fib of a value", fib, xs[1] if which != "large" else 1)
+        for x in xs:
+            for y in ys:
+                show("add", add, x, y)
+                show("poly", poly, x, y)
+                show("twice", twice, x)
+                show("between", between, x, y, 2)
+        show("mean", mean, xs)
+        show("find", find, ys, xs[2])
+        show("steps", steps, n)
+        show("default", scale, xs[0])
+        show("keyword", scale, n, 2)
+    for i in range(3):
+        show("sorted", bubble, list(xs))
+        show("sorted tuple", bubble, tuple(ys))
+`
+
+const typesKernels = `def add(a, b):
+    return a + b
+
+
+def dot(xs, ys):
+    t = 0
+    for i in range(len(xs)):
+        t += xs[i] * ys[i]
+    return t
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+def poly(x, y):
+    return add(x * x, y) - x
+
+
+def twice(x):
+    return add(x, x)
+
+
+def between(x, lo, hi):
+    return lo <= x <= hi
+
+
+def mean(xs):
+    t = 0.0
+    for x in xs:
+        t += x
+    return t / len(xs)
+
+
+def find(xs, x):
+    i = 0
+    while i < len(xs):
+        if xs[i] == x:
+            return i
+        i += 1
+    return -1
+
+
+def steps(n):
+    k = 0
+    while n != 1 and k < 1000:
+        n = n // 2 if n % 2 == 0 else 3 * n + 1
+        k += 1
+    return k
+
+
+def scale(x, by=3):
+    return x * by
+
+
+def bubble(xs):
+    n = len(xs)
+    for i in range(n):
+        for j in range(n - 1 - i):
+            if xs[j] > xs[j + 1]:
+                xs[j], xs[j + 1] = xs[j + 1], xs[j]
+    return xs
+`
+
+// TestTypes compiles a program without annotations with the types of a run
+// that had ints, or floats, and runs it with these and with other ones. It
+// must print what the interpreter prints.
+func TestTypes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds binaries")
+	}
+	repo := repoRoot(t)
+	root := tempDir(t)
+	src := filepath.Join(root, "src")
+	if err := os.Mkdir(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, src, "app.py", typesProgram)
+	writeFile(t, src, "kernels.py", typesKernels)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"ints", "floats", "large", "mixed", "odd"}
+	want := runChild(t, src, exe, "orochi", append([]string{"app.py"}, args...), asOrochi+"=1")
+	for _, with := range []string{"ints", "floats"} {
+		types := filepath.Join(root, with+".json")
+		if r := runChild(t, src, exe, "orochi", []string{"-record", types, "app.py", with}, asCompile+"=1"); r.status != "exit status 0" {
+			t.Fatalf("-record: %+v", r)
+		}
+		app := filepath.Join(root, "app")
+		var stderr strings.Builder
+		if status := run([]string{"-o", app, "-orochi", repo, "-counters", "-types", types, filepath.Join(src, "app.py")}, os.Stdout, &stderr, buildEnv()); status != 0 {
+			t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
+		}
+		counts := filepath.Join(root, "counts.txt")
+		got := runChild(t, src, app, "app", args, "OROCHI_COMPILE_COUNTS="+counts)
+		// The paths of the files in the tracebacks are those of the binary.
+		clean := func(s string) string {
+			var lines []string
+			for _, line := range strings.Split(s, "\n") {
+				if before, after, ok := strings.Cut(line, `File "`); ok {
+					path, rest, _ := strings.Cut(after, `"`)
+					line = before + filepath.Base(path) + rest
+				}
+				lines = append(lines, line)
+			}
+			return strings.Join(lines, "\n")
+		}
+		if got.status != want.status || clean(got.stderr) != clean(want.stderr) || clean(got.stdout) != clean(want.stdout) {
+			t.Errorf("compiled with the types of %s, the program ends with %s and differs from the interpreter\n%s\n%s", with, got.status,
+				lineDiff(clean(got.stdout), clean(want.stdout)), got.stderr)
+		}
+		names := []string{"kernels.add", "kernels.fib", "kernels.poly", "kernels.twice", "kernels.between", "kernels.mean"}
+		if with == "ints" {
+			names = append(names, "kernels.dot", "kernels.scale", "kernels.bubble")
+		}
+		checkCounts(t, counts, names)
+	}
+}

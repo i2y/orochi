@@ -951,6 +951,9 @@ type Program struct {
 	// names and that do not compile, in the order in which they were found.
 	// As in the interpreter, only a program that runs such an import fails.
 	Broken []*BrokenModule
+	// Stale are the entries of the profile (ProgramOptions.Types) that are
+	// not used, since their functions have changed.
+	Stale []StaleTypes
 }
 
 // A BrokenModule is a source file that does not compile.

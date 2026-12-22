@@ -18,7 +18,8 @@
 // of one type at one time and of the other at another. The types of a
 // container are those of the items that were looked at, a part of them where
 // there are many. A bare list, set, dict or tuple was always empty. The type
-// object stands for more types than are worth a list.
+// object stands for more types than are worth a list. A character of a path or
+// a name that means something in a type is written as % and its number.
 package aotprofile
 
 import (

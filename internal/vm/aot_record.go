@@ -393,13 +393,13 @@ func (r *AOTRecorder) typeName(t *TypeObject, big bool) string {
 		return t.TpName
 	}
 	if c := r.class(t); c != nil {
-		return c.path + ":" + c.name
+		return aotprofile.ClassName(c.path, c.name)
 	}
 	name := t.HtQualname.goString()
 	if module := r.moduleOf(t); module != "" && module != "builtins" {
 		name = module + "." + name
 	}
-	return name
+	return aotprofile.PlainName(name)
 }
 
 // moduleOf is the __module__ in the dict of the heap type t, or "".
@@ -637,19 +637,21 @@ func aotBodyHash(co *PyCodeObject) (string, bool) {
 
 // AOTProfileHashes compiles src, the source of the module file filename, as
 // AOTModuleHashes does, and returns the hashes of a profile of its code
-// objects, the module's own (<module>) included.
-func AOTProfileHashes(ts *ThreadState, src []byte, filename string) (map[AOTCodeKey]string, error) {
+// objects, the module's own (<module>) included: more than one for a key where
+// several functions of one name are in one line, such as lambdas.
+func AOTProfileHashes(ts *ThreadState, src []byte, filename string) (map[AOTCodeKey][]string, error) {
 	co := Py_CompileStringExFlags(ts, src, filename, Py_file_input, nil, -1)
 	if co.IsNULL() {
 		err := fmt.Errorf("orochi: compiling %s: %s", filename, formatExceptionForPanic(ts))
 		PyErr_Clear(ts)
 		return nil, err
 	}
-	hashes := make(map[AOTCodeKey]string)
+	hashes := make(map[AOTCodeKey][]string)
 	var walk func(code *PyCodeObject)
 	walk = func(code *PyCodeObject) {
 		if hash, ok := aotBodyHash(code); ok {
-			hashes[AOTCodeKey{code.coQualname.goString(), code.coFirstlineno}] = hash
+			key := AOTCodeKey{code.coQualname.goString(), code.coFirstlineno}
+			hashes[key] = append(hashes[key], hash)
 		}
 		for _, c := range code.coConsts.ObItem {
 			if PyCode_Check(c) {
@@ -878,11 +880,11 @@ func (r *AOTRecorder) calleeName(callable Value) string {
 	case PyFunction_Check(callable):
 		co := asCode(PyFunction_GET_CODE(callable))
 		if path := r.path(co.coFilename.goString()); path != "" {
-			return path + ":" + co.coQualname.goString()
+			return aotprofile.ClassName(path, co.coQualname.goString())
 		}
 	case PyType_Check(callable):
 		if c := r.class(asType(callable)); c != nil {
-			return c.path + ":" + c.name
+			return aotprofile.ClassName(c.path, c.name)
 		}
 	}
 	return ""

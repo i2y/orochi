@@ -58,14 +58,19 @@ type defInfo struct {
 // candidate is a def whose structure the picker accepts: its instructions
 // are analyzed.
 type candidate struct {
-	def      *defInfo
-	code     *bytecode.Code
-	storePC  int    // the instruction of the module's code that binds the def's name to the function, or -1
-	params   []Type // the types of the parameters, in the order of def.sig
-	ret      Type
-	rejected bool
-	res      *result
-	fn       *Function
+	def     *defInfo
+	code    *bytecode.Code
+	storePC int    // the instruction of the module's code that binds the def's name to the function, or -1
+	params  []Type // the types of the parameters, in the order of def.sig
+	// base are the types that the def gives the parameters, guess those that
+	// are guessed, and step says which of them params are (params.go).
+	base, guess []Type
+	step        guessStep
+	starts      int // how often params were changed
+	ret         Type
+	rejected    bool
+	res         *result
+	fn          *Function
 }
 
 // programPick is the whole program whose modules are analyzed together.
@@ -200,7 +205,8 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 // modules: analyze every candidate with the return types known so far,
 // until no return type changes and no candidate is newly rejected. Return
 // types only grow (from KindNever to one type) and rejections are final, so
-// this ends. A rejection of a callee in one module propagates to its
+// this ends. (A candidate with guessed parameters can start again with other
+// ones, a few times at most: guessStep.) A rejection of a callee in one module propagates to its
 // callers in the other modules here, at the same fixed point.
 func analyzePickUnits(units []*pickUnit) {
 	linkClasses(units)
@@ -212,14 +218,21 @@ func analyzePickUnits(units []*pickUnit) {
 					continue
 				}
 				a := &analysis{mod: unit.mi, cand: c, co: c.code}
+				starts := c.starts
 				res := a.run()
+				changed = changed || a.widened
+				if c.starts != starts {
+					continue // a call of c itself widened it: res is of the types before
+				}
 				c.res = res
 				if res.err != nil {
+					if changed = true; c.retry() {
+						continue
+					}
 					c.rejected = true
 					c.def.verdict.Reason = res.err.reason
 					c.def.verdict.Message = res.err.msg
 					c.def.verdict.At = res.err.line
-					changed = true
 					continue
 				}
 				if !res.ret.Equal(c.ret) {

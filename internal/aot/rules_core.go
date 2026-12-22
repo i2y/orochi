@@ -558,6 +558,9 @@ func inferCallFunc(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if len(args) != len(c.params) {
 		return st.refuse(ReasonCallArgs, "calls %s with %d arguments; it has %d parameters", callee.Name, len(args), len(c.params))
 	}
+	if c.widen(args) {
+		a.widened = true
+	}
 	for i, t := range args {
 		if !passes(t, c.params[i]) {
 			return st.refuse(ReasonCallArgs, "calls %s with %s for the parameter %s: %s", callee.Name, t, c.code.LocalsPlusNames[i], c.params[i])

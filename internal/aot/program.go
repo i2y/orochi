@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/i2y/orochi/internal/aotprofile"
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/compiler"
@@ -39,6 +40,11 @@ type ProgramOptions struct {
 	// other than UTF-8, latin-1 and ASCII. Without it such a source does
 	// not compile.
 	Codecs tokenizer.Codecs
+	// Types is the profile of a run of the program (orochi-compile -record),
+	// or nil, and CodeHashes gives the hashes that it has of the code objects
+	// of a file (vm.AOTProfileHashes).
+	Types      *aotprofile.Profile
+	CodeHashes func(path string, src []byte) (map[FuncKey][]string, error)
 }
 
 // ImportReason is why discovery did not follow an import.
@@ -128,6 +134,12 @@ func (p *Program) Format(w io.Writer) {
 	}
 	for _, m := range p.Broken {
 		fmt.Fprintf(w, "%s: %v\n", m.Path, m.Err)
+	}
+	if len(p.Stale) != 0 {
+		fmt.Fprintln(w, "functions that changed since their types were recorded:")
+	}
+	for _, f := range p.Stale {
+		fmt.Fprintf(w, "%s:%d: %s\n", f.Path, f.Line, f.Name)
 	}
 }
 
@@ -563,6 +575,16 @@ func (d *programDiscovery) pick() (*Program, error) {
 		units = append(units, unit)
 		pp.units = append(pp.units, unit)
 	}
+	var profile *types
+	if d.opts.Types != nil {
+		var err error
+		if profile, err = newTypes(d.opts.Types, pp, d.opts.CodeHashes); err != nil {
+			return nil, err
+		}
+		if err := guessParams(units, profile); err != nil {
+			return nil, err
+		}
+	}
 	analyzePickUnits(units)
 	finishPickUnits(units)
 	for _, f := range d.order {
@@ -576,11 +598,15 @@ func (d *programDiscovery) pick() (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Program{
+	prog := &Program{
 		Root:       d.root,
 		Entry:      filepath.ToSlash(entryRel),
 		Modules:    mods,
 		Unfollowed: append([]UnfollowedImport(nil), d.unfollowed...),
 		Broken:     d.brokenOrder,
-	}, nil
+	}
+	if profile != nil {
+		prog.Stale = profile.stale
+	}
+	return prog, nil
 }
