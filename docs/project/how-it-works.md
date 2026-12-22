@@ -21,6 +21,23 @@ flowchart LR
 - **Inline caches** remember, at each attribute access and call, what the lookup found last time, keyed on the type's version. A repeated lookup costs a comparison.
 - **There is no JIT.** Go cannot safely run generated machine code that calls back into Go, and the costs that matter most lie elsewhere.
 
+## Compiled programs
+
+[`orochi-compile`](../guide/compile.md) starts from the same register bytecode and writes Go for it, before the program runs:
+
+```mermaid
+flowchart LR
+    B[Register bytecode] --> T[Types of the registers]
+    T --> G[Go source]
+    G --> X["go build"]
+    X --> E[Executable]
+```
+
+- **The types come from the whole program.** An analysis follows the values through the functions, the classes and the calls between them, until nothing changes any more. Where it finds an `int`, the Go code has an `int64` in a variable, and an addition is one machine instruction with a test for overflow.
+- **What is assumed is tested.** The Go code tests the types of values that come from outside, that a class has not changed, and that a name still holds the function that it was compiled for.
+- **The interpreter is always there.** When a test fails, or an operation raises, the compiled code hands its registers to the interpreter, which goes on from the same instruction. So the compiled code needs only the common cases, and exceptions, tracebacks and debuggers work as they always do.
+- **Loops compile on their own.** Code that does not compile as a whole, such as the code of a module, still enters its compiled loops.
+
 ## Objects and memory
 
 Python objects are Go values, and Go's garbage collector frees them. There are no reference counts. Two visible consequences:

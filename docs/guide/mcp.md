@@ -4,6 +4,8 @@
 - The clients include Claude Desktop, Claude Code, and the MCP clients of agent frameworks.
 - The code runs in a sandbox that allows nothing until you allow it.
 
+To let the code call the methods of your own services, serve them with [orochi-codemode's `connectgo`](https://i2y.github.io/orochi-codemode/server/connect/), an MCP server for connect-go services and OpenAPI documents.
+
 !!! note "Since v0.6.0"
     `orochi --mcp` came in v0.6.0. `go version -m $(command -v orochi)` shows the version that you have, and `go install github.com/i2y/orochi/cmd/orochi@latest` updates it.
 
