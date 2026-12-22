@@ -1134,6 +1134,112 @@ def two_ways(n: int, x: float) -> int:
 	wantRaises(accepted(t, rep, "two_ways", "(n: int, x: float) -> int"), 55, 57)
 }
 
+// TestAnyOperands checks the operations on values of which nothing is known.
+func TestAnyOperands(t *testing.T) {
+	rep := mustPick(t, `import math
+
+def both(a, b):
+    return a + b
+
+def halves(a, n: int):
+    return a / 2, n / a
+
+def with_float(a, x: float):
+    return a * x
+
+def with_int(a):
+    return a * 2
+
+def mask(a):
+    return a & 255
+
+def shifted(a, b):
+    return a >> b
+
+def less(a, b):
+    return a < b
+
+def is_text(a) -> bool:
+    return a == "x"
+
+def is_none(a) -> bool:
+    return a != None
+
+def truth(a):
+    if a:
+        return not a
+    return -a
+
+def root(a, b):
+    return math.sqrt(a) + math.atan2(b, 1)
+
+def down(a):
+    return math.floor(a)
+
+def first(xs: list[float], i):
+    return xs[i]
+
+def count(n):
+    k = 0
+    for i in range(n):
+        k += i
+    return k
+
+def sizes(a):
+    return len(a) + int(a)
+
+def number(a):
+    return float(a) + abs(a)
+
+def lowest(a, n: int):
+    return min(a, n)
+
+def doubled(x: float | None):
+    if x is None:
+        return 0.0
+    return x * 2
+
+def bits_of_float(x: float | None):
+    return x & 1
+
+def joined(a):
+    return a + "x"
+
+def inside(a):
+    return a in "abc"
+
+def listed(a):
+    return a + [1]
+`)
+	want := func(name, sig string, op bytecode.Op, line int, stops ...StopKind) {
+		t.Helper()
+		wantStops(t, accepted(t, rep, name, sig), op, line, stops...)
+	}
+	want("both", "(a: object, b: object) -> object", bytecode.OpAdd, 4, StopOperand)
+	want("halves", "(a: object, n: int) -> tuple[float, float]", bytecode.OpTrueDivide, 7, StopOperand)
+	want("with_float", "(a: object, x: float) -> float", bytecode.OpMultiply, 10, StopOperand, StopNaN)
+	want("with_int", "(a: object) -> object", bytecode.OpMultiply, 13, StopOperand)
+	want("mask", "(a: object) -> int", bytecode.OpAnd, 16, StopOperand)
+	want("shifted", "(a: object, b: object) -> int", bytecode.OpRshift, 19, StopOperand, StopNegativeShift)
+	want("less", "(a: object, b: object) -> bool", bytecode.OpLt, 22, StopCRecursion, StopOperand)
+	want("is_text", "(a: object) -> bool", bytecode.OpEq, 25, StopCRecursion, StopOperand)
+	want("is_none", "(a: object) -> bool", bytecode.OpNe, 28, StopCRecursion, StopOperand)
+	want("truth", "(a: object) -> object", bytecode.OpNot, 32, StopOperand)
+	want("truth", "(a: object) -> object", bytecode.OpNegative, 33, StopOperand)
+	want("root", "(a: object, b: object) -> float", bytecode.OpAdd, 36, StopNaN)
+	want("down", "(a: object) -> int", bytecode.OpCall, 39, StopOperand, StopCRecursion, StopIntConversion, StopPendingLocals, StopPendingBreaker)
+	want("first", "(xs: list[float], i: object) -> float", bytecode.OpGetItem, 42, StopOperand, StopIndex, StopItemType)
+	want("count", "(n: object) -> int", bytecode.OpCall, 46, StopOperand, StopPendingLocals, StopPendingBreaker)
+	want("sizes", "(a: object) -> int", bytecode.OpAdd, 51, StopIntOverflow)
+	want("number", "(a: object) -> float", bytecode.OpAdd, 54, StopOperand, StopNaN)
+	want("lowest", "(a: object, n: int) -> object", bytecode.OpCall, 57, StopCRecursion, StopOperand, StopPendingLocals, StopPendingBreaker)
+	want("doubled", "(x: float | None) -> float", bytecode.OpMultiply, 62, StopOperand)
+	rejected(t, rep, "bits_of_float", ReasonOperandTypes, 65)
+	want("joined", "(a: object) -> str", bytecode.OpAdd, 68, StopOperand, StopStr)
+	want("inside", "(a: object) -> bool", bytecode.OpIn, 71, StopOperand)
+	rejected(t, rep, "listed", ReasonMissingAnnotation, 73)
+}
+
 // TestRejected has one module per reason. Each rejects the function f at
 // the given line.
 func TestRejected(t *testing.T) {
@@ -1189,17 +1295,17 @@ func TestRejected(t *testing.T) {
 		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
 		// The signature.
-		{"missing-annotation", "def f(n) -> int:\n    return n + 1\n", "f", ReasonMissingAnnotation, 1},
-		{"complex-annotation", "def f(n: complex) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"missing-annotation", "def f(n) -> int:\n    return n[0]\n", "f", ReasonMissingAnnotation, 1},
+		{"complex-annotation", "def f(n: complex) -> int:\n    return n[0]\n", "f", ReasonAnnotation, 1},
 		{"bytes-and-int", "def f(n: bytes) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"generic-annotation", "def f(n: list[str]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"bare-list-annotation", "def f(n: list) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"nested-list-annotation", "def f(n: list[list[int]]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"mixed-tuple-annotation", "def f(n: tuple[int, float]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
-		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return n[0]\n", "f", ReasonAnnotation, 1},
+		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n[0]\n", "f", ReasonAnnotation, 1},
+		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return n[0]\n", "f", ReasonAnnotation, 1},
 		// The types.
 		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> float:\n    return (a if c else x) * 2 * 2 * 2\n", "f", ReasonOperandTypes, 2},
 		{"is-ints", "def f(a: int, b: int) -> bool:\n    return a is b\n", "f", ReasonOperandTypes, 2},

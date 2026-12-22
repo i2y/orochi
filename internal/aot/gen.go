@@ -608,6 +608,10 @@ type funcGen struct {
 	names, callsFast, compares bool
 	// asked says that the instruction has had the closure checked.
 	asked bool
+	// expects are the registers whose values the code of the instruction that
+	// is written has in variables of its own, as numbers (rules_any.go).
+	expects   map[int]operand
+	expectsAt int // the instruction
 	// kept says which registers have a variable for the objects that they get
 	// by a name (keepNames).
 	kept []bool
@@ -856,7 +860,12 @@ func (fg *funcGen) regVar(r int, k Kind) string {
 }
 
 // slot returns the slot of register r before instruction pc.
-func (fg *funcGen) slot(pc, r int) Slot { return fg.fn.Instrs[pc].In[r] }
+func (fg *funcGen) slot(pc, r int) Slot {
+	if x, ok := fg.expects[r]; ok && pc == fg.expectsAt {
+		return Slot{Type: x.typ, Binding: Set}
+	}
+	return fg.fn.Instrs[pc].In[r]
+}
 
 // kind returns the kind of register r before instruction pc.
 func (fg *funcGen) kind(pc, r int) Kind { return fg.slot(pc, r).Type.Kind }
@@ -864,6 +873,9 @@ func (fg *funcGen) kind(pc, r int) Kind { return fg.slot(pc, r).Type.Kind }
 // data returns the Go expression of the value of register r before pc, of a kind
 // that one variable holds.
 func (fg *funcGen) data(pc, r int) string {
+	if x, ok := fg.expects[r]; ok && pc == fg.expectsAt {
+		return x.expr
+	}
 	if k := fg.kind(pc, r); !k.isStatic() {
 		return fg.regVar(r, k)
 	} else {

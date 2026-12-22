@@ -166,8 +166,75 @@ func aotOrdered[T int64 | float64](op int, a, b T) bool {
 	return a >= b
 }
 
-// AOTQuickTruth is bool(v) for a bool, None, an int, a float, a str, and an
-// exact list, tuple, dict or set.
+// AOTAsNumber returns the float that v is, or the one that equals the int v,
+// and whether v is one of these: an int of at most 53 bits. An operation of a
+// float and such an int is that of two floats.
+func AOTAsNumber(v Value) (float64, bool) {
+	if v.O == floatObject {
+		return math.Float64frombits(v.N), true
+	}
+	i := int64(v.N)
+	return float64(i), v.O == smallIntObject && i >= -1<<53 && i <= 1<<53
+}
+
+// AOTQuickNegative is -v for an int and a float.
+func AOTQuickNegative(v Value) (Value, bool) {
+	switch v.O {
+	case floatObject:
+		return MakeFloat(-v.inlineFloat()), true
+	case smallIntObject:
+		return MakeInt(-int64(v.N)), int64(v.N) != math.MinInt64
+	}
+	return NULL, false
+}
+
+// AOTQuickAbs is abs(v) for an int and a float.
+func AOTQuickAbs(v Value) (Value, bool) {
+	switch {
+	case v.O == floatObject:
+		return MakeFloat(math.Abs(v.inlineFloat())), true
+	case v.O == smallIntObject && int64(v.N) >= 0:
+		return v, true
+	}
+	return AOTQuickNegative(v)
+}
+
+// AOTQuickInt is int(v) for an int, a bool, a float and a str, where the result
+// fits in an int64.
+func AOTQuickInt(ts *ThreadState, v Value) (int64, bool) {
+	switch v.O {
+	case smallIntObject:
+		return int64(v.N), true
+	case floatObject:
+		return AOTFloatToInt(v.inlineFloat())
+	case Py_True.O, Py_False.O:
+		return int64(b2i(v.O == Py_True.O)), true
+	}
+	if _, ok := AOTAsStr(v); !ok {
+		return 0, false
+	}
+	return AOTStrInt(ts, v)
+}
+
+// AOTQuickFloat is float(v) for a float, an int, a bool and a str.
+func AOTQuickFloat(ts *ThreadState, v Value) (float64, bool) {
+	switch v.O {
+	case floatObject:
+		return v.inlineFloat(), true
+	case smallIntObject:
+		return float64(int64(v.N)), true
+	case Py_True.O, Py_False.O:
+		return float64(b2i(v.O == Py_True.O)), true
+	}
+	if _, ok := AOTAsStr(v); !ok {
+		return 0, false
+	}
+	return AOTStrFloat(ts, v)
+}
+
+// AOTQuickTruth is bool(v) for a bool, None, an int, a float, a str, an exact
+// list, tuple, dict or set, and an object whose class has no __bool__ and no
+// __len__, which is true.
 func AOTQuickTruth(v Value) (r, ok bool) {
 	switch v.O {
 	case Py_True.O:
@@ -180,6 +247,11 @@ func AOTQuickTruth(v Value) (r, ok bool) {
 		return v.inlineFloat() != 0, true
 	}
 	n, ok := AOTQuickLen(v)
+	if !ok && v.O != nil {
+		tp := v.O.ObType
+		none := tp.NbBool == nil && tp.MpLength == nil && tp.SqLength == nil
+		return none, none
+	}
 	return n != 0, ok
 }
 
@@ -325,3 +397,83 @@ func AOTAsDict(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &P
 
 // AOTAsSet returns v and whether v is an exact set.
 func AOTAsSet(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PySet_Type }
+
+// AOTQuickItem is o[k] of an exact list, tuple or str with an int as the index,
+// and of an exact dict.
+func AOTQuickItem(ts *ThreadState, o, k Value) (Value, bool) {
+	if o.O == nil {
+		return NULL, false
+	}
+	tp := o.O.ObType
+	if tp == &PyDict_Type {
+		v, found, _ := AOTDictFind(ts, o, k)
+		return v, found
+	}
+	if k.O != smallIntObject {
+		return NULL, false
+	}
+	switch tp {
+	case &PyList_Type:
+		return AOTListItem(o, int64(k.N))
+	case &PyTuple_Type:
+		return AOTTupleItem(o, int64(k.N))
+	case &PyUnicode_Type:
+		return AOTStrItem(ts, o, int64(k.N))
+	}
+	return NULL, false
+}
+
+// AOTQuickStore is o[k] = v of an exact list with an int as the index, and of
+// an exact dict.
+func AOTQuickStore(ts *ThreadState, o, k, v Value) bool {
+	switch {
+	case o.O == nil:
+	case o.O.ObType == &PyDict_Type:
+		return AOTDictStore(ts, o, k, v)
+	case o.O.ObType == &PyList_Type && k.O == smallIntObject:
+		return AOTListSetItem(o, int64(k.N), v)
+	}
+	return false
+}
+
+// AOTQuickHas is x in o of an exact list, tuple, dict, set and frozenset, and of
+// two strs.
+func AOTQuickHas(ts *ThreadState, o, x Value) (r, ok bool) {
+	if o.O == nil {
+		return false, false
+	}
+	switch o.O.ObType {
+	case &PyList_Type, &PyTuple_Type:
+		return AOTSeqHas(ts, o, x)
+	case &PyDict_Type:
+		_, r, ok = AOTDictFind(ts, o, x)
+		return r, ok
+	case &PySet_Type, &PyFrozenSet_Type:
+		return AOTSetHas(ts, o, x)
+	case &PyUnicode_Type:
+		if _, ok := AOTAsStr(x); ok {
+			return AOTStrHas(ts, o, x), true
+		}
+	}
+	return false, false
+}
+
+// AOTQuickSeq reports whether o is an exact list or tuple of n items, and
+// AOTQuickAt is the item i of such an o.
+func AOTQuickSeq(o Value, n int) bool {
+	switch {
+	case o.O == nil:
+	case o.O.ObType == &PyTuple_Type:
+		return len(asTuple(o).ObItem) == n
+	case o.O.ObType == &PyList_Type:
+		return len(asList(o).ObItem) == n
+	}
+	return false
+}
+
+func AOTQuickAt(o Value, i int) Value {
+	if o.O.ObType == &PyTuple_Type {
+		return asTuple(o).ObItem[i]
+	}
+	return asList(o).ObItem[i]
+}

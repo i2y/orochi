@@ -130,6 +130,8 @@ type state struct {
 	// is typed code throughout although a rule compiles it: a register that
 	// it reads has not one type, or what not says.
 	refusal, mixed *rejection
+	// expected is set where in has what is expected (rules_any.go).
+	expected bool
 }
 
 // refuse returns what a rule returns that does not compile the instruction,
@@ -305,6 +307,8 @@ func init() {
 		// The operations and the methods of lists, tuples, dicts and sets.
 		methodRules,    // methods.go
 		containerRules, // infer_cont.go
+		// The operations on any object where a number is expected.
+		anyRules, // rules_any.go
 		// The operations on numbers, iteration, and calls.
 		coreRules, // rules_core.go
 		// The global variables, whose names the rules before do not know.
