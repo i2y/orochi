@@ -213,17 +213,21 @@ func sandbox_hostent_addrs(h hostent) []netip.Addr {
 // without a port); an AF_UNIX path needs a Write entry, and a Linux
 // abstract name is never allowed. It returns 1, or 0 with PermissionError
 // raised.
+//
+// The address is checked by the family that it has itself, which the system
+// call reads: the family of s can have changed since the address was parsed,
+// as Python code runs in between (__index__ of the port).
 func sandbox_sockaddr(ts *ThreadState, s *PySocketSockObject, args Value,
 	addrbuf *sock_addr_t, len_ret *int, caller string) int {
 	sb := ts.interp.sandbox
 	if !sandbox_sock_family(ts, s) {
 		return 0
 	}
-	switch s.sock_family {
+	switch family := sockaddr_family(addrbuf); family {
 	case unix.AF_INET, unix.AF_INET6:
 		ip, ok := sandbox_sockaddr_ip(addrbuf)
 		var port int
-		if s.sock_family == unix.AF_INET {
+		if family == unix.AF_INET {
 			port = int(ntohs(addrbuf.in().Port))
 		} else {
 			port = int(ntohs(addrbuf.in6().Port))
@@ -301,7 +305,7 @@ func sandbox_unix_name(addrbuf *sock_addr_t, addrlen int) (string, bool) {
 // without the GIL, and returns 0, or -1 with ts.errno set.
 func sandbox_bind(ts *ThreadState, sb *Sandbox, s *PySocketSockObject, addrbuf *sock_addr_t, addrlen int) int {
 	name, ok := sandbox_unix_name(addrbuf, addrlen)
-	if s.sock_family != unix.AF_UNIX || !ok {
+	if sockaddr_family(addrbuf) != unix.AF_UNIX || !ok {
 		return libc_bind(ts, get_sock_fd(s), addrbuf, socklen_t(addrlen))
 	}
 	var res int
