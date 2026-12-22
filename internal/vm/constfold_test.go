@@ -220,3 +220,40 @@ for src in 'g(' + ', '.join(f'k{i}=1' for i in range(20)) + ')', 'g(' + ', '.joi
     except TypeError as e: print(e)
 `)
 }
+
+// TestConstfoldComparisonChain: the display between two comparisons of a
+// chain is still a list or a set for the second one, where a constant tuple
+// or frozenset takes the place of the one that an "in" alone looks into.
+func TestConstfoldComparisonChain(t *testing.T) {
+	checkSameAsCPython(t, constfoldShow+`
+x = 3
+tests = ['3 in [3, 2] in [[3, 2]]', 'x in [x, 2] in [[3, 2]]', 'x in [x, 2] == [3, 2]', '3 in [3, 2] in [(3, 2)]',
+         '3 not in [4, 2] not in [(4, 2)]', '3 in [3, 2, 4] == [3, 2, 4] in ([3, 2, 4], 1)', '3 in {3, 2} in [{3, 2}]',
+         '3 in {3, 2, 1} is None', '3 in (3, 2) in [(3, 2)]', '1 < 3 in [3, 2] != (3, 2)']
+for s in tests:
+    print(s, eval(s), [eval(s) for _ in (1,)])
+    ns = {'x': 3}
+    exec(f'''
+def f():
+    if {s}:
+        return 1
+    return 2 if not ({s}) else 3
+def g():
+    while {s}:
+        return 1
+    assert not ({s})
+r = f(), g()''', ns)
+    print(ns['r'])
+    consts(s)
+`)
+}
+
+// TestConstfoldShiftByZero: only a shift by more than nothing has a limit of
+// its size.
+func TestConstfoldShiftByZero(t *testing.T) {
+	checkSameAsCPython(t, constfoldShow+`
+for s in ('340282366920938463463374607431768211456 << 0', '340282366920938463463374607431768211456 << False',
+          '340282366920938463463374607431768211456 << 1', '-340282366920938463463374607431768211456 << 0', '0 << 0', '0 << 10**20'):
+    result(s)
+`)
+}

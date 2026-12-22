@@ -6,7 +6,6 @@ package compiler
 
 import (
 	"math/big"
-
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"

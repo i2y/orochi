@@ -698,3 +698,22 @@ for e in exprs:
             print(repr(s),vals,r,''.join(log))
 `)
 }
+
+// TestCodegenStarredArgumentPositions: the instructions that put the
+// arguments of a call with * together have the location of the call, or of
+// the class statement.
+func TestCodegenStarredArgumentPositions(t *testing.T) {
+	checkSameAsCPython(t, `
+def f(*a, **k): pass
+for src in ('f(1,\n  *2)', 'f(\n 1,\n  *2,\n  k=3)', 'f(*(1, 2),\n  *None)', 'class C(\n  int,\n  *2): pass',
+            'class C[T](\n  int,\n  *2): pass', 'class C(int,\n  *(),\n  k=1): pass'):
+    try:
+        exec(compile(src, '<s>', 'exec'), {'f': f})
+    except TypeError as e:
+        tb = e.__traceback__.tb_next
+        while tb.tb_next:
+            tb = tb.tb_next
+        code = tb.tb_frame.f_code
+        print(repr(src), e, tb.tb_lineno, list(code.co_positions())[tb.tb_lasti // 2])
+`)
+}

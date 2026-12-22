@@ -374,12 +374,8 @@ func (c *compiler) codegenPatternClass(p *ast.MatchClass, subject int32, pc *pat
 }
 
 // codegenPatternMappingKey is codegen_pattern_mapping_key: it checks the
-// key i of p and, unless fold is set, evaluates it into dst. seen holds
+// key i of p and evaluates it into dst. seen holds
 // the constant keys checked before it (C's set).
-//
-// orochi: fold is set when every key is a constant, whose LOAD_CONSTs and
-// BUILD_TUPLE flowgraph.c's fold_tuple_of_constants makes one LOAD_CONST of
-// the tuple of keys (see codegenPatternMapping).
 func (c *compiler) codegenPatternMappingKey(seen *[]ast.ConstantValue, p *ast.MatchMapping, i int, dst int32) *pyerr.Exception {
 	keys := p.Keys
 	patterns := p.Patterns

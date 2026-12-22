@@ -918,13 +918,6 @@ func resolveExitLines(instrs []bytecode.Instr, positions []bytecode.Position, ha
 	}
 }
 
-// optimizeRegisterSequence is the part of optimize_cfg that is implemented
-// so far, in C's order: remove_unreachable, resolve_line_numbers,
-// optimize_load_const (its conditional jumps), optimize_basic_block (the
-// folding of constants, constfold.go), remove_unreachable again and
-// remove_redundant_nops_and_jumps. inline_small_or_no_lineno_blocks and
-// remove_redundant_nops_and_pairs are not translated yet. The constants
-// that it makes are added to consts.
 // threadConditionalJumps is optimize_basic_block's threading of a
 // JUMP_IF_FALSE or JUMP_IF_TRUE whose target is another one: the value has
 // been tested, so its __bool__ is not called again (a and b or c).
@@ -960,6 +953,14 @@ func isValueJump(in bytecode.Instr) bool {
 	return (in.Op == bytecode.OpJumpIfFalse || in.Op == bytecode.OpJumpIfTrue) && in.A >= tempRegBase && in.A < cellRegBase
 }
 
+// optimizeRegisterSequence is the part of optimize_cfg that is implemented
+// so far, in C's order: optimize_basic_block's threading of jumps
+// that test a value, remove_unreachable, resolve_line_numbers,
+// optimize_load_const (its conditional jumps), optimize_basic_block (the
+// folding of constants, constfold.go), remove_unreachable again and
+// remove_redundant_nops_and_jumps. inline_small_or_no_lineno_blocks and
+// remove_redundant_nops_and_pairs are not translated yet. The constants
+// that it makes are added to consts.
 func optimizeRegisterSequence(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, consts *constTable) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
 	threadConditionalJumps(instrs)
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)

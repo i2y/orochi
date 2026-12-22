@@ -43,9 +43,6 @@ func (c *compiler) validateKeywords(keywords []ast.KeywordTy) *pyerr.Exception {
 	return nil
 }
 
-// codegenCall translates codegen_call_helper. orochi: the operand run is a
-// contiguous run of registers beginning at the callable, as OpCall requires;
-// CPython's PUSH_NULL / method-or-self pair occupies B and B+1.
 // needsExCall reports whether codegen_call_helper_impl goes to ex_call:
 // CALL and CALL_KW take neither * or ** arguments nor so many arguments
 // that they would use much of the stack.
@@ -53,6 +50,9 @@ func needsExCall(args []ast.ExprTy, keywords []ast.KeywordTy) bool {
 	return len(args)+len(keywords)*2 > _PY_STACK_USE_GUIDELINE || hasStarred(args) || hasKwUnpack(keywords)
 }
 
+// codegenCall translates codegen_call_helper. orochi: the operand run is a
+// contiguous run of registers beginning at the callable, as OpCall requires;
+// CPython's PUSH_NULL / method-or-self pair occupies B and B+1.
 func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	if ex := c.validateKeywords(x.Keywords); ex != nil {
 		return ex
@@ -252,7 +252,7 @@ func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {
 		if ex := c.visitExpr(star.Value, base+2); ex != nil {
 			return ex
 		}
-	} else if ex := c.codegenSeq(x.Args, base+2, bytecode.OpBuildTuple); ex != nil {
+	} else if ex := c.codegenSeqLoc(x.Args, base+2, bytecode.OpBuildTuple, LOC(x)); ex != nil {
 		return ex
 	}
 	if len(x.Keywords) != 0 {

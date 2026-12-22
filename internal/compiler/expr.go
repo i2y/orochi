@@ -466,7 +466,7 @@ func (c *compiler) codegenJumpIf(e ast.ExprTy, next label, cond bool) *pyerr.Exc
 				if ex := c.visitOperand(x.Comparators[i], right); ex != nil {
 					return ex
 				}
-				c.u.seq.emit(loc, cmpop(x.Ops[i]), 0, res, left, right)
+				c.u.seq.emit(loc, cmpop(x.Ops[i]), operandsReadAgain, res, left, right)
 				c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
 				left, right = right, left
 			}
@@ -690,7 +690,8 @@ func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
 		if ex := c.visitOperand(x.Comparators[i], right); ex != nil {
 			return ex
 		}
-		c.u.seq.emit(loc, cmpop(x.Ops[i]), 0, res, left, right)
+		// COPY 2 leaves the operand on the stack for the next comparison.
+		c.u.seq.emit(loc, cmpop(x.Ops[i]), operandsReadAgain, res, left, right)
 		// COPY 1, TO_BOOL, POP_JUMP_IF_FALSE
 		c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
 		left, right = right, left
@@ -906,14 +907,6 @@ func (c *compiler) visitSubscript(x *ast.Subscript, dst int32) *pyerr.Exception 
 		c.u.seq.emit(loc, bytecode.OpDeleteItem, 0, obj, sl, 0)
 	}
 	return nil
-}
-
-func (c *compiler) codegenSeq(xs []ast.ExprTy, dst int32, op bytecode.Op) *pyerr.Exception {
-	loc := noLocation
-	if len(xs) != 0 {
-		loc = LOC(xs[0])
-	}
-	return c.codegenSeqLoc(xs, dst, op, loc)
 }
 
 // _PY_STACK_USE_GUIDELINE is pycore_compile.h's bound on the stack a

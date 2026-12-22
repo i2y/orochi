@@ -598,12 +598,12 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 				if ex := c.visitExpr(st.Value, v); ex != nil {
 					return ex
 				}
-				c.u.seq.emit(LOC(xb), bytecode.OpListExtend, 0, call+2, v, 0)
+				c.u.seq.emit(loc, bytecode.OpListExtend, 0, call+2, v, 0)
 			} else {
 				if ex := c.visitExpr(xb, v); ex != nil {
 					return ex
 				}
-				c.u.seq.emit(LOC(xb), bytecode.OpListAppend, 0, call+2, v, 0)
+				c.u.seq.emit(loc, bytecode.OpListAppend, 0, call+2, v, 0)
 			}
 		}
 		if isGeneric {

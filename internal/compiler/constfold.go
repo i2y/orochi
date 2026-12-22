@@ -7,7 +7,8 @@
 // instruction on the stack; here they are those that write the
 // instruction's operand registers. The registers of an operand are
 // temporaries that only the instruction reads, but for those of an
-// augmented assignment, which its store reads again (operandsReadAgain).
+// augmented assignment, which its store reads again, and those between two
+// comparisons of a chain (operandsReadAgain).
 //
 // orochi: C evaluates the operations with the objects of the interpreter.
 // The compiler also runs without one (compileall in goroutines, compiled
@@ -29,9 +30,9 @@ import (
 	"github.com/i2y/orochi/internal/gutf8"
 )
 
-// operandsReadAgain, in the flags of an OpGetItem the codegen emits, says
-// that a later instruction reads its operands too (the COPYs of
-// codegen_augassign). The passes clear it before the code is assembled.
+// operandsReadAgain, in the flags of an OpGetItem or of a comparison that the
+// codegen emits, says that a later instruction reads its operands too (the
+// COPYs of codegen_augassign and of a chain of comparisons). The passes clear it before the code is assembled.
 const operandsReadAgain = 0x80
 
 const minConstSequenceSize = 3 // MIN_CONST_SEQUENCE_SIZE
@@ -161,7 +162,9 @@ func (f *constFolder) foldTupleOfConstants(pc int) {
 }
 
 // containsOrIter reports whether the instruction after pc is GET_ITER or
-// CONTAINS_OP of the register reg.
+// CONTAINS_OP of the register reg, which nothing else reads. In a chain of
+// comparisons a SWAP and a COPY stand before C's CONTAINS_OP, and the
+// display stays a list or a set for the next comparison.
 func (f *constFolder) containsOrIter(pc int, reg int32) bool {
 	if pc+1 >= len(f.instrs) || f.leader[pc+1] {
 		return false
@@ -170,7 +173,7 @@ func (f *constFolder) containsOrIter(pc int, reg int32) bool {
 	case bytecode.OpGetIter:
 		return next.B == reg
 	case bytecode.OpIn, bytecode.OpNotIn:
-		return next.C == reg && next.B != reg
+		return next.C == reg && next.B != reg && next.Flags&operandsReadAgain == 0
 	}
 	return false
 }
@@ -353,6 +356,7 @@ func foldConstants(instrs []bytecode.Instr, positions []bytecode.Position, handl
 		case bytecode.OpIn, bytecode.OpNotIn, bytecode.OpIs, bytecode.OpIsNot,
 			bytecode.OpLt, bytecode.OpLe, bytecode.OpEq, bytecode.OpNe, bytecode.OpGt, bytecode.OpGe:
 			f.comparisonNot(pc)
+			in.Flags &^= operandsReadAgain
 		case bytecode.OpNot, bytecode.OpInvert, bytecode.OpNegative:
 			f.foldConstUnaryop(pc)
 		case bytecode.OpIntrinsic1:
@@ -591,11 +595,13 @@ func constIntBinop(left bytecode.Const, op bytecode.Op, right bytecode.Const) (c
 		if w.Sign() < 0 {
 			return c, false
 		}
-		if v.Sign() != 0 {
+		if v.Sign() != 0 && w.Sign() != 0 {
 			if w.Cmp(big.NewInt(maxIntSize)) > 0 || v.BitLen() > maxIntSize-int(w.Int64()) {
 				return c, false
 			}
 			r.Lsh(v, uint(w.Int64()))
+		} else {
+			r.Set(v)
 		}
 	case bytecode.OpRshift:
 		switch {
