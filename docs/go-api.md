@@ -561,6 +561,11 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   for a long chain of small lists, whose marking cannot be done in parallel.
 - `SetMemoryLimit` sets Go's memory limit to the same value, so that the collector runs as the
   memory nears it. A host that wants another Go memory limit sets it after this call.
+- Without a limit, scripts that drop many objects with finalizers (classes with `__del__`, files,
+  sockets) can take several times the memory that the host uses itself. orochi starts collections of
+  its own when the live heap has doubled, and Go lets the heap double once more before the next one:
+  a process whose host kept 700 MB of its own reached 2.4 to 3.5 GB. A smaller `GOGC` makes Go
+  collect earlier, for more CPU time.
 - Python code can catch `MemoryError` and go on; code that holds on to its memory raises it again
   after each collection. A Run whose `ctx` is done is interrupted as usual.
 - Memory that the Go runtime does not allocate is not counted: the maps of `mmap` and the memory of
