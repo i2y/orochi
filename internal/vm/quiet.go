@@ -324,6 +324,8 @@ func quietContains(ts *ThreadState, item, container Value) (res int, handled boo
 		return PyUnicode_Contains(ts, container, item), true
 	case &PyDict_Type, &PyFrozenDict_Type:
 		return PyDict_Contains(ts, container, item), true
+	case &PySet_Type, &PyFrozenSet_Type:
+		return set_contains_lock_held(ts, asSet(container), item), true
 	}
 	return 0, false
 }

@@ -178,3 +178,64 @@ try: notclass(3)
 except TypeError as e: print(e)
 `)
 }
+
+// TestSetMembershipExact checks in and not in for sets and frozensets, their
+// subclasses, unhashable items and a set as the item.
+func TestSetMembershipExact(t *testing.T) {
+	checkSameAsCPython(t, `
+class S(set):
+    def __contains__(self, x): return x == 'magic'
+class F(frozenset): pass
+class H:
+    def __init__(self, v, h): self.v = v; self.h = h
+    def __hash__(self):
+        if self.h is None: raise ValueError('no hash')
+        return self.h
+    def __eq__(self, other):
+        if self.v == 'raise': raise KeyError('eq')
+        return True
+items = [1, 1.0, True, 'a', 'zz', (1, 2), None, frozenset((3,)), {3}, {9}, [], {}, slice(1), H(1, 1), H(1, None), H('raise', 1), 'magic', S((3,)), 2**70, float('nan')]
+data = (1, 'a', (1, 2), frozenset((3,)), 2**70)
+for c in (set(), set(data), frozenset(data), S(data), F(data), {1, 2}.union, dict.fromkeys(data), frozenset()):
+    for x in items:
+        r = []
+        for f in (lambda: x in c, lambda: x not in c):
+            try: r.append(f())
+            except Exception as e: r.append((type(e).__name__, str(e)))
+        print(type(c).__name__, type(x).__name__, r)
+class Mut:
+    def __init__(self, s): self.s = s
+    def __hash__(self): return 1
+    def __eq__(self, other): self.s.clear(); return False
+s = {1, 2, 3}
+print(Mut(s) in s, s)
+`)
+}
+
+// TestArrayIndexKinds checks the items and slices of arrays that are read, set
+// and deleted, with every kind of index.
+func TestArrayIndexKinds(t *testing.T) {
+	checkSameAsCPython(t, `
+from array import array
+class I:
+    def __index__(self): return 1
+class B:
+    def __index__(self): raise ValueError('index')
+class A(array): pass
+def show(f):
+    try: return f()
+    except Exception as e: return type(e).__name__, str(e)
+def set_(a, i, v): a[i] = v; return a
+def del_(a, i): del a[i]; return a
+for cls in (array, A):
+    for code, data in (('i', [1, 2, 3, 4]), ('d', [1.5, 2.5, 3.5]), ('b', []), ('w', 'héllo')):
+        for i in (0, 1, -1, -9, 9, I(), B(), True, 1.0, 'x', None, 2**70, slice(None), slice(1, 3), slice(None, None, -1), slice(None, None, 2), slice(5, 1), slice(B(), 1), slice(0, 0)):
+            mk = lambda: cls(code, data)
+            print(code, i if type(i) not in (I, B, slice) else type(i).__name__, show(lambda: mk()[i]), show(lambda: del_(mk(), i)))
+            for v in (7, 'z', None, mk(), array('i', [8, 9]), array('d', [8.5]), [1, 2]):
+                print('  ', show(lambda: set_(mk(), i, v)))
+a = array('i', [1, 2, 3]); a[1:1] = a; print(a); a[::2] = a[:3]; print(a)
+m = memoryview(a)
+print(show(lambda: set_(a, slice(0, 1), array('i'))), show(lambda: del_(a, 0)), a)
+`)
+}
