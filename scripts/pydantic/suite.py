@@ -151,6 +151,8 @@ def main():
     a.add_argument('--table', help='write the table of all tests to this file: test, state with the original, state now, reason')
     a.add_argument('files', nargs='*')
     o = a.parse_args()
+    if o.suite == 'fastapi':
+        o.j = 1  # some of these files make and remove the same folder
     if o.record and o.k:
         a.error('--record needs all tests of a file')
     suite = SUITES[o.suite]
