@@ -236,3 +236,19 @@ say(status(child))
 signal.signal(signal.SIGHUP, signal.SIG_IGN)
 `)
 }
+
+// TestTcgetpgrpErrors compares the errors for descriptors that are not a
+// terminal.
+func TestTcgetpgrpErrors(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", posixProcessPrelude+`
+import socket
+r, w = os.pipe()
+s = socket.socket()
+for name, fd in (('null', os.open('/dev/null', os.O_RDWR)), ('zero', os.open('/dev/zero', os.O_RDONLY)),
+                 ('directory', os.open('/', os.O_RDONLY)), ('file', os.open('/etc/hosts', os.O_RDONLY)),
+                 ('pipe', r), ('socket', s.fileno()), ('closed', 9999), ('negative', -1)):
+    show(name, os.tcgetpgrp, fd)
+    show(name, os.tcsetpgrp, fd, 1)
+`)
+}

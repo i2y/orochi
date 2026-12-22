@@ -218,10 +218,20 @@ func login_tty(fd int) error {
 	return posix_syscall_error(r1, e)
 }
 
+// need_terminal returns the kernel's error unless fd is a terminal. For the
+// devices where that is ENODEV, the C library's functions give ENOTTY.
+func need_terminal(fd int) error {
+	_, err := unix.IoctlGetTermios(fd, unix.TIOCGETA)
+	if err == unix.ENODEV {
+		return unix.ENOTTY
+	}
+	return err
+}
+
 // tcgetpgrp is the C library's. It asks for a terminal first: the kernel
 // answers for a pipe or a socket, which has a process group for SIGIO.
 func tcgetpgrp(fd int) (int, error) {
-	if _, err := unix.IoctlGetTermios(fd, unix.TIOCGETA); err != nil {
+	if err := need_terminal(fd); err != nil {
 		return -1, err
 	}
 	return unix.IoctlGetInt(fd, unix.TIOCGPGRP)
@@ -229,7 +239,7 @@ func tcgetpgrp(fd int) (int, error) {
 
 // tcsetpgrp is the C library's, for a terminal as tcgetpgrp.
 func tcsetpgrp(fd int, pgrp int) error {
-	if _, err := unix.IoctlGetTermios(fd, unix.TIOCGETA); err != nil {
+	if err := need_terminal(fd); err != nil {
 		return err
 	}
 	return unix.IoctlSetPointerInt(fd, unix.TIOCSPGRP, pgrp)
