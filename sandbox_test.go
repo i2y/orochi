@@ -246,9 +246,11 @@ t('rmdir entry', os.rmdir, RW)
 t('rename entry', os.rename, RW, RW + '2')
 t('dir_fd', os.stat, 'a.txt', dir_fd=os.open(RO, os.O_RDONLY))
 # os.py puts lstat in supports_dir_fd for HAVE_LSTAT, as CPython's does on
-# a platform without fstatat, where lstat(dir_fd=) is not available either.
+# a platform without fstatat, where lstat(dir_fd=) is not available either;
+# and statx wherever posix has it (linux).
 t('supports_dir_fd', lambda: sorted(f.__name__ for f in os.supports_dir_fd))
 t('lstat dir_fd', os.lstat, 'a.txt', dir_fd=os.open(RO, os.O_RDONLY))
+t('statx dir_fd', getattr(os, 'statx', None), 'a.txt', 0, dir_fd=os.open(RO, os.O_RDONLY))
 t('supports_follow', lambda: os.stat in os.supports_follow_symlinks)
 t('chdir', os.chdir, RW)
 t('fchdir', lambda: os.fchdir(os.open(RW, os.O_RDONLY)))
@@ -257,6 +259,10 @@ t('cwd', lambda: os.getcwd() == os.path.realpath('.'))
 `)
 	errno := func(e syscall.Errno) string { return fmt.Sprint(int(e)) }
 	acc, perm := "PermissionError "+errno(syscall.EACCES), "PermissionError "+errno(syscall.EPERM)
+	withStatx, statxDirFd := "['lstat']", "TypeError" // no os.statx: None is called
+	if runtime.GOOS == "linux" {
+		withStatx, statxDirFd = "['lstat', 'statx']", "NotImplementedError"
+	}
 	checkLines(t, got, `
 		read: ok 'hello'
 		read missing: FileNotFoundError 2
@@ -332,8 +338,9 @@ t('cwd', lambda: os.getcwd() == os.path.realpath('.'))
 		rmdir entry: OSError `+errno(syscall.ENOTEMPTY)+`
 		rename entry: `+acc+`
 		dir_fd: NotImplementedError
-		supports_dir_fd: ok ['lstat']
+		supports_dir_fd: ok `+withStatx+`
 		lstat dir_fd: NotImplementedError
+		statx dir_fd: `+statxDirFd+`
 		supports_follow: ok True
 		chdir: `+perm+`
 		fchdir: `+perm+`

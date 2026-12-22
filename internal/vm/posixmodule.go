@@ -7287,7 +7287,8 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		if ts.interp.sandbox != nil && sandbox_at_functions[trace.label] {
 			// orochi: an interpreter with a sandbox has no *at
 			// functions (sandbox.go), so os.supports_dir_fd holds only
-			// lstat, which os.py adds for HAVE_LSTAT.
+			// lstat, which os.py adds for HAVE_LSTAT, and on linux
+			// statx, which it adds where the function exists.
 			continue
 		}
 		unicode := PyUnicode_DecodeASCII(ts, trace.label, cstring{})

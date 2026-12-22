@@ -17,6 +17,9 @@ import (
 func TestPy315UTF8Mode(t *testing.T) {
 	python, progname := pymainCPython(t)
 
+	// The source is ASCII: CPython decodes the command line from the locale,
+	// and on Linux the C locale without the UTF-8 mode has no other
+	// characters (orochi's is UTF-8 everywhere: fileutils.go).
 	const src = `import sys, locale, os, subprocess
 print('flags=' + str(sys.flags.utf8_mode))
 print('stdin=' + sys.stdin.encoding + ' ' + sys.stdin.errors)
@@ -39,7 +42,7 @@ try:
 except Exception as e:
     print('device-error=' + type(e).__name__ + ' ' + ascii(str(e)))
 try:
-    cp = subprocess.run(['/bin/cat'], input='é', stdout=subprocess.PIPE, text=True)
+    cp = subprocess.run(['/bin/cat'], input='\xe9', stdout=subprocess.PIPE, text=True)
     print('subprocess=' + ascii(cp.stdout) + ' ' + str(cp.returncode))
 except Exception as e:
     print('subprocess-error=' + type(e).__name__ + ' ' + ascii(str(e)))
