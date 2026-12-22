@@ -97,7 +97,7 @@ func serMapping(ts *TS, pairs *serPairs, keySer, valueSer typeSerializer, filter
 	unfiltered := filter == nil && given.empty()
 	switch keySer.(type) {
 	case anySerializer, strSerializer:
-		out.plainKeys = out.w != nil
+		out.plainKeys = true
 	}
 	for {
 		var key, value Value
@@ -139,20 +139,30 @@ func serMapping(ts *TS, pairs *serPairs, keySer, valueSer typeSerializer, filter
 // entry is serialize_entry: it serializes key with the include and exclude of
 // st, and value with next.
 func (m *serMap) entry(ts *TS, key, value Value, keySer, valueSer typeSerializer, next incEx, st *serState) bool {
-	if m.plainKeys && vm.PyUnicode_CheckExact(key) {
+	plain := m.plainKeys && vm.PyUnicode_CheckExact(key)
+	if plain && m.w != nil {
 		m.state = m.w.beginValue(m.state)
 		if !m.w.pyStr(ts, key) {
-			return false
+			// Not for a MemoryError, which pyStr raises too.
+			if _, isStr := keySer.(strSerializer); !isStr || !vm.PyErr_ExceptionMatches(ts, vm.PyExc_UnicodeEncodeError) {
+				return false
+			}
+			// The key has a lone surrogate, which only this serializer replaces.
+			vm.PyErr_Clear(ts)
+			m.w.str(toStringLossy(key))
 		}
 		m.w.colon()
-		st.incEx = next
+		st.setIncEx(next)
 		if !serToJSON(ts, valueSer, value, m.w, st) {
 			return false
 		}
 		m.w.endValue()
 		return true
 	}
-	if m.w == nil && st.extra.mode != serModeJSON {
+	if plain && (st.extra.mode != serModeJSON || vm.PyUnicode_IS_ASCII(vm.ObjectOf[vm.StrObject](key))) {
+		// The key is itself. The crate makes a new str from the text; one with a
+		// lone surrogate has none.
+	} else if m.w == nil && st.extra.mode != serModeJSON {
 		key = serToPython(ts, keySer, key, st)
 		if key.IsNULL() {
 			return false
@@ -173,7 +183,7 @@ func (m *serMap) entry(ts *TS, key, value Value, keySer, valueSer typeSerializer
 		}
 		key = vm.PyUnicode_FromString(text)
 	}
-	st.incEx = next
+	st.setIncEx(next)
 	value = serToPython(ts, valueSer, value, st)
 	return !value.IsNULL() && vm.PyDict_SetItem(ts, m.dict, key, value) >= 0
 }
@@ -267,7 +277,7 @@ func (s *mappingSerializer) serialize(ts *TS, value Value, w *jsonWriter, st *se
 	}
 	out := serMap{w: w}
 	if w == nil {
-		out.dict = vm.PyDict_New()
+		out.dict = vm.PyDict_NewPresized(length, true)
 	} else {
 		out.state = w.beginObject(length)
 	}

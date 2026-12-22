@@ -1,0 +1,195 @@
+'\ud800'
+  str
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  any
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+  nullable
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  chain
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  ordered-dict
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  value
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   {'a': '\ud800'}
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+'a\udfff"b\n'
+  str
+   b'{"first":"x","a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n":"y","last":"z"}'
+   b'{"first":"x","a\\ufffd\\ufffd\\ufffd\\"b\\n":"y","last":"z"}'
+   b'{\n "first": "x",\n "a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n": "y",\n "last": "z"\n}'
+   b'{"a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n":"y","last":"z"}'
+   {'first': 'x', 'a\ufffd\ufffd\ufffd"b\n': 'y', 'last': 'z'}
+  any
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+  nullable
+   b'{"first":"x","a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n":"y","last":"z"}'
+   b'{"first":"x","a\\ufffd\\ufffd\\ufffd\\"b\\n":"y","last":"z"}'
+   b'{\n "first": "x",\n "a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n": "y",\n "last": "z"\n}'
+   b'{"a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n":"y","last":"z"}'
+   {'first': 'x', 'a\ufffd\ufffd\ufffd"b\n': 'y', 'last': 'z'}
+  chain
+   b'{"first":"x","a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n":"y","last":"z"}'
+   b'{"first":"x","a\\ufffd\\ufffd\\ufffd\\"b\\n":"y","last":"z"}'
+   b'{\n "first": "x",\n "a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n": "y",\n "last": "z"\n}'
+   b'{"a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n":"y","last":"z"}'
+   {'first': 'x', 'a\ufffd\ufffd\ufffd"b\n': 'y', 'last': 'z'}
+  ordered-dict
+   b'{"first":"x","a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n":"y","last":"z"}'
+   b'{"first":"x","a\\ufffd\\ufffd\\ufffd\\"b\\n":"y","last":"z"}'
+   b'{\n "first": "x",\n "a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n": "y",\n "last": "z"\n}'
+   b'{"a\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\"b\\n":"y","last":"z"}'
+   {'first': 'x', 'a\ufffd\ufffd\ufffd"b\n': 'y', 'last': 'z'}
+  value
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   {'a': 'a\udfff"b\n'}
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+'\ud83d\ude00'
+  str
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  any
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+  nullable
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  chain
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  ordered-dict
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  value
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   {'a': '\ud83d\ude00'}
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode characters in position 0-1: surrogates not allowed"
+'\xe9\ud800'
+  str
+   b'{"first":"x","\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\u00e9\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\xe9\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  any
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+  nullable
+   b'{"first":"x","\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\u00e9\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\xe9\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  chain
+   b'{"first":"x","\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\u00e9\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\xe9\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  ordered-dict
+   b'{"first":"x","\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\u00e9\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xc3\xa9\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\xe9\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  value
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   {'a': '\xe9\ud800'}
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+'\ud800'
+  str
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  any
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+  nullable
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  chain
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  ordered-dict
+   b'{"first":"x","\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   b'{"first":"x","\\ufffd\\ufffd\\ufffd":"y","last":"z"}'
+   b'{\n "first": "x",\n "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd": "y",\n "last": "z"\n}'
+   b'{"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd":"y","last":"z"}'
+   {'first': 'x', '\ufffd\ufffd\ufffd': 'y', 'last': 'z'}
+  value
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"

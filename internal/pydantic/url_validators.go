@@ -42,6 +42,32 @@ type urlValidator struct {
 // multiHostURLValidator is MultiHostUrlValidator, which has the same settings.
 type multiHostURLValidator struct{ urlValidator }
 
+func (v *urlValidator) debugNode() any { return v.debugVariant("Url", "UrlValidator") }
+
+func (v *multiHostURLValidator) debugNode() any {
+	return v.debugVariant("MultiHostUrl", "MultiHostUrlValidator")
+}
+
+func (v *urlValidator) debugVariant(variant, name string) any {
+	var schemes, host, port, path any = debugNone, debugNone, debugNone, debugNone
+	if v.allowedSchemes != nil {
+		schemes = debugSome{debugTuple{"", []any{sortedSet(v.allowedSchemes), v.expectedSchemes}}}
+	}
+	if v.defaultHost.set {
+		host = debugSome{v.defaultHost.s}
+	}
+	if v.defaultPort.set {
+		port = debugSome{v.defaultPort.n}
+	}
+	if v.defaultPath.set {
+		path = debugSome{v.defaultPath.s}
+	}
+	return debugVariant(variant, name, debugField{"strict", v.strict}, debugField{"max_length", debugOptionalUsize(v.maxLength)},
+		debugField{"allowed_schemes", schemes}, debugField{"host_required", v.hostRequired}, debugField{"default_host", host},
+		debugField{"default_port", port}, debugField{"default_path", path}, debugField{"name", v.name},
+		debugField{"preserve_empty_path", v.preserveEmptyPath})
+}
+
 // simpleURLValidator is get_simple(false, preserveEmptyPath) of both.
 func simpleURLValidator(name string, preserveEmptyPath bool) urlValidator {
 	return urlValidator{maxLength: -1, name: name, preserveEmptyPath: preserveEmptyPath}

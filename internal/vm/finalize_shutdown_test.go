@@ -43,7 +43,16 @@ logging.getLogger("x").addHandler(logging.StreamHandler(sys.stdout))
 `); n != 0 {
 		t.Errorf("with callbacks of the library, the finalization ran Go's collector %d times, want 0", n)
 	}
+	if n := collections("-c", `
+import _io
+for name in ("a", "b"):
+    try: _io.FileIO("/nothing/of/this/name/" + name)
+    except FileNotFoundError: pass
+`); n != 0 {
+		t.Errorf("after files that could not be opened, the finalization ran Go's collector %d times, want 0", n)
+	}
 	for _, src := range []string{
+		"import _io\nclass F(_io.FileIO): pass\ntry: f = F('/nothing/of/this/name')\nexcept FileNotFoundError: pass",
 		"import sys; sys.settrace(lambda *a: None)",
 		"import sys; sys.monitoring.use_tool_id(1, 'x')",
 		"import gc; gc.callbacks.append(lambda *a: None); gc.collect = None",

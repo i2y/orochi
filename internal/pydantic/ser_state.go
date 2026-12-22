@@ -95,6 +95,15 @@ type serState struct {
 	extra serExtra
 }
 
+// setIncEx sets the include and exclude for the current value. Mostly there are
+// none before and after: then it stores nothing, as a store of pointers costs
+// more while the garbage collector marks.
+func (st *serState) setIncEx(v incEx) {
+	if !v.empty() || !st.incEx.empty() {
+		st.incEx = v
+	}
+}
+
 // owned is ExtraOwned::new and to_state: a copy that a function or an iterator
 // keeps, whose warnings and recursion guard are its own.
 func (st *serState) owned() *serState {

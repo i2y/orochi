@@ -1,0 +1,222 @@
+SchemaValidator(title="url", validator=Url(
+    UrlValidator {
+        strict: false,
+        max_length: None,
+        allowed_schemes: None,
+        host_required: false,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "url",
+        preserve_empty_path: false,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="url", validator=Url(
+    UrlValidator {
+        strict: true,
+        max_length: None,
+        allowed_schemes: None,
+        host_required: false,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "url",
+        preserve_empty_path: false,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="url", validator=Url(
+    UrlValidator {
+        strict: false,
+        max_length: None,
+        allowed_schemes: None,
+        host_required: false,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "url",
+        preserve_empty_path: true,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="url", validator=Url(
+    UrlValidator {
+        strict: false,
+        max_length: Some(
+            5,
+        ),
+        allowed_schemes: None,
+        host_required: true,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "url",
+        preserve_empty_path: false,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="url['a']", validator=Url(
+    UrlValidator {
+        strict: false,
+        max_length: None,
+        allowed_schemes: Some(
+            (
+                {
+                    "a",
+                },
+                "'a'",
+            ),
+        ),
+        host_required: false,
+        default_host: Some(
+            "h\"\n",
+        ),
+        default_port: Some(
+            5,
+        ),
+        default_path: Some(
+            "/p",
+        ),
+        name: "url['a']",
+        preserve_empty_path: false,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="nullable[url]", validator=Nullable(
+    NullableValidator {
+        validator: Url(
+            UrlValidator {
+                strict: false,
+                max_length: None,
+                allowed_schemes: None,
+                host_required: false,
+                default_host: None,
+                default_port: None,
+                default_path: None,
+                name: "url",
+                preserve_empty_path: false,
+            },
+        ),
+        name: "nullable[url]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="url", validator=Url(
+    UrlValidator {
+        strict: false,
+        max_length: None,
+        allowed_schemes: None,
+        host_required: false,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "url",
+        preserve_empty_path: true,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="multi-host-url", validator=MultiHostUrl(
+    MultiHostUrlValidator {
+        strict: false,
+        max_length: None,
+        allowed_schemes: None,
+        host_required: false,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "multi-host-url",
+        preserve_empty_path: false,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="multi-host-url", validator=MultiHostUrl(
+    MultiHostUrlValidator {
+        strict: true,
+        max_length: None,
+        allowed_schemes: None,
+        host_required: false,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "multi-host-url",
+        preserve_empty_path: false,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="multi-host-url", validator=MultiHostUrl(
+    MultiHostUrlValidator {
+        strict: false,
+        max_length: None,
+        allowed_schemes: None,
+        host_required: false,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "multi-host-url",
+        preserve_empty_path: true,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="multi-host-url", validator=MultiHostUrl(
+    MultiHostUrlValidator {
+        strict: false,
+        max_length: Some(
+            5,
+        ),
+        allowed_schemes: None,
+        host_required: true,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "multi-host-url",
+        preserve_empty_path: false,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="multi-host-url['a']", validator=MultiHostUrl(
+    MultiHostUrlValidator {
+        strict: false,
+        max_length: None,
+        allowed_schemes: Some(
+            (
+                {
+                    "a",
+                },
+                "'a'",
+            ),
+        ),
+        host_required: false,
+        default_host: Some(
+            "h\"\n",
+        ),
+        default_port: Some(
+            5,
+        ),
+        default_path: Some(
+            "/p",
+        ),
+        name: "multi-host-url['a']",
+        preserve_empty_path: false,
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="nullable[multi-host-url]", validator=Nullable(
+    NullableValidator {
+        validator: MultiHostUrl(
+            MultiHostUrlValidator {
+                strict: false,
+                max_length: None,
+                allowed_schemes: None,
+                host_required: false,
+                default_host: None,
+                default_port: None,
+                default_path: None,
+                name: "multi-host-url",
+                preserve_empty_path: false,
+            },
+        ),
+        name: "nullable[multi-host-url]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="multi-host-url", validator=MultiHostUrl(
+    MultiHostUrlValidator {
+        strict: false,
+        max_length: None,
+        allowed_schemes: None,
+        host_required: false,
+        default_host: None,
+        default_port: None,
+        default_path: None,
+        name: "multi-host-url",
+        preserve_empty_path: true,
+    },
+), definitions=[], cache_strings=True)

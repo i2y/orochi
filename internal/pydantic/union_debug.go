@@ -47,26 +47,41 @@ func debugErrorType(t errorType) any {
 	}
 	fields := []debugField{{"context", debugOptional(context)}}
 	for i := range info.fields {
-		var value any
-		switch c := &t.data.fields[i]; {
-		case c.kind == ctxNone:
-			value = debugNone
-		case c.kind == ctxText:
-			value = c.text
-		case vm.PyFloat_Check(c.v):
-			value = debugTuple{"Float", []any{vm.PyFloat_AS_DOUBLE(c.v)}}
-		case vm.PyLong_Check(c.v):
-			n, _ := vm.PyLong_AsLongAndOverflow(c.v)
-			value = n
-			if info.fields[i].kind == fieldNumber {
-				value = debugTuple{"Int", []any{n}}
-			}
-		default:
-			value = c.v
-		}
-		fields = append(fields, debugField{info.fields[i].name, value})
+		fields = append(fields, debugField{info.fields[i].name, debugErrorField(&t.data.fields[i], info.fields[i].kind)})
 	}
 	return debugStruct{info.item, fields}
+}
+
+// debugErrorField is the Debug of the value c of an error type.
+func debugErrorField(c *ctxValue, kind fieldKind) any {
+	var value any = c.v
+	switch {
+	case c.kind == ctxNone:
+		return debugNone
+	case kind == fieldObject:
+		return debugSome{value}
+	case c.kind == ctxText:
+		value = c.text
+		if kind == fieldNumber {
+			value = debugTuple{"String", []any{value}}
+		}
+	case vm.PyFloat_Check(c.v):
+		value = debugTuple{"Float", []any{vm.PyFloat_AS_DOUBLE(c.v)}}
+	default:
+		n, overflow := vm.PyLong_AsLongAndOverflow(c.v)
+		value = n
+		if overflow != 0 {
+			big, _ := vm.PyLong_AsBigCopy(c.v)
+			value = big
+		}
+		if kind == fieldNumber {
+			value = debugTuple{"Int", []any{value}}
+		}
+	}
+	if kind == fieldOptionalUsize {
+		value = debugSome{value}
+	}
+	return value
 }
 
 // debugOptionalError is an Option<CustomError>.

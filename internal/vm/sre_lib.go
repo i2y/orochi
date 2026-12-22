@@ -59,7 +59,10 @@
 
 package vm
 
-import "unsafe"
+import (
+	"bytes"
+	"unsafe"
+)
 
 /* String matching engine */
 
@@ -397,8 +400,8 @@ func sre_ucs_count[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE,
 
 	case SRE_OP_ANY:
 		/* repeated dot wildcard. */
-		for ptr < end && !SRE_IS_LINEBREAK(uint32(data[ptr])) {
-			ptr++
+		if ptr < end {
+			ptr += sre_index(data[ptr:end], '\n')
 		}
 
 	case SRE_OP_ANY_ALL:
@@ -449,8 +452,8 @@ func sre_ucs_count[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE,
 		if SRE_CODE(c) != chr {
 			ptr = end /* literal can't match: doesn't fit in char width */
 		} else {
-			for ptr < end && data[ptr] != c {
-				ptr++
+			if ptr < end {
+				ptr += sre_index(data[ptr:end], c)
 			}
 		}
 
@@ -490,6 +493,107 @@ func sre_ucs_count[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE,
 	}
 
 	return ptr - state.ptr
+}
+
+// sre_index returns the index of the first c in win, or len(win): the loops
+// while (*ptr != c) ptr++ of C. A character that is near is found by a plain
+// loop, as a call costs more than a few steps of it.
+func sre_index[T ucs](win []T, c T) int {
+	const near = 16
+	for i := range win[:min(len(win), near)] {
+		if win[i] == c {
+			return i
+		}
+	}
+	if len(win) <= near {
+		return len(win)
+	}
+	if unsafe.Sizeof(c) == 1 {
+		i := bytes.IndexByte(unsafe.Slice((*byte)(unsafe.Pointer(&win[near])), len(win)-near), byte(c))
+		if i < 0 {
+			return len(win)
+		}
+		return near + i
+	}
+	i := near
+	for i < len(win) && win[i] != c {
+		i++
+	}
+	return i
+}
+
+// sre_ucs_tail_back returns how many of the last characters that a repeat
+// matched, which end at data[ptr], it has to give back before tail, a LITERAL
+// or an IN with a prepared set, can match: at most n+1, when it cannot match
+// at any of the n+1 positions. Marks may come before tail in the pattern, as
+// they do not decide whether it can match.
+func sre_ucs_tail_back[T ucs](state *SRE_STATE, tail []SRE_CODE, data []T, ptr, end, n int) int {
+	i := 0
+	if ptr >= end {
+		i = 1 // the tail needs a character
+	}
+	if tail[0] == SRE_OP_LITERAL {
+		chr := tail[1]
+		for i <= n && SRE_CODE(data[ptr-i]) != chr {
+			i++
+		}
+		return i
+	}
+	set := tail[2:]
+	latin1 := &state.sets[set[1]].latin1
+	for ; i <= n; i++ {
+		if ch := SRE_CODE(data[ptr-i]); ch < 256 {
+			if latin1.has(uint8(ch)) {
+				break
+			}
+		} else if sre_in_code(state, set, ch) {
+			break
+		}
+	}
+	return i
+}
+
+// sre_ucs_tail_forward returns how many characters from data[ptr] on, at most
+// n, a lazy repeat of item matches before tail, a LITERAL or an IN with a
+// prepared set, can match. It stops where item does not match, and returns 0
+// for an item that it does not know.
+func sre_ucs_tail_forward[T ucs](state *SRE_STATE, tail, item []SRE_CODE, data []T, ptr, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	win := data[ptr : ptr+n]
+	op := item[0]
+	var items *sre_bitmap
+	switch {
+	case op == SRE_OP_ANY || op == SRE_OP_ANY_ALL:
+	case op == SRE_OP_IN && item[2] == SRE_OP_SET:
+		items = &state.sets[item[3]].latin1
+	default:
+		return 0
+	}
+	var tails *sre_bitmap
+	chr := tail[1]
+	if tail[0] == SRE_OP_IN {
+		tails = &state.sets[tail[3]].latin1
+	}
+	for i, c := range win {
+		ch := SRE_CODE(c)
+		if tails == nil {
+			if ch == chr {
+				return i
+			}
+		} else if ch >= 256 || tails.has(uint8(ch)) {
+			return i
+		}
+		if items == nil {
+			if op == SRE_OP_ANY && SRE_IS_LINEBREAK(ch) {
+				return i
+			}
+		} else if ch >= 256 || !items.has(uint8(ch)) {
+			return i
+		}
+	}
+	return len(win)
 }
 
 /* The macros below should be used to protect recursive SRE(match)()
@@ -1255,6 +1359,32 @@ repeat_one_general_while:
 	if ctx.count < int(code[pattern+1]) {
 		goto repeat_one_general_end
 	}
+	// orochi: C tries the tail at every position. A set or a literal character
+	// at its start, which may come after marks, tells where it cannot match.
+	p = pattern + int(code[pattern])
+	for code[p] == SRE_OP_MARK {
+		p += 2
+	}
+	if op = code[p]; op == SRE_OP_LITERAL {
+		if ptr < end && SRE_CODE(data[ptr]) == code[p+1] {
+			goto repeat_one_general_jump
+		}
+	} else if op == SRE_OP_IN && code[p+2] == SRE_OP_SET {
+		if ptr < end && SRE_CODE(data[ptr]) < 256 && state.sets[code[p+3]].latin1.has(uint8(data[ptr])) {
+			goto repeat_one_general_jump
+		}
+	} else {
+		goto repeat_one_general_jump
+	}
+	{
+		j = sre_ucs_tail_back(state, code[p:], data, ptr, end, ctx.count-int(code[pattern+1]))
+		ptr -= j
+		ctx.count -= j
+	}
+	if ctx.count < int(code[pattern+1]) {
+		goto repeat_one_general_end
+	}
+repeat_one_general_jump:
 	state.ptr = ptr
 	// DO_JUMP(JUMP_REPEAT_ONE_2, jump_repeat_one_2, pattern+pattern[0])
 	jumpvalue, nextpattern, toplevel_ = JUMP_REPEAT_ONE_2, pattern+int(code[pattern]), ctx.toplevel
@@ -1340,6 +1470,24 @@ min_repeat_one_while:
 	if !(int(code[pattern+2]) == int(SRE_MAXREPEAT) ||
 		ctx.count <= int(code[pattern+2])) {
 		goto min_repeat_one_end
+	}
+	// orochi: as in REPEAT_ONE, positions where the tail cannot match are
+	// skipped, as long as the item matches there.
+	p = pattern + int(code[pattern])
+	for code[p] == SRE_OP_MARK {
+		p += 2
+	}
+	if op = code[p]; op == SRE_OP_LITERAL || op == SRE_OP_IN && code[p+2] == SRE_OP_SET {
+		e = end - ptr
+		if int(code[pattern+2]) != int(SRE_MAXREPEAT) {
+			e = min(e, int(code[pattern+2])-ctx.count)
+		}
+		j = sre_ucs_tail_forward(state, code[p:], code[pattern+3:], data, ptr, e)
+		ptr += j
+		ctx.count += j
+		if j >= 0x1000 && PyErr_CheckSignals(ts) != 0 {
+			return SRE_ERROR_INTERRUPTED
+		}
 	}
 	state.ptr = ptr
 	// DO_JUMP(JUMP_MIN_REPEAT_ONE, jump_min_repeat_one, pattern+pattern[0])
@@ -2140,14 +2288,9 @@ func sre_ucs_search[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE
 		end = state.end
 		state.must_advance = 0
 		for ptr < end {
-			// while (*ptr != c) ptr++: orochi scans a window of the data
-			// with a zero-based index, which Go compiles without a bounds
-			// check of each character.
+			// while (*ptr != c) ptr++
 			win := data[ptr:end]
-			i := 0
-			for i < len(win) && win[i] != c {
-				i++
-			}
+			i := sre_index(win, c)
 			if i == len(win) {
 				return 0
 			}
@@ -2184,12 +2327,9 @@ func sre_ucs_search[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE
 		}
 		for ptr < end {
 			c := T(prefix[0])
-			// while (*ptr++ != c): orochi scans as above.
+			// while (*ptr++ != c)
 			win := data[ptr:end]
-			i := 0
-			for i < len(win) && win[i] != c {
-				i++
-			}
+			i := sre_index(win, c)
 			if i == len(win) {
 				return 0
 			}

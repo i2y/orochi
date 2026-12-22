@@ -287,26 +287,40 @@ func jsonSpecial(x uint64) bool {
 // for a lone surrogate.
 func appendJSONUnits[T uint8 | uint16 | uint32](b []byte, units []T, ascii bool) ([]byte, bool) {
 	b = append(slices.Grow(b, len(units)+len(units)/2+2), '"')
-	for _, u := range units {
-		c := rune(u)
-		switch {
-		case c < utf8.RuneSelf:
-			if esc := jsonEscapes[uint8(c)]; esc != 0 {
-				b = appendJSONByte(b, esc, uint8(c))
-			} else {
-				b = append(b, uint8(c))
+	for len(units) != 0 {
+		// Room for a part at its longest, two escapes for each unit, so that the
+		// loop only stores.
+		part := units[:min(len(units), 32)]
+		units = units[len(part):]
+		b = slices.Grow(b, len(part)*12)
+		out, n := b[:cap(b)], len(b)
+		for _, u := range part {
+			c := rune(u)
+			switch {
+			case c < utf8.RuneSelf:
+				if esc := jsonEscapes[uint8(c)]; esc != 0 {
+					n = len(appendJSONByte(out[:n], esc, uint8(c)))
+				} else {
+					out[n] = uint8(c)
+					n++
+				}
+			case c >= 0xd800 && c < 0xe000:
+				return nil, false
+			case ascii:
+				n = len(appendJSONRune(out[:n], c))
+			case c < 0x800:
+				to := (*[2]byte)(out[n:])
+				to[0], to[1] = 0xc0|uint8(c>>6), 0x80|uint8(c&0x3f)
+				n += 2
+			case c < 0x10000:
+				to := (*[3]byte)(out[n:])
+				to[0], to[1], to[2] = 0xe0|uint8(c>>12), 0x80|uint8(c>>6&0x3f), 0x80|uint8(c&0x3f)
+				n += 3
+			default:
+				n = len(utf8.AppendRune(out[:n], c))
 			}
-		case c >= 0xd800 && c < 0xe000:
-			return nil, false
-		case ascii:
-			b = appendJSONRune(b, c)
-		case c < 0x800:
-			b = append(b, 0xc0|uint8(c>>6), 0x80|uint8(c&0x3f))
-		case c < 0x10000:
-			b = append(b, 0xe0|uint8(c>>12), 0x80|uint8(c>>6&0x3f), 0x80|uint8(c&0x3f))
-		default:
-			b = utf8.AppendRune(b, c)
 		}
+		b = out[:n]
 	}
 	return append(b, '"'), true
 }

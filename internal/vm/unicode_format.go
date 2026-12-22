@@ -345,7 +345,12 @@ func _PyUnicodeWriter_WriteStr(ts *ThreadState, writer *PyUnicodeWriter, str *St
 			return -1
 		}
 	}
-	_PyUnicode_FastCopyCharacters(writer.buffer, writer.pos, str, 0, length)
+	if writer.kind == PyUnicode_1BYTE_KIND {
+		// The str has 1-byte characters too, up to writer.maxchar.
+		copy(writer.data[writer.pos:], str.data)
+	} else {
+		_PyUnicode_FastCopyCharacters(writer.buffer, writer.pos, str, 0, length)
+	}
 	writer.pos += length
 	return 0
 }

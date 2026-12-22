@@ -314,6 +314,27 @@ func ascii_escape_unicode(ts *ThreadState, pystr Value) Value {
 	return ascii_escape_unicode_and_size(ts, input, kind, input_chars, output_size)
 }
 
+// write_quoted_ascii writes the ASCII characters input in double quotes.
+// orochi: C writes the quotes and the characters with three calls, which look
+// for room three times.
+func write_quoted_ascii(ts *ThreadState, writer *PyUnicodeWriter, input string) int {
+	if _PyUnicodeWriter_Prepare(ts, writer, len(input)+2, 127) < 0 {
+		return -1
+	}
+	if writer.kind == PyUnicode_1BYTE_KIND {
+		out := writer.data[writer.pos : writer.pos+len(input)+2]
+		out[0] = '"'
+		copy(out[1:], input)
+		out[len(input)+1] = '"'
+		writer.pos += len(input) + 2
+		return 0
+	}
+	if PyUnicodeWriter_WriteChar(ts, writer, '"') < 0 || PyUnicodeWriter_WriteASCII(ts, writer, input) < 0 {
+		return -1
+	}
+	return PyUnicodeWriter_WriteChar(ts, writer, '"')
+}
+
 // write_escaped_ascii writes the ASCII-only JSON string of the str pystr,
 // in double quotes, to writer (the fast_encode of
 // _json.encode_basestring_ascii; see the header).
@@ -333,16 +354,8 @@ func write_escaped_ascii(ts *ThreadState, writer *PyUnicodeWriter, pystr Value) 
 
 	if output_size == input_chars+2 {
 		/* No need to escape anything */
-		if PyUnicodeWriter_WriteChar(ts, writer, '"') < 0 {
-			return -1
-		}
-		// gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
-		// on str subclasses
 		// assert(PyUnicode_IS_ASCII(pystr))
-		if PyUnicodeWriter_WriteASCII(ts, writer, input) < 0 {
-			return -1
-		}
-		return PyUnicodeWriter_WriteChar(ts, writer, '"')
+		return write_quoted_ascii(ts, writer, input)
 	}
 
 	rval := ascii_escape_unicode_and_size(ts, input, kind, input_chars, output_size)
@@ -464,6 +477,9 @@ func write_escaped_unicode(ts *ThreadState, writer *PyUnicodeWriter, pystr Value
 
 	if output_size == input_chars+2 {
 		/* No need to escape anything */
+		if PyUnicode_IS_ASCII(asStr(pystr)) {
+			return write_quoted_ascii(ts, writer, input)
+		}
 		if PyUnicodeWriter_WriteChar(ts, writer, '"') < 0 {
 			return -1
 		}
@@ -624,7 +640,17 @@ func jsonPostIncrement(p *int) int {
 // not change in it; the function has an instantiation for each kind, which
 // scanstring_unicode chooses.
 func scanstring_chunk[T ucs](data []T, end int, strict int) (next int, d rune, ctrl bool) {
-	for next = end; next < len(data); next++ {
+	next = end
+	if len(data)-end >= 16 {
+		if chars, ok := any(data).([]uint8); ok {
+			// orochi: eight characters at once (jsonPlainRun). Where the
+			// run ends at the end of data, C has read the last character.
+			if next = jsonPlainRun(unsafe.String(&chars[0], len(chars)), end); next == len(data) {
+				return next, rune(data[next-1]), false
+			}
+		}
+	}
+	for ; next < len(data); next++ {
 		d = rune(data[next])
 		if d == '"' || d == '\\' {
 			break
@@ -947,9 +973,70 @@ func py_encode_basestring_impl(ts *ThreadState, module, pystr Value) Value {
 	return escape_unicode(ts, pystr)
 }
 
+// jsonKeyMemo holds the keys of the objects that one call of a scanner has
+// read, so that equal keys are one str. orochi: C's memo is a dict. Here the
+// first keys are in an array, and the dict is made for the ones after them.
+type jsonKeyMemo struct {
+	keys [8]*StrObject
+	n    int
+	dict Value
+}
+
+// scanKey is scanstring_unicode for a key. A key without an escape in an ASCII
+// document is looked up before it becomes a str.
+func (m *jsonKeyMemo) scanKey(ts *ThreadState, pystr Value, end int, strict int, next_end_ptr *int) Value {
+	var key *StrObject
+	var data string
+	var hash Py_hash_t
+	plain := false
+	if doc := asStr(pystr); PyUnicode_IS_ASCII(doc) {
+		next, d, ctrl := scanstring_chunk(PyUnicode_1BYTE_DATA(doc), end, strict)
+		if d == '"' && !ctrl {
+			plain = true
+			data = doc.data[end:next]
+			hash = Py_HashBuffer(&_Py_HashSecret, data)
+			*next_end_ptr = next + 1
+		}
+	}
+	if !plain {
+		v := scanstring_unicode(ts, pystr, end, strict, next_end_ptr)
+		if v.IsNULL() {
+			return NULL
+		}
+		key = asStr(v)
+		data, hash = key.data, unicodeHash(key)
+	}
+	for _, k := range m.keys[:m.n] {
+		if k.hash == hash && (plain || k.kind == key.kind) && k.data == data && (!plain || k.ascii) {
+			return k.value()
+		}
+	}
+	if key == nil {
+		key = _PyUnicode_FromASCII(data)
+		if len(data) > 1 {
+			key.hash = hash
+		}
+	}
+	if m.n < len(m.keys) {
+		// The hash of a shared one-character str may not be known yet.
+		unicodeHash(key)
+		m.keys[m.n] = key
+		m.n++
+		return key.value()
+	}
+	if m.dict.IsNULL() {
+		m.dict = PyDict_New()
+	}
+	var memokey Value
+	if PyDict_SetDefaultRef(ts, m.dict, key.value(), key.value(), &memokey) < 0 {
+		return NULL
+	}
+	return memokey
+}
+
 // _parse_object_unicode returns the JSON object of pystr whose opening
 // brace is at idx-1, through the hooks of s.
-func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo Value, pystr Value, idx int, next_idx_ptr *int) Value {
+func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, idx int, next_idx_ptr *int) Value {
 	/* Read a JSON object from PyUnicode pystr.
 	   idx is the index of the first character after the opening curly brace.
 	   *next_idx_ptr is a return-by-reference index to the first character after
@@ -988,21 +1075,15 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo Value, pyst
 	/* only loop if the object is non-empty */
 	if idx > end_idx || PyUnicode_READ(kind, str, idx) != '}' {
 		for {
-			var memokey Value
-
 			/* read key */
 			if idx > end_idx || PyUnicode_READ(kind, str, idx) != '"' {
 				raise_errmsg(ts, "Expecting property name enclosed in double quotes", pystr, idx)
 				goto bail
 			}
-			key = scanstring_unicode(ts, pystr, idx+1, int(s.strict), &next_idx)
+			key = memo.scanKey(ts, pystr, idx+1, int(s.strict), &next_idx)
 			if key.IsNULL() {
 				goto bail
 			}
-			if PyDict_SetDefaultRef(ts, memo, key, key, &memokey) < 0 {
-				goto bail
-			}
-			key = memokey // Py_SETREF(key, memokey)
 			idx = next_idx
 
 			/* skip whitespace between key and : delimiter, read :, skip whitespace */
@@ -1090,7 +1171,7 @@ bail:
 
 // _parse_array_unicode returns the JSON array of pystr whose opening
 // bracket is at idx-1, as a list.
-func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo Value, pystr Value, idx int, next_idx_ptr *int) Value {
+func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, idx int, next_idx_ptr *int) Value {
 	/* Read a JSON array from PyUnicode pystr.
 	   idx is the index of the first character after the opening brace.
 	   *next_idx_ptr is a return-by-reference index to the first character after
@@ -1340,7 +1421,7 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 
 // scan_once_unicode returns the JSON term of pystr at idx, or raises
 // StopIteration(idx) when there is none.
-func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo Value, pystr Value, idx int, next_idx_ptr *int) Value {
+func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, idx int, next_idx_ptr *int) Value {
 	/* Read one JSON term (of any kind) from PyUnicode pystr.
 	   idx is the index of the first character of the term
 	   *next_idx_ptr is a return-by-reference index to the first character after
@@ -1448,13 +1529,19 @@ func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo Value, pystr Va
 func scanner_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
 	/* Python callable interface to scan_once_{str,unicode} */
 	var pystr Value
-	var rval Value
 	var idx int
-	next_idx := -1
 	kwlist := []string{"string", "idx"}
 	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "On:scan_once", kwlist, &pystr, &idx) {
 		return NULL
 	}
+
+	return scanner_call_impl(ts, PyScannerObject_CAST(self), pystr, idx)
+}
+
+// scanner_call_impl is scanner_call after its arguments are parsed.
+func scanner_call_impl(ts *ThreadState, self *PyScannerObject, pystr Value, idx int) Value {
+	var memo jsonKeyMemo
+	next_idx := -1
 
 	if !PyUnicode_Check(pystr) {
 		PyErr_Format(ts, PyExc_TypeError,
@@ -1463,12 +1550,7 @@ func scanner_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 		return NULL
 	}
 
-	memo := PyDict_New()
-	if memo.IsNULL() {
-		return NULL
-	}
-	rval = scan_once_unicode(ts, PyScannerObject_CAST(self),
-		memo, pystr, idx, &next_idx)
+	rval := scan_once_unicode(ts, self, &memo, pystr, idx, &next_idx)
 	if rval.IsNULL() {
 		return NULL
 	}
@@ -1478,6 +1560,9 @@ func scanner_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 // scanner_tp_call is the TpCall of _json.Scanner: scanner_call with a
 // tuple and a dict (orochi: see the header).
 func scanner_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if idx, ok := jsonPlainCall(args, kwnames); ok {
+		return scanner_call_impl(ts, PyScannerObject_CAST(callable), args[0], idx)
+	}
 	return callTupleDict(ts, scanner_call, callable, args, kwnames)
 }
 
@@ -1566,7 +1651,20 @@ func encoder_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Di
 	var item_separator Value
 	var sort_keys, skipkeys, allow_nan int
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "OOOOUUppp:make_encoder", kwlist,
+	if items := args.ObItem; (kwds == nil || kwds.maUsed == 0) && len(items) == 9 &&
+		PyUnicode_Check(items[4]) && PyUnicode_Check(items[5]) &&
+		PyBool_Check(items[6]) && PyBool_Check(items[7]) && PyBool_Check(items[8]) {
+		// orochi: the call of the json package, without the parser.
+		markers, defaultfn, encoder, indent = items[0], items[1], items[2], items[3]
+		key_separator, item_separator = items[4], items[5]
+		flag := func(v Value) int {
+			if Is(v, Py_True) {
+				return 1
+			}
+			return 0
+		}
+		sort_keys, skipkeys, allow_nan = flag(items[6]), flag(items[7]), flag(items[8])
+	} else if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "OOOOUUppp:make_encoder", kwlist,
 		&markers, &defaultfn, &encoder, &indent,
 		&key_separator, &item_separator,
 		&sort_keys, &skipkeys, &allow_nan) {
@@ -1697,11 +1795,18 @@ func encoder_call(ts *ThreadState, op Value, args *TupleObject, kwds *DictObject
 		&obj, &indent_level) {
 		return NULL
 	}
+	return encoder_call_impl(ts, self, obj, indent_level)
+}
 
+// encoder_call_impl is encoder_call after its arguments are parsed.
+func encoder_call_impl(ts *ThreadState, self *PyEncoderObject, obj Value, indent_level int) Value {
 	writer := PyUnicodeWriter_Create(ts, 0)
 	if writer == nil {
 		return NULL
 	}
+	// orochi: the buffer starts with room for a small object. C's starts with
+	// the first character and grows with realloc, which costs less there.
+	writer.min_length = 64
 
 	var indent_cache Value
 	if !Is(self.indent, Py_None) {
@@ -1728,7 +1833,22 @@ func encoder_call(ts *ThreadState, op Value, args *TupleObject, kwds *DictObject
 // encoder_tp_call is the TpCall of _json.Encoder: encoder_call with a
 // tuple and a dict (orochi: see the header).
 func encoder_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if indent_level, ok := jsonPlainCall(args, kwnames); ok {
+		return encoder_call_impl(ts, PyEncoderObject_CAST(callable), args[0], indent_level)
+	}
 	return callTupleDict(ts, encoder_call, callable, args, kwnames)
+}
+
+// jsonPlainCall reports whether a call of a scanner or an encoder has two
+// positional arguments, the second a small exact int, as the json package
+// calls them, and returns the int. orochi: such a call needs no tuple and no
+// PyArg_ParseTupleAndKeywords.
+func jsonPlainCall(args []Value, kwnames *TupleObject) (int, bool) {
+	if kwnames != nil || len(args) != 2 || !PyLong_CheckExact(args[1]) {
+		return 0, false
+	}
+	small, b := longValue(args[1])
+	return int(small), b == nil && -PyLong_MASK <= small && small <= PyLong_MASK
 }
 
 // _encoded_const returns the JSON text of None, True or False.

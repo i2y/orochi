@@ -571,7 +571,8 @@ func setGoFinalizer(ts *ThreadState, obj Value, seq uint64) {
 // armed reports whether e's object is alive and still has a Go finalizer
 // that can run its tp_finalize: one that neither a close (finalizerRelease)
 // nor the finalization at exit (finalizeLiveObjects) took off, of an object
-// not finalized yet, which is not a generator that has finished. Once an
+// not finalized yet, which is not a generator that has finished, nor a FileIO
+// without an open file (unopenedFileIO). Once an
 // object's Go finalizer has run, the object is queued, and Go has cleared
 // e's weak pointer.
 func (e *finEntry) armed() bool {
@@ -586,6 +587,10 @@ func (e *finEntry) armed() bool {
 	case &PyGen_Type, &PyCoro_Type:
 		if gen := cast[PyGenObject](o); !gen.giHooksInited || !genNeedsFinalizer(gen) {
 			return false // it has started since, or is a task's (settleCoroutines)
+		}
+	default:
+		if unopenedFileIO(o) {
+			return false
 		}
 	}
 	v := Value{O: o}
