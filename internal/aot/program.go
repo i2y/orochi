@@ -5,6 +5,7 @@ package aot
 // FrozenImporter and PathFinder), without executing any of the program.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,8 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/compiler"
 	"github.com/i2y/orochi/internal/parser"
+	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/tokenizer"
 )
 
 // ProgramOptions are the import-system facts that PickProgram needs.
@@ -32,6 +35,10 @@ type ProgramOptions struct {
 	// package loses to the standard library, as a namespace package does to
 	// a module later on sys.path.
 	StdlibModules []string
+	// Codecs decodes the sources whose coding cookie names an encoding
+	// other than UTF-8, latin-1 and ASCII. Without it such a source does
+	// not compile.
+	Codecs tokenizer.Codecs
 }
 
 // ImportReason is why discovery did not follow an import.
@@ -105,17 +112,22 @@ func PickProgram(entry string, opts ProgramOptions) (*Program, error) {
 }
 
 // Format writes the report of every module of the program, then the imports
-// that discovery did not follow.
+// that discovery did not follow and the modules that do not compile.
 func (p *Program) Format(w io.Writer) {
 	for _, m := range p.Modules {
 		m.Report.Format(w)
 	}
-	if len(p.Unfollowed) == 0 {
-		return
+	if len(p.Unfollowed) != 0 {
+		fmt.Fprintln(w, "unfollowed imports:")
 	}
-	fmt.Fprintln(w, "unfollowed imports:")
 	for _, u := range p.Unfollowed {
 		fmt.Fprintf(w, "%s:%d: %s: import %s not followed (%s)\n", u.Path, u.Line, u.Module, u.Name, u.Reason)
+	}
+	if len(p.Broken) != 0 {
+		fmt.Fprintln(w, "modules that raise when the program imports them:")
+	}
+	for _, m := range p.Broken {
+		fmt.Fprintf(w, "%s: %v\n", m.Path, m.Err)
 	}
 }
 
@@ -482,7 +494,7 @@ func (d *programDiscovery) addFile(path, moduleName string) (*programFile, error
 		return nil, fmt.Errorf("aot: %s: %w", abs, err)
 	}
 	rel = filepath.ToSlash(rel)
-	mod, code, err := compileModuleSource(rel, src)
+	mod, code, err := compileModuleSource(rel, src, d.opts.Codecs)
 	if err != nil {
 		broken := &BrokenModule{Path: rel, Err: err}
 		d.broken[key] = broken
@@ -510,10 +522,16 @@ func (d *programDiscovery) addFile(path, moduleName string) (*programFile, error
 }
 
 // compileModuleSource parses and compiles source exactly as Pick does.
-func compileModuleSource(filename string, src []byte) (*ast.Module, *bytecode.Code, error) {
+func compileModuleSource(filename string, src []byte, codecs tokenizer.Codecs) (*ast.Module, *bytecode.Code, error) {
+	if bytes.IndexByte(src, 0) >= 0 {
+		// compile() and importlib refuse such a source; the parser reads up
+		// to the first null byte.
+		return nil, nil, pyerr.New("SyntaxError", "source code string cannot contain null bytes")
+	}
 	flags := parser.PyCF_SOURCE_IS_UTF8
 	mod, exc := parser.ParseString(src, filename, parser.Py_file_input,
-		&parser.PyCompilerFlags{CfFlags: flags, CfFeatureVersion: parser.PY_MINOR_VERSION}, nil)
+		&parser.PyCompilerFlags{CfFlags: flags, CfFeatureVersion: parser.PY_MINOR_VERSION},
+		&parser.ParserOptions{Codecs: codecs})
 	if exc != nil {
 		return nil, nil, exc
 	}

@@ -594,7 +594,8 @@ func TestProgramImportContextsAndUnfollowed(t *testing.T) {
 func TestProgramBrokenModules(t *testing.T) {
 	root := t.TempDir()
 	for name, src := range map[string]string{
-		"app.py":          "import good\ntry:\n    import bad\nexcept SyntaxError:\n    pass\nimport bad\nimport pkg.mod\nfrom ret import f\n\ndef run(x: int) -> int:\n    return good.g(x)\n\ndef no(x: int) -> int:\n    return bad.g(x)\n",
+		"app.py":          "import good\ntry:\n    import bad\nexcept SyntaxError:\n    pass\nimport bad\nimport pkg.mod\nfrom ret import f\n\ndef run(x: int) -> int:\n    return good.g(x)\n\ndef no(x: int) -> int:\n    return bad.g(x)\nimport null\n",
+		"null.py":         "x = 1\n\x00def f(x: int) -> int: return x\n",
 		"good.py":         "def g(x: int) -> int:\n    return x + 1\n",
 		"bad.py":          "def g(x: int) -> int:\n    return x +\n",
 		"ret.py":          "return 1\n",
@@ -614,7 +615,7 @@ func TestProgramBrokenModules(t *testing.T) {
 		t.Fatalf("PickProgram: %v", err)
 	}
 	requireModulePaths(t, prog, "app.py", "good.py")
-	for _, name := range []string{"bad", "pkg.mod", "ret"} {
+	for _, name := range []string{"bad", "pkg.mod", "ret", "null"} {
 		requireUnfollowed(t, prog, name, aot.ImportSyntaxError)
 	}
 	requireAccepted(t, prog, "app.py", "run")
@@ -631,9 +632,14 @@ func TestProgramBrokenModules(t *testing.T) {
 		"bad.py: SyntaxError: invalid syntax (bad.py, line 2)",
 		"pkg/__init__.py: SyntaxError: Missing parentheses in call to 'print'. Did you mean print(...)? (pkg/__init__.py, line 1)",
 		"ret.py: SyntaxError: 'return' outside function (ret.py, line 1)",
+		"null.py: SyntaxError: source code string cannot contain null bytes",
 	}
 	if !slices.Equal(broken, want) {
 		t.Errorf("broken modules %q, want %q", broken, want)
+	}
+
+	if out := prog.String(); !strings.HasSuffix(out, "\nmodules that raise when the program imports them:\n"+strings.Join(want, "\n")+"\n") {
+		t.Errorf("the report does not name the broken modules:\n%s", out)
 	}
 
 	_, err = aot.PickProgram(filepath.Join(root, "bad.py"), unitProgramOptions())

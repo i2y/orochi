@@ -191,7 +191,7 @@ func programOptions(ts *vm.ThreadState) (aot.ProgramOptions, error) {
 		}
 		lists[i] = strings.Split(text, "\n")
 	}
-	return aot.ProgramOptions{BuiltinModules: lists[0], FrozenModules: lists[1], StdlibModules: lists[2]}, nil
+	return aot.ProgramOptions{BuiltinModules: lists[0], FrozenModules: lists[1], StdlibModules: lists[2], Codecs: vm.AOTCodecs(ts)}, nil
 }
 
 // TheProgram picks the program corpus in root and returns it and the input

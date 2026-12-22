@@ -36,7 +36,7 @@ const (
 // judges every def of it. The error is the SyntaxError (or other
 // exception) of the parser or the compiler.
 func Pick(filename string, src []byte) (*Report, error) {
-	m, code, err := compileModuleSource(filename, src)
+	m, code, err := compileModuleSource(filename, src, nil)
 	if err != nil {
 		return nil, err
 	}
