@@ -87,7 +87,6 @@ def show(label, f, *args, **kw):
 // posixKnownMissing are the names of CPython's posix module on darwin and
 // linux that orochi leaves out (see the top of posixmodule.go).
 var posixKnownMissing = []string{
-	"chflags",
 	"confstr",
 	"confstr_names",
 	"eventfd",
@@ -96,14 +95,9 @@ var posixKnownMissing = []string{
 	"fpathconf",
 	"fstatvfs",
 	"getrandom",
-	"getxattr",
-	"lchflags",
-	"listxattr",
 	"memfd_create",
 	"pathconf",
 	"pathconf_names",
-	"removexattr",
-	"setxattr",
 	"statvfs",
 	"timerfd_create",
 	"timerfd_gettime",

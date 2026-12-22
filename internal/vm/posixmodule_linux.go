@@ -1420,3 +1420,10 @@ func init() {
 	}
 	registerStaticType(&StatxResult_Type)
 }
+
+// The functions that darwin has and linux does not: their definitions are
+// empty.
+var (
+	OS_CHFLAGS_METHODDEF  PyMethodDef
+	OS_LCHFLAGS_METHODDEF PyMethodDef
+)

@@ -22,6 +22,9 @@ const sbOpenNoFollowFlags = unix.O_NOFOLLOW
 // sbOpenPathFlag is O_PATH: with O_NOFOLLOW it opens a link itself.
 const sbOpenPathFlag = unix.O_PATH
 
+// sbOpenLinkFlags are the flags of open that open a symbolic link itself.
+const sbOpenLinkFlags = unix.O_PATH | unix.O_NOFOLLOW
+
 // sbMkdirNoTerminalSlash: linux's mkdir does not follow a link named with
 // a slash at its end (Go's rootMkdir).
 const sbMkdirNoTerminalSlash = true

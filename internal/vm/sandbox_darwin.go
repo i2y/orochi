@@ -19,6 +19,9 @@ const sbOpenNoFollowFlags = unix.O_NOFOLLOW | unix.O_SYMLINK
 // sbOpenPathFlag is linux's O_PATH; darwin has none.
 const sbOpenPathFlag = 0
 
+// sbOpenLinkFlags are the flags of open that open a symbolic link itself.
+const sbOpenLinkFlags = unix.O_SYMLINK
+
 // sbMkdirNoTerminalSlash: darwin's mkdir follows a link named with a
 // slash at its end (Go's rootMkdir).
 const sbMkdirNoTerminalSlash = false
