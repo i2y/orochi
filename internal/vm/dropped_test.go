@@ -170,6 +170,9 @@ def cat(name): return subprocess.run(["/bin/cat", P(name)], capture_output=True)
 open(P("a"), "w").write("hello"); show("run", lambda: cat("a"))
 open(P("b"), "w").write("#!/bin/sh\necho script\n"); show("script", lambda: subprocess.check_output(["/bin/sh", P("b")]))
 open(P("c"), "w").write("hello"); show("system", lambda: os.system("test -s '%s'" % P("c")))
+def has_text(name): return ["sh", "-c", "test -s '%s'" % P(name)]
+open(P("d"), "w").write("hello"); show("posix_spawn", lambda: os.waitpid(os.posix_spawn("/bin/sh", has_text("d"), {}), 0)[1])
+open(P("e"), "w").write("hello"); show("spawnv", lambda: os.spawnv(os.P_WAIT, "/bin/sh", has_text("e")))
 p = subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 r, w = os.pipe(); os.fdopen(w, "w").write("through a pipe"); show("pipe", lambda: os.read(r, 100))
 show("end of pipe", lambda: os.read(r, 100)); os.close(r)
@@ -213,6 +216,10 @@ with tempfile.TemporaryDirectory() as d:
     show("temporary", tempfile.TemporaryFile)
     show("dup", lambda: os.fdopen(os.dup(0), closefd=True))
     show("process", lambda: subprocess.Popen(["/usr/bin/true"], stdout=subprocess.PIPE).wait(), 60)
+    def spawn():
+        for name in "abc": open(os.path.join(d, name), "w")
+        os.waitpid(os.posix_spawn("/usr/bin/true", ["true"], {}), 0)
+    show("posix_spawn", spawn, 60)
     kept = []
     show("kept", lambda: kept.append(open(p)))
     kept.clear()

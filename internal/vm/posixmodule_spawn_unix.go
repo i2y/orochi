@@ -387,6 +387,7 @@ func py_posix_spawn(ts *ThreadState, use_posix_spawnp bool, module Value, path *
 	if sandboxDeniesExec(ts, path.object) {
 		return NULL
 	}
+	settleAllFiles(ts) // orochi: dropped_files.go
 
 	child = posix_spawn_child_new(ts, argvlist, envlist)
 	child.actions = &file_actions_buf
@@ -401,11 +402,17 @@ func py_posix_spawn(ts *ThreadState, use_posix_spawnp bool, module Value, path *
 
 	// orochi: as in C, the GIL is held until the child has started the
 	// program.
-	if use_posix_spawnp {
-		pid, err_code = posix_spawnp(ts, child, *path.narrow)
-	} else {
-		child.paths = []*byte{posixsubprocess_nul(*path.narrow)}
-		pid, err_code = posix_spawn_run(child)
+	for collected := false; ; collected = true {
+		if use_posix_spawnp {
+			pid, err_code = posix_spawnp(ts, child, *path.narrow)
+		} else {
+			child.paths = []*byte{posixsubprocess_nul(*path.narrow)}
+			pid, err_code = posix_spawn_run(child)
+		}
+		ts.errno = err_code
+		if err_code == 0 || collected || !collectDescriptors(ts) { // orochi: dropped_files.go
+			break
+		}
 	}
 
 	if err_code != 0 {
@@ -816,6 +823,7 @@ func os_spawnvef(ts *ThreadState, module Value, mode, file, args, env Value, fn 
 	if sandboxDeniesExec(ts, file) {
 		return NULL
 	}
+	settleAllFiles(ts) // orochi: dropped_files.go
 
 	// The child: func(file, args) or func(file, args, env), and _exit(127)
 	// for any exception.
