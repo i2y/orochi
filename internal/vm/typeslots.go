@@ -1804,23 +1804,51 @@ func update_slot(ts *ThreadState, t *TypeObject, name *StrObject) int {
 	if pp == nil {
 		return 0 // Not an attribute that affects any slots
 	}
-	return update_subclasses(ts, t, name, pp)
+	return update_subclasses(ts, t, name, pp, &slotUpdate{})
+}
+
+// slotUpdate is the walk of update_slot over the subclasses. orochi: C visits
+// a class once for each way to it, and a few tens of classes can have more
+// ways than a computer walks. The walk cannot stop in the middle: the class has
+// its attribute already, and the slots of its subclasses would never follow. So
+// from visit slotUpdateVisits on, it visits each class at most once more: it
+// looks the slots up in the MRO of the class, where each visit finds the same.
+type slotUpdate struct {
+	visits int
+	seen   map[*TypeObject]bool
+}
+
+const slotUpdateVisits = 1 << 10
+
+// again reports whether the walk is to visit t, for the first time or again.
+func (u *slotUpdate) again(t *TypeObject) bool {
+	if u.visits < slotUpdateVisits {
+		u.visits++
+		return true
+	}
+	if u.seen[t] {
+		return false
+	}
+	if u.seen == nil {
+		u.seen = make(map[*TypeObject]bool)
+	}
+	u.seen[t] = true
+	return true
 }
 
 // update_subclasses calls update_slots_callback for type and its
 // subclasses, except those that define name.
-func update_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp []int) int {
+func update_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp []int, u *slotUpdate) int {
 	if update_slots_callback(ts, t, pp) < 0 {
 		return -1
 	}
-	return recurse_down_subclasses(ts, t, attrName, pp)
+	return recurse_down_subclasses(ts, t, attrName, pp, u)
 }
 
-func recurse_down_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp []int) int {
+func recurse_down_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp []int, u *slotUpdate) int {
 	for _, subclass := range subclassesOf(ts, t) {
-		// orochi: see mro_hierarchy_for_complete_type.
-		if _Py_CheckVisit(ts) != 0 {
-			return -1
+		if !u.again(subclass) {
+			continue
 		}
 		// Avoid recursing down into unaffected classes
 		if subclass.TpDict != nil {
@@ -1832,7 +1860,7 @@ func recurse_down_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject
 				continue
 			}
 		}
-		if update_subclasses(ts, subclass, attrName, pp) < 0 {
+		if update_subclasses(ts, subclass, attrName, pp, u) < 0 {
 			return -1
 		}
 	}
