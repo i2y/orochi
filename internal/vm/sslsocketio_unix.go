@@ -95,13 +95,6 @@ func sslBIOWriteEOF(bio *PySSLMemoryBIO) {
 	bio.mu.Unlock()
 }
 
-func sslBIOLen(bio *PySSLMemoryBIO) int {
-	bio.mu.Lock()
-	n := sslBIOPendingLocked(bio)
-	bio.mu.Unlock()
-	return n
-}
-
 func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
 	save := PyEval_SaveThread(ts)
 	if sslInterrupted("send", sock) {
