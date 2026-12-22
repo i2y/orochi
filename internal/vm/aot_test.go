@@ -230,8 +230,8 @@ func aotFloorDiv(a, b int64) (int64, bool) {
 //	 1 LoadConst r1 = 2      (LtConst)
 //	 2 Lt r1 = r0 < r1
 //	 3 JumpIfFalse r1, 6
-//	 4 Move r2 = r0
-//	 5 Return r0
+//	 4 Move r1 = r0
+//	 5 Jump 17
 //	 6 LoadGlobal r1 = fib   (with 7)
 //	 7 LoadNull r2
 //	 8 LoadConst r3 = 1      (SubtractConst)
@@ -242,8 +242,8 @@ func aotFloorDiv(a, b int64) (int64, bool) {
 //	13 LoadConst r3 = 2      (SubtractConst)
 //	14 Subtract r3 = r0 - r3
 //	15 Call r1 = r1(r3)
-//	16 Add r2 = r4 + r1
-//	17 Return r2
+//	16 Add r1 = r4 + r1
+//	17 Return r1
 
 func aotFibEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	n, _ := aotrt.AsInt(args[0])
@@ -330,18 +330,18 @@ func aotFib(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 //	 0 Nop
 //	 1 LoadConst r3 = 0.0
 //	 2 Move r1 = r3
-//	 3 LoadGlobal r6 = range (with 4)
-//	 4 LoadNull r7
-//	 5 Move r8 = r0
-//	 6 Call r6 = r6(r8)
-//	 7 GetIter r6 = iter(r6)
-//	 8 ForIter r4 = next(r6), else 16
-//	 9 Move r2 = r4
-//	10 Move r3 = r1
-//	11 LoadConst r5 = 0.5    (MultiplyConst)
-//	12 Multiply r5 = r2 * r5
-//	13 InplaceAdd r3 = r3 + r5
-//	14 Move r1 = r3
+//	 3 LoadGlobal r3 = range (with 4)
+//	 4 LoadNull r4
+//	 5 Move r5 = r0
+//	 6 Call r3 = r3(r5)
+//	 7 GetIter r3 = iter(r3)
+//	 8 ForIter r5 = next(r3), else 16
+//	 9 Move r2 = r5
+//	10 Move r4 = r1
+//	11 LoadConst r6 = 0.5    (MultiplyConst)
+//	12 Multiply r5 = r5 * r6
+//	13 InplaceAdd r4 = r4 + r5
+//	14 Move r1 = r4
 //	15 JumpBackward 8
 //	16 Return r1
 
@@ -361,9 +361,9 @@ func aotFloop(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 		return aotStop(aotFloopIdx, ts, f, 3)
 	}
 	if !aotrt.IsRange(g) {
-		aotrt.SetValue(f, 6, g)
-		aotrt.SetNull(f, 7)
-		aotrt.SetInt(f, 8, n)
+		aotrt.SetValue(f, 3, g)
+		aotrt.SetNull(f, 4)
+		aotrt.SetInt(f, 5, n)
 		return aotStop(aotFloopIdx, ts, f, 6)
 	}
 	length := max(n, 0)
@@ -379,8 +379,8 @@ func aotFloop(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 			// Two NaNs (see aotHyp).
 			aotrt.SetFloat(f, 1, s)
 			aotrt.SetInt(f, 2, i)
-			aotrt.SetRangeIter(f, 6, k+1, 1, length-k-1)
-			aotrt.SetFloat(f, 3, s)
+			aotrt.SetRangeIter(f, 3, k+1, 1, length-k-1)
+			aotrt.SetFloat(f, 4, s)
 			aotrt.SetFloat(f, 5, p)
 			return aotStop(aotFloopIdx, ts, f, 13)
 		}
@@ -388,7 +388,7 @@ func aotFloop(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 		if aotrt.Breaker(ts) {
 			aotrt.SetFloat(f, 1, s)
 			aotrt.SetInt(f, 2, i)
-			aotrt.SetRangeIter(f, 6, k+1, 1, length-k-1)
+			aotrt.SetRangeIter(f, 3, k+1, 1, length-k-1)
 			return aotStop(aotFloopIdx, ts, f, 15)
 		}
 	}
@@ -624,16 +624,16 @@ func aotIdiv2(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 //	 1 LoadConst r1 = 0      (LeConst)
 //	 2 Le r1 = r0 <= r1
 //	 3 JumpIfFalse r1, 6
-//	 4 LoadConst r2 = 0
-//	 5 Return r2
+//	 4 LoadConst r1 = 0
+//	 5 Jump 13
 //	 6 LoadGlobal r1 = rec   (with 7)
 //	 7 LoadNull r2
 //	 8 LoadConst r3 = 1      (SubtractConst)
 //	 9 Subtract r3 = r0 - r3
 //	10 Call r1 = r1(r3)
 //	11 LoadConst r2 = 1      (AddConst)
-//	12 Add r2 = r1 + r2
-//	13 Return r2
+//	12 Add r1 = r1 + r2
+//	13 Return r1
 
 func aotRecEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	n, _ := aotrt.AsInt(args[0])
