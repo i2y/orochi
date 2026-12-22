@@ -192,3 +192,34 @@ print(repr(wr([['a,b']], dialect=d2)))
 show(rd, ['a'], dialect='nosuch')
 `)
 }
+
+// TestCsvIteratorAdvancesReader checks a reader whose iterator calls the
+// reader and then ends, where CPython appends to a NULL list.
+func TestCsvIteratorAdvancesReader(t *testing.T) {
+	checkRaisesHere(t, `
+import _csv
+class Lines:
+    def __init__(self): self.n = 0
+    def __iter__(self): return self
+    def __next__(self):
+        self.n += 1
+        if self.n == 1: return 'a,"b'
+        if self.n == 2:
+            t(next, r)
+            raise StopIteration
+        if self.n == 3: return 'c,"d'
+        if self.n == 5: return 'e,f'
+        raise StopIteration
+def t(f, *args):
+    try: print(f(*args))
+    except Exception as e: print(type(e).__name__, e)
+r = _csv.reader(Lines())
+t(next, r)
+t(next, r)
+t(next, r)
+`, `['c', 'd']
+Error iterator has already advanced the reader
+['e', 'f']
+StopIteration 
+`)
+}

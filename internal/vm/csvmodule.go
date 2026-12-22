@@ -968,6 +968,11 @@ func Reader_iternext_lock_held(ts *ThreadState, op Value) Value {
 				if self.dialect.strict != 0 {
 					PyErr_SetString(ts, asType(module_state.error_obj),
 						"unexpected end of data")
+				} else if self.fields.IsNULL() {
+					// orochi: the iterator advanced the reader and then
+					// ended, where C appends to a NULL list.
+					PyErr_SetString(ts, asType(module_state.error_obj),
+						"iterator has already advanced the reader")
 				} else if parse_save_field(ts, self) >= 0 {
 					break
 				}
