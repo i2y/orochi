@@ -631,6 +631,8 @@ available.
     handler of CPython marks it at once, so the Python handler runs a little
     later. On a busy machine, a signal that came just before
     `signal.signal()` replaced the handler can run the new handler.
+  - `SIGPROF` with the default action does nothing, where it ends CPython's
+    process.
   - On Linux, a lock wait is interrupted even when `signal.siginterrupt(sig,
     False)` gave the action `SA_RESTART`, where CPython's semaphore wait is
     restarted (on macOS, CPython's lock wait ends either way).

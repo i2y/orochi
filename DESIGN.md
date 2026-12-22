@@ -977,6 +977,11 @@ the parking lot watch every trip, as C never restarts them; darwin's condition v
 anyway, and on linux, where CPython's semaphore (`sem_clockwait`) is restarted, orochi's lock
 wait ends as on darwin.
 
+Go's runtime keeps `SIGPROF` from `os/signal`, for its profiler, so while a run has a handler of
+it (`signal.setitimer` with `ITIMER_PROF` sends it) the hub gets it in a way of its own
+(`sighub_watch_sigprof`): on darwin from a kqueue (`EVFILT_SIGNAL`), which leaves the runtime's
+handler alone, and on linux from a handler in assembly that counts the signal and wakes a futex.
+
 Go's runtime also has file descriptors of its own (its poller's, darwin's pipe for the signals and
 linux's file of the cgroup's CPU limit), and the process ends when one of the first two is closed
 under it. python3 has none, and a daemon closes every descriptor from 3 on. So the runtime's

@@ -36,9 +36,16 @@
 //     starts (UseCSignalDefaults), as python3, a C program, has it; a
 //     program that embeds orochi keeps its runtime's actions.
 //   - What the runtime keeps is not taken over: the action of SIGILL,
-//     SIGTRAP, SIGFPE, SIGBUS, SIGSEGV and SIGPROF stays the runtime's
+//     SIGTRAP, SIGFPE, SIGBUS and SIGSEGV stays the runtime's
 //     (their Python handlers are recorded and called only for raise_signal
-//     and pthread_kill); os/signal cannot catch SIGEMT, SIGSYS, SIGSTKFLT
+//     and pthread_kill). It keeps SIGPROF from os/signal, for its profiler,
+//     so while a run handles or blocks SIGPROF (signal.setitimer with
+//     ITIMER_PROF sends it), the hub gets it in a way of its own
+//     (sighub_watch_sigprof): on darwin from a kqueue, beside the runtime's
+//     handler, and on linux from a handler that takes its place, so that a
+//     profile of the Go program has no samples meanwhile. SIG_DFL and
+//     SIG_IGN of SIGPROF are the runtime's action, which ignores it.
+//     os/signal cannot catch SIGEMT, SIGSYS, SIGSTKFLT
 //     and linux's 34 (SIGRTMIN, which Go keeps for musl), so their handlers
 //     are called only so too, though SIG_DFL and SIG_IGN are theirs; a
 //     handler of SIGURG is also called for each of Go's preemption signals,
@@ -418,6 +425,10 @@ var sighub struct {
 	saved      [Py_NSIG]sigaction_t
 	savedOK    [Py_NSIG]bool
 
+	// unwatchProf ends the watch of SIGPROF (sighub_watch_sigprof), when
+	// there is one.
+	unwatchProf func()
+
 	// runs maps each run whose signals are initialized to its signal
 	// state. Changing it takes mu, then runsMu; sighub_state reads it
 	// under runsMu only, the hub under mu.
@@ -669,10 +680,22 @@ func sighub_apply(sig int) {
 	// that the system discards.
 	held := sighub_held(sig) && sig != int(unix.SIGURG) &&
 		!sig_discarded_when_blocked(sig, disp)
+	handler := set && (disp == signal_handler || disp == sig_chandler)
+	if sig == int(unix.SIGPROF) {
+		sighub.forHandler[sig] = handler
+		if !handler && !held {
+			if sighub.unwatchProf != nil {
+				sighub.unwatchProf()
+				sighub.unwatchProf = nil
+			}
+		} else if sighub.unwatchProf == nil {
+			sighub.unwatchProf = sighub_watch_sigprof()
+		}
+		return
+	}
 	if sighub_runtime_needs(sig) {
 		return
 	}
-	handler := set && (disp == signal_handler || disp == sig_chandler)
 	if handler || held {
 		sighub.forHandler[sig] = handler
 		if sighub.chans[sig] != nil || !sighub_notifiable(sig) {
@@ -895,7 +918,8 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 		return
 	}
 	sighub.mu.Unlock()
-	if disp == SIG_IGN {
+	if disp == SIG_IGN || !directed && sig == int(unix.SIGPROF) {
+		// The runtime took a SIGPROF that no run handles any more.
 		return
 	}
 	sig_default_action(sig)
@@ -1347,7 +1371,8 @@ func sighub_kill(sig int, self bool, send func() error) error {
 	var n uint64
 	if self {
 		sighub.mu.Lock()
-		wait = sighub.chans[sig] != nil && !sighub.systemIgnored[sig]
+		wait = sighub.chans[sig] != nil && !sighub.systemIgnored[sig] ||
+			sig == int(unix.SIGPROF) && sighub.unwatchProf != nil
 		n = sighub.received[sig]
 		sighub.mu.Unlock()
 	}

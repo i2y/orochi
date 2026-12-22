@@ -1169,3 +1169,45 @@ if sys.platform == 'linux':
 		}
 	}
 }
+
+// TestSignalProfile checks the handlers of SIGPROF, which Go's runtime
+// keeps for its profiler: the timer of ITIMER_PROF and os.kill call them.
+func TestSignalProfile(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+calls = []
+def handler(n, f):
+    calls.append((n, f is not None))
+print(signal.signal(signal.SIGPROF, handler) is signal.SIG_DFL)
+signal.setitimer(signal.ITIMER_PROF, 0.01, 0.01)
+print(wait_for(lambda: len(calls) >= 3, 30), set(calls) == {(signal.SIGPROF, True)})
+print(signal.setitimer(signal.ITIMER_PROF, 0)[1] > 0, signal.getitimer(signal.ITIMER_PROF))
+del calls[:]
+posix.kill(posix.getpid(), signal.SIGPROF)
+print(calls)
+signal.raise_signal(signal.SIGPROF)
+print(calls)
+del calls[:]
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGPROF])
+posix.kill(posix.getpid(), signal.SIGPROF)
+print(calls, signal.sigpending() == {signal.SIGPROF})
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGPROF])
+print(calls, signal.sigpending())
+del calls[:]
+print(signal.signal(signal.SIGPROF, signal.SIG_IGN) is handler)
+posix.kill(posix.getpid(), signal.SIGPROF)
+print(calls)
+signal.signal(signal.SIGPROF, handler)
+posix.kill(posix.getpid(), signal.SIGPROF)
+print(calls, signal.getsignal(signal.SIGPROF) is handler)
+def boom(n, f):
+    raise ZeroDivisionError('profile')
+signal.signal(signal.SIGPROF, boom)
+later(0.1, posix.kill, posix.getpid(), signal.SIGPROF)
+t0 = time.monotonic()
+try:
+    time.sleep(10)
+except ZeroDivisionError as e:
+    print(e, time.monotonic() - t0 < 9)
+`)
+}

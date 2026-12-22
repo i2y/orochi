@@ -27,9 +27,11 @@ package vm
 
 import (
 	"encoding/binary"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -620,6 +622,63 @@ func intr_thread_self() uintptr { return uintptr(unix.Gettid()) }
 // intr_thread_kill sends sig to thread, which has not ended.
 func intr_thread_kill(thread uintptr, sig int) {
 	unix.Tgkill(unix.Getpid(), int(thread), syscall.Signal(sig))
+}
+
+// signal_prof_count counts the SIGPROFs that signal_prof_handler took; the
+// handler wakes the futex(2) that it is.
+var signal_prof_count uint32
+
+// signal_prof_handler_addr is the handler of SIGPROF while the hub watches
+// it (signalmodule_linux_amd64.s, signalmodule_linux_arm64.s), 0 on other
+// machines.
+var signal_prof_handler_addr uintptr
+
+// The operations of futex(2) (linux/futex.h).
+const (
+	futex_wait_private = 0 | 128
+	futex_wake_private = 1 | 128
+)
+
+// sighub_watch_sigprof gives the hub the process's SIGPROFs until the
+// function that it returns is called; it returns nil when it cannot. Go's
+// handler keeps the signal for the profiler, and linux has no way to watch
+// a signal that is not blocked, so a handler of the hub takes its place:
+// it counts the signal and wakes the goroutine that waits for the count,
+// which are things that a signal handler may do. The rest of its action is
+// that of Go's handler of SIGURG (see sighub_intr_begin). The caller holds
+// sighub.mu.
+func sighub_watch_sigprof() func() {
+	var act, old sigaction_t
+	var errno int
+	if signal_prof_handler_addr == 0 || sigaction(int(unix.SIGURG), nil, &act, &errno) < 0 {
+		return nil
+	}
+	act.sa_handler = signal_prof_handler_addr
+	n := atomic.LoadUint32(&signal_prof_count)
+	if sigaction(int(unix.SIGPROF), &act, &old, &errno) < 0 {
+		return nil
+	}
+	var ended atomic.Bool
+	go func() {
+		for {
+			unix.Syscall6(unix.SYS_FUTEX, uintptr(unsafe.Pointer(&signal_prof_count)),
+				futex_wait_private, uintptr(n), 0, 0, 0)
+			if ended.Load() {
+				return
+			}
+			if m := atomic.LoadUint32(&signal_prof_count); m != n {
+				n = m
+				sighub_deliver(int(unix.SIGPROF), nil, false, siginfo_t{si_signo: int(unix.SIGPROF), si_code: SI_USER})
+			}
+		}
+	}()
+	return func() {
+		sigaction(int(unix.SIGPROF), &old, nil, &errno)
+		ended.Store(true)
+		atomic.AddUint32(&signal_prof_count, 1)
+		unix.Syscall6(unix.SYS_FUTEX, uintptr(unsafe.Pointer(&signal_prof_count)),
+			futex_wake_private, math.MaxInt32, 0, 0, 0)
+	}
 }
 
 // open_restarts says whether an open that waits for the other end of a FIFO
