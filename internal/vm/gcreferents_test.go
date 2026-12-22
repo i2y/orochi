@@ -197,7 +197,7 @@ func TestReflectFollow(t *testing.T) {
 // CPython gives the containers. The dict of a _thread._local is its __dict__.
 func TestGetReferentsPrivateContainers(t *testing.T) {
 	stdout, stderr, _ := runOrochi(`
-import _abc, _csv, _functools, _pickle, _sqlite3, _thread, asyncio, gc, io, itertools, re
+import _abc, _csv, _functools, _pickle, _sqlite3, _thread, asyncio, gc, io, itertools, operator, re
 import xml.etree.ElementTree as E
 def f(*args, **kwargs): return args
 def show(o, *want):
@@ -232,6 +232,7 @@ loop = asyncio.new_event_loop()
 fut = loop.create_future(); fut.add_done_callback(f); fut.add_done_callback(f); fut.add_done_callback(k.__init__)
 show(fut, loop, f)
 fut.cancel(); loop.close()
+m = operator.methodcaller('a', x=k); show(m, k); print([*gc.get_referents(_thread._local())].count({}))
 class P(_pickle.Pickler):
     def reducer_override(self, x):
         if type(x) is K: show(self)
@@ -257,6 +258,8 @@ reader [] []
 Pattern [] []
 _abc_data [] []
 Future [] [True, True]
+methodcaller [] [True]
+1
 P [] []
 `
 	if stdout != want || stderr != "" {
@@ -265,11 +268,11 @@ P [] []
 }
 
 // TestPrivateFields checks that the fields that gcPrivateFields names exist
-// and are Values.
+// and are Values or dicts.
 func TestPrivateFields(t *testing.T) {
 	for typ, names := range gcPrivateFields {
 		for _, name := range names {
-			if f, ok := typ.FieldByName(name); !ok || f.Type != gcReflectValueType {
+			if f, ok := typ.FieldByName(name); !ok || f.Type != gcReflectValueType && f.Type != reflect.TypeOf((*DictObject)(nil)) {
 				t.Errorf("%v.%s is a %v", typ, name, f.Type)
 			}
 		}
