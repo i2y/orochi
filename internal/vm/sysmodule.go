@@ -2031,8 +2031,8 @@ var sys_set_lazy_imports_filter_parser = _PyArg_Parser{
 	fname:    "set_lazy_imports_filter",
 }
 
-// sys_set_lazy_imports_filter is the parsing of sys.set_lazy_imports_filter's arguments that
-// Argument Clinic generates.
+// sys_set_lazy_imports_filter is the parsing of sys.set_lazy_imports_filter's
+// arguments that Argument Clinic generates.
 func sys_set_lazy_imports_filter(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
 	nargs := len(args)
 	if kwnames != nil {
@@ -2070,8 +2070,8 @@ var sys_set_lazy_imports_parser = _PyArg_Parser{
 	fname:    "set_lazy_imports",
 }
 
-// sys_set_lazy_imports is the parsing of sys.set_lazy_imports's arguments that
-// Argument Clinic generates.
+// sys_set_lazy_imports is the parsing of sys.set_lazy_imports's
+// arguments that Argument Clinic generates.
 func sys_set_lazy_imports(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
 	nargs := len(args)
 	if kwnames != nil {
@@ -2576,26 +2576,44 @@ var flags_desc = PyStructSequence_Desc{
 }
 
 // sys_set_flag sets the field pos of flags to value.
-//
-// orochi: C writes into whatever object sys.flags is; here only an
-// instance of sys.flags's type is written (another object would be
-// another Go struct).
 func sys_set_flag(flags Value, pos int, value Value) {
-	if !Py_IS_TYPE(flags, &FlagsType) {
-		return
-	}
 	PyStructSequence_SET_ITEM(flags, pos, value)
 }
 
-// _PySys_SetFlagObj sets the field pos of sys.flags to value.
+// _PySys_SetFlagObj sets sys.flags to a copy with value in the field pos.
 func _PySys_SetFlagObj(ts *ThreadState, pos int, value Value) int {
-	flags := _PySys_GetRequiredAttrString(ts, "flags")
-	if flags.IsNULL() {
+	flags_str := internedValue(ts, "flags")
+
+	old_flags := _PySys_GetRequiredAttr(ts, flags_str)
+	if old_flags.IsNULL() {
 		return -1
 	}
 
-	sys_set_flag(flags, pos, value)
-	return 0
+	new_flags := PyStructSequence_New(ts, &FlagsType)
+	if new_flags.IsNULL() {
+		return -1
+	}
+
+	// orochi: C copies the items of whatever object sys.flags is. The items
+	// of an object that is not a sys.flags cannot be read here, so then the
+	// values of the configuration stand for them.
+	if !Py_IS_TYPE(old_flags, &FlagsType) {
+		if set_flags_from_config(ts, ts.interp, new_flags) < 0 {
+			return -1
+		}
+		sys_set_flag(new_flags, pos, value)
+		return _PySys_SetAttr(ts, flags_str, new_flags)
+	}
+
+	for i := range flags_fields {
+		if i != pos {
+			sys_set_flag(new_flags, i, PyStructSequence_GET_ITEM(old_flags, i))
+		} else {
+			sys_set_flag(new_flags, pos, value)
+		}
+	}
+
+	return _PySys_SetAttr(ts, flags_str, new_flags)
 }
 
 // _PySys_SetFlagInt sets the field pos of sys.flags to the int value.
@@ -2617,8 +2635,6 @@ func set_flags_from_config(ts *ThreadState, interp *Interpreter, flags Value) in
 	}
 	config := _PyInterpreterState_GetConfig(interp)
 
-	// _PySys_UpdateConfig() modifies sys.flags in-place:
-	// Py_XDECREF() is needed in this case.
 	pos := 0
 	SetFlagObj := func(value Value) {
 		sys_set_flag(flags, pos, value)
@@ -3108,12 +3124,15 @@ func _PySys_UpdateConfig(ts *ThreadState) int {
 		}
 	}
 
-	// sys.flags
-	flags = _PySys_GetRequiredAttrString(ts, "flags")
+	// replace sys.flags
+	flags = PyStructSequence_New(ts, &FlagsType)
 	if flags.IsNULL() {
 		return -1
 	}
 	if set_flags_from_config(ts, interp, flags) < 0 {
+		return -1
+	}
+	if _PySys_SetAttr(ts, internedValue(ts, "flags"), flags) < 0 {
 		return -1
 	}
 

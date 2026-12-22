@@ -1068,17 +1068,28 @@ func monitoring__all_events(ts *ThreadState, module Value) Value {
 }
 
 var monitoringMethods = []PyMethodDef{
-	{MlName: "use_tool_id", MlMeth: methFastcall(monitoring_use_tool_id), MlFlags: METH_FASTCALL},
-	{MlName: "clear_tool_id", MlMeth: methFastcall(monitoring_clear_tool_id), MlFlags: METH_FASTCALL},
-	{MlName: "free_tool_id", MlMeth: methFastcall(monitoring_free_tool_id), MlFlags: METH_FASTCALL},
-	{MlName: "get_tool", MlMeth: methFastcall(monitoring_get_tool), MlFlags: METH_FASTCALL},
-	{MlName: "register_callback", MlMeth: methFastcall(monitoring_register_callback), MlFlags: METH_FASTCALL},
-	{MlName: "get_events", MlMeth: methFastcall(monitoring_get_events), MlFlags: METH_FASTCALL},
-	{MlName: "set_events", MlMeth: methFastcall(monitoring_set_events), MlFlags: METH_FASTCALL},
-	{MlName: "get_local_events", MlMeth: methFastcall(monitoring_get_local_events), MlFlags: METH_FASTCALL},
-	{MlName: "set_local_events", MlMeth: methFastcall(monitoring_set_local_events), MlFlags: METH_FASTCALL},
-	{MlName: "restart_events", MlMeth: methNoargs(monitoring_restart_events), MlFlags: METH_NOARGS},
-	{MlName: "_all_events", MlMeth: methNoargs(monitoring__all_events), MlFlags: METH_NOARGS},
+	{MlName: "use_tool_id", MlMeth: methFastcall(monitoring_use_tool_id), MlFlags: METH_FASTCALL,
+		MlDoc: "use_tool_id($module, tool_id, name, /)\n--\n\n"},
+	{MlName: "clear_tool_id", MlMeth: methFastcall(monitoring_clear_tool_id), MlFlags: METH_FASTCALL,
+		MlDoc: "clear_tool_id($module, tool_id, /)\n--\n\n"},
+	{MlName: "free_tool_id", MlMeth: methFastcall(monitoring_free_tool_id), MlFlags: METH_FASTCALL,
+		MlDoc: "free_tool_id($module, tool_id, /)\n--\n\n"},
+	{MlName: "get_tool", MlMeth: methFastcall(monitoring_get_tool), MlFlags: METH_FASTCALL,
+		MlDoc: "get_tool($module, tool_id, /)\n--\n\n"},
+	{MlName: "register_callback", MlMeth: methFastcall(monitoring_register_callback), MlFlags: METH_FASTCALL,
+		MlDoc: "register_callback($module, tool_id, event, func, /)\n--\n\n"},
+	{MlName: "get_events", MlMeth: methFastcall(monitoring_get_events), MlFlags: METH_FASTCALL,
+		MlDoc: "get_events($module, tool_id, /)\n--\n\n"},
+	{MlName: "set_events", MlMeth: methFastcall(monitoring_set_events), MlFlags: METH_FASTCALL,
+		MlDoc: "set_events($module, tool_id, event_set, /)\n--\n\n"},
+	{MlName: "get_local_events", MlMeth: methFastcall(monitoring_get_local_events), MlFlags: METH_FASTCALL,
+		MlDoc: "get_local_events($module, tool_id, code, /)\n--\n\n"},
+	{MlName: "set_local_events", MlMeth: methFastcall(monitoring_set_local_events), MlFlags: METH_FASTCALL,
+		MlDoc: "set_local_events($module, tool_id, code, event_set, /)\n--\n\n"},
+	{MlName: "restart_events", MlMeth: methNoargs(monitoring_restart_events), MlFlags: METH_NOARGS,
+		MlDoc: "restart_events($module, /)\n--\n\n"},
+	{MlName: "_all_events", MlMeth: methNoargs(monitoring__all_events), MlFlags: METH_NOARGS,
+		MlDoc: "_all_events($module, /)\n--\n\n"},
 }
 
 func monitoringModuleExec(ts *ThreadState, module Value) int {
@@ -1121,7 +1132,6 @@ func monitoringModuleExec(ts *ThreadState, module Value) int {
 
 var monitoringModuleDef = PyModuleDef{
 	MName:    "sys.monitoring",
-	MDoc:     "Monitoring and instrumentation utilities (PEP 669).",
 	MMethods: monitoringMethods,
 	MExec:    monitoringModuleExec,
 }

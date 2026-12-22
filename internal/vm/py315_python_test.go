@@ -7,6 +7,62 @@ import (
 
 // Behavior that changed in Python/ and Parser/ between CPython 3.14 and 3.15.
 
+// TestSysLazyImportsKeywords checks that sys.set_lazy_imports and
+// sys.set_lazy_imports_filter take their argument by name too.
+func TestSysLazyImportsKeywords(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def t(f, *a, **k):
+    try:
+        print(f(*a, **k))
+    except Exception as e:
+        print(type(e).__name__, e)
+for f in (sys.set_lazy_imports, sys.set_lazy_imports_filter):
+    print(f.__text_signature__)
+    t(f); t(f, 1, 2); t(f, x=1); t(f, None, mode=3); t(f, 3)
+    t(f, mode="all"); t(f, filter=None); t(f, filter=3)
+    print(sys.get_lazy_imports(), sys.get_lazy_imports_filter())
+sys.set_lazy_imports(mode="normal")
+print(sys.get_lazy_imports())
+`)
+}
+
+// TestSysFlagsReplaced checks that sys.set_int_max_str_digits replaces
+// sys.flags and leaves the old object as it was.
+func TestSysFlagsReplaced(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+f = sys.flags
+old = (tuple(f), f.lazy_imports, f.gil)
+sys.set_int_max_str_digits(1000)
+g = sys.flags
+print(f is g, type(f) is type(g), f.int_max_str_digits, g.int_max_str_digits)
+print(old == (tuple(f), f.lazy_imports, f.gil), tuple(f)[:17] == tuple(g)[:17], g.lazy_imports, g.gil)
+del sys.flags
+try:
+    sys.set_int_max_str_digits(2000)
+except Exception as e:
+    print(type(e).__name__, e)
+print(hasattr(sys, 'flags'), sys.get_int_max_str_digits())
+`)
+}
+
+// TestMonitoringDocs checks the docstrings and signatures of sys.monitoring,
+// sys._settraceallthreads and sys._setprofileallthreads.
+func TestMonitoringDocs(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+m = sys.monitoring
+print(m.__doc__)
+for n in sorted(dir(m)):
+    o = getattr(m, n)
+    if callable(o):
+        print(n, o.__doc__, o.__text_signature__)
+for o in (sys._settraceallthreads, sys._setprofileallthreads):
+    print(repr(o.__doc__), o.__text_signature__)
+`)
+}
+
 // TestExceptStarHandlerNameNotValidated checks that compile() refuses the
 // name None of an except handler of a try statement, but not of try-star.
 func TestExceptStarHandlerNameNotValidated(t *testing.T) {
