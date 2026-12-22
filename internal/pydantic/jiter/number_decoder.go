@@ -9,7 +9,8 @@ import (
 	"math"
 	"math/big"
 	"math/bits"
-	"strconv"
+
+	"github.com/i2y/orochi/internal/pyfmt"
 )
 
 // Kind is the type of a value.
@@ -277,7 +278,6 @@ func decodeFraction(data []byte, start, digitStart, index int, mantissa uint64) 
 			index++
 		}
 	}
-	expDigits := 0
 	if index < len(data) && data[index]|0x20 == 'e' {
 		index++
 		negative := false
@@ -291,7 +291,6 @@ func decodeFraction(data []byte, start, digitStart, index int, mantissa uint64) 
 		if !isDigit(data[index]) {
 			return Number{}, 0, jsonErr(InvalidNumber, index)
 		}
-		first := index
 		e := 0
 		for index < len(data) && isDigit(data[index]) {
 			if e < 10000 {
@@ -299,7 +298,6 @@ func decodeFraction(data []byte, start, digitStart, index int, mantissa uint64) 
 			}
 			index++
 		}
-		expDigits = index - first
 		if negative {
 			e = -e
 		}
@@ -325,31 +323,7 @@ func decodeFraction(data []byte, start, digitStart, index int, mantissa uint64) 
 		}
 		return floatNumber(f), index, nil
 	}
-	return floatNumber(convertFloat(viewString(data[start:index]), expDigits)), index, nil
-}
-
-// convertFloat converts the decimal float text, whose exponent has expDigits
-// digits.
-func convertFloat(text string, expDigits int) float64 {
-	if expDigits >= 5 {
-		return parseLongExponent(text)
-	}
-	// The only error is the one of a number out of range, with ±Inf as value.
-	f, _ := strconv.ParseFloat(text, 64)
-	return f
-}
-
-// FloatFromText converts a decimal float in the way Go and Rust have it: with
-// an optional sign, and digits on one side of the point at least.
-func FloatFromText(text string) float64 {
-	expDigits := 0
-	for i := len(text) - 1; i > 0 && isDigit(text[i]); i-- {
-		expDigits++
-	}
-	if e := len(text) - expDigits - 1; e < 0 || text[e]|0x20 != 'e' && (e < 1 || text[e-1]|0x20 != 'e') {
-		expDigits = 0
-	}
-	return convertFloat(text, expDigits)
+	return floatNumber(pyfmt.ParseFloat(viewString(data[start:index]))), index, nil
 }
 
 // uint64pow10 holds the powers of ten that a uint64 holds.
@@ -377,69 +351,4 @@ func divPow10(m uint64, k int) float64 {
 		mantissa++
 	}
 	return float64(mantissa) * math.Float64frombits(uint64(exp+11+1023)<<52)
-}
-
-// parseLongExponent converts a float with an exponent of five digits or more.
-// strconv stops reading an exponent after five digits, which is wrong for a
-// text with as many zeros before its first other digit, or digits before its
-// point.
-func parseLongExponent(text string) float64 {
-	negative := text[0] == '-'
-	if negative || text[0] == '+' {
-		text = text[1:]
-	}
-	e := len(text) - 1
-	for text[e]|0x20 != 'e' {
-		e--
-	}
-	exp, err := strconv.ParseInt(text[e+1:], 10, 64)
-	if err != nil {
-		// Out of range, with the largest int64 of its sign as value.
-		exp /= 2
-	}
-
-	// The value is 0.<digits> * 10**exp.
-	digits := make([]byte, 2, 1024)
-	copy(digits, "0.")
-	point := false
-	rest := false
-	for i := 0; i < e; i++ {
-		c := text[i]
-		switch {
-		case c == '.':
-			point = true
-			continue
-		case c == '0' && len(digits) == 2:
-			if point {
-				exp--
-			}
-			continue
-		case len(digits) < 1000:
-			digits = append(digits, c)
-		case c != '0':
-			rest = true
-		}
-		if !point {
-			exp++
-		}
-	}
-	var f float64
-	switch {
-	case len(digits) == 2 || exp < -400:
-	case exp > 400:
-		f = math.Inf(1)
-	default:
-		if rest {
-			// No number half way between two floats has so many digits, so
-			// that it is more than these digits is all that counts.
-			digits = append(digits, '1')
-		}
-		digits = append(digits, 'e')
-		digits = strconv.AppendInt(digits, exp, 10)
-		f, _ = strconv.ParseFloat(viewString(digits), 64)
-	}
-	if negative {
-		f = -f
-	}
-	return f
 }

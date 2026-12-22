@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/i2y/orochi/internal/pydantic/jiter"
+	"github.com/i2y/orochi/internal/pyfmt"
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -216,7 +217,7 @@ func parseRustFloat(s string) (float64, bool) {
 	if i != len(digits) {
 		return 0, false
 	}
-	return jiter.FloatFromText(s), true
+	return pyfmt.ParseFloat(s), true
 }
 
 func isASCIIDigit(c byte) bool { return '0' <= c && c <= '9' }
