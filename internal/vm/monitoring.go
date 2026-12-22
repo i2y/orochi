@@ -1563,17 +1563,12 @@ func monitoringHasEventWrapper(co *PyCodeObject, pc int) bool {
 
 // monitorStopIteration is monitor_stop_iteration: report a StopIteration
 // that optimized generator completion did not actually materialize.
-func monitorStopIteration(ts *ThreadState, frame *_PyInterpreterFrame, pc int, reg int) int {
-	value := frame.localsplus[reg]
+func monitorStopIteration(ts *ThreadState, frame *_PyInterpreterFrame, pc int, value Value) int {
 	if monitoringEventTools(asCode(frame.fExecutable), PY_MONITORING_EVENT_STOP_ITERATION, pc) == 0 {
 		return 0
 	}
-	exc := PyObject_CallOneArg(ts, typeValue(PyExc_StopIteration), value)
-	if exc.IsNULL() {
-		return -1
-	}
-	PyErr_SetRaisedException(ts, exc)
-	err := monitoringFireProtected(ts, frame, PY_MONITORING_EVENT_STOP_ITERATION, pc, exc)
+	PyErr_SetObject(ts, PyExc_StopIteration, value)
+	err := monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_STOP_ITERATION, pc)
 	if err != 0 {
 		return err
 	}

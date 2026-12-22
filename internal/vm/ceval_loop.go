@@ -2943,7 +2943,7 @@ resume:
 					parentOp := instrBaseOp(code, parentInstr, pc)
 					if parentOp == bytecode.OpSend {
 						regs[parentInstr.A] = retval
-						if ts.monitoringActive && monitorStopIteration(ts, frame, pc, int(parentInstr.A)) != 0 {
+						if ts.monitoringActive && monitorStopIteration(ts, frame, pc, retval) != 0 {
 							goto fail
 						}
 					} else if parentOp != bytecode.OpForIter {
@@ -3050,11 +3050,12 @@ resume:
 					retval = PyObject_CallMethodOneArg(ts, virtualIterable(receiver), _Py_ID.send.value(), v)
 				}
 				if retval.IsNULL() {
-					if PyErr_ExceptionMatches(ts, PyExc_StopIteration) && monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc) != 0 {
-						goto fail
-					}
 					if _PyGen_FetchStopIterationValue(ts, &retval) == 0 {
 						regs[in.A] = retval
+						if ts.monitoringActive && (PyGen_Check(receiver) || PyCoro_CheckExact(receiver)) &&
+							monitorStopIteration(ts, frame, pc, retval) != 0 {
+							goto fail
+						}
 						pc = int(in.C)
 						continue
 					}
@@ -3082,6 +3083,7 @@ resume:
 					cause = regs[in.B]
 				}
 				if do_raise(ts, exc, cause) != 0 {
+					monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
 					mode = loopUnwind
 					goto handle
 				}

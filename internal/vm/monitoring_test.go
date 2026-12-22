@@ -369,3 +369,187 @@ for install, get in ((sys.settrace, sys.gettrace), (sys.setprofile, sys.getprofi
     print(get())
 `)
 }
+
+// exceptionProbe records the exception events of a function, with the line of
+// the frame, the exception and the functions in its traceback.
+const exceptionProbe = `
+import sys
+mon = sys.monitoring
+E = mon.events
+log = []
+def names(exc):
+    r = []
+    tb = exc.__traceback__
+    while tb is not None:
+        r.append((tb.tb_frame.f_code.co_name, tb.tb_lineno - tb.tb_frame.f_code.co_firstlineno))
+        tb = tb.tb_next
+    return [x for x in r if x[0] not in ('record', '<module>')]
+def make(name):
+    def callback(code, offset, exc):
+        if code.co_filename == '<probe>':
+            log.append((code.co_name, name, sys._getframe(1).f_lineno - code.co_firstlineno, repr(exc), names(exc)))
+    return callback
+def tracer(frame, event, arg):
+    if frame.f_code.co_filename != '<probe>':
+        return None
+    if event == 'exception':
+        log.append((frame.f_code.co_name, event, frame.f_lineno - frame.f_code.co_firstlineno, repr(arg[1]), names(arg[1]),
+                    arg[2] is arg[1].__traceback__))
+    return tracer
+def run(fn, args):
+    try:
+        r = fn(*args)
+        if hasattr(r, 'send'):
+            r.send(None)
+            while True: r.send(1)
+    except Exception as e:
+        log.append(('raised', repr(e)))
+def record(fn, *args):
+    mon.use_tool_id(3, 'probe')
+    mask = 0
+    for n in ('RAISE', 'RERAISE', 'PY_UNWIND', 'STOP_ITERATION', 'PY_THROW'):
+        mon.register_callback(3, getattr(E, n), make(n))
+        mask |= getattr(E, n)
+    mon.set_events(3, mask)
+    run(fn, args)
+    mon.set_events(3, 0)
+    mon.free_tool_id(3)
+    print('==', fn.__name__, args)
+    for x in log: print('  ', *x)
+    log.clear()
+    sys.settrace(tracer)
+    run(fn, args)
+    sys.settrace(None)
+    for x in log: print('   trace', *x)
+    log.clear()
+exec(compile(src, '<probe>', 'exec'))
+for f, *args in calls:
+    record(globals()[f], *args)
+`
+
+// The StopIteration of yield from and await: STOP_ITERATION for a generator or
+// a coroutine, with the arguments that its value gives it, and no event for
+// another iterator, whose StopIteration is no exception of the frame.
+func TestMonitoringSendEvents(t *testing.T) {
+	checkSameAsCPython(t, `
+src = '''
+def gen(value):
+    yield 1
+    return value
+class It:
+    def __init__(self, value, fail=None):
+        self.value, self.fail, self.n = value, fail, 0
+    def __iter__(self): return self
+    def __next__(self): return self.send(None)
+    def send(self, x):
+        self.n += 1
+        if self.n > 1:
+            if self.fail: raise self.fail
+            raise StopIteration(self.value)
+        return self.n
+class Quiet:
+    def __iter__(self): return iter([1])
+class Aw:
+    def __init__(self, it): self.it = it
+    def __await__(self): return self.it
+def delegate(value):
+    x = yield from gen(value)
+    return x
+def iterator(*args):
+    x = yield from It(*args)
+    return x
+def plain():
+    yield from iter([1, 2])
+    yield from (3,)
+    yield from {4}
+    yield from map(len, 'a')
+    yield from Quiet()
+async def coro(value):
+    return value
+async def awaits(value):
+    x = await coro(value)
+    y = await Aw(It(value))
+    z = await Aw(gen(value))
+    return x, y, z
+async def agen():
+    yield 1
+    yield 2
+async def loop():
+    async for x in agen():
+        await Aw(It(3))
+    async with CM() as c:
+        pass
+    return [x async for x in agen()]
+class CM:
+    async def __aenter__(self): return 1
+    async def __aexit__(self, *a): return None
+'''
+calls = []
+for v in (None, 1, (), (1, 2), (3,), ValueError(4), StopIteration(5)):
+    calls += [('delegate', v), ('iterator', v), ('awaits', v)]
+calls += [('iterator', 1, KeyError(2)), ('iterator', 1, StopIteration), ('plain',), ('loop',)]
+`+exceptionProbe)
+}
+
+// raise without an exception is a RERAISE event, and the traceback of an
+// exception has the frame when the event of raising it comes.
+func TestMonitoringRaiseEvents(t *testing.T) {
+	checkSameAsCPython(t, `
+src = '''
+def inner(x):
+    1 / x
+def bare(x):
+    try:
+        inner(x)
+    except ZeroDivisionError:
+        raise
+def bare_finally(x):
+    try:
+        try:
+            inner(x)
+        except ZeroDivisionError as e:
+            raise
+    finally:
+        x = 1
+def bare_nested(x):
+    try:
+        inner(x)
+    except ZeroDivisionError:
+        try:
+            raise
+        except ZeroDivisionError as e:
+            raise e
+def nothing():
+    raise
+def instance():
+    raise KeyError(1)
+def cause():
+    try:
+        raise KeyError(1) from ValueError(2)
+    except KeyError as e:
+        raise e from None
+def wrong():
+    raise 5
+def through_with(x):
+    with CM():
+        inner(x)
+    with CM():
+        raise ValueError
+def in_comp(x):
+    return [1 / x for x in (1, x)]
+def in_gen(x):
+    return list(1 / x for x in (1, x))
+def in_for():
+    for x in Bad():
+        pass
+class CM:
+    def __enter__(self): pass
+    def __exit__(self, t, v, tb): return t is ZeroDivisionError
+class Bad:
+    def __iter__(self): return self
+    def __next__(self): raise OSError(3)
+'''
+calls = [('bare', 0), ('bare', 1), ('bare_finally', 0), ('bare_nested', 0), ('nothing',), ('instance',), ('cause',),
+         ('wrong',), ('through_with', 0), ('in_comp', 0), ('in_gen', 0), ('in_for',)]
+`+exceptionProbe)
+}
