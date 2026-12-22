@@ -680,10 +680,10 @@ Files:
   `os.replace` and `os.link` (whose source needs a Write entry too, so that no read-only file is
   linked into a writable directory). Never: `os.symlink`, `os.mkfifo`, `os.mknod`, `os.chdir`,
   `os.fchdir`, `os.chroot`.
-- The bits `S_ISUID` and `S_ISGID` of a mode are refused: `os.chmod`, `os.fchmod`, `os.lchmod`,
-  `os.open` and `os.mkdir` raise `EPERM` for them, and so does a copy of the metadata of a file
-  that has one (`shutil.copy2`, `shutil.copymode`, `shutil.copytree`). `shutil.copyfile` and
-  `shutil.copyfileobj` copy the data alone.
+- A file cannot get the bits `S_ISUID` and `S_ISGID`: `os.chmod`, `os.fchmod`, `os.lchmod` and
+  `os.open` raise `EPERM` for them, and so does a copy of the metadata of a file that has one
+  (`shutil.copy2`, `shutil.copymode`, `shutil.copytree`). `shutil.copyfile` and
+  `shutil.copyfileobj` copy the data alone. A directory can get `S_ISGID`, but not `S_ISUID`.
 - `dir_fd` is not available: it raises `NotImplementedError`, the `*at` functions are not in
   `os._have_functions`, and so `shutil.rmtree` uses paths. (`os.supports_dir_fd` still holds
   `os.lstat`, which `os.py` adds for `HAVE_LSTAT`.)

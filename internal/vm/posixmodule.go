@@ -1581,9 +1581,6 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 	if PySys_Audit(ts, "os.chmod", path.object, mode, audit_dir_fd) < 0 {
 		return NULL
 	}
-	if sandboxDeniesSetID(ts, mode, path.object) { // orochi: sandbox_unix.go
-		return NULL
-	}
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
@@ -1591,10 +1588,7 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error {
-			if err := sb.CheckFdChange(path.fd); err != nil {
-				return err
-			}
-			return unix.Fchmod(path.fd, uint32(mode))
+			return sb.Fchmod(path.fd, uint32(mode))
 		}))
 	} else if sb != nil {
 		// orochi: a Write entry (sandbox.go).
@@ -1658,9 +1652,6 @@ func os_fchmod_impl(ts *ThreadState, module Value, fd int, mode int) Value {
 	if PySys_Audit(ts, "os.chmod", fd, mode, -1) < 0 {
 		return NULL
 	}
-	if sandboxDeniesSetID(ts, mode, NULL) { // orochi: sandbox_unix.go
-		return NULL
-	}
 	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
@@ -1668,11 +1659,12 @@ func os_fchmod_impl(ts *ThreadState, module Value, fd int, mode int) Value {
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: a change through a descriptor (sandbox.go).
 		_save := PyEval_SaveThread(ts)
-		res = posix_result(ts, sb.CheckFdChange(fd))
+		res = posix_result(ts, sb.Fchmod(fd, uint32(mode)))
 		PyEval_RestoreThread(_save)
 		if res != 0 {
 			return posix_error(ts)
 		}
+		return Py_None
 	}
 
 	async_err := 0
@@ -1701,9 +1693,6 @@ func os_fchmod_impl(ts *ThreadState, module Value, fd int, mode int) Value {
 func os_lchmod_impl(ts *ThreadState, module Value, path *path_t, mode int) Value {
 	var res int
 	if PySys_Audit(ts, "os.chmod", path.object, mode, -1) < 0 {
-		return NULL
-	}
-	if sandboxDeniesSetID(ts, mode, path.object) { // orochi: sandbox_unix.go
 		return NULL
 	}
 	sb := ts.interp.sandbox
@@ -2230,7 +2219,7 @@ func os_mkdir_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 	if PySys_Audit(ts, "os.mkdir", path.object, mode, audit_dir_fd) < 0 {
 		return NULL
 	}
-	if sandboxDeniesSetID(ts, mode, path.object) { // orochi: sandbox_unix.go
+	if sandboxDeniesSetID(ts, mode&^unix.S_ISGID, path.object) { // orochi: a directory (sandbox_unix.go)
 		return NULL
 	}
 

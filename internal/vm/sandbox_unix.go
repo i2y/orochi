@@ -1084,13 +1084,64 @@ func (sb *Sandbox) Link(src, dst string, follow bool) error {
 // sandboxDeniesSetID reports whether mode has S_ISUID or S_ISGID, which a
 // sandbox does not give a file: another user who runs the program of the
 // file would run it as the user or the group of the host. It raises the
-// PermissionError then, with the file name filename (NULL for none).
+// PermissionError then, with the file name filename (NULL for none). A
+// directory may have S_ISGID, which gives its group to the files made in it
+// (sbChmod).
 func sandboxDeniesSetID(ts *ThreadState, mode int, filename Value) bool {
 	if ts.interp.sandbox == nil || mode&(unix.S_ISUID|unix.S_ISGID) == 0 {
 		return false
 	}
 	sandboxRaise(ts, errSandboxForbidden, filename)
 	return true
+}
+
+// sbChmod changes the mode of name in dirfd, never through a link, by the
+// rule of sandboxDeniesSetID.
+func sbChmod(dirfd int, name string, mode uint32) error {
+	if mode&(unix.S_ISUID|unix.S_ISGID) == 0 {
+		return sbChmodNoFollow(dirfd, name, mode)
+	}
+	return sbChmodSetGID(dirfd, name, mode, nil)
+}
+
+// sbChmodSetGID changes the mode of the directory name in dirfd to one with
+// S_ISGID. It opens the directory, so that what it changes is one whatever
+// the name becomes meanwhile, and calls check, if there is one, with the
+// descriptor before the change.
+func sbChmodSetGID(dirfd int, name string, mode uint32, check func(fd int) error) error {
+	if mode&unix.S_ISUID != 0 {
+		return errSandboxForbidden
+	}
+	var fd int
+	err := sbRetry(func() (err error) {
+		fd, err = unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		return err
+	})
+	if err == unix.ENOTDIR || err == unix.ELOOP {
+		return errSandboxForbidden
+	}
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	if check != nil {
+		if err := check(fd); err != nil {
+			return err
+		}
+	}
+	return sbRetry(func() error { return unix.Fchmod(fd, mode) })
+}
+
+// Fchmod is fchmod(2) of the descriptor fd in the sandbox: CheckFdChange,
+// and the rule of sandboxDeniesSetID.
+func (sb *Sandbox) Fchmod(fd int, mode uint32) error {
+	if mode&(unix.S_ISUID|unix.S_ISGID) != 0 {
+		return sbChmodSetGID(fd, ".", mode, sb.CheckFdChange)
+	}
+	if err := sb.CheckFdChange(fd); err != nil {
+		return err
+	}
+	return sbRetry(func() error { return unix.Fchmod(fd, mode) })
 }
 
 // Chmod is chmod(2) (follow) or lchmod of path in the sandbox: a Write
@@ -1103,7 +1154,7 @@ func (sb *Sandbox) Chmod(path string, mode uint32, follow bool) error {
 		if err := sbResolveLast(at, follow); err != nil {
 			return err
 		}
-		return sbChmodNoFollow(at.dirfd, at.name, mode)
+		return sbChmod(at.dirfd, at.name, mode)
 	})
 }
 
