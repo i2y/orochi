@@ -857,7 +857,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 	if fd == -1 {
 		_save := PyEval_SaveThread(ts)
 		self.kqfd = kqueue(ts)
-		PyEval_RestoreThread(_save)
+		restore_or_close(_save, self.kqfd)
 		if self.kqfd < 0 && collectDescriptors(ts) { // orochi: dropped_files.go
 			self.kqfd = kqueue(ts)
 		}

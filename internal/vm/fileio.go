@@ -1111,8 +1111,8 @@ func portable_lseek(ts *ThreadState, self *fileio, posobj Value, whence int, sup
 	}
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	off, e := unix.Seek(fd, pos, whence)
+	sandboxFdDone(ts, fd)       // before the GIL, at which the thread can end
 	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
-	sandboxFdDone(ts, fd)
 	if e != nil {
 		off = -1
 		ts.errno = posix_errno(e)

@@ -121,7 +121,11 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 		for {
 			_save := PyEval_SaveThread(ts)
 			ret = fcntl(ts, fd, code, int(int32(int_arg)))
-			PyEval_RestoreThread(_save)
+			if code == unix.F_DUPFD || code == unix.F_DUPFD_CLOEXEC {
+				restore_or_close(_save, ret)
+			} else {
+				PyEval_RestoreThread(_save)
+			}
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}

@@ -40,6 +40,9 @@ import (
 type sandboxFds struct {
 	mu sync.Mutex
 	m  map[int]*sandboxFd
+	// closed is set by closeAll. A thread of an interpreter that has ended
+	// can be in a system call that opens a descriptor then: done closes it.
+	closed bool
 }
 
 // sandboxFd is an entry of the table.
@@ -80,6 +83,7 @@ func (t *sandboxFds) addHeld(fd int) {
 		t.m[fd] = e
 	}
 	e.uses++
+	e.closing = e.closing || t.closed
 	t.mu.Unlock()
 }
 
@@ -192,6 +196,9 @@ func (t *sandboxFds) take(fd int) (now bool, err error) {
 // closeAll closes the descriptors of the table, as the code's close of each
 // does.
 func (t *sandboxFds) closeAll() {
+	t.mu.Lock()
+	t.closed = true
+	t.mu.Unlock()
 	for _, fd := range t.inRange(0, math.MaxInt) {
 		t.close(fd)
 	}

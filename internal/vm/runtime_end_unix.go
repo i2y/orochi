@@ -2,9 +2,24 @@
 
 package vm
 
+import "golang.org/x/sys/unix"
+
+// restore_or_close is PyEval_RestoreThread after fds were opened (-1: not):
+// when the thread ends there, it closes them (restore_or).
+func restore_or_close(ts *ThreadState, fds ...int) {
+	restore_or(ts, func() {
+		for _, fd := range fds {
+			if fd >= 0 {
+				unix.Close(fd)
+			}
+		}
+	})
+}
+
 // run_close_descriptor closes the descriptor of o, an object of the ended
 // run of ts, if it is a file or a socket that is open. What a buffered
-// writer over the file still holds is lost.
+// writer over the file still holds is lost. (Go's collector closes the
+// directory of an iterator of os.scandir: ScandirIterator_cleanup.)
 func run_close_descriptor(ts *ThreadState, o Value) {
 	switch {
 	case PyObject_TypeCheck(o, &PyFileIO_Type):

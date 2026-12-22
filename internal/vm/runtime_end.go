@@ -323,6 +323,21 @@ func PyThreadState_ExitEnded(ts *ThreadState) {
 	}
 }
 
+// restore_or is PyEval_RestoreThread for a thread that has something that
+// nobody else knows of, as a descriptor that it has just opened: when the
+// thread ends there, with its run or in the finalization of its interpreter,
+// it calls undo.
+func restore_or(ts *ThreadState, undo func()) {
+	attached := false
+	defer func() {
+		if !attached {
+			undo()
+		}
+	}()
+	PyEval_RestoreThread(ts)
+	attached = true
+}
+
 // PyRuntime_CloseEnded gives back what the ended run of ts, the main thread
 // state of its main interpreter, has of the process. It runs no Python
 // code. A thread of the run that is still in Go code that it does not

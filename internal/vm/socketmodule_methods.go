@@ -89,7 +89,15 @@ func sock_accept(ts *ThreadState, self Value) Value {
 	ctx.addrbuf = &addrbuf
 	ctx.result = INVALID_SOCKET
 	settleAccept(ts, int(get_sock_fd(s))) // orochi: dropped_files.go
-	if sock_call(ts, s, 0, sock_accept_impl, &ctx) < 0 {
+	returned := false
+	defer func() {
+		if !returned && ctx.result != INVALID_SOCKET {
+			unix.Close(int(ctx.result)) // the thread ends (restore_or)
+		}
+	}()
+	ret := sock_call(ts, s, 0, sock_accept_impl, &ctx)
+	returned = true
+	if ret < 0 {
 		return NULL
 	}
 	newfd = ctx.result
@@ -1181,6 +1189,8 @@ func sock_recvmsg_guts(ts *ThreadState, s *PySocketSockObject, iov []iovec,
 	var ctx sock_recvmsg_ctx
 	var iovs []unix.Iovec
 	var item, addrobj Value
+	var ret int
+	returned := false
 
 	/* XXX: POSIX says that msg_name and msg_namelen "shall be
 	   ignored" when the socket is connected (Linux fills them in
@@ -1230,7 +1240,17 @@ func sock_recvmsg_guts(ts *ThreadState, s *PySocketSockObject, iov []iovec,
 
 	ctx.msg = &msg
 	ctx.flags = flags
-	if sock_call(ts, s, 0, sock_recvmsg_impl, &ctx) < 0 {
+	ctx.result = -1
+	defer func() {
+		if !returned && ctx.result >= 0 {
+			// The thread ends (restore_or), and nobody else knows the
+			// descriptors received.
+			cmsg_fds(&msg, func(fd int) { unix.Close(fd) })
+		}
+	}()
+	ret = sock_call(ts, s, 0, sock_recvmsg_impl, &ctx)
+	returned = true
+	if ret < 0 {
 		goto finally
 	}
 	if ts.interp.sandbox != nil {
@@ -2220,7 +2240,7 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 		} else {
 			fd = libc_socket(ts, family, type_, proto)
 		}
-		PyEval_RestoreThread(_save)
+		restore_or_close(_save, fd)
 
 		if fd == INVALID_SOCKET && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
 			collected = true

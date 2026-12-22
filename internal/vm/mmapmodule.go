@@ -1342,9 +1342,13 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 	}
 	m_obj.flags = flags
 
+	// orochi: see mmap_cleanup. The thread can end when it takes the GIL
+	// below (runtime_end.go).
+	runtime.AddCleanup(m_obj, mmap_cleanup, m_obj.resource)
 	_save := PyEval_SaveThread(ts)
 	data, err := unix.Mmap(fd, offset, map_size, prot, flags)
 	if err == nil {
+		m_obj.resource.data = data
 		mapped_add(uintptr(unsafe.Pointer(unsafe.SliceData(data))), uintptr(len(data))) // orochi: runtime_end_maps.go
 	}
 	PyEval_RestoreThread(_save)
@@ -1357,11 +1361,7 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 		PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
 		return NULL
 	}
-	m_obj.resource.data = data
 	m_obj.access = access_mode(access)
-
-	// orochi: see mmap_cleanup.
-	runtime.AddCleanup(m_obj, mmap_cleanup, m_obj.resource)
 	return m_objv
 }
 

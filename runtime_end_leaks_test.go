@@ -101,6 +101,26 @@ for f in (lambda: a.recv(1), lambda: select.select([a, r], [], []), lambda: os.r
           threading.Barrier(2).wait, threading.Semaphore(0).acquire, lambda: time.sleep(50)):
     threading.Thread(target=f).start()
 time.sleep(0.2); cut()[0]`},
+		{"directories", "its = [os.scandir(RW) for _ in range(50)]; cut()[0]"},
+		{"threads that open", `
+import socket
+def files():
+    while True:
+        os.close(os.open(RW, os.O_RDONLY)); os.listdir(RW); list(os.scandir(RW))
+        for fd in os.pipe(): os.close(fd)
+        open(os.path.join(RW, 'x'), 'w').close()
+        with open(os.path.join(RW, 'y'), 'w+b') as f:
+            f.truncate(P); mmap.mmap(f.fileno(), P).close()
+def sockets():
+    a, b = socket.socketpair()
+    while True:
+        socket.socket().close()
+        for s in socket.socketpair(): s.close()
+        socket.send_fds(a, [b'x'], [a.fileno()] * 3)
+        for fd in socket.recv_fds(b, 1, 3)[1]: os.close(fd)
+        a.dup().close()
+for _ in range(6): threading.Thread(target=files).start(); threading.Thread(target=sockets).start()
+time.sleep(0.05); cut()[0]`},
 		{"sqlite backup", `
 import sqlite3; c = sqlite3.connect(os.path.join(RW, 'db')); c.execute('create table t(x)')
 c.backup(sqlite3.connect(os.path.join(RW, 'db2')), pages=1, progress=lambda *a: cut()[0])`},
