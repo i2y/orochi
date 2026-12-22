@@ -13,6 +13,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -720,5 +721,31 @@ func TestReadBounds(t *testing.T) {
 				t.Fatalf("count of %d bytes = %d, not %d", n, got, differs)
 			}
 		}
+	}
+}
+
+// TestCompressWorkersMemory checks that many workers cost no memory for the
+// sections of the input that a short input does not have.
+func TestCompressWorkersMemory(t *testing.T) {
+	cctx := CreateCCtx()
+	if err := cctx.SetParameter(C_nbWorkers, 200); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	dst := make([]byte, 1<<20)
+	in, out := InBuffer{Src: make([]byte, 100000)}, OutBuffer{Dst: dst}
+	for {
+		left, err := cctx.CompressStream2(&out, &in, E_end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if left == 0 {
+			break
+		}
+	}
+	runtime.ReadMemStats(&after)
+	if got := after.TotalAlloc - before.TotalAlloc; got > 200<<20 {
+		t.Errorf("it allocated %d MiB", got>>20)
 	}
 }

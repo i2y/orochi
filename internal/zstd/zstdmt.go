@@ -449,11 +449,17 @@ type mtCCtx struct {
 		// to pieces of the buffer. tryGetInputRange()
 		// handles handing out job input buffers, and makes
 		// sure it doesn't overlap with any pieces still in use.
-		buffer []byte
+		//
+		// orochi: C allocates the capacity at once, a section for each worker
+		// and more, of which a short input touches little. Go may have to
+		// clear the memory, so buffer grows with the data up to capacity
+		// (growRoundBuff).
+		buffer   []byte
+		capacity int
 		// The position of the current inBuff in the round
 		// buffer. Updated past the end if the inBuff once
 		// the inBuff is sent to the worker thread.
-		// pos <= len(buffer).
+		// pos <= capacity.
 		pos int
 	}
 
@@ -542,6 +548,7 @@ func (mtctx *mtCCtx) endFrame() {
 	mtctx.bufPool.recycle()
 	byteArrays.put(mtctx.roundBuff.buffer)
 	mtctx.roundBuff.buffer = nil
+	mtctx.roundBuff.capacity = 0
 }
 
 func (mtctx *mtCCtx) waitForAllJobsCompleted() {
@@ -683,12 +690,13 @@ func (mtctx *mtCCtx) initCStream_internal(dict []byte, dictContentType dictConte
 		if capacity > maxRoundBuff {
 			return Error_memory_allocation
 		}
-		if len(mtctx.roundBuff.buffer) < capacity {
+		if mtctx.roundBuff.capacity < capacity {
 			mtctx.roundBuff.buffer = nil // so that a collection can free it first
-			mtctx.roundBuff.buffer = byteArrays.get(capacity)
-			if mtctx.roundBuff.buffer == nil {
+			mtctx.roundBuff.capacity = 0
+			if bigarray.Refused(capacity) {
 				return Error_memory_allocation
 			}
+			mtctx.roundBuff.capacity = capacity
 		}
 	}
 	mtctx.roundBuff.pos = 0
@@ -890,7 +898,7 @@ func (mtctx *mtCCtx) flushProduced(output *OutBuffer, blockToFlush bool, end End
 // job's source.
 func (mtctx *mtCCtx) getInputDataInUse() []byte {
 	// no need to check during first round
-	nbJobs1stRoundMin := len(mtctx.roundBuff.buffer) / mtctx.targetSectionSize
+	nbJobs1stRoundMin := mtctx.roundBuff.capacity / mtctx.targetSectionSize
 	if int(mtctx.nextJobID) < nbJobs1stRoundMin {
 		return nil
 	}
@@ -943,13 +951,34 @@ func (mtctx *mtCCtx) waitForLdmComplete(buffer []byte) {
 	}
 }
 
+// growRoundBuff makes the buffer of roundBuff at least size bytes long. The
+// jobs go on with their pieces of the old one. The prefix of the next section
+// moves to the same position of the new one, where the section follows it.
+func (mtctx *mtCCtx) growRoundBuff(size int) {
+	roundBuff := &mtctx.roundBuff
+	size = min(max(size, 2*len(roundBuff.buffer)), roundBuff.capacity)
+	if mtctx.params.ldmParams.enableLdm == ps_enable {
+		size = roundBuff.capacity // the long distance matcher needs its window in one piece
+	}
+	buffer := byteArrays.take(size)
+	if buffer == nil {
+		buffer = bigarray.Make[byte](size)
+	}
+	if pos := roundBuff.pos; pos > 0 { // else the prefix is a dictionary, outside the buffer
+		prefix := buffer[pos-len(mtctx.inBuff.prefix) : pos]
+		copy(prefix, mtctx.inBuff.prefix)
+		mtctx.inBuff.prefix = prefix
+	}
+	roundBuff.buffer = buffer
+}
+
 // tryGetInputRange attempts to set the inBuff to the next section to fill.
 // If any part of the new section is still in use we give up.
 // Returns true if the buffer is filled.
 func (mtctx *mtCCtx) tryGetInputRange() bool {
 	inUse := mtctx.getInputDataInUse()
 	roundBuff := &mtctx.roundBuff
-	spaceLeft := len(roundBuff.buffer) - roundBuff.pos
+	spaceLeft := roundBuff.capacity - roundBuff.pos
 	spaceNeeded := mtctx.targetSectionSize
 
 	if spaceLeft < spaceNeeded {
@@ -964,6 +993,9 @@ func (mtctx *mtCCtx) tryGetInputRange() bool {
 		copy(start, mtctx.inBuff.prefix)
 		mtctx.inBuff.prefix = start
 		roundBuff.pos = prefixSize
+	}
+	if roundBuff.pos+spaceNeeded > len(roundBuff.buffer) {
+		mtctx.growRoundBuff(roundBuff.pos + spaceNeeded)
 	}
 	buffer := roundBuff.buffer[roundBuff.pos : roundBuff.pos+spaceNeeded]
 
