@@ -142,3 +142,25 @@ error iterative unpacking requires a buffer of a multiple of 3 bytes
 `)
 	})
 }
+
+// TestMmapCloseAfterReturnedView closes a mapping after a function has
+// returned a memoryview of it that nothing keeps.
+func TestMmapCloseAfterReturnedView(t *testing.T) {
+	checkSameAsCPython(t, `
+import mmap
+def view(mapped): return memoryview(mapped)
+def deeper(mapped): return view(mapped)
+for f in view, deeper:
+    for n in 1, 2, 5:
+        mapped = mmap.mmap(-1, 4096)
+        for i in range(n): f(mapped)
+        mapped.close()
+        mapped = mmap.mmap(-1, 4096)
+        for i in range(n): kept = f(mapped)
+        try: mapped.close()
+        except BufferError as e: print(e)
+        kept = None
+        mapped.close()
+print('closed')
+`)
+}

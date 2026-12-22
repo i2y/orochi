@@ -41,8 +41,9 @@
 // released views invalid (CHECK_RELEASED in memoryobject.go): there is no
 // per-view state, weak pointer or cleanup on this path, so nothing in it
 // grows with the heap. mmap and development mode instead use the exact
-// collection: python_clear_dead_registers drops the temporaries that the
-// active frames no longer read, runtime.GC finds every unreachable tracked
+// collection: python_sweep_all_frames drops the temporaries that the
+// active frames no longer read and those of the functions that have
+// returned, runtime.GC finds every unreachable tracked
 // object, and the export of each dead one is given back as memory_dealloc
 // or the holder's deallocator would have, through the per-object export
 // states below; the Go cleanup of a tracked object releases the same
@@ -931,7 +932,8 @@ func memoryview_settle_exports(ts *ThreadState, counters *memoryview_counters, l
 		if !any {
 			return
 		}
-		python_clear_dead_registers(ts)
+		// The registers of a function that has returned are not cleared.
+		python_sweep_all_frames(ts)
 		// The weak pointer of an object that carries a cleanup reads nil
 		// once the collection that finds the object unreachable has swept
 		// its span, and the sweeping of one collection overlaps the
