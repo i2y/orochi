@@ -243,7 +243,10 @@ func syslog_openlog_impl(ts *ThreadState, ident Value, logopt, facility int64) V
 	}
 
 	/* If NULL, just let openlog figure it out (probably using C argv[0]). */
-	ident_str := filepath.Base(os.Args[0])
+	ident_str := ""
+	if len(os.Args) > 0 {
+		ident_str = filepath.Base(os.Args[0])
+	}
 	auditIdent := Py_None
 	if !ident.IsNULL() {
 		var ok bool

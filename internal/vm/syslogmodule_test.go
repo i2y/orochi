@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"os"
 	"runtime"
 	"testing"
 )
@@ -67,4 +68,16 @@ syslog.openlog("i")
 sub("syslog.syslog('x')")
 syslog.closelog()
 `)
+}
+
+// TestSyslogNoArguments checks openlog() in a Go program that was started
+// with no arguments, not even its name.
+func TestSyslogNoArguments(t *testing.T) {
+	args := os.Args
+	defer func() { os.Args = args }()
+	os.Args = nil
+	out, errs, _ := runOrochi("import sys, syslog; del sys.argv; syslog.openlog(); syslog.closelog(); print('ok')")
+	if out != "ok\n" {
+		t.Errorf("got %q\n%s", out, errs)
+	}
 }
