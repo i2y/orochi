@@ -83,6 +83,45 @@ for f in not_matched, matched, in_with, in_handler:
 `)
 }
 
+// The arguments, errors, signatures and docstrings of the functions.
+func TestMonitoringFunctionArguments(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+mon = sys.monitoring
+E = mon.events
+def f(): pass
+mon.use_tool_id(1, 'a')
+code = f.__code__
+for name, *args in [
+    ('use_tool_id',), ('use_tool_id', 1), ('use_tool_id', 'a', 'b'), ('use_tool_id', 1.5, 'x'),
+    ('use_tool_id', 9, 'x'), ('use_tool_id', 3, 5), ('use_tool_id', 1, 'x'), ('use_tool_id', True, 'x'),
+    ('get_tool',), ('get_tool', 'x'), ('get_tool', 2**70), ('get_tool', 2**33), ('get_tool', -1), ('get_tool', 1), ('get_tool', 1, 2),
+    ('register_callback', 1, 2), ('register_callback', 1, 3, None), ('register_callback', 1, 0, None),
+    ('register_callback', 1, 1 << 20, None), ('register_callback', 1, -2**31, None), ('register_callback', 1, 2**31, None),
+    ('register_callback', 6, 1, None), ('register_callback', 1, 'a', None),
+    ('set_events', 1), ('set_events', 1, 1 << 19), ('set_events', 1, -1), ('set_events', 1, E.C_RETURN),
+    ('set_events', 4, 1), ('set_events', 1, 'a'), ('set_events', 1, 2**40), ('get_events', 8), ('get_events',),
+    ('set_local_events', 1, f, 1), ('set_local_events', 1, code, 1 << 19), ('set_local_events', 1, code, -1),
+    ('set_local_events', 1, code, E.C_RAISE), ('set_local_events', 4, code, 1), ('set_local_events', 8, code, 1),
+    ('set_local_events', 'a', f, 'b'), ('set_local_events', 8, f, 'b'), ('set_local_events', 8, f, 1),
+    ('get_local_events', 8, code), ('get_local_events', 1, f), ('get_local_events', 1), ('get_local_events', 4, code),
+    ('get_local_events', 'a', f), ('get_local_events', 9, f),
+    ('restart_events', 1), ('_all_events', 1), ('clear_tool_id', 4), ('clear_tool_id', 7), ('free_tool_id', 8),
+    ('free_tool_id', 'q'), ('free_tool_id',)]:
+    try:
+        print(name, len(args), getattr(mon, name)(*args))
+    except Exception as e:
+        print(name, len(args), type(e).__name__, e)
+for name in sorted(vars(mon)):
+    x = getattr(mon, name)
+    if callable(x):
+        print(name, repr(x.__doc__), x.__text_signature__)
+        try: x(tool_id=1)
+        except TypeError as e: print('  ', e)
+print(mon.__doc__, mon.__name__, type(mon.DISABLE), sorted(vars(mon)))
+`)
+}
+
 // DISABLE lasts until restart_events, also when another tool changes its
 // events, and ends when the tool gives up the event and takes it again.
 func TestMonitoringDisableLasts(t *testing.T) {
