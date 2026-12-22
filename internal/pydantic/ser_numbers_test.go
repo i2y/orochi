@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // strconvJSONFloat is appendJSONFloat with the digits of strconv.
@@ -85,4 +88,70 @@ func TestJSONInt(t *testing.T) {
 	for range 200_000 {
 		check(int64(r.Uint64()) >> r.IntN(64))
 	}
+}
+
+// TestJSONUnits compares the text of the units of a str with that of its UTF-8,
+// which other code writes.
+func TestJSONUnits(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	pick := func(most rune) rune {
+		for {
+			c := rune(r.Uint32()) & (1<<(1+r.IntN(21)) - 1)
+			if c <= most && (c < 0xd800 || c >= 0xe000) {
+				return c
+			}
+		}
+	}
+	for i := range 40_000 {
+		n := r.IntN(100)
+		var one []uint8
+		var two []uint16
+		var four []uint32
+		var texts [3]strings.Builder
+		for range n {
+			a, b, c := pick(0xff), pick(0xffff), pick(utf8.MaxRune)
+			one, two, four = append(one, uint8(a)), append(two, uint16(b)), append(four, uint32(c))
+			texts[0].WriteRune(a)
+			texts[1].WriteRune(b)
+			texts[2].WriteRune(c)
+		}
+		ascii := i&1 != 0
+		start := make([]byte, r.IntN(20), 20+r.IntN(300))
+		check := func(got []byte, ok bool, text string) {
+			w := jsonWriter{buf: bytes.Clone(start), ascii: ascii}
+			w.str(text)
+			if !ok || !bytes.Equal(got, w.buf) {
+				t.Fatalf("%q, ascii %v: got %q, want %q", text, ascii, got, w.buf)
+			}
+		}
+		got, ok := appendJSONUnits(bytes.Clone(start), one, ascii)
+		check(got, ok, texts[0].String())
+		got, ok = appendJSONUnits(slices.Clip(bytes.Clone(start)), two, ascii)
+		check(got, ok, texts[1].String())
+		got, ok = appendJSONUnits(start, four, ascii)
+		check(got, ok, texts[2].String())
+	}
+	for i := range 70 {
+		units := make([]uint16, 70)
+		units[i] = 0xd800 + uint16(r.IntN(0x800))
+		if _, ok := appendJSONUnits(nil, units, false); ok {
+			t.Errorf("a surrogate at %d is text", i)
+		}
+	}
+}
+
+func BenchmarkJSONUnits(b *testing.B) {
+	units := []uint8("Stra\xdfe in M\xfcnchen, \xfcber der Br\xfccke")
+	wide := []uint16{0x65e5, 0x672c, 0x8a9e, 0x306e, 0x6587, 0x7ae0, 0x3001, 0x7b2c, '1', '2', 0x7ae0}
+	var buf []byte
+	b.Run("latin", func(b *testing.B) {
+		for b.Loop() {
+			buf, _ = appendJSONUnits(buf[:0], units, false)
+		}
+	})
+	b.Run("wide", func(b *testing.B) {
+		for b.Loop() {
+			buf, _ = appendJSONUnits(buf[:0], wide, false)
+		}
+	})
 }

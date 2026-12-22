@@ -166,21 +166,12 @@ func isFieldFunction(s typeSerializer) bool {
 	return ok && f.isFieldSerializer
 }
 
-// serItem is an entry of the dict of a model.
-type serItem struct{ key, value Value }
-
 // serItems is a small vector: the entries of most models need no allocation.
-type serItems [16]serItem
+type serItems [16]vm.DictItem
 
 // dictItems appends the entries of the dict d to items. They are collected
 // before the first is serialized, since Python code can change d.
-func dictItems(d Value, items []serItem) []serItem {
-	var item serItem
-	for pos := 0; vm.PyDict_Next(d, &pos, &item.key, &item.value); {
-		items = append(items, item)
-	}
-	return items
-}
+func dictItems(d Value, items []vm.DictItem) []vm.DictItem { return vm.PyDict_AppendItems(d, items) }
 
 // serialize writes value, a dict or, in the mode fieldsModelExtra, a tuple of
 // two dicts.
@@ -210,7 +201,7 @@ func (s *fieldsSerializer) serialize(ts *TS, value Value, w *jsonWriter, st *ser
 // serializeItems is serialize_iterators. The main fields are items or, when
 // names is set, the attributes of model that have these names. extra is a dict
 // or NULL.
-func (s *fieldsSerializer) serializeItems(ts *TS, model Value, items []serItem, names []Value, extra Value, w *jsonWriter, st *serState) Value {
+func (s *fieldsSerializer) serializeItems(ts *TS, model Value, items []vm.DictItem, names []Value, extra Value, w *jsonWriter, st *serState) Value {
 	out := newSerMap(w, max(len(items), len(names)))
 	missing, ok := missingSentinel(ts)
 	if !ok {
@@ -221,72 +212,11 @@ func (s *fieldsSerializer) serializeItems(ts *TS, model Value, items []serItem, 
 		extraSer = anySerializer{}
 	}
 	given, outerName := st.incEx, st.fieldName
-	used := 0
-	// The keys are usually the names of the schema, the same objects, in the
-	// order of the schema.
-	next := 0
-	for i := range max(len(items), len(names)) {
-		if i&63 == 63 && (vm.X_Py_CheckVisits(ts, 63) || out.stop(ts)) {
-			return vm.NULL
-		}
-		var key, value Value
-		if names != nil {
-			key = names[i]
-			if value = vm.PyObject_GetAttr(ts, model, key); value.IsNULL() {
-				return vm.NULL
-			}
-		} else {
-			key, value = items[i].key, items[i].value
-		}
-		var f *serField
-		if next < len(s.fields) && vm.Is(s.fields[next].key.str, key) {
-			f = &s.fields[next]
-			next++
-		} else {
-			text, ok := extractStr(ts, key)
-			if !ok {
-				return vm.NULL
-			}
-			if index, found := s.byName[text]; found {
-				f = &s.fields[index]
-				next = index + 1
-			}
-		}
-		switch {
-		case f != nil:
-			if f.required {
-				used++
-			}
-			nextIncEx, r := s.keepField(ts, f, key, value, missing, given, st)
-			if r == filterError {
-				return vm.NULL
-			}
-			if r == filterOmit {
-				continue
-			}
-			ser := f.serializer
-			if st.extra.serializeAsAny && !f.fieldFunction {
-				ser = anySerializer{}
-			}
-			st.fieldName, st.incEx = key, nextIncEx
-			ok := out.field(ts, f.outKey(&st.extra), value, ser, st)
-			st.fieldName, st.incEx = outerName, given
-			if !ok {
-				return vm.NULL
-			}
-		case s.mode == fieldsTypedDictAllow:
-			st.fieldName = key
-			ok := s.serializeExtra(ts, key, value, missing, extraSer, &out, st)
-			st.fieldName = outerName
-			if !ok {
-				return vm.NULL
-			}
-		case st.check == serCheckStrict:
-			u := &unexpectedValue{message: "Unexpected field `" + displayObject(ts, key) + "`", hasMessage: true, fieldName: key}
-			u.setModelType(ts, model)
-			raiseUnexpectedValue(ts, u)
-			return vm.NULL
-		}
+	used, ok := s.serializeFields(ts, model, items, names, missing, extraSer, &out, st)
+	st.fieldName = outerName
+	st.setIncEx(given)
+	if !ok {
+		return vm.NULL
 	}
 
 	if st.check != serCheckNone && s.required > used {
@@ -315,6 +245,78 @@ func (s *fieldsSerializer) serializeItems(ts *TS, model Value, items []serItem, 
 		return vm.NULL
 	}
 	return out.end()
+}
+
+// serializeFields is the loop over the entries. It returns how many of the
+// required fields there were. The caller sets back the field name and the
+// include and exclude of st.
+func (s *fieldsSerializer) serializeFields(ts *TS, model Value, items []vm.DictItem, names []Value, missing Value, extraSer typeSerializer, out *serMap, st *serState) (used int, ok bool) {
+	given := st.incEx
+	// The keys are usually the names of the schema, the same objects, in the
+	// order of the schema.
+	next := 0
+	for i := range max(len(items), len(names)) {
+		if i&63 == 63 && (vm.X_Py_CheckVisits(ts, 63) || out.stop(ts)) {
+			return 0, false
+		}
+		var key, value Value
+		if names != nil {
+			key = names[i]
+			if value = vm.PyObject_GetAttr(ts, model, key); value.IsNULL() {
+				return 0, false
+			}
+		} else {
+			key, value = items[i].Key, items[i].Value
+		}
+		var f *serField
+		if next < len(s.fields) && vm.Is(s.fields[next].key.str, key) {
+			f = &s.fields[next]
+			next++
+		} else {
+			text, ok := extractStr(ts, key)
+			if !ok {
+				return 0, false
+			}
+			if index, found := s.byName[text]; found {
+				f = &s.fields[index]
+				next = index + 1
+			}
+		}
+		switch {
+		case f != nil:
+			if f.required {
+				used++
+			}
+			nextIncEx, r := s.keepField(ts, f, key, value, missing, given, st)
+			if r == filterError {
+				return 0, false
+			}
+			if r == filterOmit {
+				continue
+			}
+			ser := f.serializer
+			if st.extra.serializeAsAny && !f.fieldFunction {
+				ser = anySerializer{}
+			}
+			st.fieldName = key
+			st.setIncEx(nextIncEx)
+			if !out.field(ts, f.outKey(&st.extra), value, ser, st) {
+				return 0, false
+			}
+		case s.mode == fieldsTypedDictAllow:
+			st.fieldName = key
+			st.setIncEx(given)
+			if !s.serializeExtra(ts, key, value, missing, extraSer, out, st) {
+				return 0, false
+			}
+		case st.check == serCheckStrict:
+			u := &unexpectedValue{message: "Unexpected field `" + displayObject(ts, key) + "`", hasMessage: true, fieldName: key}
+			u.setModelType(ts, model)
+			raiseUnexpectedValue(ts, u)
+			return 0, false
+		}
+	}
+	return used, true
 }
 
 // setModelType sets the type of the field to the name of the class of model.
@@ -757,7 +759,7 @@ func (s *modelSerializer) serialize(ts *TS, value Value, w *jsonWriter, st *serS
 		return vm.NULL
 	}
 	var buf serItems
-	var items []serItem
+	var items []vm.DictItem
 	masked := false
 	if st.extra.excludeUnset {
 		// The value of a field that is not set becomes MISSING, which the
@@ -801,12 +803,12 @@ func (s *modelSerializer) takesParts(extra Value) bool {
 // serializeInner calls a serializer that needs the value of get_inner_value:
 // the dict, whose entries are items if masked is set, or a tuple of it and
 // extra.
-func (s *modelSerializer) serializeInner(ts *TS, dict Value, items []serItem, masked bool, extra Value, w *jsonWriter, st *serState) Value {
+func (s *modelSerializer) serializeInner(ts *TS, dict Value, items []vm.DictItem, masked bool, extra Value, w *jsonWriter, st *serState) Value {
 	inner := dict
 	if masked {
 		inner = vm.PyDict_New()
 		for _, item := range items {
-			if vm.PyDict_SetItem(ts, inner, item.key, item.value) < 0 {
+			if vm.PyDict_SetItem(ts, inner, item.Key, item.Value) < 0 {
 				return vm.NULL
 			}
 		}
@@ -819,7 +821,7 @@ func (s *modelSerializer) serializeInner(ts *TS, dict Value, items []serItem, ma
 
 // maskUnset replaces the values of the items that are not in
 // __pydantic_fields_set__ by MISSING. masked is false when there are none.
-func (s *modelSerializer) maskUnset(ts *TS, model Value, items []serItem) (_ []serItem, masked, ok bool) {
+func (s *modelSerializer) maskUnset(ts *TS, model Value, items []vm.DictItem) (_ []vm.DictItem, masked, ok bool) {
 	set := vm.PyObject_GetAttr(ts, model, strDunderPydanticFieldsSet.value(ts))
 	if set.IsNULL() {
 		return nil, false, false
@@ -829,7 +831,7 @@ func (s *modelSerializer) maskUnset(ts *TS, model Value, items []serItem) (_ []s
 		return nil, false, false
 	}
 	for i := range items {
-		switch vm.PySet_Contains(ts, set, items[i].key) {
+		switch vm.PySet_Contains(ts, set, items[i].Key) {
 		case -1:
 			return nil, false, false
 		case 0:
@@ -837,7 +839,7 @@ func (s *modelSerializer) maskUnset(ts *TS, model Value, items []serItem) (_ []s
 			if !ok {
 				return nil, false, false
 			}
-			items[i].value, masked = missing, true
+			items[i].Value, masked = missing, true
 		}
 	}
 	return items, masked, true

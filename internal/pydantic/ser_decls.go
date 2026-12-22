@@ -165,7 +165,7 @@ type serMap struct {
 	w         *jsonWriter
 	dict      Value
 	state     jsonState
-	plainKeys bool // the text of a str is its key in JSON
+	plainKeys bool // an exact str is written as it is
 }
 
 // newSerMap begins a dict or an object of about n entries.
