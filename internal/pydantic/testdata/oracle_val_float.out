@@ -1,0 +1,356 @@
+
+== float
+  py 0 -> 0.0
+  py 1 -> 1.0
+  py -1 -> -1.0
+  py True -> 1.0
+    strict -> ! float_type () 'Input should be a valid number'
+  py 1.0 -> 1.0
+  py -0.0 -> -0.0
+  py 1.5 -> 1.5
+  py 1e+308 -> 1e+308
+  py 5e-324 -> 5e-324
+  py nan -> nan
+  py inf -> inf
+  py -inf -> -inf
+  py 9007199254740993 -> 9007199254740992.0
+  py 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 -> ! float_type () 'Input should be a valid number'
+  py -10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 -> ! float_type () 'Input should be a valid number'
+  py '1' -> 1.0
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1.5' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py ' 1.5 ' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1e3' -> 1000.0
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1E-3' -> 0.001
+    strict -> ! float_type () 'Input should be a valid number'
+  py '.5' -> 0.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py '5.' -> 5.0
+    strict -> ! float_type () 'Input should be a valid number'
+  py '+1.5' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py '-1.5' -> -1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1_000.5' -> 1000.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1__0' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py '_1' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'nan' -> nan
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'NaN' -> nan
+    strict -> ! float_type () 'Input should be a valid number'
+  py '-nan' -> nan
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'inf' -> inf
+    strict -> ! float_type () 'Input should be a valid number'
+  py '-inf' -> -inf
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'Infinity' -> inf
+    strict -> ! float_type () 'Input should be a valid number'
+  py '-INFINITY' -> -inf
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'infinit' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py '' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py ' ' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'x' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1,5' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py '0x1p3' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py '٣.٥' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1e400' -> inf
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1e-400' -> 0.0
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1.5\n' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py '0.1000000000000000000000000000000000000000000000000001' -> 0.1
+    strict -> ! float_type () 'Input should be a valid number'
+  py b'1.5' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py b'x' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py b'\xff' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py bytearray(b'2') -> ! float_type () 'Input should be a valid number'
+  py Decimal('1.5') -> 1.5
+  py Decimal('NaN') -> nan
+  py Decimal('sNaN') -> ! float_type () 'Input should be a valid number'
+  py Fraction(1, 3) -> 0.3333333333333333
+  py Sub<2.5> -> 2.5
+  py E.half -> 0.5
+  py <F()> -> 1.25
+  py <Index()> -> 3.0
+  py None -> ! float_type () 'Input should be a valid number'
+  py [] -> ! float_type () 'Input should be a valid number'
+  py {} -> ! float_type () 'Input should be a valid number'
+  py 1j -> ! float_type () 'Input should be a valid number'
+  py <class float> -> ! float_type () 'Input should be a valid number'
+  json '0' -> 0.0
+  json '-0' -> 0.0
+  json '-0.0' -> -0.0
+  json '1' -> 1.0
+  json '1.5' -> 1.5
+  json '1e3' -> 1000.0
+  json '1e400' -> inf
+  json '-1e400' -> -inf
+  json '1e-400' -> 0.0
+  json '0.1' -> 0.1
+  json '123456789012345678901234567890' -> 1.2345678901234568e+29
+  json '1.7976931348623159e308' -> inf
+  json '2.2250738585072011e-308' -> 2.225073858507201e-308
+  json 'true' -> 1.0
+    strict -> ! float_type () 'Input should be a valid number' input=True
+  json 'null' -> ! float_type () 'Input should be a valid number' input=None
+  json '"1.5"' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number' input='1.5'
+  json '"nan"' -> nan
+    strict -> ! float_type () 'Input should be a valid number' input='nan'
+  json '"x"' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number' input='x'
+    strict -> ! float_type () 'Input should be a valid number' input='x'
+  json '[]' -> ! float_type () 'Input should be a valid number' input=[]
+  json '{}' -> ! float_type () 'Input should be a valid number' input={}
+  json 'NaN' -> nan
+  json 'Infinity' -> inf
+  json '-Infinity' -> -inf
+  json '1.' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 2' ctx={'error': 'EOF while parsing a value at line 1 column 2'}
+  json '.5' -> ! json_invalid () 'Invalid JSON: expected value at line 1 column 1' ctx={'error': 'expected value at line 1 column 1'}
+  json '1e' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 2' ctx={'error': 'EOF while parsing a value at line 1 column 2'}
+  json '-' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 1' ctx={'error': 'EOF while parsing a value at line 1 column 1'}
+  json '--1' -> ! json_invalid () 'Invalid JSON: invalid number at line 1 column 2' ctx={'error': 'invalid number at line 1 column 2'}
+  str '1.5' -> 1.5
+  str '1' -> 1.0
+  str 'nan' -> nan
+  str 'inf' -> inf
+  str ' 2 ' -> 2.0
+  str 'x' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+  str '' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+  str '1e400' -> inf
+
+== allow_inf_nan=False
+  py nan -> ! finite_number () 'Input should be a finite number'
+  py inf -> ! finite_number () 'Input should be a finite number'
+  py -inf -> ! finite_number () 'Input should be a finite number'
+  py 1.5 -> 1.5
+  py 'nan' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'inf' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py '1e400' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 -> ! float_type () 'Input should be a valid number'
+  json 'NaN' -> ! finite_number () 'Input should be a finite number' input=nan
+  json 'Infinity' -> ! finite_number () 'Input should be a finite number' input=inf
+  json '1e400' -> ! finite_number () 'Input should be a finite number' input=inf
+  json '1.5' -> 1.5
+  json '"nan"' -> ! finite_number () 'Input should be a finite number' input='nan'
+    strict -> ! float_type () 'Input should be a valid number' input='nan'
+  str 'nan' -> ! finite_number () 'Input should be a finite number'
+  str '1' -> 1.0
+
+== allow_inf_nan=False in the config
+  py nan -> ! finite_number () 'Input should be a finite number'
+  py inf -> ! finite_number () 'Input should be a finite number'
+  py 1.5 -> 1.5
+  json 'NaN' -> ! finite_number () 'Input should be a finite number' input=nan
+  json '1' -> 1.0
+
+== schema wins over config
+  py nan -> nan
+  json 'NaN' -> nan
+
+== strict in the schema
+  py 1 -> 1.0
+  py 1.5 -> 1.5
+  py True -> ! float_type () 'Input should be a valid number'
+  py '1.5' -> ! float_type () 'Input should be a valid number'
+  json '1' -> 1.0
+  json '1.5' -> 1.5
+  json '"1.5"' -> ! float_type () 'Input should be a valid number' input='1.5'
+  str '1.5' -> 1.5
+
+== gt=1.5
+  py 1 -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+  py 1.5 -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+  py 2 -> 2.0
+  py 1.25 -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+  py -1.5 -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+  py 0 -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+  py nan -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+  py inf -> inf
+  py -inf -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+  py '1.5' -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'x' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 1e+300 -> 1e+300
+  json '1' -> ! greater_than () 'Input should be greater than 1.5' input=1 ctx={'gt': 1.5}
+  json '1.5' -> ! greater_than () 'Input should be greater than 1.5' input=1.5 ctx={'gt': 1.5}
+  json '2.25' -> 2.25
+  json 'NaN' -> ! greater_than () 'Input should be greater than 1.5' input=nan ctx={'gt': 1.5}
+  str '1.5' -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': 1.5}
+  str '1.6' -> 1.6
+
+== ge=1.5
+  py 1 -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': 1.5}
+  py 1.5 -> 1.5
+  py 2 -> 2.0
+  py 1.25 -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': 1.5}
+  py -1.5 -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': 1.5}
+  py 0 -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': 1.5}
+  py nan -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': 1.5}
+  py inf -> inf
+  py -inf -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': 1.5}
+  py '1.5' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'x' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 1e+300 -> 1e+300
+  json '1' -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' input=1 ctx={'ge': 1.5}
+  json '1.5' -> 1.5
+  json '2.25' -> 2.25
+  json 'NaN' -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' input=nan ctx={'ge': 1.5}
+  str '1.5' -> 1.5
+  str '1.6' -> 1.6
+
+== lt=1.5
+  py 1 -> 1.0
+  py 1.5 -> ! less_than () 'Input should be less than 1.5' ctx={'lt': 1.5}
+  py 2 -> ! less_than () 'Input should be less than 1.5' ctx={'lt': 1.5}
+  py 1.25 -> 1.25
+  py -1.5 -> -1.5
+  py 0 -> 0.0
+  py nan -> ! less_than () 'Input should be less than 1.5' ctx={'lt': 1.5}
+  py inf -> ! less_than () 'Input should be less than 1.5' ctx={'lt': 1.5}
+  py -inf -> -inf
+  py '1.5' -> ! less_than () 'Input should be less than 1.5' ctx={'lt': 1.5}
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'x' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 1e+300 -> ! less_than () 'Input should be less than 1.5' ctx={'lt': 1.5}
+  json '1' -> 1.0
+  json '1.5' -> ! less_than () 'Input should be less than 1.5' input=1.5 ctx={'lt': 1.5}
+  json '2.25' -> ! less_than () 'Input should be less than 1.5' input=2.25 ctx={'lt': 1.5}
+  json 'NaN' -> ! less_than () 'Input should be less than 1.5' input=nan ctx={'lt': 1.5}
+  str '1.5' -> ! less_than () 'Input should be less than 1.5' ctx={'lt': 1.5}
+  str '1.6' -> ! less_than () 'Input should be less than 1.5' ctx={'lt': 1.5}
+
+== le=1.5
+  py 1 -> 1.0
+  py 1.5 -> 1.5
+  py 2 -> ! less_than_equal () 'Input should be less than or equal to 1.5' ctx={'le': 1.5}
+  py 1.25 -> 1.25
+  py -1.5 -> -1.5
+  py 0 -> 0.0
+  py nan -> ! less_than_equal () 'Input should be less than or equal to 1.5' ctx={'le': 1.5}
+  py inf -> ! less_than_equal () 'Input should be less than or equal to 1.5' ctx={'le': 1.5}
+  py -inf -> -inf
+  py '1.5' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'x' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 1e+300 -> ! less_than_equal () 'Input should be less than or equal to 1.5' ctx={'le': 1.5}
+  json '1' -> 1.0
+  json '1.5' -> 1.5
+  json '2.25' -> ! less_than_equal () 'Input should be less than or equal to 1.5' input=2.25 ctx={'le': 1.5}
+  json 'NaN' -> ! less_than_equal () 'Input should be less than or equal to 1.5' input=nan ctx={'le': 1.5}
+  str '1.5' -> 1.5
+  str '1.6' -> ! less_than_equal () 'Input should be less than or equal to 1.5' ctx={'le': 1.5}
+
+== multiple_of=0.5
+  py 1 -> 1.0
+  py 1.5 -> 1.5
+  py 2 -> 2.0
+  py 1.25 -> ! multiple_of () 'Input should be a multiple of 0.5' ctx={'multiple_of': 0.5}
+  py -1.5 -> -1.5
+  py 0 -> 0.0
+  py nan -> nan
+  py inf -> inf
+  py -inf -> -inf
+  py '1.5' -> 1.5
+    strict -> ! float_type () 'Input should be a valid number'
+  py 'x' -> ! float_parsing () 'Input should be a valid number, unable to parse string as a number'
+    strict -> ! float_type () 'Input should be a valid number'
+  py 1e+300 -> 1e+300
+  json '1' -> 1.0
+  json '1.5' -> 1.5
+  json '2.25' -> ! multiple_of () 'Input should be a multiple of 0.5' input=2.25 ctx={'multiple_of': 0.5}
+  json 'NaN' -> nan
+  str '1.5' -> 1.5
+  str '1.6' -> ! multiple_of () 'Input should be a multiple of 0.5' ctx={'multiple_of': 0.5}
+
+== multiple_of=0.1
+  py 0.1 -> 0.1
+  py 0.2 -> 0.2
+  py 0.3 -> 0.3
+  py 0.7 -> 0.7
+  py 1.1 -> 1.1
+  py 0.15 -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': 0.1}
+  py 10000000000.0 -> 10000000000.0
+  py 123456.7 -> 123456.7
+  py 0.30000000000000004 -> 0.30000000000000004
+
+== multiple_of=0.01
+  py 0.01 -> 0.01
+  py 0.29 -> 0.29
+  py 1.13 -> 1.13
+  py 1.135 -> ! multiple_of () 'Input should be a multiple of 0.01' ctx={'multiple_of': 0.01}
+
+== multiple_of=0
+  SchemaValidator -> SchemaError: Error building "float" validator:
+      ValueError: 'multiple_of' must be a finite number greater than 0
+
+== all constraints
+  py 0 -> ! greater_than_equal () 'Input should be greater than or equal to 1' ctx={'ge': 1.0}
+  py 0.5 -> ! greater_than_equal () 'Input should be greater than or equal to 1' ctx={'ge': 1.0}
+  py 1 -> 1.0
+  py 9 -> 9.0
+  py 9.5 -> ! less_than_equal () 'Input should be less than or equal to 9' ctx={'le': 9.0}
+  py 10 -> ! less_than_equal () 'Input should be less than or equal to 9' ctx={'le': 9.0}
+  py 3.25 -> ! multiple_of () 'Input should be a multiple of 0.5' ctx={'multiple_of': 0.5}
+
+== whole bounds
+  py 1 -> ! greater_than () 'Input should be greater than 1' ctx={'gt': 1.0}
+  py 1.0 -> ! greater_than () 'Input should be greater than 1' ctx={'gt': 1.0}
+  py 2 -> 2.0
+  py 1e+20 -> ! less_than () 'Input should be less than 100000000000000000000' ctx={'lt': 1e+20}
+
+== bounds not finite
+  py 1 -> ! greater_than () 'Input should be greater than NaN' ctx={'gt': nan}
+  py inf -> ! less_than () 'Input should be less than inf' ctx={'lt': inf}
+
+== wrong schemas
+  {'type': 'float', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "float" validator:
+        TypeError: must be real number, not str
+    SchemaSerializer -> 'built'
+  {'type': 'float', 'gt': None}
+    SchemaValidator -> SchemaError Error building "float" validator:
+        TypeError: must be real number, not NoneType
+    SchemaSerializer -> 'built'
+  {'type': 'float', 'gt': 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}
+    SchemaValidator -> SchemaError Error building "float" validator:
+        OverflowError: int too large to convert to float
+    SchemaSerializer -> 'built'
+  {'type': 'float', 'strict': 0}
+    SchemaValidator -> SchemaError Error building "float" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'float', 'allow_inf_nan': 'x'}
+    SchemaValidator -> SchemaError Error building "float" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'float', 'multiple_of': 0}
+    SchemaValidator -> SchemaError Error building "float" validator:
+        ValueError: 'multiple_of' must be a finite number greater than 0
+    SchemaSerializer -> 'built'

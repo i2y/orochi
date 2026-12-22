@@ -1,0 +1,431 @@
+
+== any
+  py None -> None
+  py True -> True
+  py 0 -> 0
+  py 1 -> 1
+  py 2 -> 2
+  py -1 -> -1
+  py 1.0 -> 1.0
+  py 0.0 -> 0.0
+  py 1.5 -> 1.5
+  py 'x' -> 'x'
+  py b'x' -> b'x'
+  py [1, {'a': None}] -> [1, {'a': None}]
+  py (1,) -> (1,)
+  py {1: 2} -> {1: 2}
+  py set{1, 2} -> set{1, 2}
+  py Yes() -> Yes()
+  py <class int> -> <class int>
+  py Ellipsis -> Ellipsis
+  json 'null' -> None
+  json 'true' -> True
+  json '1' -> 1
+  json '1.5' -> 1.5
+  json '1e400' -> inf
+  json '-1e400' -> -inf
+  json '"x"' -> 'x'
+  json '"\\ud83d\\ude00"' -> '😀'
+  json '[1, [2, {"a": [null]}]]' -> [1, [2, {'a': [None]}]]
+  json '{"a": 1, "a": 2}' -> {'a': 2}
+  json '{}' -> {}
+  json '[]' -> []
+  json '' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 0' ctx={'error': 'EOF while parsing a value at line 1 column 0'}
+  json '[1' -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 2' ctx={'error': 'EOF while parsing a list at line 1 column 2'}
+  json '{"a"}' -> ! json_invalid () 'Invalid JSON: expected `:` at line 1 column 5' ctx={'error': 'expected `:` at line 1 column 5'}
+  json 'nul' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 3' ctx={'error': 'EOF while parsing a value at line 1 column 3'}
+  json 'NaN' -> nan
+  json '-Infinity' -> -inf
+  json '123456789012345678901234567890' -> 123456789012345678901234567890
+  str '1' -> '1'
+  str '' -> ''
+  str {'a': 'b'} -> {'a': 'b'}
+  str 1 -> ! string_type () 'Input should be a valid string'
+
+== none
+  py None -> None
+  py True -> ! none_required () 'Input should be None'
+  py 0 -> ! none_required () 'Input should be None'
+  py 1 -> ! none_required () 'Input should be None'
+  py 2 -> ! none_required () 'Input should be None'
+  py -1 -> ! none_required () 'Input should be None'
+  py 1.0 -> ! none_required () 'Input should be None'
+  py 0.0 -> ! none_required () 'Input should be None'
+  py 1.5 -> ! none_required () 'Input should be None'
+  py 'x' -> ! none_required () 'Input should be None'
+  py b'x' -> ! none_required () 'Input should be None'
+  py [1, {'a': None}] -> ! none_required () 'Input should be None'
+  py (1,) -> ! none_required () 'Input should be None'
+  py {1: 2} -> ! none_required () 'Input should be None'
+  py set{1, 2} -> ! none_required () 'Input should be None'
+  py Yes() -> ! none_required () 'Input should be None'
+  py <class int> -> ! none_required () 'Input should be None'
+  py Ellipsis -> ! none_required () 'Input should be None'
+  json 'null' -> None
+  json 'true' -> ! none_required () 'Input should be null' input=True
+  json '1' -> ! none_required () 'Input should be null' input=1
+  json '1.5' -> ! none_required () 'Input should be null' input=1.5
+  json '1e400' -> ! none_required () 'Input should be null' input=inf
+  json '-1e400' -> ! none_required () 'Input should be null' input=-inf
+  json '"x"' -> ! none_required () 'Input should be null' input='x'
+  json '"\\ud83d\\ude00"' -> ! none_required () 'Input should be null' input='😀'
+  json '[1, [2, {"a": [null]}]]' -> ! none_required () 'Input should be null' input=[1, [2, {'a': [None]}]]
+  json '{"a": 1, "a": 2}' -> ! none_required () 'Input should be null' input={'a': 2}
+  json '{}' -> ! none_required () 'Input should be null' input={}
+  json '[]' -> ! none_required () 'Input should be null' input=[]
+  json '' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 0' ctx={'error': 'EOF while parsing a value at line 1 column 0'}
+  json '[1' -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 2' ctx={'error': 'EOF while parsing a list at line 1 column 2'}
+  json '{"a"}' -> ! json_invalid () 'Invalid JSON: expected `:` at line 1 column 5' ctx={'error': 'expected `:` at line 1 column 5'}
+  json 'nul' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 3' ctx={'error': 'EOF while parsing a value at line 1 column 3'}
+  json 'NaN' -> ! none_required () 'Input should be null' input=nan
+  json '-Infinity' -> ! none_required () 'Input should be null' input=-inf
+  json '123456789012345678901234567890' -> ! none_required () 'Input should be null' input=123456789012345678901234567890
+  str 'null' -> ! none_required () 'Input should be null'
+  str 'None' -> ! none_required () 'Input should be null'
+  str '' -> ! none_required () 'Input should be null'
+  str 'none' -> ! none_required () 'Input should be null'
+
+== bool
+  py None -> ! bool_type () 'Input should be a valid boolean'
+  py True -> True
+  py 0 -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 1 -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 2 -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py -1 -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 1.0 -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 0.0 -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 1.5 -> ! bool_type () 'Input should be a valid boolean'
+  py 'x' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py b'x' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py [1, {'a': None}] -> ! bool_type () 'Input should be a valid boolean'
+  py (1,) -> ! bool_type () 'Input should be a valid boolean'
+  py {1: 2} -> ! bool_type () 'Input should be a valid boolean'
+  py set{1, 2} -> ! bool_type () 'Input should be a valid boolean'
+  py Yes() -> ! bool_type () 'Input should be a valid boolean'
+  py <class int> -> ! bool_type () 'Input should be a valid boolean'
+  py Ellipsis -> ! bool_type () 'Input should be a valid boolean'
+  py 2.0 -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py -0.0 -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py nan -> ! bool_type () 'Input should be a valid boolean'
+  py b'true' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py b'0' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py b'\xff' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py bytearray(b'1') -> ! bool_type () 'Input should be a valid boolean'
+  py Sub<'yes'> -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 1000000000000000000000000000000 -> ! bool_type () 'Input should be a valid boolean'
+  py [] -> ! bool_type () 'Input should be a valid boolean'
+  py {} -> ! bool_type () 'Input should be a valid boolean'
+  py '0' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py '1' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'off' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'on' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'OFF' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'On' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'f' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'F' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 't' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'T' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'n' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'y' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'N' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'Y' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'no' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'yes' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'NO' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'YES' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'false' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'true' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'False' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'TRUE' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'FaLsE' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py ' true' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'true ' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'tru' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py '' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py '2' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  py 'nope' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+    strict -> ! bool_type () 'Input should be a valid boolean'
+  json 'null' -> ! bool_type () 'Input should be a valid boolean' input=None
+  json 'true' -> True
+  json '1' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean' input=1
+  json '1.5' -> ! bool_type () 'Input should be a valid boolean' input=1.5
+  json '1e400' -> ! bool_type () 'Input should be a valid boolean' input=inf
+  json '-1e400' -> ! bool_type () 'Input should be a valid boolean' input=-inf
+  json '"x"' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input' input='x'
+    strict -> ! bool_type () 'Input should be a valid boolean' input='x'
+  json '"\\ud83d\\ude00"' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input' input='😀'
+    strict -> ! bool_type () 'Input should be a valid boolean' input='😀'
+  json '[1, [2, {"a": [null]}]]' -> ! bool_type () 'Input should be a valid boolean' input=[1, [2, {'a': [None]}]]
+  json '{"a": 1, "a": 2}' -> ! bool_type () 'Input should be a valid boolean' input={'a': 2}
+  json '{}' -> ! bool_type () 'Input should be a valid boolean' input={}
+  json '[]' -> ! bool_type () 'Input should be a valid boolean' input=[]
+  json '' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 0' ctx={'error': 'EOF while parsing a value at line 1 column 0'}
+  json '[1' -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 2' ctx={'error': 'EOF while parsing a list at line 1 column 2'}
+  json '{"a"}' -> ! json_invalid () 'Invalid JSON: expected `:` at line 1 column 5' ctx={'error': 'expected `:` at line 1 column 5'}
+  json 'nul' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 3' ctx={'error': 'EOF while parsing a value at line 1 column 3'}
+  json 'NaN' -> ! bool_type () 'Input should be a valid boolean' input=nan
+  json '-Infinity' -> ! bool_type () 'Input should be a valid boolean' input=-inf
+  json '123456789012345678901234567890' -> ! bool_type () 'Input should be a valid boolean' input=123456789012345678901234567890
+  json '0' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean' input=0
+  json '0.0' -> False
+    strict -> ! bool_type () 'Input should be a valid boolean' input=0.0
+  json '1.0' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean' input=1.0
+  json '2' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input' input=2
+    strict -> ! bool_type () 'Input should be a valid boolean' input=2
+  json '"on"' -> True
+    strict -> ! bool_type () 'Input should be a valid boolean' input='on'
+  json '"x"' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input' input='x'
+    strict -> ! bool_type () 'Input should be a valid boolean' input='x'
+  str '0' -> False
+  str '1' -> True
+  str 'off' -> False
+  str 'on' -> True
+  str 'OFF' -> False
+  str 'On' -> True
+  str 'f' -> False
+  str 'F' -> False
+  str 't' -> True
+  str 'T' -> True
+  str 'n' -> False
+  str 'y' -> True
+  str 'N' -> False
+  str 'Y' -> True
+  str 'no' -> False
+  str 'yes' -> True
+  str 'NO' -> False
+  str 'YES' -> True
+  str 'false' -> False
+  str 'true' -> True
+  str 'False' -> False
+  str 'TRUE' -> True
+  str 'FaLsE' -> False
+  str ' true' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+  str 'true ' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+  str 'tru' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+  str '' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+  str '2' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+  str 'nope' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+
+== bool, strict in the schema
+  py True -> True
+  py 1 -> ! bool_type () 'Input should be a valid boolean'
+  py 'true' -> ! bool_type () 'Input should be a valid boolean'
+  json 'true' -> True
+  json '1' -> ! bool_type () 'Input should be a valid boolean' input=1
+  json '"true"' -> ! bool_type () 'Input should be a valid boolean' input='true'
+  str 'true' -> True
+  str '1' -> True
+
+== nullable
+  py None -> None
+  py 1 -> 1
+  py '1' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  json 'null' -> None
+  json '1' -> 1
+  json '"1"' -> 1
+    strict -> ! int_type () 'Input should be a valid integer' input='1'
+  json '"null"' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' input='null'
+    strict -> ! int_type () 'Input should be a valid integer' input='null'
+  str '1' -> 1
+  str 'null' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  str '' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+
+== nullable, strict
+  py None -> None
+  py 1 -> 1
+  py '1' -> 1
+
+== nullable of nullable
+  py None -> None
+  py 1 -> ! none_required () 'Input should be None'
+
+== callable
+  py <built-in function len> -> <built-in function len>
+  py <class int> -> <class int>
+  py <function <lambda>> -> <function <lambda>>
+  py Yes() -> ! callable_type () 'Input should be callable'
+  py 1 -> ! callable_type () 'Input should be callable'
+  py None -> ! callable_type () 'Input should be callable'
+  json '1' -> ! callable_type () 'Input should be callable' input=1
+  str 'x' -> ! callable_type () 'Input should be callable'
+
+== ellipsis
+  py Ellipsis -> Ellipsis
+  py None -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py 'Ellipsis' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  json 'null' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal" input=None
+  json '"..."' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal" input='...'
+  str '...' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+
+== missing sentinel
+  py MISSING -> MISSING True
+  py None -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel" False
+  py 1 -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel" False
+  py 'x' -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel" False
+  py '2' -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel" False
+  json ! missing_sentinel_error () "Input should be the 'MISSING' sentinel" input=1
+  py MISSING -> MISSING True
+  py None -> ! int_type () 'Input should be a valid integer' False
+  py 1 -> 1 True
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' False
+  py '2' -> 2 True
+  json 1
+
+== is-instance
+  py <A()> -> <__main__.A object at 0x..>
+  py <B()> -> <__main__.B object at 0x..>
+  py <class A> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py <class B> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py 1 -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py None -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+
+== is-instance, cls_repr
+  py <A()> -> <__main__.A object at 0x..>
+  py 1 -> ! is_instance_of () 'Input should be an instance of an A' ctx={'class': 'an A'}
+
+== is-instance of a tuple
+  py 1 -> 1
+  py 'x' -> 'x'
+  py 1.5 -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py True -> True
+
+== is-instance, metaclass
+  py 'yes' -> 'yes'
+  py 'no' -> ! is_instance_of () 'Input should be an instance of M' ctx={'class': 'M'}
+  py 'raise' -> raises RuntimeError: from __instancecheck__
+
+== is-subclass
+  py <class A> -> <class A>
+  py <class B> -> <class B>
+  py <A()> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <class int> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py 1 -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py None -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  json '1' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'issubclass'}
+  str 'A' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'issubclass'}
+
+== is-subclass, cls_repr
+  py <class B> -> <class B>
+  py <class int> -> ! is_subclass_of () 'Input should be a subclass of a kind of A' ctx={'class': 'a kind of A'}
+
+== is-subclass, metaclass
+  py <class str> -> <class str>
+  py <class bool> -> ! is_subclass_of () 'Input should be a subclass of M' ctx={'class': 'M'}
+  py <class int> -> raises RuntimeError: from __subclasscheck__
+
+== is-subclass of a generic alias
+  py list[int] -> ! is_subclass_of () 'Input should be a subclass of list' ctx={'class': 'list'}
+  py <class list> -> <class list>
+  py dict[int, int] -> ! is_subclass_of () 'Input should be a subclass of list' ctx={'class': 'list'}
+  py <class Any> -> ! is_subclass_of () 'Input should be a subclass of list' ctx={'class': 'list'}
+
+== wrong schemas
+  {'type': 'is-instance'}
+    SchemaValidator -> SchemaError Error building "is-instance" validator:
+        KeyError: 'cls'
+    SchemaSerializer -> 'built'
+  {'type': 'is-instance', 'cls': 'x'}
+    SchemaValidator -> SchemaError Error building "is-instance" validator:
+        SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+    SchemaSerializer -> 'built'
+  {'type': 'is-instance', 'cls': 1}
+    SchemaValidator -> SchemaError Error building "is-instance" validator:
+        SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+    SchemaSerializer -> 'built'
+  {'type': 'is-subclass'}
+    SchemaValidator -> SchemaError Error building "is-subclass" validator:
+        KeyError: 'cls'
+    SchemaSerializer -> 'built'
+  {'type': 'is-subclass', 'cls': 'x'}
+    SchemaValidator -> SchemaError Error building "is-subclass" validator:
+        TypeError: 'str' object is not an instance of 'type'
+    SchemaSerializer -> 'built'
+  {'type': 'nullable'}
+    SchemaValidator -> SchemaError Error building "nullable" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `nullable` serializer:
+        KeyError: 'schema'
+  {'type': 'nullable', 'schema': {}}
+    SchemaValidator -> SchemaError Error building "nullable" validator:
+        KeyError: 'type'
+    SchemaSerializer -> SchemaError Error building `nullable` serializer:
+        KeyError: 'type'
+  {'type': 'nullable', 'schema': {'type': 'nope'}}
+    SchemaValidator -> SchemaError Error building "nullable" validator:
+        SchemaError: Unknown schema type: "nope"
+    SchemaSerializer -> SchemaError Error building `nullable` serializer:
+        SchemaError: Unknown serialization schema type: `nope`
+  {'type': 'nullable', 'schema': None}
+    SchemaValidator -> SchemaError Error building "nullable" validator:
+        TypeError: 'None' is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `nullable` serializer:
+        TypeError: 'None' is not an instance of 'dict'
+  {'type': 'nope'}
+    SchemaValidator -> SchemaError Unknown schema type: "nope"
+    SchemaSerializer -> SchemaError Unknown serialization schema type: `nope`
+  {'type': 1}
+    SchemaValidator -> raises TypeError: 'int' object is not an instance of 'str'
+    SchemaSerializer -> raises TypeError: 'int' object is not an instance of 'str'
+  {}
+    SchemaValidator -> raises KeyError: 'type'
+    SchemaSerializer -> raises KeyError: 'type'
+  []
+    SchemaValidator -> raises TypeError: 'list' object is not an instance of 'dict'
+    SchemaSerializer -> raises TypeError: 'list' object is not an instance of 'dict'
+  None
+    SchemaValidator -> raises TypeError: 'None' is not an instance of 'dict'
+    SchemaSerializer -> raises TypeError: 'None' is not an instance of 'dict'
+  'int'
+    SchemaValidator -> raises TypeError: 'str' object is not an instance of 'dict'
+    SchemaSerializer -> raises TypeError: 'str' object is not an instance of 'dict'
