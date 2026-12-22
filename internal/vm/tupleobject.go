@@ -980,7 +980,7 @@ func tupleiter_reduce(ts *ThreadState, self Value) Value {
 
 // tupleiter_setstate is the iterator's __setstate__().
 func tupleiter_setstate(ts *ThreadState, self, state Value) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	it := cast[_PyTupleIterObject](self.O)

@@ -14,8 +14,8 @@
 //     check (_PyIter_CheckBounds): n steps for a check once in n items;
 //   - a lookup in a dict or a set that starts again, as an __eq__ changed
 //     the table;
-//   - a call of a method that can set an iterator back
-//     (_PyIter_CheckReset): __setstate__() of an iterator, seek() of a file;
+//   - a call of a method that can set an iterator back: __setstate__() of an
+//     iterator, seek() of a file;
 //   - a read of a file object by a loop that reads to the end of the file, of
 //     a line or of a pickle: io's, pickle's, those of the XML parsers and the
 //     tokenizer's;

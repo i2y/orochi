@@ -92,7 +92,7 @@ func iter_reduce(ts *ThreadState, op Value) Value {
 
 // iter_setstate is the iterator's __setstate__().
 func iter_setstate(ts *ThreadState, op, state Value) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	index := PyLong_AsSsize_t(ts, state)

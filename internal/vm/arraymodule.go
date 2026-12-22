@@ -1892,7 +1892,7 @@ func array_iter_extend(ts *ThreadState, self *arrayobject, bb Value) int {
 }
 
 func array_do_extend(ts *ThreadState, state *array_state, self *arrayobject, bb Value) int {
-	if container_check_growth(ts, self.ob_size) != 0 {
+	if self.ob_size >= growthCheckSize && _PyIter_CheckBounds(ts, 0) != 0 {
 		return -1
 	}
 	var size, oldsize, bbsize int
@@ -2472,7 +2472,7 @@ error:
 }
 
 func frombytes(ts *ThreadState, self *arrayobject, buffer *Py_buffer) Value {
-	if container_check_growth(ts, self.ob_size) != 0 {
+	if self.ob_size >= growthCheckSize && _PyIter_CheckBounds(ts, 0) != 0 {
 		PyBuffer_Release(ts, buffer)
 		return NULL
 	}
@@ -3741,7 +3741,7 @@ Set state information for unpickling.
 [clinic start generated code]*/
 
 func array_arrayiterator___setstate___impl(ts *ThreadState, self *arrayiterobject, state Value) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	index := PyLong_AsSsize_t(ts, state)

@@ -93,7 +93,8 @@ const growthCheckSize = 2048
 // steps, for a method that makes a container of size items longer, which
 // calls it before it reads the container: another thread can run in it.
 // orochi: any(map(l.append, l)) and l.extend(map(abs, l)) are loops of Go
-// code without end and without another check.
+// code without end and without another check. The methods that are called most
+// check only where the container needs room.
 func container_check_growth(ts *ThreadState, size int) int {
 	if size < growthCheckSize {
 		return 0
@@ -913,6 +914,17 @@ func list_extend_fast(ts *ThreadState, self *ListObject, iterable Value) int {
 	}
 
 	m := len(self.ObItem)
+	if m >= growthCheckSize && m+n > self.allocated {
+		// orochi: container_check_growth, where the list needs room. Another
+		// thread can change both lists in it.
+		if _PyIter_CheckBounds(ts, 0) != 0 {
+			return -1
+		}
+		m, n = len(self.ObItem), len(PySequence_Fast_ITEMS(iterable))
+		if n == 0 {
+			return 0
+		}
+	}
 	// It should not be possible to allocate a list large enough to cause
 	// an overflow on any relevant platform.
 	if self.ObItem == nil {
@@ -1112,19 +1124,20 @@ func list_extend_dictitems(ts *ThreadState, self *ListObject, dict *DictObject) 
 
 // _list_extend appends the items of iterable to self.
 func _list_extend(ts *ThreadState, self *ListObject, iterable Value) int {
-	// orochi: container_check_growth, without its call.
-	if len(self.ObItem) >= growthCheckSize && _PyIter_CheckBounds(ts, 0) != 0 {
-		return -1
-	}
 	// Special case:
 	// lists and tuples which can use PySequence_Fast ops
 	res := -1
 	if Is(self.value(), iterable) {
+		if container_check_growth(ts, len(self.ObItem)) != 0 {
+			return -1
+		}
 		res = list_inplace_repeat_lock_held(ts, self, 2)
 	} else if PyList_CheckExact(iterable) {
 		res = list_extend_lock_held(ts, self, iterable)
 	} else if PyTuple_CheckExact(iterable) {
 		res = list_extend_lock_held(ts, self, iterable)
+	} else if container_check_growth(ts, len(self.ObItem)) != 0 {
+		return -1
 	} else if PyAnySet_CheckExact(iterable) {
 		res = list_extend_set(ts, self, iterable)
 	} else if PyDict_CheckExact(iterable) {
@@ -3428,7 +3441,7 @@ func listiter_reduce(ts *ThreadState, it Value) Value {
 
 // listiter_setstate is the iterator's __setstate__().
 func listiter_setstate(ts *ThreadState, self, state Value) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	it := cast[_PyListIterObject](self.O)
@@ -3509,7 +3522,7 @@ func listreviter_reduce(ts *ThreadState, it Value) Value {
 
 // listreviter_setstate is the iterator's __setstate__().
 func listreviter_setstate(ts *ThreadState, self, state Value) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	it := cast[listreviterobject](self.O)

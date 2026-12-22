@@ -498,6 +498,14 @@ func bytearray_iconcat_lock_held(ts *ThreadState, op Value, other Value) Value {
 	if PyBytes_CheckExact(other) {
 		bs := PyBytes_AS_STRING(other)
 		size := self.ob_size
+		if size >= growthCheckSize && size+len(bs) >= self.ob_alloc {
+			// orochi: container_check_growth, where it needs room. Another
+			// thread can change the bytearray in it.
+			if _PyIter_CheckBounds(ts, 0) != 0 {
+				return NULL
+			}
+			size = self.ob_size
+		}
 		if size > maxSsize-len(bs) {
 			return PyErr_NoMemory(ts)
 		}
@@ -513,6 +521,9 @@ func bytearray_iconcat_lock_held(ts *ThreadState, op Value, other Value) Value {
 
 func bytearray_iconcat_slow(ts *ThreadState, op Value, other Value) Value {
 	self := _PyByteArray_CAST(op)
+	if container_check_growth(ts, self.ob_size) != 0 {
+		return NULL
+	}
 
 	var vo Py_buffer
 	if PyObject_GetBuffer(ts, other, &vo, PyBUF_SIMPLE) != 0 {
@@ -538,9 +549,6 @@ func bytearray_iconcat_slow(ts *ThreadState, op Value, other Value) Value {
 }
 
 func bytearray_iconcat(ts *ThreadState, op Value, other Value) Value {
-	if container_check_growth(ts, PyByteArray_GET_SIZE(op)) != 0 {
-		return NULL
-	}
 	var ret Value
 	ret = bytearray_iconcat_lock_held(ts, op, other)
 	return ret
@@ -2435,9 +2443,6 @@ func bytearray_extend(ts *ThreadState, self Value, iterable_of_ints Value) Value
 }
 
 func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) Value {
-	if container_check_growth(ts, PyByteArray_GET_SIZE(self)) != 0 {
-		return NULL
-	}
 	obj := _PyByteArray_CAST(self)
 	var it, item, bytearray_obj Value
 
@@ -2445,6 +2450,13 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 		bs := PyBytes_AS_STRING(iterable_of_ints)
 		if len(bs) != 0 {
 			size := obj.ob_size
+			if size >= growthCheckSize && size+len(bs) >= obj.ob_alloc {
+				// orochi: as in bytearray_iconcat_lock_held.
+				if _PyIter_CheckBounds(ts, 0) != 0 {
+					return NULL
+				}
+				size = obj.ob_size
+			}
 			if size > maxSsize-len(bs) {
 				return PyErr_NoMemory(ts)
 			}
@@ -2454,6 +2466,9 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 			copy(PyByteArray_AS_STRING(self)[size:], bs)
 		}
 		return Py_None
+	}
+	if container_check_growth(ts, obj.ob_size) != 0 {
+		return NULL
 	}
 	buf_size, len := 0, 0
 	var value int
@@ -3325,7 +3340,7 @@ func bytearrayiter_reduce(ts *ThreadState, self Value) Value {
 }
 
 func bytearrayiter_setstate(ts *ThreadState, self Value, state Value) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	index := PyLong_AsSsize_t(ts, state)

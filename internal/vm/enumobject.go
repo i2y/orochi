@@ -380,7 +380,7 @@ func reversed_reduce(ts *ThreadState, op Value) Value {
 
 // reversed_setstate is the iterator's __setstate__().
 func reversed_setstate(ts *ThreadState, op, state Value) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	ro := _reversedobject_CAST(op)

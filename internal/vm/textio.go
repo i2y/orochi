@@ -2923,7 +2923,7 @@ and may raise exceptions.
 // orochi: SEEK_SET, SEEK_CUR and SEEK_END are 0, 1 and 2 everywhere: Go's
 // io.SeekStart, io.SeekCurrent and io.SeekEnd.
 func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value, whence int) Value {
-	if _PyIter_CheckReset(ts) != 0 {
+	if _PyIter_CheckBounds(ts, 1) != 0 {
 		return NULL
 	}
 	var posobj Value
