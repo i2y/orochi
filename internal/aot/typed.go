@@ -158,10 +158,19 @@ const (
 	// BuildString of the same f-string, the only instruction that reads it.
 	// Generated code holds the int, whose digits BuildString writes.
 	KindIntStr
+	// KindBytes is an exact bytes and KindByteArray an exact bytearray.
+	// Generated code holds their Values.
+	KindBytes
+	KindByteArray
+	// KindBytesIter is the iterator of a value of the type Type.Elem, one of
+	// these two, that GetIter made: the interpreter's bytes_iterator or
+	// bytearray_iterator. Only ForIter reads it; its items are ints.
+	// Generated code holds it as a KindStrIter.
+	KindBytesIter
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindIntStr
+const lastKind = KindBytesIter
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -194,6 +203,9 @@ var kindNames = [...]string{
 	KindClass:      "class",
 	KindBound:      "bound method",
 	KindIntStr:     "str of an int",
+	KindBytes:      "bytes",
+	KindByteArray:  "bytearray",
+	KindBytesIter:  "bytes iterator",
 }
 
 func (k Kind) String() string {
@@ -207,7 +219,7 @@ func (k Kind) String() string {
 // float, bool, None, a container, a str, an instance, or any object.
 func (k Kind) IsData() bool {
 	switch k {
-	case KindList, KindTuple, KindObject, KindStr, KindDict, KindSet, KindInstance, KindOptional:
+	case KindList, KindTuple, KindObject, KindStr, KindBytes, KindByteArray, KindDict, KindSet, KindInstance, KindOptional:
 		return true
 	}
 	return k.IsScalar()
@@ -293,6 +305,9 @@ var (
 
 	TypeObject = Type{Kind: KindObject}
 	TypeStr    = Type{Kind: KindStr}
+
+	TypeBytes     = Type{Kind: KindBytes}
+	TypeByteArray = Type{Kind: KindByteArray}
 )
 
 // maxTypeDepth is how deep types are nested: a type inside this many others
@@ -844,10 +859,11 @@ const (
 	// that the analysis found. The interpreter loads it again, which has no
 	// side effects.
 	StopAttrType
-	// StopStr (an operation of a str): the interpreter raises, since the
-	// result is too large, there is no memory for it, or an operand has a
-	// value that the operation does not take (a step of 0, a wrong format, no
-	// number in the str); or int makes an int past int64 of the str.
+	// StopStr (an operation of a str, a bytes or a bytearray): the interpreter
+	// raises, since the result is too large, there is no memory for it, or an
+	// operand has a value that the operation does not take (a step of 0, a
+	// wrong format, no number in the str); int makes an int past int64 of the
+	// str; or a bytearray changes its size while there may be a memoryview of it.
 	StopStr
 	// StopRaise (any instruction): the code comes to a path that leads to an
 	// exception and nowhere else, which the interpreter runs from there.

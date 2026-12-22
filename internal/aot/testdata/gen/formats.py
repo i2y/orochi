@@ -223,6 +223,18 @@ def percent_none(i: int) -> str:
     return '%s' % None
 
 
+def percent_two(i: int, j: int) -> str:
+    return '%d:%02d' % (i, j)
+
+
+def percent_three(i: int, s: str, x: float) -> str:
+    return '%5d %-6s %.3f%%' % (i, s, x)
+
+
+def percent_missing(i: int, j: int) -> str:
+    return '%d' % (i, j)
+
+
 def percent_loop(n: int) -> str:
     r = ''
     for i in range(n):

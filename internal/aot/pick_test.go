@@ -1159,7 +1159,7 @@ func TestRejected(t *testing.T) {
 		{"len-int", "def f(n: int) -> int:\n    return len(n)\n", "f", ReasonBuiltinCall, 2},
 		{"subscript", "def f(n: int) -> int:\n    return n[0]\n", "f", ReasonContainer, 2},
 		{"in", "def f(n: int, m: int) -> bool:\n    return n in m\n", "f", ReasonContainer, 2},
-		{"bytes", "def f(n: int) -> int:\n    s = b'x'\n    return n\n", "f", ReasonString, 2},
+		{"bytes", "def f(n: int) -> int:\n    s = b'x' == 'x'\n    return n\n", "f", ReasonOperandTypes, 2},
 		{"f-string", "def f(n: list[int]) -> int:\n    s = f'{n}'\n    return 1\n", "f", ReasonString, 2},
 		{"attribute", "def f(x: float) -> float:\n    return x.real\n", "f", ReasonAttribute, 2},
 		{"method-call", "def f(x: float) -> float:\n    return x.conjugate()\n", "f", ReasonAttribute, 2},
@@ -1186,7 +1186,8 @@ func TestRejected(t *testing.T) {
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
 		// The signature.
 		{"missing-annotation", "def f(n) -> int:\n    return n + 1\n", "f", ReasonMissingAnnotation, 1},
-		{"bytes-annotation", "def f(n: bytes) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"complex-annotation", "def f(n: complex) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"bytes-and-int", "def f(n: bytes) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"generic-annotation", "def f(n: list[str]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"bare-list-annotation", "def f(n: list) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},

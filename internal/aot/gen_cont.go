@@ -45,7 +45,7 @@ func (fg *funcGen) get(stop StopKind, pc int, format string, args ...any) string
 // lenOf returns the Go expression of the length of the container in register
 // r.
 func (fg *funcGen) lenOf(pc, r int) string {
-	name := map[Kind]string{KindList: "ListLen", KindTuple: "TupleLen", KindDict: "DictLen", KindSet: "SetLen", KindStr: "StrLen"}[fg.kind(pc, r)]
+	name := map[Kind]string{KindList: "ListLen", KindTuple: "TupleLen", KindDict: "DictLen", KindSet: "SetLen", KindStr: "StrLen", KindBytes: "BytesLen", KindByteArray: "ByteArrayLen"}[fg.kind(pc, r)]
 	if name == "" {
 		panic(fmt.Sprintf("aot: the length of %s at %d", fg.kind(pc, r), pc))
 	}

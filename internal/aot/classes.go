@@ -205,19 +205,21 @@ func (s *classScope) symbol(e ast.ExprTy) (symbol, bool) {
 
 // typeNames are the types of the names of types outside the program.
 var typeNames = map[string]Type{
-	"builtins.int":   TypeInt,
-	"builtins.float": TypeFloat,
-	"builtins.bool":  TypeBool,
-	"builtins.str":   TypeStr,
-	"typing.Text":    TypeStr,
-	"builtins.list":  ListOf(TypeObject),
-	"typing.List":    ListOf(TypeObject),
-	"builtins.tuple": TupleOf(TypeObject),
-	"typing.Tuple":   TupleOf(TypeObject),
-	"builtins.set":   SetOf(TypeObject),
-	"typing.Set":     SetOf(TypeObject),
-	"builtins.dict":  DictOf(TypeObject, TypeObject),
-	"typing.Dict":    DictOf(TypeObject, TypeObject),
+	"builtins.int":       TypeInt,
+	"builtins.float":     TypeFloat,
+	"builtins.bool":      TypeBool,
+	"builtins.str":       TypeStr,
+	"builtins.bytes":     TypeBytes,
+	"builtins.bytearray": TypeByteArray,
+	"typing.Text":        TypeStr,
+	"builtins.list":      ListOf(TypeObject),
+	"typing.List":        ListOf(TypeObject),
+	"builtins.tuple":     TupleOf(TypeObject),
+	"typing.Tuple":       TupleOf(TypeObject),
+	"builtins.set":       SetOf(TypeObject),
+	"typing.Set":         SetOf(TypeObject),
+	"builtins.dict":      DictOf(TypeObject, TypeObject),
+	"typing.Dict":        DictOf(TypeObject, TypeObject),
 }
 
 // annotation returns the type that the annotation e of the module says, a

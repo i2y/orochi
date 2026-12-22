@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/bits"
 	"strconv"
+	"strings"
 )
 
 // The operations of compiled code on exact strs. They run no Python code: a
@@ -475,10 +476,127 @@ func (p *aotSpec) format(v Value) (r Value, ok bool) {
 }
 
 // AOTStrPercent is format % args of a str and an int, a float, a bool, a str,
-// None or a tuple of these; ok is false where the interpreter raises.
+// None or a tuple; ok is false where the interpreter raises, and for a tuple
+// with an item of another type, whose methods can be Python code.
 func AOTStrPercent(ts *ThreadState, format, args Value) (Value, bool) {
+	one := [1]Value{args}
+	items := one[:]
+	if PyTuple_CheckExact(args) {
+		items = asTuple(args).ObItem
+		for _, x := range items {
+			switch Py_TYPE(x) {
+			case &PyLong_Type, &PyFloat_Type, &PyBool_Type, &PyUnicode_Type, &_PyNone_Type:
+			default:
+				return NULL, false
+			}
+		}
+	}
+	if s := asStr(format); s.ascii {
+		if r, ok := aotPercent(s.data, items); ok {
+			return r, true
+		}
+	}
 	return aotDone(ts, PyUnicode_Format(ts, format, args))
 }
+
+// aotPercent is format % args for the common conversions of an ASCII format: d,
+// i, s and f, with - or 0, a width and a precision of at most two digits. ok
+// is false for all others, for wrong ones, and where the result can be a str
+// that is there already.
+func aotPercent(format string, args []Value) (r Value, ok bool) {
+	if len(args) == 0 {
+		return NULL, false
+	}
+	var buf [128]byte
+	out, made := buf[:0], false // made: the result is not one of the strs
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			out, made = append(out, format[i]), true
+			continue
+		}
+		i++
+		if i < len(format) && format[i] == '%' {
+			out, made = append(out, '%'), true
+			continue
+		}
+		p := aotSpec{precision: -1}
+		if i < len(format) && (format[i] == '-' || format[i] == '0') {
+			p.align, p.zero = '<', format[i] == '0'
+			i++
+		}
+		start := i
+		for ; i < len(format) && format[i]-'0' <= 9; i++ {
+			p.width = 10*p.width + int(format[i]-'0')
+		}
+		if i-start > 2 {
+			return NULL, false
+		}
+		if i < len(format) && format[i] == '.' {
+			i++
+			start, p.precision = i, 0
+			for ; i < len(format) && format[i]-'0' <= 9; i++ {
+				p.precision = 10*p.precision + int(format[i]-'0')
+			}
+			if n := i - start; n == 0 || n > 2 {
+				return NULL, false
+			}
+		}
+		if i == len(format) || len(args) == 0 {
+			return NULL, false
+		}
+		from, x := len(out), args[0]
+		args = args[1:]
+		switch p.typ = format[i]; {
+		case PyLong_CheckExact(x) && (p.typ == 'd' || p.typ == 'i' || p.typ == 's' && !p.zero) && p.precision < 0:
+			n, large := longValue(x)
+			if large != nil {
+				return NULL, false
+			}
+			out, made = strconv.AppendInt(out, n, 10), true
+		case PyFloat_CheckExact(x) && p.typ == 'f' && p.precision <= 20:
+			f := PyFloat_AS_DOUBLE(x)
+			if !(math.Abs(f) < 1e20) {
+				return NULL, false
+			}
+			if p.precision < 0 {
+				p.precision = 6
+			}
+			out, made = strconv.AppendFloat(out, f, 'f', p.precision, 64), true
+		case PyUnicode_CheckExact(x) && asStr(x).ascii && p.typ == 's' && !p.zero && p.precision < 0:
+			out = append(out, asStr(x).data...)
+			made = made || from > 0 && len(out) > from
+		default:
+			return NULL, false
+		}
+		if fill := p.width - (len(out) - from); fill > 0 {
+			made = true
+			out = append(out, aotSpaces[:fill]...)
+			switch text := out[from : len(out)-fill]; {
+			case p.zero:
+				if text[0] == '-' {
+					from++
+					text = text[1:]
+				}
+				copy(out[from+fill:], text)
+				for k := range fill {
+					out[from+k] = '0'
+				}
+			case p.align == 0:
+				copy(out[from+fill:], text)
+				copy(out[from:from+fill], aotSpaces)
+			}
+		}
+	}
+	if len(args) != 0 || !made || len(out) < 2 {
+		return NULL, false
+	}
+	s := newStrAlloc(len(out), PyUnicode_1BYTE_KIND, true)
+	copy(PyUnicode_1BYTE_DATA(s), out)
+	return s.value(), true
+}
+
+// aotSpaces are as many spaces as the longest width of aotPercent.
+var aotSpaces = strings.Repeat(" ", 99)
 
 // AOTStrBuild is the str that BUILD_STRING makes of two or more items: exact
 // strs, and exact ints, each of which stands for the str of its digits, which

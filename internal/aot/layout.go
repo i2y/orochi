@@ -60,14 +60,16 @@ var layouts = [lastKind + 1]layout{
 	// Value is made where a register gets it (funcGen.methodValue).
 	KindMethod: {nil, "", "", "aotrt.SetValue(f", "Value", ""},
 
-	KindList:     valueLayout("%s", "AsList", "ArgList"),
-	KindTuple:    valueLayout("%s", "AsTuple", "ArgTuple"),
-	KindStr:      valueLayout("%s", "AsStr", "ArgStr"),
-	KindDict:     valueLayout("%s", "AsDict", "ArgDict"),
-	KindSet:      valueLayout("%s", "AsSet", "ArgSet"),
-	KindInstance: valueLayout("%s", "", "ArgAny"),
-	KindOptional: valueLayout("%s", "", "ArgAny"),
-	KindObject:   valueLayout("%s", "", "ArgAny"),
+	KindList:      valueLayout("%s", "AsList", "ArgList"),
+	KindTuple:     valueLayout("%s", "AsTuple", "ArgTuple"),
+	KindStr:       valueLayout("%s", "AsStr", "ArgStr"),
+	KindBytes:     valueLayout("%s", "AsBytes", "ArgBytes"),
+	KindByteArray: valueLayout("%s", "AsByteArray", "ArgByteArray"),
+	KindDict:      valueLayout("%s", "AsDict", "ArgDict"),
+	KindSet:       valueLayout("%s", "AsSet", "ArgSet"),
+	KindInstance:  valueLayout("%s", "", "ArgAny"),
+	KindOptional:  valueLayout("%s", "", "ArgAny"),
+	KindObject:    valueLayout("%s", "", "ArgAny"),
 
 	// A range: its start, stop and step.
 	KindRange: {[]layoutVar{{"lo", "int64"}, {"hi", "int64"}, {"st", "int64"}}, "", "", "aotrt.SetRange(ts, f", "Range", ""},
@@ -80,4 +82,5 @@ var layouts = [lastKind + 1]layout{
 	KindListIter:  {seqIter, "", "", "aotrt.SetListIter(f", "ListIter", ""},
 	KindTupleIter: {seqIter, "", "", "aotrt.SetTupleIter(f", "TupleIter", ""},
 	KindStrIter:   {seqIter, "", "", "aotrt.SetStrIter(f", "StrIter", ""},
+	KindBytesIter: {seqIter, "", "", "aotrt.SetBytesIter(f", "BytesIter", ""},
 }

@@ -197,7 +197,7 @@ func (st *state) strSlice(r int32) (*strSlice, bool) {
 }
 
 // inferSliceOf accepts the slice of ints and None that the next instruction
-// takes of a str, a list or a tuple, or, without a step, that it stores into
+// takes of a str, a bytes, a bytearray, a list or a tuple, or, without a step, that it stores into
 // a list or deletes.
 func inferSliceOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	next := st.a.co.Instrs[pc+1]
@@ -206,7 +206,7 @@ func inferSliceOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case bytecode.OpGetItem:
 		of, by = next.B, next.C
 		k := st.typ(of).Kind
-		ok = k == KindStr || k == KindList || k == KindTuple
+		ok = k == KindStr || k == KindList || k == KindTuple || isBytes(k)
 	case bytecode.OpStoreItem, bytecode.OpDeleteItem:
 		of, by = next.A, next.B
 		ok = in.C == 2 && st.typ(of).Kind == KindList
@@ -249,15 +249,8 @@ func inferStrSlice(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 func emitStrSlice(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	bounds := [2]string{"0", "math.MaxInt64"}
-	for i := range bounds {
-		if r := int(in.C) + i; fg.kind(pc, r) != KindNone {
-			bounds[i] = fg.intOf(pc, r)
-		} else if i == 1 {
-			fg.g.useMath = true
-		}
-	}
-	fg.assign(int(in.A), KindStr, fmt.Sprintf("aotrt.StrSub(%s, %s, %s)", fg.data(pc, int(in.B)), bounds[0], bounds[1]))
+	start, stop := fg.bounds(pc, int(in.C))
+	fg.assign(int(in.A), KindStr, fmt.Sprintf("aotrt.StrSub(%s, %s, %s)", fg.data(pc, int(in.B)), start, stop))
 	return nil
 }
 
@@ -328,8 +321,9 @@ func inferStrCompare(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 // otherType reports whether a value of kind k is of a builtin type that a
-// program cannot change, and no str.
-func otherType(k Kind) bool { return k.IsData() && !k.IsAny() && k != KindStr }
+// program cannot change, and no str. With the option -b the comparison of a str
+// and a bytes is a warning, so these are not among them.
+func otherType(k Kind) bool { return k.IsData() && !k.IsAny() && k != KindStr && !isBytes(k) }
 
 func emitStrCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, B, C := int(in.A), int(in.B), int(in.C)
@@ -744,14 +738,23 @@ func emitBuildStr(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	return nil
 }
 
-// inferPercent accepts format % x of a str. A tuple is one of types that are
-// known, and not of any length.
+// inferPercent accepts format % x of a str. The types of the items of a tuple
+// are expected ones, which the function of aotrt tests.
 func inferPercent(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if st.typ(in.B).Kind != KindStr {
 		return opInfo{}, false
 	}
-	if t := st.typ(in.C); !hasText(t.Kind) {
-		return st.refuseTypes(ReasonString, []int32{in.C}, "%% of a str and %s", t)
+	t := st.typ(in.C)
+	texts := []Type{t}
+	if t.Kind == KindTuple {
+		if texts = t.Items; texts == nil {
+			texts = []Type{*t.Elem}
+		}
+	}
+	for _, x := range texts {
+		if !hasText(x.Kind) {
+			return st.refuseTypes(ReasonString, []int32{in.C}, "%% of a str and %s", t)
+		}
 	}
 	return gives(in, TypeStr, StopCRecursion, StopStr)
 }

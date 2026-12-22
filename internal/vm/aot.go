@@ -70,15 +70,17 @@ type AOTArg uint8
 
 // The representations of the parameters of compiled functions.
 const (
-	AOTArgInt   AOTArg = iota + 1 // an int held in a Value (not a bool, an int subclass or an int past int64)
-	AOTArgFloat                   // an exact float
-	AOTArgBool                    // True or False
-	AOTArgList                    // an exact list (not a subclass's instance); its items are checked where they are read
-	AOTArgTuple                   // an exact tuple; its items are checked where they are read
-	AOTArgAny                     // any object: nothing is checked
-	AOTArgStr                     // an exact str
-	AOTArgDict                    // an exact dict
-	AOTArgSet                     // an exact set
+	AOTArgInt       AOTArg = iota + 1 // an int held in a Value (not a bool, an int subclass or an int past int64)
+	AOTArgFloat                       // an exact float
+	AOTArgBool                        // True or False
+	AOTArgList                        // an exact list (not a subclass's instance); its items are checked where they are read
+	AOTArgTuple                       // an exact tuple; its items are checked where they are read
+	AOTArgAny                         // any object: nothing is checked
+	AOTArgStr                         // an exact str
+	AOTArgDict                        // an exact dict
+	AOTArgSet                         // an exact set
+	AOTArgBytes                       // an exact bytes
+	AOTArgByteArray                   // an exact bytearray
 	aotArgKinds
 )
 
@@ -437,6 +439,14 @@ func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
 			}
 		case AOTArgSet:
 			if v.O == nil || v.O.ObType != &PySet_Type {
+				return false
+			}
+		case AOTArgBytes:
+			if v.O == nil || v.O.ObType != &PyBytes_Type {
+				return false
+			}
+		case AOTArgByteArray:
+			if v.O == nil || v.O.ObType != &PyByteArray_Type {
 				return false
 			}
 		default:
@@ -972,6 +982,8 @@ const (
 	AOTBuiltinStr
 	AOTBuiltinRepr
 	AOTBuiltinASCII
+	AOTBuiltinBytes
+	AOTBuiltinByteArray
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -991,6 +1003,10 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 		return Is(v, typeValue(&PySuper_Type))
 	case AOTBuiltinStr:
 		return Is(v, typeValue(&PyUnicode_Type))
+	case AOTBuiltinBytes:
+		return Is(v, typeValue(&PyBytes_Type))
+	case AOTBuiltinByteArray:
+		return Is(v, typeValue(&PyByteArray_Type))
 	}
 	if v.O == nil || v.O.ObType != &PyCFunction_Type {
 		return false

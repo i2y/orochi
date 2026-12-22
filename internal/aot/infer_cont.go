@@ -41,16 +41,16 @@ var containerRules = []rule{
 // empty.
 func isSized(k Kind) bool {
 	switch k {
-	case KindList, KindTuple, KindDict, KindSet:
+	case KindList, KindTuple, KindDict, KindSet, KindBytes, KindByteArray:
 		return true
 	}
 	return false
 }
 
 // canBeKey reports whether a value of kind k can be the key of a dict or an
-// item of a set. The hash of a list, a dict or a set raises.
+// item of a set. The hash of a list, a dict, a set or a bytearray raises.
 func canBeKey(k Kind) bool {
-	return k.IsData() && k != KindList && k != KindDict && k != KindSet
+	return k.IsData() && k != KindList && k != KindDict && k != KindSet && k != KindByteArray
 }
 
 // itemStops are stops and the test of an item of the type t, if it has one.

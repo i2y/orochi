@@ -86,13 +86,13 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpJumpIfNotNone, "if x is None: (over the body when x is not None)", "int, float, bool, None"},
 	{bytecode.OpGetIter, "for ... in range(...), for ... in a list or a tuple", "range -> range iterator (StopLongRange); list[T] -> list iterator; tuple[T, ...] -> tuple iterator; str -> str iterator"},
 	{bytecode.OpForIter, "for ... in range(...), for ... in a list or a tuple", "range iterator -> int; list or tuple iterator -> T (StopItemType), the live length read at each item; str iterator -> str"},
-	{bytecode.OpGetItem, "xs[i], xs[1:], xs[i:j:k], d[k]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType), a slice -> list or tuple (StopContainer); str, int or a slice -> str (StopIndex, StopStr); dict[K, T], K -> T (StopKey, StopItemType)"},
-	{bytecode.OpStoreItem, "xs[i] = x, xs[1:] = ys, d[k] = x", "list, int, any data type (StopIndex); list, a constant slice, a list or a tuple (StopContainer); dict, K, any data type (StopKey)"},
+	{bytecode.OpGetItem, "xs[i], xs[1:], xs[i:j:k], d[k]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType), a slice -> list or tuple (StopContainer); str, int or a slice -> str (StopIndex, StopStr); bytes or bytearray, int -> int (StopIndex), a slice -> the same type (StopStr); dict[K, T], K -> T (StopKey, StopItemType)"},
+	{bytecode.OpStoreItem, "xs[i] = x, xs[1:] = ys, d[k] = x", "list, int, any data type (StopIndex); list, a constant slice, a list or a tuple (StopContainer); dict, K, any data type (StopKey); bytearray, int, int (StopIndex)"},
 	{bytecode.OpDeleteItem, "del xs[i], del d[k]", "list, int (StopIndex); list, a constant slice (StopContainer); dict, K (StopKey)"},
-	{bytecode.OpBinarySlice, "xs[i:j]", "list or tuple, ints or None -> list or tuple (StopContainer); str, ints or None -> str"},
-	{bytecode.OpBuildSlice, "xs[i:j:k], del xs[-1:]", "ints or None -> slice, for a subscript of a list, a tuple or a str; without a step for an assignment and a deletion too"},
+	{bytecode.OpBinarySlice, "xs[i:j]", "list or tuple, ints or None -> list or tuple (StopContainer); str, ints or None -> str; bytes or bytearray -> the same type (StopStr)"},
+	{bytecode.OpBuildSlice, "xs[i:j:k], del xs[-1:]", "ints or None -> slice, for a subscript of a list, a tuple, a str, a bytes or a bytearray; without a step for an assignment and a deletion too"},
 	{bytecode.OpStoreSlice, "xs[i:j] = ys", "list, ints or None, a list or a tuple (StopContainer)"},
-	{bytecode.OpIn, "a in b, x in xs", "str, str; any data type in a list or a tuple (StopContainer), K in a dict or a set (StopKey) -> bool"},
+	{bytecode.OpIn, "a in b, x in xs", "str, str; any data type in a list or a tuple (StopContainer), K in a dict or a set (StopKey); bytes, bytearray or int (StopStr) in a bytes or a bytearray -> bool"},
 	{bytecode.OpNotIn, "x not in xs", "as In"},
 	{bytecode.OpFormatSimple, "f'{x}'", "int, float, bool, None, str -> str"},
 	{bytecode.OpFormatWithSpec, "f'{x:.2f}'", "int, float, bool, None or str, and the format -> str (StopStr)"},
@@ -205,14 +205,17 @@ var mathFuncs = func() map[string]*MathFunc {
 //	float(x)     int, bool, float -> float, str -> float (StopStr)
 //	str(x)       int, float, bool, None, str -> str
 //	repr(x)      as str(x); ascii(x) too
-//	bool(x)      int, float, bool, None, str, list, tuple, dict, set -> bool
+//	bool(x)      int, float, bool, None, str, list, tuple, dict, set, bytes,
+//	             bytearray -> bool
 //	range(...)   1 to 3 ints -> range (StopRangeZeroStep with 3), only for GetIter
-//	len(xs)      list, tuple, dict, set, str -> int
+//	len(xs)      list, tuple, dict, set, str, bytes, bytearray -> int
 //	chr(i)       int, bool -> str (StopBuiltinError)
 //	ord(c)       str -> int (StopBuiltinError)
+//	bytes(x)     int, bytes, bytearray, list, tuple -> bytes (StopStr);
+//	             bytearray(x) too
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
 //	super()      without arguments, only for super().method(...)
-var Builtins = []string{"abs", "ascii", "bool", "chr", "float", "int", "isinstance", "len", "max", "min", "ord", "range", "repr", "str", "super"}
+var Builtins = []string{"abs", "ascii", "bool", "bytearray", "bytes", "chr", "float", "int", "isinstance", "len", "max", "min", "ord", "range", "repr", "str", "super"}
 
 var builtinNames = func() map[string]bool {
 	m := make(map[string]bool, len(Builtins))

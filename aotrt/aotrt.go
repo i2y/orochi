@@ -132,19 +132,21 @@ type Builtin = vm.AOTBuiltin
 
 // The builtins that compiled code calls.
 const (
-	BuiltinAbs   = vm.AOTBuiltinAbs
-	BuiltinBool  = vm.AOTBuiltinBool
-	BuiltinFloat = vm.AOTBuiltinFloat
-	BuiltinInt   = vm.AOTBuiltinInt
-	BuiltinMax   = vm.AOTBuiltinMax
-	BuiltinMin   = vm.AOTBuiltinMin
-	BuiltinRange = vm.AOTBuiltinRange
-	BuiltinLen   = vm.AOTBuiltinLen
-	BuiltinOrd   = vm.AOTBuiltinOrd
-	BuiltinChr   = vm.AOTBuiltinChr
-	BuiltinStr   = vm.AOTBuiltinStr
-	BuiltinRepr  = vm.AOTBuiltinRepr
-	BuiltinAscii = vm.AOTBuiltinASCII
+	BuiltinAbs       = vm.AOTBuiltinAbs
+	BuiltinBool      = vm.AOTBuiltinBool
+	BuiltinFloat     = vm.AOTBuiltinFloat
+	BuiltinInt       = vm.AOTBuiltinInt
+	BuiltinMax       = vm.AOTBuiltinMax
+	BuiltinMin       = vm.AOTBuiltinMin
+	BuiltinRange     = vm.AOTBuiltinRange
+	BuiltinLen       = vm.AOTBuiltinLen
+	BuiltinOrd       = vm.AOTBuiltinOrd
+	BuiltinChr       = vm.AOTBuiltinChr
+	BuiltinStr       = vm.AOTBuiltinStr
+	BuiltinBytes     = vm.AOTBuiltinBytes
+	BuiltinBytearray = vm.AOTBuiltinByteArray
+	BuiltinRepr      = vm.AOTBuiltinRepr
+	BuiltinAscii     = vm.AOTBuiltinASCII
 
 	BuiltinIsinstance = vm.AOTBuiltinIsinstance
 	BuiltinSuper      = vm.AOTBuiltinSuper

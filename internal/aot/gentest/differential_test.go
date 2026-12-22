@@ -163,12 +163,19 @@ DICTS_SI = [{}, {'a': 1, 'b': 2, 'ab': 3}, {'\xe9': 1, '\u3042': 2, '': 3}, {'a'
 DICTS_IL = [{}, {1: [1, 2], 2: [], 0: [5]}, {1: (1, 2), 2: [2.5]}, {3: [7, 8, 9], 1: None}, {E(1): [1], 5: [5]}]
 SETS_I = [set(), {1}, {1, 2, 3, 0, -1}, {1.0, 2}, {True, None}, {E(1), 3}, ST({1, 2}), {'a', 1}, set(range(0, 40, 3)), {(1, 2), 3}, {2**70, 5}]
 SETS_S = [set(), {'a'}, {'a', 'b', '', '\u3042'}, {E('a'), 'z'}, {1, 'a'}, {SS('q')}]
+class BS(bytes):
+    pass
+class AS(bytearray):
+    pass
+BYTES = [b'ab', b'', b'a', b'\x00', b'abc', b'hello world', BS(b'sub'), b'\xff\x80', b'aXbXc', b'z', b'ba', bytes(range(97, 105)),
+         '\u3042\xe9'.encode(), b'\xe3\x81', b'a,b,,c', b'xyz' * 30, b' \t', b'12']
+ARRAYS = [bytearray(b) for b in BYTES[:6]] + [AS(b'sub')] + [bytearray(b) for b in BYTES[7:]]
 TUPLES_B = [(), (True,), (False, True), (True, 1), TS((True,)), (False, False), (True, False, True), (None,)]
 POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS,
          'c': STRS, 'S': TEXTS, 'X': SPECS, 'R': FORMATS, 'N': NUMBERS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B,
          'list[str]': LISTS_S, 'list[list[int]]': LISTS_II, 'list[list[float]]': LISTS_FF, 'list[tuple[int, int]]': LISTS_P,
          'dict[int, int]': DICTS_II, 'dict[str, int]': DICTS_SI, 'dict[int, list[int]]': DICTS_IL,
-         'set[int]': SETS_I, 'set[str]': SETS_S, 'tuple[int, float]': TUPLES_I + TUPLES_F}
+         'bytes': BYTES, 'bytearray': ARRAYS, 'set[int]': SETS_I, 'set[str]': SETS_S, 'tuple[int, float]': TUPLES_I + TUPLES_F}
 # What a parameter of any other type gets.
 ANY = [*INTS[:12], None, 1.5, -0.0, True, 'a', 'bc', (1, 2), [1, 2], {1: 2}, {1}, 2**64, E(1)]
 
@@ -203,7 +210,7 @@ def run(name, kinds):
         r1 = result(lambda: call(*a1))
         r2 = result(lambda: next(map(f, *[[a] for a in a2])))
         log = [' '.join(LOG)] if LOG else []
-        after = [fmt(a) for a in a1 + a2 if isinstance(a, (list, dict, set)) or isinstance(a, tuple) and any(isinstance(x, list) for x in a)]
+        after = [fmt(a) for a in a1 + a2 if isinstance(a, (list, dict, set, bytearray)) or isinstance(a, tuple) and any(isinstance(x, list) for x in a)]
         print(name, ' '.join(fmt(a) for a in args), r1, r2, *after, *log)
 `
 
@@ -211,8 +218,8 @@ def run(name, kinds):
 // keys in POOLS: i, f and b for int,
 // float and bool parameters; s, small ints, for the int parameters of a
 // function with a loop or a call, which may run as often as an argument
-// says, or that repeats a list as often, with a container or a str
-// parameter, which they index, or named width_*, whose results are as long as
+// says, or that repeats a list as often, with a container, a str, a bytes or a
+// bytearray parameter, which they index, or named width_*, whose results are as long as
 // they say; h, shift
 // counts and exponents, for the right operand of << and **, where the
 // interpreter would compute ints of 2**63 bits; c, strs, of one character
@@ -223,7 +230,7 @@ def run(name, kinds):
 func diffKinds(fn *aot.Function) string {
 	small := strings.HasPrefix(fn.Name, "width_")
 	for _, p := range fn.Params {
-		if p.Elem != nil || p.Kind == aot.KindStr {
+		if p.Elem != nil || p.Kind == aot.KindStr || p.Kind == aot.KindBytes || p.Kind == aot.KindByteArray {
 			small = true
 		}
 	}

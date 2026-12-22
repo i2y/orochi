@@ -276,12 +276,17 @@ func TestAOTFormatSpec(t *testing.T) {
 
 func TestAOTStrPercent(t *testing.T) {
 	ts := listThreadState(t)
-	formats := []string{"", "x", "%", "%%", "%s", "[%s]", "%d", "%5d|", "%-5d|", "%05d", "%x", "%#X", "%o", "%i", "%c", "%r", "%a", "%.2f", "%8.3e", "%g", "%5s", "%.1s", "%s%s", "%s %d", "%(a)s", "%q", "%*d", "あ%s"}
+	formats := []string{"", "x", "%", "%%", "%s", "[%s]", "%d", "%5d|", "%-5d|", "%05d", "%x", "%#X", "%o", "%i", "%c", "%r", "%a", "%.2f", "%8.3e", "%g", "%5s", "%.1s", "%s%s", "%s %d", "%(a)s", "%q", "%*d", "あ%s",
+		"%d items", "%s;", "-%s-", "%-4s|", "%4s", "%04s", "%-04d", "%0-4d", "%012d", "%-12i|", "%12s%%", "%3d%%", "%.3f", "%.0f", "%9.2f|", "%09.2f", "%-9.2f|", "%.f", "%.20f", "%.21f", "%99d", "%100d", "%.100f", "%5.3d", "%5%", "%-", "%5", "%5.", "%.2", "%d%d", "%s,%d", "%5s|%-5s", "%+d", "% d"}
 	for _, format := range formats {
 		f := PyUnicode_FromString(format)
 		check := func(args Value) {
 			got, ok := AOTStrPercent(ts, f, args)
-			aotSameStr(t, ts, fmt.Sprintf("%q %% %s", format, reprOf(t, ts, args)), got, ok, PyNumber_Remainder(ts, f, args), f, args)
+			same := []Value{f, args}
+			if PyTuple_CheckExact(args) {
+				same = append(same, asTuple(args).ObItem...)
+			}
+			aotSameStr(t, ts, fmt.Sprintf("%q %% %s", format, reprOf(t, ts, args)), got, ok, PyNumber_Remainder(ts, f, args), same...)
 		}
 		values := append(aotScalars(), aotTexts(ts)...)
 		for _, v := range values {
@@ -294,7 +299,13 @@ func TestAOTStrPercent(t *testing.T) {
 				}
 			}
 			check(tupleFromRegs([]Value{v, MakeInt(5)}).value())
+			check(tupleFromRegs([]Value{v, PyUnicode_FromString("")}).value())
 		}
+	}
+	// The repr of other items can run Python code.
+	other := tupleFromRegs([]Value{MakeInt(1), tupleFromRegs([]Value{MakeInt(1)}).value()}).value()
+	if _, ok := AOTStrPercent(ts, PyUnicode_FromString("%s%s"), other); ok {
+		t.Error("a tuple with an item of another type is formatted")
 	}
 }
 

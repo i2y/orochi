@@ -172,3 +172,52 @@ print([formats.f_bool(b) is str(b) for b in (True, False)], [formats.str_bool(b)
 		{"formats", "f_ints", aot.StopIntOverflow, 0, "before"},
 	})
 }
+
+// TestBytesStops checks the stops of the operations on bytes and bytearrays,
+// and that a bytearray whose bytes a memoryview holds keeps them.
+func TestBytesStops(t *testing.T) {
+	out, c := kernelCompare(t, `
+import traceback
+import octets
+
+def show(label, f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(label, 'raises', type(e).__name__, e)
+        print(''.join(traceback.format_exception(e)), end='')
+    else:
+        print(label, type(r).__name__, r)
+
+show('index', lambda: octets.b_item(b'abc', 3))
+show('step', lambda: octets.b_step(b'abc', 0))
+show('value', lambda: octets.a_store(bytearray(b'abc'), 1, 256))
+show('place', lambda: octets.a_store(bytearray(b'abc'), 5, 1))
+show('no byte', lambda: octets.b_has_int(b'abc', 300))
+show('negative count', lambda: octets.width_bytes(-1))
+show('constant', lambda: octets.b_constant(16))
+
+a = bytearray(b'abc')
+view = memoryview(a)
+show('view', lambda: octets.a_extend_in_place(a, b'de'))
+show('store with a view', lambda: octets.a_store(a, 0, 90))
+print(a, bytes(view))
+view.release()
+show('no view', lambda: octets.a_extend_in_place(a, b'de'))
+print(a)
+
+print([octets.b_slice(b, 0, 9) is b for b in (b'ab', b'a', b'', bytes([1, 2]))], octets.b_slice(b'abc', 1, 1) is bytes(),
+      octets.b_slice(b'abc', 1, 2) is octets.b_slice(b'xbx', 1, 2), octets.b_concat(b'', a_b := bytes([7, 8])) is a_b)
+`)
+	aotCheckOutput(t, out, "index raises IndexError index out of range", "step raises ValueError slice step cannot be zero",
+		"value raises ValueError byte must be in range(0, 256)", "place raises IndexError bytearray index out of range",
+		"negative count raises ValueError negative count", "view raises BufferError", "store with a view bytearray bytearray(b'Zbc')")
+	checkStops(t, c, []stopCase{
+		{"octets", "b_item", aot.StopIndex, 0, "before"},
+		{"octets", "b_step", aot.StopStr, 0, "before"},
+		{"octets", "a_store", aot.StopIndex, 0, "before"},
+		{"octets", "b_has_int", aot.StopStr, 0, "before"},
+		{"octets", "width_bytes", aot.StopStr, 0, "before"},
+		{"octets", "a_extend_in_place", aot.StopStr, 0, "before"},
+	})
+}

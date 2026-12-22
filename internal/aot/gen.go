@@ -734,6 +734,10 @@ func seqName(k Kind) string {
 		return "Tuple"
 	case KindStr:
 		return "Str"
+	case KindBytes:
+		return "Bytes"
+	case KindByteArray:
+		return "ByteArray"
 	}
 	return "List"
 }
