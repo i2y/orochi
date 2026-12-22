@@ -4,6 +4,7 @@ package pydantic
 
 import (
 	"math/big"
+	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/pydantic/jiter"
 	"github.com/i2y/orochi/internal/vm"
@@ -51,44 +52,6 @@ type eitherFloat struct{ f float64 }
 
 func (e eitherFloat) asF64() float64 { return e.f }
 
-func (in input) asPython() (Value, bool) { return in.py, in.kind == inputPython }
-
-func (in input) toObject(ts *TS) Value {
-	if in.kind == inputJSON {
-		return stubJSON(ts, in.js)
-	}
-	return in.py
-}
-
-func stubJSON(ts *TS, v *jiter.Value) Value {
-	switch v.Kind() {
-	case jiter.Bool:
-		if v.Bool() {
-			return vm.Py_True
-		}
-		return vm.Py_False
-	case jiter.Int:
-		return vm.PyLong_FromLong(v.Int())
-	case jiter.BigInt:
-		return vm.PyLong_FromBig(v.BigInt())
-	case jiter.Float:
-		return vm.PyFloat_FromDouble(v.Float())
-	case jiter.Str:
-		return vm.PyUnicode_FromString(v.Str())
-	}
-	return vm.Py_None
-}
-
-func (in input) validateBool(ts *TS, strict bool) (bool, exactness, *valError) {
-	switch {
-	case in.kind == inputPython && vm.PyBool_Check(in.py):
-		return vm.Is(in.py, vm.Py_True), exactnessExact, nil
-	case in.kind == inputJSON && in.js.Kind() == jiter.Bool:
-		return in.js.Bool(), exactnessExact, nil
-	}
-	return false, noExactness, newValError(errBoolType(), in)
-}
-
 func (in input) validateInt(ts *TS, strict bool) (eitherInt, exactness, *valError) {
 	switch {
 	case in.kind == inputPython && vm.PyLong_Check(in.py) && !vm.PyBool_Check(in.py):
@@ -120,6 +83,20 @@ func (in input) validateStr(ts *TS, strict, coerceNumbersToStr bool) (eitherStr,
 		return eitherStr{py: in.py}, exactnessStrict, nil
 	case in.kind == inputJSON && in.js.Kind() == jiter.Str:
 		return eitherStr{s: in.js.Str()}, exactnessStrict, nil
+	case in.kind == inputPython && !strict:
+		var b []byte
+		switch {
+		case vm.PyBytes_Check(in.py):
+			b = []byte(vm.PyBytes_AS_STRING(in.py))
+		case vm.PyByteArray_Check(in.py):
+			b = vm.PyByteArray_AS_STRING(in.py)
+		default:
+			return eitherStr{}, noExactness, newValError(errStringType(), in)
+		}
+		if !utf8.Valid(b) {
+			return eitherStr{}, noExactness, newValError(errStringUnicode(), in)
+		}
+		return eitherStr{s: string(b)}, exactnessLax, nil
 	}
 	return eitherStr{}, noExactness, newValError(errStringType(), in)
 }
@@ -129,12 +106,4 @@ func (in input) exactStr(ts *TS) (eitherStr, *valError) {
 		return eitherStr{py: in.py}, nil
 	}
 	return eitherStr{}, newValError(errIntType(), in)
-}
-
-func isStrict(ts *TS, schema, config Value) (strict, ok bool) {
-	v, ok := schemaOrConfig(ts, schema, config, strStrict, strStrict)
-	if !ok || v.IsNULL() {
-		return false, ok
-	}
-	return extractBool(ts, v)
 }

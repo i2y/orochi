@@ -25,11 +25,11 @@ func buildJSONValidator(ts *TS, schema, config Value, defs *definitionsBuilder) 
 	if inner.IsNULL() {
 		return v, true
 	}
-	of, ok := buildInnerOfJSON(ts, inner, config, defs)
+	of, ok := buildValidator(ts, inner, config, defs)
 	if !ok {
 		return nil, false
 	}
-	if !isAnyOfJSON(of) {
+	if _, isAny := of.(*anyValidator); !isAny {
 		v.validator = of
 		v.name = "json[" + of.getName() + "]"
 	}

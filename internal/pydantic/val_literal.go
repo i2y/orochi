@@ -273,10 +273,11 @@ type literalValidator struct {
 }
 
 func buildLiteralValidator(ts *TS, schema, _ Value, _ *definitionsBuilder) (validator, bool) {
-	expected, ok := schemaReqList(ts, schema, strExpected)
+	list, ok := schemaReqList(ts, schema, strExpected)
 	if !ok {
 		return nil, false
 	}
+	expected := append([]Value(nil), vm.ObjectOf[vm.ListObject](list).ObItem...)
 	if len(expected) == 0 {
 		return nil, raiseSchemaError(ts, "`expected` should have length > 0")
 	}
@@ -303,19 +304,6 @@ func (v *literalValidator) validate(ts *TS, in input, _ *validationState) (Value
 }
 
 func (v *literalValidator) getName() string { return v.name }
-
-// schemaReqList is get_as_req for a list: a copy of its items.
-func schemaReqList(ts *TS, schema Value, key internedString) ([]Value, bool) {
-	v, ok := schemaReq(ts, schema, key)
-	if !ok {
-		return nil, false
-	}
-	if !vm.PyList_Check(v) {
-		notInstance(ts, v, "list")
-		return nil, false
-	}
-	return append([]Value(nil), vm.ObjectOf[vm.ListObject](v).ObItem...), true
-}
 
 // reprStrings returns the repr of each value.
 func reprStrings(ts *TS, values []Value) ([]string, bool) {

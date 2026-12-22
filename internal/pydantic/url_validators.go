@@ -139,20 +139,6 @@ func (v *urlValidator) buildAllowedSchemes(ts *TS, schema Value, name string) bo
 	return true
 }
 
-// expectedRepr is expected_repr: "a, b or c". There is at least one text.
-func expectedRepr(reprs []string) string {
-	last := len(reprs) - 1
-	if last == 0 {
-		return reprs[0]
-	}
-	return strings.Join(reprs[:last], ", ") + " or " + reprs[last]
-}
-
-// expectedName is expected_name: "base[a,b,c]".
-func expectedName(reprs []string, base string) string {
-	return base + "[" + strings.Join(reprs, ",") + "]"
-}
-
 func (v *urlValidator) getName() string { return v.name }
 
 func (v *urlValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
