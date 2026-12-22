@@ -22,6 +22,8 @@ type picker struct {
 	running bool
 	// trial says that this fixed point is a trial (changeGuesses).
 	trial bool
+	// analyses counts those of defs.
+	analyses int
 	// wanted are the places of containers of which code reads an item before
 	// any code is seen to store one, and assumed those of which settleItems
 	// has said what they hold.
@@ -70,18 +72,23 @@ func analyzePickUnits(units []*pickUnit) {
 // analyzeLinked is analyzePickUnits for units whose classes are linked.
 func analyzeLinked(units []*pickUnit, classes *classTable) {
 	inferParams(units)
-	for {
-		fixedPoint(units, classes)
+	for work := 0; ; {
+		p := fixedPoint(units, classes)
 		judge(units)
-		if !changeGuesses(units) {
+		if work += p.analyses; work > maxAnalyses && !p.trial || !changeGuesses(units) {
 			return
 		}
 	}
 }
 
+// maxAnalyses is how many analyses of a def the guesses of a program may take
+// (some 0.4 ms each): with more, those that it has count. Only a program of
+// thousands of defs comes to it.
+const maxAnalyses = 100_000
+
 // fixedPoint runs the analyses of all the candidates until nothing changes
 // that they share.
-func fixedPoint(units []*pickUnit, classes *classTable) {
+func fixedPoint(units []*pickUnit, classes *classTable) *picker {
 	classes.reset()
 	p := &picker{units: units, users: map[any][]*candidate{}, assumed: map[place]bool{}}
 	for _, unit := range units {
@@ -96,6 +103,7 @@ func fixedPoint(units []*pickUnit, classes *classTable) {
 	for p.run(); p.settle(true) || p.settleCells() || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleItems() || p.settleReturns(); {
 		p.run()
 	}
+	return p
 }
 
 // settleItems says of a container of which code waits to read an item, and into
@@ -175,6 +183,7 @@ func (p *picker) run() {
 		}
 		a := newAnalysis(c.unit.mi, c)
 		a.run()
+		p.analyses++
 		c.handled = Join(c.handled, a.handled.bare())
 		if t := Join(c.ret, a.ret.bare()); !t.Equal(c.ret) {
 			c.ret = t

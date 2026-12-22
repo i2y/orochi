@@ -533,6 +533,10 @@ func (a *analysis) check() *result {
 	callees := map[string]bool{}
 	mathAttrs := map[string]bool{}
 	moduleAttrs := map[string]map[string]*funcRef{}
+	// The states of a large program are most of what its analysis holds: the
+	// instructions before which the registers are the same share one, and those
+	// of a rejected function have none.
+	slots, state := make([]Slot, a.nregs), []Slot(nil)
 	visit := func(pc int, in []aval, f *form) {
 		reject(f.why)
 		info := &f.opInfo
@@ -618,10 +622,16 @@ func (a *analysis) check() *result {
 				}
 			}
 		}
-		ti.In = make([]Slot, a.nregs)
-		for r, v := range in {
-			ti.In[r] = slotOf(v)
+		if res.err != nil {
+			return
 		}
+		for r, v := range in {
+			slots[r] = slotOf(v)
+		}
+		if !slices.EqualFunc(slots, state, Slot.Equal) {
+			state = slices.Clone(slots)
+		}
+		ti.In = state
 	}
 	cur := make([]aval, a.nregs)
 	for i := range a.graph.blocks {
@@ -630,6 +640,11 @@ func (a *analysis) check() *result {
 			a.walk(b, cur, visit)
 		} else if in := ends[int32(i)]; in != nil {
 			visit(b.start, in, &raises)
+		}
+	}
+	if res.err != nil {
+		for pc := range res.instrs {
+			res.instrs[pc].In = nil
 		}
 	}
 	res.locals = make([]Type, a.nlocal)
