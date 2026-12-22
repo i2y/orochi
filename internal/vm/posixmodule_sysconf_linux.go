@@ -66,8 +66,8 @@ var posix_constants_sysconf = []constdef{
 	{"SC_NPROCESSORS_ONLN", 84},
 	{"SC_NZERO", 109},
 	{"SC_OPEN_MAX", 4},
-	{"SC_PAGE_SIZE", 30},
 	{"SC_PAGESIZE", 30},
+	{"SC_PAGE_SIZE", 30},
 	{"SC_PASS_MAX", 88},
 	{"SC_PHYS_PAGES", 85},
 	{"SC_PII", 53},
@@ -140,5 +140,5 @@ var posix_constants_sysconf = []constdef{
 	{"SC_XOPEN_XPG2", 98},
 	{"SC_XOPEN_XPG3", 99},
 	{"SC_XOPEN_XPG4", 100},
-	{"SC_MINSIGSTKSZ", 199},
+	{"SC_MINSIGSTKSZ", 249},
 }

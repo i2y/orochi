@@ -116,8 +116,7 @@ _ctypes _curses _curses_panel readline
 // surfaceNotYetPosix are the names of posix that orochi does not have yet.
 // Remove a name from the list when it is there.
 var surfaceNotYetPosix = strings.Fields(`
-confstr confstr_names eventfd eventfd_read eventfd_write fork forkpty
-fpathconf fstatvfs getrandom memfd_create pathconf pathconf_names statvfs
+eventfd eventfd_read eventfd_write fork forkpty getrandom memfd_create
 timerfd_create timerfd_gettime timerfd_gettime_ns timerfd_settime
 timerfd_settime_ns
 `)
@@ -151,7 +150,7 @@ func surfaceNotYet() []surfaceGroup {
 	for _, module := range surfaceNotYetModules {
 		groups = append(groups, surfaceGroup{module + " is not there yet", surfaceModuleItems("-", module)})
 	}
-	items := []string{"~ posix._have_functions | value", "~ instance os.statvfs(\"/\") | *"}
+	items := []string{"~ posix._have_functions | value"}
 	for _, name := range surfaceNotYetPosix {
 		items = append(items, "- posix."+name)
 	}

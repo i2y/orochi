@@ -7192,7 +7192,12 @@ var posix_methods = posix_methods_of(
 	OS_WEXITSTATUS_METHODDEF,
 	OS_WTERMSIG_METHODDEF,
 	OS_WSTOPSIG_METHODDEF,
+	OS_FSTATVFS_METHODDEF,
+	OS_STATVFS_METHODDEF,
+	OS_CONFSTR_METHODDEF,
 	OS_SYSCONF_METHODDEF,
+	OS_FPATHCONF_METHODDEF,
+	OS_PATHCONF_METHODDEF,
 	OS__PATH_SPLITROOT_EX_METHODDEF,
 	OS__PATH_NORMPATH_METHODDEF,
 	OS_GETLOADAVG_METHODDEF,
@@ -7268,8 +7273,13 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		return -1
 	}
 
-	// orochi: setup_confname_tables has only sysconf's table; confstr,
-	// fpathconf and pathconf are left out (see the header).
+	// setup_confname_tables
+	if setup_confname_table(ts, posix_constants_pathconf, "pathconf_names", m) != 0 {
+		return -1
+	}
+	if setup_confname_table(ts, confstr_names(), "confstr_names", m) != 0 {
+		return -1
+	}
 	if setup_confname_table(ts, posix_constants_sysconf, "sysconf_names", m) != 0 {
 		return -1
 	}
