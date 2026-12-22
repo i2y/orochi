@@ -556,7 +556,10 @@ These modules of CPython 3.14 are not available:
 - `_interpchannels`, the channels between interpreters that CPython's tests
   use (`concurrent.interpreters` and `InterpreterPoolExecutor` work without it)
 - `compression.zstd` (`_zstd`)
-- `_dbm` (so `dbm.gnu` and `dbm.ndbm`), `syslog`, `_uuid`, `_remote_debugging`
+- `_dbm` (so `dbm.gnu` and `dbm.ndbm`), `syslog`, `_uuid`
+- the part of `_remote_debugging` that looks into another process:
+  `RemoteUnwinder()` raises RuntimeError, so `python -m asyncio ps` and `pstree`
+  only say that it is not supported
 - `_locale`: `locale` falls back to its C-locale emulation
 - `idlelib` and `turtledemo` are not embedded
 
