@@ -238,7 +238,7 @@ func (s *unionSerializer) debugNode() any {
 func (s *unionSerializer) debugLookup() debugSet {
 	entries := debugSet{}
 	for i, tag := range s.tags {
-		entries = append(entries, debugStruct{"PyHashTableEntry", []debugField{{"key", tag.key}, {"hash", tag.hash}, {"value", i}}})
+		entries = append(entries, debugStruct{"PyHashTableEntry", []debugField{{"key", tag.key}, {"hash", uint64(tag.hash)}, {"value", i}}})
 	}
 	return entries
 }
