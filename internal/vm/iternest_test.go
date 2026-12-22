@@ -127,3 +127,41 @@ except RecursionError as e: print(str(e)[:14], str(e)[-29:])
 	t.Setenv("OROCHI_CHILD_USED", strconv.Itoa(maxNativeStack-4<<20))
 	checkChildProgram(t, src, "1\nStack overflow while calling a Python object\n")
 }
+
+// TestIteratorNestTypeCalls nests iterators whose items come from the call of
+// a type that runs over its argument, another of these iterators. The depth
+// of each is 1, and nothing counted the calls: the process ended.
+func TestIteratorNestTypeCalls(t *testing.T) {
+	if goroutine_stack_used() == 0 {
+		t.Skip("the size of the stack is not known here")
+	}
+	stdout, stderr := runOrochiInChild(t, 0, `
+import csv, weakref
+from itertools import *
+class M(map): pass
+class Lines: # an iterable whose iterator is a weak proxy to a map over a reader
+    alive = []
+    def __init__(self, it): self.r = M(str, csv.reader(it)); self.alive.append(self.r)
+    def __iter__(self): return weakref.proxy(self.r)
+kinds = [lambda x, t=t: map(t, [x]) for t in (list, tuple, set, frozenset, dict, frozendict, bytes)]
+kinds += [lambda x: filter(tuple, [x]), lambda x: filterfalse(list, [x]), lambda x: dropwhile(list, [x]),
+          lambda x: takewhile(set, [x]), lambda x: groupby([x], list), lambda x: starmap(list, [(x,)]),
+          lambda x: starmap(max, [x]), lambda x: map(list, chain([x])), csv.reader, lambda x: csv.reader(map(str, x)),
+          lambda x: csv.reader(Lines(x)), lambda x: map(list[int], [x]), lambda x: map(weakref.proxy(list), [x])]
+for i, f in enumerate(kinds):
+    x = iter([1, 2])
+    for _ in range(1000000): x = f(x)
+    try: next(x)
+    except RecursionError as e: print(i, str(e)[:14], str(e)[-29:])
+    x = None
+print([*map(list, ['ab', (1,)])], [*filter(tuple, ['', 'a'])], [*starmap(max, [iter([1, 3])])], [*csv.reader(map(str, [1, 2]))])
+`)
+	want := ""
+	for i := range 20 {
+		want += strconv.Itoa(i) + " Stack overflow while calling a Python object\n"
+	}
+	want += "[['a', 'b'], [1]] ['a'] [3] [['1'], ['2']]\n"
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%s%.2000s", stdout, stderr)
+	}
+}

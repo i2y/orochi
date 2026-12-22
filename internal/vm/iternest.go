@@ -20,6 +20,13 @@
 // Iterators that run Python code or call an object for their items (the
 // instances of classes with a __next__ method, generators, iter(f, x)) have
 // no depth: these calls are counted, and check the stack.
+//
+// The calls of list, tuple, set, frozenset, dict, frozendict and bytes are
+// not counted, and they run over their argument, which can be an iterator
+// that makes such a call again: x = map(list, [x]). So an iterator that calls
+// one of these types for its items checks the stack before each call
+// (call_iterates). A starmap does also before it makes a tuple of an item,
+// and a reader of csv before it takes a line of an iterator over others.
 
 package vm
 
@@ -124,6 +131,15 @@ func iterator_depth_over_nested(ts *ThreadState, it Value) int32 {
 
 // iterator_depth_over_all is iterator_depth_over for the iterators of its.
 func iterator_depth_over_all(ts *ThreadState, its []Value) int32 {
+	for _, it := range its {
+		if iterator_nests(it) {
+			return iterator_depth_over_all_nested(ts, its)
+		}
+	}
+	return 1
+}
+
+func iterator_depth_over_all_nested(ts *ThreadState, its []Value) int32 {
 	depth := int32(1)
 	for _, it := range its {
 		d := iterator_depth_over(ts, it)
@@ -133,4 +149,35 @@ func iterator_depth_over_all(ts *ThreadState, its []Value) int32 {
 		depth = max(depth, d)
 	}
 	return depth
+}
+
+// call_iterates reports whether fn is one of the types whose call runs over
+// the argument and is not counted as a recursive call, or can pass its call
+// on to one of them without a count, as list[int] and a weak proxy do.
+func call_iterates(fn Value) bool {
+	switch tp := Py_TYPE(fn); tp {
+	case &PyFunction_Type, &PyCFunction_Type:
+		return false
+	case &Py_GenericAliasType, &_PyWeakref_CallableProxyType:
+		return true
+	}
+	if !PyType_Check(fn) {
+		return false
+	}
+	switch asType(fn) {
+	case &PyList_Type, &PyTuple_Type, &PySet_Type, &PyFrozenSet_Type,
+		&PyDict_Type, &PyFrozenDict_Type, &PyBytes_Type:
+		return true
+	}
+	return false
+}
+
+// iterator_stack_check raises RecursionError and returns -1 when the stack is
+// too large for one more call of a type of call_iterates, or for an iterator
+// that a chain has come to.
+func iterator_stack_check(ts *ThreadState, where string) int {
+	if goroutine_stack_used() < maxNativeStack {
+		return 0
+	}
+	return native_stack_check(ts, where)
 }

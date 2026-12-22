@@ -218,6 +218,7 @@ type ReaderObj struct {
 	field_len      int         /* length of current field */
 	unquoted_field bool        /* true if no quotes around the current field */
 	line_num       uint64      // unsigned long: Source-file line number
+	checks         bool        // input_iter runs over iterators, see iternest.go
 }
 
 // WriterObj is a writer (_csv.writer).
@@ -952,6 +953,10 @@ func Reader_iternext_lock_held(ts *ThreadState, op Value) Value {
 		return NULL
 	}
 
+	if self.checks && iterator_stack_check(ts, " while calling a Python object") < 0 {
+		return NULL
+	}
+
 	if parse_reset(self) < 0 {
 		return NULL
 	}
@@ -1074,6 +1079,7 @@ func csv_reader(ts *ThreadState, module Value, args *TupleObject, keyword_args *
 	if self.input_iter.IsNULL() {
 		return NULL
 	}
+	self.checks = iterator_depth(self.input_iter) != 0 || Py_IS_TYPE(self.input_iter, module_state.reader_type)
 	d := _call_dialect(ts, module_state, dialect, keyword_args)
 	if d.IsNULL() {
 		return NULL

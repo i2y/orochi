@@ -1836,6 +1836,11 @@ func itemgetter_call_impl(ts *ThreadState, ig *itemgetterobject, obj Value) Valu
 			result = PyTuple_GET_ITEM(asTuple(obj), ig.index)
 			return result
 		}
+		// orochi: no code that could call ig again runs for an item of a list
+		// or a str key of a dict, but the comparisons of keys, which count.
+		if tp := Py_TYPE(obj); tp == &PyList_Type && ig.index >= 0 || tp == &PyDict_Type && PyUnicode_CheckExact(ig.item) {
+			return PyObject_GetItem(ts, obj, ig.item)
+		}
 		if operator_enter_call(ts) != 0 {
 			return NULL
 		}
