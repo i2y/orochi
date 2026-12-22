@@ -50,6 +50,7 @@ var visitPrograms = []struct{ name, setup, src string }{
 	{"json of dicts", "import json\na = shape(lambda v: dict(enumerate(v)), 0)", "json.dumps(a, indent=1)"},
 	{"marshal", "import marshal\na = shape(list, 0)", "marshal.dumps(a)"},
 	{"marshal without references", "import marshal\na = shape(tuple, 0)", "marshal.dumps(a, 2)"},
+	{"marshal of sets", "import marshal\na = {frozenset({shape(tuple, 0)})}", "marshal.dumps(a, 2)"},
 	{"join of generators", "a = shape(list, 0)\ndef g(v):\n    if v == 0:\n        yield 'x'\n    else:\n        for i in v:\n            yield from g(i)", "''.join(g(a))"},
 	{"ExceptionGroup.split", "a = shape(lambda v: ExceptionGroup('e', v), ValueError(1))", "a.split(TypeError)"},
 	{"ast", "import ast\nat = dict(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)\na = shape(lambda v: ast.Tuple(v, ast.Load(), **at), ast.Constant(1, **at))", "compile(ast.Expression(a), 's', 'eval')"},
@@ -248,7 +249,7 @@ func TestMemoryLimitOfVisits(t *testing.T) {
 	defer closeTestInterpreter(t, it)
 	for _, test := range visitPrograms {
 		switch test.name {
-		case "json", "marshal without references", "ExceptionGroup.split", "ast", "ast of a constant", "pickle without a memo":
+		case "json", "marshal without references", "marshal of sets", "ExceptionGroup.split", "ast", "ast of a constant", "pickle without a memo":
 		default:
 			continue
 		}

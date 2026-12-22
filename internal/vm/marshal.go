@@ -99,6 +99,8 @@ const (
 	WFERR_SET_CHANGED_SIZE = 5
 	// orochi: the interrupt of the cancelled Run is raised (_Py_CheckVisit).
 	WFERR_INTERRUPTED = 6
+	// orochi: a list became shorter while its items were written.
+	WFERR_LIST_CHANGED_SIZE = 7
 )
 
 // marshal_BUFSIZ is C's BUFSIZ, the size of the buffer of
@@ -677,9 +679,16 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		if !W_SIZE(n, p) {
 			return
 		}
-		// orochi: C reads the size once. The loop also stops at the list's
-		// end, past which C would read when the list became shorter.
-		for i = 0; i < n && i < PyList_GET_SIZE(l); i++ {
+		// orochi: C reads the size once, and past the list's end when the
+		// list became shorter. Another thread can run at the look of an item
+		// (_Py_CheckVisit).
+		for i = 0; i < n; i++ {
+			if i >= PyList_GET_SIZE(l) {
+				if p.error == WFERR_OK {
+					p.error = WFERR_LIST_CHANGED_SIZE
+				}
+				return
+			}
 			w_object(ts, PyList_GET_ITEM(l, i), p)
 		}
 	} else if PyAnyDict_CheckExact(v) {
@@ -749,13 +758,18 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			dump := _PyMarshal_WriteObjectToString(ts, value, p.version, p.allow_code, p.refcnt)
 			if dump.IsNULL() {
 				p.error = WFERR_UNMARSHALLABLE
+				// orochi: the interrupt and the MemoryError of
+				// _Py_CheckVisit stay.
+				if exc := ts.currentException; Is(exc, ts.cancelExc) || Py_IS_TYPE(exc, PyExc_MemoryError) {
+					p.error = WFERR_INTERRUPTED
+				}
 				break
 			}
 			item := PyTuple_Pack(dump, PyLong_FromLong(int64(i)), value)
 			PyList_SET_ITEM(items, i, item)
 			i++
 		}
-		if p.error == WFERR_UNMARSHALLABLE || p.error == WFERR_NOMEMORY {
+		if p.error == WFERR_UNMARSHALLABLE || p.error == WFERR_NOMEMORY || p.error == WFERR_INTERRUPTED {
 			return
 		}
 		if changed || i != n {
@@ -2106,6 +2120,9 @@ func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow
 		case WFERR_SET_CHANGED_SIZE:
 			PyErr_SetString(ts, PyExc_RuntimeError,
 				"set changed size during iteration")
+		case WFERR_LIST_CHANGED_SIZE:
+			PyErr_SetString(ts, PyExc_RuntimeError,
+				"list changed size during iteration")
 		default: // WFERR_UNMARSHALLABLE
 			PyErr_SetString(ts, PyExc_ValueError,
 				"unmarshallable object")

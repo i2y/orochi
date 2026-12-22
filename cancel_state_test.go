@@ -95,3 +95,64 @@ for c in classes - {Own, Below}:
 		t.Error(err)
 	}
 }
+
+// TestRunsWhileOthersAreCancelled checks that the builtins of a Run, which
+// give the GIL up to cancelled Runs, return the right results, and that a list
+// that a cancelled Run makes shorter meanwhile gives an error and no data that
+// cannot be read.
+func TestRunsWhileOthersAreCancelled(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import json, marshal, pickle
+def deep(make, n):
+    v = 7
+    for _ in range(n):
+        v = make([v, v])
+    return v
+a, b = deep(tuple, 21), deep(tuple, 21)
+text = json.dumps(deep(list, 21))
+data = marshal.dumps(a, 2)
+shared = {}
+`); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ name, src string }{
+		{"compare", "assert a == b"},
+		{"json", "assert json.dumps(a) == text"},
+		{"marshal", "assert marshal.dumps(a, 2) == data"},
+		{"repr", "assert repr(a).count('7') == 2**21"},
+		{"sort", "l = [(a, 2), (b, 1), (a, 0)]\nl.sort()\nassert [i for _, i in l] == [0, 1, 2]"},
+		{"changed list", `
+shared = [a, *range(1000)]
+try:
+    result = marshal.loads(marshal.dumps(shared, 2))
+except RuntimeError as e:
+    assert str(e) == 'list changed size during iteration', e
+else:
+    assert result[0] == a and result[1:] == list(range(1000))
+`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() { done <- it.Exec(context.Background(), test.src) }()
+			for {
+				err, _ := runUntilDeadline(it, `
+try:
+    while True: pass
+except KeyboardInterrupt:
+    if type(shared) is list: shared.clear()
+`)
+				checkInterrupted(t, err, context.DeadlineExceeded)
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Error(err)
+					}
+					return
+				default:
+				}
+			}
+		})
+	}
+}
