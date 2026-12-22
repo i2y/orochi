@@ -15,6 +15,8 @@
 //   - an item that is converted for another interpreter, and a few more
 //     where that fails (_get_xidata, _set_xid_lookup_failure and
 //     _PyObject_GetXIData);
+//   - an item of a container that is converted to a Go value, counted at its
+//     check (PyThreadState_CheckItem): 1024 steps once in 1024 items;
 //   - a call of PyErr_CheckSignals, which the code that runs long without
 //     the eval loop makes, such as the regular expression matcher (once in
 //     4096 of its operations).

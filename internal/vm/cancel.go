@@ -510,6 +510,22 @@ func _PyIter_HandleBounds(ts *ThreadState, n int64) int {
 	return _PyThreadState_CheckCancel(ts)
 }
 
+// PyThreadState_CheckItem checks the bounds of ts at item number n, from 1, of
+// a loop of Go code over the items of Python containers that runs no Python
+// code, as _PyIter_CheckBounds does: the memory at each item, as one may be
+// large, and the cancellation and the budget once in 1024 items, which count
+// 1024 steps, so that a short loop works after the cancellation too, as in a
+// Run's function that reads what the code left.
+func PyThreadState_CheckItem(ts *ThreadState, n int) int {
+	if _PyMem_HandleBit(ts) != 0 {
+		return -1
+	}
+	if n&1023 != 0 {
+		return 0
+	}
+	return _PyIter_CheckBounds(ts, 1024)
+}
+
 // _PyThreadState_CancelSwallowed is called by POP_EXCEPT when a handler of
 // handled ends without raising, while ts has a cancellation: it raises the
 // interrupt again, and returns -1, when the handler swallowed it (handled

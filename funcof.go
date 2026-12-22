@@ -108,6 +108,7 @@ func reflectArgument(t *Thread, obj Object, typ reflect.Type) (reflect.Value, er
 		return reflect.ValueOf(obj), nil
 	}
 	v := reflect.New(typ).Elem()
+	t.items = 0
 	if err := t.assignPython(obj, v, 0); err != nil {
 		return reflect.Value{}, err
 	}

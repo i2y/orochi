@@ -291,6 +291,11 @@ func pythonFieldName(field reflect.StructField) (string, bool) {
 // fields are matched by their `python` tag or exported field name, with a
 // case-insensitive fallback; unknown keys are ignored and missing keys
 // leave fields unchanged. *big.Int receives arbitrary-precision ints.
+//
+// An object that is in the containers more than once is converted each time.
+// So that a small object that Python code made cannot take all memory or run
+// without end, the end of the Run's context, its budget (1,024 steps for
+// 1,024 items) and the memory limit stop the conversion of many items.
 func (t *Thread) ToGo(obj Object, dst any) error {
 	t.check()
 	if err := t.checkObject(obj); err != nil {
@@ -303,6 +308,7 @@ func (t *Thread) ToGo(obj Object, dst any) error {
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return fmt.Errorf("orochi: ToGo destination must be a non-nil pointer")
 	}
+	t.items = 0
 	return t.assignPython(obj, rv.Elem(), 0)
 }
 
@@ -434,6 +440,17 @@ func (t *Thread) assignPython(obj Object, rv reflect.Value, depth int) error {
 	return fmt.Errorf("orochi: cannot convert Python object to Go %s", rv.Type())
 }
 
+// checkItem checks the bounds of the Run at each item of a container that is
+// converted: a list that holds the same list twice, and so on for a few tens
+// of levels, has more items than fit in memory.
+func (t *Thread) checkItem() error {
+	t.items++
+	if vm.PyThreadState_CheckItem(t.ts, t.items) != 0 {
+		return t.pyError()
+	}
+	return nil
+}
+
 func (t *Thread) sequenceItems(obj Object) ([]vm.Value, error) {
 	if !vm.PyList_Check(obj.value) && !vm.PyTuple_Check(obj.value) {
 		return nil, t.conversionError(t.interp.typeError, "expected list or tuple, not %.200s", vm.Py_TYPE(obj.value).TpName)
@@ -442,13 +459,18 @@ func (t *Thread) sequenceItems(obj Object) ([]vm.Value, error) {
 	if n < 0 {
 		return nil, t.pyError()
 	}
-	items := make([]vm.Value, n)
-	for i := range items {
+	// The __len__ of a subclass can return any number: the room is for the
+	// items that the list or tuple has.
+	items := make([]vm.Value, 0, min(n, len(vm.PySequence_Fast_ITEMS(obj.value))))
+	for i := range n {
+		if err := t.checkItem(); err != nil {
+			return nil, err
+		}
 		item := vm.PyObject_GetItem(t.ts, obj.value, vm.PyLong_FromLong(int64(i)))
 		if item.IsNULL() {
 			return nil, t.pyError()
 		}
-		items[i] = item
+		items = append(items, item)
 	}
 	return items, nil
 }
@@ -502,6 +524,9 @@ func (t *Thread) mappingItems(obj Object) ([][2]vm.Value, error) {
 	}
 	pairs := make([][2]vm.Value, 0, n)
 	for i := 0; i < n; i++ {
+		if err := t.checkItem(); err != nil {
+			return nil, err
+		}
 		key := vm.PyObject_GetItem(t.ts, keys, vm.PyLong_FromLong(int64(i)))
 		if key.IsNULL() {
 			return nil, t.pyError()
