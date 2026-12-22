@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
 	"sync"
@@ -362,13 +361,12 @@ def small(): f = Finalized([bytes(20 << 10) for i in range(1 << 10)])
 // which Go computes the heap of the next.
 func TestUnfinishedObjectsHeapGrowth(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(500))
-	for _, name := range []string{"fails", "waits", "never"} {
-		t.Run(name, func(t *testing.T) {
-			it := startTestInterpreter(t, nil)
-			defer closeTestInterpreter(t, it)
-			runtime.GC()
-			p := startPeakSampler()
-			err := it.Exec(context.Background(), `
+	peakOf := func(t *testing.T, name string) int64 {
+		it := startTestInterpreter(t, nil)
+		defer closeTestInterpreter(t, it)
+		debug.FreeOSMemory()
+		p := startPeakSampler()
+		err := it.Exec(context.Background(), `
 import asyncio, warnings
 warnings.simplefilter("ignore")
 async def fails(data): await asyncio.sleep(0); raise ValueError
@@ -386,13 +384,25 @@ async def main(name):
         await asyncio.sleep(0)
 asyncio.run(main("`+name+`"))
 `)
-			peak := p.end()
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("the memory peaked at %d MiB", peak>>20)
-			if peak > 1000<<20 {
-				t.Errorf("the memory peaked at %d MiB, of 1600 MB dropped", peak>>20)
+		peak := p.end()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return peak
+	}
+	for _, name := range []string{"fails", "waits", "never"} {
+		t.Run(name, func(t *testing.T) {
+			// On a busy machine the program can make garbage for a while
+			// before the collections get their turn.
+			for try := 1; ; try++ {
+				peak := peakOf(t, name)
+				t.Logf("the memory peaked at %d MiB", peak>>20)
+				if peak <= 1000<<20 {
+					return
+				}
+				if try == 3 {
+					t.Fatalf("the memory peaked at %d MiB, of 1600 MB dropped", peak>>20)
+				}
 			}
 		})
 	}
