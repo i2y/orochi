@@ -16,6 +16,9 @@
 //     the table;
 //   - a call of a method that can set an iterator back
 //     (_PyIter_CheckReset): __setstate__() of an iterator, seek() of a file;
+//   - a read of a file object by a loop that reads to the end of the file, of
+//     a line or of a pickle: io's, pickle's, those of the XML parsers and the
+//     tokenizer's;
 //   - an item that is converted for another interpreter, and a few more
 //     where that fails (_get_xidata, _set_xid_lookup_failure and
 //     _PyObject_GetXIData);

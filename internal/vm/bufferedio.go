@@ -2251,6 +2251,11 @@ func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len
 	var buf Py_buffer
 	var memobj, res Value
 	var n int
+	// orochi: a readinto that is a builtin function can go on without end, and
+	// the loops that call this function have no other check.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		return -1
+	}
 	/* NOTE: the buffer needn't be released as its object is NULL. */
 	if PyBuffer_FillInfo(ts, &buf, NULL, start[:len], 0, PyBUF_CONTIG) == -1 {
 		return -1
@@ -2379,6 +2384,10 @@ func _bufferedreader_read_all(ts *ThreadState, self *buffered) Value {
 			data = NULL
 		}
 
+		// orochi: as in RawIOBase.readall.
+		if _PyIter_CheckBounds(ts, 1) != 0 {
+			goto cleanup
+		}
 		/* Read until EOF or until read() would block. */
 		data = PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.read.value())
 		if data.IsNULL() {

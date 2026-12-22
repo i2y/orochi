@@ -1222,6 +1222,11 @@ func _Unpickler_ReadFromFile(ts *ThreadState, self *UnpicklerObject, n int) int 
 
 	// assert(self.read != NULL)
 
+	// orochi: a read that is a builtin function can go on without end, and the
+	// loop over the opcodes has no other check.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		return -1
+	}
 	if _Unpickler_SkipConsumed(ts, self) < 0 {
 		return -1
 	}

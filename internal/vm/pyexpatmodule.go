@@ -1133,6 +1133,10 @@ func pyexpatParseFileImpl(ts *ThreadState, self *xmlparseobject, file Value) Val
 	}
 	rv := 1
 	for {
+		// orochi: as in RawIOBase.readall.
+		if _PyIter_CheckBounds(ts, 1) != 0 {
+			return NULL
+		}
 		buf := self.itself.GetBuffer(parseFileBufSize)
 		if buf == nil {
 			return pyexpatGetParseResult(ts, state, self, 0)

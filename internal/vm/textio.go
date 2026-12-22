@@ -2178,6 +2178,13 @@ func textiowrapper_read_chunk(ts *ThreadState, self *textio, size_hint int) int 
 	var eof bool
 	var method Value
 
+	// orochi: a read of the buffer that is a builtin function can go on
+	// without end, and the loops that call this function have no other check.
+	// Another thread can run in it, so it comes first.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		return -1
+	}
+
 	/* The return value is True unless EOF was reached.  The decoded string is
 	 * placed in self._decoded_chars (replacing its previous value).  The
 	 * entire input chunk is sent to the decoder, though some of it may remain

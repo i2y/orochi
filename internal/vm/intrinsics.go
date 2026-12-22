@@ -104,6 +104,12 @@ func import_all_from(ts *ThreadState, locals, v Value) int {
 	}
 
 	for pos, err = 0, 0; ; pos++ {
+		// orochi: an __all__ whose __getitem__ is a builtin function has no
+		// end, and this loop has no other check.
+		if pos&1023 == 1023 && _PyIter_CheckBounds(ts, 1024) != 0 {
+			err = -1
+			break
+		}
 		name = PySequence_GetItem(ts, all, pos)
 		if name.IsNULL() {
 			if !PyErr_ExceptionMatches(ts, PyExc_IndexError) {
