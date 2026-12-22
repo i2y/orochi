@@ -1467,6 +1467,9 @@ print(os.fstat(fd2).st_size)
 os.close(fd); os.close(fd2)
 show('unlink', _posixshmem.shm_unlink, name)
 show('unlink', _posixshmem.shm_unlink, name)
+class Name: pass
+for bad in None, b'/x', Name():
+    show('type', _posixshmem.shm_unlink, bad)
 for bad in '', '/', '/a/b', 'x' * 300, '/.', '/..', '/a\0b':
     show(repr(bad[:9]), _posixshmem.shm_open, bad, RDWR)
     show(repr(bad[:9]), _posixshmem.shm_unlink, bad) if len(bad) < 200 else None
