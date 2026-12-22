@@ -663,7 +663,9 @@ available.
 - **`ssl`.** `_ssl` puts CPython's `ssl` API on Go's `crypto/tls`, with
   OpenSSL 3.6.4's certificate verification translated to Go (chains, host
   names, name constraints, policies and CRLs). The rest is what `crypto/tls`
-  offers: TLS 1.2 and 1.3 only, and only the TLS 1.2 cipher suites that it
+  offers: TLS 1.2 and 1.3 only (`HAS_TLSv1` and `HAS_TLSv1_1` are `False`, and
+  `PROTOCOL_TLSv1` and `PROTOCOL_TLSv1_1` do not exist, as in a CPython whose
+  OpenSSL is built without these versions), and only the TLS 1.2 cipher suites that it
   implements securely (a default context lists 9 ciphers, CPython's 17; no
   DHE, CCM, ARIA or CAMELLIA suites), no X448 or finite-field groups, no
   `msg_callback`, and no TLS 1.3 channel binding. `num_tickets` and
