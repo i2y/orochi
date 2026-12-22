@@ -1552,8 +1552,9 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 		return -1
 	}
 	// orochi: no store cache for the dict of a type (namespaces of exec),
-	// which changes through insertdict (typeDictWrite).
-	if entry, ok := dictEntryForStr(ts, mp, name); ok && mp.maOwner == nil {
+	// which changes through insertdict (typeDictWrite), nor for a name whose
+	// value compiled code depends on.
+	if entry, ok := dictEntryForStr(ts, mp, name); ok && (mp.maOwner == nil || mp.maOwner.mayCacheStore(name)) {
 		c.publishStrong(unsafe.Pointer(mp), unsafe.Pointer(entry), NULL)
 		c.shapeOrBuiltins = unsafe.Pointer(mp.maKeys)
 		c.version = 0

@@ -110,6 +110,8 @@ type AOTFunc struct {
 	Start func(ts *ThreadState, frame *AOTFrame) int
 	// Loops are the compiled loops of the code object.
 	Loops []AOTLoop
+
+	slot int // its index in aotEnv.funcs; 0 before AOTRegister
 }
 
 // aotKey is the part of a code object's key that the registry is indexed by.
@@ -119,11 +121,13 @@ type aotKey struct {
 }
 
 // aotRegistry holds the registered compiled functions. n is their number,
-// which _PyCode_New reads before it looks a code object up.
+// which _PyCode_New reads before it looks a code object up; closures and
+// globals are the numbers of the registered AOTClosures and AOTGlobals.
 var aotRegistry struct {
-	n     atomic.Int32
-	mu    sync.RWMutex
-	funcs map[aotKey][]*AOTFunc
+	n                 atomic.Int32
+	mu                sync.RWMutex
+	funcs             map[aotKey][]*AOTFunc
+	closures, globals int
 }
 
 // AOTRegister registers the compiled function f, for the code objects made
@@ -139,12 +143,12 @@ func AOTRegister(f *AOTFunc) {
 	}
 	key := aotKey{f.Qualname, f.Firstlineno}
 	aotRegistry.mu.Lock()
+	defer aotRegistry.mu.Unlock()
 	if aotRegistry.funcs == nil {
 		aotRegistry.funcs = make(map[aotKey][]*AOTFunc)
 	}
 	aotRegistry.funcs[key] = append(aotRegistry.funcs[key], f)
-	aotRegistry.mu.Unlock()
-	aotRegistry.n.Add(1)
+	f.slot = int(aotRegistry.n.Add(1))
 }
 
 // aotBind binds co to its compiled function, if one is registered: one of
@@ -362,8 +366,9 @@ func AOTNoEntry(ts *ThreadState) bool {
 // the representations of f's parameters. The C count is the compiled one:
 // a call from Go has the interpreter's, whose _PyEval_EvalFrameDefault
 // would count one and raise at zero, and CALL_PY_AOT has counted one back.
+// Compiled code also needs room on the goroutine's stack (aotStackRoom).
 func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
-	if AOTNoEntry(ts) || ts.pyRecursionRemaining <= 0 || ts.cRecursionRemaining <= 1 || len(args) != len(f.Args) {
+	if AOTNoEntry(ts) || ts.pyRecursionRemaining <= 0 || ts.cRecursionRemaining <= 1 || len(args) != len(f.Args) || !aotStackRoom() {
 		return false
 	}
 	for i, a := range f.Args {
@@ -611,10 +616,22 @@ func AOTSetPC(frame *AOTFrame, pc int) { frame.instrPtr = pc }
 // tests them where they can come on, after its pending work and after its
 // calls of code that runs in the interpreter (AOTNoEntry), where it stops.
 // So the call does not test them. The callee does pending work at its
-// entry.
+// entry. The goroutine's stack has room as well (aotStackRoom).
 func AOTCanCall(ts *ThreadState) bool {
-	return ts.pyRecursionRemaining > 0
+	return ts.pyRecursionRemaining > 0 && aotStackRoom()
 }
+
+// aotMaxStack is the size of a goroutine's stack up to which the interpreter
+// enters compiled code. The interpreter runs the calls of Python functions in
+// one Go frame, and compiled code nests Go frames: its own, and those of the
+// interpreter that goes on where it stops. Go ends the process when a stack
+// gets too large (maxNativeStack), which a recursion limit set high enough
+// would reach.
+const aotMaxStack = 64 << 20
+
+// aotStackRoom reports whether compiled code may run at the present depth of
+// the goroutine's stack; where it may not, the interpreter makes the call.
+func aotStackRoom() bool { return goroutine_stack_used() < aotMaxStack }
 
 // AOTMonitoring reports whether monitoring is on: after a call returns,
 // compiled code stops when a callee turned it on.

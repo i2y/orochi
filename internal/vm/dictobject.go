@@ -212,6 +212,10 @@ type typeDictOwner struct {
 	// such a change, but never freed memory. Only this interpreter changes
 	// the dict, under its lock.
 	kept map[*Object]struct{}
+	// watch is set for a dict with names that compiled code depends on
+	// (aot_closure.go), which need not be the dict of a type: a module's,
+	// or that of the builtins.
+	watch *aotDictWatch
 }
 
 // setHeapTypeDict makes mp the dict of the heap type t for typeDictWrite.
@@ -229,11 +233,43 @@ func typeDictWrite(mp *DictObject) {
 	}
 }
 
-// typeDictChanged is typeDictWrite for the dict of a type: what
-// type_modified_unlocked does for a heap type, before the change; for an
-// interpreter's dict of a static type, it keeps the values.
+// typeDictWriteKey is typeDictWrite for a change of the value of key alone,
+// from old (NULL: mp does not have key) to value (NULL: it is deleted).
+func typeDictWriteKey(mp *DictObject, key, old, value Value) {
+	if mp.maOwner != nil {
+		typeDictKeyChanged(mp, key, old, value)
+	}
+}
+
+// typeDictKeyChanged is typeDictWriteKey for a dict with an owner.
+func typeDictKeyChanged(mp *DictObject, key, old, value Value) {
+	if w := mp.maOwner.watch; w != nil && w.concerns(key, old, value) {
+		w.env.changed()
+	}
+	typeDictModified(mp.maOwner, mp)
+}
+
+// typeDictMoved is called after the entries of mp moved to another table:
+// compiled code that reads a variable holds its entry.
+func typeDictMoved(mp *DictObject) {
+	if o := mp.maOwner; o != nil && o.watch != nil {
+		o.watch.env.changed()
+	}
+}
+
+// typeDictChanged is typeDictWrite for a dict with an owner, any of whose
+// values may change.
 func typeDictChanged(mp *DictObject) {
-	o := mp.maOwner
+	if w := mp.maOwner.watch; w != nil {
+		w.env.changed()
+	}
+	typeDictModified(mp.maOwner, mp)
+}
+
+// typeDictModified is typeDictWrite for the dict mp of a type, whose owner is
+// o: what type_modified_unlocked does for a heap type, before the change; for
+// an interpreter's dict of a static type, it keeps the values.
+func typeDictModified(o *typeDictOwner, mp *DictObject) {
 	if o.kept != nil {
 		dk := mp.maKeys
 		for i := 0; i < dk.dkNentries; i++ {
@@ -253,6 +289,9 @@ func typeDictChanged(mp *DictObject) {
 func heapTypeModified(t *TypeObject) {
 	if t.TpVersionTag == 0 {
 		return
+	}
+	if t.aotWatch != nil {
+		t.aotWatch.changed()
 	}
 	for _, r := range t.tpSubclasses {
 		if s := r.Value(); s != nil {
@@ -1214,7 +1253,7 @@ func insertdict(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t, valu
 	if ix == DKIX_ERROR {
 		goto Fail
 	}
-	typeDictWrite(mp)
+	typeDictWriteKey(mp, key, old_value, value)
 
 	if old_value.IsNULL() {
 		// insert_combined_dict() will convert from non DICT_KEYS_GENERAL table
@@ -1252,7 +1291,7 @@ Fail:
 // Same as insertdict but specialized for ma_keys == Py_EMPTY_KEYS.
 // Consumes key and value references.
 func insert_to_emptydict(mp *DictObject, key Value, hash Py_hash_t, value Value) int {
-	typeDictWrite(mp)
+	typeDictWriteKey(mp, key, NULL, value)
 	unicode := PyUnicode_CheckExact(key)
 	newkeys := new_keys_object(PyDict_LOG_MINSIZE, unicode)
 
@@ -1403,6 +1442,7 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 	// old one (cacheBuiltin) must not outlive it, whatever the caller does
 	// next.
 	noteDictMutation(mp)
+	typeDictMoved(mp)
 	dictkeys_release(oldkeys)
 
 	mp.maKeys.dkUsable -= numentries
@@ -1446,6 +1486,7 @@ func dictLazyStoreInvalidate(mp *DictObject) {
 	// The entries moved to a new table: a cache that holds an entry of the
 	// old one must not outlive it, whatever the caller does next.
 	noteDictMutation(mp)
+	typeDictMoved(mp)
 	dictkeys_release(oldkeys)
 }
 
@@ -1861,7 +1902,9 @@ func _PyDict_SetItem_KnownHash(ts *ThreadState, op, key, value Value, hash Py_ha
 }
 
 func delitem_common(mp *DictObject, hash Py_hash_t, ix int, old_value Value) {
-	typeDictWrite(mp)
+	if mp.maOwner != nil {
+		typeDictKeyChanged(mp, mp.maKeys.dkEntries[ix].meKey, old_value, NULL)
+	}
 	hashpos := lookdict_index(mp.maKeys, hash, ix)
 
 	mp.maUsed--
@@ -1985,6 +2028,7 @@ func _PyDict_ReplaceItemIf(ts *ThreadState, op, key, expected, replacement Value
 	if !Is(current, expected) {
 		return 0
 	}
+	typeDictWriteKey(mp, key, current, replacement)
 	if DK_IS_UNICODE(mp.maKeys) {
 		DK_UNICODE_ENTRIES(mp.maKeys)[ix].meValue = replacement
 	} else {
@@ -3281,7 +3325,7 @@ func dict_setdefault_ref_lock_held(ts *ThreadState, d, key, default_value Value,
 	if ix == DKIX_EMPTY {
 		value = default_value
 
-		typeDictWrite(mp)
+		typeDictWriteKey(mp, key, NULL, value)
 		// See comment to this function in insertdict.
 		if insert_combined_dict(ts, mp, hash, key, value) < 0 {
 			if result != nil {

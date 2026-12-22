@@ -177,6 +177,8 @@ type TypeObject struct {
 	TpFinalize     destructor
 	TpVersionTag   uint32
 	tpVersionsUsed uint16
+	// aotWatch is set for a heap type that compiled code depends on.
+	aotWatch *aotEnv
 	// fastIter tags the built-in iterator types whose next step FOR_ITER
 	// takes in evalFast (see fastIterKind).
 	fastIter     fastIterKind

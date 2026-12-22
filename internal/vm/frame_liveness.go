@@ -195,6 +195,10 @@ func python_sweep_thread_frames(ts *ThreadState) {
 	if interp := ts.interp; interp != nil && interp.typeCache.used {
 		type_cache_clear(&interp.typeCache)
 	}
+	// So do the closures of compiled code, whose next check finds them again.
+	if interp := ts.interp; interp != nil && interp.aotEnv != nil {
+		interp.aotEnv.drop()
+	}
 	if interp := ts.interp; interp != nil && len(interp.simpleCallCaches) != 0 {
 		for key := range interp.simpleCallCaches {
 			code := key.code.Value()
