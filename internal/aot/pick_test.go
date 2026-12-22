@@ -1070,7 +1070,7 @@ def bad(n: int) -> int:
     return {n}
 `)
 	want := `t.py: 2 functions, 1 accepted
-t.py:2: fib: accepted (n: int) -> int; reads fib; stops: int64 overflow 3, global changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 1, eval breaker after pending work 1
+t.py:2: fib: accepted, frameless (n: int) -> int; reads fib; stops: int64 overflow 3, recursion limit or pending work at a call 2, callee stopped 2
 t.py:7: bad: rejected [container] line 8: a set display (BuildSet)
 `
 	if got := rep.String(); got != want {

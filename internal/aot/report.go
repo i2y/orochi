@@ -112,7 +112,8 @@ func (r *Report) Verdict(qualname string) *Verdict {
 }
 
 // Format writes the report: a line per def, with the accepted functions'
-// signatures, globals and stops, and the rejected ones' reasons.
+// signatures, globals and stops, and the rejected ones' reasons. A function
+// that is compiled without a frame of the interpreter is "frameless".
 func (r *Report) Format(w io.Writer) {
 	accepted := 0
 	for _, v := range r.Verdicts {
@@ -127,7 +128,11 @@ func (r *Report) Format(w io.Writer) {
 			continue
 		}
 		f := v.Func
-		fmt.Fprintf(w, "%s:%d: %s: accepted %s", r.Filename, v.Line, v.QualName, f.Signature())
+		accepted := "accepted"
+		if f.Frameless {
+			accepted += ", frameless"
+		}
+		fmt.Fprintf(w, "%s:%d: %s: %s %s", r.Filename, v.Line, v.QualName, accepted, f.Signature())
 		if len(f.Globals) > 0 {
 			names := make([]string, len(f.Globals))
 			for i, g := range f.Globals {

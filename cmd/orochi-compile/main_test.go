@@ -126,9 +126,9 @@ func TestReportRunsNoCode(t *testing.T) {
 		t.Fatalf("exit status %d\n%s", status, stderr.String())
 	}
 	want := "app.py: 1 functions, 1 accepted\n" +
-		"app.py:6: f: accepted (x: int) -> int; reads helper.g; stops: int64 overflow 1, global changed 1, module attribute changed 1, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 1, eval breaker after pending work 1\n" +
+		"app.py:6: f: accepted, frameless (x: int) -> int; reads helper.g; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1\n" +
 		"helper.py: 1 functions, 1 accepted\n" +
-		"helper.py:4: g: accepted (x: int) -> int; stops: int64 overflow 1, frame locals changed by pending work 1, eval breaker after pending work 1\n"
+		"helper.py:4: g: accepted, frameless (x: int) -> int; stops: int64 overflow 1\n"
 	if got := stdout.String(); got != want {
 		t.Errorf("-report printed\n%s\nwant\n%s", got, want)
 	}
@@ -152,7 +152,7 @@ func TestReportEncodings(t *testing.T) {
 	if status := run([]string{"-report", filepath.Join(dir, "app.py")}, &stdout, &stderr, nil); status != 0 {
 		t.Fatalf("exit status %d\n%s", status, stderr.String())
 	}
-	for _, want := range []string{"app.py:6: f: accepted ", "sjis.py:5: g: accepted ",
+	for _, want := range []string{"app.py:6: f: accepted, frameless ", "sjis.py:5: g: accepted, frameless ",
 		"\nmodules that raise when the program imports them:\nnone.py: SyntaxError: unknown encoding: none (none.py)\n"} {
 		if strings.Count(stdout.String(), want) != 1 {
 			t.Errorf("-report does not say %q:\n%s", want, stdout.String())

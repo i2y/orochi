@@ -74,6 +74,7 @@ type Rec = vm.AOTRec
 //	Bool(reg int, v bool)
 //	None(reg int)
 //	Value(reg int, v Value)
+//	Range(ts *Thread, reg int, start, stop, step int64) // range(start, stop, step), step not 0
 //	RangeIter(reg int, start, step, length int64)    // a new iterator: RangeIter
 //	ListIter(reg int, seq Value, index int64)        // ListIter
 //	TupleIter(reg int, seq Value, index int64)       // TupleIter

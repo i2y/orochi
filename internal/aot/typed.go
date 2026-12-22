@@ -775,6 +775,18 @@ const (
 	// result is too large, there is no memory for it, or an operand has a
 	// value that the operation does not take (a step of 0).
 	StopStr
+	// The stops of frameless code (Function.Frameless), which has none of the
+	// kinds that depend on a frame or on a name (StopKind.framed).
+
+	// StopCallRoom (Call of an accepted function in frameless code, before the
+	// call): the Python recursion has no room for the call, or the eval
+	// breaker is set. The interpreter makes the call: it raises
+	// RecursionError, or does the pending work at the callee's entry.
+	StopCallRoom
+	// StopCallLeft (Call of an accepted function in frameless code, after the
+	// call): the callee stopped. The interpreter finishes the callee, and then
+	// this function, from the result of the call.
+	StopCallLeft
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -816,6 +828,8 @@ var stopNames = [...]string{
 	StopAttr:             "attribute for the interpreter",
 	StopAttrType:         "attribute of another type",
 	StopStr:              "str operation raises",
+	StopCallRoom:         "recursion limit or pending work at a call",
+	StopCallLeft:         "callee stopped",
 }
 
 func (k StopKind) String() string {
@@ -830,7 +844,20 @@ func (k StopKind) String() string {
 // breaker, rather than before the instruction.
 func (k StopKind) After() bool {
 	switch k {
-	case StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker:
+	case StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker, StopCallLeft:
+		return true
+	}
+	return false
+}
+
+// framed reports whether only code with a frame has stops of the kind k.
+// Frameless code reads no name and has no inline cache (what enters it has
+// checked its closure and the room of the C recursion), does no pending work,
+// and calls nothing that could change a frame.
+func (k StopKind) framed() bool {
+	switch k {
+	case StopGlobal, StopMathAttr, StopModuleAttr, StopCallee, StopCRecursion, StopCallCache,
+		StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker:
 		return true
 	}
 	return false
@@ -900,6 +927,14 @@ type Call struct {
 	// ref is the picker's internal resolution of the callee, kept until
 	// the typed forms are linked.
 	ref *funcRef
+}
+
+// Callees returns the functions of the program that the call c can run.
+func (c *Call) Callees() []*Function {
+	if c == nil || c.Func == nil {
+		return nil
+	}
+	return []*Function{c.Func}
 }
 
 // GlobalKind is what a global name read by LoadGlobal resolves to.
@@ -1031,9 +1066,10 @@ type Instr struct {
 	// when the iterator gives a value; LoadMethod also writes KindNull
 	// into A+1.
 	Result Type
-	// Stops are the conditions the generated code tests (see StopKind), in
-	// the order given: the before-instruction kinds first, then the
-	// after-call kinds.
+	// Stops are the conditions that generated code with a frame tests (see
+	// StopKind), in the order given: the before-instruction kinds first, then
+	// the after-call kinds. (Function.Stops has those of the function's own
+	// form.)
 	Stops []StopKind
 	// Live are the temporaries live before the instruction (those a later
 	// instruction may read before writing them, bytecode.LiveInRegisters),
@@ -1089,13 +1125,35 @@ type Function struct {
 	// Callees are the references of the accepted functions it calls,
 	// sorted: qualnames for Pick, module:qualname in a Program.
 	Callees []string
+	// Frameless says that the function is compiled without a frame of the
+	// interpreter (product.go).
+	Frameless bool
+}
+
+// Stops returns the conditions that the compiled code of f tests at the
+// instruction pc.
+func (f *Function) Stops(pc int) []StopKind {
+	ti := &f.Instrs[pc]
+	if !f.Frameless {
+		return ti.Stops
+	}
+	var out []StopKind
+	for _, k := range ti.Stops {
+		if !k.framed() {
+			out = append(out, k)
+		}
+	}
+	if ti.Call != nil && ti.Call.Kind == CallFunc {
+		out = append(out, StopCallRoom, StopCallLeft)
+	}
+	return out
 }
 
 // NumStops counts the stop conditions of f's instructions by kind.
 func (f *Function) NumStops() map[StopKind]int {
 	n := make(map[StopKind]int)
-	for i := range f.Instrs {
-		for _, s := range f.Instrs[i].Stops {
+	for pc := range f.Instrs {
+		for _, s := range f.Stops(pc) {
 			n[s]++
 		}
 	}

@@ -71,7 +71,7 @@ func TestGenericOperation(t *testing.T) {
 	}}
 	withRules(rules, func() {
 		m := genModule(t, "m", "m.py", "def f(s: str, i: int) -> int:\n    j = i + 1\n    if s[j] is not None:\n        i = 0\n    return j * (s[j] is None)\n")
-		src, err := Generate([]GenModule{m}, GenOptions{Package: "gen"})
+		src, err := Generate([]GenModule{m}, GenOptions{Package: "gen", Framed: true})
 		if err != nil {
 			t.Fatal(err)
 		}

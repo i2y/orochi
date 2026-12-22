@@ -1554,55 +1554,37 @@ func AOTMathRoom(ts *ThreadState, m AOTMath) bool {
 // hit (AOTHitO, AOTHitFast) and where the math module raises: the
 // interpreter then makes the call.
 func AOTMath1(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (float64, bool) {
-	e := &aotMathTable[m]
-	if !aotMathHit(ts, frame, pc, e) {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return 0, false
 	}
-	switch e.how {
-	case aotMath1, aotMathLog1:
-		return math_1_value(ts, x, e.f1)
-	case aotMath1a:
-		return math_1a_value(ts, x, e.f1)
-	}
-	return 0, false
+	return AOTFastMath1(ts, m, x)
 }
 
 // AOTMathLogInt is AOTMath1 for log, log2 and log10 of an int i (a bool as
 // 0 or 1): loghelper's path of an int, which raises for one that is not
 // positive and otherwise computes the function of its double.
 func AOTMathLogInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, i int64) (float64, bool) {
-	e := &aotMathTable[m]
-	if e.how != aotMathLog1 || !aotMathHit(ts, frame, pc, e) || i <= 0 {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return 0, false
 	}
-	return e.f1(ts, float64(i)), true
+	return AOTFastMathLogInt(ts, m, i)
 }
 
 // AOTMath2 is AOTMath1 for atan2, copysign, fmod and pow of the doubles x
 // and y: math_2, math_fmod_impl and math_pow_impl.
 func AOTMath2(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x, y float64) (float64, bool) {
-	e := &aotMathTable[m]
-	if !aotMathHit(ts, frame, pc, e) {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return 0, false
 	}
-	switch e.how {
-	case aotMath2:
-		return math_2_value(ts, x, y, e.f2)
-	case aotMathFmod:
-		return math_fmod_value(ts, x, y)
-	case aotMathPow:
-		return math_pow_value(ts, x, y)
-	}
-	return 0, false
+	return AOTFastMath2(ts, m, x, y)
 }
 
 // AOTMathTest is AOTMath1 for isfinite, isinf and isnan, which do not raise.
 func AOTMathTest(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (r, ok bool) {
-	e := &aotMathTable[m]
-	if e.how != aotMathTest || !aotMathHit(ts, frame, pc, e) {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return false, false
 	}
-	return e.test(x), true
+	return AOTFastMathTest(m, x)
 }
 
 // AOTMathToInt is AOTMath1 for floor and ceil of a float x: the int of
@@ -1610,17 +1592,10 @@ func AOTMathTest(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64)
 // otherwise (a NaN, an infinity, or an int that the interpreter makes
 // through a big int).
 func AOTMathToInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (int64, bool) {
-	e := &aotMathTable[m]
-	if !aotMathHit(ts, frame, pc, e) {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return 0, false
 	}
-	switch e.how {
-	case aotMathFloor:
-		return longFromDoubleSmall(math.Floor(x))
-	case aotMathCeil:
-		return longFromDoubleSmall(math.Ceil(x))
-	}
-	return 0, false
+	return AOTFastMathToInt(m, x)
 }
 
 // AOTMathOfInt reports whether compiled code may compute floor or ceil

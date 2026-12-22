@@ -1,8 +1,10 @@
 // Command regen writes the generated Go of the two corpora of package
-// gentest (go generate in internal/aot/gentest runs it there).
+// gentest (go generate in internal/aot/gentest runs it there). With -overlay it
+// writes that of the packages which have stubs (gentest.Overlay).
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +14,15 @@ import (
 )
 
 func main() {
+	overlay := flag.String("overlay", "", "write the Go of the packages mixed and progmixed and overlay.json to this directory, and nothing else")
+	flag.Parse()
+	if *overlay != "" {
+		if err := gentest.Overlay(*overlay); err != nil {
+			fmt.Fprintln(os.Stderr, "regen:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	for name, src := range map[string][]byte{
 		gentest.RandomModule:    randgen.Module(randgen.Seed, randgen.N),
 		gentest.SequencesModule: randgen.Sequences(randgen.SequencesSeed, randgen.SequencesN),

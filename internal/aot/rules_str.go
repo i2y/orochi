@@ -98,7 +98,7 @@ func emitStrConst(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 // code, which the instruction pc loads. In a loop it is a variable that the
 // function's entry loads.
 func (fg *funcGen) loopConst(pc, i int) string {
-	load := fmt.Sprintf("aotrt.Const(f, %d)", i)
+	load := fg.constant(i)
 	if !fg.inLoop(pc) {
 		return load
 	}
@@ -320,7 +320,7 @@ func emitStrCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	s, isConst := info.Data.(string)
 	switch {
 	case l != r:
-		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
+		fg.compareRoom(pc)
 		fg.assign(A, KindBool, strconv.FormatBool(in.Op == bytecode.OpNe))
 	case isConst:
 		fg.assign(A, KindBool, fmt.Sprintf("%saotrt.StrIs(%s, %s)", not, fg.data(pc, B), strconv.QuoteToASCII(s)))

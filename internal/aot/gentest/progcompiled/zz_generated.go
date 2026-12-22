@@ -547,7 +547,7 @@ var (
 
 // aotKinds are the counts of the stops of each function by kind (an
 // internal/aot.StopKind; 0 for the stops that have none).
-var aotKinds [51][33]atomic.Int64
+var aotKinds [51][35]atomic.Int64
 
 // aotStopSites are the stops that the code of each function tests: the
 // instruction and the kind, sorted.
@@ -631,6 +631,17 @@ func aotCountAfter(i int, ts *aotrt.Thread, f *aotrt.Frame, pc, at int) aotrt.Va
 		aotAftersAt[i][pc].Add(1)
 	}
 	return aotrt.Continue(ts, f, at)
+}
+
+func aotCountRecord(i, pc int, call bool) {
+	if aotCounting {
+		aotCounts[i][1].Add(1)
+		if call {
+			aotAftersAt[i][pc].Add(1)
+		} else {
+			aotStopsAt[i][pc].Add(1)
+		}
+	}
 }
 
 func aotCountPending(i, pc int) {

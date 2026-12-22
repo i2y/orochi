@@ -278,6 +278,7 @@ func finishPickUnits(units []*pickUnit) {
 			c.def.verdict.At = 0
 		}
 	}
+	var fns []*Function
 	for _, unit := range units {
 		for _, c := range unit.cands {
 			if c.fn == nil {
@@ -315,8 +316,10 @@ func finishPickUnits(units []*pickUnit) {
 					ti.Call.Func = ti.Call.ref.cand.fn
 				}
 			}
+			fns = append(fns, f)
 		}
 	}
+	chooseFrameless(fns)
 }
 
 // reject gives the def of c a verdict: err, unless that is nil.

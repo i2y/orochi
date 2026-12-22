@@ -3,6 +3,7 @@ package gentest_test
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,7 +92,7 @@ func TestCorpusCovers(t *testing.T) {
 					continue
 				}
 				ops[fn.Code.Instrs[pc].Op] = true
-				for _, s := range in.Stops {
+				for _, s := range slices.Concat(in.Stops, fn.Stops(pc)) {
 					stops[s] = true
 				}
 				if c := in.Call; c != nil {

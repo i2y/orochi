@@ -1,10 +1,11 @@
 package gentest_test
 
-// The runs of the tests: each test runs a program twice, with the corpus in
-// a directory gen, where the code objects of its modules bind to the
-// generated Go (package compiled, whose functions have the paths
-// gen/<module>.py), and in a directory geni, where they do not, and
-// compares what the two print.
+// The runs of the tests: each test runs a program with the corpus in a
+// directory gen, where the code objects of its modules bind to the generated
+// Go (package compiled, whose functions have the paths gen/<module>.py), in a
+// directory mix, where they bind to that of package mixed, which has frameless
+// code, and in a directory geni, where they do not bind, and compares what
+// these print.
 
 import (
 	"bytes"
@@ -22,6 +23,8 @@ import (
 	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
+	"github.com/i2y/orochi/internal/aot/gentest/counters"
+	"github.com/i2y/orochi/internal/aot/gentest/mixed"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -43,7 +46,7 @@ func TestMain(m *testing.M) {
 	// of StopCallLocals, is skipped).
 	if code == 0 && flag.Lookup("test.run").Value.String() == "" && runtime.GOOS != "windows" {
 		for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
-			if !fired[k] {
+			if !fired[k] && !(isStub() && framelessKind(k)) {
 				fmt.Fprintf(os.Stderr, "FAIL: no compiled run of the tests stopped with %s\n", k)
 				code = 1
 			}
@@ -51,6 +54,21 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(code)
 }
+
+// isStub reports whether the binary has the stubs in place of the generated Go
+// of the packages mixed and progmixed (gentest.Overlay).
+func isStub() bool { return len(mixed.Counters.Names) == 0 }
+
+// needsMixed skips a test of what only the packages mixed and progmixed have.
+func needsMixed(t *testing.T) {
+	t.Helper()
+	if isStub() {
+		t.Skip("the packages mixed and progmixed have no generated Go: see package gentest")
+	}
+}
+
+// framelessKind reports whether only code without a frame stops with k.
+func framelessKind(k aot.StopKind) bool { return k == aot.StopCallRoom || k == aot.StopCallLeft }
 
 // funcIndex returns the index of the compiled function module.qualname in
 // the counts.
@@ -101,6 +119,28 @@ func newCounts(n int, names []string) counts {
 	return counts{make([]int64, n), make([]int64, n), make([]int64, n), make([][]int64, n), make([][]int64, n), make([][]int64, n), make([][]int64, n), names}
 }
 
+// mixedCounts returns the counts of c, those of a generated package that has
+// the default forms.
+func mixedCounts(c *counters.Counters) counts {
+	s := c.Snapshot()
+	out := newCounts(len(s), c.Names)
+	for i, x := range s {
+		out.entries[i], out.stops[i], out.unwinds[i] = x.Entries, x.Stops, x.Unwinds
+		out.stopsAt[i], out.aftersAt[i], out.kinds[i], out.pendingAt[i] = x.StopsAt, x.AftersAt, x.Kinds, x.PendingAt
+	}
+	return out
+}
+
+// index returns the index of the function name in c.
+func (c counts) index(name string) int {
+	for i, n := range c.names {
+		if n == name {
+			return i
+		}
+	}
+	panic("gentest: no compiled function " + name)
+}
+
 // fired are the stop kinds that the compiled runs of the tests counted, in
 // the code of either corpus; TestMain checks that every kind fired.
 var fired = map[aot.StopKind]bool{}
@@ -145,12 +185,20 @@ func (c counts) String() string {
 // code objects bind, and geni, whose code objects do not.
 func testDirs(t testing.TB) (compiledDir, interpretedDir string) {
 	t.Helper()
+	root := corpusDirs(t, gentest.CorpusDir, "geni")
+	return filepath.Join(root, gentest.CorpusDir), filepath.Join(root, "geni")
+}
+
+// corpusDirs writes the modules of the corpus to the directories dirs of a
+// new directory, which it returns.
+func corpusDirs(t testing.TB, dirs ...string) string {
+	t.Helper()
 	mods, err := gentest.Corpus(gentest.RootDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	for _, d := range []string{"gen", "geni"} {
+	for _, d := range dirs {
 		dir := filepath.Join(root, d)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -161,7 +209,7 @@ func testDirs(t testing.TB) (compiledDir, interpretedDir string) {
 			}
 		}
 	}
-	return filepath.Join(root, "gen"), filepath.Join(root, "geni")
+	return root
 }
 
 // runIn runs prog in-process, as `orochi -P -s -B -c` runs a program,
@@ -198,11 +246,25 @@ func withoutCollections(t *testing.T) {
 // compiled corpus.
 var compiledRun atomic.Bool
 
-// kernelCompare runs prog with the interpreted corpus and with the compiled
-// one, fails the test when the two print anything different, when compiled
-// code ran for the interpreted corpus or when the program failed, and
-// returns the output and the counts of the compiled run.
+// kernelCompare is framedCompare, and also runs prog with the corpus of
+// package mixed, once as it is and once with code that stops at one of four
+// tests of a stop, which both must print the same. (Not for a prog that prints
+// the inline caches, which frameless code does not fill, or that waits for
+// pending work at the entry of a function that has no frame.)
 func kernelCompare(t *testing.T, prog string) (string, counts) {
+	t.Helper()
+	out, c := framedCompare(t, prog)
+	noteFired(compareMixed(t, prog, out, 0))
+	compareMixed(t, prog, out, 4)
+	return out, c
+}
+
+// framedCompare runs prog with the interpreted corpus and with the compiled
+// one, in which each function has a frame, fails the test when the two print
+// anything different, when compiled code ran for the interpreted corpus or
+// when the program failed, and returns the output and the counts of the
+// compiled run.
+func framedCompare(t *testing.T, prog string) (string, counts) {
 	t.Helper()
 	compiledDir, interpretedDir := testDirs(t)
 	compiled.Reset()
@@ -222,7 +284,28 @@ func kernelCompare(t *testing.T, prog string) (string, counts) {
 	if !strings.Contains(want, "-- exit status 0\n") {
 		t.Errorf("the program failed:\n%s", want)
 	}
-	return got, c
+	return want, c
+}
+
+// compareMixed runs prog with the corpus of package mixed, whose code stops at
+// every n-th test of a stop when n is not 0, fails the test when prog does not
+// print want, the output of the interpreted run, and returns the counts of the
+// run.
+func compareMixed(t *testing.T, prog, want string, n int64) counts {
+	t.Helper()
+	if isStub() {
+		return counts{}
+	}
+	dir := filepath.Join(corpusDirs(t, gentest.MixedDir), gentest.MixedDir)
+	mixed.Counters.Reset()
+	mixed.Counters.StopEvery.Store(n)
+	got := runIn(dir, prog)
+	mixed.Counters.StopEvery.Store(0)
+	c := mixedCounts(mixed.Counters)
+	if got != want {
+		t.Errorf("the run with frameless code (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
+	}
+	return c
 }
 
 // outputDiff shows the first lines where got and want differ.

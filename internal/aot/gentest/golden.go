@@ -7,15 +7,29 @@
 //     (aot.PickProgram), whose accepted functions the package progcompiled
 //     translates.
 //
+// In these two packages every function has a frame of the interpreter
+// (aot.GenOptions.Framed). The packages mixed and progmixed are the same
+// corpora in the form that the compiler chooses for each function, and can be
+// made to stop at any test (aot.GenOptions.ForceStops). Their Go is not in the
+// repository, which has stubs in its place. Their tests run, in this directory,
+// with
+//
+//	go run ./regen -overlay DIR
+//	go test -overlay DIR/overlay.json .
+//
+// and are skipped without it.
+//
 // The tests run programs that import the modules from a directory gen (the
-// program from a directory prog), whose code objects bind to the Go, and
-// from a directory geni (progi), whose code objects do not, and compare
-// what the two print.
+// program from a directory prog), whose code objects bind to the Go, from a
+// directory mix (progm), whose code objects bind to that of the other two
+// packages, and from a directory geni (progi), whose code objects do not
+// bind, and compare what these print.
 package gentest
 
 //go:generate go run ./regen
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,6 +49,10 @@ const (
 	LibDir    = "../../../stdlib/lib"
 	Generated = "compiled/zz_generated.go"
 
+	// MixedDir is the directory of the modules whose code objects bind to
+	// package mixed.
+	MixedDir = "mix"
+
 	// ProgramDir is the directory of the program corpus in RootDir, and
 	// ProgramEntry its entry script there. The registrations of its
 	// functions have the paths ProgramDir/<path in the program>, so that
@@ -43,6 +61,10 @@ const (
 	ProgramDir       = "prog"
 	ProgramEntry     = "main.py"
 	ProgramGenerated = "progcompiled/zz_generated.go"
+
+	// ProgramMixedDir is to package progmixed as ProgramDir is to
+	// progcompiled.
+	ProgramMixedDir = "progm"
 
 	// RandomModule is the module of the seeded random corpus, which may
 	// have rejected functions; the hand-written corpus is accepted in full.
@@ -67,6 +89,36 @@ const (
 	// types of the calls in the module, which TestCallSites calls with others.
 	SitesModule = "sites"
 )
+
+// Overlay writes the generated Go of the packages mixed and progmixed to the
+// directory dir, and overlay.json there, with which the go command takes it in
+// place of their stubs. The working directory has to be this package's.
+func Overlay(dir string) error {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	replace := map[string]string{}
+	for name, gen := range map[string]func(root, lib string) ([]byte, error){"mixed": Mixed, "progmixed": ProgramMixed} {
+		src, err := gen(RootDir, LibDir)
+		if err != nil {
+			return err
+		}
+		stub, err := filepath.Abs(filepath.Join(name, "stub.go"))
+		if err != nil {
+			return err
+		}
+		replace[stub] = filepath.Join(dir, name+".go")
+		if err := os.WriteFile(replace[stub], src, 0o644); err != nil {
+			return err
+		}
+	}
+	data, err := json.Marshal(map[string]any{"Replace": replace})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "overlay.json"), data, 0o644)
+}
 
 // Module is a module of the corpus.
 type Module struct {
@@ -136,7 +188,25 @@ func Golden(root, lib string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return aot.Generate(prog, aot.GenOptions{Package: "compiled", Counters: true})
+	return aot.Generate(prog, aot.GenOptions{Package: "compiled", Counters: true, Framed: true})
+}
+
+// Mixed returns the generated Go of the corpus in root with the forms that
+// the compiler chooses: package mixed, whose functions have the paths
+// mix/<module>.py.
+func Mixed(root, lib string) ([]byte, error) {
+	mods, err := Corpus(root)
+	if err != nil {
+		return nil, err
+	}
+	for i := range mods {
+		mods[i].Path = MixedDir + "/" + mods[i].Name + ".py"
+	}
+	prog, err := Program(mods, lib)
+	if err != nil {
+		return nil, err
+	}
+	return aot.Generate(prog, aot.GenOptions{Package: "mixed", Counters: true, ForceStops: true})
 }
 
 // ProgramOf picks the program whose entry script is entry in the directory
@@ -229,7 +299,20 @@ func ProgramGolden(root, lib string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return aot.Generate(gen, aot.GenOptions{Package: "progcompiled", Counters: true})
+	return aot.Generate(gen, aot.GenOptions{Package: "progcompiled", Counters: true, Framed: true})
+}
+
+// ProgramMixed returns the generated Go of the program corpus in root with
+// the forms that the compiler chooses: package progmixed.
+func ProgramMixed(root, lib string) ([]byte, error) {
+	_, gen, err := TheProgram(root, lib)
+	if err != nil {
+		return nil, err
+	}
+	for i := range gen {
+		gen[i].Path = ProgramMixedDir + strings.TrimPrefix(gen[i].Path, ProgramDir)
+	}
+	return aot.Generate(gen, aot.GenOptions{Package: "progmixed", Counters: true, ForceStops: true})
 }
 
 // newThreadState starts an interpreter for the compiler: isolated, with the

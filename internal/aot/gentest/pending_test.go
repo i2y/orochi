@@ -116,7 +116,7 @@ func TestPendingLocals(t *testing.T) {
 				"oneline": {oneline.at(where)},
 			}
 			probeDeadline = time.Now().Add(2 * time.Minute)
-			out, c := kernelCompare(t, pendingPrelude+`
+			out, c := framedCompare(t, pendingPrelude+`
 V = `+tc.add+`
 run('edge', 'edge', 'i += 1', add('s', V), lambda: pending.edge(10**6))
 run('entry', 'callee', 'def callee', add('n', V), lambda: pending.caller(10**5))
@@ -256,7 +256,7 @@ func TestPendingBreaker(t *testing.T) {
 		"after": {calls.at("after")},
 	}
 	probeDeadline = time.Now().Add(2 * time.Minute)
-	out, c := kernelCompare(t, pendingPrelude+`
+	out, c := framedCompare(t, pendingPrelude+`
 TOOL = 3
 events = []
 
@@ -308,7 +308,7 @@ func TestPendingRaise(t *testing.T) {
 		"oneline": {oneline.at("unwind")},
 	}
 	probeDeadline = time.Now().Add(2 * time.Minute)
-	out, c := kernelCompare(t, pendingPrelude+`
+	out, c := framedCompare(t, pendingPrelude+`
 def boom(frame):
     raise ValueError('pending')
 

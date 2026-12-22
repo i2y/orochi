@@ -23,7 +23,9 @@ import (
 	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
+	"github.com/i2y/orochi/internal/aot/gentest/mixed"
 	"github.com/i2y/orochi/internal/aot/gentest/progcompiled"
+	"github.com/i2y/orochi/internal/aot/gentest/progmixed"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -66,6 +68,14 @@ func progSnapshot() counts {
 // objects bind, and progi, whose code objects do not.
 func progDirs(t testing.TB) (compiledDir, interpretedDir string) {
 	t.Helper()
+	root := programDirs(t, gentest.ProgramDir, "progi")
+	return filepath.Join(root, gentest.ProgramDir), filepath.Join(root, "progi")
+}
+
+// programDirs copies the program corpus to the directories dirs of a new
+// directory, which it returns.
+func programDirs(t testing.TB, dirs ...string) string {
+	t.Helper()
 	src := filepath.Join(gentest.RootDir, gentest.ProgramDir)
 	// The real path, which the import system gives the modules' files
 	// (/private/var on macOS for /var).
@@ -73,7 +83,7 @@ func progDirs(t testing.TB) (compiledDir, interpretedDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []string{"prog", "progi"} {
+	for _, d := range dirs {
 		dst := filepath.Join(root, d)
 		err := filepath.WalkDir(src, func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
@@ -102,7 +112,7 @@ func progDirs(t testing.TB) (compiledDir, interpretedDir string) {
 			t.Fatal(err)
 		}
 	}
-	return filepath.Join(root, "prog"), filepath.Join(root, "progi")
+	return root
 }
 
 // runProgram runs the entry of the program in dir in-process, as
@@ -128,7 +138,8 @@ func runProgram(t testing.TB, dir, driver string) string {
 // progCompare runs driver with the interpreted program and with the
 // compiled one, fails the test when the two print anything different,
 // when compiled code ran for the interpreted program or when the program
-// failed, and returns the output and the counts of the compiled run.
+// failed, and returns the output and the counts of the compiled run. It also
+// runs the program of package progmixed, which must print the same.
 func progCompare(t *testing.T, driver string) (string, counts) {
 	t.Helper()
 	compiledDir, interpretedDir := progDirs(t)
@@ -151,7 +162,27 @@ func progCompare(t *testing.T, driver string) (string, counts) {
 	if !strings.Contains(want, "-- exit status 0\n") {
 		t.Errorf("the program failed:\n%s", want)
 	}
+	noteFired(compareProgMixed(t, driver, want, 0))
+	compareProgMixed(t, driver, want, 4)
 	return got, c
+}
+
+// compareProgMixed is to package progmixed what compareMixed is to mixed.
+func compareProgMixed(t *testing.T, driver, want string, n int64) counts {
+	t.Helper()
+	if isStub() {
+		return counts{}
+	}
+	dir := filepath.Join(programDirs(t, gentest.ProgramMixedDir), gentest.ProgramMixedDir)
+	progmixed.Counters.Reset()
+	progmixed.Counters.StopEvery.Store(n)
+	got := runProgram(t, dir, driver)
+	progmixed.Counters.StopEvery.Store(0)
+	c := mixedCounts(progmixed.Counters)
+	if got != want {
+		t.Errorf("the run with frameless code (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
+	}
+	return c
 }
 
 // kindCase is a stop kind that the compiled code of a function of the
@@ -577,14 +608,16 @@ for label, call in [
 }
 
 // TestProgramSites checks the stops that the generated code of both corpora
-// tests against the picker's typed forms: each kind of a stop at an
+// tests, in code with frames and in the forms that the compiler chooses,
+// against the picker's typed forms: each kind of a stop at an
 // instruction is one of the instruction's Stops, except the identity tests
 // of a builtin and of a math function, which the generated code makes at
 // the Call (StopGlobal, StopMathAttr) for the LoadGlobal and the LoadMethod
 // that loaded the callable; every stop has a kind (none counts under 0).
 // The other way, a StopNaNOperands in the Stops of a reachable
-// instruction, and a StopPendingBreaker in those of the entry or of a Call,
-// is a stop of the generated code there: the picker and the generator
+// instruction, a StopPendingBreaker in those of the entry or of a Call, and the
+// stops of a call in frameless code, are
+// stops of the generated code there: the picker and the generator
 // decide them alike. (Not so for every kind: the
 // generator leaves out what it knows cannot happen, as the after-call
 // stops of a callee that never returns, the code under a test of a None
@@ -593,16 +626,24 @@ for label, call in [
 func TestProgramSites(t *testing.T) {
 	_, reports := pickCorpus(t)
 	byName := map[string]*aot.Function{}
+	// add adds fn to the functions of the package framed, where it has a frame,
+	// and to those of mixed.
+	add := func(framed, mixed, name string, fn *aot.Function) {
+		byName[mixed+" "+name] = fn
+		f := *fn
+		f.Frameless = false
+		byName[framed+" "+name] = &f
+	}
 	mods, _ := gentest.Corpus(gentest.RootDir)
 	for i, r := range reports {
 		for _, fn := range r.Accepted() {
-			byName["compiled "+mods[i].Name+"."+fn.QualName] = fn
+			add("compiled", "mixed", mods[i].Name+"."+fn.QualName, fn)
 		}
 	}
 	prog, _ := theProgram(t)
 	for _, m := range prog.Modules {
 		for _, fn := range m.Report.Accepted() {
-			byName["progcompiled "+m.Names[0]+"."+fn.QualName] = fn
+			add("progcompiled", "progmixed", m.Names[0]+"."+fn.QualName, fn)
 		}
 	}
 	emitted := map[aot.StopKind]bool{}
@@ -617,15 +658,15 @@ func TestProgramSites(t *testing.T) {
 				at[site] = true
 				pc, kind := site[0], aot.StopKind(site[1])
 				emitted[kind] = true
-				in := &fn.Instrs[pc]
+				in, stops := &fn.Instrs[pc], fn.Stops(pc)
 				op := fn.Code.Instrs[pc].Op.String()
 				switch {
 				case kind < aot.StopUnbound || int(kind) >= aot.NumStopKinds:
 					t.Errorf("%s: %s stops with kind %d at %d (%s)", pkg, name, kind, pc, op)
-				case slices.Contains(in.Stops, kind):
-				case in.Call != nil && (kind == aot.StopGlobal && in.Call.Kind == aot.CallBuiltin || kind == aot.StopMathAttr && in.Call.Kind == aot.CallMath):
+				case slices.Contains(stops, kind):
+				case !fn.Frameless && in.Call != nil && (kind == aot.StopGlobal && in.Call.Kind == aot.CallBuiltin || kind == aot.StopMathAttr && in.Call.Kind == aot.CallMath):
 				default:
-					t.Errorf("%s: %s stops with %s at %d (%s), whose stops are %v", pkg, name, kind, pc, op, in.Stops)
+					t.Errorf("%s: %s stops with %s at %d (%s), whose stops are %v", pkg, name, kind, pc, op, stops)
 				}
 			}
 			for pc, in := range fn.Instrs {
@@ -633,19 +674,29 @@ func TestProgramSites(t *testing.T) {
 					continue
 				}
 				op := fn.Code.Instrs[pc].Op
-				for _, kind := range in.Stops {
-					if kind != aot.StopNaNOperands && (kind != aot.StopPendingBreaker || pc != 0 && op != bytecode.OpCall) || at[[2]int{pc, int(kind)}] {
+				for _, kind := range fn.Stops(pc) {
+					switch kind {
+					case aot.StopNaNOperands, aot.StopCallRoom, aot.StopCallLeft:
+					case aot.StopPendingBreaker:
+						if pc != 0 && op != bytecode.OpCall {
+							continue
+						}
+					default:
 						continue
 					}
-					t.Errorf("%s: %s has no stop %s at %d (%s)", pkg, name, kind, pc, op)
+					if !at[[2]int{pc, int(kind)}] {
+						t.Errorf("%s: %s has no stop %s at %d (%s)", pkg, name, kind, pc, op)
+					}
 				}
 			}
 		}
 	}
 	check("compiled", compiled.Names(), compiled.Sites)
 	check("progcompiled", progcompiled.Names(), progcompiled.Sites)
+	check("mixed", mixed.Counters.Names, mixed.Sites)
+	check("progmixed", progmixed.Counters.Names, progmixed.Sites)
 	for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
-		if !emitted[k] {
+		if !emitted[k] && !(isStub() && framelessKind(k)) {
 			t.Errorf("the generated code has no stop %s", k)
 		}
 	}
