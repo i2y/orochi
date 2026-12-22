@@ -9,6 +9,7 @@ package vm
 
 import (
 	"reflect"
+	"strings"
 	"unsafe"
 )
 
@@ -174,3 +175,21 @@ func PyType_FromTypeSpec(ts *ThreadState, module Value, spec *TypeSpec, base *Ty
 // ExceptionLayoutOf returns the layout of an exception type whose instances
 // are a T, a struct that starts with BaseExceptionObject (exceptionLayout).
 func ExceptionLayoutOf[T any]() *Layout { return exceptionLayout[T]() }
+
+// X_Py_CheckVisit is the check that a loop over data of any size makes for
+// each item: true with an exception set when the run ends (a cancel, a limit).
+// It takes a few instructions.
+func X_Py_CheckVisit(ts *ThreadState) bool { return _Py_CheckVisit(ts) }
+
+// Py_GetEnv returns the value of the variable name in the environment of the
+// interpreter of ts (PyConfig.Environ, or the process's), and whether there is
+// one. C extensions call getenv.
+func Py_GetEnv(ts *ThreadState, name string) (string, bool) {
+	for _, kv := range posix_environ(ts) {
+		if value, ok := strings.CutPrefix(kv, name); ok && value != "" && value[0] == '=' {
+			value, _, _ = strings.Cut(value[1:], "\x00") // an entry ends at its first NUL
+			return value, true
+		}
+	}
+	return "", false
+}
