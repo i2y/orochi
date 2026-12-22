@@ -406,16 +406,18 @@ func (c *compiler) codegenAsyncComprehensionGenerator(loc location, gens []ast.C
 	if ex := c.pushFBlock(loc, fblockAsyncComprehensionGenerator, start, noLabel, nil); ex != nil {
 		return ex
 	}
-	bodyEnd := c.u.seq.newLabel()
+	anextEnd := c.u.seq.newLabel()
 	exc := c.u.regs.alloc()
-	// SETUP_FINALLY except. The protected region is re-entered through the
-	// backward jump on every iteration, as CPython's range around GET_ANEXT is.
-	c.u.seq.protect(start, bodyEnd, except, exc, false)
+	// SETUP_FINALLY except: only the __anext__ and its await are protected. A
+	// StopAsyncIteration of the target, of a condition or of the element goes
+	// on.
+	c.u.seq.protect(start, anextEnd, except, exc, false)
 	awaitable := c.u.regs.alloc()
 	c.u.seq.emit(loc, bytecode.OpGetANext, 0, awaitable, iter, 0)
 	if ex := c.emitYieldFromReady(loc, awaitable, awaitable, true); ex != nil {
 		return ex
 	}
+	c.u.seq.useLabel(anextEnd) // POP_BLOCK
 	if ex := c.codegenStoreTarget(g.Target, awaitable); ex != nil {
 		return ex
 	}
@@ -441,7 +443,6 @@ func (c *compiler) codegenAsyncComprehensionGenerator(loc location, gens []ast.C
 	c.u.seq.useLabel(ifCleanup)
 	eltLoc := LOC(elt)
 	c.u.seq.emitJump(eltLoc, bytecode.OpJump, start, 0, 0)
-	c.u.seq.useLabel(bodyEnd)
 	c.popFBlock(fblockAsyncComprehensionGenerator, start)
 	c.u.seq.useLabel(except)
 	c.u.seq.emit(loc, bytecode.OpEndAsyncFor, 0, exc, iter, 0)
