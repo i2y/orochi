@@ -150,6 +150,27 @@ print(seen)
 `)
 }
 
+// TestSignalInterruptsSemLock checks the semaphores of multiprocessing, with
+// and without a timeout. A wait whose timeout ends returns False though
+// handlers ran.
+func TestSignalInterruptsSemLock(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import _multiprocessing
+s = _multiprocessing.SemLock(1, 0, 1, '/orochi-eintr-%d' % posix.getpid(), True)
+raising('semaphore', s.acquire)
+raising('semaphore timeout', s.acquire, True, 10)
+t = soon(s.release)
+counting('semaphore', s.acquire)
+t.join()
+t = soon(s.release)
+counting('semaphore timeout', s.acquire, True, 10)
+t.join()
+counting('semaphore timeout over', s.acquire, True, 0.3)
+print(seen, len(got) > 0)
+`)
+}
+
 // TestSignalInterruptsSelect checks the waits of the select module:
 // select.select, the poll objects, kqueue.control and epoll.poll, and so
 // the selectors and asyncio's loop. A wait whose timeout ends while the
