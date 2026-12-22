@@ -1763,7 +1763,9 @@ for i in range(5):
 
 // TestBufferedReadOfImpossibleSize checks that a read of a size that no
 // bytes object can have, or that no address space holds, raises an error and
-// leaves the object usable, also when the file has fewer bytes than that.
+// leaves the object usable, also when the file has fewer bytes than that. For
+// a size a little below that the machine decides: C's malloc gives 1 << 46
+// bytes on a Linux whose vm.overcommit_memory is 1.
 func TestBufferedReadOfImpossibleSize(t *testing.T) {
 	checkSameAsCPython(t, `
 import io, os, sys, tempfile
@@ -1780,7 +1782,7 @@ def show(tag, f):
         print(tag, type(e).__name__, e)
 
 data = b'one\ntwo\nthree\n'
-sizes = [sys.maxsize, sys.maxsize - 32, sys.maxsize - 33, sys.maxsize // 2 + 1, 1 << 48, 1 << 46]
+sizes = [sys.maxsize, sys.maxsize - 32, sys.maxsize - 33, sys.maxsize // 2 + 1, 1 << 48]
 with tempfile.TemporaryDirectory() as d:
     path = os.path.join(d, 'f')
     with open(path, 'wb') as f:
