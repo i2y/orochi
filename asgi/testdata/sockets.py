@@ -148,6 +148,17 @@ async def floods(scope, receive, send):
 
 
 @route
+async def stuffs(scope, receive, send):
+    """Sends until the client takes no more, and returns."""
+    await send({"type": "websocket.accept"})
+    try:
+        while True:
+            await asyncio.wait_for(send({"type": "websocket.send", "bytes": b"x" * 65536}), 0.3)
+    except TimeoutError:
+        events.append("stuffed")
+
+
+@route
 async def deaf(scope, receive, send):
     """Receives only after a while."""
     await send({"type": "websocket.accept"})

@@ -67,8 +67,7 @@ type wsSession struct {
 	pending   int // the bytes of out and those that serve writes
 	sendWaits bool
 	pong      []byte // the answer to the last ping, if not nil
-	conn      *liveConn
-	left      bool // serve has returned
+	left      bool   // serve has returned
 }
 
 type wsState uint8
@@ -240,10 +239,9 @@ func (h *wsSession) upgrade(rw http.ResponseWriter, p *wsPart, parts []wsPart) {
 	conn.SetDeadline(time.Time{}) // those of http.Server
 	// A client can send its first messages before it has the answer.
 	early, _ := brw.Reader.Peek(brw.Reader.Buffered())
-	live := &liveConn{Conn: conn, start: time.Now()}
-	h.mu.Lock()
-	h.conn = live
-	h.mu.Unlock()
+	live := &liveConn{Conn: conn, start: time.Now(), hurries: make(chan struct{})}
+	h.w.app.addConn(live)
+	defer h.w.app.removeConn(live)
 
 	w := wsWriter{h: h, live: live, out: bufio.NewWriter(live), done: make(chan struct{})}
 	w.out.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + h.accept + "\r\n")
@@ -269,6 +267,7 @@ type liveConn struct {
 	start    time.Time
 	lastRead atomic.Int64 // in ns from start
 	hurried  atomic.Bool
+	hurries  chan struct{} // closes when hurried is set
 }
 
 func (c *liveConn) Read(b []byte) (int, error) {
@@ -286,6 +285,9 @@ func (c *liveConn) Write(b []byte) (n int, err error) {
 			limit = hurriedTime
 		}
 		c.SetWriteDeadline(time.Now().Add(limit))
+		if limit != hurriedTime && c.hurried.Load() {
+			c.SetWriteDeadline(time.Now().Add(hurriedTime)) // hurry's was the one before
+		}
 		m, err := c.Conn.Write(b[n:min(len(b), n+writeSize)])
 		n += m
 		if err != nil || n == len(b) {
@@ -296,7 +298,9 @@ func (c *liveConn) Write(b []byte) (n int, err error) {
 
 // hurry says that the server shuts down: the client has less time.
 func (c *liveConn) hurry() {
-	c.hurried.Store(true)
+	if !c.hurried.Swap(true) {
+		close(c.hurries)
+	}
 	c.SetWriteDeadline(time.Now().Add(hurriedTime))
 }
 
@@ -337,7 +341,8 @@ func (w *wsWriter) run(parts []wsPart) {
 		timer.Stop() // until a Close frame waits for its answer
 	}
 	pinged := time.Duration(-1) // when the last ping was sent, from live.start
-	done, dead := (<-chan struct{})(w.done), h.w.base.Dead()
+	done, dead, hurries := (<-chan struct{})(w.done), h.w.base.Dead(), w.live.hurries
+	isDead := false
 	for {
 		h.mu.Lock()
 		pong := h.pong
@@ -353,6 +358,9 @@ func (w *wsWriter) run(parts []wsPart) {
 			switch {
 			case w.closeSent || w.peerClosed: // nobody wants it any more
 			case p.kind == partClose:
+				if p.status == closeRestart {
+					w.live.hurry() // CloseWebSockets can have come before the connection
+				}
 				w.close(p.status, p.data)
 				closing = true
 			default:
@@ -372,7 +380,10 @@ func (w *wsWriter) run(parts []wsPart) {
 			w.out.Flush()
 			return
 		}
-		if w.out.Flush() != nil {
+		if isDead && !w.closeSent {
+			w.close(closeInternalError, "")
+		}
+		if w.out.Flush() != nil || isDead {
 			return
 		}
 		h.wrote(written)
@@ -390,12 +401,13 @@ func (w *wsWriter) run(parts []wsPart) {
 			done = nil
 			var peer peerClose
 			w.peerClosed = errors.As(w.end, &peer)
-		case <-dead:
-			if !w.closeSent {
-				w.close(closeInternalError, "")
-				w.out.Flush()
+		case <-hurries:
+			hurries = nil
+			if w.closeSent {
+				timer.Reset(hurriedTime)
 			}
-			return
+		case <-dead:
+			isDead = true // its last parts can still be here
 		case <-timer.C:
 			if w.closeSent {
 				return
@@ -860,12 +872,6 @@ func (h *wsSession) refuse() {
 // goingAway closes the websocket: unlike a request, it has no end of its own
 // for which the server could wait.
 func (h *wsSession) goingAway() {
-	h.mu.Lock()
-	conn := h.conn
-	h.mu.Unlock()
-	if conn != nil {
-		conn.hurry()
-	}
 	switch h.state {
 	case wsConnecting:
 		h.disconnect(closeRestart, "")
