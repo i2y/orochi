@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -429,6 +431,63 @@ func TestPosixChmodNoFollow(t *testing.T) {
 		t.Errorf("the mode of the link's target changed: %v %v", st.Mode(), err)
 	}
 	t.Logf("%d of 40000 calls found the file", changed)
+}
+
+func init() {
+	signalChildModes["fchmodat2"] = func() {
+		if err := posixRefuseFchmodat2(); err != nil {
+			fmt.Println("skip:", err)
+			return
+		}
+		dir := os.Getenv("OROCHI_CHMOD_DIR")
+		fmt.Println(unix.Fchmodat(unix.AT_FDCWD, dir+"/file", 0o640, unix.AT_SYMLINK_NOFOLLOW))
+		for _, name := range []string{"file", "link", "missing"} {
+			fmt.Println(sbChmodNoFollow(unix.AT_FDCWD, dir+"/"+name, 0o600))
+		}
+	}
+}
+
+// posixRefuseFchmodat2 installs a seccomp filter that fails fchmodat2 with
+// EPERM, as filters do that were written before that system call.
+func posixRefuseFchmodat2() error {
+	filter := []unix.SockFilter{
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS}, // the number of the system call
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SYS_FCHMODAT2, Jf: 1},
+		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)},
+		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW},
+	}
+	prog := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
+	runtime.LockOSThread() // PR_SET_NO_NEW_PRIVS is the thread's
+	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+		return err
+	}
+	if _, _, e := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, 0, uintptr(unsafe.Pointer(&prog))); e != 0 {
+		return e
+	}
+	return nil
+}
+
+// TestPosixChmodNoFollowFiltered checks the sandbox's chmod where a seccomp
+// filter refuses fchmodat2 with EPERM.
+func TestPosixChmodNoFollowFiltered(t *testing.T) {
+	signalChildCheck()
+	dir := t.TempDir()
+	os.WriteFile(dir+"/file", nil, 0o644)
+	os.Symlink("file", dir+"/link")
+	t.Setenv("OROCHI_CHMOD_DIR", dir)
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), signalModeEnv+"=fchmodat2")
+	out, err := cmd.CombinedOutput()
+	if strings.HasPrefix(string(out), "skip:") {
+		t.Skip(string(out))
+	}
+	want := fmt.Sprintf("%v\n<nil>\n%v\n%v\n", unix.EPERM, unix.EOPNOTSUPP, unix.ENOENT)
+	if string(out) != want || err != nil {
+		t.Errorf("got %q, %v; want %q", out, err, want)
+	}
+	if st, err := os.Lstat(dir + "/file"); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, %v", st.Mode(), err)
+	}
 }
 
 func TestPosixLoginName(t *testing.T) {
