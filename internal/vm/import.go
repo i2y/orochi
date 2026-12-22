@@ -1847,7 +1847,7 @@ func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info)
 	importsOf(interp).frozenCodeMu.Unlock()
 	if !ok {
 		if data, marshaled := embeddedMarshaledFrozenCode(info.frozenid); marshaled {
-			co = PyMarshal_ReadTrustedObjectFromString(ts, data)
+			co = PyMarshal_ReadTrustedObjectFromString(ts, data, true)
 			if co.IsNULL() {
 				PyErr_Clear(ts)
 				set_frozen_error(ts, FROZEN_INVALID, info.nameobj)

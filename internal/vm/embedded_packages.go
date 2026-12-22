@@ -106,7 +106,7 @@ func (f *embeddedPackagesFinder) importer(ts *ThreadState) Value {
 			return embeddedStat(ts, files, args)
 		}), MlFlags: METH_FASTCALL},
 		{MlName: "_embedded_read", MlMeth: methFastcall(func(ts *ThreadState, _ Value, args []Value) Value {
-			v, _ := embeddedRead(ts, files, args)
+			v, _, _ := embeddedRead(ts, files, args)
 			return v
 		}), MlFlags: METH_FASTCALL},
 		// The files have no bytecode of their own, as those of the program.

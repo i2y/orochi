@@ -476,8 +476,8 @@ func boolToInt(b bool) int {
 // marshal_decode_trusted_code decodes the bytecode tables of con without
 // the hostile-input verification. It is only for code embedded in the
 // executable. The type and shape checks of r_code_validate have already
-// run.
-func marshal_decode_trusted_code(con *marshalCodeConstructor) error {
+// run. static says that the data is part of the executable.
+func marshal_decode_trusted_code(con *marshalCodeConstructor, static bool) error {
 	instrs, err := marshal_read_code(PyBytes_AS_STRING(con.code))
 	if err != nil {
 		return err
@@ -490,9 +490,12 @@ func marshal_decode_trusted_code(con *marshalCodeConstructor) error {
 	if err != nil {
 		return err
 	}
-	// A copy, so that the code object does not keep the data that marshal
-	// read alive, of which linetable may be a part.
-	con.instrs, con.linetableEnc, con.handlers = instrs, strings.Clone(linetable), handlers
+	if !static {
+		// A copy, so that the code object does not keep the data that
+		// marshal read alive, of which linetable may be a part.
+		linetable = strings.Clone(linetable)
+	}
+	con.instrs, con.linetableEnc, con.handlers = instrs, linetable, handlers
 	return nil
 }
 

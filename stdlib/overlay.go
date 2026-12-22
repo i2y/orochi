@@ -123,3 +123,22 @@ func (o overlay) Stat(name string) (fs.FileInfo, error) {
 	}
 	return info, err
 }
+
+// ReadString returns the data of the file name as a string in memory that is
+// not a copy, when the layer that has the file can (zipFS.ReadString), or
+// false.
+func (o overlay) ReadString(name string) (string, bool) {
+	type stringReader interface{ ReadString(string) (string, bool) }
+	if r, ok := o.upper.(stringReader); ok {
+		if data, ok := r.ReadString(name); ok {
+			return data, true
+		}
+	}
+	if _, err := fs.Stat(o.upper, name); !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	if r, ok := o.lower.(stringReader); ok {
+		return r.ReadString(name)
+	}
+	return "", false
+}

@@ -189,10 +189,20 @@ func embeddedStat(ts *ThreadState, fsys fs.FS, args []Value) Value {
 // An embeddedPycRead is the pyc file of the library that _embedded_read
 // returned last on a thread, when the library is part of the executable:
 // its name and the bytes object, which _embedded_code unmarshals without
-// the verifier.
+// the verifier. static says that the bytes are those of the executable, not
+// a copy (stringReader).
 type embeddedPycRead struct {
-	name string
-	data Value
+	name   string
+	data   Value
+	static bool
+}
+
+// A stringReader is an fs.FS, as the embedded library's is, that can return
+// what a file holds as a string that is part of the executable, and so
+// takes no memory and is never freed. ReadString returns false for a file
+// that it can only read as fs.ReadFile does, or not at all.
+type stringReader interface {
+	ReadString(name string) (string, bool)
 }
 
 // isEmbeddedPycName reports whether name is a file of a __pycache__
@@ -206,27 +216,33 @@ func isEmbeddedPycName(name string) bool {
 // _embedded_code may unmarshal without the verifier.
 func embeddedStdlibRead(ts *ThreadState, self Value, args []Value) Value {
 	config := &ts.interp.config.PyConfig
-	v, name := embeddedRead(ts, config.EmbeddedStdlib, args)
+	v, name, static := embeddedRead(ts, config.EmbeddedStdlib, args)
 	if !v.IsNULL() && config.EmbeddedStdlibTrusted && isEmbeddedPycName(name) {
-		ts.embeddedPyc = embeddedPycRead{name: name, data: v}
+		ts.embeddedPyc = embeddedPycRead{name: name, data: v, static: static}
 	}
 	return v
 }
 
 // embeddedRead returns the contents of the file of fsys that args name, as
-// bytes, or NULL with OSError raised, and the name.
-func embeddedRead(ts *ThreadState, fsys fs.FS, args []Value) (Value, string) {
+// bytes, or NULL with OSError raised, the name, and whether the bytes are
+// part of the executable (stringReader).
+func embeddedRead(ts *ThreadState, fsys fs.FS, args []Value) (v Value, name string, static bool) {
 	if len(args) != 1 || !PyUnicode_Check(args[0]) {
 		PyErr_BadArgument(ts)
-		return NULL, ""
+		return NULL, "", false
 	}
-	name, _ := PyUnicode_AsGoString(args[0])
+	name, _ = PyUnicode_AsGoString(args[0])
+	if r, ok := fsys.(stringReader); ok {
+		if data, ok := r.ReadString(name); ok {
+			return PyBytes_FromString(data), name, true
+		}
+	}
 	data, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		PyErr_SetString(ts, PyExc_OSError, err.Error())
-		return NULL, name
+		return NULL, name, false
 	}
-	return PyBytes_FromString(string(data)), name
+	return bytesFromSlice(data), name, false // the caller of ReadFile may keep the slice
 }
 
 // embeddedStdlibCode is _embedded_code(name, data): the code object of the
@@ -257,7 +273,7 @@ func embeddedStdlibCode(ts *ThreadState, self Value, args []Value) Value {
 	if len(data) < 16 {
 		return Py_None
 	}
-	co := PyMarshal_ReadTrustedObjectFromString(ts, data[16:])
+	co := PyMarshal_ReadTrustedObjectFromString(ts, data[16:], last.static)
 	if co.IsNULL() {
 		return NULL
 	}
@@ -315,7 +331,7 @@ func embeddedCacheRead(ts *ThreadState, self Value, args []Value) Value {
 	if err != nil {
 		return Py_None
 	}
-	return PyBytes_FromString(string(data))
+	return bytesFromSlice(data)
 }
 
 func embeddedCacheWrite(ts *ThreadState, self Value, args []Value) Value {
@@ -468,7 +484,7 @@ func runEmbeddedBootstrap(ts *ThreadState, methods []PyMethodDef, root, cacheDir
 	}
 	var co Value
 	if embeddedStdlibBootstrapFingerprint == currentFrozenCodeFingerprint() {
-		co = PyMarshal_ReadTrustedObjectFromString(ts, embeddedStdlibBootstrapMarshaled)
+		co = PyMarshal_ReadTrustedObjectFromString(ts, embeddedStdlibBootstrapMarshaled, true)
 	} else {
 		noteFrozenSourceCompilation()
 		co = Py_CompileStringObject(ts, []byte(embeddedStdlibPythonSource), PyUnicode_FromString("<embedded stdlib>"), Py_file_input, nil, 0)
@@ -551,7 +567,7 @@ func embeddedProgramStat(ts *ThreadState, self Value, args []Value) Value {
 }
 
 func embeddedProgramRead(ts *ThreadState, self Value, args []Value) Value {
-	v, _ := embeddedRead(ts, ts.interp.config.EmbeddedProgram, args)
+	v, _, _ := embeddedRead(ts, ts.interp.config.EmbeddedProgram, args)
 	return v
 }
 
