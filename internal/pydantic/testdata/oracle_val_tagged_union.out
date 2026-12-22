@@ -1,0 +1,186 @@
+
+== discriminator is a key
+  py {'kind': 'a', 'x': 1} -> {'kind': 'a', 'x': 1}
+  py {'kind': 'b', 'y': 'z'} -> {'kind': 'b', 'y': 'z'}
+  py {'kind': 'a', 'x': 'u'} -> ! int_parsing ('a', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='u'
+    strict -> ! int_type ('a', 'x') 'Input should be a valid integer' input='u'
+  py {'kind': 'a', 'y': 1} -> ! missing ('a', 'x') 'Field required'
+  py {'kind': 'c'} -> ! union_tag_invalid () "Input tag 'c' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': 'c', 'expected_tags': "'a', 'b'"}
+  py {'x': 1} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'kind'" ctx={'discriminator': "'kind'"}
+  py {'kind': None} -> ! union_tag_invalid () "Input tag 'None' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': 'None', 'expected_tags': "'a', 'b'"}
+  py {'kind': 1} -> ! union_tag_invalid () "Input tag '1' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': '1', 'expected_tags': "'a', 'b'"}
+  py {'kind': [1]} -> ! union_tag_invalid () "Input tag '[1]' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': '[1]', 'expected_tags': "'a', 'b'"}
+  py {'kind': K.a, 'x': 1} -> {'kind': 'a', 'x': 1}
+  py {'kind': b'a', 'x': 1} -> ! union_tag_invalid () "Input tag 'b'a'' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': "b'a'", 'expected_tags': "'a', 'b'"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'kind'" ctx={'discriminator': "'kind'"}
+  py 1 -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  py None -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  py 'a' -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  py [] -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  json '{"kind": "a", "x": 1}' -> {'kind': 'a', 'x': 1}
+  json '{"kind": "a", "x": "u"}' -> ! int_parsing ('a', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='u'
+    strict -> ! int_type ('a', 'x') 'Input should be a valid integer' input='u'
+  json '{"kind": "c"}' -> ! union_tag_invalid () "Input tag 'c' found using 'kind' does not match any of the expected tags: 'a', 'b'" input={'kind': 'c'} ctx={'discriminator': "'kind'", 'tag': 'c', 'expected_tags': "'a', 'b'"}
+  json '{"kind": 1}' -> ! union_tag_invalid () "Input tag '1' found using 'kind' does not match any of the expected tags: 'a', 'b'" input={'kind': 1} ctx={'discriminator': "'kind'", 'tag': '1', 'expected_tags': "'a', 'b'"}
+  json '{"x": 1}' -> ! union_tag_not_found () "Unable to extract tag using discriminator 'kind'" input={'x': 1} ctx={'discriminator': "'kind'"}
+  json '{"kind": null}' -> ! union_tag_invalid () "Input tag 'None' found using 'kind' does not match any of the expected tags: 'a', 'b'" input={'kind': None} ctx={'discriminator': "'kind'", 'tag': 'None', 'expected_tags': "'a', 'b'"}
+  json '1' -> ! dict_type () 'Input should be an object' input=1
+  json '[]' -> ! dict_type () 'Input should be an object' input=[]
+  str {'kind': 'a', 'x': '1'} -> {'kind': 'a', 'x': 1}
+  str {'kind': 'z'} -> ! union_tag_invalid () "Input tag 'z' found using 'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind'", 'tag': 'z', 'expected_tags': "'a', 'b'"}
+  str 'a' -> ! dict_type () 'Input should be an object'
+
+== int tags
+  py {'kind': 1} -> {'kind': 1}
+  py {'kind': '1'} -> ! union_tag_invalid () "Input tag '1' found using 'kind' does not match any of the expected tags: 1, 2" ctx={'discriminator': "'kind'", 'tag': '1', 'expected_tags': '1, 2'}
+  py {'kind': 1.0} -> {'kind': 1}
+    strict -> ! int_type ('1.0', 'kind') 'Input should be a valid integer' input=1.0
+  py {'kind': True} -> {'kind': 1}
+    strict -> ! int_type (1, 'kind') 'Input should be a valid integer' input=True
+  py {'kind': N.one} -> {'kind': 1}
+  py {'kind': 2} -> ! missing (2, 'x') 'Field required'
+  py {'kind': 3} -> ! union_tag_invalid () "Input tag '3' found using 'kind' does not match any of the expected tags: 1, 2" ctx={'discriminator': "'kind'", 'tag': '3', 'expected_tags': '1, 2'}
+  json '{"kind": 1}' -> {'kind': 1}
+  json '{"kind": "1"}' -> ! union_tag_invalid () "Input tag '1' found using 'kind' does not match any of the expected tags: 1, 2" input={'kind': '1'} ctx={'discriminator': "'kind'", 'tag': '1', 'expected_tags': '1, 2'}
+  json '{"kind": 1.0}' -> {'kind': 1}
+    strict -> ! int_type ('1.0', 'kind') 'Input should be a valid integer' input=1.0
+  json '{"kind": true}' -> {'kind': 1}
+    strict -> ! int_type (1, 'kind') 'Input should be a valid integer' input=True
+  str {'kind': '1'} -> ! union_tag_invalid () "Input tag '1' found using 'kind' does not match any of the expected tags: 1, 2" ctx={'discriminator': "'kind'", 'tag': '1', 'expected_tags': '1, 2'}
+
+== enum tags
+  py {'kind': K.a, 'x': 1} -> {'kind': 'a', 'x': 1}
+  py {'kind': 'a', 'x': 1} -> {'kind': 'a', 'x': 1}
+  py {'kind': 1} -> {'kind': 1}
+  py {'kind': N.one} -> {'kind': 1}
+  py {'kind': 'z'} -> ! union_tag_invalid () "Input tag 'z' found using 'kind' does not match any of the expected tags: <K.a: 'a'>, <N.one: 1>" ctx={'discriminator': "'kind'", 'tag': 'z', 'expected_tags': "<K.a: 'a'>, <N.one: 1>"}
+
+== mixed tags
+  py 'a' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer'
+  py 1 -> ! string_type (1,) 'Input should be a valid string'
+  py None -> ! union_tag_not_found () 'Unable to extract tag using discriminator <lambda>()' ctx={'discriminator': '<lambda>()'}
+  py True -> ! string_type (1,) 'Input should be a valid string'
+  py 1.5 -> ! string_type ('1.5',) 'Input should be a valid string'
+  py 2 -> ! union_tag_invalid () "Input tag '2' found using <lambda>() does not match any of the expected tags: 'a', 1, None, 1.5" ctx={'discriminator': '<lambda>()', 'tag': '2', 'expected_tags': "'a', 1, None, 1.5"}
+
+== a path
+  py {'meta': {'kind': 'a'}, 'x': 1} -> ! missing ('a', 'kind') 'Field required'
+  py {'meta': {}} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'meta'.'kind'" ctx={'discriminator': "'meta'.'kind'"}
+  py {} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'meta'.'kind'" ctx={'discriminator': "'meta'.'kind'"}
+  py {'meta': {'kind': 'q'}} -> ! union_tag_invalid () "Input tag 'q' found using 'meta'.'kind' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'meta'.'kind'", 'tag': 'q', 'expected_tags': "'a', 'b'"}
+
+== several paths
+  py {'kind': 'a', 'x': 1} -> {'kind': 'a', 'x': 1}
+  py {'kinds': ['b'], 'y': 'q'} -> ! missing ('b', 'kind') 'Field required'
+  py {'kinds': {'k': 'a'}} -> ! missing ('a', 'kind') 'Field required'
+      ! missing ('a', 'x') 'Field required'
+  py {'z': 1} -> ! union_tag_not_found () "Unable to extract tag using discriminator 'kind' | 'kinds'.0 | 'kinds'.'k'" ctx={'discriminator': "'kind' | 'kinds'.0 | 'kinds'.'k'"}
+  py {'kind': 'q'} -> ! union_tag_invalid () "Input tag 'q' found using 'kind' | 'kinds'.0 | 'kinds'.'k' does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': "'kind' | 'kinds'.0 | 'kinds'.'k'", 'tag': 'q', 'expected_tags': "'a', 'b'"}
+  json '{"kinds": ["b"]}' -> ! missing ('b', 'kind') 'Field required' input={'kinds': ['b']}
+      ! missing ('b', 'y') 'Field required' input={'kinds': ['b']}
+
+== a function
+  py 1 -> 1
+  py 'x' -> 'x'
+  py None -> ! union_tag_not_found () 'Unable to extract tag using discriminator kind()' ctx={'discriminator': 'kind()'}
+  py [] -> ! union_tag_invalid () "Input tag 'other' found using kind() does not match any of the expected tags: 'a', 'b'" ctx={'discriminator': 'kind()', 'tag': 'other', 'expected_tags': "'a', 'b'"}
+  py 'raise' -> raises RuntimeError: from the function
+  py 'value' -> raises ValueError: from the function
+  json '1' -> 1
+  json '"x"' -> 'x'
+  json 'null' -> ! union_tag_not_found () 'Unable to extract tag using discriminator kind()' input=None ctx={'discriminator': 'kind()'}
+  json '[1]' -> ! union_tag_invalid () "Input tag 'other' found using kind() does not match any of the expected tags: 'a', 'b'" input=[1] ctx={'discriminator': 'kind()', 'tag': 'other', 'expected_tags': "'a', 'b'"}
+  str 'x' -> 'x'
+
+== models
+  py <A> -> A<kind='a' x=1 set=set{'kind', 'x'}>
+  py <B> -> B<kind='b' set=set{'kind'}>
+  py <B as a> -> ! model_type ('a',) 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  py <A()> -> ! union_tag_not_found () "Unable to extract tag using discriminator 'kind'" ctx={'discriminator': "'kind'"}
+  py {'kind': 'a', 'x': '5'} -> A<kind='a' x=5 set=set{'kind', 'x'}>
+
+== from_attributes=False
+  py <A> -> ! dict_type () 'Input should be a valid dictionary'
+  py <B> -> ! dict_type () 'Input should be a valid dictionary'
+  py <B as a> -> ! dict_type () 'Input should be a valid dictionary'
+  py <A()> -> ! dict_type () 'Input should be a valid dictionary'
+  py {'kind': 'a', 'x': '5'} -> A<kind='a' x=5 set=set{'kind', 'x'}>
+
+== from_attributes
+  py Obj({'kind': 'a', 'x': 1}) -> ({'x': 1}, None, set{'x'})
+  py Obj({'kind': 'z'}) -> ! union_tag_invalid () "Input tag 'z' found using 'kind' does not match any of the expected tags: 'a'" ctx={'discriminator': "'kind'", 'tag': 'z', 'expected_tags': "'a'"}
+  py Obj({'x': 1}) -> ! union_tag_not_found () "Unable to extract tag using discriminator 'kind'" ctx={'discriminator': "'kind'"}
+  py Raises() -> ! get_attribute_error () 'Error extracting attribute: RuntimeError: from kind' ctx={'error': 'RuntimeError: from kind'}
+
+== strict
+  py {'kind': 'a', 'x': '1'} -> {'kind': 'a', 'x': 1}
+  py {'kind': 'a', 'x': 1} -> {'kind': 'a', 'x': 1}
+
+== nested
+  py {'kind': 'a', 'sub': '1'} -> {'kind': 'a', 'sub': '1'}
+  py {'kind': 'a', 'sub': '2'} -> ! union_tag_invalid ('a',) "Input tag '2' found using 'sub' does not match any of the expected tags: '1'" ctx={'discriminator': "'sub'", 'tag': '2', 'expected_tags': "'1'"}
+  py {'kind': 'a'} -> ! union_tag_not_found ('a',) "Unable to extract tag using discriminator 'sub'" ctx={'discriminator': "'sub'"}
+  py {'kind': 'a', 'sub': '1', 'q': 1} -> {'kind': 'a', 'sub': '1'}
+
+== one choice
+  py {'kind': 'z'} -> ! union_tag_invalid () "Input tag 'z' found using 'kind' does not match any of the expected tags: 'a'" ctx={'discriminator': "'kind'", 'tag': 'z', 'expected_tags': "'a'"}
+  py {'kind': 'a'} -> ! missing ('a', 'x') 'Field required'
+
+== custom error
+  py {'kind': 'z'} -> ! my_error () 'Bad 1' ctx={'what': 1}
+  py {} -> ! my_error () 'Bad 1' ctx={'what': 1}
+  py 1 -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+  py {'kind': 'a'} -> ! missing ('a', 'x') 'Field required'
+
+== custom known error
+  py {'kind': 'z'} -> ! missing () 'Field required'
+tagged-union[typed-dict,typed-dict]
+tagged-union[int,str]
+
+== wrong schemas
+  {'type': 'tagged-union'}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        KeyError: 'discriminator'
+    SchemaSerializer -> SchemaError Error building `tagged-union` serializer:
+        KeyError: 'discriminator'
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'typed-dict', 'fields': {'kind': {'type': 'typed-dict-field', 'schema': {'type': 'literal', 'expected': ['a']}}, 'x': {'type': 'typed-dict-field', 'schema': {'type': 'int'}}}}, 'b': {'type': 'typed-dict', 'fields': {'kind': {'type': 'typed-dict-field', 'schema': {'type': 'literal', 'expected': ['b']}}, 'y': {'type': 'typed-dict-field', 'schema': {'type': 'str'}}}}}}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        KeyError: 'discriminator'
+    SchemaSerializer -> SchemaError Error building `tagged-union` serializer:
+        KeyError: 'discriminator'
+  {'type': 'tagged-union', 'choices': {}, 'discriminator': 'x'}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> SchemaError Error building `tagged-union` serializer:
+        SchemaError: One or more union choices required
+  {'type': 'tagged-union', 'choices': {'a': 1}, 'discriminator': 'x'}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `tagged-union` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'tagged-union', 'choices': {'a': 'b', 'b': {'type': 'int'}}, 'discriminator': 'x'}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: 'str' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `tagged-union` serializer:
+        TypeError: 'str' object is not an instance of 'dict'
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': 1}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'int' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'int' object is not an instance of 'list'
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+    SchemaSerializer -> SchemaError Error building `tagged-union` serializer:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'int' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'int' object is not an instance of 'list'
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+  {'type': 'tagged-union', 'choices': {'a': {'type': 'int'}}, 'discriminator': []}
+    SchemaValidator -> SchemaError Error building "tagged-union" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by SchemaError: Each alias path should have at least one element
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Lookup paths should have at least one element
+    SchemaSerializer -> SchemaError Error building `tagged-union` serializer:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by SchemaError: Each alias path should have at least one element
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Lookup paths should have at least one element

@@ -1,0 +1,246 @@
+
+== before
+  py 1 -> ['plain', 1]
+  json '1' -> ['plain', 1]
+  str '1' -> ['plain', '1']
+
+== before, then int
+  py 1 -> 2
+  py '1' -> 11
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' input='xx'
+  py [1] -> ! int_type () 'Input should be a valid integer' input=[1, 1]
+  json '1' -> 2
+  json '"x"' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' input='xx'
+  str '1' -> 11
+
+== after
+  py 1 -> ['plain', 1]
+  py '1' -> ['plain', 1]
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  json '"1"' -> ['plain', 1]
+  str '1' -> ['plain', 1]
+
+== plain
+  py 1 -> ['plain', 1]
+  py 'x' -> ['plain', 'x']
+  json '[1, {"a": null}]' -> ['plain', [1, {'a': None}]]
+  str '1' -> ['plain', '1']
+  str {'a': '1'} -> ['plain', {'a': '1'}]
+
+== wrap
+  py 1 -> ['wrap', 1]
+  py '1' -> ['wrap', 1]
+  py 'x' -> ['caught', 'ValidatorCallable', [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}]]
+  json '"1"' -> ['wrap', 1]
+  json '"x"' -> ['caught', 'ValidatorCallable', [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}]]
+  str '1' -> ['wrap', 1]
+  str 'x' -> ['caught', 'ValidatorCallable', [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}]]
+
+== before with info
+  py 1 -> ['with info', 1, info(mode='python', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+  json '1' -> ['with info', 1, info(mode='json', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+  str '1' -> ['with info', '1', info(mode='string', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+
+== after with info
+  py 1 -> ['with info', 1, info(mode='python', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+  json '1' -> ['with info', 1, info(mode='json', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+  str '1' -> ['with info', 1, info(mode='string', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+
+== plain with info
+  py 1 -> ['with info', 1, info(mode='python', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+  json '1' -> ['with info', 1, info(mode='json', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+  str '1' -> ['with info', '1', info(mode='string', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+
+== wrap with info
+  py 1 -> ['wrap info', 1, info(mode='python', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  json '1' -> ['wrap info', 1, info(mode='json', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+  str '1' -> ['wrap info', 1, info(mode='string', context={'c': 1}, config={'title': 'T', 'strict': False}, data=-, field_name=None)]
+
+== info without config and context
+  py 1 -> ['with info', 1, info(mode='python', context=None, config=None, data=-, field_name=None)]
+
+== field_name (deprecated)
+  py 1 -> ['with info', 1, info(mode='python', context=None, config=None, data=None, field_name='old')]
+
+== info in the fields of a model
+  python -> ({'a': ['with info', 1, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='a')], 'b': ['with info', 2, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='b')], 'c': ['with info', 3, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='c')], 'd': ['wrap info', 4, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='d')], 'e': [['with info', 5, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='python', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='e')]]}, None, set{'a', 'b', 'c', 'd', 'e'})
+  json -> ({'a': ['with info', 1, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='a')], 'b': ['with info', 2, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='b')], 'c': ['with info', 3, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='c')], 'd': ['wrap info', 4, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='d')], 'e': [['with info', 5, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={'a': ['with info', 1, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='a')], 'b': ['with info', 2, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='b')], 'c': ['with info', 3, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='c')], 'd': ['wrap info', 4, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='d')], 'e': [['with info', 5, info(mode='json', context=None, config={'title': 'T', 'strict': False}, data={...}, field_name='e')]]}, field_name='e')]]}, None, set{'a', 'b', 'c', 'd', 'e'})
+  assign b -> ({'a': 1, 'b': ['with info', 7, info(mode='python', context='ctx', config={'title': 'T', 'strict': False}, data={'a': 1, 'c': 3, 'd': 4, 'e': []}, field_name='b')], 'c': 3, 'd': 4, 'e': []}, None, set{'b'})
+  assign d -> ({'a': 1, 'b': 2, 'c': 3, 'd': ['wrap info', 8, info(mode='python', context='ctx', config={'title': 'T', 'strict': False}, data={'a': 1, 'b': 2, 'c': 3, 'e': []}, field_name='d')], 'e': []}, None, set{'d'})
+  assign e -> ({'a': 1, 'b': 2, 'c': 3, 'd': 4, 'e': [['with info', 9, info(mode='python', context='ctx', config={'title': 'T', 'strict': False}, data={'a': 1, 'b': 2, 'c': 3, 'd': 4}, field_name='e')]]}, None, set{'e'})
+
+== info in the keys and values of a dict
+  python -> {'a None': ['with info', 1, info(mode='python', context=None, config=None, data=-, field_name=None)]}
+
+== before that raises
+  py 'value' -> ! value_error () 'Value error, a value error' ctx={'error': ValueError('a value error')}
+  py 'empty' -> ! value_error () 'Value error, ' ctx={'error': ValueError('')}
+  py 'two' -> ! value_error () "Value error, ('a', 1)" ctx={'error': ValueError("('a', 1)")}
+  py 'assert' -> ! assertion_error () 'Assertion failed, an assertion' ctx={'error': AssertionError('an assertion')}
+  py 'assert empty' -> ! assertion_error () 'Assertion failed, ' ctx={'error': AssertionError('')}
+  py 'type' -> raises TypeError: a type error
+  py 'key' -> raises KeyError: 'a key'
+  py 'attribute' -> raises AttributeError: an attribute
+  py 'custom' -> ! my_type () 'my own message 5' ctx={'what': 'own', 'n': 5}
+  py 'custom no context' -> ! my_type () 'my {what} message'
+  py 'known' -> ! greater_than () 'Input should be greater than 42' ctx={'gt': 42}
+  py 'known no context' -> ! int_type () 'Input should be a valid integer'
+  py 'omit' -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  py 'default' -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  py 'unicode' -> ! value_error () "Value error, 'utf-8' codec can't decode byte 0x78 in position 0: reason" ctx={'error': UnicodeDecodeError("'utf-8' codec can't decode byte 0x78 in position 0: reason")}
+  py 'stop' -> raises StopIteration: 5
+  py 'recursion' -> raises RecursionError: deep
+  py 'exit' -> raises RuntimeError: a runtime error
+  py 'validation' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== after that raises
+  py 'value' -> ! value_error () 'Value error, a value error' ctx={'error': ValueError('a value error')}
+  py 'empty' -> ! value_error () 'Value error, ' ctx={'error': ValueError('')}
+  py 'two' -> ! value_error () "Value error, ('a', 1)" ctx={'error': ValueError("('a', 1)")}
+  py 'assert' -> ! assertion_error () 'Assertion failed, an assertion' ctx={'error': AssertionError('an assertion')}
+  py 'assert empty' -> ! assertion_error () 'Assertion failed, ' ctx={'error': AssertionError('')}
+  py 'type' -> raises TypeError: a type error
+  py 'key' -> raises KeyError: 'a key'
+  py 'attribute' -> raises AttributeError: an attribute
+  py 'custom' -> ! my_type () 'my own message 5' ctx={'what': 'own', 'n': 5}
+  py 'custom no context' -> ! my_type () 'my {what} message'
+  py 'known' -> ! greater_than () 'Input should be greater than 42' ctx={'gt': 42}
+  py 'known no context' -> ! int_type () 'Input should be a valid integer'
+  py 'omit' -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  py 'default' -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  py 'unicode' -> ! value_error () "Value error, 'utf-8' codec can't decode byte 0x78 in position 0: reason" ctx={'error': UnicodeDecodeError("'utf-8' codec can't decode byte 0x78 in position 0: reason")}
+  py 'stop' -> raises StopIteration: 5
+  py 'recursion' -> raises RecursionError: deep
+  py 'exit' -> raises RuntimeError: a runtime error
+  py 'validation' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== plain that raises
+  py 'value' -> ! value_error () 'Value error, a value error' ctx={'error': ValueError('a value error')}
+  py 'empty' -> ! value_error () 'Value error, ' ctx={'error': ValueError('')}
+  py 'two' -> ! value_error () "Value error, ('a', 1)" ctx={'error': ValueError("('a', 1)")}
+  py 'assert' -> ! assertion_error () 'Assertion failed, an assertion' ctx={'error': AssertionError('an assertion')}
+  py 'assert empty' -> ! assertion_error () 'Assertion failed, ' ctx={'error': AssertionError('')}
+  py 'type' -> raises TypeError: a type error
+  py 'key' -> raises KeyError: 'a key'
+  py 'attribute' -> raises AttributeError: an attribute
+  py 'custom' -> ! my_type () 'my own message 5' ctx={'what': 'own', 'n': 5}
+  py 'custom no context' -> ! my_type () 'my {what} message'
+  py 'known' -> ! greater_than () 'Input should be greater than 42' ctx={'gt': 42}
+  py 'known no context' -> ! int_type () 'Input should be a valid integer'
+  py 'omit' -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  py 'default' -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  py 'unicode' -> ! value_error () "Value error, 'utf-8' codec can't decode byte 0x78 in position 0: reason" ctx={'error': UnicodeDecodeError("'utf-8' codec can't decode byte 0x78 in position 0: reason")}
+  py 'stop' -> raises StopIteration: 5
+  py 'recursion' -> raises RecursionError: deep
+  py 'exit' -> raises RuntimeError: a runtime error
+  py 'validation' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== wrap that raises
+  py 'value' -> ! value_error () 'Value error, a value error' ctx={'error': ValueError('a value error')}
+  py 'empty' -> ! value_error () 'Value error, ' ctx={'error': ValueError('')}
+  py 'two' -> ! value_error () "Value error, ('a', 1)" ctx={'error': ValueError("('a', 1)")}
+  py 'assert' -> ! assertion_error () 'Assertion failed, an assertion' ctx={'error': AssertionError('an assertion')}
+  py 'assert empty' -> ! assertion_error () 'Assertion failed, ' ctx={'error': AssertionError('')}
+  py 'type' -> raises TypeError: a type error
+  py 'key' -> raises KeyError: 'a key'
+  py 'attribute' -> raises AttributeError: an attribute
+  py 'custom' -> ! my_type () 'my own message 5' ctx={'what': 'own', 'n': 5}
+  py 'custom no context' -> ! my_type () 'my {what} message'
+  py 'known' -> ! greater_than () 'Input should be greater than 42' ctx={'gt': 42}
+  py 'known no context' -> ! int_type () 'Input should be a valid integer'
+  py 'omit' -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  py 'default' -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  py 'unicode' -> ! value_error () "Value error, 'utf-8' codec can't decode byte 0x78 in position 0: reason" ctx={'error': UnicodeDecodeError("'utf-8' codec can't decode byte 0x78 in position 0: reason")}
+  py 'stop' -> raises StopIteration: 5
+  py 'recursion' -> raises RecursionError: deep
+  py 'exit' -> raises RuntimeError: a runtime error
+  py 'validation' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== raised within a list
+  py ['value', 'custom', 'known', 'omit', 'validation'] -> ! value_error (0,) 'Value error, a value error' input='value' ctx={'error': ValueError('a value error')}
+      ! my_type (1,) 'my own message 5' input='custom' ctx={'what': 'own', 'n': 5}
+      ! greater_than (2,) 'Input should be greater than 42' input='known' ctx={'gt': 42}
+      ! int_parsing (4, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (4, 2) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== default from the function
+  py 'default' -> 5
+  py 'value' -> ! value_error () 'Value error, a value error' ctx={'error': ValueError('a value error')}
+
+== omit and default in a model
+  py {'a': 'default', 'b': 'omit'} -> ({'a': 5}, None, set{'a'})
+  py {'a': 'omit', 'b': 'default'} -> ! missing ('b',) 'Field required'
+
+== the handler
+  py '7' -> ['7', "! int_parsing ('loc',) 'Input should be a valid integer, unable to parse string as an integer'", "! int_parsing (5,) 'Input should be a valid integer, unable to parse string as an integer'", "! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'", "! int_parsing ('1.5',) 'Input should be a valid integer, unable to parse string as an integer'", "raises TypeError: ValidatorCallable.__call__() missing 1 required positional argument: 'input_value'"]
+
+== a location of the handler
+  py ['7'] -> ! int_parsing (0, 'outer') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== a handler that is kept
+  py 1 -> 1
+  used later -> 5
+  used later, wrong -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+
+== wrap in wrap
+  py '1' -> ['wrap', ['wrap', 1]]
+  py 'x' -> ['wrap', ['caught', 'ValidatorCallable', [{'type': 'int_parsing', 'loc': (), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}]]]
+
+== strict through functions
+  py '1' -> ! int_type () 'Input should be a valid integer'
+  py 1 -> 1
+
+== not callable with one argument
+  py 1 -> raises TypeError: <lambda>() takes 0 positional arguments but 1 was given
+
+== not a function
+  py 1 -> raises TypeError: 'int' object is not callable
+
+== a class as function
+  py '5' -> 5
+  py 'x' -> ! value_error () "Value error, invalid literal for int() with base 10: 'x'" ctx={'error': ValueError("invalid literal for int() with base 10: 'x'")}
+  py None -> raises TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'
+
+== validate_assignment
+  before -> raises TypeError: 'list' object is not an instance of 'dict'
+  after -> ['plain', ({'a': 2}, None, set{'a'})]
+  wrap -> ['wrap', ({'a': 2}, None, set{'a'})]
+  wrap, wrong -> ['caught', 'AssignmentValidatorCallable', [{'type': 'int_parsing', 'loc': ('a',), 'msg': 'Input should be a valid integer, unable to parse string as an integer', 'input': 'x'}]]
+  plain -> raises TypeError: validate_assignment is not supported for function-plain[plain()]
+function-before[plain(), int]
+function-after[plain(), int]
+function-plain[plain()]
+function-wrap[wrap()]
+
+== wrong schemas
+  {'type': 'function-plain'}
+    SchemaValidator -> SchemaError Error building "function-plain" validator:
+        KeyError: 'function'
+    SchemaSerializer -> 'built'
+  {'type': 'function-plain', 'function': 1}
+    SchemaValidator -> SchemaError Error building "function-plain" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> 'built'
+  {'type': 'function-plain', 'function': {'type': 'no-info'}}
+    SchemaValidator -> SchemaError Error building "function-plain" validator:
+        KeyError: 'function'
+    SchemaSerializer -> 'built'
+  {'type': 'function-before', 'function': {'type': 'no-info', 'function': <function plain>}}
+    SchemaValidator -> SchemaError Error building "function-before" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `function-before` serializer:
+        KeyError: 'schema'
+  {'type': 'function-wrap', 'function': {'type': 'no-info', 'function': <function plain>}, 'schema': {'type': 'x'}}
+    SchemaValidator -> SchemaError Error building "function-wrap" validator:
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `function-wrap` serializer:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'function-after', 'schema': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "function-after" validator:
+        KeyError: 'function'
+    SchemaSerializer -> 'built'

@@ -1,0 +1,132 @@
+
+== named-tuple
+  py (1, 'x') -> P[1, 'x']
+  py ['1', b'x'] -> P[1, 'x']
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='1'
+      ! string_type (1,) 'Input should be a valid string' input=b'x'
+  py P[1, 'x'] -> P[1, 'x']
+  py P['1', 'x'] -> P[1, 'x']
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+  py SubP[1, 'x'] -> P[1, 'x']
+  py Q[1, 'x'] -> P[1, 'x']
+  py (1,) -> P[1, 'B']
+  py () -> ! missing (0,) 'Field required'
+  py (1, 'x', 3) -> ! too_long () 'NamedTuple should have at most 2 items after validation, not 3' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': 3}
+  py {'a': 1} -> P[1, 'B']
+  py {'a': 'x', 'c': 1} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=1
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=1
+  py {} -> ! missing ('a',) 'Field required'
+  py {1: 2} -> ! missing ('a',) 'Field required'
+      ! invalid_key (1,) 'Keys should be strings' input=1
+  py ArgsKwargs((1,), {'b': 'x'}) -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py ArgsKwargs((1,), {'a': 1}) -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py ArgsKwargs((), None) -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py set{1} -> P[1, 'B']
+  py 'ab' -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py None -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py 1 -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py <generator> -> P[1, 'x']
+  json '[1, "x"]' -> P[1, 'x']
+  json '["x"]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+  json '[]' -> ! missing (0,) 'Field required' input=[]
+  json '[1, "x", 3]' -> ! too_long () 'NamedTuple should have at most 2 items after validation, not 3' input=[1, 'x', 3] ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': 3}
+  json '{"a": 1}' -> P[1, 'B']
+  json '{"a": 1, "c": 2}' -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=2
+  json '1' -> ! named_tuple_type () 'Input should be an array or an object' input=1 ctx={'class_name': 'P'}
+  json 'null' -> ! named_tuple_type () 'Input should be an array or an object' input=None ctx={'class_name': 'P'}
+  str {'a': '1'} -> P[1, 'B']
+  str ['1'] -> ! string_type () 'Input should be a valid string'
+  str 'x' -> ! named_tuple_type () 'Input should be an array or an object' ctx={'class_name': 'P'}
+
+== cls_name
+  py 1 -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of Name' ctx={'class_name': 'Name'}
+
+== aliases
+  py {'A': 1, 'x': [2]} -> P[1, 2]
+  py {'a': 1, 'b': 2} -> ! missing ('A',) 'Field required'
+      ! missing ('x', 0) 'Field required'
+      ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+  py {'A': 'u', 'y': 'v'} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('y',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  py (1, 2) -> P[1, 2]
+  json '{"A": 1, "y": 2}' -> P[1, 2]
+
+== aliases, by_name
+  py {'a': 1, 'b': 2} -> P[1, 2]
+  py {'A': 1, 'b': 'x'} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== revalidate_instances=always
+  py P['1', 'x'] -> P[1, 'x']
+  py SubP['1', 'x'] -> P[1, 'x']
+
+== revalidate_instances=never
+  py P['1', 'x'] -> P[1, 'x']
+  py SubP['1', 'x'] -> P[1, 'x']
+
+== revalidate_instances=subclass-instances
+  py P['1', 'x'] -> P[1, 'x']
+  py SubP['1', 'x'] -> P[1, 'x']
+
+== extra allow
+  py {'a': 1, 'c': 2} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=2
+  py (1, 'x', 3) -> ! too_long () 'NamedTuple should have at most 2 items after validation, not 3' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': 3}
+
+== extra forbid
+  py {'a': 1, 'c': 2} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=2
+  py (1, 'x', 3) -> ! too_long () 'NamedTuple should have at most 2 items after validation, not 3' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': 3}
+
+== extra ignore
+  py {'a': 1, 'c': 2} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=2
+  py (1, 'x', 3) -> ! too_long () 'NamedTuple should have at most 2 items after validation, not 3' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': 3}
+
+== defaults that take data
+  py (4,) -> raises TypeError: tuple indices must be integers or slices, not str
+  py {'a': 4} -> raises TypeError: tuple indices must be integers or slices, not str
+  py ('x',) -> raises TypeError: tuple indices must be integers or slices, not str
+
+== from_attributes
+  py <object> -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+
+== fields that the class does not have
+  py (1,) -> raises TypeError: P.__new__() missing 1 required positional argument: 'b'
+P
+False
+
+== wrong schemas
+  {'type': 'named-tuple'}
+    SchemaValidator -> SchemaError Error building "named-tuple" validator:
+        KeyError: 'cls'
+    SchemaSerializer -> SchemaError Error building `named-tuple` serializer:
+        KeyError: 'cls'
+  {'type': 'named-tuple', 'cls': <class P>}
+    SchemaValidator -> SchemaError Error building "named-tuple" validator:
+        KeyError: 'fields'
+    SchemaSerializer -> SchemaError Error building `named-tuple` serializer:
+        KeyError: 'fields'
+  {'type': 'named-tuple', 'cls': 'P', 'fields': []}
+    SchemaValidator -> SchemaError Error building "named-tuple" validator:
+        TypeError: 'str' object is not an instance of 'type'
+    SchemaSerializer -> SchemaError Error building `named-tuple` serializer:
+        TypeError: 'str' object is not an instance of 'type'
+  {'type': 'named-tuple', 'cls': <class int>, 'fields': []}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [{'type': 'named-tuple-field'}]}
+    SchemaValidator -> SchemaError Error building "named-tuple" validator:
+        KeyError: 'name'
+    SchemaSerializer -> SchemaError Error building `named-tuple` serializer:
+        KeyError: 'name'
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [{'type': 'named-tuple-field', 'name': 'a', 'schema': {'type': 'x'}}]}
+    SchemaValidator -> SchemaError Error building "named-tuple" validator:
+        SchemaError: Field 'a':
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `named-tuple` serializer:
+        SchemaError: Field `a`:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [{'type': 'named-tuple-field', 'name': 'a', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'default': 1}}, {'type': 'named-tuple-field', 'name': 'b', 'schema': {'type': 'int'}}]}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'

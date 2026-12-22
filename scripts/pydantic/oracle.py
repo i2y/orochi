@@ -70,6 +70,10 @@ def main():
                         print(f'{name}: REFUSED, the output is not the same in every run', *list(diff)[: o.lines], sep='\n')
                         bad += 1
                         continue
+            if got is not None and not o.orochi and 'PANIC' in got:
+                print(f'{name}: REFUSED, a panic of the original is not a result', *[l for l in got.splitlines() if 'PANIC' in l], sep='\n')
+                bad += 1
+                continue
             if got is None:
                 print(f'{name}: FAILED', *more.splitlines()[-o.lines :], sep='\n')
                 bad += 1

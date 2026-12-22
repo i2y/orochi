@@ -1,0 +1,233 @@
+
+== chain
+
+== two steps
+  py '1' -> 1
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  py 1 -> ! string_type () 'Input should be a valid string'
+  json '"1"' -> 1
+  json '1' -> ! string_type () 'Input should be a valid string' input=1
+  str '1' -> 1
+
+== functions
+  py 'a' -> 'a+++'
+  json '1' -> '1+++'
+
+== one step
+  py '1' -> 1
+
+== a chain in a chain
+  py 'a' -> 'a++'
+  py 1 -> ! string_type () 'Input should be a valid string'
+
+== an error in the second step
+  py ['a', 1] -> ! value_error (0,) "Value error, fails for 'a'" input='a' ctx={'error': ValueError("fails for 'a'")}
+      ! string_type (1,) 'Input should be a valid string' input=1
+
+== strict
+  py '1' -> ! int_type () 'Input should be a valid integer'
+  py 1 -> 1
+chain[str,int] int
+
+== no steps
+  {'type': 'chain', 'steps': []}
+    SchemaValidator -> SchemaError Error building "chain" validator:
+        SchemaError: One or more steps are required for a chain validator
+
+== wrong schemas
+  {'type': 'chain'}
+    SchemaValidator -> SchemaError Error building "chain" validator:
+        KeyError: 'steps'
+    SchemaSerializer -> SchemaError Error building `chain` serializer:
+        KeyError: 'steps'
+  {'type': 'chain', 'steps': [1]}
+    SchemaValidator -> SchemaError Error building "chain" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `chain` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'chain', 'steps': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "chain" validator:
+        TypeError: 'dict' object is not an instance of 'list'
+    SchemaSerializer -> SchemaError Error building `chain` serializer:
+        TypeError: 'dict' object is not an instance of 'list'
+
+== lax-or-strict
+
+== lax str, strict int
+  py '1' -> '1'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 1 -> ! string_type () 'Input should be a valid string'
+    strict -> 1
+  json '"1"' -> '1'
+    strict -> ! int_type () 'Input should be a valid integer' input='1'
+  json '1' -> ! string_type () 'Input should be a valid string' input=1
+    strict -> 1
+  str '1' -> '1'
+    strict -> 1
+
+== strict=True in the schema
+  py '1' -> 1
+  py 1 -> 1
+
+== strict in the config
+  py '1' -> ! int_type () 'Input should be a valid integer'
+  py 1 -> 1
+lax-or-strict[lax=str,strict=int]
+
+== wrong schemas
+  {'type': 'lax-or-strict', 'lax_schema': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "lax-or-strict" validator:
+        KeyError: 'strict_schema'
+    SchemaSerializer -> SchemaError Error building `lax-or-strict` serializer:
+        KeyError: 'strict_schema'
+  {'type': 'lax-or-strict', 'strict_schema': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "lax-or-strict" validator:
+        KeyError: 'lax_schema'
+    SchemaSerializer -> 'built'
+  {'type': 'lax-or-strict', 'lax_schema': {'type': 'int'}, 'strict_schema': 1}
+    SchemaValidator -> SchemaError Error building "lax-or-strict" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `lax-or-strict` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+
+== json-or-python
+
+== json str, python int
+  py '1' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 1 -> 1
+  json '"1"' -> '1'
+  json '1' -> ! string_type () 'Input should be a valid string' input=1
+  str '1' -> '1'
+  str 'x' -> 'x'
+
+== is-instance for Python
+  py datetime.date(2020, 1, 1) -> datetime.date(2020, 1, 1)
+  py '2020-01-01' -> ! is_instance_of () 'Input should be an instance of date' ctx={'class': 'date'}
+  json '"2020-01-01"' -> datetime.date(2020, 1, 1)
+  json '"x"' -> ! value_error () "Value error, Invalid isoformat string: 'x'" input='x' ctx={'error': ValueError("Invalid isoformat string: 'x'")}
+  json '1' -> ! string_type () 'Input should be a valid string' input=1
+  str '2020-01-01' -> datetime.date(2020, 1, 1)
+json-or-python[json=str,python=int]
+
+== wrong schemas
+  {'type': 'json-or-python', 'json_schema': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "json-or-python" validator:
+        KeyError: 'python_schema'
+    SchemaSerializer -> SchemaError Error building `json-or-python` serializer:
+        KeyError: 'python_schema'
+  {'type': 'json-or-python', 'python_schema': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "json-or-python" validator:
+        KeyError: 'json_schema'
+    SchemaSerializer -> SchemaError Error building `json-or-python` serializer:
+        KeyError: 'json_schema'
+
+== json
+
+== json
+  py '1' -> 1
+  py '"x"' -> 'x'
+  py '[1, "a", null]' -> [1, 'a', None]
+  py '{"a": 1}' -> {'a': 1}
+  py b'1' -> 1
+  py bytearray(b'[2]') -> [2]
+  py '' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 0' ctx={'error': 'EOF while parsing a value at line 1 column 0'}
+  py '{' -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 1' ctx={'error': 'EOF while parsing an object at line 1 column 1'}
+  py 'nan' -> ! json_invalid () 'Invalid JSON: expected ident at line 1 column 2' ctx={'error': 'expected ident at line 1 column 2'}
+  py 'NaN' -> nan
+  py '"\\ud800"' -> ! json_invalid () 'Invalid JSON: unexpected end of hex escape at line 1 column 8' ctx={'error': 'unexpected end of hex escape at line 1 column 8'}
+  py b'\xff' -> ! json_invalid () 'Invalid JSON: expected value at line 1 column 1' ctx={'error': 'expected value at line 1 column 1'}
+  py b'"\xff"' -> ! json_invalid () 'Invalid JSON: invalid unicode code point at line 1 column 2' ctx={'error': 'invalid unicode code point at line 1 column 2'}
+  py 1 -> ! json_type () 'JSON input should be string, bytes or bytearray'
+  py None -> ! json_type () 'JSON input should be string, bytes or bytearray'
+  py [] -> ! json_type () 'JSON input should be string, bytes or bytearray'
+  py '1 2' -> ! json_invalid () 'Invalid JSON: trailing characters at line 1 column 3' ctx={'error': 'trailing characters at line 1 column 3'}
+  json '"1"' -> 1
+  json '"[1, {\\"a\\": 2}]"' -> [1, {'a': 2}]
+  json '"["' -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 1' input='[' ctx={'error': 'EOF while parsing a list at line 1 column 1'}
+  json '1' -> ! json_type () 'JSON input should be string, bytes or bytearray' input=1
+  json 'null' -> ! json_type () 'JSON input should be string, bytes or bytearray' input=None
+  str '1' -> 1
+  str '{' -> ! json_invalid () 'Invalid JSON: EOF while parsing an object at line 1 column 1' ctx={'error': 'EOF while parsing an object at line 1 column 1'}
+  str '[1]' -> [1]
+
+== json of list of int
+  py '[1, "2"]' -> [1, 2]
+    strict -> ! int_type (1,) 'Input should be a valid integer' input='2'
+  py '["x"]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+  py '{}' -> ! list_type () 'Input should be a valid list' input={}
+  py '[' -> ! json_invalid () 'Invalid JSON: EOF while parsing a list at line 1 column 1' ctx={'error': 'EOF while parsing a list at line 1 column 1'}
+  py 1 -> ! json_type () 'JSON input should be string, bytes or bytearray'
+  json '"[1]"' -> [1]
+  json '"[\\"x\\"]"' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+  json '[1]' -> ! json_type () 'JSON input should be string, bytes or bytearray' input=[1]
+  str '[1]' -> [1]
+  str '["x"]' -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type (0,) 'Input should be a valid integer' input='x'
+
+== json in a list, locations
+  py ['[1, "x"]', '[', 5] -> ! int_parsing (0, 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! json_invalid (1,) 'Invalid JSON: EOF while parsing a list at line 1 column 1' input='[' ctx={'error': 'EOF while parsing a list at line 1 column 1'}
+      ! json_type (2,) 'JSON input should be string, bytes or bytearray' input=5
+
+== info in json
+  py '[1]' -> ([1], 'json')
+  json '"[1]"' -> ([1], 'json')
+
+== allow_inf_nan
+  py 'NaN' -> ! finite_number () 'Input should be a finite number' input=nan
+  py 'Infinity' -> ! finite_number () 'Input should be a finite number' input=inf
+json[int] json[any]
+
+== wrong schemas
+  {'type': 'json', 'schema': 1}
+    SchemaValidator -> SchemaError Error building "json" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `json` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+
+== custom-error
+
+== type and message
+  py 'x' -> ! my_error () 'Bad 1' ctx={'n': 1}
+  py 1 -> 1
+  json '"x"' -> ! my_error () 'Bad 1' input='x' ctx={'n': 1}
+  str 'x' -> ! my_error () 'Bad 1' ctx={'n': 1}
+
+== no message
+  py 'x' -> ! missing () 'Field required'
+
+== context of a known type
+  py 'x' -> ! less_than () 'Input should be less than 5.5' ctx={'lt': 5.5}
+
+== many errors become one
+  py [['x', 'y'], [1]] -> ! my_error (0,) 'Bad' input=['x', 'y']
+
+== an exception stays
+  py 'x' -> ! my_error () 'Bad'
+
+== omit stays
+  py ['x', 1] -> ! my_error (0,) 'Bad' input='x'
+custom-error[int]
+
+== wrong schemas
+  {'type': 'custom-error', 'schema': {'type': 'int'}, 'custom_error_type': 'x'}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        KeyError: 'custom_error_message'
+    SchemaSerializer -> 'built'
+  {'type': 'custom-error', 'schema': {'type': 'int'}, 'custom_error_type': 'less_than'}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        TypeError: LessThan: 'lt' required in context
+    SchemaSerializer -> 'built'
+  {'type': 'custom-error', 'schema': {'type': 'int'}, 'custom_error_type': 'less_than', 'custom_error_context': {'lt': []}}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        TypeError: LessThan: 'lt' context value must be a Number
+    SchemaSerializer -> 'built'
+  {'type': 'custom-error', 'schema': {'type': 'int'}, 'custom_error_type': 'x', 'custom_error_message': 'm', 'custom_error_context': 1}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> 'built'

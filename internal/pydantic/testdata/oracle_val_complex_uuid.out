@@ -1,0 +1,296 @@
+
+== complex
+  py 1j -> 1j
+  py (1+2j) -> (1+2j)
+  py C<(1+2j)> -> C<(1+2j)>
+  py 1 -> (1+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 1.5 -> (1.5+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py True -> (1+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py nan -> (nan+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py inf -> (inf+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1' -> (1+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1j' -> 1j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1+2j' -> (1+2j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '(1+2j)' -> (1+2j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py ' ( 1+2j ) ' -> (1+2j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1 + 2j' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '-1.5e3-2J' -> (-1500-2j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'nan+infj' -> (nan+infj)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'infinityj' -> infj
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1_0j' -> 10j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'j' -> 1j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '-j' -> -1j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'x' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1+j2' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '٣j' -> 3j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py b'1j' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py None -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py [] -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py [1, 2] -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py HasComplex() -> (1+2j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py HasFloat() -> (1.5+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py (-0-0j) -> (-0-0j)
+  json '1' -> (1+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=1
+  json '1.5' -> (1.5+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=1.5
+  json '"1+2j"' -> (1+2j)
+  json '"x"' -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input='x'
+  json '"(1j)"' -> 1j
+  json 'true' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=True
+  json 'null' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=None
+  json '[]' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=[]
+  json '[1, 2]' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=[1, 2]
+  json '{}' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input={}
+  json '1e400' -> (inf+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=inf
+  json 'NaN' -> (nan+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=nan
+  json '123456789012345678901234567890' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=123456789012345678901234567890
+  str '1+2j' -> (1+2j)
+  str 'x' -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+  str '1' -> (1+0j)
+  str '' -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+
+== strict in the schema
+  py 1j -> 1j
+  py 1 -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1j' -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py C<(1+0j)> -> C<(1+0j)>
+  json '1' -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=1
+  json '"1j"' -> 1j
+  str '1j' -> 1j
+
+== wrong schemas
+  {'type': 'complex', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "complex" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+
+== uuid
+  py UUID('12345678-1234-4678-9234-567812345678') -> UUID('12345678-1234-4678-9234-567812345678')
+  py U<U('12345678-1234-4678-9234-567812345678')> -> U<U('12345678-1234-4678-9234-567812345678')>
+  py '12345678-1234-4678-9234-567812345678' -> UUID('12345678-1234-4678-9234-567812345678')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678-1234-4678-9234-567812345678' -> UUID('12345678-1234-4678-9234-567812345678')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678123446789234567812345678' -> UUID('12345678-1234-4678-9234-567812345678')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '{12345678-1234-4678-9234-567812345678}' -> UUID('12345678-1234-4678-9234-567812345678')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py 'urn:uuid:12345678-1234-4678-9234-567812345678' -> UUID('12345678-1234-4678-9234-567812345678')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py 'URN:UUID:12345678-1234-4678-9234-567812345678' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `U` at 0' ctx={'error': 'invalid character: found `U` at 0'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py ' 12345678-1234-4678-9234-567812345678' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found ` ` at 0' ctx={'error': 'invalid character: found ` ` at 0'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678-1234-4678-9234-567812345678 ' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found ` ` at 36' ctx={'error': 'invalid character: found ` ` at 36'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678-1234-4678-9234-56781234567' -> ! uuid_parsing () 'Input should be a valid UUID, invalid group length in group 4: expected 12, found 11' ctx={'error': 'invalid group length in group 4: expected 12, found 11'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678-1234-4678-9234-5678123456780' -> ! uuid_parsing () 'Input should be a valid UUID, invalid group length in group 4: expected 12, found 13' ctx={'error': 'invalid group length in group 4: expected 12, found 13'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '123456781234-4678-9234-567812345678' -> ! uuid_parsing () 'Input should be a valid UUID, invalid group count: expected 5, found 4' ctx={'error': 'invalid group count: expected 5, found 4'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py 'g2345678-1234-4678-9234-567812345678' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `g` at 0' ctx={'error': 'invalid character: found `g` at 0'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '' -> ! uuid_parsing () 'Input should be a valid UUID, invalid length: found 0' ctx={'error': 'invalid length: found 0'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '1-2-3-4-5' -> ! uuid_parsing () 'Input should be a valid UUID, invalid group length in group 0: expected 8, found 1' ctx={'error': 'invalid group length in group 0: expected 8, found 1'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678_1234_4678_9234_567812345678' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `_` at 8' ctx={'error': 'invalid character: found `_` at 8'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '(12345678-1234-4678-9234-567812345678)' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `(` at 0' ctx={'error': 'invalid character: found `(` at 0'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '{12345678-1234-4678-9234-567812345678' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `{` at 0' ctx={'error': 'invalid character: found `{` at 0'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678-1234-4678-9234-5678123456é' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `é` at 34' ctx={'error': 'invalid character: found `é` at 34'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py b'\x124Vx\x124Fx\x924Vx\x124Vx' -> UUID('12345678-1234-4678-9234-567812345678')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py b'\x124Vx\x12' -> ! uuid_parsing () 'Input should be a valid UUID, invalid length: expected 16 bytes, found 5' ctx={'error': 'invalid length: expected 16 bytes, found 5'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py b'12345678-1234-4678-9234-567812345678' -> UUID('12345678-1234-4678-9234-567812345678')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py b'12345' -> ! uuid_parsing () 'Input should be a valid UUID, invalid length: expected 16 bytes, found 5' ctx={'error': 'invalid length: expected 16 bytes, found 5'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py b'' -> ! uuid_parsing () 'Input should be a valid UUID, invalid length: expected 16 bytes, found 0' ctx={'error': 'invalid length: expected 16 bytes, found 0'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py bytearray(b'\x124Vx\x124Fx\x924Vx\x124Vx') -> ! uuid_type () 'UUID input should be a string, bytes or UUID object'
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py 1 -> ! uuid_type () 'UUID input should be a string, bytes or UUID object'
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py None -> ! uuid_type () 'UUID input should be a string, bytes or UUID object'
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py [] -> ! uuid_type () 'UUID input should be a string, bytes or UUID object'
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py {} -> ! uuid_type () 'UUID input should be a string, bytes or UUID object'
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '01890a5d-ac96-774b-bcce-b302099a8057' -> UUID('01890a5d-ac96-774b-bcce-b302099a8057')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py 'a6cc5730-2261-11ee-9c43-2eb5a363657c' -> UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '00000000-0000-0000-0000-000000000000' -> UUID('00000000-0000-0000-0000-000000000000')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py 'ffffffff-ffff-ffff-ffff-ffffffffffff' -> UUID('ffffffff-ffff-ffff-ffff-ffffffffffff')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678-1234-4678-9234-56781234567\x00' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `\x00` at 35' ctx={'error': 'invalid character: found `\x00` at 35'}
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py '12345678-1234-4678-0234-567812345678' -> UUID('12345678-1234-4678-0234-567812345678')
+    strict -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  json '"12345678-1234-4678-9234-567812345678"' -> UUID('12345678-1234-4678-9234-567812345678')
+  json '"12345678-1234-4678-9234-567812345678"' -> UUID('12345678-1234-4678-9234-567812345678')
+  json '"x"' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' input='x' ctx={'error': 'invalid character: found `x` at 0'}
+  json '""' -> ! uuid_parsing () 'Input should be a valid UUID, invalid length: found 0' input='' ctx={'error': 'invalid length: found 0'}
+  json '1' -> ! uuid_type () 'UUID input should be a string, bytes or UUID object' input=1
+  json 'null' -> ! uuid_type () 'UUID input should be a string, bytes or UUID object' input=None
+  json '[]' -> ! uuid_type () 'UUID input should be a string, bytes or UUID object' input=[]
+  json '"urn:uuid:12345678-1234-4678-9234-567812345678"' -> UUID('12345678-1234-4678-9234-567812345678')
+  str '12345678-1234-4678-9234-567812345678' -> UUID('12345678-1234-4678-9234-567812345678')
+  str 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+
+== strict in the schema
+  py UUID('12345678-1234-4678-9234-567812345678') -> UUID('12345678-1234-4678-9234-567812345678')
+  py '12345678-1234-4678-9234-567812345678' -> ! is_instance_of () 'Input should be an instance of UUID' ctx={'class': 'UUID'}
+  py U<U('12345678-1234-4678-9234-567812345678')> -> U<U('12345678-1234-4678-9234-567812345678')>
+  json '"12345678-1234-4678-9234-567812345678"' -> UUID('12345678-1234-4678-9234-567812345678')
+  str '12345678-1234-4678-9234-567812345678' -> UUID('12345678-1234-4678-9234-567812345678')
+
+== version=1
+  py 'a6cc5730-2261-11ee-9c43-2eb5a363657c' -> UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c')
+  py 'a3bb189e-8bf9-3888-9912-ace4e6543002' -> ! uuid_version () 'UUID version 1 expected' ctx={'expected_version': 1}
+  py '12345678-1234-4678-9234-567812345678' -> ! uuid_version () 'UUID version 1 expected' ctx={'expected_version': 1}
+  py '886313e1-3b8a-5372-9b90-0c9aee199e5d' -> ! uuid_version () 'UUID version 1 expected' ctx={'expected_version': 1}
+  py '1ec9414c-232a-6b00-b3c8-9e6bdeced846' -> ! uuid_version () 'UUID version 1 expected' ctx={'expected_version': 1}
+  py '01890a5d-ac96-774b-bcce-b302099a8057' -> ! uuid_version () 'UUID version 1 expected' ctx={'expected_version': 1}
+  py '320c3d4d-cc00-875b-8ec9-32d5f69181c0' -> ! uuid_version () 'UUID version 1 expected' ctx={'expected_version': 1}
+  py UUID('12345678-1234-4678-9234-567812345678') -> ! uuid_version () 'UUID version 1 expected' ctx={'expected_version': 1}
+  py UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c') -> UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c')
+  py 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+  json '"12345678-1234-4678-9234-567812345678"' -> ! uuid_version () 'UUID version 1 expected' input='12345678-1234-4678-9234-567812345678' ctx={'expected_version': 1}
+
+== version=3
+  py 'a6cc5730-2261-11ee-9c43-2eb5a363657c' -> ! uuid_version () 'UUID version 3 expected' ctx={'expected_version': 3}
+  py 'a3bb189e-8bf9-3888-9912-ace4e6543002' -> UUID('a3bb189e-8bf9-3888-9912-ace4e6543002')
+  py '12345678-1234-4678-9234-567812345678' -> ! uuid_version () 'UUID version 3 expected' ctx={'expected_version': 3}
+  py '886313e1-3b8a-5372-9b90-0c9aee199e5d' -> ! uuid_version () 'UUID version 3 expected' ctx={'expected_version': 3}
+  py '1ec9414c-232a-6b00-b3c8-9e6bdeced846' -> ! uuid_version () 'UUID version 3 expected' ctx={'expected_version': 3}
+  py '01890a5d-ac96-774b-bcce-b302099a8057' -> ! uuid_version () 'UUID version 3 expected' ctx={'expected_version': 3}
+  py '320c3d4d-cc00-875b-8ec9-32d5f69181c0' -> ! uuid_version () 'UUID version 3 expected' ctx={'expected_version': 3}
+  py UUID('12345678-1234-4678-9234-567812345678') -> ! uuid_version () 'UUID version 3 expected' ctx={'expected_version': 3}
+  py UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c') -> ! uuid_version () 'UUID version 3 expected' ctx={'expected_version': 3}
+  py 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+  json '"12345678-1234-4678-9234-567812345678"' -> ! uuid_version () 'UUID version 3 expected' input='12345678-1234-4678-9234-567812345678' ctx={'expected_version': 3}
+
+== version=4
+  py 'a6cc5730-2261-11ee-9c43-2eb5a363657c' -> ! uuid_version () 'UUID version 4 expected' ctx={'expected_version': 4}
+  py 'a3bb189e-8bf9-3888-9912-ace4e6543002' -> ! uuid_version () 'UUID version 4 expected' ctx={'expected_version': 4}
+  py '12345678-1234-4678-9234-567812345678' -> UUID('12345678-1234-4678-9234-567812345678')
+  py '886313e1-3b8a-5372-9b90-0c9aee199e5d' -> ! uuid_version () 'UUID version 4 expected' ctx={'expected_version': 4}
+  py '1ec9414c-232a-6b00-b3c8-9e6bdeced846' -> ! uuid_version () 'UUID version 4 expected' ctx={'expected_version': 4}
+  py '01890a5d-ac96-774b-bcce-b302099a8057' -> ! uuid_version () 'UUID version 4 expected' ctx={'expected_version': 4}
+  py '320c3d4d-cc00-875b-8ec9-32d5f69181c0' -> ! uuid_version () 'UUID version 4 expected' ctx={'expected_version': 4}
+  py UUID('12345678-1234-4678-9234-567812345678') -> UUID('12345678-1234-4678-9234-567812345678')
+  py UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c') -> ! uuid_version () 'UUID version 4 expected' ctx={'expected_version': 4}
+  py 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+  json '"12345678-1234-4678-9234-567812345678"' -> UUID('12345678-1234-4678-9234-567812345678')
+
+== version=5
+  py 'a6cc5730-2261-11ee-9c43-2eb5a363657c' -> ! uuid_version () 'UUID version 5 expected' ctx={'expected_version': 5}
+  py 'a3bb189e-8bf9-3888-9912-ace4e6543002' -> ! uuid_version () 'UUID version 5 expected' ctx={'expected_version': 5}
+  py '12345678-1234-4678-9234-567812345678' -> ! uuid_version () 'UUID version 5 expected' ctx={'expected_version': 5}
+  py '886313e1-3b8a-5372-9b90-0c9aee199e5d' -> UUID('886313e1-3b8a-5372-9b90-0c9aee199e5d')
+  py '1ec9414c-232a-6b00-b3c8-9e6bdeced846' -> ! uuid_version () 'UUID version 5 expected' ctx={'expected_version': 5}
+  py '01890a5d-ac96-774b-bcce-b302099a8057' -> ! uuid_version () 'UUID version 5 expected' ctx={'expected_version': 5}
+  py '320c3d4d-cc00-875b-8ec9-32d5f69181c0' -> ! uuid_version () 'UUID version 5 expected' ctx={'expected_version': 5}
+  py UUID('12345678-1234-4678-9234-567812345678') -> ! uuid_version () 'UUID version 5 expected' ctx={'expected_version': 5}
+  py UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c') -> ! uuid_version () 'UUID version 5 expected' ctx={'expected_version': 5}
+  py 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+  json '"12345678-1234-4678-9234-567812345678"' -> ! uuid_version () 'UUID version 5 expected' input='12345678-1234-4678-9234-567812345678' ctx={'expected_version': 5}
+
+== version=6
+  py 'a6cc5730-2261-11ee-9c43-2eb5a363657c' -> ! uuid_version () 'UUID version 6 expected' ctx={'expected_version': 6}
+  py 'a3bb189e-8bf9-3888-9912-ace4e6543002' -> ! uuid_version () 'UUID version 6 expected' ctx={'expected_version': 6}
+  py '12345678-1234-4678-9234-567812345678' -> ! uuid_version () 'UUID version 6 expected' ctx={'expected_version': 6}
+  py '886313e1-3b8a-5372-9b90-0c9aee199e5d' -> ! uuid_version () 'UUID version 6 expected' ctx={'expected_version': 6}
+  py '1ec9414c-232a-6b00-b3c8-9e6bdeced846' -> UUID('1ec9414c-232a-6b00-b3c8-9e6bdeced846')
+  py '01890a5d-ac96-774b-bcce-b302099a8057' -> ! uuid_version () 'UUID version 6 expected' ctx={'expected_version': 6}
+  py '320c3d4d-cc00-875b-8ec9-32d5f69181c0' -> ! uuid_version () 'UUID version 6 expected' ctx={'expected_version': 6}
+  py UUID('12345678-1234-4678-9234-567812345678') -> ! uuid_version () 'UUID version 6 expected' ctx={'expected_version': 6}
+  py UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c') -> ! uuid_version () 'UUID version 6 expected' ctx={'expected_version': 6}
+  py 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+  json '"12345678-1234-4678-9234-567812345678"' -> ! uuid_version () 'UUID version 6 expected' input='12345678-1234-4678-9234-567812345678' ctx={'expected_version': 6}
+
+== version=7
+  py 'a6cc5730-2261-11ee-9c43-2eb5a363657c' -> ! uuid_version () 'UUID version 7 expected' ctx={'expected_version': 7}
+  py 'a3bb189e-8bf9-3888-9912-ace4e6543002' -> ! uuid_version () 'UUID version 7 expected' ctx={'expected_version': 7}
+  py '12345678-1234-4678-9234-567812345678' -> ! uuid_version () 'UUID version 7 expected' ctx={'expected_version': 7}
+  py '886313e1-3b8a-5372-9b90-0c9aee199e5d' -> ! uuid_version () 'UUID version 7 expected' ctx={'expected_version': 7}
+  py '1ec9414c-232a-6b00-b3c8-9e6bdeced846' -> ! uuid_version () 'UUID version 7 expected' ctx={'expected_version': 7}
+  py '01890a5d-ac96-774b-bcce-b302099a8057' -> UUID('01890a5d-ac96-774b-bcce-b302099a8057')
+  py '320c3d4d-cc00-875b-8ec9-32d5f69181c0' -> ! uuid_version () 'UUID version 7 expected' ctx={'expected_version': 7}
+  py UUID('12345678-1234-4678-9234-567812345678') -> ! uuid_version () 'UUID version 7 expected' ctx={'expected_version': 7}
+  py UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c') -> ! uuid_version () 'UUID version 7 expected' ctx={'expected_version': 7}
+  py 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+  json '"12345678-1234-4678-9234-567812345678"' -> ! uuid_version () 'UUID version 7 expected' input='12345678-1234-4678-9234-567812345678' ctx={'expected_version': 7}
+
+== version=8
+  py 'a6cc5730-2261-11ee-9c43-2eb5a363657c' -> ! uuid_version () 'UUID version 8 expected' ctx={'expected_version': 8}
+  py 'a3bb189e-8bf9-3888-9912-ace4e6543002' -> ! uuid_version () 'UUID version 8 expected' ctx={'expected_version': 8}
+  py '12345678-1234-4678-9234-567812345678' -> ! uuid_version () 'UUID version 8 expected' ctx={'expected_version': 8}
+  py '886313e1-3b8a-5372-9b90-0c9aee199e5d' -> ! uuid_version () 'UUID version 8 expected' ctx={'expected_version': 8}
+  py '1ec9414c-232a-6b00-b3c8-9e6bdeced846' -> ! uuid_version () 'UUID version 8 expected' ctx={'expected_version': 8}
+  py '01890a5d-ac96-774b-bcce-b302099a8057' -> ! uuid_version () 'UUID version 8 expected' ctx={'expected_version': 8}
+  py '320c3d4d-cc00-875b-8ec9-32d5f69181c0' -> UUID('320c3d4d-cc00-875b-8ec9-32d5f69181c0')
+  py UUID('12345678-1234-4678-9234-567812345678') -> ! uuid_version () 'UUID version 8 expected' ctx={'expected_version': 8}
+  py UUID('a6cc5730-2261-11ee-9c43-2eb5a363657c') -> ! uuid_version () 'UUID version 8 expected' ctx={'expected_version': 8}
+  py 'x' -> ! uuid_parsing () 'Input should be a valid UUID, invalid character: found `x` at 0' ctx={'error': 'invalid character: found `x` at 0'}
+  json '"12345678-1234-4678-9234-567812345678"' -> ! uuid_version () 'UUID version 8 expected' input='12345678-1234-4678-9234-567812345678' ctx={'expected_version': 8}
+<class 'uuid.UUID'> True True True True
+True
+
+== wrong schemas
+  {'type': 'uuid', 'version': 'x'}
+    SchemaValidator -> SchemaError Error building "uuid" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'uuid', 'version': None}
+    SchemaValidator -> SchemaError Error building "uuid" validator:
+        TypeError: 'NoneType' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'uuid', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "uuid" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'

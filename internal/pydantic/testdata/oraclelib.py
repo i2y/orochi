@@ -31,6 +31,12 @@ from pydantic_core import (
     core_schema as cs,
 )
 
+__all__ = '''
+    ArgsKwargs PydanticCustomError PydanticKnownError PydanticOmit PydanticSerializationError PydanticSerializationUnexpectedValue
+    PydanticUndefined PydanticUseDefault SchemaError SchemaSerializer SchemaValidator Some ValidationError cs
+    Model both check error fresh make model named once one outcome say schemas ser show text title
+'''.split()
+
 ADDRESS = re.compile(r' at 0x[0-9a-fA-F]+')
 PLAIN = (type(None), bool, int, float, complex, str, bytes, bytearray, decimal.Decimal, uuid.UUID, type(Ellipsis))
 TIMES = (datetime.date, datetime.time, datetime.datetime, datetime.timedelta)
@@ -131,6 +137,11 @@ def outcome(f, *args, **kwargs):
             r = 'SchemaError ' + text(str(e)).replace('\n', '\n      ')
         except Exception as e:
             r = f'raises {type(e).__name__}: ' + text(str(e)).replace('\n', '\n      ')
+        except BaseException as e:
+            # A Rust panic: no program keeps such a case, because no caller can want it (the script that writes the output refuses it).
+            if type(e).__name__ != 'PanicException':
+                raise
+            r = f'PANIC {e}'
     for w in caught:
         r += f'\n      ~ {w.category.__name__}: ' + text(str(w.message)).replace('\n', '\n        ')
     return r
@@ -218,11 +229,11 @@ def ser(name, schema, values, config=None, **options):
         print(f'    text   -> {outcome(s.to_json, fresh(x), **options)}')
 
 
-def schemas(name, *list_of_schemas, config=None):
+def schemas(name, *list_of_schemas, config=None, classes=(SchemaValidator, SchemaSerializer)):
     """The errors of wrong schemas, for the validator and the serializer."""
     title(name)
     for schema in list_of_schemas:
         print(f'  {show(schema)}')
-        for cls in SchemaValidator, SchemaSerializer:
+        for cls in classes:
             r = outcome(lambda: cls(schema, config) and 'built')
             print(f'    {cls.__name__} -> {r}')
