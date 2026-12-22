@@ -5,7 +5,6 @@ package parser
 import (
 	"strings"
 
-	"github.com/i2y/orochi/internal/pyerr"
 	"github.com/i2y/orochi/internal/pyunicode"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -941,25 +940,12 @@ func _PyPegen_checked_from_import(p *Parser, dots ast.AsdlSeq, moduleName ast.Ex
 			RAISE_SYNTAX_ERROR_KNOWN_LOCATION(p, lazyToken, "lazy from __future__ import is not allowed")
 			return nil
 		}
-		valid := map[string]bool{"nested_scopes": true, "generators": true, "division": true, "absolute_import": true, "with_statement": true, "print_function": true, "unicode_literals": true, "barry_as_FLUFL": true, "generator_stop": true, "annotations": true}
+		// The names of the features are checked after the parser, by
+		// symtable.PyFutureFromAST.
 		for _, a := range names {
 			if a.Name == "barry_as_FLUFL" {
 				p.Flags |= PyPARSE_BARRY_AS_BDFL
 				p.Tok.BarryAsBdfl = 1
-			}
-			if !valid[string(a.Name)] {
-				msg := "future feature " + string(a.Name) + " is not defined"
-				if a.Name == "braces" {
-					msg = "not a chance"
-				}
-				// orochi: CPython reports this while validating the future
-				// statement after parsing, even with PyCF_ONLY_AST. It is
-				// raised here because ParseString/ParseFile are the compiler's
-				// parser entry points and have no later validation pass.
-				// future.c sets the location with PyErr_RangedSyntaxLocationObject.
-				p.Tok.Err = &pyerr.Exception{Type: PyExc_SyntaxError, Msg: msg, Located: true, AttrsOnly: true, Filename: p.Tok.Filename, Lineno: a.Lineno, Offset: a.ColOffset + 1, Text: nil, EndLineno: a.EndLineno, EndOffset: a.EndColOffset + 1, EndLinenoSet: true, EndOffsetSet: true}
-				p.ErrorIndicator = 1
-				return nil
 			}
 		}
 	} else if level > 0 && lazyToken == nil && module == "lazy" {

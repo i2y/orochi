@@ -467,7 +467,7 @@ func (c *compiler) codegenUnpack(elts []ast.ExprTy, loc location, value int32) *
 	for i, e := range elts {
 		if _, ok := e.(*ast.Starred); ok {
 			if star >= 0 {
-				return c.error(LOC(e), "multiple starred expressions in assignment")
+				return c.error(loc, "multiple starred expressions in assignment")
 			}
 			star = i
 		}
@@ -673,13 +673,16 @@ func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
 		return c.error(LOC(x), "'return' outside function")
 	}
 	if x.Value != nil && c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
-		return c.error(LOC(x.Value), "'return' with value in async generator")
+		return c.error(LOC(x), "'return' with value in async generator")
 	}
 	loc := LOC(x)
 	r := c.u.regs.alloc()
 	if x.Value != nil {
 		if ex := c.visitExpr(x.Value, r); ex != nil {
 			return ex
+		}
+		if v, ok := x.Value.(*ast.Constant); ok && v.Loc.Lineno == loc.Lineno {
+			loc = LOC(x.Value)
 		}
 	} else {
 		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)

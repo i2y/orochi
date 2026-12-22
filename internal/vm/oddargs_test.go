@@ -725,3 +725,70 @@ targets None disallowed in expression list
 		t.Errorf("got:\n%swant:\n%s%s", stdout, want, stderr)
 	}
 }
+
+// TestCompileErrorPositions compares the errors of the compiler, with their
+// positions, and which one of several is raised.
+func TestCompileErrorPositions(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import ast, symtable
+S = '''async def f():
+    yield
+    return (
+      1)
+~a, *b, *c = d
+~x = 1; [a, *b,
+    *c] = d
+~def f():
+    try: pass
+    except* E:
+        return 1
+~def f():
+    try: pass
+    except* E:
+        return (
+          1)
+~def f():
+    try: pass
+    except* E:
+        return x
+~def f():
+    try: pass
+    except* E:
+        return
+~for x in y:
+    try: pass
+    except* E:
+        break
+~return 1
+~try: pass
+except: pass
+except E: pass
+~f(a=1, b=2,
+  a=3)
+~match x:
+    case [*a, 1,
+          *b]: pass
+~from __future__ import nosuch
+~from __future__ import braces
+~from __future__ import annotations, (x)
+~if 1:
+    from __future__ import nosuch
+~x
+from __future__ import (annotations, braces)
+~from __future__ import annotations
+from __future__ import a
+~from __future__ import nosuch
+1 +
+~from __future__ import *
+~from __future__ import `+"\u00e9"+`xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+~from .__future__ import x
+'''.split('~')
+for s in S:
+    print(s)
+    for f in ((lambda: ast.dump(ast.parse(s))), (lambda: compile(s, 'f', 'exec').co_name), (lambda: compile(ast.parse(s), 'f', 'exec').co_name),
+              (lambda: symtable.symtable(s, 'f', 'exec').get_name()), (lambda: exec(s))):
+        try: print(f())
+        except SyntaxError as e: print(e.args, e.filename, e.lineno, e.offset, e.end_lineno, e.end_offset, e.text)
+        except Exception as e: print(repr(e))
+`)
+}
