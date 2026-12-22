@@ -1274,7 +1274,7 @@ of a buffer of such a class costs a collection.
   explicit. Embedded files have no modification times, so compiled code is cached as
   checked-hash pyc files (PEP 552) under `os.UserCacheDir()/orochi/<magic>/opt-N/`. The
   `.orochi-315.pyc` files that `go generate ./stdlib` writes into the package's second zip,
-  `bytecode/lib-pyc.zip` (12.4 MB in v0.8.0, stored uncompressed, unchecked hash-based, optimization
+  `bytecode/lib-pyc.zip` (13.2 MB in v0.11.0, stored uncompressed, unchecked hash-based, optimization
   level 0), are not committed during development: git ignores the zip and a release commit adds
   it (docs/go-api.md, "Making a release"); `stdlib.FS` serves its files over those of the
   sources' zip. Without them the importer compiles the embedded source and uses the cache, which

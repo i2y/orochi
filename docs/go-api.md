@@ -122,9 +122,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
     under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.10.4`, a pseudo-version for a commit
+  program's build information: a release such as `v0.11.0`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.15.3 (orochi v0.10.4) [Go go1.27.5]`.
+  `3.15.3 (orochi v0.11.0) [Go go1.27.5]`.
 
 ### Thread
 
@@ -1247,9 +1247,9 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
 
 - **The standard library.** A separate package, `github.com/i2y/orochi/stdlib`, embeds CPython's
   `Lib/` (the 599 pure-Python files, without the tests, idlelib, tkinter and turtledemo, and with
-  ensurepip's pip wheel) with its license, deflated in a zip: `stdlib/lib.zip` is 4.6 MB for 12.3 MB of files. In
+  ensurepip's pip wheel) with its license, deflated in a zip: `stdlib/lib.zip` is 4.9 MB for 13.3 MB of files. In
   release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
-  zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 12.2 MB uncompressed (see "The embedded
+  zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 13.1 MB uncompressed (see "The embedded
   standard library" and "Making a release").
   - Embedders who need no standard library do not pay for it in binary size, and
     `cmd/orochi-stdlib` writes a package with only the modules that a program needs (see "A
@@ -1446,7 +1446,7 @@ does for all.
    named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-315.pyc`.
    The embedded source is immutable and travels with its pyc, so the unchecked form lets the
    importer avoid reading the source at all; `--check-hash-based-pycs=always` still validates it.
-   External cache entries are checked. The pyc files are 12.2 MB and change whenever the
+   External cache entries are checked. The pyc files are 13.1 MB and change whenever the
    compiler's output does, so git ignores `stdlib/bytecode/lib-pyc.zip` and only a release
    commit holds it (see "Making a release"); other commits have a README in its
    place, which `//go:embed all:bytecode` needs. The importer does not need the bytecode:
@@ -1536,7 +1536,7 @@ The analysis cannot see these imports:
 - Codecs, which are looked up by name: `"é".encode("latin-1")` imports `encodings.latin_1`, and
   `open(path, encoding="cp1252")` imports `encodings.cp1252`. UTF-8 is the only codec among the
   start-up modules, so a program that uses another encoding needs it with `-include`:
-  `-include encodings.latin_1`, or `-include 'encodings.*'` for all of them (120 modules, 0.6 MB
+  `-include encodings.latin_1`, or `-include 'encodings.*'` for all of them (120 modules, 1.1 MB
   with bytecode).
 - A `-run` sees the imports of the paths that the program took in that run only.
 
@@ -1544,9 +1544,9 @@ It also chooses more than a program uses. Following the imports inside functions
 when the function is called, reaches much of the library from a few modules: `codecs.open` imports
 warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in functions, and these
 reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports nothing,
-or only json, which is reached anyway, the command chooses 163 of the 561 modules: `stdlib.zip` is
-6.4 MB with bytecode and 1.1 MB without, against 16.9 MB for `stdlib.FS`'s two zips in a release,
-and a Go program that makes an interpreter is 34.3 MB instead of 45.0 MB with `stdlib.FS` (v0.8.0,
+or only json, which is reached anyway, the command chooses 169 of the 599 modules: `stdlib.zip` is
+6.7 MB with bytecode and 1.2 MB without, against 18.1 MB for `stdlib.FS`'s two zips in a release,
+and a Go program that makes an interpreter is 37.7 MB instead of 49.3 MB with `stdlib.FS` (v0.11.0,
 darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
 library](guide/stdlib.md#how-much-it-adds-to-your-binary) for more sizes). The command takes 1.4
 seconds for it, and 2.4 seconds when it is built without the library's bytecode, which it then

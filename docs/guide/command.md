@@ -55,7 +55,7 @@ Run `orochi` with no arguments to start the interactive prompt (the REPL). It is
 
 ```pycon
 $ orochi
-Python 3.15.3 (orochi v0.10.4) [Go go1.27.5] on darwin
+Python 3.15.3 (orochi v0.11.0) [Go go1.27.5] on darwin
 Type "help", "copyright", "credits" or "license" for more information.
 >>> def double(x):
 ...     return x * 2

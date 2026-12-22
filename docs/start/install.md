@@ -19,7 +19,7 @@ Python 3.15.3
 
 ```console
 $ orochi -VV
-Python 3.15.3 (orochi v0.10.4) [Go go1.27.5]
+Python 3.15.3 (orochi v0.11.0) [Go go1.27.5]
 ```
 
 !!! tip "One file, no dependencies"
@@ -44,7 +44,7 @@ You can check which Python you are talking to:
 ```pycon
 >>> import sys
 >>> sys.version
-'3.15.3 (orochi v0.10.4) [Go go1.27.5]'
+'3.15.3 (orochi v0.11.0) [Go go1.27.5]'
 >>> sys.implementation.name
 'orochi'
 ```
@@ -69,11 +69,11 @@ Most Python code runs unchanged. The main differences:
 
 ## Make the binary smaller
 
-The binary of v0.10.0 is about 60 MB on darwin/arm64. The standard library takes about 17 MB of it, SQLite about 6 MB and TLS about 4 MB. Leave out what you do not need:
+The binary of v0.11.0 is about 66 MB on darwin/arm64. The standard library takes about 18 MB of it, SQLite about 6 MB and TLS about 4 MB. Leave out what you do not need:
 
 ```console
-$ go build -ldflags='-s -w' ./cmd/orochi                     # no symbol table: about 47 MB
-$ go build -tags orochi_nosqlite,orochi_nossl ./cmd/orochi   # without sqlite3 and ssl: about 49 MB
+$ go build -ldflags='-s -w' ./cmd/orochi                     # no symbol table: about 51 MB
+$ go build -tags orochi_nosqlite,orochi_nossl ./cmd/orochi   # without sqlite3 and ssl: about 55 MB
 ```
 
 For the size of a Go program that embeds orochi, and for embedding only the standard-library modules it uses, see [The standard library](../guide/stdlib.md#how-much-it-adds-to-your-binary).
