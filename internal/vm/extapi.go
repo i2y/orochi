@@ -145,3 +145,32 @@ type CString = cstring
 
 // Cstr returns the C string s (not NULL).
 func Cstr(s string) CString { return cstr(s) }
+
+// TypeSpec describes a heap type that a package outside the vm makes for one
+// interpreter (PyType_Spec). C's slots are the fields of the TypeObject that
+// Slots sets.
+type TypeSpec struct {
+	Name      string // "module.Name"
+	Basicsize int    // 0: the base's
+	Flags     uint64 // Py_TPFLAGS_DEFAULT, Py_TPFLAGS_BASETYPE, ...
+	Slots     func(t *TypeObject)
+	Layout    *Layout // nil: the base's
+}
+
+// PyType_FromTypeSpec returns a new heap type of the interpreter of ts made
+// from spec, with the one base base (nil: object), or nil with an exception
+// set (PyType_FromModuleAndSpec). module is what PyType_GetModule returns, or
+// NULL.
+func PyType_FromTypeSpec(ts *ThreadState, module Value, spec *TypeSpec, base *TypeObject) *TypeObject {
+	return PyType_FromModuleAndSpec(ts, module, &PyType_Spec{
+		name:      spec.Name,
+		basicsize: spec.Basicsize,
+		flags:     spec.Flags,
+		slots:     spec.Slots,
+		layout:    spec.Layout,
+	}, base)
+}
+
+// ExceptionLayoutOf returns the layout of an exception type whose instances
+// are a T, a struct that starts with BaseExceptionObject (exceptionLayout).
+func ExceptionLayoutOf[T any]() *Layout { return exceptionLayout[T]() }

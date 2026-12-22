@@ -1270,6 +1270,12 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 		PyErr_Print(tstate)
 		return _PyStatus_ERR("embedded program setup failed")
 	}
+	// orochi: the finders of the Python packages that are part of the
+	// executable.
+	if installEmbeddedPackages(tstate) < 0 {
+		PyErr_Print(tstate)
+		return _PyStatus_ERR("embedded packages setup failed")
+	}
 
 	// orochi: _PyFaulthandler_Init is after init_sys_streams: the
 	// preliminary stderr has no file descriptor.
