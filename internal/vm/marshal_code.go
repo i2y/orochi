@@ -1501,7 +1501,7 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 			// The name, the type parameters (None or a tuple) and the
 			// function that computes the value (_Py_make_typealias).
 			a := v.rd(in.B, mkTuple, 0)
-			if !effects && a.k != 0 && (a.tlen != 3 || a.pos[0]&^mkStr != 0 || a.pos[1]&^(mkNone|mkTuple) != 0) {
+			if !effects && a.k != 0 && (a.tlen != 3 || a.pos[0]&^mkStr != 0 || a.pos[1]&^(mkNone|mkTuple) != 0 || a.pos[2]&^mkFunc != 0) {
 				v.fail("register r%d may hold another tuple than the instruction reads", in.B)
 			}
 		default:

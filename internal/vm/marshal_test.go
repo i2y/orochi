@@ -1186,6 +1186,9 @@ def f10(g):
         g(1)
     except* TypeError as e:
         g(2)
+def f11():
+    type A = 1
+    return A
 `
 
 // marshalTestFindOp returns the index of the first instruction of co with
@@ -1367,6 +1370,13 @@ func TestMarshalCodeRejected(t *testing.T) {
 			}
 			return false
 		}, "(MakeFunction): constant 0 is not a code object"},
+		{"value of a type alias", "f11", func(co *PyCodeObject) bool {
+			in := at(co, bytecode.OpMakeFunction)
+			if in != nil {
+				*in = bytecode.Instr{Op: bytecode.OpLoadConst, A: in.A, B: 0}
+			}
+			return in != nil
+		}, "may hold another tuple than the instruction reads"},
 		{"closure", "f3", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpMakeFunction)
 			if in != nil {
