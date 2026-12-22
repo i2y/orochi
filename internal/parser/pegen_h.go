@@ -4,6 +4,8 @@
 package parser
 
 import (
+	"math/big"
+
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/pyerr"
 	"github.com/i2y/orochi/internal/tokenizer"
@@ -135,6 +137,8 @@ type Parser struct {
 	// orochi: the integer digit limit of the interpreter, carried here
 	// because parsenumber reads it in CPython.
 	IntMaxStrDigits int
+	// ParseInt: see ParserOptions.
+	ParseInt func(digits string) (*big.Int, *pyerr.Exception)
 	// ProgramText: see ParserOptions.
 	ProgramText func(filename string, lineno int, encoding string) (string, bool)
 }

@@ -119,19 +119,29 @@ func PyDecType_FromUnicode(ts *ThreadState, typ *TypeObject, u Value, context Va
 
 // mpdFromPythonLong is the conversion of dec_from_long: an int that
 // PyLong_Export gives as a value, one that fits in an int64, is set with
-// mpd_qset_i64, and any other from its digits.
-func mpdFromPythonLong(v Value, ctx *mpdec.Context, status *uint32) mpdec.Mpd {
+// mpd_qset_i64, and any other from its digits. orochi: ok is false, with an
+// exception set, when a signal's handler or the cancellation of a Run
+// interrupts the conversion of a large one (longWork).
+func mpdFromPythonLong(ts *ThreadState, v Value, ctx *mpdec.Context, status *uint32) (d mpdec.Mpd, ok bool) {
 	if small, b := longValue(v); b == nil {
-		return mpdec.QsetI64(small, ctx, status)
+		return mpdec.QsetI64(small, ctx, status), true
 	}
 	x := longBig(v)
+	if x.BitLen() > 3*longPieceDigits {
+		w := &longWork{ts: ts}
+		digits := w.decimal(x)
+		if w.failed {
+			return mpdec.Mpd{}, false
+		}
+		return mpdec.QsetString(digits, ctx, status), true
+	}
 	sign := uint8(mpdec.MPD_POS)
 	abs := x
 	if x.Sign() < 0 {
 		sign = mpdec.MPD_NEG
 		abs = new(big.Int).Neg(x)
 	}
-	return mpdec.QsetBig(abs, sign, ctx, status)
+	return mpdec.QsetBig(abs, sign, ctx, status), true
 }
 
 func PyDecType_FromLong(ts *ThreadState, typ *TypeObject, v Value, context Value) Value {
@@ -145,7 +155,11 @@ func PyDecType_FromLong(ts *ThreadState, typ *TypeObject, v Value, context Value
 		return out
 	}
 	c := asDecContext(context)
-	asDecimal(out).dec = mpdFromPythonLong(v, &c.ctx, &status)
+	x, ok := mpdFromPythonLong(ts, v, &c.ctx, &status)
+	if !ok {
+		return NULL
+	}
+	asDecimal(out).dec = x
 	if decAddstatus(ts, context, status) != 0 {
 		return NULL
 	}
@@ -159,7 +173,10 @@ func PyDecType_FromLongExact(ts *ThreadState, typ *TypeObject, v Value, context 
 	}
 	status := uint32(0)
 	maxctx := mpdec.Maxcontext()
-	x := mpdFromPythonLong(v, &maxctx, &status)
+	x, ok := mpdFromPythonLong(ts, v, &maxctx, &status)
+	if !ok {
+		return NULL
+	}
 	if status&(mpdec.MPD_Inexact|mpdec.MPD_Rounded|mpdec.MPD_Clamped) != 0 {
 		st := uint32(0)
 		x = mpdec.Seterror(mpdec.MPD_Invalid_operation, &st)

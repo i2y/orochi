@@ -334,7 +334,12 @@ func countPythonIntDigits(s string) int {
 	return n
 }
 
-func parsePythonInt(s string, limit int) (*big.Int, *pyerr.Exception) {
+// maxIntLiteral is the number of the decimal digits of an int literal from
+// which on Parser.ParseInt converts it.
+const maxIntLiteral = 1 << 13
+
+func parsePythonInt(p *Parser, s string) (*big.Int, *pyerr.Exception) {
+	limit := p.IntMaxStrDigits
 	orig := s
 	s = stripUnderscores(s)
 	base := 10
@@ -358,6 +363,9 @@ func parsePythonInt(s string, limit int) (*big.Int, *pyerr.Exception) {
 			return nil, pyerr.Newf(PyExc_ValueError, "Exceeds the limit (%d digits) for integer string conversion: value has %d digits; use sys.set_int_max_str_digits() to increase the limit", limit, ndigits)
 		}
 	}
+	if base == 10 && len(digits) > maxIntLiteral && p.ParseInt != nil {
+		return p.ParseInt(digits)
+	}
 	z, ok := new(big.Int).SetString(digits, base)
 	if !ok {
 		return nil, pyerr.New(PyExc_ValueError, "invalid integer literal")
@@ -377,7 +385,7 @@ func parsenumber(p *Parser, s string) (ast.ConstantValue, *pyerr.Exception) {
 		isInt = true
 	}
 	if isInt && !imflag {
-		z, exc := parsePythonInt(s, p.IntMaxStrDigits)
+		z, exc := parsePythonInt(p, s)
 		if exc != nil {
 			return nil, exc
 		}
@@ -414,6 +422,8 @@ func _PyPegen_number_token(p *Parser) ast.ExprTy {
 			msg := exc.Msg + " - Consider hexadecimal for huge integer literals to avoid decimal conversion limits."
 			// Columns are intentionally absent, as in CPython.
 			RAISE_ERROR_KNOWN_LOCATION(p, PyExc_SyntaxError, t.Lineno, -1, t.EndLineno, -1, msg)
+		} else {
+			p.Tok.Err = exc
 		}
 		return nil
 	}
