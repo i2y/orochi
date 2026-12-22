@@ -230,6 +230,17 @@ func (st *memoryview_export_state) exportsList() *memoryview_exports {
 	return nil
 }
 
+// exporterValue returns the exporter of st's buffer, or NULL when it is gone.
+func (st *memoryview_export_state) exporterValue() Value {
+	if st.exportsOf == nil {
+		return st.buffer.Obj
+	}
+	if obj := st.exporter.Value(); obj != nil {
+		return Value{O: obj, N: st.exporterN}
+	}
+	return NULL
+}
+
 // releaseBuffer returns the buffer whose export st gives back, or nil when
 // the exporter is gone and with it the export. Only the first releaser
 // calls it.
@@ -604,22 +615,25 @@ func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview
 			// goroutine while the scan runs.
 			mbuf.mu.Lock()
 			released := mbuf.flags&_Py_MANAGED_BUFFER_RELEASED != 0
-			held := mbuf.genSource == counters && mbuf.genSet == counters.gen
+			held := counters != nil && mbuf.genSource == counters && mbuf.genSet == counters.gen
+			exporter := mbuf.master.Obj
 			mbuf.mu.Unlock()
 			if held || released {
 				return !released
 			}
-			return held
+			v = memoryview_behind(exporter)
+			continue
 		}
 		if PyCell_Check(v) {
 			v = PyCell_GET(asCell(v))
 			continue
 		}
-		if Py_IS_TYPE(v, &unpackiter_type) {
-			return memoryview_scan_state(unpackiterobject_CAST(v).exportState, l)
-		}
-		if Py_IS_TYPE(v, &Scanner_Type) {
-			return memoryview_scan_state(_ScannerObject_CAST(v).exportState, l)
+		if st := memoryview_holder_state(v); st != nil {
+			if st.released.Load() || memoryview_scan_state(st, l) {
+				return !st.released.Load()
+			}
+			v = memoryview_behind(st.exporterValue())
+			continue
 		}
 		// finditer() returns iter(scanner.search, None): the callable
 		// iterator holds the bound method, which holds the scanner. These
@@ -637,6 +651,36 @@ func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview
 		return false
 	}
 	return false
+}
+
+// memoryview_holder_state returns the state of v if it is a holder with a
+// buffer, else nil.
+func memoryview_holder_state(v Value) *memoryview_export_state {
+	switch {
+	case Py_IS_TYPE(v, &unpackiter_type):
+		return unpackiterobject_CAST(v).exportState
+	case Py_IS_TYPE(v, &Scanner_Type):
+		return _ScannerObject_CAST(v).exportState
+	case Py_IS_TYPE(v, &PyPickleBuffer_Type):
+		return PyPickleBufferObject_CAST(v).exportState
+	}
+	return nil
+}
+
+// memoryview_behind returns the memoryview whose memory the exporter of a
+// buffer hands on: the exporter itself, or the memoryview that its Python
+// method __buffer__ returned. It returns NULL for any other exporter.
+func memoryview_behind(exporter Value) Value {
+	if exporter.IsNULL() {
+		return NULL
+	}
+	if Py_IS_TYPE(exporter, &_PyBufferWrapper_Type) {
+		return PyBufferWrapper_CAST(exporter).mv
+	}
+	if PyMemoryView_Check(exporter) {
+		return exporter
+	}
+	return NULL
 }
 
 // memoryview_scan_state reports whether st is an unreleased export of the
