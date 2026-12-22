@@ -358,10 +358,18 @@ func sqliteRowNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Dic
 		PyErr_Format(ts, PyExc_TypeError, "Row() argument 2 must be tuple, not %.50s", typeNameOrNone(data))
 		return NULL
 	}
+	// orochi: a cursor whose __init__ has not run has no description (C's
+	// NULL, on which Py_NewRef crashes); raise what its methods raise.
+	description := cast[sqliteCursor](cursor.O).description
+	if description.IsNULL() {
+		PyErr_SetString(ts, asType(state.ProgrammingError),
+			"Base Cursor.__init__ not called.")
+		return NULL
+	}
 	v := PyType_GenericAlloc(ts, typ, 0)
 	row := cast[sqliteRow](v.O)
 	row.data = data
-	row.description = cast[sqliteCursor](cursor.O).description
+	row.description = description
 	return v
 }
 

@@ -866,3 +866,37 @@ os.remove(p)
 os.rmdir(d)
 `)
 }
+
+func TestSQLiteBlobOfChangedRowSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3
+def show(f, *args):
+    try: return f(*args)
+    except Exception as e: return type(e).__name__, str(e)
+for sql in "update b set d = x'00'", "update b set d = x''", "delete from b":
+    cn = sqlite3.connect(':memory:')
+    cn.executescript("create table b(d); insert into b values(x'0001020304')")
+    b = cn.blobopen('b', 'd', 1); b.seek(3)
+    cn.execute(sql)
+    print([show(f) for f in (b.read, b.read, lambda: b.read(2), lambda: b.read(0), lambda: b[0], b.tell, b.__len__)])
+    b.close()
+`)
+}
+
+func TestSQLiteRowOfUninitializedCursor(t *testing.T) {
+	// CPython crashes here.
+	got, errout, _ := runOrochi(`
+import sqlite3
+class C(sqlite3.Cursor):
+    def __init__(self): pass
+class D(sqlite3.Cursor):
+    def __new__(cls, *args): return super().__new__(cls)
+    def __init__(self): pass
+for cu in C, D:
+    try: hash(sqlite3.Row(cu(), (1,)))
+    except sqlite3.ProgrammingError as e: print(e)
+`)
+	if want := "Base Cursor.__init__ not called.\nBase Cursor.__init__ not called.\n"; got != want || errout != "" {
+		t.Errorf("got %q, stderr %q, want %q", got, errout, want)
+	}
+}
