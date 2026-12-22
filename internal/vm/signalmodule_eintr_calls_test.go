@@ -80,11 +80,15 @@ def contended(label, send, f, *args):
         th.start()
         signal.signal(signal.SIGALRM, boom)
         armed[0] = 0
-        signal.setitimer(signal.ITIMER_REAL, 0.5)
+        # Again and again: a finalizer or a callback that runs as the alarm
+        # comes loses its exception.
+        signal.setitimer(signal.ITIMER_REAL, 0.5, 1)
         try:
             forever(f, *args)
         except Alarm as e:
+            signal.signal(signal.SIGALRM, signal.SIG_IGN)
             results.add(str(e))
+        signal.setitimer(signal.ITIMER_REAL, 0)
         th.join()
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     print(label, results, flush=True)

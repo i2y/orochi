@@ -120,6 +120,8 @@ func signalRun(t *testing.T, cmd *exec.Cmd) (string, string, string) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	// The processes that the program started may keep its output open.
+	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
