@@ -1,6 +1,7 @@
 package aot
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -179,6 +180,10 @@ func (s *classScope) symbol(e ast.ExprTy) (symbol, bool) {
 	return symbol{}, false
 }
 
+// annotation returns the type that the annotation e in the module says; false
+// when it says none, and the value is any object.
+func (mi *moduleInfo) annotation(e ast.ExprTy) (Type, bool) { return mi.scope.annotation(e) }
+
 // typeNames are the types of the names of types outside the program.
 var typeNames = map[string]Type{
 	"builtins.int":   TypeInt,
@@ -289,10 +294,11 @@ func (s *classScope) subscript(e *ast.Subscript) (Type, bool) {
 			return DictOf(s.item(args[0]), s.item(args[1])), true
 		}
 	case "builtins.tuple", "typing.Tuple":
-		if len(args) == 2 {
-			if c, ok := args[1].(*ast.Constant); ok && c.Value == ast.Ellipsis {
-				return TupleOf(s.item(args[0])), true
-			}
+		if len(args) == 2 && isEllipsis(args[1]) && !isEllipsis(args[0]) {
+			return TupleOf(s.item(args[0])), true
+		}
+		if slices.ContainsFunc(args, isEllipsis) {
+			return TypeObject, false
 		}
 		items := make([]Type, len(args))
 		for i, a := range args {
@@ -316,6 +322,11 @@ func (s *classScope) subscript(e *ast.Subscript) (Type, bool) {
 		}
 	}
 	return TypeObject, false
+}
+
+func isEllipsis(e ast.ExprTy) bool {
+	c, ok := e.(*ast.Constant)
+	return ok && c.Value == ast.Ellipsis
 }
 
 // parseAnnotation returns the expression that a quoted annotation holds, or

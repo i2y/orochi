@@ -36,6 +36,8 @@ func TestDefs(t *testing.T) {
 		{"quoted-annotation", "def f(a: 'int'):\n    return a\n", "f", "(a: int) -> int"},
 		{"dotted-annotation", "import builtins\ndef f(a: builtins.int):\n    return a\n", "f", "(a: int) -> int"},
 		{"class-annotation", "class K: pass\ndef f(a: K, b: 'K | None'):\n    return a\n", "f", "(a: K, b: K | None) -> K"},
+		{"annotations", "from typing import Optional as O\nclass K: pass\ndef f(a: list[K], b: dict[str, list[int]], c: O[K], d: 'K | None', e: tuple[int, str]):\n    pass\n", "f",
+			"(a: list[K], b: dict[str, list[int]], c: K | None, d: K | None, e: tuple[int, str]) -> None"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
