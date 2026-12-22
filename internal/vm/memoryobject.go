@@ -2070,6 +2070,11 @@ func pack_single(ts *ThreadState, self *PyMemoryViewObject, ptr unsafe.Pointer, 
 		if PyBytes_GET_SIZE(item) != 1 {
 			return value_error_int(ts, fmt)
 		}
+		// orochi: C writes here after an index's __index__ has released the
+		// view, as it does for no other format.
+		if CHECK_RELEASED_INT_AGAIN(ts, self) {
+			return -1
+		}
 		*(*byte)(ptr) = PyBytes_AS_STRING(item)[0]
 
 	/* pointer */
@@ -2211,6 +2216,13 @@ func struct_unpack_single(ts *ThreadState, ptr unsafe.Pointer, x *unpacker) Valu
 		return NULL
 	}
 
+	// orochi: a program may have replaced struct.Struct; C reads the result as
+	// a tuple whatever it is.
+	if !PyTuple_Check(v) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"unpack_from() should return a tuple, not %T", v)
+		return NULL
+	}
 	if PyTuple_GET_SIZE(asTuple(v)) == 1 {
 		res := PyTuple_GET_ITEM(asTuple(v), 0)
 		return res
@@ -3248,6 +3260,12 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 		goto result
 	}
 	vv = VIEW_ADDR(_PyMemoryView_CAST(v))
+	// orochi: w's __buffer__, or a class that replaced struct.Struct, could
+	// release the views, and C would then read memory that their exporters
+	// have freed. release() raises BufferError during the comparison, as it
+	// does during hash().
+	atomic.AddInt64(&_PyMemoryView_CAST(v).exports, 1)
+	defer atomic.AddInt64(&_PyMemoryView_CAST(v).exports, -1)
 
 	// For formats supported by the struct module a memoryview is equal to
 	// itself: there is no need to compare individual values.
@@ -3275,6 +3293,8 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 			goto result
 		}
 		ww = VIEW_ADDR(_PyMemoryView_CAST(w))
+		atomic.AddInt64(&_PyMemoryView_CAST(w).exports, 1)
+		defer atomic.AddInt64(&_PyMemoryView_CAST(w).exports, -1)
 	} else {
 		if PyObject_GetBuffer(ts, w, &wbuf, PyBUF_FULL_RO) < 0 {
 			PyErr_Clear(ts)
