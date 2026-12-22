@@ -1324,3 +1324,27 @@ for f in one, two, comp:
 M.free_tool_id(3)
 `)
 }
+
+// A thread that ends with a trace and a profile function is not counted any
+// more: once the other threads have none, no code stops for their events.
+func TestTraceFunctionsOfEndedThreads(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	if PyRun_SimpleStringFlags(ts, []byte(`
+import sys, _thread
+def target():
+    sys.settrace(lambda *args: None)
+    sys.setprofile(lambda *args: None)
+handles = [_thread.start_joinable_thread(target) for _ in range(3)]
+for h in handles: h.join()
+sys.settrace(None)
+sys.setprofile(None)
+`), nil) != 0 {
+		t.Fatal("the program failed")
+	}
+	if tracing, profiling := ts.interp.sysTracingThreads, ts.interp.sysProfilingThreads; tracing != 0 || profiling != 0 {
+		t.Errorf("%d threads trace and %d profile after they ended", tracing, profiling)
+	}
+	if ts.monitoringActive {
+		t.Error("the code still stops for monitoring events")
+	}
+}
