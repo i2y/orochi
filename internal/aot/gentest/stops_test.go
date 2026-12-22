@@ -599,9 +599,10 @@ func init() {
 // millisecond in epoll, whose timeout counts milliseconds, so that the wait
 // can last a millisecond, seven times as long as a compiled call of
 // loop_while(200000) on an Apple M4 Max. Each thread calls it 20 times, so
-// that the requests come while compiled loops run.
+// that the requests come while compiled loops run. On a busy machine none may
+// come then, so the program runs again, up to five times.
 func TestStopsThreads(t *testing.T) {
-	_, c := kernelCompare(t, `
+	const program = `
 import sys, threading
 import control
 
@@ -618,7 +619,12 @@ work('main', 300000)
 for th in threads:
     th.join()
 print(sorted(results.items()))
-`)
+`
+	fn, pcs := stopPCs(t, "control", "loop_while", 0, bytecode.OpJumpBackward)
+	_, c := kernelCompare(t, program)
+	for try := 1; try < 5 && stopCount(c, fn, pcs, "pending") == 0; try++ {
+		_, c = kernelCompare(t, program)
+	}
 	// The compiled loops drop the GIL themselves, at their back edges,
 	// and go on.
 	checkStops(t, c, []stopCase{
