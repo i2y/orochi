@@ -47,7 +47,6 @@ import (
 	"fmt"
 	"math"
 	"runtime"
-	"sync"
 	"sync/atomic"
 	"unicode/utf8"
 )
@@ -70,12 +69,9 @@ type datetime_state struct {
 	epoch Value
 }
 
-// datetime_st is the one module state (see the header); datetime_st_once
-// makes it and the attributes of the types.
-var (
-	datetime_st      datetime_state
-	datetime_st_once sync.Once
-)
+// datetime_st is the one module state (see the header), which
+// datetime_init_types makes with the attributes of the types.
+var datetime_st datetime_state
 
 // PyDateTime_Date is a date (C's PyDateTime_Date). A datetime starts with
 // the same fields, and so does a time up to data, so a Go pointer to a date
@@ -5738,17 +5734,12 @@ func create_timezone_from_delta(ts *ThreadState, days, sec, ms int, normalize bo
  * Module state lifecycle.
  */
 
-// datetime_get_state returns the module state, making it the first time
-// (C's init_state without an old module).
+// datetime_get_state returns the module state.
 func datetime_get_state(ts *ThreadState) *datetime_state {
-	datetime_st_once.Do(func() {
-		if datetime_init_state(ts) < 0 {
-			panic("orochi: cannot make the state of _datetime: " + formatExceptionForPanic(ts))
-		}
-	})
 	return &datetime_st
 }
 
+// datetime_init_state is C's init_state without an old module.
 func datetime_init_state(ts *ThreadState) int {
 	st := &datetime_st
 
@@ -5783,6 +5774,10 @@ func datetime_init_state(ts *ThreadState) int {
 // interpreter copies the templates, so that every interpreter has the
 // values before any import and no one writes a template later.
 func datetime_init_types(ts *ThreadState) int {
+	if datetime_init_state(ts) < 0 {
+		return -1
+	}
+
 	set := func(typ *TypeObject, name string, value Value) bool {
 		if value.IsNULL() {
 			return false

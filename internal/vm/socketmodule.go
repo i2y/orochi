@@ -267,10 +267,11 @@ func socket_get_state(ts *ThreadState) *socket_state {
 		state.socket_gaierror = PyErr_NewException(ts, "socket.gaierror", typeValue(PyExc_OSError), nil)
 	}
 	if state.socket_herror.IsNULL() || state.socket_gaierror.IsNULL() {
-		// orochi: C's socket_exec fails the import of the module; the
-		// state is needed by methods that cannot fail for want of it, and
-		// making a class fails only when memory runs out.
-		panic("orochi: cannot make the exceptions of _socket: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 
 	socketStates.Lock()

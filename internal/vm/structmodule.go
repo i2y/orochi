@@ -139,10 +139,11 @@ func _struct_get_state(ts *ThreadState) *_structmodulestate {
 	/* Add some symbolic constants to the module */
 	state.StructError = PyErr_NewException(ts, "struct.error", NULL, nil)
 	if state.StructError.IsNULL() {
-		// orochi: C's _structmodule_exec fails the import of the module;
-		// the state is needed by methods that cannot fail for want of it,
-		// and making a class fails only when memory runs out.
-		panic("orochi: cannot make struct.error: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 
 	structStates.Lock()
@@ -1756,6 +1757,9 @@ func prepare_s(ts *ThreadState, self *PyStructObject, format Value) int {
 	var ncodes uint
 
 	state := get_struct_state_structinst(ts, valueOf(self))
+	if state == nil {
+		return -1
+	}
 
 	// orochi: s is an index into fmt (C's pointer), and next is *s++,
 	// which reads the terminating NUL past the end.
@@ -2025,6 +2029,9 @@ See help(struct) for more on format strings.
 
 func Struct_unpack_impl(ts *ThreadState, self *PyStructObject, buffer *Py_buffer) Value {
 	state := get_struct_state_structinst(ts, valueOf(self))
+	if state == nil {
+		return NULL
+	}
 	if !ENSURE_STRUCT_IS_READY(ts, self) {
 		return NULL
 	}
@@ -2055,6 +2062,9 @@ See help(struct) for more on format strings.
 func Struct_unpack_from_impl(ts *ThreadState, self *PyStructObject, buffer *Py_buffer,
 	offset int) Value {
 	state := get_struct_state_structinst(ts, valueOf(self))
+	if state == nil {
+		return NULL
+	}
 	if !ENSURE_STRUCT_IS_READY(ts, self) {
 		return NULL
 	}
@@ -2095,6 +2105,9 @@ func Struct_unpack_from_impl(ts *ThreadState, self *PyStructObject, buffer *Py_b
 func struct_unpack_from_data(ts *ThreadState, self *PyStructObject, data []byte,
 	offset int) Value {
 	state := get_struct_state_structinst(ts, valueOf(self))
+	if state == nil {
+		return NULL
+	}
 	if !ENSURE_STRUCT_IS_READY(ts, self) {
 		return NULL
 	}
@@ -2167,6 +2180,9 @@ var unpackiter_methods = []PyMethodDef{
 func unpackiter_iternext(ts *ThreadState, op Value) Value {
 	self := unpackiterobject_CAST(op)
 	state := get_struct_state_iterinst(ts, op)
+	if state == nil {
+		return NULL
+	}
 	var result Value
 	if self.so == nil {
 		return NULL
@@ -2218,6 +2234,9 @@ Requires that the bytes length be a multiple of the struct size.
 
 func Struct_iter_unpack_impl(ts *ThreadState, self *PyStructObject, buffer Value) Value {
 	state := get_struct_state_structinst(ts, valueOf(self))
+	if state == nil {
+		return NULL
+	}
 	var iter *unpackiterobject
 	if !ENSURE_STRUCT_IS_READY(ts, self) {
 		return NULL
@@ -2392,6 +2411,9 @@ func s_pack(ts *ThreadState, self Value, args []Value) Value {
 	var soself *PyStructObject
 	nargs := len(args)
 	state := get_struct_state_structinst(ts, self)
+	if state == nil {
+		return NULL
+	}
 
 	/* Validate arguments. */
 	soself = PyStructObject_CAST(self)
@@ -2432,6 +2454,9 @@ func s_pack_into(ts *ThreadState, self Value, args []Value) Value {
 	var offset int
 	nargs := len(args)
 	state := get_struct_state_structinst(ts, self)
+	if state == nil {
+		return NULL
+	}
 
 	/* Validate arguments.  +1 is for the first arg as buffer. */
 	soself = PyStructObject_CAST(self)
@@ -2811,6 +2836,9 @@ func _structmodule_exec(ts *ThreadState, m Value) int {
 	// static types (C makes them here with PyType_FromModuleAndSpec) and
 	// struct.error (C's PyErr_NewException here); see the header.
 	state := _struct_get_state(ts)
+	if state == nil {
+		return -1
+	}
 	PyModule_SetState(m, state)
 
 	if PyModule_AddType(ts, m, asType(state.PyStructType)) < 0 {

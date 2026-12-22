@@ -131,10 +131,11 @@ func _csv_get_state(ts *ThreadState) *_csvstate {
 	// &error_spec, (Exception,)) (see the header).
 	module_state.error_obj = PyErr_NewException(ts, "_csv.Error", NULL, nil)
 	if module_state.error_obj.IsNULL() {
-		// orochi: C's csv_exec fails the import of the module; the state
-		// is needed by slots that cannot fail for want of it, and making a
-		// class fails only when memory runs out.
-		panic("orochi: cannot make _csv.Error: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 
 	module_state.str_write = PyUnicode_InternFromString(ts, "write").value()
@@ -1660,6 +1661,9 @@ func csv_exec(ts *ThreadState, module Value) int {
 	// PyType_FromModuleAndSpec), the field limit, the dialect registry,
 	// _csv.Error and str_write; see the header.
 	module_state := _csv_get_state(ts)
+	if module_state == nil {
+		return -1
+	}
 	PyModule_SetState(module, module_state)
 
 	temp = typeValue(module_state.dialect_type)

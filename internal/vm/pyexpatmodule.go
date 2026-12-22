@@ -153,10 +153,11 @@ func pyexpat_get_state(ts *ThreadState) *pyexpatState {
 	state = &pyexpatState{xmlParseType: &xmlparseType}
 	state.error = PyErr_NewException(ts, "xml.parsers.expat.ExpatError", NULL, nil)
 	if state.error.IsNULL() {
-		// orochi: C's pyexpat_exec fails the import of the module; the
-		// state is needed by methods that cannot fail for want of it, and
-		// making a class fails only when memory runs out.
-		panic("orochi: cannot make xml.parsers.expat.ExpatError: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 	state.strRead = PyUnicode_InternFromString(ts, "read").value()
 
@@ -1040,6 +1041,9 @@ func pyexpatParse(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, k
 
 func pyexpatParseImpl(ts *ThreadState, self *xmlparseobject, data Value, isfinal bool) Value {
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	var s []byte
 	var view Py_buffer
@@ -1136,6 +1140,9 @@ func pyexpatParseFile(ts *ThreadState, selfV Value, cls *TypeObject, args []Valu
 
 func pyexpatParseFileImpl(ts *ThreadState, self *xmlparseobject, file Value) Value {
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	var readmethod Value
 	if PyObject_GetOptionalAttr(ts, file, state.strRead, &readmethod) < 0 {
 		return NULL
@@ -1232,6 +1239,9 @@ const pyexpat_ExternalEntityParserCreate__doc__ = "ExternalEntityParserCreate($s
 func pyexpatExternalEntityParserCreate(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	self := xmlparseobject_CAST(selfV)
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	nargs := builtinNargs(args, kwnames)
 	var argsbuf [2]Value
 	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &pyexpatEEPCParser,
@@ -1324,6 +1334,9 @@ var pyexpatUseForeignDTDParser = _PyArg_Parser{
 func pyexpatUseForeignDTD(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	self := xmlparseobject_CAST(selfV)
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	nargs := builtinNargs(args, kwnames)
 	var argsbuf [1]Value
 	unpacked := _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &pyexpatUseForeignDTDParser,
@@ -1448,6 +1461,9 @@ func pyexpatMaxFactorArg(ts *ThreadState, parser *_PyArg_Parser, args []Value, k
 func pyexpatSetBillionLaughsAttackProtectionActivationThreshold(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	self := xmlparseobject_CAST(selfV)
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	threshold, ok := pyexpatThresholdArg(ts, &pyexpatBLAThresholdParser, args, kwnames)
 	if !ok {
 		return NULL
@@ -1459,6 +1475,9 @@ func pyexpatSetBillionLaughsAttackProtectionActivationThreshold(ts *ThreadState,
 func pyexpatSetBillionLaughsAttackProtectionMaximumAmplification(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	self := xmlparseobject_CAST(selfV)
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	maxFactor, ok := pyexpatMaxFactorArg(ts, &pyexpatBLAMaxFactorParser, args, kwnames)
 	if !ok {
 		return NULL
@@ -1470,6 +1489,9 @@ func pyexpatSetBillionLaughsAttackProtectionMaximumAmplification(ts *ThreadState
 func pyexpatSetAllocTrackerActivationThreshold(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	self := xmlparseobject_CAST(selfV)
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	threshold, ok := pyexpatThresholdArg(ts, &pyexpatATThresholdParser, args, kwnames)
 	if !ok {
 		return NULL
@@ -1481,6 +1503,9 @@ func pyexpatSetAllocTrackerActivationThreshold(ts *ThreadState, selfV Value, cls
 func pyexpatSetAllocTrackerMaximumAmplification(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
 	self := xmlparseobject_CAST(selfV)
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	maxFactor, ok := pyexpatMaxFactorArg(ts, &pyexpatATMaxFactorParser, args, kwnames)
 	if !ok {
 		return NULL
@@ -1972,6 +1997,9 @@ func pyexpatParserCreate(ts *ThreadState, module Value, args []Value, kwnames *T
 	}
 
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	return pyexpatNewxmlparseobject(ts, state, encoding, namespaceSeparator, intern)
 }
 
@@ -2197,6 +2225,9 @@ var xmlparseType = TypeObject{
 
 func pyexpatExec(ts *ThreadState, mod Value) int {
 	state := pyexpat_get_state(ts)
+	if state == nil {
+		return -1
+	}
 	PyModule_SetState(mod, state)
 
 	if state.error.IsNULL() {

@@ -342,8 +342,8 @@ func _pickle_initState(ts *ThreadState, st *PickleState) bool {
 }
 
 // _pickle_get_state returns the state of the _pickle module of the
-// interpreter of ts, making it the first time with the exceptions, which
-// _pickle_exec makes in C. orochi: see the header.
+// interpreter of ts, making it the first time with the exceptions and the
+// tables, which _pickle_exec makes in C. orochi: see the header.
 func _pickle_get_state(ts *ThreadState) *PickleState {
 	interp := ts.interp
 	if state := interp.pickleState; state != nil {
@@ -359,15 +359,22 @@ func _pickle_get_state(ts *ThreadState) *PickleState {
 	/* Initialize the exceptions. */
 	state.PickleError = asType(PyErr_NewException(ts, "_pickle.PickleError", NULL, nil))
 	if state.PickleError == nil {
-		panic("orochi: cannot make _pickle.PickleError: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 	state.PicklingError = asType(PyErr_NewException(ts, "_pickle.PicklingError", typeValue(state.PickleError), nil))
 	if state.PicklingError == nil {
-		panic("orochi: cannot make _pickle.PicklingError: " + formatExceptionForPanic(ts))
+		return nil
 	}
 	state.UnpicklingError = asType(PyErr_NewException(ts, "_pickle.UnpicklingError", typeValue(state.PickleError), nil))
 	if state.UnpicklingError == nil {
-		panic("orochi: cannot make _pickle.UnpicklingError: " + formatExceptionForPanic(ts))
+		return nil
+	}
+	if !_pickle_initState(ts, state) {
+		return nil
 	}
 
 	if prev := interp.pickleState; prev != nil {
@@ -6378,6 +6385,9 @@ func _Pickle_GetStateByClass(ts *ThreadState, cls *TypeObject) *PickleState {
 // _pickle_Pickler_dump_impl is Pickler.dump().
 func _pickle_Pickler_dump_impl(ts *ThreadState, self *PicklerObject, cls *TypeObject, obj Value) Value {
 	st := _Pickle_GetStateByClass(ts, cls)
+	if st == nil {
+		return NULL
+	}
 	/* Check whether the Pickler was initialized correctly (issue3664).
 	   Developers often forget to call __init__() in their subclasses, which
 	   would trigger a segfault without this check. */
@@ -6979,6 +6989,9 @@ var Unpickler_getsets = []PyGetSetDef{
 func _pickle_Unpickler_persistent_load_impl(ts *ThreadState, self *UnpicklerObject,
 	cls *TypeObject, pid Value) Value {
 	st := _Pickle_GetStateByClass(ts, cls)
+	if st == nil {
+		return NULL
+	}
 	PyErr_SetString(ts, st.UnpicklingError,
 		"A load persistent id instruction was encountered, "+
 			"but no persistent_load function was specified.")
@@ -7012,6 +7025,9 @@ specified therein.
 // _pickle_Unpickler_load_impl is Unpickler.load().
 func _pickle_Unpickler_load_impl(ts *ThreadState, self *UnpicklerObject, cls *TypeObject) Value {
 	st := _Pickle_GetStateByClass(ts, cls)
+	if st == nil {
+		return NULL
+	}
 
 	/* Check whether the Unpickler was initialized correctly. This prevents
 	   segfaulting if a subclass overridden __init__ with a function that does
@@ -7088,6 +7104,9 @@ func _pickle_Unpickler_find_class_impl(ts *ThreadState, self *UnpicklerObject, c
 	   user has not disabled the feature. */
 	if self.proto < 3 && self.fixImports {
 		st := _Pickle_GetStateByClass(ts, cls)
+		if st == nil {
+			return NULL
+		}
 
 		/* Check if the global (i.e., a function or a class) was renamed
 		   or moved to another module. */
@@ -7564,6 +7583,9 @@ func picklePadArgs(args, buf []Value) []Value {
 func _pickle_dump_impl(ts *ThreadState, module, obj, file, protocol Value,
 	fixImports bool, bufferCallback Value) Value {
 	state := _pickle_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	pickler := _Pickler_New(ts)
 
 	if pickler == nil {
@@ -7642,6 +7664,9 @@ func _pickle_dumps_impl(ts *ThreadState, module, obj, protocol Value,
 	fixImports bool, bufferCallback Value) Value {
 	var result Value
 	state := _pickle_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	pickler := _Pickler_New(ts)
 
 	if pickler == nil {
@@ -7742,6 +7767,9 @@ func _pickle_load_impl(ts *ThreadState, module, file Value, fixImports bool,
 
 	{
 		state := _pickle_get_state(ts)
+		if state == nil {
+			return NULL
+		}
 		result := load(ts, state, unpickler)
 		_Unpickler_Recycle(ts, unpickler)
 		return result
@@ -7845,6 +7873,9 @@ func _pickle_loads_impl(ts *ThreadState, module, data Value, fixImports bool,
 
 	{
 		state := _pickle_get_state(ts)
+		if state == nil {
+			return NULL
+		}
 		result := load(ts, state, unpickler)
 		_Unpickler_Recycle(ts, unpickler)
 		return result
@@ -7921,6 +7952,9 @@ var pickle_methods = []PyMethodDef{
 // _pickle_exec is the exec of the _pickle module (C's _pickle_exec).
 func _pickle_exec(ts *ThreadState, m Value) int {
 	st := _pickle_get_state(ts)
+	if st == nil {
+		return -1
+	}
 	asModule(m).mdState = st
 
 	/* Add types */
@@ -7943,12 +7977,6 @@ func _pickle_exec(ts *ThreadState, m Value) int {
 	}
 	if PyModule_AddObjectRef(ts, m, "UnpicklingError", typeValue(st.UnpicklingError)) < 0 {
 		return -1
-	}
-
-	if st.dispatch_table.IsNULL() {
-		if !_pickle_initState(ts, st) {
-			return -1
-		}
 	}
 
 	return 0

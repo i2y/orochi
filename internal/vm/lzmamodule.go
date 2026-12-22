@@ -67,7 +67,11 @@ func lzma_get_state(ts *ThreadState) *lzmaModuleState {
 	}
 	state.lzmaError = PyErr_NewException(ts, "_lzma.LZMAError", NULL, asDict(dict))
 	if state.lzmaError.IsNULL() {
-		panic("orochi: cannot make _lzma.LZMAError: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 	lzmaStates.Lock()
 	defer lzmaStates.Unlock()
@@ -343,6 +347,9 @@ func parse_filter_chain_spec(ts *ThreadState, state *lzmaModuleState, filters []
 func lzmaCompress(ts *ThreadState, c *lzmaCompressor, data []byte, action lzma.Action) Value {
 	var buffer _BlocksOutputBuffer
 	state := lzma_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	if OutputBuffer_InitAndGrow(ts, &buffer, -1, &c.lzs.Out) < 0 {
 		goto error
@@ -551,6 +558,9 @@ func lzmaCompressorNew(ts *ThreadState, cls *TypeObject, args *TupleObject, kwar
 	presetObj := Py_None
 	filterspecs := Py_None
 	state := lzma_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
 		"|iiOO:LZMACompressor", argNames,
@@ -616,6 +626,9 @@ var lzmaCompressorMethods = []PyMethodDef{
 func lzmaDecompressBuf(ts *ThreadState, d *lzmaDecompressor, maxLength int) Value {
 	var buffer _BlocksOutputBuffer
 	state := lzma_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	lzs := &d.lzs
 
 	if OutputBuffer_InitAndGrow(ts, &buffer, maxLength, &lzs.Out) < 0 {
@@ -901,6 +914,9 @@ func lzmaDecompressorNew(ts *ThreadState, cls *TypeObject, args *TupleObject, kw
 	decoderFlags := uint32(lzma.TellAnyCheck | lzma.TellNoCheck)
 	memlimit := uint64(^uint64(0))
 	state := lzma_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
 		"|iOO:LZMADecompressor", argNames,
@@ -1159,6 +1175,9 @@ func lzmaModuleAddIntConstant(ts *ThreadState, module Value, name string, value 
 
 func lzma_exec(ts *ThreadState, module Value) int {
 	state := lzma_get_state(ts)
+	if state == nil {
+		return -1
+	}
 	PyModule_SetState(module, state)
 
 	for _, c := range []struct {
