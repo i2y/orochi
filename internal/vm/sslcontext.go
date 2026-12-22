@@ -483,8 +483,10 @@ func sslContextLoadDHParams(ts *ThreadState, self, filepath Value) Value {
 	if f == nil {
 		return NULL
 	}
+	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	data, err := io.ReadAll(f)
 	f.Close()
+	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	if err != nil {
 		PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, sslGoErrno(err), filepath)
 		return NULL

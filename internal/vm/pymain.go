@@ -1034,7 +1034,9 @@ func Py_fopen(ts *ThreadState, path Value, mode string) (*os.File, int) {
 	}
 	if saved_errno == 0 {
 		var err error
-		if sb := ts.interp.sandbox; sb != nil {
+		sb := ts.interp.sandbox
+		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+		if sb != nil {
 			// orochi: a Read entry, or a Write entry for the modes that
 			// write (sandbox.go).
 			var fd int
@@ -1045,6 +1047,7 @@ func Py_fopen(ts *ThreadState, path Value, mode string) (*os.File, int) {
 		} else {
 			f, err = os.OpenFile(path_bytes, flag, 0o666)
 		}
+		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 		if err != nil {
 			if errno, ok := sandboxErrno(err); ok {
 				PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, errno, path)
