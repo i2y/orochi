@@ -639,3 +639,32 @@ func TestPosixLoadavgAndProcessors(t *testing.T) {
 		t.Errorf("sysconf(_SC_NPROCESSORS_ONLN) = %d with %d processors to run on", got, runtime.NumCPU())
 	}
 }
+
+// TestPosixCloseRuntimeDescriptors closes every descriptor but the standard
+// streams, as programs do that become daemons: Go's runtime keeps those that
+// it waits with.
+func TestPosixCloseRuntimeDescriptors(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "main", `import gc
+def still_runs(label):
+    gc.collect()
+    time.sleep(0.01)
+    print(label, posix.system('exit 3'), flush=True)
+r, w = posix.pipe()
+posix.closerange(3, 1 << 20)
+show('read', posix.read, r, 1)
+still_runs('closerange to a big number')
+r, w = posix.pipe()
+posix.closerange(3, w + 1)
+show('write', posix.write, w, b'x')
+still_runs('closerange')
+posix.pipe()
+for fd in range(3, 100):
+    try:
+        posix.close(fd)
+    except OSError as e:
+        if e.errno != 9:
+            print(fd, e)
+still_runs('close')
+`)
+}
