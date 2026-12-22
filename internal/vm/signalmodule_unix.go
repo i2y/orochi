@@ -623,7 +623,7 @@ func sighub_apply(sig int) {
 		c := make(chan os.Signal, 1)
 		sighub.chans[sig] = c
 		sighub.ignored[sig] = false
-		signal.Notify(c, syscall.Signal(sig))
+		signal_notify(c, syscall.Signal(sig))
 		go sighub_watch(sig, c)
 		return
 	}

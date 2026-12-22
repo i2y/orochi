@@ -215,17 +215,29 @@ func sandboxFdAddHeld(ts *ThreadState, fd int) {
 }
 
 // sandboxFdHold checks that the code of ts may use fd and holds it until
-// sandboxFdDone. Without a sandbox it does nothing. It returns false, with
-// ts.errno set to EBADF (of the sandbox), for a number that the code may
+// sandboxFdDone. Without a sandbox the code may use every number but those
+// of the Go runtime (runtime_fds.go). It returns false, with ts.errno set to
+// EBADF (of the sandbox, if there is one), for a number that the code may
 // not use: the caller raises its error as for a descriptor that is not
 // open.
 func sandboxFdHold(ts *ThreadState, fd int) bool {
-	sb := ts.interp.sandbox
-	if sb == nil || sb.fds.use(fd) {
-		return true
+	if sandboxFdKnown(ts, fd) {
+		sb := ts.interp.sandbox
+		if sb == nil || sb.fds.use(fd) {
+			return true
+		}
 	}
-	ts.errno = int(syscall.EBADF) | sandboxErrnoFlag
+	sandboxSetBadFd(ts)
 	return false
+}
+
+// sandboxSetBadFd sets ts.errno for a number that the code of ts may not
+// use.
+func sandboxSetBadFd(ts *ThreadState) {
+	ts.errno = int(syscall.EBADF)
+	if ts.interp.sandbox != nil {
+		ts.errno |= sandboxErrnoFlag
+	}
 }
 
 // sandboxFdUse is sandboxFdHold that raises the OSError (EBADF) itself.
@@ -250,8 +262,10 @@ func sandboxFdDone(ts *ThreadState, fd int) {
 // it (socket, kqueue.fromfd, epoll.fromfd): each later use of it is
 // checked again.
 func sandboxFdKnown(ts *ThreadState, fd int) bool {
-	sb := ts.interp.sandbox
-	return sb == nil || sb.fds.has(fd)
+	if sb := ts.interp.sandbox; sb != nil {
+		return sb.fds.has(fd)
+	}
+	return !runtime_owns_fd(fd)
 }
 
 // WithFd runs fn while it holds fd, a descriptor that the code passed: it

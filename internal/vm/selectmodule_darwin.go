@@ -866,7 +866,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 		// orochi: fromfd of a descriptor that is not the code's, which
 		// is, for it, not open (sandbox_fds.go).
 		self.kqfd = -1
-		ts.errno = int(unix.EBADF) | sandboxErrnoFlag
+		sandboxSetBadFd(ts)
 	} else {
 		self.kqfd = fd
 	}

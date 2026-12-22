@@ -1845,7 +1845,7 @@ func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
 			}
 		}()
 		if bad {
-			ts.errno = int(unix.EBADF) | sandboxErrnoFlag
+			sandboxSetBadFd(ts)
 			s.errorhandler(ts)
 			goto finally
 		}
@@ -2020,7 +2020,7 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 			if !sandboxFdKnown(ts, fd) {
 				// orochi: a descriptor that is not the code's is, for it,
 				// not open (sandbox_fds.go).
-				ts.errno = int(unix.EBADF) | sandboxErrnoFlag
+				sandboxSetBadFd(ts)
 				set_error(ts)
 				return -1
 			}
