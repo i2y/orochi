@@ -22,6 +22,9 @@ type classTable struct {
 	// attributes of objects of which the analysis does not know the class, by
 	// the names of the attributes.
 	loose map[string]*attribute
+	// bound are the methods that code loads from instances, by the names of
+	// their types (KindBound).
+	bound map[string]*boundMethod
 }
 
 // attribute is what is known of the attribute that a class statement and its
@@ -56,7 +59,7 @@ var enumBases = map[string]bool{
 
 // linkClasses makes the class table of the modules.
 func linkClasses(units []*pickUnit) *classTable {
-	table := &classTable{classes: map[string]*class{}, loose: map[string]*attribute{}}
+	table := &classTable{classes: map[string]*class{}, loose: map[string]*attribute{}, bound: map[string]*boundMethod{}}
 	for _, u := range units {
 		defs := map[ast.StmtTy]*defInfo{}
 		for _, d := range u.defs {
@@ -143,9 +146,11 @@ func (c *class) link(defs map[ast.StmtTy]*defInfo) {
 		if call, ok := d.(*ast.Call); ok {
 			d = call.Func
 		}
-		if x, ok := c.scope.symbol(d); !ok || !plainOutside[x.name] {
+		x, ok := c.scope.symbol(d)
+		if !ok || !plainOutside[x.name] {
 			c.outside = true
 		}
+		c.dataclass = c.dataclass || x.name == "dataclasses.dataclass"
 	}
 	c.collect(c.node.Body, defs)
 }

@@ -545,8 +545,9 @@ func inferReturn(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 // callInfo is the opInfo of the Call in, whose target is call and whose
 // stops are stops.
 func callInfo(in bytecode.Instr, call *Call, stops []StopKind) opInfo {
-	info := opInfo{Call: call, Stops: stops, Flushes: call.Kind == CallFunc}
-	if call.Kind != CallFunc {
+	compiled := call.Kind == CallFunc || call.Kind == CallNew || call.Kind == CallMethod
+	info := opInfo{Call: call, Stops: stops, Flushes: compiled}
+	if !compiled {
 		// CALL's check of pending work after the C function returned, whose
 		// work the compiled code does.
 		info.Stops = append(append([]StopKind(nil), stops...), StopPendingLocals, StopPendingBreaker)

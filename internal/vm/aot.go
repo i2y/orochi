@@ -925,11 +925,13 @@ const (
 	AOTBuiltinLen
 	AOTBuiltinOrd
 	AOTBuiltinChr
+	AOTBuiltinIsinstance
+	AOTBuiltinSuper
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
-// float, bool and range, and the builtin function of the module builtins
-// for abs, min, max and len.
+// float, bool, range and super, and the builtin function of the module builtins
+// for the others.
 func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	switch b {
 	case AOTBuiltinBool:
@@ -940,6 +942,8 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 		return Is(v, typeValue(&PyLong_Type))
 	case AOTBuiltinRange:
 		return Is(v, typeValue(&PyRange_Type))
+	case AOTBuiltinSuper:
+		return Is(v, typeValue(&PySuper_Type))
 	}
 	if v.O == nil || v.O.ObType != &PyCFunction_Type {
 		return false
@@ -955,6 +959,9 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinOrd:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ord)
+	case AOTBuiltinIsinstance:
+		meth, ok := ml.MlMeth.(methFastcall)
+		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_isinstance)
 	case AOTBuiltinChr:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_chr)

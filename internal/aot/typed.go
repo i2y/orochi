@@ -144,10 +144,20 @@ const (
 	// None is what stands for it (PySlice_Unpack). A register of the frame
 	// gets the slice of these ints, which selects the same items.
 	KindSlice
+	// KindClass is a class of the program, which LoadGlobal loaded
+	// (Type.Name: its key, as in the type of its instances). Only the Call
+	// reads it.
+	KindClass
+	// KindBound is the function that LoadMethod found for a method call on an
+	// instance of a class of the program: the method that Type.Name names (the
+	// key of the class, a dot and the name of the method), or one of its
+	// overrides. The register after it holds the object, or NULL for a static
+	// method. Only the Call reads it.
+	KindBound
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindSlice
+const lastKind = KindBound
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -177,6 +187,8 @@ var kindNames = [...]string{
 	KindMethod:     "method",
 	KindStrIter:    "str iterator",
 	KindSlice:      "slice",
+	KindClass:      "class",
+	KindBound:      "bound method",
 }
 
 func (k Kind) String() string {
@@ -407,6 +419,10 @@ func (t Type) String() string {
 		return "builtin " + t.Name
 	case KindInstance, KindMethod:
 		return t.Name
+	case KindClass:
+		return "class " + t.Name
+	case KindBound:
+		return "method " + t.Name
 	}
 	if t.Elem == nil {
 		return t.Kind.String()
@@ -885,6 +901,13 @@ const (
 	CallMath
 	// CallBuiltin: a builtin (Call.Name: one of Builtins).
 	CallBuiltin
+	// CallNew: a class of the program (Call.Name: its key), whose __init__ is
+	// Call.Func, or nil for a class that has none. The code makes the object
+	// and calls __init__ with it; the result is the object.
+	CallNew
+	// CallMethod: a method of an instance of a class of the program, Call.Func,
+	// or one of its overrides, Call.Others: which one, the object says.
+	CallMethod
 )
 
 func (k CallKind) String() string {
@@ -895,6 +918,10 @@ func (k CallKind) String() string {
 		return "math"
 	case CallBuiltin:
 		return "builtin"
+	case CallNew:
+		return "class"
+	case CallMethod:
+		return "method"
 	}
 	return fmt.Sprintf("CallKind(%d)", k)
 }
@@ -911,13 +938,19 @@ type Call struct {
 	// Func is the typed form of the callee (CallFunc only).
 	Func *Function
 	// Args are the static types of the arguments, in order. The last
-	// Keywords of them are those of the keywords.
+	// Keywords of them are those of the keywords. The first of a CallMethod is
+	// the object, which register B+1 holds, unless the method is static.
 	Args     []Type
 	Keywords int
+	// Self is set when register B+1 holds the first argument.
+	Self bool
 	// Params says where each parameter of the callee gets its value
-	// (CallFunc only). It is nil when the arguments are the parameters, in
-	// their order.
+	// (CallFunc, CallNew and CallMethod). It is nil when the arguments are the
+	// parameters, in their order.
 	Params []ArgSource
+	// Others are the overrides of the method that the object can have as well
+	// (CallMethod only).
+	Others []Override
 	// Result is the static type of the result written into register A:
 	// for CallFunc the callee's return type (KindNever when its compiled
 	// code never returns, in which case the instruction has no successor
@@ -934,7 +967,21 @@ func (c *Call) Callees() []*Function {
 	if c == nil || c.Func == nil {
 		return nil
 	}
-	return []*Function{c.Func}
+	fns := []*Function{c.Func}
+	for i := range c.Others {
+		fns = append(fns, c.Others[i].Func)
+	}
+	return fns
+}
+
+// Override is another function that a CallMethod can call; its fields are as in
+// Call.
+type Override struct {
+	Name   string
+	Func   *Function
+	Params []ArgSource
+
+	ref *funcRef
 }
 
 // GlobalKind is what a global name read by LoadGlobal resolves to.
@@ -954,6 +1001,10 @@ const (
 	GlobalModule
 	// GlobalBuiltin: a builtin, a name the module never binds.
 	GlobalBuiltin
+	// GlobalClass: a class of the program, bound by its class statement at the
+	// top level of this module or by an import of it, the only binding of the
+	// name in this module.
+	GlobalClass
 )
 
 func (k GlobalKind) String() string {
@@ -966,6 +1017,8 @@ func (k GlobalKind) String() string {
 		return "module"
 	case GlobalBuiltin:
 		return "builtin"
+	case GlobalClass:
+		return "class"
 	}
 	return fmt.Sprintf("GlobalKind(%d)", k)
 }

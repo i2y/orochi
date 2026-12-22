@@ -142,6 +142,9 @@ const (
 	BuiltinLen   = vm.AOTBuiltinLen
 	BuiltinOrd   = vm.AOTBuiltinOrd
 	BuiltinChr   = vm.AOTBuiltinChr
+
+	BuiltinIsinstance = vm.AOTBuiltinIsinstance
+	BuiltinSuper      = vm.AOTBuiltinSuper
 )
 
 // The comparison operators of CompareFloatInt.

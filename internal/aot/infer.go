@@ -306,6 +306,9 @@ func (a *analysis) checkOp(pc int) *rejection {
 		bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn:
 		flags &^= bytecode.InstrFlagJumpAfter
 	}
+	if ins.Op == bytecode.OpLoadSuperAttr {
+		flags &^= 1 // the load of a method
+	}
 	if flags != 0 {
 		return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
 	}
@@ -539,8 +542,10 @@ func (a *analysis) check() *result {
 			}
 			ti.Global = g
 		}
-		if info.Call != nil && info.Call.Kind == CallFunc {
-			callees[info.Call.Name] = true
+		if info.Call != nil {
+			for _, ref := range info.Call.refs() {
+				callees[ref.key] = true
+			}
 		}
 		if ins.Op == bytecode.OpCall || ins.Op == bytecode.OpCallKw || info.Class == opGeneric {
 			for _, r := range liveRegs(pc + 1) {

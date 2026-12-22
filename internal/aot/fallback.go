@@ -47,6 +47,9 @@ func (a *analysis) fallback(st *state, in bytecode.Instr) opInfo {
 		}
 		info.Writes = append(info.Writes, regType{r, t})
 	}
+	if in.Op == bytecode.OpCall || in.Op == bytecode.OpCallKw {
+		info.NoNext = info.Writes[0].Type.Kind == KindNever
+	}
 	return info
 }
 
@@ -88,6 +91,12 @@ func (a *analysis) resultType(st *state, in bytecode.Instr) Type {
 			items[i] = dataType(st.typ(in.B + int32(i)))
 		}
 		return TupleOfItems(items...)
+	case bytecode.OpCall, bytecode.OpCallKw:
+		// A type that is only expected needs no test. Before the analysis has
+		// seen the callee return, nothing goes on after the call.
+		if t := a.expectedResult(st, in); t.Kind.IsAny() || t.Kind == KindNever {
+			return t
+		}
 	}
 	return TypeObject
 }

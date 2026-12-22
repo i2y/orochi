@@ -27,6 +27,9 @@ const (
 	// SourceKwRest is a new dict of the arguments ArgSource.Rest by their
 	// names (**kwargs).
 	SourceKwRest
+	// SourceNew is the new object, of the __init__ that a call of a class
+	// calls.
+	SourceNew
 )
 
 // ArgSource is where one parameter of a call gets its value.
@@ -111,13 +114,54 @@ keywords:
 // callFunc is the call in of the function ref with arguments of the types
 // args, the last of which have the names kwnames.
 func (st *state) callFunc(in bytecode.Instr, name string, ref *funcRef, args []Type, kwnames []string) (opInfo, bool) {
+	b := st.bind(name, ref, args, kwnames)
+	switch {
+	case b.later:
+		return laterCall(in), true
+	case !b.ok:
+		return opInfo{}, false
+	}
+	call := &Call{Kind: CallFunc, Name: name, Args: args, Keywords: len(kwnames), Params: b.params, Result: ref.cand.ret, ref: ref}
+	return callInfo(in, call, b.stops(StopCallee)), true
+}
+
+// laterCall is what is known of the call in before the types of the
+// parameters of its callee are known: nothing goes on after it.
+func laterCall(in bytecode.Instr) opInfo {
+	return opInfo{Class: opGeneric, Flushes: true, Writes: []regType{{in.A, Type{}}}, NoNext: true}
+}
+
+// argBinding is what bind finds.
+type argBinding struct {
+	// params is Call.Params, and defaults says that some of them are values
+	// that only the function object at the call has.
+	params   []ArgSource
+	defaults bool
+	// ok is false when compiled code does not make the call, for the reason
+	// that the state has, or when later is set: the types of the parameters
+	// are not known yet.
+	ok, later bool
+}
+
+// stops returns the stops of a call: those before, which are its own, that of
+// the defaults, and those after it.
+func (b *argBinding) stops(before ...StopKind) []StopKind {
+	if b.defaults {
+		before = append(before, StopDefault)
+	}
+	return append(before, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker)
+}
+
+// bind binds the arguments of a call of the function ref, as in callFunc, to
+// its parameters.
+func (st *state) bind(name string, ref *funcRef, args []Type, kwnames []string) (b argBinding) {
 	c := ref.cand
 	st.a.uses(c)
 	sources, why := bindArgs(c.def.sig, c.code.LocalsPlusNames, len(args)-len(kwnames), kwnames)
 	if why != "" {
-		return st.refuse(ReasonCallArgs, "calls %s with %s", name, why)
+		st.refuse(ReasonCallArgs, "calls %s with %s", name, why)
+		return b
 	}
-	stops := []StopKind{StopCallee}
 	types := make([]Type, len(sources))
 	simple := len(args) == len(sources)
 	for i, s := range sources {
@@ -132,9 +176,7 @@ func (st *state) callFunc(in bytecode.Instr, name string, ref *funcRef, args []T
 			if t, ok := c.def.sig[i].defaultType(); ok {
 				types[i] = t
 			}
-			if len(stops) == 1 {
-				stops = append(stops, StopDefault)
-			}
+			b.defaults = true
 		default:
 			types[i] = c.params[i]
 		}
@@ -144,23 +186,23 @@ func (st *state) callFunc(in bytecode.Instr, name string, ref *funcRef, args []T
 	p := st.a.mod.picker
 	growing := p != nil && p.running
 	if growing && !c.ready() {
-		// Before the types of the parameters are known, nothing goes on
-		// after the call.
-		return opInfo{Class: opGeneric, Flushes: true, Writes: []regType{{in.A, Type{}}}, NoNext: true}, true
+		b.later = true
+		return b
 	}
 	for i, t := range types {
 		if growing && c.learns(i, t) {
 			continue // the parameter takes it when the types are known
 		}
 		if !passes(t, c.params[i]) {
-			return st.refuse(ReasonCallArgs, "calls %s with %s for the parameter %s: %s", name, t, c.def.sig[i].name, c.params[i])
+			st.refuse(ReasonCallArgs, "calls %s with %s for the parameter %s: %s", name, t, c.def.sig[i].name, c.params[i])
+			return b
 		}
 	}
-	call := &Call{Kind: CallFunc, Name: name, Args: args, Keywords: len(kwnames), Result: c.ret, ref: ref}
 	if !simple {
-		call.Params = sources
+		b.params = sources
 	}
-	return callInfo(in, call, append(stops, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker)), true
+	b.ok = true
+	return b
 }
 
 // defaultType returns the type of the default of p, and false when it is no
@@ -180,7 +222,9 @@ func inferCallKw(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if !ok {
 		return st.refuse(ReasonCallShape, "a call with keyword arguments whose names are not loaded before it")
 	}
-	if callee := st.typ(in.B); callee.Kind != KindFunc {
+	if callee := st.typ(in.B); callee.Kind == KindClass || callee.Kind == KindBound {
+		return st.callObject(in, callee, kwnames)
+	} else if callee.Kind != KindFunc {
 		return st.refuse(ReasonCallShape, "a call of %s with keyword arguments", callee)
 	}
 	callee, args, ok := st.call(in)

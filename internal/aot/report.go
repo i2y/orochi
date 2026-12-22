@@ -60,6 +60,7 @@ const (
 	ReasonMathAttr       Reason = "math-attr"   // an attribute of math other than an accepted function, or not called
 	ReasonModuleAttr     Reason = "module-attr" // an attribute of a program module other than an accepted function
 	ReasonBuiltinCall    Reason = "builtin-call"
+	ReasonNew            Reason = "new"        // a call of a class that does more than to make an object and to call a compiled __init__
 	ReasonCallShape      Reason = "call-shape" // a call whose callable or self slot is not of an accepted kind
 )
 

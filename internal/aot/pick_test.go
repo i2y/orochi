@@ -847,7 +847,7 @@ func TestRejected(t *testing.T) {
 		{"star-dict-comprehension", "def f(n: int) -> int:\n    d = {**{i: n} for i in range(n)}\n    return n\n", "f", ReasonComp, 2},
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
-		{"class-call", "class K:\n    pass\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonGlobal, 4},
+		{"class-call", "class K:\n    pass\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonUnsupportedOp, 4},
 		{"raise", "def f(n: int) -> int:\n    if n:\n        raise n\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},

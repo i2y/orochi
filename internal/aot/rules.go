@@ -289,10 +289,11 @@ func init() {
 		// The rules of the features come first, a line for each. A rule here
 		// goes before the ones below it: it can compile an instruction that
 		// they compile otherwise.
-		ordRules,  // ord.go
-		callRules, // infer_call.go
-		attrRules, // infer_attr.go
-		strRules,  // rules_str.go
+		ordRules,    // ord.go
+		callRules,   // infer_call.go
+		attrRules,   // infer_attr.go
+		objectRules, // infer_object.go
+		strRules,    // rules_str.go
 		// The operations on numbers, lists and tuples, and calls.
 		coreRules, // rules_core.go
 	} {

@@ -53,6 +53,8 @@ var layouts = [lastKind + 1]layout{
 	KindMathFunc:   valueLayout("", "", ""),
 	KindBuiltin:    valueLayout("", "", ""),
 	KindSelf:       valueLayout("", "", ""),
+	KindClass:      valueLayout("", "", ""),
+	KindBound:      valueLayout("", "", ""),
 
 	KindList:     valueLayout("%s", "AsList", "ArgList"),
 	KindTuple:    valueLayout("%s", "AsTuple", "ArgTuple"),

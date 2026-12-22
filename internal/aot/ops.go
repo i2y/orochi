@@ -194,7 +194,7 @@ var mathFuncs = func() map[string]*MathFunc {
 var Builtins = []string{"abs", "bool", "chr", "float", "int", "len", "max", "min", "ord", "range"}
 
 var builtinNames = func() map[string]bool {
-	m := make(map[string]bool, len(Builtins))
+	m := map[string]bool{"isinstance": true, "super": true} // of objectRules
 	for _, b := range Builtins {
 		m[b] = true
 	}
