@@ -189,13 +189,15 @@ const LINEAR_PROBES = 9
 func set_lookkey(ts *ThreadState, so *PySetObject, key Value, hash Py_hash_t) *setentry {
 	var table []setentry
 	var entry *setentry
-	perturb := uint64(hash)
-	mask := uint64(so.mask)
-	i := uint64(hash) & mask // Unsigned for defined overflow behavior
 	var probes int
 	var cmp int
 
 	frozenset := PyFrozenSet_CheckExact(so.value())
+
+restart:
+	perturb := uint64(hash)
+	mask := uint64(so.mask)
+	i := uint64(hash) & mask // Unsigned for defined overflow behavior
 
 	for {
 		// orochi: entry is &tbl[j], so that entry++ is j++.
@@ -234,7 +236,11 @@ func set_lookkey(ts *ThreadState, so *PySetObject, key Value, hash Py_hash_t) *s
 						return nil
 					}
 					if !sameTable(table, so.table) || !Is(entry.key, startkey) {
-						return set_lookkey(ts, so, key, hash)
+						// orochi: C calls set_lookkey again, which its
+						// compiler makes a jump. In Go the calls would
+						// add up on the stack while each __eq__ changes
+						// the set.
+						goto restart
 					}
 				}
 				if cmp > 0 {
