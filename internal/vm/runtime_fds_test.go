@@ -5,8 +5,11 @@ package vm
 import (
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // closeAllPrograms are programs that take every descriptor number that they
@@ -74,6 +77,57 @@ func TestRuntimeDescriptors(t *testing.T) {
 			if i := strings.Index(got, "goroutine "); i >= 0 {
 				got = got[:i]
 			}
+			if got != want+wantErr || cmd.ProcessState.ExitCode() != wantStatus {
+				t.Errorf("got %v\n%s\nwant status %d\n%s%s", err, got, wantStatus, want, wantErr)
+			}
+		})
+	}
+}
+
+// TestRuntimeDescriptorsAfterNotify is TestRuntimeDescriptors in a Go program
+// that called signal.Notify before it started the interpreter, also with many
+// descriptors of its own. The signals that the program catches still arrive.
+func TestRuntimeDescriptorsAfterNotify(t *testing.T) {
+	const env = "OROCHI_RUNTIME_FDS_NOTIFY_CHILD"
+	const prologue = "import os, select, signal, threading, time, socket, fcntl\n"
+	if name := os.Getenv(env); name != "" {
+		name, many := strings.CutPrefix(name, "many ")
+		if many {
+			for range 300 {
+				if _, err := syscall.Open(os.DevNull, syscall.O_RDONLY|syscall.O_CLOEXEC, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		c := make(chan os.Signal, 1)
+		signal.Notify(c, syscall.SIGUSR2)
+		for _, p := range closeAllPrograms {
+			if p.name == name {
+				out, errOut, status := runOrochi(prologue + p.src + closeAllEpilogue)
+				syscall.Kill(os.Getpid(), syscall.SIGUSR2)
+				select {
+				case <-c:
+				case <-time.After(10 * time.Second):
+					out += "the signal of the program did not arrive\n"
+				}
+				os.Stdout.WriteString(out + errOut)
+				os.Exit(status)
+			}
+		}
+	}
+	for _, name := range []string{"closerange", "closerange beyond", "close", "socket", "write", "dup2", "many closerange beyond"} {
+		t.Run(name, func(t *testing.T) {
+			src := ""
+			for _, p := range closeAllPrograms {
+				if p.name == strings.TrimPrefix(name, "many ") {
+					src = prologue + p.src + closeAllEpilogue
+				}
+			}
+			want, wantErr, wantStatus := runCPythonFull(t, src)
+			cmd := exec.Command(os.Args[0], "-test.run=^TestRuntimeDescriptorsAfterNotify$")
+			cmd.Env = append(os.Environ(), env+"="+name)
+			out, err := cmd.CombinedOutput()
+			got, _, _ := strings.Cut(string(out), "goroutine ")
 			if got != want+wantErr || cmd.ProcessState.ExitCode() != wantStatus {
 				t.Errorf("got %v\n%s\nwant status %d\n%s%s", err, got, wantStatus, want, wantErr)
 			}

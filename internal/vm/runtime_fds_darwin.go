@@ -3,6 +3,7 @@ package vm
 import (
 	"os"
 	"os/signal"
+	"sync"
 	"sync/atomic"
 
 	"golang.org/x/sys/unix"
@@ -12,37 +13,54 @@ import (
 // runtime's signal handler (sigNoteSetup), 0 when they are not known.
 var signal_note_fds [2]atomic.Int32
 
+// signal_note_fd reports whether fd is an end of the pipe. The first call of
+// the process makes the pipe if there is none. Every function that takes a
+// descriptor from Python code asks first, so Python code has not made a pipe
+// with the flags of this one before.
 func signal_note_fd(fd int) bool {
+	signal_note_once.Do(func() {
+		c := make(chan os.Signal, 1)
+		signal_note_find(func() { signal.Notify(c, unix.SIGWINCH) })
+		signal.Stop(c)
+	})
 	return int32(fd) == signal_note_fds[0].Load() || int32(fd) == signal_note_fds[1].Load()
 }
 
-// signal_note_scan is the count of numbers that signal_notify looks at when
+// signal_note_scan is the count of numbers that signal_note_find looks at when
 // the pipe of the runtime does not have the numbers that it should have.
 const signal_note_scan = 4096
 
-// signal_note_done is whether signal_notify ran.
-var signal_note_done bool
+// signal_note_once is for signal_note_find.
+var signal_note_once sync.Once
 
-// signal_notify is signal.Notify, which makes the pipe of the runtime at the
-// first call of the process. The pipe gets the two lowest numbers that are
-// free, those of a pipe that is made and closed just before it. When another
-// thread opened a file in between, it is looked for by the flags that
-// sigNoteSetup gives it: the read end is in blocking mode and the write end
-// is not. When the program that embeds the interpreter called Notify before,
-// the pipe stays unknown. The caller holds sighub.mu.
+// signal_notify is signal.Notify. Its first call finds the pipe.
 func signal_notify(c chan<- os.Signal, sig os.Signal) {
-	if signal_note_done {
+	first := false
+	signal_note_once.Do(func() {
+		first = true
+		signal_note_find(func() { signal.Notify(c, sig) })
+	})
+	if !first {
 		signal.Notify(c, sig)
-		return
 	}
-	signal_note_done = true
+}
+
+// signal_note_find finds the pipe of the runtime, which the first
+// signal.Notify of the process makes. The pipe gets the two lowest numbers
+// that are free, those of a pipe that is made and closed just before notify,
+// which calls signal.Notify. When another thread opened a file in between, or
+// the program that embeds the interpreter called signal.Notify before, it is
+// looked for by the flags that sigNoteSetup gives it: the read end is in
+// blocking mode and the write end is not. The pipes of os.Pipe do not block at
+// either end.
+func signal_note_find(notify func()) {
 	var next [2]int
 	known := unix.Pipe(next[:]) == nil
 	if known {
 		unix.Close(next[0])
 		unix.Close(next[1])
 	}
-	signal.Notify(c, sig)
+	notify()
 	if known && signal_note_end(next[0], unix.O_RDONLY) && signal_note_end(next[1], unix.O_WRONLY|unix.O_NONBLOCK) {
 		signal_note_fds[0].Store(int32(next[0]))
 		signal_note_fds[1].Store(int32(next[1]))
