@@ -214,13 +214,16 @@ func framelocalsproxy_getitem(ts *ThreadState, self, key Value) Value {
 func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 	/* Merge locals into fast locals */
 	frame := PyFrameLocalsProxyObject_CAST(self).frame
-	fast := _PyFrame_GetLocalsArray(frame.fFrame)
 	co := _PyFrame_GetCode(frame.fFrame)
 
 	i := framelocalsproxy_getkeyindex(ts, frame, key, false, nil)
 	if i == -2 {
 		return -1
 	}
+	// orochi: C takes the array before it looks for the key. The __hash__ and
+	// the __eq__ of the key can let the frame end, whose locals move then to
+	// the frame object, and another frame uses the array.
+	fast := _PyFrame_GetLocalsArray(frame.fFrame)
 	if i >= 0 {
 		if value.IsNULL() {
 			PyErr_SetString(ts, PyExc_ValueError, "cannot remove local variables from FrameLocalsProxy")
@@ -1568,6 +1571,11 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		if PyErr_WarnFormat(ts, PyExc_RuntimeWarning, 0,
 			"assigning None to %d unbound local%s", unbound, plural) != 0 {
 			return -1
+		}
+		if self.fFrame.instrPtr != sourcePC {
+			// orochi: the code that showed the warning has assigned f_lineno
+			// too. C goes on with the stack of the line before that jump.
+			return frame_lineno_set_impl(ts, self, value)
 		}
 		for i := 0; i < localsLimit; i++ {
 			if self.fFrame.localsplus[i].IsNULL() {
