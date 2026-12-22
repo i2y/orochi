@@ -1226,7 +1226,12 @@ func write_unraisable_exc_file(ts *ThreadState, exc_type, exc_value, exc_tb, err
 		}
 	}
 
-	qualname := PyType_GetQualName(ts, asType(exc_type))
+	// orochi: C asserts that exc_type is a class. An UnraisableHookArgs that a
+	// program makes can have any object.
+	var qualname Value
+	if PyType_Check(exc_type) {
+		qualname = PyType_GetQualName(ts, asType(exc_type))
+	}
 	if qualname.IsNULL() || !PyUnicode_Check(qualname) {
 		PyErr_Clear(ts)
 		if PyFile_WriteString(ts, "<unknown>", file) < 0 {
