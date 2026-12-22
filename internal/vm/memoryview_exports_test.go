@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // memoryviewExportIterations is the loop count of the export tests: n
@@ -590,4 +591,32 @@ for t in ts: t.join()
 gc.collect()
 print(errors)
 `, memoryviewExportIterations(60, 600)))
+}
+
+// TestMemoryviewCleanupDuringClose: mmap.close waits for a Go cleanup that
+// has started to give back the export of a dead view, where it raised
+// BufferError. The mutex of the managed buffer stops the cleanup half-way.
+func TestMemoryviewCleanupDuringClose(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	d := PyDict_New()
+	PyDict_SetItemString(ts, d, "__builtins__", ts.interp.builtins.value())
+	run := func(src string) {
+		t.Helper()
+		if PyRun_StringFlags(ts, []byte(src), Py_file_input, d, d, nil).IsNULL() {
+			PyErr_Print(ts)
+			t.Fatalf("%s raised an exception", src)
+		}
+	}
+	run("import mmap\nm = mmap.mmap(-1, 4096)\nv = memoryview(m)\n")
+	st := _PyMemoryView_CAST(PyDict_GetItemString(ts, d, "v")).exportState
+	if st == nil {
+		t.Fatal("the view is not tracked")
+	}
+	st.mbuf.mu.Lock()
+	go memoryview_view_cleanup(st)
+	for !st.released.Load() {
+		time.Sleep(time.Millisecond)
+	}
+	time.AfterFunc(50*time.Millisecond, st.mbuf.mu.Unlock)
+	run("m.close()\nassert m.closed\n")
 }
