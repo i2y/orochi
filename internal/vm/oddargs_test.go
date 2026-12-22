@@ -279,6 +279,42 @@ ExceptionGroup('m', (ValueError(1),))
 `, "", 0)
 }
 
+// TestSqliteDeleteAttributes deletes the attributes autocommit and
+// row_factory of sqlite3 objects, which stay usable. CPython 3.14 crashes in
+// the first and in the fetch after the second; the expected output is that of
+// CPython 3.15.
+func TestSqliteDeleteAttributes(t *testing.T) {
+	checkChild(t, `
+import sqlite3
+def t(f, *args):
+    try: print(f(*args))
+    except Exception as e: print(type(e).__name__, e)
+con = sqlite3.connect(':memory:')
+cur = con.cursor()
+t(delattr, con, 'autocommit')
+print(con.autocommit == sqlite3.LEGACY_TRANSACTION_CONTROL)
+t(delattr, cur, 'row_factory')
+print(cur.row_factory, cur.execute('select 1, 2').fetchall())
+cur.row_factory = lambda c, row: list(row)
+t(delattr, cur, 'row_factory')
+print(cur.execute('select 1, 2').fetchall())
+cur.row_factory = None
+print(cur.row_factory, cur.execute('select 1, 2').fetchone())
+con.close()
+t(delattr, con, 'autocommit')
+print(sqlite3.Cursor.__new__(sqlite3.Cursor).row_factory)
+`, `AttributeError cannot delete autocommit attribute
+True
+AttributeError cannot delete row_factory attribute
+None [(1, 2)]
+AttributeError cannot delete row_factory attribute
+[[1, 2]]
+None (1, 2)
+AttributeError cannot delete autocommit attribute
+None
+`, "", 0)
+}
+
 // TestEmptyClassName makes classes whose name is empty.
 func TestEmptyClassName(t *testing.T) {
 	checkSameAsCPython(t, oddArgsPrologue+`

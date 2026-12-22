@@ -1699,12 +1699,32 @@ var sqliteCursorMembers = []PyMemberDef{
 	sqliteCursorObjectMember("description", func(s *sqliteCursor) *Value { return &s.description }),
 	sqliteCursorObjectMember("lastrowid", func(s *sqliteCursor) *Value { return &s.lastrowid }),
 	{Name: "rowcount", Get: func(ts *ThreadState, obj Value) Value { return MakeInt(sqliteCursorCAST(obj).rowcount) }, Flags: Py_READONLY, ReadOnly: true},
-	// row_factory is writable.
-	objectMember[sqliteCursor]("row_factory", func(s *sqliteCursor) *Value { return &s.rowFactory }, ""),
+}
+
+func sqliteCursorGetRowFactory(ts *ThreadState, obj Value, closure any) Value {
+	self := sqliteCursorCAST(obj)
+	if self.rowFactory.IsNULL() {
+		return Py_None // a cursor whose __init__ has not run
+	}
+	return self.rowFactory
+}
+
+// sqliteCursorSetRowFactory: orochi: a member of the cursor in C 3.14, which
+// stores NULL when it is deleted and calls it for the next row. It is a
+// getter and a setter from 3.15 on.
+func sqliteCursorSetRowFactory(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError,
+			"cannot delete row_factory attribute")
+		return -1
+	}
+	sqliteCursorCAST(obj).rowFactory = value
+	return 0
 }
 
 var sqliteCursorGetsets = []PyGetSetDef{
 	{Name: "arraysize", Get: sqliteCursorGetArraysize, Set: sqliteCursorSetArraysize},
+	{Name: "row_factory", Get: sqliteCursorGetRowFactory, Set: sqliteCursorSetRowFactory},
 }
 
 func init() {

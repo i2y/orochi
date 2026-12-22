@@ -1034,6 +1034,12 @@ func sqliteConnectionGetAutocommit(ts *ThreadState, obj Value, closure any) Valu
 
 func sqliteConnectionSetAutocommit(ts *ThreadState, obj, val Value, closure any) int {
 	self := sqliteConnectionCAST(obj)
+	// orochi: C checks this from 3.15 on; the converter reads val.
+	if val.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError,
+			"cannot delete autocommit attribute")
+		return -1
+	}
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return -1
 	}
