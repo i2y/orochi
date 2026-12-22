@@ -828,6 +828,13 @@ if hasattr(signal, 'sigtimedwait'):
     signal.raise_signal(signal.SIGUSR1)
     info = signal.sigwaitinfo([signal.SIGUSR1])
     print(info.si_signo, info.si_code)
+    signal.pthread_kill(_thread.get_ident(), signal.SIGUSR1)
+    info = signal.sigwaitinfo([signal.SIGUSR1])
+    print(info.si_code, info.si_errno, info.si_pid == posix.getpid(), info.si_uid == posix.getuid(), info.si_status)
+    # orochi does not know the sender of a signal of kill (si_pid, si_uid).
+    posix.kill(posix.getpid(), signal.SIGUSR1)
+    info = signal.sigwaitinfo([signal.SIGUSR1])
+    print(info.si_code, info.si_errno, info.si_status)
     show('sigtimedwait0', signal.sigtimedwait, [signal.SIGUSR1], -1)
     show('sigtimedwait1', signal.sigtimedwait, [signal.SIGUSR1], 'x')
     show('sigtimedwait2', signal.sigtimedwait, [signal.SIGUSR1])

@@ -14,14 +14,14 @@
 //     what the C library returns, the English descriptions of the signals
 //     and its texts for the real-time signals and the others.
 //   - sigwaitinfo and sigtimedwait wait in the emulation of the hub
-//     (signalmodule_unix.go): the signal information they return for a
-//     signal that the run sent itself (raise_signal, pthread_kill) has
-//     SI_USER, into which the C library folds the SI_TKILL of tgkill
-//     (sigwait_code), the si_pid and si_uid of the run's process, the
-//     si_band that linux's siginfo_t keeps in their place (si_band_kill),
-//     and si_errno and si_status of zero; os/signal does not say who sent
-//     the others, whose si_code is SI_USER and si_pid, si_uid and si_band
-//     0.
+//     (signalmodule_unix.go). A signal that the process sends to itself has
+//     the si_code SI_USER, also from raise_signal and pthread_kill, and
+//     si_errno and si_status are 0, as is observed with CPython. For
+//     raise_signal and pthread_kill, si_pid and si_uid are those of the
+//     process, and si_band has the same bytes (si_band_kill). The other
+//     signals, os.kill of the own process among them, come from os/signal,
+//     which does not say who sent them: their si_code is SI_USER, and
+//     si_pid, si_uid and si_band are 0, where CPython has the sender.
 
 package vm
 
@@ -57,8 +57,7 @@ const (
 	SIGRTMIN = 34
 	SIGRTMAX = 64
 
-	SI_USER  = 0
-	SI_TKILL = -6
+	SI_USER = 0
 
 	// <sys/time.h>
 	ITIMER_REAL    = unix.ITIMER_REAL
@@ -402,21 +401,6 @@ func pidfd_send_signal(pidfd, sig, flags int, errno *int) int {
 		return -1
 	}
 	return 0
-}
-
-// si_code_raise is the si_code of a signal that raise or pthread_kill
-// sends (tgkill).
-const si_code_raise = SI_TKILL
-
-// sigwait_code is the si_code that the C library's sigtimedwait and
-// sigwaitinfo return for a signal of code: glibc folds SI_TKILL, the code
-// of the signals that raise sends with tgkill, into SI_USER
-// (sysdeps/unix/sysv/linux/sigtimedwait.c).
-func sigwait_code(code int) int {
-	if code == SI_TKILL {
-		return SI_USER
-	}
-	return code
 }
 
 // si_band_kill is the si_band that fill_siginfo reads from the information

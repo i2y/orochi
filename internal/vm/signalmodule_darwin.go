@@ -285,14 +285,6 @@ func strsignal(signum int) string {
 	return string(buf)
 }
 
-// si_code_raise is the si_code of a signal that raise or pthread_kill
-// sends.
-const si_code_raise = SI_USER
-
-// sigwait_code is the si_code that the C library's sigtimedwait and
-// sigwaitinfo return for a signal of code: code itself.
-func sigwait_code(code int) int { return code }
-
 // si_band_kill is the si_band that fill_siginfo reads from the information
 // of a signal that kill or pthread_kill sent: darwin's siginfo_t has a
 // field of its own for it, which the kernel leaves zero.
