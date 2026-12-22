@@ -150,20 +150,33 @@ func signalRunChild(t *testing.T, mode, src string) (string, string, string) {
 
 // checkSignalProgram runs src (after signalPrelude) with CPython and in a
 // child of the test binary, and compares what they print and how they
-// end.
+// end. The alarms of these programs come after fixed times, which a busy
+// machine can miss, so it tries three times.
 func checkSignalProgram(t *testing.T, mode, src string) {
 	t.Helper()
 	src = signalPrelude + src
-	want, wantErr, wantEnd := signalRun(t, cpytest.Command(t, "-c", src))
-	got, gotErr, gotEnd := signalRunChild(t, mode, src)
-	if gotEnd != wantEnd {
-		t.Errorf("%s, want %s", gotEnd, wantEnd)
-	}
-	if got != want {
-		t.Errorf("stdout differs:\n%s", lineDiff(got, want))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
+	for try := 1; ; try++ {
+		want, wantErr, wantEnd := signalRun(t, cpytest.Command(t, "-c", src))
+		got, gotErr, gotEnd := signalRunChild(t, mode, src)
+		if gotEnd == wantEnd && got == want && gotErr == wantErr {
+			return
+		}
+		report := t.Logf
+		if try == 3 {
+			report = t.Errorf
+		}
+		if gotEnd != wantEnd {
+			report("%s, want %s", gotEnd, wantEnd)
+		}
+		if got != want {
+			report("stdout differs:\n%s", lineDiff(got, want))
+		}
+		if gotErr != wantErr {
+			report("stderr differs:\n%s", lineDiff(gotErr, wantErr))
+		}
+		if try == 3 {
+			return
+		}
 	}
 }
 

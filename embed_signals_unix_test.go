@@ -107,6 +107,8 @@ func TestRunKeepsSignals(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
+	// The handler goes a moment after the call that it interrupted.
+	time.Sleep(300 * time.Millisecond)
 	come("after the calls", notified...)
 	select {
 	case sig := <-ch:
