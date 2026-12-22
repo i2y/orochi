@@ -251,10 +251,12 @@ func get_warnings_attr(ts *ThreadState, interp *Interpreter, attr Value, try_imp
 	return obj
 }
 
-// warnings_lock locks the warnings lock of interp for the thread ts.
-func warnings_lock(ts *ThreadState, interp *Interpreter) {
+// warnings_lock locks the warnings lock of interp for the thread ts and
+// returns 0. orochi: or -1, with the interrupt of the Run of ts raised, when
+// its cancellation ends the wait for a thread that holds the lock.
+func warnings_lock(ts *ThreadState, interp *Interpreter) int {
 	st := warnings_get_state(interp)
-	_PyRecursiveMutex_Lock(ts, &st.lock)
+	return _PyRecursiveMutex_LockCancel(ts, &st.lock, _PY_LOCK_CANCEL)
 }
 
 // warnings_unlock unlocks the warnings lock of interp, returning -1 when
@@ -340,7 +342,9 @@ func warnings_acquire_lock_impl(ts *ThreadState, module Value) Value {
 	if interp == nil {
 		return NULL
 	}
-	warnings_lock(ts, interp)
+	if warnings_lock(ts, interp) < 0 {
+		return NULL
+	}
 	return Py_None
 }
 
@@ -1106,7 +1110,9 @@ func do_warn(ts *ThreadState, message, category Value, stack_level int,
 		return NULL
 	}
 
-	warnings_lock(ts, tstate.interp)
+	if warnings_lock(ts, tstate.interp) < 0 {
+		return NULL
+	}
 	res = warn_explicit(ts, category, message, filename, lineno, module, registry,
 		NULL, source)
 	warnings_unlock(ts, tstate.interp)
@@ -1410,7 +1416,9 @@ func warnings_warn_explicit_impl(ts *ThreadState, module, message,
 		}
 	}
 
-	warnings_lock(ts, tstate.interp)
+	if warnings_lock(ts, tstate.interp) < 0 {
+		return NULL
+	}
 	returned = warn_explicit(ts, category, message, filename, lineno,
 		mod, registry, source_line, sourceobj)
 	warnings_unlock(ts, tstate.interp)
@@ -1551,7 +1559,9 @@ func PyErr_WarnExplicitObject(ts *ThreadState, category *TypeObject, message,
 		return -1
 	}
 
-	warnings_lock(ts, tstate.interp)
+	if warnings_lock(ts, tstate.interp) < 0 {
+		return -1
+	}
 	res = warn_explicit(ts, typeValue(category), message, filename, lineno,
 		module, registry, NULL, NULL)
 	warnings_unlock(ts, tstate.interp)
@@ -1609,7 +1619,9 @@ func PyErr_WarnExplicitFormat(ts *ThreadState, category *TypeObject,
 		var res Value
 		tstate := get_current_tstate(ts)
 		if tstate != nil {
-			warnings_lock(ts, tstate.interp)
+			if warnings_lock(ts, tstate.interp) < 0 {
+				goto exit
+			}
 			res = warn_explicit(ts, categoryObj, message, filename, lineno,
 				module, registry, NULL, NULL)
 			warnings_unlock(ts, tstate.interp)

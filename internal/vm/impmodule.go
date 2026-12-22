@@ -92,7 +92,9 @@ func _imp_acquire_lock_impl(ts *ThreadState, module Value) Value {
 				"acquiring the import lock")
 		return NULL
 	}
-	_PyImport_AcquireLock(ts, interp)
+	if _PyImport_AcquireLock(ts, interp) < 0 {
+		return NULL
+	}
 	return Py_None
 }
 

@@ -1151,7 +1151,11 @@ func rlock_acquire_restore(ts *ThreadState, op Value, state Value) Value {
 		return NULL
 	}
 
-	_PyRecursiveMutex_Lock(ts, &self.lock)
+	// orochi: a thread that never releases the lock does not keep the
+	// thread of a Run whose cancellation's grace has ended.
+	if _PyRecursiveMutex_LockCancel(ts, &self.lock, _PY_LOCK_CANCEL_HARD) < 0 {
+		return NULL
+	}
 	self.lock.thread.Store(rlock_owner_tstate(ts, owner))
 	self.lock.level = uint(count) - 1
 	return Py_None
