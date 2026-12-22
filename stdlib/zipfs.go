@@ -587,9 +587,10 @@ func (r *pooledFlateReader) Close() error {
 }
 
 // OpenZip returns the files of a zip that is in memory for as long as the
-// program runs, such as a string of a //go:embed. It is for the binaries that
-// orochi-compile builds and has no compatibility promise: an interpreter does
-// not copy the strs of the bytecode in it that is stored without compression.
+// program runs, such as a string of a //go:embed; an interpreter does not copy
+// the strs of the bytecode in it that is stored without compression. It is
+// exported only for the module that orochi-compile writes, and has no promise
+// of compatibility.
 func OpenZip(data string) (fs.FS, error) {
 	return openZip(strings.NewReader(data), int64(len(data)), data)
 }

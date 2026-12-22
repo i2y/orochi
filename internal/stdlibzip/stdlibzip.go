@@ -24,20 +24,34 @@ import (
 
 // A File is a file of a zip: its slash-separated name, relative to the
 // root of the library ("json/__init__.py"), and its contents. A Stored file
-// is written uncompressed (zip.Store), so that reading it is a copy.
+// is written uncompressed (zip.Store), so that reading it is a copy. ModTime
+// is its modification time, of which the zip keeps whole seconds between 1980
+// and 2106; the zero time stands for modTime.
 type File struct {
-	Name   string
-	Data   []byte
-	Stored bool
+	Name    string
+	Data    []byte
+	Stored  bool
+	ModTime time.Time
 }
 
 // modTime is the modification time of every entry: the earliest that the
 // MS-DOS date of a zip header can hold. The importer does not read it.
 var modTime = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-// Write writes files to w as a zip in which every file has the same
-// modification time and is deflated at flate.BestCompression, unless it is
-// Stored. The zip has an entry for every directory of the files' names,
+// zipTime returns the time of f in the zip.
+func (f *File) zipTime() time.Time {
+	if f.ModTime.Before(modTime) {
+		return modTime
+	}
+	if last := time.Unix(1<<32-1, 0); f.ModTime.After(last) {
+		return last.UTC()
+	}
+	return f.ModTime.UTC().Truncate(time.Second)
+}
+
+// Write writes files to w as a zip in which every file is deflated at
+// flate.BestCompression, unless it is Stored. A directory has the time of the
+// newest file below it. The zip has an entry for every directory of the files' names,
 // and its entries are sorted by directory, then by name, which is the
 // order of the index that archive/zip's fs.FS sorts at the first Open.
 // fs.Stat and fs.ReadDir do not need the directory entries, since
@@ -46,15 +60,21 @@ var modTime = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 // (darwin/arm64, 2026-12-16).
 func Write(w io.Writer, files []File) error {
 	entries := slices.Clone(files)
-	dirs := make(map[string]bool)
+	dirs := make(map[string]time.Time)
 	for _, f := range files {
 		if !fs.ValidPath(f.Name) || f.Name == "." {
 			return fmt.Errorf("stdlibzip: invalid file name %q", f.Name)
 		}
-		for dir := path.Dir(f.Name); dir != "." && !dirs[dir]; dir = path.Dir(dir) {
-			dirs[dir] = true
-			entries = append(entries, File{Name: dir + "/"})
+		for dir := path.Dir(f.Name); dir != "."; dir = path.Dir(dir) {
+			t, ok := dirs[dir]
+			if ok && !f.ModTime.After(t) {
+				break // nor is it newer than the directories above
+			}
+			dirs[dir] = f.ModTime
 		}
+	}
+	for dir, t := range dirs {
+		entries = append(entries, File{Name: dir + "/", ModTime: t})
 	}
 	slices.SortFunc(entries, func(a, b File) int {
 		adir, aname := splitName(a.Name)
@@ -77,7 +97,7 @@ func Write(w io.Writer, files []File) error {
 		header := &zip.FileHeader{
 			Name:     f.Name,
 			Method:   zip.Deflate,
-			Modified: modTime,
+			Modified: f.zipTime(),
 		}
 		switch {
 		case strings.HasSuffix(f.Name, "/"):
