@@ -557,7 +557,7 @@ for fn in (none0, none1, none2, none3, val1, val2, val3, raises):
 
 // TestCodeObjectSizeClass pins the size of PyCodeObject in a normal build to
 // the 384-byte size class of Go's allocator: a field that calls and
-// attribute reads do not use belongs behind a pointer (coLiveIn), not here.
+// attribute reads do not use belongs behind a pointer (coLazy), not here.
 func TestCodeObjectSizeClass(t *testing.T) {
 	if framestressBuild {
 		t.Skip("the framestress build has more fields")
@@ -580,7 +580,7 @@ func TestCodeLiveInFirstUseRace(t *testing.T) {
 	codePositionsWalk(co, func(c *PyCodeObject) { codes = append(codes, c) })
 	const workers = 16
 	for _, c := range codes {
-		if c.coLiveIn.Load() != nil {
+		if c.coLazy.Load() != nil {
 			t.Fatalf("%s: liveness made before its first use", c.coQualname.goString())
 		}
 		var wg sync.WaitGroup

@@ -126,15 +126,15 @@ type PyCodeObject struct {
 	code     []bytecode.Instr
 	coCaches []inlineCache
 
-	// orochi: coLiveIn is the per-instruction register liveness of
-	// bytecode.LiveInRegisters (frame_liveness.go), made on first use
-	// because the export conflict scan reads it. It is behind a pointer
-	// that stays nil until then: calls and attribute reads never touch it,
-	// and its fields would take the code object past the 384-byte size
-	// class. Threads race to publish it, and the scan of one thread reads
-	// another thread's code objects while that thread may be making its
-	// own.
-	coLiveIn atomic.Pointer[codeLiveIn]
+	// orochi: coLazy is what the code object computes of itself when it is
+	// needed: the per-instruction register liveness, which the export
+	// conflict scan reads (frame_liveness.go), and CPython's code units
+	// (codeunits.go). It is behind a pointer that stays nil until then:
+	// calls and attribute reads never touch it, and its fields would take
+	// the code object past the 384-byte size class. Threads race to publish
+	// it, and the scan of one thread reads another thread's code objects
+	// while that thread may be making its own.
+	coLazy atomic.Pointer[codeLazy]
 
 	// codeStress is the framestress build's state of the code object,
 	// which a normal build has no fields of (framestress_off.go).
@@ -1592,7 +1592,7 @@ func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObj
 		stacksize:       stacksize,
 		exceptiontable:  args.ObItem[15],
 	}
-	return codeFromTables(ts, con, nlocals, varnames)
+	return codeFromTables(ts, con, nlocals, varnames, nil)
 }
 
 const code_new__doc__ = "code(argcount, posonlyargcount, kwonlyargcount, nlocals, stacksize,\n" +
@@ -1641,41 +1641,24 @@ func code__varname_from_oparg(ts *ThreadState, self Value, args []Value, kwnames
 type branchesiterator struct {
 	Object
 	bi_code   *PyCodeObject
-	bi_offset int
+	bi_offset int // orochi: the index of an instruction of orochi's
 }
 
 // branchesiter_next returns the (src, left, right) byte offsets of the next
-// conditional jump, the fall-through edge first, as CPython's branch events
-// number them. orochi's offsets are its own instruction indexes times two,
-// the same units as co_lines and f_lasti.
+// branch.
 func branchesiter_next(ts *ThreadState, self Value) Value {
 	bi := cast[branchesiterator](self.O)
-	code := monitoringBaseInstructions(bi.bi_code)
-	for bi.bi_offset < len(code) {
-		pc, in := bi.bi_offset, code[bi.bi_offset]
+	u := bi.bi_code.units()
+	for bi.bi_offset < len(u.main) {
+		pc := bi.bi_offset
 		bi.bi_offset++
-		src, left := pc, int32(pc+1)
-		var target int32
-		switch in.Op {
-		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-			target = in.B
-		case bytecode.OpForIter:
-			target = in.C
-		case bytecode.OpEndAsyncFor:
-			// The branch is the end of the SEND of the loop.
-			src = asyncForSend(bi.bi_code, code, pc)
-			if src < 0 {
-				continue
-			}
-			left, target = code[src].C, int32(pc+1)
-		default:
-			continue
+		if src, left, right, ok := u.branchUnits(pc); ok {
+			return tupleFromSlice([]Value{
+				MakeInt(int64(2 * src)),
+				MakeInt(int64(2 * left)),
+				MakeInt(int64(2 * right)),
+			}).value()
 		}
-		return tupleFromSlice([]Value{
-			MakeInt(int64(2 * src)),
-			MakeInt(int64(2 * left)),
-			MakeInt(int64(2 * target)),
-		}).value()
 	}
 	return NULL
 }
@@ -1880,19 +1863,13 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		return NULL
 	}
 
-	// orochi: the bytes of co_code are orochi's encoding (see the top of the
-	// file).
-	if coCode.IsNULL() {
-		coCode = marshal_code_bytes(co)
+	// orochi: codeFromTables takes the co_code and the tables that are not
+	// given from co. An audit hook sees co_code.
+	auditCode := coCode
+	if auditCode.IsNULL() && should_audit(ts.interp) != 0 {
+		auditCode = _PyCode_GetCode(co)
 	}
-	if coLinetable.IsNULL() {
-		coLinetable = PyBytes_FromString(code_linetable(co))
-	}
-	if coExceptiontable.IsNULL() {
-		coExceptiontable = code_exceptiontable(co)
-	}
-
-	if PySys_Audit(ts, "code.__new__", coCode, coFilename, coName,
+	if PySys_Audit(ts, "code.__new__", auditCode, coFilename, coName,
 		coArgcount, coPosonlyargcount, coKwonlyargcount, coNlocals,
 		coStacksize, coFlags) < 0 {
 		return NULL
@@ -1941,7 +1918,7 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		stacksize:       coStacksize,
 		exceptiontable:  coExceptiontable,
 	}
-	return codeFromTables(ts, con, coNlocals, coVarnames)
+	return codeFromTables(ts, con, coNlocals, coVarnames, co)
 }
 
 func init() {
@@ -1950,12 +1927,12 @@ func init() {
 		return PyGetSetDef{Name: name, Get: func(ts *ThreadState, self Value, closure any) Value { return get(asCode(self)) }}
 	}
 	PyCode_Type.TpGetset = []PyGetSetDef{
-		getset("_co_code_adaptive", marshal_code_bytes),
+		getset("_co_code_adaptive", _PyCode_GetCode),
 		// The following old names are kept for backward compatibility.
 		getset("co_varnames", _PyCode_GetVarnames),
 		getset("co_cellvars", _PyCode_GetCellvars),
 		getset("co_freevars", _PyCode_GetFreevars),
-		getset("co_code", marshal_code_bytes),
+		getset("co_code", _PyCode_GetCode),
 	}
 	PyCode_Type.TpMethods = append(PyCode_Type.TpMethods,
 		PyMethodDef{MlName: "__sizeof__", MlMeth: methNoargs(code_sizeof), MlFlags: METH_NOARGS},

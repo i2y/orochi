@@ -6,9 +6,8 @@
 // orochi: a code object holds a position for each of its instructions
 // (bytecode.Position) and decoded handlers (bytecode.Handler), and marshal
 // writes them in an encoding of its own (marshal_code.go). co_linetable and
-// co_exceptiontable are CPython's formats all the same, where an instruction
-// of orochi's is one code unit, as it is for f_lasti, co_lines() and
-// co_positions(). They are written when they are read.
+// co_exceptiontable are CPython's formats, of the code units that codeunits.go
+// makes of the instructions.
 //
 // CPython takes any bytes for the linetable of code() and code.replace(),
 // and so does orochi: a code object whose table is not the one that its
@@ -21,7 +20,7 @@
 package vm
 
 import (
-	"fmt"
+	"hash/crc32"
 	"slices"
 	"strings"
 
@@ -133,7 +132,7 @@ func code_linetable(co *PyCodeObject) string {
 	if co.coRawLinetable {
 		return co.coLinetable
 	}
-	return assemble_location_info(co.positions(), co.coFirstlineno)
+	return co.units().linetable
 }
 
 /* Reading (codeobject.c) */
@@ -335,25 +334,57 @@ func remove_column_info_table(locations string) string {
 	return string(output)
 }
 
-// codeFromTables returns the code object of con, whose linetable and
-// exceptiontable are in CPython's formats, or NULL with an exception set.
-// orochi: marshal's checks (r_code_validate) take the tables in marshal's
-// encoding, with a position for each instruction.
-func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, varnames Value) Value {
-	linetable := PyBytes_AS_STRING(con.linetable)
-	// The instructions are counted here and decoded again by the checks,
-	// which report what does not decode.
-	n := 0
-	if instrs, err := marshal_read_code(PyBytes_AS_STRING(con.code)); err == nil {
-		n = len(instrs)
+// codeFromTables returns the code object of con, whose co_code, linetable and
+// exceptiontable are in CPython's formats, or NULL with an exception set. from
+// is nil, or the code object that code.replace() copies: those of the three
+// that it was not given are NULL. orochi: marshal's checks (r_code_validate)
+// take the instructions and the tables in marshal's encoding.
+func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, varnames Value, from *PyCodeObject) Value {
+	var u *codeUnits
+	if from != nil && con.code.IsNULL() && con.linetable.IsNULL() && con.exceptiontable.IsNULL() && !from.hasGivenUnits() {
+		con.code = marshal_code_bytes(from)
+		con.linetable = marshal_linetable_at(from, con.firstlineno)
+		con.exceptiontable = marshal_exceptiontable(from)
+	} else {
+		if !con.code.IsNULL() && PyBytes_GET_SIZE(con.code)%2 != 0 {
+			PyErr_SetString(ts, PyExc_ValueError, "code: co_code is malformed")
+			return NULL
+		}
+		var source *codeSource
+		var err error
+		source, u, err = readSource(con, from)
+		if err != nil {
+			PyErr_SetString(ts, PyExc_ValueError, "code: "+err.Error())
+			return NULL
+		}
+		if con.linetable.IsNULL() {
+			u.linetable = code_linetable(from)
+		} else {
+			u.linetable = strings.Clone(PyBytes_AS_STRING(con.linetable))
+		}
+		u.given = true
+		own := from != nil && source.from == from && u.linetable == code_linetable(from)
+		known := !own && source.from == nil && crc32.ChecksumIEEE([]byte(u.linetable)) == source.crcLinetable
+		if _Py_GetConfig(ts).CodeDebugRanges == 0 {
+			u.linetable = remove_column_info_table(u.linetable)
+		}
+		if own {
+			con.linetable = marshal_linetable_at(from, con.firstlineno)
+		} else {
+			positions := linetable_positions_at(u.linetable, con.firstlineno, u.main)
+			if known {
+				for i, p := range source.moved {
+					if p.Line, p.EndLine = p.Line+int32(con.firstlineno), p.EndLine+int32(con.firstlineno); p.Line < 0 {
+						p = noPosition
+					}
+					positions[i] = p
+				}
+			}
+			con.linetable = marshal_positions(positions, con.firstlineno)
+		}
+		con.code = PyBytes_FromString(source.instrs)
+		con.exceptiontable = PyBytes_FromString(source.handlers)
 	}
-	con.linetable = marshal_positions(linetable_positions(linetable, con.firstlineno, n), con.firstlineno)
-	handlers, err := parse_exception_table(PyBytes_AS_STRING(con.exceptiontable))
-	if err != nil {
-		PyErr_SetString(ts, PyExc_ValueError, "code: "+err.Error())
-		return NULL
-	}
-	con.exceptiontable = marshal_handlers(handlers)
 
 	if r_code_validate(ts, con) < 0 {
 		return NULL
@@ -363,20 +394,42 @@ func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, v
 		return NULL
 	}
 	res := r_code_new(ts, con)
-	if res.IsNULL() {
-		return NULL
+	if res.IsNULL() || u == nil {
+		return res
 	}
+	// The code object is not published yet. It keeps co_code and the tables
+	// that it was given when its instructions and their positions would not
+	// give the same ones.
 	co := asCode(res)
-	if _Py_GetConfig(ts).CodeDebugRanges == 0 {
-		linetable = remove_column_info_table(linetable)
+	made := co.units()
+	if made.code == u.code && made.linetable == u.linetable && made.exceptiontable == u.exceptiontable {
+		return res
 	}
-	if linetable != code_linetable(co) {
-		// The positions are decoded now (code_linetable), and coLinetable
-		// is free. The code object is not published yet.
-		co.coLinetable = strings.Clone(linetable)
+	if made.linetable != u.linetable {
+		// The positions are decoded now (units), and coLinetable is free.
+		co.coLinetable = u.linetable
 		co.coRawLinetable = true
 	}
+	co.lazy().units.Store(u)
 	return res
+}
+
+// marshal_linetable_at returns the linetable that marshal writes of a copy of
+// co whose first line is firstlineno.
+func marshal_linetable_at(co *PyCodeObject, firstlineno int) Value {
+	if firstlineno == co.coFirstlineno {
+		return marshal_linetable(co)
+	}
+	delta := int32(firstlineno - co.coFirstlineno)
+	positions := slices.Clone(co.positions())
+	for i := range positions {
+		if p := &positions[i]; p.Line >= 0 {
+			if p.Line, p.EndLine = p.Line+delta, p.EndLine+delta; p.Line < 0 {
+				*p = noPosition
+			}
+		}
+	}
+	return marshal_positions(positions, firstlineno)
 }
 
 /* co_lines iterator object. */
@@ -385,10 +438,6 @@ type lineiterator struct {
 	Object
 	li_code *PyCodeObject
 	li_line PyCodeAddressRange
-	// positions and i replace li_line for a code object whose table its
-	// instructions' positions give.
-	positions []bytecode.Position
-	i         int
 }
 
 func _source_offset_converter(value int32) Value {
@@ -400,36 +449,23 @@ func _source_offset_converter(value int32) Value {
 
 func lineiter_next(ts *ThreadState, self Value) Value {
 	li := cast[lineiterator](self.O)
-	var start, end int
-	var line int32
-	if li.positions != nil {
-		if li.i >= len(li.positions) {
-			return NULL
-		}
-		start, line = li.i, max(li.positions[li.i].Line, -1)
-		for li.i < len(li.positions) && max(li.positions[li.i].Line, -1) == line {
-			li.i++
-		}
-		start, end = 2*start, 2*li.i
-	} else {
-		bounds := &li.li_line
-		if !_PyLineTable_NextAddressRange(bounds) {
-			return NULL
-		}
-		start, line = bounds.ar_start, bounds.ar_line
-		// Merge overlapping entries:
-		for !bounds.at_end() {
-			// orochi: C goes back to the previous entry when the next one
-			// has another line; here bounds stays before it.
-			next := *bounds
-			next.advance()
-			if next.ar_line != line {
-				break
-			}
-			*bounds = next
-		}
-		end = bounds.ar_end
+	bounds := &li.li_line
+	if !_PyLineTable_NextAddressRange(bounds) {
+		return NULL
 	}
+	start, line := bounds.ar_start, bounds.ar_line
+	// Merge overlapping entries:
+	for !bounds.at_end() {
+		// orochi: C goes back to the previous entry when the next one has
+		// another line; here bounds stays before it.
+		next := *bounds
+		next.advance()
+		if next.ar_line != line {
+			break
+		}
+		*bounds = next
+	}
+	end := bounds.ar_end
 	return PyTuple_Pack(MakeInt(int64(start)), MakeInt(int64(end)), _source_offset_converter(line))
 }
 
@@ -439,11 +475,7 @@ func code_lines(ts *ThreadState, self Value) Value {
 	co := asCode(self)
 	li := cast[lineiterator](PyType_GenericAlloc(ts, &_PyLineIterator, 0).O)
 	li.li_code = co
-	if co.coRawLinetable {
-		_PyLineTable_InitAddressRange(co.coLinetable, co.coFirstlineno, &li.li_line)
-	} else {
-		li.positions = co.positions()
-	}
+	_PyLineTable_InitAddressRange(code_linetable(co), co.coFirstlineno, &li.li_line)
 	return valueOf(li)
 }
 
@@ -457,37 +489,23 @@ type positionsiterator struct {
 	pi_endline   int32
 	pi_column    int32
 	pi_endcolumn int32
-	// positions and i replace pi_range for a code object whose table its
-	// instructions' positions give.
-	positions []bytecode.Position
-	i         int
+	// orochi: pi_tuple is the tuple of the range, which the code units of an
+	// instruction share.
+	pi_tuple Value
 }
 
 func positionsiter_next(ts *ThreadState, self Value) Value {
 	pi := cast[positionsiterator](self.O)
-	var line int32
-	if pi.positions != nil {
-		if pi.i >= len(pi.positions) {
+	if pi.pi_offset >= pi.pi_range.ar_end {
+		if pi.pi_range.at_end() {
 			return NULL
 		}
-		p := pi.positions[pi.i]
-		pi.i++
-		line, pi.pi_endline, pi.pi_column, pi.pi_endcolumn = p.Line, p.EndLine, p.Col, p.EndCol
-		if line < 0 {
-			line, pi.pi_endline, pi.pi_column, pi.pi_endcolumn = -1, -1, -1, -1
-		}
-	} else {
-		if pi.pi_offset >= pi.pi_range.ar_end {
-			if pi.pi_range.at_end() {
-				return NULL
-			}
-			pi.pi_range.advance_with_locations(&pi.pi_endline, &pi.pi_column, &pi.pi_endcolumn)
-		}
-		pi.pi_offset += 2
-		line = pi.pi_range.ar_line
+		pi.pi_range.advance_with_locations(&pi.pi_endline, &pi.pi_column, &pi.pi_endcolumn)
+		pi.pi_tuple = PyTuple_Pack(_source_offset_converter(pi.pi_range.ar_line), _source_offset_converter(pi.pi_endline),
+			_source_offset_converter(pi.pi_column), _source_offset_converter(pi.pi_endcolumn))
 	}
-	return PyTuple_Pack(_source_offset_converter(line), _source_offset_converter(pi.pi_endline),
-		_source_offset_converter(pi.pi_column), _source_offset_converter(pi.pi_endcolumn))
+	pi.pi_offset += 2
+	return pi.pi_tuple
 }
 
 // code_positions is code.co_positions(): an iterator of the (line,
@@ -497,11 +515,7 @@ func code_positions(ts *ThreadState, self Value) Value {
 	co := asCode(self)
 	pi := cast[positionsiterator](PyType_GenericAlloc(ts, &_PyPositionsIterator, 0).O)
 	pi.pi_code = co
-	if co.coRawLinetable {
-		_PyLineTable_InitAddressRange(co.coLinetable, co.coFirstlineno, &pi.pi_range)
-	} else {
-		pi.positions = co.positions()
-	}
+	_PyLineTable_InitAddressRange(code_linetable(co), co.coFirstlineno, &pi.pi_range)
 	return valueOf(pi)
 }
 
@@ -544,56 +558,7 @@ func assemble_emit_exception_table_item(ptr []byte, value, msb int) []byte {
 }
 
 // code_exceptiontable is co.co_exceptiontable: the exception table in
-// CPython's format, whose depth is the number of the register that receives
-// the exception.
+// CPython's format, and after it the instructions (codeunits.go).
 func code_exceptiontable(co *PyCodeObject) Value {
-	ptr := make([]byte, 0, 4*len(co.coExceptiontable))
-	for _, h := range co.coExceptiontable {
-		// assemble_emit_exception_table_entry
-		ptr = assemble_emit_exception_table_item(ptr, int(h.Start), 1<<7)
-		ptr = assemble_emit_exception_table_item(ptr, int(h.End-h.Start), 0)
-		ptr = assemble_emit_exception_table_item(ptr, int(h.Target), 0)
-		ptr = assemble_emit_exception_table_item(ptr, int(h.Reg)<<1|boolToInt(h.Lasti), 0)
-	}
-	return PyBytes_FromString(string(ptr))
-}
-
-// parse_exception_table returns the handlers of a table in CPython's
-// format. orochi: C reads the table when an exception looks for its
-// handler, and takes any bytes; the loop needs handlers that it can jump
-// to, so a table that does not decode is an error.
-func parse_exception_table(table string) ([]bytecode.Handler, error) {
-	var handlers []bytecode.Handler
-	r := 0
-	next := func() (int, bool) { // parse_varint
-		if r >= len(table) {
-			return 0, false
-		}
-		read := table[r]
-		r++
-		val := int(read & 63)
-		for read&64 != 0 {
-			if r >= len(table) || val >= 1<<24 {
-				return 0, false
-			}
-			read = table[r]
-			r++
-			val = val<<6 | int(read&63)
-		}
-		return val, true
-	}
-	for r < len(table) {
-		start, ok1 := next()
-		size, ok2 := next()
-		target, ok3 := next()
-		depth_lasti, ok4 := next()
-		if !ok1 || !ok2 || !ok3 || !ok4 {
-			return nil, fmt.Errorf("co_exceptiontable: entry %d is malformed", len(handlers))
-		}
-		handlers = append(handlers, bytecode.Handler{
-			Start: int32(start), End: int32(start + size), Target: int32(target),
-			Reg: int32(depth_lasti >> 1), Lasti: depth_lasti&1 != 0,
-		})
-	}
-	return slices.Clip(handlers), nil
+	return PyBytes_FromString(co.units().exceptiontable + unitsPayload(co))
 }

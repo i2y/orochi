@@ -165,10 +165,10 @@ func dump_frame(fd io.Writer, frame *_PyInterpreterFrame) int {
 	}
 
 	putsNoraise(fd, ", line ")
-	lasti := _PyInterpreterFrame_LASTI(frame) * 2 // sizeof(_Py_CODEUNIT)
+	lasti := _PyInterpreterFrame_LASTI(frame)
 	lineno := -1
 	if lasti >= 0 {
-		lineno = PyCode_Addr2Line(code, lasti)
+		lineno = codeLine(code, lasti)
 	}
 	if lineno >= 0 {
 		_Py_DumpDecimal(fd, uint64(lineno))

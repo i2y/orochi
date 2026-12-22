@@ -213,7 +213,9 @@ for co in codes(compile(src, 'm', 'exec')):
         n += 1
     same = co.replace(co_linetable=co.co_linetable, co_exceptiontable=co.co_exceptiontable)
     assert same == co and hash(same) == hash(co) and marshal.loads(marshal.dumps(same)) == co
-    if co.co_exceptiontable:
+    # orochi: co_exceptiontable is never empty, as it holds the instructions
+    # after CPython's entries.
+    if dis._parse_exception_table(co):
         print(co.co_name, co.replace(co_exceptiontable=b'') == co)
 print(n > 3)
 `)

@@ -720,8 +720,6 @@ func monitoringLocalTools(interp *Interpreter, md *pyCodeMonitoring, event int) 
 	return tools
 }
 
-func monitoringOffset(pc int) Value { return MakeInt(int64(pc * 2)) }
-
 // monitoringDISABLE and monitoringMISSING are CPython's singleton objects
 // (_PyInstrumentation_DISABLE and _PyInstrumentation_MISSING, instances of
 // object shared by the interpreters).
@@ -733,9 +731,9 @@ var (
 )
 
 // callOneMonitoring invokes one callback with CPython's tracing recursion
-// guard and what_event. It returns 1 for DISABLE, 0 for another result and
-// -1 for an exception.
-func callOneMonitoring(ts *ThreadState, tool, event int, args []Value) int {
+// guard and what_event, for an event at the instruction pc. It returns 1 for
+// DISABLE, 0 for another result and -1 for an exception.
+func callOneMonitoring(ts *ThreadState, tool, event, pc int, args []Value) int {
 	oldWhat := ts.whatEvent
 	ts.whatEvent = event
 	ts.tracing++
@@ -751,7 +749,12 @@ func callOneMonitoring(ts *ThreadState, tool, event int, args []Value) int {
 		ts.whatEvent = oldWhat
 		return 0
 	}
-	res := PyObject_Vectorcall(ts, callable, args, nil)
+	res := NULL
+	if Py_TYPE(callable) == &_PyLegacyBranchEventHandler_Type {
+		res = callLegacyBranchHandler(ts, asLegacyBranchEventHandler(callable), pc, args, nil)
+	} else {
+		res = PyObject_Vectorcall(ts, callable, args, nil)
+	}
 	ts.tracing--
 	ts.whatEvent = oldWhat
 	if res.IsNULL() {
@@ -763,9 +766,10 @@ func callOneMonitoring(ts *ThreadState, tool, event int, args []Value) int {
 	return 0
 }
 
-// monitoringFire calls the callbacks of event. pc is an instruction index;
-// the public offsets are two bytes per orochi instruction, like f_lasti and
-// co_lines. args are the event-specific objects after code and offset.
+// monitoringFire calls the callbacks of event at pc, the index of an
+// instruction. args are the event-specific objects after code and offset; the
+// destination of a jump or a branch is the index of an instruction too
+// (monitoringOffsets).
 func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, eventArgs ...Value) int {
 	if ts.tracing != 0 {
 		return 0
@@ -786,7 +790,7 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 	buf[0] = co.value()
 	n := 1
 	if event != PY_MONITORING_EVENT_LINE {
-		buf[1] = monitoringOffset(pc)
+		buf[1] = MakeInt(int64(pc))
 		n = 2
 	}
 	n += copy(buf[n:], eventArgs)
@@ -806,19 +810,41 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 // code object, the offset, the callable and its first argument.
 const monitoringMaxArgs = 4
 
-// monitoringCallTools calls the callbacks of the tools, from the highest.
+// monitoringOffsets replaces the indices of instructions in the arguments of a
+// callback by the offsets that Python code sees (codeunits.go).
+func monitoringOffsets(co *PyCodeObject, event, pc int, args []Value) {
+	switch event {
+	case PY_MONITORING_EVENT_LINE:
+	case PY_MONITORING_EVENT_JUMP, PY_MONITORING_EVENT_BRANCH_LEFT, PY_MONITORING_EVENT_BRANCH_RIGHT:
+		dest64, _ := longValue(args[2])
+		src, dest := eventOffset(co, event, pc, int(dest64))
+		args[1], args[2] = MakeInt(int64(src)), MakeInt(int64(dest))
+	default:
+		offset, _ := eventOffset(co, event, pc, 0)
+		args[1] = MakeInt(int64(offset))
+	}
+}
+
+// monitoringCallTools calls the callbacks of the tools, from the highest: the
+// ones of sys.settrace and sys.setprofile, which get the indices of
+// instructions, are before the others.
 func monitoringCallTools(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCodeObject, event, pc int, tools uint8,
 	args []Value) int {
 	oldFrame := ts.whatFrame
 	ts.whatFrame = frame
 	defer func() { ts.whatFrame = oldFrame }()
+	offsets := false
 	for tools != 0 {
 		tool := 7
 		for tools&(1<<tool) == 0 {
 			tool--
 		}
 		tools &^= 1 << tool
-		res := callOneMonitoring(ts, tool, event, args)
+		if tool < PY_MONITORING_SYS_PROFILE_ID && !offsets {
+			offsets = true
+			monitoringOffsets(co, event, pc, args)
+		}
+		res := callOneMonitoring(ts, tool, event, pc, args)
 		if res < 0 {
 			return -1
 		}
@@ -875,7 +901,7 @@ func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, des
 		return dest
 	}
 	before := frame.instrPtr
-	if monitoringFire(ts, frame, event, src, monitoringOffset(dest)) != 0 {
+	if monitoringFire(ts, frame, event, src, MakeInt(int64(dest))) != 0 {
 		if f := _PyFrame_GetFrameObject(frame); f != nil {
 			PyTraceBack_Here(ts, f)
 		}
@@ -1148,9 +1174,14 @@ func monitoringIsInstrumented(co *PyCodeObject, pc int) bool {
 
 func branch_handler_vectorcall(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
 	self := asLegacyBranchEventHandler(op)
-	code := asCode(args[0])
 	offset, _ := longValue(args[1])
-	pc := int(offset / 2)
+	return callLegacyBranchHandler(ts, self, branchAtOffset(asCode(args[0]), int(offset)), args, kwnames)
+}
+
+// callLegacyBranchHandler calls the callback of the BRANCH event for the branch
+// at the instruction pc.
+func callLegacyBranchHandler(ts *ThreadState, self *_PyLegacyBranchEventHandler, pc int, args []Value, kwnames *TupleObject) Value {
+	code := asCode(args[0])
 	if !monitoringIsInstrumented(code, pc) {
 		/* Already disabled */
 		return monitoringDISABLE

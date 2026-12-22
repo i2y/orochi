@@ -200,7 +200,7 @@ func callLegacyMonitoringImpl(ts *ThreadState, tool, event int, args []Value) in
 		}
 		from64, _ := longValue(args[1])
 		to64, _ := longValue(args[2])
-		from, to := int(from64/2), int(to64/2)
+		from, to := int(from64), int(to64) // the indices of instructions
 		if to > from {
 			return 1
 		}

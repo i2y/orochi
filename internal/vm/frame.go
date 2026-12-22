@@ -489,25 +489,37 @@ func PyUnstable_InterpreterFrame_GetCode(frame *_PyInterpreterFrame) Value {
 }
 
 // PyUnstable_InterpreterFrame_GetLasti returns the offset of the
-// instruction that frame runs. orochi: orochi's instructions count two
-// bytes each, as CPython's code units, the unit of co_lines() and
-// co_positions() (see codeobject.go).
+// instruction that frame runs, in co_code (codeunits.go).
 func PyUnstable_InterpreterFrame_GetLasti(frame *_PyInterpreterFrame) int {
-	return _PyInterpreterFrame_LASTI(frame) * 2
+	return frameOffset(frame)
 }
 
-// PyCode_Addr2Line returns the line of the instruction at the byte offset
-// addrq (twice the instruction's index, as CPython's code units are two
-// bytes), or -1. orochi: from the instruction's position (Objects/
-// codeobject.c reads CPython's line table).
+// codeLine returns the line of the instruction pc of co, or -1. orochi: it is
+// PyCode_Addr2Line for the index of an instruction of orochi's.
+func codeLine(co *PyCodeObject, pc int) int {
+	if pc < 0 {
+		return co.coFirstlineno
+	}
+	positions := co.positions()
+	if pc >= len(positions) {
+		return -1
+	}
+	return int(positions[pc].Line)
+}
+
+// PyCode_Addr2Line returns the line of the code unit at the byte offset addrq,
+// or -1.
 func PyCode_Addr2Line(co *PyCodeObject, addrq int) int {
 	if addrq < 0 {
 		return co.coFirstlineno
 	}
-	i := addrq / 2
-	positions := co.positions()
-	if i >= len(positions) {
-		return -1
+	// _PyCode_CheckLineNumber
+	var bounds PyCodeAddressRange
+	_PyLineTable_InitAddressRange(code_linetable(co), co.coFirstlineno, &bounds)
+	for bounds.ar_end <= addrq {
+		if !_PyLineTable_NextAddressRange(&bounds) {
+			return -1
+		}
 	}
-	return int(positions[i].Line)
+	return int(bounds.ar_line)
 }

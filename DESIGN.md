@@ -32,8 +32,9 @@ and interpreters, each with its own GIL, run in parallel on goroutines.
   (`RecursionError`).
 - **Speed of the CPython interpreter or better** on ordinary code, without a JIT.
 
-Non-goals: CPython's C API and C extension modules; the bytecode format of CPython (`dis`
-shows orochi's own instructions); refcount-timed finalization (as on PyPy).
+Non-goals: CPython's C API and C extension modules; running the bytecode of CPython
+(`co_code` is made from orochi's instructions for the tools that read it,
+`internal/vm/codeunits.go`); refcount-timed finalization (as on PyPy).
 
 ## Pipeline
 
@@ -1322,7 +1323,7 @@ of a buffer of such a class costs a collection.
 of the format that is orochi's own (`internal/vm/marshal_code.go`, whose top comment specifies
 it):
 
-- `TYPE_CODE` keeps CPython's fields, in CPython's order. `co_code`, `co_linetable` and
+- `TYPE_CODE` keeps CPython's fields, in CPython's order. The code, `co_linetable` and
   `co_exceptiontable` are bytes in orochi's encoding of its register bytecode: zigzag LEB128
   numbers; an instruction as its operation and flags bytes and A, B, C; each instruction's
   position as four deltas; each exception table entry as four numbers. The format has no
@@ -1336,6 +1337,15 @@ it):
   `go generate ./internal/frozen` and committing the result: `frozen_code.go` and
   `embedded_stdlib_code.go` hold marshaled code. The pyc files of `stdlib` are not committed
   outside releases, so `go generate ./stdlib` is a release step.
+- The attributes `co_code`, `co_linetable` and `co_exceptiontable` are not these bytes but
+  CPython 3.15's code units and tables (`internal/vm/codeunits.go`), made from the instructions
+  when a program first asks for one of them, and kept with the code object. The same units give
+  the offsets that Python code sees: `f_lasti`, `tb_lasti`, `co_lines()`, `co_positions()`,
+  `co_branches()` and the events of `sys.monitoring`. Inside, everything counts instructions.
+- `code()` and `code.replace()` take their instructions from an entry without an end after the
+  entries of `co_exceptiontable`, which the readers of such tables skip: it has the bytes above
+  and a checksum of the `co_code` that they belong to. So a code object that cloudpickle sends to
+  another process runs there, and a `co_code` that orochi did not make raises `ValueError`.
 - Reading validates a code object completely before making it, so that no marshal data can make
   the interpreter loop misbehave (the code embedded in the executable, the frozen modules, the
   importer's bootstrap and the command's embedded standard-library bytecode, is read through

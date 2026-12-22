@@ -318,11 +318,7 @@ func (l *codeLiveIn) frameRegisterHeld(pc, r int) bool {
 
 // liveness returns the liveness of code, which it computes once.
 func (code *PyCodeObject) liveness() *codeLiveIn {
-	l := code.coLiveIn.Load()
-	if l == nil {
-		code.coLiveIn.CompareAndSwap(nil, new(codeLiveIn))
-		l = code.coLiveIn.Load()
-	}
+	l := &code.lazy().live
 	l.once.Do(func() {
 		if n, words := len(code.code), (code.coNlocalsplus+code.coStacksize+63)/64; n*words > maxLivenessWords {
 			all := make([]uint64, words)

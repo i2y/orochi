@@ -11,9 +11,8 @@
 // _Py_Executors_InvalidateDependency (orochi has no tier 2 executors) and
 // the critical sections. The jump analysis of the f_lineno setter
 // (mark_stacks) finds the values that CPython's stack would have in the
-// registers of orochi's bytecode. f_lasti counts orochi's instructions, two
-// bytes each as CPython's code units, so that it indexes co_positions() and
-// co_lines() as CPython's does; the instructions are not CPython's.
+// registers of orochi's bytecode. f_lasti is the offset of a
+// code unit, as CPython's (codeunits.go).
 
 package vm
 
@@ -2531,11 +2530,7 @@ func PyFrame_GetBuiltins(ts *ThreadState, frame *PyFrameObject) Value {
 
 // PyFrame_GetLasti returns frame.f_lasti.
 func PyFrame_GetLasti(frame *PyFrameObject) int {
-	lasti := _PyInterpreterFrame_LASTI(frame.fFrame)
-	if lasti < 0 {
-		return -1
-	}
-	return lasti * 2 // sizeof(_Py_CODEUNIT)
+	return frameOffset(frame.fFrame)
 }
 
 // PyFrame_GetGenerator returns frame.f_generator.

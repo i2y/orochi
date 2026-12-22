@@ -1204,7 +1204,7 @@ func compute_cr_origin(ts *ThreadState, originDepth int, currentFrame *_PyInterp
 
 // PyUnstable_InterpreterFrame_GetLine returns the line that frame runs.
 func PyUnstable_InterpreterFrame_GetLine(frame *_PyInterpreterFrame) int {
-	return PyCode_Addr2Line(_PyFrame_GetCode(frame), _PyInterpreterFrame_LASTI(frame)*2)
+	return codeLine(_PyFrame_GetCode(frame), _PyInterpreterFrame_LASTI(frame))
 }
 
 func init() {
