@@ -91,6 +91,9 @@ func TestForcedStops(t *testing.T) {
 		c := compareMixed(t, prog.String(), want, n)
 		s := addStops(seen, c, mixed.Sites)
 		t.Logf("one of %d: %s; %d of %d sites have stopped", n, c.total(), s.stopped, s.all)
+		if n == forced[1] {
+			compareUsed(t, c, func() counts { return compareMixed(t, prog.String(), want, n) })
+		}
 	}
 }
 
@@ -119,6 +122,9 @@ func TestForcedProgramStops(t *testing.T) {
 		c := compareProgMixed(t, driver.String(), want, n)
 		s := addStops(seen, c, progmixed.Sites)
 		t.Logf("one of %d: %s; %d of %d sites have stopped", n, c.total(), s.stopped, s.all)
+		if n == forced[1] {
+			compareUsed(t, c, func() counts { return compareProgMixed(t, driver.String(), want, n) })
+		}
 	}
 }
 
