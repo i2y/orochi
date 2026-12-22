@@ -256,6 +256,13 @@ func sqliteCheckCursorLocked(ts *ThreadState, cur *sqliteCursor) bool {
 }
 
 func sqliteRegisterCursor(ts *ThreadState, connection *sqliteConnection, cursor Value) bool {
+	if connection.cursors.IsNULL() {
+		// orochi: C appends to the list NULL of a connection whose __init__
+		// never ran.
+		PyErr_SetString(ts, asType(sqliteStateOfConnection(ts, connection).ProgrammingError),
+			"Base Connection.__init__ not called.")
+		return false
+	}
 	weakref := PyWeakref_NewRef(ts, cursor, NULL)
 	if weakref.IsNULL() {
 		return false
