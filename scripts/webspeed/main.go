@@ -1,22 +1,30 @@
 //go:build unix
 
 // Command webspeed measures the requests per second and the latency of an
-// application of FastAPI (app.py) under orochi.serve and under uvicorn on
-// CPython, and prints the results as tables of Markdown.
+// application of FastAPI (app.py) and of a WSGI application (wsgiapp.py)
+// under orochi.serve and under uvicorn on CPython, and prints the results as
+// tables of Markdown.
 //
-//	webspeed -orochi PATH -python PATH -site DIR [-n 1,4] [-conns 64] [-time 2s] [-rounds 3]
+//	webspeed -orochi PATH -python PATH -site DIR [-django DIR] [-n 1,4] [-conns 64] [-time 2s] [-rounds 3]
 //
-// DIR has FastAPI, uvicorn and what they need. Each round runs every server
-// once, in turns, a server with N interpreters beside uvicorn with N workers;
-// a number in the tables is the median of the rounds. A client of -conns
-// connections, each of which sends a request, waits for the answer and sends
-// the next one, measures the requests per second, and one of a single
-// connection the latency. The client is this program: it runs on the same
-// machine as the servers and takes some of its processors.
+// The directory of -site has FastAPI, uvicorn and what they need, and the one
+// of -django has Django, for one more row of WSGI. -django takes a list, like
+// PYTHONPATH: Django 3.2 also needs scripts/django/project/mysite, which has
+// compat.py. Each round runs every server once, in turns, a server with N
+// interpreters beside uvicorn with N workers; a number in the tables is the
+// median of the rounds. A client of -conns connections, each of which sends a
+// request, waits for the answer and sends the next one, measures the requests
+// per second, and one of a single connection the latency. The client is this
+// program: it runs on the same machine as the servers and takes some of its
+// processors.
 //
 // uvicorn runs with its defaults, but without its access log, which
 // orochi.serve does not have by default. It takes httptools and uvloop
-// instead of h11 and asyncio when DIR has them: the output says which.
+// instead of h11 and asyncio when they are there: the output says which. It is
+// a server for ASGI: with --interface wsgi it calls the application in 10
+// threads for each worker, through a2wsgi when that is there, and otherwise
+// through a class of its own. orochi.serve --wsgi runs with its default, one
+// thread for each interpreter.
 package main
 
 import (
@@ -44,10 +52,14 @@ import (
 //go:embed app.py
 var app []byte
 
+//go:embed wsgiapp.py
+var wsgiApp []byte
+
 var (
 	orochi = flag.String("orochi", "", "the orochi command")
 	python = flag.String("python", "", "the CPython that runs uvicorn; without it, only orochi is measured")
 	site   = flag.String("site", "", "a directory with fastapi and uvicorn")
+	django = flag.String("django", "", "a directory with django, or a list of directories")
 	counts = flag.String("n", "1,4", "the numbers of interpreters and of workers")
 	conns  = flag.Int("conns", 64, "the connections of the client that measures requests per second")
 	span   = flag.Duration("time", 2*time.Second, "the time of a measurement")
@@ -59,7 +71,7 @@ type route struct{ name, request string }
 
 const item = `{"id":1,"name":"pen","price":1.5,"tags":["office"]}`
 
-var routes = []route{
+var asgiRoutes = []route{
 	{"plain ASGI", "GET /plain HTTP/1.1\r\nHost: x\r\n\r\n"},
 	{"FastAPI, `async def`", "GET /async/1 HTTP/1.1\r\nHost: x\r\n\r\n"},
 	{"FastAPI, `def`", "GET /sync/1 HTTP/1.1\r\nHost: x\r\n\r\n"},
@@ -67,9 +79,16 @@ var routes = []route{
 		strconv.Itoa(len(item)) + "\r\n\r\n" + item},
 }
 
+var wsgiRoutes = []route{
+	{"plain WSGI", "GET /plain HTTP/1.1\r\nHost: x\r\n\r\n"},
+	{"Django, a view with JSON", "GET /items/1 HTTP/1.1\r\nHost: x\r\n\r\n"}, // with -django
+}
+
 type server struct {
-	name string
-	args []string
+	name   string
+	args   []string
+	path   string // PYTHONPATH
+	routes []route
 	// workers is the number of processes that say that they are ready, or 0.
 	workers int
 	// Of each round, for each route; memory in MB.
@@ -97,27 +116,25 @@ func measure() error {
 	if err := os.WriteFile(filepath.Join(dir, "app.py"), app, 0o644); err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(dir, "wsgiapp.py"), wsgiApp, 0o644); err != nil {
+		return err
+	}
 
-	var servers []*server
-	for _, n := range strings.Split(*counts, ",") {
-		number, err := strconv.Atoi(n)
-		if err != nil {
-			return err
-		}
-		plural := "s"
-		if number == 1 {
-			plural = ""
-		}
-		servers = append(servers, &server{name: "orochi.serve, " + n + " interpreter" + plural,
-			args: []string{*orochi, "-m", "orochi.serve", "app:app", "--port", "0", "--interpreters", n}})
-		if *python != "" {
-			servers = append(servers, &server{name: "uvicorn, " + n + " worker" + plural, workers: number,
-				args: []string{*python, "-m", "uvicorn", "app:app", "--port", "0", "--workers", n, "--no-access-log"}})
-		}
+	asgi, err := servers(server{path: *site, routes: asgiRoutes}, []string{"app:app"}, []string{"app:app"})
+	if err != nil {
+		return err
+	}
+	common := server{path: wsgiPath(), routes: wsgiRoutes}
+	if *django == "" {
+		common.routes = wsgiRoutes[:1]
+	}
+	wsgi, err := servers(common, []string{"wsgiapp:app", "--wsgi"}, []string{"wsgiapp:app", "--interface", "wsgi"})
+	if err != nil {
+		return err
 	}
 	fmt.Fprintf(os.Stderr, "load before: %s\n", load())
 	for round := range *rounds {
-		for _, s := range servers {
+		for _, s := range slices.Concat(asgi, wsgi) {
 			if err := s.round(dir); err != nil {
 				return fmt.Errorf("%s: %w", s.name, err)
 			}
@@ -131,15 +148,48 @@ func measure() error {
 		fmt.Printf("; uvicorn: %s", describe())
 	}
 	fmt.Println()
-	table(servers, fmt.Sprintf("Requests per second, %d connections", *conns), func(s *server) [][]float64 { return s.perSecond })
-	table(servers, "Latency in µs, 1 connection", func(s *server) [][]float64 { return s.latency })
-	header(servers, "Memory")
+	tables("ASGI", asgi)
+	tables("WSGI", wsgi)
+	return nil
+}
+
+// servers returns the servers of an application, with what they have in
+// common and the arguments of orochi.serve and of uvicorn.
+func servers(common server, orochiArgs, uvicornArgs []string) ([]*server, error) {
+	var all []*server
+	for _, n := range strings.Split(*counts, ",") {
+		number, err := strconv.Atoi(n)
+		if err != nil {
+			return nil, err
+		}
+		plural := "s"
+		if number == 1 {
+			plural = ""
+		}
+		s := common
+		s.name = "orochi.serve, " + n + " interpreter" + plural
+		s.args = slices.Concat([]string{*orochi, "-m", "orochi.serve"}, orochiArgs, []string{"--port", "0", "--interpreters", n})
+		all = append(all, &s)
+		if *python != "" {
+			s := common
+			s.name, s.workers = "uvicorn, "+n+" worker"+plural, number
+			s.args = slices.Concat([]string{*python, "-m", "uvicorn"}, uvicornArgs, []string{"--port", "0", "--workers", n, "--no-access-log"})
+			all = append(all, &s)
+		}
+	}
+	return all, nil
+}
+
+// tables prints the results of the servers of one application.
+func tables(kind string, servers []*server) {
+	table(servers, fmt.Sprintf("%s: requests per second, %d connections", kind, *conns), func(s *server) [][]float64 { return s.perSecond })
+	table(servers, kind+": latency in µs, 1 connection", func(s *server) [][]float64 { return s.latency })
+	header(servers, kind+": memory")
 	fmt.Printf("| MB, after the load |")
 	for _, s := range servers {
 		fmt.Printf(" %.0f |", median(s.memory))
 	}
 	fmt.Println()
-	return nil
 }
 
 func header(servers []*server, title string) {
@@ -152,7 +202,7 @@ func header(servers []*server, title string) {
 
 func table(servers []*server, title string, of func(*server) [][]float64) {
 	header(servers, title)
-	for i, r := range routes {
+	for i, r := range servers[0].routes {
 		fmt.Printf("| %s |", r.name)
 		for _, s := range servers {
 			var all []float64
@@ -190,8 +240,9 @@ def version(name):
     except m.PackageNotFoundError:
         return None
 print(platform.python_implementation(), platform.python_version(), "with", ", ".join(filter(None, [
-    version("uvicorn"), version("httptools") or version("h11"), version("uvloop") or "asyncio", version("fastapi"), version("pydantic-core")])))`)
-	cmd.Env = environ()
+    version("uvicorn"), version("httptools") or version("h11"), version("uvloop") or "asyncio", version("fastapi"), version("pydantic-core"),
+    version("a2wsgi"), version("django")])))`)
+	cmd.Env = environ(wsgiPath())
 	out, err := cmd.Output()
 	if err != nil {
 		return err.Error()
@@ -199,8 +250,16 @@ print(platform.python_implementation(), platform.python_version(), "with", ", ".
 	return strings.TrimSpace(string(out))
 }
 
-func environ() []string {
-	return append(os.Environ(), "PYTHONPATH="+*site, "PYTHONDONTWRITEBYTECODE=1")
+// wsgiPath returns the PYTHONPATH of the servers of the WSGI application.
+func wsgiPath() string {
+	if *django == "" {
+		return *site
+	}
+	return *site + string(filepath.ListSeparator) + *django
+}
+
+func environ(path string) []string {
+	return append(os.Environ(), "PYTHONPATH="+path, "PYTHONDONTWRITEBYTECODE=1")
 }
 
 var address = regexp.MustCompile(`http://(127\.0\.0\.1:\d+)`)
@@ -208,7 +267,7 @@ var address = regexp.MustCompile(`http://(127\.0\.0\.1:\d+)`)
 // round starts s, measures each route and stops it.
 func (s *server) round(dir string) error {
 	cmd := exec.Command(s.args[0], s.args[1:]...)
-	cmd.Dir, cmd.Env = dir, environ()
+	cmd.Dir, cmd.Env = dir, environ(s.path)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // with its workers
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
@@ -253,8 +312,8 @@ func (s *server) round(dir string) error {
 		return errors.New("it did not start")
 	}
 
-	perSecond, latency := make([]float64, len(routes)), make([]float64, len(routes))
-	for i, r := range routes {
+	perSecond, latency := make([]float64, len(s.routes)), make([]float64, len(s.routes))
+	for i, r := range s.routes {
 		if _, err := ask(addr, r.request, *conns, *span/4); err != nil { // to warm up
 			return fmt.Errorf("%s: %w", r.name, err)
 		}
@@ -265,7 +324,7 @@ func (s *server) round(dir string) error {
 		perSecond[i] = float64(len(all)) / span.Seconds()
 	}
 	s.memory = append(s.memory, memory(cmd.Process.Pid))
-	for i, r := range routes {
+	for i, r := range s.routes {
 		all, err := ask(addr, r.request, 1, *span/2)
 		if err != nil {
 			return fmt.Errorf("%s: %w", r.name, err)
