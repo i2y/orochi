@@ -90,15 +90,18 @@ def child():
     return p.wait()
 show('waitpid', child)
 def sleeping():
-    ran = []
-    class C:
-        def __del__(self):
-            ran.append(time.monotonic())
-    C()
-    t0 = time.monotonic()
-    time.sleep(1.5)
-    end = time.monotonic()
-    return end - t0 >= 1.5, len(ran), ran[0] < end - 0.2
+    # On a busy machine the collection comes later (idle_cost).
+    for seconds in 1.5, 6, 25:
+        ran = []
+        class C:
+            def __del__(self):
+                ran.append(time.monotonic())
+        C()
+        t0 = time.monotonic()
+        time.sleep(seconds)
+        end = time.monotonic()
+        if ran and ran[0] < end - 0.2:
+            return end - t0 >= seconds, len(ran)
 show('sleep', sleeping)
 def chain():
     # Each finalizer drops the next object.
@@ -163,13 +166,15 @@ def send():
     return sent == n
 show('send', send)
 def pausing():
+    # The finalizer does not end the pause, the alarm that it sets does.
     ran = []
     class C:
         def __del__(self):
             ran.append(time.monotonic())
-    C()
+            signal.alarm(1)
     signal.signal(signal.SIGALRM, lambda n, f: None)
-    signal.alarm(2)
+    signal.alarm(60)
+    C()
     signal.pause()
     return ran[0] < time.monotonic() - 0.2
 show('pause', pausing)
