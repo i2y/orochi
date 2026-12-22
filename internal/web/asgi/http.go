@@ -62,6 +62,7 @@ type httpSession struct {
 	// The request's body: what receive did not take yet, whether that is all,
 	// or an error ended it.
 	body         []byte
+	bodyRead     int64 // the bytes that came
 	bodyEOF      bool
 	bodyErr      error
 	readDone     chan struct{} // readBody has returned; nil: it did not begin
@@ -163,7 +164,8 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 				if p.last && h.sized(p, header) {
 					header["Content-Length"] = []string{strconv.Itoa(len(p.body))}
 				}
-				if begun, all := h.bodyState(); h.r.ProtoMajor == 1 && !all {
+				if begun, all, n := h.bodyState(); h.r.ProtoMajor == 1 && !all {
+					web.CloseUnread(header, h.r, n)
 					if h.wrapped {
 						header["Connection"] = []string{"close"}
 					}
@@ -233,12 +235,12 @@ func (h *httpSession) sized(p *part, header http.Header) bool {
 	return p.head.status != http.StatusNoContent && p.head.status != http.StatusNotModified
 }
 
-// bodyState reports whether the reading of the request's body has begun, and
-// whether all of it has come.
-func (h *httpSession) bodyState() (begun, all bool) {
+// bodyState reports whether the reading of the request's body has begun,
+// whether all of it has come, and how many bytes have.
+func (h *httpSession) bodyState() (begun, all bool, n int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.readDone != nil, h.bodyEOF
+	return h.readDone != nil, h.bodyEOF, h.bodyRead
 }
 
 // endBody ends readBody, which must not read any more when ServeHTTP has
@@ -315,6 +317,7 @@ func (h *httpSession) readBody(done chan<- struct{}) {
 			size *= 2
 		}
 		h.mu.Lock()
+		h.bodyRead += int64(n)
 		if h.body == nil {
 			h.body = buf[:n]
 		} else {

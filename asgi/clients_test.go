@@ -2,6 +2,7 @@ package asgi
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -69,6 +70,40 @@ func TestManyClients(t *testing.T) {
 	}
 	if log := l.take(); log != "" {
 		t.Errorf("log: %.1000s", log)
+	}
+}
+
+// TestUnread has bodies that the application does not read: net/http takes the
+// rest of a small one, and closes the connection of a large one, which the
+// response says.
+func TestUnread(t *testing.T) {
+	cfg, _ := testConfig(t, "apps:app")
+	_, srv := serve(t, cfg)
+	for size, closes := range map[int]bool{10: false, 100_000: false, 250_000: false, 300_000: true, 5_000_000: true} {
+		c := dialSend(t, srv, fmt.Sprintf("POST /plain HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n", size))
+		written := make(chan error, 1)
+		go func() {
+			_, err := io.WriteString(c, strings.Repeat("a", size))
+			written <- err
+		}()
+		r := bufio.NewReader(c)
+		resp, err := http.ReadResponse(r, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "Hello, World!" || resp.Close != closes {
+			t.Errorf("%d bytes: got %q, %v, Connection: %q", size, body, err, resp.Header["Connection"])
+		}
+		if !closes {
+			if err := <-written; err != nil {
+				t.Errorf("%d bytes: %v", size, err)
+			}
+			io.WriteString(c, "GET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
+			if resp, err = http.ReadResponse(r, nil); err != nil || resp.StatusCode != 200 {
+				t.Errorf("%d bytes: the next request on the connection: %v", size, err)
+			}
+		}
+		c.Close()
 	}
 }
 

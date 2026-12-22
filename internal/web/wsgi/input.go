@@ -12,6 +12,15 @@ import (
 	"github.com/i2y/orochi/internal/vm"
 )
 
+// bodyReader reads the body of a request and counts its bytes.
+type bodyReader struct{ q *request }
+
+func (b bodyReader) Read(p []byte) (int, error) {
+	n, err := b.q.r.Body.Read(p)
+	b.q.bodyRead += int64(n)
+	return n, err
+}
+
 // readBody runs read, which reads the body, without the GIL. It returns
 // false with an exception set for a client that sent less than it said.
 func (q *request) readBody(ts *vm.ThreadState, read func(r *bufio.Reader) error) bool {
@@ -20,7 +29,7 @@ func (q *request) readBody(ts *vm.ThreadState, read func(r *bufio.Reader) error)
 	err := errOver
 	if !q.over {
 		if q.body == nil {
-			q.body = bufio.NewReader(q.r.Body)
+			q.body = bufio.NewReader(bodyReader{q})
 		}
 		if err = read(q.body); err == io.EOF {
 			err = nil
