@@ -192,7 +192,7 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 	if direct {
 		aotStopped(ts, aotRecordFunction(ts, &r.recs[n-1]).funcCode)
 	} else {
-		aotLeft(fn.funcCode)
+		aotLeft(ts, fn.funcCode)
 	}
 	var calls []aotRecord // set when one is of a class or an operator; the outermost first
 	regs := r.regs
@@ -228,8 +228,8 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		frame.localsplus[_PyFrame_GetCode(frame).code[pc].A] = res
 		res = aotContinue(ts, frame, pc+1)
 	}
-	if env := ts.aotEnv; direct && env.timed != 0 {
-		env.resumed = aotClock()
+	if direct {
+		aotResumed(ts)
 	}
 	return res
 }

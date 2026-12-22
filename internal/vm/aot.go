@@ -617,8 +617,12 @@ func AOTPop(ts *ThreadState, frame *AOTFrame, pc int) {
 // or NULL with the exception set. The registers that the instruction and
 // the rest of the code read are written. The interpreter pops the frame.
 func AOTContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
-	aotLeft(_PyFrame_GetCode(frame))
-	return aotContinue(ts, frame, pc)
+	direct := aotLeft(ts, _PyFrame_GetCode(frame))
+	res := aotContinue(ts, frame, pc)
+	if direct {
+		aotResumed(ts)
+	}
+	return res
 }
 
 // aotContinue is AOTContinue for a frame whose stop is counted or is none.
@@ -763,14 +767,14 @@ func aotLocalsWritten(frame *AOTFrame) bool {
 }
 
 // AOTCallee returns the function v when it is a function whose code is
-// compiled to f, as a call of compiled code from compiled code needs; nil
-// otherwise.
+// compiled to f and in use, as a call of compiled code from compiled code needs;
+// nil otherwise.
 func AOTCallee(v Value, f *AOTFunc) *PyFunctionObject {
 	if v.O == nil || v.O.ObType != &PyFunction_Type {
 		return nil
 	}
 	fn := cast[PyFunctionObject](v.O)
-	if fn.funcCode.coAOT != f {
+	if fn.funcCode.coAOT != f || aotDirectOff(fn.funcCode) {
 		return nil
 	}
 	return fn
