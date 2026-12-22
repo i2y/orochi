@@ -604,6 +604,37 @@ func TestStalledBody(t *testing.T) {
 	}
 }
 
+// TestBadBody has a client that is still there after http.disconnect: its
+// body is not valid. The application is in the same position as with one that
+// has left, and the server answers.
+func TestBadBody(t *testing.T) {
+	cfg, l := testConfig(t, "apps:app")
+	_, srv := serve(t, cfg)
+	for query, want := range map[string]string{
+		"return": "",
+		"send":   "", // ClientDisconnected is nobody's error
+		"raise":  "ValueError: the body is broken",
+	} {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		fmt.Fprintf(conn, "POST /bad_body?%s HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n", query)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != 400 || !resp.Close {
+			t.Errorf("%s: got %s, close %v", query, resp.Status, resp.Close)
+		}
+		conn.Close()
+		if got := l.take(); want == "" && got != "" || !strings.HasSuffix(got, want) {
+			t.Errorf("%s: log %q, want %q", query, got, want)
+		}
+	}
+}
+
 func TestLifespan(t *testing.T) {
 	for _, test := range []struct{ app, mode, err, log string }{
 		{"apps:app", "", "", ""},

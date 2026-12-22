@@ -115,6 +115,20 @@ async def wait_body(scope, receive, send):
 
 
 @route
+async def bad_body(scope, receive, send):
+    """Does what the query says once the body turns out to be broken."""
+    while (message := await receive())["type"] == "http.request":
+        pass
+    match scope["query_string"]:
+        case b"return":
+            return
+        case b"raise":
+            raise ValueError("the body is broken")
+        case b"send":
+            await respond(send, "too late")
+
+
+@route
 async def parts(scope, receive, send):
     """Sends each part of the body back when it comes."""
     await send({"type": "http.response.start", "status": 200, "headers": []})

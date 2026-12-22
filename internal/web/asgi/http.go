@@ -327,13 +327,18 @@ func (h *httpSession) readBody(done chan<- struct{}) {
 
 /* ----- the thread of the loop */
 
+// lost reports whether the request has no client any more for the
+// application: it has left, or its body could not be read, which net/http
+// finds out before it says that the client has left. The caller holds h.mu.
+func (h *httpSession) lost() bool { return h.gone || h.bodyErr != nil }
+
 // receiveStep is a step of receive(): http.request with the bytes of the
 // body that have come, and http.disconnect once the client is gone or the
 // response is complete.
 func (h *httpSession) receiveStep(ts *vm.ThreadState) (vm.Value, step) {
 	n := &h.w.names
 	h.mu.Lock()
-	if h.gone || h.complete || h.bodyErr != nil {
+	if h.complete || h.lost() {
 		h.mu.Unlock()
 		return h.message(ts, n.typ, n.httpDisconnect)
 	}
@@ -376,7 +381,7 @@ func (s *session) message(ts *vm.ThreadState, pairs ...vm.Value) (vm.Value, step
 func (h *httpSession) sendStep(ts *vm.ThreadState, message vm.Value) step {
 	n := &h.w.names
 	h.mu.Lock()
-	if !h.complete && h.gone {
+	if !h.complete && h.lost() {
 		h.mu.Unlock()
 		h.raisedGone = true
 		h.w.raiseGone(ts)
@@ -580,22 +585,20 @@ func (w *worker) flushHeads() {
 // ended ends the response after the application's return, or its exception.
 func (h *httpSession) ended(ts *vm.ThreadState, result, exc vm.Value) {
 	h.mu.Lock()
-	gone, bodyErr := h.gone, h.bodyErr
+	lost, bodyErr := h.lost(), h.bodyErr
 	h.mu.Unlock()
 	switch {
 	case !exc.IsNULL():
-		if gone && h.raisedGone && h.w.fromGone(ts, exc) {
+		if h.raisedGone && h.w.fromGone(ts, exc) {
 			break // the client left: nobody's error
 		}
 		if (h.w.over || h.w.closing) && vm.PyErr_GivenExceptionMatches(ts, exc, h.w.cancelled) {
 			break // the server ended it, and has said so
 		}
-		if bodyErr == nil || h.started {
-			h.w.logException(ts, "Exception in ASGI application", exc)
-		}
+		h.w.logException(ts, "Exception in ASGI application", exc)
 	case !vm.Is(result, vm.Py_None):
 		h.w.log("ASGI callable should return None, but returned '" + str(ts, result) + "'.")
-	case gone || h.complete:
+	case lost || h.complete:
 	case !h.hasStart:
 		h.w.log("ASGI callable returned without starting response.")
 	default:
