@@ -12,13 +12,13 @@ import (
 	"github.com/i2y/orochi/internal/cpytest"
 )
 
-// childProgramEnv is the program that TestChildProgram runs.
-const childProgramEnv = "OROCHI_CHILD_PROGRAM"
+// childRunEnv is the program that TestChildRun runs.
+const childRunEnv = "OROCHI_CHILD_RUN"
 
-// TestChildProgram runs the program of childProgramEnv in the place of the
+// TestChildRun runs the program of childRunEnv in the place of the
 // test binary, for runOrochiChild.
-func TestChildProgram(t *testing.T) {
-	src, ok := os.LookupEnv(childProgramEnv)
+func TestChildRun(t *testing.T) {
+	src, ok := os.LookupEnv(childRunEnv)
 	if !ok {
 		t.Skip("run by runOrochiChild")
 	}
@@ -34,8 +34,8 @@ func runOrochiChild(t *testing.T, src string) (string, string, int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestChildProgram$")
-	cmd.Env = append(cpytest.Env(), childProgramEnv+"="+src)
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestChildRun$")
+	cmd.Env = append(cpytest.Env(), childRunEnv+"="+src)
 	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
