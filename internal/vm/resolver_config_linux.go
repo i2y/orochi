@@ -16,6 +16,7 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -202,10 +203,19 @@ func (l *name_lookup) host_sources() ([]name_source, int) {
 	return l.database_sources("hosts", "files", "dns")
 }
 
+// nsswitch_databases are the databases whose lines the C library reads: those
+// of nsswitch.conf(5), gshadow, and the sources of compat.
+var nsswitch_databases = []string{
+	"aliases", "ethers", "group", "gshadow", "hosts", "initgroups", "netgroup", "networks", "passwd",
+	"protocols", "publickey", "rpc", "services", "shadow", "group_compat", "passwd_compat", "shadow_compat",
+}
+
 // database_sources returns the sources in the line of a database in
 // nsswitch.conf, the last one when there are several, and defaults without
-// the file or the line. The errno is not 0 when the file cannot be read
-// although it is there, or when the line is not valid.
+// the file or the line. An empty line gives an empty slice that is not nil.
+// The errno is not 0 when the file cannot be read although it is there, or
+// when the line of any database is not valid: observed, then no lookup finds
+// anything.
 func (l *name_lookup) database_sources(database string, defaults ...string) ([]name_source, int) {
 	var sources []name_source
 	for _, name := range defaults {
@@ -221,15 +231,23 @@ func (l *name_lookup) database_sources(database string, defaults ...string) ([]n
 			line = line[:i]
 		}
 		line = bytes.TrimLeftFunc(line, func(r rune) bool { return r < 0x80 && is_space(byte(r)) })
-		rest, ok := bytes.CutPrefix(line, []byte(database))
-		if !ok || len(rest) > 0 && rest[0] != ':' && !is_space(rest[0]) {
+		end := bytes.IndexAny(line, ": \t\n\v\f\r")
+		if end < 0 {
+			end = len(line)
+		}
+		name, rest := string(line[:end]), line[end:]
+		if !slices.Contains(nsswitch_databases, name) {
 			return true
 		}
 		for len(rest) > 0 && (is_space(rest[0]) || rest[0] == ':') {
 			rest = rest[1:]
 		}
-		sources, valid = parse_name_sources(string(rest))
-		return true
+		list, ok := parse_name_sources(string(rest))
+		if name == database {
+			sources = list
+		}
+		valid = valid && ok
+		return valid
 	})
 	switch {
 	case err == nil:
@@ -248,6 +266,7 @@ func (l *name_lookup) database_sources(database string, defaults ...string) ([]n
 // optional [STATUS=action ...] after it. A bracket where a name should be
 // ends the list.
 func parse_name_sources(s string) (out []name_source, valid bool) {
+	out = []name_source{}
 	for {
 		s = strings.TrimLeft(s, " \t\n\v\f\r")
 		if s == "" {
