@@ -748,10 +748,30 @@ if hasattr(signal, 'sigtimedwait'):
     signal.pthread_kill(_thread.get_ident(), signal.SIGUSR1)
     info = signal.sigwaitinfo([signal.SIGUSR1])
     print(info.si_code, info.si_errno, info.si_pid == posix.getpid(), info.si_uid == posix.getuid(), info.si_status)
-    # orochi does not know the sender of a signal of kill (si_pid, si_uid).
+    own = lambda i: (i.si_code, i.si_errno, i.si_pid == posix.getpid(), i.si_uid == posix.getuid(), i.si_status, i.si_band & 0xffffffff == posix.getpid())
+    def pending():
+        return wait_for(lambda: signal.SIGUSR1 in signal.sigpending())
     posix.kill(posix.getpid(), signal.SIGUSR1)
-    info = signal.sigwaitinfo([signal.SIGUSR1])
-    print(info.si_code, info.si_errno, info.si_status)
+    print(own(signal.sigwaitinfo([signal.SIGUSR1])))
+    fd = posix.open('/proc/%d' % posix.getpid(), posix.O_RDONLY)
+    signal.pidfd_send_signal(fd, signal.SIGUSR1)
+    print(own(signal.sigwaitinfo([signal.SIGUSR1])))
+    later(0.05, posix.kill, posix.getpid(), signal.SIGUSR1)
+    print(own(signal.sigwaitinfo([signal.SIGUSR1])))
+    # A signal of another process is not this one's, and the first of two
+    # pending ones counts.
+    other = 'kill -USR1 %d' % posix.getpid()
+    posix.system(other)
+    print(pending(), signal.sigwaitinfo([signal.SIGUSR1]).si_pid == posix.getpid())
+    posix.system(other)
+    print(pending())
+    posix.kill(posix.getpid(), signal.SIGUSR1)
+    print(signal.sigwaitinfo([signal.SIGUSR1]).si_pid == posix.getpid())
+    posix.kill(posix.getpid(), signal.SIGUSR1)
+    posix.system(other)
+    time.sleep(0.05)
+    print(own(signal.sigwaitinfo([signal.SIGUSR1])))
+    signal.sigtimedwait([signal.SIGUSR1], 0.05) # when the other one was late
     show('sigtimedwait0', signal.sigtimedwait, [signal.SIGUSR1], -1)
     show('sigtimedwait1', signal.sigtimedwait, [signal.SIGUSR1], 'x')
     show('sigtimedwait2', signal.sigtimedwait, [signal.SIGUSR1])

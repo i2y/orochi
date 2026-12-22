@@ -433,6 +433,12 @@ var sighub struct {
 	chldHold int
 	chldHeld bool
 
+	// sender is the information of a signal that this process is sending
+	// itself with kill (sighub_kill), nil for none: os/signal does not say
+	// who sent a signal. killMu lets one thread at a time do that.
+	sender [Py_NSIG]*siginfo_t
+	killMu [Py_NSIG]sync.Mutex
+
 	// received counts the signals that os/signal handed to the hub;
 	// receivedEvent is closed (and made again) at each.
 	received      [Py_NSIG]uint64
@@ -835,6 +841,10 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 		if !chandler {
 			sighub_received(sig)
 		}
+		if sender := sighub.sender[sig]; sender != nil {
+			info = *sender
+			sighub.sender[sig] = nil
+		}
 		states = sighub_states()
 	}
 	var acting []*_signals_runtime_state
@@ -844,8 +854,11 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 			// preemption signals are not kept (see the top of the file).
 			if !sig_discarded_when_blocked(sig, disp) &&
 				(directed || sig != int(unix.SIGURG)) {
-				state.pending.add(sig)
-				state.pendinfo[sig] = info
+				// The first of several instances stays (signal(7)).
+				if !state.pending.has(sig) {
+					state.pending.add(sig)
+					state.pendinfo[sig] = info
+				}
 				state.fire_event()
 			}
 			continue
@@ -1315,6 +1328,10 @@ func _PyOS_Kill(pid int, sig int) error {
 // catches and that the process sends itself counts as received before
 // sighub_kill returns, as C's kill delivers it before returning; a fault
 // signal goes to the Go function that took its action.
+//
+// The first signal that comes while sighub_kill waits counts as sent by this
+// process. When another process sends the same signal at that moment, the two
+// may come in either order, so only their order can be wrong then.
 func sighub_kill(sig int, self bool, send func() error) error {
 	self = self && sig > 0 && sig < Py_NSIG
 	wait := false
@@ -1322,7 +1339,6 @@ func sighub_kill(sig int, self bool, send func() error) error {
 	if self {
 		sighub.mu.Lock()
 		wait = sighub.chans[sig] != nil && !sighub.systemIgnored[sig]
-		n = sighub.received[sig]
 		sighub.mu.Unlock()
 	}
 	if self && !sighub_notifiable(sig) {
@@ -1339,11 +1355,23 @@ func sighub_kill(sig int, self bool, send func() error) error {
 			return nil
 		}
 	}
+	if !wait {
+		return send()
+	}
+	sighub.killMu[sig].Lock()
+	defer sighub.killMu[sig].Unlock()
+	info := siginfo_self(sig, nil)
+	sighub.mu.Lock()
+	n = sighub.received[sig]
+	sighub.sender[sig] = &info
+	sighub.mu.Unlock()
+	defer func() {
+		sighub.mu.Lock()
+		sighub.sender[sig] = nil
+		sighub.mu.Unlock()
+	}()
 	if err := send(); err != nil {
 		return err
-	}
-	if !wait {
-		return nil
 	}
 	deadline := time.Now().Add(time.Second)
 	for {
