@@ -264,3 +264,33 @@ for s in (b'', b'abc', b'abc' * 9):
             log.clear(); print(s.translate(table, dele), s.translate(bytes(range(255, -1, -1)), delete), log)
 `)
 }
+
+// TestSetMembershipHashErrors checks that only a set without a hash is looked
+// up as the frozenset equal to it, and that an error of __eq__ is raised.
+func TestSetMembershipHashErrors(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(f):
+    try: return f()
+    except Exception as e: return type(e).__name__, str(e), type(e.__context__).__name__
+class Eq:
+    def __init__(self, exc): self.exc = exc
+    def __hash__(self): return 7
+    def __eq__(self, other): raise self.exc
+class HashSet(set):
+    def __hash__(self): return 7
+    def __eq__(self, other): return NotImplemented
+class BadHashSet(set):
+    exc = TypeError('hash')
+    def __hash__(self): raise self.exc
+class ValueHashSet(BadHashSet): exc = ValueError('hash')
+class BadHash:
+    def __hash__(self): raise TypeError('mine')
+for exc in (TypeError('eq'), ValueError('eq'), KeyError('eq')):
+    for s in ({Eq(exc)}, frozenset([Eq(exc)]), {frozenset([1]), Eq(exc)}):
+        for key in (HashSet([1]), BadHashSet([1]), ValueHashSet([1]), {1}, frozenset([1]), {2}, [], BadHash()):
+            print(type(s).__name__, type(key).__name__, show(lambda: key in s), show(lambda: key not in s),
+                show(lambda: type(s).__contains__(s, key)), show(lambda: s.issuperset([key])))
+            if type(s) is set:
+                print('  ', show(lambda: s.copy().discard(key)), str(show(lambda: s.copy().remove(key)))[:60])
+`)
+}

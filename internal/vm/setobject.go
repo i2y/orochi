@@ -2043,28 +2043,22 @@ func set_add_impl(ts *ThreadState, so *PySetObject, key Value) Value {
 	return Py_None
 }
 
-// set_contains_lock_held reports whether key is in so: 1, 0, or -1 on
-// error. A set, which is unhashable, is looked up as the frozenset equal
-// to it.
-func set_contains_lock_held(ts *ThreadState, so *PySetObject, key Value) int {
-	var rv int
-
-	rv = set_contains_key(ts, so, key)
-	if rv < 0 {
-		if !PySet_Check(key) || !PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-			return -1
-		}
-		PyErr_Clear(ts)
-		hash := frozenset_hash_impl(key)
-		rv = set_contains_entry(ts, so, key, hash)
-	}
-	return rv
-}
-
 // _PySet_Contains reports whether key is in the set or frozenset so: 1, 0,
 // or -1 on error.
 func _PySet_Contains(ts *ThreadState, so *PySetObject, key Value) int {
-	return set_contains_lock_held(ts, so, key)
+	hash := setHashFast(ts, key)
+	if hash == -1 {
+		if !PySet_Check(key) || !PyErr_ExceptionMatches(ts, PyExc_TypeError) {
+			set_unhashable_type(ts, key)
+			return -1
+		}
+		PyErr_Clear(ts)
+		// Note that 'key' could be a set() or frozenset() object.  Unlike most
+		// container types, set allows membership testing with a set key, even
+		// though it is not hashable.
+		hash = frozenset_hash_impl(key)
+	}
+	return set_contains_entry(ts, so, key, hash)
 }
 
 // set_contains is the in operator of sets.
@@ -2083,7 +2077,7 @@ func set___contains__(ts *ThreadState, so, key Value) Value {
 func set___contains___impl(ts *ThreadState, so *PySetObject, key Value) Value {
 	var result int
 
-	result = set_contains_lock_held(ts, so, key)
+	result = _PySet_Contains(ts, so, key)
 	if result < 0 {
 		return NULL
 	}
@@ -2100,7 +2094,7 @@ func frozenset___contains__(ts *ThreadState, so, key Value) Value {
 func frozenset___contains___impl(ts *ThreadState, so *PySetObject, key Value) Value {
 	var result int
 
-	result = set_contains_lock_held(ts, so, key)
+	result = _PySet_Contains(ts, so, key)
 	if result < 0 {
 		return NULL
 	}
