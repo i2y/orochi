@@ -44,7 +44,18 @@ func pyioUnder(class string) string {
 // reports whether v holds data that it writes first. BufferedRandom of _pyio is
 // a subclass of its BufferedWriter.
 func streamsOf(ts *ThreadState, v Value, visit func(sharedStream)) (unwritten bool) {
-	for depth := range 10 {
+	left := maxStreamObjects
+	return streamsUnder(ts, v, visit, &left)
+}
+
+// maxStreamObjects is the number of objects that streamsOf looks at: a program
+// can make a BufferedRWPair that runs over itself.
+const maxStreamObjects = 32
+
+// streamsUnder is streamsOf, which looks at no more than *left objects.
+func streamsUnder(ts *ThreadState, v Value, visit func(sharedStream), left *int) (unwritten bool) {
+	for depth := 0; *left > 0; depth++ {
+		*left--
 		if v.O == nil {
 			break
 		}
@@ -97,8 +108,8 @@ func streamsOf(ts *ThreadState, v Value, visit func(sharedStream)) (unwritten bo
 			}
 			v = instanceAttr(ts, v, under)
 		}
-		if reader.O != nil && depth < 5 {
-			unwritten = streamsOf(ts, reader, visit) || unwritten
+		if reader.O != nil {
+			unwritten = streamsUnder(ts, reader, visit, left) || unwritten
 		}
 	}
 	return unwritten

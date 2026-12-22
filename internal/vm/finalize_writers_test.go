@@ -4,6 +4,7 @@ package vm
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +92,47 @@ func TestFinalizeSharedStreamAtExit(t *testing.T) {
 		if _, stderr, _, got, _ := fileAfter(t, true, nil, raw+src, filepath.Join(t.TempDir(), "data.txt")); string(got) != "data" {
 			t.Errorf("%s: the file has %q\n%s", src, got, stderr)
 		}
+	}
+}
+
+// TestFinalizeOverItself drops file objects that lead back to themselves, in a
+// collection and at the exit. The look for the streams under a BufferedRWPair
+// over itself never ended, and the process did.
+func TestFinalizeOverItself(t *testing.T) {
+	stdout, stderr := runOrochiInChild(t, 0, `
+import _pyio, gc, gzip, io, sys
+def again(o, *args, **kwargs):
+    try: o.__init__(*args, **kwargs)
+    except (ValueError, OSError, RecursionError) as e: print(type(o).__name__, type(e).__name__)
+    return o
+def pair(m): return m.BufferedRWPair(io.BytesIO(), io.BytesIO())
+def both(): p = pair(io); return again(p, p, p)
+def reader(): p = pair(io); return again(p, p, io.BytesIO())
+def writer(): p = pair(io); return again(p, io.BytesIO(), p)
+def under(): p = pair(io); return again(p, io.BufferedReader(p), io.BufferedWriter(p))
+def text(): p = pair(io); t = io.TextIOWrapper(p); return again(p, t, t)
+def buffered(c): b = c(io.BytesIO()); return again(b, b)
+def zipped(): g = gzip.GzipFile(fileobj=io.BytesIO(), mode='wb'); return again(g, fileobj=g, mode='wb')
+class Raw(io.RawIOBase):
+    def __init__(self): self.raw = self._raw = self._fp = self.buffer = self
+    def readable(self): return True
+    writable = readable
+def pypair(): p = pair(_pyio); p.reader = p.writer = p; return p
+def pybuffered(c): b = c(_pyio.BytesIO()); b._raw = b; return b
+def pytext(): t = _pyio.TextIOWrapper(_pyio.BytesIO()); t._buffer = t; return t
+def pytwo(): p = pair(_pyio); p.reader = p.writer = _pyio.BufferedReader(_pyio.BytesIO()); p.reader._raw = p; return p
+def data():
+    w = io.BufferedWriter(io.BytesIO()); w.write(b'a'); return w
+makes = [both, reader, writer, under, text, lambda: buffered(io.BufferedReader), lambda: buffered(io.BufferedWriter), lambda: buffered(io.TextIOWrapper),
+         zipped, Raw, lambda: io.BufferedReader(Raw()), lambda: io.TextIOWrapper(io.BufferedRWPair(Raw(), Raw())),
+         pypair, lambda: pybuffered(_pyio.BufferedReader), lambda: pybuffered(_pyio.BufferedWriter), pytext, pytwo]
+sys.unraisablehook = lambda u: None
+for make in makes:
+    make(), data(); gc.collect(); gc.collect()
+kept = [[make(), data()] for make in makes]
+print('end')
+`)
+	if !strings.HasSuffix(stdout, "end\n") {
+		t.Errorf("got:\n%s%.2000s", stdout, stderr)
 	}
 }
