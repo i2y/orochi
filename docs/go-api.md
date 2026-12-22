@@ -377,9 +377,9 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   backward jump, a call, a return from a builtin, the periodic check of code that runs long and
   checks the signals (regular expressions), the iterators of builtins that can run without end or
   for very long (`itertools.count`, `repeat`, `cycle`, `product` and the other combinatoric
-  iterators, `iter(callable, sentinel)`, those of `range` and of objects with a `__getitem__`, of
-  classes whose `__next__` is a builtin, and of the lines of an `io.IOBase`), so that a loop of
-  builtins over them such as `sum(itertools.count())` stops too, where `SIGINT` does not stop it in
+  iterators, `iter(callable, sentinel)`, those of `range`, of an `OrderedDict` and of objects with
+  a `__getitem__`, of classes whose `__next__` is a builtin, and of the lines of an `io.IOBase`), so
+  that a loop of builtins over them such as `sum(itertools.count())` stops too, where `SIGINT` does not stop it in
   CPython, a method that makes a list, a `bytearray` or an `array` of more than 2,048 items longer, a
   lookup in a `dict` or a `set` that starts again because an `__eq__` changed it, the
   conversion of a value for another interpreter (`_interpqueues.put`), at each item, that of
@@ -468,9 +468,9 @@ for a thread. A step is one of the checks that the interpreter makes as the code
   or coroutine, except at the `yield` of a `yield from` or an `await`, where the code it delegates
   to takes the steps;
 - an item of the iterators of builtins that can run without end, listed above: a step for each
-  item, which the iterators of `range`, of objects with a `__getitem__` and, for the most part, of
-  `itertools.count` and `itertools.repeat` take 1,024 at a time, once in 1,024 items (a `for` loop
-  over a `range` takes its items itself, without these steps);
+  item, which the iterators of `range`, of an `OrderedDict`, of objects with a `__getitem__` and, for
+  the most part, of `itertools.count` and `itertools.repeat` take 1,024 at a time, once in 1,024
+  items (a `for` loop over a `range` takes its items itself, without these steps);
 - a lookup in a `dict` or a `set` that starts again;
 - an item of a value that is converted for another interpreter, and a few more where that fails;
 - an item of a container that is converted to a Go value (`Thread.ToGo`, the parameters of a

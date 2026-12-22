@@ -992,7 +992,8 @@ func PyODict_DelItem(ts *ThreadState, od, key Value) int {
 
 type odictiterobject struct {
 	Object
-	kind      int
+	kind      int32
+	items     uint32 // orochi: how often odictiter_iternext was called
 	diOdict   *PyODictObject
 	diSize    int
 	diState   uint
@@ -1064,6 +1065,13 @@ func odictiter_nextkey(ts *ThreadState, di *odictiterobject) Value {
 
 func odictiter_iternext(ts *ThreadState, op Value) Value {
 	di := cast[odictiterobject](op.O)
+	// orochi: two keys that have become equal since they were stored are
+	// found at the same node, and the iterator goes round between them without
+	// end, as in C.
+	di.items++
+	if di.items&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
+		return NULL
+	}
 	// orochi: di.diOdict is read before odictiter_nextkey, which can run an
 	// __eq__ that uses the iterator up; C reads it afterwards, NULL then, and
 	// crashes.
@@ -1120,7 +1128,7 @@ func odictiter_new(od *PyODictObject, kind int) Value {
 	di := &odictiterobject{Object: Object{ObType: &PyODictIter_Type}}
 	reversed := kind & _odict_ITER_REVERSED
 
-	di.kind = kind
+	di.kind = int32(kind)
 	node := od.odFirst
 	if reversed != 0 {
 		node = od.odLast
