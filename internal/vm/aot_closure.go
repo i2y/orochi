@@ -42,7 +42,7 @@ const (
 	AOTGlobalNone                               // None
 	AOTGlobalVar                                // any value: a variable
 	AOTGlobalConst                              // item Index of co_consts of the code of Func
-	AOTGlobalDefault                            // item Index of __defaults__ of the function Of
+	AOTGlobalDefault                            // the default of parameter Index of the function Of
 	AOTGlobalKwDefault                          // the item Name of __kwdefaults__ of the function Of
 	aotGlobalKinds
 )
@@ -348,11 +348,7 @@ func (env *aotEnv) find(ts *ThreadState, g *AOTGlobal, code *PyCodeObject) (v Va
 		}
 		return NULL, nil, nil
 	case AOTGlobalDefault:
-		defaults := asFunction(env.globals[g.Of.slot].value).funcDefaults
-		if defaults != nil && g.Index >= 0 && g.Index < len(defaults.ObItem) {
-			return defaults.ObItem[g.Index], nil, nil
-		}
-		return NULL, nil, nil
+		return AOTDefault(asFunction(env.globals[g.Of.slot].value), g.Index), nil, nil
 	}
 	how := aotWatchValue
 	if g.Kind == AOTGlobalVar {

@@ -152,7 +152,7 @@ func aotTestChange(t *testing.T, a *attrTest, change string, warmAfter bool) {
 		{g("I", AOTGlobal{Kind: AOTGlobalInt, Name: "I", Int: 11})},
 		{g("S", AOTGlobal{Kind: AOTGlobalStr, Name: "S", Str: "str"}), g("F", AOTGlobal{Kind: AOTGlobalFloat, Name: "F", Float: 1.5}), g("T", AOTGlobal{Kind: AOTGlobalBool, Name: "T", Int: 1}), g("NN", AOTGlobal{Kind: AOTGlobalNone, Name: "NN"})},
 		{g("V", AOTGlobal{Kind: AOTGlobalVar, Name: "V"}), g("I", AOTGlobal{Kind: AOTGlobalVar, Name: "I"})},
-		{gf, g("f.__defaults__[0]", AOTGlobal{Kind: AOTGlobalDefault, Of: gf.g, Index: 0}), g("f.__kwdefaults__['k']", AOTGlobal{Kind: AOTGlobalKwDefault, Of: gf.g, Name: "k"})},
+		{gf, g("f.__defaults__[-1]", AOTGlobal{Kind: AOTGlobalDefault, Of: gf.g, Index: 1}), g("f.__kwdefaults__['k']", AOTGlobal{Kind: AOTGlobalKwDefault, Of: gf.g, Name: "k"})},
 		{gmod, g("mod.N", AOTGlobal{Kind: AOTGlobalInt, Of: gmod.g, Name: "N", Int: 7}), g("mod.h", AOTGlobal{Kind: AOTGlobalFunc, Of: gmod.g, Name: "h", Func: fn(path2, "mod.h")}), g("mod.N", AOTGlobal{Kind: AOTGlobalVar, Path: path2, Name: "N"}), gE, g("mod.E.J", AOTGlobal{Kind: AOTGlobalInt, Of: gE.g, Name: "J", Int: 4})},
 		{gmath, g("math.sqrt", AOTGlobal{Kind: AOTGlobalMath, Of: gmath.g, Name: "sqrt", Math: AOTMathSqrt})},
 		{g("len", AOTGlobal{Kind: AOTGlobalBuiltin, Name: "len", Builtin: AOTBuiltinLen})},

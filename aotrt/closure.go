@@ -54,9 +54,9 @@ const (
 	// Func, which gives frameless code the constants that are objects (a
 	// str, a tuple, an int past int64). Path and Name are not used.
 	GlobalConst = vm.AOTGlobalConst
-	// GlobalDefault is item Index of __defaults__ of the function that Of
-	// names, and GlobalKwDefault the item Name of its __kwdefaults__: any
-	// value, for a call that leaves the argument out.
+	// GlobalDefault is the default of the parameter Index of the function
+	// that Of names (Default), and GlobalKwDefault the item Name of its
+	// __kwdefaults__: any value, for a call that leaves the argument out.
 	GlobalDefault   = vm.AOTGlobalDefault
 	GlobalKwDefault = vm.AOTGlobalKwDefault
 )
