@@ -274,8 +274,9 @@ func (q *dns_question) take(msg []byte) {
 		return
 	}
 
-	// The records by their owners, whose case does not count. A record that
-	// is cut off ends the answer.
+	// The records by their owners, whose case does not count. When one of
+	// them is cut off or missing, no part of the answer is used.
+	q.done, q.outcome = true, dnsUnusable
 	aliasOf := map[string]string{}
 	addrs := map[string][]netip.Addr{}
 	targets := map[string]string{}
@@ -284,14 +285,14 @@ func (q *dns_question) take(msg []byte) {
 	for ; count > 0; count-- {
 		owner, next, ok := read_dns_name(msg, off)
 		if !ok || next+10 > len(msg) {
-			break
+			return
 		}
 		rtype := binary.BigEndian.Uint16(msg[next:])
 		class := binary.BigEndian.Uint16(msg[next+2:])
 		size := int(binary.BigEndian.Uint16(msg[next+8:]))
 		data := next + 10
 		if off = data + size; off > len(msg) {
-			break
+			return
 		}
 		if class != dnsClassIN {
 			continue
@@ -301,7 +302,7 @@ func (q *dns_question) take(msg []byte) {
 		case rtype == dnsTypeCNAME || rtype == q.qtype && rtype == dnsTypePTR:
 			name, end, ok := read_dns_name(msg, data)
 			if !ok || end != off {
-				continue
+				return
 			}
 			m := aliasOf
 			if rtype == dnsTypePTR {
@@ -316,9 +317,9 @@ func (q *dns_question) take(msg []byte) {
 		}
 	}
 
-	// Follow the aliases. A name that no host can have is not told.
-	q.done, q.outcome = true, dnsUnusable
-	q.canonical, q.aliases = q.name, nil
+	// Follow the aliases. A name that no host can have is not told. The case
+	// of the letters is that of the response.
+	q.canonical, q.aliases = asked, nil
 	owner := strings.ToLower(asked)
 	for range len(aliasOf) {
 		name, ok := aliasOf[owner]

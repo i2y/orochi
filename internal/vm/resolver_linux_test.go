@@ -1322,6 +1322,49 @@ func TestResolverDNSNames(t *testing.T) {
 	}
 }
 
+// TestResolverDNSRecords checks answers whose records are not valid, of
+// which nothing is used, and the case of the letters in a name.
+func TestResolverDNSRecords(t *testing.T) {
+	const v4, noData = unix.AF_INET, "No address associated with hostname"
+	r, _ := new_dns_test_resolver(t, nil)
+	var change func(name string, msg []byte) []byte
+	s := start_dns_test_server(t, func(name string, _ uint16, _ bool, query []byte) []byte {
+		return change(name, dns_test_response(query, 0, 0,
+			dns_test_record(name, dnsTypeA, "192.0.2.1"), dns_test_record(name, dnsTypeA, "192.0.2.2")))
+	})
+	r.dnsPort = s.port
+	for _, c := range []struct {
+		what   string
+		change func(name string, msg []byte) []byte
+		want   string
+	}{
+		{"as it is", func(_ string, msg []byte) []byte { return msg }, "192.0.2.1 192.0.2.2 =a.test"},
+		{"the last record cut off", func(_ string, msg []byte) []byte { return msg[:len(msg)-3] }, noData},
+		{"the last record without data", func(_ string, msg []byte) []byte { return msg[:len(msg)-4] }, noData},
+		{"the last record without a name", func(_ string, msg []byte) []byte { return msg[:len(msg)-14-len("a.test")] }, noData},
+		{"more records counted than there are", func(_ string, msg []byte) []byte { msg[6] = 0xff; return msg }, noData},
+		{"an alias that is no name", func(name string, msg []byte) []byte {
+			msg[7]++
+			alias := dns_test_record(name, dnsTypeCNAME, "b.test")
+			alias[len(alias)-1] = 0x3f
+			return append(msg, alias...)
+		}, noData},
+		{"other letters", func(name string, msg []byte) []byte {
+			copy(msg[dnsHeaderSize:], "\x01A\x04Test")
+			return msg
+		}, "192.0.2.1 192.0.2.2 =A.Test"},
+	} {
+		change = c.change
+		flags := AI_CANONNAME
+		if c.want == noData {
+			flags = 0
+		}
+		if got := r.resolve("a.test.", v4, flags); got != c.want {
+			t.Errorf("%s:\n got  %s\n want %s", c.what, got, c.want)
+		}
+	}
+}
+
 func FuzzResolverDNSResponse(f *testing.F) {
 	query, _ := append_dns_name(make([]byte, dnsHeaderSize), "a.test")
 	query = append(query, 0, dnsTypeA, 0, dnsClassIN)
