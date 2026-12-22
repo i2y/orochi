@@ -69,6 +69,8 @@
 //     (callTupleDict).
 package vm
 
+import "unsafe"
+
 /* JSON accelerator C extensor: _json module.
  *
  * It is built as a built-in module (Py_BUILD_CORE_BUILTIN define) on Windows
@@ -151,6 +153,26 @@ func S_CHAR(c rune) bool { return c >= ' ' && c <= '~' && c != '\\' && c != '"' 
 // IS_WHITESPACE reports whether c is whitespace in JSON.
 func IS_WHITESPACE(c rune) bool { return (c == ' ') || (c == '\t') || (c == '\n') || (c == '\r') }
 
+// jsonPlainRun returns the index of the first of the 1-byte characters of
+// input, from i on in steps of eight, where the next eight are not all
+// ASCII characters that a JSON string has as they are.
+//
+// orochi: it is S_CHAR for eight characters at once, which the loops below
+// use to skip or copy a run of them.
+func jsonPlainRun(input string, i int) int {
+	const ones = 0x0101010101010101
+	for ; i+8 <= len(input); i += 8 {
+		w := *(*uint64)(unsafe.Add(unsafe.Pointer(unsafe.StringData(input)), i))
+		// The top bit of a byte of these is set for a character over 127,
+		// below ' ', '"', '\\' and 127, and in no other case for the lowest
+		// of them.
+		if (w|(w-' '*ones)|((w^'"'*ones)-ones)|((w^'\\'*ones)-ones)|(w+ones))&(0x80*ones) != 0 {
+			break
+		}
+	}
+	return i
+}
+
 // ascii_escape_unichar writes the escape of c into output from chars on and
 // returns the index after it.
 func ascii_escape_unichar(c rune, output []byte, chars int) int {
@@ -207,6 +229,14 @@ func ascii_escape_size(ts *ThreadState, input string, kind int, input_chars int)
 
 	/* Compute the output size */
 	for i, output_size = 0, 2; i < input_chars; i++ {
+		if kind == PyUnicode_1BYTE_KIND && i&7 == 0 {
+			run := jsonPlainRun(input, i)
+			output_size += run - i
+			i = run
+			if i == input_chars {
+				break
+			}
+		}
 		c := PyUnicode_READ(kind, input, i)
 		var d int
 		if S_CHAR(c) {
@@ -252,6 +282,14 @@ func ascii_escape_unicode_and_size(ts *ThreadState, input string, kind int, inpu
 	output[chars] = '"'
 	chars++
 	for i = 0; i < input_chars; i++ {
+		if kind == PyUnicode_1BYTE_KIND && i&7 == 0 {
+			run := jsonPlainRun(input, i)
+			chars += copy(output[chars:], input[i:run])
+			i = run
+			if i == input_chars {
+				break
+			}
+		}
 		c := PyUnicode_READ(kind, input, i)
 		if S_CHAR(c) {
 			output[chars] = byte(c)
@@ -324,22 +362,41 @@ func write_escaped_ascii(ts *ThreadState, writer *PyUnicodeWriter, pystr Value) 
 // code points of input, of kind kind, in double quotes, or -1 with an
 // exception set.
 func escape_size(ts *ThreadState, input string, kind int, input_chars int) int {
+	switch kind {
+	case PyUnicode_1BYTE_KIND:
+		return escape_size_ucs(ts, input, ucsSlice[uint8](input))
+	case PyUnicode_2BYTE_KIND:
+		return escape_size_ucs(ts, input, ucsSlice[uint16](input))
+	}
+	return escape_size_ucs(ts, input, ucsSlice[uint32](input))
+}
+
+// escape_size_ucs is escape_size for the code units chars of input.
+func escape_size_ucs[T ucs](ts *ThreadState, input string, chars []T) int {
 	var i int
 	var output_size int
 
 	/* Compute the output size */
-	for i, output_size = 0, 2; i < input_chars; i++ {
-		c := PyUnicode_READ(kind, input, i)
-		var d int
-		switch c {
-		case '\\', '"', '\b', '\f',
-			'\n', '\r', '\t':
-			d = 2
-		default:
-			if c <= 0x1f {
-				d = 6
-			} else {
-				d = 1
+	for i, output_size = 0, 2; i < len(chars); i++ {
+		if unsafe.Sizeof(chars[0]) == 1 && i&7 == 0 {
+			run := jsonPlainRun(input, i)
+			output_size += run - i
+			i = run
+			if i == len(chars) {
+				break
+			}
+		}
+		c := rune(chars[i])
+		d := 1
+		if c <= '\\' {
+			switch c {
+			case '\\', '"', '\b', '\f',
+				'\n', '\r', '\t':
+				d = 2
+			default:
+				if c <= 0x1f {
+					d = 6
+				}
 			}
 		}
 		if output_size > maxSsize-d {
@@ -367,13 +424,13 @@ func escape_unicode_and_size(ts *ThreadState, input string, kind int, maxchar ru
 
 	if kind == PyUnicode_1BYTE_KIND {
 		output := PyUnicode_1BYTE_DATA(rval)
-		ENCODE_OUTPUT(output, kind, input, input_chars)
+		ENCODE_OUTPUT(output, input)
 	} else if kind == PyUnicode_2BYTE_KIND {
 		output := PyUnicode_2BYTE_DATA(rval)
-		ENCODE_OUTPUT(output, kind, input, input_chars)
+		ENCODE_OUTPUT(output, input)
 	} else {
 		output := PyUnicode_4BYTE_DATA(rval)
-		ENCODE_OUTPUT(output, kind, input, input_chars)
+		ENCODE_OUTPUT(output, input)
 	}
 
 	return rval.value()
@@ -432,17 +489,30 @@ func write_escaped_unicode(ts *ThreadState, writer *PyUnicodeWriter, pystr Value
 }
 
 // ENCODE_OUTPUT is the macro of escape_unicode: it writes the JSON string
-// of the input_chars code points of input, of kind kind, into output.
-func ENCODE_OUTPUT[T ucs](output []T, kind int, input string, input_chars int) {
-	var i, chars int
+// of the code points of input, which has the kind of output, into output.
+func ENCODE_OUTPUT[T ucs](output []T, input string) {
+	var chars int
+	in := ucsSlice[T](input)
+	if len(output) == len(in)+2 {
+		// orochi: no character needs an escape.
+		output[0] = '"'
+		copy(output[1:], in)
+		output[len(in)+1] = '"'
+		return
+	}
 	put := func(c rune) { // output[chars++] = c
 		output[chars] = T(c)
 		chars++
 	}
 	chars = 0
 	put('"')
-	for i = 0; i < input_chars; i++ {
-		c := PyUnicode_READ(kind, input, i)
+	for _, u := range in {
+		c := rune(u)
+		if c > '\\' {
+			output[chars] = u
+			chars++
+			continue
+		}
 		switch c {
 		case '\\':
 			put('\\')
