@@ -1,5 +1,4 @@
 oracle_err_exceptions
-oracle_err_urls
 oracle_module
 oracle_ser_combined
 oracle_ser_format

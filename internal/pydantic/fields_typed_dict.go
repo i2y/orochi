@@ -271,7 +271,7 @@ func (v *typedDictValidator) validateField(ts *TS, r *typedDictRun, f *typedDict
 		// Also when the validation fails: the key is no extra one.
 		r.used.insert(path)
 	}
-	last := r.hasLastKey && r.lastKey == locText(path.firstKey())
+	last := r.hasLastKey && r.lastKey.equal(locText(path.firstKey()))
 	st.allowPartial = r.partialIf(last)
 
 	oldName := st.fieldName
@@ -341,7 +341,7 @@ func (v *typedDictValidator) validateExtras(ts *TS, r *typedDictRun, extra extra
 			}
 		} else {
 			loc := key.locItem(ts)
-			last := r.hasLastKey && r.lastKey == loc
+			last := r.hasLastKey && r.lastKey.equal(loc)
 			st.allowPartial = r.partialIf(last)
 			result, err = v.extrasValidator.validate(ts, value, st)
 			if err != nil {

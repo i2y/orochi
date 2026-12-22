@@ -115,6 +115,8 @@ type location []locItem
 
 // locItem is LocItem: a text (S and PyS) or an integer (I).
 type locItem struct {
+	// py is the str that has the text, as the user gave it (PyS), or NULL.
+	py    Value
 	text  string
 	index int64
 	isInt bool
@@ -122,6 +124,15 @@ type locItem struct {
 
 func locText(s string) locItem { return locItem{text: s} }
 func locInt(i int64) locItem   { return locItem{index: i, isInt: true} }
+
+// locPyStr is a text that is there as the str v already, such as an alias: the
+// location has this object, which can be of a subclass of str.
+func locPyStr(v Value, s string) locItem { return locItem{py: v, text: s} }
+
+// equal reports whether the items name the same place.
+func (l locItem) equal(o locItem) bool {
+	return l.isInt == o.isInt && l.index == o.index && l.text == o.text
+}
 
 // locFromPython is LocItem::from for an object: a str, an int of 64 bits, or
 // the repr of anything else.
@@ -138,6 +149,9 @@ func locFromPython(ts *TS, v Value) locItem {
 func (l locItem) toPython() Value {
 	if l.isInt {
 		return vm.PyLong_FromLong(l.index)
+	}
+	if !l.py.IsNULL() {
+		return l.py
 	}
 	return vm.PyUnicode_FromString(l.text)
 }
