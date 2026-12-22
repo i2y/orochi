@@ -3241,6 +3241,14 @@ func cmp_rec(ts *ThreadState, p, q unsafe.Pointer,
 	return 1
 }
 
+// memory_hold_view adds n to the exports of v, if it is a memoryview: its
+// release() raises BufferError while it has any.
+func memory_hold_view(v Value, n int64) {
+	if PyMemoryView_Check(v) {
+		atomic.AddInt64(&_PyMemoryView_CAST(v).exports, n)
+	}
+}
+
 func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 	var res Value
 	var wbuf Py_buffer
@@ -3249,6 +3257,7 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 	var unpack_v *unpacker // NULL
 	var unpack_w *unpacker // NULL
 	var vfmt, wfmt string
+	held := false
 	equal := MV_COMPARE_NOT_IMPL
 
 	if op != Py_EQ && op != Py_NE {
@@ -3260,12 +3269,6 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 		goto result
 	}
 	vv = VIEW_ADDR(_PyMemoryView_CAST(v))
-	// orochi: w's __buffer__, or a class that replaced struct.Struct, could
-	// release the views, and C would then read memory that their exporters
-	// have freed. release() raises BufferError during the comparison, as it
-	// does during hash().
-	atomic.AddInt64(&_PyMemoryView_CAST(v).exports, 1)
-	defer atomic.AddInt64(&_PyMemoryView_CAST(v).exports, -1)
 
 	// For formats supported by the struct module a memoryview is equal to
 	// itself: there is no need to compare individual values.
@@ -3293,10 +3296,14 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 			goto result
 		}
 		ww = VIEW_ADDR(_PyMemoryView_CAST(w))
-		atomic.AddInt64(&_PyMemoryView_CAST(w).exports, 1)
-		defer atomic.AddInt64(&_PyMemoryView_CAST(w).exports, -1)
 	} else {
-		if PyObject_GetBuffer(ts, w, &wbuf, PyBUF_FULL_RO) < 0 {
+		// orochi: w's __buffer__ could release v, and C would then read
+		// memory that v's exporter has freed. release() raises BufferError
+		// meanwhile, as it does during hash().
+		atomic.AddInt64(&_PyMemoryView_CAST(v).exports, 1)
+		ret := PyObject_GetBuffer(ts, w, &wbuf, PyBUF_FULL_RO)
+		atomic.AddInt64(&_PyMemoryView_CAST(v).exports, -1)
+		if ret < 0 {
 			PyErr_Clear(ts)
 			goto result /* Py_NotImplemented */
 		}
@@ -3322,6 +3329,11 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 		   incorrect results in the case of NaNs or uninitialized padding
 		   bytes. */
 		vfmt = "_"
+		// orochi: a class that replaced struct.Struct could release the
+		// views, too.
+		held = true
+		memory_hold_view(v, 1)
+		memory_hold_view(w, 1)
 		unpack_v = struct_get_unpacker(ts, vv.Format, vv.Itemsize)
 		if unpack_v == nil {
 			equal = fix_struct_error_int(ts)
@@ -3350,6 +3362,10 @@ func memory_richcompare(ts *ThreadState, v, w Value, op int) Value {
 	}
 
 result:
+	if held {
+		memory_hold_view(v, -1)
+		memory_hold_view(w, -1)
+	}
 	if equal < 0 {
 		if equal == MV_COMPARE_NOT_IMPL {
 			res = Py_NotImplemented
