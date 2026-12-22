@@ -251,13 +251,13 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	}
 	tls := sqliteThreadTLS(ts)
 	csql := sqliteCString(tls, sql)
+	defer libc.Xfree(tls, csql)
 	out := tls.Alloc(sqlitePtrBytes)
 	if sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
 		// orochi: a transaction starts, with a snapshot of its own
 		// (sqlite3dropped.go).
 		if !sqliteSettleReads(ts, self) {
 			tls.Free(sqlitePtrBytes)
-			libc.Xfree(tls, csql)
 			return -1
 		}
 	}
@@ -266,7 +266,6 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 		return sqliteRunOnce(tls, db, csql, len(sql), out, 0, &stmt)
 	})
 	tls.Free(sqlitePtrBytes)
-	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorOfCall(ts, self, tls, db, rc)
 	}
