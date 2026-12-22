@@ -286,8 +286,52 @@ type MatchObject struct {
 	groups      int            /* number of groups (start/end marks) */
 	mark        []int
 	// inlineMark backs the marks of a match with no capture group, as the
-	// variable part of C's allocation does; more marks get their own slice.
+	// variable part of C's allocation does, and is the start of those of a
+	// match with a few (see matchWith).
 	inlineMark [2]int
+}
+
+// matchWith is a match with room for the marks of capture groups after those
+// of the match itself: inlineMark and more are one array, as the last field of
+// MatchObject and more have the same alignment.
+type matchWith[A any] struct {
+	MatchObject
+	more A
+}
+
+func newMatchWith[A any]() *MatchObject { return &(&matchWith[A]{}).MatchObject }
+
+// maxInlineMatchGroups is the number of capture groups for whose marks
+// newMatchObject makes room in the object.
+const maxInlineMatchGroups = 9
+
+// newMatchObject returns a match with room for the marks of groups capture
+// groups, in one allocation unless there are many. The sizes of the arrays are
+// those that fill the allocator's size classes.
+func newMatchObject(groups int) *MatchObject {
+	var match *MatchObject
+	switch {
+	case groups == 0:
+		match = new(MatchObject)
+	case groups == 1:
+		match = newMatchWith[[2]int]()
+	case groups == 2:
+		match = newMatchWith[[4]int]()
+	case groups == 3:
+		match = newMatchWith[[6]int]()
+	case groups == 4:
+		match = newMatchWith[[8]int]()
+	case groups <= 6:
+		match = newMatchWith[[12]int]()
+	case groups <= maxInlineMatchGroups:
+		match = newMatchWith[[18]int]()
+	default:
+		match = new(MatchObject)
+		match.mark = make([]int, 2*(groups+1))
+		return match
+	}
+	match.mark = unsafe.Slice(&match.inlineMark[0], 2*(groups+1))
+	return match
 }
 
 // TemplateObject is a compiled replacement template: _sre.SRE_Template.
@@ -563,7 +607,7 @@ func data_stack_dealloc(state *SRE_STATE) {
 	// the words stay with the state, for the allocations after the data
 	// stack grows again from nothing (state_reset frees it between the
 	// matches of findall(), split() and sub()), as C's allocator gives back
-	// memory it was given; state_fini passes them on to the thread.
+	// memory it was given; state_give_memory passes them on to the thread.
 	state.data_stack_words = state.data_stack_words[:0]
 	// orochi: the depth counts the embedded first context too. An SRE(match)
 	// that returns an error leaves its contexts on the stack (C's RETURN_ERROR
@@ -575,7 +619,7 @@ func data_stack_dealloc(state *SRE_STATE) {
 }
 
 // sreKeepCtxs and sreKeepWords bound the memory of a data stack that a
-// thread keeps for its next state (see state_fini): a few kilobytes,
+// thread keeps for its next state (see state_give_memory): a few kilobytes,
 // which a deep match goes past.
 const (
 	sreKeepCtxs  = 256
@@ -920,6 +964,46 @@ func getstring(ts *ThreadState, string_ Value, p_length *int,
 	return view.Buf, true
 }
 
+// state_take_memory gives state the memory of the marks and of the data stack
+// that the last state of this thread left, or new marks when it left too few.
+// It returns false with an exception set when there are too many marks.
+func state_take_memory(ts *ThreadState, state *SRE_STATE, pattern *PatternObject) bool {
+	state.data_stack_ctxs, ts.sreCtxs = ts.sreCtxs, nil
+	state.data_stack_words, ts.sreWords = ts.sreWords, nil
+	n := pattern.groups * 2
+	if n == 0 {
+		return true
+	}
+	if n <= cap(ts.sreMarks) {
+		// The engine reads no mark that it did not set (see SRE_OP_MARK).
+		state.mark, ts.sreMarks = ts.sreMarks[:n], nil
+		return true
+	}
+	// PyMem_New(const void *, pattern->groups * 2). orochi: see the
+	// header.
+	if allocTooLarge(n * sre_sizeof_ptr) {
+		PyErr_NoMemory(ts)
+		return false
+	}
+	state.mark = make([]int, n, max(n, 16))
+	return true
+}
+
+// state_give_memory leaves the memory of the marks and of the data stack to
+// the next state of this thread, unless it grew past what is worth keeping.
+func state_give_memory(ts *ThreadState, state *SRE_STATE) {
+	if len(state.data_stack_ctxs) <= sreKeepCtxs && cap(state.data_stack_words) <= sreKeepWords {
+		ts.sreCtxs, ts.sreWords = state.data_stack_ctxs, state.data_stack_words[:0]
+	}
+	state.data_stack_ctxs, state.data_stack_words = nil, nil
+	if state.mark != nil {
+		if cap(state.mark) <= sreKeepWords {
+			ts.sreMarks = state.mark
+		}
+		state.mark = nil
+	}
+}
+
 func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, string_ Value,
 	start, end int) Value {
 	/* prepare state object */
@@ -927,21 +1011,11 @@ func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, strin
 	var length int
 	var isbytes, charsize int
 	var ptr []byte
-	var ok bool
 
-	*state = SRE_STATE{}
-	// orochi: the memory of the data stack that the last state of this
-	// thread left (see state_fini).
-	state.data_stack_ctxs, ts.sreCtxs = ts.sreCtxs, nil
-	state.data_stack_words, ts.sreWords = ts.sreWords, nil
-
-	// PyMem_New(const void *, pattern->groups * 2). orochi: see the
-	// header.
-	if allocTooLarge(pattern.groups * 2 * sre_sizeof_ptr) {
-		PyErr_NoMemory(ts)
+	// orochi: C clears the state here; every caller's is new.
+	if !state_take_memory(ts, state, pattern) {
 		goto err
 	}
-	state.mark = make([]int, pattern.groups*2)
 	state.lastmark = -1
 	state.lastindex = -1
 
@@ -951,9 +1025,17 @@ func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, strin
 		charsize = PyUnicode_KIND(str)
 		isbytes = 0
 		ptr = PyUnicode_DATA(str)
-		ok = true
+	} else if PyBytes_CheckExact(string_) {
+		// orochi: a bytes object needs no export, whose view would be an
+		// allocation of its own.
+		data := asBytes(string_).obSval
+		length = len(data)
+		charsize = 1
+		isbytes = 1
+		ptr = unsafe.Slice(unsafe.StringData(data), len(data))
 	} else {
 		state.buffer = new(Py_buffer)
+		var ok bool
 		ptr, ok = getstring(ts, string_, &length, &isbytes, &charsize, state.buffer)
 		if !ok {
 			goto err
@@ -1018,14 +1100,8 @@ func state_fini(ts *ThreadState, state *SRE_STATE) {
 	}
 	// Py_XDECREF(state->string)
 	data_stack_dealloc(state)
-	// orochi: the next state of this thread takes the memory of the data
-	// stack (see state_init), unless it grew past what is worth keeping.
-	if len(state.data_stack_ctxs) <= sreKeepCtxs && cap(state.data_stack_words) <= sreKeepWords {
-		ts.sreCtxs, ts.sreWords = state.data_stack_ctxs, state.data_stack_words
-	}
-	state.data_stack_ctxs, state.data_stack_words = nil, nil
 	/* See above PyMem_Free() for why we explicitly cast here. */
-	state.mark = nil
+	state_give_memory(ts, state)
 	/* SRE_REPEAT pool */
 	repeat_pool_clear(state)
 }
@@ -1249,6 +1325,9 @@ func _sre_SRE_Pattern_fullmatch(ts *ThreadState, self Value, cls *TypeObject, ar
 	pos := 0
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_fullmatch_impl(ts, _PatternObject_CAST(self), cls, args[0], 0, math.MaxInt)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_fullmatch_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -1442,6 +1521,9 @@ func _sre_SRE_Pattern_findall(ts *ThreadState, self Value, args []Value, kwnames
 	pos := 0
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_findall_impl(ts, _PatternObject_CAST(self), args[0], 0, math.MaxInt)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_findall_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -1594,6 +1676,9 @@ func _sre_SRE_Pattern_finditer(ts *ThreadState, self Value, cls *TypeObject, arg
 	pos := 0
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_finditer_impl(ts, _PatternObject_CAST(self), cls, args[0], 0, math.MaxInt)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_finditer_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -1755,6 +1840,9 @@ func _sre_SRE_Pattern_split(ts *ThreadState, self Value, args []Value, kwnames *
 	var string_ Value
 	maxsplit := 0
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_split_impl(ts, _PatternObject_CAST(self), args[0], 0)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_split_parser,
 		/*minpos*/ 1 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -2134,6 +2222,9 @@ func _sre_SRE_Pattern_sub(ts *ThreadState, self Value, cls *TypeObject, args []V
 	var string_ Value
 	count := 0
 
+	if kwnames == nil && len(args) == 2 {
+		return _sre_SRE_Pattern_sub_impl(ts, _PatternObject_CAST(self), cls, args[0], args[1], 0)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_sub_parser,
 		/*minpos*/ 2 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -3376,6 +3467,9 @@ func _sre_SRE_Match_groups(ts *ThreadState, self Value, args []Value, kwnames *T
 	noptargs := len(args) - 0 // nargs + len(kwnames) - 0
 	default_value := Py_None
 
+	if kwnames == nil && len(args) == 0 {
+		return _sre_SRE_Match_groups_impl(ts, _MatchObject_CAST(self), Py_None)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Match_groups_parser,
 		/*minpos*/ 0 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -3433,6 +3527,9 @@ func _sre_SRE_Match_groupdict(ts *ThreadState, self Value, args []Value, kwnames
 	noptargs := len(args) - 0 // nargs + len(kwnames) - 0
 	default_value := Py_None
 
+	if kwnames == nil && len(args) == 0 {
+		return _sre_SRE_Match_groupdict_impl(ts, _MatchObject_CAST(self), Py_None)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Match_groupdict_parser,
 		/*minpos*/ 0 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -3741,12 +3838,8 @@ func pattern_new_match(ts *ThreadState, module_state *_sremodulestate,
 		if allocTooLarge(2 * (pattern.groups + 1) * sre_sizeof_ptr) {
 			return PyErr_NoMemory(ts)
 		}
-		match = &MatchObject{Object: Object{ObType: module_state.Match_Type}}
-		if n := 2 * (pattern.groups + 1); n <= len(match.inlineMark) {
-			match.mark = match.inlineMark[:n]
-		} else {
-			match.mark = make([]int, n)
-		}
+		match = newMatchObject(pattern.groups)
+		match.Object.ObType = module_state.Match_Type
 
 		match.pattern = pattern
 
@@ -3852,18 +3945,24 @@ func _sre_SRE_Scanner_prefixmatch_impl(ts *ThreadState, self *ScannerObject, cls
 		return Py_None
 	}
 
+	if !state_take_memory(ts, state, self.pattern) {
+		scanner_end(self)
+		return NULL
+	}
 	state_reset(state)
 
 	state.ptr = state.start
 
 	status = sre_match(ts, state, PatternObject_GetCode(self.pattern))
 	if PyErr_Occurred(ts) != nil {
+		state_give_memory(ts, state)
 		scanner_end(self)
 		return NULL
 	}
 
 	match = pattern_new_match(ts, module_state, self.pattern,
 		state, status)
+	state_give_memory(ts, state)
 
 	if status == 0 {
 		state.start = -1 // NULL
@@ -3913,18 +4012,24 @@ func _sre_SRE_Scanner_search_impl(ts *ThreadState, self *ScannerObject, cls *Typ
 		return Py_None
 	}
 
+	if !state_take_memory(ts, state, self.pattern) {
+		scanner_end(self)
+		return NULL
+	}
 	state_reset(state)
 
 	state.ptr = state.start
 
 	status = sre_search(ts, state, PatternObject_GetCode(self.pattern))
 	if PyErr_Occurred(ts) != nil {
+		state_give_memory(ts, state)
 		scanner_end(self)
 		return NULL
 	}
 
 	match = pattern_new_match(ts, module_state, self.pattern,
 		state, status)
+	state_give_memory(ts, state)
 
 	if status == 0 {
 		state.start = -1 // NULL
@@ -3956,6 +4061,9 @@ func pattern_scanner(ts *ThreadState, module_state *_sremodulestate,
 	if state_init(ts, &scanner.state, self, string_, pos, endpos).IsNULL() {
 		return NULL
 	}
+	// orochi: a scanner has the memory of the marks and of the data stack
+	// during a search only.
+	state_give_memory(ts, &scanner.state)
 
 	scanner.pattern = self
 	memoryview_track_scanner(ts, scanner)

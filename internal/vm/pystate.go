@@ -479,11 +479,13 @@ type ThreadState struct {
 	libcCtype sre_ctype
 
 	// sreCtxs and sreWords are the memory of the data stack of the last
-	// _sre state this thread finished (state_fini in sre.go), which the next
-	// state_init on this thread takes, as C's next allocation of a data
+	// _sre state this thread finished (state_give_memory in sre.go), which the
+	// next one on this thread takes, as C's next allocation of a data
 	// stack gets the memory that the last one gave back.
+	// sreMarks is the memory of the marks of that state.
 	sreCtxs  []*sre_ucs_match_context
 	sreWords []int
+	sreMarks []int
 
 	// trigCache is the last sine and cosine computed by the math module on
 	// this thread. The functions are pure, and the key comparison is by
