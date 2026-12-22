@@ -79,13 +79,52 @@ const (
 // field name of CPython's has a space).
 const PyStructSequence_UnnamedField = "unnamed field"
 
+// structseqSizes are the numbers of the fields of a struct sequence type
+// that its n_sequence_fields, n_fields and n_unnamed_fields say.
+// orochi: see get_type_attr_as_size.
+type structseqSizes struct {
+	visible, real, unnamed int
+}
+
+// of returns the number that the attribute name says.
+func (s *structseqSizes) of(name string) int {
+	switch name {
+	case visible_length_key:
+		return s.visible
+	case real_length_key:
+		return s.real
+	}
+	return s.unnamed
+}
+
+func newStructseqSizes(desc *PyStructSequence_Desc, n_members, n_unnamed_members int) *structseqSizes {
+	return &structseqSizes{visible: desc.NInSequence, real: n_members, unnamed: n_unnamed_members}
+}
+
+// get_type_attr_as_size returns the size that the attribute name of tp
+// says, or -1 with an exception. orochi: Python code can change the
+// attribute of a heap type, or put another type in the place of a struct
+// sequence type; CPython then writes past the fields that it allocated.
+// Here a number that is not the type's raises an exception.
 func get_type_attr_as_size(ts *ThreadState, tp *TypeObject, name string) int {
 	v := PyDict_GetItemWithError(ts, _PyType_GetDict(ts, tp).value(), internedValue(ts, name))
 	if v.IsNULL() && PyErr_Occurred(ts) == nil {
 		PyErr_Format(ts, PyExc_TypeError, "Missed attribute '%U' of type %s", internedValue(ts, name), tp.TpName)
 		return -1
 	}
-	return PyLong_AsSsize_t(ts, v)
+	size := PyLong_AsSsize_t(ts, v)
+	if size == -1 && PyErr_Occurred(ts) != nil {
+		return -1
+	}
+	if tp.structseq == nil {
+		PyErr_Format(ts, PyExc_TypeError, "%s is not a struct sequence type", tp.TpName)
+		return -1
+	}
+	if size != tp.structseq.of(name) {
+		PyErr_Format(ts, PyExc_RuntimeError, "attribute '%U' of type %s was changed", internedValue(ts, name), tp.TpName)
+		return -1
+	}
+	return size
 }
 
 // VISIBLE_SIZE is Py_SIZE(op): the number of the fields that are items.
@@ -133,15 +172,10 @@ func PyStructSequence_New(ts *ThreadState, typ *TypeObject) Value {
 
 	obj := &PyStructSequence{}
 	obj.ObType = typ
-	// orochi: n_sequence_fields above n_fields (which only Python code
-	// that changes the attributes of a heap type can cause) makes CPython
-	// read past the items it allocated; here the visible items stop at the
-	// last field.
 	obj.obItem = make([]Value, size)
 	obj.obHash = -1 // _PyTuple_RESET_HASH_CACHE
 	// Hack the size of the variable object, so invisible fields don't
 	// appear to Python code.
-	vsize = min(vsize, size)
 	obj.ObItem = obj.obItem[:vsize:vsize]
 	return valueOf(obj)
 }
@@ -554,6 +588,7 @@ func initialize_static_type(ts *ThreadState, typ *TypeObject, desc *PyStructSequ
 	if PyType_Ready(ts, typ) < 0 {
 		return -1
 	}
+	typ.structseq = newStructseqSizes(desc, n_members, n_unnamed_members)
 
 	if initialize_structseq_dict(ts, desc, _PyType_GetDict(ts, typ), n_members, n_unnamed_members) < 0 {
 		return -1
@@ -589,6 +624,7 @@ func _PyStructSequence_RegisterBuiltin(typ *TypeObject, desc *PyStructSequence_D
 	initialize_static_fields(typ, desc, members, n_members, tp_flags)
 	registerStaticType(typ)
 	structseqBuiltins[typ] = true
+	typ.structseq = newStructseqSizes(desc, n_members, n_unnamed_members)
 	registerStaticTypeInit(func(ts *ThreadState) int {
 		return initialize_structseq_dict(ts, desc, _PyType_GetDict(ts, typ), n_members, n_unnamed_members)
 	})
@@ -691,6 +727,7 @@ func _PyStructSequence_NewType(ts *ThreadState, desc *PyStructSequence_Desc, tp_
 	if initialize_structseq_dict(ts, desc, _PyType_GetDict(ts, typ), n_members, n_unnamed_members) < 0 {
 		return nil
 	}
+	typ.structseq = newStructseqSizes(desc, n_members, n_unnamed_members)
 
 	return typ
 }

@@ -212,6 +212,10 @@ type TypeObject struct {
 	HtSlots    *TupleObject
 	HtModule   Value
 
+	// structseq is, for a struct sequence type, the numbers of its fields
+	// (structseq.go), else nil.
+	structseq *structseqSizes
+
 	// staticIndex is, for a static type that interpreters share, one more
 	// than the index of the type's dict in Interpreter.staticDicts, else 0
 	// (static_shared.go).
