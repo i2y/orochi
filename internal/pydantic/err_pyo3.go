@@ -300,11 +300,15 @@ func argOptUsize(ts *TS, v Value, name string) (int, bool) {
 
 // notInstance raises the TypeError of a failed cast to the class name.
 func notInstance(ts *TS, v Value, name string) {
+	setError(ts, vm.PyExc_TypeError, castErrorText(ts, v, name))
+}
+
+// castErrorText is the text of the CastError of a cast of v to the class name.
+func castErrorText(ts *TS, v Value, name string) string {
 	if vm.Is(v, vm.Py_None) {
-		setError(ts, vm.PyExc_TypeError, "'None' is not an instance of '"+name+"'")
-		return
+		return "'None' is not an instance of '" + name + "'"
 	}
-	setError(ts, vm.PyExc_TypeError, "'"+typeName(ts, v)+"' object is not an instance of '"+name+"'")
+	return "'" + typeName(ts, v) + "' object is not an instance of '" + name + "'"
 }
 
 // typeName returns the __qualname__ of v's class.

@@ -80,13 +80,10 @@ func pairOf(ts *TS, item Value, key, value *Value) int {
 	return 1
 }
 
-// castMapping is cast::<PyMapping>: it raises TypeError unless v is one.
-func castMapping(ts *TS, v Value) bool {
-	if !isMapping(ts, v) {
-		notInstance(ts, v, "Mapping")
-		return false
-	}
-	return true
+// castMapping is cast::<PyMapping>, in a function that writes to w or makes an
+// object: it fails unless v is one.
+func castMapping(ts *TS, v Value, w *jsonWriter) bool {
+	return isMapping(ts, v) || w.castFailed(ts, v, "Mapping")
 }
 
 // serMapping serializes the entries of pairs to out. The include and exclude
@@ -250,7 +247,7 @@ func (s *mappingSerializer) takes(ts *TS, value Value, st *serState) (is, ok boo
 		return false, r == 0
 	}
 	if s.ob == obOrderedDict {
-		return true, castMapping(ts, value)
+		return true, castMapping(ts, value, nil)
 	}
 	_, ok = asDict(ts, value)
 	return true, ok
