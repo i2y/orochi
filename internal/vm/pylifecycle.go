@@ -2054,7 +2054,6 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	   can take the GIL at this point: if they try, they will hang in
 	   _PyThreadState_HangThread. */
 	_PyThreadState_DeleteList(list, 0 /*is_after_fork*/)
-	cancel_end_waits(tstate.interp, list) // orochi: cancel.go
 
 	/* At this point no Python code should be running at all.
 	   The only thread state left should be the main thread of the main
@@ -2151,7 +2150,9 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 
 	// orochi: Go's collector frees the interpreter and its thread state,
 	// which this detaches and removes, once nothing refers to them.
-	finalize_interp_delete(tstate, tstate.interp)
+	interp := tstate.interp
+	finalize_interp_delete(tstate, interp)
+	cancel_end_waits(interp, list) // orochi: cancel.go
 
 	call_ll_exitfuncs(runtime)
 
@@ -2600,7 +2601,6 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	_PyRecursiveMutex_TakeBack(tstate, &warnings_get_state(tstate.interp).lock)
 
 	_PyThreadState_DeleteList(list, 0 /*is_after_fork*/)
-	cancel_end_waits(tstate.interp, list) // orochi: cancel.go
 
 	// XXX Call something like _PyImport_Disable() here?
 
@@ -2613,7 +2613,8 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	// orochi: see above.
 	finalizeLiveObjects(tstate, 0)
 	dbm_fini(tstate)
-	finalize_interp_delete(tstate, tstate.interp)
+	finalize_interp_delete(tstate, interp)
+	cancel_end_waits(interp, list) // orochi: cancel.go
 }
 
 // _Py_IsInterpreterFinalizing reports whether the finalization of interp

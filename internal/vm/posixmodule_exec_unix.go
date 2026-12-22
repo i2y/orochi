@@ -542,6 +542,7 @@ func posix_system(ts *ThreadState, command string, environ []string) int {
 	// Only the cancellation interrupts the wait: C's goes on after a signal.
 	var e eintr
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
+	e = e.without_end()
 	if e.interrupted() {
 		ts.errno = EINTR
 		return -1
@@ -919,6 +920,7 @@ type waitid_siginfo struct {
 // at once. It returns 0 with *si filled, or -1 with ts.errno set.
 func waitid_intr(ts *ThreadState, e eintr, idtype int, id uint32, si *waitid_siginfo, options int) int {
 	options &^= wait_thread_options
+	e = e.without_end()
 	for !e.none() && options&unix.WNOHANG == 0 {
 		done := waitid_start(waitid_key{idtype, int(id), options | unix.WNOWAIT})
 		ev := e.event()

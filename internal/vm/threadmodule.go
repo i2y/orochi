@@ -477,8 +477,8 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 	boot.handle_ready = PyEvent{}
 	// orochi: see bootstate.
 	boot.ctx, boot.grace = interp.threadsCtx, interp.threadsGrace
-	if daemon != 0 && boot.ctx == nil {
-		cancel_daemon(boot.tstate)
+	if boot.ctx == nil {
+		cancel_at_end(boot.tstate)
 	}
 
 	if PyThread_start_joinable_thread(thread_run, boot, &ident, &os_handle) != 0 {

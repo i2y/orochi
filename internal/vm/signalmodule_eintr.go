@@ -332,12 +332,29 @@ func (e eintr) pipe() (*intrPipe, uint64) {
 }
 
 // shared_pipe returns the interrupt fd that the wait of e watches in place of
-// the one of pipe, or nil (cancel_daemon).
+// the one of pipe, or nil (cancel_at_end).
 func (e eintr) shared_pipe() *endingPipe {
 	if e.state != nil || e.cancel == nil {
 		return nil
 	}
 	return e.cancel.hub.shared
+}
+
+// only_ends reports whether nothing but the end of the interpreter interrupts
+// the wait of e, that of a started thread (cancel_at_end). It happens once, so a
+// call that intr_call makes needs no wait before it, which would cost every
+// call a poll.
+func (e eintr) only_ends() bool { return e.shared_pipe() != nil }
+
+// without_end returns e, or for the wait of such a thread the zero eintr: that
+// of a wait for a child process, which goes on after the end of the interpreter
+// as after the end of CPython. The thread takes its status then, which would
+// stay in the process otherwise.
+func (e eintr) without_end() eintr {
+	if e.only_ends() {
+		return eintr{}
+	}
+	return e
 }
 
 // signal_wake has the thread that handles the signals of the run of state
@@ -706,7 +723,7 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 // socket took what there was. It returns what call returns, or -1 with
 // ts.errno EINTR.
 func fd_call_intr(ts *ThreadState, e eintr, fd int, events int16, call func() int) int {
-	if fd_wait_intr(ts, e, fd, events) < 0 {
+	if !e.only_ends() && fd_wait_intr(ts, e, fd, events) < 0 {
 		return -1
 	}
 	return intr_call(ts, e, intr_again, call)

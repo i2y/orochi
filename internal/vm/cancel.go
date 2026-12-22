@@ -283,15 +283,16 @@ func cancel_new(ts *ThreadState) *ThreadCancel {
 	return c
 }
 
-// cancel_daemon gives ts, the thread state of a daemon thread that is about to
-// start and has no cancellation, one for its waits only: nothing starts it but
-// the end of the thread's interpreter (cancel_end_waits). The threads of an
-// interpreter share one interrupt fd.
+// cancel_at_end gives ts, the thread state of a thread that Python code is about
+// to start and that has no cancellation, one for its waits only: nothing starts
+// it but the end of the thread's interpreter (cancel_end_waits). The threads of
+// an interpreter share one interrupt fd.
 //
-// CPython leaves a daemon thread that waits for ever to the end of the process.
-// In a program that goes on after it closed the interpreter, the goroutine
-// would keep all of the interpreter.
-func cancel_daemon(ts *ThreadState) {
+// CPython leaves a daemon thread that waits for ever to the end of the process,
+// and Close does so with a thread that is no daemon when nothing waits for it. In
+// a program that goes on after it closed the interpreter, the goroutine would
+// keep all of the interpreter.
+func cancel_at_end(ts *ThreadState) {
 	c := &ThreadCancel{ts: ts, home: ts}
 	c.hub.init(ts)
 	c.hub.share(ts.interp)
@@ -300,10 +301,12 @@ func cancel_daemon(ts *ThreadState) {
 
 // cancel_end_waits wakes the waits of the threads of the thread states list for
 // good, as c.end does in a run that has ended. The finalization of interp has
-// marked them (_PyThreadState_SetShuttingDown) and holds the GIL: each thread
-// ends when it wants the GIL back, and runs no Python code. A thread in a
-// system call that nothing interrupts, or in a function of the host, ends when
-// that returns.
+// marked them (_PyThreadState_SetShuttingDown): each thread ends when it wants
+// the GIL back, and runs no Python code. It is the last step of the
+// finalization, so that the deferred calls of the threads, which can release the
+// lock of a buffered file, find nothing that still uses it. A thread in a
+// system call that nothing interrupts, in a wait for a child process
+// (without_end) or in a function of the host ends when that returns.
 func cancel_end_waits(interp *Interpreter, list *ThreadState) {
 	for ts := list; ts != nil; ts = ts.next {
 		if c := ts.cancelShared.Load(); c != nil {

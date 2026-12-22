@@ -3,6 +3,9 @@ package orochi
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -29,12 +32,18 @@ var waitingThreads = []struct{ name, wait string }{
 	{"sleep", "time.sleep(1000)"},
 	{"read of a pipe", "os.read(os.pipe()[0], 1)"},
 	{"file of a pipe", "open(os.pipe()[0], 'rb').read()"},
+	{"unbuffered file of a pipe", "open(os.pipe()[0], 'rb', buffering=0).read()"},
+	{"output of a child", "subprocess.Popen('sleep 1', shell=True, stdout=subprocess.PIPE).stdout.read()"},
 	{"write to a pipe", "os.write(os.pipe()[1], bytes(1 << 20))"},
 	{"recv", "a, b = socket.socketpair(); a.recv(1)"},
 	{"recv with a timeout", "a, b = socket.socketpair(); a.settimeout(1000); a.recv(1)"},
 	{"sendall", "a, b = socket.socketpair(); a.sendall(bytes(1 << 24))"},
 	{"accept", "s = socket.create_server(('127.0.0.1', 0)); s.accept()"},
 	{"select", "select.select([os.pipe()[0]], [], [])"},
+	{"poll", "p = select.poll(); p.register(os.pipe()[0], select.POLLIN); p.poll()"},
+	{"open of a FIFO", "p = os.path.join(tempfile.mkdtemp(dir=folder), 'f'); os.mkfifo(p); os.open(p, os.O_RDONLY)"},
+	{"flock", "p = os.path.join(folder, 'l'); a, b = open(p, 'w'), open(p, 'w'); fcntl.flock(a, 2); fcntl.flock(b, 2)"},
+	{"recv of all", "a, b = socket.socketpair(); b.send(b'x'); a.recv(2, socket.MSG_WAITALL)"},
 	{"selectors", "s = selectors.DefaultSelector(); s.register(os.pipe()[0], 1); s.select()"},
 	{"asyncio", "asyncio.run(asyncio.sleep(1000))"},
 	{"swallows all", "while True:\n        try: lock.acquire()\n        except BaseException: print('swallowed')"},
@@ -50,7 +59,7 @@ func newWaitingInterpreter(t *testing.T, cache string, out *bytes.Buffer) *Inter
 }
 
 const waitingSetup = `
-import asyncio, os, queue, select, selectors, socket, threading, time
+import asyncio, fcntl, os, queue, select, selectors, socket, subprocess, tempfile, threading, time
 lock = threading.Lock(); lock.acquire()
 rlock = threading.RLock()
 rlock.acquire()
@@ -75,8 +84,9 @@ def start(wait):
 sleeper = start(lambda: time.sleep(1000))
 `
 
-func waitingSource(waits ...string) string {
+func waitingSource(folder string, waits ...string) string {
 	var b strings.Builder
+	fmt.Fprintf(&b, "folder = %q\n", folder)
 	b.WriteString(waitingSetup)
 	for _, w := range waits {
 		b.WriteString("def wait():\n    " + w + "\nstart(wait)\n")
@@ -85,17 +95,32 @@ func waitingSource(waits ...string) string {
 	return b.String()
 }
 
-// threadsLeft waits until no goroutine runs an interpreter, and returns the
-// stacks if one goes on.
-func threadsLeft() string {
+// interpreterThreads returns the stacks of the goroutines that run threads of
+// interpreters, by their ids.
+func interpreterThreads() map[string]string {
 	stacks := make([]byte, 1<<20)
-	for i := 0; ; i++ {
-		all := stacks[:runtime.Stack(stacks, true)]
-		if !bytes.Contains(all, []byte("orochi/internal/vm.thread_run")) {
-			return ""
+	threads := map[string]string{}
+	for _, stack := range strings.Split(string(stacks[:runtime.Stack(stacks, true)]), "\n\n") {
+		if strings.Contains(stack, "internal/vm.thread_run") {
+			id, _, _ := strings.Cut(strings.TrimPrefix(stack, "goroutine "), " ")
+			threads[id] = stack
 		}
-		if i == 100 {
-			return string(all)
+	}
+	return threads
+}
+
+// threadsLeft waits until no goroutine runs a thread of an interpreter but those
+// of before, and returns the stacks of the ones that go on.
+func threadsLeft(before map[string]string) string {
+	for i := 0; ; i++ {
+		var left strings.Builder
+		for id, stack := range interpreterThreads() {
+			if _, ok := before[id]; !ok {
+				left.WriteString(stack + "\n\n")
+			}
+		}
+		if left.Len() == 0 || i == 250 {
+			return left.String()
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -112,8 +137,9 @@ func TestCloseWaitingThreads(t *testing.T) {
 	for _, w := range waitingThreads {
 		t.Run(w.name, func(t *testing.T) {
 			var out bytes.Buffer
+			threads := interpreterThreads()
 			it := newWaitingInterpreter(t, cache, &out)
-			if err := it.Exec(context.Background(), waitingSource(w.wait)); err != nil {
+			if err := it.Exec(context.Background(), waitingSource(t.TempDir(), w.wait)); err != nil {
 				t.Fatalf("%v\n%s", err, &out)
 			}
 			start := time.Now()
@@ -123,7 +149,7 @@ func TestCloseWaitingThreads(t *testing.T) {
 			if d := time.Since(start); d > 10*time.Second {
 				t.Errorf("Close took %v", d)
 			}
-			if left := threadsLeft(); left != "" {
+			if left := threadsLeft(threads); left != "" {
 				t.Errorf("a thread is left:\n%s", left)
 			}
 			// orochi: the finalization finds the task of asyncio and says that it
@@ -142,11 +168,12 @@ func TestCloseWaitingThreadsMemory(t *testing.T) {
 		t.Skip("nothing interrupts the waits")
 	}
 	cache := t.TempDir()
+	threads := interpreterThreads()
 	n := 40
 	if testing.Short() {
 		n = 10
 	}
-	src := waitingSource("lock.acquire()", "time.sleep(1000)", "queue.SimpleQueue().get()", "a, b = socket.socketpair(); a.recv(1)",
+	src := waitingSource("", "lock.acquire()", "time.sleep(1000)", "queue.SimpleQueue().get()", "a, b = socket.socketpair(); a.recv(1)",
 		"select.select([os.pipe()[0]], [], [])")
 	round := func() {
 		var out bytes.Buffer
@@ -159,7 +186,7 @@ func TestCloseWaitingThreadsMemory(t *testing.T) {
 		}
 	}
 	heap := func() int64 {
-		if left := threadsLeft(); left != "" {
+		if left := threadsLeft(threads); left != "" {
 			t.Fatalf("a thread is left:\n%s", left)
 		}
 		var m runtime.MemStats
@@ -181,5 +208,53 @@ func TestCloseWaitingThreadsMemory(t *testing.T) {
 	t.Logf("%d interpreters: %d KiB before, %d KiB after; %d goroutines before, %d after", n, before>>10, after>>10, goroutines, runtime.NumGoroutine())
 	if after-before > int64(n)*(200<<10) {
 		t.Errorf("each interpreter leaves %d KiB", (after-before)/int64(n)>>10)
+	}
+}
+
+// TestCloseLeavesChildren checks that Close leaves the child processes alone
+// that daemon threads wait for, as those of CPython outlive the process, and
+// that each thread ends with its child.
+func TestCloseLeavesChildren(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell of darwin and linux")
+	}
+	cache := t.TempDir()
+	for name, wait := range map[string]string{
+		"system":  "os.system(command)",
+		"run":     "subprocess.run(command, shell=True)",
+		"waitpid": "os.waitpid(subprocess.Popen(command, shell=True).pid, 0)",
+		"waitid":  "os.waitid(os.P_PID, subprocess.Popen(command, shell=True).pid, os.WEXITED)",
+		"wait4":   "os.wait4(subprocess.Popen(command, shell=True).pid, 0)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			threads := interpreterThreads()
+			done := filepath.Join(t.TempDir(), "done")
+			it := newWaitingInterpreter(t, cache, &out)
+			if err := it.Exec(context.Background(), fmt.Sprintf("import os, subprocess, threading, time\ncommand = %q\n"+
+				"threading.Thread(target=lambda: %s, daemon=True).start()\ntime.sleep(0.3)", "sleep 1; : > '"+done+"'", wait)); err != nil {
+				t.Fatalf("%v\n%s", err, &out)
+			}
+			if err := it.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(done); err == nil {
+				t.Error("Close waited for the child")
+			}
+			for i := 0; ; i++ {
+				if _, err := os.Stat(done); err == nil {
+					break
+				} else if i == 500 {
+					t.Fatal("the child did not end")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if left := threadsLeft(threads); left != "" {
+				t.Errorf("a thread is left:\n%s", left)
+			}
+			if out.Len() != 0 {
+				t.Errorf("output %q", &out)
+			}
+		})
 	}
 }

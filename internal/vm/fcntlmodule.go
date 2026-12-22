@@ -168,9 +168,11 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 
 			for {
 				e := eintr_start_restartable(ts)
+				ts.lockFd = fd + 1
 				_save := PyEval_SaveThread(ts)
 				ret = intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, code, unsafe.Pointer(&buf[0])) })
 				PyEval_RestoreThread(_save)
+				ts.lockFd = 0
 				if !(ret == -1 && ts.errno == EINTR) {
 					break
 				}
@@ -203,9 +205,11 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 		PyBuffer_Release(ts, &view)
 		for {
 			e := eintr_start_restartable(ts)
+			ts.lockFd = fd + 1
 			_save := PyEval_SaveThread(ts)
 			ret = intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, code, unsafe.Pointer(&large[0])) })
 			PyEval_RestoreThread(_save)
+			ts.lockFd = 0
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}
@@ -491,9 +495,11 @@ func fcntl_flock_impl(ts *ThreadState, module Value, fd int, code int) Value {
 		}
 		for {
 			e := eintr_start_restartable(ts)
+			ts.lockFd = fd + 1
 			_save := PyEval_SaveThread(ts)
 			ret = intr_call(ts, e, intr_again, func() int { return flock(ts, fd, code) })
 			PyEval_RestoreThread(_save)
+			ts.lockFd = 0
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}
@@ -521,9 +527,11 @@ func fcntl_flock_impl(ts *ThreadState, module Value, fd int, code int) Value {
 		}
 		for {
 			e := eintr_start_restartable(ts)
+			ts.lockFd = fd + 1
 			_save := PyEval_SaveThread(ts)
 			ret = intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, cmd, unsafe.Pointer(&l)) })
 			PyEval_RestoreThread(_save)
+			ts.lockFd = 0
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}
@@ -619,9 +627,11 @@ func fcntl_lockf_impl(ts *ThreadState, module Value, fd int, code int, lenobj Va
 		}
 		for {
 			e := eintr_start_restartable(ts)
+			ts.lockFd = fd + 1
 			_save := PyEval_SaveThread(ts)
 			ret = intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, cmd, unsafe.Pointer(&l)) })
 			PyEval_RestoreThread(_save)
+			ts.lockFd = 0
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}

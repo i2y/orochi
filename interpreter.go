@@ -315,7 +315,8 @@ const closeRounds = 100
 // that these start or register, up to 100 times: handlers and threads that
 // start one another without an end do not keep Close from returning. Nothing
 // else bounds them: Close does not return while a handler, a finalizer or such
-// a thread runs on. An Executor, whose Close interrupts them, is the way to
+// a thread runs on. The daemon threads end without running any more code, also
+// those that wait. An Executor, whose Close interrupts them, is the way to
 // run code that is not trusted. Close is idempotent. It returns an error if a
 // Run is still active in another goroutine.
 func (i *Interpreter) Close() error {

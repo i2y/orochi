@@ -18,6 +18,8 @@
 
 package vm
 
+import "runtime"
+
 // exitScanLimit bounds the objects that the search for the order visits, so
 // that a program that leaves many objects does not exit slowly for it: past
 // it, the rest of the objects have no known holders.
@@ -112,7 +114,8 @@ func isFileObject(v Value) bool { return PyObject_TypeCheck(v, &PyIOBase_Type) }
 // ioInUse reports whether v is an io object over a buffered object that
 // another thread is reading or writing: closing it would wait for the
 // thread, which does not run any more, and end the process with
-// _enter_buffered_busy's fatal error.
+// _enter_buffered_busy's fatal error. So is a file whose lock a daemon thread
+// waits for: the close of darwin waits until flock returns.
 func ioInUse(ts *ThreadState, v Value) bool {
 	for range 10 {
 		switch {
@@ -125,6 +128,13 @@ func ioInUse(ts *ThreadState, v Value) bool {
 				return true
 			}
 			v = b.raw
+		case runtime.GOOS == "darwin" && PyObject_TypeCheck(v, &PyFileIO_Type):
+			for t := ts.interp.fin.daemons; t != nil; t = t.next {
+				if t.lockFd != 0 && t.lockFd == PyFileIO_CAST(v).fd+1 {
+					return true
+				}
+			}
+			return false
 		default:
 			return false
 		}

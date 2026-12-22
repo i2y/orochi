@@ -18,11 +18,11 @@ type cancelHub struct {
 	ev      atomic.Pointer[chan struct{}]
 	pipe    intrPipe
 	// shared is the interrupt fd that the thread watches in place of the one of
-	// pipe, or nil (cancel_daemon).
+	// pipe, or nil (cancel_at_end).
 	shared *endingPipe
 }
 
-// endingPipe is the interrupt fd that the waits of the daemon threads of an
+// endingPipe is the interrupt fd that the waits of the threads of an
 // interpreter watch. Nothing is written to it, which one of the threads would
 // read: the finalization of the interpreter closes the write end, and the read
 // end is readable for all from then on. The last thread closes it.
@@ -78,7 +78,7 @@ func (h *cancelHub) close() {
 	}
 }
 
-// share makes the thread of h watch the interrupt fd of the daemon threads of
+// share makes the thread of h watch the interrupt fd of the threads of
 // interp.
 func (h *cancelHub) share(interp *Interpreter) {
 	p := &interp.endingPipe
