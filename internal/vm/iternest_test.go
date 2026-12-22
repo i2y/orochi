@@ -2,6 +2,7 @@ package vm
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -163,6 +164,100 @@ print([*map(list, ['ab', (1,)])], [*filter(tuple, ['', 'a'])], [*starmap(max, [i
 		want += strconv.Itoa(i) + " while calling a Python object\n"
 	}
 	want += "[['a', 'b'], [1]] ['a'] [3] [['1'], ['2']]\n"
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%s%.2000s", stdout, stderr)
+	}
+}
+
+// TestIteratorNestsJoined joins deep nests by calls that take the items of
+// one for an item of the next: together they need more stack than there is.
+// Only every 32nd of these calls looks at the stack, and the process ended.
+func TestIteratorNestsJoined(t *testing.T) {
+	if goroutine_stack_used() == 0 {
+		t.Skip("the size of the stack is not known here")
+	}
+	stdout, stderr := runOrochiInChild(t, 0, `
+from itertools import *
+def gen(it):
+    for i in it: yield i
+for join in gen, lambda it: map(sum, [islice(it, 1)]), lambda it: iter(it.__next__, None):
+    x = repeat(1)
+    for _ in range(12):
+        for _ in range(199000): x = map(abs, x)
+        x = join(x)
+    try: print(next(x))
+    except RecursionError as e: print(str(e)[:14], str(e)[-20:])
+`)
+	want := strings.Repeat("Stack overflow  in nested iterators\n", 3)
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%s%.2000s", stdout, stderr)
+	}
+}
+
+// TestIteratorGuards checks that the guards in a nest change nothing that a
+// program sees: the items, what a StopIteration carries, an iterator that goes
+// on after its end, and __reduce__.
+func TestIteratorGuards(t *testing.T) {
+	stdout, stderr, _ := runOrochi(`
+from itertools import *
+class I:
+    def __init__(self, *items): self.items = list(items)
+    def __iter__(self): return self
+    def __next__(self):
+        i = self.items.pop(0)
+        if i is None: raise StopIteration('end')
+        return i
+def take(it, n):
+    for _ in range(n):
+        try: yield next(it)
+        except StopIteration as e: yield 'stop %s' % e.value
+levels = {
+    'map': lambda it: map(abs, it), 'map2': lambda it: map(max, repeat(0), it), 'filter': lambda it: filter(None, it),
+    'accumulate': lambda it: accumulate(it, lambda a, b: b), 'compress': lambda it: compress(it, repeat(1)),
+    'compress2': lambda it: compress(repeat(5), it), 'dropwhile': lambda it: dropwhile(callable, it),
+    'takewhile': lambda it: takewhile(bool, it), 'filterfalse': lambda it: filterfalse(callable, it),
+    'islice': lambda it: islice(it, None), 'starmap': lambda it: starmap(int, zip(it)), 'tee': lambda it: tee(filter(None, it))[0],
+    'cycle': cycle, 'enumerate': lambda it: map(lambda t: t[1], enumerate(it)),
+    'zip_longest': lambda it: map(lambda t: t[0], zip_longest(it)), 'batched': lambda it: map(sum, batched(it, 1)),
+    'pairwise': lambda it: map(lambda t: t[1], pairwise(chain([0], it))), 'groupby': lambda it: map(lambda t: t[0], groupby(it)),
+}
+for name, f in levels.items():
+    it = I(1, 2, None, 3, None)
+    for _ in range(2003): it = f(it)
+    print(name, *take(it, 4))
+def children(it):
+    a = it.__reduce__()[1]
+    return a[1] if type(it) in (map, filter) else a[0]
+for f in lambda it: map(abs, it), lambda it: filter(None, it), zip, enumerate:
+    it = repeat(1)
+    made = [it]
+    for _ in range(3001): it = f(it); made.append(it)
+    while made:
+        if it is not made.pop(): print('differs')
+        if made: it = children(it)
+print('end')
+`)
+	// CPython 3.15 prints the same.
+	want := `map 1 2 stop end 3
+map2 1 2 stop end 3
+filter 1 2 stop end 3
+accumulate 1 2 stop end 3
+compress 1 2 stop end 3
+compress2 5 5 stop end 5
+dropwhile 1 2 stop end 3
+takewhile 1 2 stop end 3
+filterfalse 1 2 stop end 3
+islice 1 2 stop end stop None
+starmap 1 2 stop end 3
+tee 1 2 stop None 3
+cycle 1 2 1 2
+enumerate 1 2 stop end 3
+zip_longest 1 2 stop None stop None
+batched 1 2 stop None stop None
+pairwise 1 2 stop None stop None
+groupby 1 2 stop None 3
+end
+`
 	if stdout != want || stderr != "" {
 		t.Errorf("got:\n%s%.2000s", stdout, stderr)
 	}
