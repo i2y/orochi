@@ -2096,7 +2096,7 @@ type ElementIterObject struct {
 	root_element      *ElementObject
 	sought_tag        Value
 	gettext           bool
-	steps             int // orochi: the steps of all calls of elementiter_next
+	calls             int // orochi: how often elementiter_next was called
 }
 
 func _ElementIter_CAST(op Value) *ElementIterObject { return cast[ElementIterObject](op.O) }
@@ -2138,16 +2138,17 @@ func elementiter_next(ts *ThreadState, op Value) Value {
 	var elem *ElementObject
 	var text Value
 
+	// orochi: a loop of Go code can make the tree larger that it walks over,
+	// and a tree whose elements hold others twice is as good as endless.
+	if it.calls++; it.calls&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
+		return NULL
+	}
 	for steps := 1; ; steps++ {
 		// orochi: the walk over a tree that holds itself, or over a large
 		// one without a match, runs no Python code, so that nothing would
 		// stop it: signals and the bounds of the Run (_PyIter_CheckBounds)
-		// do. The bounds count the steps of all calls, as a loop of Go code
-		// can make the tree larger that it walks over.
-		if steps&4095 == 0 && PyErr_CheckSignals(ts) < 0 {
-			return NULL
-		}
-		if it.steps++; it.steps&4095 == 0 && _PyIter_CheckBounds(ts, 4096) != 0 {
+		// do.
+		if steps&4095 == 0 && (PyErr_CheckSignals(ts) < 0 || _PyIter_CheckBounds(ts, 4096) != 0) {
 			return NULL
 		}
 		/* Handle the case reached in the beginning and end of iteration, where
