@@ -131,6 +131,9 @@ func PyDecType_FromSequenceExact(ts *ThreadState, typ *TypeObject, v Value, cont
 
 func decimalCurrentContext(ts *ThreadState) Value {
 	state := decimal_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	var context Value
 	if PyContextVar_Get(ts, state.currentContextVar, NULL, &context) < 0 {
 		return NULL

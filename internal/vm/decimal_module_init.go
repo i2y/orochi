@@ -22,6 +22,9 @@ func decimal_init_type_dicts(ts *ThreadState) int {
 func ctxManagerEnter(ts *ThreadState, self Value) Value {
 	m := cast[PyDecContextManagerObject](self.O)
 	state := decimal_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	if PyContextVar_Set(ts, state.currentContextVar, m.local).IsNULL() {
 		return NULL
 	}
@@ -31,6 +34,9 @@ func ctxManagerEnter(ts *ThreadState, self Value) Value {
 func ctxManagerExit(ts *ThreadState, self Value, args *TupleObject) Value {
 	m := cast[PyDecContextManagerObject](self.O)
 	state := decimal_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	if PyContextVar_Set(ts, state.currentContextVar, m.global).IsNULL() {
 		return NULL
 	}
@@ -100,6 +106,9 @@ func init() {
 
 func decimal_exec(ts *ThreadState, mod Value) int {
 	state := decimal_get_state(ts)
+	if state == nil {
+		return -1
+	}
 	PyModule_SetState(mod, state)
 
 	// In _decimal.c the types are created from specs, which leaves
@@ -183,16 +192,16 @@ func decimal_exec(ts *ThreadState, mod Value) int {
 	if numbers.IsNULL() {
 		return -1
 	}
-	state.rational = PyObject_GetAttrString(ts, numbers, "Rational")
-	if state.rational.IsNULL() {
-		return -1
-	}
 	number := PyObject_GetAttrString(ts, numbers, "Number")
 	if number.IsNULL() {
 		return -1
 	}
-	reg := PyObject_CallMethodObjArgs(ts, number, PyUnicode_FromString("register"), typeValue(&PyDec_Type))
+	reg := callMethodOneArg(ts, number, "register", typeValue(&PyDec_Type))
 	if reg.IsNULL() {
+		return -1
+	}
+	state.rational = PyObject_GetAttrString(ts, numbers, "Rational")
+	if state.rational.IsNULL() {
 		return -1
 	}
 
@@ -212,6 +221,9 @@ func decimalIEEEContext(ts *ThreadState, module Value, v Value) Value {
 		return NULL
 	}
 	state := decimal_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	context := newDecimalContext(ts, state, &PyDecContext_Type)
 	if context.IsNULL() {
 		return NULL

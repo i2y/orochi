@@ -120,7 +120,9 @@ func PyDecSignalDict_Check(v Value) bool {
 }
 
 // decimal_get_state returns the state of the _decimal module of the
-// interpreter of ts, making it the first time it is needed.
+// interpreter of ts, making it the first time it is needed. It returns nil
+// with an exception when that fails, as with a module in the place of
+// collections that has no namedtuple().
 func decimal_get_state(ts *ThreadState) *decimalState {
 	interp := ts.interp
 	if state := interp.decimalState; state != nil {
@@ -128,7 +130,7 @@ func decimal_get_state(ts *ThreadState) *decimalState {
 	}
 	state := makeDecimalState(ts)
 	if state == nil {
-		panic("orochi: cannot make decimal state: " + formatExceptionForPanic(ts))
+		return nil
 	}
 	// Making the state runs Python code, which may let another thread
 	// make it first.

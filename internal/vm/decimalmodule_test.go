@@ -687,3 +687,74 @@ for s in ['0.5', '-0.5', '12.50', '1e3', '-1e-3', '0e5', '-0', '1.1', '25e-2', '
     show('ratio-' + s, lambda s=s: Decimal(s).as_integer_ratio())
 `)
 }
+
+// TestDecimalSignalDictInit checks the items of a signal dict whose
+// __bool__ calls __init__ of the dict, which takes its flags. CPython
+// crashes there.
+func TestDecimalSignalDictInit(t *testing.T) {
+	checkRaisesHere(t, `
+import _decimal
+class B:
+    def __bool__(self):
+        traps.__init__()
+        return True
+def t(f, *args):
+    try: print(f(*args))
+    except Exception as e: print(type(e).__name__, e)
+c = _decimal.Context()
+traps = c.traps
+t(traps.__setitem__, _decimal.Inexact, B())
+t(len, traps)
+t(c.divide, 1, 4)
+c = _decimal.Context()
+traps = c.traps
+d = dict(traps)
+d[_decimal.Inexact] = B()
+t(lambda: traps == d)
+t(lambda: traps != d)
+`, `ValueError invalid signal dict
+ValueError invalid signal dict
+0.25
+ValueError invalid signal dict
+True
+`)
+}
+
+// TestDecimalStateFails checks the import of _decimal with other modules in
+// the place of those that it takes its base classes and functions from.
+func TestDecimalStateFails(t *testing.T) {
+	const prologue = `
+import sys, types, collections, collections.abc, numbers
+def fail(name, **attributes):
+    saved = sys.modules[name]
+    module = types.ModuleType(name)
+    vars(module).update(attributes)
+    sys.modules[name] = module
+    try: import _decimal
+    except Exception as e: print(type(e).__name__, e)
+    else: print('imported')
+    sys.modules[name] = saved
+`
+	checkSameAsCPython(t, prologue+`
+fail('collections', abc=collections.abc)
+fail('collections', abc=collections.abc, namedtuple=5)
+fail('collections.abc')
+fail('collections.abc', MutableMapping=5)
+fail('numbers')
+fail('numbers', Rational=5, Number=5)
+import _decimal
+print(_decimal.Decimal(1) / 4, _decimal.Decimal(1) == 1)
+`)
+	// CPython takes any object for the type and crashes.
+	checkRaisesHere(t, prologue+`
+fail('collections', abc=collections.abc, namedtuple=lambda *args: 5)
+class Meta(type):
+    def __new__(cls, *args): return 5
+fail('collections.abc', MutableMapping=type.__new__(Meta, 'M', (), {}))
+import _decimal
+print(_decimal.Decimal(1) / 4, _decimal.Decimal(1) == 1)
+`, `TypeError collections.namedtuple() must return a type, not int
+TypeError SignalDict must be a type, not int
+0.25 True
+`)
+}

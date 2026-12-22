@@ -88,7 +88,11 @@ func newDecimalContext(ts *ThreadState, state *decimalState, typ *TypeObject) Va
 }
 
 func contextNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
-	return newDecimalContext(ts, decimal_get_state(ts), typ)
+	state := decimal_get_state(ts)
+	if state == nil {
+		return NULL
+	}
+	return newDecimalContext(ts, state, typ)
 }
 
 func contextSetPrec(ts *ThreadState, self, value Value) int {
