@@ -2459,6 +2459,12 @@ resume:
 						}
 						res = ml.MlMeth.(methFastcall)(ts, cf.mSelf, args)
 						_Py_LeaveRecursiveCallTstate(ts)
+					case METH_FASTCALL | METH_STATIC: // str.maketrans
+						if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+							goto fail
+						}
+						res = ml.MlMeth.(methFastcall)(ts, NULL, args)
+						_Py_LeaveRecursiveCallTstate(ts)
 					default:
 						fast = false
 					}
