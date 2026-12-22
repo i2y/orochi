@@ -1429,7 +1429,7 @@ func testcapimodule_PyEval_SetTrace(ts *ThreadState, fn testcapimodule_Py_tracef
 		}),
 		MlFlags: METH_FASTCALL,
 	}, obj, NULL)
-	if legacySetTrace(ts, callback) < 0 {
+	if _PyEval_SetTrace(ts, callback) < 0 {
 		return -1
 	}
 	for f := PyThreadState_GetFrame(ts); f != nil; f = PyFrame_GetBack(f) {
