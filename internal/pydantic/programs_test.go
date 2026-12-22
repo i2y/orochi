@@ -132,17 +132,6 @@ func TestModule(t *testing.T) {
 	runPrograms(t, "module")
 }
 
-// TestStringTables checks that no two variables hold the same interned text.
-func TestStringTables(t *testing.T) {
-	seen := map[string]bool{}
-	for _, text := range internedTexts {
-		if seen[text] {
-			t.Errorf("two variables for the string %q", text)
-		}
-		seen[text] = true
-	}
-}
-
 func TestRecursionGuard(t *testing.T) {
 	var s recursionState
 	a, b := new(int), new(int)

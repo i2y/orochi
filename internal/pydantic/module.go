@@ -101,6 +101,7 @@ const (
 	classValidationInfo
 	classValidatorCallable
 	classValidatorIterator
+	classPyLineError
 	numClasses
 )
 
@@ -123,6 +124,8 @@ type classSpec struct {
 	slots func(t *vm.TypeObject)
 	// textSignature is __text_signature__, such as "(value)".
 	textSignature string
+	// doc is __doc__; only a class that the module does not show has one.
+	doc string
 	// ready, when it is not nil, runs once the class is there: for class
 	// attributes. It returns false with an exception set on failure.
 	ready func(ts *TS, t *vm.TypeObject) bool
@@ -284,7 +287,7 @@ func makeClass(ts *TS, spec *classSpec) *vm.TypeObject {
 	if t == nil {
 		return nil
 	}
-	if vm.PyObject_SetAttrString(ts, vm.TypeValue(t), "__doc__", vm.PyUnicode_FromString("")) < 0 {
+	if vm.PyObject_SetAttrString(ts, vm.TypeValue(t), "__doc__", vm.PyUnicode_FromString(spec.doc)) < 0 {
 		return nil
 	}
 	if spec.ready != nil && !spec.ready(ts, t) {

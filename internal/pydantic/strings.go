@@ -13,12 +13,20 @@ type internedString int
 // indexes. Only package variables add to it.
 var internedTexts []string
 
-// newInterned makes an interned string. The variables below have all that the
-// crate has; a file that needs another one declares it itself, as a package
-// variable.
+// internedIndexes finds the interned strings by their texts.
+var internedIndexes = map[string]internedString{}
+
+// newInterned makes an interned string, or returns the one that has the text
+// already. The variables below have all that the crate has; a file that needs
+// another one declares it itself, as a package variable.
 func newInterned(text string) internedString {
-	internedTexts = append(internedTexts, text)
-	return internedString(len(internedTexts) - 1)
+	s, ok := internedIndexes[text]
+	if !ok {
+		s = internedString(len(internedTexts))
+		internedTexts = append(internedTexts, text)
+		internedIndexes[text] = s
+	}
+	return s
 }
 
 // value returns the str of s in the interpreter of ts.

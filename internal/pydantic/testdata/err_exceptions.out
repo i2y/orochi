@@ -1,0 +1,197 @@
+--- PydanticCustomError
+this is a custom error {missed} X 42 []
+this is a custom error {missed} X 42 [] [type=my_error, context={'foo': 'X', 'bar': 42, 'spam': []}]
+this is a custom error {missed} X 42 []
+my_error
+this is a custom error {missed} {foo} {bar} {spam}
+{'foo': 'X', 'bar': 42, 'spam': []}
+('my_error', 'this is a custom error {missed} {foo} {bar} {spam}', {'foo': 'X', 'bar': 42, 'spam': []})
+True
+ None -> ''
+   str -> ''
+   repr -> ' [type=t, context=None]'
+{a} None -> '{a}'
+   str -> '{a}'
+   repr -> '{a} [type=t, context=None]'
+{a} {} -> '{a}'
+   str -> '{a}'
+   repr -> '{a} [type=t, context={}]'
+{a}{a}{b} {'a': 'x'} -> 'xx{b}'
+   str -> 'xx{b}'
+   repr -> "xx{b} [type=t, context={'a': 'x'}]"
+{a} {'a': '{b}', 'b': '{c}', 'c': 3} -> '3'
+   str -> '3'
+   repr -> "3 [type=t, context={'a': '{b}', 'b': '{c}', 'c': 3}]"
+{c}{b} {'a': '{b}', 'b': '{c}', 'c': 3} -> '33'
+   str -> '33'
+   repr -> "33 [type=t, context={'a': '{b}', 'b': '{c}', 'c': 3}]"
+{{a}} {'a': 1} -> '{1}'
+   str -> '{1}'
+   repr -> "{1} [type=t, context={'a': 1}]"
+{} {'': 'empty'} -> 'empty'
+   str -> 'empty'
+   repr -> "empty [type=t, context={'': 'empty'}]"
+{a b} {'a b': 1} -> '1'
+   str -> '1'
+   repr -> "1 [type=t, context={'a b': 1}]"
+{a} {'a': True} -> '1'
+   str -> '1'
+   repr -> "1 [type=t, context={'a': True}]"
+{a} {'a': None} -> 'None'
+   str -> 'None'
+   repr -> "None [type=t, context={'a': None}]"
+{a} {'a': 1.0} -> '1.0'
+   str -> '1.0'
+   repr -> "1.0 [type=t, context={'a': 1.0}]"
+{a} {'a': 1e+100} -> '1e+100'
+   str -> '1e+100'
+   repr -> "1e+100 [type=t, context={'a': 1e+100}]"
+{a} {'a': 100000000000000000000} -> '100000000000000000000'
+   str -> '100000000000000000000'
+   repr -> "100000000000000000000 [type=t, context={'a': 100000000000000000000}]"
+{a} {'a': -9223372036854775808} -> '-9223372036854775808'
+   str -> '-9223372036854775808'
+   repr -> "-9223372036854775808 [type=t, context={'a': -9223372036854775808}]"
+{a} {'a': 'x'} -> 'x'
+   str -> 'x'
+   repr -> "x [type=t, context={'a': 'x'}]"
+{a} {'a': 5} -> '5'
+   str -> '5'
+   repr -> "5 [type=t, context={'a': 5}]"
+{a}  -> '7'
+   str -> '7'
+   repr -> ''
+{a}  -> 'a bad index'
+   str -> 'a bad index'
+   repr -> ''
+{a} {'a': b'x'} -> "b'x'"
+   str -> "b'x'"
+   repr -> "b'x' [type=t, context={'a': b'x'}]"
+{a} {'a': ValueError('v')} -> 'v'
+   str -> 'v'
+   repr -> "v [type=t, context={'a': ValueError('v')}]"
+{é}€ {'\xe9': '\U0001f600'} -> '\U0001f600\u20ac'
+   str -> '\U0001f600\u20ac'
+   repr -> "\U0001f600\u20ac [type=t, context={'\xe9': '\U0001f600'}]"
+{a} {'a': 1} -> '1'
+   str -> '1'
+   repr -> "1 [type=t, context={'a': 1}]"
+{a} {'a': '\ud800'} !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   str !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   repr !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+{a} {1: 1} !! TypeError "'int' object is not an instance of 'str'"
+   str !! TypeError "'int' object is not an instance of 'str'"
+   repr !! TypeError "'int' object is not an instance of 'str'"
+{a} {'a': 'x', None: 1} !! TypeError "'None' is not an instance of 'str'"
+   str !! TypeError "'None' is not an instance of 'str'"
+   repr !! TypeError "'None' is not an instance of 'str'"
+{a} {'\ud800': 1} !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   str !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+   repr !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+{a} {'a': ['\ud800']} -> "['\\ud800']"
+   str -> "['\\ud800']"
+   repr -> "['\\ud800'] [type=t, context={'a': ['\\ud800']}]"
+{a} {'a': {}} -> '{}'
+   str -> '{}'
+   repr -> "{} [type=t, context={'a': {}}]"
+--- its arguments
+() !! TypeError "PydanticCustomError.__new__() missing 2 required positional arguments: 'error_type' and 'message_template'"
+('a',) !! TypeError "PydanticCustomError.__new__() missing 1 required positional argument: 'message_template'"
+(1, 'b') !! TypeError "'int' object is not an instance of 'str'" while processing 'error_type'
+('a', 1) !! TypeError "'int' object is not an instance of 'str'" while processing 'message_template'
+('a', 'b', 1) !! TypeError "'int' object is not an instance of 'dict'" while processing 'context'
+('a', 'b', []) !! TypeError "'list' object is not an instance of 'dict'" while processing 'context'
+('a', 'b', {}, 1) !! TypeError 'PydanticCustomError.__new__() takes from 2 to 3 positional arguments but 4 were given'
+('a', 'b', None) -> 'b [type=a, context=None]'
+(None, 'b') !! TypeError "'None' is not an instance of 'str'" while processing 'error_type'
+(b'a', 'b') !! TypeError "'bytes' object is not an instance of 'str'" while processing 'error_type'
+('\ud800', 'b') !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed" while processing 'error_type'
+('a', '\ud800') !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed" while processing 'message_template'
+('a', 'b') -> 'b [type=a, context=None]'
+kw !! TypeError "PydanticCustomError.__new__() got some positional-only arguments passed as keyword arguments: 'context'"
+kw !! TypeError "PydanticCustomError.__new__() got some positional-only arguments passed as keyword arguments: 'error_type' and 'message_template'"
+kw !! TypeError "PydanticCustomError.__new__() got an unexpected keyword argument 'foo'"
+set type !! AttributeError "attribute 'type' of 'pydantic_core._pydantic_core.PydanticCustomError' objects is not writable"
+del type !! AttributeError "attribute 'type' of 'pydantic_core._pydantic_core.PydanticCustomError' objects is not writable"
+set message_template !! AttributeError "attribute 'message_template' of 'pydantic_core._pydantic_core.PydanticCustomError' objects is not writable"
+del message_template !! AttributeError "attribute 'message_template' of 'pydantic_core._pydantic_core.PydanticCustomError' objects is not writable"
+set context !! AttributeError "attribute 'context' of 'pydantic_core._pydantic_core.PydanticCustomError' objects is not writable"
+del context !! AttributeError "attribute 'context' of 'pydantic_core._pydantic_core.PydanticCustomError' objects is not writable"
+set message -> None
+del message -> None
+1 {'foo': 1}
+--- copies and pickles
+True
+('t', 'm {a}', {'a': [1]}) (<class 'pydantic_core._pydantic_core.PydanticCustomError'>, ('t', 'm {a}', {'a': [1]}))
+PydanticCustomError m [1] [type=t, context={'a': [1]}] ('t', 'm {a}', {'a': [1]}) {}
+PydanticCustomError m [1] [type=t, context={'a': [1]}] ('t', 'm {a}', {'a': [1]}) {}
+PydanticCustomError m [1] [type=t, context={'a': [1]}] ('t', 'm {a}', {'a': [1]}) {}
+('t', 'm') (<class 'pydantic_core._pydantic_core.PydanticCustomError'>, ('t', 'm'))
+PydanticCustomError m [type=t, context=None] ('t', 'm') {}
+PydanticCustomError m [type=t, context=None] ('t', 'm') {}
+PydanticCustomError m [type=t, context=None] ('t', 'm') {}
+('t', 'm', None) (<class 'pydantic_core._pydantic_core.PydanticCustomError'>, ('t', 'm', None))
+PydanticCustomError m [type=t, context=None] ('t', 'm', None) {}
+PydanticCustomError m [type=t, context=None] ('t', 'm', None) {}
+PydanticCustomError m [type=t, context=None] ('t', 'm', None) {}
+(<class 'pydantic_core._pydantic_core.PydanticCustomError'>, ('t', 'm {a}', {'a': [1]}), {'note': 'x', '__notes__': ['n']})
+m [1] [type=t, context={'a': [1]}] x ['n']
+(<class 'pydantic_core._pydantic_core.PydanticCustomError'>, ('t', 'm {a}', {'a': [1]}), {'note': 'x', '__notes__': ['n']})
+(<class 'pydantic_core._pydantic_core.PydanticCustomError'>, ('other', 'args'), {'note': 'x', '__notes__': ['n']})
+sub 3 [type=sub, context={'n': 3}] () (<class '__main__.Sub'>, ('sub', 'sub {n}', {'n': 3}), {'n': 3})
+b 1 b 1 [type=a, context={'x': 1}] ('a', 'b {x}', {'x': 1}) mine
+subclass kwargs !! TypeError "PydanticCustomError.__new__() got an unexpected keyword argument 'x'"
+()
+--- a context that changes
+1 2 {'a': 1, 'b': 2}
+{a} {b} [type=t, context={}]
+1
+--- PydanticKnownError
+Input should be greater than 5
+Input should be greater than 5 [type=greater_than, context={'gt': 5}]
+greater_than
+Input should be greater than {gt}
+{'gt': 5}
+Input should be greater than 5
+('greater_than', {'gt': 5})
+False
+Field required [type=missing, context=None] ('missing',)
+() !! TypeError "PydanticKnownError.__new__() missing 1 required positional argument: 'error_type'"
+(1,) !! TypeError "'int' object is not an instance of 'str'" while processing 'error_type'
+(None,) !! TypeError "'None' is not an instance of 'str'" while processing 'error_type'
+('missing', 1) !! TypeError "'int' object is not an instance of 'dict'" while processing 'context'
+('missing', {}, 1) !! TypeError 'PydanticKnownError.__new__() takes from 1 to 2 positional arguments but 3 were given'
+('missing', None) -> 'Field required [type=missing, context=None]'
+('\ud800',) !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed" while processing 'error_type'
+('missing',) -> 'Field required [type=missing, context=None]'
+kw !! TypeError "PydanticKnownError.__new__() got some positional-only arguments passed as keyword arguments: 'context'"
+subclass !! TypeError "type 'pydantic_core._pydantic_core.PydanticKnownError' is not an acceptable base type"
+set !! AttributeError "attribute 'type' of 'pydantic_core._pydantic_core.PydanticKnownError' objects is not writable"
+reduce -> (<class 'pydantic_core._pydantic_core.PydanticKnownError'>, ('greater_than', {'gt': 5}))
+Input should be greater than 5 [type=greater_than, context={'gt': 5}] Input should be greater than 5 [type=greater_than, context={'gt': 5}]
+--- PydanticOmit, PydanticUseDefault
+PydanticOmit() PydanticOmit() () (<class 'pydantic_core._pydantic_core.PydanticOmit'>, ()) PydanticOmit()
+args !! TypeError 'PydanticOmit.__new__() takes 0 positional arguments but 1 was given'
+kw !! TypeError "PydanticOmit.__new__() got an unexpected keyword argument 'a'"
+subclass !! TypeError "type 'pydantic_core._pydantic_core.PydanticOmit' is not an acceptable base type"
+PydanticOmit PydanticOmit()
+ValueError(1)
+PydanticUseDefault() PydanticUseDefault() () (<class 'pydantic_core._pydantic_core.PydanticUseDefault'>, ()) PydanticUseDefault()
+args !! TypeError 'PydanticUseDefault.__new__() takes 0 positional arguments but 1 was given'
+kw !! TypeError "PydanticUseDefault.__new__() got an unexpected keyword argument 'a'"
+subclass !! TypeError "type 'pydantic_core._pydantic_core.PydanticUseDefault' is not an acceptable base type"
+PydanticUseDefault PydanticUseDefault()
+ValueError(1)
+--- SchemaError
+'foo\n\t"q" \'\xe9\u20ac\U0001f600\x00\x7f\u200b\\' 'SchemaError("foo\\n\\t\\"q\\" \'\xe9\u20ac\U0001f600\\0\\u{7f}\\u{200b}\\\\")' [] 0 1
+() !! TypeError "SchemaError.__new__() missing 1 required positional argument: 'message'"
+(1,) !! TypeError "'int' object is not an instance of 'str'" while processing 'message'
+(None,) !! TypeError "'None' is not an instance of 'str'" while processing 'message'
+('a', 'b') !! TypeError 'SchemaError.__new__() takes 1 positional arguments but 2 were given'
+('\ud800',) !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed" while processing 'message'
+('',) -> 'SchemaError("")'
+kw !! TypeError 'pydantic_core._pydantic_core.SchemaError() takes no keyword arguments'
+kw !! TypeError "SchemaError.__new__() got an unexpected keyword argument 'msg'"
+subclass !! TypeError "type 'pydantic_core._pydantic_core.SchemaError' is not an acceptable base type"
+SchemaError("foo")
+False True

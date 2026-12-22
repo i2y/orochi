@@ -1,0 +1,122 @@
+--- <class 'pydantic_core._pydantic_core.ValidationError'> ValidationError ValidationError pydantic_core._pydantic_core ['ValidationError', 'ValueError', 'Exception', 'BaseException', 'object']
+'' '(title, line_errors, input_type="python", hide_input=False)' 16 0 True False
+  __reduce__ method_descriptor None '($self)'
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  __str__ wrapper_descriptor 'Return str(self).' '($self, /)'
+  error_count method_descriptor None '($self)'
+  errors method_descriptor None '($self, *, include_url=True, include_context=True, include_input=True)'
+  from_exception_data classmethod_descriptor None '($cls, title, line_errors, input_type="python", hide_input=False)'
+  json method_descriptor None '($self, *, indent=None, include_url=True, include_context=True, include_input=True)'
+  title getset_descriptor None None
+--- <class 'pydantic_core._pydantic_core.PydanticCustomError'> PydanticCustomError PydanticCustomError pydantic_core._pydantic_core ['PydanticCustomError', 'ValueError', 'Exception', 'BaseException', 'object']
+'' '(error_type, message_template, context=None, /)' 16 0 True False
+  __reduce__ method_descriptor None '($self)'
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  __str__ wrapper_descriptor 'Return str(self).' '($self, /)'
+  context getset_descriptor None None
+  message method_descriptor None '($self)'
+  message_template getset_descriptor None None
+  type getset_descriptor None None
+--- <class 'pydantic_core._pydantic_core.PydanticKnownError'> PydanticKnownError PydanticKnownError pydantic_core._pydantic_core ['PydanticKnownError', 'ValueError', 'Exception', 'BaseException', 'object']
+'' '(error_type, context=None, /)' 16 0 False False
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  __str__ wrapper_descriptor 'Return str(self).' '($self, /)'
+  context getset_descriptor None None
+  message method_descriptor None '($self)'
+  message_template getset_descriptor None None
+  type getset_descriptor None None
+--- <class 'pydantic_core._pydantic_core.PydanticOmit'> PydanticOmit PydanticOmit pydantic_core._pydantic_core ['PydanticOmit', 'Exception', 'BaseException', 'object']
+'' '()' 16 0 False False
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  __str__ wrapper_descriptor 'Return str(self).' '($self, /)'
+--- <class 'pydantic_core._pydantic_core.PydanticUseDefault'> PydanticUseDefault PydanticUseDefault pydantic_core._pydantic_core ['PydanticUseDefault', 'Exception', 'BaseException', 'object']
+'' '()' 16 0 False False
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  __str__ wrapper_descriptor 'Return str(self).' '($self, /)'
+--- <class 'pydantic_core._pydantic_core.SchemaError'> SchemaError SchemaError pydantic_core._pydantic_core ['SchemaError', 'Exception', 'BaseException', 'object']
+'' '(message)' 16 0 False False
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  __str__ wrapper_descriptor 'Return str(self).' '($self, /)'
+  error_count method_descriptor None '($self)'
+  errors method_descriptor None '($self)'
+--- <class 'pydantic_core._pydantic_core.PydanticUndefinedType'> PydanticUndefinedType PydanticUndefinedType pydantic_core._pydantic_core ['PydanticUndefinedType', 'object']
+'' '()' 0 0 False False
+  __copy__ method_descriptor None '($self)'
+  __deepcopy__ method_descriptor None '($self, _memo, /)'
+  __reduce__ method_descriptor None '($self)'
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  new builtin_function_or_method None '()'
+--- <class 'pydantic_core._pydantic_core.Some'> Some Some pydantic_core._pydantic_core ['Some', 'object']
+'' '(value)' 0 0 False False
+  __class_getitem__ classmethod_descriptor None '($cls, _item, /)'
+  __match_args__ tuple "Built-in immutable sequence.\n\nIf no argument is given, the constructor returns an empty tuple.\nIf iterable is specified the tuple is initialized from iterable's items.\n\nIf the argument is a tuple, the return value is the same object." None
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  value getset_descriptor None None
+--- <class 'pydantic_core._pydantic_core.ArgsKwargs'> ArgsKwargs ArgsKwargs pydantic_core._pydantic_core ['ArgsKwargs', 'object']
+'' '(args, kwargs=None)' 0 0 False False
+  __eq__ wrapper_descriptor 'Return self==value.' '($self, value, /)'
+  __ge__ wrapper_descriptor 'Return self>=value.' '($self, value, /)'
+  __gt__ wrapper_descriptor 'Return self>value.' '($self, value, /)'
+  __hash__ NoneType 'The type of the None singleton.' None
+  __le__ wrapper_descriptor 'Return self<=value.' '($self, value, /)'
+  __lt__ wrapper_descriptor 'Return self<value.' '($self, value, /)'
+  __ne__ wrapper_descriptor 'Return self!=value.' '($self, value, /)'
+  __repr__ wrapper_descriptor 'Return repr(self).' '($self, /)'
+  args member_descriptor None None
+  kwargs getset_descriptor None None
+<built-in function list_all_errors> list_all_errors pydantic_core._pydantic_core None ()
+list_all_errors !! TypeError 'pydantic_core._pydantic_core.list_all_errors() takes no arguments (1 given)'
+list_all_errors !! TypeError 'pydantic_core._pydantic_core.list_all_errors() takes no keyword arguments'
+--- calls
+none !! TypeError "ValidationError.from_exception_data() missing 2 required positional arguments: 'title' and 'line_errors'"
+one !! TypeError "ValidationError.from_exception_data() missing 1 required positional argument: 'line_errors'"
+five !! TypeError 'ValidationError.from_exception_data() takes from 2 to 4 positional arguments but 5 were given'
+unknown !! TypeError "ValidationError.from_exception_data() got an unexpected keyword argument 'foo'"
+two unknown !! TypeError "ValidationError.from_exception_data() got an unexpected keyword argument 'foo'"
+twice !! TypeError "ValidationError.from_exception_data() got multiple values for argument 'title'"
+only keywords -> 0 validation errors for x
+
+missing first !! TypeError "ValidationError.from_exception_data() missing 1 required positional argument: 'title'"
+input_type !! TypeError "'int' object is not an instance of 'str'" while processing 'input_type'
+input_type !! TypeError "'None' is not an instance of 'str'" while processing 'input_type'
+hide_input !! TypeError "'int' object is not an instance of 'bool'" while processing 'hide_input'
+hide_input !! TypeError "'None' is not an instance of 'bool'" while processing 'hide_input'
+hide_input !! TypeError "'str' object is not an instance of 'bool'" while processing 'hide_input'
+new none !! TypeError "ValidationError.__new__() missing 2 required positional arguments: 'title' and 'line_errors'"
+new one !! TypeError "ValidationError.__new__() missing 1 required positional argument: 'line_errors'"
+new unknown !! TypeError "ValidationError.__new__() got an unexpected keyword argument 'foo'"
+title -> 1
+title -> None
+error_count !! TypeError 'ValidationError.error_count() takes no arguments (1 given)'
+error_count !! TypeError 'ValidationError.error_count() takes no keyword arguments'
+errors !! TypeError 'ValidationError.errors() takes 0 positional arguments but 1 was given'
+errors !! TypeError 'ValidationError.errors() takes 0 positional arguments but 2 were given'
+errors !! TypeError "ValidationError.errors() got an unexpected keyword argument 'foo'"
+errors !! TypeError "'int' object is not an instance of 'bool'" while processing 'include_url'
+errors !! TypeError "'None' is not an instance of 'bool'" while processing 'include_context'
+errors !! TypeError "'str' object is not an instance of 'bool'" while processing 'include_input'
+json !! TypeError 'ValidationError.json() takes 0 positional arguments but 1 was given'
+json !! TypeError "'str' object cannot be interpreted as an integer" while processing 'indent'
+json !! OverflowError "can't convert negative int to unsigned" while processing 'indent'
+json !! OverflowError 'int too big to convert' while processing 'indent'
+json !! TypeError "'float' object cannot be interpreted as an integer" while processing 'indent'
+json !! TypeError "'int' object is not an instance of 'bool'" while processing 'include_url'
+set title !! AttributeError "attribute 'title' of 'pydantic_core._pydantic_core.ValidationError' objects is not writable"
+del title !! AttributeError "attribute 'title' of 'pydantic_core._pydantic_core.ValidationError' objects is not writable"
+reduce !! TypeError 'ValidationError.__reduce__() takes no arguments (1 given)'
+unbound !! TypeError "descriptor 'errors' for 'pydantic_core._pydantic_core.ValidationError' objects doesn't apply to a 'int' object"
+unbound !! TypeError 'unbound method ValidationError.errors() needs an argument'
+unbound !! TypeError "descriptor 'title' for 'pydantic_core._pydantic_core.ValidationError' objects doesn't apply to a 'int' object"
+unbound !! TypeError "descriptor 'message' for 'pydantic_core._pydantic_core.PydanticCustomError' objects doesn't apply to a 'ValueError' object"
+custom reduce !! TypeError 'PydanticCustomError.__reduce__() takes no arguments (1 given)'
+message !! TypeError 'PydanticCustomError.message() takes no arguments (1 given)'
+class getitem !! TypeError "Some.__class_getitem__() missing 1 required positional argument: '_item'"
+class getitem !! TypeError 'Some.__class_getitem__() takes 1 positional arguments but 2 were given'
+class getitem !! TypeError "Some.__class_getitem__() got some positional-only arguments passed as keyword arguments: '_item'"
+False True
+0 validation errors for T
+ ()
+init -> None
+(1, 2)
+init !! TypeError 'pydantic_core._pydantic_core.ValidationError() takes no keyword arguments'
+new without !! TypeError 'ValueError.__new__(pydantic_core._pydantic_core.ValidationError) is not safe, use pydantic_core._pydantic_core.ValidationError.__new__()'
