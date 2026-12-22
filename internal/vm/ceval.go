@@ -39,7 +39,9 @@ func _Py_LeaveRecursiveCall(ts *ThreadState) { _Py_LeaveRecursiveCallTstate(ts) 
 
 // _Py_CheckVisit is the check of the code that visits the items of containers
 // without a memo: comparisons, repr(), hash(), isinstance() with tuples, json,
-// pickle and the like, once for each container. orochi: a list that holds the
+// pickle and the like, once for each container, and of the builtins that call
+// a function for each item, such as map() and sort(), whose function can be a
+// builtin too. orochi: a list that holds the
 // same list twice, and so on for a few tens of levels, or a thousand times for
 // a few levels, has more visits than a computer makes in years, and no Python
 // code runs between them. So once the Run of ts is cancelled (cancel.go) or

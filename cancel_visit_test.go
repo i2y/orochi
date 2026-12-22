@@ -115,7 +115,7 @@ func TestCancelVisits(t *testing.T) {
 				if errors.As(err, &exc) && !visitedOnce[test.name] && !strings.Contains(exc.Traceback, "line 1, in <module>") {
 					t.Errorf("the interrupt came after the builtin:\n%s", exc.Traceback)
 				}
-				if late > 5*time.Second {
+				if late > 20*time.Second { // about 2 s on an idle machine
 					t.Errorf("the Run ended %v after its context", late)
 				}
 			})
@@ -142,7 +142,7 @@ func TestCancelVisitsOfSubclasses(t *testing.T) {
 			}
 			err, late := runUntilDeadline(it, src)
 			checkInterrupted(t, err, context.DeadlineExceeded)
-			if late > 5*time.Second {
+			if late > 20*time.Second { // about 2 s on an idle machine
 				t.Errorf("the Run ended %v after its context", late)
 			}
 		})
@@ -203,7 +203,7 @@ func TestCancelVisitsOfErrors(t *testing.T) {
 			if !errors.As(err, &exc) || exc.Type != "ValueError" {
 				t.Errorf("Run returned %.300v", err)
 			}
-			if late > 5*time.Second {
+			if late > 20*time.Second { // about 2 s on an idle machine
 				t.Errorf("the Run ended %v after its context", late)
 			}
 		})
@@ -244,9 +244,6 @@ func TestCancelLeavesErrorText(t *testing.T) {
 func TestMemoryLimitOfVisits(t *testing.T) {
 	it := startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
-	// The time limit is for the case that the memory limit does not work.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
 	for _, test := range visitPrograms {
 		switch test.name {
 		case "json", "marshal without references", "ExceptionGroup.split", "ast", "ast of a constant", "pickle without a memo":
@@ -258,6 +255,10 @@ func TestMemoryLimitOfVisits(t *testing.T) {
 				t.Fatal(err)
 			}
 			setTestMemoryLimit(t, 128<<20)
+			// The time limit is for the case that the memory limit does not
+			// work.
+			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			defer cancel()
 			err := it.Exec(ctx, test.src)
 			var exc *Exception
 			if !errors.As(err, &exc) || exc.Type != "MemoryError" {

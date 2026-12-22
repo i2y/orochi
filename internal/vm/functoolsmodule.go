@@ -1078,6 +1078,10 @@ func _functools_reduce_impl(ts *ThreadState, module, func_, seq, result Value) V
 	for {
 		var op2 Value
 
+		if _Py_CheckVisit(ts) != 0 {
+			return NULL
+		}
+
 		// orochi: _PyObject_IsUniquelyReferenced(args) is never true (see
 		// the header): each call gets a new tuple, as CPython makes one
 		// when something still refers to the previous one.
