@@ -140,5 +140,5 @@ var posix_constants_sysconf = []constdef{
 	{"SC_XOPEN_XPG2", 98},
 	{"SC_XOPEN_XPG3", 99},
 	{"SC_XOPEN_XPG4", 100},
-	{"SC_MINSIGSTKSZ", 199},
+	{"SC_MINSIGSTKSZ", 249},
 }
