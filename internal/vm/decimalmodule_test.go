@@ -647,7 +647,20 @@ t(lambda: traps != d)
 ValueError invalid signal dict
 0.25
 ValueError invalid signal dict
-True
+ValueError invalid signal dict
+`)
+	checkSameAsCPython(t, `
+import _decimal
+c = _decimal.Context()
+f = c.flags
+print(f.__init__(1, a=2), len(c.traps), f'{type(f).__init__}'[:55])
+for g in lambda: f[_decimal.Inexact], lambda: f.__setitem__(_decimal.Inexact, 1), lambda: len(f), lambda: list(f), \
+        f.copy, lambda: repr(f), lambda: f == dict(c.traps), lambda: f != c.traps, lambda: f < c.traps, \
+        lambda: c.traps == f, lambda: c.traps < f, lambda: f == f, lambda: c, lambda: c.divide(1, 3), c.copy:
+    try: print(g())
+    except Exception as e: print(type(e).__name__, e)
+c.flags = c.traps
+print(c.flags == c.traps, c.flags == dict(c.traps), c.flags != dict(c.traps))
 `)
 }
 

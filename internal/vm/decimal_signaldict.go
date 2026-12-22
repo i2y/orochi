@@ -192,25 +192,17 @@ func signaldictRichcompare(ts *ThreadState, v, w Value, op int) Value {
 		return Py_NotImplemented
 	}
 	sv := asSignalDict(v)
-	if sv.flags == nil || !PyDecSignalDict_Check(w) && !PyAnyDict_Check(w) {
-		// C only raises for a nil target or a valid comparison candidate.
-		if PyDecSignalDict_Check(w) {
-			PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
-			return NULL
-		}
-		return Py_NotImplemented
+	// Before the checks of op and of the type of w, as in C.
+	if sv.flags == nil || PyDecSignalDict_Check(w) && asSignalDict(w).flags == nil {
+		PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
+		return NULL
 	}
-	if op != Py_EQ && op != Py_NE {
+	if op != Py_EQ && op != Py_NE || !PyDecSignalDict_Check(w) && !PyAnyDict_Check(w) {
 		return Py_NotImplemented
 	}
 	var eq bool
 	if PyDecSignalDict_Check(w) {
-		sw := asSignalDict(w)
-		if sw.flags == nil {
-			PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
-			return NULL
-		}
-		eq = *sv.flags == *sw.flags
+		eq = *sv.flags == *asSignalDict(w).flags
 	} else {
 		flags := decDictAsFlags(ts, sv.state, w)
 		if flags&decErrors != 0 {
