@@ -209,10 +209,23 @@ func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *byteco
 		if !class.IsNULL() && !self.IsNULL() && PyType_Check(class) {
 			var method int
 			var methodP *int
-			if flags&1 != 0 && isFunc(Py_TYPE(self).TpGetattro, PyObject_GenericGetAttr) {
+			// orochi: C asks for a method without its bound method only if
+			// tp_getattro of self's type is PyObject_GenericGetAttr, which
+			// it is not for a type and for an instance of a class with
+			// __getattr__. For the instance the call of a function is the
+			// same without the bound method, which would cost an
+			// allocation. (For a type, do_super_lookup may bind to NULL.)
+			if flags&1 != 0 && !PyType_Check(self) {
 				methodP = &method
 			}
 			res := _PySuper_Lookup(ts, asType(class), self, name, methodP)
+			if method != 0 && !Py_IS_TYPE(res, &PyFunction_Type) &&
+				!isFunc(Py_TYPE(self).TpGetattro, PyObject_GenericGetAttr) {
+				// Any other method is bound: that raises its own error for
+				// a self of the wrong type.
+				method = 0
+				res = _PySuper_Lookup(ts, asType(class), self, name, nil)
+			}
 			if res.IsNULL() {
 				return false
 			}
