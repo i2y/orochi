@@ -1187,3 +1187,207 @@ print(sorted(n for n in names if not any(fnmatch.fnmatch(n, s) for s in skip)))
 print(sorted(type(colorsys.__spec__.loader).__module__.split(".")[:1]))
 `)
 }
+
+// Every line of these functions as the source and as the target of a jump:
+// which jumps are allowed, the message of the others, and what the function
+// does after it. frame_lineno_set_impl decides by the evaluation stacks that
+// mark_stacks finds, so jumpStacks has to find the same ones.
+func TestTraceJumpsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, warnings
+warnings.simplefilter("ignore")
+
+class CM:
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        pass
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *exc):
+        pass
+
+class AIter:
+    def __init__(self):
+        self.n = 0
+    def __aiter__(self):
+        return self
+    async def __anext__(self):
+        self.n += 1
+        if self.n > 2:
+            raise StopAsyncIteration
+        return self.n
+
+def nested(out):
+    out.append(1)
+    for i in [1, 2]:
+        out.append(3)
+        for j in [1, 2]:
+            out.append(5)
+            try:
+                for k in [1, 2]:
+                    out.append(8)
+            finally:
+                out.append(10)
+        out.append(11)
+    out.append(12)
+
+def withs(out):
+    for i in [1, 2]:
+        with CM() as a:
+            for j in [1, 2]:
+                with CM():
+                    out.append(5)
+                out.append(6)
+            out.append(7)
+        out.append(8)
+        try:
+            out.append(10)
+            for k in [1, 2]:
+                out.append(12)
+        except ValueError:
+            out.append(14)
+        else:
+            out.append(16)
+        finally:
+            out.append(18)
+    out.append(19)
+
+def handlers(out):
+    for i in [1, 2]:
+        try:
+            out.append(3)
+            raise ValueError(i)
+        except TypeError:
+            out.append(6)
+        except ValueError as e:
+            out.append(8)
+            try:
+                out.append(repr(sys.exception()))
+                1 / 0
+            except ZeroDivisionError:
+                out.append(repr(sys.exception()))
+                continue
+            finally:
+                out.append(15)
+                out.append(16)
+        out.append(17)
+    out.append(18)
+
+def cases(out):
+    for x in 1, [2, 3], {"k": 4}:
+        match x:
+            case int():
+                out.append(4)
+            case [a, b]:
+                out.append(6)
+                while a < 4:
+                    a += 1
+            case {"k": v} if v > 9:
+                out.append(10)
+            case _:
+                out.append(12)
+        out.append(13)
+    else:
+        out.append(15)
+    out.append(16)
+
+def star(out):
+    try:
+        out.append(2)
+        raise ExceptionGroup("g", [ValueError(1), TypeError(2)])
+    except* ValueError as e:
+        out.append(5)
+        out.append(6)
+    except* TypeError:
+        out.append(8)
+    else:
+        out.append(10)
+    out.append(11)
+
+async def waits(out):
+    async for i in AIter():
+        out.append(2)
+        async with CM() as c:
+            out.append(4)
+            for j in 1, 2:
+                out.append(6)
+        out.append(7)
+    else:
+        out.append(9)
+    out.append(10)
+
+def values(out):
+    j = x = 3
+    for i in [1, 2]:
+        if (0 < i < x and
+                x < 9):
+            out.append(5)
+        out.append(sum([
+            j for j in [1, 2]
+            if j > 1],
+            5))
+        while x:
+            if x > 2:
+                break
+            x -= 1
+        with CM() as y, CM():
+            match x:
+                case [a, b]:
+                    out.append(17)
+                case 5 | 6:
+                    out.append(19)
+                case [a]:
+                    return out.append(21)
+        try:
+            return
+        finally:
+            for x in {4}:
+                out.append(26)
+            else:
+                out.append(28)
+    out.append(29)
+
+# A generator, so that an exception that a jump leaves as the handled one does
+# not stay for the next run.
+def run(f, source, target):
+    out = []
+    done = []
+    first = f.__code__.co_firstlineno
+    def trace(frame, event, arg):
+        if frame.f_code is not f.__code__:
+            return None
+        if len(out) > 60:
+            raise RuntimeError("endless")
+        if done and event != "line":
+            out.append(event)
+        if event == "line" and frame.f_lineno == first + source and not done:
+            done.append(1)
+            try:
+                frame.f_lineno = first + target
+            except ValueError as e:
+                out.append(str(e))
+        return trace
+    sys.settrace(trace)
+    try:
+        r = f(out)
+        if r is not None:
+            try:
+                r.send(None)
+            except StopIteration:
+                pass
+    except Exception as e:
+        # The iterator of a list is the list itself on CPython's stack.
+        out.append((type(e).__name__, str(e).replace("_iterator", "")))
+    finally:
+        sys.settrace(None)
+    print(f.__name__, source, target, *out, repr(sys.exception()))
+    yield
+
+for f, n in (nested, 13), (withs, 20), (handlers, 19), (cases, 17), (star, 12), (waits, 11), (values, 30):
+    for source in range(1, n):
+        # Line 0 is the RESUME, and in a coroutine what makes it.
+        for target in range(f is waits, n):
+            next(run(f, source, target))
+`)
+}

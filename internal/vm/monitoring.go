@@ -451,7 +451,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	first := int(co.coFirsttraceable)
 	var liveIn [][]uint64
 	if instructionActive {
-		liveIn = jumpLiveInRegisters(co, true)
+		liveIn = jumpLiveInRegisters(co, co.coExceptiontable)
 	}
 	for pc, in := range md.generic {
 		if pc < first || pc == first && in.Op == bytecode.OpNop {
@@ -871,9 +871,24 @@ func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, des
 		return ^dest
 	}
 	if frame.instrPtr != before {
-		return frame.instrPtr
+		dest, failed := monitoringRedirect(ts, frame)
+		if failed {
+			return ^dest
+		}
+		return dest
 	}
 	return dest
+}
+
+// monitoringRedirect returns the pc where a frame goes on after a callback has
+// assigned f_lineno, and whether an exception is pending. A jump to the line of
+// the def runs RESUME again, with its event.
+func monitoringRedirect(ts *ThreadState, frame *_PyInterpreterFrame) (int, bool) {
+	pc := frame.instrPtr
+	if pc != int(asCode(frame.fExecutable).coFirsttraceable) {
+		return pc, false
+	}
+	return monitoringFrameEntry(ts, frame, pc)
 }
 
 // monitoringBranch fires the event of a conditional jump and, with jumpAfter,
@@ -1557,7 +1572,11 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 				// The f_lineno setter has already made the landing line
 				// current, so that its line event does not fire a second time
 				// for the jump.
-				return frame.instrPtr, monStepRedirect
+				dest, failed := monitoringRedirect(ts, frame)
+				if failed {
+					return dest, monStepFailed
+				}
+				return dest, monStepRedirect
 			}
 		}
 	}
