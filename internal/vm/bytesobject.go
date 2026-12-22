@@ -2105,8 +2105,6 @@ exit:
 
 func bytes_split_impl(ts *ThreadState, self Value, sep Value, maxsplit int) Value {
 	s := ucsSlice[uint8](PyBytes_AS_STRING(self))
-	var vsub Py_buffer
-	var list Value
 
 	if maxsplit < 0 {
 		maxsplit = maxSsize
@@ -2114,6 +2112,11 @@ func bytes_split_impl(ts *ThreadState, self Value, sep Value, maxsplit int) Valu
 	if Is(sep, Py_None) {
 		return stringlib_split_whitespace[bytesStringlib](ts, self, s, maxsplit)
 	}
+	if PyBytes_CheckExact(sep) { // orochi: without a view, which is an allocation
+		return stringlib_split[bytesStringlib](ts, self, s, ucsSlice[uint8](PyBytes_AS_STRING(sep)), maxsplit)
+	}
+	var vsub Py_buffer
+	var list Value
 	if PyObject_GetBuffer(ts, sep, &vsub, PyBUF_SIMPLE) != 0 {
 		return NULL
 	}
@@ -2224,8 +2227,6 @@ func bytes_rsplit(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 
 func bytes_rsplit_impl(ts *ThreadState, self Value, sep Value, maxsplit int) Value {
 	s := ucsSlice[uint8](PyBytes_AS_STRING(self))
-	var vsub Py_buffer
-	var list Value
 
 	if maxsplit < 0 {
 		maxsplit = maxSsize
@@ -2233,6 +2234,11 @@ func bytes_rsplit_impl(ts *ThreadState, self Value, sep Value, maxsplit int) Val
 	if Is(sep, Py_None) {
 		return stringlib_rsplit_whitespace[bytesStringlib](ts, self, s, maxsplit)
 	}
+	if PyBytes_CheckExact(sep) { // orochi: without a view, which is an allocation
+		return stringlib_rsplit[bytesStringlib](ts, self, s, ucsSlice[uint8](PyBytes_AS_STRING(sep)), maxsplit)
+	}
+	var vsub Py_buffer
+	var list Value
 	if PyObject_GetBuffer(ts, sep, &vsub, PyBUF_SIMPLE) != 0 {
 		return NULL
 	}
@@ -3560,9 +3566,6 @@ func bytes_new_impl(ts *ThreadState, typ *TypeObject, x Value, encoding cstring,
 }
 
 func _PyBytes_FromBuffer(ts *ThreadState, x Value) Value {
-	var new Value
-	var view Py_buffer
-
 	// orochi: C 3.15.3 fills a PyBytesWriter and finishes it with
 	// PyBytes_FromStringAndSize(small_buffer, size) for a result of up to
 	// 256 bytes, so a result of one byte is the cached character, as
@@ -3580,6 +3583,16 @@ func _PyBytes_FromBuffer(ts *ThreadState, x Value) Value {
 			return bytesCopy(src.Buf[:src.Len])
 		}
 	}
+	return bytesFromView(ts, x)
+}
+
+// bytesFromView is the rest of _PyBytes_FromBuffer. orochi: a function of its
+// own, so that the cases above do not allocate its view, whose address goes
+// through a slot.
+func bytesFromView(ts *ThreadState, x Value) Value {
+	var new Value
+	var view Py_buffer
+
 	if PyObject_GetBuffer(ts, x, &view, PyBUF_FULL_RO) < 0 {
 		return NULL
 	}
