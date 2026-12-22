@@ -477,7 +477,7 @@ var all_ins_constants = []posix_int_constant{
 
 // have_functions are the HAVE_* names of darwin that _have_functions
 // lists. orochi: CPython also lists HAVE_FPATHCONF, HAVE_FSTATVFS,
-// HAVE_LCHFLAGS, HAVE_MKFIFOAT, HAVE_MKNODAT and HAVE_PTSNAME_R, whose
+// HAVE_LCHFLAGS, HAVE_MKFIFOAT and HAVE_MKNODAT, whose
 // functions are left out (see the header). HAVE_FUTIMES and
 // HAVE_LUTIMES stand for os.utime with a file descriptor and with
 // follow_symlinks=False, which futimens and utimensat provide.
@@ -505,6 +505,7 @@ var have_functions = []have_function{
 	{"HAVE_SYMLINKAT"},
 	{"HAVE_UNLINKAT"},
 	{"HAVE_UTIMENSAT"},
+	{"HAVE_PTSNAME_R"},
 }
 
 var posix_openpty_trampoline_addr uintptr

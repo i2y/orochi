@@ -14,24 +14,24 @@
 //
 // orochi: how this differs from CPython, and what is left out:
 //   - Left out, and their HAVE_* names with them from _have_functions:
-//     process creation (fork, fork1, forkpty, the spawn* functions,
-//     posix_spawn, posix_spawnp), so register_at_fork only keeps the
-//     callables it is given (orochi does not fork, so they are never
-//     called); pidfd_open (execv, execve, system and the wait functions
-//     are in posixmodule_exec_unix.go); scheduling (the sched_*
-//     functions and sched_param, nice, getpriority, setpriority); extended
+//     fork, fork1, forkpty, the spawn* functions, posix_spawn and
+//     posix_spawnp, so register_at_fork only keeps the
+//     callables it is given (no Python code runs in a forked child, so they
+//     are never called); extended
 //     attributes (getxattr, setxattr, removexattr, listxattr); sendfile,
 //     copy_file_range and splice; memfd_create, eventfd and
-//     the timerfd functions; login_tty, posix_openpt, grantpt,
-//     unlockpt, ptsname, ttyname and ctermid; getrandom (urandom is
+//     the timerfd functions; getrandom (urandom is
 //     here); statvfs and fstatvfs (the statvfs_result type is made, as
 //     CPython makes it); confstr, fpathconf and pathconf and their name tables; chflags, lchflags and chroot; mkfifo, mknod, major,
 //     minor and makedev; readv, writev, pwrite, preadv
 //     and pwritev (the modules above do not use them); lockf,
-//     posix_fallocate, posix_fadvise, sync and fdatasync; the other set*id
-//     functions, getresuid, getresgid, getgrouplist, initgroups, getpgid,
-//     getpgrp, setpgrp, getsid, setsid, setpgid, tcgetpgrp, tcsetpgrp,
-//     killpg, plock and abort; setns and unshare; the Windows functions.
+//     posix_fallocate, posix_fadvise, sync and fdatasync; plock, which
+//     the C libraries of darwin and linux do not have; the Windows functions.
+//   - In other files: execv, execve, system and the wait functions
+//     (posixmodule_exec_unix.go); processes, sessions, priorities and ids
+//     (posixmodule_process_unix.go, posixmodule_setids_unix.go);
+//     terminals (posixmodule_tty_unix.go); sched_param and the functions of
+//     linux alone (posixmodule_sched_linux.go).
 //   - errno is the field errno of the thread state, ts.errno, as in
 //     fileutils.go: the C library functions set it (posix_result and
 //     posix_result_n for those that golang.org/x/sys/unix gives, and
@@ -449,6 +449,7 @@ type _posixstate struct {
 	StatResultType      Value
 	StatVFSResultType   Value
 	StatxResultType     Value
+	SchedParamType      Value
 	TerminalSizeType    Value
 	TimesResultType     Value
 	UnameResultType     Value
@@ -7011,12 +7012,22 @@ func ifdef(defined bool, def PyMethodDef) PyMethodDef {
 }
 
 // posix_methods_of returns defs without the empty definitions.
-func posix_methods_of(defs ...PyMethodDef) []PyMethodDef {
+func posix_methods_of(defs ...PyMethodDef) posix_method_list {
 	methods := defs[:0]
 	for _, def := range defs {
 		if def.MlName != "" {
 			methods = append(methods, def)
 		}
+	}
+	return methods
+}
+
+type posix_method_list []PyMethodDef
+
+// with returns the list with the methods of the module's other files.
+func (methods posix_method_list) with(files ...[]PyMethodDef) []PyMethodDef {
+	for _, defs := range files {
+		methods = append(methods, defs...)
 	}
 	return methods
 }
@@ -7175,7 +7186,7 @@ var posix_methods = posix_methods_of(
 	OS__INPUTHOOK_METHODDEF,
 	OS__IS_INPUTHOOK_INSTALLED_METHODDEF,
 	OS__CREATE_ENVIRON_METHODDEF,
-)
+).with(posix_process_methods, posix_tty_methods, posix_platform_methods)
 
 // posix_int_constant is a constant of all_ins.
 type posix_int_constant struct {
@@ -7274,7 +7285,10 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		return -1
 	}
 
-	// orochi: sched_param is left out with the sched_* functions.
+	/* initialize sched_param_info */
+	if posix_add_sched_param(ts, m, state, new_state) < 0 {
+		return -1
+	}
 
 	/* initialize TerminalSize_info */
 	if new_state {

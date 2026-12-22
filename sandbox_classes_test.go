@@ -207,6 +207,36 @@ var sandboxClassTable = map[string]sbEntry{
 	"posix.get_terminal_size": {class: sbFD, call: "posix.get_terminal_size(HOST)"},
 	"posix.pipe":              {class: sbFDObject},
 	"posix.openpty":           {class: sbFDObject},
+	// Processes, sessions, priorities and ids; the last ones are linux's.
+	"posix.abort":              {class: sbProcess, call: "posix.abort()"},
+	"posix.killpg":             {class: sbProcess, call: "posix.killpg(posix.getpgrp(), 0)"},
+	"posix.setpgid":            {class: sbProcess, call: "posix.setpgid(0, 0)"},
+	"posix.setpgrp":            {class: sbProcess, call: "posix.setpgrp()"},
+	"posix.setsid":             {class: sbProcess, call: "posix.setsid()"},
+	"posix.tcsetpgrp":          {class: sbProcess, call: "posix.tcsetpgrp(FD_RO, posix.getpgrp())"},
+	"posix.login_tty":          {class: sbProcess, call: "posix.login_tty(FD_RO)"},
+	"posix.nice":               {class: sbProcess, call: "posix.nice(0)"},
+	"posix.setpriority":        {class: sbProcess, call: "posix.setpriority(posix.PRIO_PROCESS, 0, posix.getpriority(posix.PRIO_PROCESS, 0))"},
+	"posix.setuid":             {class: sbProcess, call: "posix.setuid(posix.getuid())"},
+	"posix.seteuid":            {class: sbProcess, call: "posix.seteuid(posix.geteuid())"},
+	"posix.setgid":             {class: sbProcess, call: "posix.setgid(posix.getgid())"},
+	"posix.setegid":            {class: sbProcess, call: "posix.setegid(posix.getegid())"},
+	"posix.initgroups":         {class: sbProcess, call: "posix.initgroups('root', 0)"},
+	"posix.setresuid":          {class: sbProcess, call: "posix.setresuid(-1, -1, -1)"},
+	"posix.setresgid":          {class: sbProcess, call: "posix.setresgid(-1, -1, -1)"},
+	"posix.sched_setscheduler": {class: sbProcess, call: "posix.sched_setscheduler(0, posix.SCHED_OTHER, posix.sched_param(0))"},
+	"posix.sched_setparam":     {class: sbProcess, call: "posix.sched_setparam(0, posix.sched_param(0))"},
+	"posix.sched_setaffinity":  {class: sbProcess, call: "posix.sched_setaffinity(0, posix.sched_getaffinity(0))"},
+	"posix.setns":              {class: sbProcess, call: "posix.setns(FD_RO)"},
+	"posix.unshare":            {class: sbProcess, call: "posix.unshare(0)"},
+	"posix.pidfd_open":         {class: sbExec, call: "posix.pidfd_open(posix.getpid())"},
+	// Terminals.
+	"posix.tcgetpgrp":    {class: sbFD, call: "posix.tcgetpgrp(HOST)"},
+	"posix.ttyname":      {class: sbFD, call: "posix.ttyname(HOST)"},
+	"posix.ptsname":      {class: sbFD, call: "posix.ptsname(HOST)"},
+	"posix.grantpt":      {class: sbFD, call: "posix.grantpt(HOST)"},
+	"posix.unlockpt":     {class: sbFD, call: "posix.unlockpt(HOST)"},
+	"posix.posix_openpt": {class: sbFDObject},
 	// The environment of the interpreter, not of the process.
 	"posix.putenv": {class: sbPure}, "posix.unsetenv": {class: sbPure}, "posix._clearenv": {class: sbPure},
 	// DirEntry: what the directory listing gave, and stat of a link's
@@ -571,7 +601,9 @@ func sandboxOtherPlatform(key string) bool {
 		return true
 	case "resource.prlimit", "_signal.pidfd_send_signal", "select.epoll", "select.epoll.fromfd",
 		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister",
-		"posix.statx", "posix._clearenv": // linux
+		"posix.statx", "posix._clearenv", "posix.setresuid", "posix.setresgid",
+		"posix.sched_setscheduler", "posix.sched_setparam", "posix.sched_setaffinity",
+		"posix.setns", "posix.unshare", "posix.pidfd_open": // linux
 		return true
 	}
 	return strings.HasPrefix(key, "_orochi_install.")

@@ -452,6 +452,12 @@ t('setrlimit', resource.setrlimit, resource.RLIMIT_NOFILE, resource.getrlimit(re
 t('getrlimit', lambda: len(resource.getrlimit(resource.RLIMIT_NOFILE)))
 t('setreuid', os.setreuid, -1, -1)
 t('setgroups', os.setgroups, [])
+t('killpg', os.killpg, os.getpgrp(), 0)
+t('setsid', os.setsid)
+t('setuid', os.setuid, os.getuid())
+t('nice', os.nice, 0)
+t('getpgid', lambda: os.getpgid(0) == os.getpgrp())
+t('getsid', lambda: os.getsid(0) > 0)
 t('faulthandler enable', faulthandler.enable)
 t('faulthandler later exit', faulthandler.dump_traceback_later, 60, exit=True)
 t('faulthandler later', lambda: (faulthandler.dump_traceback_later(60, file=open(os.devnull, 'w')), faulthandler.cancel_dump_traceback_later()))
@@ -481,6 +487,12 @@ t('environ', lambda: 'SANDBOX_TEST' in os.environ)
 		getrlimit: ok 2
 		setreuid: PermissionError 1
 		setgroups: PermissionError 1
+		killpg: PermissionError 1
+		setsid: PermissionError 1
+		setuid: PermissionError 1
+		nice: PermissionError 1
+		getpgid: ok True
+		getsid: ok True
 		faulthandler enable: PermissionError 1
 		faulthandler later exit: PermissionError 1
 		faulthandler later: ok (None, None)

@@ -87,27 +87,15 @@ def show(label, f, *args, **kw):
 // posixKnownMissing are the names of CPython's posix module on darwin and
 // linux that orochi leaves out (see the top of posixmodule.go).
 var posixKnownMissing = []string{
-	"abort", "chflags", "chroot", "confstr", "confstr_names", "copy_file_range",
-	"ctermid", "eventfd", "eventfd_read", "eventfd_write",
-	"fchflags", "fdatasync", "fexecve", "fork", "forkpty", "fpathconf",
-	"fstatvfs", "getgrouplist", "getpgid", "getpgrp", "getpriority",
-	"getrandom", "getresgid", "getresuid", "getsid", "getxattr", "grantpt",
-	"initgroups", "killpg", "lchflags", "listxattr", "lockf", "login_tty",
-	"major", "makedev", "memfd_create", "minor", "mkfifo", "mknod", "nice",
-	"pathconf", "pathconf_names", "pidfd_open", "posix_fadvise",
-	"posix_fallocate", "posix_openpt", "posix_spawn", "posix_spawnp",
-	"preadv", "ptsname", "pwrite", "pwritev", "readv",
-	"removexattr", "sched_get_priority_max", "sched_get_priority_min",
-	"sched_getaffinity", "sched_getparam", "sched_getscheduler",
-	"sched_param", "sched_rr_get_interval", "sched_setaffinity",
-	"sched_setparam", "sched_setscheduler", "sched_yield", "sendfile",
-	"setegid", "seteuid", "setgid", "setns", "setpgid",
-	"setpgrp", "setpriority", "setresgid", "setresuid",
-	"setsid", "setuid", "setxattr", "splice", "statvfs", "sync",
-	"tcgetpgrp", "tcsetpgrp",
+	"chflags", "chroot", "confstr", "confstr_names", "copy_file_range",
+	"eventfd", "eventfd_read", "eventfd_write", "fchflags", "fdatasync",
+	"fexecve", "fork", "forkpty", "fpathconf", "fstatvfs", "getrandom",
+	"getxattr", "lchflags", "listxattr", "lockf", "major", "makedev",
+	"memfd_create", "minor", "mkfifo", "mknod", "pathconf", "pathconf_names",
+	"posix_fadvise", "posix_fallocate", "posix_spawn", "posix_spawnp", "preadv", "pwrite", "pwritev", "readv",
+	"removexattr", "sendfile", "setxattr", "splice", "statvfs", "sync",
 	"timerfd_create", "timerfd_gettime", "timerfd_gettime_ns",
-	"timerfd_settime", "timerfd_settime_ns", "ttyname", "unlockpt",
-	"unshare", "writev",
+	"timerfd_settime", "timerfd_settime_ns", "writev",
 }
 
 // posixKnownMissingFunctions are the HAVE_* names of CPython's
@@ -115,7 +103,7 @@ var posixKnownMissing = []string{
 var posixKnownMissingFunctions = []string{
 	"HAVE_EVENTFD", "HAVE_FPATHCONF", "HAVE_FSTATVFS",
 	"HAVE_LCHFLAGS", "HAVE_MEMFD_CREATE", "HAVE_MKFIFOAT", "HAVE_MKNODAT",
-	"HAVE_PTSNAME_R", "HAVE_TIMERFD_CREATE",
+	"HAVE_TIMERFD_CREATE",
 }
 
 // posixProgram returns the program src after posixPrelude, for the new
