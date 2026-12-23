@@ -52,6 +52,32 @@ func newStrPiece(data string, ascii bool) *StrObject {
 	return s
 }
 
+// asciiPiece returns the str of the n characters from start on of the ASCII str
+// self, a copy: n is from 1 to strInlineSize, and self has them.
+func asciiPiece(self *StrObject, start, n int) *StrObject {
+	p := unsafe.Add(unsafe.Pointer(unsafe.StringData(self.data)), start)
+	if n == 1 {
+		return latin1[*(*uint8)(p)]
+	}
+	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true}
+	to := unsafe.Pointer(&s.inlineData[0])
+	s.data = unsafe.String((*byte)(to), n)
+	switch {
+	case n > 8:
+		if n > 16 {
+			putWord(to, 8, wordAt(p, 8))
+		}
+		w := wordAt(p, n-8)
+		putWord(to, 0, wordAt(p, 0))
+		putWord(to, n-8, w)
+	case start+8 <= len(self.data):
+		putWord(to, 0, wordAt(p, 0)&(^uint64(0)>>(uint(8-n)*8&63)))
+	default:
+		putWord(to, 0, shortWord(p, n))
+	}
+	return s
+}
+
 // strPieces collects the pieces of a split in a list, as SPLIT_ADD does.
 type strPieces struct {
 	ts    *ThreadState

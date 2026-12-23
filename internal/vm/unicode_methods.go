@@ -2617,7 +2617,7 @@ func PyUnicode_Substring(self *StrObject, start, end int) *StrObject {
 		if length <= strInlineSize {
 			// orochi: the object has room for a copy, which does not
 			// keep self's memory alive.
-			return newStrPiece(data[start:start+length], true)
+			return asciiPiece(self, start, length)
 		}
 		return _PyUnicode_FromASCII(data[start : start+length])
 	} else {
@@ -4189,6 +4189,9 @@ func unicode_subscript(ts *ThreadState, self, item Value) Value {
 			slicelength == PyUnicode_GET_LENGTH(s) {
 			return unicode_result_unchanged(self)
 		} else if step == 1 {
+			if s.ascii && slicelength <= strInlineSize {
+				return asciiPiece(s, start, slicelength).value()
+			}
 			return PyUnicode_Substring(s,
 				start, start+slicelength).value()
 		}
