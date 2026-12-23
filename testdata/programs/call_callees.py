@@ -466,3 +466,41 @@ for t in threads:
     t.join()
 sys.setswitchinterval(old)
 print(sorted(sums.items()))
+
+print("-- method objects whose function is a class")
+
+
+class Keeps:
+    def __init__(self, *args, **kwargs):
+        self.args = args, kwargs
+
+
+class Two:
+    def __init__(self, a, b):
+        self.args = a, b
+
+
+def one(m):
+    return m(6).args
+
+
+def named(m):
+    return m(b=6).args
+
+
+def star(m):
+    return m(*(6,)).args
+
+
+class Has:
+    k = types.MethodType(Keeps, 1)
+    t = types.MethodType(Two, 1)
+
+
+def attributes(o):
+    return o.k(2).args, o.t(2).args
+
+
+for _ in range(5):
+    print(one(types.MethodType(Keeps, 5)), one(types.MethodType(Two, 5)), named(types.MethodType(Keeps, 5)), named(types.MethodType(Two, 5)))
+    print(star(types.MethodType(Two, 5)), attributes(Has()), result(lambda: types.MethodType(Two, 5)()), result(lambda: types.MethodType(Two, 5)(1, 2)))

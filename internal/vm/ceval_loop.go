@@ -2246,102 +2246,69 @@ resume:
 				// tp_alloc == PyType_GenericAlloc: here it always is, since
 				// TypeObject has no tp_alloc and object_new allocates with
 				// PyType_GenericAlloc, as this path does.
-				if PyType_Check(callable) && isFunc(Py_TYPE(callable).TpCall, type_tp_call) {
+				// A method object whose function is a class has put its self there,
+				// which is the first argument of the class.
+				if PyType_Check(callable) && regs[base+1].IsNULL() && isFunc(Py_TYPE(callable).TpCall, type_tp_call) {
 					t := asType(callable)
-					if isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
-						t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
-						callCache := cacheOf(code, in)
-						meth := NULL
-						mayFill := false
-						cacheHit := callCache.kind == cacheCallInit &&
-							callCache.owner.is(unsafe.Pointer(callable.O)) &&
-							t.TpVersionTag != 0 && t.TpVersionTag == callCache.version &&
-							Py_IS_TYPE(callCache.value.get(), &PyFunction_Type)
-						if cacheHit {
-							meth = callCache.value.get()
-						} else {
-							// The backoff of an empty call cache counts the calls
-							// that were neither len nor a simple function (above),
-							// not failed attribute plans (noteAttrCacheFailure), so
-							// an empty cache always fills.
-							mayFill = callCache.kind == cacheEmpty || attrCacheMayFill(callCache)
-							// Without the __get__ of a descriptor, which the
-							// generic call below runs, as it makes the object
-							// of an __init__ that is no function.
-							meth = _PyType_Lookup(ts, t, _Py_ID.__init__)
+					fn := t.init
+					if fn == nil && isFunc(t.TpInit, slot_tp_init) && isFunc(t.TpNew, object_new) {
+						fn = initOfClass(ts, t)
+					}
+					if fn != nil && fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
+						obj := PyType_GenericAlloc(ts, t, 0)
+						if obj.IsNULL() {
+							goto fail
 						}
-						if !meth.IsNULL() && Py_IS_TYPE(meth, &PyFunction_Type) {
-							fn := asFunction(meth)
-							if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
-								if !cacheHit && mayFill && t.TpVersionTag != 0 {
-									// Borrowed: the class is the callable,
-									// and while its version holds, its MRO
-									// holds the __init__ that was found
-									// there.
-									callCache.publishBorrowed(unsafe.Pointer(callable.O), nil, meth)
-									callCache.shapeOrBuiltins = nil
-									callCache.version = t.TpVersionTag
-									callCache.auxVersion = 0
-									callCache.index = 0
-									callCache.kind = cacheCallInit
-									noteAttrCacheFill(callCache)
-								}
-								obj := PyType_GenericAlloc(ts, t, 0)
-								if obj.IsNULL() {
+						regs[base+1] = obj
+						initArgs := regs[base+1 : base+2+nargs]
+						if aotHasEntry(fn.funcCode) {
+							if res, entered := aotEnterInit(ts, frame, pc, fn, initArgs, kwnames); entered {
+								if res.IsNULL() {
 									goto fail
 								}
-								regs[base+1] = obj
-								initArgs := regs[base+1 : base+2+nargs]
-								if aotHasEntry(fn.funcCode) {
-									if res, entered := aotEnterInit(ts, frame, pc, fn, initArgs, kwnames); entered {
-										if res.IsNULL() {
-											goto fail
-										}
-										regs[in.A] = res
-										pc++
-										continue
-									}
-								}
-								initPositional := len(initArgs)
-								if kwnames != nil {
-									initPositional -= len(kwnames.ObItem)
-								}
-								var newFrame *_PyInterpreterFrame
-								if kwnames == nil {
-									if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, initArgs, initPositional, frame); ok {
-										newFrame = simpleFrame
-									}
-								}
-								if newFrame == nil {
-									var locals Value
-									if fn.funcCode.coFlags&CO_OPTIMIZED == 0 {
-										locals = fn.funcGlobals.value()
-									}
-									newFrame = _PyEvalFramePushAndInit(ts, fn, locals, initArgs, initPositional, kwnames, frame)
-									if newFrame == nil {
-										goto fail
-									}
-								}
-								newFrame.setInitObj(obj)
-								frame = newFrame
-								ts.currentFrame = frame
-								code, instrs, regs, pc = loadFrame(frame)
-								if _Py_EnterRecursivePy(ts) {
-									mode = loopExitUnwind
-									goto handle
-								}
-								if ts.entryBreaker() {
-									var entryFailed bool
-									pc, entryFailed = resumeWork(ts, frame, pc)
-									instrs = code.code
-									if entryFailed {
-										goto fail
-									}
-								}
-								pc = skipInitialNop(instrAt(instrs, pc), pc)
+								regs[in.A] = res
+								pc++
 								continue
 							}
 						}
+						initPositional := len(initArgs)
+						if kwnames != nil {
+							initPositional -= len(kwnames.ObItem)
+						}
+						var newFrame *_PyInterpreterFrame
+						if kwnames == nil {
+							if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, initArgs, initPositional, frame); ok {
+								newFrame = simpleFrame
+							}
+						}
+						if newFrame == nil {
+							var locals Value
+							if fn.funcCode.coFlags&CO_OPTIMIZED == 0 {
+								locals = fn.funcGlobals.value()
+							}
+							newFrame = _PyEvalFramePushAndInit(ts, fn, locals, initArgs, initPositional, kwnames, frame)
+							if newFrame == nil {
+								goto fail
+							}
+						}
+						newFrame.setInitObj(obj)
+						frame = newFrame
+						ts.currentFrame = frame
+						code, instrs, regs, pc = loadFrame(frame)
+						if _Py_EnterRecursivePy(ts) {
+							mode = loopExitUnwind
+							goto handle
+						}
+						if ts.entryBreaker() {
+							var entryFailed bool
+							pc, entryFailed = resumeWork(ts, frame, pc)
+							instrs = code.code
+							if entryFailed {
+								goto fail
+							}
+						}
+						pc = skipInitialNop(instrAt(instrs, pc), pc)
+						continue
 					}
 				}
 				// str of an exact immutable str or int is the conversion

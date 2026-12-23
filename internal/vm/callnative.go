@@ -34,6 +34,7 @@ const (
 	nativeCallFail           // the call raised: an exception is set
 	nativeCallAwaited        // orochi: as nativeCallHit, and the GET_AWAITABLE that follows is done too (callGenerator)
 	nativeCallRefused        // orochi: CALL_PY_AOT's guard held, its entry guards did not: the interpreter makes the call
+	nativeCallEntered        // orochi: the frame of an __init__ is pushed (callInit)
 )
 
 // nativeCallArgs returns the register of the first argument of the
@@ -375,6 +376,10 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		}
 		return callGenerator(ts, frame, in, pc, regs, args0, total), ts
 	default:
+		if c.kind == cacheCallInit {
+			// Not a case of its own, which would cost those above.
+			return callInit(ts, frame, in, pc, regs, args0, total), ts
+		}
 		return callNativeFast(ts, frame, in, c, pc, regs, args0, total, true), ts
 	}
 	// The result of a C function, as at the end of callNativeFast (a call
@@ -555,7 +560,11 @@ func builtinIsinstanceCallable(callable Value) bool {
 func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode *PyCodeObject, pc int, regs []Value, callable Value, args []Value) bool {
 	kind := classifyNativeCall(callable, args)
 	if kind == cacheEmpty {
-		return false
+		// The guard of callInit, which needs no dry run then.
+		if fn := initOfCallable(ts, callable); fn == nil || int(fn.funcCode.coExactArgs) != len(args)+1 {
+			return false
+		}
+		kind = cacheCallInit
 	}
 	c := cacheAt(ownerCode, pc)
 	c.dropObjects()
@@ -572,7 +581,7 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 	old := ownerCode.code[pc].Op
 	ownerCode.code[pc].Op = bytecode.OpCallNative
 	args0, total := nativeCallArgs(regs, &ownerCode.code[pc])
-	if callNativeFast(ts, frame, &ownerCode.code[pc], c, pc, regs, args0, total, false) != nativeCallHit {
+	if kind != cacheCallInit && callNativeFast(ts, frame, &ownerCode.code[pc], c, pc, regs, args0, total, false) != nativeCallHit {
 		ownerCode.code[pc].Op = old
 		c.dropObjects()
 		c.kind = cacheEmpty
@@ -614,7 +623,14 @@ func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeOb
 	// refill that finds no kind.
 	expired := c.kind == cacheEmpty
 	if !expired {
-		switch callNativeFast(ts, frame, in, c, pc, regs, int32(args0), int32(positional), true) {
+		r := nativeCallMiss
+		if c.kind != cacheCallInit {
+			r = callNativeFast(ts, frame, in, c, pc, regs, int32(args0), int32(positional), true)
+		} else if initOfCallable(ts, callable) != nil {
+			// The driver's own call of a class, for every __init__.
+			return callSiteGeneric
+		}
+		switch r {
 		case nativeCallHit, nativeCallAwaited:
 			return callSiteDone
 		case nativeCallFail:

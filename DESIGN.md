@@ -638,6 +638,14 @@ This section follows Ekuma's approach where Go and Python allow it.
   keywords) guard the callable's exact type and flags, and a method descriptor also the exact
   type of `self`. A failed guard makes the call generic once; repeated failures restore `CALL`
   for good.
+  A `CALL` of a class whose objects are ordinary ones and whose `__init__` is a Python function
+  that takes the arguments one by one becomes an `OpCallNative` too (`callInit`): it makes the
+  object and pushes the frame of `__init__`, and `evalFast` goes on there. What the call enters
+  is kept in the class (`TypeObject.init`, set by `initOfClass` and cleared with the version tag
+  of the class) and not in the cache of the site, so a site that calls many classes hits as well
+  as a site that calls one. Defaults, keywords, `*args` and a compiled `__init__` stay with the
+  driver, which uses the same field. `C(a, b)` that sets two attributes went from 1,386 to 1,130
+  instructions (CPython 1,293).
   `evalFast` makes calls from one place only, the case of `OpCallNative`: the calls of C
   functions (`callNativeRun`, and `callNativeFast` for the kinds that run less). Go has no
   callee-saved registers, so every value that is live across a call is stored before it and
