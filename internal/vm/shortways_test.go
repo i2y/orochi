@@ -330,9 +330,17 @@ class Cut:
 class Bad:
     def __eq__(s, o): raise ValueError("bad")
     def __repr__(s): return "Bad"
+class P:
+    def __repr__(s): return "P"
+class Same(type):
+    def __eq__(s, o): seen.append(1); return isinstance(o, type)
+    __hash__ = type.__hash__
+class M(metaclass=Same): pass
+p, q = P(), P()
 def word(): return "".join(R.choice("ab\u00e9\u0416") for i in range(R.randrange(4)))
 def item():
-    k = R.randrange(14)
+    k = R.randrange(18)
+    if k > 13: return (p, q, P, int, str, M, None, len, NotImplemented, R.randrange(3))[R.randrange(10)]
     if k < 4: return R.randrange(-3, 4)
     if k < 9: return word()
     return (float(R.randrange(3)), 2 ** 64, None, True, S(word()), I(R.randrange(3)), Q(R.randrange(3)), Q(word()), b"a", (1, "a"), 2 ** 62)[R.randrange(11)]

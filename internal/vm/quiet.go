@@ -350,13 +350,36 @@ func quietEqual(a, b Value, budget int) int {
 }
 
 // skipUnequal returns how many items at the start of items are certain to be
-// unequal to v, when v is an int held in a value or an exact str. The item after
-// them is equal, or one that only the full comparison can tell.
+// unequal to v, when v is an int held in a value, an exact str, or an object that
+// equals only itself. The item after them is equal, or one that only the full
+// comparison can tell.
 func skipUnequal(items []Value, v Value) int {
-	if v.O != smallIntObject && !PyUnicode_CheckExact(v) {
+	if v.O == smallIntObject || PyUnicode_CheckExact(v) {
+		return skipUnequalQuick(items, v)
+	}
+	if !comparesIdentity(v.O.ObType) {
 		return 0
 	}
-	return skipUnequalQuick(items, v)
+	var known *TypeObject
+	for i := range items {
+		o := items[i].O
+		if o == v.O {
+			return i
+		}
+		if t := o.ObType; t != known {
+			if !comparesIdentity(t) && !quietComparable(t) {
+				return i
+			}
+			known = t
+		}
+	}
+	return len(items)
+}
+
+// comparesIdentity reports whether an object of type t equals only itself, as
+// long as the other object does not say something else.
+func comparesIdentity(t *TypeObject) bool {
+	return slotIs(&t.TpRichcompare, object_richcompare)
 }
 
 func skipUnequalQuick(items []Value, v Value) int {
