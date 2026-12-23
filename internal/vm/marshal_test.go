@@ -1240,9 +1240,9 @@ func TestMarshalCodeRejected(t *testing.T) {
 		want           string
 	}{
 		{"unknown operation", "f1", func(co *PyCodeObject) bool {
-			co.code[len(co.code)-1].Op = 250
+			co.code[len(co.code)-1].Op = bytecode.Op(bytecode.OpCount)
 			return true
-		}, "unknown operation 250"},
+		}, fmt.Sprintf("unknown operation %d", bytecode.OpCount)},
 		{"register out of range", "f1", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpReturn)
 			if in != nil {
@@ -1562,6 +1562,43 @@ func TestMarshalCodeRejected(t *testing.T) {
 		case !strings.HasPrefix(msg, "ValueError: bad marshal data ("):
 			t.Errorf("%s: %s", c.name, msg)
 		}
+	}
+}
+
+// TestMarshalRejectsRuntimeForms puts every number that is no operation of
+// generic code into the marshaled bytes themselves: the forms that the loop
+// gives to an instruction whose cache is filled must not come from outside,
+// where no cache stands behind them.
+func TestMarshalRejectsRuntimeForms(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, marshalMutationSource, "<marshal>")
+	codeBytes := PyBytes_AS_STRING(marshal_code_bytes(co))
+	data := marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)
+	at := strings.Index(data, codeBytes)
+	if at < 0 {
+		t.Fatal("the marshaled code bytes do not occur in the data")
+	}
+	if v, msg := marshalTestLoad(ts, data); v.IsNULL() {
+		t.Fatalf("the code does not load unchanged: %s", msg)
+	}
+	forms := 0
+	for op := bytecode.OpCount; op <= 255; op++ {
+		raw := []byte(data)
+		raw[at] = byte(op)
+		want := fmt.Sprintf("unknown operation %d", op)
+		if bytecode.Op(op).IsRuntimeForm() {
+			forms++
+			want = "specific operation in generic marshal data"
+		}
+		v, msg := marshalTestLoad(ts, string(raw))
+		if !v.IsNULL() {
+			t.Errorf("operation %d: loaded", op)
+		} else if !strings.Contains(msg, want) {
+			t.Errorf("operation %d: %s, want %q", op, msg, want)
+		}
+	}
+	if forms == 0 {
+		t.Error("no run-time form was tried")
 	}
 }
 

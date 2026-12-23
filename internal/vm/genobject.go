@@ -62,9 +62,13 @@ type PyGenObject struct {
 	// giIframe.previous is then the frame. Use iframe().
 	giDetached bool
 	// giTracked is set when finalizerState.young lists the generator, and
-	// stays set.
+	// stays set; that of an async generator is cleared when it leaves the
+	// list.
 	giTracked bool
-	giIframe  _PyInterpreterFrame
+	// giSize is 1 and the index of the generator's size (genSizeOf), 0 for one
+	// with an array of its own for the registers.
+	giSize   uint8
+	giIframe _PyInterpreterFrame
 }
 
 // iframe returns the frame of gen.
@@ -88,8 +92,11 @@ var detachedGen PyGenObject
 
 // runningGen returns the generator that ts runs: its exception state is the
 // top one.
-func runningGen(ts *ThreadState) *PyGenObject {
-	return (*PyGenObject)(unsafe.Add(unsafe.Pointer(ts.excInfo), -int(unsafe.Offsetof(PyGenObject{}.giExcState))))
+func runningGen(ts *ThreadState) *PyGenObject { return genOfExcState(ts.excInfo) }
+
+// genOfExcState returns the generator whose exception state is exc.
+func genOfExcState(exc *errStackItem) *PyGenObject {
+	return (*PyGenObject)(unsafe.Add(unsafe.Pointer(exc), -int(unsafe.Offsetof(PyGenObject{}.giExcState))))
 }
 
 // detachGenFrame moves the frame of gen, which is suspended and has a frame
@@ -973,58 +980,75 @@ type pyGenObjectSlots65 struct {
 // make_gen returns a generator, coroutine or async generator of type t for
 // a call of func, with a cleared frame.
 func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
-	framesize := fn.funcCode.coFramesize
+	gen := genAlloc(fn.funcCode.coFramesize)
+	gen.init(t, fn)
+	return gen
+}
+
+// genAlloc returns a generator with room for framesize registers, all of it
+// zero.
+func genAlloc(framesize int) *PyGenObject {
 	var gen *PyGenObject
 	switch {
 	case framesize <= 3:
 		x := &pyGenObjectSlots3{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 1
 	case framesize <= 5:
 		x := &pyGenObjectSlots5{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 2
 	case framesize <= 7:
 		x := &pyGenObjectSlots7{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 3
 	case framesize <= 9:
 		x := &pyGenObjectSlots9{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 4
 	case framesize <= 13:
 		x := &pyGenObjectSlots13{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 5
 	case framesize <= 17:
 		x := &pyGenObjectSlots17{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 6
 	case framesize <= 21:
 		x := &pyGenObjectSlots21{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 7
 	case framesize <= 25:
 		x := &pyGenObjectSlots25{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 8
 	case framesize <= 33:
 		x := &pyGenObjectSlots33{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 9
 	case framesize <= 45:
 		x := &pyGenObjectSlots45{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 10
 	case framesize <= 65:
 		x := &pyGenObjectSlots65{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 11
 	default:
 		gen = &PyGenObject{}
 		gen.giIframe.localsplus = make([]Value, framesize)
 	}
-	gen.init(t, fn)
 	return gen
 }
 
@@ -1101,10 +1125,9 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	// exception of a throw() at RETURN_GENERATOR.
 	genFrame.instrPtr = int(code.coFirsttraceable) - 1
 	gen.giFrameState = FRAME_CREATED
-	genFrame.owner = FRAME_OWNED_BY_GENERATOR
-	genFrame.gen = gen
-	// orochi: tracked for finalization (finalize_asyncio.go). An async
-	// generator is registered when its hooks are initialized
+	genFrame.setGenerator(gen)
+	// orochi: tracked for finalization (finalize_asyncio.go), an async
+	// generator when its hooks are initialized
 	// (async_gen_init_hooks).
 	if code.coFlags&CO_COROUTINE != 0 {
 		if finalizable := codeGenFinalizable(code); finalizable || !coroutineAwaited(ts) {
@@ -1475,11 +1498,11 @@ func async_gen_init_hooks(ts *ThreadState, o *PyAsyncGenObject) int {
 	}
 
 	o.giHooksInited = true
-	// orochi: the async generator is registered for finalization now.
-	// Before, it has not started and has no finalizer hook, and
-	// _PyGen_Finalize does nothing to it, so one that is never iterated
-	// needs no finalizer (codeGenFinalizable).
-	finalizerAllocatedGen(ts, valueOf(o))
+	// orochi: the async generator joins those that need a finalizer once a
+	// collection finds them unfinished. Before, it has not started and has
+	// no finalizer hook, and _PyGen_Finalize does nothing to it, so one that
+	// is never iterated needs none (codeGenFinalizable).
+	ts.interp.fin.trackYoung(ts, o)
 
 	finalizer := ts.asyncGenFinalizer
 	if !finalizer.IsNULL() {
@@ -1565,6 +1588,9 @@ func async_gen_unwrap_value(ts *ThreadState, gen *PyAsyncGenObject, result Value
 		}
 
 		gen.giRunningAsync = false
+		if FRAME_STATE_FINISHED(gen.giFrameState) {
+			asyncgenFinished(ts, gen)
+		}
 		return NULL
 	}
 
@@ -1821,6 +1847,9 @@ yield_close:
 check_error:
 	o.agtGen.giRunningAsync = false
 	o.agtState = AWAITABLE_STATE_CLOSED
+	if FRAME_STATE_FINISHED(gen.giFrameState) {
+		asyncgenFinished(ts, gen)
+	}
 	if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
 		PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
 		if o.agtTyp.IsNULL() {
@@ -1877,6 +1906,9 @@ func async_gen_athrow_throw(ts *ThreadState, self Value, args []Value) Value {
 	if retval.IsNULL() {
 		o.agtGen.giRunningAsync = false
 		o.agtState = AWAITABLE_STATE_CLOSED
+		if FRAME_STATE_FINISHED(o.agtGen.giFrameState) {
+			asyncgenFinished(ts, o.agtGen)
+		}
 	}
 	if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
 		PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {

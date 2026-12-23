@@ -3443,6 +3443,16 @@ func array_repr(ts *ThreadState, op Value) Value {
 func array_subscr(ts *ThreadState, op, item Value) Value {
 	self := arrayobject_CAST(op)
 
+	if item.isSmallInt() {
+		// orochi: the common index, without the calls of the general way.
+		i := int(item.smallInt())
+		if i < 0 {
+			i += self.ob_size
+		}
+		if uint(i) < uint(self.ob_size) {
+			return self.ob_descr.getitem(ts, self, i)
+		}
+	}
 	if PyIndex_Check(item) {
 		i := PyNumber_AsSsize_t(ts, item, PyExc_IndexError)
 		if i == -1 && PyErr_Occurred(ts) != nil {
@@ -3504,6 +3514,15 @@ func array_subscr(ts *ThreadState, op, item Value) Value {
 func array_ass_subscr(ts *ThreadState, op, item, value Value) int {
 	var start, stop, step, slicelength, needed int
 	self := arrayobject_CAST(op)
+	if item.isSmallInt() && !value.IsNULL() {
+		i := int(item.smallInt())
+		if i < 0 {
+			i += self.ob_size
+		}
+		if uint(i) < uint(self.ob_size) {
+			return self.ob_descr.setitem(ts, self, i, value)
+		}
+	}
 	if PySlice_Check(item) && container_check_growth(ts, self.ob_size) != 0 {
 		return -1
 	}

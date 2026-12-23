@@ -129,7 +129,7 @@ func aotTestChange(t *testing.T, a *attrTest, change string, warmAfter bool) {
 	fn := func(p, expr string) *AOTFunc {
 		nf++
 		f := &AOTFunc{Path: p, slot: 5100 + nf}
-		asFunction(a.eval(expr)).funcCode.coAOT = f
+		asFunction(a.eval(expr)).funcCode.setAOT(f)
 		return f
 	}
 	type gl struct {

@@ -107,6 +107,7 @@ func cell_set_contents(ts *ThreadState, self, obj Value, closure any) int {
 
 func init() {
 	PyCell_Type = TypeObject{
+		holdsExport:   true,
 		TpName:        "cell",
 		TpBasicsize:   24,
 		TpRepr:        cell_repr,

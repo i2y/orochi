@@ -15,7 +15,7 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	// Read once: the operation in the code changes when the Python code that
 	// the instruction calls turns tracing or monitoring on or off. The
 	// registers stay.
-	op := in.Op
+	op := in.Op.Base()
 	regs := frame.localsplus
 	var res Value // for register A; NULL when the instruction raised
 	switch op {
@@ -172,7 +172,7 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	case bytecode.OpGetIter:
 		res = AOTGetIter(ts, frame, pc, regs[in.B])
 
-	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallNative, bytecode.OpCallLen:
+	case bytecode.OpCall:
 		return !AOTCall(ts, frame, pc).IsNULL()
 
 	case bytecode.OpCallKw:

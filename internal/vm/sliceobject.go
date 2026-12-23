@@ -445,3 +445,21 @@ func readonlyMember(m PyMemberDef) PyMemberDef {
 	m.Set = nil
 	return m
 }
+
+// binarySlice returns container[start:stop] for an exact str, tuple or bytes,
+// or NULL for another object.
+func binarySlice(container Value, start, stop int) Value {
+	switch Py_TYPE(container) {
+	case &PyUnicode_Type:
+		s := asStr(container)
+		n := PySlice_AdjustIndices(PyUnicode_GET_LENGTH(s), &start, &stop, 1)
+		return unicode_slice(s, start, n)
+	case &PyTuple_Type:
+		PySlice_AdjustIndices(len(asTuple(container).ObItem), &start, &stop, 1)
+		return tuple_slice(asTuple(container), start, stop)
+	case &PyBytes_Type:
+		n := PySlice_AdjustIndices(PyBytes_GET_SIZE(container), &start, &stop, 1)
+		return bytes_slice(container, start, n)
+	}
+	return NULL
+}

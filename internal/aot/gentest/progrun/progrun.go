@@ -51,6 +51,11 @@ type Options struct {
 	Processes int               // that run programs at the same time
 	Every     bool              // compile every function that can be (aot.ProgramOptions.Every)
 	Log       io.Writer         // progress, or nil
+
+	// Interpreters are the programs of Pythons that run the programs in place
+	// of all that is above but Work, Modules, Timeout and Processes: nothing is
+	// compiled, and each has to print what the first one prints.
+	Interpreters []string
 }
 
 // The kinds of failures of a program.
@@ -75,6 +80,7 @@ type Result struct {
 	Entries   int64  // how often compiled code was entered
 	Stops     int64  // how often it stopped
 	Disturbed string // what disturbed the second run, and how often
+	Differ    string // the Options.Interpreters that print something else than the first
 }
 
 // childResult is what the binary prints for a program: a line before each of
@@ -129,6 +135,9 @@ type Built struct {
 
 // Run runs the programs and returns a result for each, in their order.
 func Run(programs []Program, opts Options) ([]Result, error) {
+	if len(opts.Interpreters) != 0 {
+		return interpret(programs, opts)
+	}
 	b, err := Build(programs, opts)
 	if err != nil {
 		return nil, err

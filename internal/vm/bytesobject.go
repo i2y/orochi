@@ -2028,6 +2028,17 @@ func bytes_hash(ts *ThreadState, self Value) Py_hash_t {
 	return hash
 }
 
+// bytes_slice returns the n bytes of op from start on, which are in range.
+func bytes_slice(op Value, start, n int) Value {
+	if n <= 0 {
+		return bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
+	}
+	if n == PyBytes_GET_SIZE(op) && PyBytes_CheckExact(op) {
+		return op
+	}
+	return bytesCopy(PyBytes_AS_STRING(op)[start : start+n])
+}
+
 func bytes_subscript(ts *ThreadState, op Value, item Value) Value {
 	self := asBytes(op)
 	if _PyIndex_Check(item) {
@@ -2057,15 +2068,8 @@ func bytes_subscript(ts *ThreadState, op Value, item Value) Value {
 		slicelength = PySlice_AdjustIndices(PyBytes_GET_SIZE(op), &start,
 			&stop, step)
 
-		if slicelength <= 0 {
-			return bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
-		} else if start == 0 && step == 1 &&
-			slicelength == PyBytes_GET_SIZE(op) &&
-			PyBytes_CheckExact(op) {
-			return op
-		} else if step == 1 {
-			return bytesCopy(
-				PyBytes_AS_STRING(op)[start : start+slicelength])
+		if slicelength <= 0 || step == 1 {
+			return bytes_slice(op, start, slicelength)
 		} else {
 			source_buf = PyBytes_AS_STRING(op)
 			result = PyBytes_FromStringAndSizeNULL(ts, slicelength)

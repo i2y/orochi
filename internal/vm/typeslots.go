@@ -34,6 +34,8 @@ type wrapperbase struct {
 	doc        string
 	flags      int
 	nameStrobj *StrObject
+	// direct is what wrapSlotDirect does in place of wrapper.
+	direct uint8
 }
 
 // slotAt returns the function in the slot at off of t, as a pointer (nil
@@ -163,6 +165,73 @@ func check_pow_args(ts *ThreadState, args *TupleObject) int {
 }
 
 // Generic wrappers for overloadable 'operators' such as __getitem__.
+
+// The wrappers that wrapSlotDirect stands for (wrapperbase.direct).
+const (
+	directNone = iota
+	directUnary
+	directBinary
+	directContains
+	directGetattr
+	directSetitem
+	directSetattr
+	directCompare // directCompare + op
+)
+
+// directKind returns the kind of wrapper for wrapSlotDirect.
+func directKind(wrapper wrapperfunc) uint8 {
+	for _, w := range []struct {
+		wrapper wrapperfunc
+		kind    uint8
+	}{
+		{wrap_unaryfunc, directUnary}, {wrap_binaryfunc, directBinary}, {wrap_binaryfunc_l, directBinary},
+		{wrap_objobjproc, directContains}, {wrap_getattro, directGetattr}, {wrap_objobjargproc, directSetitem},
+		{wrap_setattr, directSetattr}, {richcmp_lt, directCompare + Py_LT}, {richcmp_le, directCompare + Py_LE},
+		{richcmp_eq, directCompare + Py_EQ}, {richcmp_ne, directCompare + Py_NE}, {richcmp_gt, directCompare + Py_GT},
+		{richcmp_ge, directCompare + Py_GE},
+	} {
+		if isFunc(wrapper, w.wrapper) {
+			return w.kind
+		}
+	}
+	return directNone
+}
+
+// wrapSlotDirect calls the slot wrapped as the wrapper of base does, without a
+// tuple of args. It reports false, and does nothing, for another wrapper and
+// another number of arguments.
+func wrapSlotDirect(ts *ThreadState, base *wrapperbase, self Value, args []Value, wrapped unsafe.Pointer) (Value, bool) {
+	kind := base.direct
+	switch len(args) {
+	case 0:
+		if kind == directUnary {
+			return asFunc[unaryfunc](wrapped)(ts, self), true
+		}
+	case 1:
+		switch {
+		case kind == directBinary:
+			return asFunc[binaryfunc](wrapped)(ts, self, args[0]), true
+		case kind == directContains:
+			return wrap_objobjproc_args(ts, self, args[0], wrapped), true
+		case kind == directGetattr && PyUnicode_Check(args[0]):
+			return asFunc[getattrofunc](wrapped)(ts, self, asStr(args[0])), true
+		case kind >= directCompare:
+			return asFunc[richcmpfunc](wrapped)(ts, self, args[0], int(kind-directCompare)), true
+		}
+	case 2:
+		switch {
+		case kind == directSetitem:
+			return wrap_objobjargproc_args(ts, self, args[0], args[1], wrapped), true
+		case kind == directSetattr && PyUnicode_Check(args[0]):
+			fn := asFunc[setattrofunc](wrapped)
+			if !hackcheck(ts, self, fn, "__setattr__") || fn(ts, self, asStr(args[0]), args[1]) < 0 {
+				return NULL, true
+			}
+			return Py_None, true
+		}
+	}
+	return NULL, false
+}
 
 func wrap_lenfunc(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer) Value {
 	if !check_num_args(ts, args, 0) {
@@ -319,7 +388,11 @@ func wrap_objobjproc(ts *ThreadState, self Value, args *TupleObject, wrapped uns
 	if !check_num_args(ts, args, 1) {
 		return NULL
 	}
-	res := asFunc[objobjproc](wrapped)(ts, self, args.ObItem[0])
+	return wrap_objobjproc_args(ts, self, args.ObItem[0], wrapped)
+}
+
+func wrap_objobjproc_args(ts *ThreadState, self, value Value, wrapped unsafe.Pointer) Value {
+	res := asFunc[objobjproc](wrapped)(ts, self, value)
 	if res == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
@@ -331,6 +404,10 @@ func wrap_objobjargproc(ts *ThreadState, self Value, args *TupleObject, wrapped 
 	if !PyArg_UnpackTuple(ts, args, "__setitem__", 2, 2, &key, &value) {
 		return NULL
 	}
+	return wrap_objobjargproc_args(ts, self, key, value, wrapped)
+}
+
+func wrap_objobjargproc_args(ts *ThreadState, self, key, value Value, wrapped unsafe.Pointer) Value {
 	res := asFunc[objobjargproc](wrapped)(ts, self, key, value)
 	if res == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
@@ -1001,20 +1078,12 @@ func slot_tp_call(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 	}
 	var res Value
 	if unbound != 0 {
-		res = PyObject_Vectorcall(ts, meth, prepend(self, args), kwnames)
+		res = _PyObject_VectorcallPrepend(ts, meth, self, args, kwnames)
 	} else {
 		res = PyObject_Vectorcall(ts, meth, args, kwnames)
 	}
 	_Py_LeaveRecursiveCallTstate(ts)
 	return res
-}
-
-// prepend returns self followed by args.
-func prepend(self Value, args []Value) []Value {
-	stack := make([]Value, len(args)+1)
-	stack[0] = self
-	copy(stack[1:], args)
-	return stack
 }
 
 // _Py_slot_tp_getattro is the tp_getattro of classes that override
@@ -1648,6 +1717,7 @@ func init() {
 	slotdefsByName = make(map[string][]*wrapperbase)
 	for i := range slotdefs {
 		p := &slotdefs[i]
+		p.direct = directKind(p.wrapper)
 		slotdefsByName[p.name] = append(slotdefsByName[p.name], p)
 	}
 }

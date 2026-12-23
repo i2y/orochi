@@ -47,7 +47,8 @@ const (
 	// its SEND, and monitoring fires the BRANCH_LEFT event of it.
 	InstrFlagNotTaken = 0x01
 	// On ForIter, the next instruction is a non-entry UnpackSequence of the
-	// iterated value into registers that include the value's own.
+	// iterated value into registers that include the value's own, or that value
+	// is in a temporary register (forIterUnpacks).
 	InstrFlagForIterUnpack = 0x01
 	// On Nop, the place of RETURN_GENERATOR (FirstTraceable). The low bits are
 	// left to the passes of the compiler.

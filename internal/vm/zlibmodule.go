@@ -606,15 +606,15 @@ func ENTER_ZLIB_Decompress(ts *ThreadState, lock *zlibLock) bool {
 func zlibZdictBuffer(ts *ThreadState, lock *zlibLock, zdict Value, view *Py_buffer) int {
 	lock.calling.Store(ts)
 	defer lock.calling.Store(nil)
-	return PyObject_GetBuffer(ts, zdict, view, PyBUF_SIMPLE)
+	return getSimpleBuffer(ts, zdict, view)
 }
 
-// zlibZdictRelease is PyBuffer_Release(view) of the buffer of
+// zlibZdictRelease is releaseSimpleBuffer(view) of the buffer of
 // zlibZdictBuffer, called with lock held.
 func zlibZdictRelease(ts *ThreadState, lock *zlibLock, view *Py_buffer) {
 	lock.calling.Store(ts)
 	defer lock.calling.Store(nil)
-	PyBuffer_Release(ts, view)
+	releaseSimpleBuffer(ts, view)
 }
 
 // LEAVE_ZLIB releases the lock of a compression or decompression object.
@@ -1760,7 +1760,7 @@ func zlib_Decompress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObje
 		return bytes_get_empty()
 	}
 
-	if PyObject_GetBuffer(ts, self.unconsumed_tail, &data, PyBUF_SIMPLE) == -1 {
+	if getSimpleBuffer(ts, self.unconsumed_tail, &data) == -1 {
 		LEAVE_ZLIB(self.lock)
 		return NULL
 	}
@@ -1837,7 +1837,7 @@ abort:
 	OutputBuffer_WindowOnError(&buffer, &window)
 	return_value = NULL
 success:
-	PyBuffer_Release(ts, &data)
+	releaseSimpleBuffer(ts, &data)
 	LEAVE_ZLIB(self.lock)
 	return return_value
 }
@@ -1875,18 +1875,18 @@ class zlib.ZlibDecompressor "ZlibDecompressor *" "&ZlibDecompressorType"
 // inflate stream of the _ZlibDecompressor self.
 func set_inflate_zdict_ZlibDecompressor(ts *ThreadState, state *zlibstate, self *ZlibDecompressor) int {
 	var zdict_buf Py_buffer
-	if PyObject_GetBuffer(ts, self.zdict, &zdict_buf, PyBUF_SIMPLE) == -1 {
+	if getSimpleBuffer(ts, self.zdict, &zdict_buf) == -1 {
 		return -1
 	}
 	if uint(zdict_buf.Len) > math.MaxUint32 { // UINT_MAX
 		PyErr_SetString(ts, PyExc_OverflowError,
 			"zdict length does not fit in an unsigned int")
-		PyBuffer_Release(ts, &zdict_buf)
+		releaseSimpleBuffer(ts, &zdict_buf)
 		return -1
 	}
 	var err int
 	err = self.zst.InflateSetDictionary(zlibBufferBytes(&zdict_buf))
-	PyBuffer_Release(ts, &zdict_buf)
+	releaseSimpleBuffer(ts, &zdict_buf)
 	if err != Z_OK {
 		zlib_error(ts, state, self.zst, err, "while setting zdict")
 		return -1
@@ -2344,7 +2344,7 @@ func zlib_compress(ts *ThreadState, module Value, args []Value, kwnames *TupleOb
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -2370,7 +2370,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -2408,7 +2408,7 @@ func zlib_decompress(ts *ThreadState, module Value, args []Value, kwnames *Tuple
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -2445,7 +2445,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -2556,7 +2556,7 @@ func zlib_compressobj(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 			goto skip_optional_pos
 		}
 	}
-	if PyObject_GetBuffer(ts, args[5], &zdict, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[5], &zdict) != 0 {
 		goto exit
 	}
 skip_optional_pos:
@@ -2565,7 +2565,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for zdict */
 	if !zdict.Obj.IsNULL() {
-		PyBuffer_Release(ts, &zdict)
+		releaseSimpleBuffer(ts, &zdict)
 	}
 
 	return return_value
@@ -2653,7 +2653,7 @@ func zlib_Compress_compress(ts *ThreadState, self Value, cls *TypeObject, args [
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	return_value = zlib_Compress_compress_impl(ts, _compobject_CAST(self), cls, &data)
@@ -2661,7 +2661,7 @@ func zlib_Compress_compress(ts *ThreadState, self Value, cls *TypeObject, args [
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -2703,7 +2703,7 @@ func zlib_Decompress_decompress(ts *ThreadState, self Value, cls *TypeObject, ar
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -2730,7 +2730,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -2979,7 +2979,7 @@ func zlib_ZlibDecompressor_decompress(ts *ThreadState, self Value, args []Value,
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -3002,7 +3002,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -3027,7 +3027,7 @@ func zlib_adler32(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "adler32", nargs, 1, 2) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -3042,7 +3042,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -3068,7 +3068,7 @@ func zlib_crc32(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "crc32", nargs, 1, 2) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -3087,7 +3087,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value

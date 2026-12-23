@@ -49,6 +49,10 @@ type layout struct {
 	// a type of this layout: extended[T] of the type's struct T.
 	extended *layout
 
+	// bare says that this is the layout of a class whose instances have
+	// nothing beyond the struct of the solid built-in base, and so no instExt.
+	bare bool
+
 	// host is what the host keeps with the types of this layout, the host
 	// types (hosttype.go), or nil for every other type.
 	host any
@@ -2531,15 +2535,20 @@ func type_new_descriptors(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int
 	t.TpMembers = members
 
 	// orochi: the Go layout of the instances. A class's instances are
-	// extended[T] of the struct T of its solid built-in base.
+	// extended[T] of the struct T of its solid built-in base, or a T when the
+	// class adds nothing to it, as a named tuple does.
 	baseLayout := ctx.base.layout
 	var l layout
-	if baseLayout.extOffset != 0 {
+	bare := baseLayout.extOffset == 0 && len(members) == 0 && ctx.addDict == 0 && ctx.addWeak == 0 && baseLayout.host == nil
+	if baseLayout.extOffset != 0 || bare {
 		l = *baseLayout // a class: the same struct
 	} else {
 		l = *baseLayout.extended
 	}
-	l.extended = nil
+	l.bare = bare
+	if !bare {
+		l.extended = nil
+	}
 	l.nslots = baseSlots + len(members)
 	switch {
 	case ctx.base.TpDictoffset != 0:

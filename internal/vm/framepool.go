@@ -69,8 +69,8 @@ func (p *chunkPools) recycle(ts *ThreadState) {
 	}
 	for chunk := ts.frameChunks; chunk != nil; {
 		next := chunk.next
-		clear(chunk.frames[:max(chunk.dirty, chunk.top)])
-		chunk.previous, chunk.next, chunk.top, chunk.dirty = nil, nil, 0, 0
+		clear(chunk.frames[:chunk.usedAbove()])
+		chunk.previous, chunk.next, chunk.top = nil, nil, 0
 		p.frames.Put(chunk)
 		chunk = next
 	}

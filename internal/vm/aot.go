@@ -166,8 +166,30 @@ func AOTRegister(f *AOTFunc) {
 // its key whose hash is co's. _PyCode_New calls it once the registry is not
 // empty.
 func aotBind(co *PyCodeObject) {
-	if co.coAOT = aotRegistered(co); co.coAOT == nil && aotTestCode != nil {
-		co.coAOT = aotTestCode(co)
+	f := aotRegistered(co)
+	if f == nil && aotTestCode != nil {
+		f = aotTestCode(co)
+	}
+	co.setAOT(f)
+}
+
+// setAOT makes f, which may be nil, the compiled function of co.
+func (co *PyCodeObject) setAOT(f *AOTFunc) {
+	co.coAOT = f
+	co.setExactArgs()
+}
+
+// setAOTEntry sets coAOTEntry.
+func (co *PyCodeObject) setAOTEntry(entry uint8) {
+	co.coAOTEntry = entry
+	co.setExactArgs()
+}
+
+// setExactArgs sets coExactArgs after a change of what it depends on.
+func (co *PyCodeObject) setExactArgs() {
+	co.coExactArgs = -1
+	if co.coSimpleCall && !aotHasEntry(co) {
+		co.coExactArgs = int32(co.coArgcount)
 	}
 }
 
@@ -807,13 +829,13 @@ func AOTLoadGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int) (Value, 
 			}
 		}
 	}
-	return aotLoadGlobalMiss(ts, frame, c, name)
+	return aotLoadGlobalMiss(ts, frame, code, c, pc, name)
 }
 
 // aotLoadGlobalMiss is AOTLoadGlobal when the cache does not hit: the
 // lookups of _PyDict_LoadGlobal in exact dicts whose keys are all str,
 // which run no Python code, and the cache entry of loadGlobalCacheMiss.
-func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Value) (Value, bool) {
+func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, c *inlineCache, pc int, name Value) (Value, bool) {
 	globals, builtins := frame.fGlobals, frame.fBuiltins
 	if globals == nil || builtins == nil || !PyAnyDict_CheckExact(globals.value()) ||
 		!PyAnyDict_CheckExact(builtins.value()) || !DK_IS_UNICODE(globals.maKeys) {
@@ -825,13 +847,8 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Va
 			// cache is filled from a lazy value.
 			return NULL, false
 		}
-		dictWatchLazy(globals)
-		c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
-		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
-		c.version = 0
-		c.auxVersion = 0
-		c.index = 0
-		c.kind = cacheGlobal
+		fillGlobalCache(c, globals, entry, name)
+		syncSiteOp(code, pc)
 		return entry.meValue, true
 	}
 	entry, ok := dictEntryForStr(ts, builtins, name)
@@ -841,13 +858,8 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Va
 	if PyLazyImport_CheckExact(entry.meValue) {
 		return NULL, false
 	}
-	dictWatchLazy(builtins)
-	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
-	c.shapeOrBuiltins = unsafe.Pointer(builtins)
-	c.version = globals.maVersion
-	c.auxVersion = builtins.maVersion
-	c.index = 0
-	c.kind = cacheBuiltin
+	fillBuiltinCache(c, globals, builtins, entry, name)
+	syncSiteOp(code, pc)
 	return entry.meValue, true
 }
 
@@ -888,6 +900,7 @@ func aotLoadModuleAttrMiss(ts *ThreadState, code *PyCodeObject, c *inlineCache, 
 	if (c.kind == cacheEmpty || c.kind == cacheModuleAttr) && fillModuleAttrCache(ts, module, name, c) {
 		registerPythonFunctionCache(ts, code, pc)
 		noteAttrCacheFill(c)
+		syncSiteOp(code, pc)
 	}
 	return value, true
 }

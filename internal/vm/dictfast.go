@@ -99,6 +99,46 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](indices []T, dk *PyDictKey
 	}
 }
 
+// dictProbeObject is dictProbe for a table of mixed keys and any key: it finds
+// what no Python code is needed for, as quietEqual does. dictProbeSlow says that
+// do_lookup must decide.
+func dictProbeObject(dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
+	switch log2 := dk.dkLog2Size; {
+	case log2 < 8:
+		return dictProbeObjectIndices(dk.dkIndices8, dk.dkEntries, key, hash)
+	case log2 < 16:
+		return dictProbeObjectIndices(dk.dkIndices16, dk.dkEntries, key, hash)
+	case log2 >= 32:
+		return dictProbeObjectIndices(dk.dkIndices64, dk.dkEntries, key, hash)
+	}
+	return dictProbeObjectIndices(dk.dkIndices32, dk.dkEntries, key, hash)
+}
+
+func dictProbeObjectIndices[T int8 | int16 | int32 | int64](indices []T, ents []PyDictKeyEntry, key Value, hash Py_hash_t) int {
+	mask := uint(len(indices) - 1)
+	perturb := uint(hash)
+	i := uint(hash) & mask
+	for {
+		ix := int(indices[i])
+		if ix >= 0 {
+			// The key itself is found whatever its hash is now.
+			if ep := &ents[ix]; Is(ep.meKey, key) {
+				return ix
+			} else if ep.meHash == hash {
+				if eq := quietEqual(ep.meKey, key, quietKeyBudget); eq > 0 {
+					return ix
+				} else if eq < 0 {
+					return dictProbeSlow
+				}
+			}
+		} else if ix == DKIX_EMPTY {
+			return DKIX_EMPTY
+		}
+		perturb >>= PERTURB_SHIFT
+		i = mask & (i*5 + perturb + 1)
+	}
+}
+
 // dictSetFast does mp[key] = value, as insertdict does, for an int held in
 // a value or an exact str key, when no table needs to be made or resized and
 // no key needs a rich comparison. It reports whether it did. CPython's

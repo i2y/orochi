@@ -188,8 +188,11 @@ func nativeGuardStubs() []*PyMethodDef {
 }
 
 type nativeGuardTest struct {
-	t        *testing.T
-	ts       *ThreadState
+	t  *testing.T
+	ts *ThreadState
+	// code is what the frames of the calls run: a frame that ends with an
+	// exception makes the frame object of its caller, which needs the code.
+	code     *PyCodeObject
 	cases    int
 	hits     [5]int
 	misses   [5]int
@@ -218,7 +221,7 @@ func (g *nativeGuardTest) check(label string, callable, selfSlot Value, args []V
 		regs[base+1] = selfSlot
 		copy(regs[base+2:], args)
 		in := &bytecode.Instr{Op: bytecode.OpCallNative, A: dst, B: base, C: int32(len(args))}
-		frame := &_PyInterpreterFrame{localsplus: regs}
+		frame := &_PyInterpreterFrame{fExecutable: g.code.value(), localsplus: regs}
 		c := &inlineCache{kind: k.kind}
 		args0, total := nativeCallArgs(regs, in)
 
@@ -387,7 +390,7 @@ func TestNativeCallGuardsAgree(t *testing.T) {
 		return slices.Clone(asTuple(mustOK(t, ts, PyObject_CallNoArgs(ts, get(fn)))).ObItem)
 	}
 
-	g := &nativeGuardTest{t: t, ts: ts, corpus: map[string]int{}}
+	g := &nativeGuardTest{t: t, ts: ts, code: PyCode_NewEmpty(ts, "guards", "guards", 1), corpus: map[string]int{}}
 	// The checks run inside a call from Python, so that a function that
 	// looks at the running frame (vars) finds one.
 	run := func() {

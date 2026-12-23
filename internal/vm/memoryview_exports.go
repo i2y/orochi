@@ -675,6 +675,12 @@ const (
 	memoryviewScanNear = 1000
 )
 
+// mayHoldExport reports whether v is of one of the types that value looks at
+// (TypeObject.holdsExport).
+// Most of what a frame holds is not, and a scan sees every value of every
+// frame.
+func mayHoldExport(v Value) bool { return v.O != nil && v.O.ObType.holdsExport }
+
 // value reports whether v is a memoryview or another
 // object-held export of the exporter the scan is for. A cell counts as its
 // contents, because a cell or free variable is the variable the frame
@@ -688,7 +694,7 @@ const (
 // released managed buffer's export is gone, so neither blocks.
 func (s *memoryview_scan) value(v Value) bool {
 	for depth := 0; depth < 16; depth++ {
-		if v.IsNULL() {
+		if !mayHoldExport(v) {
 			return false
 		}
 		if PyMemoryView_Check(v) {
@@ -944,14 +950,14 @@ func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
 		nlocals = len(frame.localsplus)
 	}
 	for i := 0; i < nlocals; i++ {
-		if s.variable(frame.localsplus[i], near) {
+		if (near || mayHoldExport(frame.localsplus[i])) && s.variable(frame.localsplus[i], near) {
 			return true
 		}
 	}
 
 	liveness := code.liveness()
 	for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
-		if liveness.frameRegisterHeld(frame.instrPtr, r) && s.variable(frame.localsplus[r], near) {
+		if (near || mayHoldExport(frame.localsplus[r])) && liveness.frameRegisterHeld(frame.instrPtr, r) && s.variable(frame.localsplus[r], near) {
 			return true
 		}
 	}
@@ -965,7 +971,7 @@ func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
 		if d.maKeys != nil {
 			entries := DK_ENTRIES(d.maKeys)
 			for i := 0; i < d.maKeys.dkNentries && i < len(entries); i++ {
-				if s.variable(entries[i].meValue, near) {
+				if (near || mayHoldExport(entries[i].meValue)) && s.variable(entries[i].meValue, near) {
 					return true
 				}
 			}

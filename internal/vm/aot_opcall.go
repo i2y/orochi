@@ -21,7 +21,7 @@ func AOTCall(ts *ThreadState, frame *AOTFrame, pc int) Value {
 		r, _ := callNativeRun(ts, frame, pc, in, &code.coCaches[pc])
 		ts.cRecursionRemaining++
 		switch r {
-		case nativeCallHit:
+		case nativeCallHit, nativeCallAwaited:
 			return regLoad(frame.localsplus, out)
 		case nativeCallFail:
 			return NULL
@@ -89,20 +89,20 @@ func aotCallAdaptive(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc in
 				return NULL
 			}
 
-		case bytecode.OpCallPySimple:
+		case bytecode.OpCallPySimple, bytecode.OpCallPyGeneral:
 			hit := false
-			if Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+			if Py_IS_TYPE(callable, &PyFunction_Type) {
 				fn := asFunction(callable)
-				switch c.kind {
-				case cacheCallPySimple:
-					if hit = c.entry.is(unsafe.Pointer(fn.funcCode)) && len(args) == fn.funcCode.coArgcount; hit {
+				switch {
+				case in.Op == bytecode.OpCallPySimple:
+					if hit = fn.funcCode.coExactArgs == int32(len(args)); hit {
 						framestressBeforeCall(ts)
 						return aotCallResult(frame, out, aotInterpret(ts, frame, fn, args, len(args), nil))
 					}
-				case cacheCallPyGeneral, cacheCallPyGeneralCells:
+				case c.kind == cacheCallPyGeneral, c.kind == cacheCallPyGeneralCells:
 					if hit = generalCallGuard(c, callable, len(args), nil); hit {
 						// A push that is refused (pending work, the recursion
-						// limit, a full stack) is no miss.
+						// limit) is no miss.
 						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, base+2+nargs-len(args), len(args), nil); newFrame != nil {
 							return aotCallResult(frame, out, aotEval(ts, newFrame))
 						}

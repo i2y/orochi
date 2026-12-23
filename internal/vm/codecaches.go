@@ -135,7 +135,7 @@ func dropYoungCaches(interp *Interpreter) {
 			kept = append(kept, co)
 			interp.youngCacheInstrs += len(co.code)
 		} else {
-			co.coCaches = nil
+			co.dropCaches()
 			co.coCacheDrops++
 		}
 	}

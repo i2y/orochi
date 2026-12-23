@@ -349,6 +349,7 @@ func meth_reduce(ts *ThreadState, self Value) Value {
 
 func init() {
 	PyCFunction_Type = TypeObject{
+		holdsExport:   true,
 		TpName:        "builtin_function_or_method",
 		TpBasicsize:   56, // sizeof(PyCFunctionObject)
 		TpRepr:        meth_repr,
@@ -377,6 +378,7 @@ func init() {
 	registerStaticType(&PyCFunction_Type)
 
 	PyCMethod_Type = TypeObject{
+		holdsExport: true,
 		TpName:      "builtin_method",
 		TpBasicsize: 64, // sizeof(PyCMethodObject)
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,

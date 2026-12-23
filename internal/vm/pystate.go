@@ -306,6 +306,10 @@ type Interpreter struct {
 	// endingPipe is the interrupt fd of its threads (cancel_at_end).
 	endingPipe endingPipe
 
+	// sockScratch holds memory that recv fills (sock_recv_scratch). Go drops
+	// what is not used between two collections.
+	sockScratch sync.Pool
+
 	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
 	dbm dbm_interp_state
 

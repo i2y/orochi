@@ -1205,6 +1205,9 @@ func PySequence_Fast(ts *ThreadState, v Value, m string) Value {
 	if PyList_CheckExact(v) || PyTuple_CheckExact(v) {
 		return v
 	}
+	if exactDeque(v) != nil || PyUnicode_CheckExact(v) {
+		return PySequence_List(ts, v) // orochi: without an iterator
+	}
 	it := PyObject_GetIter(ts, v)
 	if it.IsNULL() {
 		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
@@ -1517,7 +1520,7 @@ func object_isinstance(ts *ThreadState, inst, cls Value) int {
 	var retval int
 	if PyType_Check(cls) {
 		retval = b2i(PyObject_TypeCheck(inst, asType(cls)))
-		if retval == 0 {
+		if retval == 0 && !classIsType(ts, inst) {
 			retval = PyObject_GetOptionalAttr(ts, inst, _Py_ID.__class__.value(), &icls)
 			if !icls.IsNULL() {
 				if !Is(icls, typeValue(Py_TYPE(inst))) && PyType_Check(icls) {
@@ -1539,6 +1542,29 @@ func object_isinstance(ts *ThreadState, inst, cls Value) int {
 	return retval
 }
 
+// classIsType reports whether inst.__class__ is known to be the type of inst
+// without asking: inst has the attribute lookup of object or of type, which
+// find the __class__ of object, a data descriptor. False means not known.
+func classIsType(ts *ThreadState, inst Value) bool {
+	tp := Py_TYPE(inst)
+	if v := tp.TpVersionTag; v != 0 && v == tp.plainClassVersion {
+		return true
+	}
+	if !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && !isFunc(tp.TpGetattro, type_getattro) || !_PyType_IsReady(tp) {
+		return false
+	}
+	descr := _PyType_Lookup(ts, tp, _Py_ID.__class__)
+	if descr.IsNULL() || Py_TYPE(descr) != &PyGetSetDescr_Type ||
+		!isFunc(cast[PyGetSetDescrObject](descr.O).dGetset.Get, object_get_class) {
+		return false
+	}
+	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		// The static types belong to all interpreters.
+		tp.plainClassVersion = tp.TpVersionTag
+	}
+	return true
+}
+
 // object_recursive_isinstance is isinstance(inst, cls).
 func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 	// Quick test for an exact match
@@ -1547,6 +1573,10 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 	}
 	// We know what type's __instancecheck__ does.
 	if PyType_CheckExact(cls) {
+		return object_isinstance(ts, inst, cls)
+	}
+	meta := Py_TYPE(cls)
+	if v := meta.TpVersionTag; v != 0 && v == meta.plainCheckVersion {
 		return object_isinstance(ts, inst, cls)
 	}
 	if _PyUnion_Check(cls) {
@@ -1560,8 +1590,23 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 			return -1
 		}
 		r := 0
+		plain := false // classIsType(inst), asked for once
 		for _, item := range asTuple(cls).ObItem {
-			r = object_recursive_isinstance(ts, inst, item)
+			switch {
+			case !PyType_CheckExact(item):
+				// What this calls can change the type of inst.
+				plain = false
+				r = object_recursive_isinstance(ts, inst, item)
+			case PyObject_TypeCheck(inst, asType(item)):
+				r = 1
+			case plain:
+				continue
+			case classIsType(ts, inst):
+				plain = true
+				continue
+			default:
+				r = object_isinstance(ts, inst, item)
+			}
 			if r != 0 {
 				// either found it, or got an error
 				break
@@ -1575,6 +1620,12 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 	var checker, self Value
 	switch _PyObject_LookupSpecialMethod(ts, _Py_ID.__instancecheck__, cls, &checker, &self) {
 	case 1:
+		if isMethodOfType(checker, "__instancecheck__") && PyType_Check(cls) && !self.IsNULL() {
+			if meta.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+				meta.plainCheckVersion = meta.TpVersionTag
+			}
+			return object_isinstance(ts, inst, cls)
+		}
 		if _Py_EnterRecursiveCallTstate(ts, " in __instancecheck__") != 0 {
 			return -1
 		}
@@ -1589,6 +1640,17 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 	}
 	// cls has no __instancecheck__() method
 	return object_isinstance(ts, inst, cls)
+}
+
+// isMethodOfType reports whether checker is the method name of type itself,
+// which a metaclass without its own inherits: what it does is known, as for a
+// class whose type is type.
+func isMethodOfType(checker Value, name string) bool {
+	if !Py_IS_TYPE(checker, &PyMethodDescr_Type) {
+		return false
+	}
+	descr := cast[PyMethodDescrObject](checker.O)
+	return descr.dType == &PyType_Type && descr.dMethod.MlName == name
 }
 
 // callSpecialCheck calls the __instancecheck__ or __subclasscheck__ that
@@ -1667,6 +1729,9 @@ func object_issubclass(ts *ThreadState, derived, cls Value) int {
 	var checker, self Value
 	switch _PyObject_LookupSpecialMethod(ts, _Py_ID.__subclasscheck__, cls, &checker, &self) {
 	case 1:
+		if isMethodOfType(checker, "__subclasscheck__") && PyType_Check(cls) && !self.IsNULL() {
+			return recursive_issubclass(ts, derived, cls)
+		}
 		ok := -1
 		if _Py_EnterRecursiveCallTstate(ts, " in __subclasscheck__") != 0 {
 			return ok

@@ -419,7 +419,7 @@ skip_optional_pos:
 		}
 	}
 	if !fastargs[2].IsNULL() {
-		if PyObject_GetBuffer(ts, fastargs[2], &key, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, fastargs[2], &key) != 0 {
 			goto exit
 		}
 		noptargs--
@@ -428,7 +428,7 @@ skip_optional_pos:
 		}
 	}
 	if !fastargs[3].IsNULL() {
-		if PyObject_GetBuffer(ts, fastargs[3], &salt, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, fastargs[3], &salt) != 0 {
 			goto exit
 		}
 		noptargs--
@@ -437,7 +437,7 @@ skip_optional_pos:
 		}
 	}
 	if !fastargs[4].IsNULL() {
-		if PyObject_GetBuffer(ts, fastargs[4], &person, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, fastargs[4], &person) != 0 {
 			goto exit
 		}
 		noptargs--
@@ -530,15 +530,15 @@ skip_optional_kwonly:
 exit:
 	/* Cleanup for key */
 	if !key.Obj.IsNULL() {
-		PyBuffer_Release(ts, &key)
+		releaseSimpleBuffer(ts, &key)
 	}
 	/* Cleanup for salt */
 	if !salt.Obj.IsNULL() {
-		PyBuffer_Release(ts, &salt)
+		releaseSimpleBuffer(ts, &salt)
 	}
 	/* Cleanup for person */
 	if !person.Obj.IsNULL() {
-		PyBuffer_Release(ts, &person)
+		releaseSimpleBuffer(ts, &person)
 	}
 
 	return return_value
@@ -613,7 +613,7 @@ skip_optional_pos:
 		}
 	}
 	if !fastargs[2].IsNULL() {
-		if PyObject_GetBuffer(ts, fastargs[2], &key, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, fastargs[2], &key) != 0 {
 			goto exit
 		}
 		noptargs--
@@ -622,7 +622,7 @@ skip_optional_pos:
 		}
 	}
 	if !fastargs[3].IsNULL() {
-		if PyObject_GetBuffer(ts, fastargs[3], &salt, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, fastargs[3], &salt) != 0 {
 			goto exit
 		}
 		noptargs--
@@ -631,7 +631,7 @@ skip_optional_pos:
 		}
 	}
 	if !fastargs[4].IsNULL() {
-		if PyObject_GetBuffer(ts, fastargs[4], &person, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, fastargs[4], &person) != 0 {
 			goto exit
 		}
 		noptargs--
@@ -724,15 +724,15 @@ skip_optional_kwonly:
 exit:
 	/* Cleanup for key */
 	if !key.Obj.IsNULL() {
-		PyBuffer_Release(ts, &key)
+		releaseSimpleBuffer(ts, &key)
 	}
 	/* Cleanup for salt */
 	if !salt.Obj.IsNULL() {
-		PyBuffer_Release(ts, &salt)
+		releaseSimpleBuffer(ts, &salt)
 	}
 	/* Cleanup for person */
 	if !person.Obj.IsNULL() {
-		PyBuffer_Release(ts, &person)
+		releaseSimpleBuffer(ts, &person)
 	}
 
 	return return_value
@@ -1029,7 +1029,7 @@ func py_blake2_new(ts *ThreadState, type_ *TypeObject, data Value, digest_size i
 		} else {
 			blake2_update(self, buf.Buf, buf.Len)
 		}
-		PyBuffer_Release(ts, &buf)
+		releaseSimpleBuffer(ts, &buf)
 	}
 
 	return valueOf(self)
@@ -1185,7 +1185,7 @@ func _blake2_blake2b_update_impl(ts *ThreadState, self *Blake2Object, data Value
 		blake2_update(self, buf.Buf, buf.Len)
 	}
 
-	PyBuffer_Release(ts, &buf)
+	releaseSimpleBuffer(ts, &buf)
 
 	return Py_None
 }

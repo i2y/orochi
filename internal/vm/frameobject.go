@@ -756,7 +756,7 @@ func frame_locals_get_impl(ts *ThreadState, self *PyFrameObject) Value {
 			// We found cases when f_locals is NULL for non-optimized code.
 			// We fill the f_locals with an empty dict to avoid crash until
 			// we find the root cause.
-			self.fFrame.fLocals = PyDict_New()
+			self.fFrame.setLocals(PyDict_New())
 		}
 		return self.fFrame.fLocals
 	}
@@ -882,7 +882,7 @@ Return the code object being executed in this frame.
 [clinic start generated code]*/
 
 func frame_code_get_impl(ts *ThreadState, self *PyFrameObject) Value {
-	if PySys_Audit(ts, "object.__getattr__", valueOf(self), "f_code") < 0 {
+	if audits(ts) && PySys_Audit(ts, "object.__getattr__", valueOf(self), "f_code") < 0 {
 		return NULL
 	}
 	return PyFrame_GetCode(self).value()
@@ -1879,7 +1879,10 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	/* PyCode_NewWithPosOnlyArgs limits co_code to be under INT_MAX so this
 	 * should never overflow. */
 	length := len(code.code)
-	instrs := monitoringBaseInstructions(code)
+	instrs := slices.Clone(monitoringBaseInstructions(code))
+	for i := range instrs {
+		instrs[i].Op = instrs[i].Op.Base()
+	}
 	lines, endFors := marklines(code, instrs, length)
 
 	newLineno = first_line_not_before(lines, length, newLineno)
@@ -2296,11 +2299,34 @@ func init_frame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObjec
 	_PyFrame_Initialize(ts, frame, fn, locals, code, nil)
 }
 
+// frameObjectRoom is a frame object with room for a few locals.
+type frameObjectRoom[T any] struct {
+	PyFrameObject
+	room T
+}
+
 // _PyFrame_New_NoTrack returns a new frame object for a frame that runs
-// code. orochi: C allocates the frame object with room for the frame data
-// it may own (the slots of code); see PyFrameObject.
+// code. As in C, the frame object is allocated with room for the frame that
+// it may own: for the locals of code, without its temporaries.
 func _PyFrame_New_NoTrack(code *PyCodeObject) *PyFrameObject {
-	f := &PyFrameObject{Object: Object{ObType: &PyFrame_Type}}
+	var f *PyFrameObject
+	switch n := code.coNlocalsplus; {
+	case n == 0:
+		f = new(PyFrameObject)
+	case n <= 2:
+		o := new(frameObjectRoom[[2]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	case n <= 4:
+		o := new(frameObjectRoom[[4]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	case n <= 8:
+		o := new(frameObjectRoom[[8]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	default:
+		f = new(PyFrameObject)
+		f.data.localsplus = make([]Value, n)
+	}
+	f.ObType = &PyFrame_Type
 	f.fBack = nil
 	f.fTrace = NULL
 	f.fTraceLines = true
@@ -2333,8 +2359,7 @@ func PyFrame_New(ts *ThreadState, code *PyCodeObject, globals *DictObject, local
 		return nil
 	}
 	f := _PyFrame_New_NoTrack(code)
-	// orochi: the frame data the frame object owns (C's _f_frame_data).
-	frame := &_PyInterpreterFrame{localsplus: make([]Value, _PyFrame_NumSlotsForCodeObject(code))}
+	frame := &f.data
 	init_frame(ts, frame, fn, locals)
 	f.fFrame = frame
 	f.fFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
@@ -2432,7 +2457,7 @@ func _PyFrame_GetLocals(ts *ThreadState, frame *_PyInterpreterFrame) Value {
 			// We found cases when f_locals is NULL for non-optimized code.
 			// We fill the f_locals with an empty dict to avoid crash until
 			// we find the root cause.
-			frame.fLocals = PyDict_New()
+			frame.setLocals(PyDict_New())
 		}
 		return frame.fLocals
 	}
@@ -2502,10 +2527,10 @@ func PyFrame_LocalsToFast(f *PyFrameObject, clear int) {
 // with the frame of frame (from Go), which runs. orochi: C checks that the
 // frame before it is an entry frame (owned by FRAME_OWNED_BY_INTERPRETER),
 // which links the frame while it runs; orochi marks the entered frame
-// (isEntry) until a generator's frame is suspended.
+// (frameEntry) until a generator's frame is suspended.
 func _PyFrame_IsEntryFrame(frame *PyFrameObject) int {
 	f := frame.fFrame
-	if !f.isEntry {
+	if !f.isEntry() {
 		return 0
 	}
 	return b2i(f.owner == FRAME_OWNED_BY_GENERATOR || f.owner == FRAME_OWNED_BY_THREAD)

@@ -110,7 +110,7 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 	gen.giExcState.previous = ts.excInfo
 	ts.excInfo = &gen.giExcState
 	genFrame.previous = frame
-	genFrame.isEntry = false
+	genFrame.special &^= frameEntry
 	ts.currentFrame = genFrame
 	return genFrame
 }
@@ -149,7 +149,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		return NULL
 	}
 	// Push frame
-	frame.isEntry = true
+	frame.special |= frameEntry
 	frame.previous = ts.currentFrame
 	ts.currentFrame = frame
 
@@ -654,7 +654,7 @@ resume:
 						}
 					}
 					if !hit {
-						v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
+						v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c, code, pc)
 					}
 				} else {
 					v = _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[in.B]))
@@ -710,7 +710,7 @@ resume:
 					goto fail
 				}
 
-			case bytecode.OpLoadGlobal: // LOAD_GLOBAL
+			case bytecode.OpLoadGlobal, bytecode.OpLoadGlobalModule, bytecode.OpLoadGlobalBuiltin: // LOAD_GLOBAL
 				name := code.coNames.ObItem[in.B]
 				c := &code.coCaches[pc]
 				var v Value
@@ -729,7 +729,7 @@ resume:
 					}
 				}
 				if !hit {
-					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
+					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c, code, pc)
 					if v.IsNULL() {
 						goto fail
 					}
@@ -801,7 +801,8 @@ resume:
 					}
 				}
 
-			case bytecode.OpLoadAttr: // LOAD_ATTR
+			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance, bytecode.OpLoadAttrSlot, bytecode.OpLoadAttrNondescriptor,
+				bytecode.OpLoadAttrClass, bytecode.OpLoadAttrModule, bytecode.OpLoadAttrInstances: // LOAD_ATTR
 				obj := regs[in.B]
 				c := &code.coCaches[pc]
 				var attr Value
@@ -860,7 +861,8 @@ resume:
 				}
 				regs[in.A] = attr
 
-			case bytecode.OpLoadMethod: // LOAD_ATTR with the method flag
+			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule,
+				bytecode.OpLoadMethodLazyDict, bytecode.OpLoadMethods: // LOAD_ATTR with the method flag
 				owner := regs[in.B]
 				c := &code.coCaches[pc]
 				var meth Value
@@ -956,7 +958,7 @@ resume:
 					}
 				}
 
-			case bytecode.OpStoreAttr: // STORE_ATTR
+			case bytecode.OpStoreAttr, bytecode.OpStoreAttrInstance, bytecode.OpStoreAttrAdd, bytecode.OpStoreAttrSlot: // STORE_ATTR
 				obj := regs[in.A]
 				value := regs[in.C]
 				c := &code.coCaches[pc]
@@ -996,7 +998,7 @@ resume:
 						}
 					}
 				}
-				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, c) != 0 {
+				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, code, pc) != 0 {
 					goto fail
 				}
 
@@ -1097,9 +1099,9 @@ resume:
 
 			case bytecode.OpBinarySlice: // BINARY_SLICE
 				// container[start:stop]: _BINARY_SLICE builds the slice and
-				// calls PyObject_GetItem. An exact list with inline integer
-				// bounds is sliced without making the slice object, as
-				// list_subscript would.
+				// calls PyObject_GetItem. An exact list, str, tuple or bytes
+				// with inline integer bounds is sliced without making the
+				// slice object, as the subscript of its type would.
 				container, start, stop := regs[in.B], regs[in.C], regs[in.C+1]
 				var res Value
 				if Py_TYPE(container) == &PyList_Type {
@@ -1109,6 +1111,8 @@ resume:
 							goto fail
 						}
 					}
+				} else if si, so, ok := smallSliceBounds(start, stop); ok {
+					res = binarySlice(container, si, so)
 				}
 				if res.IsNULL() {
 					slice := PySlice_New(start, stop, NULL)
@@ -1705,10 +1709,14 @@ resume:
 				}
 				regs[in.A] = iter
 
-			case bytecode.OpForIter: // FOR_ITER
+			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple,
+				bytecode.OpForIterEnumerate, bytecode.OpForIterZip: // FOR_ITER
 				iter := regs[in.B]
+				if code.coCaches[pc].kind != cacheForOther && !runsGeneric(code, instrs) {
+					noteForIter(code, pc, iter)
+				}
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
-					if took, ended := forIterUnpack(ts, iter, instrAt(instrs, pc+1), regs); took {
+					if took, ended := forIterUnpack(ts, iter, in, instrAt(instrs, pc+1), regs); took {
 						if !ended {
 							// The items are in the unpacking's registers.
 							pc += 2
@@ -1888,7 +1896,7 @@ resume:
 					goto handle
 				}
 
-			case bytecode.OpCallPySimple: // adaptive CALL_PY_EXACT_ARGS
+			case bytecode.OpCallPySimple, bytecode.OpCallPyGeneral: // adaptive CALL_PY_EXACT_ARGS, CALL_PY_GENERAL
 				base := int(in.B)
 				callable := regs[base]
 				nargs := int(in.C)
@@ -1911,21 +1919,19 @@ resume:
 				generalHit := false
 				var fn *PyFunctionObject
 				var callcode *PyCodeObject
-				if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+				if in.Op == bytecode.OpCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) {
 					fn = asFunction(callable)
 					callcode = fn.funcCode
-					if c.entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount {
-						hit = true
-					}
+					hit = callcode.coExactArgs == int32(positional)
 				}
-				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) {
 					generalFn := asFunction(callable)
 					generalAux := (*pythonCallGeneralCache)(c.owner.pointer())
 					generalHit = c.entry.is(unsafe.Pointer(generalFn.funcCode)) && positional == int(c.index) && pythonCallGeneralStateCurrent(generalFn, generalAux)
 					if generalHit {
 						// CALL_PY_GENERAL. A refused push (pending work, the
-						// recursion limit, a full stack) is no guard failure:
-						// the generic call below owns those cases.
+						// recursion limit) is no guard failure: the generic
+						// call below owns those cases.
 						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, args0, positional, nil); newFrame != nil {
 							frame = newFrame
 							code = asCode(frame.fExecutable)
@@ -1938,79 +1944,27 @@ resume:
 				}
 				if hit {
 					framestressBeforeCall(ts)
-					var simpleFrame *_PyInterpreterFrame
-					if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
-						if fchunk := ts.framestack; fchunk != nil {
-							if fchunk.top == frameChunkLen && fchunk.next != nil {
-								fchunk = fchunk.next
-								ts.framestack = fchunk
-							}
-							if fchunk.top < frameChunkLen {
-								simpleFrame = &fchunk.frames[fchunk.top]
-								fchunk.top++
-								if fchunk.top > fchunk.dirty {
-									fchunk.dirty = fchunk.top
-								}
-								simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
-								chunk.top += callcode.coFramesize
-								if chunk.top > chunk.dirty {
-									chunk.dirty = chunk.top
-								}
-							}
-						}
+					frame = pushExactCall(ts, fn, regs[args0:args0+positional], frame)
+					ts.currentFrame = frame
+					code = callcode
+					instrs = code.code
+					regs = frame.localsplus
+					pc = frame.instrPtr
+					ts.pyRecursionRemaining--
+					if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
+						mode = loopExitUnwind
+						goto handle
 					}
-					if simpleFrame != nil {
-						codeReady(ts, callcode)
-						simpleFrame.fExecutable = callcode.value()
-						simpleFrame.previous = frame
-						simpleFrame.fFuncobj = valueOf(fn)
-						simpleFrame.fGlobals = fn.funcGlobals
-						simpleFrame.fBuiltins = fn.funcBuiltins
-						simpleFrame.fLocals = NULL
-						simpleFrame.frameObj = nil
-						simpleFrame.instrPtr = 0
-						simpleFrame.owner = FRAME_OWNED_BY_THREAD
-						simpleFrame.isEntry = false
-						simpleFrame.gen = nil
-						simpleFrame.initObj = NULL
-						switch positional {
-						case 1:
-							simpleFrame.localsplus[0] = regs[args0]
-						case 2:
-							simpleFrame.localsplus[0], simpleFrame.localsplus[1] = regs[args0], regs[args0+1]
-						default:
-							if positional > 2 {
-								copy(simpleFrame.localsplus[:positional], regs[args0:args0+positional])
-							}
-						}
-						for i := positional; i < callcode.coNlocalsplus; i++ {
-							simpleFrame.localsplus[i].O = nil
-						}
-						framestressPoisonFrame(simpleFrame)
-						frame = simpleFrame
-						ts.currentFrame = frame
-						code = callcode
+					if ts.entryBreaker() {
+						var entryFailed bool
+						pc, entryFailed = resumeWork(ts, frame, pc)
 						instrs = code.code
-						regs = frame.localsplus
-						pc = frame.instrPtr
-						ts.pyRecursionRemaining--
-						if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
-							mode = loopExitUnwind
-							goto handle
+						if entryFailed {
+							goto fail
 						}
-						if ts.entryBreaker() {
-							var entryFailed bool
-							pc, entryFailed = resumeWork(ts, frame, pc)
-							instrs = code.code
-							if entryFailed {
-								goto fail
-							}
-						}
-						pc = skipInitialNop(instrAt(instrs, pc), pc)
-						continue
 					}
-					// A full data or frame stack is not a guard failure: the
-					// generic entry below grows or moves the stacks as before.
+					pc = skipInitialNop(instrAt(instrs, pc), pc)
+					continue
 				} else if !generalHit {
 					if callPySimpleMiss(ts, frame, code, pc, regs, callable, args0, positional) {
 						continue
@@ -2113,7 +2067,7 @@ resume:
 				// generic path keeps CALL's periodic check, but for a hit of
 				// CALL_LEN, which has none (bytecodes.c), of an argument whose
 				// length the case of OpCallLen does not take itself.
-				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallNative ||
+				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallPyGeneral || in.Op == bytecode.OpCallNative ||
 					in.Op == bytecode.OpCallLen && !callLenHit(code, pc, in, regs)
 				framestressBeforeCall(ts)
 				base := int(in.B)
@@ -2164,9 +2118,9 @@ resume:
 						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
-							code := fn.funcCode
-							if positional == code.coArgcount && code.coSimpleCall {
-								if aotHasEntry(code) {
+							callcode := fn.funcCode
+							if positional == callcode.coArgcount && callcode.coSimpleCall {
+								if aotHasEntry(callcode) {
 									if res, entered := aotEnterGeneric(ts, frame, pc, fn, args); entered {
 										if res.IsNULL() {
 											goto fail
@@ -2176,62 +2130,15 @@ resume:
 										continue
 									}
 								}
-								var simpleFrame *_PyInterpreterFrame
-								if chunk := ts.datastack; chunk != nil && chunk.top+code.coFramesize <= len(chunk.data) {
-									if fchunk := ts.framestack; fchunk != nil {
-										if fchunk.top == frameChunkLen && fchunk.next != nil {
-											fchunk = fchunk.next
-											ts.framestack = fchunk
-										}
-										if fchunk.top < frameChunkLen {
-											simpleFrame = &fchunk.frames[fchunk.top]
-											fchunk.top++
-											if fchunk.top > fchunk.dirty {
-												fchunk.dirty = fchunk.top
-											}
-											simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+code.coFramesize : chunk.top+code.coFramesize]
-											chunk.top += code.coFramesize
-											if chunk.top > chunk.dirty {
-												chunk.dirty = chunk.top
-											}
-										}
-									}
+								// A site that was given up gets the form that needs no
+								// cache, for the exact functions among those that it
+								// calls.
+								if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic && callcode.coExactArgs >= 0 && !runsGeneric(code, instrs) {
+									code.code[pc].Op = bytecode.OpCallPySimple
 								}
-								if simpleFrame != nil {
-									codeReady(ts, code)
-									simpleFrame.fExecutable = code.value()
-									simpleFrame.previous = frame
-									simpleFrame.fFuncobj = valueOf(fn)
-									simpleFrame.fGlobals = fn.funcGlobals
-									simpleFrame.fBuiltins = fn.funcBuiltins
-									simpleFrame.fLocals = NULL
-									simpleFrame.frameObj = nil
-									simpleFrame.instrPtr = 0
-									simpleFrame.owner = FRAME_OWNED_BY_THREAD
-									simpleFrame.isEntry = false
-									simpleFrame.gen = nil
-									simpleFrame.initObj = NULL
-									switch positional {
-									case 1:
-										simpleFrame.localsplus[0] = args[0]
-									case 2:
-										simpleFrame.localsplus[0], simpleFrame.localsplus[1] = args[0], args[1]
-									default:
-										if positional > 2 {
-											copy(simpleFrame.localsplus[:positional], args[:positional])
-										}
-									}
-									for i := positional; i < code.coNlocalsplus; i++ {
-										simpleFrame.localsplus[i].O = nil
-									}
-									framestressPoisonFrame(simpleFrame)
-									newFrame = simpleFrame
-								}
-							}
-							if newFrame == nil {
-								if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
-									newFrame = simpleFrame
-								}
+								newFrame = pushExactCall(ts, fn, args[:positional], frame)
+							} else if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
+								newFrame = simpleFrame
 							}
 						}
 						if newFrame == nil {
@@ -2359,7 +2266,7 @@ resume:
 										goto fail
 									}
 								}
-								newFrame.initObj = obj
+								newFrame.setInitObj(obj)
 								frame = newFrame
 								ts.currentFrame = frame
 								code, instrs, regs, pc = loadFrame(frame)
@@ -2954,23 +2861,19 @@ resume:
 				dying := frame
 				frame = dying.previous
 				ts.currentFrame = frame
-				wasEntry := dying.isEntry
+				wasEntry := dying.isEntry()
 				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
-					// Neither the frame nor its registers are cleared here.
-					// The next push initializes every frame field and every
-					// fast local it does not bind; temporaries are written
-					// before they are read. The GC sweep drops the stale
-					// references left behind.
+					// Its registers are not cleared here. The next push
+					// initializes every frame field but the rare ones
+					// (frameRare) and every fast local it does not bind;
+					// temporaries are written before they are read. The GC
+					// sweep drops the stale references left behind.
 					chunk := ts.datastack
 					if chunk == nil || chunk.previous != nil && chunk.top == len(dying.localsplus) {
 						_PyThreadState_PopFrame(ts, dying)
 					} else {
 						chunk.top -= len(dying.localsplus)
-						fchunk := ts.framestack
-						fchunk.top--
-						if fchunk.top == 0 && fchunk.previous != nil {
-							ts.framestack = fchunk.previous
-						}
+						popFrameStruct(ts, dying)
 					}
 				} else {
 					_PyEval_FrameClearAndPop(ts, dying)
@@ -3055,10 +2958,10 @@ resume:
 					detachGenFrame(gen)
 					genFrame = gen.iframe()
 				}
-				if genFrame.isEntry {
+				if genFrame.isEntry() {
 					// A generator entered from Go (gen_send_ex2) returns the
 					// yielded value to its caller.
-					genFrame.isEntry = false
+					genFrame.special &^= frameEntry
 					_Py_LeaveRecursiveCallTstate(ts)
 					return retval
 				}
@@ -3387,7 +3290,7 @@ handle:
 			dying := frame
 			frame = dying.previous
 			ts.currentFrame = frame
-			wasEntry := dying.isEntry
+			wasEntry := dying.isEntry()
 			_PyEval_FrameClearAndPop(ts, dying)
 			if wasEntry {
 				// Restore previous frame and exit
@@ -3717,26 +3620,19 @@ func _PyEvalFramePushAndInitSimple(ts *ThreadState, fn *PyFunctionObject, args [
 		code.coNcellvars != 0 || code.coNfreevars != 0 {
 		return nil, false
 	}
-	frame, fastFrame := _PyThreadState_PushFrameFast(ts, code.coFramesize)
-	if !fastFrame {
-		frame = _PyThreadState_PushFrame(ts, code.coFramesize)
-	}
-	_PyFrame_Initialize(ts, frame, fn, NULL, code, previous)
-	switch argcount {
-	case 1:
-		frame.localsplus[0] = args[0]
-	case 2:
-		frame.localsplus[0], frame.localsplus[1] = args[0], args[1]
-	default:
-		if argcount > 2 {
-			copy(frame.localsplus[:argcount], args[:argcount])
-		}
-	}
-	for i := argcount; i < code.coNlocalsplus; i++ {
+	return pushExactCall(ts, fn, args[:argcount], previous), true
+}
+
+// pushExactCall pushes the frame of a call of fn from the frame previous that
+// binds each of args to its own parameter, where nothing else is to be bound
+// (coSimpleCall).
+func pushExactCall(ts *ThreadState, fn *PyFunctionObject, args []Value, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
+	frame := pushCallFrame(ts, fn, previous)
+	for i := copy(frame.localsplus, args); i < fn.funcCode.coNlocalsplus; i++ {
 		frame.localsplus[i].O = nil
 	}
 	framestressPoisonFrame(frame)
-	return frame, true
+	return frame
 }
 
 // _PyEvalFramePushAndInit pushes a frame that calls fn with the arguments

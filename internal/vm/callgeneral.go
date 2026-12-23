@@ -17,7 +17,6 @@ type pythonCallGeneralCache struct {
 	defaults          *TupleObject
 	kwdefaults        *DictObject
 	kwdefaultsVersion uint64
-	closure           *TupleObject
 	kwentries         []*PyDictKeyEntry
 	// kwnames is the tuple of keyword names of a CALL_KW site (the
 	// instruction's constant), nil for a CALL, and kwslots the parameter
@@ -58,7 +57,6 @@ func makePythonCallGeneralCache(fn *PyFunctionObject, positional int) *pythonCal
 
 	aux := &pythonCallGeneralCache{
 		defaults: fn.funcDefaults,
-		closure:  fn.funcClosure,
 	}
 	if kd := fn.funcKwdefaults; kd != nil {
 		aux.kwdefaults = kd
@@ -135,7 +133,6 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 	}
 	aux := &pythonCallGeneralCache{
 		defaults: fn.funcDefaults,
-		closure:  fn.funcClosure,
 		kwnames:  kwnames,
 		kwslots:  kwslots,
 	}
@@ -165,14 +162,18 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 	return aux
 }
 
-// pythonCallGeneralStateCurrent repeats the mutable part of the guard: the
-// same code object is checked by the caller, while __defaults__,
-// __kwdefaults__ and the closure can change or the defaults dict can be
+// pythonCallGeneralStateCurrent repeats the part of the guard that is not a
+// property of the code: the caller checks that fn has the same code object,
+// while __defaults__ and __kwdefaults__ can change or the defaults dict can be
 // mutated. Value replacement in that dict needs no version check because
 // each hit reads the value through the cached entry, as the global caches
-// do.
+// do. A hit takes the closure from fn, which may be another function of the
+// same code: a nested function is made again by each call of the outer one.
 func pythonCallGeneralStateCurrent(fn *PyFunctionObject, aux *pythonCallGeneralCache) bool {
-	if fn.funcDefaults != aux.defaults || fn.funcKwdefaults != aux.kwdefaults || fn.funcClosure != aux.closure {
+	if fn.funcDefaults != aux.defaults || fn.funcKwdefaults != aux.kwdefaults {
+		return false
+	}
+	if n := fn.funcCode.coNfreevars; n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {
 		return false
 	}
 	return aux.kwdefaults == nil || aux.kwdefaults.maVersion == aux.kwdefaultsVersion
@@ -183,7 +184,7 @@ func pythonCallGeneralStateCurrent(fn *PyFunctionObject, aux *pythonCallGeneralC
 // callable with nargs arguments, self and keyword values included, and the
 // keyword names kwnames (nil for a CALL).
 func generalCallGuard(c *inlineCache, callable Value, nargs int, kwnames *TupleObject) bool {
-	if !Py_IS_TYPE(callable, &PyFunction_Type) || !c.value.is(callable) {
+	if !Py_IS_TYPE(callable, &PyFunction_Type) {
 		return false
 	}
 	fn := asFunction(callable)
@@ -219,43 +220,7 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 		return nil
 	}
-	var newFrame *_PyInterpreterFrame
-	if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
-		if fchunk := ts.framestack; fchunk != nil {
-			if fchunk.top == frameChunkLen && fchunk.next != nil {
-				fchunk = fchunk.next
-				ts.framestack = fchunk
-			}
-			if fchunk.top < frameChunkLen {
-				newFrame = &fchunk.frames[fchunk.top]
-				fchunk.top++
-				if fchunk.top > fchunk.dirty {
-					fchunk.dirty = fchunk.top
-				}
-				newFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
-				chunk.top += callcode.coFramesize
-				if chunk.top > chunk.dirty {
-					chunk.dirty = chunk.top
-				}
-			}
-		}
-	}
-	if newFrame == nil {
-		return nil
-	}
-	codeReady(ts, callcode)
-	newFrame.fExecutable = callcode.value()
-	newFrame.previous = frame
-	newFrame.fFuncobj = valueOf(fn)
-	newFrame.fGlobals = fn.funcGlobals
-	newFrame.fBuiltins = fn.funcBuiltins
-	newFrame.fLocals = NULL
-	newFrame.frameObj = nil
-	newFrame.instrPtr = 0
-	newFrame.owner = FRAME_OWNED_BY_THREAD
-	newFrame.isEntry = false
-	newFrame.gen = nil
-	newFrame.initObj = NULL
+	newFrame := pushCallFrame(ts, fn, frame)
 	localsplus := newFrame.localsplus
 	firstUnbound := callcode.coArgcount + callcode.coKwonlyargcount
 	endUnbound := callcode.coNlocalsplus - callcode.coNfreevars
@@ -370,18 +335,26 @@ const (
 )
 
 // callPySimpleMiss handles the guard failure, or the swept cache, of the
-// OpCallPySimple at pc, whose callable is in regs[base] and whose positional
-// arguments, self included, are regs[args0:args0+positional]. It counts the
-// miss and fills the cache for what the site calls now. It reports whether it
-// did, which makes the driver run the instruction again.
+// OpCallPySimple or OpCallPyGeneral at pc, whose callable is in regs[base] and
+// whose positional arguments, self included, are
+// regs[args0:args0+positional]. It counts the miss and fills the cache for what
+// the site calls now. It reports whether it did, which makes the driver run
+// the instruction again.
 //
 //go:noinline
 func callPySimpleMiss(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int, regs []Value, callable Value, args0, positional int) bool {
 	c := &code.coCaches[pc]
-	if c.kind != cacheEmpty {
+	switch c.kind {
+	case cacheEmpty:
+	case cacheCallPySimple, cacheCallPyGeneral, cacheCallPyGeneralCells:
 		noteSimpleCallMiss(code, pc)
-	}
-	if c.kind == cacheCallPySimpleMegamorphic {
+		if c.kind == cacheCallPySimpleMegamorphic {
+			return false
+		}
+	default:
+		// The site was given up, and has OpCallPySimple for the exact
+		// functions among those that it calls. The generic call of a class
+		// may have made a cache since (cacheCallInit).
 		return false
 	}
 	if Py_IS_TYPE(callable, &PyFunction_Type) {
@@ -394,9 +367,8 @@ func callPySimpleMiss(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeO
 			fillGeneralCallCache(ts, code, pc, callable, current, positional, aux)
 			return true
 		}
-		return false
 	}
-	// The site now calls a C function or method.
+	// The site now calls a C function or method, or a generator function.
 	return fillNativeCallCache(ts, frame, code, pc, regs, callable, regs[args0:args0+positional])
 }
 
@@ -420,6 +392,8 @@ func fillEmptyCallSite(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCode
 		} else if aux := makePythonCallGeneralCache(fn, positional); aux != nil {
 			fillGeneralCallCache(ts, code, pc, callable, fn, positional, aux)
 			filled = true
+		} else {
+			filled = fillNativeCallCache(ts, frame, code, pc, regs, callable, args)
 		}
 	} else if fillNativeCallCache(ts, frame, code, pc, regs, callable, args) {
 		filled = true

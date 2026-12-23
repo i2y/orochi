@@ -1058,7 +1058,7 @@ func replace(ts *ThreadState, self Value, str1, str2 Value, maxcount int) Value 
 	}
 
 	if skind == PyUnicode_1BYTE_KIND && kind1 == skind && kind2 == skind && len1 != 0 {
-		if u, done := strReplace(ts, s, s1, s2, maxcount); done {
+		if u, done := strReplace(ts, s, s1, s2, maxcount, indexStr(sbuf, buf1)); done {
 			if u == nil {
 				return NULL
 			}
@@ -2942,6 +2942,20 @@ func unicode_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleOb
 			return NULL
 		}
 		count = ival
+	} else if s, o, n := asStr(self), asStr(old), asStr(new); len(o.data) == 1 && s.kind == PyUnicode_1BYTE_KIND && s.ObType == &PyUnicode_Type {
+		// orochi: most of the replacements that escape a text find nothing.
+		i := indexChar(s.data, o.data[0])
+		if i < 0 {
+			return self
+		}
+		if n.kind == PyUnicode_1BYTE_KIND && o != n {
+			if u, done := strReplace(ts, s, o, n, maxSsize, i); done {
+				if u == nil {
+					return NULL
+				}
+				return u.value()
+			}
+		}
 	}
 	return unicode_replace_impl(ts, self, old, new, count)
 }
@@ -4172,6 +4186,20 @@ func unicode_mod(ts *ThreadState, v, w Value) Value {
 	return PyUnicode_Format(ts, v, w)
 }
 
+// unicode_slice returns the n characters of s from start on, which are in range.
+func unicode_slice(s *StrObject, start, n int) Value {
+	if n <= 0 {
+		return unicode_empty.value() // _Py_RETURN_UNICODE_EMPTY()
+	}
+	if n == PyUnicode_GET_LENGTH(s) {
+		return unicode_result_unchanged(s.value())
+	}
+	if s.ascii && n <= strInlineSize {
+		return asciiPiece(s, start, n).value()
+	}
+	return PyUnicode_Substring(s, start, start+n).value()
+}
+
 // unicode_subscript is str's mp_subscript: self[item].
 func unicode_subscript(ts *ThreadState, self, item Value) Value {
 	s := asStr(self)
@@ -4199,17 +4227,8 @@ func unicode_subscript(ts *ThreadState, self, item Value) Value {
 		slicelength = PySlice_AdjustIndices(PyUnicode_GET_LENGTH(s),
 			&start, &stop, step)
 
-		if slicelength <= 0 {
-			return unicode_empty.value() // _Py_RETURN_UNICODE_EMPTY()
-		} else if start == 0 && step == 1 &&
-			slicelength == PyUnicode_GET_LENGTH(s) {
-			return unicode_result_unchanged(self)
-		} else if step == 1 {
-			if s.ascii && slicelength <= strInlineSize {
-				return asciiPiece(s, start, slicelength).value()
-			}
-			return PyUnicode_Substring(s,
-				start, start+slicelength).value()
+		if slicelength <= 0 || step == 1 {
+			return unicode_slice(s, start, slicelength)
 		}
 		// General case
 		src_kind = PyUnicode_KIND(s)

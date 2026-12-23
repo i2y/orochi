@@ -2,6 +2,7 @@ package vm
 
 import (
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
@@ -110,6 +111,69 @@ func TestStrRoom(t *testing.T) {
 			}
 			if next.ObType != &PyUnicode_Type || next.hash != -1 || strings.Trim(next.data, "\x00") != "" {
 				t.Fatalf("a str of %d bytes reaches into another object", n)
+			}
+		}
+	}
+}
+
+// TestStrMatches compares the places that strMatches finds, and what count,
+// replace and split make of them, with a search for each place on its own, for
+// texts of few different characters, where matches are dense, overlap or are
+// almost right, and for matches far from each other.
+func TestStrMatches(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	ts := newInitializedThreadState(t)
+	for range 20000 {
+		letters := "ab, x\x80\xff\x00"[:2+r.Intn(7)]
+		text := make([]byte, r.Intn([]int{12, 40, 300, 3000}[r.Intn(4)]))
+		rare := r.Intn(3) == 0
+		for i := range text {
+			text[i] = letters[r.Intn(len(letters))]
+			if rare && r.Intn(100) != 0 {
+				text[i] = '.'
+			}
+		}
+		s := string(text)
+		sub := string(text[:min(len(text), 1+r.Intn(4))])
+		if r.Intn(4) == 0 && len(s) > 0 {
+			k := r.Intn(len(s))
+			sub = s[k:min(len(s), k+1+r.Intn(20))]
+		}
+		if sub == "" {
+			sub = "ab"
+		}
+		var want []int
+		for at := 0; ; {
+			k := strings.Index(s[at:], sub)
+			if k < 0 {
+				break
+			}
+			want = append(want, at+k)
+			at += k + len(sub)
+		}
+		m, got := newStrMatches(s, sub, 0), []int(nil)
+		places := make([]int, 1+r.Intn(40))
+		for n := len(places); n == len(places); {
+			n = m.fill(places)
+			got = append(got, places[:n]...)
+		}
+		if !slices.Equal(got, want) || m.fill(places) != 0 {
+			t.Fatalf("places of %q in %q: %v, want %v", sub, s, got, want)
+		}
+		most := 1 + r.Intn(40)
+		if n := countStr(s, sub, most); n != min(most, len(want)) {
+			t.Fatalf("count of %q in %q up to %d: %d", sub, s, most, n)
+		}
+		to := []string{"", "y", "yz", "<longer>"}[r.Intn(4)]
+		self, old, new := newStrPiece(s, false), newStrPiece(sub, false), newStrPiece(to, true)
+		v := asStr(mustOK(t, ts, replace(ts, self.value(), old.value(), new.value(), most)))
+		if w := strings.Replace(s, sub, to, most); v.data != w {
+			t.Fatalf("%q.replace(%q, %q, %d) = %q, want %q", s, sub, to, most, v.data, w)
+		}
+		list := asList(mustOK(t, ts, strSplit(ts, self, sub, most)))
+		for i, w := range strings.SplitN(s, sub, most+1) {
+			if i >= len(list.ObItem) || asStr(list.ObItem[i]).data != w {
+				t.Fatalf("%q.split(%q, %d): piece %d is not %q", s, sub, most, i, w)
 			}
 		}
 	}
