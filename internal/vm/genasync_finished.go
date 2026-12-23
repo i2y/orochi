@@ -14,9 +14,22 @@ package vm
 import "strings"
 
 // asyncgenFinished takes gen, an async generator that has finished, out of the
-// set of the event loop whose finalizer hook it has. It runs no Python code
-// and leaves the exception that is set alone.
-func asyncgenFinished(gen *PyAsyncGenObject) {
+// set of the event loop whose finalizer hook it has, and out of the list of
+// young generators when it is the last, so that the coroutine before it can be
+// (coroReturn).
+func asyncgenFinished(ts *ThreadState, gen *PyAsyncGenObject) {
+	asyncgenLeaveLoop(gen)
+	fs := &ts.interp.fin
+	if n := len(fs.young) - 1; n >= 0 && fs.young[n].gen == gen {
+		fs.young[n] = youngGen{}
+		fs.young = fs.young[:n]
+	}
+}
+
+// asyncgenLeaveLoop takes gen, an async generator that has finished, out of
+// the set of the event loop whose finalizer hook it has. It runs no Python
+// code and leaves the exception that is set alone.
+func asyncgenLeaveLoop(gen *PyAsyncGenObject) {
 	hook := gen.giOriginOrFinalizer
 	if gen.giWeakreflist == nil || hook.IsNULL() || !Py_IS_TYPE(hook, &PyMethod_Type) {
 		return

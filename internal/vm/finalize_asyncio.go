@@ -112,9 +112,9 @@ const youngSpareMax = 4096
 // asyncReports is the state of an interpreter's tracked objects (interp.fin
 // embeds it). The GIL guards it.
 type asyncReports struct {
-	// young holds the generators and coroutines, and awaitables the
-	// awaitables of async generators; youngSpare is the memory of young
-	// while it is empty.
+	// young holds the generators, coroutines and async generators, and
+	// awaitables the awaitables of async generators; youngSpare is the memory
+	// of young while it is empty.
 	young      []youngGen
 	youngSpare []youngGen
 	awaitables []youngAwaitable
@@ -208,7 +208,8 @@ func liveHeap() uint64 {
 
 /* ----- generators, coroutines and the awaitables of async generators */
 
-// trackYoung lists gen, a new generator or coroutine.
+// trackYoung lists gen, a new generator or coroutine, or an async generator
+// that is iterated for the first time.
 func (fs *finalizerState) trackYoung(ts *ThreadState, gen *PyGenObject) {
 	n := len(fs.young)
 	if n > 0 && fs.young[n-1].gen.giFrameState == FRAME_CLEARED {

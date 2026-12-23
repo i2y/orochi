@@ -1103,8 +1103,8 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	gen.giFrameState = FRAME_CREATED
 	genFrame.owner = FRAME_OWNED_BY_GENERATOR
 	genFrame.gen = gen
-	// orochi: tracked for finalization (finalize_asyncio.go). An async
-	// generator is registered when its hooks are initialized
+	// orochi: tracked for finalization (finalize_asyncio.go), an async
+	// generator when its hooks are initialized
 	// (async_gen_init_hooks).
 	if code.coFlags&CO_COROUTINE != 0 {
 		if finalizable := codeGenFinalizable(code); finalizable || !coroutineAwaited(ts) {
@@ -1475,11 +1475,11 @@ func async_gen_init_hooks(ts *ThreadState, o *PyAsyncGenObject) int {
 	}
 
 	o.giHooksInited = true
-	// orochi: the async generator is registered for finalization now.
-	// Before, it has not started and has no finalizer hook, and
-	// _PyGen_Finalize does nothing to it, so one that is never iterated
-	// needs no finalizer (codeGenFinalizable).
-	finalizerAllocatedGen(ts, valueOf(o))
+	// orochi: the async generator joins those that need a finalizer once a
+	// collection finds them unfinished. Before, it has not started and has
+	// no finalizer hook, and _PyGen_Finalize does nothing to it, so one that
+	// is never iterated needs none (codeGenFinalizable).
+	ts.interp.fin.trackYoung(ts, o)
 
 	finalizer := ts.asyncGenFinalizer
 	if !finalizer.IsNULL() {
@@ -1566,7 +1566,7 @@ func async_gen_unwrap_value(ts *ThreadState, gen *PyAsyncGenObject, result Value
 
 		gen.giRunningAsync = false
 		if FRAME_STATE_FINISHED(gen.giFrameState) {
-			asyncgenFinished(gen)
+			asyncgenFinished(ts, gen)
 		}
 		return NULL
 	}
@@ -1825,7 +1825,7 @@ check_error:
 	o.agtGen.giRunningAsync = false
 	o.agtState = AWAITABLE_STATE_CLOSED
 	if FRAME_STATE_FINISHED(gen.giFrameState) {
-		asyncgenFinished(gen)
+		asyncgenFinished(ts, gen)
 	}
 	if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
 		PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
@@ -1884,7 +1884,7 @@ func async_gen_athrow_throw(ts *ThreadState, self Value, args []Value) Value {
 		o.agtGen.giRunningAsync = false
 		o.agtState = AWAITABLE_STATE_CLOSED
 		if FRAME_STATE_FINISHED(o.agtGen.giFrameState) {
-			asyncgenFinished(o.agtGen)
+			asyncgenFinished(ts, o.agtGen)
 		}
 	}
 	if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
