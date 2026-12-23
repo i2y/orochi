@@ -461,7 +461,7 @@ func anextResume(ts *ThreadState, r *Value) Value {
 // has: the async generator has yielded a value or finished. Only an object
 // that anextAwaitable made has a state to set.
 func anextDone(v Value) {
-	if v.O.ObType == &_PyAsyncGenASend_Type {
+	if v.O != nil && v.O.ObType == &_PyAsyncGenASend_Type {
 		cast[PyAsyncGenASend](v.O).agsState = AWAITABLE_STATE_CLOSED
 	}
 }

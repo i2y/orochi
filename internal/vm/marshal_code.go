@@ -1538,6 +1538,8 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	case bytecode.OpEndAsyncFor:
 		v.rd(in.A, mkExc, 0)
 		v.raises()
+		// The exception is gone after the loop, which often has none.
+		v.wr(in.A, avNull)
 
 	case bytecode.OpCall, bytecode.OpCallKw:
 		v.rd(in.B, 0, 0)

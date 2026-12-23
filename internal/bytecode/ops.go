@@ -135,7 +135,7 @@ const (
 	OpGetAIter         // A = B.__aiter__() [GET_AITER]
 	OpGetANext         // A = the awaitable of B.__anext__() [GET_ANEXT]
 	OpGetAwaitable     // A = the awaitable of B; C is 0, or 1 after __aenter__, 2 after __aexit__ [GET_AWAITABLE]
-	OpEndAsyncFor      // end an async for whose exception A was raised by the iterator B: StopAsyncIteration ends the loop, others re-raise [END_ASYNC_FOR]
+	OpEndAsyncFor      // end an async for whose exception A was raised by the iterator B: StopAsyncIteration ends the loop, and A is NULL, others re-raise [END_ASYNC_FOR]
 
 	// Calls.
 	// A = the call of B with the C arguments B+2..B+C+1, after B+1 when it

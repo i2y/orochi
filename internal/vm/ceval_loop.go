@@ -1905,6 +1905,7 @@ resume:
 					mode = loopUnwind
 					goto handle
 				}
+				regs[in.A] = NULL
 
 			case bytecode.OpCallPySimple, bytecode.OpCallPyGeneral: // adaptive CALL_PY_EXACT_ARGS, CALL_PY_GENERAL
 				base := int(in.B)
@@ -2893,15 +2894,18 @@ resume:
 					if parentOp == bytecode.OpSend && asyncGen != nil {
 						// The end of an async for: StopAsyncIteration, which its
 						// END_ASYNC_FOR drops. With no events nothing sees the
-						// exception there, so there is none.
+						// exception there, so there is none: the frame is as the
+						// handler and the END_ASYNC_FOR would leave it.
 						anextDone(regs[parentInstr.B])
-						if h := get_exception_handler(code, pc); h != nil && !ts.monitoringActive &&
-							code.code[h.Target].Op == bytecode.OpEndAsyncFor {
-							asyncGen.giClosed = true
-							asyncGen.giRunningAsync = false
-							asyncgenFinished(ts, asyncGen)
-							pc = int(h.Target) + 1
-							continue
+						if h := get_exception_handler(code, pc); h != nil && !h.Lasti && !ts.monitoringActive {
+							if end := &code.code[h.Target]; end.Op == bytecode.OpEndAsyncFor && end.A == h.Reg {
+								asyncGen.giClosed = true
+								asyncGen.giRunningAsync = false
+								asyncgenFinished(ts, asyncGen)
+								regs[end.A] = NULL
+								pc = int(h.Target) + 1
+								continue
+							}
 						}
 						async_gen_unwrap_value(ts, asyncGen, NULL)
 						goto fail

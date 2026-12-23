@@ -122,6 +122,7 @@ func appendRegEffects(r, w []int32, co *Code, in Instr) ([]int32, []int32) {
 		w = append(w, in.A)
 	case OpEndAsyncFor:
 		r = append(r, in.A, in.B)
+		w = append(w, in.A)
 	case OpCall, OpCallKw:
 		r = addRun(r, in.B, in.C+2)
 		if in.Op == OpCallKw {
