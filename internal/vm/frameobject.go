@@ -1043,9 +1043,10 @@ func jumpLiveInRegisters(code *PyCodeObject, handlers []bytecode.Handler) [][]ui
 		return everyRegisterLive(code)
 	}
 	return bytecode.LiveInRegisters(&bytecode.Code{
-		Instrs:   monitoringBaseInstructions(code),
-		NRegs:    code.coFramesize - code.coNlocalsplus,
-		Handlers: handlers,
+		Instrs:          monitoringBaseInstructions(code),
+		NRegs:           code.coFramesize - code.coNlocalsplus,
+		Handlers:        handlers,
+		LocalsPlusKinds: code.coLocalspluskinds,
 	}, code.coNlocalsplus)
 }
 

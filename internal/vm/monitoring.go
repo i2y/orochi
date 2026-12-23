@@ -1719,14 +1719,23 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 }
 
 // monitoringNotRun is called when a callback of the events before the
-// instruction at pc, or of the jump to it, has raised, so that the instruction
-// does not run and the frame looks for the handler of pc. A
+// instruction at pc, of the jump to it or of the handler that starts with it has
+// raised, so that the instruction does not run and the frame looks for the handler
+// of pc. (Pending work and throw() raise before the first instruction of a frame
+// too, where no temporary register is written, so it is none of the ones here.) A
 // PUSH_EXC_INFO that does not run saves no exception for the POP_EXCEPT of the
 // handler's clean-up, which runs next: that one finds the exception which the
-// handler was to handle, as it does on CPython's stack.
+// handler was to handle, as it does on CPython's stack. Where the instruction is
+// one of those that put cells away for a comprehension or back, the registers get
+// their cells back (bytecode.CellMoves).
 func monitoringNotRun(co *PyCodeObject, regs []Value, pc int) {
-	if in := &monitoringBaseInstructions(co)[pc]; in.Op == bytecode.OpPushExcInfo {
+	switch op := monitoringBaseOp(co, pc); {
+	case op == bytecode.OpPushExcInfo:
+		in := &monitoringBaseInstructions(co)[pc]
 		regs[in.A] = regs[in.B]
+	case bytecode.MovesCells(op):
+		instrs := monitoringBaseInstructions(co)
+		bytecode.CellMoves(instrs, co.coLocalspluskinds, pc, func(to, from int32) { regs[to] = regs[from] })
 	}
 }
 

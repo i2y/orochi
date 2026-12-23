@@ -214,6 +214,7 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 	out = bitsets(n, total-first)
 	keepTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
 	set := func(bs []uint64, r int32) { setBit(bs, r-int32(first)) }
+	cells := HasCellVars(co.LocalsPlusKinds)
 	for pc, ins := range co.Instrs {
 		ef := regEffectsOf(co, ins)
 		for _, r := range ef.read {
@@ -225,6 +226,13 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 			if keepTemp(r) {
 				set(defs[pc], r)
 			}
+		}
+		if cells && MovesCells(ins.Op) {
+			CellMoves(co.Instrs, co.LocalsPlusKinds, pc, func(_, from int32) {
+				if keepTemp(from) {
+					set(uses[pc], from)
+				}
+			})
 		}
 	}
 	handlerDefs := bitsets(len(co.Handlers), total-first)

@@ -329,7 +329,8 @@ func controlFlow(ins *Instr) (target int, fall bool) {
 // to the handler starts from the registers as they are before the instruction,
 // and the handler's own registers are written on this path only. PushExcInfo
 // is the exception to the rule: the vm writes its register A when it does not
-// run (monitoringNotRun).
+// run (monitoringNotRun). And the instructions that put cells away and back read
+// the registers of CellMoves too.
 //
 // The registers known to be written are a bit set, narrowed to the
 // intersection over the paths that reach a point. The analysis keeps one only
@@ -402,6 +403,7 @@ func validateDefiniteAssignment(co *Code) error {
 	scratch, raised := scratch[:words], scratch[words:]
 	isTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
 	reads, writes := m.reads[:0], m.writes[:0]
+	cells := HasCellVars(co.LocalsPlusKinds)
 	reached[0], pending[0] = true, true
 	queue := append(m.queue[:0], 0)
 	defer func() { m.queue, m.reads, m.writes = queue, reads, writes }()
@@ -458,6 +460,9 @@ func validateDefiniteAssignment(co *Code) error {
 				}
 			}
 			reads, writes = appendRegEffects(reads[:0], writes[:0], co, *ins)
+			if cells && MovesCells(ins.Op) {
+				CellMoves(co.Instrs, co.LocalsPlusKinds, pc, func(_, from int32) { reads = append(reads, from) })
+			}
 			for _, r := range reads {
 				if isTemp(r) && !hasBit(state, r) {
 					return fmt.Errorf("bytecode: instruction %d (%s): temporary register r%d read before assignment", pc, ins.Op, r)

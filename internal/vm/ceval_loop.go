@@ -3369,7 +3369,8 @@ handle:
 					// its PUSH_EXC_INFO does not save the handled
 					// exception for the POP_EXCEPT of the handler's
 					// clean-up, which may run next.
-					if in := &monitoringBaseInstructions(asCode(frame.fExecutable))[pc]; in.Op == bytecode.OpPushExcInfo {
+					monitoringNotRun(hcode, regs, pc)
+					if in := &monitoringBaseInstructions(hcode)[pc]; in.Op == bytecode.OpPushExcInfo {
 						regs[in.A] = Py_None
 						if handled := ts.excInfo.excValue; !handled.IsNULL() {
 							regs[in.A] = handled

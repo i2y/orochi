@@ -140,9 +140,10 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 		return y
 	}
 	liveIn := bytecode.LiveInRegisters(&bytecode.Code{
-		Instrs:   base,
-		Handlers: code.coExceptiontable,
-		NRegs:    code.coStacksize,
+		Instrs:          base,
+		Handlers:        code.coExceptiontable,
+		NRegs:           code.coStacksize,
+		LocalsPlusKinds: code.coLocalspluskinds,
 	}, code.coNlocalsplus)
 	for pc, in := range base {
 		if in.Op != bytecode.OpYield {
@@ -353,9 +354,10 @@ func (code *PyCodeObject) liveness() *codeLiveIn {
 			return
 		}
 		l.regs, l.stale = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
-			Instrs:   monitoringBaseInstructions(code),
-			Handlers: code.coExceptiontable,
-			NRegs:    code.coStacksize,
+			Instrs:          monitoringBaseInstructions(code),
+			Handlers:        code.coExceptiontable,
+			NRegs:           code.coStacksize,
+			LocalsPlusKinds: code.coLocalspluskinds,
 		}, code.coNlocalsplus)
 	})
 	return l
