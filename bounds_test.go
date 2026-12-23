@@ -445,6 +445,18 @@ func TestSignalsAfterSystem(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the signals of darwin and linux")
 	}
+	// SIGINT is ignored in the whole process while an os.system waits: that of
+	// an earlier test ("system_second" of TestRunBounds) can do so still.
+	for deadline := time.Now().Add(boundsWatchdog); ; time.Sleep(100 * time.Millisecond) {
+		it := startTestInterpreter(t, nil)
+		err := it.Exec(context.Background(), "import signal; assert signal.getsignal(signal.SIGINT) is None")
+		closeTestInterpreter(t, it)
+		if err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal("SIGINT stays ignored or handled")
+		}
+	}
 	done := filepath.Join(t.TempDir(), "done")
 	it := startTestInterpreter(t, nil)
 	if err := it.Exec(context.Background(), `
