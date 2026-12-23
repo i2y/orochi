@@ -27,6 +27,11 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 	}
 	code := asCode(frame.fExecutable)
 	instrs := code.code
+frames:
+	// ts, frame, code, instrs and regs are what they are here for the whole loop
+	// that follows: an instruction that changes one of them comes back to this
+	// label. So only pc is a value that the loop carries, and on amd64, which has
+	// not enough registers, the others are stored here and not at each dispatch.
 eval:
 	for {
 		in := instrAt(instrs, pc)
@@ -189,34 +194,30 @@ eval:
 
 		case bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst,
 			bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
-			c := code.consts[in.C&0xffff]
-			regStore(regs, in.C>>16, c)
-			lhs := regs[in.B]
+			c, lhs := code.consts[in.C&0xffff], regs[in.B]
 			if !lhs.isSmallInt() || !c.isSmallInt() {
+				regStore(regs, in.C>>16, c)
 				pc++
 				continue
 			}
-			a, b := lhs.smallInt(), c.smallInt()
-			truth := false
-			switch in.Op {
-			case bytecode.OpLtConst:
-				truth = a < b
-			case bytecode.OpLeConst:
-				truth = a <= b
-			case bytecode.OpEqConst:
-				truth = a == b
-			case bytecode.OpNeConst:
-				truth = a != b
-			case bytecode.OpGtConst:
-				truth = a > b
-			case bytecode.OpGeConst:
-				truth = a >= b
+			// The order is written out here and below: a call from this place
+			// would cost every instruction (see OpCallNative).
+			order := uint(orderEqual)
+			if lhs.smallInt() < c.smallInt() {
+				order = orderLess
 			}
-			res := PyBool_FromLong(truth)
-			regs[in.A] = res
+			if lhs.smallInt() > c.smallInt() {
+				order = orderGreater
+			}
+			truth := compareTruth(in.Op-bytecode.OpLtConst, order)
+			// The constant first: the result may have its register.
+			constant, result := registerOf(regs, in.C>>16), registerOf(regs, in.A)
+			constant.N = c.N
+			result.N = 0
+			constant.O, result.O = smallIntObject, boolObject(truth)
 			if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
 				branch := instrAt(instrs, pc+2)
-				if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+				if truth == (branch.Op == bytecode.OpJumpIfTrue) {
 					pc = int(branch.B)
 				} else {
 					pc += 3
@@ -516,37 +517,27 @@ eval:
 			truth := false
 			fast := true
 			if lhs.isSmallInt() && rhs.isSmallInt() {
-				a, b := lhs.smallInt(), rhs.smallInt()
-				switch in.Op {
-				case bytecode.OpLt:
-					truth = a < b
-				case bytecode.OpLe:
-					truth = a <= b
-				case bytecode.OpEq:
-					truth = a == b
-				case bytecode.OpNe:
-					truth = a != b
-				case bytecode.OpGt:
-					truth = a > b
-				case bytecode.OpGe:
-					truth = a >= b
+				order := uint(orderEqual)
+				if lhs.smallInt() < rhs.smallInt() {
+					order = orderLess
 				}
+				if lhs.smallInt() > rhs.smallInt() {
+					order = orderGreater
+				}
+				truth = compareTruth(in.Op-bytecode.OpLt, order)
 			} else if lhs.O == floatObject && rhs.O == floatObject {
 				a, b := lhs.inlineFloat(), rhs.inlineFloat()
-				switch in.Op {
-				case bytecode.OpLt:
-					truth = a < b
-				case bytecode.OpLe:
-					truth = a <= b
-				case bytecode.OpEq:
-					truth = a == b
-				case bytecode.OpNe:
-					truth = a != b
-				case bytecode.OpGt:
-					truth = a > b
-				case bytecode.OpGe:
-					truth = a >= b
+				order := uint(orderNone)
+				if a < b {
+					order = orderLess
 				}
+				if a == b {
+					order = orderEqual
+				}
+				if a > b {
+					order = orderGreater
+				}
+				truth = compareTruth(in.Op-bytecode.OpLt, order)
 			} else if lhs.O.ObType == &PyUnicode_Type && rhs.O.ObType == &PyUnicode_Type && (in.Op == bytecode.OpEq || in.Op == bytecode.OpNe) {
 				// COMPARE_OP_STR: two exact strs. The same object is equal;
 				// strs of another kind or length, or whose computed hashes
@@ -582,11 +573,10 @@ eval:
 				fast = false
 			}
 			if fast {
-				res := PyBool_FromLong(truth)
-				regs[in.A] = res
+				regs[in.A] = Value{O: boolObject(truth)}
 				if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
 					next := instrAt(instrs, pc+1)
-					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+					if truth == (next.Op == bytecode.OpJumpIfTrue) {
 						pc = int(next.B)
 					} else {
 						pc += 2
@@ -633,9 +623,9 @@ eval:
 			cond := regs[in.A]
 			truth := false
 			switch {
-			case Is(cond, Py_True):
+			case cond.O == &_Py_TrueStruct.Object:
 				truth = true
-			case Is(cond, Py_False), Is(cond, Py_None):
+			case cond.O == &_Py_FalseStruct.Object, cond.O == &_Py_NoneStruct:
 				truth = false
 			case cond.isSmallInt():
 				truth = cond.smallInt() != 0
@@ -1040,12 +1030,239 @@ eval:
 				}
 			}
 
+		case bytecode.OpForIterRange:
+			// FOR_ITER_RANGE. The store of the loop's variable is done here
+			// too, as in OpForIter.
+			iter := regLoad(regs, in.B).O
+			if iter.ObType == &PyRangeIter_Type {
+				it := (*_PyRangeIterObject)(unsafe.Pointer(iter))
+				if it.len <= 0 {
+					pc = int(in.C)
+					continue
+				}
+				next := it.start
+				it.start = next + it.step
+				it.len--
+				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
+					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
+					item.N, variable.N = uint64(next), uint64(next)
+					item.O, variable.O = smallIntObject, smallIntObject
+					pc += 2
+					continue
+				}
+				regStore(regs, in.A, MakeInt(next))
+				pc++
+				continue
+			}
+
+		case bytecode.OpForIterList:
+			// FOR_ITER_LIST. The list may have changed since the last step.
+			iter := regLoad(regs, in.B).O
+			if iter.ObType == &PyListIter_Type {
+				it := (*_PyListIterObject)(unsafe.Pointer(iter))
+				seq, index := it.itSeq, it.itIndex
+				if seq == nil {
+					pc = int(in.C)
+					continue
+				}
+				if uint(index) >= uint(len(seq.ObItem)) {
+					it.itIndex = -1
+					it.itSeq = nil
+					pc = int(in.C)
+					continue
+				}
+				next := seq.ObItem[index]
+				it.itIndex = index + 1
+				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
+					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
+					item.N, variable.N = next.N, next.N
+					item.O, variable.O = next.O, next.O
+					pc += 2
+					continue
+				}
+				regStore(regs, in.A, next)
+				pc++
+				continue
+			}
+
+		case bytecode.OpForIterTuple:
+			// FOR_ITER_TUPLE.
+			iter := regLoad(regs, in.B).O
+			if iter.ObType == &PyTupleIter_Type {
+				it := (*_PyTupleIterObject)(unsafe.Pointer(iter))
+				seq, index := it.itSeq, it.itIndex
+				if seq == nil {
+					pc = int(in.C)
+					continue
+				}
+				if uint(index) >= uint(len(seq.ObItem)) {
+					it.itSeq = nil
+					pc = int(in.C)
+					continue
+				}
+				next := seq.ObItem[index]
+				it.itIndex = index + 1
+				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
+					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
+					item.N, variable.N = next.N, next.N
+					item.O, variable.O = next.O, next.O
+					pc += 2
+					continue
+				}
+				regStore(regs, in.A, next)
+				pc++
+				continue
+			}
+
+		case bytecode.OpForIterEnumerate:
+			// enum_next over a list, a tuple or a range, without the tuple of
+			// its result: forIterUnpack.
+			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
+			if iter.ObType == &PyEnum_Type && un.C == 2 {
+				en := (*enumobject)(unsafe.Pointer(iter))
+				if index := en.en_index; index != math.MaxInt {
+					inner := en.en_sit.O
+					var item Value
+					switch inner.ObType {
+					case &PyListIter_Type:
+						it := (*_PyListIterObject)(unsafe.Pointer(inner))
+						if seq, i := it.itSeq, it.itIndex; seq != nil {
+							if uint(i) < uint(len(seq.ObItem)) {
+								item = seq.ObItem[i]
+								it.itIndex = i + 1
+							} else {
+								it.itIndex = -1
+								it.itSeq = nil
+							}
+						}
+					case &PyTupleIter_Type:
+						it := (*_PyTupleIterObject)(unsafe.Pointer(inner))
+						if seq, i := it.itSeq, it.itIndex; seq != nil {
+							if uint(i) < uint(len(seq.ObItem)) {
+								item = seq.ObItem[i]
+								it.itIndex = i + 1
+							} else {
+								it.itSeq = nil
+							}
+						}
+					case &PyRangeIter_Type:
+						it := (*_PyRangeIterObject)(unsafe.Pointer(inner))
+						if it.len > 0 {
+							item = MakeInt(it.start)
+							it.start += it.step
+							it.len--
+						}
+					default:
+						return frame, pc + 1, regs
+					}
+					if item.O == nil {
+						pc = int(in.C)
+						continue
+					}
+					en.en_index = index + 1
+					first, second := registerOf(regs, un.A), registerOf(regs, un.A+1)
+					first.N, second.N = uint64(index), item.N
+					first.O, second.O = smallIntObject, item.O
+					pc += 2
+					continue
+				}
+			}
+
+		case bytecode.OpForIterZip:
+			// zip_next over lists, tuples and ranges, without the tuple of its
+			// result: forIterUnpack.
+			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
+			if iter.ObType == &PyZip_Type {
+				lz := (*zipobject)(unsafe.Pointer(iter))
+				if its := (*TupleObject)(unsafe.Pointer(lz.ittuple.O)).ObItem; len(its) == int(un.C) && len(its) != 0 {
+					// No iterator takes a step before all are known. A strict
+					// zip leaves its end to the driver, which looks for the
+					// longer one: each must have an item, and the two must not
+					// be one iterator, whose item only the first would get.
+					strict := lz.strict != 0
+					if strict && (len(its) != 2 || its[0].O == its[1].O) {
+						return frame, pc + 1, regs
+					}
+					for i := range its {
+						left := 0
+						switch inner := its[i].O; inner.ObType {
+						case &PyListIter_Type:
+							left = 1
+							if it := (*_PyListIterObject)(unsafe.Pointer(inner)); strict && (it.itSeq == nil || uint(it.itIndex) >= uint(len(it.itSeq.ObItem))) {
+								left = 0
+							}
+						case &PyTupleIter_Type:
+							left = 1
+							if it := (*_PyTupleIterObject)(unsafe.Pointer(inner)); strict && (it.itSeq == nil || uint(it.itIndex) >= uint(len(it.itSeq.ObItem))) {
+								left = 0
+							}
+						case &PyRangeIter_Type:
+							left = 1
+							if it := (*_PyRangeIterObject)(unsafe.Pointer(inner)); strict && it.len <= 0 {
+								left = 0
+							}
+						}
+						if left == 0 {
+							return frame, pc + 1, regs
+						}
+					}
+					for k := range its {
+						inner := its[k].O
+						var item Value
+						switch inner.ObType {
+						case &PyListIter_Type:
+							it := (*_PyListIterObject)(unsafe.Pointer(inner))
+							if seq, i := it.itSeq, it.itIndex; seq != nil {
+								if uint(i) < uint(len(seq.ObItem)) {
+									item = seq.ObItem[i]
+									it.itIndex = i + 1
+								} else {
+									it.itIndex = -1
+									it.itSeq = nil
+								}
+							}
+						case &PyTupleIter_Type:
+							it := (*_PyTupleIterObject)(unsafe.Pointer(inner))
+							if seq, i := it.itSeq, it.itIndex; seq != nil {
+								if uint(i) < uint(len(seq.ObItem)) {
+									item = seq.ObItem[i]
+									it.itIndex = i + 1
+								} else {
+									it.itSeq = nil
+								}
+							}
+						case &PyRangeIter_Type:
+							it := (*_PyRangeIterObject)(unsafe.Pointer(inner))
+							if it.len > 0 {
+								item = MakeInt(it.start)
+								it.start += it.step
+								it.len--
+							}
+						default:
+							return frame, pc + 1, regs
+						}
+						if item.O == nil {
+							pc = int(in.C)
+							continue eval
+						}
+						regStore(regs, un.A+int32(k), item)
+					}
+					pc += 2
+					continue
+				}
+			}
+
 		case bytecode.OpForIter:
+			// The driver takes the first step over a list, a range or a tuple,
+			// which gives the instruction its form (noteForIter).
 			iter := regs[in.B]
 			var next Value
 			fast := true
 			switch Py_TYPE(iter).fastIter {
 			case fastIterList:
+				if cacheAt(code, pc).kind == cacheEmpty {
+					return frame, pc + 1, regs
+				}
 				it := cast[_PyListIterObject](iter.O)
 				index := it.itIndex
 				if index < 0 {
@@ -1059,6 +1276,9 @@ eval:
 					next = PyList_GET_ITEM(it.itSeq, index)
 				}
 			case fastIterRange:
+				if cacheAt(code, pc).kind == cacheEmpty {
+					return frame, pc + 1, regs
+				}
 				it := cast[_PyRangeIterObject](iter.O)
 				if it.len <= 0 {
 					next = NULL
@@ -1075,6 +1295,9 @@ eval:
 			// Latin-1), and leaves those to the driver with the iterator
 			// unchanged.
 			case fastIterTuple:
+				if cacheAt(code, pc).kind == cacheEmpty {
+					return frame, pc + 1, regs
+				}
 				it := cast[_PyTupleIterObject](iter.O)
 				if seq := it.itSeq; seq == nil {
 					next = NULL
@@ -1269,7 +1492,7 @@ eval:
 						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
 							pc++
 						}
-						continue
+						goto frames
 					}
 				}
 				fast = false
@@ -1307,7 +1530,7 @@ eval:
 				continue
 			}
 		case bytecode.OpYield:
-			if frame.gen != nil && !frame.isEntry {
+			if frame.gen != nil && !frame.isEntry() {
 				gen := runningGen(ts)
 				parent := frame.previous
 				if parent != nil {
@@ -1337,7 +1560,7 @@ eval:
 							instrs = parentInstrs
 							regs = frame.localsplus
 							pc = parentPC + 1
-							continue
+							goto frames
 						}
 					}
 				}
@@ -1395,7 +1618,7 @@ eval:
 						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
 							pc++
 						}
-						continue
+						goto frames
 					}
 				}
 			}
@@ -1469,6 +1692,46 @@ eval:
 				continue
 			}
 
+		case bytecode.OpLoadGlobalModule:
+			// LOAD_GLOBAL_MODULE. A table belongs to one dict, so it proves
+			// the globals. Its entry may have got another key since.
+			c := cacheAt(code, pc)
+			if unsafe.Pointer(frame.fGlobals.maKeys) == c.shapeOrBuiltins {
+				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+					if in.Flags&bytecode.InstrFlagFusedNext == 0 {
+						regStore(regs, in.A, entry.meValue)
+						pc++
+						continue
+					}
+					v := entry.meValue
+					null := instrAt(instrs, pc+1).A
+					regStore(regs, in.A, v)
+					regStore(regs, null, NULL)
+					pc += 2
+					continue
+				}
+			}
+
+		case bytecode.OpLoadGlobalBuiltin:
+			// LOAD_GLOBAL_BUILTIN. The versions prove that the globals still
+			// lack the name, and that the entry of the builtins is still its.
+			c := cacheAt(code, pc)
+			globals, builtins := frame.fGlobals, frame.fBuiltins
+			if cacheGlobalsIs(c, globals) && globals.maVersion == c.version &&
+				cacheBuiltins(c) == builtins && builtins.maVersion == c.auxVersion {
+				v := cacheDictEntry(c).meValue
+				if in.Flags&bytecode.InstrFlagFusedNext == 0 {
+					regStore(regs, in.A, v)
+					pc++
+					continue
+				}
+				null := instrAt(instrs, pc+1).A
+				regStore(regs, in.A, v)
+				regStore(regs, null, NULL)
+				pc += 2
+				continue
+			}
+
 		case bytecode.OpStoreGlobal:
 			name := code.coNames.ObItem[in.B]
 			mp, c, value := frame.fGlobals, &code.coCaches[pc], regs[in.A]
@@ -1480,10 +1743,102 @@ eval:
 				}
 			}
 
-		case bytecode.OpCallPySimple, bytecode.OpCallKw:
-			// A CALL_KW site has only the kinds cacheCallPyKw and
-			// cacheCallPyKwCells (callKwSite), so the simple path below is
-			// never its; its nargs counts the keyword values, whose names
+		case bytecode.OpCallPySimple:
+			// CALL_PY_EXACT_ARGS. The guard is the code of the function, not the
+			// function: that each argument has its own parameter, with
+			// nothing else to bind, is a property of the code (coSimpleCall),
+			// so the functions that one def makes again and again all hit.
+			callable := regLoad(regs, in.B).O
+			if callable.ObType == &PyFunction_Type {
+				fn := (*PyFunctionObject)(unsafe.Pointer(callable))
+				callcode := fn.funcCode
+				args0, positional := uintptr(in.B)+1, int(in.C)+1
+				if regLoad(regs, in.B+1).O == nil {
+					args0++
+					positional--
+				}
+				chunk, fchunk := ts.datastack, ts.framestack
+				// A full chunk, pending work, recursion and a callee whose
+				// code has not run yet (codeReady) all need the slow
+				// instruction's calls. Reject them before any effect.
+				if cacheAt(code, pc).entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount &&
+					ts.pyRecursionRemaining > 0 && ts.evalBreakerBits.Load() == 0 && callcode.coCaches != nil &&
+					chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) &&
+					fchunk != nil && uint(fchunk.top) < frameChunkLen {
+					if framestressBuild {
+						// A stress sweep needs the liveness of the call.
+						frame.instrPtr = pc
+					}
+					framestressBeforeCall(ts)
+					next := &fchunk.frames[fchunk.top]
+					fchunk.top++
+					framestressCheckFree(next)
+					size := callcode.coFramesize
+					locals := unsafe.Add(unsafe.Pointer(unsafe.SliceData(chunk.data)), uintptr(chunk.top)*unsafe.Sizeof(Value{}))
+					top := chunk.top + size
+					chunk.top = top
+					if top > chunk.dirty {
+						chunk.dirty = top
+					}
+					// Go tests its write barrier once for up to four stores of
+					// pointers that follow each other with nothing between
+					// them. N is 0 in the Value of every object.
+					globals, builtins := fn.funcGlobals, fn.funcBuiltins
+					frame.instrPtr = pc
+					next.instrPtr = 0
+					next.fExecutable.O = &callcode.Object
+					next.previous = frame
+					next.fFuncobj.O = callable
+					next.fGlobals = globals
+					next.fBuiltins = builtins
+					*(*registerSlice)(unsafe.Pointer(&next.localsplus)) = registerSlice{locals, size, size}
+					ts.currentFrame = next
+					args := unsafe.Add(unsafe.Pointer(unsafe.SliceData(regs)), args0*unsafe.Sizeof(Value{}))
+					switch positional {
+					case 0:
+					case 1:
+						*registerAt(locals, 0) = *registerAt(args, 0)
+					case 2:
+						a, b := *registerAt(args, 0), *registerAt(args, 1)
+						*registerAt(locals, 0), *registerAt(locals, 1) = a, b
+					case 3:
+						a, b, c := *registerAt(args, 0), *registerAt(args, 1), *registerAt(args, 2)
+						*registerAt(locals, 0), *registerAt(locals, 1), *registerAt(locals, 2) = a, b, c
+					default:
+						// A loop, not copy: a call would force evalFast to
+						// spill its loop state around every instruction.
+						for i := range uintptr(positional) {
+							*registerAt(locals, i) = *registerAt(args, i)
+						}
+					}
+					unbound, end := uintptr(positional), uintptr(callcode.coNlocalsplus)
+					for ; unbound+1 < end; unbound += 2 {
+						a, b := registerAt(locals, unbound), registerAt(locals, unbound+1)
+						a.O, b.O = nil, nil
+					}
+					if unbound < end {
+						registerAt(locals, unbound).O = nil
+					}
+					framestressPoisonFrame(next)
+					ts.pyRecursionRemaining--
+					frame = next
+					code = callcode
+					instrs = callcode.code
+					regs = next.localsplus
+					pc = int(callcode.coEntry) // skipInitialNop(next.instrPtr), which is 0
+					goto frames
+				}
+			} else if callable.ObType == &PyMethod_Type && regLoad(regs, in.B+1).O == nil {
+				// _INIT_CALL_BOUND_METHOD_EXACT_ARGS: see below.
+				m := (*PyMethodObject)(unsafe.Pointer(callable))
+				self, function := m.imSelf, m.imFunc
+				regStore(regs, in.B+1, self)
+				regStore(regs, in.B, function)
+				continue
+			}
+
+		case bytecode.OpCallPyGeneral, bytecode.OpCallKw:
+			// The nargs of a CALL_KW counts the keyword values, whose names
 			// are in the register after them.
 			base := int(in.B)
 			callable := regs[base]
@@ -1495,101 +1850,7 @@ eval:
 				args0 = base + 1
 				positional = nargs + 1
 			}
-			if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
-				fn := asFunction(callable)
-				callcode := fn.funcCode
-				if c.entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount {
-					if framestressBuild {
-						// A stress sweep needs the liveness of the call. Normal
-						// builds write the same pc below, after the frame shape is
-						// known, so this branch compiles away there.
-						frame.instrPtr = pc
-					}
-					framestressBeforeCall(ts)
-					// A full chunk, pending work, recursion and a callee whose
-					// code has not run yet (codeReady) all need the slow
-					// instruction's calls. Reject them before any effect.
-					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() || callcode.coCaches == nil {
-						return frame, pc + 1, regs
-					}
-					var simpleFrame *_PyInterpreterFrame
-					if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
-						if fchunk := ts.framestack; fchunk != nil {
-							if fchunk.top == frameChunkLen && fchunk.next != nil {
-								fchunk = fchunk.next
-								ts.framestack = fchunk
-							}
-							if fchunk.top < frameChunkLen {
-								simpleFrame = &fchunk.frames[fchunk.top]
-								fchunk.top++
-								if fchunk.top > fchunk.dirty {
-									fchunk.dirty = fchunk.top
-								}
-								simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
-								chunk.top += callcode.coFramesize
-								if chunk.top > chunk.dirty {
-									chunk.dirty = chunk.top
-								}
-							}
-						}
-					}
-					if simpleFrame == nil {
-						return frame, pc + 1, regs
-					}
-					simpleFrame.fExecutable = callcode.value()
-					simpleFrame.previous = frame
-					simpleFrame.fFuncobj = valueOf(fn)
-					simpleFrame.fGlobals = fn.funcGlobals
-					simpleFrame.fBuiltins = fn.funcBuiltins
-					simpleFrame.fLocals = NULL
-					simpleFrame.frameObj = nil
-					simpleFrame.instrPtr = 0
-					simpleFrame.owner = FRAME_OWNED_BY_THREAD
-					simpleFrame.isEntry = false
-					simpleFrame.gen = nil
-					simpleFrame.initObj = NULL
-					// Zero to two arguments are tested first, as a call of no
-					// arguments pays for every comparison before its own.
-					if positional <= 2 {
-						switch positional {
-						case 1:
-							simpleFrame.localsplus[0] = regs[args0]
-						case 2:
-							simpleFrame.localsplus[0], simpleFrame.localsplus[1] = regs[args0], regs[args0+1]
-						}
-					} else {
-						switch positional {
-						case 3:
-							simpleFrame.localsplus[0], simpleFrame.localsplus[1], simpleFrame.localsplus[2] = regs[args0], regs[args0+1], regs[args0+2]
-						case 4:
-							simpleFrame.localsplus[0], simpleFrame.localsplus[1], simpleFrame.localsplus[2], simpleFrame.localsplus[3] = regs[args0], regs[args0+1], regs[args0+2], regs[args0+3]
-						case 5:
-							simpleFrame.localsplus[0], simpleFrame.localsplus[1], simpleFrame.localsplus[2], simpleFrame.localsplus[3], simpleFrame.localsplus[4] = regs[args0], regs[args0+1], regs[args0+2], regs[args0+3], regs[args0+4]
-						default:
-							// A loop, not copy: a call would force evalFast to
-							// spill its loop state around every instruction.
-							for i := 0; i < positional; i++ {
-								simpleFrame.localsplus[i] = regs[args0+i]
-							}
-						}
-					}
-					for i := positional; i < callcode.coNlocalsplus; i++ {
-						simpleFrame.localsplus[i].O = nil
-					}
-					framestressPoisonFrame(simpleFrame)
-					frame.instrPtr = pc
-					frame = simpleFrame
-					ts.currentFrame = frame
-					code = callcode
-					instrs = code.code
-					regs = frame.localsplus
-					ts.pyRecursionRemaining--
-					pc = int(code.coEntry) // skipInitialNop(simpleFrame.instrPtr), which is 0
-					continue
-				}
-			}
-
-			if (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyKw) && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+			if (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyKw) && Py_IS_TYPE(callable, &PyFunction_Type) {
 				// CALL_PY_GENERAL and CALL_KW_PY for a callee without cell
 				// variables, whose binding needs no call (see the comment of
 				// OpCallNative below for why evalFast makes none); the driver
@@ -1600,7 +1861,8 @@ eval:
 				callcode := fn.funcCode
 				aux := (*pythonCallGeneralCache)(c.owner.pointer())
 				if c.entry.is(unsafe.Pointer(callcode)) && positional == int(c.index) &&
-					fn.funcDefaults == aux.defaults && fn.funcKwdefaults == aux.kwdefaults && fn.funcClosure == aux.closure &&
+					fn.funcDefaults == aux.defaults && fn.funcKwdefaults == aux.kwdefaults &&
+					(callcode.coNfreevars == 0 || fn.funcClosure != nil && len(fn.funcClosure.ObItem) == callcode.coNfreevars) &&
 					(aux.kwdefaults == nil || aux.kwdefaults.maVersion == aux.kwdefaultsVersion) {
 					if framestressBuild {
 						frame.instrPtr = pc
@@ -1609,42 +1871,28 @@ eval:
 					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() || callcode.coCaches == nil {
 						return frame, pc + 1, regs
 					}
-					var newFrame *_PyInterpreterFrame
-					if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
-						if fchunk := ts.framestack; fchunk != nil {
-							if fchunk.top == frameChunkLen && fchunk.next != nil {
-								fchunk = fchunk.next
-								ts.framestack = fchunk
-							}
-							if fchunk.top < frameChunkLen {
-								newFrame = &fchunk.frames[fchunk.top]
-								fchunk.top++
-								if fchunk.top > fchunk.dirty {
-									fchunk.dirty = fchunk.top
-								}
-								newFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
-								chunk.top += callcode.coFramesize
-								if chunk.top > chunk.dirty {
-									chunk.dirty = chunk.top
-								}
-							}
-						}
-					}
-					if newFrame == nil {
+					chunk, fchunk := ts.datastack, ts.framestack
+					if chunk == nil || chunk.top+callcode.coFramesize > len(chunk.data) || fchunk == nil || uint(fchunk.top) >= frameChunkLen {
 						return frame, pc + 1, regs
 					}
-					newFrame.fExecutable = callcode.value()
-					newFrame.previous = frame
-					newFrame.fFuncobj = valueOf(fn)
-					newFrame.fGlobals = fn.funcGlobals
-					newFrame.fBuiltins = fn.funcBuiltins
-					newFrame.fLocals = NULL
-					newFrame.frameObj = nil
+					newFrame := &fchunk.frames[fchunk.top]
+					fchunk.top++
+					framestressCheckFree(newFrame)
+					size := callcode.coFramesize
+					registers := unsafe.Add(unsafe.Pointer(unsafe.SliceData(chunk.data)), uintptr(chunk.top)*unsafe.Sizeof(Value{}))
+					top := chunk.top + size
+					chunk.top = top
+					if top > chunk.dirty {
+						chunk.dirty = top
+					}
+					globals, builtins := fn.funcGlobals, fn.funcBuiltins
 					newFrame.instrPtr = 0
-					newFrame.owner = FRAME_OWNED_BY_THREAD
-					newFrame.isEntry = false
-					newFrame.gen = nil
-					newFrame.initObj = NULL
+					newFrame.fExecutable.O = &callcode.Object
+					newFrame.previous = frame
+					newFrame.fFuncobj.O = callable.O
+					newFrame.fGlobals = globals
+					newFrame.fBuiltins = builtins
+					*(*registerSlice)(unsafe.Pointer(&newFrame.localsplus)) = registerSlice{registers, size, size}
 					localsplus := newFrame.localsplus
 					firstUnbound := callcode.coArgcount + callcode.coKwonlyargcount
 					endUnbound := callcode.coNlocalsplus - callcode.coNfreevars
@@ -1684,7 +1932,7 @@ eval:
 					regs = frame.localsplus
 					ts.pyRecursionRemaining--
 					pc = int(code.coEntry) // skipInitialNop(newFrame.instrPtr), which is 0
-					continue
+					goto frames
 				}
 			}
 
@@ -1801,7 +2049,7 @@ eval:
 			switch res {
 			case nativeCallHit:
 				pc++
-				continue
+				goto frames
 			case nativeCallFail:
 				// The exception is set and frame.instrPtr is this
 				// instruction: the driver unwinds from it.
@@ -1809,66 +2057,71 @@ eval:
 			}
 
 		case bytecode.OpReturn:
-			retval := regs[in.A]
-			if !frame.initObj.IsNULL() || frame.isEntry || frame.owner != FRAME_OWNED_BY_THREAD || frame.frameObj != nil {
-				// A generator frame that SEND or FOR_ITER entered here
-				// returns to that instruction (see the OpYield case).
-				if frame.gen != nil && !frame.isEntry && frame.owner == FRAME_OWNED_BY_GENERATOR && frame.frameObj == nil {
-					parent := frame.previous
-					if parent != nil {
-						parentCode := asCode(parent.fExecutable)
-						parentInstrs := parentCode.code
-						parentPC := parent.instrPtr
-						parentInstr := instrAt(parentInstrs, parentPC)
-						if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
-							gen := runningGen(ts)
-							ts.pyRecursionRemaining++
-							gen.giFrameState = FRAME_CLEARED
-							ts.excInfo = gen.giExcState.previous
-							gen.giExcState.previous = nil
-							gen.giExcState.excValue = NULL
-							frame.previous = nil
-							frame.fLocals = NULL
-							frame.fFuncobj = NULL
-							for i := range frame.localsplus {
-								frame.localsplus[i] = NULL
+			retval := regLoad(regs, in.A)
+			if frame.special != 0 {
+				if frame.special == frameRare && frame.owner == FRAME_OWNED_BY_THREAD && !frame.initObj.IsNULL() &&
+					frame.fLocals.IsNULL() && frame.frameObj == nil && retval.O == Py_None.O && retval.N == Py_None.N {
+					// The __init__ of a constructor call returns the new
+					// object. This clears all that is special in the frame.
+					retval = frame.initObj
+					frame.initObj = NULL
+					frame.special = 0
+				} else {
+					// A generator frame that SEND or FOR_ITER entered here
+					// returns to that instruction (see the OpYield case).
+					if frame.gen != nil && !frame.isEntry() && frame.owner == FRAME_OWNED_BY_GENERATOR && frame.frameObj == nil {
+						parent := frame.previous
+						if parent != nil {
+							parentCode := asCode(parent.fExecutable)
+							parentInstrs := parentCode.code
+							parentPC := parent.instrPtr
+							parentInstr := instrAt(parentInstrs, parentPC)
+							if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
+								gen := runningGen(ts)
+								ts.pyRecursionRemaining++
+								gen.giFrameState = FRAME_CLEARED
+								ts.excInfo = gen.giExcState.previous
+								gen.giExcState.previous = nil
+								gen.giExcState.excValue = NULL
+								frame.previous = nil
+								frame.fLocals = NULL
+								frame.fFuncobj = NULL
+								for i := range frame.localsplus {
+									frame.localsplus[i] = NULL
+								}
+								frame = parent
+								ts.currentFrame = frame
+								if parentInstr.Op == bytecode.OpSend {
+									regStore(frame.localsplus, parentInstr.A, retval)
+								}
+								code = parentCode
+								instrs = parentInstrs
+								regs = frame.localsplus
+								pc = int(parentInstr.C)
+								goto frames
 							}
-							frame = parent
-							ts.currentFrame = frame
-							if parentInstr.Op == bytecode.OpSend {
-								regStore(frame.localsplus, parentInstr.A, retval)
-							}
-							code = parentCode
-							instrs = parentInstrs
-							regs = frame.localsplus
-							pc = int(parentInstr.C)
-							continue
 						}
 					}
+					return frame, pc + 1, regs
 				}
-				return frame, pc + 1, regs
 			}
-			chunk := ts.datastack
-			if chunk == nil || chunk.previous != nil && chunk.top == len(frame.localsplus) || ts.framestack == nil || ts.framestack.top == 0 {
-				return frame, pc + 1, regs
-			}
-			ts.pyRecursionRemaining++
-			dying := frame
-			frame = dying.previous
-			ts.currentFrame = frame
-			chunk.top -= len(dying.localsplus)
-			fchunk := ts.framestack
+			// The frame is in the chunks of the thread and the last one there,
+			// but not the first one of a further chunk (frameFirst), and it has
+			// no rare field to clear.
+			parent := frame.previous
+			chunk, fchunk := ts.datastack, ts.framestack
+			chunk.top -= len(regs)
 			fchunk.top--
-			if fchunk.top == 0 && fchunk.previous != nil {
-				ts.framestack = fchunk.previous
-			}
-			code = asCode(frame.fExecutable)
+			ts.pyRecursionRemaining++
+			ts.currentFrame = parent
+			frame = parent
+			code = asCode(parent.fExecutable)
 			instrs = code.code
-			regs = frame.localsplus
-			pc = frame.instrPtr
-			regs[instrs[pc].A] = retval
+			regs = parent.localsplus
+			pc = parent.instrPtr
+			regStore(regs, instrAt(instrs, pc).A, retval)
 			pc++
-			continue
+			goto frames
 
 		case bytecode.OpLoadAttr:
 			obj := regs[in.B]
@@ -1967,6 +2220,23 @@ eval:
 				continue
 			}
 
+		case bytecode.OpLoadAttrInstance:
+			// LOAD_ATTR_INSTANCE_VALUE. The version proves the type of obj
+			// and so where its instExt is, and the shape that index is in
+			// shapeValues, which is as long as the shape says.
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
+				if ext.shape == cacheShape(c) {
+					if i := uint(c.index); i < uint(len(ext.shapeValues)) {
+						regStore(regs, in.A, ext.shapeValues[i])
+						pc++
+						continue
+					}
+				}
+			}
+
 		case bytecode.OpLoadMethod:
 			owner := regs[in.B]
 			c := &code.coCaches[pc]
@@ -2013,14 +2283,16 @@ eval:
 					}
 					if ce.kind == cacheAttrMethodWithDict {
 						// The instance's dict is probed below, once the
-						// entries are no longer live. There is one entry
-						// per type.
-						if ext := instExtOf(owner, tp.layout); ext.shape == nil {
-							if ext.dict == nil {
-								meth, isMeth, hit = ce.value.get(), 1, true
-							} else {
-								meth, probeDict = ce.value.get(), ext.dict
-							}
+						// entries are no longer live. An instance that has a
+						// shape can have another entry.
+						ext := instExtOf(owner, tp.layout)
+						if ext.shape != nil {
+							continue
+						}
+						if ext.dict == nil {
+							meth, isMeth, hit = ce.value.get(), 1, true
+						} else {
+							meth, probeDict = ce.value.get(), ext.dict
 						}
 						break
 					}
@@ -2109,6 +2381,201 @@ eval:
 				}
 				pc++
 				continue
+			}
+
+		case bytecode.OpLoadAttrInstances:
+			obj := regLoad(regs, in.B).O
+			if version := uint64(obj.ObType.TpVersionTag); version != 0 {
+				sites := &cacheAt(code, pc).poly.sites
+				for i := range sites {
+					site := &sites[i]
+					if site.version != version {
+						continue
+					}
+					ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(site.offset)))
+					if ext.shape != site.shape {
+						continue // a further entry can have another shape of the type
+					}
+					if i := uint(site.index); i < uint(len(ext.shapeValues)) {
+						regStore(regs, in.A, ext.shapeValues[i])
+						pc++
+						continue eval
+					}
+					break
+				}
+			}
+
+		case bytecode.OpLoadAttrSlot:
+			// LOAD_ATTR_SLOT. An unset slot is the full protocol's to report.
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
+				if i := uint(c.index); i < uint(len(ext.slots)) {
+					if v := ext.slots[i]; v.O != nil {
+						regStore(regs, in.A, v)
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpLoadAttrNondescriptor:
+			// LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES, whose shape proves that the
+			// instance has no attribute of the name, and
+			// LOAD_ATTR_NONDESCRIPTOR_NO_DICT.
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version &&
+				(cacheShape(c) == nil || (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion))).shape == cacheShape(c)) {
+				regStore(regs, in.A, c.value.get())
+				pc++
+				continue
+			}
+
+		case bytecode.OpLoadAttrClass:
+			// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK; see the
+			// general case for the order of the guards.
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if tp := obj.ObType; cacheOwnerIs(c, tp) && (c.auxVersion == 0 || uint64(tp.TpVersionTag) == c.auxVersion) &&
+				uint64((*TypeObject)(unsafe.Pointer(obj)).TpVersionTag) == c.version {
+				if v := c.value.get(); c.entry == 0 || c.entry.is(unsafe.Pointer(v.O.ObType)) && v.O.ObType.TpVersionTag == uint32(c.index) {
+					regStore(regs, in.A, v)
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpLoadAttrModule:
+			// LOAD_ATTR_MODULE
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if c.owner.is(unsafe.Pointer(obj)) && obj.ObType == &PyModule_Type {
+				if mp := (*PyModuleObject)(unsafe.Pointer(obj)).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+						regStore(regs, in.A, entry.meValue)
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpLoadMethods:
+			owner := regLoad(regs, in.B)
+			if version := uint64(owner.O.ObType.TpVersionTag); version != 0 {
+				sites := &cacheAt(code, pc).poly.sites
+				for i := range sites {
+					site := &sites[i]
+					if site.version != version {
+						continue
+					}
+					if site.shape != nil && (*instExt)(unsafe.Add(unsafe.Pointer(owner.O), uintptr(site.offset))).shape != site.shape {
+						continue
+					}
+					regStore(regs, in.A, Value{O: (*Object)(site.value.pointer())})
+					regStore(regs, in.A+1, owner)
+					pc++
+					continue eval
+				}
+			}
+
+		case bytecode.OpLoadMethodLazyDict:
+			// LOAD_ATTR_METHOD_LAZY_DICT: lazyDictAbsent, written out.
+			owner := regLoad(regs, in.B)
+			c := cacheAt(code, pc)
+			if tp := owner.O.ObType; uint64(tp.TpVersionTag) == c.version {
+				if *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), tp.layout.dictOffset)) == nil {
+					regStore(regs, in.A, c.value.get())
+					regStore(regs, in.A+1, owner)
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpLoadMethodWithValues:
+			// LOAD_ATTR_METHOD_WITH_VALUES. The shape proves that owner has
+			// no attribute of the name.
+			owner := regLoad(regs, in.B)
+			c := cacheAt(code, pc)
+			if uint64(owner.O.ObType.TpVersionTag) == c.version {
+				if ext := (*instExt)(unsafe.Add(unsafe.Pointer(owner.O), uintptr(c.auxVersion))); ext.shape == cacheShape(c) {
+					regStore(regs, in.A, c.value.get())
+					regStore(regs, in.A+1, owner)
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpLoadMethodNoDict:
+			// LOAD_ATTR_METHOD_NO_DICT
+			owner := regLoad(regs, in.B)
+			c := cacheAt(code, pc)
+			if uint64(owner.O.ObType.TpVersionTag) == c.version {
+				regStore(regs, in.A, c.value.get())
+				regStore(regs, in.A+1, owner)
+				pc++
+				continue
+			}
+
+		case bytecode.OpLoadMethodModule:
+			// LOAD_ATTR_MODULE: OpLoadGlobalModule with the dict of a module.
+			owner := regLoad(regs, in.B)
+			c := cacheAt(code, pc)
+			if owner.O.ObType == &PyModule_Type && unsafe.Pointer(asModule(owner).mdDict.maKeys) == c.shapeOrBuiltins {
+				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+					v := entry.meValue
+					regStore(regs, in.A, v)
+					regStore(regs, in.A+1, NULL)
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpStoreAttrInstance:
+			// STORE_ATTR_INSTANCE_VALUE. The version proves that the type has
+			// object's __setattr__ and no data descriptor of the name.
+			obj := regLoad(regs, in.A).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
+				if ext.shape == cacheShape(c) {
+					if i := uint(c.index); i < uint(len(ext.shapeValues)) {
+						ext.shapeValues[i] = regLoad(regs, in.C)
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpStoreAttrAdd:
+			// The attributes that a constructor sets, while there is room for
+			// them: appendShapeValue, written out as in OpStoreAttr.
+			obj := regLoad(regs, in.A).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext, next := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion))), cacheShape(c)
+				if n := len(ext.shapeValues); ext.shape != nil && next.parent == ext.shape && next.index == n && n < cap(ext.shapeValues) {
+					values := ext.shapeValues[:n+1]
+					values[n] = regLoad(regs, in.C)
+					ext.shapeValues = values
+					ext.shape = next
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpStoreAttrSlot:
+			// STORE_ATTR_SLOT
+			obj := regLoad(regs, in.A).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
+				if i := uint(c.index); i < uint(len(ext.slots)) {
+					ext.slots[i] = regLoad(regs, in.C)
+					pc++
+					continue
+				}
 			}
 
 		case bytecode.OpStoreAttr:
@@ -2337,6 +2804,8 @@ eval:
 		case bytecode.OpRaise, bytecode.OpReraise, bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:
 		case bytecode.OpWithExceptStart, bytecode.OpImportName, bytecode.OpImportFrom, bytecode.OpMatchClass, bytecode.OpMatchKeys, bytecode.OpBinarySlice:
 		case bytecode.OpStoreSlice:
+			// OpNop is the first and OpCallNative the last value of an Op, so Go
+			// proves that every operation is in the jump table.
 		}
 		return frame, pc + 1, regs
 	}

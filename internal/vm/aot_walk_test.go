@@ -139,7 +139,7 @@ func (w *aotWalker) run(ts *ThreadState, frame *AOTFrame, pc int) int {
 			aotWalkHook(ts)
 		}
 		in := &w.instrs[pc]
-		aotWalkOps[in.Op].Add(1)
+		aotWalkOps[in.Op.Base()].Add(1)
 		frame.instrPtr = pc
 		next := pc + 1
 		switch in.Op {
@@ -296,7 +296,6 @@ func TestAOTWalk(t *testing.T) {
 	left := []bytecode.Op{
 		bytecode.OpAddConst, bytecode.OpSubtractConst, bytecode.OpMultiplyConst, bytecode.OpGetItemConst,
 		bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst,
-		bytecode.OpCallPySimple, bytecode.OpCallLen, bytecode.OpCallNative,
 		bytecode.OpPositive, // Intrinsic1
 		bytecode.OpToBool, bytecode.OpEndAsyncFor, bytecode.OpCleanupThrow, bytecode.OpReraise, bytecode.OpPushExcInfo,
 		bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch, bytecode.OpWithExceptStart,

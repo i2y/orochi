@@ -1101,8 +1101,7 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	// exception of a throw() at RETURN_GENERATOR.
 	genFrame.instrPtr = int(code.coFirsttraceable) - 1
 	gen.giFrameState = FRAME_CREATED
-	genFrame.owner = FRAME_OWNED_BY_GENERATOR
-	genFrame.gen = gen
+	genFrame.setGenerator(gen)
 	// orochi: tracked for finalization (finalize_asyncio.go). An async
 	// generator is registered when its hooks are initialized
 	// (async_gen_init_hooks).

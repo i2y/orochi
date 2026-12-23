@@ -16,6 +16,8 @@
 
 package vm
 
+import "unsafe"
+
 // The owners of a frame.
 const (
 	FRAME_OWNED_BY_THREAD       = 0
@@ -51,11 +53,10 @@ type _PyInterpreterFrame struct {
 	instrPtr int // Instruction currently executing (or about to begin)
 	owner    int8
 
-	// isEntry is set on a frame that the interpreter loop was entered with
-	// (from Go): the loop returns when it leaves the frame. orochi:
-	// CPython marks the entry with a frame of its own before it, owned by
-	// FRAME_OWNED_BY_INTERPRETER (the entry frame of _PyEval_EvalFrameDefault).
-	isEntry bool
+	// special holds the frameEntry, frameFirst and frameRare bits. It is 0 in
+	// the frame of an ordinary call, whose return then has nothing else to
+	// test.
+	special uint8
 
 	// detached is set on the frame of a generator that is in an allocation
 	// of its own (detachedGenFrame).
@@ -68,7 +69,7 @@ type _PyInterpreterFrame struct {
 	// monLine is the line of the frame's previous instruction while LINE is
 	// active (-1: it has none; line 0 is a line, of an empty module), for the
 	// LINE events that follow. It is bookkeeping of monitoring
-	// (monitoring.go) and sits in the padding of owner and isEntry, which
+	// (monitoring.go) and sits in the padding of owner and special, which
 	// keeps the frame at its size. A frame is pushed without clearing it
 	// (frames are reused as they are, and the pushes of evalFast must stay as
 	// short as they are): the entry of a frame that monitoring sees resets it
@@ -92,6 +93,78 @@ type _PyInterpreterFrame struct {
 	// localsplus holds the fast locals, the cells and free variables, and
 	// the temporary registers.
 	localsplus []Value
+}
+
+// registerSlice is the layout of localsplus, for a store of the slice that
+// needs no check of its bounds.
+type registerSlice struct {
+	data     unsafe.Pointer
+	len, cap int
+}
+
+// registerAt returns the register i of those that begin at regs, unchecked.
+func registerAt(regs unsafe.Pointer, i uintptr) *Value {
+	return (*Value)(unsafe.Add(regs, i*unsafe.Sizeof(Value{})))
+}
+
+// registerOf returns the register i of regs, unchecked, as regLoad and regStore
+// have it.
+func registerOf(regs []Value, i int32) *Value {
+	return registerAt(unsafe.Pointer(unsafe.SliceData(regs)), uintptr(i))
+}
+
+// The bits of _PyInterpreterFrame.special.
+const (
+	// frameEntry is set on a frame that the interpreter loop was entered with
+	// (from Go): the loop returns when it leaves the frame. orochi:
+	// CPython marks the entry with a frame of its own before it, owned by
+	// FRAME_OWNED_BY_INTERPRETER (the entry frame of _PyEval_EvalFrameDefault).
+	frameEntry = 1 << iota
+
+	// frameFirst is set on the first frame of a further chunk of the thread's
+	// data stack or frame stack, whose pop goes back to the chunk before it.
+	frameFirst
+
+	// frameRare is set with the first write of one of the rare fields: owner,
+	// fLocals, frameObj, gen, initObj and detached. A frame without it has the
+	// zero value in all of them. The frames above the top of a chunk are such
+	// frames, for the pop of a special frame clears it (popFrameStruct): a push
+	// writes no rare field, and a frame that gets one keeps the bit until its
+	// end. A generator's frame, which is in no chunk, always has it.
+	frameRare
+)
+
+// isEntry reports whether the interpreter loop was entered with frame.
+func (frame *_PyInterpreterFrame) isEntry() bool { return frame.special&frameEntry != 0 }
+
+// setLocals sets the locals mapping of frame.
+func (frame *_PyInterpreterFrame) setLocals(locals Value) {
+	frame.special |= frameRare
+	frame.fLocals = locals
+}
+
+// setInitObj makes frame, that of an __init__, return obj.
+func (frame *_PyInterpreterFrame) setInitObj(obj Value) {
+	frame.special |= frameRare
+	frame.initObj = obj
+}
+
+// setGenerator makes frame that of gen.
+func (frame *_PyInterpreterFrame) setGenerator(gen *PyGenObject) {
+	frame.special |= frameRare
+	frame.owner = FRAME_OWNED_BY_GENERATOR
+	frame.gen = gen
+}
+
+// clearSpecial makes frame, which is popped, one without rare fields.
+func (frame *_PyInterpreterFrame) clearSpecial() {
+	frame.fLocals = NULL
+	frame.frameObj = nil
+	frame.gen = nil
+	frame.initObj = NULL
+	frame.owner = FRAME_OWNED_BY_THREAD
+	frame.detached = false
+	frame.special = 0
 }
 
 // _PyInterpreterFrame_LASTI returns the index of the instruction that
@@ -127,6 +200,7 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	// Don't leave a dangling pointer to the old frame when creating generators
 	// and coroutines:
 	dest.previous = nil
+	dest.special = frameRare
 	dest.fFuncobj = src.fFuncobj
 	dest.fGlobals = src.fGlobals
 	dest.fBuiltins = src.fBuiltins
@@ -144,6 +218,7 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 // the locals mapping locals (or NULL). Its caller initializes the fast
 // locals that argument binding does not write; temporaries need no
 // initialization because validated bytecode writes them before reading them.
+// frame is a new or a popped one, whose rare fields are zero (frameRare).
 func _PyFrame_Initialize(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObject, locals Value, code *PyCodeObject, previous *_PyInterpreterFrame) {
 	frame.previous = previous
 	frame.fFuncobj = valueOf(fn)
@@ -151,13 +226,32 @@ func _PyFrame_Initialize(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunc
 	frame.fExecutable = code.value()
 	frame.fBuiltins = fn.funcBuiltins
 	frame.fGlobals = fn.funcGlobals
-	frame.fLocals = locals
-	frame.frameObj = nil
 	frame.instrPtr = 0
-	frame.owner = FRAME_OWNED_BY_THREAD
-	frame.isEntry = false
-	frame.gen = nil
-	frame.initObj = NULL
+	if !locals.IsNULL() {
+		frame.setLocals(locals)
+	}
+}
+
+// pushCallFrame pushes the frame of a call of fn from the frame previous and
+// initializes all of it but its registers: the caller writes the fast locals,
+// of which it makes those without a value NULL. evalFast has this written out
+// at its calls.
+func pushCallFrame(ts *ThreadState, fn *PyFunctionObject, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
+	code := fn.funcCode
+	codeReady(ts, code)
+	frame, fastFrame := _PyThreadState_PushFrameFast(ts, code.coFramesize)
+	if !fastFrame {
+		frame = _PyThreadState_PushFrame(ts, code.coFramesize)
+	}
+	framestressCheckFree(frame)
+	globals, builtins := fn.funcGlobals, fn.funcBuiltins
+	frame.instrPtr = 0
+	frame.fExecutable = code.value()
+	frame.previous = previous
+	frame.fFuncobj = valueOf(fn)
+	frame.fGlobals = globals
+	frame.fBuiltins = builtins
+	return frame
 }
 
 // _PyFrame_GetLocalsArray returns the locals array of frame.
@@ -247,8 +341,19 @@ type frameChunk struct {
 	next     *frameChunk
 	frames   [frameChunkLen]_PyInterpreterFrame
 	top      int
-	// dirty is the high-water mark of frames written since the last sweep.
-	dirty int
+	// The frames at and above top that were in use since the last sweep are
+	// the ones from top up to the first without fExecutable, which every frame
+	// in use has: frames are pushed and popped in order.
+}
+
+// usedAbove returns the end of the frames above the top of chunk that were in
+// use since the last sweep.
+func (chunk *frameChunk) usedAbove() int {
+	end := chunk.top
+	for end < frameChunkLen && chunk.frames[end].fExecutable.O != nil {
+		end++
+	}
+	return end
 }
 
 // pushFrameStruct takes the next frame struct of the thread.
@@ -268,17 +373,20 @@ func pushFrameStruct(ts *ThreadState) *_PyInterpreterFrame {
 		ts.framestack = chunk
 	}
 	frame := &chunk.frames[chunk.top]
-	chunk.top++
-	if chunk.top > chunk.dirty {
-		chunk.dirty = chunk.top
+	if chunk.top == 0 && chunk.previous != nil {
+		frame.special = frameFirst
 	}
+	chunk.top++
 	return frame
 }
 
-// popFrameStruct steps the frame stack back over its last frame. Nothing
-// is cleared here: a push writes every field before use, and the GC sweep
-// drops references held by popped frames.
-func popFrameStruct(ts *ThreadState) {
+// popFrameStruct steps the frame stack back over its last frame, frame. It
+// clears the rare fields only (frameRare): a push writes the others before
+// their use, and the GC sweep drops references held by popped frames.
+func popFrameStruct(ts *ThreadState, frame *_PyInterpreterFrame) {
+	if frame.special != 0 {
+		frame.clearSpecial()
+	}
 	chunk := ts.framestack
 	chunk.top--
 	if chunk.top == 0 && chunk.previous != nil {
@@ -292,6 +400,7 @@ func popFrameStruct(ts *ThreadState) {
 // slice of the registers stays valid while the frame lives.
 func _PyThreadState_PushFrame(ts *ThreadState, size int) *_PyInterpreterFrame {
 	chunk := ts.datastack
+	first := false
 	if chunk == nil || chunk.top+size > len(chunk.data) {
 		n := datastackChunkValues
 		if size > n {
@@ -307,8 +416,12 @@ func _PyThreadState_PushFrame(ts *ThreadState, size int) *_PyInterpreterFrame {
 			chunk = &datastackChunk{previous: chunk, data: make([]Value, n)}
 		}
 		ts.datastack = chunk
+		first = chunk.previous != nil
 	}
 	frame := pushFrameStruct(ts)
+	if first {
+		frame.special |= frameFirst
+	}
 	frame.localsplus = chunk.data[chunk.top : chunk.top+size : chunk.top+size]
 	chunk.top += size
 	if chunk.top > chunk.dirty {
@@ -327,21 +440,11 @@ func _PyThreadState_PushFrameFast(ts *ThreadState, size int) (*_PyInterpreterFra
 		return nil, false
 	}
 	fchunk := ts.framestack
-	if fchunk == nil {
+	if fchunk == nil || fchunk.top == frameChunkLen {
 		return nil, false
-	}
-	if fchunk.top == frameChunkLen {
-		if fchunk.next == nil {
-			return nil, false
-		}
-		fchunk = fchunk.next
-		ts.framestack = fchunk
 	}
 	frame := &fchunk.frames[fchunk.top]
 	fchunk.top++
-	if fchunk.top > fchunk.dirty {
-		fchunk.dirty = fchunk.top
-	}
 	frame.localsplus = chunk.data[chunk.top : chunk.top+size : chunk.top+size]
 	chunk.top += size
 	if chunk.top > chunk.dirty {
@@ -359,14 +462,14 @@ func _PyThreadState_PopFrameFast(ts *ThreadState, frame *_PyInterpreterFrame) bo
 		return false
 	}
 	chunk.top -= len(frame.localsplus)
-	popFrameStruct(ts)
+	popFrameStruct(ts, frame)
 	return true
 }
 
 // _PyThreadState_PopFrame gives the frame and its localsplus back to the
-// thread. The frame must be the last one pushed. Neither the frame nor its
-// registers are cleared here; pushes initialize what they use, and the GC
-// sweep drops stale references.
+// thread. The frame must be the last one pushed. Its registers are not cleared
+// here, nor the fields that every push writes; the GC sweep drops stale
+// references.
 func _PyThreadState_PopFrame(ts *ThreadState, frame *_PyInterpreterFrame) {
 	chunk := ts.datastack
 	n := len(frame.localsplus)
@@ -376,7 +479,7 @@ func _PyThreadState_PopFrame(ts *ThreadState, frame *_PyInterpreterFrame) {
 		chunk.previous = nil
 		ts.spareChunk = chunk
 	}
-	popFrameStruct(ts)
+	popFrameStruct(ts, frame)
 }
 
 // PyFrameObject is a frame object (CPython's struct _frame): the Python
@@ -430,6 +533,7 @@ func _PyFrame_MakeAndSetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
 	// but it won't allocate a traceback until the frame unwinds, so we are safe
 	// here.
 	f.fFrame = frame
+	frame.special |= frameRare
 	frame.frameObj = f
 	if frame.owner == FRAME_OWNED_BY_AWAIT {
 		frame.owner = FRAME_OWNED_BY_GENERATOR

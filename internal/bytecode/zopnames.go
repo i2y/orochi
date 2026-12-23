@@ -2,6 +2,8 @@
 
 package bytecode
 
+import "math"
+
 var opNames = [...]string{
 	OpNop:                   "Nop",
 	OpMove:                  "Move",
@@ -140,9 +142,6 @@ var opNames = [...]string{
 	OpSubtractConst:         "SubtractConst",
 	OpMultiplyConst:         "MultiplyConst",
 	OpGetItemConst:          "GetItemConst",
-	OpCallPySimple:          "CallPySimple",
-	OpCallLen:               "CallLen",
-	OpCallNative:            "CallNative",
 	OpLtConst:               "LtConst",
 	OpLeConst:               "LeConst",
 	OpEqConst:               "EqConst",
@@ -155,6 +154,9 @@ var opNames = [...]string{
 func (op Op) String() string {
 	if int(op) < len(opNames) {
 		return opNames[op]
+	}
+	if op.IsRuntimeForm() {
+		return runtimeForms[math.MaxUint8-op].name
 	}
 	return "Op(" + itoa(int(op)) + ")"
 }

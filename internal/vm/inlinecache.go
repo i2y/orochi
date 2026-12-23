@@ -35,6 +35,13 @@ import (
 // is held strongly: it points to its parent shapes and attribute names,
 // never to a class, and an instance of another class (after a __class__
 // assignment) can still use a shape whose type has died.
+//
+// auxVersion is a second version for the kinds with two guards. An attribute
+// entry with a shape, or for a slot, has the offset of the instExt in its
+// instances there.
+//
+// The kind of an entry decides the operation of its instruction (siteOp): call
+// syncSiteOp after a change of it.
 type inlineCache struct {
 	owner           cacheRef
 	shapeOrBuiltins unsafe.Pointer
@@ -133,12 +140,19 @@ func (c *inlineCache) dropObjects() {
 }
 
 // attrPolyCache holds the polymorphic attribute entries that do not fit in
-// the first cache line. Four types in total cover the ordinary small
-// polymorphism of object-oriented programs (CPython's inline caches are
+// the first cache line. Four types, or shapes of a type, in total cover the
+// ordinary small polymorphism of object-oriented programs (CPython's inline caches are
 // polymorphic as well); a site with more types falls back to replacement
 // and backoff through the first entry.
 type attrPolyCache struct {
 	entries [3]inlineCache
+
+	// sites holds the first entry of the cache and these three for the forms
+	// OpLoadAttrInstances (kind is cacheAttrInstance) and OpLoadMethods
+	// (cacheAttrMethod). kind is cacheEmpty where the entries have no form.
+	// See sync.
+	kind  uint8
+	sites [4]polySite
 }
 
 // pythonCallSimpleCacheKey identifies one filled simple-call cache without
@@ -229,7 +243,8 @@ const (
 	// module object, shapeOrBuiltins the dict keys object and entry the
 	// entry itself. Reading the entry on each hit tracks replacement of
 	// the value with no dict-version validation at all; structural changes
-	// replace the keys object or clear the entry.
+	// replace the keys object or clear the entry. value is the name, as in
+	// cacheGlobal and cacheBuiltin.
 	cacheModuleAttr
 
 	// A Python __getitem__ function of one exact heap type. owner is the
@@ -287,6 +302,15 @@ const (
 	// object whose code is compiled to Go (aot.go). The cache is that of
 	// cacheCallPySimple, in an OpCallNative.
 	cacheCallPyAOT
+
+	// The caches of FOR_ITER say which iterator the loop has met, and hold
+	// nothing else: noteForIter.
+	cacheForRange
+	cacheForList
+	cacheForTuple
+	cacheForEnumerate // with the unpacking of its items
+	cacheForZip       // with the unpacking of its items
+	cacheForOther     // another one, or more than one
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
@@ -1087,19 +1111,34 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 		c.version = uint64(plan.version)
 	}
 	c.auxVersion = uint64(plan.auxVersion)
+	if plan.shape != nil || plan.kind == cacheAttrSlot || plan.kind == cacheStoreSlot {
+		// The version guards the type, and so its layout, which it was made
+		// with.
+		c.auxVersion = uint64(tp.layout.extOffset)
+	}
 	c.index = int32(plan.index)
 	c.kind = plan.kind
 }
 
-// fillAttrCachePolymorphic publishes plan in c's entry for tp when there
-// already is one, or in a free polymorphic slot. The first entry is
+// attrCacheReplaces reports whether plan, for tp, takes the place of c: an entry
+// of the same type that has become stale, or that is of the same kind and for
+// the same shape. Two shapes of one type have an entry each: the instances of a
+// class whose constructor sets an attribute only sometimes, or in another
+// order, have several. So have a store that adds an attribute and one that
+// replaces it.
+func attrCacheReplaces(c *inlineCache, tp *TypeObject, plan attrCachePlan) bool {
+	return cacheOwnerIs(c, tp) && (c.version != uint64(tp.TpVersionTag) || c.kind == plan.kind && cacheShape(c) == plan.shape)
+}
+
+// fillAttrCachePolymorphic publishes plan in the entry of c that it replaces
+// (attrCacheReplaces), or in a free polymorphic slot. The first entry is
 // overwritten when the small polymorphic set is full, preserving the old
 // single-entry replacement behavior as the megamorphic fallback.
 func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 	if plan.kind == cacheEmpty {
 		return
 	}
-	if c.kind == cacheEmpty || c.kind == cacheModuleAttr || cacheOwnerIs(c, tp) {
+	if c.kind == cacheEmpty || c.kind == cacheModuleAttr || attrCacheReplaces(c, tp, plan) {
 		fillAttrCache(c, tp, plan)
 		return
 	}
@@ -1115,7 +1154,7 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 			}
 			continue
 		}
-		if cacheOwnerIs(e, tp) {
+		if attrCacheReplaces(e, tp, plan) {
 			fillAttrCache(e, tp, plan)
 			return
 		}
@@ -1213,7 +1252,7 @@ func fillModuleAttrCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 	}
 	dictWatchLazy(dict)
 	startAttrCacheFill(c)
-	c.publishStrong(unsafe.Pointer(obj.O), unsafe.Pointer(entry), NULL)
+	c.publishStrong(unsafe.Pointer(obj.O), unsafe.Pointer(entry), name.value())
 	c.shapeOrBuiltins = unsafe.Pointer(dict.maKeys)
 	c.version = 0
 	c.auxVersion = 0
@@ -1254,6 +1293,7 @@ func loadAttrCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineCac
 		if c.kind == cacheEmpty {
 			noteAttrCacheFailure(c)
 		}
+		syncSiteOp(ownerCode, pc)
 	}
 	return value
 }
@@ -1387,6 +1427,7 @@ func loadMethodCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 		if c.kind == cacheEmpty {
 			noteAttrCacheFailure(c)
 		}
+		syncSiteOp(ownerCode, pc)
 	}
 	return isMeth
 }
@@ -1442,7 +1483,8 @@ func storeAttrCacheHit(obj Value, value Value, c *inlineCache, name *StrObject) 
 
 // storeAttrWithCache is PyObject_SetAttr guarded by the instruction cache.
 // Deletions always take the full protocol (they materialize shape storage).
-func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value, c *inlineCache) int {
+func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value, ownerCode *PyCodeObject, pc int) int {
+	c := &ownerCode.coCaches[pc]
 	if storeAttrCacheHitPolymorphic(obj, value, c, name) {
 		return 0
 	}
@@ -1496,6 +1538,7 @@ func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value
 			plan.value = descr
 			fillAttrCachePolymorphic(c, tp, plan)
 			noteAttrCacheFill(c)
+			syncSiteOp(ownerCode, pc)
 		}
 	}
 	if c.kind == cacheEmpty {
@@ -1601,7 +1644,7 @@ func builtinShadowCacheHit(ts *ThreadState, globals, builtins *DictObject, name 
 // wrapper: the interpreter executes one for nearly every global or builtin
 // name, while the fill and revalidation logic is cold enough to live out of
 // line.
-func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) Value {
+func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache, ownerCode *PyCodeObject, pc int) Value {
 	switch c.kind {
 	case cacheGlobal:
 		if cacheGlobalsIs(c, globals) {
@@ -1617,11 +1660,11 @@ func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Va
 			}
 		}
 	}
-	return loadGlobalCacheMiss(ts, globals, builtins, name, c)
+	return loadGlobalCacheMiss(ts, globals, builtins, name, c, ownerCode, pc)
 }
 
 //go:noinline
-func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) Value {
+func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache, ownerCode *PyCodeObject, pc int) Value {
 	if c.kind == cacheBuiltin {
 		if value, shadowHit := builtinShadowCacheHit(ts, globals, builtins, name, c); shadowHit {
 			return value
@@ -1643,13 +1686,8 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 			// namespace of an exec can still hold one after reification.
 			return value
 		}
-		dictWatchLazy(globals)
-		c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
-		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
-		c.version = 0
-		c.auxVersion = 0
-		c.index = 0
-		c.kind = cacheGlobal
+		fillGlobalCache(c, globals, entry, name)
+		syncSiteOp(ownerCode, pc)
 		return value
 	}
 	entry, ok := dictEntryForStr(ts, builtins, name)
@@ -1658,19 +1696,40 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		// not tell whether they have the name (specialize_load_global takes no
 		// such globals either).
 		*c = inlineCache{}
+		syncSiteOp(ownerCode, pc)
 		return value
 	}
 	if PyLazyImport_CheckExact(entry.meValue) {
 		return value
 	}
+	fillBuiltinCache(c, globals, builtins, entry, name)
+	syncSiteOp(ownerCode, pc)
+	return value
+}
+
+// fillGlobalCache publishes the entry of name in globals for a load of it.
+func fillGlobalCache(c *inlineCache, globals *DictObject, entry *PyDictKeyEntry, name Value) {
+	dictWatchLazy(globals)
+	// The keys object and the entry are those of globals, and value is the
+	// name, which the entry must still have.
+	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), name)
+	c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
+	c.version = 0
+	c.auxVersion = 0
+	c.index = 0
+	c.kind = cacheGlobal
+}
+
+// fillBuiltinCache publishes the entry of name in builtins for a load of it in
+// a frame whose globals have no such name.
+func fillBuiltinCache(c *inlineCache, globals, builtins *DictObject, entry *PyDictKeyEntry, name Value) {
 	dictWatchLazy(builtins)
-	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
+	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), name)
 	c.shapeOrBuiltins = unsafe.Pointer(builtins)
 	c.version = globals.maVersion
 	c.auxVersion = builtins.maVersion
 	c.index = 0
 	c.kind = cacheBuiltin
-	return value
 }
 
 // simplePythonCallCandidate reports whether fn's current code can bind this
@@ -1777,7 +1836,7 @@ func fillGeneralCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, call
 		}
 		interp.simpleCallCaches[key] = struct{}{}
 	}
-	ownerCode.code[pc].Op = bytecode.OpCallPySimple
+	ownerCode.code[pc].Op = bytecode.OpCallPyGeneral
 }
 
 // fillKwCallCache publishes the guard of a CALL_KW site that calls the
@@ -1870,9 +1929,9 @@ func fillLenCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable
 // pushPythonInlineFrame pushes the frame of fn, one exact simple Python
 // function of one or two positional parameters, for the instruction that
 // frame.instrPtr names (CPython's _PUSH_FRAME of LOAD_ATTR_PROPERTY and
-// BINARY_OP_SUBSCR_GETITEM). It is OpCallPySimple's push. When the call
-// needs the generic protocol's calls (a full stack chunk, pending work,
-// recursion, or the events of a tool of sys.monitoring) it has no effect and
+// BINARY_OP_SUBSCR_GETITEM). When the call needs the generic protocol's calls
+// (pending work, recursion, or the events of a tool of sys.monitoring) it has no
+// effect and
 // returns false; otherwise ts.currentFrame is the new frame.
 //
 // The slow loop makes this push, not evalFast: a call or an inlined push in
@@ -1887,43 +1946,7 @@ func pushPythonInlineFrame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFu
 	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 		return false
 	}
-	var simpleFrame *_PyInterpreterFrame
-	if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
-		if fchunk := ts.framestack; fchunk != nil {
-			if fchunk.top == frameChunkLen && fchunk.next != nil {
-				fchunk = fchunk.next
-				ts.framestack = fchunk
-			}
-			if fchunk.top < frameChunkLen {
-				simpleFrame = &fchunk.frames[fchunk.top]
-				fchunk.top++
-				if fchunk.top > fchunk.dirty {
-					fchunk.dirty = fchunk.top
-				}
-				simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
-				chunk.top += callcode.coFramesize
-				if chunk.top > chunk.dirty {
-					chunk.dirty = chunk.top
-				}
-			}
-		}
-	}
-	if simpleFrame == nil {
-		return false
-	}
-	codeReady(ts, callcode)
-	simpleFrame.fExecutable = callcode.value()
-	simpleFrame.previous = frame
-	simpleFrame.fFuncobj = valueOf(fn)
-	simpleFrame.fGlobals = fn.funcGlobals
-	simpleFrame.fBuiltins = fn.funcBuiltins
-	simpleFrame.fLocals = NULL
-	simpleFrame.frameObj = nil
-	simpleFrame.instrPtr = 0
-	simpleFrame.owner = FRAME_OWNED_BY_THREAD
-	simpleFrame.isEntry = false
-	simpleFrame.gen = nil
-	simpleFrame.initObj = NULL
+	simpleFrame := pushCallFrame(ts, fn, frame)
 	simpleFrame.localsplus[0] = arg0
 	if positional == 2 {
 		simpleFrame.localsplus[1] = arg1

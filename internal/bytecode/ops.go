@@ -253,23 +253,11 @@ const (
 	OpGtConst // A = B > Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
 	OpGeConst // A = B >= Consts[C&0xffff]; C>>16 = Consts[C&0xffff]
 
-	// An adaptive positional call of one exact Python function whose code
-	// binds its arguments directly. A, B and C are OpCall's operands.
-	OpCallPySimple
-
-	// An adaptive positional call of the exact len builtin. A, B and C are
-	// OpCall's operands.
-	OpCallLen
-
-	// An adaptive positional call of a C function or method (CPython's
-	// CALL_BUILTIN_*, CALL_METHOD_DESCRIPTOR_*, CALL_TYPE_1, CALL_ISINSTANCE,
-	// CALL_LIST_APPEND and the like). A, B and C are OpCall's operands.
-	OpCallNative
-
 	opCount
 )
 
-// OpCount is the number of operations. The VM uses the next opcode value for
+// OpCount is the number of operations, without the run-time forms
+// (runtimeforms.go), which have the highest numbers. The VM uses the next opcode value for
 // its private instrumented-instruction marker, which therefore is a case of
 // the dense jump table of the interpreter loop (monitoring.go).
 const OpCount = int(opCount)
@@ -377,9 +365,6 @@ var OperandKinds = [opCount][3]OperandKind{
 	OpGetAwaitable:          {OperandReg, OperandReg, OperandInt},
 	OpEndAsyncFor:           {OperandReg, OperandReg, OperandNone},
 	OpCall:                  {OperandReg, OperandReg, OperandInt},
-	OpCallPySimple:          {OperandReg, OperandReg, OperandInt},
-	OpCallLen:               {OperandReg, OperandReg, OperandInt},
-	OpCallNative:            {OperandReg, OperandReg, OperandInt},
 	OpCallKw:                {OperandReg, OperandReg, OperandInt},
 	OpCallEx:                {OperandReg, OperandReg, OperandNone},
 	OpLoadBuildClass:        {OperandReg, OperandNone, OperandNone},

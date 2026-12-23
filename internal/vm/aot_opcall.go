@@ -89,9 +89,9 @@ func aotCallAdaptive(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc in
 				return NULL
 			}
 
-		case bytecode.OpCallPySimple:
+		case bytecode.OpCallPySimple, bytecode.OpCallPyGeneral:
 			hit := false
-			if Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+			if Py_IS_TYPE(callable, &PyFunction_Type) {
 				fn := asFunction(callable)
 				switch c.kind {
 				case cacheCallPySimple:
@@ -102,7 +102,7 @@ func aotCallAdaptive(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc in
 				case cacheCallPyGeneral, cacheCallPyGeneralCells:
 					if hit = generalCallGuard(c, callable, len(args), nil); hit {
 						// A push that is refused (pending work, the recursion
-						// limit, a full stack) is no miss.
+						// limit) is no miss.
 						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, base+2+nargs-len(args), len(args), nil); newFrame != nil {
 							return aotCallResult(frame, out, aotEval(ts, newFrame))
 						}
