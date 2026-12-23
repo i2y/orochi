@@ -26,6 +26,11 @@ func variadicCallee(callable Value) bool {
 	return code.coFlags&(CO_VARARGS|CO_VARKEYWORDS) != 0 && ordinaryCode(code)
 }
 
+// variadicMethod reports whether callable is a method object of a variadicCallee.
+func variadicMethod(callable Value) bool {
+	return Py_IS_TYPE(callable, &PyMethod_Type) && variadicCallee(asMethod(callable).imFunc)
+}
+
 // ordinaryCode reports whether a call of a function of code pushes a frame of the
 // interpreter with fast locals and runs it.
 func ordinaryCode(code *PyCodeObject) bool {

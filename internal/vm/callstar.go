@@ -13,18 +13,13 @@ import "github.com/i2y/orochi/internal/bytecode"
 // to parameters.
 const maxStarKeywords = 8
 
-// starCallee reports whether callStar and callStarStar may make a call of
-// callable: a function or a method object, which is what super().__init__ is.
-func starCallee(callable Value) bool {
-	return callable.O.ObType == &PyFunction_Type || callable.O.ObType == &PyMethod_Type
-}
-
-// callStar makes the CALL_FUNCTION_EX at pc of frame, of callable (starCallee) with
+// callStar makes the CALL_FUNCTION_EX at pc of frame, of callable with
 // callargs and kwargs, which is NULL or an exact dict that only this call has. It
 // pushes the callee's frame, makes it the current one and returns it. It returns
 // nil, with nothing changed, for a call that raises, that does not run in the
 // interpreter with fast locals, or that needs the generic instruction (pending
-// work, the recursion limit).
+// work, the recursion limit). The caller leaves out all but functions that make no
+// generator and method objects, which is what super().__init__ is.
 //
 //go:noinline
 func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, callargs, kwargs Value) *_PyInterpreterFrame {
@@ -70,7 +65,7 @@ func methodCall(m *PyMethodObject, args, room []Value) (Value, []Value) {
 }
 
 // callStarStar makes the call f(..., **name) from the BUILD_MAP in at pc, which has
-// InstrFlagStarStarCall and whose callable is a starCallee: the load of the
+// InstrFlagStarStarCall and whose callable is as callStar's: the load of the
 // variable, the DICT_MERGE and the CALL_FUNCTION_EX after it. The merged dict is a
 // copy that is made for the **kwargs of the callee, or for a C function: a call
 // that binds the keywords to parameters, or that has none, does without. It

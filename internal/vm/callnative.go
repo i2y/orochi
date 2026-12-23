@@ -644,6 +644,11 @@ func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeOb
 	// behind; refilling it is no miss. A guard that fails is, and so is a
 	// refill that finds no kind.
 	expired := c.kind == cacheEmpty
+	if (expired || c.kind == cacheCallPyVariadic) && args0 == base+2 && variadicMethod(callable) {
+		// callVariadic takes the method object apart, and so does the driver.
+		c.kind = cacheCallPyVariadic
+		return callSiteGeneric
+	}
 	if !expired {
 		r := nativeCallMiss
 		if c.kind == cacheCallPyVariadic {

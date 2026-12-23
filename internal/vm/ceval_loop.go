@@ -2508,16 +2508,16 @@ resume:
 				fn := regs[base]
 				callargs := regs[base+2]
 				kwargs := regs[base+3]
-				if !starCallee(fn) {
-					// The call of another object is below.
-				} else if newFrame := callStar(ts, frame, pc, fn, callargs, kwargs); newFrame != nil {
-					// CALL_EX_PY
-					frame = newFrame
-					code = asCode(frame.fExecutable)
-					instrs = code.code
-					regs = frame.localsplus
-					pc = int(code.coEntry)
-					continue
+				if Py_IS_TYPE(fn, &PyFunction_Type) && asFunction(fn).funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 || Py_IS_TYPE(fn, &PyMethod_Type) {
+					if newFrame := callStar(ts, frame, pc, fn, callargs, kwargs); newFrame != nil {
+						// CALL_EX_PY
+						frame = newFrame
+						code = asCode(frame.fExecutable)
+						instrs = code.code
+						regs = frame.localsplus
+						pc = int(code.coEntry)
+						continue
+					}
 				}
 				// _MAKE_CALLARGS_A_TUPLE
 				if !PyTuple_CheckExact(callargs) {
@@ -2731,7 +2731,9 @@ resume:
 				regs[in.A] = set
 
 			case bytecode.OpBuildMap: // BUILD_MAP
-				if in.Flags&bytecode.InstrFlagStarStarCall != 0 && starCallee(regs[in.A-3]) {
+				if in.Flags&bytecode.InstrFlagStarStarCall == 0 {
+					// A dict display, or a call that is made step by step.
+				} else if fn := regs[in.A-3]; Py_IS_TYPE(fn, &PyFunction_Type) && asFunction(fn).funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 || Py_IS_TYPE(fn, &PyMethod_Type) {
 					if newFrame := callStarStar(ts, frame, pc, in, regs); newFrame != nil {
 						frame = newFrame
 						code = asCode(frame.fExecutable)

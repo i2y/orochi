@@ -477,8 +477,8 @@ for _ in range(9):
 	}
 	for name, kind := range map[string]uint8{"positional": cacheCallPyVariadic, "keywords": cacheCallPyKwVariadic, "method": cacheCallPyVariadic} {
 		code := asFunction(g.get(name)).funcCode
-		if framestressBuild && code.coInline == nil {
-			continue // it drops the caches at each function that is new
+		if framestressBuild && (code.coInline == nil || kind == cacheCallPyKwVariadic) {
+			continue // it drops the caches at each function that is new, and its sweeps those that hold objects
 		}
 		found := false
 		for pc := range code.code {
