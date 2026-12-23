@@ -12,10 +12,10 @@ pyperformance-{light,dark}.svg.
 interpreters in one process and the second (with -procs) for separate
 processes; it adds parallel-{light,dark}.svg.
 
---compiled, last, names the tables that scripts/benchrunner writes with
--compiled and -out (best of -n 9 runs) for bench/compiled; it adds
-compiled-{light,dark}.svg. Each time is the median over the tables, as on the
-benchmarks page. With --parallel or --compiled, OUTDIR alone draws only those.
+--compiled, last, names the tables that scripts/compilebench -short prints for
+bench/compiled; it adds compiled-{light,dark}.svg. Each time is the median over
+the tables, as on the benchmarks page. With --parallel or --compiled, OUTDIR
+alone draws only those.
 """
 
 import math
@@ -272,9 +272,9 @@ def load_compiled(tables):
     for f in tables:
         rows = {}
         for line in open(f):
-            m = re.match(r"\| (\d\d_\w+) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \|", line)
+            m = re.match(r"\| ([\w ]+) \| [^|]+ \| ([\d.]+) ms \| ([\d.]+) ms \| ([\d.]+) ms \|", line)
             if m:
-                rows[m.group(1)] = (float(m.group(2)), float(m.group(3)), float(m.group(4)))
+                rows[m.group(1)] = tuple(float(v) for v in m.groups()[1:])
         runs.append(rows)
     out = {}
     for n in runs[0]:
@@ -286,9 +286,9 @@ def load_compiled(tables):
 def compiled_chart(t, data, runs):
     names = sorted(data, key=lambda n: data[n][1])
     W, left, right = 760, 172, 40
-    top, row_h = 92, 30
+    top, row_h = 92, 30 if len(names) < 20 else 21
     plot_w = W - left - right
-    lo, hi = 0.015, 1.3
+    lo, hi = min(c for _, c in data.values()) / 1.6, max(1.3, 1.25 * max(o for o, _ in data.values()))
     H = top + row_h * len(names) + 62
 
     def x(v):
@@ -297,17 +297,19 @@ def compiled_chart(t, data, runs):
     out = svg_open(W, H, "bench/compiled: time relative to CPython 3.15.3, in the interpreter and compiled",
                    f"Two dots for each of the {len(names)} bench/compiled programs, on a log scale: orochi's time "
                    "and the time of the binary that orochi-compile built, each divided by CPython 3.15.3's. "
-                   f"Compiled, from {data[names[0]][1]:.3f} for {names[0]} to {data[names[-1]][1]:.3f} for "
-                   f"{names[-1]}; in the interpreter, from {min(interp):.2g} to {max(interp):.2g}. "
+                   f"Compiled, from {data[names[0]][1]:#.2g} for {names[0]} to {data[names[-1]][1]:#.2g} for "
+                   f"{names[-1]}; in the interpreter, from {min(interp):#.2g} to {max(interp):#.2g}. "
                    "The benchmarks page lists every value.", t)
     out.append(text(24, 32, "bench/compiled: time ÷ CPython 3.15.3's time", 15, t["ink"], weight=600))
-    out.append(text(24, 52, f"{len(names)} numeric functions, best of 9 runs each, "
-                    + ("one run" if runs == 1 else f"median of {NUMBERS.get(runs, runs)} runs") + "; log scale, "
-                    "left of 1 means faster than CPython", 12, t["ink2"]))
+    out.append(text(24, 52, f"{len(names)} programs without annotations, "
+                    + ("median of 7 runs each" if runs == 1 else f"median of {NUMBERS.get(runs, runs)} tables")
+                    + "; log scale, left of 1 means faster than CPython", 12, t["ink2"]))
     out += legend([("dot", t["ink2"], "orochi's interpreter"), ("dot", t["faster"], "compiled with orochi-compile")],
                   24, 76, t)
     y0, y1 = top - 6, top + row_h * len(names) + 2
     for v in (0.02, 0.05, 0.1, 0.2, 0.5, 1):
+        if v < lo:
+            continue
         xv = x(v)
         color = t["base"] if v == 1 else t["grid"]
         out.append(f'<line x1="{xv:.1f}" y1="{y0}" x2="{xv:.1f}" y2="{y1}" stroke="{color}" stroke-width="1"/>')
@@ -324,10 +326,9 @@ def compiled_chart(t, data, runs):
         for v, color in ((vi, t["ink2"]), (vc, t["faster"])):
             out.append(f'<circle cx="{x(v):.1f}" cy="{yc:.1f}" r="4.5" fill="{color}" '
                        f'stroke="{t["surface"]}" stroke-width="2"/>')
-        labels.append(text(x(vc) - 9, yc + 4, f"{vc:.3f}", 11.5, t["ink2"], "end",
-                           extra=' style="font-variant-numeric: tabular-nums"', halo=t["surface"]))
-        labels.append(text(x(vi) + 9, yc + 4, f"{vi:.2g}", 11.5, t["ink2"], "start",
-                           extra=' style="font-variant-numeric: tabular-nums"', halo=t["surface"]))
+        for v, dx, anchor in ((min(vi, vc), -9, "end"), (max(vi, vc), 9, "start")):
+            labels.append(text(x(v) + dx, yc + 4, f"{v:#.2g}", 11.5, t["ink2"], anchor,
+                               extra=' style="font-variant-numeric: tabular-nums"', halo=t["surface"]))
     out += labels
     out.append("</svg>")
     return "\n".join(out) + "\n"

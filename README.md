@@ -3,20 +3,37 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/i2y/orochi.svg)](https://pkg.go.dev/github.com/i2y/orochi)
 [![Documentation](https://img.shields.io/badge/docs-i2y.github.io%2Forochi-blue)](https://i2y.github.io/orochi/)
 
-orochi is a Python 3.15 interpreter written in pure Go. It compiles Python to
-its own register bytecode and runs it without a JIT. It follows CPython 3.15.3
-for the behavior of the language, the built-in types and the error messages,
-and much of its source is a direct translation of CPython's C files into Go.
-It needs no cgo and no installed Python: the standard library is embedded in
-the binary. orochi is both a `python3`-style command and a library that Go
-programs embed. The Go API is unstable. See [Status](#status).
+orochi is Python 3.15 in pure Go, with three things that CPython does not have:
 
-The documentation is at https://i2y.github.io/orochi/: how to install and
-embed orochi, guides to running untrusted code and code from AI agents, and
-the reference of the Go API.
+- **A sandbox**: code that you do not trust gets no file, network host or
+  process that you did not allow, and stops after the time, the steps or the
+  memory that you give it.
+- **A compiler**: `orochi-compile` translates the functions and loops of a
+  Python program to Go and builds one executable that needs no Python. The
+  program needs no type annotations and no changes.
+- **A Go package**: a Go program runs Python inside its own process. Go calls
+  Python and Python calls Go, without cgo.
+
+The `orochi` command runs Python programs as `python3` does. It needs no
+installed Python: the standard library is embedded in the binary. orochi
+follows CPython 3.15.3 for the behavior of the language, the built-in types and
+the error messages, and much of its source is a direct translation of CPython's
+C files into Go. Its interpreter has a register bytecode of its own and no JIT.
+The Go API is unstable. See [Status](#status).
+
+The documentation is at https://i2y.github.io/orochi/: how to install, embed
+and compile, guides to running untrusted code, code from AI agents and web
+applications, and the reference of the Go API. For AI agents,
+[orochi-codemode](https://github.com/i2y/orochi-codemode) gives code mode to
+Eino, ADK Go, Genkit Go and four more: the model writes one Python program that
+calls the tools of the agent, and orochi runs it in the sandbox.
 
     go install github.com/i2y/orochi/cmd/orochi@latest
-    orochi -c 'import sys; print(sys.version)'
+    orochi app.py                   # run a program
+
+    go install github.com/i2y/orochi/cmd/orochi-compile@latest
+    orochi-compile -o app app.py    # compile it to an executable
+    ./app
 
 From Go, this program defines a module of Go functions, runs Python that calls
 it, and reads a result back:
@@ -72,17 +89,17 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
-  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.37 for 07_dict_iter to 1.13 for 03_fib; geometric mean 0.68. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
+  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.36 for 07_dict_iter to 1.13 for 03_fib; geometric mean 0.68. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/pyperformance-dark.svg">
-  <img alt="Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.12, asyncio 1.19, Python applications and libraries 1.60, work in C modules 1.50, start-up 1.78, different code on the two sides 1.77. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
+  <img alt="Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.16, Python applications and libraries 1.56, work in C modules 1.41, start-up 1.55, different code on the two sides 1.76. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compiled-dark.svg">
-  <img alt="Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.023 for 02_loop_arithmetic to 0.824 for 01_fib; in the interpreter, from 0.46 to 1.12. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
+  <img alt="Dot plot of the 27 programs of bench/compiled/plain on a log scale: the time in orochi's interpreter and the time compiled with orochi-compile, each divided by CPython's. Compiled, from 0.024 for loop arithmetic to 1.1 for dataclasses; in the interpreter, from 0.37 to 1.5. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
 </picture>
 
 Each value is orochi's time divided by CPython 3.15.3's on the same machine.
@@ -91,40 +108,41 @@ Lower is faster: below 1, orochi is faster than CPython.
 - **`bench/`**, 21 small CPU-bound programs: geometric mean 0.68, and orochi
   is faster on 16 of them. They are the kind of program the interpreter loop
   was tuned on, so they show orochi at its best.
-- **pyperformance 1.14.0**: small Python programs run at 1.12 of CPython's
-  time, asyncio programs at 1.19, Python applications and libraries at 1.60,
+- **pyperformance 1.14.0**: small Python programs run at 1.10 of CPython's
+  time, asyncio programs at 1.16, Python applications and libraries at 1.56,
   and programs whose work is in CPython's C modules (Go translations in
-  orochi) at 1.50. Over the 89 benchmarks that run the same code on both, the
-  geometric mean is 1.35. CPython 3.15 raised the bar: since the comparison of
-  v0.10.1 with CPython 3.14.6, orochi's own times fell by 8% and CPython's by
+  orochi) at 1.41. Over the 89 benchmarks that run the same code on both, the
+  geometric mean is 1.31. CPython 3.15 raised the bar: since the comparison of
+  v0.10.1 with CPython 3.14.6, orochi's own times fell by 11% and CPython's by
   14%.
-- **Compiled functions**: `orochi-compile` compiles numeric functions to Go.
-  Their loops of arithmetic run 10 to 20 times as fast as in the interpreter
-  and 14 to 44 times as fast as in CPython; recursive calls run 1.4 times as
-  fast as in the interpreter ([table](docs/benchmarks.md#compiled-functions)).
+- **Compiled programs**: compiled with `orochi-compile`, 27 small programs
+  without annotations take 0.19 of CPython's time and 0.21 of the
+  interpreter's. Loops of arithmetic run 11 to 40 times as fast as in CPython,
+  programs that work with objects, lists, dicts and strings about 2 to 7 times
+  ([table](docs/benchmarks.md#compiled-programs)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/parallel-dark.svg">
-  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.93 with two, 3.57 with four, 7.16 with eight. Separate processes, one interpreter each: 1.96, 3.71 and 7.28. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
+  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.93 with two, 3.71 with four, 7.43 with eight. Separate processes, one interpreter each: 1.97, 3.86 and 7.59. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
 </picture>
 
 - **Interpreters in parallel**: interpreters that one Go program opens with
   `orochi.New`, each running a CPU-bound loop on its own goroutine, do 1.93
-  times the work of one with two, 3.57 times with four and 7.16 times with
-  eight. Separate processes do 1.96, 3.71 and 7.28 times, so sharing a
+  times the work of one with two, 3.71 times with four and 7.43 times with
+  eight. Separate processes do 1.97, 3.86 and 7.59 times, so sharing a
   process costs eight interpreters about 2%.
-- **Start-up and memory**: `orochi -I -S -c pass` takes 12.6 ms, against
-  8.0 ms, and an empty process about 36 MB of memory, against 14 MB. The
+- **Start-up and memory**: `orochi -I -S -c pass` takes 11.2 ms, against
+  8.1 ms, and an empty process about 35 MB of memory, against 14 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
   it.
-- **Slowest operations**: calls with `**kwargs` (2.9x), comprehensions of a few
-  elements (2.3x for lists and dicts, 2.7x for sets), class methods and
-  properties (2.1x), creating tuples and small instances (2.0x), `str.split`
-  and `str.strip` (2.0x), and loads and stores of instance attributes (1.8x).
+- **Slowest operations**: calls with `**kwargs` (3.2x), comprehensions of a few
+  elements (2.3x for lists and dicts, 2.9x for sets), class methods and
+  properties (2.1x), creating tuples and named tuples (2.2x), `str.split` and
+  `str.strip` (2.1x), and loads and stores of instance attributes (1.8x).
   Allocation in Go costs more than CPython's free lists. The `coverage`
   benchmark, which uses `sys.monitoring`, takes 8x.
 
-Measured on 2026-12-22: Apple M4 Max, macOS 27.0.1, orochi v0.11.0 built by
+Measured on 2026-12-23: Apple M4 Max, macOS 27.0.1, orochi v0.12.0 built by
 go1.27.0 with the command's PGO profile, against CPython 3.15.3 built from its
 source with PGO and LTO. See [docs/benchmarks.md](docs/benchmarks.md) for
 the method, the environment and every result.
@@ -216,12 +234,13 @@ Python threads run meanwhile.
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
-needs no files outside itself. On darwin/arm64, v0.11.0 is about 66 MB, of which
+needs no files outside itself. On darwin/arm64 it is about 73 MB, of which
 about 18 MB is the embedded standard library (the sources compressed, the
-compiled bytecode not), about 6 MB is SQLite and about 4 MB is `_ssl`.
-`-ldflags='-s -w'` leaves out the symbol table (about 51 MB), and
-`-tags orochi_nosqlite` and `-tags orochi_nossl` leave `_sqlite3` and `_ssl`
-out.
+compiled bytecode not), about 6 MB is SQLite, about 4 MB is `pydantic_core`,
+about 2 MB is the web server `orochi.serve`, and about 4 MB is TLS, which
+`_ssl` and the web server use. `-ldflags='-s -w'` leaves out the symbol table
+(about 56 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
+`orochi_nopydantic` and `orochi_noserve` leave the parts out.
 
 The command takes the options of CPython's `python3` command, and
 `orochi --help` prints them:
@@ -363,24 +382,43 @@ What it does not do:
   that package half replaced, with the replaced files beside it as
   `.~orochi-*`.
 
-### Compiled functions
+### Web applications
 
-`orochi-compile` compiles the numeric functions of a program to Go ahead of
-time, and builds one binary of the program:
+orochi runs FastAPI, Starlette, Django and other ASGI and WSGI applications.
+`pydantic_core`, the Rust core of Pydantic, is built in as a translation to
+Go, and so is a web server:
+
+    orochi -m venv .venv
+    .venv/bin/pip install --only-binary pydantic-core fastapi
+    .venv/bin/orochi -m orochi.serve main:app
+
+In a Go program, the packages `asgi` and `wsgi` make an `http.Handler` of an
+application, which Go's `net/http` serves beside the program's own routes.
+Several interpreters can run the application at once, and it can call Go
+functions of the program. See [docs/guide/web.md](docs/guide/web.md).
+
+### Compiled programs
+
+`orochi-compile` translates the functions of a program to Go ahead of time and
+builds one executable of the program. The program needs no annotations and no
+changes:
 
     go install github.com/i2y/orochi/cmd/orochi-compile@latest
-    orochi-compile -report app.py   # which functions compile, and why the others do not
-    orochi-compile -o app app.py    # the binary
+    orochi-compile -o app app.py    # the executable
     ./app arg1 arg2
+    orochi-compile -report app.py   # which functions compile, and why the others do not
 
-A function compiles when its parameters are annotated `int`, `float` or
-`bool`, or lists and tuples of them, and its body does arithmetic,
-comparisons, loops, reads and stores of items, and calls of other such
-functions or of `math`. Its compiled code gives the interpreter's
-results, exceptions and tracebacks, and the interpreter runs the rest of the
-program. Building needs the `go` command, and the binary needs nothing.
-`orochi-compile -out kernels app.py` writes the compiled functions as a Go
-package instead, for a Go program that embeds orochi. See
+It finds the types in the program itself: in its annotations, its constants
+and its calls, and in a recorded run where the source does not show them
+(`-record`, `-types`). Functions with numbers, strings, containers and
+instances of the program's classes compile, and so do loops at module level.
+The compiled code gives the interpreter's results, exceptions and tracebacks,
+and what does not compile runs in the interpreter, in the same program.
+
+The executable holds orochi, the standard library, the program and the
+packages of `-path`, so it runs on a machine without Python. Building needs
+the `go` command. `orochi-compile -out kernels app.py` writes the compiled
+functions as a Go package instead, for a Go program that embeds orochi. See
 [docs/guide/compile.md](docs/guide/compile.md).
 
 ## Execution limits
@@ -445,6 +483,9 @@ executor to MCP clients, such as Claude Desktop and Claude Code, over its
 standard input and output (docs/guide/mcp.md). The modules in examples/agents
 give it to Eino, ADK Go, Genkit, the Microsoft Agent Framework, LangChainGo
 and the Anthropic and OpenAI SDKs as a tool (docs/guide/frameworks.md).
+[orochi-codemode](https://github.com/i2y/orochi-codemode) has these tools ready
+made, and turns the tools that an agent already has into functions that the code
+calls.
 
 ```go
 interp, err := orochi.New(orochi.Options{
@@ -668,8 +709,9 @@ available.
   for one that a program wrote or changed itself.
 - **No C extensions.** Modules with a C API (`.so` files, NumPy and the like)
   cannot be loaded. The C modules of the standard library are Go translations
-  built into the binary, and NumPy's are being translated (see the
-  [roadmap](#roadmap)). Packages whose C extensions are optional install and
+  built into the binary, and so is `pydantic_core`, which Pydantic and FastAPI
+  need. NumPy's are being translated (see the
+  [roadmap](https://i2y.github.io/orochi/project/roadmap/)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
 - **Source of the standard library.** The library is inside the binary, not in
   files. For the modules that CPython freezes (`os`, `io`, `abc`, `codecs`,
@@ -854,8 +896,11 @@ The work ahead, in no fixed order:
   tuples, exceptions and generators, which are still slower than in CPython;
   the Go translations of `_pickle`, `_json`, `_sre`, `_decimal` and
   `_sqlite3`, which pyperformance shows behind; start-up time and memory use.
-- **Compiled functions.** Attributes of simple classes, and entering compiled
-  code in the middle of a loop that started in the interpreter.
+- **Compiled programs.** Generators, `async` functions and `with` statements,
+  which run in the interpreter today, and values whose types the compiler does
+  not find.
+- **Databases.** Connections to PostgreSQL, MySQL and others, and SQLAlchemy
+  and SQLObject on top of them. SQLAlchemy works with `sqlite3` today.
 - **NumPy.** A Go translation of NumPy 2.5.5's C code that gives the results
   of NumPy built without SIMD and BLAS, bit for bit. Its first pieces are in
   `internal/numpy`; `import numpy` does not work yet.

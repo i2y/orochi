@@ -66,7 +66,7 @@ cover](../guide/safety.md#what-these-controls-do-not-cover).
 | | Several interpreters in one process | Compilation | WebAssembly |
 |---|---|---|---|
 | CPython | yes, with `concurrent.interpreters`, in parallel: each has its own GIL | an experimental JIT | WASI, and Emscripten for browsers |
-| **orochi** | yes, from Go or with `concurrent.interpreters`, in parallel: each has its own GIL | [`orochi-compile`](../guide/compile.md) translates numeric functions to Go ahead of time | no |
+| **orochi** | yes, from Go or with `concurrent.interpreters`, in parallel: each has its own GIL | [`orochi-compile`](../guide/compile.md) translates the functions of a program to Go ahead of time | no |
 | go-python | yes, concurrently: each instance has its own WebAssembly memory | no | programs that embed it build for `GOOS=wasip1` |
 | gpython | yes, concurrently ("multi-context") | not documented | not documented |
 | RustPython | not documented | an experimental JIT | WASI, and browsers |

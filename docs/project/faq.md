@@ -5,19 +5,23 @@
 It depends on the program:
 
 - **Small CPU-bound programs:** usually faster. On the 21 programs of `bench/`, orochi takes 0.68 of CPython's time.
-- **Typical pure-Python code:** slower. Over the pyperformance benchmarks that run the same code on both, it takes 1.35 of CPython 3.15's time; small programs take 1.12, applications and libraries 1.60.
-- **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): slower, 1.50. These modules are Go translations of C, and they are being optimized.
-- **Start-up:** slower, 12.6 ms against 8.0 ms.
+- **Typical pure-Python code:** slower. Over the pyperformance benchmarks that run the same code on both, it takes 1.31 of CPython 3.15's time; small programs take 1.10, applications and libraries 1.56.
+- **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): slower, 1.41. These modules are Go translations of C, and they are being optimized.
+- **Start-up:** slower, 11.2 ms against 8.1 ms.
 
 [Performance](../benchmarks.md) has every number and how they were measured.
 
 ## Can I use NumPy, pandas or other packages with C code?
 
-No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md). A Go translation of NumPy's C code is under way (see the [roadmap](roadmap.md)), but `import numpy` does not work yet.
+No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md). Pydantic works too, because orochi has its Rust core built in, translated to Go. A Go translation of NumPy's C code is under way (see the [roadmap](roadmap.md)), but `import numpy` does not work yet.
+
+## Can I run FastAPI or Django?
+
+Yes. A Go program can serve the application as an `http.Handler`, beside its own routes, and there is a command too. Other applications for ASGI or WSGI run in the same way, as long as they and their packages are pure Python. [Web applications](../guide/web.md) says which were tested.
 
 ## Why does it use more memory than CPython?
 
-An empty process takes about 36 MB, against CPython's 14 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector, which the command runs less often (`GOGC=500`) because that is faster. Set `GOGC=100` for a smaller heap.
+An empty process takes about 35 MB, against CPython's 14 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector, which the command runs less often (`GOGC=500`) because that is faster. Set `GOGC=100` for a smaller heap.
 
 ## Does orochi have a GIL?
 
