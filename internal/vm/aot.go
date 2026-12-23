@@ -487,7 +487,7 @@ func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
 // inline call paths of OpCallPySimple test nothing for it, and evalFast
 // reaches it through its one call (callNativeRun, then callNativeFast).
 func fillAOTCallCache(ownerCode *PyCodeObject, pc int) {
-	ownerCode.coCaches[pc].kind = cacheCallPyAOT
+	cacheAt(ownerCode, pc).kind = cacheCallPyAOT
 	ownerCode.code[pc].Op = bytecode.OpCallNative
 }
 
@@ -813,7 +813,7 @@ func AOTCallee(v Value, f *AOTFunc) *PyFunctionObject {
 func AOTLoadGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int) (Value, bool) {
 	code := asCode(frame.fExecutable)
 	name := code.coNames.ObItem[nameIndex]
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	switch c.kind {
 	case cacheGlobal:
 		if cacheGlobalsIs(c, frame.fGlobals) {
@@ -871,7 +871,7 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, c *
 func AOTLoadModuleAttr(ts *ThreadState, frame *AOTFrame, pc, nameIndex int, module Value) (Value, bool) {
 	code := asCode(frame.fExecutable)
 	name := asStr(code.coNames.ObItem[nameIndex])
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	if c.kind == cacheModuleAttr {
 		if value, ok := moduleAttrCacheHit(module, c, name); ok {
 			return value, true
@@ -929,7 +929,7 @@ const (
 // the call.
 func AOTSqrt(ts *ThreadState, frame *AOTFrame, pc int, x float64) (float64, bool) {
 	code := asCode(frame.fExecutable)
-	if code.code[pc].Op != bytecode.OpCallNative || code.coCaches[pc].kind != cacheCallNativeBuiltinO || ts.cRecursionRemaining <= 1 {
+	if code.code[pc].Op != bytecode.OpCallNative || cacheAt(code, pc).kind != cacheCallNativeBuiltinO || ts.cRecursionRemaining <= 1 {
 		return 0, false
 	}
 	ts.errno = 0
@@ -1138,7 +1138,7 @@ func AOTHitO(ts *ThreadState, frame *AOTFrame, pc int) bool {
 // StopCallCache where the cache is still not the hit).
 func AOTCacheO(frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
-	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinO
+	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinO
 }
 
 // AOTCallRoom is the recursion condition of AOTHitO alone: the call of a
@@ -1152,13 +1152,13 @@ func AOTCallRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 1 }
 // the recursion.
 func AOTHitFast(frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
-	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinFast
+	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinFast
 }
 
 // AOTHitFastKw is AOTHitFast for CALL_BUILTIN_FAST_WITH_KEYWORDS (min, max).
 func AOTHitFastKw(frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
-	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinFastKw
+	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinFastKw
 }
 
 // AOTCompareRoom reports whether a comparison of the interpreter through
@@ -1260,7 +1260,7 @@ func AOTFillRoom(ts *ThreadState, n int) bool { return ts.cRecursionRemaining > 
 func aotFillNativeCall(ts *ThreadState, frame *AOTFrame, pc int, kind uint8) bool {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	// The test of the driver's CALL for fillEmptyCallSite. Compiled code
 	// runs the code's own instructions, as the driver does but for an
 	// instruction with events (opMonitoring), which it runs from the
@@ -1331,7 +1331,7 @@ func AOTFillFastKw(ts *ThreadState, frame *AOTFrame, pc int) bool {
 // StopCallCache where the cache is still not the hit: of another kind.)
 func AOTHitLen(frame *AOTFrame, pc int, callable Value) bool {
 	code := asCode(frame.fExecutable)
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	return code.code[pc].Op == bytecode.OpCallLen && c.kind == cacheCallLen && c.value.is(callable)
 }
 
@@ -1345,7 +1345,7 @@ func AOTHitLen(frame *AOTFrame, pc int, callable Value) bool {
 func AOTFillLen(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	// As in aotFillNativeCall: an instruction with events is not OpCall
 	// here.
 	if in.Op != bytecode.OpCall || c.kind != cacheEmpty || in.C != 1 {
@@ -1373,7 +1373,7 @@ func AOTFillLen(ts *ThreadState, frame *AOTFrame, pc int) bool {
 func AOTRefillLen(ts *ThreadState, frame *AOTFrame, pc int, callable Value) bool {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	if in.Op != bytecode.OpCallLen || c.kind != cacheEmpty || in.C != 1 || !builtinLenCallable(callable) {
 		return false
 	}
@@ -1800,10 +1800,13 @@ func AOTInstrState(fn Value, pc int) (state string, ok bool) {
 	}
 	in := code.code[pc]
 	state = fmt.Sprintf("%s A=%d B=%d C=%d flags=%d", in.Op, in.A, in.B, in.C, in.Flags)
-	if code.coCaches == nil {
+	if code.coInline == nil {
 		return state + "; cache none", true
 	}
-	c := &code.coCaches[pc]
+	c := &inlineCache{kind: iterKind(&in)}
+	if hasCache(monitoringBaseInstructions(code)[pc].Op.Base()) {
+		c = cacheAt(code, pc)
+	}
 	kind := strconv.Itoa(int(c.kind))
 	switch c.kind {
 	case cacheEmpty:

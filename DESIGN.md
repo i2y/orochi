@@ -268,11 +268,16 @@ there in groups, each with its reason.
   (`dictresize` too), because the builtin caches keep a pointer into the entries of the keys
   object and check only the versions.
 - Instance attributes live in slots described by shapes (hidden classes, Ekuma's `Shape`;
-  CPython's key-sharing dicts), with a per-instruction inline cache for loads and stores. A
+  CPython's key-sharing dicts), with an inline cache for each load and store. A
   real dict replaces the shape storage when code asks for `__dict__` as a mapping that it can
-  change. The caches are a side array of each code object, indexed by instruction, so neither
-  the bytecode encoding nor marshal depends on them. A code object gets the array when a frame
-  first runs it (`codeReady`, with the specialization below), so code that never runs has none.
+  change. The caches are a side array of each code object, so neither the bytecode encoding nor
+  marshal depends on them. Only the operations of `opCaches` have one, at the index
+  `Instr.Cache`, those that run most first: a program of thousands of functions runs as fast as
+  its instructions and caches fit into the data cache of the processor. Instructions past the
+  first 65,535 share one entry that nothing fills (`cacheNever`). What `FOR_ITER` and `GET_ITER`
+  remember is one byte, which is in the place of the index. A code object gets the array when a
+  frame first runs it (`codeReady`, with the specialization below), so code that never runs has
+  none.
   Attribute sites cache one monomorphic entry and a small polymorphic set, with backoff for
   megamorphic sites, and a site whose plan fails backs off exponentially before it plans again
   (CPython's `adaptive_counter_backoff` after a failed specialization).

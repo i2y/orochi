@@ -494,7 +494,7 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 	if kind == cacheEmpty {
 		return false
 	}
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	c.dropObjects()
 	c.shapeOrBuiltins = nil
 	c.version = 0
@@ -539,7 +539,7 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, in *bytecode.Instr, pc int, regs []Value) int {
 	base := int(in.B)
 	callable := regs[base]
-	c := &code.coCaches[pc]
+	c := cacheOf(code, in)
 	args0 := base + 2
 	positional := int(in.C)
 	if !regs[base+1].IsNULL() {

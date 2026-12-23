@@ -2,15 +2,15 @@ package vm
 
 import "testing"
 
-// codeCachesSource defines many(), which runs functions of more instructions
-// than youngCachesMax allows for.
+// codeCachesSource defines many(), which runs functions of more caches than
+// youngCachesMax allows for.
 const codeCachesSource = `
 class C:
     def __init__(self, n): self.n = n
     @property
     def double(self): return self.n * 2
     def __getitem__(self, i): return self.n + i
-def helper(x, *, k=1): return x + k
+def helper(x, *, k=1): return x.real + k
 def work(n, then=None):
     c = C(n)
     total = 0
@@ -29,13 +29,13 @@ def many():
     global round
     round += 1
     ns = {}
-    exec("\n".join(f"def f{i}(a):\n x = a + {round}\n return " + " + ".join(["x"] * 100) for i in range(200)), ns)
+    exec("\n".join(f"def f{i}(a):\n x = a + {round}\n return " + " + ".join(["x.real"] * 100) for i in range(200)), ns)
     for i in range(200):
         assert ns[f"f{i}"](1) == 100 * (1 + round)
 `
 
 func codeCachesOf(g *gilTest, name string) bool {
-	return cast[PyFunctionObject](g.get(name).O).funcCode.coCaches != nil
+	return cast[PyFunctionObject](g.get(name).O).funcCode.coInline != nil
 }
 
 // TestCachesDropped: a function that no frame runs loses its caches after
@@ -63,7 +63,7 @@ assert next(it) == 1
 	if !framestressBuild && (codeCachesOf(g, "work") || codeCachesOf(g, "helper")) {
 		t.Error("the functions have their caches after many others ran")
 	}
-	if n := g.ts.interp.youngCacheInstrs; n > youngCachesMax {
+	if n := g.ts.interp.youngCacheCount; n > youngCachesMax {
 		t.Errorf("the caches of %d instructions wait", n)
 	}
 	check("assert next(it) == 4 and work(5) == want")
@@ -71,7 +71,7 @@ assert next(it) == 1
 	if codeCachesOf(g, "work") && !framestressBuild {
 		t.Error("work has its caches after they were dropped")
 	}
-	if len(g.ts.interp.youngCaches) != 0 || g.ts.interp.youngCacheInstrs != 0 {
+	if len(g.ts.interp.youngCaches) != 0 || g.ts.interp.youngCacheCount != 0 {
 		t.Errorf("%d functions wait after they were dropped", len(g.ts.interp.youngCaches))
 	}
 	check(`

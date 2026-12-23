@@ -118,6 +118,8 @@ type PyCodeObject struct {
 	coRunning    bool
 	coCacheDrops uint8
 
+	coInlineCount int32
+
 	// coGenFinalize says whether closing a generator of this code, when
 	// it is collected suspended, can do anything but free it: 0 is not
 	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
@@ -147,11 +149,11 @@ type PyCodeObject struct {
 	coLinetable   string
 	coWeakreflist *weakrefList // to support weakrefs to code objects
 
-	// code holds the instructions. coCaches is their per-instruction
-	// inline-cache side array (DESIGN.md); keeping it out of Instr leaves
-	// the bytecode format unchanged. It is nil until a frame first runs
-	// the code (codeReady), which specializes the instructions then, and
-	// after the caches were dropped (codecaches.go).
+	// code holds the instructions. coInline is the first of the coInlineCount
+	// inline caches of those that have one (Instr.Cache; DESIGN.md).
+	// It is nil until a frame first runs the code (codeReady), which
+	// specializes the instructions then, and after the caches were dropped
+	// (codecaches.go).
 	//
 	// coInstrs is the encoding of the instructions (marshal_code.go), of
 	// which the code object that marshal read from the executable or from a
@@ -159,7 +161,7 @@ type PyCodeObject struct {
 	// until then. Most of what an import loads never runs. It is empty for
 	// other code objects, and does not change.
 	code     []bytecode.Instr
-	coCaches []inlineCache
+	coInline *inlineCache
 	coInstrs string
 
 	// orochi: coLazy is what the code object computes of itself when it is
@@ -1002,7 +1004,7 @@ const codeFirstInstrs = 3
 // codeReady makes co ready to run, the first time a frame is set up to
 // run it: codeQuicken.
 func codeReady(ts *ThreadState, co *PyCodeObject) {
-	if co.coCaches == nil {
+	if co.coInline == nil {
 		codeQuicken(ts, co)
 	}
 }
@@ -1040,6 +1042,7 @@ func codeQuicken(ts *ThreadState, co *PyCodeObject) {
 		}
 		co.consts = consts
 	}
+	co.coInlineCount = numberCaches(co.code)
 	co.makeCaches(ts)
 	if co.coAOT != nil {
 		aotInstall(co)
@@ -1087,7 +1090,11 @@ func codeConstantPool(co *PyCodeObject) []bytecode.PoolConst {
 // units, marshal and code comparison are made from, without its specializations and
 // instrumentation.
 func genericInstructions(co *PyCodeObject) []bytecode.Instr {
-	return bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem), codeConstantPool(co))
+	instrs := bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem), codeConstantPool(co))
+	for i := range instrs {
+		instrs[i].Cache = 0
+	}
+	return instrs
 }
 
 // commonConstantValues returns the values of the common constants from

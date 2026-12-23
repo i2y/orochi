@@ -18,7 +18,7 @@ func AOTCall(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	if in.Op == bytecode.OpCallNative {
 		out := in.A
 		ts.cRecursionRemaining--
-		r, _ := callNativeRun(ts, frame, pc, in, &code.coCaches[pc])
+		r, _ := callNativeRun(ts, frame, pc, in, cacheOf(code, in))
 		ts.cRecursionRemaining++
 		switch r {
 		case nativeCallHit, nativeCallAwaited:
@@ -54,7 +54,7 @@ func AOTCallKw(ts *ThreadState, frame *AOTFrame, pc int) Value {
 // aotCallAdaptive is the CALL or CALL_KW at pc, but for the hits of AOTCall.
 func aotCallAdaptive(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int) Value {
 	regs := frame.localsplus
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	for {
 		in := &code.code[pc]
 		out, base, nargs := in.A, int(in.B), int(in.C)
@@ -263,7 +263,7 @@ func aotCallClass(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, 
 	if !isFunc(t.TpNew, object_new) || !isFunc(t.TpInit, slot_tp_init) || t.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 || !regs[base+1].IsNULL() {
 		return NULL, false
 	}
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	hit := c.kind == cacheCallInit && c.owner.is(unsafe.Pointer(t)) && t.TpVersionTag != 0 &&
 		uint64(t.TpVersionTag) == c.version && Py_IS_TYPE(c.value.get(), &PyFunction_Type)
 	var init Value

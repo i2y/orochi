@@ -166,6 +166,12 @@ type pythonCallSimpleCacheKey struct {
 const (
 	cacheEmpty uint8 = iota
 
+	// The one entry of all sites of a code object past the first maxSites. It
+	// never becomes another kind, as they would read each other's: what fills
+	// an entry asks for cacheEmpty or attrCacheMayFill, or leaves this kind as
+	// it is.
+	cacheNever
+
 	// Attribute load and method-load caches.
 	cacheAttrInstance // the shape slot index of the instance
 	cacheAttrClass    // an ordinary class attribute, with no instance entry
@@ -313,8 +319,8 @@ const (
 	// cache holds nothing.
 	cacheCallPyGen
 
-	// The caches of FOR_ITER say which iterator the loop has met, and hold
-	// nothing else: noteForIter.
+	// What a FOR_ITER has met, which is in the instruction (iterKind), not in
+	// a cache: noteForIter.
 	cacheForRange
 	cacheForList
 	cacheForTuple
@@ -347,6 +353,9 @@ const (
 // charge after repeated guard misses or failed plans, while still retrying
 // occasionally enough for a site that becomes stable later.
 func attrCacheMayFill(c *inlineCache) bool {
+	if c.kind == cacheNever {
+		return false
+	}
 	if c.backoff == 0 {
 		return true
 	}
@@ -1529,7 +1538,7 @@ func storeAttrCacheHit(obj Value, value Value, c *inlineCache, name *StrObject) 
 // storeAttrWithCache is PyObject_SetAttr guarded by the instruction cache.
 // Deletions always take the full protocol (they materialize shape storage).
 func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value, ownerCode *PyCodeObject, pc int) int {
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	if storeAttrCacheHitPolymorphic(obj, value, c, name) {
 		return 0
 	}
@@ -1635,7 +1644,7 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 	// orochi: no store cache for the dict of a type (namespaces of exec),
 	// which changes through insertdict (typeDictWrite), nor for a name whose
 	// value compiled code depends on.
-	if entry, ok := dictEntryForStr(ts, mp, name); ok && (mp.maOwner == nil || mp.maOwner.mayCacheStore(name)) {
+	if entry, ok := dictEntryForStr(ts, mp, name); ok && c.kind != cacheNever && (mp.maOwner == nil || mp.maOwner.mayCacheStore(name)) {
 		c.publishStrong(unsafe.Pointer(mp), unsafe.Pointer(entry), NULL)
 		c.shapeOrBuiltins = unsafe.Pointer(mp.maKeys)
 		c.version = 0
@@ -1725,6 +1734,9 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 	if PyErr_Occurred(ts) != nil {
 		return NULL
 	}
+	if c.kind == cacheNever {
+		return value
+	}
 	if entry, ok := dictEntryForStr(ts, globals, name); ok {
 		if PyLazyImport_CheckExact(entry.meValue) {
 			// No cache is filled from a lazy value: the read-only
@@ -1754,6 +1766,9 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 
 // fillGlobalCache publishes the entry of name in globals for a load of it.
 func fillGlobalCache(c *inlineCache, globals *DictObject, entry *PyDictKeyEntry, name Value) {
+	if c.kind == cacheNever {
+		return
+	}
 	dictWatchLazy(globals)
 	// The keys object and the entry are those of globals, and value is the
 	// name, which the entry must still have.
@@ -1768,6 +1783,9 @@ func fillGlobalCache(c *inlineCache, globals *DictObject, entry *PyDictKeyEntry,
 // fillBuiltinCache publishes the entry of name in builtins for a load of it in
 // a frame whose globals have no such name.
 func fillBuiltinCache(c *inlineCache, globals, builtins *DictObject, entry *PyDictKeyEntry, name Value) {
+	if c.kind == cacheNever {
+		return
+	}
 	dictWatchLazy(builtins)
 	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), name)
 	c.shapeOrBuiltins = unsafe.Pointer(builtins)
@@ -1839,7 +1857,7 @@ func registerPythonFunctionCache(ts *ThreadState, ownerCode *PyCodeObject, pc in
 // compiled code. The cache of the second holds the function, which the frame
 // sweep drops before Go's collector can keep it alive through the cache.
 func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, positional int) {
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	c.dropObjects()
 	c.shapeOrBuiltins = nil
 	c.version = 0
@@ -1863,7 +1881,7 @@ func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, calla
 // fillGeneralCallCache publishes the guard of one positional Python call
 // whose binding needs the general fast frame initializer.
 func fillGeneralCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, positional int, aux *pythonCallGeneralCache) {
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	c.publishStrong(unsafe.Pointer(aux), unsafe.Pointer(fn.funcCode), callable)
 	c.shapeOrBuiltins = nil
 	c.version = 0
@@ -1888,7 +1906,7 @@ func fillGeneralCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, call
 // Python function fn with nargs arguments (CALL_KW_PY). The instruction is
 // not rewritten: its keyword names are in a register that a CALL lacks.
 func fillKwCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, nargs int, aux *pythonCallGeneralCache) {
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	c.publishStrong(unsafe.Pointer(aux), unsafe.Pointer(fn.funcCode), callable)
 	c.shapeOrBuiltins = nil
 	c.version = 0
@@ -1911,7 +1929,7 @@ func fillKwCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable 
 // noteSimpleCallMiss counts a guard failure. Repeated failures deoptimize
 // the instruction to the generic CALL permanently.
 func noteSimpleCallMiss(ownerCode *PyCodeObject, pc int) {
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	if c.backoff < 255 {
 		c.backoff++
 	}
@@ -1941,7 +1959,7 @@ func builtinLenCallable(callable Value) bool {
 // callLenHit reports whether the OpCallLen in at pc of code is CALL_LEN's
 // hit: its cache holds the len that it calls, of one positional argument.
 func callLenHit(code *PyCodeObject, pc int, in *bytecode.Instr, regs []Value) bool {
-	c := &code.coCaches[pc]
+	c := cacheOf(code, in)
 	base := int(in.B)
 	positional := int(in.C)
 	if !regs[base+1].IsNULL() {
@@ -1953,7 +1971,7 @@ func callLenHit(code *PyCodeObject, pc int, in *bytecode.Instr, regs []Value) bo
 // fillLenCallCache publishes the exact-builtin guard of one len call site
 // and rewrites its instruction.
 func fillLenCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, positional int) {
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	c.publishStrong(nil, nil, callable)
 	c.shapeOrBuiltins = nil
 	c.version = 0

@@ -210,11 +210,11 @@ func python_sweep_thread_frames(ts *ThreadState) {
 				delete(interp.simpleCallCaches, key)
 				continue
 			}
-			if key.pc < 0 || int(key.pc) >= len(code.coCaches) {
+			if key.pc < 0 || code.coInline == nil || int(key.pc) >= len(code.code) {
 				delete(interp.simpleCallCaches, key)
 				continue
 			}
-			c := &code.coCaches[key.pc]
+			c := cacheAt(code, int(key.pc))
 			if c.kind == cacheCallPySimple || c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells || c.kind == cacheCallLen ||
 				c.kind == cacheCallPyKw || c.kind == cacheCallPyKwCells ||
 				c.kind == cacheCallNativeListAppend || c.kind == cacheCallNativeIsinstance || c.kind == cacheModuleAttr ||

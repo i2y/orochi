@@ -40,7 +40,7 @@ except StopIteration as e: assert e.value == 45
 		code := asFunction(g.get(name)).funcCode
 		found := false
 		for pc := range code.code {
-			if code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallPyGen {
+			if code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallPyGen {
 				found = true
 			}
 		}

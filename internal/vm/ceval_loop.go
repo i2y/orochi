@@ -638,7 +638,7 @@ resume:
 					// _PyEval_LoadName. The hit tests are the same ones LOAD_GLOBAL
 					// runs in line; the wrapper remains for misses and revalidation.
 					name := code.coNames.ObItem[in.B]
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					hit := false
 					if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 						if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
@@ -678,7 +678,7 @@ resume:
 				// namespace would keep the namespace, and through its
 				// __classdictcell__ the class, alive.
 				if PyDict_CheckExact(ns) && Is(ns, frame.fGlobals.value()) {
-					mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
+					mp, c, value := asDict(ns), cacheOf(code, in), regs[in.A]
 					stored := false
 					// A lazy import object takes the generic store: the hit
 					// writes the entry without invalidating the dict's caches.
@@ -712,7 +712,7 @@ resume:
 
 			case bytecode.OpLoadGlobal, bytecode.OpLoadGlobalModule, bytecode.OpLoadGlobalBuiltin: // LOAD_GLOBAL
 				name := code.coNames.ObItem[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var v Value
 				hit := false
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
@@ -742,7 +742,7 @@ resume:
 				}
 
 			case bytecode.OpStoreGlobal: // STORE_GLOBAL
-				if storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[in.B], regs[in.A], &code.coCaches[pc]) != 0 {
+				if storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[in.B], regs[in.A], cacheOf(code, in)) != 0 {
 					goto fail
 				}
 
@@ -804,7 +804,7 @@ resume:
 			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance, bytecode.OpLoadAttrSlot, bytecode.OpLoadAttrNondescriptor,
 				bytecode.OpLoadAttrClass, bytecode.OpLoadAttrModule, bytecode.OpLoadAttrInstances: // LOAD_ATTR
 				obj := regs[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var attr Value
 				hit := false
 				tp := Py_TYPE(obj)
@@ -875,7 +875,7 @@ resume:
 			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule,
 				bytecode.OpLoadMethodLazyDict, bytecode.OpLoadMethods: // LOAD_ATTR with the method flag
 				owner := regs[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var meth Value
 				isMeth := 0
 				hit := false
@@ -972,7 +972,7 @@ resume:
 			case bytecode.OpStoreAttr, bytecode.OpStoreAttrInstance, bytecode.OpStoreAttrAdd, bytecode.OpStoreAttrSlot: // STORE_ATTR
 				obj := regs[in.A]
 				value := regs[in.C]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				tp := Py_TYPE(obj)
 				stored := false
 				if isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
@@ -1028,7 +1028,7 @@ resume:
 				special := &_Py_SpecialMethods[in.C]
 				var meth, self Value
 				tp, version := Py_TYPE(owner), uint32(0)
-				if c := &code.coCaches[pc]; attrCacheMayFill(c) && assign_version_tag(ts, tp) {
+				if c := cacheOf(code, in); attrCacheMayFill(c) && assign_version_tag(ts, tp) {
 					version = tp.TpVersionTag
 				}
 				err := _PyObject_LookupSpecialMethod(ts, _Py_SpecialMethodName(int(in.C)), owner, &meth, &self)
@@ -1044,7 +1044,7 @@ resume:
 				}
 				if version != 0 && version == tp.TpVersionTag && !self.IsNULL() {
 					// orochi: evalFast takes it from there the next time.
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					noteAttrCacheFill(c)
 					c.publishBorrowed(unsafe.Pointer(tp), nil, meth)
 					c.version = uint64(version)
@@ -1056,7 +1056,7 @@ resume:
 			case bytecode.OpGetItem: // BINARY_OP NB_SUBSCR
 				container, key := regs[in.B], regs[in.C]
 				if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
 						// BINARY_OP_SUBSCR_GETITEM: run the frame of __getitem__ as
 						// a call of it.
@@ -1744,7 +1744,7 @@ resume:
 			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple,
 				bytecode.OpForIterEnumerate, bytecode.OpForIterZip: // FOR_ITER
 				iter := regs[in.B]
-				if code.coCaches[pc].kind != cacheForOther && !runsGeneric(code, instrs) {
+				if iterKind(in) != cacheForOther && !runsGeneric(code, instrs) {
 					noteForIter(code, pc, iter)
 				}
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
@@ -1932,7 +1932,7 @@ resume:
 				base := int(in.B)
 				callable := regs[base]
 				nargs := int(in.C)
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				args0 := base + 2
 				positional := nargs
 				if !regs[base+1].IsNULL() {
@@ -2023,7 +2023,7 @@ resume:
 					base := int(in.B)
 					callable := regs[base]
 					nargs := int(in.C)
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					args0 := base + 2
 					positional := nargs
 					if !regs[base+1].IsNULL() {
@@ -2078,7 +2078,7 @@ resume:
 				// of a callee without cells), in a case of its own so that
 				// the generic call below keeps its registers. The cases above
 				// fall through here into the generic call.
-				if in.Op == bytecode.OpCallKw && code.coCaches[pc].kind != cacheCallPySimpleMegamorphic && !runsGeneric(code, instrs) {
+				if in.Op == bytecode.OpCallKw && cacheOf(code, in).kind != cacheCallPySimpleMegamorphic && !runsGeneric(code, instrs) {
 					if newFrame := callKwSite(ts, frame, code, pc, in, regs); newFrame != nil {
 						frame = newFrame
 						code = asCode(frame.fExecutable)
@@ -2124,12 +2124,12 @@ resume:
 				if kwnames != nil {
 					positional -= len(kwnames.ObItem)
 				}
-				if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheEmpty && !runsGeneric(code, instrs) {
+				if in.Op == bytecode.OpCall && cacheOf(code, in).kind == cacheEmpty && !runsGeneric(code, instrs) {
 					fillEmptyCallSite(ts, frame, code, pc, regs, callable, args, positional)
 					// orochi: a site that calls compiled code now
 					// (CALL_PY_AOT, aot.go) runs again, so that its first
 					// call is compiled too.
-					if code.coCaches[pc].kind == cacheCallPyAOT {
+					if cacheOf(code, in).kind == cacheCallPyAOT {
 						continue
 					}
 				}
@@ -2165,7 +2165,7 @@ resume:
 								// A site that was given up gets the form that needs no
 								// cache, for the exact functions among those that it
 								// calls.
-								if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic && callcode.coExactArgs >= 0 && !runsGeneric(code, instrs) {
+								if in.Op == bytecode.OpCall && cacheOf(code, in).kind == cacheCallPySimpleMegamorphic && callcode.coExactArgs >= 0 && !runsGeneric(code, instrs) {
 									code.code[pc].Op = bytecode.OpCallPySimple
 								}
 								newFrame = pushExactCall(ts, fn, args[:positional], frame)
@@ -2226,7 +2226,7 @@ resume:
 					t := asType(callable)
 					if isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
 						t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
-						callCache := &code.coCaches[pc]
+						callCache := cacheOf(code, in)
 						meth := NULL
 						mayFill := false
 						cacheHit := callCache.kind == cacheCallInit &&

@@ -25,8 +25,10 @@ func checkSiteOps(t *testing.T, when string, co *PyCodeObject, forms map[bytecod
 			continue
 		}
 		want := base
-		if co.coCaches != nil {
-			c := &co.coCaches[pc]
+		if base == bytecode.OpForIter {
+			want = forIterOp(iterKind(&co.code[pc]))
+		} else if co.coInline != nil {
+			c := cacheAt(co, pc)
 			if c.poly != nil {
 				again := *c.poly
 				again.sync(c)
@@ -277,7 +279,7 @@ func TestSiteOpFollowsCache(t *testing.T) {
 	}
 	for range maxCacheDrops {
 		dropYoungCaches(ts.interp)
-		if function("LoadAttrInstance").coCaches != nil {
+		if function("LoadAttrInstance").coInline != nil {
 			t.Fatal("dropYoungCaches has kept the caches of a function that no frame runs")
 		}
 		check("without caches", false)
@@ -325,7 +327,7 @@ for i in range(9):
 			if in.Op.Base() != base {
 				continue
 			}
-			c := &f.coCaches[pc]
+			c := cacheAt(f, pc)
 			if c.poly == nil {
 				t.Errorf("%s has one entry", name)
 				continue

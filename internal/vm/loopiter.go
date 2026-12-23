@@ -118,16 +118,17 @@ func loopRangeIter(ts *ThreadState, start, step, length int64) Value {
 // cacheIterShared for another one, and cacheEmpty the first times, as code that
 // runs once is not worth a look.
 func loopKind(code *PyCodeObject, pc int) uint8 {
-	c := &code.coCaches[pc]
-	if c.kind != cacheEmpty {
-		return c.kind
+	in := &code.code[pc]
+	if kind := iterKind(in); kind != cacheEmpty {
+		return kind
 	}
-	if c.backoff < loopKindAfter {
-		c.backoff++
+	// The first times are counted in the byte after the kind.
+	if in.Cache>>8 < loopKindAfter {
+		in.Cache += 1 << 8
 		return cacheEmpty
 	}
-	c.kind = findLoopKind(code, pc)
-	return c.kind
+	in.Cache = uint16(findLoopKind(code, pc))
+	return iterKind(in)
 }
 
 const loopKindAfter = 8

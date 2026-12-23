@@ -98,9 +98,9 @@ type Interpreter struct {
 	aotEnv *aotEnv
 
 	// youngCaches are the functions whose inline caches may be dropped, and
-	// youngCacheInstrs is the number of their instructions (codecaches.go).
-	youngCaches      []*PyCodeObject
-	youngCacheInstrs int
+	// youngCacheCount is the number of their caches (codecaches.go).
+	youngCaches     []*PyCodeObject
+	youngCacheCount int
 
 	// importlib is the importlib._bootstrap module once the import system
 	// is set up (CPython's interp->imports.importlib), else NULL.

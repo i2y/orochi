@@ -132,7 +132,7 @@ func AOTGetItem(ts *ThreadState, frame *AOTFrame, pc int, obj, key Value) Value 
 	}
 	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
 		code := asCode(frame.fExecutable)
-		c := &code.coCaches[pc]
+		c := cacheAt(code, pc)
 		if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
 			// BINARY_OP_SUBSCR_GETITEM
 			fn := asFunction(c.value.get())
@@ -223,7 +223,7 @@ func AOTStoreSlice(ts *ThreadState, frame *AOTFrame, pc int, obj, start, stop, v
 // AOTLoadAttr is the LOAD_ATTR at pc of the object obj.
 func AOTLoadAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) Value {
 	code := asCode(frame.fExecutable)
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	tp := Py_TYPE(obj)
 	for i := -1; i < 3; i++ {
 		ce := c
@@ -262,7 +262,7 @@ func AOTLoadAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) Value {
 // obj.
 func AOTLoadMethod(ts *ThreadState, frame *AOTFrame, pc int, obj Value) (meth, self Value) {
 	code := asCode(frame.fExecutable)
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	if c.kind == cacheAttrMethod && attrCacheTypeValid(c, Py_TYPE(obj)) {
 		if _, ok := attrCacheShape(c, obj); ok {
 			return c.value.get(), obj
@@ -300,7 +300,7 @@ func AOTDeleteAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) bool {
 func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	code := asCode(frame.fExecutable)
 	ts.cRecursionRemaining--
-	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], &code.coCaches[pc], code, pc)
+	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], cacheAt(code, pc), code, pc)
 	ts.cRecursionRemaining++
 	return res
 }
@@ -309,7 +309,7 @@ func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 func AOTStoreGlobal(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
 	code := asCode(frame.fExecutable)
 	ts.cRecursionRemaining--
-	err := storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[code.code[pc].B], v, &code.coCaches[pc])
+	err := storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[code.code[pc].B], v, cacheAt(code, pc))
 	ts.cRecursionRemaining++
 	return err == 0
 }
