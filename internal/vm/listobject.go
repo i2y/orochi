@@ -1032,7 +1032,10 @@ func list_extend_str(ts *ThreadState, self *ListObject, s *StrObject) int {
 	} else if list_resize(ts, self, m+n) < 0 {
 		return -1
 	}
-	strChars(s, self.ObItem[m:])
+	if done := strChars(ts, s, self.ObItem[m:]); done < n {
+		list_resize(ts, self, m+done)
+		return -1
+	}
 	return 0
 }
 
