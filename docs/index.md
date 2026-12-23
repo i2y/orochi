@@ -137,7 +137,7 @@ hide:
 | Compiled functions | `orochi-compile`, without changes of the program | tools of others, such as Cython, mypyc and Nuitka |
 | Inside a Go program | a Go package | cgo, and a Python library for each platform |
 | C extensions, such as NumPy | no | yes |
-| Speed | [0.68 of CPython's time](benchmarks.md) on small CPU-bound programs, 1.31 on pyperformance, [0.19](benchmarks.md#compiled-programs) on 27 others when compiled | 1 |
+| Speed | [0.68 of CPython's time](benchmarks.md) on small CPU-bound programs, 1.32 on pyperformance, [0.19](benchmarks.md#compiled-programs) on 27 others when compiled | 1 |
 
 ## Is it for you?
 
