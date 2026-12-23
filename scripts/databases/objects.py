@@ -1,4 +1,5 @@
-"""SQLObject on a file of SQLite: classes, joins, queries, transactions, inheritance and validation, with the statements that it sends."""
+"""SQLObject on a file of SQLite, or on the real server of --mysql or --postgresql: classes, joins, queries, transactions, inheritance and validation, with the statements that it sends."""
+import atexit
 import datetime
 import decimal
 import logging
@@ -6,6 +7,7 @@ import os
 import pickle
 import re
 import sys
+import urllib.parse
 import uuid
 
 import sqlobject
@@ -16,6 +18,7 @@ from sqlobject import (
 from sqlobject.inheritance import InheritableSQLObject
 from sqlobject.sqlbuilder import EXISTS, INNERJOINOn, LEFTJOINOn, Alias, Delete, Insert, Outer, Select, Update, func
 
+import common
 from common import attempt, show, title
 
 # The statements go to the output as they are sent.
@@ -24,8 +27,37 @@ log.setLevel(logging.DEBUG)
 handler = logging.StreamHandler(sys.stdout)
 handler.setFormatter(logging.Formatter('      sql %(message)s'))
 log.addHandler(handler)
-path = os.path.abspath('objects.db')
-connection = connectionForURI(f'sqlite://{path}?debug=1&logger=statements&loglevel=debug')
+kind = next((k for k in ('mysql', 'postgresql') if common.real(k)), None)
+
+
+def uri(place, name):
+    options = {'mysql': 'driver=pymysql&charset=utf8', 'postgresql': 'driver=pg8000'}[kind]
+    scheme = {'mysql': 'mysql', 'postgresql': 'postgres'}[kind]
+    return f"{scheme}://{urllib.parse.quote(place.user, safe='')}:{urllib.parse.quote(place.password, safe='')}@{place.host}:{place.port}/{name}?{options}"
+
+
+def once(statement):
+    """One statement outside of a transaction."""
+    if kind == 'mysql':
+        import pymysql
+        c = pymysql.connect(host=server.host, port=server.port, user=server.user, password=server.password, ssl={'verify_mode': 'none'})
+        c.cursor().execute(statement)
+    else:
+        import pg8000.native
+        c = pg8000.native.Connection(server.user, host=server.host, port=server.port, password=server.password, database=server.database or 'postgres')
+        c.run(statement)
+    c.close()
+
+
+if kind:
+    server = common.real(kind)
+    attempt = common.tried
+    place = common.database(server, once)
+    name = place.__enter__().database
+    atexit.register(place.__exit__, None, None, None)
+    connection = connectionForURI(uri(server, name) + '&debug=1&logger=statements&loglevel=debug')
+else:
+    connection = connectionForURI(f"sqlite://{os.path.abspath('objects.db')}?debug=1&logger=statements&loglevel=debug")
 sqlhub.processConnection = connection
 
 
@@ -110,9 +142,10 @@ attempt('type', setattr, p, 'age', 'five')
 attempt('not found', Person.get, 99)
 attempt('null', Address, street='x', city=None)
 q = Person(first='Bob', last="O'Neil", age=40)
+homes = []
 for street, city, who in (('Main 1', 'Berlin', p), ('Main 2', 'Aachen', p), ('Other', 'Chemnitz', q), ('None', 'Dresden', None)):
-    Address(street=street, city=city, person=who)
-print(' ', p.addresses, p.some.count(), [a.city for a in p.some.orderBy('-street')], Address.get(1).person is p, Address.get(4).person, Address.get(1).personID)
+    homes.append(Address(street=street, city=city, person=who).id)  # a server counts the row that failed too
+print(' ', p.addresses, p.some.count(), [a.city for a in p.some.orderBy('-street')], Address.get(homes[0]).person is p, Address.get(homes[3]).person, Address.get(homes[0]).personID)
 roles = [Role(name=n) for n in ('admin', 'guest')]
 p.addRole(roles[0])
 p.addRole(roles[1])
@@ -128,6 +161,11 @@ attempt('pickle', pickle.dumps, p)
 title('types')
 values = {'b': True, 'i': 2**40, 'f': 0.1, 'd': decimal.Decimal('12.50'), 'day': datetime.date(2026, 1, 2), 'at': datetime.datetime(2026, 1, 2, 3, 4, 5, 6), 'e': 'red', 'raw': bytes(range(256)), 'p': {'a': [1, (2, 'é')]}, 'j': {'a': [1, None, 'é']},
           'u': uuid.UUID(int=5), 's': "it's \\ \"é\" 😀\n"}
+if kind:
+    values['i'] = 2**30  # the column of a server has 32 bits
+if kind == 'mysql':
+    values['raw'] = bytes(range(250))
+    values['s'] = "it's \\ \"é\" 日本\n"  # charset=utf8 has three bytes for a character
 e = Everything(**{k: v for k, v in values.items() if k != 'p'})
 e.expire()
 for k in values:
@@ -169,7 +207,7 @@ for expression in (Select([P.first, func.COUNT(A.id)], where=P.id == A.personID,
 title('deleting')
 attempt('cascade', q.destroySelf)
 print(' ', [a.city for a in Address.select()], Person.select().count())
-Person.delete(p.id)
+attempt('delete', Person.delete, p.id)
 attempt('gone', Person.get, p.id)
 attempt('many', Person.deleteMany, P.age > 40)
 attempt('by', Person.deleteBy, first='P1')

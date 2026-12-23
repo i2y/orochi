@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -391,13 +392,20 @@ func TestOtherVersions(t *testing.T) {
 
 // TestGoPackageVersions checks the version of goPackages.
 func TestGoPackageVersions(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", "pydantic", "module.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range goPackages {
-		if p.name == "pydantic_core" && !strings.Contains(string(data), "pydanticCoreVersion = \""+p.version+"\"") {
-			t.Errorf("internal/pydantic has another version of pydantic_core than %s", p.version)
+	for name, version := range map[string]string{"pydantic_core": "pydantic/pydanticCoreVersion", "cryptography": "cryptography/packageVersion"} {
+		dir, constant, _ := strings.Cut(version, "/")
+		data, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", dir, "module.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, p := range goPackages {
+			if p.name == name {
+				found = regexp.MustCompile(constant + ` += "` + regexp.QuoteMeta(p.version) + `"`).Match(data)
+			}
+		}
+		if !found {
+			t.Errorf("goPackages has another version of %s than internal/%s", name, dir)
 		}
 		if p.name == "greenlet" {
 			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", "greenlet", "python", "greenlet-"+p.version+".dist-info")); err != nil {

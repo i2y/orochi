@@ -1,0 +1,652 @@
+--- keys and numbers
+1024 1024 True True True
+1025 1025 True True True
+1536 1536 True True True
+2048 2048 True True True
+True True True False False False True True True
+hash of a public key: builtins.TypeError: unhashable type: 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey'
+less: builtins.TypeError: '<' not supported between instances of 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey' and 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey'
+deepcopy: builtins.TypeError: cannot pickle 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey' object
+<RSAPublicNumbers(e=65537, n=142633099936950985017169901762514444900046719991013315443467600099740307600069186478704295919204090321111354221468793352415741920139302094720922370078896685796505111294486700828242464273061710942715800532808918055694630453012996914273031322266818133225773610883374489615550479860179699844084151394835387644091)> True True False False True True
+less: builtins.TypeError: '<' not supported between instances of 'cryptography.hazmat.primitives.asymmetric.rsa.RSAPublicNumbers' and 'cryptography.hazmat.primitives.asymmetric.rsa.RSAPublicNumbers'
+less: builtins.TypeError: '<' not supported between instances of 'cryptography.hazmat.primitives.asymmetric.rsa.RSAPrivateNumbers' and 'cryptography.hazmat.primitives.asymmetric.rsa.RSAPrivateNumbers'
+set: builtins.AttributeError: readonly attribute
+numbers: builtins.TypeError: RSAPublicNumbers.__new__() missing 1 required positional argument: 'n'
+numbers: <cryptography.hazmat.primitives.asymmetric.rsa.RSAPublicNumbers>
+numbers: builtins.TypeError: RSAPrivateNumbers.__new__() missing 4 required positional arguments: 'dmp1', 'dmq1', 'iqmp', and 'public_numbers'
+public key: 4
+public key: 1024
+public key: builtins.ValueError: e must be >= 3 and < n.
+public key: builtins.ValueError: e must be >= 3 and < n.
+public key: builtins.ValueError: e must be >= 3 and < n.
+public key: builtins.TypeError: argument 'e': 'str' object cannot be converted to 'PyInt'
+public key: builtins.TypeError: argument 'n': 'float' object cannot be converted to 'PyInt'
+public key: builtins.ValueError: e must be >= 3 and < n.
+public key: 1025
+public key: 1025
+public key: builtins.ValueError: e must be >= 3 and < n.
+public key: 2049
+public key: 17001
+public key: builtins.ValueError: n must be >= 3.
+public key: builtins.ValueError: n must be >= 3.
+same: 1024
+swapped: builtins.ValueError: Invalid private key
+p: builtins.ValueError: p*q must equal modulus.
+p even: builtins.ValueError: p*q must equal modulus.
+p 1: builtins.ValueError: p*q must equal modulus.
+q 0: builtins.ValueError: p*q must equal modulus.
+d: builtins.ValueError: Invalid private key
+d even: builtins.ValueError: Invalid private key
+d 0: builtins.ValueError: Invalid private key
+d big: builtins.ValueError: private_exponent must be < modulus.
+d negative: builtins.OverflowError: can't convert negative int to unsigned
+d str: builtins.TypeError: argument 'd': 'str' object cannot be converted to 'PyInt'
+dmp1: builtins.ValueError: Invalid private key
+dmp1 even: builtins.ValueError: dmp1 must be odd.
+dmp1 big: builtins.ValueError: dmp1 must be < modulus.
+dmq1: builtins.ValueError: Invalid private key
+dmq1 even: builtins.ValueError: dmq1 must be odd.
+iqmp: builtins.ValueError: Invalid private key
+iqmp 0: builtins.ValueError: Invalid private key
+iqmp big: builtins.ValueError: Invalid private key
+iqmp bigger: builtins.ValueError: iqmp must be < modulus.
+public: builtins.TypeError: argument 'public_numbers': 'int' object cannot be converted to 'RSAPublicNumbers'
+e: builtins.ValueError: Invalid private key
+e even: builtins.ValueError: public_exponent must be odd.
+e 1: builtins.ValueError: public_exponent must be >= 3 and < modulus.
+n: builtins.ValueError: p*q must equal modulus.
+n 1: builtins.ValueError: modulus must be >= 3.
+skip: 1024
+skip: builtins.TypeError: RSAPrivateNumbers.private_key() takes from 0 to 1 positional arguments but 2 were given
+True True True
+generate: builtins.ValueError: key_size must be at least 1024-bits.
+generate: builtins.ValueError: public_exponent must be either 3 (for legacy compatibility) or 65537. Almost everyone should choose 65537 here!
+generate: builtins.TypeError: '<' not supported between instances of 'str' and 'int'
+generate: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+1024 65537 True False
+generate: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+1031 65537 True False
+generate: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+2048 65537 True False
+--- writing
+Encoding.PEM PrivateFormat.PKCS8 NoEncryption: 916 bytes 2d2d2d2d2d424547494e2050524956415445204b45592d2d2d2d2d0a4d494943654149424144414e42676b71686b6947397730424151454641415343416d497767674a6541674541416f4742414d7364784576716f744c574b6333790a465870304d597a6d4135467773554b59584e2b5462595a4a52434878746a4a6f79455a4e5a50476134776c702f7070774c48556e6a3658615361584f4d5a476b0a64577171394a463978706a5a5061726e70425a6b664e68324179574447576568645964714e65465963734a614a58756e724976664b6c376f4f645535545631340a644d49626a4d5a4e712b5a346356435256436e4356417576612f693741674d42414145436759454178332f624e2f326b493557367863394c4456566d2f6339470a48656f6b45526235305a644b6369557753473753313778585363586d71652f4a6f34743653564a344f444739513965646b72397472484674366e457a654a74450a776e357a734c64765863527455414a386933665744496371786d6c522f4437514237585858545751376f4865782b5644564451334c4f34796f4f5844324558470a4a4242723168513261396d3168354c31546545435151446156304a593952427956776d4756713456442b304436416e33352f3161753535614a6e78326c6e44650a696d6167556a7067375a456876797746774350374a4b4e74655a4e494d6f4358505376327a626b397a4b7654416b454137695a4638374956755a3467383958630a4c5058656d32524a4f5436316275366863377264456b62416562356f3644684f77352f5049314a6e2f634a6e314c616958306a426844464478584b356a4934690a762b623265514a414d2f50545736746b4d484335575866436b4578727a79516c537847755853714c63565037425a53695972463333656e793769465a435469640a3176687a4630304f6666775271586f71307448425a6b5a704c32564639514a42414d3466366d506e4f3836524130794a53697a51456f4445364776587a776e5a0a4758306c7537725a366a5a316a432b5372506d394648677146304159522b35677457467267374e375149466872782f73316a37724657454351514449466845520a3833452b53534d74544877526e63374f2b3767642b426f4734677657696565454f2f634935304e4f517279394e72377249522b3046727932682b4b59462b434f0a4b74724134475064643761525a6167700a2d2d2d2d2d454e442050524956415445204b45592d2d2d2d2d0a
+Encoding.PEM PrivateFormat.PKCS8 BestAvailableEncryption 1086 b'-----BEGIN ENCRYPTED PRIVAT'
+Encoding.PEM PrivateFormat.PKCS8 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.PKCS8 Own: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.PKCS8 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.PEM PrivateFormat.TraditionalOpenSSL NoEncryption: 891 bytes 2d2d2d2d2d424547494e205253412050524956415445204b45592d2d2d2d2d0a4d4949435867494241414b426751444c4863524c36714c5331696e4e386856366444474d35674f52634c46436d467a666b3232475355516838625979614d68470a545754786d754d4a61663661634378314a342b6c326b6d6c7a6a475270485671717653526663615932543271353651575a487a5964674d6c67786c6e6f5857480a616a586857484c43576956377036794c3379706536446e564f5531646548544347347a475461766d654846516b565170776c514c7232763475774944415141420a416f4742414d642f327a663970434f5675735850537731565a763350526833714a4245572b644758536e496c4d4568753074653856306e4635716e7679614f4c0a656b6c5365446778765550586e5a4b2f62617878626570784d336962524d4a2b63374333623133456256414366497433316779484b735a705566772b304165310a313130316b4f36423373666c513151304e797a754d71446c7739684678695151613959554e6d765a7459655339553368416b4541326c644357505551636c634a0a686c617546512f74412b674a392b66395772756557695a3864705a77336f706d6f464936594f3252496238734263416a2b79536a62586d5453444b416c7a30720a397332355063797230774a42414f346d52664f7946626d654950505633437a313370746b53546b2b745737756f584f3633524a4777486d2b614f673454734f660a7a794e535a2f33435a3953326f6c394977595178513856797559794f49722f6d396e6b435144507a303175725a44427775566c337770424d6138386b4a5573520a726c3071693346542b7757556f6d4b78643933703875346857516b346e6462346378644e446e333845616c364b744c5277575a476153396c526655435151444f0a482b706a357a764f6b514e4d69556f7330424b41784f68723138384a32526c394a62753632656f32645977766b717a35765252344b68644147456675594c56680a61344f7a6530434259613866374e592b36785668416b45417942595245664e78506b6b6a4c557838455a334f7a767534486667614275494c316f6e6e684476330a434f6444546b4b387654612b3679456674426138746f66696d4266676a697261774f426a335865326b57576f4b513d3d0a2d2d2d2d2d454e44205253412050524956415445204b45592d2d2d2d2d0a
+Encoding.PEM PrivateFormat.TraditionalOpenSSL BestAvailableEncryption 986 b'-----BEGIN RSA PRIVATE KEY-'
+Encoding.PEM PrivateFormat.TraditionalOpenSSL _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.TraditionalOpenSSL Own: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.TraditionalOpenSSL str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.PEM PrivateFormat.Raw NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.PEM PrivateFormat.Raw BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.PEM PrivateFormat.Raw _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.Raw Own: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.Raw str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.PEM PrivateFormat.OpenSSH NoEncryption 1019 True
+Encoding.PEM PrivateFormat.OpenSSH BestAvailableEncryption: cryptography.exceptions.UnsupportedAlgorithm: Need bcrypt module
+Encoding.PEM PrivateFormat.OpenSSH _KeySerializationEncryption: cryptography.exceptions.UnsupportedAlgorithm: Need bcrypt module
+Encoding.PEM PrivateFormat.OpenSSH Own: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.OpenSSH str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.PEM PrivateFormat.PKCS12 NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.PEM PrivateFormat.PKCS12 BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.PEM PrivateFormat.PKCS12 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.PKCS12 Own: builtins.ValueError: Unsupported encryption type
+Encoding.PEM PrivateFormat.PKCS12 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.PEM x NoEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.PEM x BestAvailableEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.PEM x _KeySerializationEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.PEM x Own: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.PEM x str: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.PEM PublicFormat.SubjectPublicKeyInfo: 272 bytes 2d2d2d2d2d424547494e205055424c4943204b45592d2d2d2d2d0a4d4947664d413047435371475349623344514542415155414134474e4144434269514b426751444c4863524c36714c5331696e4e386856366444474d35674f520a634c46436d467a666b3232475355516838625979614d6847545754786d754d4a61663661634378314a342b6c326b6d6c7a6a47527048567171765352666361590a32543271353651575a487a5964674d6c67786c6e6f585748616a586857484c43576956377036794c3379706536446e564f5531646548544347347a475461766d0a654846516b565170776c514c7232763475774944415141420a2d2d2d2d2d454e44205055424c4943204b45592d2d2d2d2d0a
+Encoding.PEM PublicFormat.PKCS1: 251 bytes 2d2d2d2d2d424547494e20525341205055424c4943204b45592d2d2d2d2d0a4d49474a416f4742414d7364784576716f744c574b633379465870304d597a6d4135467773554b59584e2b5462595a4a52434878746a4a6f79455a4e5a5047610a34776c702f7070774c48556e6a3658615361584f4d5a476b64577171394a463978706a5a5061726e70425a6b664e68324179574447576568645964714e6546590a63734a614a58756e724976664b6c376f4f64553554563134644d49626a4d5a4e712b5a346356435256436e4356417576612f693741674d424141453d0a2d2d2d2d2d454e4420525341205055424c4943204b45592d2d2d2d2d0a
+Encoding.PEM PublicFormat.OpenSSH: builtins.ValueError: OpenSSH format must be used with OpenSSH encoding
+Encoding.PEM PublicFormat.Raw: builtins.ValueError: format is invalid with this key
+Encoding.PEM PublicFormat.CompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.PEM PublicFormat.UncompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.PEM x: builtins.TypeError: format must be an item from the PublicFormat enum
+Encoding.DER PrivateFormat.PKCS8 NoEncryption: 636 bytes 30820278020100300d06092a864886f70d0101010500048202623082025e02010002818100cb1dc44beaa2d2d629cdf2157a74318ce6039170b142985cdf936d86494421f1b63268c8464d64f19ae30969fe9a702c75278fa5da49a5ce3191a4756aaaf4917dc698d93daae7a416647cd8760325831967a175876a35e15872c25a257ba7ac8bdf2a5ee839d5394d5d7874c21b8cc64dabe6787150915429c2540baf6bf8bb020301000102818100c77fdb37fda42395bac5cf4b0d5566fdcf461dea241116f9d1974a722530486ed2d7bc5749c5e6a9efc9a38b7a4952783831bd43d79d92bf6dac716dea7133789b44c27e73b0b76f5dc46d50027c8b77d60c872ac66951fc3ed007b5d75d3590ee81dec7e5435434372cee32a0e5c3d845c624106bd614366bd9b58792f54de1024100da574258f5107257098656ae150fed03e809f7e7fd5abb9e5a267c769670de8a66a0523a60ed9121bf2c05c023fb24a36d7993483280973d2bf6cdb93dccabd3024100ee2645f3b215b99e20f3d5dc2cf5de9b6449393eb56eeea173badd1246c079be68e8384ec39fcf235267fdc267d4b6a25f48c1843143c572b98c8e22bfe6f679024033f3d35bab643070b95977c2904c6bcf24254b11ae5d2a8b7153fb0594a262b177dde9f2ee215909389dd6f873174d0e7dfc11a97a2ad2d1c16646692f6545f5024100ce1fea63e73bce91034c894a2cd01280c4e86bd7cf09d9197d25bbbad9ea36758c2f92acf9bd14782a17401847ee60b5616b83b37b408161af1fecd63eeb1561024100c8161111f3713e49232d4c7c119dcecefbb81df81a06e20bd689e7843bf708e7434e42bcbd36beeb211fb416bcb687e29817e08e2adac0e063dd77b69165a829
+Encoding.DER PrivateFormat.PKCS8 BestAvailableEncryption 745 b'0\x82\x02\xe50_\x06\t*\x86H\x86\xf7\r\x01\x05\r0R01\x06\t*\x86H\x86'
+Encoding.DER PrivateFormat.PKCS8 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.PKCS8 Own: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.PKCS8 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.DER PrivateFormat.TraditionalOpenSSL NoEncryption: 610 bytes 3082025e02010002818100cb1dc44beaa2d2d629cdf2157a74318ce6039170b142985cdf936d86494421f1b63268c8464d64f19ae30969fe9a702c75278fa5da49a5ce3191a4756aaaf4917dc698d93daae7a416647cd8760325831967a175876a35e15872c25a257ba7ac8bdf2a5ee839d5394d5d7874c21b8cc64dabe6787150915429c2540baf6bf8bb020301000102818100c77fdb37fda42395bac5cf4b0d5566fdcf461dea241116f9d1974a722530486ed2d7bc5749c5e6a9efc9a38b7a4952783831bd43d79d92bf6dac716dea7133789b44c27e73b0b76f5dc46d50027c8b77d60c872ac66951fc3ed007b5d75d3590ee81dec7e5435434372cee32a0e5c3d845c624106bd614366bd9b58792f54de1024100da574258f5107257098656ae150fed03e809f7e7fd5abb9e5a267c769670de8a66a0523a60ed9121bf2c05c023fb24a36d7993483280973d2bf6cdb93dccabd3024100ee2645f3b215b99e20f3d5dc2cf5de9b6449393eb56eeea173badd1246c079be68e8384ec39fcf235267fdc267d4b6a25f48c1843143c572b98c8e22bfe6f679024033f3d35bab643070b95977c2904c6bcf24254b11ae5d2a8b7153fb0594a262b177dde9f2ee215909389dd6f873174d0e7dfc11a97a2ad2d1c16646692f6545f5024100ce1fea63e73bce91034c894a2cd01280c4e86bd7cf09d9197d25bbbad9ea36758c2f92acf9bd14782a17401847ee60b5616b83b37b408161af1fecd63eeb1561024100c8161111f3713e49232d4c7c119dcecefbb81df81a06e20bd689e7843bf708e7434e42bcbd36beeb211fb416bcb687e29817e08e2adac0e063dd77b69165a829
+Encoding.DER PrivateFormat.TraditionalOpenSSL BestAvailableEncryption: builtins.ValueError: Encryption is not supported for DER encoded traditional OpenSSL keys
+Encoding.DER PrivateFormat.TraditionalOpenSSL _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.TraditionalOpenSSL Own: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.TraditionalOpenSSL str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.DER PrivateFormat.Raw NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.DER PrivateFormat.Raw BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.DER PrivateFormat.Raw _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.Raw Own: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.Raw str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.DER PrivateFormat.OpenSSH NoEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.DER PrivateFormat.OpenSSH BestAvailableEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.DER PrivateFormat.OpenSSH _KeySerializationEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.DER PrivateFormat.OpenSSH Own: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.OpenSSH str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.DER PrivateFormat.PKCS12 NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.DER PrivateFormat.PKCS12 BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.DER PrivateFormat.PKCS12 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.PKCS12 Own: builtins.ValueError: Unsupported encryption type
+Encoding.DER PrivateFormat.PKCS12 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.DER x NoEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.DER x BestAvailableEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.DER x _KeySerializationEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.DER x Own: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.DER x str: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.DER PublicFormat.SubjectPublicKeyInfo: 162 bytes 30819f300d06092a864886f70d010101050003818d0030818902818100cb1dc44beaa2d2d629cdf2157a74318ce6039170b142985cdf936d86494421f1b63268c8464d64f19ae30969fe9a702c75278fa5da49a5ce3191a4756aaaf4917dc698d93daae7a416647cd8760325831967a175876a35e15872c25a257ba7ac8bdf2a5ee839d5394d5d7874c21b8cc64dabe6787150915429c2540baf6bf8bb0203010001
+Encoding.DER PublicFormat.PKCS1: 140 bytes 30818902818100cb1dc44beaa2d2d629cdf2157a74318ce6039170b142985cdf936d86494421f1b63268c8464d64f19ae30969fe9a702c75278fa5da49a5ce3191a4756aaaf4917dc698d93daae7a416647cd8760325831967a175876a35e15872c25a257ba7ac8bdf2a5ee839d5394d5d7874c21b8cc64dabe6787150915429c2540baf6bf8bb0203010001
+Encoding.DER PublicFormat.OpenSSH: builtins.ValueError: OpenSSH format must be used with OpenSSH encoding
+Encoding.DER PublicFormat.Raw: builtins.ValueError: format is invalid with this key
+Encoding.DER PublicFormat.CompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.DER PublicFormat.UncompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.DER x: builtins.TypeError: format must be an item from the PublicFormat enum
+Encoding.OpenSSH PrivateFormat.PKCS8 NoEncryption: builtins.ValueError: Unsupported encoding for PKCS8
+Encoding.OpenSSH PrivateFormat.PKCS8 BestAvailableEncryption: builtins.ValueError: Unsupported encoding for PKCS8
+Encoding.OpenSSH PrivateFormat.PKCS8 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.PKCS8 Own: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.PKCS8 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.OpenSSH PrivateFormat.TraditionalOpenSSL NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH PrivateFormat.TraditionalOpenSSL BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH PrivateFormat.TraditionalOpenSSL _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.TraditionalOpenSSL Own: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.TraditionalOpenSSL str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.OpenSSH PrivateFormat.Raw NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH PrivateFormat.Raw BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH PrivateFormat.Raw _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.Raw Own: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.Raw str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.OpenSSH PrivateFormat.OpenSSH NoEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.OpenSSH PrivateFormat.OpenSSH BestAvailableEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.OpenSSH PrivateFormat.OpenSSH _KeySerializationEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.OpenSSH PrivateFormat.OpenSSH Own: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.OpenSSH str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.OpenSSH PrivateFormat.PKCS12 NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH PrivateFormat.PKCS12 BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH PrivateFormat.PKCS12 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.PKCS12 Own: builtins.ValueError: Unsupported encryption type
+Encoding.OpenSSH PrivateFormat.PKCS12 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.OpenSSH x NoEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.OpenSSH x BestAvailableEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.OpenSSH x _KeySerializationEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.OpenSSH x Own: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.OpenSSH x str: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.OpenSSH PublicFormat.SubjectPublicKeyInfo: builtins.ValueError: SubjectPublicKeyInfo works only with PEM or DER encoding
+Encoding.OpenSSH PublicFormat.PKCS1: builtins.ValueError: PKCS1 works only with PEM or DER encoding
+Encoding.OpenSSH PublicFormat.OpenSSH: 212 bytes 7373682d727361204141414142334e7a61433179633245414141414441514142414141416751444c4863524c36714c5331696e4e386856366444474d35674f52634c46436d467a666b3232475355516838625979614d6847545754786d754d4a61663661634378314a342b6c326b6d6c7a6a475270485671717653526663615932543271353651575a487a5964674d6c67786c6e6f585748616a586857484c43576956377036794c3379706536446e564f5531646548544347347a475461766d654846516b565170776c514c7232763475773d3d
+Encoding.OpenSSH PublicFormat.Raw: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH PublicFormat.CompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH PublicFormat.UncompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.OpenSSH x: builtins.TypeError: format must be an item from the PublicFormat enum
+Encoding.Raw PrivateFormat.PKCS8 NoEncryption: builtins.ValueError: Unsupported encoding for PKCS8
+Encoding.Raw PrivateFormat.PKCS8 BestAvailableEncryption: builtins.ValueError: Unsupported encoding for PKCS8
+Encoding.Raw PrivateFormat.PKCS8 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.PKCS8 Own: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.PKCS8 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.Raw PrivateFormat.TraditionalOpenSSL NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.Raw PrivateFormat.TraditionalOpenSSL BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.Raw PrivateFormat.TraditionalOpenSSL _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.TraditionalOpenSSL Own: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.TraditionalOpenSSL str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.Raw PrivateFormat.Raw NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.Raw PrivateFormat.Raw BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.Raw PrivateFormat.Raw _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.Raw Own: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.Raw str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.Raw PrivateFormat.OpenSSH NoEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.Raw PrivateFormat.OpenSSH BestAvailableEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.Raw PrivateFormat.OpenSSH _KeySerializationEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.Raw PrivateFormat.OpenSSH Own: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.OpenSSH str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.Raw PrivateFormat.PKCS12 NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.Raw PrivateFormat.PKCS12 BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.Raw PrivateFormat.PKCS12 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.PKCS12 Own: builtins.ValueError: Unsupported encryption type
+Encoding.Raw PrivateFormat.PKCS12 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.Raw x NoEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.Raw x BestAvailableEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.Raw x _KeySerializationEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.Raw x Own: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.Raw x str: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.Raw PublicFormat.SubjectPublicKeyInfo: builtins.ValueError: SubjectPublicKeyInfo works only with PEM or DER encoding
+Encoding.Raw PublicFormat.PKCS1: builtins.ValueError: PKCS1 works only with PEM or DER encoding
+Encoding.Raw PublicFormat.OpenSSH: builtins.ValueError: OpenSSH format must be used with OpenSSH encoding
+Encoding.Raw PublicFormat.Raw: builtins.ValueError: format is invalid with this key
+Encoding.Raw PublicFormat.CompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.Raw PublicFormat.UncompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.Raw x: builtins.TypeError: format must be an item from the PublicFormat enum
+Encoding.X962 PrivateFormat.PKCS8 NoEncryption: builtins.ValueError: Unsupported encoding for PKCS8
+Encoding.X962 PrivateFormat.PKCS8 BestAvailableEncryption: builtins.ValueError: Unsupported encoding for PKCS8
+Encoding.X962 PrivateFormat.PKCS8 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.PKCS8 Own: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.PKCS8 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.X962 PrivateFormat.TraditionalOpenSSL NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.X962 PrivateFormat.TraditionalOpenSSL BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.X962 PrivateFormat.TraditionalOpenSSL _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.TraditionalOpenSSL Own: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.TraditionalOpenSSL str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.X962 PrivateFormat.Raw NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.X962 PrivateFormat.Raw BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.X962 PrivateFormat.Raw _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.Raw Own: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.Raw str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.X962 PrivateFormat.OpenSSH NoEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.X962 PrivateFormat.OpenSSH BestAvailableEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.X962 PrivateFormat.OpenSSH _KeySerializationEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.X962 PrivateFormat.OpenSSH Own: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.OpenSSH str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.X962 PrivateFormat.PKCS12 NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.X962 PrivateFormat.PKCS12 BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.X962 PrivateFormat.PKCS12 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.PKCS12 Own: builtins.ValueError: Unsupported encryption type
+Encoding.X962 PrivateFormat.PKCS12 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.X962 x NoEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.X962 x BestAvailableEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.X962 x _KeySerializationEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.X962 x Own: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.X962 x str: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.X962 PublicFormat.SubjectPublicKeyInfo: builtins.ValueError: SubjectPublicKeyInfo works only with PEM or DER encoding
+Encoding.X962 PublicFormat.PKCS1: builtins.ValueError: PKCS1 works only with PEM or DER encoding
+Encoding.X962 PublicFormat.OpenSSH: builtins.ValueError: OpenSSH format must be used with OpenSSH encoding
+Encoding.X962 PublicFormat.Raw: builtins.ValueError: format is invalid with this key
+Encoding.X962 PublicFormat.CompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.X962 PublicFormat.UncompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.X962 x: builtins.TypeError: format must be an item from the PublicFormat enum
+Encoding.SMIME PrivateFormat.PKCS8 NoEncryption: builtins.ValueError: Unsupported encoding for PKCS8
+Encoding.SMIME PrivateFormat.PKCS8 BestAvailableEncryption: builtins.ValueError: Unsupported encoding for PKCS8
+Encoding.SMIME PrivateFormat.PKCS8 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.PKCS8 Own: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.PKCS8 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.SMIME PrivateFormat.TraditionalOpenSSL NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.SMIME PrivateFormat.TraditionalOpenSSL BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.SMIME PrivateFormat.TraditionalOpenSSL _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.TraditionalOpenSSL Own: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.TraditionalOpenSSL str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.SMIME PrivateFormat.Raw NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.SMIME PrivateFormat.Raw BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.SMIME PrivateFormat.Raw _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.Raw Own: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.Raw str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.SMIME PrivateFormat.OpenSSH NoEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.SMIME PrivateFormat.OpenSSH BestAvailableEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.SMIME PrivateFormat.OpenSSH _KeySerializationEncryption: builtins.ValueError: OpenSSH private key format can only be used with PEM encoding
+Encoding.SMIME PrivateFormat.OpenSSH Own: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.OpenSSH str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.SMIME PrivateFormat.PKCS12 NoEncryption: builtins.ValueError: format is invalid with this key
+Encoding.SMIME PrivateFormat.PKCS12 BestAvailableEncryption: builtins.ValueError: format is invalid with this key
+Encoding.SMIME PrivateFormat.PKCS12 _KeySerializationEncryption: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.PKCS12 Own: builtins.ValueError: Unsupported encryption type
+Encoding.SMIME PrivateFormat.PKCS12 str: builtins.TypeError: Encryption algorithm must be a KeySerializationEncryption instance
+Encoding.SMIME x NoEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.SMIME x BestAvailableEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.SMIME x _KeySerializationEncryption: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.SMIME x Own: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.SMIME x str: builtins.TypeError: format must be an item from the PrivateFormat enum
+Encoding.SMIME PublicFormat.SubjectPublicKeyInfo: builtins.ValueError: SubjectPublicKeyInfo works only with PEM or DER encoding
+Encoding.SMIME PublicFormat.PKCS1: builtins.ValueError: PKCS1 works only with PEM or DER encoding
+Encoding.SMIME PublicFormat.OpenSSH: builtins.ValueError: OpenSSH format must be used with OpenSSH encoding
+Encoding.SMIME PublicFormat.Raw: builtins.ValueError: format is invalid with this key
+Encoding.SMIME PublicFormat.CompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.SMIME PublicFormat.UncompressedPoint: builtins.ValueError: format is invalid with this key
+Encoding.SMIME x: builtins.TypeError: format must be an item from the PublicFormat enum
+x PrivateFormat.PKCS8 NoEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS8 BestAvailableEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS8 _KeySerializationEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS8 Own: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS8 str: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.TraditionalOpenSSL NoEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.TraditionalOpenSSL BestAvailableEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.TraditionalOpenSSL _KeySerializationEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.TraditionalOpenSSL Own: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.TraditionalOpenSSL str: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.Raw NoEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.Raw BestAvailableEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.Raw _KeySerializationEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.Raw Own: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.Raw str: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.OpenSSH NoEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.OpenSSH BestAvailableEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.OpenSSH _KeySerializationEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.OpenSSH Own: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.OpenSSH str: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS12 NoEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS12 BestAvailableEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS12 _KeySerializationEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS12 Own: builtins.TypeError: encoding must be an item from the Encoding enum
+x PrivateFormat.PKCS12 str: builtins.TypeError: encoding must be an item from the Encoding enum
+x x NoEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x x BestAvailableEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x x _KeySerializationEncryption: builtins.TypeError: encoding must be an item from the Encoding enum
+x x Own: builtins.TypeError: encoding must be an item from the Encoding enum
+x x str: builtins.TypeError: encoding must be an item from the Encoding enum
+x PublicFormat.SubjectPublicKeyInfo: builtins.TypeError: encoding must be an item from the Encoding enum
+x PublicFormat.PKCS1: builtins.TypeError: encoding must be an item from the Encoding enum
+x PublicFormat.OpenSSH: builtins.TypeError: encoding must be an item from the Encoding enum
+x PublicFormat.Raw: builtins.TypeError: encoding must be an item from the Encoding enum
+x PublicFormat.CompressedPoint: builtins.TypeError: encoding must be an item from the Encoding enum
+x PublicFormat.UncompressedPoint: builtins.TypeError: encoding must be an item from the Encoding enum
+x x: builtins.TypeError: encoding must be an item from the Encoding enum
+=BEGIN PRIVATE KEY=
+MIICeAIBADANBgkqhkiG9w0BAQEFAASCAmIwggJeAgEAAoGBAMsdxEvqotLWKc3y
+FXp0MYzmA5FwsUKYXN+TbYZJRCHxtjJoyEZNZPGa4wlp/ppwLHUnj6XaSaXOMZGk
+dWqq9JF9xpjZParnpBZkfNh2AyWDGWehdYdqNeFYcsJaJXunrIvfKl7oOdU5TV14
+dMIbjMZNq+Z4cVCRVCnCVAuva/i7AgMBAAECgYEAx3/bN/2kI5W6xc9LDVVm/c9G
+HeokERb50ZdKciUwSG7S17xXScXmqe/Jo4t6SVJ4ODG9Q9edkr9trHFt6nEzeJtE
+wn5zsLdvXcRtUAJ8i3fWDIcqxmlR/D7QB7XXXTWQ7oHex+VDVDQ3LO4yoOXD2EXG
+JBBr1hQ2a9m1h5L1TeECQQDaV0JY9RByVwmGVq4VD+0D6An35/1au55aJnx2lnDe
+imagUjpg7ZEhvywFwCP7JKNteZNIMoCXPSv2zbk9zKvTAkEA7iZF87IVuZ4g89Xc
+LPXem2RJOT61bu6hc7rdEkbAeb5o6DhOw5/PI1Jn/cJn1LaiX0jBhDFDxXK5jI4i
+v+b2eQJAM/PTW6tkMHC5WXfCkExrzyQlSxGuXSqLcVP7BZSiYrF33eny7iFZCTid
+1vhzF00OffwRqXoq0tHBZkZpL2VF9QJBAM4f6mPnO86RA0yJSizQEoDE6GvXzwnZ
+GX0lu7rZ6jZ1jC+SrPm9FHgqF0AYR+5gtWFrg7N7QIFhrx/s1j7rFWECQQDIFhER
+83E+SSMtTHwRnc7O+7gd+BoG4gvWieeEO/cI50NOQry9Nr7rIR+0Fry2h+KYF+CO
+KtrA4GPdd7aRZagp
+=END PRIVATE KEY=
+=BEGIN RSA PRIVATE KEY=
+MIICXgIBAAKBgQDLHcRL6qLS1inN8hV6dDGM5gORcLFCmFzfk22GSUQh8bYyaMhG
+TWTxmuMJaf6acCx1J4+l2kmlzjGRpHVqqvSRfcaY2T2q56QWZHzYdgMlgxlnoXWH
+ajXhWHLCWiV7p6yL3ype6DnVOU1deHTCG4zGTavmeHFQkVQpwlQLr2v4uwIDAQAB
+AoGBAMd/2zf9pCOVusXPSw1VZv3PRh3qJBEW+dGXSnIlMEhu0te8V0nF5qnvyaOL
+eklSeDgxvUPXnZK/baxxbepxM3ibRMJ+c7C3b13EbVACfIt31gyHKsZpUfw+0Ae1
+1101kO6B3sflQ1Q0NyzuMqDlw9hFxiQQa9YUNmvZtYeS9U3hAkEA2ldCWPUQclcJ
+hlauFQ/tA+gJ9+f9WrueWiZ8dpZw3opmoFI6YO2RIb8sBcAj+ySjbXmTSDKAlz0r
+9s25Pcyr0wJBAO4mRfOyFbmeIPPV3Cz13ptkSTk+tW7uoXO63RJGwHm+aOg4TsOf
+zyNSZ/3CZ9S2ol9IwYQxQ8VyuYyOIr/m9nkCQDPz01urZDBwuVl3wpBMa88kJUsR
+rl0qi3FT+wWUomKxd93p8u4hWQk4ndb4cxdNDn38Eal6KtLRwWZGaS9lRfUCQQDO
+H+pj5zvOkQNMiUos0BKAxOhr188J2Rl9Jbu62eo2dYwvkqz5vRR4KhdAGEfuYLVh
+a4Oze0CBYa8f7NY+6xVhAkEAyBYREfNxPkkjLUx8EZ3Ozvu4HfgaBuIL1onnhDv3
+COdDTkK8vTa+6yEftBa8tofimBfgjirawOBj3Xe2kWWoKQ==
+=END RSA PRIVATE KEY=
+=BEGIN PUBLIC KEY=
+MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDLHcRL6qLS1inN8hV6dDGM5gOR
+cLFCmFzfk22GSUQh8bYyaMhGTWTxmuMJaf6acCx1J4+l2kmlzjGRpHVqqvSRfcaY
+2T2q56QWZHzYdgMlgxlnoXWHajXhWHLCWiV7p6yL3ype6DnVOU1deHTCG4zGTavm
+eHFQkVQpwlQLr2v4uwIDAQAB
+=END PUBLIC KEY=
+=BEGIN RSA PUBLIC KEY=
+MIGJAoGBAMsdxEvqotLWKc3yFXp0MYzmA5FwsUKYXN+TbYZJRCHxtjJoyEZNZPGa
+4wlp/ppwLHUnj6XaSaXOMZGkdWqq9JF9xpjZParnpBZkfNh2AyWDGWehdYdqNeFY
+csJaJXunrIvfKl7oOdU5TV14dMIbjMZNq+Z4cVCRVCnCVAuva/i7AgMBAAE=
+=END RSA PUBLIC KEY=
+
+other sizes: 636 bytes 30820278020100300d06092a864886f70d0101010500048202623082025e0201000281810181ad9567c3b9a93f2067a76c076f0234ed2c5fde6a25a2828890599fad79a9811a6db3abc65ae2a05e4b188cd13513d58d7a395d22a10504d9a9c7a6eba97ce74fe3a301c880704ff5f47a46f066e5afbdf1f16efd8792249bd574412c74609be4234024442ba8ecb76cf7f8312cb1fb8760538c8a887e6eea9e6835c4752ac9020301000102818100cf0ace7febd48984f7f26d30533546abfefea9608eff31247e076ff5867d1f7fcd1e432bddca008b32d3819466e2e588e8f04a473345d999e6f77bd4a20254a7bd7e7971dd159dac17aa86720820e611922defabbc00d85d7bde8717dcb3423a0962db383c8aebad7ed7fbe1880a6db9aa6f39bd7ed136f7777e21cde2902f01024101b18904f19c6b8aa423208544f8a3ba1d59964812255d4c4a51cb299e2621e880816a23d67a4ea707db290098bdaefafe9d12afe9e34e551ee2293c8e6d5d7619024100e3bd99728bc193896927a6638e2ca2342190581a08cfadabb06b7448cc598cb8109faaedc8e8b117e10ae9e680a9677fd4fa0f86798a5d2c97e89481d5b010310241012b58f4f4ef90c2163bbb04ca6ef47e5a2db5bae5ecaed332adef9e38f91388bad2a13b45a9060e073aa8c124b634d052669ab4a4c6b31bcb4b5635de125dea610241009a4f7fc7a376987744eefec8fa2eb80146b4bd5d7696f18021dbcd40fe65b6f9891a0701735e67905c85be92d69ef2682571025005ce80ef94469d4993f6e621024006bc21c3464af3d7490deb1fa12305e9126e221893905d712bacf7ee8b89b8b2011dd54b03c2e998797b1ed285605142050acf5dd90ee228a1592a7e1930b8ea
+other sizes: 922 bytes 30820396020100300d06092a864886f70d0101010500048203803082037c0201000281c100d7dd94d25e9dc8f8ad81906d700b9146f04374b828612115075f3e1bddb27352693860a934bc0a86d0260a9ecb6eb8fcf45c88bbd1f7ec8bdfc8c1c9759e774e0ac8bda05ceeb8c0ee471ce96098e0668a68a84bc40fe38db3ea0a6bc1484c44628edc784c24a89bbd1dae23b3f693ad16edbee5762fe861040a520530aefa4e3ea0f8e51e11394e36e69dfee0f31d87803ea515310c0a366b14673d4bea3cd8dec567f8528e19fde7ee4bd8aa5604398b95a70ee224d6daa2e304616a70b49302030100010281c100a3da6be6ab2f35a79d7c25770c7f9b4caf7f648f8d06fd278b2afe6804863a072a1b4333ecf5774011ab6e904e76c3302f04363deb0937a28cc14467794249e9114282bdc10ceb6c76f1bfbe5e366ccf28ec7c22d6b600d244e8b7f447086bea6f8e0bd62ce8f76d80290530b2d9ce7f4c076a82a04a5abf0afe00b850cd2f90e1483bffee69c5850953e7950c97fd77748f9edd3e8f6736e71ad5ee1ad7c1c3834e291375d670d04c4331d183340450158d677c83dc52f9c560a88710977301026100e289b279c4dc79497a2e5faaa3565d0edee82a9389f10b28845f20d519b2c256d2eaa038f27ae8999acf01446821acab7f5427667323349bc23130c8f28290a11644a4b42e173d9ee72cd57cb76755e9b6c2dd1c8593b253859b963ca9cf30c1026100f3f08fe05e42e736100eae4662b1a43c48f832565587d4c3776b51d7f83ea746f7281ef91fa10a4812bf44d3cf8678b71b08425a78b8b030ab0a3c58dd677bfdf4a5f50562bbae9654281dff0ba8267e8c78a4c81d788f76d1e2c5ae4d9766530260237e2774649f967128af7355acd9af22d151d6b9def6e124abf8ab9037c286284c4b6e66fdb6bc12b4ea91ec41d464d549d1c98a87a7906a86f6660a55d4970c660cc33167b744744d0bfd36d9155ba48e79e162c29aed69a0994be49d4655010260067dd056582bcf9b50b213512c2f2dffacb16e257e012f58444546d84872e260b113103ff0e7882e82d13433aec215544a13de302a26400a0b832a37f32c5dd054425652de5dc0379fe5b166a818c16d7caf79331a15ab3bae3a2aa888c80ea102605725cfdd73a9fdf31202ef1671e356f9373db2c3067b7224953b54660ad0a265f83c15cf672a5dd9ee4e92d02c920c84ee81b608a5f38b3c5075f3123b350321f1325fd6dadbcb4ee16575a13b972cc6e217627968395deeec384571b866bf44
+other sizes: 635 bytes 30820277020100300d06092a864886f70d0101010500048202613082025d02010002818100cb1dc44beaa2d2d629cdf2157a74318ce6039170b142985cdf936d86494421f1b63268c8464d64f19ae30969fe9a702c75278fa5da49a5ce3191a4756aaaf4917dc698d93daae7a416647cd8760325831967a175876a35e15872c25a257ba7ac8bdf2a5ee839d5394d5d7874c21b8cc64dabe6787150915429c2540baf6bf8bb0201030281810087692d87f1c1e1e41bdea163a6f821089957b64b20d7103dea62490430d816a124219b302ede434bbc975b9bff11a01da36fb5193c311934210bc2f8f1c74db523860b0864587d1f47f18adecd53914288b84adf386b07c1070b9b3630318a427d8f15392d1da34d7d30f8a17987cbab009bb672b3b2cdc2d829faca767ae44b024100da574258f5107257098656ae150fed03e809f7e7fd5abb9e5a267c769670de8a66a0523a60ed9121bf2c05c023fb24a36d7993483280973d2bf6cdb93dccabd3024100ee2645f3b215b99e20f3d5dc2cf5de9b6449393eb56eeea173badd1246c079be68e8384ec39fcf235267fdc267d4b6a25f48c1843143c572b98c8e22bfe6f679024100918f8190a3604c3a06598f1eb8b548ad455bfa9aa8e727bee6c452f9b9a0945c446ae17c409e60c12a1d592ac2a76dc248fbb785770064d372a4892629331d370241009ec42ea276b926696b4d393d734e94679830d0d478f49f164d273e0c2f2afbd445f02589d7bfdf6ce19aa92c453879c194db2bad762d2e4c7bb3096c7fef4efb024100c8161111f3713e49232d4c7c119dcecefbb81df81a06e20bd689e7843bf708e7434e42bcbd36beeb211fb416bcb687e29817e08e2adac0e063dd77b69165a829
+password of 1: True
+password of 1: True
+password of 1023: True
+password of 1023: True
+password of 1024: builtins.ValueError: Passwords longer than 1023 bytes are not supported by this backend
+password of 1024: builtins.ValueError: Passwords longer than 1023 bytes are not supported by this backend
+arguments: builtins.TypeError: RSAPrivateKey.private_bytes() missing 2 required positional arguments: 'format' and 'encryption_algorithm'
+arguments: 140 bytes 30818902818100cb1dc44beaa2d2d629cdf2157a74318ce6039170b142985cdf936d86494421f1b63268c8464d64f19ae30969fe9a702c75278fa5da49a5ce3191a4756aaaf4917dc698d93daae7a416647cd8760325831967a175876a35e15872c25a257ba7ac8bdf2a5ee839d5394d5d7874c21b8cc64dabe6787150915429c2540baf6bf8bb0203010001
+--- reading PEM
+8 None: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+8 b'pw': builtins.TypeError: Password was given but private key is not encrypted.
+8 b'': builtins.TypeError: Password was given but private key is not encrypted.
+8 'pw': builtins.TypeError: argument 'password': Cannot convert "<class 'str'>" instance to a buffer.
+Did you mean to pass a bytestring instead?
+8 bytearray(b'pw'): builtins.TypeError: Password was given but private key is not encrypted.
+8 5: builtins.TypeError: argument 'password': Cannot convert "<class 'int'>" instance to a buffer.
+8: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+1 None: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+1 b'pw': builtins.TypeError: Password was given but private key is not encrypted.
+1 b'': builtins.TypeError: Password was given but private key is not encrypted.
+1 'pw': builtins.TypeError: argument 'password': Cannot convert "<class 'str'>" instance to a buffer.
+Did you mean to pass a bytestring instead?
+1 bytearray(b'pw'): builtins.TypeError: Password was given but private key is not encrypted.
+1 5: builtins.TypeError: argument 'password': Cannot convert "<class 'int'>" instance to a buffer.
+1: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+encrypted 8 None: builtins.TypeError: Password was not given but private key is encrypted
+encrypted 8 b'pw': <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+encrypted 8 b'': builtins.TypeError: Password was not given but private key is encrypted
+encrypted 8 'pw': builtins.TypeError: argument 'password': Cannot convert "<class 'str'>" instance to a buffer.
+Did you mean to pass a bytestring instead?
+encrypted 8 bytearray(b'pw'): <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+encrypted 8 5: builtins.TypeError: argument 'password': Cannot convert "<class 'int'>" instance to a buffer.
+encrypted 8: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+encrypted 1 None: builtins.TypeError: Password was not given but private key is encrypted
+encrypted 1 b'pw': <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+encrypted 1 b'': builtins.TypeError: Password was not given but private key is encrypted
+encrypted 1 'pw': builtins.TypeError: argument 'password': Cannot convert "<class 'str'>" instance to a buffer.
+Did you mean to pass a bytestring instead?
+encrypted 1 bytearray(b'pw'): <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+encrypted 1 5: builtins.TypeError: argument 'password': Cannot convert "<class 'int'>" instance to a buffer.
+encrypted 1: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+empty: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. MalformedFraming
+empty: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. MalformedFraming
+junk: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. MalformedFraming
+junk: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. MalformedFraming
+text before: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+text before: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+text after: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+text after: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+two: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+two: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+public first: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+public first: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+crlf: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+crlf: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+one line: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+one line: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+no newline: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+no newline: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+spaces: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+spaces: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+indented: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+indented: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+bad base64: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. InvalidData(InvalidByte(0, 42))
+bad base64: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. InvalidData(InvalidByte(0, 42))
+cut: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. MalformedFraming
+cut: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. MalformedFraming
+other end: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. MismatchedTags("PRIVATE KEY", "PUBLIC KEY")
+other end: builtins.ValueError: Unable to load PEM file. See https://cryptography.io/en/latest/faq/#why-can-t-i-import-my-pem-file for more details. MismatchedTags("PRIVATE KEY", "PUBLIC KEY")
+other label: builtins.ValueError: Valid PEM but no BEGIN/END delimiters for a private key found. Are you sure this is a private key?
+other label: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+8 as 1: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+8 as 1: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+1 as 8: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+1 as 8: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+short: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+short: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+header: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+header: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+no data: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+no data: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+public 8: builtins.ValueError: Valid PEM but no BEGIN/END delimiters for a private key found. Are you sure this is a private key?
+public 8: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+public 1: builtins.ValueError: Valid PEM but no BEGIN/END delimiters for a private key found. Are you sure this is a private key?
+public 1: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+public 1 as 8: builtins.ValueError: Valid PEM but no BEGIN/END delimiters for a private key found. Are you sure this is a private key?
+public 1 as 8: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+public 8 as 1: builtins.ValueError: Valid PEM but no BEGIN/END delimiters for a private key found. Are you sure this is a private key?
+public 8 as 1: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+certificate: builtins.ValueError: Valid PEM but no BEGIN/END delimiters for a private key found. Are you sure this is a private key?
+certificate: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+bytearray: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+bytearray: builtins.ValueError: Valid PEM but no BEGIN PUBLIC KEY/END PUBLIC KEY delimiters. Are you sure this is a public key?
+memoryview: builtins.ValueError: Valid PEM but no BEGIN/END delimiters for a private key found. Are you sure this is a private key?
+memoryview: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+str: builtins.TypeError: argument 'data': Cannot convert "<class 'str'>" instance to a buffer.
+Did you mean to pass a bytestring instead?
+str: builtins.TypeError: argument 'data': Cannot convert "<class 'str'>" instance to a buffer.
+Did you mean to pass a bytestring instead?
+des3 Incorrect password, could not decrypt key
+aes128 Incorrect password, could not decrypt key
+aes192 Key encrypted with unknown cipher.
+unknown Key encrypted with unknown cipher.
+short iv DEK-Info IV must be at least 8 bytes
+no info Encrypted PEM doesn't have a DEK-Info header.
+no hex DEK-Info IV is not valid hex
+no comma Encrypted PEM's DEK-Info header is not valid.
+proc Proc-Type PEM header is not valid, key could not be decrypted.
+arguments: builtins.TypeError: load_pem_private_key() missing 1 required positional argument: 'password'
+arguments: 1024
+arguments: 1024
+--- reading DER
+True True True
+1: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+version 1: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+version 2: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+n: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+d: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+d 0: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+d negative: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+n negative: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+e: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+e even: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+p: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+swapped: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+dmp1: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+iqmp: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+primes 0: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+one more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+cut: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+byte more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+8: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+8 without NULL: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+8 parameters: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+8 version 1: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+8 attributes: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+8 more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+8 byte more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+8 cut: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+8 inner more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+8 bad d: builtins.ValueError: Invalid private key
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+8 pss: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+  with a password: builtins.TypeError: Password was given but private key is not encrypted.
+8 unknown: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+encrypted unknown: builtins.TypeError: Password was not given but private key is encrypted
+  with a password: builtins.ValueError: Unknown key encryption algorithm: 1.2.3.4.5
+empty: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+empty sequence: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+integer: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+long length: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+indefinite: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+x: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+huge length: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+huger length: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+  with a password: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+encrypted None: builtins.TypeError: Password was not given but private key is encrypted
+encrypted b'pw': <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey>
+   True
+encrypted b'': builtins.TypeError: Password was not given but private key is encrypted
+cut None: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+cut b'pw': builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+cut b'': builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+more None: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+more b'pw': builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+more b'': builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+1: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+byte more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+e 0: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 False
+e 1: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 False
+e even: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 False
+e big: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 False
+e bigger than n: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 False
+n even: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 False
+n negative: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+e negative: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+spki: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+without NULL: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+parameters: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+unused bits: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+inner more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+pss: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+unknown: builtins.ValueError: Unknown key type: 1.2.3.4.5
+spki more: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+spki e even: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 False
+private: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+empty: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+x: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+no bits: builtins.ValueError: Could not deserialize key data. The data may be in an incorrect format, it may be encrypted with an unsupported algorithm, or it may be an unsupported key type (e.g. EC curves with explicit parameters). Details: ASN.1 parsing error: ...
+--- OpenSSH
+ssh: <cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey>
+   1024 True
+8e17ba340be37ffe5e05eeecbd6ca660bf80a5609a3363edec766236d337528e 94
+generate: builtins.TypeError: argument 'key_size': 'float' object cannot be interpreted as an integer
+generate: builtins.TypeError: argument 'public_exponent': 'float' object cannot be interpreted as an integer
+generate: builtins.TypeError: argument 'key_size': 'str' object cannot be interpreted as an integer
+generate: builtins.TypeError: argument 'public_exponent': 'NoneType' object cannot be interpreted as an integer
+generate: builtins.OverflowError: Python int too large to convert to C long
+generate: builtins.OverflowError: Python int too large to convert to C long
+generate: builtins.OverflowError: out of range integral type conversion attempted
+generate: builtins.OverflowError: out of range integral type conversion attempted
+generate: builtins.OverflowError: out of range integral type conversion attempted

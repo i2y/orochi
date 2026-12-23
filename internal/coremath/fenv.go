@@ -15,9 +15,16 @@ func volatile64(x float64) float64 { return x }
 //go:noinline
 func volatile32(x float32) float32 { return x }
 
-// fenvSink receives the results of the operations that raise flags, so that
-// they are not removed.
-var fenvSink float64
+// raise64 takes the result of an operation that raises flags, so that the
+// operation is not removed. It is not stored: interpreters run at once.
+//
+//go:noinline
+func raise64(float64) {}
+
+// raise32 is raise64 for float32.
+//
+//go:noinline
+func raise32(float32) {}
 
 // raiseUnderflow is feraiseexcept(FE_UNDERFLOW): a multiplication whose result
 // is tiny and inexact (an exact subnormal result raises nothing), which raises
@@ -25,7 +32,7 @@ var fenvSink float64
 // results are inexact.
 func raiseUnderflow() {
 	z := volatile64(0x1p-1022)
-	fenvSink = float64(z * z)
+	raise64(float64(z * z))
 }
 
 // The C's fenv.h, on the flags of internal/numpy/fpstatus (the hardware's, as

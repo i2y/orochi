@@ -40,6 +40,7 @@ type goPackage struct {
 
 var goPackages = []goPackage{
 	{name: "pydantic_core", version: "2.50.5", importPath: orochiModule + "/pydantic"},
+	{name: "cryptography", version: "46.0.3", importPath: orochiModule + "/cryptography"},
 	{name: "greenlet", version: "3.5.6", importPath: orochiModule + "/greenlet", anyVersion: true},
 	{name: "orochi.serve", importPath: orochiModule + "/serve"},
 }
