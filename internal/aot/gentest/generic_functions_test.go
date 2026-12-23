@@ -825,6 +825,38 @@ for i in range(3):
     show(in_a_loop, i, 6, 2)
     show(in_a_loop, i, 6, big)
 `,
+	// A local that is held in another way after a test, and that only the
+	// frame has from then on.
+	"tested": `
+import types
+def tested(p, n):
+    s = 0
+    for i in range(n):
+        for j in range(n):
+            s += i * j
+    tz = p.get(0)
+    p.update(a=n)
+    if tz:
+        return types.SimpleNamespace(this=s)
+    return types.SimpleNamespace(that=s)
+print(tested({0: True}, 30), tested({0: False}, 30), tested({0: None}, 30))
+def raises(p, n):
+    s = 0
+    for i in range(n):
+        for j in range(n):
+            s += i * j
+    tz = p.get(0)
+    p.update(a=n)
+    if tz:
+        return types.SimpleNamespace(s)
+    return s
+for q in {0: True}, {0: None}:
+    try:
+        print(raises(q, 30))
+    except TypeError as e:
+        f = e.__traceback__.tb_next.tb_frame
+        print(type(e).__name__, f.f_lineno, f.f_locals)
+`,
 }
 
 // TestGenericPrograms runs genericPrograms with every function compiled, and
