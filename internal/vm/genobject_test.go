@@ -174,3 +174,73 @@ for f in a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6:
         print(f.__name__, run(f()))
 `)
 }
+
+// A StopIteration that was made without its __init__ has no value. Where one
+// comes out of throw() or next(), it ends yield from, await, async with and async
+// for with None. CPython has a NULL there, and crashes when the program uses it.
+func TestStopIterationWithoutInit(t *testing.T) {
+	stdout, stderr, status := runOrochi(`
+class Quiet(StopIteration):
+    def __init__(self, *args): pass
+
+class Delegate:
+    def __init__(self, make, first): self.make, self.first = make, first
+    def __iter__(self): return self
+    __await__ = __iter__
+    def __next__(self):
+        if self.first: raise self.make()
+        return 'suspended'
+    def throw(self, *args): raise self.make()
+
+class Async:
+    def __init__(self, *args): self.args = args
+    async def __aenter__(self): return self
+    def __aexit__(self, *args): return Delegate(*self.args)
+    def __aiter__(self): return self
+    def __anext__(self): return Delegate(*self.args)
+
+def yield_from(*args):
+    x = yield from Delegate(*args)
+    return type(x), [x]
+
+async def awaits(*args):
+    x = await Delegate(*args)
+    return type(x), [x]
+
+async def async_with(*args):
+    async with Async(*args):
+        raise KeyError('not suppressed')
+
+async def async_for(*args):
+    async for x in Async(*args):
+        return type(x), [x]
+
+for make in lambda: StopIteration.__new__(StopIteration), Quiet:
+    for f in yield_from, awaits, async_with, async_for:
+        for first in True, False:
+            c = f(make, first)
+            try:
+                print(f.__name__, first, c.send(None))
+                c.throw(ValueError)
+            except StopIteration as e:
+                print(f.__name__, first, e.value)
+            except KeyError as e:
+                print(f.__name__, first, repr(e))
+`)
+	const each = `yield_from True (<class 'NoneType'>, [None])
+yield_from False suspended
+yield_from False (<class 'NoneType'>, [None])
+awaits True (<class 'NoneType'>, [None])
+awaits False suspended
+awaits False (<class 'NoneType'>, [None])
+async_with True KeyError('not suppressed')
+async_with False suspended
+async_with False KeyError('not suppressed')
+async_for True (<class 'NoneType'>, [None])
+async_for False suspended
+async_for False (<class 'NoneType'>, [None])
+`
+	if stdout != each+each || status != 0 {
+		t.Errorf("status %d, stderr %s\ngot:\n%s", status, stderr, stdout)
+	}
+}

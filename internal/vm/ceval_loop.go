@@ -3078,7 +3078,10 @@ resume:
 			case bytecode.OpCleanupThrow: // CLEANUP_THROW
 				excValue := regs[in.B]
 				if PyErr_GivenExceptionMatches(ts, excValue, typeValue(PyExc_StopIteration)) {
-					regs[in.A] = cast[PyStopIterationObject](excValue.O).value
+					// orochi: None for a StopIteration that was made without its
+					// __init__, as where SEND ends (_PyGen_FetchStopIterationValue).
+					// C has NULL there.
+					regs[in.A] = orNone(cast[PyStopIterationObject](excValue.O).value)
 				} else {
 					PyErr_SetRaisedException(ts, excValue)
 					monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
