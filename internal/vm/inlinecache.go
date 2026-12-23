@@ -332,6 +332,9 @@ const (
 	// index is 1 for an instance when the value is a Python function.
 	cacheSuperInstance
 	cacheSuperType
+
+	// The method descriptor that a LOAD_SPECIAL found for the type in owner.
+	cacheSpecial
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
@@ -375,7 +378,7 @@ func attrCacheMayFill(c *inlineCache) bool {
 // frame sweep drops, the Python frames that the slow loop pushes, and the
 // class-object caches, whose owner is a metatype that many classes share.
 func singleEntryCacheKind(kind uint8) bool {
-	return kind == cacheAttrProperty || kind == cacheAttrClassObject || kind == cacheGetItemPy
+	return kind == cacheAttrProperty || kind == cacheAttrClassObject || kind == cacheGetItemPy || kind == cacheSpecial
 }
 
 // noteAttrCacheFill remembers a publication in the backoff state. A cache

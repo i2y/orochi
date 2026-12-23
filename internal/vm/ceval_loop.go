@@ -1016,6 +1016,10 @@ resume:
 				owner := regs[in.B]
 				special := &_Py_SpecialMethods[in.C]
 				var meth, self Value
+				tp, version := Py_TYPE(owner), uint32(0)
+				if c := &code.coCaches[pc]; attrCacheMayFill(c) && assign_version_tag(ts, tp) {
+					version = tp.TpVersionTag
+				}
 				err := _PyObject_LookupSpecialMethod(ts, _Py_SpecialMethodName(int(in.C)), owner, &meth, &self)
 				if err <= 0 {
 					if err == 0 {
@@ -1026,6 +1030,14 @@ resume:
 						PyErr_Format(ts, PyExc_TypeError, errfmt, owner)
 					}
 					goto fail
+				}
+				if version != 0 && version == tp.TpVersionTag && !self.IsNULL() {
+					// orochi: evalFast takes it from there the next time.
+					c := &code.coCaches[pc]
+					noteAttrCacheFill(c)
+					c.publishBorrowed(unsafe.Pointer(tp), nil, meth)
+					c.version = uint64(version)
+					c.kind = cacheSpecial
 				}
 				regs[in.A] = meth
 				regs[in.A+1] = self

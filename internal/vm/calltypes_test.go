@@ -358,3 +358,49 @@ class P:
 print(show(generic, Root, P()), show(generic, classes[1], P()), show(generic, 5, P()))
 `)
 }
+
+// TestWithAfterChanges runs the same with statements over objects of classes
+// whose methods change.
+func TestWithAfterChanges(t *testing.T) {
+	checkSameAsCPython(t, `
+import random, threading
+r = random.Random(9)
+log = []
+class Desc:
+    def __init__(self, f): self.f = f
+    def __get__(self, o, c=None): return lambda *a: (log.append('desc'), self.f)[1]
+class A:
+    def __enter__(self): log.append('A in'); return 1
+    def __exit__(self, *a): log.append(('A out', a[0])); return False
+class B(A):
+    def __enter__(self): log.append('B in'); return 2
+class C:
+    __enter__ = Desc('d'); __exit__ = Desc(True)
+class S:
+    __enter__ = staticmethod(lambda: log.append('static')); __exit__ = staticmethod(lambda *a: log.append(len(a)))
+class None_: __enter__ = None; __exit__ = None
+class Bare: pass
+objs = [A(), B(), C(), S(), None_(), Bare(), threading.Lock(), threading.RLock(), 5]
+def use(o, bad):
+    with o as v:
+        if bad: raise KeyError('x')
+        return type(v).__name__
+def one(o): 
+    with o: pass
+def show(f, *a):
+    try: return f(*a)
+    except BaseException as e: return type(e).__name__, str(e)
+for i in range(400):
+    k = r.randrange(9)
+    if k == 0: A.__enter__ = lambda self, i=i: log.append(('new', i))
+    elif k == 1: A.__exit__ = lambda self, *a, i=i: log.append(('new out', i)) or i % 2
+    elif k == 2 and '__enter__' in B.__dict__: del B.__enter__
+    elif k == 3: B.__enter__ = Desc(i)
+    elif k == 4: objs[0].__class__ = r.choice([A, B])
+    elif k == 5: objs[1].__enter__ = lambda: 'never'
+    for o in r.sample(objs, 3): log.append((show(use, o, r.random() < .3), show(one, o)))
+    if i % 20 == 0: print(i, [str(x).split(' at 0x')[0] for x in log[-9:]])
+import hashlib
+print(len(log), hashlib.sha256('|'.join(str(x) for x in log).encode()).hexdigest())
+`)
+}
