@@ -9,6 +9,7 @@ package aot
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -721,7 +722,30 @@ func judgeCode(c *candidate) *rejection {
 			return rej(ReasonComp, d.line, "the hidden local %s of an inlined comprehension", code.LocalsPlusNames[r])
 		}
 	}
+	if pc, r := cellWrite(code); pc >= 0 {
+		return rej(ReasonComp, lineAt(code, pc), "the variable %s of a comprehension has the name of one that is in a cell", code.LocalsPlusNames[r])
+	}
 	return nil
+}
+
+// cellWrite returns the first instruction of code that writes a register that
+// is for a cell, and the register, or -1. The variable of a comprehension has
+// such a register when a variable in a cell has its name: the comprehension
+// puts the cell away, gives the register the values of its own variable or
+// another cell, and puts the cell back.
+func cellWrite(code *bytecode.Code) (pc, r int) {
+	if !slices.ContainsFunc(code.LocalsPlusKinds, func(k byte) bool { return k&(coFastCell|coFastFree) != 0 }) {
+		return -1, -1
+	}
+	for pc, in := range code.Instrs {
+		_, writes := bytecode.RegEffects(code, in)
+		for _, r := range writes {
+			if r >= 0 && int(r) < len(code.LocalsPlusKinds) && code.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
+				return pc, int(r)
+			}
+		}
+	}
+	return -1, -1
 }
 
 // storeOf returns the instruction of the module's code that binds a name to
