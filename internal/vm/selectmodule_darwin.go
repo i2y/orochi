@@ -3,14 +3,22 @@
 // and Modules/clinic/selectmodule.c.h of CPython 3.15.3; the constants
 // that _select_exec adds, from the headers of darwin (<sys/syslimits.h>,
 // <poll.h>, <sys/event.h> of the macOS SDK); and the C library's select
-// and kevent, called through trampolines (selectmodule_darwin.s), as
-// golang.org/x/sys/unix calls the C library. select is
+// kevent and kevent64, called through trampolines (selectmodule_darwin.s),
+// as golang.org/x/sys/unix calls the C library. select is
 // select$DARWIN_EXTSN, which CPython calls, as it is built with
 // _DARWIN_C_SOURCE.
 //
 // orochi: how this differs from CPython:
 //   - struct kevent is struct_kevent, whose udata is an integer, as Go's
 //     collector must not see the integers that udata holds as pointers.
+//   - A kqueue object calls kevent64 where C calls kevent: only that can look
+//     at a queue without a wait. A kevent with a timeout of zero puts the
+//     thread to sleep for a moment (15 us) when the queue is empty, and an
+//     event loop makes that call at each turn that has something to do. The
+//     kernel lets a queue be used with one of the two only, the one that came
+//     first, and refuses the other (EINVAL). So an object goes over to the
+//     other one when its own is refused, and that of fromfd, whose queue
+//     belongs to somebody else, begins with kevent.
 //   - The kqueue control fd of a kqueue object is in a kqueue_queue_fds of
 //     its own, which a Go cleanup closes when the object is collected
 //     (selectmodule.go's header), and which the list of the kqueue objects
@@ -37,6 +45,8 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -138,16 +148,30 @@ const (
 	NOTE_CHILD    = 0x00000004 /* am a child process */
 )
 
-// struct_kevent is <sys/event.h>'s struct kevent. orochi: udata, a
-// void * in C, is an integer (see the header).
+// struct_kevent is <sys/event.h>'s struct kevent64_s: struct kevent, and ext.
+// orochi: udata, a void * in C, is an integer (see the header).
 type struct_kevent struct {
-	ident  uint64 /* identifier for this event */
-	filter int16  /* filter for event */
-	flags  uint16 /* general flags */
-	fflags uint32 /* filter-specific flags */
-	data   int64  /* filter-specific data */
-	udata  uint64 /* opaque user data identifier */
+	ident  uint64    /* identifier for this event */
+	filter int16     /* filter for event */
+	flags  uint16    /* general flags */
+	fflags uint32    /* filter-specific flags */
+	data   int64     /* filter-specific data */
+	udata  uint64    /* opaque user data identifier */
+	ext    [2]uint64 /* filter-specific extensions */
 }
+
+// struct_kevent32 is <sys/event.h>'s struct kevent.
+type struct_kevent32 struct {
+	ident  uint64
+	filter int16
+	flags  uint16
+	fflags uint32
+	data   int64
+	udata  uint64
+}
+
+// KEVENT_FLAG_IMMEDIATE is <sys/event.h>'s flag of kevent64: an immediate timeout.
+const KEVENT_FLAG_IMMEDIATE = 0x000001
 
 // EV_SET is <sys/event.h>'s EV_SET.
 func EV_SET(kevp *struct_kevent, a uint64, b int16, c uint16, d uint32, e int64, f uint64) {
@@ -160,7 +184,11 @@ func EV_SET(kevp *struct_kevent, a uint64, b int16, c uint16, d uint32, e int64,
 }
 
 // The C library functions called through trampolines
-// (selectmodule_darwin.s), with posix_syscall6 (posixmodule_darwin.go).
+// (selectmodule_darwin.s), with posix_syscall6 (posixmodule_darwin.go) and
+// select_syscall9.
+
+//go:linkname select_syscall9 syscall.syscall9
+func select_syscall9(fn, a1, a2, a3, a4, a5, a6, a7, a8, a9 uintptr) (r1, r2 uintptr, err syscall.Errno)
 
 var select_select_trampoline_addr uintptr
 
@@ -169,6 +197,10 @@ var select_select_trampoline_addr uintptr
 var select_kevent_trampoline_addr uintptr
 
 //go:cgo_import_dynamic select_libc_kevent kevent "/usr/lib/libSystem.B.dylib"
+
+var select_kevent64_trampoline_addr uintptr
+
+//go:cgo_import_dynamic select_libc_kevent64 kevent64 "/usr/lib/libSystem.B.dylib"
 
 // libc_select is the C library's select: the number of ready descriptors,
 // or -1 with ts.errno set. orochi: timeout, a struct timeval of pytime.go,
@@ -195,11 +227,13 @@ func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set
 // C, that a signal ends (intr_call in signalmodule_eintr.go). It fails with
 // EINTR when a signal came and there are no events. When it is made again,
 // since a signal of Go's runtime ended it, it waits for the time that remains
-// and makes no changes: a kevent that a signal interrupts has made them.
-func kevent_intr(ts *ThreadState, e eintr, kq int, changelist []struct_kevent, nchanges int,
+// and makes no changes: a kevent that a signal interrupts has made them. The
+// threads that are about to run do so before it waits (gil_lets_others_run).
+func kevent_intr(ts *ThreadState, e eintr, kq int, old *atomic.Bool, changelist []struct_kevent, nchanges int,
 	eventlist []struct_kevent, nevents int, timeout *timespec) int {
-	if e.none() || nevents == 0 || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_nsec == 0) {
-		return kevent(ts, kq, changelist, nchanges, eventlist, nevents, timeout)
+	var zero timespec
+	if nevents == 0 || timeout != nil && *timeout == zero {
+		return kevent(ts, kq, old, changelist, nchanges, eventlist, nevents, timeout)
 	}
 	var deadline PyTime_t
 	if timeout != nil {
@@ -207,20 +241,40 @@ func kevent_intr(ts *ThreadState, e eintr, kq int, changelist []struct_kevent, n
 		_ = pytime_fromtimespec(ts, &t, timeout, false)
 		deadline = _PyDeadline_Init(t)
 	}
+	remains := func() *timespec {
+		if timeout == nil {
+			return nil
+		}
+		var left timespec
+		_ = _PyTime_AsTimespec(ts, max(_PyDeadline_Get(deadline), 0), &left)
+		return &left
+	}
 	again := false
+	if nchanges == 0 && gil_lets_others_run(ts) {
+		// They can have caused an event.
+		if n := kevent(ts, kq, old, nil, 0, eventlist, nevents, &zero); n > 0 || n < 0 && ts.errno != EINTR {
+			return n
+		}
+		ts.errno = 0
+		again = true
+	}
+	if e.none() {
+		if again {
+			timeout = remains()
+		}
+		return kevent(ts, kq, old, changelist, nchanges, eventlist, nevents, timeout)
+	}
 	return intr_call(ts, e, intr_wait, func() int {
-		wait, zero := timeout, timespec{}
-		if again && timeout != nil {
-			var left timespec
-			_ = _PyTime_AsTimespec(ts, max(_PyDeadline_Get(deadline), 0), &left)
-			wait = &left
+		wait := timeout
+		if again {
+			wait = remains()
 		}
 		interrupted := e.interrupted()
 		if interrupted {
 			wait = &zero
 		}
 		ts.errno = 0
-		n := kevent(ts, kq, changelist, nchanges, eventlist, nevents, wait)
+		n := kevent(ts, kq, old, changelist, nchanges, eventlist, nevents, wait)
 		if n == 0 && interrupted {
 			ts.errno = EINTR
 			n = -1
@@ -233,10 +287,28 @@ func kevent_intr(ts *ThreadState, e eintr, kq int, changelist []struct_kevent, n
 }
 
 // kevent is the C library's kevent: the number of events placed in
-// eventlist, or -1 with ts.errno set. orochi: the lists are slices; an
-// empty one is passed as NULL, where C passes NULL or a block of no
-// events, which the kernel does not read.
-func kevent(ts *ThreadState, kq int, changelist []struct_kevent, nchanges int,
+// eventlist, or -1 with ts.errno set. orochi: it is kevent64, or kevent when
+// old is set (see the header). When the kernel answers EINVAL the other one is
+// called. That is safe when the values of the program are the reason: the
+// queue is of one of the two kinds, so one of the calls made no changes, and
+// the answer is EINVAL again.
+func kevent(ts *ThreadState, kq int, old *atomic.Bool, changelist []struct_kevent, nchanges int,
+	eventlist []struct_kevent, nevents int, timeout *timespec) int {
+	kind := old.Load()
+	n := kevent_call(ts, kq, kind, changelist, nchanges, eventlist, nevents, timeout)
+	if n < 0 && ts.errno == int(unix.EINVAL) {
+		n = kevent_call(ts, kq, !kind, changelist, nchanges, eventlist, nevents, timeout)
+		if n >= 0 || ts.errno != int(unix.EINVAL) {
+			old.Store(!kind)
+		}
+	}
+	return n
+}
+
+// kevent_call calls kevent64, or kevent when old is set. The lists are slices;
+// an empty one is passed as NULL, where C passes NULL or a block of no events,
+// which the kernel does not read.
+func kevent_call(ts *ThreadState, kq int, old bool, changelist []struct_kevent, nchanges int,
 	eventlist []struct_kevent, nevents int, timeout *timespec) int {
 	var chl, evl unsafe.Pointer
 	if len(changelist) > 0 {
@@ -252,9 +324,38 @@ func kevent(ts *ThreadState, kq int, changelist []struct_kevent, nchanges int,
 		tsp.Nsec = timeout.tv_nsec
 		ptsp = &tsp
 	}
-	r1, _, errno := posix_syscall6(select_kevent_trampoline_addr, uintptr(kq),
-		uintptr(chl), uintptr(nchanges), uintptr(evl), uintptr(nevents),
-		uintptr(unsafe.Pointer(ptsp)))
+	var r1 uintptr
+	var errno syscall.Errno
+	if old {
+		if nchanges > 0 {
+			changes := make([]struct_kevent32, nchanges)
+			for i, c := range changelist[:nchanges] {
+				changes[i] = struct_kevent32{c.ident, c.filter, c.flags, c.fflags, c.data, c.udata}
+			}
+			chl = unsafe.Pointer(&changes[0])
+		}
+		r1, _, errno = posix_syscall6(select_kevent_trampoline_addr, uintptr(kq),
+			uintptr(chl), uintptr(nchanges), uintptr(evl), uintptr(nevents),
+			uintptr(unsafe.Pointer(ptsp)))
+		if n := int(int32(r1)); n > 0 {
+			// The kernel wrote the shorter events into eventlist; they
+			// move apart from the last one on.
+			events := unsafe.Slice((*struct_kevent32)(evl), n)
+			for i := n - 1; i >= 0; i-- {
+				c := events[i]
+				eventlist[i] = struct_kevent{ident: c.ident, filter: c.filter, flags: c.flags,
+					fflags: c.fflags, data: c.data, udata: c.udata}
+			}
+		}
+	} else {
+		var flags uintptr
+		if timeout != nil && tsp == (unix.Timespec{}) {
+			flags, ptsp = KEVENT_FLAG_IMMEDIATE, nil
+		}
+		r1, _, errno = select_syscall9(select_kevent64_trampoline_addr, uintptr(kq),
+			uintptr(chl), uintptr(nchanges), uintptr(evl), uintptr(nevents), flags,
+			uintptr(unsafe.Pointer(ptsp)), 0, 0)
+	}
 	if int32(r1) == -1 {
 		ts.errno = int(errno)
 		return -1
@@ -388,6 +489,9 @@ func kqueue_event_Check(op Value, state *_selectstate) bool {
 // orochi: see the header.
 type kqueue_queue_fds struct {
 	kqfd int // SOCKET kqfd; /* kqueue control fd */
+	// old is set when the queue is used with kevent, not with kevent64
+	// (see the header).
+	old atomic.Bool
 	// sb is the sandbox of the interpreter, whose table of descriptors
 	// holds kqfd (sandbox_fds.go), or nil.
 	sb *Sandbox
@@ -891,6 +995,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 		sandboxSetBadFd(ts)
 	} else {
 		self.kqfd = fd
+		self.old.Store(true)
 	}
 	self.sb = ts.interp.sandbox
 	if self.kqfd < 0 {
@@ -1127,7 +1232,7 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 		e := eintr_start(ts)
 		_save := PyEval_SaveThread(ts)
 		ts.errno = 0
-		gotevents = kevent_intr(ts, e, self.kqfd, chl, nchanges,
+		gotevents = kevent_intr(ts, e, self.kqfd, &self.old, chl, nchanges,
 			evl, maxevents, ptimeoutspec)
 		PyEval_RestoreThread(_save)
 

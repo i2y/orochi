@@ -52,6 +52,7 @@
 package vm
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -235,6 +236,10 @@ type _gil_runtime_state struct {
 	   a GIL-awaiting thread to be scheduled and take the GIL. */
 	switchCond  PyCOND_T
 	switchMutex PyMUTEX_T
+	// orochi: coming is the number of threads that are about to take the GIL:
+	// those that wait for it, and those that another thread has woken from a
+	// lock (parkingLotPark). See gil_lets_others_run.
+	coming atomic.Int32
 	// orochi: idle collects when no thread holds the GIL for a while
 	// (idlegc.go); nil for a GIL whose run does not. mutex guards it.
 	idle *idleCollector
@@ -587,6 +592,10 @@ func take_gil(tstate *ThreadState) {
 
 	drop_requested := 0
 	var waited uint64 // orochi: see below
+	waits := gil.locked.Load() != 0
+	if waits {
+		gil.coming.Add(1)
+	}
 	for gil.locked.Load() != 0 {
 		saved_switchnum := gil.switchNumber
 
@@ -618,6 +627,7 @@ func take_gil(tstate *ThreadState) {
 			gil.switchNumber == saved_switchnum {
 			holder_tstate := gil.lastHolder.Load()
 			if _PyThreadState_MustExit(tstate) {
+				gil.coming.Add(-1)
 				MUTEX_UNLOCK(&gil.mutex)
 				// gh-96387: If the loop requested a drop request in a previous
 				// iteration, reset the request. Otherwise, drop_gil() can
@@ -637,6 +647,10 @@ func take_gil(tstate *ThreadState) {
 			drop_requested = 1
 			gil_request_yield(tstate, holder_tstate) // orochi: see cancel.go
 		}
+	}
+
+	if waits {
+		gil.coming.Add(-1)
 	}
 
 	// FORCE_SWITCHING
@@ -676,6 +690,22 @@ func take_gil(tstate *ThreadState) {
 	update_eval_breaker_for_thread(interp, tstate)
 
 	MUTEX_UNLOCK(&gil.mutex)
+}
+
+// gil_lets_others_run is for a thread that has dropped the GIL and is about to
+// block in a system call: it lets the threads that are about to take the GIL run
+// first, and reports whether there were any. Go starts a goroutine that this one
+// has woken when this one blocks in Go. It does not see that a system call blocks
+// until its monitor looks, which takes tens of microseconds: a thread that an event
+// loop gives work, and whose answer ends the wait of the loop, would begin so much
+// later.
+func gil_lets_others_run(ts *ThreadState) bool {
+	gil := ts.interp.ceval.gil
+	if gil == nil || gil.coming.Load() == 0 && gil.locked.Load() == 0 {
+		return false
+	}
+	runtime.Gosched()
+	return true
 }
 
 // _PyEval_SetSwitchInterval sets the switch interval of the GIL of the

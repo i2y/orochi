@@ -16,10 +16,10 @@ func init() {
 // TestSignalInterruptsEventWait checks the wait of an event loop, one system
 // call (intr_wait in signalmodule_eintr.go): the changes that kqueue.control
 // makes as it waits, a wakeup fd, KeyboardInterrupt in asyncio, and the time
-// that remains after signals.
+// that remains after signals, alone and beside a thread that runs.
 func TestSignalInterruptsEventWait(t *testing.T) {
 	signalChildCheck()
-	checkSignalProgram(t, "program", eintrPrelude+`
+	program := `
 import asyncio, os, select, selectors, socket
 r, w = os.pipe()
 if hasattr(select, 'kqueue'):
@@ -86,7 +86,16 @@ async def handler():
     t.join()
     return 'handled'
 print(asyncio.run(handler()))
-`)
+`
+	checkSignalProgram(t, "program", eintrPrelude+program)
+	// The wait looks for events before it blocks, as another thread runs.
+	checkSignalProgram(t, "program", eintrPrelude+`
+running = True
+def busy():
+    while running:
+        pass
+threading.Thread(target=busy).start()
+`+program+"running = False\n")
 }
 
 // TestSignalEventWaitIsOneCall: such a wait makes no interrupt fd, and what

@@ -215,6 +215,7 @@ func TestRunCancelInterrupts(t *testing.T) {
 			"class I:\n    __iter__ = staticmethod(p(map, K, (0,)))\nclass J:\n    __iter__ = staticmethod(p(zip, I(), (0,)))\n" +
 			"d = {K(0): 0}\nclass L:\n    __iter__ = staticmethod(p(map, operator.call, (d.clear, p(d.update, J()))))\nK.change = staticmethod(p(list, L()))\nK(0) in d\n", false},
 		{"asyncio", "import asyncio\nasync def main():\n    await asyncio.sleep(60)\nasyncio.run(main())\n", true},
+		{"asynciothread", "import asyncio, threading\nstop = []\ndef busy():\n    while not stop: pass\nasync def main():\n    threading.Thread(target=busy).start()\n    await asyncio.sleep(60)\ntry: asyncio.run(main())\nfinally: stop.append(1)\n", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			skipWaitOnWindows(t, test.wait)
