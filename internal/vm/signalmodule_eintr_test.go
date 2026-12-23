@@ -562,6 +562,46 @@ raising('connect', c.connect, addr)
 `)
 }
 
+// TestSignalBeforeOpen checks the opening of files while signals come all the
+// time: one that comes just before the system call prevents it, and the file
+// is opened after the handler has run, not taken for descriptor 0.
+func TestSignalBeforeOpen(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import _io, os, tempfile
+d = tempfile.mkdtemp()
+path = os.path.join(d, 'file')
+with open(path, 'w') as f:
+    f.write('line\n' * 50)
+count = 0
+def handler(n, f):
+    global count
+    count += 1
+signal.signal(signal.SIGALRM, handler)
+def by_file(open, *args):
+    with open(path, *args) as f:
+        return f.fileno() > 2 and f.readline()
+def by_fd(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        return fd > 2 and os.read(fd, 5)
+    finally:
+        os.close(fd)
+for label, f, *args in (('open', by_file, open), ('open rb', by_file, open, 'rb'), ('FileIO', by_file, _io.FileIO),
+                        ('open_code', by_file, _io.open_code), ('os.open', by_fd, path)):
+    got = {}
+    begun = count
+    signal.setitimer(signal.ITIMER_REAL, 0.0001, 0.0001)
+    for _ in range(4000):
+        r = f(*args)
+        got[r] = got.get(r, 0) + 1
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    print(label, got, count - begun > 5)
+os.unlink(path)
+os.rmdir(d)
+`)
+}
+
 // TestSignalBeforeConnect checks the connects of a blocking socket while
 // signals come all the time: one that comes just before the system call
 // prevents it, and the socket connects after the handler has run. It is not
