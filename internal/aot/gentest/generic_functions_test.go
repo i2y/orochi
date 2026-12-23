@@ -633,6 +633,90 @@ show(named, 5, 1)
 del globals()["type"]
 show(named, 5, 1)
 `,
+	// Attributes that a class statement makes by a call of property, and that
+	// methods of the class or of a base class store as if they were values.
+	"properties": `
+class Node:
+    label = property(lambda self: "node " + str(self.value))
+    def __init__(self, name):
+        self.name = name
+        self.value = 1
+        self.hits = 0
+    def both(self, n: int):
+        exec("pass")
+        k = n * 3 + n * 5 - n * 7 + n * 11
+        return self.name, self.value, self.label, k
+    def rename(self, name, n: int):
+        exec("pass")
+        k = n * 3 + n * 5 - n * 7 + n * 11
+        self.name = name
+        self.value = self.value + k
+        return self.name, self.value
+class Element(Node):
+    def __init__(self, name):
+        self._name = name
+        self.value = 2
+        self.hits = 0
+    def _get(self):
+        self.hits += 1
+        return self._name.upper()
+    def _set(self, name):
+        self._name = name + "!"
+    name = property(_get, _set)
+class ReadOnly(Node):
+    def __init__(self, name):
+        self.value = 3
+    name = property(lambda self: ("read only", self.value))
+class Plain(Node):
+    pass
+class Special(Node):
+    name = property()
+    def __init__(self, name):
+        self.value = 4
+class Later(Node):
+    name = property(lambda self: "replaced")
+    name = "of the class"
+    def __init__(self, name):
+        self.value = 5
+def names(nodes: list[Node], n: int):
+    out = []
+    for node in nodes:
+        out.append((node.name, node.value * n))
+        node.value += 1
+    return out
+def sums(nodes: list[Node], n: int):
+    s = 0
+    for node in nodes:
+        for i in range(n):
+            s += node.value * i + len(node.name)
+    return s
+def show(f, *args):
+    try:
+        print(f(*args))
+    except Exception as e:
+        lines, t = [], e.__traceback__.tb_next
+        while t:
+            lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
+            t = t.tb_next
+        print(type(e).__name__, e, lines)
+nodes = [Node("a"), Element("b"), ReadOnly("c"), Plain("d"), Special("e"), Later("f")]
+def all_of_them():
+    for node in nodes:
+        for turn in range(3):
+            show(node.both, turn)
+            show(node.rename, "n" + str(turn), turn)
+    show(names, nodes[:4], 3)
+    show(names, nodes, 3)
+    show(sums, nodes[:2], 4)
+    show(sums, nodes, 4)
+    print([node.hits if hasattr(node, "hits") else None for node in nodes])
+all_of_them()
+del Element.name
+all_of_them()
+Plain.name = property(lambda self: "new")
+Later.label = 5
+all_of_them()
+`,
 	// Names that a star import binds, or may bind.
 	"star-import": `
 import math, sys, types
