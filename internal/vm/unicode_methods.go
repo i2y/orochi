@@ -266,7 +266,7 @@ func asciiSwapCase(ts *ThreadState, self *StrObject, first, second uint64) Value
 		// is 0 after the characters.
 		if n > 0 {
 			w := shortWord(from, n)
-			*(*uint64)(to) = w ^ (asciiLetters(w, first)|asciiLetters(w, second))>>2
+			putWord(to, 0, w^(asciiLetters(w, first)|asciiLetters(w, second))>>2)
 		}
 		return res.value()
 	}
@@ -278,7 +278,7 @@ func asciiSwapCase(ts *ThreadState, self *StrObject, first, second uint64) Value
 			i = n - 8 // the last eight, some of them again
 		}
 		w := wordAt(from, i)
-		*(*uint64)(unsafe.Add(to, i)) = w ^ (asciiLetters(w, first)|asciiLetters(w, second))>>2
+		putWord(to, i, w^(asciiLetters(w, first)|asciiLetters(w, second))>>2)
 		if i == n-8 {
 			return res.value()
 		}

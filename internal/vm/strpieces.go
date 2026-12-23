@@ -35,18 +35,18 @@ func newStrPiece(data string, ascii bool) *StrObject {
 	var all uint64 // the bits of all characters
 	if n >= 8 {
 		all = wordAt(p, 0)
-		s.inlineData[0] = all
+		putWord(to, 0, all)
 		if n > 16 {
 			w := wordAt(p, 8)
-			s.inlineData[1] = w
+			putWord(to, 8, w)
 			all |= w
 		}
 		w := wordAt(p, n-8)
-		*(*uint64)(unsafe.Add(to, n-8)) = w
+		putWord(to, n-8, w)
 		all |= w
 	} else {
 		all = shortWord(p, n)
-		s.inlineData[0] = all
+		putWord(to, 0, all)
 	}
 	s.ascii = all&wordHighs == 0
 	return s
@@ -289,12 +289,12 @@ func putStr(to unsafe.Pointer, at int, s string) int {
 		copy(unsafe.Slice((*byte)(unsafe.Add(to, at)), n), s)
 	case n >= 8:
 		w := wordAt(from, n-8)
-		*(*uint64)(unsafe.Add(to, at)) = wordAt(from, 0)
-		*(*uint64)(unsafe.Add(to, at+n-8)) = w
+		putWord(to, at, wordAt(from, 0))
+		putWord(to, at+n-8, w)
 	case n >= 4:
-		w := *(*uint32)(unsafe.Add(from, n-4))
-		*(*uint32)(unsafe.Add(to, at)) = *(*uint32)(from)
-		*(*uint32)(unsafe.Add(to, at+n-4)) = w
+		w := halfAt(from, n-4)
+		putHalf(to, at, uint32(halfAt(from, 0)))
+		putHalf(to, at+n-4, uint32(w))
 	default:
 		for i := range n {
 			*(*byte)(unsafe.Add(to, at+i)) = s[i]
@@ -449,12 +449,12 @@ func replaceChar(out unsafe.Pointer, s string, from, to byte) {
 		// Both kinds of objects have room for a word.
 		w := shortWord(in, len(s))
 		hits := wordZerosExact(w^pattern) & (1<<(uint(len(s))*8&63) - 1)
-		*(*uint64)(out) = w ^ (hits>>7*0xff)&change
+		putWord(out, 0, w^(hits>>7*0xff)&change)
 		return
 	}
 	for i := 0; i < len(s); i += 8 {
 		i = min(i, len(s)-8) // the last eight, some of them again
 		w := wordAt(in, i)
-		*(*uint64)(unsafe.Add(out, i)) = w ^ (wordZerosExact(w^pattern)>>7*0xff)&change
+		putWord(out, i, w^(wordZerosExact(w^pattern)>>7*0xff)&change)
 	}
 }
