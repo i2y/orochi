@@ -758,6 +758,11 @@ func scanstring_unicode(ts *ThreadState, pystr Value, end int, strict int, next_
 		if c == '"' {
 			// Fast path for simple case.
 			if _PyUnicodeWriter_IsEmpty(writer) {
+				if kind == PyUnicode_1BYTE_KIND && next-end <= strInlineMost {
+					// orochi: a copy at once, most strings are short.
+					*next_end_ptr = next + 1
+					return newStrPiece(buf[end:next], asStr(pystr).ascii).value()
+				}
 				ret := PyUnicode_Substring(asStr(pystr), end, next)
 				if ret == nil {
 					goto bail
