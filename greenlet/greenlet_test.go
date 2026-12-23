@@ -334,7 +334,13 @@ main = greenlet.getcurrent()
 g = greenlet.greenlet(body)
 print(g.switch())`, "0\n"},
 		{"print(g.switch(), main is greenlet.getcurrent())", "1 True\n"},
-		{"print(g.switch())\nraise ValueError", "2\n"},
+		{`class E(Exception):
+    calls = 0
+    def __str__(self):
+        E.calls += 1
+        while E.calls > 1: pass
+print(g.switch())
+raise E`, "2\n"}, // the description of the exception takes too long, not the code
 		{"print(g.switch())\nwhile True: pass", "3\n"},
 		{"print(g.dead, main is greenlet.getcurrent())\ng = greenlet.greenlet(body)\nprint(g.switch())", "True True\n0\n"},
 	} {
@@ -342,8 +348,9 @@ print(g.switch())`, "0\n"},
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Stdout != test.stdout || res.SessionLost {
-			t.Errorf("%s\ngot %q (%+v)\nwant %q", test.code, res.Stdout, res, test.stdout)
+		stops := strings.HasSuffix(test.code, "while True: pass")
+		if res.Stdout != test.stdout || res.SessionLost || (res.Stop == orochi.StopSteps) != stops {
+			t.Errorf("%s\ngot %q (%+v, %+v)\nwant %q", test.code, res.Stdout, res, res.Exception, test.stdout)
 		}
 	}
 	if err := e.Close(); err != nil {
