@@ -1258,15 +1258,14 @@ it):
   breaker) or an `OpYield`, and a flow-sensitive verifier of what `ceval_loop.go` assumes of the
   registers it reads without checking (a cell for `LOAD_DEREF`, an exception for `RERAISE`, a
   tuple of strs for the keyword names of a call, never NULL where NULL would crash, ...). The
-  verifier models `ceval_loop.go` and what `frame.f_locals`, generators and `super()` do with a
+  verifier models `ceval_loop.go` and what `frame.f_locals` and generators do with a
   frame's registers: a change there must change it, and `PYC_MAGIC_NUMBER`. A failure is a
   `ValueError("bad marshal data (...)")`. Known limitation: three operands that the compiler itself fills
   from variables cannot be verified, so the loop has to check their types, and until it does,
   crafted marshal data can crash the interpreter through them: the defaults and keyword
   defaults of `MAKE_FUNCTION` (a generic function's type-parameter scope passes them as
   arguments) and the parameters of `Generic[*params]` (`INTRINSIC_SUBSCRIPT_GENERIC`, from the
-  cell `.type_params`). Marshal rejects two kinds of code that the compiler makes, which the
-  loop could misexecute (`marshalCodeDifferences` in `marshal_test.go`).
+  cell `.type_params`).
 - `FLAG_REF`: CPython marks an object with `FLAG_REF` when its reference count is above 1.
   orochi has no reference counts and counts the references inside the value written, so its
   bytes differ from CPython's only in the `FLAG_REF` and `TYPE_REF` of objects that something

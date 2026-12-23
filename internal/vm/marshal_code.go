@@ -516,9 +516,8 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 		nregs:                 len(kinds) + con.stacksize,
 		nargs: con.argcount + con.kwonlyargcount +
 			boolToInt(con.flags&CO_VARARGS != 0) + boolToInt(con.flags&CO_VARKEYWORDS != 0),
-		nnames:   PyTuple_GET_SIZE(asTuple(con.names)),
-		ncommon:  len(ts.interp.commonConsts),
-		cellArg0: con.argcount > 0 && len(kinds) > 0 && kinds[0]&CO_FAST_CELL != 0,
+		nnames:  PyTuple_GET_SIZE(asTuple(con.names)),
+		ncommon: len(ts.interp.commonConsts),
 	}
 	if con.stacksize > marshal_MAX_STACKSIZE {
 		return fmt.Errorf("code: %d temporary registers", con.stacksize)
@@ -626,13 +625,11 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 // register A (gen_send_ex2), raise at it (throw() and close()), and raise at
 // the first instruction of a generator that has not started. The other
 // readers of registers check what they read (framelocalsproxy_getval,
-// frame_get_var), except for _PyGen_yf, which reads the register C of an
-// OpYield with Flags&1, and super() without arguments, which reads
-// register 0 as a cell when it is an argument with CO_FAST_CELL, whenever
-// something that the frame calls calls it: so a free variable's register
-// always holds a cell, and so does register 0 of such an argument (were it
-// NULL, frame.f_locals could write another object there). No other code
-// reaches the temporary registers.
+// frame_get_var, super() without arguments), except for _PyGen_yf, which reads
+// the register C of an OpYield with Flags&1. A free variable's register always
+// holds a cell. That of a cell variable, an argument among them, does not: an
+// inlined comprehension has the values of its variable of the same name there.
+// No other code reaches the temporary registers.
 //
 // What the loop's helpers return is what they are meant to return (for
 // example, CHECK_EG_MATCH's match and rest are exceptions or None, as the
@@ -658,8 +655,7 @@ type marshalVerifier struct {
 	nregs       int
 	nargs       int // the registers that hold the arguments
 	nnames      int
-	ncommon     int  // the constants of OpLoadCommonConstant
-	cellArg0    bool // register 0 is an argument with CO_FAST_CELL
+	ncommon     int // the constants of OpLoadCommonConstant
 
 	// The slices of the verification, whose memory the next one reuses.
 	marshalVerifierMemory
@@ -1082,9 +1078,6 @@ func (v *marshalVerifier) wr(r int32, a aval) {
 	if v.mode != vmEffects && int(r) < v.nlocalsplus {
 		if v.kinds[r] == CO_FAST_FREE && a.k&^mkCell != 0 {
 			v.fail("may write another object than a cell to the free variable r%d", r)
-		}
-		if r == 0 && v.cellArg0 && a.k&^mkCell != 0 {
-			v.fail("may write another object than a cell to the cell argument r0")
 		}
 		if a.k&mkList != 0 {
 			v.escape(a.site)
@@ -1938,7 +1931,7 @@ func (v *marshalVerifier) precheck() error {
 			if r == h.Reg+1 && !h.Lasti {
 				break
 			}
-			if int(r) < v.nlocalsplus && v.kinds[r] == CO_FAST_FREE || r == 0 && v.cellArg0 {
+			if int(r) < v.nlocalsplus && v.kinds[r] == CO_FAST_FREE {
 				return fmt.Errorf("bytecode: exception table entry %d stores the exception in a cell", i)
 			}
 		}

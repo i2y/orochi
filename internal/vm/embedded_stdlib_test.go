@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // embeddedTestConfig returns a command-like configuration whose executable
@@ -385,20 +388,20 @@ func TestEmbeddedStdlibCacheDir(t *testing.T) {
 // TestEmbeddedStdlibTrustedBytecode checks that the bytecode of a library
 // that is part of the executable (EmbeddedStdlibTrusted, as the command's
 // is) is read without the marshal verifier, as the frozen modules are, and
-// that the bytecode of another library is read with it. The pyc holds code
-// that the compiler makes and the verifier rejects (marshalCodeDifferences),
-// and that runs safely here; the source differs, so the output shows which
-// was imported.
+// that the bytecode of another library is read with it. The pyc holds a
+// function that the verifier rejects, as it writes to the register of its free
+// variable, and that nothing calls; the source differs, so the output shows
+// which was imported.
 func TestEmbeddedStdlibTrustedBytecode(t *testing.T) {
 	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
 	PREFIX = filepath.Join(t.TempDir(), "missing")
 	EXEC_PREFIX = PREFIX
 	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
 
-	d := marshalCodeDifferences["cell argument rebound by a comprehension"]
+	modSource := "class C:\n    def m(self):\n        return [0, 1, 2]\ndef unused(x):\n    return lambda: x\n"
 	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "gen"))
 	stdout, stderr, result := runConfigProgram(t, config, fmt.Sprintf(
-		"import marshal, sys\nprint(sys.implementation.cache_tag)\nprint(marshal.dumps(compile(%q, 'mod.py', 'exec')).hex())\n", d.src))
+		"import marshal, sys\nprint(sys.implementation.cache_tag)\nprint(marshal.dumps(compile(%q, 'mod.py', 'exec')).hex())\n", modSource))
 	lines := strings.Fields(stdout)
 	if result != 0 || len(lines) != 2 {
 		t.Fatalf("compiling the pyc: result %d stdout %q stderr %q", result, stdout, stderr)
@@ -407,6 +410,14 @@ func TestEmbeddedStdlibTrustedBytecode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	encoded := func(op bytecode.Op, a int64) []byte {
+		return append(binary.AppendVarint([]byte{byte(op), 0}, a), 0, 0)
+	}
+	lambda := append(encoded(bytecode.OpLoadDeref, 1), encoded(bytecode.OpReturn, 1)...)
+	if n := bytes.Count(code, lambda); n != 1 {
+		t.Fatalf("the code of the lambda is %d times in the marshal data", n)
+	}
+	code = bytes.Replace(code, lambda, append(encoded(bytecode.OpLoadDeref, 0), encoded(bytecode.OpReturn, 0)...), 1)
 	pyc := make([]byte, 16, 16+len(code))
 	binary.LittleEndian.PutUint32(pyc[0:4], uint32(PYC_MAGIC_NUMBER_TOKEN))
 	binary.LittleEndian.PutUint32(pyc[4:8], 0b1) // unchecked hash-based
