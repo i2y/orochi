@@ -3,6 +3,7 @@ import asyncio
 import datetime
 import decimal
 import hashlib
+import ssl
 import sys
 import threading
 
@@ -106,7 +107,7 @@ def synchronous(place):
         cursor.execute("INSERT INTO t (name) VALUES ('12345678901')")
         print(' ', cursor.warning_count, [w[1] for w in c.show_warnings()])
         cursor.execute("SET sql_mode = 'NO_BACKSLASH_ESCAPES'")
-        cursor.execute('SELECT %s, %s', ("it's \\n", b"\\'\xff"))
+        cursor.execute('SELECT %s, %s', ("it's \\n", b"\\'x"))
         print(' ', cursor.fetchall())
         c.rollback()
 
@@ -194,7 +195,9 @@ def synchronous(place):
 
 async def asynchronous(place):
     title('aiomysql')
-    options = {'host': place.host, 'port': place.port, 'user': place.user, 'password': place.password, 'db': place.database}
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    options = {'ssl': context, 'host': place.host, 'port': place.port, 'user': place.user, 'password': place.password, 'db': place.database}
 
     async def tried(name, wait):
         try:

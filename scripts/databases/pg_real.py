@@ -47,7 +47,7 @@ def main(place):
     tried('no password', native, place, password=None)
     tried('no such database', native, place, database='nothing_here')
     with native(place, application_name='compare', startup_params={'work_mem': '1MB'}) as c:
-        print(' ', c.run('SHOW application_name'), c.run('SHOW work_mem'), c.parameter_statuses['client_encoding'], c.run('SELECT current_database()'))
+        print(' ', c.run('SHOW application_name'), c.run('SHOW work_mem'), c.parameter_statuses['client_encoding'], c.run('SELECT current_database()') == [[place.database]])
 
     title('types')
     with native(place) as c:
@@ -215,5 +215,5 @@ def main(place):
 server = real('postgresql')
 if server is None:
     sys.exit('this program needs compare.py --postgresql')
-with database(server, once(server)) as place:
+with database(server, once(server), ' WITH (FORCE)') as place:
     main(place)

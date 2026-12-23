@@ -142,9 +142,10 @@ attempt('type', setattr, p, 'age', 'five')
 attempt('not found', Person.get, 99)
 attempt('null', Address, street='x', city=None)
 q = Person(first='Bob', last="O'Neil", age=40)
+homes = []
 for street, city, who in (('Main 1', 'Berlin', p), ('Main 2', 'Aachen', p), ('Other', 'Chemnitz', q), ('None', 'Dresden', None)):
-    Address(street=street, city=city, person=who)
-print(' ', p.addresses, p.some.count(), [a.city for a in p.some.orderBy('-street')], Address.get(1).person is p, Address.get(4).person, Address.get(1).personID)
+    homes.append(Address(street=street, city=city, person=who).id)  # a server counts the row that failed too
+print(' ', p.addresses, p.some.count(), [a.city for a in p.some.orderBy('-street')], Address.get(homes[0]).person is p, Address.get(homes[3]).person, Address.get(homes[0]).personID)
 roles = [Role(name=n) for n in ('admin', 'guest')]
 p.addRole(roles[0])
 p.addRole(roles[1])
@@ -160,6 +161,11 @@ attempt('pickle', pickle.dumps, p)
 title('types')
 values = {'b': True, 'i': 2**40, 'f': 0.1, 'd': decimal.Decimal('12.50'), 'day': datetime.date(2026, 1, 2), 'at': datetime.datetime(2026, 1, 2, 3, 4, 5, 6), 'e': 'red', 'raw': bytes(range(256)), 'p': {'a': [1, (2, 'é')]}, 'j': {'a': [1, None, 'é']},
           'u': uuid.UUID(int=5), 's': "it's \\ \"é\" 😀\n"}
+if kind:
+    values['i'] = 2**30  # the column of a server has 32 bits
+if kind == 'mysql':
+    values['raw'] = bytes(range(250))
+    values['s'] = "it's \\ \"é\" 日本\n"  # charset=utf8 has three bytes for a character
 e = Everything(**{k: v for k, v in values.items() if k != 'p'})
 e.expire()
 for k in values:
@@ -201,7 +207,7 @@ for expression in (Select([P.first, func.COUNT(A.id)], where=P.id == A.personID,
 title('deleting')
 attempt('cascade', q.destroySelf)
 print(' ', [a.city for a in Address.select()], Person.select().count())
-Person.delete(p.id)
+attempt('delete', Person.delete, p.id)
 attempt('gone', Person.get, p.id)
 attempt('many', Person.deleteMany, P.age > 40)
 attempt('by', Person.deleteBy, first='P1')

@@ -80,15 +80,16 @@ def real(kind):
 
 
 @contextlib.contextmanager
-def database(place, run):
-    """A database for one run, with a name of its own, which is dropped at the end. run sends one statement in a connection of its own."""
-    name = 'compare_' + secrets.token_hex(6)
+def database(place, run, more=''):
+    """A database for one run, with a name of its own, which is dropped at the end. run sends one statement in a connection of its own. more ends the statement
+    that drops it: PostgreSQL has WITH (FORCE), for a session that still sleeps there."""
+    name = 'drivers_' + secrets.token_hex(6)
     HIDDEN[name] = 'DATABASE'
     run('CREATE DATABASE ' + name)
     try:
         yield place._replace(database=name)
     finally:
-        run('DROP DATABASE ' + name)
+        run('DROP DATABASE ' + name + more)
 
 
 def number(e):
