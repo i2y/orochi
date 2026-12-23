@@ -192,34 +192,23 @@ func _Py_HashDouble(inst Value, v float64) Py_hash_t {
 		}
 		return genericHash(inst)
 	}
-	m, e := math.Frexp(v)
-	sign := uint64(1)
-	if m < 0 {
-		sign = ^uint64(0) // -1
-		m = -m
-	}
-	// process 28 bits at a time; this should work well both for binary and
-	// hexadecimal floating point.
-	var x uint64
-	for m != 0 {
-		x = ((x << 28) & _PyHASH_MODULUS) | x>>(_PyHASH_BITS-28)
-		m *= 268435456.0 // 2**28
-		e -= 28
-		y := uint64(m) // pull out integer part
-		m -= float64(y)
-		x += y
-		if x >= _PyHASH_MODULUS {
-			x -= _PyHASH_MODULUS
-		}
+	// orochi: C takes the fraction of frexp 28 bits at a time. The whole
+	// mantissa m of the IEEE format, v == m * 2**e, is less than the modulus
+	// 2**_PyHASH_BITS - 1, and a multiplication by 2 modulo that is a rotation
+	// by one bit.
+	n := math.Float64bits(v)
+	x, e := n&(1<<52-1), int(n>>52&0x7ff)
+	if e == 0 {
+		e = 1 // a subnormal number, or 0
+	} else {
+		x |= 1 << 52
 	}
 	// adjust for the exponent; first reduce it modulo _PyHASH_BITS
-	if e >= 0 {
-		e = e % _PyHASH_BITS
-	} else {
-		e = _PyHASH_BITS - 1 - ((-1 - e) % _PyHASH_BITS)
-	}
+	e = (e - 1075 + 18*_PyHASH_BITS) % _PyHASH_BITS
 	x = ((x << e) & _PyHASH_MODULUS) | x>>(_PyHASH_BITS-e)
-	x = x * sign
+	if v < 0 {
+		x = -x
+	}
 	if x == ^uint64(0) {
 		x = ^uint64(0) - 1 // -2
 	}
