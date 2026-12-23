@@ -34,7 +34,7 @@ const (
 	nativeCallFail           // the call raised: an exception is set
 	nativeCallAwaited        // orochi: as nativeCallHit, and the GET_AWAITABLE that follows is done too (callGenerator)
 	nativeCallRefused        // orochi: CALL_PY_AOT's guard held, its entry guards did not: the interpreter makes the call
-	nativeCallEntered        // orochi: the frame of an __init__ is pushed (callInit)
+	nativeCallEntered        // orochi: the frame of a Python function is pushed (callInit, callVariadic)
 )
 
 // nativeCallArgs returns the register of the first argument of the
@@ -146,7 +146,7 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 			return nativeCallFail
 		}
 
-	case cacheCallNativeBuiltinO, cacheCallNativeBuiltinFast, cacheCallNativeMethodO, cacheCallNativeMethodNoargs, cacheCallNativeMethodFast, cacheCallPyGen:
+	case cacheCallNativeBuiltinO, cacheCallNativeBuiltinFast, cacheCallNativeMethodO, cacheCallNativeMethodNoargs, cacheCallNativeMethodFast, cacheCallPyGen, cacheCallPyVariadic:
 		if !exec {
 			return callNativeGuard(ts, c.kind, in, regs, args0, total)
 		}
@@ -388,6 +388,9 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 			// Not a case of its own, which would cost those above.
 			return callInit(ts, frame, in, pc, regs, args0, total), ts
 		}
+		if c.kind == cacheCallPyVariadic {
+			return callVariadic(ts, frame, in.B, pc, regs, args0, total), ts
+		}
 		return callNativeFast(ts, frame, in, c, pc, regs, args0, total, true), ts
 	}
 	// The result of a C function, as at the end of callNativeFast (a call
@@ -413,6 +416,10 @@ func callNativeGuard(ts *ThreadState, kind uint8, in *bytecode.Instr, regs []Val
 	switch kind {
 	case cacheCallPyGen:
 		if generatorCallee(callable) {
+			return nativeCallHit
+		}
+	case cacheCallPyVariadic:
+		if variadicCallee(callable) {
 			return nativeCallHit
 		}
 	case cacheCallNativeBuiltinO:
@@ -460,6 +467,9 @@ func classifyNativeCall(callable Value, args []Value) uint8 {
 	case &PyFunction_Type:
 		if generatorCallee(callable) {
 			return cacheCallPyGen
+		}
+		if variadicCallee(callable) {
+			return cacheCallPyVariadic
 		}
 	case &PyCFunction_Type:
 		cf := cast[PyCFunctionObject](callable.O)
@@ -632,7 +642,12 @@ func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeOb
 	expired := c.kind == cacheEmpty
 	if !expired {
 		r := nativeCallMiss
-		if c.kind != cacheCallInit {
+		if c.kind == cacheCallPyVariadic {
+			// evalFast makes the calls that need nothing of the driver.
+			if variadicCallee(callable) {
+				return callSiteGeneric
+			}
+		} else if c.kind != cacheCallInit {
 			r = callNativeFast(ts, frame, in, c, pc, regs, int32(args0), int32(positional), true)
 		} else if initOfCallable(ts, callable) != nil {
 			// The driver's own call of a class, for every __init__.

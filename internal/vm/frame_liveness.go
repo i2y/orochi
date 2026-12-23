@@ -221,7 +221,7 @@ func python_sweep_thread_frames(ts *ThreadState) {
 			}
 			c := cacheAt(code, int(key.pc))
 			if c.kind == cacheCallPySimple || c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells || c.kind == cacheCallLen ||
-				c.kind == cacheCallPyKw || c.kind == cacheCallPyKwCells ||
+				c.kind == cacheCallPyKw || c.kind == cacheCallPyKwCells || c.kind == cacheCallPyKwVariadic ||
 				c.kind == cacheCallNativeListAppend || c.kind == cacheCallNativeIsinstance || c.kind == cacheModuleAttr ||
 				c.kind == cacheCallPyAOT || singleEntryCacheKind(c.kind) {
 				if singleEntryCacheKind(c.kind) {

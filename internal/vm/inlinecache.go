@@ -268,6 +268,11 @@ const (
 	// makes.
 	cacheCallPyKwCells
 
+	// A CALL_KW of Python functions of one code with *args or **kwargs. owner is
+	// a *kwVariadicCache, entry the code object and index the number of
+	// arguments, as in cacheCallPyKw. The driver makes the frame.
+	cacheCallPyKwVariadic
+
 	// A positional call of the exact len builtin. value is the builtin.
 	cacheCallLen
 
@@ -350,6 +355,10 @@ const (
 	// RETURN_GENERATOR of the callee), in an OpCallNative (callGenerator). The
 	// cache holds nothing.
 	cacheCallPyGen
+
+	// A positional call of any Python function with *args or **kwargs, in an
+	// OpCallNative (callVariadic). The cache holds nothing.
+	cacheCallPyVariadic
 
 	// A call of a class that makes the object and enters a Python __init__, in an
 	// OpCallNative (callInit). The guard is in the class (TypeObject.init), and

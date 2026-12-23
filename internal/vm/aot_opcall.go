@@ -11,7 +11,7 @@ import "github.com/i2y/orochi/internal/bytecode"
 func AOTCall(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
-	if in.Op == bytecode.OpCallNative && cacheOf(code, in).kind != cacheCallInit {
+	if kind := cacheOf(code, in).kind; in.Op == bytecode.OpCallNative && kind != cacheCallInit && kind != cacheCallPyVariadic {
 		out := in.A
 		ts.cRecursionRemaining--
 		r, _ := callNativeRun(ts, frame, pc, in, cacheOf(code, in))

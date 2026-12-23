@@ -300,11 +300,27 @@ func callKwSite(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject,
 			c.kind = cacheCallPySimpleMegamorphic
 			return nil
 		}
+	case cacheCallPyKwVariadic:
+		if kwVariadicGuard(c, callable, nargs, kwnames) {
+			return pushKwVariadic(ts, frame, c, pc, callable, regs[args0:args0+nargs])
+		}
+		if c.backoff < 255 {
+			c.backoff++
+		}
+		if c.backoff >= 3 {
+			c.dropObjects()
+			c.index = 0
+			c.kind = cacheCallPySimpleMegamorphic
+			return nil
+		}
 	case cacheEmpty:
 	default:
 		return nil
 	}
 	if Py_IS_TYPE(callable, &PyFunction_Type) {
+		if fillKwVariadicCache(ts, code, pc, callable, nargs, kwnames) {
+			return nil
+		}
 		fn := asFunction(callable)
 		if aux := makePythonCallKwCache(fn, nargs, kwnames); aux != nil {
 			fillKwCallCache(ts, code, pc, callable, fn, nargs, aux)

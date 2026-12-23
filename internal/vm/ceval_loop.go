@@ -2198,6 +2198,8 @@ resume:
 								newFrame = pushExactCall(ts, fn, args[:positional], frame)
 							} else if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
 								newFrame = simpleFrame
+							} else if variadicCallee(callable) {
+								newFrame = pushPositional(ts, fn, args, frame)
 							}
 						}
 						if newFrame == nil {
@@ -2282,6 +2284,8 @@ resume:
 						if kwnames == nil {
 							if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, initArgs, initPositional, frame); ok {
 								newFrame = simpleFrame
+							} else if ordinaryCode(fn.funcCode) {
+								newFrame = pushPositional(ts, fn, initArgs, frame)
 							}
 						}
 						if newFrame == nil {

@@ -3,6 +3,8 @@ package vm
 import (
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // Calls of functions with *args and **kwargs, and calls with *t and **d. The
@@ -445,5 +447,44 @@ for _ in range(3):
 	want := strings.Repeat("199 maximum recursion depth exceeded\n", 12)
 	if status != 0 || errOut != "" || out != want {
 		t.Errorf("status %d, stderr %q, stdout:\n%s\nwant:\n%s", status, errOut, out, want)
+	}
+}
+
+// TestVariadicCallForms: the sites that call functions with *args or **kwargs
+// have their forms, also with many callees, and keep them.
+func TestVariadicCallForms(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+def deco(f):
+    def wrapper(*args, **kwargs): return f(*args, **kwargs)
+    return wrapper
+def star(a, *args, k=1): return a, args, k
+fs = [deco(lambda *a, **k: (a, k)) for _ in range(6)]
+def positional(): return [f(1, 2) for f in fs * 3 + [star]]
+def keywords():
+    for f in fs * 3: r = f(1, k=2)
+    return r
+def method(m): return m(3)
+class C:
+    def m(self, *args): return args
+for _ in range(9):
+    positional(); keywords(); method(C().m)
+`); err != "" {
+		t.Fatal(err)
+	}
+	for name, kind := range map[string]uint8{"positional": cacheCallPyVariadic, "keywords": cacheCallPyKwVariadic, "method": cacheCallPyVariadic} {
+		code := asFunction(g.get(name)).funcCode
+		if framestressBuild && code.coInline == nil {
+			continue // it drops the caches at each function that is new
+		}
+		found := false
+		for pc := range code.code {
+			if base := code.code[pc].Op.Base(); (base == bytecode.OpCall || base == bytecode.OpCallKw) && cacheAt(code, pc).kind == kind {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s has no call of kind %d", name, kind)
+		}
 	}
 }
