@@ -717,6 +717,113 @@ Plain.name = property(lambda self: "new")
 Later.label = 5
 all_of_them()
 `,
+	// Objects that are equal to themselves only, as items of lists and sets and as
+	// keys of dicts, next to those of classes with an == or a hash of their own.
+	"identity": `
+class Node:
+    def __init__(self, name):
+        self.name = name
+    def __repr__(self):
+        return self.name
+class Same(Node):
+    def __eq__(self, other):
+        print("==", self, other)
+        return isinstance(other, Node) and self.name == other.name
+    def __hash__(self):
+        print("hash", self)
+        return 7
+class Unhashable(Node):
+    __hash__ = None
+class Empty(Node):
+    def __bool__(self):
+        print("bool", self)
+        return False
+class Str(str): pass
+def index(items: list[Node], x):
+    n = 0
+    for i in range(len(items)):
+        if items[i] == x:
+            n += i + 1
+    return n
+def member(items: list[object], x, n: int):
+    k = n * 2 + 1
+    return k, x in items, x not in items
+def count(items: list[object], x, n: int):
+    k = n * 2 + 1
+    return k, items.count(x), items.index(x) if x in items else -1
+def seen(items: list[object], n: int):
+    s = set()
+    out = []
+    for i in range(n):
+        for x in items:
+            if x in s:
+                out.append(i)
+            else:
+                s.add(x)
+    return len(s), out
+def table(keys: list[object], n: int):
+    d = {}
+    for i in range(n):
+        for k in keys:
+            d[k] = d.get(k, 0) + i
+    return [d[k] for k in keys], len(d)
+def pairs(keys: list[object], n: int):
+    d = {}
+    for i in range(n):
+        for k in keys:
+            d[(k, i % 2)] = d.get((k, i % 2), 0) + 1
+    return sorted(d.values()), len(d)
+def drop(keys: list[object], n: int):
+    d = {k: n for k in keys}
+    e = dict(d)
+    e.update(d)
+    s = set(d) | set(e)
+    for k in keys:
+        if k in d:
+            del d[k]
+            s.discard(k)
+    return len(d), len(e), len(s)
+def truths(items: list[object]):
+    return any(items), all(items)
+def show(f, *args):
+    try:
+        print(f.__name__, f(*args))
+    except Exception as e:
+        lines, t = [], e.__traceback__.tb_next
+        while t:
+            lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
+            t = t.tb_next
+        print(f.__name__, type(e).__name__, e, lines)
+a, b, c = Node("a"), Node("b"), Node("a")
+chars = frozenset("ab")
+groups = {
+    "nodes": [a, b, c], "classes": [Node, Same, int, type], "functions": [index, len, member, "a".join],
+    "mixed": [a, 1, "a", None, 2.5, True, (a, 1), Node, b"a", chars], "frozensets": [chars, frozenset("ab"), frozenset("b"), frozenset()],
+    "same": [a, Same("a"), Same("b"), c], "unhashable": [a, Unhashable("u")], "empty": [Empty("e"), a], "strs": ["a", Str("a"), a],
+}
+def run(name):
+    print("--", name)
+    items = groups[name]
+    for x in [items[-1], items[0], Node("new"), "a", 1]:
+        show(index, items, x)
+        show(member, items, x, 1)
+        show(count, items, x, 1)
+    show(seen, items, 2)
+    show(table, items, 3)
+    show(pairs, items, 3)
+    show(drop, items, 1)
+    show(truths, items)
+for name in groups:
+    run(name)
+# A class gets an == of its own while the program runs, and loses it.
+Node.__eq__ = lambda self, other: print("new ==", self, other) or self is other
+show(member, groups["nodes"], c, 1)
+show(seen, groups["nodes"], 2)
+Node.__hash__ = lambda self: 1
+run("nodes")
+del Node.__eq__, Node.__hash__
+run("nodes")
+`,
 	// Names that a star import binds, or may bind.
 	"star-import": `
 import math, sys, types

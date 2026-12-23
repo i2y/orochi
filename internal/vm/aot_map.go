@@ -144,7 +144,7 @@ func aotKeysSafe(mp *DictObject) bool {
 	for i := range dk.dkEntries[:dk.dkNentries] {
 		if key := dk.dkEntries[i].meKey; !key.IsNULL() {
 			switch aotClassOf(key) {
-			case aotNumber, aotStr, aotNone:
+			case aotNumber, aotStr, aotNone, aotPlain:
 			default:
 				return false
 			}
@@ -311,7 +311,7 @@ func aotItemsSafe(so *PySetObject) bool {
 	for i := range so.table[:so.mask+1] {
 		if key := so.table[i].key; !key.IsNULL() && !Is(key, dummy) {
 			switch aotClassOf(key) {
-			case aotNumber, aotStr, aotNone:
+			case aotNumber, aotStr, aotNone, aotPlain:
 			default:
 				return false
 			}
