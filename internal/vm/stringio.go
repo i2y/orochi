@@ -309,9 +309,11 @@ func stringioDecode(ts *ThreadState, self *stringio, obj Value) Value {
 func write_str(ts *ThreadState, self *stringio, obj Value) int {
 	var len int
 
-	decoded := stringioDecode(ts, self, obj)
-	if decoded.IsNULL() {
-		return -1
+	decoded := obj
+	if !self.decoder.IsNULL() || !self.writenl.IsNULL() {
+		if decoded = stringioDecode(ts, self, obj); decoded.IsNULL() {
+			return -1
+		}
 	}
 	len = PyUnicode_GET_LENGTH(asStr(decoded))
 
