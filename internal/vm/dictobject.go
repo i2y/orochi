@@ -412,6 +412,7 @@ const (
 	DKIX_DUMMY       = -2 /* Used internally */
 	DKIX_ERROR       = -3
 	DKIX_KEY_CHANGED = -4 /* Used internally */
+	DKIX_ROOM_MADE   = -5 // orochi: dictMakeRoom gave the dict another table
 )
 
 // DK_LOG_SIZE is the log2 of the size of dk's hash table.
@@ -980,8 +981,8 @@ func lookdict_index(k *PyDictKeysObject, hash Py_hash_t, index int) int {
 }
 
 // dictCheckLookup is the type of the comparisons do_lookup makes at the
-// entry ix: 1 when its key is key, 0 when not, or DKIX_ERROR or
-// DKIX_KEY_CHANGED.
+// entry ix: 1 when its key is key, 0 when not, or DKIX_ERROR,
+// DKIX_KEY_CHANGED or DKIX_ROOM_MADE.
 type dictCheckLookup func(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject, ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int
 
 // do_lookup probes dk for key. orochi: CPython unrolls the loop once by
@@ -1017,7 +1018,7 @@ func compare_unicode_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObje
 	if ep.meKey.str().hash == hash {
 		if dictHasSmallRoom(dk) {
 			dictMakeRoom(mp) // see compare_generic
-			return DKIX_KEY_CHANGED
+			return DKIX_ROOM_MADE
 		}
 		startkey := ep.meKey
 		cmp := PyObject_RichCompareBool(ts, startkey.value(), key, Py_EQ)
@@ -1110,10 +1111,12 @@ func compare_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,
 	if ep.meKey.hashIs(hash) {
 		// orochi: an __eq__ that adds an item leaves the dict its table in C
 		// when that has room, and the lookup goes on. So the table gets all
-		// its room before the comparison.
+		// its room before the comparison. The lookup starts again for it
+		// without a step of a budget (_PyIter_CheckBounds), as no Python code
+		// has changed the dict.
 		if dictHasSmallRoom(dk) {
 			dictMakeRoom(mp)
-			return DKIX_KEY_CHANGED
+			return DKIX_ROOM_MADE
 		}
 		startkey := ep.meKey
 		cmp := PyObject_RichCompareBool(ts, startkey.value(), key, Py_EQ)
@@ -1243,6 +1246,8 @@ start:
 			ix = unicodekeys_lookup_generic(ts, mp, dk, key, hash)
 			if ix == DKIX_KEY_CHANGED {
 				goto changed
+			} else if ix == DKIX_ROOM_MADE {
+				goto start
 			}
 		}
 
@@ -1260,6 +1265,8 @@ start:
 			ix = dictkeys_generic_lookup(ts, mp, dk, key, hash)
 			if ix == DKIX_KEY_CHANGED {
 				goto changed
+			} else if ix == DKIX_ROOM_MADE {
+				goto start
 			}
 		}
 		if ix >= 0 {
