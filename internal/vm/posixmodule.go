@@ -3455,8 +3455,7 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 	length = min(length, _PY_READ_MAX)
 
 	// orochi: C reads into the memory of a new bytes object of length
-	// bytes and shrinks it (_PyBytes_Resize); the bytes object is made
-	// from the bytes read.
+	// bytes and shrinks it (_PyBytes_Resize).
 	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
@@ -3471,7 +3470,7 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 		return NULL
 	}
 
-	return PyBytes_FromStringAndSize(string(buffer[:n]))
+	return bytesFromPart(buffer, n)
 }
 
 // os_pread_impl is os.pread.
