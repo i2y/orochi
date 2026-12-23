@@ -286,7 +286,7 @@ steps()
 
 func TestVariadicFramesSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
-import asyncio, contextlib, functools, sys, traceback
+import asyncio, contextlib, functools, gc, sys, traceback
 
 def deco(f):
     @functools.wraps(f)
@@ -392,6 +392,7 @@ for _ in range(4):
 def body():
     fail(1, b=2); fail(1, 2); fail(*(1, 2)); fail(1, **{'b': 2}); B(1); o = B(1, y=3); C2.c(1, 2); max(*(1, 2)); dict(**{'a': 1}); dict(a=1)
 for _ in range(3): body()
+gc.collect()  # else callbacks of importlib, for the locks of the modules above, can come in body
 log = []
 def ev(frame, event, arg):
     log.append((frame.f_code.co_name, event, frame.f_lineno, getattr(arg, '__name__', None) if event.startswith('c_') else None))

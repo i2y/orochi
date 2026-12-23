@@ -1,7 +1,7 @@
 # What builtins that call Python code do for each way in which that code ends:
 # values, exceptions, frames, tracebacks and events, plain and under a trace
 # function, a profile function and a tool of sys.monitoring.
-import collections, functools, gc, heapq, itertools, json, operator, re, sys, warnings, zlib
+import collections, functools, gc, heapq, io, itertools, json, math, operator, re, sys, warnings, zlib
 
 warnings.simplefilter('ignore')
 
@@ -385,7 +385,7 @@ gen_calls = {
     'for': lambda g: [x for x in g], 'send': lambda g: [g.send(None), g.send(None), g.close()], 'throw': lambda g: (next(g), g.throw(KeyError('thrown'))),
     'state': lambda g: (g.gi_frame is None, g.gi_running, g.gi_suspended, next(g, 0), g.gi_suspended, g.gi_frame is None, list(g), g.gi_frame is None),
     'close': lambda g: (next(g, 0), g.close(), next(g, 'closed')), 'stop value': lambda g: stop_value(g), 'heapq.merge': lambda g: list(heapq.merge(g, [1, 5])),
-    'fsum': lambda g: __import__('math').fsum(g), 'reduce': lambda g: functools.reduce(operator.add, g), 'writelines': lambda g: lines(g),
+    'fsum': lambda g: math.fsum(g), 'reduce': lambda g: functools.reduce(operator.add, g), 'writelines': lambda g: lines(g),
     'slice assign': lambda g: (l := [0, 1], operator.setitem(l, slice(0, 1), g), l)[2], 'from_iterable': lambda g: list(itertools.chain.from_iterable([g, L])),
 }
 
@@ -411,7 +411,6 @@ def stop_value(g):
 
 
 def lines(g):
-    import io
     f = io.StringIO()
     f.writelines(str(x) for x in g)
     return f.getvalue()
@@ -577,6 +576,7 @@ def depths():
             print('depth', '|', what, '|', count, type(e).__name__)
 
 
+gc.collect()  # else callbacks of importlib, for the locks of the modules above, can come at the limit
 sys.setrecursionlimit(200)
 depths()
 for mode in MODES: table(mode)

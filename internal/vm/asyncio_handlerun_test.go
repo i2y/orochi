@@ -212,6 +212,7 @@ with warnings.catch_warnings(record=True) as w:
     warnings.simplefilter('always'); run('warning', new(warns)); print([(x.filename.rpartition('/')[2], x.lineno) for x in w])
 
 # a trace or a profile function, or a tool, that the callback sets
+gc.collect()  # else callbacks of importlib, for the locks of the modules above, can be among the events
 def tracer(events):
     def trace(frame, event, arg):
         if frame.f_code.co_filename.endswith('events.py'): events.append((frame.f_code.co_name, event, frame.f_lineno))
