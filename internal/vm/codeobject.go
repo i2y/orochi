@@ -112,7 +112,8 @@ type PyCodeObject struct {
 	coRawLinetable bool
 
 	// coQuickened is whether the instructions are specialized, which they stay
-	// when the caches are dropped, coCacheDrops counts that, and coRunning
+	// when the caches are dropped, coCacheDrops counts that (for the body of a
+	// module or a class it is bodyNotRun, bodyLent or bodyRun), and coRunning
 	// marks the code of the running frames meanwhile (codecaches.go).
 	coQuickened  bool
 	coRunning    bool
@@ -122,11 +123,6 @@ type PyCodeObject struct {
 	// it is collected suspended, can do anything but free it: 0 is not
 	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
 	coGenFinalize atomic.Uint32
-
-	// quietHandlers has for each entry of coExceptiontable whether its handler
-	// shows the exception to anybody (heldtraceback.go), and is made by the
-	// first exception.
-	quietHandlers atomic.Pointer[[]atomic.Uint32]
 
 	coLocalsplusnames *TupleObject
 	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
@@ -179,7 +175,6 @@ type PyCodeObject struct {
 	// coYieldLiveness is the atomically published suspended-Yield register
 	// liveness table (frame_liveness.go).
 	coYieldLiveness atomic.Pointer[pythonYieldLiveness]
-	coYieldLiveMu   sync.Mutex
 
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.

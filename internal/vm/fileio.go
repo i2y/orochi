@@ -949,12 +949,7 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio, cls *TypeObject) Val
 		bytes_read += n
 	}
 
-	if len(result) > bytes_read {
-		// _PyBytes_Resize(&result, bytes_read): a bytes object of
-		// exactly the bytes read.
-		return PyBytes_FromStringAndSize(string(result[:bytes_read]))
-	}
-	return bytesFromSlice(result)
+	return bytesFromPart(result, bytes_read) // _PyBytes_Resize(&result, bytes_read)
 }
 
 // read_size_first is the size from which read_size looks at the file.
