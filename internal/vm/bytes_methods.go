@@ -664,6 +664,9 @@ func _Py_bytes_count(ts *ThreadState, str []byte, sub_obj Value,
 // _Py_bytes_contains is arg in B for the bytes str: 1, 0, or -1 with an
 // exception set.
 func _Py_bytes_contains(ts *ThreadState, str []byte, arg Value) int {
+	if PyBytes_CheckExact(arg) { // orochi: no index, and no buffer to export
+		return b2i(ucslib_find(str, ucsSlice[uint8](PyBytes_AS_STRING(arg)), 0) >= 0)
+	}
 	ival := PyNumber_AsSsize_t(ts, arg, nil)
 	if ival == -1 && PyErr_Occurred(ts) != nil {
 		var varg Py_buffer

@@ -200,3 +200,34 @@ for a, k in ((('a', 'b', 'c'), {}), ((1,), {}), (('utf-8', 1), {}), ((), {'error
         except Exception as e: print(type(e), e)
 `)
 }
+
+// TestStrBytesRandom compares the methods of bytes and bytearray with
+// CPython's, with results around the sizes where the room of a bytes object
+// changes.
+func TestStrBytesRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+class B(bytes): pass
+PARTS = [b'ab', b'aB1 \t\n', b'\r\n\x0b\x0c a', b'\xe3\x81\x82a', b'0123456789', b'-+_ 0', b'the quick BROWN fox.', b'\x00\x01\x7f\x80\xff', b"'\"\\a"]
+def raw(most=14):
+    n = r.choice((0, 1, 2, 3, 15, 16, 17, 32, 33, 224, 225, r.randrange(most), r.randrange(most), r.randrange(300))); a = r.choice(PARTS)
+    b = bytes([r.choice(a) for _ in range(n)])
+    return r.choice((b, b, b, b, bytearray(b), B(b)))
+def part(b):
+    if not b or r.random() < .3: return raw(4)[:4]
+    i = r.randrange(len(b)); return b[i:i + r.choice((1, 1, 2, 3, 5, len(b)))]
+for _ in range(5000):
+    b = raw(); p = part(b); q = part(raw()); n = r.choice((-1, -1, 0, 1, 2, 5))
+    show('concat', lambda: b + p); show('concat', lambda: p + b); show('repeat', lambda: b * n)
+    show('in', lambda: p in b); show('in', lambda: b[:1] in b); show('in', b.__contains__, r.choice((0, 97, 255, 256, -1, 'a', None, 1.5, 2**80)))
+    show('in', lambda: memoryview(p) in b)
+    show('slice', lambda: b[index():index()]); show('slice', lambda: b[index():index():r.choice((1, 2, -1, -3, 0))]); show('index', lambda: b[r.randrange(-20, 20)])
+    show('replace', b.replace, p, q, n); show('replace', b.replace, p, q); show('replace', b.replace, p[:1], q[:1], n)
+    show('split', b.split, p, n); show('split', b.rsplit, p, n); show('split', b.split); show('split', b.rsplit, None, n); show('splitlines', b.splitlines, n > 0)
+    show('partition', b.partition, p); show('partition', b.rpartition, p); show('strip', b.strip); show('strip', b.strip, p); show('strip', b.lstrip, p); show('strip', b.rstrip, p)
+    show('join', p.join, [part(b) for _ in range(r.randrange(5))]); show('join', b.join, (q, p))
+    for m in 'lower upper title capitalize swapcase isalpha isdigit isalnum isspace islower isupper istitle isascii hex'.split(): show(m, getattr(b, m))
+    show('eq', lambda: (b == p, b < p, b == bytes(b), hash(bytes(b)) == hash(bytes(bytearray(b)))))
+    show('new', bytes, b); show('new', bytearray, b); show('new', bytes, list(b)); show('repr', repr, b); show('fill', b.center, len(b) + n, b'*'); show('fill', b.zfill, len(b) + n)
+    show('percent', lambda: b'<%s|%b>' % (b, p)); show('removeprefix', b.removeprefix, p); show('removesuffix', b.removesuffix, p); show('expandtabs', b.expandtabs, n)
+`)
+}

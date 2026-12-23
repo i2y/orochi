@@ -129,6 +129,49 @@ func newBytesObject(s string) *PyBytesObject {
 	return &PyBytesObject{Object: Object{ObType: &PyBytes_Type}, obShash: -1, obSval: s}
 }
 
+// A bytesWith is a bytes object with room for its bytes, so that up to
+// bytesInlineMost of them are one allocation with it: of the size classes of
+// Go's allocator from 48 to 256 bytes.
+type bytesWith[T any] struct {
+	PyBytesObject
+	_ T
+}
+
+const (
+	bytesHeader     = int(unsafe.Sizeof(PyBytesObject{}))
+	bytesInlineMost = 256 - bytesHeader
+)
+
+// newBytesAlloc returns a new bytes object of size bytes, all 0, for the
+// caller to fill in.
+func newBytesAlloc(size int) *PyBytesObject {
+	var op *PyBytesObject
+	switch n := size + bytesHeader; {
+	case n <= 48:
+		op = &new(bytesWith[[2]uint64]).PyBytesObject
+	case n <= 64:
+		op = &new(bytesWith[[4]uint64]).PyBytesObject
+	case n <= 80:
+		op = &new(bytesWith[[6]uint64]).PyBytesObject
+	case n <= 96:
+		op = &new(bytesWith[[8]uint64]).PyBytesObject
+	case n <= 128:
+		op = &new(bytesWith[[12]uint64]).PyBytesObject
+	case n <= 160:
+		op = &new(bytesWith[[16]uint64]).PyBytesObject
+	case n <= 192:
+		op = &new(bytesWith[[20]uint64]).PyBytesObject
+	case n <= 256:
+		op = &new(bytesWith[[28]uint64]).PyBytesObject
+	default:
+		return newBytesObject(unsafe.String(unsafe.SliceData(make([]byte, size)), size))
+	}
+	op.ObType = &PyBytes_Type
+	op.obShash = -1
+	op.obSval = unsafe.String((*byte)(unsafe.Add(unsafe.Pointer(op), bytesHeader)), size)
+	return op
+}
+
 /*
    For PyBytes_FromString(), the parameter 'str' points to a null-terminated
    string containing exactly 'size' bytes.
@@ -173,10 +216,7 @@ func _PyBytes_FromSize(ts *ThreadState, size int, use_calloc int) Value {
 	if allocTooLarge(PyBytesObject_SIZE + size) {
 		return PyErr_NoMemory(ts)
 	}
-	b := make([]byte, size)
-	op := newBytesObject(unsafe.String(unsafe.SliceData(b), size))
-	set_ob_shash(op, -1)
-	return valueOf(op)
+	return valueOf(newBytesAlloc(size))
 }
 
 // PyBytes_FromStringAndSizeNULL is C's PyBytes_FromStringAndSize(NULL,
@@ -229,9 +269,9 @@ func bytesCopy[S ~string | ~[]byte](s S) Value {
 	if size == 0 {
 		return bytes_get_empty()
 	}
-	b := make([]byte, size)
-	copy(b, s)
-	return valueOf(newBytesObject(unsafe.String(unsafe.SliceData(b), size)))
+	op := newBytesAlloc(size)
+	copy(unsafe.Slice(unsafe.StringData(op.obSval), size), s)
+	return valueOf(op)
 }
 
 // bytesCopyNew is PyBytes_FromStringAndSize(NULL, len(s)) followed by a
@@ -1736,7 +1776,15 @@ func bytes_concat(ts *ThreadState, a, b Value) Value {
 		if len(as) > maxSsize-len(bs) {
 			return PyErr_NoMemory(ts)
 		}
-		return PyBytes_FromStringAndSize(as + bs)
+		size := len(as) + len(bs)
+		if allocTooLarge(PyBytesObject_SIZE + size) {
+			return PyErr_NoMemory(ts)
+		}
+		op := newBytesAlloc(size)
+		out := unsafe.Slice(unsafe.StringData(op.obSval), size)
+		copy(out, as)
+		copy(out[len(as):], bs)
+		return valueOf(op)
 	}
 	// Only the exact types: a subclass of either may define __buffer__
 	// (PEP 688), whose buffer the full protocol below uses in place of
