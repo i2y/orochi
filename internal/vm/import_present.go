@@ -29,7 +29,9 @@ type importlibFunctions struct {
 	lockAcquire, lockRelease  *PyCodeObject
 	managerEnter, managerExit *PyCodeObject
 	contextEnter, contextExit *PyCodeObject
-	blockingExit              *PyCodeObject
+	// blockingManager is _BlockingOnManager, and lockList _List.
+	blockingManager, lockList   *TypeObject
+	blockingEnter, blockingExit *PyCodeObject
 	// lockGetters are _get_module_lock and the callback that it makes.
 	lockGetters []*PyCodeObject
 	// undoes are the functions whose handlers release a lock, or take back an
@@ -60,7 +62,11 @@ func recordImportlibFunctions(ts *ThreadState) {
 	}
 	fns.moduleLock, fns.lockAcquire, fns.lockRelease = class("_ModuleLock", "acquire", "release")
 	fns.lockManager, fns.managerEnter, fns.managerExit = class("_ModuleLockManager", "__enter__", "__exit__")
-	_, _, fns.blockingExit = class("_BlockingOnManager", "__enter__", "__exit__")
+	fns.blockingManager, fns.blockingEnter, fns.blockingExit = class("_BlockingOnManager", "__enter__", "__exit__")
+	fns.lockList = nil
+	if c := PyDict_GetItemString(ts, d, "_List"); !c.IsNULL() && PyType_Check(c) {
+		fns.lockList = asType(c)
+	}
 	_, fns.contextEnter, fns.contextExit = class("_ImportLockContext", "__enter__", "__exit__")
 	fns.undoes = []*PyCodeObject{fns.lockAcquire, fns.lockRelease}
 	for _, name := range []string{"_find_and_load", "_load_unlocked", "_load", "_exec", "_find_spec"} {
@@ -87,22 +93,25 @@ func import_undoes(ts *ThreadState, code *PyCodeObject) bool {
 // import_release releases the lock that ts has in the code with which importlib takes
 // or releases the lock of a module, or the import lock, when a check of the eval
 // breaker there raises an interrupt of orochi's: that of a cancelled Run, of a limit,
-// or of a greenlet that is unwound. Later imports would wait for ever.
+// or of a greenlet that is unwound. Later imports would wait for ever. It also takes
+// the lock off the list of those for which ts waits, in which the other threads look
+// for a deadlock.
 //
 // It runs no Python code and waits for nothing. That code itself cannot be let run:
 // a program can call it, with objects of its own, for as long as it likes.
 func import_release(ts *ThreadState) {
 	fns := &ts.interp.importlibFns
 	frame := ts.currentFrame
-	if frame != nil && !_PyFrame_IsIncomplete(frame) && frame.previous != nil && fns.blockingExit != nil &&
-		asCode(frame.fExecutable) == fns.blockingExit {
-		frame = frame.previous // _ModuleLock.acquire, which has the lock already
+	var code *PyCodeObject
+	var self Value
+	look := func() bool {
+		if frame == nil || _PyFrame_IsIncomplete(frame) || len(frame.localsplus) == 0 {
+			return false
+		}
+		code, self = asCode(frame.fExecutable), frame.localsplus[0]
+		return code != nil && !self.IsNULL()
 	}
-	if frame == nil || _PyFrame_IsIncomplete(frame) || len(frame.localsplus) == 0 {
-		return
-	}
-	code, self := asCode(frame.fExecutable), frame.localsplus[0]
-	if code == nil || self.IsNULL() {
+	if !look() {
 		return
 	}
 	loads := func(i int, method string) bool {
@@ -117,6 +126,21 @@ func import_release(ts *ThreadState) {
 			}
 		}
 		return n
+	}
+	switch code {
+	case fns.blockingEnter:
+		if called("append") == 1 {
+			fns.unblock(ts, self)
+		}
+		return
+	case fns.blockingExit:
+		if called("remove") == 0 {
+			fns.unblock(ts, self)
+		}
+		frame = frame.previous // _ModuleLock.acquire, which can have the lock already
+		if !look() {
+			return
+		}
 	}
 	// The call before this check has taken the import lock, and no handler of the
 	// code releases it yet.
@@ -135,14 +159,38 @@ func import_release(ts *ThreadState) {
 			}
 		}
 	case fns.lockAcquire:
-		// It has the lock after count.append(), and returns before has_deadlock().
-		if called("append") == 1 && called("has_deadlock") == 0 {
+		at := frame.instrPtr
+		switch {
+		case called("append") == 1 && called("has_deadlock") == 0:
+			// It has the lock after count.append(), and returns before has_deadlock().
 			fns.release(ts, self, 0)
+		case loads(at-1, "acquire"), loads(at-2, "acquire") && Is(frame.localsplus[code.code[at].A], Py_True):
+			// The call before this check has taken wakeup.
+			fns.wake(ts, self)
 		}
 	case fns.lockRelease:
 		if called("release") == 0 {
 			fns.release(ts, self, called("pop"))
 		}
+	}
+}
+
+// unblock takes the lock of manager, a _BlockingOnManager, off its list.
+func (fns *importlibFunctions) unblock(ts *ThreadState, manager Value) {
+	if Py_TYPE(manager) != fns.blockingManager || fns.moduleLock == nil || fns.lockList == nil {
+		return
+	}
+	ext, ok := instanceShapeStorage(manager)
+	if !ok {
+		return
+	}
+	lock, locks := shapeAttr(ts, ext, "lock", fns.moduleLock), shapeAttr(ts, ext, "blocked_on", fns.lockList)
+	if lock.IsNULL() || locks.IsNULL() {
+		return
+	}
+	list := asList(locks)
+	if i := slices.IndexFunc(list.ObItem, func(v Value) bool { return Is(v, lock) }); i >= 0 {
+		list.ObItem = slices.Delete(list.ObItem, i, i+1)
 	}
 }
 
@@ -157,13 +205,7 @@ func (fns *importlibFunctions) release(ts *ThreadState, lock Value, popped int) 
 	if !ok {
 		return
 	}
-	attr := func(name string, t *TypeObject) Value {
-		v, _ := shapeLookup(ext, PyUnicode_InternFromString(ts, name))
-		if v.IsNULL() || Py_TYPE(v) != t {
-			return NULL
-		}
-		return v
-	}
+	attr := func(name string, t *TypeObject) Value { return shapeAttr(ts, ext, name, t) }
 	guard, wakeup := attr("lock", &rlock_type), attr("wakeup", &lock_type)
 	count, waiters := attr("count", &PyList_Type), attr("waiters", &PyList_Type)
 	if guard.IsNULL() || wakeup.IsNULL() || count.IsNULL() || waiters.IsNULL() {
@@ -197,6 +239,28 @@ func (fns *importlibFunctions) release(ts *ThreadState, lock Value, popped int) 
 		pop(waiters)
 	}
 	_PyMutex_TryUnlock(&lockobject_CAST(wakeup).lock)
+}
+
+// wake unlocks lock.wakeup.
+func (fns *importlibFunctions) wake(ts *ThreadState, lock Value) {
+	if Py_TYPE(lock) != fns.moduleLock {
+		return
+	}
+	if ext, ok := instanceShapeStorage(lock); ok {
+		if wakeup := shapeAttr(ts, ext, "wakeup", &lock_type); !wakeup.IsNULL() {
+			_PyMutex_TryUnlock(&lockobject_CAST(wakeup).lock)
+		}
+	}
+}
+
+// shapeAttr returns the attribute name of the instance whose extension is ext, or NULL
+// if it is not there as an object of exactly the class t.
+func shapeAttr(ts *ThreadState, ext *instExt, name string, t *TypeObject) Value {
+	v, _ := shapeLookup(ext, PyUnicode_InternFromString(ts, name))
+	if v.IsNULL() || Py_TYPE(v) != t {
+		return NULL
+	}
+	return v
 }
 
 // functionCode returns the code of fn, or nil if it is no function.

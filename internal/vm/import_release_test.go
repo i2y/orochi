@@ -36,11 +36,38 @@ def imports(takes):
         return int, lambda: context.__enter__()
     context.__enter__()
     return int, lambda: context.__exit__(None, None, None)
+def blocked():
+    m = B._BlockingOnManager(_thread.get_ident(), B._ModuleLock("m"))
+    managers.append(m) # its list goes with it
+    def call():
+        with m:
+            pass
+    return int, call
+managers = []
+def contended():
+    # Another thread has the lock, and releases it as soon as this one is to wait.
+    global step
+    lock, started = B._ModuleLock("m"), []
+    lock.owner = -1
+    lock.count.append(True)
+    def step(waits=1):
+        if started and lock.owner == -1 and len(lock.waiters) >= waits:
+            lock.owner = _thread.get_ident()
+            lock.release()
+    def find():
+        step(0)
+        return lock
+    def call():
+        started.append(1)
+        lock.acquire()
+    return find, call
+step = int
 def state(find):
     lock = find()
+    waits = len(B._blocking_on.get(_thread.get_ident(), ()))
     if not lock:
-        return False, 0, 0, False, False, _imp.lock_held()
-    return lock.owner == _thread.get_ident(), len(lock.count), len(lock.waiters), lock.wakeup.locked(), lock.lock.locked(), _imp.lock_held()
+        return False, 0, 0, False, False, _imp.lock_held(), waits
+    return lock.owner == _thread.get_ident(), len(lock.count), len(lock.waiters), lock.wakeup.locked(), lock.lock.locked(), _imp.lock_held(), waits
 def ended(exc):
     # The function that the exception ended. The next interrupt is the same object.
     tb = exc.__traceback__
@@ -49,25 +76,34 @@ def ended(exc):
         tb = tb.tb_next
     return tb.tb_frame.f_code.co_name
 def cleans():
+    global step
+    step = int
     while _imp.lock_held():
         _imp.release_lock()
+    managers.clear()
+    B._blocking_on.clear()
 for i in range(100): # the instructions take the forms for the operands that they meet
     held(1, i % 2, i % 3)[1]()
-    enters()[1](), imports(True)[1](), imports(False)[1]()
+    enters()[1](), imports(True)[1](), imports(False)[1](), blocked()[1]()
     cleans()
 `)
 	// A pending call runs at each check, and the next check sees what it did. One that
 	// adds itself again runs a hundred times at a check.
-	checks, stop, on := 0, 0, false
+	checks, stop, on, steps := 0, 0, false, false
 	var frame *_PyInterpreterFrame
 	var at int
 	var each _Py_pending_call_func
 	each = func(ts *ThreadState, _ any) int {
-		if !on {
+		if !on || steps {
 			return 0
 		}
 		if ts.currentFrame != frame || frame.instrPtr != at {
 			frame, at = ts.currentFrame, ts.currentFrame.instrPtr
+			if ts.cancel == nil {
+				steps = true
+				a.run("step()")
+				steps = false
+			}
 			if checks++; checks == stop {
 				ts.cancel = &ThreadCancel{err: context.Canceled}
 				ts.cancel.stage.Store(cancelHard)
@@ -77,18 +113,20 @@ for i in range(100): # the instructions take the forms for the operands that the
 		_PyEval_AddPendingCall(ts.interp, each, nil, 0)
 		return 0
 	}
-	const free = "(False, 0, 0, False, False, False)"
+	const free = "(False, 0, 0, False, False, False, 0)"
 	for _, c := range []struct {
 		call, inside, after string // the states after an interrupt in importlib, and after the call
 		ends                []string
 	}{
 		{"held(1, False, False)", free, free, []string{"release"}},
 		{"held(1, True, False)", free, free, []string{"release"}},
-		{"held(2, True, False)", "(True, 1, 1, True, False, False)", "(True, 1, 1, True, False, False)", []string{"release"}},
+		{"held(2, True, False)", "(True, 1, 1, True, False, False, 0)", "(True, 1, 1, True, False, False, 0)", []string{"release"}},
 		{"held(1, True, True)", free, free, []string{"release", "__exit__"}},
-		{"enters()", free, "(True, 1, 0, False, False, False)", []string{"acquire", "__enter__", "__exit__", "_get_module_lock"}},
-		{"imports(True)", free, "(False, 0, 0, False, False, True)", []string{"__enter__"}},
+		{"enters()", free, "(True, 1, 0, False, False, False, 0)", []string{"acquire", "__enter__", "__exit__", "_get_module_lock"}},
+		{"imports(True)", free, "(False, 0, 0, False, False, True, 0)", []string{"__enter__"}},
 		{"imports(False)", free, free, []string{"__exit__"}},
+		{"contended()", free, "(True, 1, 0, False, False, False, 0)", []string{"acquire"}},
+		{"blocked()", free, free, []string{"__enter__", "__exit__"}},
 	} {
 		ends := map[string]int{}
 		for stop = 1; ; stop++ {
@@ -111,8 +149,8 @@ for i in range(100): # the instructions take the forms for the operands that the
 				if got != c.after {
 					t.Errorf("%s: %s, want %s", c.call, got, c.after)
 				}
-			case "<module>", "<lambda>": // before the call or after it
-				if got != c.after && got != before {
+			case "<module>", "<lambda>", "call": // before the call or after it
+				if got != c.after && got != before && got != c.inside {
 					t.Errorf("%s, check %d, ended in %s: %s, want %s or %s", c.call, stop, where, got, before, c.after)
 				}
 			default:
