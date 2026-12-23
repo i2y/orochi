@@ -135,6 +135,9 @@ const loopKindAfter = 8
 // findLoopKind finds the answer of loopKind. It follows the instructions from
 // the FOR_ITER until something else is in the register of the iterator, also
 // after the loop, where the register is empty when the iterator was given back.
+// So it goes two ways that do not end at the instructions of each other: with
+// the iterator in the register, where only this FOR_ITER may read it, and with
+// an empty register, which this FOR_ITER must not meet either.
 func findLoopKind(code *PyCodeObject, pc int) uint8 {
 	at := func(pc int) bytecode.Instr {
 		in := code.code[pc]
@@ -150,18 +153,19 @@ func findLoopKind(code *PyCodeObject, pc int) uint8 {
 	if get.Op != bytecode.OpGetIter || step.Op != bytecode.OpForIter || step.B != r || step.A == r || int(r) < code.coNlocalsplus {
 		return cacheIterShared
 	}
-	seen := make([]uint64, (n+63)/64)
+	// An instruction is in both twice: 2*pc with the iterator, 2*pc+1 without.
+	seen := make([]uint64, (2*n+63)/64)
 	var todo []int
-	to := func(pc int) {
-		if seen[pc/64]&(1<<(pc%64)) == 0 {
-			seen[pc/64] |= 1 << (pc % 64)
-			todo = append(todo, pc)
+	to := func(pc, empty int) {
+		if i := 2*pc + empty; seen[i/64]&(1<<(i%64)) == 0 {
+			seen[i/64] |= 1 << (i % 64)
+			todo = append(todo, i)
 		}
 	}
-	to(start)
+	to(start, 0)
 	var read, write []int32
 	for steps := 0; len(todo) != 0; steps++ {
-		pc := todo[len(todo)-1]
+		pc, empty := todo[len(todo)-1]/2, todo[len(todo)-1]&1
 		todo = todo[:len(todo)-1]
 		in := at(pc)
 		if in.Op == opJumpBackwardAOT {
@@ -171,21 +175,29 @@ func findLoopKind(code *PyCodeObject, pc int) uint8 {
 			return cacheIterShared
 		}
 		read, write = bytecode.AppendRegEffects(read[:0], write[:0], in)
-		if pc != start && slices.Contains(read, r) {
+		if (pc != start || empty != 0) && slices.Contains(read, r) {
 			return cacheIterShared
 		}
 		if h := get_exception_handler(code, pc); h != nil && h.Reg != r && !(h.Lasti && h.Reg+1 == r) {
-			to(int(h.Target))
+			to(int(h.Target), empty)
+			if pc == start {
+				// A callback of sys.monitoring can raise at the end of the loop.
+				to(int(h.Target), 1)
+			}
 		}
 		if slices.Contains(write, r) {
 			continue
 		}
 		target, fall := bytecode.ControlFlow(&in)
 		if target >= 0 {
-			to(target)
+			if pc == start {
+				to(target, 1)
+			} else {
+				to(target, empty)
+			}
 		}
 		if fall && pc+1 < n {
-			to(pc + 1)
+			to(pc+1, empty)
 		}
 	}
 	if loopFillsList(code, pc, at) {
@@ -285,7 +297,7 @@ func loopFillsList(code *PyCodeObject, pc int, at func(int) bytecode.Instr) bool
 	return appends == 1
 }
 
-// listMakeRoom gives the empty list an array for as many items as iter has,
+// listMakeRoom gives the empty list an array for as many items as iter has left,
 // of the size that it would come to by appending them, so that no LIST_APPEND
 // has to grow it. sys.getsizeof shows the size that C has, unless the loop
 // changes the length of what it goes over.
@@ -296,15 +308,24 @@ func listMakeRoom(list, iter Value) {
 	l, n := asList(list), 0
 	switch Py_TYPE(iter) {
 	case &PyListIter_Type:
-		n = len(cast[_PyListIterObject](iter.O).itSeq.ObItem)
+		// The program can have made the iterator, and taken items from it.
+		if it := cast[_PyListIterObject](iter.O); it.itSeq != nil {
+			n = len(it.itSeq.ObItem) - it.itIndex
+		}
 	case &PyTupleIter_Type:
-		n = len(cast[_PyTupleIterObject](iter.O).itSeq.ObItem)
+		if it := cast[_PyTupleIterObject](iter.O); it.itSeq != nil {
+			n = len(it.itSeq.ObItem) - it.itIndex
+		}
 	case &PyRangeIter_Type:
 		n = int(min(cast[_PyRangeIterObject](iter.O).len, 1<<20))
 	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type:
-		n = cast[dictiterobject](iter.O).len
+		if it := cast[dictiterobject](iter.O); it.diDict != nil {
+			n = it.len
+		}
 	case &PySetIter_Type:
-		n = cast[setiterobject](iter.O).len
+		if it := cast[setiterobject](iter.O); it.siSet != nil {
+			n = it.len
+		}
 	}
 	// A long list is left to the growth that watches the memory.
 	if n < 1 || n > 1000 || len(l.ObItem) != 0 || cap(l.ObItem) != 0 {

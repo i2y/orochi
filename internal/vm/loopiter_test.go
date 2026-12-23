@@ -278,11 +278,17 @@ def again(x):
     for a in x: pass
     for b in x: out = b
     return out
+def back(x, n, m):
+    out = []
+    for a in x: out = a
+    while n: n = m
+    return out
 `
 
 // TestLoopIteratorFromMarshal runs code that the compiler does not make, as
 // marshal can bring it: it reads the register of the iterator inside the loop,
-// after it, in a handler and by another loop. No other loop may get an iterator
+// after it, in a handler and by another loop, or goes back to the FOR_ITER after
+// the loop. No other loop may get an iterator
 // that it keeps.
 func TestLoopIteratorFromMarshal(t *testing.T) {
 	ts := newInitializedThreadState(t)
@@ -309,6 +315,23 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
 			changed++
 			return
 		}
+		if co.coQualname.goString() == "back" {
+			// The end of the second loop goes back to the FOR_ITER of the
+			// first, whose iterator is exhausted.
+			step, jumps := -1, 0
+			for pc := range co.code {
+				switch in := &co.code[pc]; in.Op {
+				case bytecode.OpForIter:
+					step = pc
+				case bytecode.OpJumpBackward:
+					if jumps++; jumps == 2 {
+						in.A = int32(step)
+						changed++
+					}
+				}
+			}
+			return
+		}
 		for pc := range co.code {
 			if co.code[pc].Op != bytecode.OpGetIter {
 				continue
@@ -322,8 +345,8 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
 			}
 		}
 	})
-	if changed != 4 {
-		t.Fatalf("%d functions of 4 are changed", changed)
+	if changed != 5 {
+		t.Fatalf("%d functions of 5 are changed", changed)
 	}
 	data := marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION)
 	loaded, msg := marshalTestLoad(ts, data)
@@ -354,12 +377,59 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
             seen.append([len(list(k)) for k in kept])
             for b in range(3):
                 for k in kept: assert list(k) == []
+def run_back():
+    kinds = [lambda: [1, 2], lambda: (3, 4), lambda: range(4), lambda: {5: 6}, lambda: {5: 6}.values(), lambda: {5: 6}.items(), lambda: {9}, lambda: frozenset([9]),
+        lambda: zip([1], [2]), lambda: enumerate([1]), lambda: iter([1, 2]), lambda: "ab", lambda: (i for i in range(3))]
+    ends = [2, 4, 3, 5, 6, (5, 6), 9, 9, (1, 2), (0, 1), 2, "b", 2]
+    for kind, end in list(zip(kinds, ends)) * 2:
+        for i in range(12): assert back(kind(), 0, 0) == end
+        for i in range(12): assert back(kind(), 1, 0) == end, end
 seen = []
 run()
+run_back()
 r = str(set(map(str, seen)))
 `
 	if PyEval_EvalCode(ts, marshalTestCompile(t, ts, src, "<run>").value(), asDict(globals), globals).IsNULL() {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	t.Log(asStr(PyDict_GetItemString(ts, globals, "r")).goString())
+}
+
+// TestListFromOwnIterator makes lists with comprehensions over iterators that
+// the program has made, and has taken items from, or all of them.
+func TestListFromOwnIterator(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class L(list): pass
+class T(tuple): pass
+class D(dict): pass
+class S(set): pass
+def plain(it): return [x for x in it]
+def more(it): return [(x, 1) for x in it]
+def show(it):
+    a, b = plain(it), None
+    return len(a), sys.getsizeof(a), str(a)[:40]
+for i in range(20): plain([1, 2]); more([1, 2])
+makers = [list, tuple, L, T, S, set, frozenset, dict.fromkeys, D.fromkeys, lambda r: dict.fromkeys(r).values(), lambda r: dict.fromkeys(r).items(), lambda r: r,
+    lambda r: reversed(list(r)), lambda r: reversed(dict.fromkeys(r)), lambda r: zip(r, r), enumerate, lambda r: (i for i in r), lambda r: map(abs, r)]
+for k, make in enumerate(makers):
+    for n in 0, 1, 2, 4, 5, 9, 17, 40, 100:
+        for used in 0, 1, 3, n - 1, n, n + 1:
+            it = iter(make(range(n)))
+            for i in range(used): next(it, None)
+            print(k, n, used, show(it), show(it), more(it))
+for cls in list, L:
+    for start in 3, 10:
+        a = cls(range(start)); it = iter(a); next(it); next(it)
+        a.extend(range(20)); print(show(it), show(it)); a.append(1); print(show(it))
+        a = cls(range(start)); it = iter(a); next(it); next(it); next(it)
+        del a[1:]; print(show(it)); a.extend(range(9)); print(show(it), more(it))
+for cls in dict, D, set, S:
+    a = cls.fromkeys(range(5)) if hasattr(cls, "fromkeys") else cls(range(5))
+    it = iter(a); next(it)
+    a.pop(4)
+    for i in range(3):
+        try: print(plain(it))
+        except RuntimeError as e: print(e)
+`)
 }
