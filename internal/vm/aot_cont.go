@@ -56,6 +56,9 @@ const (
 	aotPlain // an object of a class that leaves == and hash to object: its identity
 )
 
+// aotClassOf returns the class of v, or aotOther where aotClassOfRest says which
+// it is. Go inlines it only as long as it is no larger than this, and it is asked
+// for each value that is compared.
 func aotClassOf(v Value) aotClass {
 	switch v.O {
 	case nil:
@@ -76,10 +79,21 @@ func aotClassOf(v Value) aotClass {
 		return aotList
 	case &PyBytes_Type:
 		return aotBytes
-	case &PyFrozenSet_Type:
-		return aotFrozenset
 	}
-	if tp := v.O.ObType; slotIs(&tp.TpRichcompare, object_richcompare) && slotIs(&tp.TpHash, PyObject_GenericHash) {
+	return aotOther
+}
+
+// aotClassOfRest returns the class of a v for which aotClassOf is aotOther:
+// aotFrozenset, aotPlain or, for any other value, aotOther.
+func aotClassOfRest(v Value) aotClass {
+	if v.O == nil {
+		return aotOther
+	}
+	tp := v.O.ObType
+	switch {
+	case tp == &PyFrozenSet_Type:
+		return aotFrozenset
+	case slotIs(&tp.TpRichcompare, object_richcompare) && slotIs(&tp.TpHash, PyObject_GenericHash):
 		return aotPlain
 	}
 	return aotOther
@@ -122,10 +136,13 @@ func AOTCompareSafe(ts *ThreadState, op int, a, b Value) (r, ok bool) {
 // aotCompare is AOTCompareSafe for values that are items of depth containers
 // in one another.
 func aotCompare(ts *ThreadState, op int, a, b Value, depth int) (r, ok bool) {
-	if (op == Py_EQ || op == Py_NE) && a.O != nil && b.O != nil && a.O.ObType == &PyUnicode_Type && b.O.ObType == &PyUnicode_Type {
-		return unicode_eq(asStr(a), asStr(b)) == (op == Py_EQ), true
-	}
 	ca, cb := aotClassOf(a), aotClassOf(b)
+	if ca == aotOther {
+		ca = aotClassOfRest(a)
+	}
+	if cb == aotOther {
+		cb = aotClassOfRest(b)
+	}
 	if ca == aotOther || cb == aotOther {
 		return false, false
 	}
@@ -256,12 +273,15 @@ func aotHash(ts *ThreadState, key Value) (hash Py_hash_t, ok bool) {
 // aotHashSlow is aotHash past a str whose hash is cached.
 func aotHashSlow(ts *ThreadState, key Value) (hash Py_hash_t, ok bool) {
 	switch aotClassOf(key) {
-	case aotNumber, aotNone, aotStr, aotBytes, aotFrozenset, aotPlain:
 	case aotTuple:
 		if asTuple(key).obHash == -1 && !aotHashable(ts, asTuple(key).ObItem, 1) {
 			return 0, false
 		}
-	default:
+	case aotOther:
+		if aotClassOfRest(key) == aotOther {
+			return 0, false
+		}
+	case aotList:
 		return 0, false
 	}
 	hash = setHashFast(ts, key)
@@ -280,12 +300,15 @@ func aotHashable(ts *ThreadState, items []Value, depth int) bool {
 	}
 	for _, v := range items {
 		switch aotClassOf(v) {
-		case aotNumber, aotNone, aotStr, aotBytes, aotFrozenset, aotPlain:
 		case aotTuple:
 			if asTuple(v).obHash == -1 && !aotHashable(ts, asTuple(v).ObItem, depth+1) {
 				return false
 			}
-		default:
+		case aotOther:
+			if aotClassOfRest(v) == aotOther {
+				return false
+			}
+		case aotList:
 			return false
 		}
 	}
