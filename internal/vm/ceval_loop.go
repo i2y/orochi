@@ -3144,7 +3144,7 @@ resume:
 
 			case bytecode.OpPopExcept: // POP_EXCEPT
 				if ts.heldFrame == frame {
-					ts.heldFrame = nil
+					ts.forgetHeldTraceback()
 				}
 				handled := ts.excInfo.excValue
 				excValue := regs[in.A]

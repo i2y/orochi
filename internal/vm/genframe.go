@@ -121,6 +121,10 @@ func newGenFrame(ts *ThreadState, n int) *genFrame {
 		free := &ts.genFree[genSizeOf[n]]
 		if i := free.n - 1; i >= 0 {
 			f := free.frames[i]
+			if framestressBuild && ts.heldFrame == &f._PyInterpreterFrame {
+				// A handler that returns is not a quiet one (findQuietHandler).
+				panic("framestress: the frame of a held traceback is used again")
+			}
 			free.frames[i] = nil
 			free.n = i
 			f.localsplus = f.localsplus[:n]
@@ -281,6 +285,9 @@ func (gen *PyGenObject) unlink(ts *ThreadState, prev *_PyInterpreterFrame) {
 // to the frame then.
 func gen_clear_frame(ts *ThreadState, gen *PyGenObject) {
 	f := gen.giFrame
+	if ts.heldFrame == &f._PyInterpreterFrame {
+		settleHeldTraceback(ts)
+	}
 	gen.giFrame = nil
 	f.excState = errStackItem{}
 	regs, size := f.localsplus, f.genSize
