@@ -1714,7 +1714,7 @@ resume:
 					noteForIter(code, pc, iter)
 				}
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
-					if took, ended := forIterUnpack(ts, iter, instrAt(instrs, pc+1), regs); took {
+					if took, ended := forIterUnpack(ts, iter, in, instrAt(instrs, pc+1), regs); took {
 						if !ended {
 							// The items are in the unpacking's registers.
 							pc += 2

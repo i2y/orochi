@@ -117,11 +117,12 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 	}
 
 	modules, codeObjects, rewritten := 0, 0, 0
+	unpacked, beside := 0, 0
 	var checkCode func(co *bytecode.Code, owner string)
 	checkCode = func(co *bytecode.Code, owner string) {
 		codeObjects++
 		specialized := slices.Clone(co.Instrs)
-		pool := bytecode.Specialize(specialized, co.Handlers, len(co.Consts))
+		pool := bytecode.Specialize(specialized, co.Handlers, len(co.LocalsPlusNames), len(co.Consts))
 		legacy := slices.Clone(co.Instrs)
 		legacyMarkFusionFlags(legacy, co.Handlers)
 		// The forms the loader gained after the compiler's fusion moved
@@ -166,6 +167,32 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 			if specialized[i] != co.Instrs[i] {
 				rewritten++
 				break
+			}
+		}
+		// Every loop that unpacks its items takes the step that makes no
+		// tuple. Where the unpacking does not write over the register of the
+		// item, that step leaves None in it, so nothing may read it.
+		var live [][]uint64
+		for pc := range co.Instrs[:max(len(co.Instrs)-1, 0)] {
+			in, next := co.Instrs[pc], co.Instrs[pc+1]
+			if in.Op != bytecode.OpForIter || next.Op != bytecode.OpUnpackSequence || next.B != in.A {
+				continue
+			}
+			unpacked++
+			if specialized[pc].Flags&bytecode.InstrFlagForIterUnpack == 0 {
+				t.Errorf("%s: %s instruction %d: the loop makes a tuple for each item", owner, co.QualName, pc)
+			}
+			if next.A <= in.A && in.A < next.A+next.C {
+				continue
+			}
+			beside++
+			if live == nil {
+				live = bytecode.LiveInRegisters(co, len(co.LocalsPlusNames))
+			}
+			if int(in.A) < len(co.LocalsPlusNames) {
+				t.Errorf("%s: %s instruction %d: the item is in the register of a variable", owner, co.QualName, pc)
+			} else if live[pc+2][in.A/64]&(1<<(in.A%64)) != 0 {
+				t.Errorf("%s: %s instruction %d: the register of the item is read after the unpacking", owner, co.QualName, pc)
 			}
 		}
 		sco := *co
@@ -224,5 +251,8 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 	if len(files) == 0 || modules+skipped != len(files) {
 		t.Errorf("compiled %d of %d modules (%d skipped)", modules, len(files), skipped)
 	}
-	t.Logf("checked %d modules, %d code objects, %d with rewrites (%d known-encoding skip)", modules, codeObjects, rewritten, skipped)
+	t.Logf("checked %d modules, %d code objects, %d with rewrites (%d known-encoding skip); %d loops unpack their items without a tuple, %d of them beside the item", modules, codeObjects, rewritten, skipped, unpacked, beside)
+	if beside == 0 {
+		t.Error("no loop has the item beside the registers of its unpacking, which this test is for")
+	}
 }

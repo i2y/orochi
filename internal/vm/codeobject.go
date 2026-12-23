@@ -1014,7 +1014,7 @@ func codeQuicken(ts *ThreadState, co *PyCodeObject) {
 	co.coQuickened = true
 	co.code = co.instructions()
 	co.consts = co.coConsts.ObItem
-	if pool := bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)); len(pool) != 0 {
+	if pool := bytecode.Specialize(co.code, co.coExceptiontable, co.coNlocalsplus, len(co.consts)); len(pool) != 0 {
 		consts := make([]Value, len(co.consts), len(co.consts)+len(pool))
 		copy(consts, co.consts)
 		common := commonConstantValues()

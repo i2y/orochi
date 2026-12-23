@@ -545,16 +545,19 @@ This section follows Ekuma's approach where Go and Python allow it.
   to the driver with the iterator unchanged.
 - A for loop that unpacks each item into names (`for k, v in d.items()`, `enumerate`, `zip`)
   never makes the item's tuple, where CPython reuses one. Its `FOR_ITER` gets
-  `InstrFlagForIterUnpack` when the code is specialized if the `UNPACK_SEQUENCE` of the
-  iterated value comes next and its registers include the value's own register. The step writes
-  the items into those registers and skips the unpacking, which leaves the same registers
-  behind as the tuple and the unpacking would. Dict items take this step in `evalFast`, and so
-  do an `enumerate` and a `zip` over lists, tuples and ranges, by a form of their own (below)
-  that such a site gets only if the form can take the steps (`unpackForm`). A strict `zip` has
-  the form for two different iterators, and leaves its end to the driver. Over other
-  iterators, which may run Python code, an exact `enumerate` and an exact `zip` take the step
-  in the driver (`forIterUnpack`). Any other iterator, or an unpacking of the wrong length,
-  takes `tp_iternext` and the unpacking, which raise what they raise.
+  `InstrFlagForIterUnpack` when the code is specialized if the `UNPACK_SEQUENCE` of the iterated
+  value comes next. The step writes the items into the registers of the unpacking and skips it.
+  In most loops the unpacking writes over the value's own register, and the step leaves the same
+  registers behind. In one of ten (302 of 2,863 in CPython's `Lib`) the value is in a temporary
+  register beside them, which the step sets to None: no code of the compiler reads it after the
+  unpacking (`TestSpecializeRoundTripLibCorpus` checks that with the liveness of the registers),
+  and code from marshal that does finds a value there. Dict items take this step in `evalFast`,
+  and so do an `enumerate` and a `zip` over lists, tuples and ranges, by a form of their own
+  (below) that such a site gets only if the form can take the steps (`unpackForm`). A strict
+  `zip` has the form for two different iterators, and leaves its end to the driver. Over other
+  iterators, which may run Python code, an exact `enumerate` and an exact `zip` take the step in
+  the driver (`forIterUnpack`). Any other iterator, or an unpacking of the wrong length, takes
+  `tp_iternext` and the unpacking, which raise what they raise.
 - An instruction whose inline cache is filled takes a form that says what the cache holds, as
   CPython's `specialize.c` rewrites `LOAD_ATTR` to `LOAD_ATTR_INSTANCE_VALUE`: loads and stores
   of attributes, loads of methods and of global names, and `FOR_ITER`

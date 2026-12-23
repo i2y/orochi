@@ -209,6 +209,9 @@ for _ in range(3):
 
 print("-- items that the loop unpacks")
 PAIRS = "def f(make):\n    r = []\n    a = b = None\n    it = make()\n    for a, b in it:\n        r.append((a, b))\n    return r, a, b, next(it, 'end')\n"
+# The dict display moves the registers of the loop: the item is not in one that
+# the unpacking writes.
+BESIDE = PAIRS.replace("    r = []\n", "    r = []\n    d = {0: None, 1: None, 2: None}\n")
 TRIPLES = "def f(make):\n    r = []\n    for a, b, c in make():\n        r += [c, b, a]\n    return r\n"
 TO_GLOBAL = "def f(make):\n    global a\n    r = []\n    for a, r in make():\n        pass\n    return a, r\n"
 NESTED = "def f(make):\n    return [(i, a, b) for i, (a, b) in enumerate(make())]\n"
@@ -273,7 +276,7 @@ unpacked = {
     "zip raises": lambda: zip([1, 2, 3], Raises(1)), "zip raises first": lambda: zip(Raises(1), [1, 2, 3]), "zip three": lambda: zip([1, 2], (3, 4), range(5)), "zip nine": lambda: zip(*[[i, i] for i in range(9)]),
     "zip of pairs": lambda: zip([(1, 2)], ["ab"]), "zip state": lambda: zip(state(1), state(-5)), "items": lambda: iter({1: 2, 3: 4}.items()), "pairs": lambda: iter([(1, 2), "ab", [3, 4]]),
 }
-for name, source in ("pairs", PAIRS), ("triples", TRIPLES), ("globals", TO_GLOBAL), ("nested", NESTED):
+for name, source in ("pairs", PAIRS), ("beside", BESIDE), ("triples", TRIPLES), ("globals", TO_GLOBAL), ("nested", NESTED):
     for first in "enumerate list", "zip lists", "zip strict", "zip three", "items", "enumerate str":
         row = []
         for second in unpacked:
