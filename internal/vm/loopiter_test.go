@@ -506,3 +506,102 @@ for kind, make in enumerate(makers):
     print(kind, len(out))
 `)
 }
+
+// TestLoopKindOfHandlers changes code so that a handler of nothing but the call
+// of range, or of the GET_ITER, reads the register that the iterator is in.
+func TestLoopKindOfHandlers(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for _, test := range []struct {
+		name       string
+		call, read bool
+		want       uint8
+	}{
+		{"call", true, true, cacheIterShared},
+		{"call without a read", true, false, cacheIterPlain},
+		{"get", false, true, cacheIterShared},
+		{"get without a read", false, false, cacheIterPlain},
+	} {
+		module := marshalTestCompile(t, ts, `def f(n, out):
+    acc = 0
+    zz = 1
+    try:
+        t = range(n)
+    except ValueError:
+        acc = None
+        return acc
+    for x in t:
+        acc += x
+    return acc
+`, "<handlers>")
+		get, called := -1, -1
+		walkTestCodeObjects(module, func(co *PyCodeObject) {
+			if co.coQualname.goString() == "<module>" {
+				return
+			}
+			co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+			call, step, back, none := -1, -1, -1, -1
+			for pc, in := range co.code {
+				switch in.Op {
+				case bytecode.OpCall:
+					call = pc
+				case bytecode.OpForIter:
+					step = pc
+				case bytecode.OpJumpBackward:
+					back = pc
+				case bytecode.OpLoadNone:
+					if step >= 0 && none < 0 {
+						none = pc
+					}
+				}
+			}
+			if call < 1 || step != call+4 || back < step || none < back || co.code[step].B == 8 {
+				t.Fatalf("the code of f: %v", co.code)
+			}
+			covered := func(pc int) bool { return get_exception_handler(co, pc) != nil }
+			if !covered(call) || !covered(call+1) || covered(call+2) {
+				t.Fatalf("the try block of f: %v", co.code)
+			}
+			const r = 8
+			body, callable := co.code[step], co.code[call].B
+			// The first store writes r, so that a handler may read it.
+			first := -1
+			for pc, in := range co.code[:call] {
+				if in.Op == bytecode.OpMove && in.A < int32(co.coNlocalsplus) {
+					first = pc
+				}
+			}
+			co.code[first] = bytecode.Instr{Op: bytecode.OpMove, A: r, B: co.code[first].B}
+			at := call
+			if test.call {
+				co.code[call] = bytecode.Instr{Op: bytecode.OpNop}
+				at++
+			}
+			co.code[at] = bytecode.Instr{Op: bytecode.OpCall, A: r, B: callable, C: 1}
+			co.code[at+1] = bytecode.Instr{Op: bytecode.OpGetIter, A: r, B: r}
+			co.code[at+2] = bytecode.Instr{Op: bytecode.OpForIter, A: body.A, B: r, C: body.C}
+			for pc := at + 3; pc <= step; pc++ {
+				co.code[pc] = bytecode.Instr{Op: bytecode.OpNop}
+			}
+			co.code[back].A = int32(at + 2)
+			if test.read {
+				co.code[none] = bytecode.Instr{Op: bytecode.OpMove, A: co.code[none].A, B: r}
+			}
+			called, get = at, at+1
+		})
+		loaded, msg := marshalTestLoad(ts, marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION))
+		if loaded.IsNULL() {
+			t.Fatalf("%s: the changed code does not load: %s", test.name, msg)
+		}
+		walkTestCodeObjects(asCode(loaded), func(co *PyCodeObject) {
+			if co.coQualname.goString() == "<module>" {
+				return
+			}
+			if get_exception_handler(co, called) == nil || get_exception_handler(co, get) != nil == test.call || get_exception_handler(co, get+1) != nil {
+				t.Fatalf("%s: other instructions are covered", test.name)
+			}
+			if kind := findLoopKind(co, get); kind != test.want {
+				t.Errorf("%s: kind %d, want %d", test.name, kind, test.want)
+			}
+		})
+	}
+}

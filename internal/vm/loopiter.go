@@ -133,7 +133,7 @@ func loopKind(code *PyCodeObject, pc int) uint8 {
 const loopKindAfter = 8
 
 // findLoopKind finds the answer of loopKind. It follows the instructions from
-// the FOR_ITER until something else is in the register of the iterator, also
+// the FOR_ITER, and from the handlers of the instructions before it, until something else is in the register of the iterator, also
 // after the loop, where the register is empty when the iterator was given back.
 // So it goes two ways that do not end at the instructions of each other: with
 // the iterator in the register, where only this FOR_ITER may read it, and with
@@ -162,7 +162,19 @@ func findLoopKind(code *PyCodeObject, pc int) uint8 {
 			todo = append(todo, i)
 		}
 	}
+	handler := func(pc, empty int) {
+		if h := get_exception_handler(code, pc); h != nil && h.Reg != r && !(h.Lasti && h.Reg+1 == r) {
+			to(int(h.Target), empty)
+		}
+	}
 	to(start, 0)
+	// A signal handler or a callback can raise when the iterator is in the
+	// register already: loopTakes has let the call before the GET_ITER put it
+	// there.
+	handler(pc, 0)
+	if pc > 0 && at(pc-1).Op == bytecode.OpCall {
+		handler(pc-1, 0)
+	}
 	var read, write []int32
 	for steps := 0; len(todo) != 0; steps++ {
 		pc, empty := todo[len(todo)-1]/2, todo[len(todo)-1]&1
@@ -178,12 +190,10 @@ func findLoopKind(code *PyCodeObject, pc int) uint8 {
 		if (pc != start || empty != 0) && slices.Contains(read, r) {
 			return cacheIterShared
 		}
-		if h := get_exception_handler(code, pc); h != nil && h.Reg != r && !(h.Lasti && h.Reg+1 == r) {
-			to(int(h.Target), empty)
-			if pc == start {
-				// A callback of sys.monitoring can raise at the end of the loop.
-				to(int(h.Target), 1)
-			}
+		handler(pc, empty)
+		if pc == start {
+			// A callback of sys.monitoring can raise at the end of the loop.
+			handler(pc, 1)
 		}
 		if slices.Contains(write, r) {
 			continue
