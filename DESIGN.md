@@ -1164,7 +1164,8 @@ loop or in a call looks at.
   what a deferred call does, is left for a thread that cannot have the GIL any more. A thread always ends its own
   greenlets, because all this uses the thread state.
 - The greenlet that ends another one waits meanwhile as any other does (`greenletThread.unwound`), and the walks over the
-  frames see it. Go code that is unwound can find a further greenlet that has to end.
+  frames see it. Go code that is unwound can find a further greenlet that has to end. What Python code has to run then,
+  finalizers and callbacks of weak references, is left for the greenlet that goes on afterwards.
 - Python code can run in the middle of a switch, where a class looks up `run` itself, and can switch away there. A
   greenlet that has ended does this when it looks for a parent to start: nobody can switch back to it, so the next
   greenlet of the thread unwinds it (`greenletThread.left`). What a switch has found out before such code runs, the

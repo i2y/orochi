@@ -244,6 +244,7 @@ func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 			steps_swap(ts) // the steps of the other greenlet are the Run's
 		}
 		ts.interp.fin.endPass(ts)
+		ts.interp.gc.endWeakrefPass(ts)
 		if _PyThreadState_IsAttached(ts) {
 			ts.interp.fin.active -= ts.finalizers // nobody is to wait for them
 		}
@@ -873,7 +874,9 @@ func greenletsLocked(ts *ThreadState, f func(cleared bool)) {
 // end ends s, a greenlet of the thread that waits, without running its code. Its
 // goroutine is unwound: the switch in which it waits fails, and each Python
 // function ends there, whatever handlers it has, so that the Go code between them
-// releases what it holds, as it does after an error. A thread that does not have
+// releases what it holds, as it does after an error. The finalizers, the callbacks
+// of weak references and the handlers of signals that are due meanwhile wait until
+// the current greenlet goes on. A thread that does not have
 // the GIL can only end the goroutine, whose deferred calls find ts as it was when
 // the greenlet switched away.
 func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
@@ -920,6 +923,9 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		ts.closesEnded = true
 		_PyThreadState_Attach(ts)
 		ts.closesEnded = closes
+	}
+	if !unwinds && attached && idle_queued(ts.interp) {
+		scheduleGCAll(ts.interp) // what was not run meanwhile: ts can be ending
 	}
 	if sig.why == greenletMustEnd {
 		ts.tracing, ts.rawFile = tracing, rawFile

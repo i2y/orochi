@@ -642,7 +642,10 @@ type ThreadState struct {
 	// finalizerPass is the number of the pass over the queue that the thread
 	// makes, or 0 (finalizerState.pass).
 	finalizerPass uint64
-	rawFile       int
+	// weakrefPass is the same for the callbacks of weak references
+	// (runWeakrefQueue).
+	weakrefPass uint64
+	rawFile     int
 	// noNative is finalizerState.added when this thread last found nothing in
 	// the queue for runQueueNative.
 	noNative uint64

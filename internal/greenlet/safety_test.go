@@ -658,3 +658,83 @@ third
 `)
 	waitGoroutines(t, before)
 }
+
+// TestUnwindKeepsFinalizers: the finalizers and the callbacks of weak references
+// that are due while a greenlet is unwound run after it, also when the greenlet waits
+// in one of them, and other ones run while it waits.
+func TestUnwindKeepsFinalizers(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, collectsPrelude+`
+class Object:
+    def __init__(self, n): self.n = n
+    def __del__(self): deleted.append(self.n)
+deleted, called = [], []
+
+def dropped(n):
+    objects = [Object(i) for i in range(n)]
+    return [weakref.ref(o, lambda r: called.append(1)) for o in objects]
+
+def small():
+    return [0] * 50
+
+main = getcurrent()
+g = greenlet(collects)
+print(g.switch(main))
+del g
+churn(lambda: refusals)
+gc.callbacks.clear()
+refs = dropped(20)
+small()
+churn(lambda: len(called) == 20)
+print(sorted(deleted) == list(range(20)), len(called), all(r() is None for r in refs))
+
+# A greenlet that waits in a finalizer, or in a callback.
+class Waits:
+    def __init__(self, ref=False):
+        self.ref = ref
+    def __del__(self):
+        if not self.ref:
+            waits()
+
+def waits(*args):
+    while getcurrent() is not main:
+        try:
+            main.switch("waits here")
+        except BaseException as e:
+            refusals.append(type(e).__name__)
+
+def drops(ref):
+    def f():
+        o = Waits(ref)
+        r = ref and [weakref.ref(o, waits), weakref.ref(o, lambda r: called.append(2))]
+        del o
+        for i in range(400):
+            gc.collect()
+        print("reached")
+    return f
+
+for ref in False, True:
+    deleted.clear(), called.clear(), refusals.clear()
+    g = greenlet(drops(ref))
+    print(g.switch())
+    refs = dropped(5)
+    small()
+    churn(lambda: len(deleted) == 5 and called.count(1) == 5)
+    print(sorted(deleted), called.count(1))
+    del g
+    churn(lambda: refusals)
+    refs = dropped(5)
+    small()
+    churn(lambda: len(deleted) == 10 and called.count(1) == 10)
+    print(len(deleted), called.count(1), called.count(2), refusals)
+`, `waits in a callback
+True 20 True
+waits here
+[0, 1, 2, 3, 4] 5
+10 10 0 ['GreenletExit']
+waits here
+[0, 1, 2, 3, 4] 5
+10 10 1 ['GreenletExit']
+`)
+	waitGoroutines(t, before)
+}

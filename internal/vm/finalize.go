@@ -688,11 +688,7 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 	fs.added.Add(1)
 	fs.mu.Unlock()
 	if first {
-		HEAD_LOCK(interp)
-		for t := interp.threads.head; t != nil; t = t.next {
-			_Py_ScheduleGC(t)
-		}
-		HEAD_UNLOCK(interp)
+		scheduleGCAll(interp)
 		idle_queue(interp)
 	}
 }
@@ -709,6 +705,9 @@ func runPendingFinalizers(ts *ThreadState) int { return runFinalizerQueue(ts, fa
 // next object when a signal has arrived whose handler ts is to run
 // (_Py_RunGC): the objects that are left stay queued.
 func runFinalizerQueue(ts *ThreadState, yield bool) int {
+	if ts.unwinds {
+		return 0
+	}
 	fs := &ts.interp.fin
 	if th := ts.greenlets; th != nil && len(th.dropped) != 0 {
 		th.endDropped(ts)
@@ -750,11 +749,12 @@ func sortBySeq(list []finQueued) {
 // runQueue calls the finalizers of the queue, one after the other, until
 // none is left, or with yield until a handler is to run (runFinalizerQueue) or
 // ts has waited for a collection. A thread that needs one done meanwhile takes
-// from the same batch.
+// from the same batch. While a greenlet is unwound (greenletThread.end) it does
+// nothing: a finalizer in Python code would end where it begins.
 func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	n := 0
 	for {
-		if yield && signalHandlersPending(ts) {
+		if ts.unwinds || yield && signalHandlersPending(ts) {
 			return n
 		}
 		fs.mu.Lock()
@@ -816,7 +816,7 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 // objects count as finalized. A weakref.finalize object whose callback does not
 // run stays registered: weakref calls it at the exit of the interpreter.
 //
-// runQueue and handle_callbacks do the same for what they come to while the
+// runQueue and weakrefCall.run do the same for what they come to while the
 // interrupt is due.
 func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
 	if fs.finalizerQueueLen() != 0 {
@@ -901,6 +901,13 @@ func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) 
 	fs.waiting = waiting
 	sortQueued(ts, found)
 	for i, q := range found {
+		if ts.unwinds && !q.native() { // the finalizer before it had switched away
+			fs.mu.Lock()
+			fs.queue = append(fs.queue, q)
+			fs.nqueued.Add(1)
+			fs.mu.Unlock()
+			continue
+		}
 		found[i] = finQueued{}
 		q.run(ts)
 	}

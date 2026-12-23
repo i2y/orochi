@@ -340,5 +340,5 @@ func idle_queued(interp *Interpreter) bool {
 	gcstate := &interp.gc
 	gcstate.weakrefMu.Lock()
 	defer gcstate.weakrefMu.Unlock()
-	return len(gcstate.weakrefPending) != 0
+	return len(gcstate.weakrefPending)+len(gcstate.weakrefCalls) != 0
 }

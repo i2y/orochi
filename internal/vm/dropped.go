@@ -373,11 +373,11 @@ func (fs *finalizerState) runQueued(ts *ThreadState) int {
 	if fs.finalizerQueueLen() == 0 {
 		return 0
 	}
-	if ts.finalizers > 0 || ts.rawFile > 0 || signalHandlersPending(ts) {
+	if ts.finalizers > 0 || ts.rawFile > 0 || ts.unwinds || signalHandlersPending(ts) {
 		return fs.runQueueNative(ts)
 	}
 	n := fs.runQueue(ts, true)
-	for fs.finalizerQueueLen() != 0 && !signalHandlersPending(ts) {
+	for fs.finalizerQueueLen() != 0 && !signalHandlersPending(ts) && !ts.unwinds {
 		n += fs.runQueue(ts, true) // it had waited for a collection
 	}
 	if signalHandlersPending(ts) {
