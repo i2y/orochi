@@ -164,14 +164,14 @@ async def orm(engine):
         lea = await s.scalar(select(User).where(User.name == "lea"))
         try:
             lea.addresses
-        except exc.MissingGreenlet as e:
-            show("lazy load", str(e).split("(Background")[0])
+        except (exc.MissingGreenlet, exc.StatementError) as e:  # as it is in SQLAlchemy 2.0, or in one with the statement
+            show("lazy load", "greenlet_spawn has not been called" in str(e))
         show("awaitable", await lea.awaitable_attrs.addresses)
         await s.commit()
         try:
             lea.name
-        except exc.MissingGreenlet as e:
-            show("expired", type(e).__name__)
+        except (exc.MissingGreenlet, exc.StatementError) as e:
+            show("expired", "greenlet_spawn has not been called" in str(e))
         show("awaitable", await lea.awaitable_attrs.name)
         await raises("integrity", failing(s))
         show("active", s.is_active)
