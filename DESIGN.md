@@ -1265,8 +1265,13 @@ Python/legacy_tracing.c of CPython 3.15.3.
   instruction is kept in the code object's monitoring data (`pyCodeMonitoring`), exactly as
   CPython swaps in its INSTRUMENTED_* opcodes. The mutation touches no pointers, and frames
   that cached the instruction slice see it because the array identity never changes. A
-  per-instruction bit mask records why the location is wrapped: a line start, an INSTRUCTION
-  event, or the event of the operation itself. JUMP, BRANCH_LEFT and BRANCH_RIGHT are
+  per-instruction bit mask records why the location is wrapped: a line start, a way to one
+  (below), an INSTRUCTION event, or the event of the operation itself. A callback that returns
+  DISABLE takes its tool from the location (`pyCodeMonitoring.disabled`, a row of bytes for each
+  event that somebody has disabled); the next time the instruction runs, `rewrap` finds what is
+  still needed there and gives back the operation, with its run-time form, when it is nothing,
+  so covered code runs in evalFast again. The instruction runs once more in its general form
+  then (`monPendingWarmup`), as C's adaptive counter starts anew. JUMP, BRANCH_LEFT and BRANCH_RIGHT are
   instrumented events in CPython, so they can only fire where a wrapped instruction stands;
   a plain jump executes with no monitoring work at all.
 - A global instrumentation version (`interp.monitoring.version`, CPython's
@@ -1280,9 +1285,13 @@ Python/legacy_tracing.c of CPython 3.15.3.
   the breaker, so an entry with neither pending work nor a tool costs one load. When the
   last event is turned off the flag clears and every code object that was wrapped
   (`interp.monitoring.instrumented`) gets its instructions back, so a program runs at its
-  normal speed after `sys.settrace(None)` or
-  `sys.monitoring.set_events(tool, 0)`. While instrumented, the fused flags of the
-  instructions next to a wrapper are cleared (a fused compare-and-branch would take the branch
+  normal speed after `sys.settrace(None)` or `sys.monitoring.set_events(tool, 0)`. Only a
+  FOR_ITER that has not run since it had events keeps its wrapper until it does
+  (`pyCodeMonitoring.idle`): C keeps in its counter that it runs once as the general operation,
+  which another tool can see in the events at the end of a generator. `set_local_events`
+  instruments only its code object again and leaves the version alone, as in C. While
+  instrumented, a fused form that would run an instruction with a wrapper is taken apart
+  (`Instr.Joined`; a fused compare-and-branch would take the branch
   before its event) and the call forms that evalFast and the specializers write at run time
   (`OpCallPySimple` and the rest) do not overwrite a wrapper; a call that reports C_RETURN or
   C_RAISE (a type call too, which the inlined `__init__` path would skip) takes the driver's
@@ -1294,11 +1303,18 @@ Python/legacy_tracing.c of CPython 3.15.3.
   grew by 32 bytes for it, and evalFast's stayed 128: every cold path of the monitoring is a
   function of monitoring.go. The state of the events is in the padding of the frame's flags
   (a frame is still 144 bytes and still pushed without being cleared; the entry of a frame that
-  monitoring sees resets it): `_PyInterpreterFrame.monLine`, the line of the frame's previous
-  instruction, and `monPending`, the event that the next instruction fires for this one.
+  monitoring sees resets it): `_PyInterpreterFrame.monNext`, how the frame comes to its next
+  instruction where that is not known from the code (below), and `monPending`, the event that
+  the next instruction fires for this one.
 - LINE events follow `initialize_lines`: the compiler's position table is reduced to the
   set of line starts, and a line event fires at one of them when the instruction before was on
-  another line or there was none. Inside, an event has the index of its instruction;
+  another line or there was none. C reads the instruction before from `instr_ptr`. Here only the
+  starts are wrapped, and the other instructions of a line run in evalFast: `monitoring_lines.go`
+  looks once at all the ways to a start. Where they agree, nothing has to be known at run time.
+  Where they do not (the head of a loop, which the iterable comes from on the same line and the
+  body from another), the instructions of the way that is taken less often are wrapped too and
+  leave a mark in `monNext`, as do a frame's entry, a handler, an assignment to `f_lineno` and
+  a tool that begins. Inside, an event has the index of its instruction;
   `monitoringOffsets` makes the offsets of a callback from it, in CPython's code units as those of
   `f_lasti`, `co_positions` and `co_lines` are.
 - `sys.settrace` and `sys.setprofile` are tools 7 and 6 of the monitoring machinery

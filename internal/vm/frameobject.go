@@ -2039,7 +2039,7 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source
 	// nor the target line repeat for the jump itself.
-	self.fFrame.monLine = int32(newLineno)
+	self.fFrame.monNext = arriveAt(code, bestAddr, int32(newLineno))
 	self.fFrame.monPending = monPendingRedirect
 	self.fLineno = newLineno
 	return 0

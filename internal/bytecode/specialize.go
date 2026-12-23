@@ -242,6 +242,33 @@ func starStarCall(instrs []Instr) bool {
 		call.Op == OpCallEx && call.B+3 == dict.A && (load.A < call.B || load.A > dict.A)
 }
 
+// maxJoined is the most that Joined returns.
+const maxJoined = 2
+
+// Joined returns the number of the instructions after in that a form of Specialize
+// runs together with it, or reads instead of their own turn.
+func (in *Instr) Joined() int {
+	op := in.Op.Base()
+	_, constForm := ConstFormBase(op)
+	switch {
+	case constForm, op == OpLoadConst && in.Flags&InstrFlagFusedNext != 0:
+		if in.Flags&InstrFlagFusedBranch != 0 {
+			return maxJoined
+		}
+		return 1
+	case (isCompareOp(op) || op == OpIs || op == OpIsNot) && in.Flags&InstrFlagFusedBranch != 0,
+		op == OpLoadGlobal && in.Flags&InstrFlagFusedNext != 0,
+		op == OpLoadMethod && in.Flags&InstrFlagFusedCall != 0,
+		op == OpMove && in.Flags&InstrFlagMoveChain != 0,
+		op == OpForIter && in.Flags&InstrFlagForIterUnpack != 0:
+		return 1
+	}
+	return 0
+}
+
+// JoinsAt returns the first instruction that can run the one at pc with it.
+func JoinsAt(pc int) int { return max(pc-maxJoined, 0) }
+
 // forIterUnpacks reports whether next, the instruction after the FOR_ITER in, is
 // an unpacking whose registers a step of in can fill, so that no tuple of the
 // items is made, in code with nlocals registers of variables. Such a step

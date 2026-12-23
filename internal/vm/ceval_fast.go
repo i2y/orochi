@@ -2532,7 +2532,7 @@ eval:
 								frame.owner = FRAME_OWNED_BY_THREAD
 								frame.special = 0
 								frame.monPending = 0
-								frame.monLine = 0
+								frame.monNext = 0
 								ts.excInfo = excState.previous
 								ts.currentFrame = parent
 								excState.previous = nil

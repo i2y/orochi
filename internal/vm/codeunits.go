@@ -47,6 +47,8 @@ type codeUnits struct {
 	// given is set when code() or code.replace() was given them, and they are
 	// not those that makeCodeUnits makes.
 	given bool
+	// simple is set for those of simpleProgram, which are more than CPython has.
+	simple bool
 }
 
 // codeLazy is what a code object computes of itself when it is needed.
@@ -544,10 +546,13 @@ func makeCodeUnits(in *codeUnitsInput) *codeUnits {
 	}
 	handlerAt := in.handlerAt()
 	p := stackProgram(in, handlerAt)
-	if p == nil {
+	simple := p == nil
+	if simple {
 		p = simpleProgram(in, handlerAt)
 	}
-	return assembleUnits(in, p)
+	u := assembleUnits(in, p)
+	u.simple = simple
+	return u
 }
 
 // handlerAt returns the index of the handler that protects each instruction, or
@@ -1399,7 +1404,7 @@ func readSource(con *marshalCodeConstructor, from *PyCodeObject) (*codeSource, *
 				return &codeSource{
 					instrs:   PyBytes_AS_STRING(marshal_code_bytes(from)),
 					handlers: PyBytes_AS_STRING(handlers), main: u.main, from: from,
-				}, &codeUnits{code: u.code, main: u.main, exceptiontable: strings.Clone(entries), resume: u.resume}, nil
+				}, &codeUnits{code: u.code, main: u.main, exceptiontable: strings.Clone(entries), resume: u.resume, simple: u.simple}, nil
 			}
 		}
 	}

@@ -1,0 +1,90 @@
+drop 0 32 0 L2
+drop 0 32 32 L2
+drop 0 32 64 L2
+drop 0 64 0 I16
+drop 0 64 32 I16
+drop 0 64 64 I16
+drop 0 96 0 I16
+drop 0 96 32 I16
+drop 0 96 64 I16
+drop 0 68 0 I16
+drop 0 68 32 I16
+drop 0 68 64 I16
+drop 0 0 0 end
+drop 0 0 32 end
+drop 0 0 64 end
+keep 0 32 0 L2
+keep 0 32 32 L2
+keep 0 32 64 L2
+keep 0 64 0 I16
+keep 0 64 32 I16
+keep 0 64 64 I16
+keep 0 96 0 I16
+keep 0 96 32 I16
+keep 0 96 64 I16
+keep 0 68 0 I16
+keep 0 68 32 I16
+keep 0 68 64 I16
+keep 0 0 0 end
+keep 0 0 32 end
+keep 0 0 64 end
+both 0 32 0 L2 end
+both 0 32 32 L2 L3
+both 0 32 64 L2 I64
+both 0 64 0 I16 end
+both 0 64 32 I16 L3
+both 0 64 64 I16 I64
+both 0 96 0 I16 end
+both 0 96 32 I16 L3
+both 0 96 64 I16 I64
+both 0 68 0 I16 end
+both 0 68 32 I16 L3
+both 0 68 64 I16 I64
+both 0 0 0 | end
+both 0 0 32 | L3
+both 0 0 64 | I64
+drop 8192 32 0 L2
+drop 8192 32 32 L2
+drop 8192 32 64 L2
+drop 8192 64 0 I16
+drop 8192 64 32 I16
+drop 8192 64 64 I16
+drop 8192 96 0 I16
+drop 8192 96 32 I16
+drop 8192 96 64 I16
+drop 8192 68 0 I16
+drop 8192 68 32 I16
+drop 8192 68 64 I16
+drop 8192 0 0 end
+drop 8192 0 32 end
+drop 8192 0 64 end
+keep 8192 32 0 L2
+keep 8192 32 32 L2
+keep 8192 32 64 L2
+keep 8192 64 0 I16
+keep 8192 64 32 I16
+keep 8192 64 64 I16
+keep 8192 96 0 I16
+keep 8192 96 32 I16
+keep 8192 96 64 I16
+keep 8192 68 0 I16
+keep 8192 68 32 I16
+keep 8192 68 64 I16
+keep 8192 0 0 end
+keep 8192 0 32 end
+keep 8192 0 64 end
+both 8192 32 0 L2 end
+both 8192 32 32 L2 L3
+both 8192 32 64 L2 I64
+both 8192 64 0 I16 end
+both 8192 64 32 I16 L3
+both 8192 64 64 I16 I64
+both 8192 96 0 I16 end
+both 8192 96 32 I16 L3
+both 8192 96 64 I16 I64
+both 8192 68 0 I16 end
+both 8192 68 32 I16 L3
+both 8192 68 64 I16 I64
+both 8192 0 0 | end
+both 8192 0 32 | L3
+both 8192 0 64 | I64

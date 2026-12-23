@@ -65,15 +65,15 @@ type _PyInterpreterFrame struct {
 	// runs now (monPendingJump, monPendingInstruction in monitoring.go).
 	monPending uint8
 
-	// monLine is the line of the frame's previous instruction while LINE is
-	// active (-1: it has none; line 0 is a line, of an empty module), for the
-	// LINE events that follow. It is bookkeeping of monitoring
+	// monNext is how the frame comes to its next instruction, for the LINE event
+	// there, or 0 where the instruction itself tells it (lineArrival in
+	// monitoring_lines.go). It is bookkeeping of monitoring
 	// (monitoring.go) and sits in the padding of owner and special, which
 	// keeps the frame at its size. A frame is pushed without clearing it
 	// (frames are reused as they are, and the pushes of evalFast must stay as
 	// short as they are): the entry of a frame that monitoring sees resets it
 	// (monitoringFrameEntry).
-	monLine int32
+	monNext int32
 
 	// gen is the generator that owns the frame, when owner is
 	// FRAME_OWNED_BY_GENERATOR, while it runs; it is nil while the generator
@@ -220,7 +220,7 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.instrPtr = src.instrPtr
 	// orochi: not initObj, the object that an __init__ has initialized. C has it
 	// in the frame that called __init__, so no frame object holds it.
-	dest.monLine = src.monLine
+	dest.monNext = src.monNext
 	// A frame object exposes only fast locals, cells and free variables;
 	// execution never resumes in the copy, so its temporaries are dead.
 	copy(dest.localsplus, src.localsplus)

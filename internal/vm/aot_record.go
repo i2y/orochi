@@ -693,11 +693,7 @@ func (r *AOTRecorder) start(frame *_PyInterpreterFrame, args []Value) bool {
 			return false
 		}
 		r.codes[co] = c
-		md := co.monitoring()
-		md.localEvents[r.tool] = aotRecEvents
-		md.localVersions[r.tool] = r.ts.interp.monitoring.toolVersions[r.tool]
-		monitoringRegisterCode(r.ts.interp, co, md)
-		monitoringVersionChanged(r.ts)
+		monitoringSetLocalEvents(r.ts, co, r.tool, aotRecEvents)
 	}
 	if len(c.params) == 0 {
 		if len(c.calls) == 0 {

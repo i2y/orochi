@@ -1044,6 +1044,9 @@ func codeQuicken(ts *ThreadState, co *PyCodeObject) {
 	if co.coAOT != nil {
 		aotInstall(co)
 	}
+	if ts != nil && ts.monitoringActive {
+		monitoringFirstRun(ts, co)
+	}
 }
 
 // instructions returns the instructions of co, which it decodes, without

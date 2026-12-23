@@ -147,10 +147,7 @@ func _PyEval_SetOpcodeTrace(ts *ThreadState, frame *PyFrameObject, enable bool) 
 		}
 		events &^= 1 << PY_MONITORING_EVENT_INSTRUCTION
 	}
-	md.localChanged = true
-	md.localEvents[PY_MONITORING_SYS_TRACE_ID] = events
-	md.localVersions[PY_MONITORING_SYS_TRACE_ID] = ts.interp.monitoring.toolVersions[PY_MONITORING_SYS_TRACE_ID]
-	monitoringVersionChanged(ts)
+	monitoringSetLocalEvents(ts, co, PY_MONITORING_SYS_TRACE_ID, int(events))
 	return 0
 }
 

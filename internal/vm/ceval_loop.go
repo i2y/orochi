@@ -1781,9 +1781,12 @@ run:
 				// while it runs has none. (POP_ITER reports the other one.)
 				branches := runsGeneric(code, instrs) && monitoringEventTools(code, PY_MONITORING_EVENT_BRANCH_LEFT, pc) != 0
 				if Py_TYPE(iter).fastIter == fastIterGen {
-					if runsGeneric(code, instrs) && monitoringHasEventWrapper(code, pc) {
-						inlined = monitoringForIterGen(code, pc, iter)
+					if runsGeneric(code, instrs) && (frame.monPending&monPendingWarmup != 0 || monitoringForIterEvents(code)) {
+						inlined = monitoringForIterGen(frame, code, pc, iter)
 					} else if genFrame := inlineGenFrame(ts, frame, iter, Py_None, true); genFrame != nil {
+						if ts.monitoringActive {
+							monitoringForIterEnters(frame, code, pc)
+						}
 						frame = genFrame
 						code, instrs, regs, pc = loadFrame(frame)
 						if _Py_EnterRecursivePy(ts) {
@@ -2974,10 +2977,10 @@ run:
 					} else if parentOp != bytecode.OpForIter {
 						PyErr_Format(ts, PyExc_SystemError, "orochi: generator returned to %s", parentInstr.Op.String())
 						goto fail
-					} else if md := code.coMonitoring; ts.monitoringActive && md != nil && md.inPlace {
+					} else if hasMonitoring(ts, code) {
 						// END_FOR and POP_ITER have events since the
 						// generator began to run.
-						if monitorStopIteration(ts, frame, pc, retval) != 0 {
+						if monitoringForIterReturns(ts, frame, pc, retval) != 0 {
 							goto fail
 						}
 						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(parentInstr.C))
