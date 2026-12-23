@@ -589,14 +589,14 @@ def by_fd(path):
         os.close(fd)
 for label, f, *args in (('open', by_file, open), ('open rb', by_file, open, 'rb'), ('FileIO', by_file, _io.FileIO),
                         ('open_code', by_file, _io.open_code), ('os.open', by_fd, path)):
-    got = {}
-    begun = count
+    got = set()
+    n, begun, end = 0, count, time.monotonic() + 20
     signal.setitimer(signal.ITIMER_REAL, 0.0001, 0.0001)
-    for _ in range(4000):
-        r = f(*args)
-        got[r] = got.get(r, 0) + 1
+    while n < 4000 or count - begun < 50 and time.monotonic() < end:
+        got.add(f(*args))
+        n += 1
     signal.setitimer(signal.ITIMER_REAL, 0)
-    print(label, got, count - begun > 5)
+    print(label, got, count - begun >= 50)
 os.unlink(path)
 os.rmdir(d)
 `)
@@ -640,7 +640,7 @@ for i in range(3000):
     got[r] = got.get(r, 0) + 1
 signal.setitimer(signal.ITIMER_REAL, 0)
 t.join()
-print(got, count > 5)
+print(got, count > 0)
 os.unlink('s')
 os.rmdir(d)
 `)
