@@ -852,8 +852,9 @@ except KeyboardInterrupt as e:
 }
 
 // TestSignalFini checks that _PySignal_Fini gives the signals with Python
-// handlers their default actions back: the child dies by SIGUSR1 after
-// the finalization.
+// handlers their default actions back in the command: the child dies by
+// SIGUSR1 after the finalization. (TestHostSigintNotify of package orochi
+// checks a program that embeds orochi.)
 func TestSignalFini(t *testing.T) {
 	signalChildCheck()
 	out, errOut, end := signalRunChild(t, "fini", "")
@@ -869,6 +870,7 @@ func TestSignalFini(t *testing.T) {
 // signalFiniChild sets a handler of SIGUSR1, finalizes the run, then
 // sends itself SIGUSR1.
 func signalFiniChild() {
+	UseCSignalDefaults()
 	ts := signalStart()
 	src := "import _signal as s, posix\ngot = []\ns.signal(s.SIGUSR1, lambda n, f: got.append(n))\nposix.kill(posix.getpid(), s.SIGUSR1)\nwhile not got: pass\nprint('handled', got, flush=True)\n"
 	if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {

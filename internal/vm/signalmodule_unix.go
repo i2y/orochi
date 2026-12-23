@@ -16,7 +16,9 @@
 //   - The actions of the C library are the hub's: PyOS_setsig records the
 //     action it is given and makes it the process's: a handler (C's
 //     signal_handler) through os/signal.Notify, SIG_IGN through
-//     os/signal.Ignore, SIG_DFL through sigaction itself (Go's
+//     os/signal.Ignore (in a program that embeds orochi through sigaction,
+//     as Ignore would end the Notify of the program's own code), SIG_DFL
+//     through sigaction itself (Go's
 //     os/signal.Reset leaves Go's handler, whose default action is not
 //     C's for many signals: it ignores SIGUSR1, SIGALRM and the like, and
 //     cannot undo Ignore), after keeping the runtime's action, which goes
@@ -110,6 +112,12 @@
 //     and the hub trips the runs that have a Python handler of a signal it
 //     catches. _PySignal_Fini sets SIG_DFL only for the signals that no
 //     other run handles.
+//   - In a program that embeds orochi the signals are the program's. A run
+//     that ends, or is dropped, gives those that it has set back to the
+//     runtime (sighub_release), so that they reach the channels of the
+//     program's os/signal.Notify again: SIG_DFL would keep them from it.
+//     And SIGINT gets no default_int_handler unless the run installs signal
+//     handlers (signal_get_set_handlers).
 
 package vm
 
@@ -237,6 +245,10 @@ type sighub_sigaction struct {
 	disp    PyOS_sighandler_t
 	fn      func(sig int, info siginfo_t)
 	restart bool
+	// unset says that the action was the runtime's, which no run had set.
+	// Setting it again in a program that embeds orochi gives the signal
+	// back to the runtime (sighub_release).
+	unset bool
 }
 
 // sighub_getaction returns the action of sig as C's sigaction reads it, or
@@ -273,14 +285,20 @@ func sighub_setaction(ts *ThreadState, sig int, a sighub_sigaction) (sighub_siga
 		return sighub_sigaction{disp: SIG_ERR}, false
 	}
 
+	owner := sighub_state(ts.interp)
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
-	old := sighub_sigaction{disp: sighub_c_disp(sig, &ocontext), restart: sighub.restart[sig]}
+	old := sighub_sigaction{disp: sighub_c_disp(sig, &ocontext), restart: sighub.restart[sig], unset: !sighub.set[sig]}
 	if old.disp == sig_chandler {
 		old.fn = sighub.chandler[sig]
 	}
+	if a.unset && !sighub.command {
+		sighub_release(sig)
+		return old, true
+	}
 	sighub.disp[sig] = a.disp
 	sighub.set[sig] = true
+	sighub.owner[sig] = owner
 	sighub.restart[sig] = a.restart
 	sighub.chandler[sig] = nil
 	if a.disp == sig_chandler {
@@ -324,6 +342,13 @@ func UseCSignalDefaults() {
 		sighub.set[sig] = true
 		sighub_apply(sig)
 	}
+}
+
+// sighub_is_command reports whether the process is the command.
+func sighub_is_command() bool {
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	return sighub.command
 }
 
 // ExitSigint does for the process what exit_sigint of CPython's python3
@@ -401,6 +426,8 @@ var sighub struct {
 	// says it gave one.
 	disp [Py_NSIG]PyOS_sighandler_t
 	set  [Py_NSIG]bool
+	// owner is the state of the run that did, nil for none.
+	owner [Py_NSIG]*_signals_runtime_state
 	// restart says that the action of each signal has SA_RESTART
 	// (sighub_setrestart).
 	restart [Py_NSIG]bool
@@ -633,7 +660,34 @@ func sighub_unregister_locked(key weak.Pointer[_PyRuntimeState], state *_signals
 	if interp := state.interp.Value(); interp != nil {
 		interp.signals.state.CompareAndSwap(state, nil)
 	}
+	for sig := 1; sig < Py_NSIG; sig++ {
+		mine := sighub.owner[sig] == state
+		if mine {
+			sighub.owner[sig] = nil
+		}
+		// A handler of an earlier run may have been the last one of a signal
+		// that another run has set again.
+		if !sighub.command && sighub.set[sig] && sighub.disp[sig] != sig_chandler &&
+			(mine || sighub.disp[sig] == signal_handler) && !sighub_handled_locked(sig) {
+			sighub_release(sig)
+		}
+	}
 	sighub_apply_set(kept)
+}
+
+// sighub_release gives sig back to Go's runtime: the program that embeds
+// orochi gets it on the channels of its os/signal.Notify, and without any the
+// runtime takes its default action. The caller holds sighub.mu.
+func sighub_release(sig int) {
+	sighub.set[sig] = false
+	sighub.owner[sig] = nil
+	sighub.restart[sig] = false
+	sighub.chandler[sig] = nil
+	sighub_apply(sig)
+	if !sighub_held(sig) && !sighub.systemIgnored[sig] {
+		// The program may change the action from now on.
+		sighub.touched[sig] = false
+	}
 }
 
 // sighub_states returns the signal states of the runs of the hub. The
@@ -651,6 +705,11 @@ func sighub_states() []*_signals_runtime_state {
 func sighub_handled(sig int) bool {
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
+	return sighub_handled_locked(sig)
+}
+
+// sighub_handled_locked is sighub_handled for a caller that holds sighub.mu.
+func sighub_handled_locked(sig int) bool {
 	for _, state := range sighub_states() {
 		if state.has_python_handler(sig) {
 			return true
@@ -720,9 +779,10 @@ func sighub_apply(sig int) {
 		// The runtime's again (signal.Stop gives back an inherited
 		// SIG_IGN of SIGHUP and SIGINT); SIGURG keeps Go's handler, which
 		// preemption needs.
+		sighub_giveback(sig)
 		return
 	}
-	if disp == SIG_IGN && sighub_notifiable(sig) {
+	if disp == SIG_IGN && sighub_notifiable(sig) && sighub.command {
 		if !sighub.ignored[sig] {
 			sighub_unraw(sig)
 			signal.Ignore(syscall.Signal(sig))
@@ -818,6 +878,21 @@ func sighub_unraw(sig int) {
 	}
 	if sighub.savedOK[sig] {
 		var errno int
+		sigaction(sig, &sighub.saved[sig], nil, &errno)
+	}
+	sighub.raw[sig] = false
+	sighub.savedOK[sig] = false
+}
+
+// sighub_giveback ends an action of sighub_setraw for good, unless os/signal
+// has replaced it meanwhile. The caller holds sighub.mu.
+func sighub_giveback(sig int) {
+	if !sighub.raw[sig] {
+		return
+	}
+	var now sigaction_t
+	var errno int
+	if sigaction(sig, nil, &now, &errno) == 0 && sigaction_handler(&now) == uintptr(sighub.rawHandler[sig]) {
 		sigaction(sig, &sighub.saved[sig], nil, &errno)
 	}
 	sighub.raw[sig] = false

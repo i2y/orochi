@@ -997,6 +997,13 @@ func signal_get_set_handlers(ts *ThreadState, state *_signals_runtime_state, mod
 		} else {
 			func_ = Py_None // None of our business
 		}
+		if signum == int(unix.SIGINT) && c_handler == SIG_DFL && ts.interp.config.InstallSignalHandlers == 0 {
+			// orochi: None of our business either. The host is a Go
+			// program, whose os/signal does not show in the action, and
+			// its threads that run Python code are mostly not the main
+			// one, which alone would get the KeyboardInterrupt.
+			func_ = Py_None
+		}
 		// If signal_module_exec() is called more than one, we must
 		// clear the strong reference to the previous function.
 		set_handler(state, signum, func_)
@@ -1122,6 +1129,7 @@ func _PySignal_Fini(tstate *ThreadState) {
 			!Is(func_, Py_None) &&
 			!compare_handler(func_, state.default_handler) &&
 			!compare_handler(func_, state.ignore_handler) &&
+			sighub_is_command() && // orochi: else sighub_unregister released it
 			!sighub_handled(signum) {
 			PyOS_setsig(tstate, signum, SIG_DFL)
 		}
