@@ -249,10 +249,10 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 		perturb >>= PERTURB_SHIFT
 		i = mask & (i*5 + perturb + 1)
 	}
-	if dk.dkUsable <= 0 {
+	n := dk.dkNentries
+	if dk.dkUsable <= 0 || n >= len(ents) {
 		return false
 	}
-	n := dk.dkNentries
 	indices[slot] = T(n)
 	ep := &ents[n]
 	if general {
@@ -298,7 +298,12 @@ func dictFromStrs(keys, values []Value, step, n int) *DictObject {
 	if log2 >= 8 {
 		return nil
 	}
-	dk := new_keys_object(log2, true)
+	var dk *PyDictKeysObject
+	if n <= dictSmallRoom {
+		dk = new_keys_room(n, true)
+	} else {
+		dk = new_keys_object(log2, true)
+	}
 	indices, ents := dk.dkIndices8, dk.dkEntries
 	mask := uint(len(indices) - 1)
 	used := 0

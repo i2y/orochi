@@ -107,7 +107,7 @@ print(c, K(3) in c, c[K(5)], sys.getsizeof(c))
 // (as new_keys_object makes them), so that a copy costs one allocation.
 func TestCloneCombinedDictKeys(t *testing.T) {
 	ts := &ThreadState{}
-	for _, n := range []int{1, 5, 6, 10, 11, 21, 22, 50} {
+	for _, n := range []int{1, 2, 3, 5, 6, 10, 11, 21, 22, 50} {
 		d := PyDict_New()
 		for i := 0; i < n; i++ {
 			if PyDict_SetItem(ts, d, MakeInt(int64(i)), MakeInt(int64(i*2))) != 0 {
@@ -123,13 +123,18 @@ func TestCloneCombinedDictKeys(t *testing.T) {
 			t.Errorf("n=%d: header differs: %+v vs %+v", n, keys, ok)
 			continue
 		}
-		if len(keys.dkEntries) != len(ok.dkEntries) || len(keys.dkIndices8) != len(ok.dkIndices8) ||
+		// A copy of a small table has room for one more item, not for all.
+		want := len(ok.dkEntries)
+		if n < dictSmallRoom {
+			want = n + 1
+		}
+		if len(keys.dkEntries) != want || len(keys.dkIndices8) != len(ok.dkIndices8) ||
 			(keys.dictWideIndices == nil) != (ok.dictWideIndices == nil) ||
 			ok.dictWideIndices != nil && (keys.dictWideIndices == ok.dictWideIndices || len(keys.dkIndices16) != len(ok.dkIndices16)) {
 			t.Errorf("n=%d: table lengths differ", n)
 			continue
 		}
-		for i := range ok.dkEntries {
+		for i := range keys.dkEntries {
 			if a, b := keys.dkEntries[i], ok.dkEntries[i]; !a.meKey.same(b.meKey) || !Is(a.meValue, b.meValue) {
 				t.Errorf("n=%d: entry %d differs", n, i)
 			}

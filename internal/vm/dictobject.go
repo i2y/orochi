@@ -769,6 +769,86 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	return dk
 }
 
+// new_keys_room is new_keys_object for a table of 8 slots of a dict that is
+// made with n entries. orochi: it has room for these alone when they are at
+// most dictSmallRoom, as most small dicts never get another (keyword arguments,
+// displays, copies). dk_usable is that of C's table, so that the dict
+// grows when C's does; the room for the other entries is made when the first of
+// them comes (dictMakeRoom).
+func new_keys_room(n int, unicode bool) *PyDictKeysObject {
+	var dk *PyDictKeysObject
+	switch n {
+	case 1:
+		w := &dictKeysWith[[8]int8, [1]PyDictKeyEntry]{indices: emptyIndices8}
+		dk = &w.PyDictKeysObject
+		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+	case 2:
+		w := &dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: emptyIndices8}
+		dk = &w.PyDictKeysObject
+		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+	case 3:
+		w := &dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: emptyIndices8}
+		dk = &w.PyDictKeysObject
+		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+	default:
+		return new_keys_object(PyDict_LOG_MINSIZE, unicode)
+	}
+	dk.dkLog2Size, dk.dkLog2IndexBytes = PyDict_LOG_MINSIZE, PyDict_LOG_MINSIZE
+	if unicode {
+		dk.dkKind = DICT_KEYS_UNICODE
+	}
+	dk.dkUsable = USABLE_FRACTION(PyDict_MINSIZE)
+	return dk
+}
+
+// dictSmallRoom is the largest number of entries that new_keys_room makes a
+// table of less than USABLE_FRACTION(8) entries for.
+const dictSmallRoom = 3
+
+// dictHasSmallRoom reports whether the table dk has less room than C's of its
+// size.
+func dictHasSmallRoom(dk *PyDictKeysObject) bool {
+	return dk.dkLog2Size == PyDict_LOG_MINSIZE && len(dk.dkEntries) <= dictSmallRoom
+}
+
+// dictMakeRoom moves mp, whose table was made by new_keys_room, to a table with
+// all the room of 8 slots. The indices and the entries stay as they are.
+func dictMakeRoom(mp *DictObject) {
+	oldkeys := mp.maKeys
+	mp.maKeys = cloneSmallKeys(oldkeys, USABLE_FRACTION(PyDict_MINSIZE))
+	// As in dictresize: a cache that holds an entry of the old table must not
+	// outlive it, and the old table keeps nothing alive.
+	noteDictMutation(mp)
+	typeDictMoved(mp)
+	dictkeys_release(oldkeys)
+}
+
+// cloneSmallKeys returns a copy of the table okeys of 8 slots with room for
+// room entries, or for all of 8 slots when that is more than dictSmallRoom.
+func cloneSmallKeys(okeys *PyDictKeysObject, room int) *PyDictKeysObject {
+	var keys *PyDictKeysObject
+	switch room {
+	case 1, 2:
+		w := &dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: [8]int8(okeys.dkIndices8)}
+		keys = &w.PyDictKeysObject
+		keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+	case 3:
+		w := &dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: [8]int8(okeys.dkIndices8)}
+		keys = &w.PyDictKeysObject
+		keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+	default:
+		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: [8]int8(okeys.dkIndices8)}
+		keys = &w.PyDictKeysObject
+		keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+	}
+	for i := range okeys.dkEntries[:okeys.dkNentries] {
+		keys.dkEntries[i] = okeys.dkEntries[i]
+	}
+	keys.dkLog2Size, keys.dkLog2IndexBytes, keys.dkKind = okeys.dkLog2Size, okeys.dkLog2IndexBytes, okeys.dkKind
+	keys.dkUsable, keys.dkNentries = okeys.dkUsable, okeys.dkNentries
+	return keys
+}
+
 // dictKeysBytes is the size of the indices and the entries of the table
 // that new_keys_object makes for 2**log2_size slots.
 func dictKeysBytes(log2_size uint8) int {
@@ -827,6 +907,13 @@ func newDict() *DictObject {
 // header and one for each of the indices and the entries.
 func clone_combined_dict_keys(orig *DictObject) *PyDictKeysObject {
 	okeys := orig.maKeys
+	if okeys.dkLog2Size == PyDict_LOG_MINSIZE && okeys.dkNentries < dictSmallRoom {
+		// Room for one more: a copy often gets another item.
+		return cloneSmallKeys(okeys, okeys.dkNentries+1)
+	}
+	if dictHasSmallRoom(okeys) {
+		return cloneSmallKeys(okeys, USABLE_FRACTION(PyDict_MINSIZE))
+	}
 	if len(okeys.dkIndices8) == 1<<okeys.dkLog2Size && len(okeys.dkEntries) == USABLE_FRACTION(1<<okeys.dkLog2Size) {
 		var keys *PyDictKeysObject
 		switch okeys.dkLog2Size {
@@ -928,6 +1015,10 @@ func compare_unicode_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObje
 	ep := &ep0[ix]
 
 	if ep.meKey.str().hash == hash {
+		if dictHasSmallRoom(dk) {
+			dictMakeRoom(mp) // see compare_generic
+			return DKIX_KEY_CHANGED
+		}
 		startkey := ep.meKey
 		cmp := PyObject_RichCompareBool(ts, startkey.value(), key, Py_EQ)
 		if cmp < 0 {
@@ -1017,6 +1108,13 @@ func compare_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,
 		return 1
 	}
 	if ep.meKey.hashIs(hash) {
+		// orochi: an __eq__ that adds an item leaves the dict its table in C
+		// when that has room, and the lookup goes on. So the table gets all
+		// its room before the comparison.
+		if dictHasSmallRoom(dk) {
+			dictMakeRoom(mp)
+			return DKIX_KEY_CHANGED
+		}
 		startkey := ep.meKey
 		cmp := PyObject_RichCompareBool(ts, startkey.value(), key, Py_EQ)
 		if cmp < 0 {
@@ -1245,6 +1343,8 @@ func insert_combined_dict(ts *ThreadState, mp *DictObject, hash Py_hash_t, key, 
 		if insertion_resize(ts, mp, true) < 0 {
 			return -1
 		}
+	} else if mp.maKeys.dkNentries == len(mp.maKeys.dkEntries) {
+		dictMakeRoom(mp)
 	}
 
 	hashpos := find_empty_slot(mp.maKeys, hash)
@@ -1564,7 +1664,12 @@ func _PyDict_FromItems(ts *ThreadState, keys []Value, keys_offset int,
 		}
 	}
 
-	dict := dict_new_presized(length, unicode)
+	var dict Value
+	if length > 0 && length <= dictSmallRoom {
+		dict = new_dict(new_keys_room(length, unicode), 0)
+	} else {
+		dict = dict_new_presized(length, unicode)
+	}
 
 	for i := 0; i < length; i++ {
 		key := keys[i*keys_offset]
