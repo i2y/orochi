@@ -959,6 +959,9 @@ func fastSimpleFormatASCII(ts *ThreadState, self, args Value) (res Value, hit bo
 			literalBytes++
 		}
 	}
+	if len(data) == 0 {
+		return unicode_empty.value(), true
+	}
 	if fields == 0 {
 		return self, true
 	}
@@ -999,6 +1002,10 @@ func fastSimpleFormatASCII(ts *ThreadState, self, args Value) (res Value, hit bo
 		}
 	}
 
+	if last := argvals[fields-1]; total > 0 && data[len(data)-1] == '}' && PyUnicode_CheckExact(last) && len(asStr(last).data) == total {
+		// The writer takes the str of the last field when it has nothing before.
+		return last, true
+	}
 	if total >= memLargeAlloc && allocTooLarge(total) {
 		return NULL, false
 	}
@@ -1035,7 +1042,7 @@ func fastSimpleFormatASCII(ts *ThreadState, self, args Value) (res Value, hit bo
 	if pos != total {
 		return NULL, false
 	}
-	return out.value(), true
+	return unicode_result(out).value(), true
 }
 
 // do_string_format is str.format(*args, **kwargs): this is the main entry

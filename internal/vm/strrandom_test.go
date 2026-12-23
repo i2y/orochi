@@ -244,6 +244,23 @@ for f in '%.0f %g %.1g %.0g %G %1.0f %-.0f %d %i %u %x %o %.0d %.1d %1d %s %.1s 
 `)
 }
 
+// TestStrFormatResultObjects shows which object str.format gives when there is
+// nothing to put together: the format, the last field, or the str that is there
+// once for no or one character.
+func TestStrFormatResultObjects(t *testing.T) {
+	checkSameAsCPython(t, `
+class S(str):
+    def __repr__(self): return 'S'
+s = S('abc'); t = 'xabc'[1:]; e = S(''); one = S('a')
+print(type(s.format()), type(s.format(1)), type(e.format()), type(one.format()), type(S('{}').format(s)), type(S('a{}').format('')))
+print(t.format() is t, t.format(5) is t, s.format() is s, e.format() is '', one.format() is chr(97), one.format() == 'a')
+print([x is y for x, y in ((''.format(), ''), ('{}'.format(''), ''), ('{}{}'.format('', ''), ''), ('{}'.format(7), chr(55)), ('a{}'.format(''), chr(97)), ('{}'.format('ab'), 'ab'), ('{}'.format(t), t), ('{}'.format('\xe9a'[:1]), chr(233)))])
+print(type(s.format_map({})), t.format_map({}) is t, '{a}'.format(a='xa'[1:]) is chr(97))
+print([type(f.format(*a)).__name__ + str([f.format(*a) is x for x in a]) for f in ('{}', '{}{}', '{}{}{}', 'a{}', '{}a', '') for a in ((t, '', t), ('', t, ''), ('', '', t), (t, t, t), (7, '', ''), ('', 7, t), (s, s, s), ('', s, ''))])
+print("end")
+`)
+}
+
 // TestStrFormatRandom compares format, str.format and % with CPython's.
 func TestStrFormatRandom(t *testing.T) {
 	checkSameAsCPython(t, strRandomPrelude+`
@@ -283,12 +300,13 @@ for _ in range(20000):
 a = 'hello'; b = '\xe9'
 for f in ('%s', '%5s', '%6s', '%.5s', '%.9s', '%r'): print(f % a is a, f % (a,) is a, f % b is b)
 for s in ('', 's', '5', '6', '.5', '.4', '<5s', '^5'): print(s, format(a, s) is a, ('{:' + s + '}').format(a) is a, format(b, s) is b, ('{:' + s + '}').format(b) is b)
-for x in (7, 7.0, 'a', ''): print([y is chr(ord(y)) for f in ('%s', '%d', '%x', '%.0f', '%1s', '%1d', '%o', '%g', '%i') for y in [(f % x) if not isinstance(x, str) or 's' in f else 'a'] if len(y) == 1])
+for x in (7, 7.0, 'a', ''): print([y is chr(ord(y)) for f in ('%s', '%d', '%x', '%.0f', '%1s', '%1d', '%o', '%g', '%i') for y in [(f % x) if 's' in f or isinstance(x, int) or isinstance(x, float) and f not in ('%x', '%o') else 'a'] if len(y) == 1])
 print([y is chr(ord(y)) for y in (format(7, 'd'), format(7, 'x'), format(7.0, '.0f'), format('', '1'), format('a', '1'), '{:d}'.format(7), '{:.0f}'.format(7.0), '{}'.format(7))])
 class M(dict): pass
 for x in ({'a': 1}, M(a=2), [1], (), (1, 2), {}): 
     for f in ('%s', '%(a)s', '%d', 'a', '%(a)5d%%', '%s%s', ''): show('mapping', f.__mod__, x)
 print(sorted(calls.items())); print([h.hexdigest() for h in block.values()])
+print('end')
 `)
 }
 
