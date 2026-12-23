@@ -2961,7 +2961,32 @@ eval:
 		// Cold padding: every opcode value is present once, so this switch
 		// stays dense enough for Go to compile it as a jump table.
 		case bytecode.OpLoadFromDictOrDeref, bytecode.OpMakeCell, bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadLocals:
-		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpLoadSuperAttr, bytecode.OpLoadSpecial, bytecode.OpDeleteItem:
+		case bytecode.OpLoadSpecial:
+			// The method of the last type (cacheSpecial).
+			if v, c := regs[in.B], cacheAt(code, pc); c.kind == cacheSpecial {
+				if tp := Py_TYPE(v); c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+					regs[in.A] = c.value.get()
+					regs[in.A+1] = v
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpLoadSuperAttr:
+			// A Python function for a call, found for the class and the type of
+			// self before (superLookupCached).
+			if c, args := cacheAt(code, pc), regs[in.B:in.B+3]; c.kind == cacheSuperInstance && c.index != 0 && in.Flags&1 != 0 {
+				if self := args[2]; self.O != nil && args[0].O == &PySuper_Type.Object && c.entry.is(unsafe.Pointer(args[1].O)) && !ts.monitoringActive {
+					if tp := self.O.ObType; c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+						regs[in.A] = c.value.get()
+						regs[in.A+1] = self
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpDeleteItem:
 		case bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
 		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
 		case bytecode.OpIntrinsic1, bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
