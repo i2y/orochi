@@ -37,6 +37,11 @@ def many(session, m, values):
     return Rows([('n', pg.INT4), ('name', pg.TEXT)], [[str(i), f'row {i}'] for i in range(int(m[1]))])
 
 
+def latin(session, m, values):
+    session.server.encoding = 'latin-1'
+    return Done('SET', [(b'S', b'client_encoding\0LATIN1\0')])
+
+
 NOTICE = (b'N', Error('00000', 'something to know', 'NOTICE').data())
 ANSWERS = [
     ('select types.*', Rows([(n, t) for n, t, _ in TYPES], [[v[i] for _, _, v in TYPES] for i in range(3)])),
@@ -44,7 +49,7 @@ ANSWERS = [
     (r'select (\d+) characters', lambda s, m, v: Rows([('text', pg.TEXT)], [['x' * int(m[1])]])),
     ('select echo .*', lambda s, m, v: Rows([('n', pg.TEXT), ('v', pg.TEXT)], [[str(i), x if x is None or len(x) < 1000 else str(len(x))] for i, x in enumerate(v)])),
     ('notice', Done('NOTICE', [NOTICE, (b'A', b'\0\0\0\7channel\0payload\0'), (b'S', b'TimeZone\0Asia/Tokyo\0')])),
-    ('latin', Done('SET', [(b'S', b'client_encoding\0LATIN1\0')])),
+    ('latin', latin),
     ('copy .* from stdin', CopyIn()),
     ('copy .* to stdout', CopyOut([b'1\ta\n', '2\té\n'.encode()])),
     ('copy .* to binary', CopyOut([b'\0\1'], 1)),
@@ -140,11 +145,12 @@ with Server(answers=ANSWERS) as server:
     with connect(server, pg8000.native) as c:
         attempt('latin', c.run, 'latin')
         attempt('after it', c.run, 'select echo :a', a='é')
+        log(server)
+        # The client does not wait for the messages that it has sent before this error, so they are not in the output.
         attempt('after it', c.run, 'select echo :a', a='日')
     attempt('closed', c.run, 'select 1 rows')
     attempt('closed', c.run, 'select echo :a', a=1)
     attempt('closed', c.close)
-    log(server)
 
 title('DB-API')
 for module in (pg8000.dbapi, pg8000.legacy):
