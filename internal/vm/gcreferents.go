@@ -165,15 +165,19 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 		live = python_suspended_yield_live_registers(code, frame.instrPtr)
 		suspended = true
 	}
+	// A handler around the instruction can have a register in its set that
+	// nothing has written yet: that of a with statement does.
+	unwritten := framestressDeadValue()
 	for r, v := range frame.localsplus {
+		if v.IsNULL() || v.O == unwritten.O {
+			continue
+		}
 		if r >= code.coNlocalsplus {
 			if word := uint(r) / 64; suspended && (int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0) ||
 				!suspended && !liveness.frameRegisterHeld(frame.instrPtr, r) {
 				continue
 			}
-			if !v.IsNULL() {
-				v = virtualIterable(anextAwaitable(&frame.localsplus[r]))
-			}
+			v = virtualIterable(anextAwaitable(&frame.localsplus[r]))
 		}
 		s.visit(v)
 	}

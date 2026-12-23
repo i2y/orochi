@@ -74,7 +74,7 @@ loops()
 			}
 		}
 	}
-	if found < 10 {
+	if found < 10 && !framestressBuild { // whose sweeps drop them
 		t.Errorf("%d frames wait", found)
 	}
 	if err := g.run(g.ts, "import gc; gc.collect()"); err != "" {
