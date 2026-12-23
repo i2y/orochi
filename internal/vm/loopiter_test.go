@@ -269,11 +269,21 @@ const loopReaders = `def inside(x):
 def after(x):
     for a in x: pass
     return [1]
+def handled(x):
+    k = [0, 0, 0, [0 for a in x]]
+    try: raise KeyError
+    except KeyError: return [1]
+def again(x):
+    out = []
+    for a in x: pass
+    for b in x: out = b
+    return out
 `
 
 // TestLoopIteratorFromMarshal runs code that the compiler does not make, as
-// marshal can bring it: it reads the register of the iterator inside the loop
-// and after it. No other loop may get an iterator that it keeps.
+// marshal can bring it: it reads the register of the iterator inside the loop,
+// after it, in a handler and by another loop. No other loop may get an iterator
+// that it keeps.
 func TestLoopIteratorFromMarshal(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	module := marshalTestCompile(t, ts, loopReaders, "<iter>")
@@ -283,6 +293,22 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
 			return
 		}
 		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+		if co.coQualname.goString() == "again" {
+			// The second loop goes on with the iterator of the first.
+			var gets []int
+			for pc := range co.code {
+				if co.code[pc].Op == bytecode.OpGetIter {
+					gets = append(gets, pc)
+				}
+			}
+			if len(gets) != 2 || co.code[gets[0]].A != co.code[gets[1]].A || co.code[gets[1]-1].Op != bytecode.OpMove {
+				t.Fatalf("the loops of again: %v", co.code)
+			}
+			co.code[gets[1]-1] = bytecode.Instr{Op: bytecode.OpNop}
+			co.code[gets[1]] = bytecode.Instr{Op: bytecode.OpNop}
+			changed++
+			return
+		}
 		for pc := range co.code {
 			if co.code[pc].Op != bytecode.OpGetIter {
 				continue
@@ -296,8 +322,8 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
 			}
 		}
 	})
-	if changed != 2 {
-		t.Fatalf("%d functions of 2 have a load of 1 after their loop", changed)
+	if changed != 4 {
+		t.Fatalf("%d functions of 4 are changed", changed)
 	}
 	data := marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION)
 	loaded, msg := marshalTestLoad(ts, data)
@@ -313,6 +339,10 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
         for s in [1, 2], (3, 4), {5: 6, 7: 8}, {9, 10}, {1: 2, 3: 4}.items():
             kept = [i[1] for i in inside(s)] + after(s)
             left = [len(list(k)) for k in kept]
+            more = handled(s) + handled(iter(s))
+            assert [list(k) for k in more] == [[], []] and more[0] is not more[1], more
+            assert again(s) == again(iter(s)) == [], again(s)
+            kept += more
             for a in s: pass
             for a in s:
                 for k in kept: assert list(k) == []
