@@ -1,0 +1,34 @@
+
+== data is the dict of the model at work
+  python -> ({'x': 1, 'z': 3, 'y': 2, 'w': 3}, None, set{'w', 'x', 'y'})
+[{'x': 1, 'z': 3, 'y': 2, 'w': 3}, {'x': 1, 'z': 3, 'y': 2, 'w': 3}] True
+
+== the info of a field
+  repr -> "ValidationInfo(config=None, context=[], data={'x': 1, 'y': 2}, field_name='y')"
+
+== the handler of an assignment
+<class 'pydantic_core._pydantic_core.AssignmentValidatorCallable'> AssignmentValidatorCallable AssignmentValidatorCallable pydantic_core._pydantic_core 432 None ['AssignmentValidatorCallable', 'object']
+   __call__ wrapper_descriptor ($self, /, *args, **kwargs)
+   __doc__ NoneType None
+   __module__ str None
+   __repr__ wrapper_descriptor ($self, /)
+   __str__ wrapper_descriptor ($self, /)
+   new -> raises TypeError: cannot create 'pydantic_core._pydantic_core.AssignmentValidatorCallable' instances
+   subclass type 'pydantic_core._pydantic_core.AssignmentValidatorCallable' is not an acceptable base type
+  assign to another model -> ({'x': 2, 'y': 6}, None, set{'x'})
+  assign, wrong model -> raises TypeError: 'int' object is not an instance of 'dict'
+  assign, in a location -> raises TypeError: 'int' object is not an instance of 'dict'
+
+== an error of a handler that goes on
+  python -> ! int_parsing (0, 'first', 'first') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (2, 'first', 'first') 'Input should be a valid integer, unable to parse string as an integer' input='y'
+[('first',), ('first', 'first'), ('first',), ('first', 'first')]
+  raised again -> ! int_parsing (0, 'first') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1, 'first') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+[('first',), ('first', 'first'), ('first',), ('first', 'first')]
+
+== handlers in unions
+  exactness -> 1
+  exactness -> '1'
+  exactness -> '1'
+  fields set -> ({'a': 1, 'b': 2, 'c': 3}, None, set{'a', 'b', 'c'})

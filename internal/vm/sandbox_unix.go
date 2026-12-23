@@ -1321,6 +1321,12 @@ func readRegularFd(fd int, path string, limit int64) ([]byte, error) {
 // in the sandbox of the interpreter of ts when it has one: a source line
 // that PyErr_FormatExceptionNoCode shows. It does not block.
 func readRegularFile(ts *ThreadState, path string, limit int64) ([]byte, error) {
+	if data, err, ours := programReadFile(ts, path); ours { // program_files.go
+		if err == nil && int64(len(data)) > limit {
+			return nil, unix.EFBIG
+		}
+		return data, err
+	}
 	const flags = unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NONBLOCK | unix.O_NOCTTY
 	var fd int
 	var err error

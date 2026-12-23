@@ -1,0 +1,965 @@
+
+== omitted items
+list {} ['omit'] -> []
+list {} ['omit'] partial -> []
+list {} [1, 'omit', 2] -> [1, 2]
+list {} [1, 'omit', 2] partial -> [1, 2]
+list {} [1, 'omit', 2, 'omit'] -> [1, 2]
+list {} [1, 'omit', 2, 'omit'] partial -> [1, 2]
+list {} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+list {} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+list {} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+list {} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+list {} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+list {} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+list {} [1, [], 2] -> [1, [], 2]
+list {} [1, [], 2] partial -> [1, [], 2]
+list {'max_length': 2} ['omit'] -> []
+list {'max_length': 2} ['omit'] partial -> []
+list {'max_length': 2} [1, 'omit', 2] -> [1, 2]
+list {'max_length': 2} [1, 'omit', 2] partial -> [1, 2]
+list {'max_length': 2} [1, 'omit', 2, 'omit'] -> [1, 2]
+list {'max_length': 2} [1, 'omit', 2, 'omit'] partial -> [1, 2]
+list {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! too_long () 'List should have at most 2 items after validation, not 5' ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 5}
+list {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! too_long () 'List should have at most 2 items after validation, not 5' ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 5}
+list {'max_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+list {'max_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+list {'max_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+list {'max_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+list {'max_length': 2} [1, [], 2] -> ! too_long () 'List should have at most 2 items after validation, not 3' ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 3}
+list {'max_length': 2} [1, [], 2] partial -> ! too_long () 'List should have at most 2 items after validation, not 3' ctx={'field_type': 'List', 'max_length': 2, 'actual_length': 3}
+list {'min_length': 2} ['omit'] -> ! too_short () 'List should have at least 2 items after validation, not 0' ctx={'field_type': 'List', 'min_length': 2, 'actual_length': 0}
+list {'min_length': 2} ['omit'] partial -> ! too_short () 'List should have at least 2 items after validation, not 0' ctx={'field_type': 'List', 'min_length': 2, 'actual_length': 0}
+list {'min_length': 2} [1, 'omit', 2] -> [1, 2]
+list {'min_length': 2} [1, 'omit', 2] partial -> [1, 2]
+list {'min_length': 2} [1, 'omit', 2, 'omit'] -> [1, 2]
+list {'min_length': 2} [1, 'omit', 2, 'omit'] partial -> [1, 2]
+list {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+list {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+list {'min_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+list {'min_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+list {'min_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+list {'min_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+list {'min_length': 2} [1, [], 2] -> [1, [], 2]
+list {'min_length': 2} [1, [], 2] partial -> [1, [], 2]
+list {'fail_fast': True} ['omit'] -> []
+list {'fail_fast': True} ['omit'] partial -> []
+list {'fail_fast': True} [1, 'omit', 2] -> [1, 2]
+list {'fail_fast': True} [1, 'omit', 2] partial -> [1, 2]
+list {'fail_fast': True} [1, 'omit', 2, 'omit'] -> [1, 2]
+list {'fail_fast': True} [1, 'omit', 2, 'omit'] partial -> [1, 2]
+list {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+list {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+list {'fail_fast': True} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+list {'fail_fast': True} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+list {'fail_fast': True} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+list {'fail_fast': True} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+list {'fail_fast': True} [1, [], 2] -> [1, [], 2]
+list {'fail_fast': True} [1, [], 2] partial -> [1, [], 2]
+deque {} ['omit'] -> deque([], None)
+deque {} ['omit'] partial -> deque([], None)
+deque {} [1, 'omit', 2] -> deque([1, 2], None)
+deque {} [1, 'omit', 2] partial -> deque([1, 2], None)
+deque {} [1, 'omit', 2, 'omit'] -> deque([1, 2], None)
+deque {} [1, 'omit', 2, 'omit'] partial -> deque([1, 2], None)
+deque {} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+deque {} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+deque {} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+deque {} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+deque {} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+deque {} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+deque {} [1, [], 2] -> deque([1, [], 2], None)
+deque {} [1, [], 2] partial -> deque([1, [], 2], None)
+deque {'max_length': 2} ['omit'] -> deque([], None)
+deque {'max_length': 2} ['omit'] partial -> deque([], None)
+deque {'max_length': 2} [1, 'omit', 2] -> deque([1, 2], None)
+deque {'max_length': 2} [1, 'omit', 2] partial -> deque([1, 2], None)
+deque {'max_length': 2} [1, 'omit', 2, 'omit'] -> deque([1, 2], None)
+deque {'max_length': 2} [1, 'omit', 2, 'omit'] partial -> deque([1, 2], None)
+deque {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! too_long () 'Deque should have at most 2 items after validation, not 5' ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 5}
+deque {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! too_long () 'Deque should have at most 2 items after validation, not 5' ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 5}
+deque {'max_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+deque {'max_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+deque {'max_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+deque {'max_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+deque {'max_length': 2} [1, [], 2] -> ! too_long () 'Deque should have at most 2 items after validation, not 3' ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 3}
+deque {'max_length': 2} [1, [], 2] partial -> ! too_long () 'Deque should have at most 2 items after validation, not 3' ctx={'field_type': 'Deque', 'max_length': 2, 'actual_length': 3}
+deque {'min_length': 2} ['omit'] -> ! too_short () 'Deque should have at least 2 items after validation, not 0' ctx={'field_type': 'Deque', 'min_length': 2, 'actual_length': 0}
+deque {'min_length': 2} ['omit'] partial -> ! too_short () 'Deque should have at least 2 items after validation, not 0' ctx={'field_type': 'Deque', 'min_length': 2, 'actual_length': 0}
+deque {'min_length': 2} [1, 'omit', 2] -> deque([1, 2], None)
+deque {'min_length': 2} [1, 'omit', 2] partial -> deque([1, 2], None)
+deque {'min_length': 2} [1, 'omit', 2, 'omit'] -> deque([1, 2], None)
+deque {'min_length': 2} [1, 'omit', 2, 'omit'] partial -> deque([1, 2], None)
+deque {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+deque {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+deque {'min_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+deque {'min_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+deque {'min_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+deque {'min_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+deque {'min_length': 2} [1, [], 2] -> deque([1, [], 2], None)
+deque {'min_length': 2} [1, [], 2] partial -> deque([1, [], 2], None)
+deque {'fail_fast': True} ['omit'] -> deque([], None)
+deque {'fail_fast': True} ['omit'] partial -> deque([], None)
+deque {'fail_fast': True} [1, 'omit', 2] -> deque([1, 2], None)
+deque {'fail_fast': True} [1, 'omit', 2] partial -> deque([1, 2], None)
+deque {'fail_fast': True} [1, 'omit', 2, 'omit'] -> deque([1, 2], None)
+deque {'fail_fast': True} [1, 'omit', 2, 'omit'] partial -> deque([1, 2], None)
+deque {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+deque {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+deque {'fail_fast': True} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+deque {'fail_fast': True} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+deque {'fail_fast': True} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+deque {'fail_fast': True} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+deque {'fail_fast': True} [1, [], 2] -> deque([1, [], 2], None)
+deque {'fail_fast': True} [1, [], 2] partial -> deque([1, [], 2], None)
+tuple {} ['omit'] -> ()
+tuple {} ['omit'] partial -> ()
+tuple {} [1, 'omit', 2] -> (1, 2)
+tuple {} [1, 'omit', 2] partial -> (1, 2)
+tuple {} [1, 'omit', 2, 'omit'] -> (1, 2)
+tuple {} [1, 'omit', 2, 'omit'] partial -> (1, 2)
+tuple {} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple {} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple {} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+tuple {} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+tuple {} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+tuple {} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+tuple {} [1, [], 2] -> (1, [], 2)
+tuple {} [1, [], 2] partial -> (1, [], 2)
+tuple {'max_length': 2} ['omit'] -> ()
+tuple {'max_length': 2} ['omit'] partial -> ()
+tuple {'max_length': 2} [1, 'omit', 2] -> (1, 2)
+tuple {'max_length': 2} [1, 'omit', 2] partial -> (1, 2)
+tuple {'max_length': 2} [1, 'omit', 2, 'omit'] -> (1, 2)
+tuple {'max_length': 2} [1, 'omit', 2, 'omit'] partial -> (1, 2)
+tuple {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple {'max_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+tuple {'max_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+tuple {'max_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+tuple {'max_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+tuple {'max_length': 2} [1, [], 2] -> ! too_long () 'Tuple should have at most 2 items after validation, not 3' ctx={'field_type': 'Tuple', 'max_length': 2, 'actual_length': 3}
+tuple {'max_length': 2} [1, [], 2] partial -> ! too_long () 'Tuple should have at most 2 items after validation, not 3' ctx={'field_type': 'Tuple', 'max_length': 2, 'actual_length': 3}
+tuple {'min_length': 2} ['omit'] -> ! too_short () 'Tuple should have at least 2 items after validation, not 0' ctx={'field_type': 'Tuple', 'min_length': 2, 'actual_length': 0}
+tuple {'min_length': 2} ['omit'] partial -> ! too_short () 'Tuple should have at least 2 items after validation, not 0' ctx={'field_type': 'Tuple', 'min_length': 2, 'actual_length': 0}
+tuple {'min_length': 2} [1, 'omit', 2] -> (1, 2)
+tuple {'min_length': 2} [1, 'omit', 2] partial -> (1, 2)
+tuple {'min_length': 2} [1, 'omit', 2, 'omit'] -> (1, 2)
+tuple {'min_length': 2} [1, 'omit', 2, 'omit'] partial -> (1, 2)
+tuple {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple {'min_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+tuple {'min_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+tuple {'min_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+tuple {'min_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+tuple {'min_length': 2} [1, [], 2] -> (1, [], 2)
+tuple {'min_length': 2} [1, [], 2] partial -> (1, [], 2)
+tuple {'fail_fast': True} ['omit'] -> ()
+tuple {'fail_fast': True} ['omit'] partial -> ()
+tuple {'fail_fast': True} [1, 'omit', 2] -> (1, 2)
+tuple {'fail_fast': True} [1, 'omit', 2] partial -> (1, 2)
+tuple {'fail_fast': True} [1, 'omit', 2, 'omit'] -> (1, 2)
+tuple {'fail_fast': True} [1, 'omit', 2, 'omit'] partial -> (1, 2)
+tuple {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple {'fail_fast': True} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+tuple {'fail_fast': True} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+tuple {'fail_fast': True} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+tuple {'fail_fast': True} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+tuple {'fail_fast': True} [1, [], 2] -> (1, [], 2)
+tuple {'fail_fast': True} [1, [], 2] partial -> (1, [], 2)
+set {} ['omit'] -> set{}
+set {} ['omit'] partial -> set{}
+set {} [1, 'omit', 2] -> set{1, 2}
+set {} [1, 'omit', 2] partial -> set{1, 2}
+set {} [1, 'omit', 2, 'omit'] -> set{1, 2}
+set {} [1, 'omit', 2, 'omit'] partial -> set{1, 2}
+set {} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+set {} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+set {} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+set {} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+set {} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+set {} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+set {} [1, [], 2] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+set {} [1, [], 2] partial -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+set {'max_length': 2} ['omit'] -> set{}
+set {'max_length': 2} ['omit'] partial -> set{}
+set {'max_length': 2} [1, 'omit', 2] -> set{1, 2}
+set {'max_length': 2} [1, 'omit', 2] partial -> set{1, 2}
+set {'max_length': 2} [1, 'omit', 2, 'omit'] -> set{1, 2}
+set {'max_length': 2} [1, 'omit', 2, 'omit'] partial -> set{1, 2}
+set {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+set {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+set {'max_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+set {'max_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+set {'max_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+set {'max_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+set {'max_length': 2} [1, [], 2] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+set {'max_length': 2} [1, [], 2] partial -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+set {'min_length': 2} ['omit'] -> ! too_short () 'Set should have at least 2 items after validation, not 0' ctx={'field_type': 'Set', 'min_length': 2, 'actual_length': 0}
+set {'min_length': 2} ['omit'] partial -> ! too_short () 'Set should have at least 2 items after validation, not 0' ctx={'field_type': 'Set', 'min_length': 2, 'actual_length': 0}
+set {'min_length': 2} [1, 'omit', 2] -> set{1, 2}
+set {'min_length': 2} [1, 'omit', 2] partial -> set{1, 2}
+set {'min_length': 2} [1, 'omit', 2, 'omit'] -> set{1, 2}
+set {'min_length': 2} [1, 'omit', 2, 'omit'] partial -> set{1, 2}
+set {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+set {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+set {'min_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+set {'min_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+set {'min_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+set {'min_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+set {'min_length': 2} [1, [], 2] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+set {'min_length': 2} [1, [], 2] partial -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+set {'fail_fast': True} ['omit'] -> set{}
+set {'fail_fast': True} ['omit'] partial -> set{}
+set {'fail_fast': True} [1, 'omit', 2] -> set{1, 2}
+set {'fail_fast': True} [1, 'omit', 2] partial -> set{1, 2}
+set {'fail_fast': True} [1, 'omit', 2, 'omit'] -> set{1, 2}
+set {'fail_fast': True} [1, 'omit', 2, 'omit'] partial -> set{1, 2}
+set {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+set {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+set {'fail_fast': True} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+set {'fail_fast': True} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+set {'fail_fast': True} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+set {'fail_fast': True} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+set {'fail_fast': True} [1, [], 2] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+set {'fail_fast': True} [1, [], 2] partial -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset {} ['omit'] -> frozenset{}
+frozenset {} ['omit'] partial -> frozenset{}
+frozenset {} [1, 'omit', 2] -> frozenset{1, 2}
+frozenset {} [1, 'omit', 2] partial -> frozenset{1, 2}
+frozenset {} [1, 'omit', 2, 'omit'] -> frozenset{1, 2}
+frozenset {} [1, 'omit', 2, 'omit'] partial -> frozenset{1, 2}
+frozenset {} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+frozenset {} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+frozenset {} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+frozenset {} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+frozenset {} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+frozenset {} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+frozenset {} [1, [], 2] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset {} [1, [], 2] partial -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset {'max_length': 2} ['omit'] -> frozenset{}
+frozenset {'max_length': 2} ['omit'] partial -> frozenset{}
+frozenset {'max_length': 2} [1, 'omit', 2] -> frozenset{1, 2}
+frozenset {'max_length': 2} [1, 'omit', 2] partial -> frozenset{1, 2}
+frozenset {'max_length': 2} [1, 'omit', 2, 'omit'] -> frozenset{1, 2}
+frozenset {'max_length': 2} [1, 'omit', 2, 'omit'] partial -> frozenset{1, 2}
+frozenset {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+frozenset {'max_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+frozenset {'max_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+frozenset {'max_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+frozenset {'max_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+frozenset {'max_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+frozenset {'max_length': 2} [1, [], 2] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset {'max_length': 2} [1, [], 2] partial -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset {'min_length': 2} ['omit'] -> ! too_short () 'Frozenset should have at least 2 items after validation, not 0' ctx={'field_type': 'Frozenset', 'min_length': 2, 'actual_length': 0}
+frozenset {'min_length': 2} ['omit'] partial -> ! too_short () 'Frozenset should have at least 2 items after validation, not 0' ctx={'field_type': 'Frozenset', 'min_length': 2, 'actual_length': 0}
+frozenset {'min_length': 2} [1, 'omit', 2] -> frozenset{1, 2}
+frozenset {'min_length': 2} [1, 'omit', 2] partial -> frozenset{1, 2}
+frozenset {'min_length': 2} [1, 'omit', 2, 'omit'] -> frozenset{1, 2}
+frozenset {'min_length': 2} [1, 'omit', 2, 'omit'] partial -> frozenset{1, 2}
+frozenset {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+frozenset {'min_length': 2} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error (2,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+frozenset {'min_length': 2} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+frozenset {'min_length': 2} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+frozenset {'min_length': 2} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+frozenset {'min_length': 2} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+frozenset {'min_length': 2} [1, [], 2] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset {'min_length': 2} [1, [], 2] partial -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset {'fail_fast': True} ['omit'] -> frozenset{}
+frozenset {'fail_fast': True} ['omit'] partial -> frozenset{}
+frozenset {'fail_fast': True} [1, 'omit', 2] -> frozenset{1, 2}
+frozenset {'fail_fast': True} [1, 'omit', 2] partial -> frozenset{1, 2}
+frozenset {'fail_fast': True} [1, 'omit', 2, 'omit'] -> frozenset{1, 2}
+frozenset {'fail_fast': True} [1, 'omit', 2, 'omit'] partial -> frozenset{1, 2}
+frozenset {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+frozenset {'fail_fast': True} ['bad', 'omit', 'bad', 1, 2] partial -> ! value_error (0,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+frozenset {'fail_fast': True} [1, 'raise', 'bad'] -> raises KeyError: 'raise'
+frozenset {'fail_fast': True} [1, 'raise', 'bad'] partial -> raises KeyError: 'raise'
+frozenset {'fail_fast': True} [1, 'default', 2] -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+frozenset {'fail_fast': True} [1, 'default', 2] partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+frozenset {'fail_fast': True} [1, [], 2] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset {'fail_fast': True} [1, [], 2] partial -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+tuple None (1, 2, 3) -> (1, 2, 3)
+tuple None (1, 'omit', 3) -> (1, 3)
+tuple None ('omit', 'bad', 3, 4) -> ! too_long () 'Tuple should have at most 3 items after validation, not 4' ctx={'field_type': 'Tuple', 'max_length': 3, 'actual_length': 4}
+tuple None (1,) -> ! missing (1,) 'Field required'
+      ! missing (2,) 'Field required'
+tuple None (1, 2, 'raise') -> raises KeyError: 'raise'
+tuple None () -> ! missing (0,) 'Field required'
+      ! missing (1,) 'Field required'
+      ! missing (2,) 'Field required'
+tuple 0 (1, 2, 3) -> (1, 2, 3)
+tuple 0 (1, 'omit', 3) -> (1, 3)
+tuple 0 ('omit', 'bad', 3, 4) -> ! value_error (1,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple 0 (1,) -> ! missing (1,) 'Field required'
+tuple 0 (1, 2, 'raise') -> raises KeyError: 'raise'
+tuple 0 () -> ! missing (0,) 'Field required'
+      ! missing (1,) 'Field required'
+tuple 1 (1, 2, 3) -> (1, 2, 3)
+tuple 1 (1, 'omit', 3) -> (1, 3)
+tuple 1 ('omit', 'bad', 3, 4) -> ! value_error (1,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple 1 (1,) -> ! missing (1,) 'Field required'
+tuple 1 (1, 2, 'raise') -> raises KeyError: 'raise'
+tuple 1 () -> ! missing (0,) 'Field required'
+      ! missing (1,) 'Field required'
+tuple 2 (1, 2, 3) -> (1, 2, 3)
+tuple 2 (1, 'omit', 3) -> (1, 3)
+tuple 2 ('omit', 'bad', 3, 4) -> ! value_error (1,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+tuple 2 (1,) -> ! missing (1,) 'Field required'
+tuple 2 (1, 2, 'raise') -> raises KeyError: 'raise'
+tuple 2 () -> ! missing (0,) 'Field required'
+      ! missing (1,) 'Field required'
+dict {} {} -> {}
+dict {} {} partial -> {}
+dict {} {'omit': 1, 2: 3} -> {2: 3}
+dict {} {'omit': 1, 2: 3} partial -> {2: 3}
+dict {} {1: 'omit', 2: 3} -> {2: 3}
+dict {} {1: 'omit', 2: 3} partial -> {2: 3}
+dict {} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {} {'omit': 'bad'} -> {}
+dict {} {'omit': 'bad'} partial -> {}
+dict {} {1: 'raise'} -> raises KeyError: 'raise'
+dict {} {1: 'raise'} partial -> raises KeyError: 'raise'
+dict {} {'raise': 1} -> raises KeyError: 'raise'
+dict {} {'raise': 1} partial -> raises KeyError: 'raise'
+dict {} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+dict {} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+dict {} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {} {1: 2, 3: 'bad'} partial -> {1: 2}
+dict {} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'max_length': 1} {} -> {}
+dict {'max_length': 1} {} partial -> {}
+dict {'max_length': 1} {'omit': 1, 2: 3} -> {2: 3}
+dict {'max_length': 1} {'omit': 1, 2: 3} partial -> {2: 3}
+dict {'max_length': 1} {1: 'omit', 2: 3} -> {2: 3}
+dict {'max_length': 1} {1: 'omit', 2: 3} partial -> {2: 3}
+dict {'max_length': 1} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'max_length': 1} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'max_length': 1} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'max_length': 1} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'max_length': 1} {'omit': 'bad'} -> {}
+dict {'max_length': 1} {'omit': 'bad'} partial -> {}
+dict {'max_length': 1} {1: 'raise'} -> raises KeyError: 'raise'
+dict {'max_length': 1} {1: 'raise'} partial -> raises KeyError: 'raise'
+dict {'max_length': 1} {'raise': 1} -> raises KeyError: 'raise'
+dict {'max_length': 1} {'raise': 1} partial -> raises KeyError: 'raise'
+dict {'max_length': 1} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+dict {'max_length': 1} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+dict {'max_length': 1} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'max_length': 1} {1: 2, 3: 'bad'} partial -> {1: 2}
+dict {'max_length': 1} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'max_length': 1} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'min_length': 2} {} -> ! too_short () 'Dictionary should have at least 2 items after validation, not 0' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 0}
+dict {'min_length': 2} {} partial -> ! too_short () 'Dictionary should have at least 2 items after validation, not 0' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 0}
+dict {'min_length': 2} {'omit': 1, 2: 3} -> ! too_short () 'Dictionary should have at least 2 items after validation, not 1' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 1}
+dict {'min_length': 2} {'omit': 1, 2: 3} partial -> ! too_short () 'Dictionary should have at least 2 items after validation, not 1' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 1}
+dict {'min_length': 2} {1: 'omit', 2: 3} -> ! too_short () 'Dictionary should have at least 2 items after validation, not 1' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 1}
+dict {'min_length': 2} {1: 'omit', 2: 3} partial -> ! too_short () 'Dictionary should have at least 2 items after validation, not 1' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 1}
+dict {'min_length': 2} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'min_length': 2} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'min_length': 2} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'min_length': 2} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'min_length': 2} {'omit': 'bad'} -> ! too_short () 'Dictionary should have at least 2 items after validation, not 0' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 0}
+dict {'min_length': 2} {'omit': 'bad'} partial -> ! too_short () 'Dictionary should have at least 2 items after validation, not 0' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 0}
+dict {'min_length': 2} {1: 'raise'} -> raises KeyError: 'raise'
+dict {'min_length': 2} {1: 'raise'} partial -> raises KeyError: 'raise'
+dict {'min_length': 2} {'raise': 1} -> raises KeyError: 'raise'
+dict {'min_length': 2} {'raise': 1} partial -> raises KeyError: 'raise'
+dict {'min_length': 2} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+dict {'min_length': 2} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+dict {'min_length': 2} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'min_length': 2} {1: 2, 3: 'bad'} partial -> ! too_short () 'Dictionary should have at least 2 items after validation, not 1' ctx={'field_type': 'Dictionary', 'min_length': 2, 'actual_length': 1}
+dict {'min_length': 2} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'min_length': 2} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'fail_fast': True} {} -> {}
+dict {'fail_fast': True} {} partial -> {}
+dict {'fail_fast': True} {'omit': 1, 2: 3} -> {2: 3}
+dict {'fail_fast': True} {'omit': 1, 2: 3} partial -> {2: 3}
+dict {'fail_fast': True} {1: 'omit', 2: 3} -> {2: 3}
+dict {'fail_fast': True} {1: 'omit', 2: 3} partial -> {2: 3}
+dict {'fail_fast': True} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'fail_fast': True} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'fail_fast': True} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'fail_fast': True} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'fail_fast': True} {'omit': 'bad'} -> {}
+dict {'fail_fast': True} {'omit': 'bad'} partial -> {}
+dict {'fail_fast': True} {1: 'raise'} -> raises KeyError: 'raise'
+dict {'fail_fast': True} {1: 'raise'} partial -> raises KeyError: 'raise'
+dict {'fail_fast': True} {'raise': 1} -> raises KeyError: 'raise'
+dict {'fail_fast': True} {'raise': 1} partial -> raises KeyError: 'raise'
+dict {'fail_fast': True} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+dict {'fail_fast': True} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+dict {'fail_fast': True} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'fail_fast': True} {1: 2, 3: 'bad'} partial -> {1: 2}
+dict {'fail_fast': True} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+dict {'fail_fast': True} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {} {} -> OrderedDict{}
+ordered-dict {} {} partial -> OrderedDict{}
+ordered-dict {} {'omit': 1, 2: 3} -> OrderedDict{2: 3}
+ordered-dict {} {'omit': 1, 2: 3} partial -> OrderedDict{2: 3}
+ordered-dict {} {1: 'omit', 2: 3} -> OrderedDict{2: 3}
+ordered-dict {} {1: 'omit', 2: 3} partial -> OrderedDict{2: 3}
+ordered-dict {} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {} {'omit': 'bad'} -> OrderedDict{}
+ordered-dict {} {'omit': 'bad'} partial -> OrderedDict{}
+ordered-dict {} {1: 'raise'} -> raises KeyError: 'raise'
+ordered-dict {} {1: 'raise'} partial -> raises KeyError: 'raise'
+ordered-dict {} {'raise': 1} -> raises KeyError: 'raise'
+ordered-dict {} {'raise': 1} partial -> raises KeyError: 'raise'
+ordered-dict {} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ordered-dict {} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ordered-dict {} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {} {1: 2, 3: 'bad'} partial -> OrderedDict{1: 2}
+ordered-dict {} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'max_length': 1} {} -> OrderedDict{}
+ordered-dict {'max_length': 1} {} partial -> OrderedDict{}
+ordered-dict {'max_length': 1} {'omit': 1, 2: 3} -> OrderedDict{2: 3}
+ordered-dict {'max_length': 1} {'omit': 1, 2: 3} partial -> OrderedDict{2: 3}
+ordered-dict {'max_length': 1} {1: 'omit', 2: 3} -> OrderedDict{2: 3}
+ordered-dict {'max_length': 1} {1: 'omit', 2: 3} partial -> OrderedDict{2: 3}
+ordered-dict {'max_length': 1} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'max_length': 1} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'max_length': 1} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'max_length': 1} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'max_length': 1} {'omit': 'bad'} -> OrderedDict{}
+ordered-dict {'max_length': 1} {'omit': 'bad'} partial -> OrderedDict{}
+ordered-dict {'max_length': 1} {1: 'raise'} -> raises KeyError: 'raise'
+ordered-dict {'max_length': 1} {1: 'raise'} partial -> raises KeyError: 'raise'
+ordered-dict {'max_length': 1} {'raise': 1} -> raises KeyError: 'raise'
+ordered-dict {'max_length': 1} {'raise': 1} partial -> raises KeyError: 'raise'
+ordered-dict {'max_length': 1} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ordered-dict {'max_length': 1} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ordered-dict {'max_length': 1} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'max_length': 1} {1: 2, 3: 'bad'} partial -> OrderedDict{1: 2}
+ordered-dict {'max_length': 1} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'max_length': 1} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'min_length': 2} {} -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 0' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 0}
+ordered-dict {'min_length': 2} {} partial -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 0' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 0}
+ordered-dict {'min_length': 2} {'omit': 1, 2: 3} -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 1' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 1}
+ordered-dict {'min_length': 2} {'omit': 1, 2: 3} partial -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 1' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 1}
+ordered-dict {'min_length': 2} {1: 'omit', 2: 3} -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 1' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 1}
+ordered-dict {'min_length': 2} {1: 'omit', 2: 3} partial -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 1' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 1}
+ordered-dict {'min_length': 2} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'min_length': 2} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'min_length': 2} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'min_length': 2} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'min_length': 2} {'omit': 'bad'} -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 0' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 0}
+ordered-dict {'min_length': 2} {'omit': 'bad'} partial -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 0' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 0}
+ordered-dict {'min_length': 2} {1: 'raise'} -> raises KeyError: 'raise'
+ordered-dict {'min_length': 2} {1: 'raise'} partial -> raises KeyError: 'raise'
+ordered-dict {'min_length': 2} {'raise': 1} -> raises KeyError: 'raise'
+ordered-dict {'min_length': 2} {'raise': 1} partial -> raises KeyError: 'raise'
+ordered-dict {'min_length': 2} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ordered-dict {'min_length': 2} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ordered-dict {'min_length': 2} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'min_length': 2} {1: 2, 3: 'bad'} partial -> ! too_short () 'OrderedDict should have at least 2 items after validation, not 1' ctx={'field_type': 'OrderedDict', 'min_length': 2, 'actual_length': 1}
+ordered-dict {'min_length': 2} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'min_length': 2} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'fail_fast': True} {} -> OrderedDict{}
+ordered-dict {'fail_fast': True} {} partial -> OrderedDict{}
+ordered-dict {'fail_fast': True} {'omit': 1, 2: 3} -> OrderedDict{2: 3}
+ordered-dict {'fail_fast': True} {'omit': 1, 2: 3} partial -> OrderedDict{2: 3}
+ordered-dict {'fail_fast': True} {1: 'omit', 2: 3} -> OrderedDict{2: 3}
+ordered-dict {'fail_fast': True} {1: 'omit', 2: 3} partial -> OrderedDict{2: 3}
+ordered-dict {'fail_fast': True} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'fail_fast': True} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'fail_fast': True} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'fail_fast': True} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'fail_fast': True} {'omit': 'bad'} -> OrderedDict{}
+ordered-dict {'fail_fast': True} {'omit': 'bad'} partial -> OrderedDict{}
+ordered-dict {'fail_fast': True} {1: 'raise'} -> raises KeyError: 'raise'
+ordered-dict {'fail_fast': True} {1: 'raise'} partial -> raises KeyError: 'raise'
+ordered-dict {'fail_fast': True} {'raise': 1} -> raises KeyError: 'raise'
+ordered-dict {'fail_fast': True} {'raise': 1} partial -> raises KeyError: 'raise'
+ordered-dict {'fail_fast': True} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ordered-dict {'fail_fast': True} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ordered-dict {'fail_fast': True} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'fail_fast': True} {1: 2, 3: 'bad'} partial -> OrderedDict{1: 2}
+ordered-dict {'fail_fast': True} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+ordered-dict {'fail_fast': True} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {} {} -> Counter{}
+counter {} {} partial -> Counter{}
+counter {} {'omit': 1, 2: 3} -> Counter{2: 3}
+counter {} {'omit': 1, 2: 3} partial -> Counter{2: 3}
+counter {} {1: 'omit', 2: 3} -> Counter{2: 3}
+counter {} {1: 'omit', 2: 3} partial -> Counter{2: 3}
+counter {} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {} {'omit': 'bad'} -> Counter{}
+counter {} {'omit': 'bad'} partial -> Counter{}
+counter {} {1: 'raise'} -> raises KeyError: 'raise'
+counter {} {1: 'raise'} partial -> raises KeyError: 'raise'
+counter {} {'raise': 1} -> raises KeyError: 'raise'
+counter {} {'raise': 1} partial -> raises KeyError: 'raise'
+counter {} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+counter {} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+counter {} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {} {1: 2, 3: 'bad'} partial -> Counter{1: 2}
+counter {} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'max_length': 1} {} -> Counter{}
+counter {'max_length': 1} {} partial -> Counter{}
+counter {'max_length': 1} {'omit': 1, 2: 3} -> Counter{2: 3}
+counter {'max_length': 1} {'omit': 1, 2: 3} partial -> Counter{2: 3}
+counter {'max_length': 1} {1: 'omit', 2: 3} -> Counter{2: 3}
+counter {'max_length': 1} {1: 'omit', 2: 3} partial -> Counter{2: 3}
+counter {'max_length': 1} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'max_length': 1} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'max_length': 1} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'max_length': 1} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'max_length': 1} {'omit': 'bad'} -> Counter{}
+counter {'max_length': 1} {'omit': 'bad'} partial -> Counter{}
+counter {'max_length': 1} {1: 'raise'} -> raises KeyError: 'raise'
+counter {'max_length': 1} {1: 'raise'} partial -> raises KeyError: 'raise'
+counter {'max_length': 1} {'raise': 1} -> raises KeyError: 'raise'
+counter {'max_length': 1} {'raise': 1} partial -> raises KeyError: 'raise'
+counter {'max_length': 1} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+counter {'max_length': 1} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+counter {'max_length': 1} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'max_length': 1} {1: 2, 3: 'bad'} partial -> Counter{1: 2}
+counter {'max_length': 1} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'max_length': 1} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'min_length': 2} {} -> ! too_short () 'Counter should have at least 2 items after validation, not 0' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 0}
+counter {'min_length': 2} {} partial -> ! too_short () 'Counter should have at least 2 items after validation, not 0' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 0}
+counter {'min_length': 2} {'omit': 1, 2: 3} -> ! too_short () 'Counter should have at least 2 items after validation, not 1' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 1}
+counter {'min_length': 2} {'omit': 1, 2: 3} partial -> ! too_short () 'Counter should have at least 2 items after validation, not 1' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 1}
+counter {'min_length': 2} {1: 'omit', 2: 3} -> ! too_short () 'Counter should have at least 2 items after validation, not 1' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 1}
+counter {'min_length': 2} {1: 'omit', 2: 3} partial -> ! too_short () 'Counter should have at least 2 items after validation, not 1' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 1}
+counter {'min_length': 2} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'min_length': 2} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+      ! value_error ('bad',) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'min_length': 2} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'min_length': 2} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'min_length': 2} {'omit': 'bad'} -> ! too_short () 'Counter should have at least 2 items after validation, not 0' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 0}
+counter {'min_length': 2} {'omit': 'bad'} partial -> ! too_short () 'Counter should have at least 2 items after validation, not 0' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 0}
+counter {'min_length': 2} {1: 'raise'} -> raises KeyError: 'raise'
+counter {'min_length': 2} {1: 'raise'} partial -> raises KeyError: 'raise'
+counter {'min_length': 2} {'raise': 1} -> raises KeyError: 'raise'
+counter {'min_length': 2} {'raise': 1} partial -> raises KeyError: 'raise'
+counter {'min_length': 2} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+counter {'min_length': 2} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+counter {'min_length': 2} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'min_length': 2} {1: 2, 3: 'bad'} partial -> ! too_short () 'Counter should have at least 2 items after validation, not 1' ctx={'field_type': 'Counter', 'min_length': 2, 'actual_length': 1}
+counter {'min_length': 2} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'min_length': 2} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'fail_fast': True} {} -> Counter{}
+counter {'fail_fast': True} {} partial -> Counter{}
+counter {'fail_fast': True} {'omit': 1, 2: 3} -> Counter{2: 3}
+counter {'fail_fast': True} {'omit': 1, 2: 3} partial -> Counter{2: 3}
+counter {'fail_fast': True} {1: 'omit', 2: 3} -> Counter{2: 3}
+counter {'fail_fast': True} {1: 'omit', 2: 3} partial -> Counter{2: 3}
+counter {'fail_fast': True} {'bad': 'bad', 1: 2} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'fail_fast': True} {'bad': 'bad', 1: 2} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'fail_fast': True} {'bad': 'omit'} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'fail_fast': True} {'bad': 'omit'} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'fail_fast': True} {'omit': 'bad'} -> Counter{}
+counter {'fail_fast': True} {'omit': 'bad'} partial -> Counter{}
+counter {'fail_fast': True} {1: 'raise'} -> raises KeyError: 'raise'
+counter {'fail_fast': True} {1: 'raise'} partial -> raises KeyError: 'raise'
+counter {'fail_fast': True} {'raise': 1} -> raises KeyError: 'raise'
+counter {'fail_fast': True} {'raise': 1} partial -> raises KeyError: 'raise'
+counter {'fail_fast': True} {'default': 1} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+counter {'fail_fast': True} {'default': 1} partial -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+counter {'fail_fast': True} {1: 2, 3: 'bad'} -> ! value_error (3,) 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'fail_fast': True} {1: 2, 3: 'bad'} partial -> Counter{1: 2}
+counter {'fail_fast': True} {1: 2, 'bad': 3} -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+counter {'fail_fast': True} {1: 2, 'bad': 3} partial -> ! value_error ('bad', '[key]') 'Value error, bad' input='bad' ctx={'error': ValueError('bad')}
+
+== defaults of missing items
+None () -> ! missing (0,) 'Field required'
+None (1,) -> (True, 7, [])
+None (1, 0) -> (True, False, [])
+None (1, 0, 1) -> (True, False, True)
+None (1, 0, 1, 'x') -> ! too_long () 'Tuple should have at most 3 items after validation, not 4' ctx={'field_type': 'Tuple', 'max_length': 3, 'actual_length': 4}
+None ('x', 'y', 'z') -> ! bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' input='x'
+      ! bool_parsing (2,) 'Input should be a valid boolean, unable to interpret input' input='z'
+0 () -> (7, [])
+0 (1,) -> (True, [])
+0 (1, 0) -> (True, False)
+0 (1, 0, 1) -> (True, False, True)
+0 (1, 0, 1, 'x') -> ! bool_parsing (2,) 'Input should be a valid boolean, unable to interpret input' input='x'
+0 ('x', 'y', 'z') -> ! bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' input='x'
+      ! bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' input='z'
+1 () -> ! missing (0,) 'Field required'
+1 (1,) -> (True, [])
+1 (1, 0) -> (True, False)
+1 (1, 0, 1) -> (True, False, True)
+1 (1, 0, 1, 'x') -> ! bool_parsing (2,) 'Input should be a valid boolean, unable to interpret input' input='x'
+1 ('x', 'y', 'z') -> ! bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' input='x'
+      ! bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' input='z'
+2 () -> ! missing (0,) 'Field required'
+2 (1,) -> (True, 7)
+2 (1, 0) -> (True, False)
+2 (1, 0, 1) -> (True, False, True)
+2 (1, 0, 1, 'x') -> ! bool_parsing (3,) 'Input should be a valid boolean, unable to interpret input' input='x'
+2 ('x', 'y', 'z') -> ! bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' input='x'
+      ! bool_parsing (2,) 'Input should be a valid boolean, unable to interpret input' input='z'
+list on_error default -> [True, False, True]
+list on_error omit -> [True, True]
+deque on_error default -> deque([True, False, True], None)
+deque on_error omit -> deque([True, True], None)
+tuple on_error default -> (True, False, True)
+tuple on_error omit -> (True, True)
+set on_error default -> set{False, True}
+set on_error omit -> set{True}
+frozenset on_error default -> frozenset{False, True}
+frozenset on_error omit -> frozenset{True}
+
+== the container changes
+list clear [1, 2] []
+list clear partial [1, 2, 3, 4] [1, 2, 3, 4]
+list append [1, 2, 3, 4] [1, 2, 3, 4, 9]
+list append partial [1, 2, 3, 4] [1, 2, 3, 4, 9]
+list pop [1, 2, 3] [1, 2, 3]
+list pop partial [1, 2, 3, 4] [1, 2, 3, 4]
+list set [1, 2, 7, 8] [5, 6, 7, 8]
+list set partial [1, 2, 7, 8] [5, 6, 7, 8]
+deque clear deque([1, 2], None) []
+deque clear partial deque([1, 2, 3, 4], None) [1, 2, 3, 4]
+deque append deque([1, 2, 3, 4], None) [1, 2, 3, 4, 9]
+deque append partial deque([1, 2, 3, 4], None) [1, 2, 3, 4, 9]
+deque pop deque([1, 2, 3], None) [1, 2, 3]
+deque pop partial deque([1, 2, 3, 4], None) [1, 2, 3, 4]
+deque set deque([1, 2, 7, 8], None) [5, 6, 7, 8]
+deque set partial deque([1, 2, 7, 8], None) [5, 6, 7, 8]
+tuple clear (1,) []
+tuple append (1, 2, 3, 4) [1, 2, 3, 4, 9]
+tuple pop (1, 2, 3) [1, 2, 3]
+tuple set (1, 6, 7, 8) [5, 6, 7, 8]
+set clear set{1, 2} []
+set clear partial set{1, 2, 3, 4} [1, 2, 3, 4]
+set append set{1, 2, 3, 4} [1, 2, 3, 4, 9]
+set append partial set{1, 2, 3, 4} [1, 2, 3, 4, 9]
+set pop set{1, 2, 3} [1, 2, 3]
+set pop partial set{1, 2, 3, 4} [1, 2, 3, 4]
+set set set{1, 2, 7, 8} [5, 6, 7, 8]
+set set partial set{1, 2, 7, 8} [5, 6, 7, 8]
+frozenset clear frozenset{1, 2} []
+frozenset clear partial frozenset{1, 2, 3, 4} [1, 2, 3, 4]
+frozenset append frozenset{1, 2, 3, 4} [1, 2, 3, 4, 9]
+frozenset append partial frozenset{1, 2, 3, 4} [1, 2, 3, 4, 9]
+frozenset pop frozenset{1, 2, 3} [1, 2, 3]
+frozenset pop partial frozenset{1, 2, 3, 4} [1, 2, 3, 4]
+frozenset set frozenset{1, 2, 7, 8} [5, 6, 7, 8]
+frozenset set partial frozenset{1, 2, 7, 8} [5, 6, 7, 8]
+0 (1, 2, 3) []
+1 [('missing', (1,))]
+2 [('missing', (1,))]
+{1: 2, 3: 4} {1: 2, 3: 9}
+{1: 2, 3: 4} {1: 2, 3: 9}
+{1: 2, 3: 4} []
+
+== the order of the calls
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+      give 3
+      item 2
+      item 3
+list {} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+list {'max_length': 1} -> ! too_long () 'List should have at most 1 item after validation, not more' ctx={'field_type': 'List', 'max_length': 1, 'actual_length': None}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+      give 3
+      item 2
+list {'fail_fast': True} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+      give 3
+      item 2
+      item 3
+deque {} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+deque {'max_length': 1} -> ! too_long () 'Deque should have at most 1 item after validation, not more' ctx={'field_type': 'Deque', 'max_length': 1, 'actual_length': None}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+      give 3
+      item 2
+deque {'fail_fast': True} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      item 0
+      give 1
+      item 1
+      give 2
+      item 2
+      give 3
+      item 3
+tuple {} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      item 0
+      give 1
+      item 1
+tuple {'max_length': 1} -> ! too_long () 'Tuple should have at most 1 item after validation, not more' ctx={'field_type': 'Tuple', 'max_length': 1, 'actual_length': None}
+      give 0
+      item 0
+      give 1
+      item 1
+      give 2
+      item 2
+tuple {'fail_fast': True} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+      give 3
+      item 2
+      item 3
+set {} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+set {'max_length': 1} -> ! too_long () 'Set should have at most 1 item after validation, not more' ctx={'field_type': 'Set', 'max_length': 1, 'actual_length': None}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+      give 3
+      item 2
+set {'fail_fast': True} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+      give 3
+      item 2
+      item 3
+frozenset {} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+frozenset {'max_length': 1} -> ! too_long () 'Frozenset should have at most 1 item after validation, not more' ctx={'field_type': 'Frozenset', 'max_length': 1, 'actual_length': None}
+      give 0
+      give 1
+      item 0
+      give 2
+      item 1
+      give 3
+      item 2
+frozenset {'fail_fast': True} -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      item 0
+      give 1
+      item 1
+      give 2
+      item 2
+      give 3
+tuple None -> ! too_long () 'Tuple should have at most 3 items after validation, not more' ctx={'field_type': 'Tuple', 'max_length': 3, 'actual_length': None}
+      give 0
+      give 1
+      give 2
+      item 0
+      give 3
+      item 1
+      item 2
+      item 3
+tuple 0 -> ! value_error (1,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      item 0
+      give 1
+      give 2
+      item 1
+      give 3
+      item 2
+      item 3
+tuple 1 -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      item 0
+      give 1
+      item 1
+      give 2
+      item 2
+      give 3
+      item 3
+tuple 2 -> ! value_error (2,) 'Value error, two' input=2 ctx={'error': ValueError('two')}
+      give 0
+      give 1
+      give 2
+      give 3
+      item 0
+      item 10
+      item 1
+      item 11
+      item 2
+      item 12
+      item 3
+      item 13
+dict -> ! value_error (2, '[key]') 'Value error, two' input=2 ctx={'error': ValueError('two')}
+
+== hashes and equality
+set [Key(2), Key(2)] -> set{Key(2)}
+frozenset [Key(2), Key(2)] -> frozenset{Key(2)}
+dict [Key(2), Key(2)] -> {Key(2): 1}
+ordered-dict [Key(2), Key(2)] -> OrderedDict{Key(2): 1}
+counter [Key(2), Key(2)] -> Counter{Key(2): 1}
+set [Key(1), Key(1)] -> raises ValueError: eq
+frozenset [Key(1), Key(1)] -> raises ValueError: eq
+dict [Key(1), Key(1)] -> raises ValueError: eq
+ordered-dict [Key(1), Key(1)] -> raises ValueError: eq
+counter [Key(1), Key(1)] -> raises ValueError: eq
+set [Key(t)] -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=Key(t)
+frozenset [Key(t)] -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=Key(t)
+dict [Key(t)] -> raises TypeError: cannot use 'Key' as a dict key (t)
+ordered-dict [Key(t)] -> raises TypeError: cannot use 'Key' as a dict key (t)
+counter [Key(t)] -> raises TypeError: cannot use 'Key' as a dict key (t)
+set [Key(v)] -> raises ValueError: v
+frozenset [Key(v)] -> raises ValueError: v
+dict [Key(v)] -> raises ValueError: v
+ordered-dict [Key(v)] -> raises ValueError: v
+counter [Key(v)] -> raises ValueError: v
+set [[], {}] -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=[]
+      ! set_item_not_hashable (1,) 'Set items should be hashable' input={}
+frozenset [[], {}] -> ! set_item_not_hashable (0,) 'Set items should be hashable' input=[]
+      ! set_item_not_hashable (1,) 'Set items should be hashable' input={}
+dict [[], {}] -> raises TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+ordered-dict [[], {}] -> raises TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+counter [[], {}] -> raises TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+set [Key(2), []] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+frozenset [Key(2), []] -> ! set_item_not_hashable (1,) 'Set items should be hashable' input=[]
+dict [Key(2), []] -> raises TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+ordered-dict [Key(2), []] -> raises TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+counter [Key(2), []] -> raises TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+
+== endless and huge
+list count -> ! too_long () 'List should have at most 5 items after validation, not more' ctx={'field_type': 'List', 'max_length': 5, 'actual_length': None}
+list of bool, count -> ! too_long () 'List should have at most 1 item after validation, not more' ctx={'field_type': 'List', 'max_length': 1, 'actual_length': None}
+deque count -> ! too_long () 'Deque should have at most 5 items after validation, not more' ctx={'field_type': 'Deque', 'max_length': 5, 'actual_length': None}
+deque of bool, count -> ! too_long () 'Deque should have at most 1 item after validation, not more' ctx={'field_type': 'Deque', 'max_length': 1, 'actual_length': None}
+tuple count -> ! too_long () 'Tuple should have at most 5 items after validation, not more' ctx={'field_type': 'Tuple', 'max_length': 5, 'actual_length': None}
+tuple of bool, count -> ! too_long () 'Tuple should have at most 1 item after validation, not more' ctx={'field_type': 'Tuple', 'max_length': 1, 'actual_length': None}
+set count -> ! too_long () 'Set should have at most 5 items after validation, not more' ctx={'field_type': 'Set', 'max_length': 5, 'actual_length': None}
+set of bool, count -> set{True}
+frozenset count -> ! too_long () 'Frozenset should have at most 5 items after validation, not more' ctx={'field_type': 'Frozenset', 'max_length': 5, 'actual_length': None}
+frozenset of bool, count -> frozenset{True}
+tuple of 2, count -> ! too_long () 'Tuple should have at most 2 items after validation, not more' ctx={'field_type': 'Tuple', 'max_length': 2, 'actual_length': None}
+max_length 2**62 -> [1, 2]
+min_length 2**62 -> ! too_short () 'List should have at least 4611686018427387904 items after validation, not 2' ctx={'field_type': 'List', 'min_length': 4611686018427387904, 'actual_length': 2}
+'Error building "list" validator:\n  OverflowError: int too big to convert'
+'Error building "set" validator:\n  OverflowError: int too big to convert'
+'Error building "dict" validator:\n  OverflowError: int too big to convert'
+'Error building "deque" validator:\n  OverflowError: int too big to convert'
+'Error building "generator" validator:\n  OverflowError: int too big to convert'
+'Error building "frozenset" validator:\n  OverflowError: int too big to convert'
+'Error building "ordered-dict" validator:\n  OverflowError: int too big to convert'
+'Error building "counter" validator:\n  OverflowError: int too big to convert'
+'Error building "list" validator:\n  OverflowError: can\'t convert negative int to unsigned'
+'Error building "set" validator:\n  OverflowError: can\'t convert negative int to unsigned'
+'Error building "dict" validator:\n  OverflowError: can\'t convert negative int to unsigned'
+'Error building "deque" validator:\n  OverflowError: can\'t convert negative int to unsigned'
+'Error building "generator" validator:\n  OverflowError: can\'t convert negative int to unsigned'
+'Error building "frozenset" validator:\n  OverflowError: can\'t convert negative int to unsigned'
+'Error building "ordered-dict" validator:\n  OverflowError: can\'t convert negative int to unsigned'
+'Error building "counter" validator:\n  OverflowError: can\'t convert negative int to unsigned'
+'Error building "list" validator:\n  TypeError: \'float\' object cannot be interpreted as an integer'
+'Error building "set" validator:\n  TypeError: \'float\' object cannot be interpreted as an integer'
+'Error building "dict" validator:\n  TypeError: \'float\' object cannot be interpreted as an integer'
+'Error building "deque" validator:\n  TypeError: \'float\' object cannot be interpreted as an integer'
+'Error building "generator" validator:\n  TypeError: \'float\' object cannot be interpreted as an integer'
+'Error building "frozenset" validator:\n  TypeError: \'float\' object cannot be interpreted as an integer'
+'Error building "ordered-dict" validator:\n  TypeError: \'float\' object cannot be interpreted as an integer'
+'Error building "counter" validator:\n  TypeError: \'float\' object cannot be interpreted as an integer'
+list[any]
+set[any]
+dict[any,any]
+deque[any]
+generator[any]
+frozenset[any]
+ordered-dict[any,any]
+counter[any,any]
+'Error building "list" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "set" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "dict" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "deque" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "generator" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "frozenset" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "ordered-dict" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "counter" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "tuple" validator:\n  KeyError: \'items_schema\''
+'Error building "tuple" validator:\n  TypeError: \'tuple\' object is not an instance of \'list\''
+'Error building "tuple" validator:\n  TypeError: \'int\' object is not an instance of \'dict\''
+'Error building "tuple" validator:\n  TypeError: \'str\' object cannot be interpreted as an integer'
+'Error building "dict" validator:\n  TypeError: \'int\' object is not an instance of \'dict\''
+'Error building "dict" validator:\n  KeyError: \'type\''
+'Error building "list" validator:\n  TypeError: \'list\' object is not an instance of \'dict\''
+'Error building "list" validator:\n  TypeError: \'int\' object is not an instance of \'bool\''
+'Error building "set" validator:\n  TypeError: \'str\' object is not an instance of \'bool\''

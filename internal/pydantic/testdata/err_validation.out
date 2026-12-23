@@ -1,0 +1,257 @@
+5 validation errors for Title
+a.1.b
+  Field required [type=missing, input_value={'x': 1}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+`x.y`.-5
+  Input should be greater than 5 [type=greater_than, input_value=3, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+  my message [type=my_type, input_value=None, input_type=NoneType]
+  no context [type=plain, input_value=None, input_type=NoneType]
+v
+  Value error, wrong [type=value_error, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/value_error
+True
+Title 5 4 Title ('python', False) None None
+['<builtins.PyLineError object', '<builtins.PyLineError object', '<builtins.PyLineError object', '<builtins.PyLineError object', '<builtins.PyLineError object']
+{'type': 'missing', 'loc': ('a', 1, 'b'), 'msg': 'Field required', 'input': {'x': 1}, 'url': 'https://errors.pydantic.dev/2.14/v/missing'}
+{'type': 'greater_than', 'loc': ('x.y', -5), 'msg': 'Input should be greater than 5', 'input': 3, 'ctx': {'gt': 5, 'more': [1]}, 'url': 'https://errors.pydantic.dev/2.14/v/greater_than'}
+{'type': 'my_type', 'loc': (), 'msg': 'my message', 'input': None, 'ctx': {'what': 'message'}}
+{'type': 'plain', 'loc': (), 'msg': 'no context', 'input': None}
+{'type': 'value_error', 'loc': ('v',), 'msg': 'Value error, wrong', 'input': 'x', 'ctx': {'error': ValueError('wrong')}, 'url': 'https://errors.pydantic.dev/2.14/v/value_error'}
+{'type': 'missing', 'loc': ('a', 1, 'b'), 'msg': 'Field required', 'input': {'x': 1}} {'type': 'greater_than', 'loc': ('x.y', -5), 'msg': 'Input should be greater than 5', 'input': 3, 'url': 'https://errors.pydantic.dev/2.14/v/greater_than'} {'type': 'greater_than', 'loc': ('x.y', -5), 'msg': 'Input should be greater than 5', 'ctx': {'gt': 5, 'more': [1]}, 'url': 'https://errors.pydantic.dev/2.14/v/greater_than'}
+[{'type': 'missing', 'loc': ('a', 1, 'b'), 'msg': 'Field required'}, {'type': 'greater_than', 'loc': ('x.y', -5), 'msg': 'Input should be greater than 5'}, {'type': 'my_type', 'loc': (), 'msg': 'my message'}, {'type': 'plain', 'loc': (), 'msg': 'no context'}, {'type': 'value_error', 'loc': ('v',), 'msg': 'Value error, wrong'}]
+{'type': 'my_type', 'loc': (), 'msg': 'my message', 'input': None, 'ctx': {'what': 'message'}}
+True
+--- counts and titles
+0 validation errors for Title
+
+0 validation errors for Title
+
+[] 0
+1 validation error for Title
+  Field required [type=missing, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+2 validation errors for <b>
+a
+  Field required [type=missing, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+b
+  Field required [type=missing, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+'0 validation errors for \n'
+'0 validation errors for \xe9\u20ac\U0001f600\n'
+'0 validation errors for a\nb\n'
+--- hidden inputs, input types
+{}
+2 validation errors for T
+a
+  Input should be a valid dictionary [type=dict_type, input_value=[1], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/dict_type
+b
+  The default factory uses validated data, but at least one validation error occurred [type=default_factory_not_called]
+    For further information visit https://errors.pydantic.dev/2.14/v/default_factory_not_called
+[{'type': 'dict_type', 'loc': ('a',), 'msg': 'Input should be a valid dictionary', 'input': [1], 'url': 'https://errors.pydantic.dev/2.14/v/dict_type'}, {'type': 'default_factory_not_called', 'loc': ('b',), 'msg': 'The default factory uses validated data, but at least one validation error occurred', 'input': [2], 'url': 'https://errors.pydantic.dev/2.14/v/default_factory_not_called'}]
+{'hide_input': True}
+2 validation errors for T
+a
+  Input should be a valid dictionary [type=dict_type]
+    For further information visit https://errors.pydantic.dev/2.14/v/dict_type
+b
+  The default factory uses validated data, but at least one validation error occurred [type=default_factory_not_called]
+    For further information visit https://errors.pydantic.dev/2.14/v/default_factory_not_called
+[{'type': 'dict_type', 'loc': ('a',), 'msg': 'Input should be a valid dictionary', 'input': [1], 'url': 'https://errors.pydantic.dev/2.14/v/dict_type'}, {'type': 'default_factory_not_called', 'loc': ('b',), 'msg': 'The default factory uses validated data, but at least one validation error occurred', 'input': [2], 'url': 'https://errors.pydantic.dev/2.14/v/default_factory_not_called'}]
+{'input_type': 'json'}
+2 validation errors for T
+a
+  Input should be an object [type=dict_type, input_value=[1], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/dict_type
+b
+  The default factory uses validated data, but at least one validation error occurred [type=default_factory_not_called]
+    For further information visit https://errors.pydantic.dev/2.14/v/default_factory_not_called
+[{'type': 'dict_type', 'loc': ('a',), 'msg': 'Input should be an object', 'input': [1], 'url': 'https://errors.pydantic.dev/2.14/v/dict_type'}, {'type': 'default_factory_not_called', 'loc': ('b',), 'msg': 'The default factory uses validated data, but at least one validation error occurred', 'input': [2], 'url': 'https://errors.pydantic.dev/2.14/v/default_factory_not_called'}]
+{'input_type': 'string'}
+2 validation errors for T
+a
+  Input should be an object [type=dict_type, input_value=[1], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.14/v/dict_type
+b
+  The default factory uses validated data, but at least one validation error occurred [type=default_factory_not_called]
+    For further information visit https://errors.pydantic.dev/2.14/v/default_factory_not_called
+[{'type': 'dict_type', 'loc': ('a',), 'msg': 'Input should be an object', 'input': [1], 'url': 'https://errors.pydantic.dev/2.14/v/dict_type'}, {'type': 'default_factory_not_called', 'loc': ('b',), 'msg': 'The default factory uses validated data, but at least one validation error occurred', 'input': [2], 'url': 'https://errors.pydantic.dev/2.14/v/default_factory_not_called'}]
+{'input_type': 'json', 'hide_input': True}
+2 validation errors for T
+a
+  Input should be an object [type=dict_type]
+    For further information visit https://errors.pydantic.dev/2.14/v/dict_type
+b
+  The default factory uses validated data, but at least one validation error occurred [type=default_factory_not_called]
+    For further information visit https://errors.pydantic.dev/2.14/v/default_factory_not_called
+[{'type': 'dict_type', 'loc': ('a',), 'msg': 'Input should be an object', 'input': [1], 'url': 'https://errors.pydantic.dev/2.14/v/dict_type'}, {'type': 'default_factory_not_called', 'loc': ('b',), 'msg': 'The default factory uses validated data, but at least one validation error occurred', 'input': [2], 'url': 'https://errors.pydantic.dev/2.14/v/default_factory_not_called'}]
+bad input type !! ValueError 'Invalid error mode: foo'
+empty input type !! ValueError 'Invalid error mode: '
+--- locations
+() -> () [] ['  Field required [type=missing, input_value=0, input_type=int]', '    For further information visit https://errors.pydantic.dev/2.14/v/missing']
+[] -> () [] ['  Field required [type=missing, input_value=0, input_type=int]', '    For further information visit https://errors.pydantic.dev/2.14/v/missing']
+('',) -> ('',) ['str'] ['', '  Field required [type=missing, input_value=0, input_type=int]']
+('a.b', 'c') -> ('a.b', 'c') ['str', 'str'] ['`a.b`.c', '  Field required [type=missing, input_value=0, input_type=int]']
+('.',) -> ('.',) ['str'] ['`.`', '  Field required [type=missing, input_value=0, input_type=int]']
+(1, 2, 3) -> (1, 2, 3) ['int', 'int', 'int'] ['1.2.3', '  Field required [type=missing, input_value=0, input_type=int]']
+(True, None) -> (1, 'None') ['int', 'str'] ['1.None', '  Field required [type=missing, input_value=0, input_type=int]']
+(1.5, b'x') -> ('1.5', "b'x'") ['str', 'str'] ["`1.5`.b'x'", '  Field required [type=missing, input_value=0, input_type=int]']
+(9223372036854775807, -9223372036854775808) -> (9223372036854775807, -9223372036854775808) ['int', 'int'] ['9223372036854775807.-9223372036854775808', '  Field required [type=missing, input_value=0, input_type=int]']
+(9223372036854775808,) -> ('9223372036854775808',) ['str'] ['9223372036854775808', '  Field required [type=missing, input_value=0, input_type=int]']
+('s.t', 3) -> ('s.t', 3) ['str', 'int'] ['`s.t`.3', '  Field required [type=missing, input_value=0, input_type=int]']
+(R<>,) -> ('R<>',) ['str'] ['R<>', '  Field required [type=missing, input_value=0, input_type=int]']
+BadR -> ('<unprintable BadR object>',) ['str'] ['<unprintable BadR object>', '  Field required [type=missing, input_value=0, input_type=int]']
+(<E1.A: 1>, <E2.A: 1>) -> ('<E1.A: 1>', 1) ['str', 'int'] ['`<E1.A: 1>`.1', '  Field required [type=missing, input_value=0, input_type=int]']
+((1, 2),) -> ('(1, 2)',) ['str'] ['(1, 2)', '  Field required [type=missing, input_value=0, input_type=int]']
+('\ud800',) -> ('\ufffd\ufffd\ufffd',) ['str'] ['\ufffd\ufffd\ufffd', '  Field required [type=missing, input_value=0, input_type=int]']
+('a\nb',) -> ('a\nb',) ['str'] ['a', 'b']
+('  a  ',) -> ('  a  ',) ['str'] ['  a  ', '  Field required [type=missing, input_value=0, input_type=int]']
+'abc' TypeError Location must be a list or tuple of strings and ints
+{'a': 1} TypeError Location must be a list or tuple of strings and ints
+None TypeError Location must be a list or tuple of strings and ints
+1 TypeError Location must be a list or tuple of strings and ints
+('a', 'a', 'a', 'a', 'a') -> ('a', 'a', 'a', 'a', 'a') ['str', 'str', 'str', 'str', 'str'] ['a.a.a.a.a', '  Field required [type=missing, input_value=0, input_type=int]']
+True
+--- wrong line errors
+1 !! TypeError "'int' object is not an instance of 'dict'"
+None !! TypeError "'None' is not an instance of 'dict'"
+[] !! TypeError "'list' object is not an instance of 'dict'"
+{} !! KeyError "'type'"
+{'loc': ()} !! KeyError "'type'"
+{'type': 1} !! TypeError '`type` should be a `str` or `PydanticCustomError`'
+{'type': None} !! TypeError '`type` should be a `str` or `PydanticCustomError`'
+{'type': 'foo'} !! KeyError '"Invalid error type: \'foo\'"'
+{'type': 'greater_than'} !! TypeError "GreaterThan: 'gt' required in context"
+{'type': 'greater_than', 'ctx': {}} !! TypeError "GreaterThan: 'gt' required in context"
+{'type': 'greater_than', 'ctx': []} !! TypeError "'list' object is not an instance of 'dict'"
+{'type': 'greater_than', 'ctx': 1} !! TypeError "'int' object is not an instance of 'dict'"
+{'type': 'missing', 'ctx': 'x'} !! TypeError "'str' object is not an instance of 'dict'"
+{'type': 'missing', 'ctx': None} !! TypeError "'None' is not an instance of 'dict'"
+{'type': 'greater_than', 'ctx': {'gt': []}} !! TypeError "GreaterThan: 'gt' context value must be a Number"
+{'type': 'missing', 'loc': 'a'} !! TypeError 'Location must be a list or tuple of strings and ints'
+{'type': 'missing', 'msg': 'ignored', 'url': 'x', 'foo': 1} -> [{'type': 'missing', 'loc': (), 'msg': 'Field required', 'input': None}]
+{'type': Field required [type=missing, context=None]} !! TypeError '`type` should be a `str` or `PydanticCustomError`'
+{'type': 'custom_error'} !! KeyError '"Invalid error type: \'custom_error\'"'
+{'type': '\ud800'} !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+{'type': b'missing'} !! TypeError '`type` should be a `str` or `PydanticCustomError`'
+tuple !! TypeError "'tuple' object is not an instance of 'list'"
+NoneType !! TypeError "'None' is not an instance of 'list'"
+int !! TypeError "'int' object is not an instance of 'list'"
+str !! TypeError "'str' object is not an instance of 'list'"
+list_iterator !! TypeError "'list_iterator' object is not an instance of 'list'"
+dict !! TypeError "'dict' object is not an instance of 'list'"
+subclasses -> [{'type': 'bool_type', 'loc': ('q',), 'msg': 'Input should be a valid boolean', 'input': None}]
+--- long inputs
+44 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+45 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+46 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+47 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+48 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+49 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+50 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+51 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+52 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+53 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+54 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+55 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+56 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+57 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+58 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+59 'xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str] b'yyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=bytes]
+"'\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9...\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9', input_type=str]"
+"'\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbb\xe9...zzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'a\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9...\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9', input_type=str]"
+"'\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9a', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbba...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aa\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9...\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9', input_type=str]"
+"'\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9aa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aaa\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9...\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9', input_type=str]"
+"'\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9aaa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aaaa\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9...\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9', input_type=str]"
+"'\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9aaaa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac', input_type=str]"
+"'\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbb...zzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'a\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac', input_type=str]"
+"'\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20aca', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbba...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aa\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac', input_type=str]"
+"'\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20acaa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aaa\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac', input_type=str]"
+"'\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20acaaa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aaaa\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac', input_type=str]"
+"'\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac...\u20ac\u20ac\u20ac\u20ac\u20ac\u20acaaaa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600', input_type=str]"
+"'\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbb...zzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'a\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600', input_type=str]"
+"'\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600a', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbba...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aa\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600', input_type=str]"
+"'\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600aa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aaa\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600', input_type=str]"
+"'\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600aaa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+"'aaaa\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600', input_type=str]"
+"'\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600...\U0001f600\U0001f600\U0001f600\U0001f600aaaa', input_type=str]"
+"'bbbbbbbbbbbbbbbbbbbbbbaa...zzzzzzzzzzzzzzzzzzzzzzz', input_type=str]"
+[0, 1, 2, 3, 4, 5, 6, 7, ... 94, 95, 96, 97, 98, 99], input_type=list]
+{'k': 'vvvvvvvvvvvvvvvvvv...vvvvvvvvvvvvvvvvvvvvvv'}, input_type=dict]
+"'\\ud800', input_type=str]" "['\\ud800\\ud800\\ud800\\ud80...d800\\ud800\\ud800\\ud800'], input_type=list]"
+1000000000000000000000000...000000000000000000000000, input_type=int] R<>, input_type=R] <unprintable BadR object>, input_type=BadR] <class '__main__.BadR'>, input_type=type] <unprintable list object>, input_type=list]
+'\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd...\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd, input_type=Lone]'
+inner, input_type=Some.Thing]
+--- messages that fail
+"3 validation errors for Title\na\n  (error rendering message: TypeError: 'int' object is not an instance of 'str') [type=t, input_value=1, input_type=int]\nb\n  (error rendering message: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed) [type=t, input_value=1, input_type=int]\nc\n  Field required [type=missing, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing"
+errors !! TypeError "'int' object is not an instance of 'str'"
+--- copies and pickles
+from_exception_data <class 'pydantic_core._pydantic_core.ValidationError'> 4 Title 5 ('python', False)
+{'type': 'missing', 'loc': ('a', 1, 'b'), 'msg': 'Field required', 'input': {'x': 1}, 'url': 'https://errors.pydantic.dev/2.14/v/missing'}
+from_exception_data <class 'pydantic_core._pydantic_core.ValidationError'> 4 Title 0 ('python', False)
+[]
+from_exception_data <class 'pydantic_core._pydantic_core.ValidationError'> 4 Title 2 ('json', True)
+{'type': 'dict_type', 'loc': ('a',), 'msg': 'Input should be an object', 'input': [1], 'url': 'https://errors.pydantic.dev/2.14/v/dict_type'}
+('Title', [{'type': 'missing', 'loc': ('a', 1), 'msg': 'Field required', 'input': {'x': 1}, 'url': 'https://errors.pydantic.dev/2.14/v/missing'}, {'type': my message [type=my_type, context={'what': 'message'}], 'loc': (), 'msg': 'my message', 'input': None, 'ctx': {'what': 'message'}}, {'type': 'less_than', 'loc': ('x.y', -5), 'msg': 'Input should be less than 5', 'input': 3, 'ctx': {'lt': 5, 'more': [1]}, 'url': 'https://errors.pydantic.dev/2.14/v/less_than'}], 'json', True)
+False True True True Title
+False True True True Title
+False True True True Title
+<class '__main__.Sub'> 1 validation error for sub
+  Field required [type=missing, input_value=1, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+Sub reduce -> True
+1 {'attr': 1}
+True
+--- the constructor
+no errors -> 0 validation errors for T
+
+no errors, json -> 0 validation errors for T
+
+dicts !! TypeError "'dict' object is not an instance of 'PyLineError'"
+kinds !! ValueError 'Invalid error mode: x'
+str !! TypeError "Can't extract `str` to `Vec`"
+tuple -> 0 validation errors for T
+
+int !! TypeError "'int' object is not an instance of 'Sequence'"
+items -> True
+item twice -> [{'type': 'missing', 'loc': ('a', 1, 'b'), 'msg': 'Field required', 'input': {'x': 1}}, {'type': 'missing', 'loc': ('a', 1, 'b'), 'msg': 'Field required', 'input': {'x': 1}}]
+mixed !! TypeError "'int' object is not an instance of 'PyLineError'"
+generator !! TypeError "'generator' object is not an instance of 'Sequence'"
+range -> 0 validation errors for T
+
+dict !! TypeError "'dict' object is not an instance of 'Sequence'"
+bytes -> 0 validation errors for T
+
+PyLineError builtins PyLineError `PyLineError` are the public version of `ValLineError`, as help and used in `ValidationError`s ['__module__']
+new item !! TypeError "cannot create 'builtins.PyLineError' instances"
+from data !! TypeError "'PyLineError' object is not an instance of 'dict'"
+('T', []) ('T', [], 'python', False)

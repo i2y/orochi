@@ -763,6 +763,15 @@ type PyConfig struct {
 	EmbeddedProgramRoot  string
 	EmbeddedProgramEntry string
 
+	// EmbeddedProgramPackages are the directories of EmbeddedProgram that
+	// hold packages, as site-packages does: sys.path has them after the
+	// standard library, and importlib.metadata finds their distributions.
+	EmbeddedProgramPackages []string
+
+	// programFiles gives the program's files to open, stat and their like
+	// (program_files.go), or is nil.
+	programFiles *programFiles
+
 	// Sandbox is the allow-list of files, hosts and subprocesses of the
 	// interpreter (orochi's; sandbox.go), or nil for none. The interpreter
 	// has it from its creation, before its first Python code runs.

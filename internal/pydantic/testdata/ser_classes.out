@@ -1,0 +1,73 @@
+== <class 'pydantic_core._pydantic_core.SerializationCallable'> 432 0 None pydantic_core._pydantic_core <class 'object'>
+__call__ wrapper_descriptor 'Call self as a function.' ($self, /, *args, **kwargs)
+__doc__ NoneType 'The type of the None singleton.' None
+__module__ str pydantic_core._pydantic_core None
+__repr__ wrapper_descriptor 'Return repr(self).' ($self, /)
+__str__ wrapper_descriptor 'Return str(self).' ($self, /)
+TypeError cannot create 'pydantic_core._pydantic_core.SerializationCallable' instances
+AttributeError 'pydantic_core._pydantic_core.SerializationCallable' object has no attribute 'x' and no __dict__ for setting new attributes
+AttributeError 'pydantic_core._pydantic_core.SerializationCallable' object has no attribute 'mode' and no __dict__ for setting new attributes
+AttributeError 'pydantic_core._pydantic_core.SerializationCallable' object has no attribute 'include' and no __dict__ for setting new attributes
+TypeError type 'pydantic_core._pydantic_core.SerializationCallable' is not an acceptable base type
+True
+True
+== <class 'pydantic_core._pydantic_core.SerializationInfo'> 104 0 None pydantic_core._pydantic_core <class 'object'>
+__dict__ getset_descriptor None None
+__doc__ NoneType 'The type of the None singleton.' None
+__module__ str pydantic_core._pydantic_core None
+__repr__ wrapper_descriptor 'Return repr(self).' ($self, /)
+__str__ wrapper_descriptor 'Return str(self).' ($self, /)
+by_alias getset_descriptor None None
+context getset_descriptor None None
+exclude getset_descriptor None None
+exclude_computed_fields getset_descriptor None None
+exclude_defaults getset_descriptor None None
+exclude_none getset_descriptor None None
+exclude_unset getset_descriptor None None
+field_name getset_descriptor None None
+include getset_descriptor None None
+mode getset_descriptor None None
+mode_is_json method_descriptor None ($self)
+polymorphic_serialization getset_descriptor None None
+round_trip getset_descriptor None None
+serialize_as_any getset_descriptor None None
+TypeError cannot create 'pydantic_core._pydantic_core.SerializationInfo' instances
+AttributeError 'pydantic_core._pydantic_core.SerializationInfo' object has no attribute 'x' and no __dict__ for setting new attributes
+AttributeError attribute 'mode' of 'pydantic_core._pydantic_core.SerializationInfo' objects is not writable
+AttributeError attribute 'include' of 'pydantic_core._pydantic_core.SerializationInfo' objects is not writable
+TypeError type 'pydantic_core._pydantic_core.SerializationInfo' is not an acceptable base type
+True
+True
+== <class 'pydantic_core._pydantic_core.SerializationIterator'> 488 0 None pydantic_core._pydantic_core <class 'object'>
+__doc__ NoneType 'The type of the None singleton.' None
+__iter__ wrapper_descriptor 'Implement iter(self).' ($self, /)
+__module__ str pydantic_core._pydantic_core None
+__next__ wrapper_descriptor 'Implement next(self).' ($self, /)
+__repr__ wrapper_descriptor 'Return repr(self).' ($self, /)
+__str__ wrapper_descriptor 'Return str(self).' ($self, /)
+index getset_descriptor None None
+TypeError cannot create 'pydantic_core._pydantic_core.SerializationIterator' instances
+AttributeError 'pydantic_core._pydantic_core.SerializationIterator' object has no attribute 'x' and no __dict__ for setting new attributes
+AttributeError 'pydantic_core._pydantic_core.SerializationIterator' object has no attribute 'mode' and no __dict__ for setting new attributes
+AttributeError 'pydantic_core._pydantic_core.SerializationIterator' object has no attribute 'include' and no __dict__ for setting new attributes
+TypeError type 'pydantic_core._pydantic_core.SerializationIterator' is not an acceptable base type
+True
+True
+== used while it runs
+[1, 2]
+PydanticSerializationError Error calling function `<lambda>`: RuntimeError: Already mutably borrowed
+PydanticSerializationError Error calling function `<lambda>`: RuntimeError: Already borrowed
+PydanticSerializationError Error calling function `<lambda>`: RuntimeError: Already mutably borrowed
+1
+RuntimeError Already borrowed
+1
+RuntimeError Already mutably borrowed
+1
+RuntimeError Already mutably borrowed
+1
+RuntimeError Already mutably borrowed
+1
+UserWarning Pydantic serializer warnings:
+  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+2
+StopIteration 

@@ -1,0 +1,458 @@
+
+== date
+  py datetime.date(2020, 1, 2) -> datetime.date(2020, 1, 2)
+  py D<D(2020, 1, 2)> -> D<D(2020, 1, 2)>
+  py datetime.datetime(2020, 1, 2, 0, 0) -> datetime.date(2020, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py datetime.datetime(2020, 1, 2, 3, 0) -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py datetime.datetime(2020, 1, 2, 0, 0, tzinfo=datetime.timezone.utc) -> datetime.date(2020, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py datetime.time(1, 0) -> ! date_type () 'Input should be a valid date'
+  py '2020-01-02' -> datetime.date(2020, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py ' 2020-01-02' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, invalid character in year' ctx={'error': 'invalid character in year'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-1-2' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '20200102' -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-13-01' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, month value is outside expected range of 1-12' ctx={'error': 'month value is outside expected range of 1-12'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-02-30' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, day value is outside expected range' ctx={'error': 'day value is outside expected range'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-00-10' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, month value is outside expected range of 1-12' ctx={'error': 'month value is outside expected range of 1-12'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-01-02T00:00' -> datetime.date(2020, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-01-02T00:00:00Z' -> datetime.date(2020, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-01-02 00:00:00' -> datetime.date(2020, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-01-02T01:00' -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-01-02T00:00:00.000001' -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020-01-02x' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, invalid datetime separator, expected `T`, `t`, `_` or space' ctx={'error': 'invalid datetime separator, expected `T`, `t`, `_` or space'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '0000-01-01' -> ! date_parsing () 'Input should be a valid date in the format YYYY-MM-DD, year 0 is out of range' ctx={'error': 'year 0 is out of range'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '0001-01-01' -> datetime.date(1, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '9999-12-31' -> datetime.date(9999, 12, 31)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py 'x' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '1577836800' -> datetime.date(2020, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '1577836800000' -> datetime.date(2020, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '1577836801' -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py '-86400' -> datetime.date(1969, 12, 31)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '1577836800.0' -> datetime.date(2020, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date'
+  py '1.5' -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py 0 -> datetime.date(1970, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date'
+  py 1577836800 -> datetime.date(2020, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date'
+  py 1577836800000 -> datetime.date(2020, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date'
+  py 1577836801 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py -86400 -> datetime.date(1969, 12, 31)
+    strict -> ! date_type () 'Input should be a valid date'
+  py 86400.0 -> datetime.date(1970, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py 0.5 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py 1e+20 -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, dates after 9999 are not supported as unix timestamps' ctx={'error': 'dates after 9999 are not supported as unix timestamps'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py 1180591620717411303424 -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, dates after 9999 are not supported as unix timestamps' ctx={'error': 'dates after 9999 are not supported as unix timestamps'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py nan -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, NaN values not permitted' ctx={'error': 'NaN values not permitted'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py inf -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, dates after 9999 are not supported as unix timestamps' ctx={'error': 'dates after 9999 are not supported as unix timestamps'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py True -> ! date_type () 'Input should be a valid date'
+  py Decimal('86400') -> datetime.date(1970, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py b'2020-01-02' -> datetime.date(2020, 1, 2)
+    strict -> ! date_type () 'Input should be a valid date'
+  py b'\xff' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py None -> ! date_type () 'Input should be a valid date'
+  py [] -> ! date_type () 'Input should be a valid date'
+  py (2020, 1, 2) -> ! date_type () 'Input should be a valid date'
+  py '２０２０-01-02' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, invalid character in year' ctx={'error': 'invalid character in year'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py '2020‐01‐02' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, invalid date separator, expected `-`' ctx={'error': 'invalid date separator, expected `-`'}
+    strict -> ! date_type () 'Input should be a valid date'
+  py -62135596800 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py 253402300799 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py 253402300800 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py 20000000000 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  py 20000000001 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+    strict -> ! date_type () 'Input should be a valid date'
+  json '"2020-01-02"' -> datetime.date(2020, 1, 2)
+  json '"x"' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' input='x' ctx={'error': 'input is too short'}
+    strict -> ! date_parsing () 'Input should be a valid date in the format YYYY-MM-DD, input is too short' input='x' ctx={'error': 'input is too short'}
+  json '"2020-01-02T00:00"' -> datetime.date(2020, 1, 2)
+    strict -> ! date_parsing () 'Input should be a valid date in the format YYYY-MM-DD, unexpected extra characters at the end of the input' input='2020-01-02T00:00' ctx={'error': 'unexpected extra characters at the end of the input'}
+  json '"2020-01-02T01:00"' -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates' input='2020-01-02T01:00'
+    strict -> ! date_parsing () 'Input should be a valid date in the format YYYY-MM-DD, unexpected extra characters at the end of the input' input='2020-01-02T01:00' ctx={'error': 'unexpected extra characters at the end of the input'}
+  json '1577836800' -> datetime.date(2020, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date' input=1577836800
+  json '1577836801' -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates' input=1577836801
+    strict -> ! date_type () 'Input should be a valid date' input=1577836801
+  json '0.0' -> datetime.date(1970, 1, 1)
+    strict -> ! date_type () 'Input should be a valid date' input=0.0
+  json 'null' -> ! date_type () 'Input should be a valid date' input=None
+  json 'true' -> ! date_type () 'Input should be a valid date' input=True
+  json '[]' -> ! date_type () 'Input should be a valid date' input=[]
+  json '""' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' input='' ctx={'error': 'input is too short'}
+    strict -> ! date_parsing () 'Input should be a valid date in the format YYYY-MM-DD, input is too short' input='' ctx={'error': 'input is too short'}
+  str '2020-01-02' -> datetime.date(2020, 1, 2)
+  str 'x' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! date_parsing () 'Input should be a valid date in the format YYYY-MM-DD, input is too short' ctx={'error': 'input is too short'}
+  str '1577836800' -> datetime.date(2020, 1, 1)
+  str '' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! date_parsing () 'Input should be a valid date in the format YYYY-MM-DD, input is too short' ctx={'error': 'input is too short'}
+
+== strict in the schema
+  py datetime.date(2020, 1, 2) -> datetime.date(2020, 1, 2)
+  py datetime.datetime(2020, 1, 2, 0, 0) -> ! date_type () 'Input should be a valid date'
+  py '2020-01-02' -> ! date_type () 'Input should be a valid date'
+  py 0 -> ! date_type () 'Input should be a valid date'
+  json '"2020-01-02"' -> datetime.date(2020, 1, 2)
+  json '0' -> ! date_type () 'Input should be a valid date' input=0
+  json '"2020-01-02T00:00"' -> ! date_parsing () 'Input should be a valid date in the format YYYY-MM-DD, unexpected extra characters at the end of the input' input='2020-01-02T00:00' ctx={'error': 'unexpected extra characters at the end of the input'}
+  str '2020-01-02' -> datetime.date(2020, 1, 2)
+
+== gt=2020-01-02
+  py datetime.date(2020, 1, 1) -> ! greater_than () 'Input should be greater than 2020-01-02' ctx={'gt': '2020-01-02'}
+  py datetime.date(2020, 1, 2) -> ! greater_than () 'Input should be greater than 2020-01-02' ctx={'gt': '2020-01-02'}
+  py '2020-01-03' -> datetime.date(2020, 1, 3)
+  py datetime.datetime(2020, 1, 2, 0, 0) -> ! greater_than () 'Input should be greater than 2020-01-02' ctx={'gt': '2020-01-02'}
+  py 'x' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+  json '"2020-01-01"' -> ! greater_than () 'Input should be greater than 2020-01-02' input='2020-01-01' ctx={'gt': '2020-01-02'}
+  json '"2020-01-02"' -> ! greater_than () 'Input should be greater than 2020-01-02' input='2020-01-02' ctx={'gt': '2020-01-02'}
+  json '"2020-01-03"' -> datetime.date(2020, 1, 3)
+
+== ge=2020-01-02
+  py datetime.date(2020, 1, 1) -> ! greater_than_equal () 'Input should be greater than or equal to 2020-01-02' ctx={'ge': '2020-01-02'}
+  py datetime.date(2020, 1, 2) -> datetime.date(2020, 1, 2)
+  py '2020-01-03' -> datetime.date(2020, 1, 3)
+  py datetime.datetime(2020, 1, 2, 0, 0) -> datetime.date(2020, 1, 2)
+  py 'x' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+  json '"2020-01-01"' -> ! greater_than_equal () 'Input should be greater than or equal to 2020-01-02' input='2020-01-01' ctx={'ge': '2020-01-02'}
+  json '"2020-01-02"' -> datetime.date(2020, 1, 2)
+  json '"2020-01-03"' -> datetime.date(2020, 1, 3)
+
+== lt=2020-01-02
+  py datetime.date(2020, 1, 1) -> datetime.date(2020, 1, 1)
+  py datetime.date(2020, 1, 2) -> ! less_than () 'Input should be less than 2020-01-02' ctx={'lt': '2020-01-02'}
+  py '2020-01-03' -> ! less_than () 'Input should be less than 2020-01-02' ctx={'lt': '2020-01-02'}
+  py datetime.datetime(2020, 1, 2, 0, 0) -> ! less_than () 'Input should be less than 2020-01-02' ctx={'lt': '2020-01-02'}
+  py 'x' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+  json '"2020-01-01"' -> datetime.date(2020, 1, 1)
+  json '"2020-01-02"' -> ! less_than () 'Input should be less than 2020-01-02' input='2020-01-02' ctx={'lt': '2020-01-02'}
+  json '"2020-01-03"' -> ! less_than () 'Input should be less than 2020-01-02' input='2020-01-03' ctx={'lt': '2020-01-02'}
+
+== le=2020-01-02
+  py datetime.date(2020, 1, 1) -> datetime.date(2020, 1, 1)
+  py datetime.date(2020, 1, 2) -> datetime.date(2020, 1, 2)
+  py '2020-01-03' -> ! less_than_equal () 'Input should be less than or equal to 2020-01-02' ctx={'le': '2020-01-02'}
+  py datetime.datetime(2020, 1, 2, 0, 0) -> datetime.date(2020, 1, 2)
+  py 'x' -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, input is too short' ctx={'error': 'input is too short'}
+  json '"2020-01-01"' -> datetime.date(2020, 1, 1)
+  json '"2020-01-02"' -> datetime.date(2020, 1, 2)
+  json '"2020-01-03"' -> ! less_than_equal () 'Input should be less than or equal to 2020-01-02' input='2020-01-03' ctx={'le': '2020-01-02'}
+
+== all bounds
+  py '2019-12-31' -> ! greater_than_equal () 'Input should be greater than or equal to 2020-01-01' ctx={'ge': '2020-01-01'}
+  py '2020-01-01' -> datetime.date(2020, 1, 1)
+  py '2020-01-31' -> datetime.date(2020, 1, 31)
+  py '2020-02-01' -> ! less_than () 'Input should be less than 2020-02-01' ctx={'lt': '2020-02-01'}
+
+== past
+  py '2000-01-01' -> datetime.date(2000, 1, 1)
+  py '3000-01-01' -> ! date_past () 'Date should be in the past'
+  py datetime.date(1, 1, 1) -> datetime.date(1, 1, 1)
+
+== future
+  py '2000-01-01' -> ! date_future () 'Date should be in the future'
+  py '3000-01-01' -> datetime.date(3000, 1, 1)
+  py datetime.date(9999, 12, 31) -> datetime.date(9999, 12, 31)
+
+== past with an offset
+  py '2000-01-01' -> datetime.date(2000, 1, 1)
+  py '3000-01-01' -> ! date_past () 'Date should be in the past'
+
+== val_temporal_unit=seconds
+  py 86400 -> datetime.date(1970, 1, 2)
+  py 86400000 -> datetime.date(1972, 9, 27)
+  py '86400000' -> datetime.date(1972, 9, 27)
+  py 1577836800 -> datetime.date(2020, 1, 1)
+  py 1577836800000 -> ! date_from_datetime_parsing () 'Input should be a valid date or datetime, dates after 9999 are not supported as unix timestamps' ctx={'error': 'dates after 9999 are not supported as unix timestamps'}
+  json '86400000' -> datetime.date(1972, 9, 27)
+
+== val_temporal_unit=milliseconds
+  py 86400 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+  py 86400000 -> datetime.date(1970, 1, 2)
+  py '86400000' -> datetime.date(1970, 1, 2)
+  py 1577836800 -> ! date_from_datetime_inexact () 'Datetimes provided to dates should have zero time - e.g. be exact dates'
+  py 1577836800000 -> datetime.date(2020, 1, 1)
+  json '86400000' -> datetime.date(1970, 1, 2)
+
+== val_temporal_unit=infer
+  py 86400 -> datetime.date(1970, 1, 2)
+  py 86400000 -> datetime.date(1972, 9, 27)
+  py '86400000' -> datetime.date(1972, 9, 27)
+  py 1577836800 -> datetime.date(2020, 1, 1)
+  py 1577836800000 -> datetime.date(2020, 1, 1)
+  json '86400000' -> datetime.date(1972, 9, 27)
+
+== wrong schemas
+  {'type': 'date', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "date" validator:
+        ValueError: 'gt' must be coercible to a date instance
+    SchemaSerializer -> 'built'
+  {'type': 'date', 'gt': '2020-01-01'}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'date', 'gt': 0}
+    SchemaValidator -> SchemaError Error building "date" validator:
+        ValueError: 'gt' must be coercible to a date instance
+    SchemaSerializer -> 'built'
+  {'type': 'date', 'now_op': 'x'}
+    SchemaValidator -> SchemaError Error building "date" validator:
+        SchemaError: Invalid now_op "x"
+    SchemaSerializer -> 'built'
+  {'type': 'date', 'now_op': 'past', 'now_utc_offset': 'x'}
+    SchemaValidator -> SchemaError Error building "date" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'date', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "date" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+
+== time
+
+== time
+  py datetime.time(1, 2, 3) -> datetime.time(1, 2, 3)
+  py datetime.time(1, 2, 3, 4, tzinfo=datetime.timezone.utc) -> datetime.time(1, 2, 3, 4, tzinfo=datetime.timezone.utc)
+  py datetime.datetime(2020, 1, 1, 1, 0) -> ! time_type () 'Input should be a valid time'
+  py datetime.date(2020, 1, 1) -> ! time_type () 'Input should be a valid time'
+  py '01:02' -> datetime.time(1, 2)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03' -> datetime.time(1, 2, 3)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '1:2' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03.5' -> datetime.time(1, 2, 3, 500000)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03,5' -> datetime.time(1, 2, 3, 500000)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03.123456789' -> datetime.time(1, 2, 3, 123456)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '010203' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '24:00' -> ! time_parsing () 'Input should be in a valid time format, hour value is outside expected range of 0-23' ctx={'error': 'hour value is outside expected range of 0-23'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '23:59:60' -> ! time_parsing () 'Input should be in a valid time format, second value is outside expected range of 0-59' ctx={'error': 'second value is outside expected range of 0-59'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:60' -> ! time_parsing () 'Input should be in a valid time format, minute value is outside expected range of 0-59' ctx={'error': 'minute value is outside expected range of 0-59'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02Z' -> datetime.time(1, 2, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02z' -> datetime.time(1, 2, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03+01:30' -> datetime.time(1, 2, 3, tzinfo=TzInfo(5400))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03-0130' -> datetime.time(1, 2, 3, tzinfo=TzInfo(-5400))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03+01' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' ctx={'error': 'invalid timezone minute'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03 +01:30' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' ctx={'error': 'invalid timezone sign'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02:03+24:00' -> ! time_parsing () 'Input should be in a valid time format, timezone offset must be less than 24 hours' ctx={'error': 'timezone offset must be less than 24 hours'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '01:02+23:59' -> datetime.time(1, 2, tzinfo=TzInfo(86340))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'T01:02' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '3661' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '3661.5' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 0 -> datetime.time(0, 0, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 3661 -> datetime.time(1, 1, 1, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 3661.5 -> datetime.time(1, 1, 1, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 3661.1234567 -> datetime.time(1, 1, 1, 123457, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 86399 -> datetime.time(23, 59, 59, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 86400 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -1 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -0.5 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py nan -> ! time_parsing () 'Input should be in a valid time format, NaN values not permitted' ctx={'error': 'NaN values not permitted'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py inf -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py True -> ! time_type () 'Input should be a valid time'
+  py 1180591620717411303424 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py Decimal('3661.25') -> datetime.time(1, 1, 1, 250000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py b'01:02' -> datetime.time(1, 2)
+    strict -> ! time_type () 'Input should be a valid time'
+  py None -> ! time_type () 'Input should be a valid time'
+  py [] -> ! time_type () 'Input should be a valid time'
+  py datetime.timedelta(days=1) -> ! time_type () 'Input should be a valid time'
+  json '"01:02:03"' -> datetime.time(1, 2, 3)
+  json '"01:02:03.123456Z"' -> datetime.time(1, 2, 3, 123456, tzinfo=TzInfo(0))
+  json '"x"' -> ! time_parsing () 'Input should be in a valid time format, input is too short' input='x' ctx={'error': 'input is too short'}
+  json '3661' -> datetime.time(1, 1, 1, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=3661
+  json '3661.5' -> datetime.time(1, 1, 1, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=3661.5
+  json '86400' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=86400 ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=86400
+  json '-1' -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' input=-1 ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time' input=-1
+  json 'null' -> ! time_type () 'Input should be a valid time' input=None
+  json 'true' -> ! time_type () 'Input should be a valid time' input=True
+  json '"3661"' -> ! time_parsing () 'Input should be in a valid time format, input is too short' input='3661' ctx={'error': 'input is too short'}
+  str '01:02' -> datetime.time(1, 2)
+  str 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '3661' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+
+== time gt=12:00
+  py '11:59' -> ! greater_than () 'Input should be greater than 12:00:00' ctx={'gt': '12:00:00'}
+  py '12:00' -> ! greater_than () 'Input should be greater than 12:00:00' ctx={'gt': '12:00:00'}
+  py '12:00:00.000001' -> datetime.time(12, 0, 0, 1)
+  py '12:00Z' -> ! greater_than () 'Input should be greater than 12:00:00' ctx={'gt': '12:00:00'}
+  py '13:00+02:00' -> datetime.time(13, 0, tzinfo=TzInfo(7200))
+  json '"12:01"' -> datetime.time(12, 1)
+
+== time ge=12:00
+  py '11:59' -> ! greater_than_equal () 'Input should be greater than or equal to 12:00:00' ctx={'ge': '12:00:00'}
+  py '12:00' -> datetime.time(12, 0)
+  py '12:00:00.000001' -> datetime.time(12, 0, 0, 1)
+  py '12:00Z' -> datetime.time(12, 0, tzinfo=TzInfo(0))
+  py '13:00+02:00' -> datetime.time(13, 0, tzinfo=TzInfo(7200))
+  json '"12:01"' -> datetime.time(12, 1)
+
+== time lt=12:00
+  py '11:59' -> datetime.time(11, 59)
+  py '12:00' -> ! less_than () 'Input should be less than 12:00:00' ctx={'lt': '12:00:00'}
+  py '12:00:00.000001' -> ! less_than () 'Input should be less than 12:00:00' ctx={'lt': '12:00:00'}
+  py '12:00Z' -> ! less_than () 'Input should be less than 12:00:00' ctx={'lt': '12:00:00'}
+  py '13:00+02:00' -> ! less_than () 'Input should be less than 12:00:00' ctx={'lt': '12:00:00'}
+  json '"12:01"' -> ! less_than () 'Input should be less than 12:00:00' input='12:01' ctx={'lt': '12:00:00'}
+
+== time le=12:00
+  py '11:59' -> datetime.time(11, 59)
+  py '12:00' -> datetime.time(12, 0)
+  py '12:00:00.000001' -> ! less_than_equal () 'Input should be less than or equal to 12:00:00' ctx={'le': '12:00:00'}
+  py '12:00Z' -> datetime.time(12, 0, tzinfo=TzInfo(0))
+  py '13:00+02:00' -> ! less_than_equal () 'Input should be less than or equal to 12:00:00' ctx={'le': '12:00:00'}
+  json '"12:01"' -> ! less_than_equal () 'Input should be less than or equal to 12:00:00' input='12:01' ctx={'le': '12:00:00'}
+
+== time gt=12:00Z
+  py '12:01' -> datetime.time(12, 1)
+  py '12:01Z' -> datetime.time(12, 1, tzinfo=TzInfo(0))
+  py '13:01+02:00' -> ! greater_than () 'Input should be greater than 12:00:00Z' ctx={'gt': '12:00:00Z'}
+  py '12:01-01:00' -> datetime.time(12, 1, tzinfo=TzInfo(-3600))
+
+== time tz_constraint=aware
+  py '12:00' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:00Z' -> datetime.time(12, 0, tzinfo=TzInfo(0))
+  py '12:00+01:00' -> datetime.time(12, 0, tzinfo=TzInfo(3600))
+  py '12:00-01:00' -> datetime.time(12, 0, tzinfo=TzInfo(-3600))
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+
+== time tz_constraint=naive
+  py '12:00' -> datetime.time(12, 0)
+  py '12:00Z' -> ! timezone_naive () 'Input should not have timezone info'
+  py '12:00+01:00' -> ! timezone_naive () 'Input should not have timezone info'
+  py '12:00-01:00' -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_naive () 'Input should not have timezone info'
+
+== time tz_constraint=0
+  py '12:00' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:00Z' -> datetime.time(12, 0, tzinfo=TzInfo(0))
+  py '12:00+01:00' -> ! timezone_offset () 'Timezone offset of 0 required, got 3600' ctx={'tz_expected': 0, 'tz_actual': 3600}
+  py '12:00-01:00' -> ! timezone_offset () 'Timezone offset of 0 required, got -3600' ctx={'tz_expected': 0, 'tz_actual': -3600}
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_offset () 'Timezone offset of 0 required, got 3600' ctx={'tz_expected': 0, 'tz_actual': 3600}
+
+== time tz_constraint=3600
+  py '12:00' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:00Z' -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' ctx={'tz_expected': 3600, 'tz_actual': 0}
+  py '12:00+01:00' -> datetime.time(12, 0, tzinfo=TzInfo(3600))
+  py '12:00-01:00' -> ! timezone_offset () 'Timezone offset of 3600 required, got -3600' ctx={'tz_expected': 3600, 'tz_actual': -3600}
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+
+== time tz_constraint=-3600
+  py '12:00' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:00Z' -> ! timezone_offset () 'Timezone offset of -3600 required, got 0' ctx={'tz_expected': -3600, 'tz_actual': 0}
+  py '12:00+01:00' -> ! timezone_offset () 'Timezone offset of -3600 required, got 3600' ctx={'tz_expected': -3600, 'tz_actual': 3600}
+  py '12:00-01:00' -> datetime.time(12, 0, tzinfo=TzInfo(-3600))
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_offset () 'Timezone offset of -3600 required, got 3600' ctx={'tz_expected': -3600, 'tz_actual': 3600}
+
+== time microseconds_precision=truncate
+  py '01:02:03.123456' -> datetime.time(1, 2, 3, 123456)
+  py '01:02:03.1234567' -> datetime.time(1, 2, 3, 123456)
+  py '01:02:03.1234560' -> datetime.time(1, 2, 3, 123456)
+  py 3661.1234567 -> datetime.time(1, 1, 1, 123457, tzinfo=TzInfo(0))
+  json '"01:02:03.1234567"' -> datetime.time(1, 2, 3, 123456)
+
+== time microseconds_precision=error
+  py '01:02:03.123456' -> datetime.time(1, 2, 3, 123456)
+  py '01:02:03.1234567' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py '01:02:03.1234560' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py 3661.1234567 -> datetime.time(1, 1, 1, 123457, tzinfo=TzInfo(0))
+  json '"01:02:03.1234567"' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' input='01:02:03.1234567' ctx={'error': 'second fraction value is more than 6 digits long'}
+
+== wrong time schemas
+  {'type': 'time', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'gt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'tz_constraint': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        SchemaError: Invalid tz_constraint "x"
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'tz_constraint': 100000}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'microseconds_precision': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        SchemaError: Invalid `microseconds_precision`, must be one of "truncate" or "error"
+    SchemaSerializer -> 'built'

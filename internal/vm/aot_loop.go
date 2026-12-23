@@ -75,6 +75,8 @@ func (l *aotLoopState) uninstall(instrs []bytecode.Instr) {
 // that there is none.
 func newAOTCodeState(co *PyCodeObject) *aotCodeState {
 	f := co.coAOT
+	// No frame may have run the code yet, when its entry refuses the first call.
+	instrs := co.instructions()
 	st := &aotCodeState{loops: make([]aotLoopState, len(f.Loops))}
 	st.entry.limit, st.direct.limit, st.start.use.limit = aotUseCount, aotUseCount, aotUseCount
 	if co.coEntry == 1 {
@@ -83,7 +85,7 @@ func newAOTCodeState(co *PyCodeObject) *aotCodeState {
 	for i := range f.Loops {
 		l := &f.Loops[i]
 		back := slices.DeleteFunc(slices.Clone(l.Back), func(pc int) bool {
-			return pc < 0 || pc >= len(co.code) || co.code[pc] != bytecode.Instr{Op: bytecode.OpJumpBackward, A: int32(l.Header)}
+			return pc < 0 || pc >= len(instrs) || instrs[pc] != bytecode.Instr{Op: bytecode.OpJumpBackward, A: int32(l.Header)}
 		})
 		if len(back) != 0 {
 			st.loops[i] = aotLoopState{enter: l.Enter, back: back, use: aotUse{limit: aotUseCount}}

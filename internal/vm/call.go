@@ -384,7 +384,8 @@ func _PyStack_UnpackDict(ts *ThreadState, args []Value, kwargs *DictObject) ([]V
 	// Copy positional arguments
 	copy(stack, args)
 	kwstack := stack[nargs:]
-	names := make([]Value, nkwargs)
+	kwnames := PyTuple_New(nkwargs)
+	names := kwnames.ObItem
 	// This loop doesn't support lookup function mutating the dictionary to
 	// change its size. It's a deliberate choice for speed, this function is
 	// called in the performance critical hot code.
@@ -406,7 +407,7 @@ func _PyStack_UnpackDict(ts *ThreadState, args []Value, kwargs *DictObject) ([]V
 		PyErr_SetString(ts, PyExc_TypeError, "keywords must be strings")
 		return nil, nil
 	}
-	return stack, tupleFromSlice(names)
+	return stack, kwnames
 }
 
 // _PyFunction_Vectorcall calls the Python function fn.

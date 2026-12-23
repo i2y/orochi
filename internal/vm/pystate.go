@@ -97,15 +97,26 @@ type Interpreter struct {
 	// (aot_closure.go); nil until the first check.
 	aotEnv *aotEnv
 
+	// youngCaches are the functions whose inline caches may be dropped, and
+	// youngCacheInstrs is the number of their instructions (codecaches.go).
+	youngCaches      []*PyCodeObject
+	youngCacheInstrs int
+
 	// importlib is the importlib._bootstrap module once the import system
 	// is set up (CPython's interp->imports.importlib), else NULL.
 	importlib Value
+	// importlibFns are functions of it (import_present.go).
+	importlibFns importlibFunctions
 
 	// embeddedProgramGlobals are the globals of the bootstrap of the
 	// importer of the program of an orochi-compile binary
 	// (installEmbeddedProgram), whose _EmbeddedFileLoader is __main__'s
 	// loader; NULL in other runs.
 	embeddedProgramGlobals Value
+
+	// programFiles are the files of that program for open, stat and their
+	// like (program_files.go), or nil.
+	programFiles *programFiles
 
 	// interactiveSrcCount numbers the sources of interactive runs that go
 	// to linecache (CPython's _interactive_src_count).
@@ -291,6 +302,8 @@ type Interpreter struct {
 	// (orochi's; PyInterpreterState_WatchThreads in cancel.go).
 	threadsCtx   context.Context
 	threadsGrace time.Duration
+	// endingPipe is the interrupt fd of its threads (cancel_at_end).
+	endingPipe endingPipe
 
 	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
 	dbm dbm_interp_state
@@ -336,6 +349,9 @@ type ThreadState struct {
 
 	interp *Interpreter
 
+	// genFree are finished coroutines to make generators in (genreuse.go).
+	genFree [genSizes]genFreeList
+
 	// errno is C's errno, which is per thread as a thread state is: the
 	// functions that set errno in C set it, and their callers read it
 	// (see the top of fileutils.go).
@@ -358,6 +374,12 @@ type ThreadState struct {
 	ownThread    runThread
 	closesEnded  bool
 	cancelShared atomic.Pointer[ThreadCancel]
+	// ending wakes the waits of a started thread that has no cancellation when
+	// the interpreter is finalized, or nil (orochi's: cancel_at_end).
+	ending atomic.Pointer[ThreadCancel]
+	// lockFd is 1 more than the descriptor whose lock the thread waits for in
+	// the kernel, or 0 (orochi's: ioInUse).
+	lockFd int
 
 	// sqliteTLS is the modernc.org/libc TLS of this thread when _sqlite3 is
 	// in use (orochi's; sqlite3module.go). It is an unsafe.Pointer so the
@@ -487,11 +509,13 @@ type ThreadState struct {
 	libcCtype sre_ctype
 
 	// sreCtxs and sreWords are the memory of the data stack of the last
-	// _sre state this thread finished (state_fini in sre.go), which the next
-	// state_init on this thread takes, as C's next allocation of a data
+	// _sre state this thread finished (state_give_memory in sre.go), which the
+	// next one on this thread takes, as C's next allocation of a data
 	// stack gets the memory that the last one gave back.
+	// sreMarks is the memory of the marks of that state.
 	sreCtxs  []*sre_ucs_match_context
 	sreWords []int
+	sreMarks []int
 
 	// trigCache is the last sine and cosine computed by the math module on
 	// this thread. The functions are pure, and the key comparison is by

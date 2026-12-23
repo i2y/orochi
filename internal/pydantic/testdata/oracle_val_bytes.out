@@ -1,0 +1,161 @@
+
+== bytes
+  py b'' -> b''
+  py b'x' -> b'x'
+  py b'\xff' -> b'\xff'
+  py bytearray(b'y') -> b'y'
+    strict -> ! bytes_type () 'Input should be a valid bytes'
+  py Sub<b's'> -> Sub<b's'>
+  py '' -> b''
+    strict -> ! bytes_type () 'Input should be a valid bytes'
+  py 'x' -> b'x'
+    strict -> ! bytes_type () 'Input should be a valid bytes'
+  py 'é' -> b'\xc3\xa9'
+    strict -> ! bytes_type () 'Input should be a valid bytes'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! bytes_type () 'Input should be a valid bytes'
+  py <memory at 0x..> -> ! bytes_type () 'Input should be a valid bytes'
+  py 1 -> ! bytes_type () 'Input should be a valid bytes'
+  py None -> ! bytes_type () 'Input should be a valid bytes'
+  py [] -> ! bytes_type () 'Input should be a valid bytes'
+  py [1] -> ! bytes_type () 'Input should be a valid bytes'
+  json '""' -> b''
+  json '"x"' -> b'x'
+  json '"\\u00e9"' -> b'\xc3\xa9'
+  json '"aGk="' -> b'aGk='
+  json '1' -> ! bytes_type () 'Input should be a valid bytes' input=1
+  json 'null' -> ! bytes_type () 'Input should be a valid bytes' input=None
+  json '[]' -> ! bytes_type () 'Input should be a valid bytes' input=[]
+  str 'x' -> b'x'
+  str 'é' -> b'\xc3\xa9'
+  str '' -> b''
+
+== strict in the schema
+  py b'x' -> b'x'
+  py 'x' -> ! bytes_type () 'Input should be a valid bytes'
+  py bytearray(b'x') -> ! bytes_type () 'Input should be a valid bytes'
+  json '"x"' -> b'x'
+  str 'x' -> b'x'
+
+== min_length=2
+  py b'' -> ! bytes_too_short () 'Data should have at least 2 bytes' ctx={'min_length': 2}
+  py b'a' -> ! bytes_too_short () 'Data should have at least 2 bytes' ctx={'min_length': 2}
+  py b'ab' -> b'ab'
+  py 'é' -> b'\xc3\xa9'
+  py 'a' -> ! bytes_too_short () 'Data should have at least 2 bytes' ctx={'min_length': 2}
+  json '"a"' -> ! bytes_too_short () 'Data should have at least 2 bytes' input='a' ctx={'min_length': 2}
+  json '"ab"' -> b'ab'
+  str 'a' -> ! bytes_too_short () 'Data should have at least 2 bytes' ctx={'min_length': 2}
+
+== min_length=1
+  py b'' -> ! bytes_too_short () 'Data should have at least 1 byte' ctx={'min_length': 1}
+
+== max_length=2
+  py b'ab' -> b'ab'
+  py b'abc' -> ! bytes_too_long () 'Data should have at most 2 bytes' ctx={'max_length': 2}
+  py 'éé' -> ! bytes_too_long () 'Data should have at most 2 bytes' ctx={'max_length': 2}
+  py bytearray(b'abc') -> ! bytes_too_long () 'Data should have at most 2 bytes' ctx={'max_length': 2}
+  json '"abc"' -> ! bytes_too_long () 'Data should have at most 2 bytes' input='abc' ctx={'max_length': 2}
+
+== max_length=1
+  py b'ab' -> ! bytes_too_long () 'Data should have at most 1 byte' ctx={'max_length': 1}
+
+== val_json_bytes=utf8
+  py 'aGk=' -> b'aGk='
+  py '6869' -> b'6869'
+  py b'6869' -> b'6869'
+  json '"aGk="' -> b'aGk='
+  json '"aGk"' -> b'aGk'
+  json '"_-8="' -> b'_-8='
+  json '"/+8="' -> b'/+8='
+  json '"6869"' -> b'6869'
+  json '"686"' -> b'686'
+  json '"zz"' -> b'zz'
+  json '"ABcd"' -> b'ABcd'
+  json '"!"' -> b'!'
+  json '""' -> b''
+  json '" aGk="' -> b' aGk='
+  json '"aGl="' -> b'aGl='
+  json '1' -> ! bytes_type () 'Input should be a valid bytes' input=1
+  str 'aGk=' -> b'aGk='
+  str '_-8=' -> b'_-8='
+  str '/+8=' -> b'/+8='
+  str '6869' -> b'6869'
+  str '686' -> b'686'
+  str 'zz' -> b'zz'
+  str '' -> b''
+  str '!' -> b'!'
+
+== val_json_bytes=base64
+  py 'aGk=' -> b'hi'
+  py '6869' -> b'\xeb\xce\xbd'
+  py b'6869' -> b'6869'
+  json '"aGk="' -> b'hi'
+  json '"aGk"' -> b'hi'
+  json '"_-8="' -> b'\xff\xef'
+  json '"/+8="' -> b'\xff\xef'
+  json '"6869"' -> b'\xeb\xce\xbd'
+  json '"686"' -> ! bytes_invalid_encoding () "Data should be valid base64: Invalid last symbol 0x36 ('6') at offset 2, decoded as 0b00111010." input='686' ctx={'encoding': 'base64', 'encoding_error': "Invalid last symbol 0x36 ('6') at offset 2, decoded as 0b00111010."}
+  json '"zz"' -> ! bytes_invalid_encoding () "Data should be valid base64: Invalid last symbol 0x7a ('z') at offset 1, decoded as 0b00110011." input='zz' ctx={'encoding': 'base64', 'encoding_error': "Invalid last symbol 0x7a ('z') at offset 1, decoded as 0b00110011."}
+  json '"ABcd"' -> b'\x00\x17\x1d'
+  json '"!"' -> ! bytes_invalid_encoding () 'Data should be valid base64: Invalid symbol 33, offset 0.' input='!' ctx={'encoding': 'base64', 'encoding_error': 'Invalid symbol 33, offset 0.'}
+  json '""' -> b''
+  json '" aGk="' -> ! bytes_invalid_encoding () 'Data should be valid base64: Invalid symbol 32, offset 0.' input=' aGk=' ctx={'encoding': 'base64', 'encoding_error': 'Invalid symbol 32, offset 0.'}
+  json '"aGl="' -> ! bytes_invalid_encoding () "Data should be valid base64: Invalid last symbol 0x6c ('l') at offset 2, decoded as 0b00100101." input='aGl=' ctx={'encoding': 'base64', 'encoding_error': "Invalid last symbol 0x6c ('l') at offset 2, decoded as 0b00100101."}
+  json '1' -> ! bytes_type () 'Input should be a valid bytes' input=1
+  str 'aGk=' -> b'hi'
+  str '_-8=' -> b'\xff\xef'
+  str '/+8=' -> b'\xff\xef'
+  str '6869' -> b'\xeb\xce\xbd'
+  str '686' -> ! bytes_invalid_encoding () "Data should be valid base64: Invalid last symbol 0x36 ('6') at offset 2, decoded as 0b00111010." ctx={'encoding': 'base64', 'encoding_error': "Invalid last symbol 0x36 ('6') at offset 2, decoded as 0b00111010."}
+  str 'zz' -> ! bytes_invalid_encoding () "Data should be valid base64: Invalid last symbol 0x7a ('z') at offset 1, decoded as 0b00110011." ctx={'encoding': 'base64', 'encoding_error': "Invalid last symbol 0x7a ('z') at offset 1, decoded as 0b00110011."}
+  str '' -> b''
+  str '!' -> ! bytes_invalid_encoding () 'Data should be valid base64: Invalid symbol 33, offset 0.' ctx={'encoding': 'base64', 'encoding_error': 'Invalid symbol 33, offset 0.'}
+
+== val_json_bytes=hex
+  py 'aGk=' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character 'G' at position 1" ctx={'encoding': 'hex', 'encoding_error': "Invalid character 'G' at position 1"}
+  py '6869' -> b'hi'
+  py b'6869' -> b'6869'
+  json '"aGk="' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character 'G' at position 1" input='aGk=' ctx={'encoding': 'hex', 'encoding_error': "Invalid character 'G' at position 1"}
+  json '"aGk"' -> ! bytes_invalid_encoding () 'Data should be valid hex: Odd number of digits' input='aGk' ctx={'encoding': 'hex', 'encoding_error': 'Odd number of digits'}
+  json '"_-8="' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character '_' at position 0" input='_-8=' ctx={'encoding': 'hex', 'encoding_error': "Invalid character '_' at position 0"}
+  json '"/+8="' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character '/' at position 0" input='/+8=' ctx={'encoding': 'hex', 'encoding_error': "Invalid character '/' at position 0"}
+  json '"6869"' -> b'hi'
+  json '"686"' -> ! bytes_invalid_encoding () 'Data should be valid hex: Odd number of digits' input='686' ctx={'encoding': 'hex', 'encoding_error': 'Odd number of digits'}
+  json '"zz"' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character 'z' at position 0" input='zz' ctx={'encoding': 'hex', 'encoding_error': "Invalid character 'z' at position 0"}
+  json '"ABcd"' -> b'\xab\xcd'
+  json '"!"' -> ! bytes_invalid_encoding () 'Data should be valid hex: Odd number of digits' input='!' ctx={'encoding': 'hex', 'encoding_error': 'Odd number of digits'}
+  json '""' -> b''
+  json '" aGk="' -> ! bytes_invalid_encoding () 'Data should be valid hex: Odd number of digits' input=' aGk=' ctx={'encoding': 'hex', 'encoding_error': 'Odd number of digits'}
+  json '"aGl="' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character 'G' at position 1" input='aGl=' ctx={'encoding': 'hex', 'encoding_error': "Invalid character 'G' at position 1"}
+  json '1' -> ! bytes_type () 'Input should be a valid bytes' input=1
+  str 'aGk=' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character 'G' at position 1" ctx={'encoding': 'hex', 'encoding_error': "Invalid character 'G' at position 1"}
+  str '_-8=' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character '_' at position 0" ctx={'encoding': 'hex', 'encoding_error': "Invalid character '_' at position 0"}
+  str '/+8=' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character '/' at position 0" ctx={'encoding': 'hex', 'encoding_error': "Invalid character '/' at position 0"}
+  str '6869' -> b'hi'
+  str '686' -> ! bytes_invalid_encoding () 'Data should be valid hex: Odd number of digits' ctx={'encoding': 'hex', 'encoding_error': 'Odd number of digits'}
+  str 'zz' -> ! bytes_invalid_encoding () "Data should be valid hex: Invalid character 'z' at position 0" ctx={'encoding': 'hex', 'encoding_error': "Invalid character 'z' at position 0"}
+  str '' -> b''
+  str '!' -> ! bytes_invalid_encoding () 'Data should be valid hex: Odd number of digits' ctx={'encoding': 'hex', 'encoding_error': 'Odd number of digits'}
+
+== val_json_bytes=base64, lengths
+  json '"aGk="' -> ! bytes_too_long () 'Data should have at most 1 byte' input='aGk=' ctx={'max_length': 1}
+  json '"aA=="' -> b'h'
+
+== val_json_bytes=x
+  SchemaValidator -> SchemaError: Error building "bytes" validator:
+      SchemaError: Invalid BytesMode serialization mode: `x`, expected utf8 or base64 or hex or 
+
+== wrong schemas
+  {'type': 'bytes', 'min_length': 'x'}
+    SchemaValidator -> SchemaError Error building "bytes" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'bytes', 'max_length': -1}
+    SchemaValidator -> SchemaError Error building "bytes" validator:
+        OverflowError: can't convert negative int to unsigned
+    SchemaSerializer -> 'built'
+  {'type': 'bytes', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "bytes" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'

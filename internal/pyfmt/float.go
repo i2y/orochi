@@ -1,4 +1,4 @@
-// Package pyfmt formats numbers as CPython does.
+// Package pyfmt formats numbers as CPython does, and reads floats of any length.
 package pyfmt
 
 import (

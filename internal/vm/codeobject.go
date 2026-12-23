@@ -103,10 +103,22 @@ type PyCodeObject struct {
 	// alone would not give back (linetable.go).
 	coRawLinetable bool
 
+	// coQuickened is whether the instructions are specialized, which they stay
+	// when the caches are dropped, coCacheDrops counts that, and coRunning
+	// marks the code of the running frames meanwhile (codecaches.go).
+	coQuickened  bool
+	coRunning    bool
+	coCacheDrops uint8
+
+	// coGenFinalize says whether closing a generator of this code, when
+	// it is collected suspended, can do anything but free it: 0 is not
+	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
+	coGenFinalize atomic.Uint32
+
 	coLocalsplusnames *TupleObject
 	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
 	// coLocalspluskinds its bytes, which the frames read.
-	coLocalspluskindsObject Value
+	coLocalspluskindsObject *PyBytesObject
 	coLocalspluskinds       []byte
 	coFilename              *StrObject
 	coName                  *StrObject
@@ -125,9 +137,17 @@ type PyCodeObject struct {
 	// code holds the instructions. coCaches is their per-instruction
 	// inline-cache side array (DESIGN.md); keeping it out of Instr leaves
 	// the bytecode format unchanged. It is nil until a frame first runs
-	// the code (codeReady), which specializes the instructions then.
+	// the code (codeReady), which specializes the instructions then, and
+	// after the caches were dropped (codecaches.go).
+	//
+	// coInstrs is the encoding of the instructions (marshal_code.go), of
+	// which the code object that marshal read from the executable or from a
+	// file of bytecode decodes them when a frame first runs it: code is nil
+	// until then. Most of what an import loads never runs. It is empty for
+	// other code objects, and does not change.
 	code     []bytecode.Instr
 	coCaches []inlineCache
+	coInstrs string
 
 	// orochi: coLazy is what the code object computes of itself when it is
 	// needed: the per-instruction register liveness, which the export
@@ -147,11 +167,6 @@ type PyCodeObject struct {
 	// liveness table (frame_liveness.go).
 	coYieldLiveness atomic.Pointer[pythonYieldLiveness]
 	coYieldLiveMu   sync.Mutex
-
-	// coGenFinalize says whether closing a generator of this code, when
-	// it is collected suspended, can do anything but free it: 0 is not
-	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
-	coGenFinalize atomic.Uint32
 
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.
@@ -239,7 +254,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	if eq == 0 {
 		goto unequal
 	}
-	eq = boolToInt(len(co.code) == len(cp.code)) // Py_SIZE(co) == Py_SIZE(cp)
+	eq = boolToInt(co.ninstrs() == cp.ninstrs()) // Py_SIZE(co) == Py_SIZE(cp)
 	if eq == 0 {
 		goto unequal
 	}
@@ -348,7 +363,7 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 	SCRAMBLE_IN(uint64(int64(co.coKwonlyargcount)))
 	SCRAMBLE_IN(uint64(int64(co.coFlags)))
 	SCRAMBLE_IN(uint64(int64(co.coFirstlineno)))
-	SCRAMBLE_IN(uint64(len(co.code))) // Py_SIZE(co)
+	SCRAMBLE_IN(uint64(co.ninstrs())) // Py_SIZE(co)
 	// orochi: C scrambles in the operation and the argument of each
 	// instruction (see code_richcompare); here the generic inverse's
 	// operation, flags and operands.
@@ -967,11 +982,15 @@ func codeConst(ts *ThreadState, c *bytecode.Const, filename *StrObject, const_ca
 	return v
 }
 
+// codeFirstInstrs is the number of instructions at the start of a code object
+// that init_code reads (bytecode.FirstTraceable).
+const codeFirstInstrs = 3
+
 // codeReady makes co ready to run, the first time a frame is set up to
 // run it: codeQuicken.
-func codeReady(co *PyCodeObject) {
+func codeReady(ts *ThreadState, co *PyCodeObject) {
 	if co.coCaches == nil {
-		codeQuicken(co)
+		codeQuicken(ts, co)
 	}
 }
 
@@ -987,7 +1006,13 @@ func codeReady(co *PyCodeObject) {
 // would not be inlined where frames are set up, and each would call it.
 //
 //go:noinline
-func codeQuicken(co *PyCodeObject) {
+func codeQuicken(ts *ThreadState, co *PyCodeObject) {
+	if co.coQuickened {
+		co.makeCaches(ts)
+		return
+	}
+	co.coQuickened = true
+	co.code = co.instructions()
 	co.consts = co.coConsts.ObItem
 	if pool := bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)); len(pool) != 0 {
 		consts := make([]Value, len(co.consts), len(co.consts)+len(pool))
@@ -1002,10 +1027,28 @@ func codeQuicken(co *PyCodeObject) {
 		}
 		co.consts = consts
 	}
-	co.coCaches = make([]inlineCache, len(co.code))
+	co.makeCaches(ts)
 	if co.coAOT != nil {
 		aotInstall(co)
 	}
+}
+
+// instructions returns the instructions of co, which it decodes, without
+// keeping them, if no frame has run co yet (coInstrs).
+func (co *PyCodeObject) instructions() []bytecode.Instr {
+	if co.code == nil && co.coInstrs != "" {
+		return marshal_decode_code(co.coInstrs)
+	}
+	return co.code
+}
+
+// ninstrs returns the number of instructions of co. Any goroutine may call
+// it: the encoding of the instructions, unlike code, never changes.
+func (co *PyCodeObject) ninstrs() int {
+	if co.coInstrs != "" {
+		return marshal_count_code(co.coInstrs)
+	}
+	return len(co.code)
 }
 
 // codeConstantPool returns what bytecode.Specialize returned for co: the
@@ -1183,7 +1226,11 @@ type _PyCodeConstructor struct {
 	flags    int
 
 	/* the code */
-	code        []bytecode.Instr
+	code []bytecode.Instr
+	// orochi: codeEnc, when it is not empty, is the encoding of the
+	// instructions, which marshal validated: the code object decodes them
+	// when it first runs, and code is the first codeFirstInstrs of them.
+	codeEnc     string
 	firstlineno int
 	linetable   []bytecode.Position
 	// orochi: linetableEnc is the encoding of the positions (marshal_code.go's
@@ -1313,7 +1360,7 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	co.coNames = con.names
 
 	co.coLocalsplusnames = con.localsplusnames
-	co.coLocalspluskindsObject = con.localspluskinds
+	co.coLocalspluskindsObject = asBytes(con.localspluskinds)
 	co.coLocalspluskinds = bytesData(con.localspluskinds)
 
 	co.coArgcount = con.argcount
@@ -1338,13 +1385,15 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 		ncellvars == 0 && nfreevars == 0
 	co.coVersion = ts.interp.nextCodeVersion()
 
-	if con.ownSlices {
+	if con.codeEnc != "" {
+		co.coInstrs = con.codeEnc
+	} else if con.ownSlices {
 		co.code = con.code
 	} else {
 		co.code = slices.Clone(con.code)
 	}
-	co.coFirsttraceable = uint8(bytecode.FirstTraceable(co.code, co.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0))
-	if co.coFirsttraceable == 0 && len(co.code) > 1 && co.code[0].Op == bytecode.OpNop {
+	co.coFirsttraceable = uint8(bytecode.FirstTraceable(con.code, co.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0))
+	if co.coFirsttraceable == 0 && len(con.code) > 1 && con.code[0].Op == bytecode.OpNop {
 		co.coEntry = 1
 	}
 	// orochi: the instructions are specialized and the inline caches made
@@ -1397,7 +1446,11 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 		// orochi: positions that marshal read are decoded here, to be
 		// compacted, as before they were decoded at their first need.
 		if con.encoded {
-			con.linetable = marshal_decode_linetable(con.linetableEnc, len(con.code), con.firstlineno)
+			n := len(con.code)
+			if con.codeEnc != "" {
+				n = marshal_count_code(con.codeEnc)
+			}
+			con.linetable = marshal_decode_linetable(con.linetableEnc, n, con.firstlineno)
 			con.linetableEnc, con.encoded = "", false
 		}
 		if con.ownSlices {
@@ -1901,7 +1954,7 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		// The unchanged localsplus keeps its kinds exactly, CO_FAST_HIDDEN
 		// included (co_varnames does not expose which names are hidden).
 		localsplusnames = co.coLocalsplusnames.value()
-		localspluskinds = co.coLocalspluskindsObject
+		localspluskinds = valueOf(co.coLocalspluskindsObject)
 		coVarnames = _PyCode_GetVarnames(co)
 	} else {
 		if coVarnames.IsNULL() {

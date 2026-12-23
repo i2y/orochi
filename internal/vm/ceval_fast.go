@@ -1429,7 +1429,7 @@ eval:
 		case bytecode.OpStoreName:
 			name := code.coNames.ObItem[in.B]
 			ns := frame.fLocals
-			if PyDict_CheckExact(ns) {
+			if !ns.IsNULL() && PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
@@ -2156,6 +2156,20 @@ eval:
 											stored = true
 										}
 									}
+								}
+							}
+						} else if ce.kind == cacheStoreAdd && !value.IsNULL() {
+							// The attributes that a constructor sets, while there
+							// is room for them. appendShapeValue, written out for
+							// this case: a call would make this function's frame
+							// larger and every loop slower.
+							if l := tp.layout; layoutHasManagedExtDict(l) {
+								ext, next := instExtOf(obj, l), cacheShape(ce)
+								if n := len(ext.shapeValues); next != nil && ext.shape != nil && next.parent == ext.shape && next.index == n && n < cap(ext.shapeValues) {
+									ext.shapeValues = ext.shapeValues[:n+1]
+									ext.shapeValues[n] = value
+									ext.shape = next
+									stored = true
 								}
 							}
 						}

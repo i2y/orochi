@@ -1,0 +1,171 @@
+=== get 1.0 keep-alive
+net/http keeps connections of HTTP/1.0 clients that ask for it; h11 does not.
+200 OK
+connection: "keep-alive"
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== head
+The length that GET would have, as RFC 9110, 8.6 allows.
+200 OK
+content-length: "13"
+content-type: "text/plain"
+
+""
+[open]
+=== http 2.0
+HTTP/2.0 is no version of this protocol: 505 (RFC 9110, 15.6.6).
+505
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== bad escape
+%zz is no percent-encoding (RFC 3986, 2.1), so the target is not valid.
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== raw bytes
+net/http takes the bytes, which no URI has; h11 refuses them.
+404 Not Found
+content-type: "text/plain"
+
+"no route /xé"
+[open]
+=== raw bytes in the query
+net/http takes the bytes, which no URI has; h11 refuses them.
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"Ã©","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== absolute
+A server must accept the absolute form, whose host replaces Host (RFC 9112, 3.2.2); uvicorn takes all of it as the path.
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","y"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== options star
+net/http.Server answers OPTIONS * itself, unless its DisableGeneralOptionsHandler is set.
+200 OK
+
+""
+[open]
+=== no slash
+A target begins with a slash (RFC 9112, 3.2.1).
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== empty host
+net/http does not tell an empty Host from none.
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[],"http_version":"1.1","method":"GET","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== control byte in a header
+Such a header is invalid (RFC 9110, 5.5).
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== many headers
+net/http takes at most 500 header values, unless its MaxHeaderValueCount is another.
+431
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== length list
+A list of equal lengths may be refused or taken as one (RFC 9110, 8.6).
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== length and chunked
+Transfer-Encoding overrides Content-Length (RFC 9112, 6.3), which net/http therefore removes.
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"],["transfer-encoding","chunked"]],"http_version":"1.1","method":"POST","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== unknown coding
+501 is the status for it (RFC 9112, 6.1).
+501
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== chunked twice
+501 is the status for a transfer coding that is not known (RFC 9112, 6.1).
+501
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== chunked in 1.0
+HTTP/1.0 has no Transfer-Encoding: net/http ignores it and closes the connection (RFC 9112, 6.1).
+200 OK
+content-type: "text/plain"
+(close)
+
+""
+[closed]
+=== expect continue, not read
+The client does not send its body any more: the connection cannot be used again.
+200 OK
+content-type: "text/plain"
+(close)
+
+"Hello, World!"
+[open]
+=== expect something
+417 is the status for an expectation that is not known (RFC 9110, 10.1.1).
+417 Expectation Failed
+(close)
+
+""
+[closed]
+=== status 299
+net/http has its own text for a status without a name.
+299 status code 299
+
+"body"
+[open]
+=== status 599
+net/http has its own text for a status without a name.
+599 status code 599
+
+"body"
+[open]
+=== raises between
+The response had not begun on the wire: it can still be a 500, which says more than a cut connection.
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+(close)
+
+"Internal Server Error"
+[closed]
+=== returns a value
+The response is complete, so the connection stays; uvicorn closes it after the error in its log.
+200 OK
+content-type: "text/plain"
+
+"x"
+[open]

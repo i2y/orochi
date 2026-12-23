@@ -63,6 +63,7 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/metrics"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,6 +102,10 @@ const (
 
 	// GC was called by gc.collect() or PyGC_Collect()
 	_Py_GC_REASON_MANUAL
+
+	// orochi: Py_FinalizeEx called PyGC_Collect (finalizeCollect), which
+	// is _Py_GC_REASON_MANUAL in C.
+	_Py_GC_REASON_FINALIZE
 )
 
 // gc_generation is a generation of the collector. orochi: head, the list
@@ -189,6 +194,8 @@ type _gc_runtime_state struct {
 	// callbackLists is the number of the lists of weak references with
 	// callbacks whose referents Go has not collected yet (setHasCallbacks
 	// and weakrefListCleanup): a collection can still find one of them.
+	// Lists that have only callbacks whose work no program can see
+	// (quietWeakrefCallback) do not count.
 	callbackLists atomic.Int64
 }
 
@@ -432,7 +439,8 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	// with a Go finalizer, no weak reference callback, no release of a
 	// handle waits for one: shutdownCollectionFinds) runs what is queued
 	// already and leaves the memory to Go's next collection.
-	shutdown := reason == _Py_GC_REASON_SHUTDOWN
+	shutdown := reason == _Py_GC_REASON_SHUTDOWN || reason == _Py_GC_REASON_FINALIZE &&
+		gcstate.debug == 0 && PyList_GET_SIZE(asList(gcstate.callbacks)) == 0
 	if !shutdown || shutdownCollectionFinds(ts) {
 		// orochi: frames and datastack slots can still hold references
 		// that CPython's reference counts dropped. Drop those stale
@@ -495,20 +503,27 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 // finalizer, finEntry.armed), or when an audit hook or the output of -v can
 // see which modules the first collection of finalize_modules leaves alive;
 // no other code of the program runs during the rest of the finalization.
-// The standard streams that the sys module holds are not counted among the
-// armed objects (sysStreamsHeld): no collection finds them while sys holds
-// them, and their finalizers, which run once the sys module is cleared, run
-// no code of the program. Nothing else that a collection does is seen: the
+// The standard streams that the sys module holds, or held at an earlier
+// collection of the finalization, are not counted among the armed objects
+// (sysStreamsHeld): no collection finds them while sys holds them, and their
+// finalizers run no code of the program. finalize_modules flushes them before
+// it clears the sys module, and the last finalizeLiveObjects of Py_FinalizeEx
+// finalizes them. Nothing else that a collection does is seen: the
 // collector runs no callbacks of gc.callbacks at the finalization, and
 // orochi's gc.garbage is not filled by it.
 func shutdownCollectionFinds(ts *ThreadState) bool {
 	interp := ts.interp
+	for _, o := range sysStreamsHeld(ts) {
+		if !slices.Contains(interp.fin.sysStreams, o) {
+			interp.fin.sysStreams = append(interp.fin.sysStreams, o)
+		}
+	}
 	interp.fin.demote(ts) // registers the generators that have a finalizer
-	if interp.gc.callbackLists.Load() > 0 || interp.fin.releases.Load() > 0 ||
+	if interp.gc.callbackLists.Load() > 0 || interp.fin.releases.Load() > 0 || codeTraced(ts) ||
 		should_audit(interp) != 0 || _PyInterpreterState_GetConfig(interp).Verbose != 0 {
 		return true
 	}
-	return interp.fin.armedExcept(sysStreamsHeld(ts))
+	return interp.fin.armedExcept(interp.fin.sysStreams)
 }
 
 // shutdownGoCollections counts the Go collections that the collections of
@@ -629,7 +644,15 @@ func PyGC_IsEnabled(ts *ThreadState) int {
 }
 
 /* Public API to invoke gc.collect() from C */
-func PyGC_Collect(ts *ThreadState) int {
+func PyGC_Collect(ts *ThreadState) int { return collectIfEnabled(ts, _Py_GC_REASON_MANUAL) }
+
+// finalizeCollect is the PyGC_Collect of Py_FinalizeEx. It runs Go's
+// collector, as the later collections of the finalization do, only when the
+// program can see what that does (shutdownCollectionFinds), or has callbacks
+// in gc.callbacks or debugging flags.
+func finalizeCollect(ts *ThreadState) int { return collectIfEnabled(ts, _Py_GC_REASON_FINALIZE) }
+
+func collectIfEnabled(ts *ThreadState, reason _PyGC_Reason) int {
 	gcstate := get_gc_state(ts)
 
 	if gcstate.enabled == 0 {
@@ -637,7 +660,7 @@ func PyGC_Collect(ts *ThreadState) int {
 	}
 
 	exc := PyErr_GetRaisedException(ts)
-	n := gc_collect_main(ts, NUM_GENERATIONS-1, _Py_GC_REASON_MANUAL)
+	n := gc_collect_main(ts, NUM_GENERATIONS-1, reason)
 	PyErr_SetRaisedException(ts, exc)
 
 	return n

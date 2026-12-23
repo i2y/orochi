@@ -465,7 +465,7 @@ func w_count_refs(v Value, p *WFILE, depth int) {
 		w_count_refs(co.coConsts.value(), p, depth+1)
 		w_count_refs(co.coNames.value(), p, depth+1)
 		w_count_refs(co.coLocalsplusnames.value(), p, depth+1)
-		w_count_refs(co.coLocalspluskindsObject, p, depth+1)
+		w_count_refs(valueOf(co.coLocalspluskindsObject), p, depth+1)
 		w_count_refs(co.coFilename.value(), p, depth+1)
 		w_count_refs(co.coName.value(), p, depth+1)
 		w_count_refs(co.coQualname.value(), p, depth+1)
@@ -805,7 +805,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		w_object(ts, co.coConsts.value(), p)
 		w_object(ts, co.coNames.value(), p)
 		w_object(ts, co.coLocalsplusnames.value(), p)
-		w_object(ts, co.coLocalspluskindsObject, p)
+		w_object(ts, valueOf(co.coLocalspluskindsObject), p)
 		w_object(ts, co.coFilename.value(), p)
 		w_object(ts, co.coName.value(), p)
 		w_object(ts, co.coQualname.value(), p)
@@ -929,6 +929,13 @@ type RFILE struct {
 	// as trusted as the executable itself; it skips the hostile-input
 	// bytecode verification of marshal.loads.
 	trustedCode bool
+	// static is set when strs, bytes objects and code objects refer to data
+	// instead of a copy: when it is part of the executable, which is never
+	// freed, or what a file of bytecode holds.
+	static bool
+	// borrow is set while r_code_object reads a field that it only decodes:
+	// a bytes object may then refer to data.
+	borrow bool
 }
 
 // r_string reads n bytes. orochi: it returns them, and false where C
@@ -1452,7 +1459,13 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 			}
 			// Get a singleton for 1-byte string. orochi: as above, the
 			// bytes are read before the object is made.
-			retval = PyBytes_FromStringAndSize(ptr)
+			if p.static || p.borrow {
+				retval = PyBytes_FromStringAndSize(ptr)
+			} else {
+				// A copy, so that a small object does not keep all the data
+				// alive.
+				retval = bytesCopy(ptr)
+			}
 			if flag != 0 {
 				retval = r_ref(ts, retval, flag, p)
 			}
@@ -1739,7 +1752,12 @@ func r_read_ascii(ts *ThreadState, n int, is_interned int, flag int, p *RFILE) V
 	if !ok {
 		return NULL
 	}
-	v := PyUnicode_FromKindAndData(ts, PyUnicode_1BYTE_KIND, ucsSlice[uint8](ptr))
+	var v Value
+	if p.static && n > strInlineSize && ucs1lib_find_max_char(ucsSlice[uint8](ptr)) < 128 {
+		v = (&StrObject{Object: Object{ObType: &PyUnicode_Type}, data: ptr, hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true}).value()
+	} else {
+		v = PyUnicode_FromKindAndData(ts, PyUnicode_1BYTE_KIND, ucsSlice[uint8](ptr))
+	}
 	if v.IsNULL() {
 		return NULL
 	}
@@ -1799,6 +1817,14 @@ func r_read_tuple(ts *ThreadState, n int, flag int, p *RFILE) Value {
 	return v
 }
 
+// r_object_borrowed is r_object for an object that is decoded and dropped.
+func r_object_borrowed(ts *ThreadState, p *RFILE) Value {
+	p.borrow = true
+	v := r_object(ts, p)
+	p.borrow = false
+	return v
+}
+
 // r_code_object reads the rest of a TYPE_CODE with the flag flag: the case
 // TYPE_CODE of r_object, in a function of its own as the code object's
 // fields need. orochi: _PyCode_Validate is marshal_code.go's
@@ -1846,7 +1872,7 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	if flags == -1 && PyErr_Occurred(ts) != nil {
 		goto code_error
 	}
-	code = r_object(ts, p)
+	code = r_object_borrowed(ts, p)
 	if code.IsNULL() {
 		goto code_error
 	}
@@ -1882,11 +1908,11 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	if firstlineno == -1 && PyErr_Occurred(ts) != nil {
 		goto code_error
 	}
-	linetable = r_object(ts, p)
+	linetable = r_object_borrowed(ts, p)
 	if linetable.IsNULL() {
 		goto code_error
 	}
-	exceptiontable = r_object(ts, p)
+	exceptiontable = r_object_borrowed(ts, p)
 	if exceptiontable.IsNULL() {
 		goto code_error
 	}
@@ -1935,11 +1961,11 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 			PyErr_BadInternalCall(ts)
 			goto code_error
 		}
-		if err := marshal_decode_trusted_code(&con); err != nil {
+		if err := marshal_decode_trusted_code(&con, p.static); err != nil {
 			PyErr_SetString(ts, PyExc_ValueError, "bad marshal data ("+err.Error()+")")
 			goto code_error
 		}
-	} else if r_code_validate(ts, &con) < 0 {
+	} else if r_code_validate(ts, &con, p.static) < 0 {
 		goto code_error
 	}
 
@@ -2071,8 +2097,10 @@ func PyMarshal_ReadObjectFromString(ts *ThreadState, str string) Value {
 // for marshal data embedded in the executable. Its code objects skip the
 // verification against hostile input: embedded data is part of the
 // executable, not input.
-func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string) Value {
+// static says that str is itself part of the executable, not a copy.
+func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string, static bool) Value {
 	var rf RFILE
+	rf.static = static
 	rf.allow_code = 1
 	rf.trustedCode = true
 	rf.fp = nil
@@ -2259,9 +2287,15 @@ If no valid value is found, raise EOFError, ValueError or TypeError.
 Extra bytes in the input are ignored.
 [clinic start generated code]*/
 
+// codeDataMin is the least size of the marshal data of a code object that its
+// parts refer to instead of copies.
+const codeDataMin = 1024
+
 // marshal_loads_impl reads an object from bytes. orochi: C's Py_buffer is
-// the bytes of the bytes object given.
-func marshal_loads_impl(ts *ThreadState, module Value, bytes string, allow_code int) Value {
+// the bytes of the bytes object given, or, when own is set, a copy of those of
+// another object. The code object of a module refers to its data, which the
+// interpreters share (shareCodeData), other objects have copies.
+func marshal_loads_impl(ts *ThreadState, module Value, bytes string, own bool, allow_code int) Value {
 	var rf RFILE
 	rf.allow_code = allow_code
 	rf.fp = nil
@@ -2271,6 +2305,9 @@ func marshal_loads_impl(ts *ThreadState, module Value, bytes string, allow_code 
 	rf.end = len(bytes)
 	rf.depth = 0
 	rf.refs = PyList_New(0)
+	if len(bytes) >= codeDataMin && bytes[0]&^FLAG_REF == TYPE_CODE {
+		rf.data, rf.static = shareCodeData(bytes, own), true
+	}
 	result := read_object(ts, &rf)
 	return result
 }
@@ -2478,7 +2515,7 @@ func marshal_loads(ts *ThreadState, module Value, args []Value, kwnames *TupleOb
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = marshal_loads_impl(ts, module, bytes, allow_code)
+	return_value = marshal_loads_impl(ts, module, bytes, !PyBytes_Check(args[0]), allow_code)
 
 exit:
 	return return_value

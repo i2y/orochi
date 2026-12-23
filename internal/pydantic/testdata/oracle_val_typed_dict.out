@@ -1,0 +1,193 @@
+
+== typed-dict
+  py {'a': 1, 'b': 'x'} -> {'a': 1, 'b': 'x'}
+  py {'a': '1', 'c': 3} -> {'a': 1}
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='1'
+  py {} -> ! missing ('a',) 'Field required'
+  py {'a': 'x', 'b': 1} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! string_type ('b',) 'Input should be a valid string' input=1
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+      ! string_type ('b',) 'Input should be a valid string' input=1
+  py T{'a': 1} -> {'a': 1}
+  py <mappingproxy> -> {'a': 1}
+    strict -> ! dict_type () 'Input should be a valid dictionary'
+  py <Obj()> -> ! dict_type () 'Input should be a valid dictionary'
+  py [] -> ! dict_type () 'Input should be a valid dictionary'
+  py None -> ! dict_type () 'Input should be a valid dictionary'
+  py 1 -> ! dict_type () 'Input should be a valid dictionary'
+  py {1: 2, 'a': 1} -> {'a': 1}
+  json '{"a": 1, "b": "x"}' -> {'a': 1, 'b': 'x'}
+  json '{"a": "x"}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type ('a',) 'Input should be a valid integer' input='x'
+  json '{}' -> ! missing ('a',) 'Field required' input={}
+  json '{"a": 1, "a": 2}' -> {'a': 2}
+  json '[]' -> ! dict_type () 'Input should be an object' input=[]
+  json 'null' -> ! dict_type () 'Input should be an object' input=None
+  str {'a': '1'} -> {'a': 1}
+  str {} -> ! missing ('a',) 'Field required'
+  str 'x' -> ! dict_type () 'Input should be an object'
+
+== total=False
+  py {} -> ! missing ('b',) 'Field required'
+  py {'b': 1} -> {'b': 1}
+  py {'a': 1, 'b': 2} -> {'a': 1, 'b': 2}
+
+== typed_dict_total=False in the config
+  py {} -> ! missing ('a',) 'Field required'
+
+== total=True wins
+  py {} -> ! missing ('a',) 'Field required'
+
+== strict in the schema
+  py {'a': 1} -> {'a': 1}
+  py {'a': '1'} -> {'a': 1}
+  py T{'a': 1} -> {'a': 1}
+  json '{"a": "1"}' -> {'a': 1}
+
+== cls_name
+  py 1 -> ! dict_type () 'Input should be a valid dictionary'
+
+== extra ignore
+  py {'a': 1, 'c': 3, 'd': [4]} -> {'a': 1}
+  py {'a': 1, 5: 6} -> {'a': 1}
+  py {'c': 1} -> ! missing ('a',) 'Field required'
+  json '{"a": 1, "c": {"d": null}}' -> {'a': 1}
+  str {'a': '1', 'c': 'x'} -> {'a': 1}
+
+== extra ignore in the config
+  py {'a': 1, 'c': 3} -> {'a': 1}
+
+== extra ignore in the call
+  py {'a': 1, 'c': 3} -> {'a': 1}
+
+== extra ignore in the config of the schema
+  py {'a': 1, 'c': 3} -> {'a': 1}
+
+== extra allow
+  py {'a': 1, 'c': 3, 'd': [4]} -> {'a': 1, 'c': 3, 'd': [4]}
+  py {'a': 1, 5: 6} -> ! invalid_key (5,) 'Keys should be strings' input=5
+  py {'c': 1} -> ! missing ('a',) 'Field required'
+  json '{"a": 1, "c": {"d": null}}' -> {'a': 1, 'c': {'d': None}}
+  str {'a': '1', 'c': 'x'} -> {'a': 1, 'c': 'x'}
+
+== extra allow in the config
+  py {'a': 1, 'c': 3} -> {'a': 1}
+
+== extra allow in the call
+  py {'a': 1, 'c': 3} -> {'a': 1, 'c': 3}
+
+== extra allow in the config of the schema
+  py {'a': 1, 'c': 3} -> {'a': 1, 'c': 3}
+
+== extra forbid
+  py {'a': 1, 'c': 3, 'd': [4]} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+      ! extra_forbidden ('d',) 'Extra inputs are not permitted' input=[4]
+  py {'a': 1, 5: 6} -> ! invalid_key (5,) 'Keys should be strings' input=5
+  py {'c': 1} -> ! missing ('a',) 'Field required'
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=1
+  json '{"a": 1, "c": {"d": null}}' -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input={'d': None}
+  str {'a': '1', 'c': 'x'} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input='x'
+
+== extra forbid in the config
+  py {'a': 1, 'c': 3} -> {'a': 1}
+
+== extra forbid in the call
+  py {'a': 1, 'c': 3} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+
+== extra forbid in the config of the schema
+  py {'a': 1, 'c': 3} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=3
+
+== extras_schema
+  py {'a': 1, 'c': '3', 'd': 'x'} -> ! int_parsing ('d',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 1, 'c': '3'} -> {'a': 1, 'c': 3}
+
+== defaults
+  py {} -> {'a': 5, 'b': 6}
+  py {'c': 'x'} -> {'a': 5, 'b': 6}
+  py {'a': 1, 'b': 2, 'c': 3} -> {'a': 1, 'b': 2, 'c': 3}
+
+== aliases
+  py {'A': 1, 'x': [2]} -> {'a': 1, 'b': 2}
+  py {'A': 1, 'y': 2} -> {'a': 1, 'b': 2}
+  py {'a': 1, 'b': 2} -> ! missing ('A',) 'Field required'
+      ! missing ('x', 0) 'Field required'
+      ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+  py {'A': 'u', 'x': ['v']} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('x', 0) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  py {} -> ! missing ('A',) 'Field required'
+      ! missing ('x', 0) 'Field required'
+  json '{"A": 1, "x": [2]}' -> {'a': 1, 'b': 2}
+  json '{"a": 1}' -> ! missing ('A',) 'Field required' input={'a': 1}
+      ! missing ('x', 0) 'Field required' input={'a': 1}
+      ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+
+== aliases, by_name
+  py {'A': 1, 'x': [2]} -> {'a': 1, 'b': 2}
+  py {'A': 1, 'y': 2} -> {'a': 1, 'b': 2}
+  py {'a': 1, 'b': 2} -> {'a': 1, 'b': 2}
+  py {'A': 'u', 'x': ['v']} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('x', 0) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  py {} -> ! missing ('A',) 'Field required'
+      ! missing ('x', 0) 'Field required'
+
+== aliases, loc_by_alias=False
+  py {'A': 'u', 'x': ['v']} -> ! int_parsing ('A',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('x', 0) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  py {} -> ! missing ('A',) 'Field required'
+      ! missing ('x', 0) 'Field required'
+title typed-dict
+validate_assignment -> raises TypeError: validate_assignment is not supported for typed-dict
+
+== fields without required but omit
+  SchemaValidator -> SchemaError: Error building "typed-dict" validator:
+      SchemaError: Field 'x': 'on_error = omit' cannot be set for required fields
+
+== wrong schemas
+  {'type': 'typed-dict'}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        KeyError: 'fields'
+    SchemaSerializer -> SchemaError Error building `typed-dict` serializer:
+        KeyError: 'fields'
+  {'type': 'typed-dict', 'fields': 1}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `typed-dict` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field'}}}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        KeyError: 'schema'
+    SchemaSerializer -> SchemaError Error building `typed-dict` serializer:
+        KeyError: 'schema'
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field', 'schema': {'type': 'x'}}}}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        SchemaError: Field "a":
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `typed-dict` serializer:
+        SchemaError: Field `a`:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'default': 1}, 'required': True}}}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        SchemaError: Field 'a': a required field cannot have a default value
+    SchemaSerializer -> 'built'
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'on_error': 'omit'}, 'required': True}}}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        SchemaError: Field 'a': 'on_error = omit' cannot be set for required fields
+    SchemaSerializer -> 'built'
+  {'type': 'typed-dict', 'fields': {}, 'extras_schema': {'type': 'int'}}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        SchemaError: extras_schema can only be used if extra_behavior=allow
+    SchemaSerializer -> SchemaError Error building `typed-dict` serializer:
+        SchemaError: extras_schema can only be used if extra_behavior=allow
+  {'type': 'typed-dict', 'fields': {}, 'extra_behavior': 'x'}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        SchemaError: Invalid extra_behavior: `x`
+    SchemaSerializer -> SchemaError Error building `typed-dict` serializer:
+        SchemaError: Invalid extra_behavior: `x`
+  {'type': 'typed-dict', 'fields': {'a': {'type': 'typed-dict-field', 'schema': {'type': 'int'}, 'validation_alias': []}}}
+    SchemaValidator -> SchemaError Error building "typed-dict" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by SchemaError: Each alias path should have at least one element
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Lookup paths should have at least one element
+    SchemaSerializer -> 'built'

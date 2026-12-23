@@ -60,7 +60,9 @@ package vm
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"math/bits"
+	"slices"
 	"strings"
 	"sync"
 
@@ -104,9 +106,15 @@ type marshalCodeConstructor struct {
 	exceptiontable Value
 
 	// orochi: decoded by r_code_validate, but for the positions, which it
-	// validates and keeps in linetableEnc, a copy of linetable's bytes
+	// validates and keeps in linetableEnc, linetable's bytes or a copy of them
 	// (PyCodeObject.coLinetable).
+	//
+	// The instructions are decoded, or, when the code object is to refer to
+	// what marshal read, only counted, and checked if they are not trusted:
+	// instrsEnc is then their encoding, and instrs the first ones, for
+	// init_code.
 	instrs       []bytecode.Instr
+	instrsEnc    string
 	linetableEnc string
 	handlers     []bytecode.Handler
 }
@@ -117,8 +125,9 @@ type marshalCodeConstructor struct {
 // generic inverse of its load-time specialized instructions, in orochi's
 // encoding.
 func marshal_code_bytes(co *PyCodeObject) Value {
-	buf := make([]byte, 0, 5*len(co.code))
-	for _, in := range genericInstructions(co) {
+	instrs := genericInstructions(co)
+	buf := make([]byte, 0, 5*len(instrs))
+	for _, in := range instrs {
 		buf = append(buf, byte(in.Op), in.Flags)
 		buf = binary.AppendVarint(buf, int64(in.A))
 		buf = binary.AppendVarint(buf, int64(in.B))
@@ -248,10 +257,14 @@ func (r *marshalCodeReader) number32() (int32, bool) {
 
 // marshal_read_code decodes the instructions of co_code.
 func marshal_read_code(data string) ([]bytecode.Instr, error) {
-	r := marshalCodeReader{data: data}
 	// An instruction takes 5 bytes at least.
-	instrs := make([]bytecode.Instr, 0, len(data)/5)
-	for r.more() {
+	return marshal_append_code(make([]bytecode.Instr, 0, len(data)/5), data, math.MaxInt)
+}
+
+// marshal_append_code appends the first n instructions of data to instrs.
+func marshal_append_code(instrs []bytecode.Instr, data string, n int) ([]bytecode.Instr, error) {
+	r := marshalCodeReader{data: data}
+	for r.more() && len(instrs) < n {
 		var in bytecode.Instr
 		op, _ := r.byte()
 		flags, ok1 := r.byte()
@@ -267,10 +280,41 @@ func marshal_read_code(data string) ([]bytecode.Instr, error) {
 	return instrs, nil
 }
 
+// marshal_decode_code decodes the instructions of a code object that refers
+// to their encoding (PyCodeObject.coInstrs), which marshal_read_code accepted.
+func marshal_decode_code(data string) []bytecode.Instr {
+	instrs, err := marshal_read_code(data)
+	if err != nil {
+		panic("orochi: the instructions of a code object do not decode: " + err.Error())
+	}
+	return slices.Clip(instrs)
+}
+
+// marshal_count_code returns the number of instructions of data, which
+// marshal_read_code accepts.
+func marshal_count_code(data string) int {
+	n := 0
+	for i := 0; i < len(data); n++ {
+		i += 2 // the operation and the flags
+		for range 3 {
+			for i < len(data) && data[i] >= 0x80 {
+				i++
+			}
+			i++
+		}
+	}
+	return n
+}
+
 // marshal_read_linetable decodes the positions of the n instructions of
 // a code object whose first line is firstlineno.
 func marshal_read_linetable(data string, n, firstlineno int) ([]bytecode.Position, error) {
-	positions := make([]bytecode.Position, 0, min(n, len(data)/4))
+	return marshal_append_linetable(make([]bytecode.Position, 0, min(n, len(data)/4)), data, n, firstlineno)
+}
+
+// marshal_append_linetable is marshal_read_linetable in the memory of
+// positions.
+func marshal_append_linetable(positions []bytecode.Position, data string, n, firstlineno int) ([]bytecode.Position, error) {
 	_, err := marshal_scan_linetable(data, n, firstlineno, &positions)
 	if err != nil {
 		return nil, err
@@ -304,7 +348,7 @@ func (co *PyCodeObject) positions() []bytecode.Position {
 	if p := co.coPositions.Load(); p != nil {
 		return *p
 	}
-	positions := marshal_decode_linetable(co.coLinetable, len(co.code), co.coFirstlineno)
+	positions := marshal_decode_linetable(co.coLinetable, co.ninstrs(), co.coFirstlineno)
 	if co.coPositions.CompareAndSwap(nil, &positions) {
 		return positions
 	}
@@ -397,8 +441,8 @@ const (
 // r_code_validate is _PyCode_Validate for the code object that
 // r_code_object read, followed by the check of intern_strings and the
 // validation of orochi's bytecode. It returns 0, or -1 with an
-// exception set.
-func r_code_validate(ts *ThreadState, con *marshalCodeConstructor) int {
+// exception set. static is RFILE.static.
+func r_code_validate(ts *ThreadState, con *marshalCodeConstructor, static bool) int {
 	/* Check argument types */
 	if con.argcount < con.posonlyargcount || con.posonlyargcount < 0 ||
 		con.kwonlyargcount < 0 ||
@@ -457,7 +501,7 @@ func r_code_validate(ts *ThreadState, con *marshalCodeConstructor) int {
 		}
 	}
 
-	if err := marshal_check_code(ts, con, kinds); err != nil {
+	if err := marshal_check_code(ts, con, kinds, static); err != nil {
 		PyErr_SetString(ts, PyExc_ValueError, "bad marshal data ("+err.Error()+")")
 		return -1
 	}
@@ -476,9 +520,24 @@ func boolToInt(b bool) int {
 // marshal_decode_trusted_code decodes the bytecode tables of con without
 // the hostile-input verification. It is only for code embedded in the
 // executable. The type and shape checks of r_code_validate have already
-// run.
-func marshal_decode_trusted_code(con *marshalCodeConstructor) error {
-	instrs, err := marshal_read_code(PyBytes_AS_STRING(con.code))
+// run. static says that the data is part of the executable.
+func marshal_decode_trusted_code(con *marshalCodeConstructor, static bool) error {
+	code := PyBytes_AS_STRING(con.code)
+	if static {
+		// Most of the executable's bytecode never runs: it is decoded when
+		// it first does (codeReady).
+		first, err := marshal_append_code(make([]bytecode.Instr, 0, codeFirstInstrs), code, codeFirstInstrs)
+		if err != nil {
+			return err
+		}
+		handlers, err := marshal_read_exceptiontable(PyBytes_AS_STRING(con.exceptiontable))
+		if err != nil {
+			return err
+		}
+		con.instrs, con.instrsEnc, con.linetableEnc, con.handlers = first, code, PyBytes_AS_STRING(con.linetable), handlers
+		return nil
+	}
+	instrs, err := marshal_read_code(code)
 	if err != nil {
 		return err
 	}
@@ -499,24 +558,36 @@ func marshal_decode_trusted_code(con *marshalCodeConstructor) error {
 // marshal_check_code decodes the instructions, positions and exception
 // table of con into con.instrs, con.positions and con.handlers, and checks
 // that the interpreter loop can run them.
-func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []byte) error {
-	instrs, err := marshal_read_code(PyBytes_AS_STRING(con.code))
+//
+// When static is set, the code object is to refer to con.code and
+// con.linetable, and the decoded forms are in the verifier's memory.
+func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []byte, static bool) error {
+	v := newMarshalVerifier()
+	defer v.release()
+	var instrs []bytecode.Instr
+	var err error
+	code := PyBytes_AS_STRING(con.code)
+	if static {
+		instrs, err = marshal_append_code(v.instrsMem, code, math.MaxInt)
+		v.instrsMem = instrs[:0]
+	} else {
+		instrs, err = marshal_read_code(code)
+	}
 	if err != nil {
 		return err
 	}
 	linetable := PyBytes_AS_STRING(con.linetable)
 	// The positions are decoded for bytecode.Validate only: the code
 	// object keeps their encoding (PyCodeObject.coLinetable).
-	positions, err := marshal_read_linetable(linetable, len(instrs), con.firstlineno)
+	positions, err := marshal_append_linetable(v.positionsMem, linetable, len(instrs), con.firstlineno)
 	if err != nil {
 		return err
 	}
+	v.positionsMem = positions[:0]
 	handlers, err := marshal_read_exceptiontable(PyBytes_AS_STRING(con.exceptiontable))
 	if err != nil {
 		return err
 	}
-	v := newMarshalVerifier()
-	defer v.release()
 	*v = marshalVerifier{
 		marshalVerifierMemory: v.marshalVerifierMemory,
 		instrs:                instrs,
@@ -528,9 +599,8 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 		nregs:                 len(kinds) + con.stacksize,
 		nargs: con.argcount + con.kwonlyargcount +
 			boolToInt(con.flags&CO_VARARGS != 0) + boolToInt(con.flags&CO_VARKEYWORDS != 0),
-		nnames:   PyTuple_GET_SIZE(asTuple(con.names)),
-		ncommon:  len(ts.interp.commonConsts),
-		cellArg0: con.argcount > 0 && len(kinds) > 0 && kinds[0]&CO_FAST_CELL != 0,
+		nnames:  PyTuple_GET_SIZE(asTuple(con.names)),
+		ncommon: len(ts.interp.commonConsts),
 	}
 	if con.stacksize > marshal_MAX_STACKSIZE {
 		return fmt.Errorf("code: %d temporary registers", con.stacksize)
@@ -574,7 +644,13 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	if err := bytecode.Validate(bc); err != nil {
 		return err
 	}
-	con.instrs, con.linetableEnc, con.handlers = instrs, strings.Clone(linetable), handlers
+	con.handlers = handlers
+	if static {
+		con.instrs = slices.Clone(instrs[:min(len(instrs), codeFirstInstrs)])
+		con.instrsEnc, con.linetableEnc = code, linetable
+	} else {
+		con.instrs, con.linetableEnc = instrs, strings.Clone(linetable)
+	}
 	return nil
 }
 
@@ -587,6 +663,7 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 		qualname:        asStr(con.qualname),
 		flags:           con.flags,
 		code:            con.instrs,
+		codeEnc:         con.instrsEnc,
 		firstlineno:     con.firstlineno,
 		linetableEnc:    con.linetableEnc,
 		encoded:         true,
@@ -638,13 +715,11 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 // register A (gen_send_ex2), raise at it (throw() and close()), and raise at
 // the first instruction of a generator that has not started. The other
 // readers of registers check what they read (framelocalsproxy_getval,
-// frame_get_var), except for _PyGen_yf, which reads the register C of an
-// OpYield with Flags&1, and super() without arguments, which reads
-// register 0 as a cell when it is an argument with CO_FAST_CELL, whenever
-// something that the frame calls calls it: so a free variable's register
-// always holds a cell, and so does register 0 of such an argument (were it
-// NULL, frame.f_locals could write another object there). No other code
-// reaches the temporary registers.
+// frame_get_var, super() without arguments), except for _PyGen_yf, which reads
+// the register C of an OpYield with Flags&1. A free variable's register always
+// holds a cell. That of a cell variable, an argument among them, does not: an
+// inlined comprehension has the values of its variable of the same name there.
+// No other code reaches the temporary registers.
 //
 // What the loop's helpers return is what they are meant to return (for
 // example, CHECK_EG_MATCH's match and rest are exceptions or None, as the
@@ -670,8 +745,7 @@ type marshalVerifier struct {
 	nregs       int
 	nargs       int // the registers that hold the arguments
 	nnames      int
-	ncommon     int  // the constants of OpLoadCommonConstant
-	cellArg0    bool // register 0 is an argument with CO_FAST_CELL
+	ncommon     int // the constants of OpLoadCommonConstant
 
 	// The slices of the verification, whose memory the next one reuses.
 	marshalVerifierMemory
@@ -710,6 +784,11 @@ type marshalVerifier struct {
 // comes from marshalVerifiers with them empty, and each part of the
 // verification sizes the ones it uses (marshalResize, marshalZeroed).
 type marshalVerifierMemory struct {
+	// What marshal_check_code decodes, when the code object keeps the
+	// encoding instead.
+	instrsMem    []bytecode.Instr
+	positionsMem []bytecode.Position
+
 	// The blocks: the block of each instruction and the first instruction
 	// of each block, and the instructions that start one.
 	blockOf []int32
@@ -796,7 +875,7 @@ func newMarshalVerifier() *marshalVerifier {
 // release puts v back into marshalVerifiers, without what it verified, unless
 // its memory is large.
 func (v *marshalVerifier) release() {
-	if cap(v.states) > marshal_MAX_POOLED || cap(v.blockOf) > marshal_MAX_POOLED || cap(v.work) > marshal_MAX_POOLED {
+	if cap(v.states) > marshal_MAX_POOLED || cap(v.instrsMem) > marshal_MAX_POOLED || cap(v.positionsMem) > marshal_MAX_POOLED || cap(v.blockOf) > marshal_MAX_POOLED || cap(v.work) > marshal_MAX_POOLED {
 		return
 	}
 	*v = marshalVerifier{marshalVerifierMemory: v.marshalVerifierMemory}
@@ -1094,9 +1173,6 @@ func (v *marshalVerifier) wr(r int32, a aval) {
 	if v.mode != vmEffects && int(r) < v.nlocalsplus {
 		if v.kinds[r] == CO_FAST_FREE && a.k&^mkCell != 0 {
 			v.fail("may write another object than a cell to the free variable r%d", r)
-		}
-		if r == 0 && v.cellArg0 && a.k&^mkCell != 0 {
-			v.fail("may write another object than a cell to the cell argument r0")
 		}
 		if a.k&mkList != 0 {
 			v.escape(a.site)
@@ -1982,7 +2058,7 @@ func (v *marshalVerifier) precheck() error {
 			if r == h.Reg+1 && !h.Lasti {
 				break
 			}
-			if int(r) < v.nlocalsplus && v.kinds[r] == CO_FAST_FREE || r == 0 && v.cellArg0 {
+			if int(r) < v.nlocalsplus && v.kinds[r] == CO_FAST_FREE {
 				return fmt.Errorf("bytecode: exception table entry %d stores the exception in a cell", i)
 			}
 		}

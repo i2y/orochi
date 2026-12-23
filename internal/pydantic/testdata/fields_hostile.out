@@ -1,0 +1,58 @@
+
+== a validator that changes info.data
+typed-dict clears {'b': 2} 
+dataclass clears A(a='<unset>', b=2) 
+dataclass-args clears ({'b': 2}, None) 
+named-tuple clears P[1, 2] 
+typed-dict adds {'a': 'added', 'z': 'added', 'b': 2} 
+dataclass adds A(a='added', b=2, z='added') 
+dataclass-args adds ({'a': 'added', 'z': 'added', 'b': 2}, None) 
+named-tuple adds P[1, 2] 
+typed-dict keeps {'a': 1, 'b': 2} {'a': 1, 'b': 2}
+dataclass keeps A(a=1, b=2) {'a': 1, 'b': 2}
+dataclass-args keeps ({'a': 1, 'b': 2}, None) {'a': 1, 'b': 2}
+named-tuple keeps P[1, 2] None
+
+== a validator that changes the input
+typed-dict -> ! missing ('b',) 'Field required'
+dataclass -> ! missing ('b',) 'Field required'
+dataclass-args -> ! missing ('b',) 'Field required'
+named-tuple -> ! missing ('b',) 'Field required'
+typed-dict -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='new'
+dataclass -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='new'
+dataclass-args -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='new'
+named-tuple -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='new'
+typed-dict -> {'a': 1, 'b': 7}
+dataclass -> A(a=1, b=7)
+dataclass-args -> ({'a': 1, 'b': 7}, None)
+named-tuple -> P[1, 7]
+typed-dict -> ! missing ('b',) 'Field required'
+dataclass -> ! missing ('b',) 'Field required'
+dataclass-args -> ! missing ('b',) 'Field required'
+named-tuple -> ! missing ('b',) 'Field required'
+
+== a validator that changes the list of the input
+named-tuple -> ! missing (1,) 'Field required'
+named-tuple -> P[1, 2]
+named-tuple -> ! missing (1,) 'Field required'
+
+== a validator that uses the same validator
+typed-dict -> {'a': 0, 'b': '{\'a\': 2, \'b\': "{\'a\': 1, \'b\': \'end\'}"}'}
+dataclass -> A(a=0, b='A(a=2, b="A(a=1, b=\'end\')")')
+dataclass-args -> ({'a': 0, 'b': '({\'a\': 2, \'b\': "({\'a\': 1, \'b\': \'end\'}, None)"}, None)'}, None)
+named-tuple -> P[0, 'P[2, "P[1, \'end\']"]']
+
+== data that contains itself
+typed-dict [('recursion_loop', ('a',), 'Recursion error - cyclic reference detected')]
+typed-dict 51
+typed-dict json -> True
+dataclass [('recursion_loop', ('a',), 'Recursion error - cyclic reference detected')]
+dataclass 51
+dataclass json -> True
+dataclass-args [('recursion_loop', ('a',), 'Recursion error - cyclic reference detected')]
+dataclass-args 51
+dataclass-args json -> True
+named-tuple [('recursion_loop', ('a',), 'Recursion error - cyclic reference detected')]
+named-tuple 51
+named-tuple json -> True
+[('recursion_loop', (0,), 'Recursion error - cyclic reference detected')]

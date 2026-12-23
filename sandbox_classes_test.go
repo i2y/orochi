@@ -472,6 +472,8 @@ var sandboxClassTable = map[string]sbEntry{
 	"_orochi_install.run":            {class: sbProcess, call: "_orochi_install.run('{}')"},
 	"_orochi_install.plan_downloads": {class: sbProcess, call: "_orochi_install.plan_downloads('{}')"},
 	"_orochi_install.find_installed": {class: sbProcess, call: "_orochi_install.find_installed('{}')"},
+	// Its web server listens and reads files itself, too.
+	"_orochi_serve.listen": {class: sbProcess, call: "_orochi_serve.listen('{}', None, [], [], [])"},
 }
 
 // sandboxClassOf returns the entry that classifies name, and the name of
@@ -597,6 +599,10 @@ try:
     import _orochi_install
 except ImportError:
     pass
+try:
+    import _orochi_serve
+except ImportError:
+    pass
 HOST = int(HOST_)
 FD_RO = posix.open(RO + '/a.txt', posix.O_RDONLY)
 S = _socket.socket()
@@ -672,7 +678,7 @@ func sandboxOtherPlatform(key string) bool {
 		"posix.setns", "posix.unshare", "posix.pidfd_open": // linux
 		return true
 	}
-	return strings.HasPrefix(key, "_orochi_install.")
+	return strings.HasPrefix(key, "_orochi_install.") || strings.HasPrefix(key, "_orochi_serve.")
 }
 
 func sandboxClassCounts(counts map[sbClass]int) string {

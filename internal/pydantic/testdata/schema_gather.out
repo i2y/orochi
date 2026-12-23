@@ -1,0 +1,96 @@
+any: {} []
+unknown type: {'a': 'a'} []
+definitions: {'a': 'a', 'b': 'b', 'c': 'c'} []
+list: {'a': 'a'} []
+list without items: {} []
+deque: {'a': 'a'} []
+set: {'a': 'a'} []
+frozenset: {'a': 'a'} []
+generator: {'a': 'a'} []
+tuple: {'a': 'a', 'b': 'b'} []
+tuple of an iterator: {'a': 'a', 'b': 'b'} []
+tuple of an int: TypeError: 'int' object is not iterable
+dict: {'a': 'a', 'b': 'b'} []
+frozendict: {'a': 'a', 'b': 'b'} []
+ordered-dict: {'b': 'b'} []
+counter: {'a': 'a'} []
+union: {'a': 'a', 'b': 'b', 'c': 'c'} []
+union, empty tuple: IndexError: tuple index out of range
+union without choices: KeyError: 'choices'
+tagged-union: {'a': 'a', 'b': 'b'} []
+tagged-union, a list: AttributeError: 'list' object has no attribute 'values'
+chain: {'a': None, 'b': 'b'} []
+lax-or-strict: {'a': 'a', 'b': 'b'} []
+json-or-python: {'a': 'a', 'b': 'b'} []
+model-fields: {'a': 'a', 'b': 'b', 'c': 'c'} []
+typed-dict: {'c': 'c', 'a': 'a'} []
+typed-dict without fields: KeyError: 'fields'
+dataclass-args: {'b': 'b', 'a': 'a'} []
+dataclass: {'a': 'a'} []
+named-tuple: {'a': 'a'} []
+model: {'a': 'a'} []
+nullable: {'a': 'a'} []
+default: {'a': 'a'} []
+arguments: {'a': None, 'b': 'b', 'c': 'c'} []
+arguments-v3: {'a': 'a'} []
+arguments, wrong: TypeError: 'int' object is not an instance of 'dict'
+arguments without a schema: KeyError: 'schema'
+call: {'a': 'a', 'b': 'b'} []
+computed-field: {'a': 'a'} []
+function-before: {'a': 'a', 'b': 'b'} []
+function-after: {'a': 'a'} []
+function-plain: {'c': 'c', 'b': 'b'} []
+function-wrap: {'c': 'c', 'a': 'a', 'b': 'b'} []
+serialization: {'a': 'a'} []
+serialization of a reference: {'a': 'a', 'b': 'b'} []
+a missing definition: MissingDefinitionError: zz
+a definition that is None: MissingDefinitionError: none
+no schema_ref: KeyError: 'schema_ref'
+a reference that has no hash: TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+a reference that is no str: MissingDefinitionError: 1
+no type: KeyError: 'type'
+type is no str: TypeError: 'int' object is not an instance of 'str'
+no dict: TypeError: 'int' object is not an instance of 'dict'
+metadata: {} ['int']
+metadata None: {} []
+metadata, a list: {} ['int']
+metadata, an int: TypeError: argument of type 'int' is not a container or iterable
+metadata of a reference: {'a': 'a'} ['definition-ref']
+the same object twice: {'a': None} []
+equal objects: {'a': None} []
+two references: {'a': None} []
+the second one has metadata: {'a': None} []
+the first one has metadata: {'a': None} ['definition-ref']
+the same one twice: {'a': None} ['definition-ref']
+a definition that refers to itself: {'x': None} []
+and is the same object: {'x': None} []
+two that refer to each other: {'x': None, 'y': 'y'} []
+a schema that holds itself: {} []
+a deep schema: {'a': 'a'} []
+shared 2**200 times: {'a': None} []
+the order: {'b': 'b', 'h': 'h', 'a': 'a', 'd': 'd', 'c': 'c'} []
+definitions that are no dict: TypeError: 'list' object is not an instance of 'dict'
+no definitions: TypeError: gather_schemas_for_cleaning() missing 1 required positional argument: 'definitions'
+by name: {'a': 'a'} []
+an iterator that raises: RuntimeError: from the iterator
+metadata that raises: RuntimeError: contains pydantic_internal_union_discriminator
+a subclass of dict: {'a': 'a', 'b': 'b'} []
+(<class 'pydantic_core._pydantic_core._schema_gather.MissingDefinitionError'>, <class 'LookupError'>, <class 'Exception'>, <class 'BaseException'>, <class 'object'>) pydantic_core._pydantic_core._schema_gather MissingDefinitionError A reference was pointing to a non-existing core schema. (schema_reference, /)
+MissingDefinitionError('x') x ('x',) x
+TypeError MissingDefinitionError.__new__() missing 1 required positional argument: 'schema_reference'
+TypeError MissingDefinitionError.__new__() takes 1 positional arguments but 2 were given
+TypeError MissingDefinitionError.__new__() got some positional-only arguments passed as keyword arguments: 'schema_reference'
+AttributeError readonly attribute
+TypeError type 'pydantic_core._pydantic_core._schema_gather.MissingDefinitionError' is not an acceptable base type
+MissingDefinitionError('gone') ('gone',) gone
+gather_schemas_for_cleaning _pydantic_core._schema_gather Traverse the core schema and definitions and return the necessary information for schema cleaning,
+as a `(collected_references, deferred_discriminator_schemas)` tuple.
+
+During the core schema traversing, any `'definition-ref'` schema is:
+
+- Validated: the reference must point to an existing definition. If this is not the case, a
+  `MissingDefinitionError` exception is raised.
+- Stored in the context: the actual reference is stored in the context. Depending on whether
+  the `'definition-ref'` schema is encountered more than once, the schema itself is also
+  saved in the context to be inlined (i.e. replaced by the definition it points to). (schema, definitions)
+80

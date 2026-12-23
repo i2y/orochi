@@ -680,3 +680,20 @@ show(lambda: type('S', (T,), {}).__mro__[1] is T)
 show(f.__code__.co_branches, 1)
 `)
 }
+
+// TestModuleCodeWithoutLocals runs the code of a module as that of a function
+// whose flags say that it has fast locals: its frame has no namespace.
+func TestModuleCodeWithoutLocals(t *testing.T) {
+	checkSameAsCPython(t, `
+import types
+for source in 'x = 1', 'x', 'del x', 'class A: x = 1', 'for x in (1,): pass', 'import sys', 'x: int = 1', 'x += 1', '[x for x in (1,)]':
+    code = compile(source, 'm', 'exec')
+    for flags in 1, 2, 3:
+        f = types.FunctionType(code.replace(co_flags=code.co_flags | flags), {'__builtins__': __builtins__, 'x': 5})
+        for _ in range(2):
+            try:
+                print(source, flags, f())
+            except (NameError, SystemError) as e:
+                print(source, flags, type(e).__name__, e)
+`)
+}

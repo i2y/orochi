@@ -5,8 +5,13 @@ package vm
 import "testing"
 
 func TestPy315MathFloatFunctions(t *testing.T) {
+	// C leaves open which zero fmax(0.0, -0.0) is, and which NaN comes out of
+	// two. orochi's results are those of CPython on arm64 everywhere; the C
+	// library of x86-64 has others.
 	checkSameAsCPython(t, `
-import math, struct
+import math, os, struct
+
+arm64 = os.uname().machine in ('arm64', 'aarch64')
 
 def bits(x):
     return struct.pack('>d', x).hex()
@@ -17,10 +22,12 @@ def show(label, f):
     except Exception as e:
         print(label, type(e).__name__ + ':', e)
         return
-    if type(v) is float:
-        print(label, repr(v), bits(v))
-    else:
+    if type(v) is not float:
         print(label, repr(v))
+    elif arm64 or v:
+        print(label, repr(v), bits(v) if arm64 or v == v else '')
+    else:
+        print(label, abs(v))
 
 vals = [0.0, -0.0, 5e-324, -5e-324, 2.225073858507201e-308,
         2.2250738585072014e-308, 1.5, -1.5, float('inf'), -float('inf'), float('nan')]

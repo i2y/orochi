@@ -1,0 +1,496 @@
+
+== int
+  py 0 -> 0
+  py 0 -> 0
+  py 1 -> 1
+  py -1 -> -1
+  py True -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py False -> 0
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 9223372036854775807 -> 9223372036854775807
+  py 9223372036854775808 -> 9223372036854775808
+  py -9223372036854775808 -> -9223372036854775808
+  py -9223372036854775809 -> -9223372036854775809
+  py 1000000000000000000000000000000 -> 1000000000000000000000000000000
+  py 1.0 -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 1.5 -> ! int_from_float () 'Input should be a valid integer, got a number with a fractional part'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py -0.0 -> 0
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 1000000000000000.0 -> 1000000000000000
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 1e+18 -> 1000000000000000000
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 9.223372036854776e+18 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 1e+30 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py nan -> ! finite_number () 'Input should be a finite number'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py inf -> ! finite_number () 'Input should be a finite number'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py -inf -> ! finite_number () 'Input should be a finite number'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py ' 1 ' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '+1' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '-1' -> -1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1.0' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1.00' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1.5' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1.' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '.0' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1_000' -> 1000
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1__0' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '_1' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1_' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '0x10' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1e3' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py ' ' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 'a' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '٣' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '00012' -> 12
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '-0' -> 0
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '- 1' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '+-1' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '9223372036854775808' -> 9223372036854775808
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '999999999999999999999999999999' -> 999999999999999999999999999999
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '-999999999999999999999999999999' -> -999999999999999999999999999999
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '999999999999999999999999999999.000' -> 999999999999999999999999999999
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1\n' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '\t1' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '1\x00' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py b'1' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py b' 12 ' -> 12
+    strict -> ! int_type () 'Input should be a valid integer'
+  py b'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py b'\xff' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py bytearray(b'5') -> ! int_type () 'Input should be a valid integer'
+  py Decimal('1') -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py Decimal('1.5') -> ! int_from_float () 'Input should be a valid integer, got a number with a fractional part'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py Decimal('1.00') -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  py Decimal('1E+3') -> 1000
+    strict -> ! int_type () 'Input should be a valid integer'
+  py Decimal('NaN') -> ! finite_number () 'Input should be a finite number'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py Decimal('Infinity') -> ! finite_number () 'Input should be a finite number'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py Fraction(2, 1) -> 2
+    strict -> ! int_type () 'Input should be a valid integer'
+  py Fraction(1, 2) -> ! int_from_float () 'Input should be a valid integer, got a number with a fractional part'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py Sub<7> -> 7
+  py Sub<1000000000000000000000000000000> -> 1000000000000000000000000000000
+  py E.one -> 1
+  py P.two -> 2
+    strict -> ! int_type () 'Input should be a valid integer'
+  py S<'8'> -> 8
+    strict -> ! int_type () 'Input should be a valid integer'
+  py None -> ! int_type () 'Input should be a valid integer'
+  py [] -> ! int_type () 'Input should be a valid integer'
+  py [1] -> ! int_type () 'Input should be a valid integer'
+  py {} -> ! int_type () 'Input should be a valid integer'
+  py (1,) -> ! int_type () 'Input should be a valid integer'
+  py 1j -> ! int_type () 'Input should be a valid integer'
+  py <__main__.Index object at 0x..> -> 3
+    strict -> ! int_type () 'Input should be a valid integer'
+  py <class int> -> ! int_type () 'Input should be a valid integer'
+  py <class object> -> ! int_type () 'Input should be a valid integer'
+  json '0' -> 0
+  json '-0' -> 0
+  json '1' -> 1
+  json '-1' -> -1
+  json '1.0' -> 1
+    strict -> ! int_type () 'Input should be a valid integer' input=1.0
+  json '1.5' -> ! int_from_float () 'Input should be a valid integer, got a number with a fractional part' input=1.5
+    strict -> ! int_type () 'Input should be a valid integer' input=1.5
+  json '1e3' -> 1000
+    strict -> ! int_type () 'Input should be a valid integer' input=1000.0
+  json '1E+2' -> 100
+    strict -> ! int_type () 'Input should be a valid integer' input=100.0
+  json '1e30' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1e+30
+    strict -> ! int_type () 'Input should be a valid integer' input=1e+30
+  json 'true' -> 1
+    strict -> ! int_type () 'Input should be a valid integer' input=True
+  json 'false' -> 0
+    strict -> ! int_type () 'Input should be a valid integer' input=False
+  json 'null' -> ! int_type () 'Input should be a valid integer' input=None
+  json '"1"' -> 1
+    strict -> ! int_type () 'Input should be a valid integer' input='1'
+  json '" 1"' -> 1
+    strict -> ! int_type () 'Input should be a valid integer' input=' 1'
+  json '"1.0"' -> 1
+    strict -> ! int_type () 'Input should be a valid integer' input='1.0'
+  json '"x"' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer' input='x'
+    strict -> ! int_type () 'Input should be a valid integer' input='x'
+  json '[]' -> ! int_type () 'Input should be a valid integer' input=[]
+  json '{}' -> ! int_type () 'Input should be a valid integer' input={}
+  json '9223372036854775808' -> 9223372036854775808
+  json '-9223372036854775809' -> -9223372036854775809
+  json '1000000000000000000000000000000' -> 1000000000000000000000000000000
+  json '"1000000000000000000000000000000"' -> 1000000000000000000000000000000
+    strict -> ! int_type () 'Input should be a valid integer' input='1000000000000000000000000000000'
+  json '01' -> ! json_invalid () 'Invalid JSON: invalid number at line 1 column 2' ctx={'error': 'invalid number at line 1 column 2'}
+  json '+1' -> ! json_invalid () 'Invalid JSON: expected value at line 1 column 1' ctx={'error': 'expected value at line 1 column 1'}
+  json '1.' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 2' ctx={'error': 'EOF while parsing a value at line 1 column 2'}
+  json 'NaN' -> ! finite_number () 'Input should be a finite number' input=nan
+    strict -> ! int_type () 'Input should be a valid integer' input=nan
+  json 'Infinity' -> ! finite_number () 'Input should be a finite number' input=inf
+    strict -> ! int_type () 'Input should be a valid integer' input=inf
+  json '' -> ! json_invalid () 'Invalid JSON: EOF while parsing a value at line 1 column 0' ctx={'error': 'EOF while parsing a value at line 1 column 0'}
+  json ' 5 ' -> 5
+  json '5 5' -> ! json_invalid () 'Invalid JSON: trailing characters at line 1 column 3' ctx={'error': 'trailing characters at line 1 column 3'}
+  json '"1' -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 2' ctx={'error': 'EOF while parsing a string at line 1 column 2'}
+  json b'12' -> 12
+  json bytearray(b'13') -> 13
+  str '1' -> 1
+  str ' 1' -> 1
+  str '1.0' -> 1
+  str '1.5' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  str 'true' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  str '' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  str 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  str '1000000000000000000000000000000' -> 1000000000000000000000000000000
+  str 1 -> ! string_type () 'Input should be a valid string'
+  str None -> ! string_type () 'Input should be a valid string'
+  str b'1' -> ! string_type () 'Input should be a valid string'
+  str {} -> ! int_type () 'Input should be a valid integer'
+  str {'a': '1'} -> ! int_type () 'Input should be a valid integer'
+
+== int, strict in the schema
+  py 1 -> 1
+  py True -> ! int_type () 'Input should be a valid integer'
+  py 1.0 -> ! int_type () 'Input should be a valid integer'
+  py '1' -> ! int_type () 'Input should be a valid integer'
+  py Sub<3> -> 3
+  json '1' -> 1
+  json '1.0' -> ! int_type () 'Input should be a valid integer' input=1.0
+  json '"1"' -> ! int_type () 'Input should be a valid integer' input='1'
+  str '1' -> 1
+  str '1.0' -> 1
+
+== int, strict in the config
+  py 1 -> 1
+  py '1' -> ! int_type () 'Input should be a valid integer'
+  json '1' -> 1
+  json '"1"' -> ! int_type () 'Input should be a valid integer' input='1'
+  str '1' -> 1
+
+== int, schema wins over config
+  py 1 -> 1
+  py '1' -> 1
+
+== int, argument wins over schema
+  py 1 -> 1
+  py '1' -> 1
+
+== gt=5
+  py 4 -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+  py 5 -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+  py 6 -> 6
+  py 10 -> 10
+  py '5' -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '4' -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 5.0 -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 0 -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+  py -5 -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+  py 1000000000000000000000000000000 -> 1000000000000000000000000000000
+  py -1000000000000000000000000000000 -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py True -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  json '4' -> ! greater_than () 'Input should be greater than 5' input=4 ctx={'gt': 5}
+  json '5' -> ! greater_than () 'Input should be greater than 5' input=5 ctx={'gt': 5}
+  json '6' -> 6
+  json '1000000000000000000000000000000' -> 1000000000000000000000000000000
+  str '5' -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+  str '6' -> 6
+
+== ge=5
+  py 4 -> ! greater_than_equal () 'Input should be greater than or equal to 5' ctx={'ge': 5}
+  py 5 -> 5
+  py 6 -> 6
+  py 10 -> 10
+  py '5' -> 5
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '4' -> ! greater_than_equal () 'Input should be greater than or equal to 5' ctx={'ge': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 5.0 -> 5
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 0 -> ! greater_than_equal () 'Input should be greater than or equal to 5' ctx={'ge': 5}
+  py -5 -> ! greater_than_equal () 'Input should be greater than or equal to 5' ctx={'ge': 5}
+  py 1000000000000000000000000000000 -> 1000000000000000000000000000000
+  py -1000000000000000000000000000000 -> ! greater_than_equal () 'Input should be greater than or equal to 5' ctx={'ge': 5}
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py True -> ! greater_than_equal () 'Input should be greater than or equal to 5' ctx={'ge': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  json '4' -> ! greater_than_equal () 'Input should be greater than or equal to 5' input=4 ctx={'ge': 5}
+  json '5' -> 5
+  json '6' -> 6
+  json '1000000000000000000000000000000' -> 1000000000000000000000000000000
+  str '5' -> 5
+  str '6' -> 6
+
+== lt=5
+  py 4 -> 4
+  py 5 -> ! less_than () 'Input should be less than 5' ctx={'lt': 5}
+  py 6 -> ! less_than () 'Input should be less than 5' ctx={'lt': 5}
+  py 10 -> ! less_than () 'Input should be less than 5' ctx={'lt': 5}
+  py '5' -> ! less_than () 'Input should be less than 5' ctx={'lt': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '4' -> 4
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 5.0 -> ! less_than () 'Input should be less than 5' ctx={'lt': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 0 -> 0
+  py -5 -> -5
+  py 1000000000000000000000000000000 -> ! less_than () 'Input should be less than 5' ctx={'lt': 5}
+  py -1000000000000000000000000000000 -> -1000000000000000000000000000000
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py True -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  json '4' -> 4
+  json '5' -> ! less_than () 'Input should be less than 5' input=5 ctx={'lt': 5}
+  json '6' -> ! less_than () 'Input should be less than 5' input=6 ctx={'lt': 5}
+  json '1000000000000000000000000000000' -> ! less_than () 'Input should be less than 5' input=1000000000000000000000000000000 ctx={'lt': 5}
+  str '5' -> ! less_than () 'Input should be less than 5' ctx={'lt': 5}
+  str '6' -> ! less_than () 'Input should be less than 5' ctx={'lt': 5}
+
+== le=5
+  py 4 -> 4
+  py 5 -> 5
+  py 6 -> ! less_than_equal () 'Input should be less than or equal to 5' ctx={'le': 5}
+  py 10 -> ! less_than_equal () 'Input should be less than or equal to 5' ctx={'le': 5}
+  py '5' -> 5
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '4' -> 4
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 5.0 -> 5
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 0 -> 0
+  py -5 -> -5
+  py 1000000000000000000000000000000 -> ! less_than_equal () 'Input should be less than or equal to 5' ctx={'le': 5}
+  py -1000000000000000000000000000000 -> -1000000000000000000000000000000
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py True -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+  json '4' -> 4
+  json '5' -> 5
+  json '6' -> ! less_than_equal () 'Input should be less than or equal to 5' input=6 ctx={'le': 5}
+  json '1000000000000000000000000000000' -> ! less_than_equal () 'Input should be less than or equal to 5' input=1000000000000000000000000000000 ctx={'le': 5}
+  str '5' -> 5
+  str '6' -> ! less_than_equal () 'Input should be less than or equal to 5' ctx={'le': 5}
+
+== multiple_of=5
+  py 4 -> ! multiple_of () 'Input should be a multiple of 5' ctx={'multiple_of': 5}
+  py 5 -> 5
+  py 6 -> ! multiple_of () 'Input should be a multiple of 5' ctx={'multiple_of': 5}
+  py 10 -> 10
+  py '5' -> 5
+    strict -> ! int_type () 'Input should be a valid integer'
+  py '4' -> ! multiple_of () 'Input should be a multiple of 5' ctx={'multiple_of': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 5.0 -> 5
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 0 -> 0
+  py -5 -> -5
+  py 1000000000000000000000000000000 -> 1000000000000000000000000000000
+  py -1000000000000000000000000000000 -> -1000000000000000000000000000000
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  py True -> ! multiple_of () 'Input should be a multiple of 5' ctx={'multiple_of': 5}
+    strict -> ! int_type () 'Input should be a valid integer'
+  json '4' -> ! multiple_of () 'Input should be a multiple of 5' input=4 ctx={'multiple_of': 5}
+  json '5' -> 5
+  json '6' -> ! multiple_of () 'Input should be a multiple of 5' input=6 ctx={'multiple_of': 5}
+  json '1000000000000000000000000000000' -> 1000000000000000000000000000000
+  str '5' -> 5
+  str '6' -> ! multiple_of () 'Input should be a multiple of 5' ctx={'multiple_of': 5}
+
+== gt=10**30
+  py 0 -> ! greater_than () 'Input should be greater than 1000000000000000000000000000000' ctx={'gt': 1000000000000000000000000000000}
+  py 5 -> ! greater_than () 'Input should be greater than 1000000000000000000000000000000' ctx={'gt': 1000000000000000000000000000000}
+  py 999999999999999999999999999999 -> ! greater_than () 'Input should be greater than 1000000000000000000000000000000' ctx={'gt': 1000000000000000000000000000000}
+  py 1000000000000000000000000000000 -> ! greater_than () 'Input should be greater than 1000000000000000000000000000000' ctx={'gt': 1000000000000000000000000000000}
+  py 1000000000000000000000000000001 -> 1000000000000000000000000000001
+  py 2000000000000000000000000000000 -> 2000000000000000000000000000000
+  py -1000000000000000000000000000000 -> ! greater_than () 'Input should be greater than 1000000000000000000000000000000' ctx={'gt': 1000000000000000000000000000000}
+
+== ge=10**30
+  py 0 -> ! greater_than_equal () 'Input should be greater than or equal to 1000000000000000000000000000000' ctx={'ge': 1000000000000000000000000000000}
+  py 5 -> ! greater_than_equal () 'Input should be greater than or equal to 1000000000000000000000000000000' ctx={'ge': 1000000000000000000000000000000}
+  py 999999999999999999999999999999 -> ! greater_than_equal () 'Input should be greater than or equal to 1000000000000000000000000000000' ctx={'ge': 1000000000000000000000000000000}
+  py 1000000000000000000000000000000 -> 1000000000000000000000000000000
+  py 1000000000000000000000000000001 -> 1000000000000000000000000000001
+  py 2000000000000000000000000000000 -> 2000000000000000000000000000000
+  py -1000000000000000000000000000000 -> ! greater_than_equal () 'Input should be greater than or equal to 1000000000000000000000000000000' ctx={'ge': 1000000000000000000000000000000}
+
+== lt=10**30
+  py 0 -> 0
+  py 5 -> 5
+  py 999999999999999999999999999999 -> 999999999999999999999999999999
+  py 1000000000000000000000000000000 -> ! less_than () 'Input should be less than 1000000000000000000000000000000' ctx={'lt': 1000000000000000000000000000000}
+  py 1000000000000000000000000000001 -> ! less_than () 'Input should be less than 1000000000000000000000000000000' ctx={'lt': 1000000000000000000000000000000}
+  py 2000000000000000000000000000000 -> ! less_than () 'Input should be less than 1000000000000000000000000000000' ctx={'lt': 1000000000000000000000000000000}
+  py -1000000000000000000000000000000 -> -1000000000000000000000000000000
+
+== le=10**30
+  py 0 -> 0
+  py 5 -> 5
+  py 999999999999999999999999999999 -> 999999999999999999999999999999
+  py 1000000000000000000000000000000 -> 1000000000000000000000000000000
+  py 1000000000000000000000000000001 -> ! less_than_equal () 'Input should be less than or equal to 1000000000000000000000000000000' ctx={'le': 1000000000000000000000000000000}
+  py 2000000000000000000000000000000 -> ! less_than_equal () 'Input should be less than or equal to 1000000000000000000000000000000' ctx={'le': 1000000000000000000000000000000}
+  py -1000000000000000000000000000000 -> -1000000000000000000000000000000
+
+== multiple_of=10**30
+  py 0 -> 0
+  py 5 -> ! multiple_of () 'Input should be a multiple of 1000000000000000000000000000000' ctx={'multiple_of': 1000000000000000000000000000000}
+  py 999999999999999999999999999999 -> ! multiple_of () 'Input should be a multiple of 1000000000000000000000000000000' ctx={'multiple_of': 1000000000000000000000000000000}
+  py 1000000000000000000000000000000 -> 1000000000000000000000000000000
+  py 1000000000000000000000000000001 -> ! multiple_of () 'Input should be a multiple of 1000000000000000000000000000000' ctx={'multiple_of': 1000000000000000000000000000000}
+  py 2000000000000000000000000000000 -> 2000000000000000000000000000000
+  py -1000000000000000000000000000000 -> -1000000000000000000000000000000
+
+== all constraints
+  py 0 -> ! greater_than_equal () 'Input should be greater than or equal to 2' ctx={'ge': 2}
+  py 1 -> ! multiple_of () 'Input should be a multiple of 2' ctx={'multiple_of': 2}
+  py 2 -> 2
+  py 3 -> ! multiple_of () 'Input should be a multiple of 2' ctx={'multiple_of': 2}
+  py 16 -> 16
+  py 18 -> ! less_than_equal () 'Input should be less than or equal to 16' ctx={'le': 16}
+  py 20 -> ! less_than_equal () 'Input should be less than or equal to 16' ctx={'le': 16}
+  py 21 -> ! multiple_of () 'Input should be a multiple of 2' ctx={'multiple_of': 2}
+
+== gt before the others
+  py 1 -> ! multiple_of () 'Input should be a multiple of 7' ctx={'multiple_of': 7}
+  py 11 -> ! multiple_of () 'Input should be a multiple of 7' ctx={'multiple_of': 7}
+  py 14 -> 14
+
+== multiple_of negative
+  SchemaValidator -> SchemaError: Error building "int" validator:
+      ValueError: 'multiple_of' must be a finite number greater than 0
+
+== zero bounds
+  py 0 -> ! greater_than () 'Input should be greater than 0' ctx={'gt': 0}
+  py 0 -> ! greater_than () 'Input should be greater than 0' ctx={'gt': 0}
+  py 1 -> 1
+  py True -> 1
+  py False -> ! greater_than () 'Input should be greater than 0' ctx={'gt': 0}
+
+== wrong schemas
+  {'type': 'int', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "int" validator:
+        ValueError: 'gt' must be coercible to an integer
+    SchemaSerializer -> 'built'
+  {'type': 'int', 'gt': 1.5}
+    SchemaValidator -> SchemaError Error building "int" validator:
+        ValueError: 'gt' must be coercible to an integer
+    SchemaSerializer -> 'built'
+  {'type': 'int', 'gt': None}
+    SchemaValidator -> SchemaError Error building "int" validator:
+        ValueError: 'gt' must be coercible to an integer
+    SchemaSerializer -> 'built'
+  {'type': 'int', 'multiple_of': 0}
+    SchemaValidator -> SchemaError Error building "int" validator:
+        ValueError: 'multiple_of' must be a finite number greater than 0
+    SchemaSerializer -> 'built'
+  {'type': 'int', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "int" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'int', 'strict': 1}
+    SchemaValidator -> SchemaError Error building "int" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'int', 'unknown': 1}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+
+== str() and repr() of the error
+1 validation error for constrained-int
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
+1 validation error for constrained-int
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
+1 validation error for constrained-int
+  Input should be greater than or equal to 3 [type=greater_than_equal, input_value=2, input_type=int]
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than_equal
+1 validation error for constrained-int
+  Input should be greater than or equal to 3 [type=greater_than_equal, input_value=2, input_type=int]
+    For further information visit https://errors.pydantic.dev/latest/v/greater_than_equal
+1 validation error for constrained-int
+  Input should be a valid integer, got a number with a fractional part [type=int_from_float, input_value=1.5, input_type=float]
+    For further information visit https://errors.pydantic.dev/latest/v/int_from_float
+1 validation error for constrained-int
+  Input should be a valid integer, got a number with a fractional part [type=int_from_float, input_value=1.5, input_type=float]
+    For further information visit https://errors.pydantic.dev/latest/v/int_from_float
+1 validation error for constrained-int
+  Input should be a valid integer [type=int_type, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/latest/v/int_type
+1 validation error for constrained-int
+  Input should be a valid integer [type=int_type, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/latest/v/int_type
+1 validation error for constrained-int
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='yyyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
+1 validation error for constrained-int
+  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='yyyyyyyyyyyyyyyyyyyyyyyy...yyyyyyyyyyyyyyyyyyyyyyy', input_type=str]
+    For further information visit https://errors.pydantic.dev/latest/v/int_parsing
+
+== huge numbers
+  py 4299 digits -> 4299 111111111111111111111111111111111111111111111111111111111111 ... 1111111111111111111111111111111111111111
+  json 4299 digits -> 4299 111111111111111111111111111111111111111111111111111111111111 ... 1111111111111111111111111111111111111111
+  py 4300 digits -> 4300 111111111111111111111111111111111111111111111111111111111111 ... 1111111111111111111111111111111111111111
+  json 4300 digits -> 4300 111111111111111111111111111111111111111111111111111111111111 ... 1111111111111111111111111111111111111111
+  py 4301 digits -> 89 ! int_parsing_size () 'Unable to parse input string as an in ... ng as an integer, exceeded maximum size'
+  json 4301 digits -> 134 ! json_invalid () 'Invalid JSON: number out of range at line ... ber out of range at line 1 column 4301'}
+  py 5000 digits -> 89 ! int_parsing_size () 'Unable to parse input string as an in ... ng as an integer, exceeded maximum size'
+  json 5000 digits -> 134 ! json_invalid () 'Invalid JSON: number out of range at line ... ber out of range at line 1 column 4302'}

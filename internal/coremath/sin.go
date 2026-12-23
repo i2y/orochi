@@ -949,7 +949,7 @@ func sin_cr_sin_large(x float64) float64 {
 // and nothing else.
 func sin_raiseInvalid() {
 	z := volatile64(0)
-	fenvSink = z / z
+	raise64(z / z)
 }
 
 // Sin is cr_sin: the sine of x, correctly rounded.

@@ -1,0 +1,33 @@
+deque 'None' is not an instance of 'type'
+deque 'None' is not an instance of 'type'
+deque 'None' is not an instance of 'type'
+deque 'int' object is not an instance of 'type'
+deque 'int' object is not an instance of 'type'
+deque 'int' object is not an instance of 'type'
+deque 'str' object is not an instance of 'type'
+deque 'str' object is not an instance of 'type'
+deque 'str' object is not an instance of 'type'
+deque False deque([])
+deque False deque([])
+OrderedDict 'None' is not an instance of 'type'
+OrderedDict 'None' is not an instance of 'type'
+OrderedDict 'None' is not an instance of 'type'
+OrderedDict 'int' object is not an instance of 'type'
+OrderedDict 'int' object is not an instance of 'type'
+OrderedDict 'int' object is not an instance of 'type'
+OrderedDict 'str' object is not an instance of 'type'
+OrderedDict 'str' object is not an instance of 'type'
+OrderedDict 'str' object is not an instance of 'type'
+OrderedDict False OrderedDict()
+OrderedDict False OrderedDict()
+Counter 'None' is not an instance of 'type'
+Counter 'None' is not an instance of 'type'
+Counter 'None' is not an instance of 'type'
+Counter 'int' object is not an instance of 'type'
+Counter 'int' object is not an instance of 'type'
+Counter 'int' object is not an instance of 'type'
+Counter 'str' object is not an instance of 'type'
+Counter 'str' object is not an instance of 'type'
+Counter 'str' object is not an instance of 'type'
+Counter False Counter()
+Counter False Counter()

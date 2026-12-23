@@ -61,7 +61,10 @@ type PyGenObject struct {
 	// giDetached says that the frame has left giIframe (detachGenFrame);
 	// giIframe.previous is then the frame. Use iframe().
 	giDetached bool
-	giIframe   _PyInterpreterFrame
+	// giTracked is set when finalizerState.young lists the generator, and
+	// stays set.
+	giTracked bool
+	giIframe  _PyInterpreterFrame
 }
 
 // iframe returns the frame of gen.
@@ -826,6 +829,7 @@ func gen_getyieldfrom(ts *ThreadState, gen Value, closure any) Value {
 	if yf.IsNULL() {
 		return Py_None
 	}
+	genShown(yf)
 	return yf
 }
 
@@ -957,6 +961,14 @@ type pyGenObjectSlots33 struct {
 	PyGenObject
 	slots [33]Value
 }
+type pyGenObjectSlots45 struct {
+	PyGenObject
+	slots [45]Value
+}
+type pyGenObjectSlots65 struct {
+	PyGenObject
+	slots [65]Value
+}
 
 // make_gen returns a generator, coroutine or async generator of type t for
 // a call of func, with a cleared frame.
@@ -1000,17 +1012,30 @@ func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
 		x := &pyGenObjectSlots33{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 45:
+		x := &pyGenObjectSlots45{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 65:
+		x := &pyGenObjectSlots65{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
 	default:
 		gen = &PyGenObject{}
 		gen.giIframe.localsplus = make([]Value, framesize)
 	}
+	gen.init(t, fn)
+	return gen
+}
+
+// init fills the fields of gen that its frame does not have.
+func (gen *PyGenObject) init(t *TypeObject, fn *PyFunctionObject) {
 	// orochi: C fills the fields that its deallocator needs if binding the
 	// arguments fails; the others are zero here.
 	gen.Object = Object{ObType: t}
 	gen.giFrameState = FRAME_CLEARED
 	gen.giName = fn.funcName
 	gen.giQualname = fn.funcQualname
-	return gen
 }
 
 // _Py_MakeCoro returns the generator, coroutine or async generator of a
@@ -1024,7 +1049,12 @@ func _Py_MakeCoro(ts *ThreadState, fn *PyFunctionObject) Value {
 		return valueOf(make_gen(&PyAsyncGen_Type, fn))
 	}
 
-	coro := make_gen(&PyCoro_Type, fn)
+	coro := genTake(ts, fn.funcCode.coFramesize)
+	if coro != nil {
+		coro.init(&PyCoro_Type, fn)
+	} else {
+		coro = make_gen(&PyCoro_Type, fn)
+	}
 	originDepth := ts.coroutineOriginTrackingDepth
 	if originDepth != 0 {
 		// orochi: the call makes the coroutine before its frame exists,
@@ -1057,7 +1087,7 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	genFrame := &gen.giIframe
 	localsplus := genFrame.localsplus
 	if !initializeLocalsSimple(fn, localsplus, args, argcount, kwnames) &&
-		initialize_locals(ts, fn, localsplus, args, argcount, kwnames) != 0 {
+		initialize_locals(ts, fn, localsplus, args, argcount, kwnames, nil) != 0 {
 		return NULL
 	}
 	_PyFrame_Initialize(ts, genFrame, fn, locals, code, nil)
@@ -1552,16 +1582,27 @@ func async_gen_unwrap_value(ts *ThreadState, gen *PyAsyncGenObject, result Value
 
 func async_gen_asend_send(ts *ThreadState, self, arg Value) Value {
 	o := cast[PyAsyncGenASend](self.O)
+	result, ran := async_gen_asend_resume(ts, o, arg)
+	if !ran {
+		return NULL
+	}
+	return async_gen_asend_result(ts, o, result)
+}
+
+// async_gen_asend_resume is the first part of async_gen_asend_send: it runs
+// the async generator of o to its next yield, await or end. ran is false, with
+// an exception set, when the awaitable cannot run.
+func async_gen_asend_resume(ts *ThreadState, o *PyAsyncGenASend, arg Value) (result Value, ran bool) {
 	if o.agsState == AWAITABLE_STATE_CLOSED {
 		PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited __anext__()/asend()")
-		return NULL
+		return NULL, false
 	}
 
 	if o.agsState == AWAITABLE_STATE_INIT {
 		if o.agsGen.giRunningAsync {
 			o.agsState = AWAITABLE_STATE_CLOSED
 			PyErr_SetString(ts, PyExc_RuntimeError, "anext(): asynchronous generator is already running")
-			return NULL
+			return NULL, false
 		}
 
 		if arg.IsNULL() || Is(arg, Py_None) {
@@ -1571,7 +1612,12 @@ func async_gen_asend_send(ts *ThreadState, self, arg Value) Value {
 	}
 
 	o.agsGen.giRunningAsync = true
-	result := gen_send(ts, valueOf(o.agsGen), arg)
+	return gen_send(ts, valueOf(o.agsGen), arg), true
+}
+
+// async_gen_asend_result is the second part: what the awaitable gives for
+// result, which the async generator gave.
+func async_gen_asend_result(ts *ThreadState, o *PyAsyncGenASend, result Value) Value {
 	result = async_gen_unwrap_value(ts, o.agsGen, result)
 
 	if result.IsNULL() {
@@ -1586,8 +1632,22 @@ func async_gen_asend_iternext(ts *ThreadState, ags Value) Value {
 }
 
 // _PyAsyncGenASend_Send is the am_send of an asend() awaitable.
+//
+// orochi: a value that the async generator yields is the result itself. C
+// makes the StopIteration of the awaitable with it and unpacks that at once.
 func _PyAsyncGenASend_Send(ts *ThreadState, iter, arg Value, result *Value) PySendResult {
-	*result = async_gen_asend_send(ts, iter, arg)
+	o := cast[PyAsyncGenASend](iter.O)
+	res, ran := async_gen_asend_resume(ts, o, arg)
+	if !ran {
+		return PYGEN_ERROR
+	}
+	if !res.IsNULL() && _PyAsyncGenWrappedValue_CheckExact(res) {
+		*result = cast[_PyAsyncGenWrappedValue](res.O).agwVal
+		o.agsGen.giRunningAsync = false
+		o.agsState = AWAITABLE_STATE_CLOSED
+		return PYGEN_RETURN
+	}
+	*result = async_gen_asend_result(ts, o, res)
 	if !result.IsNULL() {
 		return PYGEN_NEXT
 	}

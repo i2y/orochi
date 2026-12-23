@@ -119,6 +119,10 @@ func checkWeakrefTests(t *testing.T, cases []weakrefTestCase) {
 }
 
 func TestWeakrefDifferential(t *testing.T) {
+	// The case "breaker" waits for Go's collector while it makes objects. When
+	// the tests before it left a big heap, that would take more objects than
+	// it makes.
+	defer debug.SetGCPercent(debug.SetGCPercent(10))
 	checkWeakrefTests(t, weakrefTestCases)
 }
 

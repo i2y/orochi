@@ -20,7 +20,8 @@ Which parts apply to which distribution:
 
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
-3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd
+3. Other libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd,
+   pydantic-core with the Rust crates that it uses
 4. Notices that the embedded standard library carries, packaging and pip
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
@@ -684,7 +685,7 @@ WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-## 3. Other C libraries translated to Go
+## 3. Other libraries translated to Go
 
 ### 3.1 zlib (internal/zlib, used by internal/vm/zlibmodule.go)
 
@@ -1536,6 +1537,88 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+---
+
+### 3.11 pydantic-core 2.50.5 and the Rust crates that it uses (internal/pydantic)
+
+Go translation of pydantic-core 2.50.5, the compiled half of Pydantic, which is written in Rust: the header of each
+Go file names the files that it translates. Its Python files (internal/pydantic/python/pydantic_core) are embedded as
+they are in the release. SPDX: MIT. Source: LICENSE of the source distribution, also in
+internal/pydantic/python/pydantic_core-2.50.5.dist-info/licenses.
+The crates jiter 0.19.0 (internal/pydantic/jiter, with the JSON files of its benchmarks as test data) and
+speedate 0.18.0 (internal/pydantic/speedate) are translated too, under the same license text. SPDX: MIT.
+
+```text
+The MIT License (MIT)
+
+pydantic-core: Copyright (c) 2022 Samuel Colvin
+jiter: Copyright (c) 2022 to present Samuel Colvin
+speedate: Copyright (c) 2022 Samuel Colvin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Go translations of parts of these crates, which are dual-licensed (MIT or Apache-2.0) and of which orochi selects the
+MIT license, or which have the MIT license alone. SPDX: MIT.
+
+- url 2.5.8, idna 1.1.0, percent-encoding 2.3.2 and form_urlencoded 1.2.2 (internal/pydantic/weburl):
+  Copyright (c) 2013-2025 The rust-url developers
+- regex-syntax 0.8.11, the count of an NFA's states of regex-automata 0.4.18, and the tests of regex 1.13.1 as test
+  data (internal/pydantic/rustregex): Copyright (c) 2014 The Rust Project Developers
+- the parser of uuid 1.23.4 (internal/pydantic/val_uuid.go): Copyright (c) 2014 The Rust Project Developers,
+  Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
+- the PrettyFormatter of serde_json 1.0.151 and the form of floats of zmij 1.0.6 (internal/pydantic/ser_json.go):
+  their license files name no copyright holder
+
+```text
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+The decoding and the error messages of the crates base64 0.23.1 (MIT or Apache-2.0) and hex 0.4.3 (MIT or Apache-2.0)
+are followed in internal/pydantic/val_bytes.go; orochi selects the MIT license, whose text is the first of the two
+above.
+
+- base64: Copyright (c) 2025 Alice Maz, Marshall Pierce
+- hex: Copyright (c) 2013-2014 The Rust Project Developers, Copyright (c) 2015-2020 The rust-hex Developers
 
 ---
 
@@ -2571,6 +2654,9 @@ version of CPython 3.15.3; UNIDATA_VERSION "17.0.0"), in the form in which CPyth
 (unicodedata_db.h, unicodename_db.h, unicodetype_db.h) hold it, with the differences of version 3.2.0 (for
 unicodedata.ucd_3_2_0). SPDX: Unicode-3.0. The text of the Unicode License v3 follows; CPython 3.15.3 has it in
 Doc/license.rst, section "Unicode Character Database".
+internal/pydantic/weburl/tables.go and internal/pydantic/rustregex/tables.go contain data of the Unicode Character
+Database too, of the versions that the Rust crates have which they follow (15.1.0 for the mapping of domain names,
+16.0.0 for regular expressions), and internal/pydantic/weburl/testdata/IdnaTestV2.txt.gz is a test file of Unicode.
 
 ```text
 UNICODE LICENSE V3
@@ -2674,6 +2760,40 @@ Redistribution and use in source and binary forms, with or without modification,
   - Neither the name "The Computer Language Benchmarks Game" nor the name "The Benchmarks Game" nor the name "The Computer Language Shootout Benchmarks" nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+---
+
+### 7.2 Test data of internal/pydantic
+
+- internal/pydantic/weburl/testdata/urltestdata.json and setters_tests.json: tests of web-platform-tests, as the
+  crate url 2.5.8 has them. SPDX: BSD-3-Clause; the text follows. The other files there are tests of rust-url (3.11).
+- internal/pydantic/rustregex/testdata/suite.jsonl: the tests of the crate regex 1.13.1 (3.11), rewritten as JSON.
+- internal/pydantic/testdata/site/typing_extensions.py: typing_extensions 4.16.0, as in its release. SPDX: PSF-2.0;
+  its license is next to it in typing_extensions-LICENSE.txt, and is the text of 1.2.
+
+```text
+The 3-Clause BSD License
+
+Copyright (c) web-platform-tests contributors
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+   following disclaimer in the documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
+   products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ---
@@ -3411,7 +3531,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Every orochi executable contains the Go runtime and standard library (BSD-3-Clause). Source: LICENSE of the Go
 1.27.0 distribution used for the build (GOROOT/LICENSE; go.mod requires go 1.27). stdlib/zipfs.go follows parts
 of the standard library's archive/zip (its checksum reader, its pool of flate readers and its time-zone
-estimate) under the same license.
+estimate) under the same license, and internal/pydantic/ser_numbers.go follows shortFloat of its internal/strconv
+(uscale.go).
 
 ```text
 Copyright 2009 The Go Authors.

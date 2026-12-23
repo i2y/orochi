@@ -1132,32 +1132,6 @@ func TestMarshalCodeRuns(t *testing.T) {
 	}
 }
 
-// marshalCodeDifferences is code that the compiler makes and that marshal
-// rejects, with the reason. The test fails when one of them loads.
-var marshalCodeDifferences = map[string]struct{ src, reason string }{
-	"cell argument rebound by a comprehension": {
-		"class C:\n    def m(self):\n        g = lambda: self\n        return [self for self in range(3)]\n",
-		"the inlined comprehension stores ints in register 0, the cell of self, as CPython stores them in its slot, " +
-			"and super() without arguments, called by a special method of the iterator, reads that register as a cell " +
-			"without checking (superobject.go, as super_init_without_args in CPython 3.14.6, which crashes then)",
-	},
-}
-
-// TestMarshalCodeDifferences checks that marshal still rejects the code
-// of marshalCodeDifferences, cleanly.
-func TestMarshalCodeDifferences(t *testing.T) {
-	ts := newInitializedThreadState(t)
-	for name, d := range marshalCodeDifferences {
-		co := marshalTestCompile(t, ts, d.src, "<marshal>")
-		v, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
-		if !v.IsNULL() {
-			t.Errorf("%s: marshal now loads its code: remove it from marshalCodeDifferences (%s)", name, d.reason)
-		} else if !strings.HasPrefix(msg, "ValueError: bad marshal data (") {
-			t.Errorf("%s: %s", name, msg)
-		}
-	}
-}
-
 // marshalMutationSource holds the functions whose code
 // TestMarshalCodeRejected changes.
 const marshalMutationSource = `def f1(a):
@@ -1200,6 +1174,10 @@ def f10(g):
 def f11():
     type A = 1
     return A
+def f12(a):
+    g = lambda: a
+    [a for a in g]
+    return a
 `
 
 // marshalTestFindOp returns the index of the first instruction of co with
@@ -1410,13 +1388,24 @@ func TestMarshalCodeRejected(t *testing.T) {
 			}
 			return in != nil
 		}, "(LoadDeref): may write another object than a cell to the free variable r0"},
-		{"cell argument written", "C.m", func(co *PyCodeObject) bool {
+		{"cell argument written and read", "f12", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpMakeFunction)
 			if in != nil {
 				in.A = 0
 			}
 			return in != nil
-		}, "(MakeFunction): may write another object than a cell to the cell argument r0"},
+		}, "(LoadDeref): register r0 may hold another object than the instruction reads"},
+		{"cell argument written in a comprehension and read", "f12", func(co *PyCodeObject) bool {
+			// The move that puts the cell back after the comprehension.
+			i := marshalTestFindOp(co, bytecode.OpLoadDeref)
+			for i--; i >= 0; i-- {
+				if in := &co.code[i]; in.Op == bytecode.OpMove && in.A == 0 {
+					*in = bytecode.Instr{Op: bytecode.OpNop}
+					return true
+				}
+			}
+			return false
+		}, "(LoadDeref): register r0 may be NULL"},
 		{"exception table", "f4", func(co *PyCodeObject) bool {
 			co.coExceptiontable[0].Target = int32(len(co.code))
 			return true

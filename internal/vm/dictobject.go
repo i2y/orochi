@@ -378,13 +378,20 @@ type PyDictKeysObject struct {
 	   - 8 bytes otherwise (int64_t*)
 
 	   Dynamically sized, SIZEOF_VOID_P is minimum. */
-	dkIndices8  []int8
-	dkIndices16 []int16
-	dkIndices32 []int32
-	dkIndices64 []int64
+	dkIndices8       []int8
+	*dictWideIndices // nil for a table with int8 indices
 
 	/* "PyDictKeyEntry or PyDictUnicodeEntry dk_entries[USABLE_FRACTION(DK_SIZE(dk))];" */
 	dkEntries []PyDictKeyEntry
+}
+
+// dictWideIndices are the indices of a table of 256 slots or more, one of the
+// three. They are apart from PyDictKeysObject because nearly all tables are
+// smaller, those of instances and keyword arguments for example.
+type dictWideIndices struct {
+	dkIndices16 []int16
+	dkIndices32 []int32
+	dkIndices64 []int64
 }
 
 // The sizes of CPython's structures on a 64-bit build, which __sizeof__
@@ -672,6 +679,16 @@ var empty_keys_struct = PyDictKeysObject{
 // share it, as CPython's share the immortal empty_keys_struct.
 var Py_EMPTY_KEYS = &empty_keys_struct
 
+// emptyIndices8, 16 and 32 are the indices of small tables without entries:
+// every slot is DKIX_EMPTY.
+var (
+	emptyIndices8  = [8]int8{-1, -1, -1, -1, -1, -1, -1, -1}
+	emptyIndices16 = [16]int8{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}
+	emptyIndices32 = [32]int8{
+		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}
+)
+
 // new_keys_object returns a new table of 2**log2_size slots, for str keys
 // only when unicode. orochi: Go's allocation does not fail, so there is no
 // MemoryError, and no freelist.
@@ -696,15 +713,15 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	var dk *PyDictKeysObject
 	switch log2_size {
 	case 3:
-		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{}
+		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: emptyIndices8}
 		dk = &w.PyDictKeysObject
 		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
 	case 4:
-		w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{}
+		w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: emptyIndices16}
 		dk = &w.PyDictKeysObject
 		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
 	case 5:
-		w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{}
+		w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: emptyIndices32}
 		dk = &w.PyDictKeysObject
 		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
 	default:
@@ -722,26 +739,24 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	// memset(&dk->dk_indices[0], 0xff, ((size_t)1 << log2_bytes));
 	size := 1 << log2_size
 	if dk.dkIndices8 != nil {
-		for i := range dk.dkIndices8 {
-			dk.dkIndices8[i] = DKIX_EMPTY
-		}
+		// The table was made with emptyIndices.
 	} else if log2_size < 8 {
 		dk.dkIndices8 = make([]int8, size)
 		for i := range dk.dkIndices8 {
 			dk.dkIndices8[i] = DKIX_EMPTY
 		}
 	} else if log2_size < 16 {
-		dk.dkIndices16 = make([]int16, size)
+		dk.dictWideIndices = &dictWideIndices{dkIndices16: make([]int16, size)}
 		for i := range dk.dkIndices16 {
 			dk.dkIndices16[i] = DKIX_EMPTY
 		}
 	} else if log2_size >= 32 {
-		dk.dkIndices64 = make([]int64, size)
+		dk.dictWideIndices = &dictWideIndices{dkIndices64: make([]int64, size)}
 		for i := range dk.dkIndices64 {
 			dk.dkIndices64[i] = DKIX_EMPTY
 		}
 	} else {
-		dk.dkIndices32 = make([]int32, size)
+		dk.dictWideIndices = &dictWideIndices{dkIndices32: make([]int32, size)}
 		for i := range dk.dkIndices32 {
 			dk.dkIndices32[i] = DKIX_EMPTY
 		}
@@ -840,9 +855,13 @@ func clone_combined_dict_keys(orig *DictObject) *PyDictKeysObject {
 	keys := new(PyDictKeysObject)
 	*keys = *orig.maKeys
 	keys.dkIndices8 = append([]int8(nil), orig.maKeys.dkIndices8...)
-	keys.dkIndices16 = append([]int16(nil), orig.maKeys.dkIndices16...)
-	keys.dkIndices32 = append([]int32(nil), orig.maKeys.dkIndices32...)
-	keys.dkIndices64 = append([]int64(nil), orig.maKeys.dkIndices64...)
+	if wide := orig.maKeys.dictWideIndices; wide != nil {
+		keys.dictWideIndices = &dictWideIndices{
+			dkIndices16: append([]int16(nil), wide.dkIndices16...),
+			dkIndices32: append([]int32(nil), wide.dkIndices32...),
+			dkIndices64: append([]int64(nil), wide.dkIndices64...),
+		}
+	}
 	keys.dkEntries = append([]PyDictKeyEntry(nil), orig.maKeys.dkEntries...)
 	return keys
 }

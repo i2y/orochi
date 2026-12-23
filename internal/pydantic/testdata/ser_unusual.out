@@ -1,0 +1,486 @@
+functions that want a field
+plain is_field=True info=True 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True list 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True list json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True list to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True keys 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True keys json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True keys to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True typed dict "{'a': 1, 'b': [2]}"
+plain is_field=True info=True typed dict json "{'a': 1, 'b': [2]}"
+plain is_field=True info=True typed dict to_json 'b\'{"a":1,"b":[2]}\''
+plain is_field=True info=True model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+plain is_field=True info=True model json "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+plain is_field=True info=True model to_json 'b\'{"a":1}\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={\'a\': 1}, input_type=dict])'
+plain is_field=True info=True of a model 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True of a model json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True of a model to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=True union '5'
+plain is_field=True info=True union json '5'
+plain is_field=True info=True union to_json "b'5'"
+wrap is_field=True info=True 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True list 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True list json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True list to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True keys 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True keys json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True keys to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True typed dict "{'a': 1, 'b': [2]}"
+wrap is_field=True info=True typed dict json "{'a': 1, 'b': [2]}"
+wrap is_field=True info=True typed dict to_json 'b\'{"a":1,"b":[2]}\''
+wrap is_field=True info=True model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+wrap is_field=True info=True model json "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+wrap is_field=True info=True model to_json 'b\'{"a":1}\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={\'a\': 1}, input_type=dict])'
+wrap is_field=True info=True of a model 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True of a model json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True of a model to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=True union '5'
+wrap is_field=True info=True union json '5'
+wrap is_field=True info=True union to_json "b'5'"
+plain is_field=True info=False 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False list 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False list json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False list to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False keys 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False keys json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False keys to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False typed dict "{'a': 1, 'b': [2]}"
+plain is_field=True info=False typed dict json "{'a': 1, 'b': [2]}"
+plain is_field=True info=False typed dict to_json 'b\'{"a":1,"b":[2]}\''
+plain is_field=True info=False model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+plain is_field=True info=False model json "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+plain is_field=True info=False model to_json 'b\'{"a":1}\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={\'a\': 1}, input_type=dict])'
+plain is_field=True info=False of a model 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False of a model json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False of a model to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function plain serializer expected to be run inside the context of a model field but no model was found'
+plain is_field=True info=False union '5'
+plain is_field=True info=False union json '5'
+plain is_field=True info=False union to_json "b'5'"
+wrap is_field=True info=False 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False list 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False list json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False list to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False keys 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False keys json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False keys to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False typed dict "{'a': 1, 'b': [2]}"
+wrap is_field=True info=False typed dict json "{'a': 1, 'b': [2]}"
+wrap is_field=True info=False typed dict to_json 'b\'{"a":1,"b":[2]}\''
+wrap is_field=True info=False model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+wrap is_field=True info=False model json "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+wrap is_field=True info=False model to_json 'b\'{"a":1}\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={\'a\': 1}, input_type=dict])'
+wrap is_field=True info=False of a model 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False of a model json 'PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False of a model to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationError: Error calling function `function`: RuntimeError: Function wrap serializer expected to be run inside the context of a model field but no model was found'
+wrap is_field=True info=False union '5'
+wrap is_field=True info=False union json '5'
+wrap is_field=True info=False union to_json "b'5'"
+plain is_field=False info=True '\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+plain is_field=False info=True json '\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+plain is_field=False info=True to_json 'b\'"[2, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]"\''
+plain is_field=False info=True list '[\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\']'
+plain is_field=False info=True list json '[\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\']'
+plain is_field=False info=True list to_json 'b\'["[2, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]"]\''
+plain is_field=False info=True keys '{\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\': 2}'
+plain is_field=False info=True keys json '{\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\': 2}'
+plain is_field=False info=True keys to_json 'b\'{"[2, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]":2}\''
+plain is_field=False info=True typed dict "{'a': 1, 'b': [2]}"
+plain is_field=False info=True typed dict json "{'a': 1, 'b': [2]}"
+plain is_field=False info=True typed dict to_json 'b\'{"a":1,"b":[2]}\''
+plain is_field=False info=True model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+plain is_field=False info=True model json "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+plain is_field=False info=True model to_json 'b\'{"a":1}\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={\'a\': 1}, input_type=dict])'
+plain is_field=False info=True of a model '\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+plain is_field=False info=True of a model json '\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+plain is_field=False info=True of a model to_json 'b\'"[2, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]"\''
+plain is_field=False info=True union '\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+plain is_field=False info=True union json '\'[2, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+plain is_field=False info=True union to_json 'b\'"[2, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]"\''
+wrap is_field=False info=True '\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+wrap is_field=False info=True json '\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+wrap is_field=False info=True to_json 'b\'"[3, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]"\''
+wrap is_field=False info=True list '[\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\']'
+wrap is_field=False info=True list json '[\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\']'
+wrap is_field=False info=True list to_json 'b\'["[3, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]"]\''
+wrap is_field=False info=True keys '{\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\': 2}'
+wrap is_field=False info=True keys json '{\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\': 2}'
+wrap is_field=False info=True keys to_json 'b\'{"[3, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]":2}\''
+wrap is_field=False info=True typed dict "{'a': 1, 'b': [2]}"
+wrap is_field=False info=True typed dict json "{'a': 1, 'b': [2]}"
+wrap is_field=False info=True typed dict to_json 'b\'{"a":1,"b":[2]}\''
+wrap is_field=False info=True model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+wrap is_field=False info=True model json "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+wrap is_field=False info=True model to_json 'b\'{"a":1}\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={\'a\': 1}, input_type=dict])'
+wrap is_field=False info=True of a model '\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+wrap is_field=False info=True of a model json '\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+wrap is_field=False info=True of a model to_json 'b\'"[3, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]"\''
+wrap is_field=False info=True union '\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'python\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'python\\\', False, False, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+wrap is_field=False info=True union json '\'[3, \\\'SerializationInfo\\\', "SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]\''
+wrap is_field=False info=True union to_json 'b\'"[3, \\\'SerializationInfo\\\', \\\\"SerializationInfo(include=None, exclude=None, context=None, mode=\\\'json\\\', by_alias=False, exclude_unset=False, exclude_defaults=False, exclude_none=False, exclude_computed_fields=False, round_trip=False, serialize_as_any=False)\\\\", \\\'no field name\\\', None, None, None, \\\'json\\\', False, True, [\\\'by_alias\\\', \\\'exclude_computed_fields\\\', \\\'exclude_defaults\\\', \\\'exclude_none\\\', \\\'exclude_unset\\\', \\\'mode\\\', \\\'round_trip\\\', \\\'serialize_as_any\\\']]"\''
+plain is_field=False info=False '"[1, \'int\']"'
+plain is_field=False info=False json '"[1, \'int\']"'
+plain is_field=False info=False to_json 'b\'"[1, \\\'int\\\']"\''
+plain is_field=False info=False list '["[1, \'int\']"]'
+plain is_field=False info=False list json '["[1, \'int\']"]'
+plain is_field=False info=False list to_json 'b\'["[1, \\\'int\\\']"]\''
+plain is_field=False info=False keys '{"[1, \'int\']": 2}'
+plain is_field=False info=False keys json '{"[1, \'int\']": 2}'
+plain is_field=False info=False keys to_json 'b\'{"[1, \\\'int\\\']":2}\''
+plain is_field=False info=False typed dict "{'a': 1, 'b': [2]}"
+plain is_field=False info=False typed dict json "{'a': 1, 'b': [2]}"
+plain is_field=False info=False typed dict to_json 'b\'{"a":1,"b":[2]}\''
+plain is_field=False info=False model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+plain is_field=False info=False model json "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+plain is_field=False info=False model to_json 'b\'{"a":1}\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={\'a\': 1}, input_type=dict])'
+plain is_field=False info=False of a model '"[1, \'Model\']"'
+plain is_field=False info=False of a model json '"[1, \'Model\']"'
+plain is_field=False info=False of a model to_json 'b\'"[1, \\\'Model\\\']"\''
+plain is_field=False info=False union '"[1, \'int\']"'
+plain is_field=False info=False union json '"[1, \'int\']"'
+plain is_field=False info=False union to_json 'b\'"[1, \\\'int\\\']"\''
+wrap is_field=False info=False '"[2, \'SerializationCallable\']"'
+wrap is_field=False info=False json '"[2, \'SerializationCallable\']"'
+wrap is_field=False info=False to_json 'b\'"[2, \\\'SerializationCallable\\\']"\''
+wrap is_field=False info=False list '["[2, \'SerializationCallable\']"]'
+wrap is_field=False info=False list json '["[2, \'SerializationCallable\']"]'
+wrap is_field=False info=False list to_json 'b\'["[2, \\\'SerializationCallable\\\']"]\''
+wrap is_field=False info=False keys '{"[2, \'SerializationCallable\']": 2}'
+wrap is_field=False info=False keys json '{"[2, \'SerializationCallable\']": 2}'
+wrap is_field=False info=False keys to_json 'b\'{"[2, \\\'SerializationCallable\\\']":2}\''
+wrap is_field=False info=False typed dict "{'a': 1, 'b': [2]}"
+wrap is_field=False info=False typed dict json "{'a': 1, 'b': [2]}"
+wrap is_field=False info=False typed dict to_json 'b\'{"a":1,"b":[2]}\''
+wrap is_field=False info=False model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+wrap is_field=False info=False model json "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])"
+wrap is_field=False info=False model to_json 'b\'{"a":1}\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `general-fields` - serialized value may not be as expected [input_value={\'a\': 1}, input_type=dict])'
+wrap is_field=False info=False of a model '"[2, \'SerializationCallable\']"'
+wrap is_field=False info=False of a model json '"[2, \'SerializationCallable\']"'
+wrap is_field=False info=False of a model to_json 'b\'"[2, \\\'SerializationCallable\\\']"\''
+wrap is_field=False info=False union '"[2, \'SerializationCallable\']"'
+wrap is_field=False info=False union json '"[2, \'SerializationCallable\']"'
+wrap is_field=False info=False union to_json 'b\'"[2, \\\'SerializationCallable\\\']"\''
+named tuples and tuples as choices
+smart One(a=1) '(1,)'
+smart One(a=1) json '[1]'
+smart One(a=1) to_json "b'[1]'"
+smart One(a='x') "('x',) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=One(a='x'), input_type=One])"
+smart One(a='x') json "['x'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=One(a='x'), input_type=One])"
+smart One(a='x') to_json 'b\'["x"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'x\', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=One(a=\'x\'), input_type=One])'
+smart Two(a=1, b='a') "(1, 'a') WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a=1, b='a'), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+smart Two(a=1, b='a') json "[1, 'a'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a=1, b='a'), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+smart Two(a=1, b='a') to_json 'b\'[1,"a"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a=1, b=\'a\'), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)'
+smart Two(a='a', b=1) "('a', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a='a', b=1), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+smart Two(a='a', b=1) json "['a', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a='a', b=1), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+smart Two(a='a', b=1) to_json 'b\'["a",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a=\'a\', b=1), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)'
+smart (1,) '(1,)'
+smart (1,) json '[1]'
+smart (1,) to_json "b'[1]'"
+smart (1, 'a') "(1, 'a') WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(1, 'a'), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(1, 'a'), input_type=tuple])"
+smart (1, 'a') json "[1, 'a'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(1, 'a'), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(1, 'a'), input_type=tuple])"
+smart (1, 'a') to_json 'b\'[1,"a"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(1, \'a\'), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(1, \'a\'), input_type=tuple])'
+smart ('a', 1) "('a', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=('a', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=('a', 1), input_type=tuple])"
+smart ('a', 1) json "['a', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=('a', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=('a', 1), input_type=tuple])"
+smart ('a', 1) to_json 'b\'["a",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(\'a\', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(\'a\', 1), input_type=tuple])'
+smart ('a', 'b', 1) "('a', 'b', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=('a', 'b', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=('a', 'b', 1), input_type=tuple])"
+smart ('a', 'b', 1) json "['a', 'b', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=('a', 'b', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=('a', 'b', 1), input_type=tuple])"
+smart ('a', 'b', 1) to_json 'b\'["a","b",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(\'a\', \'b\', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(\'a\', \'b\', 1), input_type=tuple])'
+smart () '() WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(), input_type=tuple])'
+smart () json '[] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(), input_type=tuple])'
+smart () to_json "b'[]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(), input_type=tuple])"
+smart [1] '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=[1], input_type=list])'
+smart [1] json '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=[1], input_type=list])'
+smart [1] to_json "b'[1]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=[1], input_type=list])"
+left_to_right One(a=1) '(1,)'
+left_to_right One(a=1) json '[1]'
+left_to_right One(a=1) to_json "b'[1]'"
+left_to_right One(a='x') "('x',) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=One(a='x'), input_type=One])"
+left_to_right One(a='x') json "['x'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=One(a='x'), input_type=One])"
+left_to_right One(a='x') to_json 'b\'["x"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'x\', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=One(a=\'x\'), input_type=One])'
+left_to_right Two(a=1, b='a') "(1, 'a') WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a=1, b='a'), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+left_to_right Two(a=1, b='a') json "[1, 'a'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a=1, b='a'), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+left_to_right Two(a=1, b='a') to_json 'b\'[1,"a"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a=1, b=\'a\'), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)'
+left_to_right Two(a='a', b=1) "('a', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a='a', b=1), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+left_to_right Two(a='a', b=1) json "['a', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a='a', b=1), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+left_to_right Two(a='a', b=1) to_json 'b\'["a",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=Two(a=\'a\', b=1), input_type=Two])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)'
+left_to_right (1,) '(1,)'
+left_to_right (1,) json '[1]'
+left_to_right (1,) to_json "b'[1]'"
+left_to_right (1, 'a') "(1, 'a') WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(1, 'a'), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(1, 'a'), input_type=tuple])"
+left_to_right (1, 'a') json "[1, 'a'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(1, 'a'), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(1, 'a'), input_type=tuple])"
+left_to_right (1, 'a') to_json 'b\'[1,"a"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(1, \'a\'), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(1, \'a\'), input_type=tuple])'
+left_to_right ('a', 1) "('a', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=('a', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=('a', 1), input_type=tuple])"
+left_to_right ('a', 1) json "['a', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=('a', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=('a', 1), input_type=tuple])"
+left_to_right ('a', 1) to_json 'b\'["a",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(\'a\', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(\'a\', 1), input_type=tuple])'
+left_to_right ('a', 'b', 1) "('a', 'b', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=('a', 'b', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=('a', 'b', 1), input_type=tuple])"
+left_to_right ('a', 'b', 1) json "['a', 'b', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=('a', 'b', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=('a', 'b', 1), input_type=tuple])"
+left_to_right ('a', 'b', 1) to_json 'b\'["a","b",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(\'a\', \'b\', 1), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(\'a\', \'b\', 1), input_type=tuple])'
+left_to_right () '() WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(), input_type=tuple])'
+left_to_right () json '[] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(), input_type=tuple])'
+left_to_right () to_json "b'[]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=(), input_type=tuple])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=(), input_type=tuple])"
+left_to_right [1] '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=[1], input_type=list])'
+left_to_right [1] json '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=[1], input_type=list])'
+left_to_right [1] to_json "b'[1]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `One` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `Two` - serialized value may not be as expected [input_value=[1], input_type=list])"
+smart One(a=1) '(1,)'
+smart One(a=1) json '[1]'
+smart One(a=1) to_json "b'[1]'"
+smart One(a='x') "('x',) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 1)\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])"
+smart One(a='x') json "['x'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 1)\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])"
+smart One(a='x') to_json 'b\'["x"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 1)\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'x\', input_type=str])'
+smart Two(a=1, b='a') "(1, 'a') WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)"
+smart Two(a=1, b='a') json "[1, 'a'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)"
+smart Two(a=1, b='a') to_json 'b\'[1,"a"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)'
+smart Two(a='a', b=1) "('a', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+smart Two(a='a', b=1) json "['a', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+smart Two(a='a', b=1) to_json 'b\'["a",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'a\', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)'
+smart (1,) '(1,)'
+smart (1,) json '[1]'
+smart (1,) to_json "b'[1]'"
+smart (1, 'a') "(1, 'a') WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)"
+smart (1, 'a') json "[1, 'a'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)"
+smart (1, 'a') to_json 'b\'[1,"a"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)'
+smart ('a', 1) "('a', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+smart ('a', 1) json "['a', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+smart ('a', 1) to_json 'b\'["a",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'a\', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)'
+smart ('a', 'b', 1) "('a', 'b', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 3)\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 3)"
+smart ('a', 'b', 1) json "['a', 'b', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 3)\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 3)"
+smart ('a', 'b', 1) to_json 'b\'["a","b",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 3)\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 3)'
+smart () '() WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)'
+smart () json '[] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)'
+smart () to_json "b'[]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)"
+smart [1] '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[int]` - serialized value may not be as expected [input_value=[1], input_type=list])'
+smart [1] json '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[int]` - serialized value may not be as expected [input_value=[1], input_type=list])'
+smart [1] to_json "b'[1]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[int]` - serialized value may not be as expected [input_value=[1], input_type=list])"
+left_to_right One(a=1) '(1,)'
+left_to_right One(a=1) json '[1]'
+left_to_right One(a=1) to_json "b'[1]'"
+left_to_right One(a='x') "('x',) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 1)\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])"
+left_to_right One(a='x') json "['x'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 1)\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])"
+left_to_right One(a='x') to_json 'b\'["x"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 1)\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'x\', input_type=str])'
+left_to_right Two(a=1, b='a') "(1, 'a') WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)"
+left_to_right Two(a=1, b='a') json "[1, 'a'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)"
+left_to_right Two(a=1, b='a') to_json 'b\'[1,"a"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)'
+left_to_right Two(a='a', b=1) "('a', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+left_to_right Two(a='a', b=1) json "['a', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+left_to_right Two(a='a', b=1) to_json 'b\'["a",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'a\', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)'
+left_to_right (1,) '(1,)'
+left_to_right (1,) json '[1]'
+left_to_right (1,) to_json "b'[1]'"
+left_to_right (1, 'a') "(1, 'a') WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)"
+left_to_right (1, 'a') json "[1, 'a'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)"
+left_to_right (1, 'a') to_json 'b\'[1,"a"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected extra items present in tuple)'
+left_to_right ('a', 1) "('a', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+left_to_right ('a', 1) json "['a', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='a', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)"
+left_to_right ('a', 1) to_json 'b\'["a",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'a\', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 2)'
+left_to_right ('a', 'b', 1) "('a', 'b', 1) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 3)\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 3)"
+left_to_right ('a', 'b', 1) json "['a', 'b', 1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 3)\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 3)"
+left_to_right ('a', 'b', 1) to_json 'b\'["a","b",1]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected 2 items, but got 3)\n  PydanticSerializationUnexpectedValue(Expected 1 items, but got 3)'
+left_to_right () '() WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)'
+left_to_right () json '[] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)'
+left_to_right () to_json "b'[]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Unexpected too few items present in tuple)"
+left_to_right [1] '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[int]` - serialized value may not be as expected [input_value=[1], input_type=list])'
+left_to_right [1] json '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[int]` - serialized value may not be as expected [input_value=[1], input_type=list])'
+left_to_right [1] to_json "b'[1]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[int]` - serialized value may not be as expected [input_value=[1], input_type=list])"
+smart One(a=1) '(1,)'
+smart One(a=1) json '[1]'
+smart One(a=1) to_json "b'[1]'"
+smart One(a='x') "('x',) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])"
+smart One(a='x') json "['x'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])"
+smart One(a='x') to_json 'b\'["x"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'x\', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'x\', input_type=str])'
+smart Two(a=1, b='a') "(1, 'a')"
+smart Two(a=1, b='a') json "[1, 'a']"
+smart Two(a=1, b='a') to_json 'b\'[1,"a"]\''
+smart Two(a='a', b=1) "('a', 1)"
+smart Two(a='a', b=1) json "['a', 1]"
+smart Two(a='a', b=1) to_json 'b\'["a",1]\''
+smart (1,) '(1,)'
+smart (1,) json '[1]'
+smart (1,) to_json "b'[1]'"
+smart (1, 'a') "(1, 'a')"
+smart (1, 'a') json "[1, 'a']"
+smart (1, 'a') to_json 'b\'[1,"a"]\''
+smart ('a', 1) "('a', 1)"
+smart ('a', 1) json "['a', 1]"
+smart ('a', 1) to_json 'b\'["a",1]\''
+smart ('a', 'b', 1) "('a', 'b', 1)"
+smart ('a', 'b', 1) json "['a', 'b', 1]"
+smart ('a', 'b', 1) to_json 'b\'["a","b",1]\''
+smart () '()'
+smart () json '[]'
+smart () to_json "b'[]'"
+smart [1] '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple[int, str, ...]` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[str, ..., int]` - serialized value may not be as expected [input_value=[1], input_type=list])'
+smart [1] json '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple[int, str, ...]` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[str, ..., int]` - serialized value may not be as expected [input_value=[1], input_type=list])'
+smart [1] to_json "b'[1]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple[int, str, ...]` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[str, ..., int]` - serialized value may not be as expected [input_value=[1], input_type=list])"
+left_to_right One(a=1) '(1,)'
+left_to_right One(a=1) json '[1]'
+left_to_right One(a=1) to_json "b'[1]'"
+left_to_right One(a='x') "('x',) WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])"
+left_to_right One(a='x') json "['x'] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])"
+left_to_right One(a='x') to_json 'b\'["x"]\' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'x\', input_type=str])\n  PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=\'x\', input_type=str])'
+left_to_right Two(a=1, b='a') "(1, 'a')"
+left_to_right Two(a=1, b='a') json "[1, 'a']"
+left_to_right Two(a=1, b='a') to_json 'b\'[1,"a"]\''
+left_to_right Two(a='a', b=1) "('a', 1)"
+left_to_right Two(a='a', b=1) json "['a', 1]"
+left_to_right Two(a='a', b=1) to_json 'b\'["a",1]\''
+left_to_right (1,) '(1,)'
+left_to_right (1,) json '[1]'
+left_to_right (1,) to_json "b'[1]'"
+left_to_right (1, 'a') "(1, 'a')"
+left_to_right (1, 'a') json "[1, 'a']"
+left_to_right (1, 'a') to_json 'b\'[1,"a"]\''
+left_to_right ('a', 1) "('a', 1)"
+left_to_right ('a', 1) json "['a', 1]"
+left_to_right ('a', 1) to_json 'b\'["a",1]\''
+left_to_right ('a', 'b', 1) "('a', 'b', 1)"
+left_to_right ('a', 'b', 1) json "['a', 'b', 1]"
+left_to_right ('a', 'b', 1) to_json 'b\'["a","b",1]\''
+left_to_right () '()'
+left_to_right () json '[]'
+left_to_right () to_json "b'[]'"
+left_to_right [1] '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple[int, str, ...]` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[str, ..., int]` - serialized value may not be as expected [input_value=[1], input_type=list])'
+left_to_right [1] json '[1] WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple[int, str, ...]` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[str, ..., int]` - serialized value may not be as expected [input_value=[1], input_type=list])'
+left_to_right [1] to_json "b'[1]' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `tuple[int, str, ...]` - serialized value may not be as expected [input_value=[1], input_type=list])\n  PydanticSerializationUnexpectedValue(Expected `tuple[str, ..., int]` - serialized value may not be as expected [input_value=[1], input_type=list])"
+definitions with a function
+r '[[[[]], [[[[]]]]]]' "b'[[[[]],[[[[]]]]]]'"
+None "SchemaError: Error building `definitions` serializer:\n  TypeError: 'None' is not an instance of 'str'" "SchemaError: Error building `definitions` serializer:\n  TypeError: 'None' is not an instance of 'str'"
+classes whose names cannot be read
+__qualname__ model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='a', input_value=1, input_type=int])" "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+__qualname__ dataclass '<__main__.C object at 0x..> WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=<__main__.C object at 0x..>, input_type=C])' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+__qualname__ is-instance '<__main__.C object at 0x..>' "b'5'" "'is-instance[C]'"
+__qualname__ is-subclass '<__main__.C object at 0x..>' "b'5'" "'is-subclass[C]'"
+__qualname__ enum '<__main__.C object at 0x..>' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `enum` - serialized value may not be as expected [input_value=5, input_type=int])" 'SchemaError: Error building "enum" validator:\n  AttributeError: \'int\' object has no attribute \'value\''
+__qualname__ named-tuple '<__main__.C object at 0x..> WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=<__main__.C object at 0x..>, input_type=C])' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+__name__ model 'SchemaError: Error building `model` serializer:\n  Boom: fail' 'SchemaError: Error building `model` serializer:\n  Boom: fail' 'SchemaError: Error building "model" validator:\n  Boom: fail'
+__name__ dataclass 'SchemaError: Error building `dataclass` serializer:\n  Boom: fail' 'SchemaError: Error building `dataclass` serializer:\n  Boom: fail' 'SchemaError: Error building "dataclass" validator:\n  Boom: fail'
+__name__ is-instance '<__main__.C object at 0x..>' "b'5'" "'is-instance[C]'"
+__name__ is-subclass '<__main__.C object at 0x..>' "b'5'" "'is-subclass[C]'"
+__name__ enum '<__main__.C object at 0x..>' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `enum` - serialized value may not be as expected [input_value=5, input_type=int])" 'SchemaError: Error building "enum" validator:\n  AttributeError: \'int\' object has no attribute \'value\''
+__name__ named-tuple 'SchemaError: Error building `named-tuple` serializer:\n  Boom: fail' 'SchemaError: Error building `named-tuple` serializer:\n  Boom: fail' 'SchemaError: Error building "named-tuple" validator:\n  Boom: fail'
+__qualname__ model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='a', input_value=1, input_type=int])" "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+__qualname__ dataclass '<__main__.C object at 0x..> WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=<__main__.C object at 0x..>, input_type=C])' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+__qualname__ is-instance '<__main__.C object at 0x..>' "b'5'" "'is-instance[C]'"
+__qualname__ is-subclass '<__main__.C object at 0x..>' "b'5'" "'is-subclass[C]'"
+__qualname__ enum '<__main__.C object at 0x..>' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `enum` - serialized value may not be as expected [input_value=5, input_type=int])" 'SchemaError: Error building "enum" validator:\n  AttributeError: \'int\' object has no attribute \'value\''
+__qualname__ named-tuple '<__main__.C object at 0x..> WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=<__main__.C object at 0x..>, input_type=C])' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+__name__ model "SchemaError: Error building `model` serializer:\n  TypeError: 'int' object is not an instance of 'str'" "SchemaError: Error building `model` serializer:\n  TypeError: 'int' object is not an instance of 'str'" 'SchemaError: Error building "model" validator:\n  TypeError: \'int\' object is not an instance of \'str\''
+__name__ dataclass "SchemaError: Error building `dataclass` serializer:\n  TypeError: 'int' object is not an instance of 'str'" "SchemaError: Error building `dataclass` serializer:\n  TypeError: 'int' object is not an instance of 'str'" 'SchemaError: Error building "dataclass" validator:\n  TypeError: \'int\' object is not an instance of \'str\''
+__name__ is-instance '<__main__.C object at 0x..>' "b'5'" "'is-instance[C]'"
+__name__ is-subclass '<__main__.C object at 0x..>' "b'5'" "'is-subclass[C]'"
+__name__ enum '<__main__.C object at 0x..>' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `enum` - serialized value may not be as expected [input_value=5, input_type=int])" 'SchemaError: Error building "enum" validator:\n  AttributeError: \'int\' object has no attribute \'value\''
+__name__ named-tuple "SchemaError: Error building `named-tuple` serializer:\n  TypeError: 'int' object is not an instance of 'str'" "SchemaError: Error building `named-tuple` serializer:\n  TypeError: 'int' object is not an instance of 'str'" 'SchemaError: Error building "named-tuple" validator:\n  TypeError: \'int\' object is not an instance of \'str\''
+__module__ model "{'a': 1} WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='a', input_value=1, input_type=int])" "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+__module__ dataclass '<__main__.C object at 0x..> WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=<__main__.C object at 0x..>, input_type=C])' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+__module__ is-instance '<__main__.C object at 0x..>' "b'5'" "'is-instance[C]'"
+__module__ is-subclass '<__main__.C object at 0x..>' "b'5'" "'is-subclass[C]'"
+__module__ enum '<__main__.C object at 0x..>' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `enum` - serialized value may not be as expected [input_value=5, input_type=int])" 'SchemaError: Error building "enum" validator:\n  AttributeError: \'int\' object has no attribute \'value\''
+__module__ named-tuple '<__main__.C object at 0x..> WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=<__main__.C object at 0x..>, input_type=C])' "b'5' WARNING UserWarning: Pydantic serializer warnings:\n  PydanticSerializationUnexpectedValue(Expected `C` - serialized value may not be as expected [input_value=5, input_type=int])" "'C'"
+conditions and defaults
+typed-dict 'Boom: fail'
+typed-dict json 'Boom: fail'
+typed-dict to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+typed-dict 'Boom: fail'
+typed-dict json 'Boom: fail'
+typed-dict to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+typed-dict '{}'
+typed-dict json '{}'
+typed-dict to_json "b'{}'"
+typed-dict '{}'
+typed-dict json '{}'
+typed-dict to_json "b'{}'"
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+typed-dict "TypeError: 'str' object is not an instance of 'bool'"
+typed-dict json "TypeError: 'str' object is not an instance of 'bool'"
+typed-dict to_json "PydanticSerializationError: Error serializing to JSON: TypeError: 'str' object is not an instance of 'bool'"
+typed-dict "TypeError: 'str' object is not an instance of 'bool'"
+typed-dict json "TypeError: 'str' object is not an instance of 'bool'"
+typed-dict to_json "PydanticSerializationError: Error serializing to JSON: TypeError: 'str' object is not an instance of 'bool'"
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+typed-dict "TypeError: 'int' object is not an instance of 'bool'"
+typed-dict json "TypeError: 'int' object is not an instance of 'bool'"
+typed-dict to_json "PydanticSerializationError: Error serializing to JSON: TypeError: 'int' object is not an instance of 'bool'"
+typed-dict "TypeError: 'int' object is not an instance of 'bool'"
+typed-dict json "TypeError: 'int' object is not an instance of 'bool'"
+typed-dict to_json "PydanticSerializationError: Error serializing to JSON: TypeError: 'int' object is not an instance of 'bool'"
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+typed-dict "TypeError: 'None' is not an instance of 'bool'"
+typed-dict json "TypeError: 'None' is not an instance of 'bool'"
+typed-dict to_json "PydanticSerializationError: Error serializing to JSON: TypeError: 'None' is not an instance of 'bool'"
+typed-dict "TypeError: 'None' is not an instance of 'bool'"
+typed-dict json "TypeError: 'None' is not an instance of 'bool'"
+typed-dict to_json "PydanticSerializationError: Error serializing to JSON: TypeError: 'None' is not an instance of 'bool'"
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields json 'PydanticSerializationUnexpectedValue: No model found for fields serialization'
+model-fields to_json 'PydanticSerializationError: Error serializing to JSON: PydanticSerializationUnexpectedValue: No model found for fields serialization'
+EqFails EqFails 'Boom: fail'
+EqFails EqFails json 'Boom: fail'
+EqFails EqFails to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+EqFails EqOdd 'Boom: fail'
+EqFails EqOdd json 'Boom: fail'
+EqFails EqOdd to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+EqFails int 'Boom: fail'
+EqFails int json 'Boom: fail'
+EqFails int to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+EqOdd EqFails 'Boom: fail'
+EqOdd EqFails json 'Boom: fail'
+EqOdd EqFails to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+EqOdd EqOdd 'Boom: fail'
+EqOdd EqOdd json 'Boom: fail'
+EqOdd EqOdd to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+EqOdd int 'Boom: fail'
+EqOdd int json 'Boom: fail'
+EqOdd int to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+int EqFails 'Boom: fail'
+int EqFails json 'Boom: fail'
+int EqFails to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+int EqOdd 'Boom: fail'
+int EqOdd json 'Boom: fail'
+int EqOdd to_json 'PydanticSerializationError: Error serializing to JSON: Boom: fail'
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+int int '{}'
+int int json '{}'
+int int to_json "b'{}'"
+"{'a': 1}" 'TypeError: `include` argument must be a set or dict.'
+containers that change
+list '[1]'
+list "b'[1]'"
+deque 'RuntimeError: deque mutated during iteration'
+deque 'PydanticSerializationError: Error serializing to JSON: RuntimeError: deque mutated during iteration'

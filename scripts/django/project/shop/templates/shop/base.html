@@ -1,0 +1,6 @@
+{% load i18n static l10n %}{% get_current_language as LANGUAGE_CODE %}{% get_current_language_bidi as BIDI %}<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}"{% if BIDI %} dir="rtl"{% endif %}><title>{% block title %}{% trans "Home" %}{% endblock %}</title>
+<link rel="stylesheet" href="{% static 'shop/style.css' %}">
+{% for m in messages %}<p class="{{ m.tags }}">{{ m }}</p>{% endfor %}
+{% block body %}{% endblock %}
+</html>

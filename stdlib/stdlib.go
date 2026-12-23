@@ -22,6 +22,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"reflect"
 	"strings"
 )
 
@@ -61,10 +62,29 @@ func newFS() fs.FS {
 	if err != nil {
 		panic("stdlib: " + err.Error())
 	}
-	// The files of an embed.FS read at an offset without a copy.
-	pycs, err := openZip(f.(io.ReaderAt), info.Size(), "")
+	pycs, err := openZip(f.(io.ReaderAt), info.Size(), embeddedData(f, info.Size()))
 	if err != nil {
 		panic("stdlib: bytecode/lib-pyc.zip: " + err.Error())
 	}
 	return overlay{upper: pycs, lower: sources}
+}
+
+// embeddedData returns the size bytes of f, a file of an embed.FS, which are
+// part of the executable, without a copy, which embed gives no way to do: it
+// reads the string that embed's file has in its fields f and data. It returns
+// "" when there are no such fields (the caller then reads f at offsets).
+func embeddedData(f fs.File, size int64) string {
+	v := reflect.ValueOf(f)
+	for _, name := range [...]string{"f", "data"} {
+		if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
+			return ""
+		}
+		if v = v.Elem().FieldByName(name); !v.IsValid() {
+			return ""
+		}
+	}
+	if v.Kind() != reflect.String || int64(v.Len()) != size {
+		return ""
+	}
+	return v.String()
 }

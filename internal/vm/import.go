@@ -212,6 +212,9 @@ type _import_state struct {
 	// the interpreter, by frozen id (see unmarshal_frozen_code).
 	frozenCode   map[string]Value
 	frozenCodeMu sync.Mutex
+
+	// frozenFuncs are some functions of those modules (abccheck.go).
+	frozenFuncs frozenFunctions
 }
 
 // importsOf returns the import state of interp: CPython's interp->imports.
@@ -1847,7 +1850,7 @@ func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info)
 	importsOf(interp).frozenCodeMu.Unlock()
 	if !ok {
 		if data, marshaled := embeddedMarshaledFrozenCode(info.frozenid); marshaled {
-			co = PyMarshal_ReadTrustedObjectFromString(ts, data)
+			co = PyMarshal_ReadTrustedObjectFromString(ts, data, true)
 			if co.IsNULL() {
 				PyErr_Clear(ts)
 				set_frozen_error(ts, FROZEN_INVALID, info.nameobj)
@@ -1875,6 +1878,7 @@ func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info)
 				importsOf(interp).frozenCode = make(map[string]Value)
 			}
 			importsOf(interp).frozenCode[info.frozenid] = co
+			importsOf(interp).frozenFuncs.note(info.frozenid, co)
 		}
 		importsOf(interp).frozenCodeMu.Unlock()
 	}
@@ -2012,6 +2016,7 @@ func init_importlib(ts *ThreadState, sysmod Value) int {
 		return -1
 	}
 	interp.importlib = importlib
+	recordImportlibFunctions(ts)
 
 	// Import the _imp module
 	if verbose != 0 {
@@ -2326,7 +2331,7 @@ func resolve_name(ts *ThreadState, name, globals Value, level int) Value {
 		if !PyUnicode_Check(pkg) {
 			PyErr_SetString(ts, PyExc_TypeError, "package must be a string")
 			return NULL
-		} else if !spec.IsNULL() && !Is(spec, Py_None) {
+		} else if !spec.IsNULL() && !Is(spec, Py_None) && !specParentIs(ts, spec, pkg) {
 			parent := PyObject_GetAttr(ts, spec, _Py_ID.parent.value())
 			if parent.IsNULL() {
 				return NULL
@@ -2615,7 +2620,7 @@ func PyImport_ImportModuleLevelObject(ts *ThreadState, name, globals, locals, fr
 		if has_path < 0 {
 			goto error
 		}
-		if has_path != 0 {
+		if has_path != 0 && !fromlistPresent(ts, mod, fromlist) {
 			final_mod = PyObject_CallMethodObjArgs(ts,
 				interp.importlib, _Py_ID._handle_fromlist.value(),
 				mod, fromlist, interp.importFunc)
@@ -3260,6 +3265,7 @@ func _PyImport_ClearCore(interp *Interpreter) {
 	// orochi: and the code of the frozen modules (unmarshal_frozen_code).
 	importsOf(interp).frozenCodeMu.Lock()
 	importsOf(interp).frozenCode = nil
+	importsOf(interp).frozenFuncs = frozenFunctions{}
 	importsOf(interp).frozenCodeMu.Unlock()
 }
 

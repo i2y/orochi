@@ -61,6 +61,15 @@ func Path(t testing.TB) string {
 	return path
 }
 
+// Needs skips t when the program src fails in CPython, whose build or
+// libraries then lack what the test compares: what says it.
+func Needs(t testing.TB, src, what string) {
+	t.Helper()
+	if err := Command(t, "-c", src).Run(); err != nil {
+		t.Skipf("the reference CPython has no %s: %v", what, err)
+	}
+}
+
 // Command returns a command that runs CPython isolated from the user's
 // environment, with the given arguments and PYTHONHASHSEED=0 so that hashes
 // and the order of sets are reproducible. It does not use -I: isolated mode

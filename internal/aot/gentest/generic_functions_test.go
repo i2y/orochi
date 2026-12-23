@@ -561,6 +561,125 @@ def comps(n, seq):
     return k + d
 print(comps(2, [1, 0, 3]), comps(3, (2.5,)))
 `,
+	// Comprehensions whose variable has the name of one that a function uses,
+	// and with it the register of its cell.
+	"captured": `
+import sys
+def function(x):
+    g = lambda: x
+    r = [x for x in "ab"]
+    return x, g(), r
+def condition(x):
+    g = lambda: x
+    return [x for x in range(5) if x % 2], {x: x for x in range(4) if x > 1}, {x for x in "a"}, x, g()
+def nested(x):
+    g = lambda: x
+    return [[x for x in range(x)] for x in range(3)], [(x, [x for x in "a"]) for x in "bc"], x, g()
+def two(x):
+    g = lambda: x
+    return [(x, y) for x in "ab" for y in [x + x]], [x for y in "ab" for x in y], x, g()
+def own(x):
+    r = [lambda: x for x in "ab"]
+    return [f() for f in r], x
+def both(x):
+    g = lambda: x
+    r = [lambda: x for x in "ab"]
+    return [f() for f in r], x, g(), [x for x in "c"], x
+def raises(x):
+    g = lambda: x
+    try:
+        [1 // x for x in (1, 0)]
+    except ZeroDivisionError:
+        y = x, g()
+    x = "new"
+    return y, x, g()
+def of_a_local(n: int) -> int:
+    x = n * 2
+    def g() -> int:
+        return x
+    total = sum([x for x in (1, 2, n)]) + len({x for x in (1, n)})
+    return total + x + g()
+def seen(x):
+    g = lambda: x
+    return [(sys._getframe().f_locals["x"], x) for x in "ab"], sys._getframe().f_locals["x"], x, g()
+def written(x):
+    g = lambda: x
+    r = [(sys._getframe().f_locals.update({"x": x + "!"}), x)[1] for x in "ab"], x
+    sys._getframe().f_locals["x"] = "new"
+    return r, x, g()
+def deleted(x):
+    g = lambda: x
+    del x
+    r = [x for x in "ab"]
+    for f in g, lambda: x:
+        try:
+            f()
+        except NameError as e:
+            r.append(str(e))
+    return r
+for i in range(5):
+    print(function(i), condition("arg"), nested(i), two("arg"), own(i), both("arg"), raises(i), of_a_local(i), seen(i), written(i), deleted(i))
+def around(x: int, n: int):
+    g = lambda: x
+    total = 0
+    for i in range(n):
+        total += x
+        for y in [x * 2 for x in (i, i + 1)]:
+            total += y + x
+        x += len({x: i for x in "ab"})
+        total += g()
+    return total, x, g()
+def around_raises(x: int, n: int):
+    g = lambda: x
+    bad = 0
+    for i in range(n):
+        try:
+            [10 // x for x in (1, i % 5)]
+        except ZeroDivisionError:
+            bad += x + g()
+        x += 1
+    return bad, x, g()
+def around_own(x: int, n: int):
+    g = lambda: x
+    total = 0
+    for i in range(n):
+        fs = [lambda: x for x in (i, i + 1)]
+        total += fs[1]() * 2 + x + g()
+        x += 1
+    return total, x, g()
+def around_written(x: int, n: int):
+    g = lambda: x
+    out = []
+    for i in range(n):
+        out.append([(sys._getframe().f_locals.update({"x": x + 1}), x)[1] for x in (i, 5)])
+        sys._getframe().f_locals["x"] = x + i
+        out.append(x + g())
+    return out[-4:], x, g()
+def around_deleted(n: int):
+    x = 0
+    g = lambda: x
+    unbound = 0
+    for i in range(n):
+        x = i
+        del x
+        r = [x for x in (1, i)]
+        try:
+            unbound += g()
+        except NameError:
+            unbound += 1
+    return unbound, r
+def inside(x: int, n: int):
+    g = lambda: x
+    r = [x * 3 + g() for x in range(n)]
+    d = {x: g() for x in range(n)}
+    try:
+        [n // (n - 1 - x) for x in range(n)]
+    except ZeroDivisionError:
+        x += 1
+    return sum(r), len(d), d[n - 1], [x + 0.5 if x % 7 else str(x) for x in range(n)][-8:], x, g()
+print(around(5, 40), around_raises(4, 40), around_own(2, 40), around_written(1, 40), around_deleted(40), inside(9, 40))
+print(around(2.5, 40), around_raises(1.5, 40), around_own(2.5, 40), inside(1.5, 40))
+`,
 }
 
 // TestGenericPrograms runs genericPrograms with every function compiled, and

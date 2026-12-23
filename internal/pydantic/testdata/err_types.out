@@ -1,0 +1,693 @@
+112 list
+{'type': 'no_such_attribute', 'message_template_python': "Object has no attribute '{attribute}'", 'example_message_python': "Object has no attribute ''", 'example_context': {'attribute': ''}}
+{'type': 'json_invalid', 'message_template_python': 'Invalid JSON: {error}', 'example_message_python': 'Invalid JSON: ', 'example_context': {'error': ''}}
+{'type': 'json_type', 'message_template_python': 'JSON input should be string, bytes or bytearray', 'example_message_python': 'JSON input should be string, bytes or bytearray', 'example_context': None}
+{'type': 'needs_python_object', 'message_template_python': 'Cannot check `{method_name}` when validating from json, use a JsonOrPython validator instead', 'example_message_python': 'Cannot check `` when validating from json, use a JsonOrPython validator instead', 'example_context': {'method_name': ''}}
+{'type': 'recursion_loop', 'message_template_python': 'Recursion error - cyclic reference detected', 'example_message_python': 'Recursion error - cyclic reference detected', 'example_context': None}
+{'type': 'recursion_depth_exceeded', 'message_template_python': 'Recursion error - maximum validation depth exceeded', 'example_message_python': 'Recursion error - maximum validation depth exceeded', 'example_context': None}
+{'type': 'missing', 'message_template_python': 'Field required', 'example_message_python': 'Field required', 'example_context': None}
+{'type': 'frozen_field', 'message_template_python': 'Field is frozen', 'example_message_python': 'Field is frozen', 'example_context': None}
+{'type': 'frozen_instance', 'message_template_python': 'Instance is frozen', 'example_message_python': 'Instance is frozen', 'example_context': None}
+{'type': 'extra_forbidden', 'message_template_python': 'Extra inputs are not permitted', 'example_message_python': 'Extra inputs are not permitted', 'example_context': None}
+{'type': 'invalid_key', 'message_template_python': 'Keys should be strings', 'example_message_python': 'Keys should be strings', 'example_context': None}
+{'type': 'get_attribute_error', 'message_template_python': 'Error extracting attribute: {error}', 'example_message_python': 'Error extracting attribute: ', 'example_context': {'error': ''}}
+{'type': 'model_type', 'message_template_python': 'Input should be a valid dictionary or instance of {class_name}', 'example_message_python': 'Input should be a valid dictionary or instance of ', 'message_template_json': 'Input should be an object', 'example_message_json': 'Input should be an object', 'example_context': {'class_name': ''}}
+{'type': 'model_attributes_type', 'message_template_python': 'Input should be a valid dictionary or object to extract fields from', 'example_message_python': 'Input should be a valid dictionary or object to extract fields from', 'message_template_json': 'Input should be an object', 'example_message_json': 'Input should be an object', 'example_context': None}
+{'type': 'dataclass_type', 'message_template_python': 'Input should be a dictionary or an instance of {class_name}', 'example_message_python': 'Input should be a dictionary or an instance of ', 'message_template_json': 'Input should be an object', 'example_message_json': 'Input should be an object', 'example_context': {'class_name': ''}}
+{'type': 'dataclass_exact_type', 'message_template_python': 'Input should be an instance of {class_name}', 'example_message_python': 'Input should be an instance of ', 'example_context': {'class_name': ''}}
+{'type': 'named_tuple_type', 'message_template_python': 'Input should be a tuple, list, dictionary or an instance of {class_name}', 'example_message_python': 'Input should be a tuple, list, dictionary or an instance of ', 'message_template_json': 'Input should be an array or an object', 'example_message_json': 'Input should be an array or an object', 'example_context': {'class_name': ''}}
+{'type': 'default_factory_not_called', 'message_template_python': 'The default factory uses validated data, but at least one validation error occurred', 'example_message_python': 'The default factory uses validated data, but at least one validation error occurred', 'example_context': None}
+{'type': 'none_required', 'message_template_python': 'Input should be None', 'example_message_python': 'Input should be None', 'message_template_json': 'Input should be null', 'example_message_json': 'Input should be null', 'example_context': None}
+{'type': 'greater_than', 'message_template_python': 'Input should be greater than {gt}', 'example_message_python': 'Input should be greater than 0', 'example_context': {'gt': 0}}
+{'type': 'greater_than_equal', 'message_template_python': 'Input should be greater than or equal to {ge}', 'example_message_python': 'Input should be greater than or equal to 0', 'example_context': {'ge': 0}}
+{'type': 'less_than', 'message_template_python': 'Input should be less than {lt}', 'example_message_python': 'Input should be less than 0', 'example_context': {'lt': 0}}
+{'type': 'less_than_equal', 'message_template_python': 'Input should be less than or equal to {le}', 'example_message_python': 'Input should be less than or equal to 0', 'example_context': {'le': 0}}
+{'type': 'multiple_of', 'message_template_python': 'Input should be a multiple of {multiple_of}', 'example_message_python': 'Input should be a multiple of 0', 'example_context': {'multiple_of': 0}}
+{'type': 'finite_number', 'message_template_python': 'Input should be a finite number', 'example_message_python': 'Input should be a finite number', 'example_context': None}
+{'type': 'too_short', 'message_template_python': '{field_type} should have at least {min_length} item{expected_plural} after validation, not {actual_length}', 'example_message_python': ' should have at least 0 items after validation, not 0', 'example_context': {'field_type': '', 'min_length': 0, 'actual_length': 0}}
+{'type': 'too_long', 'message_template_python': '{field_type} should have at most {max_length} item{expected_plural} after validation, not {actual_length}', 'example_message_python': ' should have at most 0 items after validation, not more', 'example_context': {'field_type': '', 'max_length': 0, 'actual_length': None}}
+{'type': 'iterable_type', 'message_template_python': 'Input should be iterable', 'example_message_python': 'Input should be iterable', 'message_template_json': 'Input should be a valid array', 'example_message_json': 'Input should be a valid array', 'example_context': None}
+{'type': 'iteration_error', 'message_template_python': 'Error iterating over object, error: {error}', 'example_message_python': 'Error iterating over object, error: ', 'example_context': {'error': ''}}
+{'type': 'string_type', 'message_template_python': 'Input should be a valid string', 'example_message_python': 'Input should be a valid string', 'example_context': None}
+{'type': 'string_unicode', 'message_template_python': 'Input should be a valid string, unable to parse raw data as a unicode string', 'example_message_python': 'Input should be a valid string, unable to parse raw data as a unicode string', 'example_context': None}
+{'type': 'string_too_short', 'message_template_python': 'String should have at least {min_length} character{expected_plural}', 'example_message_python': 'String should have at least 0 characters', 'example_context': {'min_length': 0}}
+{'type': 'string_too_long', 'message_template_python': 'String should have at most {max_length} character{expected_plural}', 'example_message_python': 'String should have at most 0 characters', 'example_context': {'max_length': 0}}
+{'type': 'string_pattern_mismatch', 'message_template_python': "String should match pattern '{pattern}'", 'example_message_python': "String should match pattern ''", 'example_context': {'pattern': ''}}
+{'type': 'string_not_ascii', 'message_template_python': 'String should contain only ASCII characters', 'example_message_python': 'String should contain only ASCII characters', 'example_context': None}
+{'type': 'enum', 'message_template_python': 'Input should be {expected}', 'example_message_python': 'Input should be ', 'example_context': {'expected': ''}}
+{'type': 'dict_type', 'message_template_python': 'Input should be a valid dictionary', 'example_message_python': 'Input should be a valid dictionary', 'message_template_json': 'Input should be an object', 'example_message_json': 'Input should be an object', 'example_context': None}
+{'type': 'frozen_dict_type', 'message_template_python': 'Input should be a valid frozendict', 'example_message_python': 'Input should be a valid frozendict', 'message_template_json': 'Input should be an object', 'example_message_json': 'Input should be an object', 'example_context': None}
+{'type': 'ordered_dict_type', 'message_template_python': 'Input should be a valid OrderedDict', 'example_message_python': 'Input should be a valid OrderedDict', 'message_template_json': 'Input should be an object', 'example_message_json': 'Input should be an object', 'example_context': None}
+{'type': 'counter_type', 'message_template_python': 'Input should be a valid Counter', 'example_message_python': 'Input should be a valid Counter', 'message_template_json': 'Input should be an object', 'example_message_json': 'Input should be an object', 'example_context': None}
+{'type': 'mapping_type', 'message_template_python': 'Input should be a valid mapping, error: {error}', 'example_message_python': 'Input should be a valid mapping, error: ', 'example_context': {'error': ''}}
+{'type': 'list_type', 'message_template_python': 'Input should be a valid list', 'example_message_python': 'Input should be a valid list', 'message_template_json': 'Input should be a valid array', 'example_message_json': 'Input should be a valid array', 'example_context': None}
+{'type': 'deque_type', 'message_template_python': 'Input should be a valid deque', 'example_message_python': 'Input should be a valid deque', 'message_template_json': 'Input should be a valid array', 'example_message_json': 'Input should be a valid array', 'example_context': None}
+{'type': 'tuple_type', 'message_template_python': 'Input should be a valid tuple', 'example_message_python': 'Input should be a valid tuple', 'message_template_json': 'Input should be a valid array', 'example_message_json': 'Input should be a valid array', 'example_context': None}
+{'type': 'set_type', 'message_template_python': 'Input should be a valid set', 'example_message_python': 'Input should be a valid set', 'message_template_json': 'Input should be a valid array', 'example_message_json': 'Input should be a valid array', 'example_context': None}
+{'type': 'set_item_not_hashable', 'message_template_python': 'Set items should be hashable', 'example_message_python': 'Set items should be hashable', 'example_context': None}
+{'type': 'bool_type', 'message_template_python': 'Input should be a valid boolean', 'example_message_python': 'Input should be a valid boolean', 'example_context': None}
+{'type': 'bool_parsing', 'message_template_python': 'Input should be a valid boolean, unable to interpret input', 'example_message_python': 'Input should be a valid boolean, unable to interpret input', 'example_context': None}
+{'type': 'int_type', 'message_template_python': 'Input should be a valid integer', 'example_message_python': 'Input should be a valid integer', 'example_context': None}
+{'type': 'int_parsing', 'message_template_python': 'Input should be a valid integer, unable to parse string as an integer', 'example_message_python': 'Input should be a valid integer, unable to parse string as an integer', 'example_context': None}
+{'type': 'int_parsing_size', 'message_template_python': 'Unable to parse input string as an integer, exceeded maximum size', 'example_message_python': 'Unable to parse input string as an integer, exceeded maximum size', 'example_context': None}
+{'type': 'int_from_float', 'message_template_python': 'Input should be a valid integer, got a number with a fractional part', 'example_message_python': 'Input should be a valid integer, got a number with a fractional part', 'example_context': None}
+{'type': 'float_type', 'message_template_python': 'Input should be a valid number', 'example_message_python': 'Input should be a valid number', 'example_context': None}
+{'type': 'float_parsing', 'message_template_python': 'Input should be a valid number, unable to parse string as a number', 'example_message_python': 'Input should be a valid number, unable to parse string as a number', 'example_context': None}
+{'type': 'bytes_type', 'message_template_python': 'Input should be a valid bytes', 'example_message_python': 'Input should be a valid bytes', 'example_context': None}
+{'type': 'bytes_too_short', 'message_template_python': 'Data should have at least {min_length} byte{expected_plural}', 'example_message_python': 'Data should have at least 0 bytes', 'example_context': {'min_length': 0}}
+{'type': 'bytes_too_long', 'message_template_python': 'Data should have at most {max_length} byte{expected_plural}', 'example_message_python': 'Data should have at most 0 bytes', 'example_context': {'max_length': 0}}
+{'type': 'bytes_invalid_encoding', 'message_template_python': 'Data should be valid {encoding}: {encoding_error}', 'example_message_python': 'Data should be valid : ', 'example_context': {'encoding': '', 'encoding_error': ''}}
+{'type': 'value_error', 'message_template_python': 'Value error, {error}', 'example_message_python': 'Value error, None', 'example_context': {'error': None}}
+{'type': 'assertion_error', 'message_template_python': 'Assertion failed, {error}', 'example_message_python': 'Assertion failed, None', 'example_context': {'error': None}}
+{'type': 'literal_error', 'message_template_python': 'Input should be {expected}', 'example_message_python': 'Input should be ', 'example_context': {'expected': ''}}
+{'type': 'missing_sentinel_error', 'message_template_python': "Input should be the 'MISSING' sentinel", 'example_message_python': "Input should be the 'MISSING' sentinel", 'example_context': None}
+{'type': 'ellipsis_error', 'message_template_python': "Input should be the 'Ellipsis' literal", 'example_message_python': "Input should be the 'Ellipsis' literal", 'example_context': None}
+{'type': 'date_type', 'message_template_python': 'Input should be a valid date', 'example_message_python': 'Input should be a valid date', 'example_context': None}
+{'type': 'date_parsing', 'message_template_python': 'Input should be a valid date in the format YYYY-MM-DD, {error}', 'example_message_python': 'Input should be a valid date in the format YYYY-MM-DD, ', 'example_context': {'error': ''}}
+{'type': 'date_from_datetime_parsing', 'message_template_python': 'Input should be a valid date or datetime, {error}', 'example_message_python': 'Input should be a valid date or datetime, ', 'example_context': {'error': ''}}
+{'type': 'date_from_datetime_inexact', 'message_template_python': 'Datetimes provided to dates should have zero time - e.g. be exact dates', 'example_message_python': 'Datetimes provided to dates should have zero time - e.g. be exact dates', 'example_context': None}
+{'type': 'date_past', 'message_template_python': 'Date should be in the past', 'example_message_python': 'Date should be in the past', 'example_context': None}
+{'type': 'date_future', 'message_template_python': 'Date should be in the future', 'example_message_python': 'Date should be in the future', 'example_context': None}
+{'type': 'time_type', 'message_template_python': 'Input should be a valid time', 'example_message_python': 'Input should be a valid time', 'example_context': None}
+{'type': 'time_parsing', 'message_template_python': 'Input should be in a valid time format, {error}', 'example_message_python': 'Input should be in a valid time format, ', 'example_context': {'error': ''}}
+{'type': 'datetime_type', 'message_template_python': 'Input should be a valid datetime', 'example_message_python': 'Input should be a valid datetime', 'example_context': None}
+{'type': 'datetime_parsing', 'message_template_python': 'Input should be a valid datetime, {error}', 'example_message_python': 'Input should be a valid datetime, ', 'example_context': {'error': ''}}
+{'type': 'datetime_object_invalid', 'message_template_python': 'Invalid datetime object, got {error}', 'example_message_python': 'Invalid datetime object, got ', 'example_context': {'error': ''}}
+{'type': 'datetime_from_date_parsing', 'message_template_python': 'Input should be a valid datetime or date, {error}', 'example_message_python': 'Input should be a valid datetime or date, ', 'example_context': {'error': ''}}
+{'type': 'datetime_past', 'message_template_python': 'Input should be in the past', 'example_message_python': 'Input should be in the past', 'example_context': None}
+{'type': 'datetime_future', 'message_template_python': 'Input should be in the future', 'example_message_python': 'Input should be in the future', 'example_context': None}
+{'type': 'timezone_naive', 'message_template_python': 'Input should not have timezone info', 'example_message_python': 'Input should not have timezone info', 'example_context': None}
+{'type': 'timezone_aware', 'message_template_python': 'Input should have timezone info', 'example_message_python': 'Input should have timezone info', 'example_context': None}
+{'type': 'timezone_offset', 'message_template_python': 'Timezone offset of {tz_expected} required, got {tz_actual}', 'example_message_python': 'Timezone offset of 0 required, got 0', 'example_context': {'tz_expected': 0, 'tz_actual': 0}}
+{'type': 'time_delta_type', 'message_template_python': 'Input should be a valid timedelta', 'example_message_python': 'Input should be a valid timedelta', 'message_template_json': 'Input should be a valid duration', 'example_message_json': 'Input should be a valid duration', 'example_context': None}
+{'type': 'time_delta_parsing', 'message_template_python': 'Input should be a valid timedelta, {error}', 'example_message_python': 'Input should be a valid timedelta, ', 'message_template_json': 'Input should be a valid duration, {error}', 'example_message_json': 'Input should be a valid duration, ', 'example_context': {'error': ''}}
+{'type': 'frozen_set_type', 'message_template_python': 'Input should be a valid frozenset', 'example_message_python': 'Input should be a valid frozenset', 'message_template_json': 'Input should be a valid array', 'example_message_json': 'Input should be a valid array', 'example_context': None}
+{'type': 'is_instance_of', 'message_template_python': 'Input should be an instance of {class}', 'example_message_python': 'Input should be an instance of ', 'example_context': {'class': ''}}
+{'type': 'is_subclass_of', 'message_template_python': 'Input should be a subclass of {class}', 'example_message_python': 'Input should be a subclass of ', 'example_context': {'class': ''}}
+{'type': 'callable_type', 'message_template_python': 'Input should be callable', 'example_message_python': 'Input should be callable', 'example_context': None}
+{'type': 'union_tag_invalid', 'message_template_python': "Input tag '{tag}' found using {discriminator} does not match any of the expected tags: {expected_tags}", 'example_message_python': "Input tag '' found using  does not match any of the expected tags: ", 'example_context': {'discriminator': '', 'tag': '', 'expected_tags': ''}}
+{'type': 'union_tag_not_found', 'message_template_python': 'Unable to extract tag using discriminator {discriminator}', 'example_message_python': 'Unable to extract tag using discriminator ', 'example_context': {'discriminator': ''}}
+{'type': 'arguments_type', 'message_template_python': 'Arguments must be a tuple, list or a dictionary', 'example_message_python': 'Arguments must be a tuple, list or a dictionary', 'message_template_json': 'Arguments must be an array or an object', 'example_message_json': 'Arguments must be an array or an object', 'example_context': None}
+{'type': 'missing_argument', 'message_template_python': 'Missing required argument', 'example_message_python': 'Missing required argument', 'example_context': None}
+{'type': 'unexpected_keyword_argument', 'message_template_python': 'Unexpected keyword argument', 'example_message_python': 'Unexpected keyword argument', 'example_context': None}
+{'type': 'missing_keyword_only_argument', 'message_template_python': 'Missing required keyword only argument', 'example_message_python': 'Missing required keyword only argument', 'example_context': None}
+{'type': 'unexpected_positional_argument', 'message_template_python': 'Unexpected positional argument', 'example_message_python': 'Unexpected positional argument', 'example_context': None}
+{'type': 'missing_positional_only_argument', 'message_template_python': 'Missing required positional only argument', 'example_message_python': 'Missing required positional only argument', 'example_context': None}
+{'type': 'multiple_argument_values', 'message_template_python': 'Got multiple values for argument', 'example_message_python': 'Got multiple values for argument', 'example_context': None}
+{'type': 'url_type', 'message_template_python': 'URL input should be a string or URL', 'example_message_python': 'URL input should be a string or URL', 'example_context': None}
+{'type': 'url_parsing', 'message_template_python': 'Input should be a valid URL, {error}', 'example_message_python': 'Input should be a valid URL, ', 'example_context': {'error': ''}}
+{'type': 'url_syntax_violation', 'message_template_python': 'Input violated strict URL syntax rules, {error}', 'example_message_python': 'Input violated strict URL syntax rules, ', 'example_context': {'error': ''}}
+{'type': 'url_too_long', 'message_template_python': 'URL should have at most {max_length} character{expected_plural}', 'example_message_python': 'URL should have at most 0 characters', 'example_context': {'max_length': 0}}
+{'type': 'url_scheme', 'message_template_python': 'URL scheme should be {expected_schemes}', 'example_message_python': 'URL scheme should be ', 'example_context': {'expected_schemes': ''}}
+{'type': 'uuid_type', 'message_template_python': 'UUID input should be a string, bytes or UUID object', 'example_message_python': 'UUID input should be a string, bytes or UUID object', 'example_context': None}
+{'type': 'uuid_parsing', 'message_template_python': 'Input should be a valid UUID, {error}', 'example_message_python': 'Input should be a valid UUID, ', 'example_context': {'error': ''}}
+{'type': 'uuid_version', 'message_template_python': 'UUID version {expected_version} expected', 'example_message_python': 'UUID version 0 expected', 'example_context': {'expected_version': 0}}
+{'type': 'decimal_type', 'message_template_python': 'Decimal input should be an integer, float, string or Decimal object', 'example_message_python': 'Decimal input should be an integer, float, string or Decimal object', 'example_context': None}
+{'type': 'decimal_parsing', 'message_template_python': 'Input should be a valid decimal', 'example_message_python': 'Input should be a valid decimal', 'example_context': None}
+{'type': 'decimal_max_digits', 'message_template_python': 'Decimal input should have no more than {max_digits} digit{expected_plural} in total', 'example_message_python': 'Decimal input should have no more than 0 digits in total', 'example_context': {'max_digits': 0}}
+{'type': 'decimal_max_places', 'message_template_python': 'Decimal input should have no more than {decimal_places} decimal place{expected_plural}', 'example_message_python': 'Decimal input should have no more than 0 decimal places', 'example_context': {'decimal_places': 0}}
+{'type': 'decimal_whole_digits', 'message_template_python': 'Decimal input should have no more than {whole_digits} digit{expected_plural} before the decimal point', 'example_message_python': 'Decimal input should have no more than 0 digits before the decimal point', 'example_context': {'whole_digits': 0}}
+{'type': 'fraction_type', 'message_template_python': 'Fraction input should be an integer, float, string or Fraction object', 'example_message_python': 'Fraction input should be an integer, float, string or Fraction object', 'example_context': None}
+{'type': 'fraction_parsing', 'message_template_python': 'Input is not a valid fraction', 'example_message_python': 'Input is not a valid fraction', 'example_context': None}
+{'type': 'complex_type', 'message_template_python': 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex', 'example_message_python': 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex', 'example_context': None}
+{'type': 'complex_str_parsing', 'message_template_python': 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex', 'example_message_python': 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex', 'example_context': None}
+--- without a context
+no_such_attribute !! TypeError NoSuchAttribute: 'attribute' required in context
+json_invalid !! TypeError JsonInvalid: 'error' required in context
+json_type -> JSON input should be string, bytes or bytearray [type=json_type, context=None]
+needs_python_object !! TypeError NeedsPythonObject: 'method_name' required in context
+recursion_loop -> Recursion error - cyclic reference detected [type=recursion_loop, context=None]
+recursion_depth_exceeded -> Recursion error - maximum validation depth exceeded [type=recursion_depth_exceeded, context=None]
+missing -> Field required [type=missing, context=None]
+frozen_field -> Field is frozen [type=frozen_field, context=None]
+frozen_instance -> Instance is frozen [type=frozen_instance, context=None]
+extra_forbidden -> Extra inputs are not permitted [type=extra_forbidden, context=None]
+invalid_key -> Keys should be strings [type=invalid_key, context=None]
+get_attribute_error !! TypeError GetAttributeError: 'error' required in context
+model_type !! TypeError ModelType: 'class_name' required in context
+model_attributes_type -> Input should be a valid dictionary or object to extract fields from [type=model_attributes_type, context=None]
+dataclass_type !! TypeError DataclassType: 'class_name' required in context
+dataclass_exact_type !! TypeError DataclassExactType: 'class_name' required in context
+named_tuple_type !! TypeError NamedTupleType: 'class_name' required in context
+default_factory_not_called -> The default factory uses validated data, but at least one validation error occurred [type=default_factory_not_called, context=None]
+none_required -> Input should be None [type=none_required, context=None]
+greater_than !! TypeError GreaterThan: 'gt' required in context
+greater_than_equal !! TypeError GreaterThanEqual: 'ge' required in context
+less_than !! TypeError LessThan: 'lt' required in context
+less_than_equal !! TypeError LessThanEqual: 'le' required in context
+multiple_of !! TypeError MultipleOf: 'multiple_of' required in context
+finite_number -> Input should be a finite number [type=finite_number, context=None]
+too_short !! TypeError TooShort: 'field_type' required in context
+too_long !! TypeError TooLong: 'field_type' required in context
+iterable_type -> Input should be iterable [type=iterable_type, context=None]
+iteration_error !! TypeError IterationError: 'error' required in context
+string_type -> Input should be a valid string [type=string_type, context=None]
+string_unicode -> Input should be a valid string, unable to parse raw data as a unicode string [type=string_unicode, context=None]
+string_too_short !! TypeError StringTooShort: 'min_length' required in context
+string_too_long !! TypeError StringTooLong: 'max_length' required in context
+string_pattern_mismatch !! TypeError StringPatternMismatch: 'pattern' required in context
+string_not_ascii -> String should contain only ASCII characters [type=string_not_ascii, context=None]
+enum !! TypeError Enum: 'expected' required in context
+dict_type -> Input should be a valid dictionary [type=dict_type, context=None]
+frozen_dict_type -> Input should be a valid frozendict [type=frozen_dict_type, context=None]
+ordered_dict_type -> Input should be a valid OrderedDict [type=ordered_dict_type, context=None]
+counter_type -> Input should be a valid Counter [type=counter_type, context=None]
+mapping_type !! TypeError MappingType: 'error' required in context
+list_type -> Input should be a valid list [type=list_type, context=None]
+deque_type -> Input should be a valid deque [type=deque_type, context=None]
+tuple_type -> Input should be a valid tuple [type=tuple_type, context=None]
+set_type -> Input should be a valid set [type=set_type, context=None]
+set_item_not_hashable -> Set items should be hashable [type=set_item_not_hashable, context=None]
+bool_type -> Input should be a valid boolean [type=bool_type, context=None]
+bool_parsing -> Input should be a valid boolean, unable to interpret input [type=bool_parsing, context=None]
+int_type -> Input should be a valid integer [type=int_type, context=None]
+int_parsing -> Input should be a valid integer, unable to parse string as an integer [type=int_parsing, context=None]
+int_parsing_size -> Unable to parse input string as an integer, exceeded maximum size [type=int_parsing_size, context=None]
+int_from_float -> Input should be a valid integer, got a number with a fractional part [type=int_from_float, context=None]
+float_type -> Input should be a valid number [type=float_type, context=None]
+float_parsing -> Input should be a valid number, unable to parse string as a number [type=float_parsing, context=None]
+bytes_type -> Input should be a valid bytes [type=bytes_type, context=None]
+bytes_too_short !! TypeError BytesTooShort: 'min_length' required in context
+bytes_too_long !! TypeError BytesTooLong: 'max_length' required in context
+bytes_invalid_encoding !! TypeError BytesInvalidEncoding: 'encoding' required in context
+value_error !! TypeError ValueError: 'error' required in context
+assertion_error !! TypeError AssertionError: 'error' required in context
+literal_error !! TypeError LiteralError: 'expected' required in context
+missing_sentinel_error -> Input should be the 'MISSING' sentinel [type=missing_sentinel_error, context=None]
+ellipsis_error -> Input should be the 'Ellipsis' literal [type=ellipsis_error, context=None]
+date_type -> Input should be a valid date [type=date_type, context=None]
+date_parsing !! TypeError DateParsing: 'error' required in context
+date_from_datetime_parsing !! TypeError DateFromDatetimeParsing: 'error' required in context
+date_from_datetime_inexact -> Datetimes provided to dates should have zero time - e.g. be exact dates [type=date_from_datetime_inexact, context=None]
+date_past -> Date should be in the past [type=date_past, context=None]
+date_future -> Date should be in the future [type=date_future, context=None]
+time_type -> Input should be a valid time [type=time_type, context=None]
+time_parsing !! TypeError TimeParsing: 'error' required in context
+datetime_type -> Input should be a valid datetime [type=datetime_type, context=None]
+datetime_parsing !! TypeError DatetimeParsing: 'error' required in context
+datetime_object_invalid !! TypeError DatetimeObjectInvalid: 'error' required in context
+datetime_from_date_parsing !! TypeError DatetimeFromDateParsing: 'error' required in context
+datetime_past -> Input should be in the past [type=datetime_past, context=None]
+datetime_future -> Input should be in the future [type=datetime_future, context=None]
+timezone_naive -> Input should not have timezone info [type=timezone_naive, context=None]
+timezone_aware -> Input should have timezone info [type=timezone_aware, context=None]
+timezone_offset !! TypeError TimezoneOffset: 'tz_expected' required in context
+time_delta_type -> Input should be a valid timedelta [type=time_delta_type, context=None]
+time_delta_parsing !! TypeError TimeDeltaParsing: 'error' required in context
+frozen_set_type -> Input should be a valid frozenset [type=frozen_set_type, context=None]
+is_instance_of !! TypeError IsInstanceOf: 'class' required in context
+is_subclass_of !! TypeError IsSubclassOf: 'class' required in context
+callable_type -> Input should be callable [type=callable_type, context=None]
+union_tag_invalid !! TypeError UnionTagInvalid: 'discriminator' required in context
+union_tag_not_found !! TypeError UnionTagNotFound: 'discriminator' required in context
+arguments_type -> Arguments must be a tuple, list or a dictionary [type=arguments_type, context=None]
+missing_argument -> Missing required argument [type=missing_argument, context=None]
+unexpected_keyword_argument -> Unexpected keyword argument [type=unexpected_keyword_argument, context=None]
+missing_keyword_only_argument -> Missing required keyword only argument [type=missing_keyword_only_argument, context=None]
+unexpected_positional_argument -> Unexpected positional argument [type=unexpected_positional_argument, context=None]
+missing_positional_only_argument -> Missing required positional only argument [type=missing_positional_only_argument, context=None]
+multiple_argument_values -> Got multiple values for argument [type=multiple_argument_values, context=None]
+url_type -> URL input should be a string or URL [type=url_type, context=None]
+url_parsing !! TypeError UrlParsing: 'error' required in context
+url_syntax_violation !! TypeError UrlSyntaxViolation: 'error' required in context
+url_too_long !! TypeError UrlTooLong: 'max_length' required in context
+url_scheme !! TypeError UrlScheme: 'expected_schemes' required in context
+uuid_type -> UUID input should be a string, bytes or UUID object [type=uuid_type, context=None]
+uuid_parsing !! TypeError UuidParsing: 'error' required in context
+uuid_version !! TypeError UuidVersion: 'expected_version' required in context
+decimal_type -> Decimal input should be an integer, float, string or Decimal object [type=decimal_type, context=None]
+decimal_parsing -> Input should be a valid decimal [type=decimal_parsing, context=None]
+decimal_max_digits !! TypeError DecimalMaxDigits: 'max_digits' required in context
+decimal_max_places !! TypeError DecimalMaxPlaces: 'decimal_places' required in context
+decimal_whole_digits !! TypeError DecimalWholeDigits: 'whole_digits' required in context
+fraction_type -> Fraction input should be an integer, float, string or Fraction object [type=fraction_type, context=None]
+fraction_parsing -> Input is not a valid fraction [type=fraction_parsing, context=None]
+complex_type -> Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex [type=complex_type, context=None]
+complex_str_parsing -> Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex [type=complex_str_parsing, context=None]
+--- an empty context
+no_such_attribute !! TypeError NoSuchAttribute: 'attribute' required in context
+json_invalid !! TypeError JsonInvalid: 'error' required in context
+json_type -> JSON input should be string, bytes or bytearray [type=json_type, context={}]
+needs_python_object !! TypeError NeedsPythonObject: 'method_name' required in context
+recursion_loop -> Recursion error - cyclic reference detected [type=recursion_loop, context={}]
+recursion_depth_exceeded -> Recursion error - maximum validation depth exceeded [type=recursion_depth_exceeded, context={}]
+missing -> Field required [type=missing, context={}]
+frozen_field -> Field is frozen [type=frozen_field, context={}]
+frozen_instance -> Instance is frozen [type=frozen_instance, context={}]
+extra_forbidden -> Extra inputs are not permitted [type=extra_forbidden, context={}]
+invalid_key -> Keys should be strings [type=invalid_key, context={}]
+get_attribute_error !! TypeError GetAttributeError: 'error' required in context
+model_type !! TypeError ModelType: 'class_name' required in context
+model_attributes_type -> Input should be a valid dictionary or object to extract fields from [type=model_attributes_type, context={}]
+dataclass_type !! TypeError DataclassType: 'class_name' required in context
+dataclass_exact_type !! TypeError DataclassExactType: 'class_name' required in context
+named_tuple_type !! TypeError NamedTupleType: 'class_name' required in context
+default_factory_not_called -> The default factory uses validated data, but at least one validation error occurred [type=default_factory_not_called, context={}]
+none_required -> Input should be None [type=none_required, context={}]
+greater_than !! TypeError GreaterThan: 'gt' required in context
+greater_than_equal !! TypeError GreaterThanEqual: 'ge' required in context
+less_than !! TypeError LessThan: 'lt' required in context
+less_than_equal !! TypeError LessThanEqual: 'le' required in context
+multiple_of !! TypeError MultipleOf: 'multiple_of' required in context
+finite_number -> Input should be a finite number [type=finite_number, context={}]
+too_short !! TypeError TooShort: 'field_type' required in context
+too_long !! TypeError TooLong: 'field_type' required in context
+iterable_type -> Input should be iterable [type=iterable_type, context={}]
+iteration_error !! TypeError IterationError: 'error' required in context
+string_type -> Input should be a valid string [type=string_type, context={}]
+string_unicode -> Input should be a valid string, unable to parse raw data as a unicode string [type=string_unicode, context={}]
+string_too_short !! TypeError StringTooShort: 'min_length' required in context
+string_too_long !! TypeError StringTooLong: 'max_length' required in context
+string_pattern_mismatch !! TypeError StringPatternMismatch: 'pattern' required in context
+string_not_ascii -> String should contain only ASCII characters [type=string_not_ascii, context={}]
+enum !! TypeError Enum: 'expected' required in context
+dict_type -> Input should be a valid dictionary [type=dict_type, context={}]
+frozen_dict_type -> Input should be a valid frozendict [type=frozen_dict_type, context={}]
+ordered_dict_type -> Input should be a valid OrderedDict [type=ordered_dict_type, context={}]
+counter_type -> Input should be a valid Counter [type=counter_type, context={}]
+mapping_type !! TypeError MappingType: 'error' required in context
+list_type -> Input should be a valid list [type=list_type, context={}]
+deque_type -> Input should be a valid deque [type=deque_type, context={}]
+tuple_type -> Input should be a valid tuple [type=tuple_type, context={}]
+set_type -> Input should be a valid set [type=set_type, context={}]
+set_item_not_hashable -> Set items should be hashable [type=set_item_not_hashable, context={}]
+bool_type -> Input should be a valid boolean [type=bool_type, context={}]
+bool_parsing -> Input should be a valid boolean, unable to interpret input [type=bool_parsing, context={}]
+int_type -> Input should be a valid integer [type=int_type, context={}]
+int_parsing -> Input should be a valid integer, unable to parse string as an integer [type=int_parsing, context={}]
+int_parsing_size -> Unable to parse input string as an integer, exceeded maximum size [type=int_parsing_size, context={}]
+int_from_float -> Input should be a valid integer, got a number with a fractional part [type=int_from_float, context={}]
+float_type -> Input should be a valid number [type=float_type, context={}]
+float_parsing -> Input should be a valid number, unable to parse string as a number [type=float_parsing, context={}]
+bytes_type -> Input should be a valid bytes [type=bytes_type, context={}]
+bytes_too_short !! TypeError BytesTooShort: 'min_length' required in context
+bytes_too_long !! TypeError BytesTooLong: 'max_length' required in context
+bytes_invalid_encoding !! TypeError BytesInvalidEncoding: 'encoding' required in context
+value_error !! TypeError ValueError: 'error' required in context
+assertion_error !! TypeError AssertionError: 'error' required in context
+literal_error !! TypeError LiteralError: 'expected' required in context
+missing_sentinel_error -> Input should be the 'MISSING' sentinel [type=missing_sentinel_error, context={}]
+ellipsis_error -> Input should be the 'Ellipsis' literal [type=ellipsis_error, context={}]
+date_type -> Input should be a valid date [type=date_type, context={}]
+date_parsing !! TypeError DateParsing: 'error' required in context
+date_from_datetime_parsing !! TypeError DateFromDatetimeParsing: 'error' required in context
+date_from_datetime_inexact -> Datetimes provided to dates should have zero time - e.g. be exact dates [type=date_from_datetime_inexact, context={}]
+date_past -> Date should be in the past [type=date_past, context={}]
+date_future -> Date should be in the future [type=date_future, context={}]
+time_type -> Input should be a valid time [type=time_type, context={}]
+time_parsing !! TypeError TimeParsing: 'error' required in context
+datetime_type -> Input should be a valid datetime [type=datetime_type, context={}]
+datetime_parsing !! TypeError DatetimeParsing: 'error' required in context
+datetime_object_invalid !! TypeError DatetimeObjectInvalid: 'error' required in context
+datetime_from_date_parsing !! TypeError DatetimeFromDateParsing: 'error' required in context
+datetime_past -> Input should be in the past [type=datetime_past, context={}]
+datetime_future -> Input should be in the future [type=datetime_future, context={}]
+timezone_naive -> Input should not have timezone info [type=timezone_naive, context={}]
+timezone_aware -> Input should have timezone info [type=timezone_aware, context={}]
+timezone_offset !! TypeError TimezoneOffset: 'tz_expected' required in context
+time_delta_type -> Input should be a valid timedelta [type=time_delta_type, context={}]
+time_delta_parsing !! TypeError TimeDeltaParsing: 'error' required in context
+frozen_set_type -> Input should be a valid frozenset [type=frozen_set_type, context={}]
+is_instance_of !! TypeError IsInstanceOf: 'class' required in context
+is_subclass_of !! TypeError IsSubclassOf: 'class' required in context
+callable_type -> Input should be callable [type=callable_type, context={}]
+union_tag_invalid !! TypeError UnionTagInvalid: 'discriminator' required in context
+union_tag_not_found !! TypeError UnionTagNotFound: 'discriminator' required in context
+arguments_type -> Arguments must be a tuple, list or a dictionary [type=arguments_type, context={}]
+missing_argument -> Missing required argument [type=missing_argument, context={}]
+unexpected_keyword_argument -> Unexpected keyword argument [type=unexpected_keyword_argument, context={}]
+missing_keyword_only_argument -> Missing required keyword only argument [type=missing_keyword_only_argument, context={}]
+unexpected_positional_argument -> Unexpected positional argument [type=unexpected_positional_argument, context={}]
+missing_positional_only_argument -> Missing required positional only argument [type=missing_positional_only_argument, context={}]
+multiple_argument_values -> Got multiple values for argument [type=multiple_argument_values, context={}]
+url_type -> URL input should be a string or URL [type=url_type, context={}]
+url_parsing !! TypeError UrlParsing: 'error' required in context
+url_syntax_violation !! TypeError UrlSyntaxViolation: 'error' required in context
+url_too_long !! TypeError UrlTooLong: 'max_length' required in context
+url_scheme !! TypeError UrlScheme: 'expected_schemes' required in context
+uuid_type -> UUID input should be a string, bytes or UUID object [type=uuid_type, context={}]
+uuid_parsing !! TypeError UuidParsing: 'error' required in context
+uuid_version !! TypeError UuidVersion: 'expected_version' required in context
+decimal_type -> Decimal input should be an integer, float, string or Decimal object [type=decimal_type, context={}]
+decimal_parsing -> Input should be a valid decimal [type=decimal_parsing, context={}]
+decimal_max_digits !! TypeError DecimalMaxDigits: 'max_digits' required in context
+decimal_max_places !! TypeError DecimalMaxPlaces: 'decimal_places' required in context
+decimal_whole_digits !! TypeError DecimalWholeDigits: 'whole_digits' required in context
+fraction_type -> Fraction input should be an integer, float, string or Fraction object [type=fraction_type, context={}]
+fraction_parsing -> Input is not a valid fraction [type=fraction_parsing, context={}]
+complex_type -> Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex [type=complex_type, context={}]
+complex_str_parsing -> Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex [type=complex_str_parsing, context={}]
+--- one value
+greater_than_equal True 'Input should be greater than or equal to 1' same={'ge': True}
+greater_than_equal 0 'Input should be greater than or equal to 0' same={'ge': True}
+greater_than_equal 1 'Input should be greater than or equal to 1' same={'ge': True}
+greater_than_equal 2 'Input should be greater than or equal to 2' same={'ge': True}
+greater_than_equal -1 'Input should be greater than or equal to -1' same={'ge': True}
+greater_than_equal 2147483647 'Input should be greater than or equal to 2147483647' same={'ge': True}
+greater_than_equal 2147483648 'Input should be greater than or equal to 2147483648' same={'ge': True}
+greater_than_equal -2147483649 'Input should be greater than or equal to -2147483649' same={'ge': True}
+greater_than_equal 9223372036854775807 'Input should be greater than or equal to 9223372036854775807' same={'ge': True}
+greater_than_equal 9223372036854775808 'Input should be greater than or equal to 9223372036854776000' same={'ge': True}
+greater_than_equal 18446744073709551615 'Input should be greater than or equal to 18446744073709552000' same={'ge': True}
+greater_than_equal 18446744073709551616 'Input should be greater than or equal to 18446744073709552000' same={'ge': True}
+greater_than_equal -9223372036854775808 'Input should be greater than or equal to -9223372036854775808' same={'ge': True}
+greater_than_equal -9223372036854775809 'Input should be greater than or equal to -9223372036854776000' same={'ge': True}
+greater_than_equal 1000000000000000000000000000000 'Input should be greater than or equal to 1000000000000000000000000000000' same={'ge': True}
+greater_than_equal 0.0 'Input should be greater than or equal to 0' same={'ge': True}
+greater_than_equal -0.0 'Input should be greater than or equal to -0' same={'ge': True}
+greater_than_equal 1.0 'Input should be greater than or equal to 1' same={'ge': True}
+greater_than_equal 1.5 'Input should be greater than or equal to 1.5' same={'ge': True}
+greater_than_equal 0.1 'Input should be greater than or equal to 0.1' same={'ge': True}
+greater_than_equal 1e+16 'Input should be greater than or equal to 10000000000000000' same={'ge': True}
+greater_than_equal 1e+22 'Input should be greater than or equal to 10000000000000000000000' same={'ge': True}
+greater_than_equal 1e+300 'Input should be greater than or equal to 100000000000000000...00000000000000000000000000000000000000000000000000000000000' (344) same={'ge': True}
+greater_than_equal 1e-07 'Input should be greater than or equal to 0.0000001' same={'ge': True}
+greater_than_equal 5e-324 'Input should be greater than or equal to 0.0000000000000000...00000000000000000000000000000000000000000000000000000000005' (369) same={'ge': True}
+greater_than_equal inf 'Input should be greater than or equal to inf' same={'ge': True}
+greater_than_equal -inf 'Input should be greater than or equal to -inf' same={'ge': True}
+greater_than_equal nan 'Input should be greater than or equal to NaN' same={'ge': True}
+greater_than_equal '' 'Input should be greater than or equal to ' same={'ge': True}
+greater_than_equal 'x' 'Input should be greater than or equal to x' same={'ge': True}
+greater_than_equal '1' 'Input should be greater than or equal to 1' same={'ge': True}
+greater_than_equal 'a{ge}b' 'Input should be greater than or equal to a{ge}b' same={'ge': True}
+greater_than_equal Decimal('1.50') 'Input should be greater than or equal to 1.5' same={'ge': True}
+greater_than_equal Index(7) 'Input should be greater than or equal to 7' same={'ge': True}
+greater_than_equal Index(9223372036854775808) 'Input should be greater than or equal to 9223372036854776000' same={'ge': True}
+greater_than_equal Float() 'Input should be greater than or equal to 2.5' same={'ge': True}
+greater_than_equal 'abc' 'Input should be greater than or equal to abc' same={'ge': True}
+greater_than_equal other int 'Input should be greater than or equal to 5' same={'ge': True}
+greater_than_equal '\xe9\u20ac\U0001f600' 'Input should be greater than or equal to \xe9\u20ac\U0001f600' same={'ge': True}
+greater_than_equal !! TypeError: "GreaterThanEqual: 'ge' context value must be a Number" None 10000000000000000000...00000000000000000000 b'x' 1j [] Bad() '\ud800'
+string_too_short True 'String should have at least 1 character' same={'min_length': True}
+string_too_short 0 'String should have at least 0 characters' same={'min_length': True}
+string_too_short 1 'String should have at least 1 character' same={'min_length': True}
+string_too_short 2 'String should have at least 2 characters' same={'min_length': True}
+string_too_short 2147483647 'String should have at least 2147483647 characters' same={'min_length': True}
+string_too_short 2147483648 'String should have at least 2147483648 characters' same={'min_length': True}
+string_too_short 9223372036854775807 'String should have at least 9223372036854775807 characters' same={'min_length': True}
+string_too_short 9223372036854775808 'String should have at least 9223372036854775808 characters' same={'min_length': True}
+string_too_short 18446744073709551615 'String should have at least 18446744073709551615 characters' same={'min_length': True}
+string_too_short Index(7) 'String should have at least 7 characters' same={'min_length': True}
+string_too_short Index(9223372036854775808) 'String should have at least 9223372036854775808 characters' same={'min_length': True}
+string_too_short other int 'String should have at least 5 characters' same={'min_length': True}
+string_too_short !! TypeError: "StringTooShort: 'min_length' context value must be a usize" None -1 -2147483649 18446744073709551616 -9223372036854775808 -9223372036854775809 1000000000000000000000000000000 10000000000000000000...00000000000000000000 0.0 -0.0 1.0 1.5 0.1 1e+16 1e+22 1e+300 1e-07 5e-324 inf -inf nan '' 'x' '1' 'a{ge}b' b'x' Decimal('1.50') 1j [] Float() Bad() 'abc' '\ud800' '\xe9\u20ac\U0001f600'
+decimal_max_digits True 'Decimal input should have no more than 1 digit in total' same={'max_digits': True}
+decimal_max_digits 0 'Decimal input should have no more than 0 digits in total' same={'max_digits': True}
+decimal_max_digits 1 'Decimal input should have no more than 1 digit in total' same={'max_digits': True}
+decimal_max_digits 2 'Decimal input should have no more than 2 digits in total' same={'max_digits': True}
+decimal_max_digits 2147483647 'Decimal input should have no more than 2147483647 digits in total' same={'max_digits': True}
+decimal_max_digits 2147483648 'Decimal input should have no more than 2147483648 digits in total' same={'max_digits': True}
+decimal_max_digits 9223372036854775807 'Decimal input should have no more than 9223372036854775807 digits in total' same={'max_digits': True}
+decimal_max_digits 9223372036854775808 'Decimal input should have no more than 9223372036854775808 digits in total' same={'max_digits': True}
+decimal_max_digits 18446744073709551615 'Decimal input should have no more than 18446744073709551615 digits in total' same={'max_digits': True}
+decimal_max_digits Index(7) 'Decimal input should have no more than 7 digits in total' same={'max_digits': True}
+decimal_max_digits Index(9223372036854775808) 'Decimal input should have no more than 9223372036854775808 digits in total' same={'max_digits': True}
+decimal_max_digits other int 'Decimal input should have no more than 5 digits in total' same={'max_digits': True}
+decimal_max_digits !! TypeError: "DecimalMaxDigits: 'max_digits' context value must be a u64" None -1 -2147483649 18446744073709551616 -9223372036854775808 -9223372036854775809 1000000000000000000000000000000 10000000000000000000...00000000000000000000 0.0 -0.0 1.0 1.5 0.1 1e+16 1e+22 1e+300 1e-07 5e-324 inf -inf nan '' 'x' '1' 'a{ge}b' b'x' Decimal('1.50') 1j [] Float() Bad() 'abc' '\ud800' '\xe9\u20ac\U0001f600'
+no_such_attribute '' "Object has no attribute ''" same={'attribute': True}
+no_such_attribute 'x' "Object has no attribute 'x'" same={'attribute': True}
+no_such_attribute '1' "Object has no attribute '1'" same={'attribute': True}
+no_such_attribute 'a{ge}b' "Object has no attribute 'a{ge}b'" same={'attribute': True}
+no_such_attribute 'abc' "Object has no attribute 'abc'" same={'attribute': True}
+no_such_attribute '\xe9\u20ac\U0001f600' "Object has no attribute '\xe9\u20ac\U0001f600'" same={'attribute': True}
+no_such_attribute !! TypeError: "NoSuchAttribute: 'attribute' context value must be a String" None True 0 1 2 -1 2147483647 2147483648 -2147483649 9223372036854775807 9223372036854775808 18446744073709551615 18446744073709551616 -9223372036854775808 -9223372036854775809 1000000000000000000000000000000 10000000000000000000...00000000000000000000 0.0 -0.0 1.0 1.5 0.1 1e+16 1e+22 1e+300 1e-07 5e-324 inf -inf nan b'x' Decimal('1.50') 1j [] Index(7) Index(9223372036854775808) Float() Bad() other int '\ud800'
+mapping_type '' 'Input should be a valid mapping, error: ' same={'error': True}
+mapping_type 'x' 'Input should be a valid mapping, error: x' same={'error': True}
+mapping_type '1' 'Input should be a valid mapping, error: 1' same={'error': True}
+mapping_type 'a{ge}b' 'Input should be a valid mapping, error: a{ge}b' same={'error': True}
+mapping_type 'abc' 'Input should be a valid mapping, error: abc' same={'error': True}
+mapping_type '\xe9\u20ac\U0001f600' 'Input should be a valid mapping, error: \xe9\u20ac\U0001f600' same={'error': True}
+mapping_type !! TypeError: "MappingType: 'error' context value must be a String" None True 0 1 2 -1 2147483647 2147483648 -2147483649 9223372036854775807 9223372036854775808 18446744073709551615 18446744073709551616 -9223372036854775808 -9223372036854775809 1000000000000000000000000000000 10000000000000000000...00000000000000000000 0.0 -0.0 1.0 1.5 0.1 1e+16 1e+22 1e+300 1e-07 5e-324 inf -inf nan b'x' Decimal('1.50') 1j [] Index(7) Index(9223372036854775808) Float() Bad() other int '\ud800'
+value_error None 'Value error, None' same={'error': True}
+value_error True 'Value error, True' same={'error': True}
+value_error 0 'Value error, 0' same={'error': True}
+value_error 1 'Value error, 1' same={'error': True}
+value_error 2 'Value error, 2' same={'error': True}
+value_error -1 'Value error, -1' same={'error': True}
+value_error 2147483647 'Value error, 2147483647' same={'error': True}
+value_error 2147483648 'Value error, 2147483648' same={'error': True}
+value_error -2147483649 'Value error, -2147483649' same={'error': True}
+value_error 9223372036854775807 'Value error, 9223372036854775807' same={'error': True}
+value_error 9223372036854775808 'Value error, 9223372036854775808' same={'error': True}
+value_error 18446744073709551615 'Value error, 18446744073709551615' same={'error': True}
+value_error 18446744073709551616 'Value error, 18446744073709551616' same={'error': True}
+value_error -9223372036854775808 'Value error, -9223372036854775808' same={'error': True}
+value_error -9223372036854775809 'Value error, -9223372036854775809' same={'error': True}
+value_error 1000000000000000000000000000000 'Value error, 1000000000000000000000000000000' same={'error': True}
+value_error 10000000000000000000...00000000000000000000 'Value error, 1000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (416) same={'error': True}
+value_error 0.0 'Value error, 0.0' same={'error': True}
+value_error -0.0 'Value error, -0.0' same={'error': True}
+value_error 1.0 'Value error, 1.0' same={'error': True}
+value_error 1.5 'Value error, 1.5' same={'error': True}
+value_error 0.1 'Value error, 0.1' same={'error': True}
+value_error 1e+16 'Value error, 1e+16' same={'error': True}
+value_error 1e+22 'Value error, 1e+22' same={'error': True}
+value_error 1e+300 'Value error, 1e+300' same={'error': True}
+value_error 1e-07 'Value error, 1e-07' same={'error': True}
+value_error 5e-324 'Value error, 5e-324' same={'error': True}
+value_error inf 'Value error, inf' same={'error': True}
+value_error -inf 'Value error, -inf' same={'error': True}
+value_error nan 'Value error, nan' same={'error': True}
+value_error '' 'Value error, ' same={'error': True}
+value_error 'x' 'Value error, x' same={'error': True}
+value_error '1' 'Value error, 1' same={'error': True}
+value_error 'a{ge}b' 'Value error, a{ge}b' same={'error': True}
+value_error b'x' "Value error, b'x'" same={'error': True}
+value_error Decimal('1.50') 'Value error, 1.50' same={'error': True}
+value_error 1j 'Value error, 1j' same={'error': True}
+value_error [] 'Value error, []' same={'error': True}
+value_error Index(7) 'Value error, Index(7)' same={'error': True}
+value_error Index(9223372036854775808) 'Value error, Index(9223372036854775808)' same={'error': True}
+value_error Float() 'Value error, Float()' same={'error': True}
+value_error Bad() 'Value error, Bad!' same={'error': True}
+value_error 'abc' 'Value error, other' same={'error': True}
+value_error other int 'Value error, other int' same={'error': True}
+value_error '\ud800' 'Value error, \ufffd\ufffd\ufffd' same={'error': True}
+value_error '\xe9\u20ac\U0001f600' 'Value error, \xe9\u20ac\U0001f600' same={'error': True}
+assertion_error None 'Assertion failed, None' same={'error': True}
+assertion_error True 'Assertion failed, True' same={'error': True}
+assertion_error 0 'Assertion failed, 0' same={'error': True}
+assertion_error 1 'Assertion failed, 1' same={'error': True}
+assertion_error 2 'Assertion failed, 2' same={'error': True}
+assertion_error -1 'Assertion failed, -1' same={'error': True}
+assertion_error 2147483647 'Assertion failed, 2147483647' same={'error': True}
+assertion_error 2147483648 'Assertion failed, 2147483648' same={'error': True}
+assertion_error -2147483649 'Assertion failed, -2147483649' same={'error': True}
+assertion_error 9223372036854775807 'Assertion failed, 9223372036854775807' same={'error': True}
+assertion_error 9223372036854775808 'Assertion failed, 9223372036854775808' same={'error': True}
+assertion_error 18446744073709551615 'Assertion failed, 18446744073709551615' same={'error': True}
+assertion_error 18446744073709551616 'Assertion failed, 18446744073709551616' same={'error': True}
+assertion_error -9223372036854775808 'Assertion failed, -9223372036854775808' same={'error': True}
+assertion_error -9223372036854775809 'Assertion failed, -9223372036854775809' same={'error': True}
+assertion_error 1000000000000000000000000000000 'Assertion failed, 1000000000000000000000000000000' same={'error': True}
+assertion_error 10000000000000000000...00000000000000000000 'Assertion failed, 10000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (421) same={'error': True}
+assertion_error 0.0 'Assertion failed, 0.0' same={'error': True}
+assertion_error -0.0 'Assertion failed, -0.0' same={'error': True}
+assertion_error 1.0 'Assertion failed, 1.0' same={'error': True}
+assertion_error 1.5 'Assertion failed, 1.5' same={'error': True}
+assertion_error 0.1 'Assertion failed, 0.1' same={'error': True}
+assertion_error 1e+16 'Assertion failed, 1e+16' same={'error': True}
+assertion_error 1e+22 'Assertion failed, 1e+22' same={'error': True}
+assertion_error 1e+300 'Assertion failed, 1e+300' same={'error': True}
+assertion_error 1e-07 'Assertion failed, 1e-07' same={'error': True}
+assertion_error 5e-324 'Assertion failed, 5e-324' same={'error': True}
+assertion_error inf 'Assertion failed, inf' same={'error': True}
+assertion_error -inf 'Assertion failed, -inf' same={'error': True}
+assertion_error nan 'Assertion failed, nan' same={'error': True}
+assertion_error '' 'Assertion failed, ' same={'error': True}
+assertion_error 'x' 'Assertion failed, x' same={'error': True}
+assertion_error '1' 'Assertion failed, 1' same={'error': True}
+assertion_error 'a{ge}b' 'Assertion failed, a{ge}b' same={'error': True}
+assertion_error b'x' "Assertion failed, b'x'" same={'error': True}
+assertion_error Decimal('1.50') 'Assertion failed, 1.50' same={'error': True}
+assertion_error 1j 'Assertion failed, 1j' same={'error': True}
+assertion_error [] 'Assertion failed, []' same={'error': True}
+assertion_error Index(7) 'Assertion failed, Index(7)' same={'error': True}
+assertion_error Index(9223372036854775808) 'Assertion failed, Index(9223372036854775808)' same={'error': True}
+assertion_error Float() 'Assertion failed, Float()' same={'error': True}
+assertion_error Bad() 'Assertion failed, Bad!' same={'error': True}
+assertion_error 'abc' 'Assertion failed, other' same={'error': True}
+assertion_error other int 'Assertion failed, other int' same={'error': True}
+assertion_error '\ud800' 'Assertion failed, \ufffd\ufffd\ufffd' same={'error': True}
+assertion_error '\xe9\u20ac\U0001f600' 'Assertion failed, \xe9\u20ac\U0001f600' same={'error': True}
+--- several values
+too_long None 'List should have at most 1 item after validation, not more' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long True 'List should have at most 1 item after validation, not 1' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long 0 'List should have at most 1 item after validation, not 0' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long 1 'List should have at most 1 item after validation, not 1' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long 2 'List should have at most 1 item after validation, not 2' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long 2147483647 'List should have at most 1 item after validation, not 2147483647' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long 2147483648 'List should have at most 1 item after validation, not 2147483648' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long 9223372036854775807 'List should have at most 1 item after validation, not 9223372036854775807' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long 9223372036854775808 'List should have at most 1 item after validation, not 9223372036854775808' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long 18446744073709551615 'List should have at most 1 item after validation, not 18446744073709551615' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long Index(7) 'List should have at most 1 item after validation, not 7' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long Index(9223372036854775808) 'List should have at most 1 item after validation, not 9223372036854775808' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long other int 'List should have at most 1 item after validation, not 5' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long !! TypeError: "TooLong: 'actual_length' context value must be a Option<usize>" -1 -2147483649 18446744073709551616 -9223372036854775808 -9223372036854775809 1000000000000000000000000000000 10000000000000000000...00000000000000000000 0.0 -0.0 1.0 1.5 0.1 1e+16 1e+22 1e+300 1e-07 5e-324 inf -inf nan '' 'x' '1' 'a{ge}b' b'x' Decimal('1.50') 1j [] Float() Bad() 'abc' '\ud800' '\xe9\u20ac\U0001f600'
+timezone_offset True 'Timezone offset of 3600 required, got 1' same={'tz_expected': True, 'tz_actual': True}
+timezone_offset 0 'Timezone offset of 3600 required, got 0' same={'tz_expected': True, 'tz_actual': True}
+timezone_offset 1 'Timezone offset of 3600 required, got 1' same={'tz_expected': True, 'tz_actual': True}
+timezone_offset 2 'Timezone offset of 3600 required, got 2' same={'tz_expected': True, 'tz_actual': True}
+timezone_offset -1 'Timezone offset of 3600 required, got -1' same={'tz_expected': True, 'tz_actual': True}
+timezone_offset 2147483647 'Timezone offset of 3600 required, got 2147483647' same={'tz_expected': True, 'tz_actual': True}
+timezone_offset Index(7) 'Timezone offset of 3600 required, got 7' same={'tz_expected': True, 'tz_actual': True}
+timezone_offset other int 'Timezone offset of 3600 required, got 5' same={'tz_expected': True, 'tz_actual': True}
+timezone_offset !! TypeError: "TimezoneOffset: 'tz_actual' context value must be a i32" None 2147483648 -2147483649 9223372036854775807 9223372036854775808 18446744073709551615 18446744073709551616 -9223372036854775808 -9223372036854775809 1000000000000000000000000000000 10000000000000000000...00000000000000000000 0.0 -0.0 1.0 1.5 0.1 1e+16 1e+22 1e+300 1e-07 5e-324 inf -inf nan '' 'x' '1' 'a{ge}b' b'x' Decimal('1.50') 1j [] Index(9223372036854775808) Float() Bad() 'abc' '\ud800' '\xe9\u20ac\U0001f600'
+too_long {'field_type': 'List', 'max_length': 1} !! TypeError: "TooLong: 'actual_length' required in context"
+too_long {'field_type': 'List', 'actual_length': 1} !! TypeError: "TooLong: 'max_length' required in context"
+too_long {'field_type': 'List', 'max_length': 0, 'actual_length': 1} 'List should have at most 0 items after validation, not 1' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long {'field_type': '{max_length}{actual_length}{expected_plural}', 'max_length': 3, 'actual_length': 4} '34s should have at most 3 items after validation, not 4' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long {'field_type': '{field_type}', 'max_length': 2, 'actual_length': None} '{field_type} should have at most 2 items after validation, not more' same={'field_type': True, 'max_length': True, 'actual_length': True}
+too_long {'max_length': 2, 'actual_length': None, 'extra': 1, 'field_type': 'T'} 'T should have at most 2 items after validation, not more' same={'max_length': True, 'actual_length': True, 'extra': True, 'field_type': True}
+"Input tag '{discriminator}' found using {discriminator} does not match any of the expected tags: {discriminator}" same={'discriminator': True, 'tag': True, 'expected_tags': True}
+'Data should be valid utf8 bad {encoding}: bad {encoding}' same={'encoding': True, 'encoding_error': True}
+'UUID version 7 expected' same={'expected_version': True}
+--- additional items stay in the context, in order
+{'gt': 3, 'z': 1, 'a': [2]} Input should be greater than 3
+{'gt': 'changed', 'z': 1, 'n': None} Input should be greater than 3 Input should be greater than 3 [type=greater_than, context={'gt': 'changed', 'z': 1, 'n': None}]
+{} Field required [type=missing, context={}]
+{'a': 1}
+None
+--- names
+'' !! KeyError "Invalid error type: ''"
+'Missing' !! KeyError "Invalid error type: 'Missing'"
+'missing ' !! KeyError "Invalid error type: 'missing '"
+'custom_error' !! KeyError "Invalid error type: 'custom_error'"
+'foobar' !! KeyError "Invalid error type: 'foobar'"
+'dict_type' -> dict_type
+"a'b" !! KeyError "Invalid error type: 'a'b'"
+'\ud800' !! UnicodeEncodeError 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+'time_delta_type' -> time_delta_type
+'timedelta_type' !! KeyError "Invalid error type: 'timedelta_type'"
+--- as line errors, for each input type
+no_such_attribute python Object has no attribute ''
+json_invalid python Invalid JSON: 
+json_type python JSON input should be string, bytes or bytearray
+needs_python_object python Cannot check `` when validating from json, use a JsonOrPython validator instead
+recursion_loop python Recursion error - cyclic reference detected
+recursion_depth_exceeded python Recursion error - maximum validation depth exceeded
+missing python Field required
+frozen_field python Field is frozen
+frozen_instance python Instance is frozen
+extra_forbidden python Extra inputs are not permitted
+invalid_key python Keys should be strings
+get_attribute_error python Error extracting attribute: 
+model_type python Input should be a valid dictionary or instance of 
+model_type json Input should be an object
+model_attributes_type python Input should be a valid dictionary or object to extract fields from
+model_attributes_type json Input should be an object
+dataclass_type python Input should be a dictionary or an instance of 
+dataclass_type json Input should be an object
+dataclass_exact_type python Input should be an instance of 
+named_tuple_type python Input should be a tuple, list, dictionary or an instance of 
+named_tuple_type json Input should be an array or an object
+default_factory_not_called python The default factory uses validated data, but at least one validation error occurred
+none_required python Input should be None
+none_required json Input should be null
+greater_than python Input should be greater than 0
+greater_than_equal python Input should be greater than or equal to 0
+less_than python Input should be less than 0
+less_than_equal python Input should be less than or equal to 0
+multiple_of python Input should be a multiple of 0
+finite_number python Input should be a finite number
+too_short python  should have at least 0 items after validation, not 0
+too_long python  should have at most 0 items after validation, not more
+iterable_type python Input should be iterable
+iterable_type json Input should be a valid array
+iteration_error python Error iterating over object, error: 
+string_type python Input should be a valid string
+string_unicode python Input should be a valid string, unable to parse raw data as a unicode string
+string_too_short python String should have at least 0 characters
+string_too_long python String should have at most 0 characters
+string_pattern_mismatch python String should match pattern ''
+string_not_ascii python String should contain only ASCII characters
+enum python Input should be 
+dict_type python Input should be a valid dictionary
+dict_type json Input should be an object
+frozen_dict_type python Input should be a valid frozendict
+frozen_dict_type json Input should be an object
+ordered_dict_type python Input should be a valid OrderedDict
+ordered_dict_type json Input should be an object
+counter_type python Input should be a valid Counter
+counter_type json Input should be an object
+mapping_type python Input should be a valid mapping, error: 
+list_type python Input should be a valid list
+list_type json Input should be a valid array
+deque_type python Input should be a valid deque
+deque_type json Input should be a valid array
+tuple_type python Input should be a valid tuple
+tuple_type json Input should be a valid array
+set_type python Input should be a valid set
+set_type json Input should be a valid array
+set_item_not_hashable python Set items should be hashable
+bool_type python Input should be a valid boolean
+bool_parsing python Input should be a valid boolean, unable to interpret input
+int_type python Input should be a valid integer
+int_parsing python Input should be a valid integer, unable to parse string as an integer
+int_parsing_size python Unable to parse input string as an integer, exceeded maximum size
+int_from_float python Input should be a valid integer, got a number with a fractional part
+float_type python Input should be a valid number
+float_parsing python Input should be a valid number, unable to parse string as a number
+bytes_type python Input should be a valid bytes
+bytes_too_short python Data should have at least 0 bytes
+bytes_too_long python Data should have at most 0 bytes
+bytes_invalid_encoding python Data should be valid : 
+value_error python Value error, None
+assertion_error python Assertion failed, None
+literal_error python Input should be 
+missing_sentinel_error python Input should be the 'MISSING' sentinel
+ellipsis_error python Input should be the 'Ellipsis' literal
+date_type python Input should be a valid date
+date_parsing python Input should be a valid date in the format YYYY-MM-DD, 
+date_from_datetime_parsing python Input should be a valid date or datetime, 
+date_from_datetime_inexact python Datetimes provided to dates should have zero time - e.g. be exact dates
+date_past python Date should be in the past
+date_future python Date should be in the future
+time_type python Input should be a valid time
+time_parsing python Input should be in a valid time format, 
+datetime_type python Input should be a valid datetime
+datetime_parsing python Input should be a valid datetime, 
+datetime_object_invalid python Invalid datetime object, got 
+datetime_from_date_parsing python Input should be a valid datetime or date, 
+datetime_past python Input should be in the past
+datetime_future python Input should be in the future
+timezone_naive python Input should not have timezone info
+timezone_aware python Input should have timezone info
+timezone_offset python Timezone offset of 0 required, got 0
+time_delta_type python Input should be a valid timedelta
+time_delta_type json Input should be a valid duration
+time_delta_parsing python Input should be a valid timedelta, 
+time_delta_parsing json Input should be a valid duration, 
+frozen_set_type python Input should be a valid frozenset
+frozen_set_type json Input should be a valid array
+is_instance_of python Input should be an instance of 
+is_subclass_of python Input should be a subclass of 
+callable_type python Input should be callable
+union_tag_invalid python Input tag '' found using  does not match any of the expected tags: 
+union_tag_not_found python Unable to extract tag using discriminator 
+arguments_type python Arguments must be a tuple, list or a dictionary
+arguments_type json Arguments must be an array or an object
+missing_argument python Missing required argument
+unexpected_keyword_argument python Unexpected keyword argument
+missing_keyword_only_argument python Missing required keyword only argument
+unexpected_positional_argument python Unexpected positional argument
+missing_positional_only_argument python Missing required positional only argument
+multiple_argument_values python Got multiple values for argument
+url_type python URL input should be a string or URL
+url_parsing python Input should be a valid URL, 
+url_syntax_violation python Input violated strict URL syntax rules, 
+url_too_long python URL should have at most 0 characters
+url_scheme python URL scheme should be 
+uuid_type python UUID input should be a string, bytes or UUID object
+uuid_parsing python Input should be a valid UUID, 
+uuid_version python UUID version 0 expected
+decimal_type python Decimal input should be an integer, float, string or Decimal object
+decimal_parsing python Input should be a valid decimal
+decimal_max_digits python Decimal input should have no more than 0 digits in total
+decimal_max_places python Decimal input should have no more than 0 decimal places
+decimal_whole_digits python Decimal input should have no more than 0 digits before the decimal point
+fraction_type python Fraction input should be an integer, float, string or Fraction object
+fraction_parsing python Input is not a valid fraction
+complex_type python Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex
+complex_str_parsing python Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex

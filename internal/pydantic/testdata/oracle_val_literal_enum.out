@@ -1,0 +1,374 @@
+
+== literal of ints
+  py 1 -> 1
+  py 2 -> 2
+  py 3 -> ! literal_error () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+  py True -> 1
+  py 1.0 -> 1
+  py '1' -> ! literal_error () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+  py 2.0 -> 2
+  py None -> ! literal_error () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+  py N.one -> 1
+  py [] -> ! literal_error () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+  py 1000000000000000000000000000000 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  json '1' -> 1
+  json '3' -> ! literal_error () 'Input should be 1 or 2' input=3 ctx={'expected': '1 or 2'}
+  json '1.0' -> 1
+  json '"1"' -> ! literal_error () 'Input should be 1 or 2' input='1' ctx={'expected': '1 or 2'}
+  json 'true' -> 1
+  json '[]' -> ! literal_error () 'Input should be 1 or 2' input=[] ctx={'expected': '1 or 2'}
+  str '1' -> ! literal_error () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+  str '3' -> ! literal_error () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+  str 'x' -> ! literal_error () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+
+== literal of strings
+  py 'a' -> 'a'
+  py 'c' -> ! literal_error () "Input should be 'a' or 'b'" ctx={'expected': "'a' or 'b'"}
+  py Str<'a'> -> 'a'
+  py S.a -> ! literal_error () "Input should be 'a' or 'b'" ctx={'expected': "'a' or 'b'"}
+  py b'a' -> ! literal_error () "Input should be 'a' or 'b'" ctx={'expected': "'a' or 'b'"}
+  py 1 -> ! literal_error () "Input should be 'a' or 'b'" ctx={'expected': "'a' or 'b'"}
+  py None -> ! literal_error () "Input should be 'a' or 'b'" ctx={'expected': "'a' or 'b'"}
+  py [1] -> ! literal_error () "Input should be 'a' or 'b'" ctx={'expected': "'a' or 'b'"}
+  json '"a"' -> 'a'
+  json '"c"' -> ! literal_error () "Input should be 'a' or 'b'" input='c' ctx={'expected': "'a' or 'b'"}
+  json '1' -> ! literal_error () "Input should be 'a' or 'b'" input=1 ctx={'expected': "'a' or 'b'"}
+  json 'null' -> ! literal_error () "Input should be 'a' or 'b'" input=None ctx={'expected': "'a' or 'b'"}
+  str 'a' -> 'a'
+  str 'c' -> ! literal_error () "Input should be 'a' or 'b'" ctx={'expected': "'a' or 'b'"}
+
+== literal of bools
+  py True -> True
+  py False -> ! literal_error () 'Input should be True' ctx={'expected': 'True'}
+  py 1 -> True
+  py 1.0 -> True
+  py 'true' -> ! literal_error () 'Input should be True' ctx={'expected': 'True'}
+  json 'true' -> True
+  json 'false' -> ! literal_error () 'Input should be True' input=False ctx={'expected': 'True'}
+  json '1' -> True
+  json '"true"' -> ! literal_error () 'Input should be True' input='true' ctx={'expected': 'True'}
+  str 'true' -> True
+  str '1' -> True
+
+== mixed literal
+  py 1 -> 1
+  py 'x' -> 'x'
+  py None -> None
+  py True -> True
+  py 1.5 -> 1.5
+  py b'y' -> b'y'
+  py Color.red -> Color.red
+  py 'r' -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  py (1, 2) -> (1, 2)
+  py [1, 2] -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  py False -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  py 2 -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  json '1' -> 1
+  json '"x"' -> 'x'
+  json 'null' -> None
+  json 'true' -> True
+  json '1.5' -> 1.5
+  json '"y"' -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" input='y' ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  json '"r"' -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" input='r' ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  json '[1, 2]' -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" input=[1, 2] ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  json '2' -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" input=2 ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  str 'x' -> 'x'
+  str '1' -> True
+  str 'null' -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+  str 'r' -> ! literal_error () "Input should be 1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)" ctx={'expected': "1, 'x', None, True, 1.5, b'y', <Color.red: 'r'> or (1, 2)"}
+
+== literal of enum members
+  py Color.red -> Color.red
+  py 'r' -> ! literal_error () "Input should be <Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>" ctx={'expected': "<Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>"}
+  py Color.blue -> ! literal_error () "Input should be <Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>" ctx={'expected': "<Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>"}
+  py N.one -> N.one
+  py 1 -> N.one
+  py S.b -> S.b
+  py 'B' -> S.b
+  py 'b' -> ! literal_error () "Input should be <Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>" ctx={'expected': "<Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>"}
+  json '"r"' -> ! literal_error () "Input should be <Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>" input='r' ctx={'expected': "<Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>"}
+  json '1' -> N.one
+  json '"B"' -> S.b
+  json '"b"' -> ! literal_error () "Input should be <Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>" input='b' ctx={'expected': "<Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>"}
+  str 'r' -> ! literal_error () "Input should be <Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>" ctx={'expected': "<Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>"}
+  str '1' -> ! literal_error () "Input should be <Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>" ctx={'expected': "<Color.red: 'r'>, <N.one: 1> or <S.b: 'B'>"}
+  str 'B' -> S.b
+
+== the message for ['a']
+  py '?' -> ! literal_error () "Input should be 'a'" ctx={'expected': "'a'"}
+
+== the message for ['a', 'b']
+  py '?' -> ! literal_error () "Input should be 'a' or 'b'" ctx={'expected': "'a' or 'b'"}
+
+== the message for ['a', 'b', 'c']
+  py '?' -> ! literal_error () "Input should be 'a', 'b' or 'c'" ctx={'expected': "'a', 'b' or 'c'"}
+
+== the message for ["it's", 'say "x"', 'a\nb', 'é']
+  py '?' -> ! literal_error () 'Input should be "it\'s", \'say "x"\', \'a\\nb\' or \'é\'' ctx={'expected': '"it\'s", \'say "x"\', \'a\\nb\' or \'é\''}
+
+== the message for [1.0, 2]
+  py '?' -> ! literal_error () 'Input should be 1.0 or 2' ctx={'expected': '1.0 or 2'}
+
+== the message for [None]
+  py '?' -> ! literal_error () 'Input should be None' ctx={'expected': 'None'}
+
+== the message for [b'x']
+  py '?' -> ! literal_error () "Input should be b'x'" ctx={'expected': "b'x'"}
+
+== the message for [<class list>]
+  py '?' -> ! literal_error () "Input should be <class 'list'>" ctx={'expected': "<class 'list'>"}
+
+== int before str of the same text
+  py 1 -> 1
+  py '1' -> '1'
+  py True -> 1
+  json '1' -> 1
+  json '"1"' -> '1'
+  str '1' -> '1'
+
+== huge int
+  py 1000000000000000000000000000000 -> 1000000000000000000000000000000
+  py 1000000000000000000000000000001 -> ! literal_error () 'Input should be 1000000000000000000000000000000' ctx={'expected': '1000000000000000000000000000000'}
+  json '1000000000000000000000000000000' -> 1000000000000000000000000000000
+
+== enum
+  py Color.red -> Color.red
+  py 'r' -> Color.red
+    strict -> ! is_instance_of () 'Input should be an instance of Color' ctx={'class': 'Color'}
+  py 'x' -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Color' ctx={'class': 'Color'}
+  py None -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Color' ctx={'class': 'Color'}
+  py 1 -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Color' ctx={'class': 'Color'}
+  py <class Color> -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Color' ctx={'class': 'Color'}
+  py N.one -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Color' ctx={'class': 'Color'}
+  py Str<'r'> -> Color.red
+    strict -> ! is_instance_of () 'Input should be an instance of Color' ctx={'class': 'Color'}
+  json '"r"' -> Color.red
+  json '"x"' -> ! enum () "Input should be 'r' or 'b'" input='x' ctx={'expected': "'r' or 'b'"}
+  json '1' -> ! enum () "Input should be 'r' or 'b'" input=1 ctx={'expected': "'r' or 'b'"}
+  json 'null' -> ! enum () "Input should be 'r' or 'b'" input=None ctx={'expected': "'r' or 'b'"}
+  str 'r' -> Color.red
+  str 'x' -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+
+== int enum
+  py N.one -> N.one
+  py 1 -> N.one
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py 2.0 -> N.two
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py '1' -> N.one
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py ' 2' -> N.two
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py '1.0' -> N.one
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py True -> N.one
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py 3 -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py 1.5 -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py 'x' -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py None -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py Color.red -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input='r'
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  json '1' -> N.one
+  json '2.0' -> N.two
+  json '"1"' -> N.one
+    strict -> ! enum () 'Input should be 1 or 2' input='1' ctx={'expected': '1 or 2'}
+  json '3' -> ! enum () 'Input should be 1 or 2' input=3 ctx={'expected': '1 or 2'}
+  json 'true' -> N.one
+  json '"x"' -> ! enum () 'Input should be 1 or 2' input='x' ctx={'expected': '1 or 2'}
+  str '1' -> N.one
+  str '3' -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+
+== int enum without sub_type
+  py N.one -> N.one
+  py 1 -> N.one
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py 2.0 -> N.two
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py '1' -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py True -> N.one
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  py 3 -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of N' ctx={'class': 'N'}
+  json '1' -> N.one
+  json '2.0' -> N.two
+  json '"1"' -> ! enum () 'Input should be 1 or 2' input='1' ctx={'expected': '1 or 2'}
+  json '3' -> ! enum () 'Input should be 1 or 2' input=3 ctx={'expected': '1 or 2'}
+  str '1' -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+  str '3' -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+
+== str enum
+  py S.a -> S.a
+  py 'A' -> S.a
+    strict -> ! is_instance_of () 'Input should be an instance of S' ctx={'class': 'S'}
+  py 'a' -> ! enum () "Input should be 'A' or 'B'" ctx={'expected': "'A' or 'B'"}
+    strict -> ! is_instance_of () 'Input should be an instance of S' ctx={'class': 'S'}
+  py b'A' -> S.a
+    strict -> ! is_instance_of () 'Input should be an instance of S' ctx={'class': 'S'}
+  py Str<'B'> -> S.b
+    strict -> ! is_instance_of () 'Input should be an instance of S' ctx={'class': 'S'}
+  py 1 -> ! enum () "Input should be 'A' or 'B'" ctx={'expected': "'A' or 'B'"}
+    strict -> ! is_instance_of () 'Input should be an instance of S' ctx={'class': 'S'}
+  py None -> ! enum () "Input should be 'A' or 'B'" ctx={'expected': "'A' or 'B'"}
+    strict -> ! is_instance_of () 'Input should be an instance of S' ctx={'class': 'S'}
+  json '"A"' -> S.a
+  json '"a"' -> ! enum () "Input should be 'A' or 'B'" input='a' ctx={'expected': "'A' or 'B'"}
+  json '1' -> ! enum () "Input should be 'A' or 'B'" input=1 ctx={'expected': "'A' or 'B'"}
+  str 'A' -> S.a
+  str 'a' -> ! enum () "Input should be 'A' or 'B'" ctx={'expected': "'A' or 'B'"}
+
+== float enum
+  py F.half -> F.half
+  py 0.5 -> F.half
+    strict -> ! is_instance_of () 'Input should be an instance of F' ctx={'class': 'F'}
+  py '0.5' -> F.half
+    strict -> ! is_instance_of () 'Input should be an instance of F' ctx={'class': 'F'}
+  py 1 -> F.one
+    strict -> ! is_instance_of () 'Input should be an instance of F' ctx={'class': 'F'}
+  py True -> F.one
+    strict -> ! is_instance_of () 'Input should be an instance of F' ctx={'class': 'F'}
+  py 'x' -> ! enum () 'Input should be 0.5 or 1.0' ctx={'expected': '0.5 or 1.0'}
+    strict -> ! is_instance_of () 'Input should be an instance of F' ctx={'class': 'F'}
+  py 2.5 -> ! enum () 'Input should be 0.5 or 1.0' ctx={'expected': '0.5 or 1.0'}
+    strict -> ! is_instance_of () 'Input should be an instance of F' ctx={'class': 'F'}
+  json '0.5' -> F.half
+  json '"0.5"' -> F.half
+    strict -> ! enum () 'Input should be 0.5 or 1.0' input='0.5' ctx={'expected': '0.5 or 1.0'}
+  json '1' -> F.one
+  json '2.5' -> ! enum () 'Input should be 0.5 or 1.0' input=2.5 ctx={'expected': '0.5 or 1.0'}
+  str '0.5' -> F.half
+  str '1' -> F.one
+  str '3' -> ! enum () 'Input should be 0.5 or 1.0' ctx={'expected': '0.5 or 1.0'}
+
+== mixed enum
+  py 1 -> Mixed.i
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py '1' -> Mixed.s
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py (1, 2) -> Mixed.t
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py [1, 2] -> ! enum () "Input should be 1, '1', (1, 2), None or False" ctx={'expected': "1, '1', (1, 2), None or False"}
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py None -> Mixed.n
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py False -> Mixed.b
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py 0 -> Mixed.b
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py True -> Mixed.i
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py 1.0 -> Mixed.i
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py 2 -> ! enum () "Input should be 1, '1', (1, 2), None or False" ctx={'expected': "1, '1', (1, 2), None or False"}
+    strict -> ! is_instance_of () 'Input should be an instance of Mixed' ctx={'class': 'Mixed'}
+  py Mixed.t -> Mixed.t
+  json '1' -> Mixed.i
+  json '"1"' -> Mixed.s
+  json '[1, 2]' -> ! enum () "Input should be 1, '1', (1, 2), None or False" input=[1, 2] ctx={'expected': "1, '1', (1, 2), None or False"}
+  json 'null' -> Mixed.n
+  json 'false' -> Mixed.b
+  json '0' -> Mixed.b
+  json '2' -> ! enum () "Input should be 1, '1', (1, 2), None or False" input=2 ctx={'expected': "1, '1', (1, 2), None or False"}
+  str '1' -> Mixed.s
+  str 'x' -> ! enum () "Input should be 1, '1', (1, 2), None or False" ctx={'expected': "1, '1', (1, 2), None or False"}
+
+== strict in the schema
+  py Color.red -> Color.red
+  py 'r' -> ! is_instance_of () 'Input should be an instance of Color' ctx={'class': 'Color'}
+  json '"r"' -> Color.red
+  str 'r' -> Color.red
+
+== enum of some members
+  py Color.red -> Color.red
+  py 'r' -> Color.red
+  py Color.blue -> Color.blue
+  py 'b' -> Color.blue
+
+== one member, two, three
+  py 5 -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+
+== missing
+  py 'r' -> Color.red
+  py 'zz' -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+  py 'none' -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+  py 'wrong' -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+  py 'raise' -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+  py 'value' -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+  py None -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+  json '"zz"' -> ! enum () "Input should be 'r' or 'b'" input='zz' ctx={'expected': "'r' or 'b'"}
+  json '"none"' -> ! enum () "Input should be 'r' or 'b'" input='none' ctx={'expected': "'r' or 'b'"}
+  str 'zz' -> ! enum () "Input should be 'r' or 'b'" ctx={'expected': "'r' or 'b'"}
+
+== _missing_ given as missing
+  py 'first' -> WithMissing.a
+  py 'second' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+  py 1 -> WithMissing.a
+
+== _missing_ not given
+  py 'first' -> WithMissing.a
+  py 1 -> WithMissing.a
+
+== flag
+  py 1 -> Bits.x
+  py 3 -> Bits.x|y
+  py 0 -> Bits.None
+  py 8 -> Bits.None
+  py Bits.x|y -> Bits.x|y
+  py 'x' -> ! enum () 'Input should be 1 or 2' ctx={'expected': '1 or 2'}
+
+== values that have no hash
+  py [1] -> List.a
+  py {'k': 1} -> List.b
+  py [2] -> ! enum () "Input should be [1] or {'k': 1}" ctx={'expected': "[1] or {'k': 1}"}
+  py List.a -> List.a
+  json '[1]' -> List.a
+  json '{"k": 1}' -> List.b
+
+== wrong schemas
+  {'type': 'literal'}
+    SchemaValidator -> SchemaError Error building "literal" validator:
+        KeyError: 'expected'
+    SchemaSerializer -> SchemaError Error building `literal` serializer:
+        KeyError: 'expected'
+  {'type': 'literal', 'expected': []}
+    SchemaValidator -> SchemaError Error building "literal" validator:
+        SchemaError: `expected` should have length > 0
+    SchemaSerializer -> SchemaError Error building `literal` serializer:
+        SchemaError: `expected` should have length > 0
+  {'type': 'literal', 'expected': 1}
+    SchemaValidator -> SchemaError Error building "literal" validator:
+        TypeError: 'int' object is not an instance of 'list'
+    SchemaSerializer -> SchemaError Error building `literal` serializer:
+        TypeError: 'int' object is not an instance of 'list'
+  {'type': 'enum', 'cls': <class Color>}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        KeyError: 'members'
+    SchemaSerializer -> 'built'
+  {'type': 'enum', 'cls': <class Color>, 'members': []}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        SchemaError: `members` should have length > 0
+    SchemaSerializer -> 'built'
+  {'type': 'enum', 'cls': 1, 'members': [Color.red]}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        TypeError: 'int' object is not an instance of 'type'
+    SchemaSerializer -> SchemaError Error building `enum` serializer:
+        TypeError: 'int' object is not an instance of 'type'
+  {'type': 'enum', 'cls': <class Color>, 'members': [Color.red], 'sub_type': 'x'}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        SchemaError: `sub_type` must be one of: 'int', 'str', 'float' or None
+    SchemaSerializer -> SchemaError Error building `enum` serializer:
+        SchemaError: `sub_type` must be one of: 'int', 'str', 'float' or None
+  {'type': 'enum', 'cls': <class Color>, 'members': [1]}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        AttributeError: 'int' object has no attribute 'value'
+    SchemaSerializer -> 'built'

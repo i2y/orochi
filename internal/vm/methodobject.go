@@ -221,6 +221,9 @@ func funcstrError(ts *ThreadState, callable Value, format string, args ...any) V
 // _PyStack_AsDict returns the dict of the keyword arguments values named by
 // kwnames.
 func _PyStack_AsDict(ts *ThreadState, values []Value, kwnames *TupleObject) *DictObject {
+	if kwdict := dictFromStrs(kwnames.ObItem, values, 1, len(kwnames.ObItem)); kwdict != nil {
+		return kwdict
+	}
 	kwdict := newDict()
 	for i, key := range kwnames.ObItem {
 		if PyDict_SetItem(ts, kwdict.value(), key, values[i]) < 0 {

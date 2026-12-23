@@ -1,0 +1,698 @@
+=== get
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== get 1.0
+200 OK
+content-type: "text/plain"
+(close)
+
+"Hello, World!"
+[closed]
+=== get 1.0 keep-alive
+200 OK
+content-type: "text/plain"
+(close)
+
+"Hello, World!"
+[closed]
+=== get close
+200 OK
+content-type: "text/plain"
+(close)
+
+"Hello, World!"
+[closed]
+=== head
+200 OK
+content-type: "text/plain"
+
+""
+[open]
+=== head length
+200 OK
+content-length: "4"
+
+""
+[open]
+=== head stream
+200 OK
+
+""
+[open]
+=== pipelined
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+404 Not Found
+content-type: "text/plain"
+
+"no route /nowhere"
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== one after another
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+404 Not Found
+content-type: "text/plain"
+
+"no route /nowhere"
+200 OK
+content-type: "text/plain"
+
+"abc"
+[open]
+=== in pieces
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== half closed
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[closed]
+=== http 1.2
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== http 2.0
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== http 0.9
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== empty lines first
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== bare line feeds
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== scope
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["accept","*/*"],["host","x"],["x-a","1"],["x-b","2"],["x-b","1"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"a=1&b=%20&&c","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== scope 1.0
+200 OK
+content-type: "text/plain"
+(close)
+
+{"client":"address","headers":[],"http_version":"1.0","method":"GET","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[closed]
+=== escapes
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"%6f","raw_path":"/sc%6fpe","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== escaped slash
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope/../","query_string":"","raw_path":"/scope%2F..%2f","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== escape and other bytes
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope/../scope|x[1]\"{}^`","query_string":"","raw_path":"/scope/..%2Fscope|x[1]\"{}^`","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== escape not utf-8
+404 Not Found
+content-type: "text/plain"
+
+"no route /x�é"
+[open]
+=== bad escape
+404 Not Found
+content-type: "text/plain"
+
+"no route /x%zz"
+[open]
+=== bad escape in the query
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"%zz","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== raw bytes
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== raw bytes in the query
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== two slashes
+404 Not Found
+content-type: "text/plain"
+
+"no route //scope//x"
+[open]
+=== dots
+404 Not Found
+content-type: "text/plain"
+
+"no route /a/../scope"
+[open]
+=== fragment
+404 Not Found
+content-type: "text/plain"
+
+"no route /scope#x"
+[open]
+=== question marks
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"a?b","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== empty query
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== absolute
+404 Not Found
+content-type: "text/plain"
+
+"no route http://y/scope"
+[open]
+=== options star
+404 Not Found
+content-type: "text/plain"
+
+"no route *"
+[open]
+=== no slash
+404 Not Found
+content-type: "text/plain"
+
+"no route scope"
+[open]
+=== space in target
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== long target
+404 Not Found
+content-type: "text/plain"
+
+"no route /scopeaaaaa"... 5015 bytes
+[open]
+=== own method
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"BREW","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== small method
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"get","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== bad method
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== no host
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== two hosts
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== empty host
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host",""]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== header values
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["a","1 2"],["b",""],["c","éÿ"],["d","a:b"],["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== space before the colon
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== folded header
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["a","1 2"],["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== no colon
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== bad header name
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== empty header name
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== control byte in a header
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== nul in a header
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== underscore
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["a-b","2"],["a_b","1"],["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== many headers
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== large header
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== echo
+200 OK
+content-type: "text/plain"
+
+"hello"
+[open]
+=== echo empty
+200 OK
+content-type: "text/plain"
+
+""
+[open]
+=== echo without length
+200 OK
+content-type: "text/plain"
+
+""
+[open]
+=== echo big
+200 OK
+content-type: "text/plain"
+
+"01234567890123456789"... 200000 bytes
+[open]
+=== echo in pieces
+200 OK
+content-type: "text/plain"
+
+"hello"
+[open]
+=== echo chunked
+200 OK
+content-type: "text/plain"
+
+"abcde"
+[open]
+=== echo chunked in pieces
+200 OK
+content-type: "text/plain"
+
+"abc"
+[open]
+=== echo chunked with trailers
+200 OK
+content-type: "text/plain"
+
+"abc"
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== get with a body
+200 OK
+content-type: "text/plain"
+
+"abc"
+[open]
+=== body not read
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== body not read, late
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== body cut off
+no response: the end of the connection
+=== chunks cut off
+no response: the end of the connection
+=== bad chunk
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== bad chunk end
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== two equal lengths
+200 OK
+content-type: "text/plain"
+
+"abc"
+[open]
+=== two lengths
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== length list
+200 OK
+content-type: "text/plain"
+
+"abc"
+[open]
+=== bad length
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== negative length
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== signed length
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== length and chunked
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["content-length","3"],["host","x"],["transfer-encoding","chunked"]],"http_version":"1.1","method":"POST","path":"/scope","query_string":"","raw_path":"/scope","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== unknown coding
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== chunked twice
+400
+content-type: "text/plain; charset=utf-8"
+(close)
+
+(a text of the server's own)
+[closed]
+=== chunked in 1.0
+200 OK
+content-type: "text/plain"
+(close)
+
+"abc"
+[closed]
+=== expect continue
+100 Continue
+
+""
+200 OK
+content-type: "text/plain"
+
+"abc"
+[open]
+=== expect continue, not read
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== expect something
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== status 204
+204 No Content
+
+""
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== status 304
+304 Not Modified
+
+""
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== status 201
+201 Created
+
+"body"
+[open]
+=== status 299
+299 
+
+"body"
+[open]
+=== status 404
+404 Not Found
+
+"body"
+[open]
+=== status 418
+418
+
+"body"
+[open]
+=== status 599
+599 
+
+"body"
+[open]
+=== length given
+200 OK
+
+"abcd"
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+[open]
+=== one body, no length
+200 OK
+
+"abcd"
+[open]
+=== stream
+200 OK
+
+"abcd"
+[open]
+=== stream 1.0
+200 OK
+(close)
+
+"abcd"
+[closed]
+=== stream 1.0 keep-alive
+200 OK
+(close)
+
+"abcd"
+[closed]
+=== empty body
+200 OK
+
+""
+[open]
+=== chunked by the application
+200 OK
+
+"abcd"
+[open]
+=== closed by the application
+200 OK
+(close)
+
+"ab"
+[closed]
+=== equal lengths
+200 OK
+
+"abcd"
+[open]
+=== headers of a response
+200 OK
+set-cookie: "a=1"
+set-cookie: "b=2"
+x-bytes: "\xe9\xff"
+x-empty: ""
+x-tab: "a\tb"
+x_y: "1"
+
+""
+[open]
+=== kinds
+201 Created
+x-one: "1"
+x-two: "2"
+x-two: "3"
+
+"abcd"
+[open]
+=== big response
+200 OK
+
+"AAAAAAAAAAAAAAAAAAAA"... 1310720 bytes
+[open]
+=== raises
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+(close)
+
+"Internal Server Error"
+[closed]
+=== raises between
+200 OK
+
+""
+body: the end of the connection
+[closed]
+=== raises late
+200 OK
+
+"12345"
+body: the end of the connection
+[closed]
+=== returns nothing
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+(close)
+
+"Internal Server Error"
+[closed]
+=== returns a value
+200 OK
+content-type: "text/plain"
+
+"x"
+[closed]
+=== incomplete
+200 OK
+
+"part"
+body: the end of the connection
+[closed]
+=== raises, post
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+(close)
+
+"Internal Server Error"
+[closed]

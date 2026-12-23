@@ -1,0 +1,1493 @@
+
+== places=None digits=0
+0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e-5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.000 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.00 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+
+== places=None digits=1
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+
+== places=None digits=2
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e1 -> Decimal('1E+1')
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+
+== places=None digits=5
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-3 -> Decimal('0.001')
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> Decimal('0.001200')
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+
+== places=None digits=40
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> Decimal('-1.5')
+123.456 -> Decimal('123.456')
+1e-3 -> Decimal('0.001')
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> Decimal('0.001200')
+999999999999999999999999999999.99 -> Decimal('999999999999999999999999999999.99')
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+9.9e-10 -> Decimal('9.9E-10')
+
+== places=0 digits=None
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+10.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.010 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+-1.5 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+123.456 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+12e-1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1200e-2 -> Decimal('12.00')
+1200e-3 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+999999999999999999999999999999.99 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1e999999 -> Decimal('1E+999999')
+1e-999999 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+9.9e-10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+
+== places=0 digits=0
+0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e-5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.000 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.00 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+
+== places=0 digits=1
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+0.1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+
+== places=0 digits=2
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e1 -> Decimal('1E+1')
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+0.1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.010 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+-1.5 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+12e-1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1200e-2 -> Decimal('12.00')
+1200e-3 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+
+== places=0 digits=5
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+10.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.010 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+-1.5 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+12e-1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1200e-2 -> Decimal('12.00')
+1200e-3 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+
+== places=0 digits=40
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+10.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+0.010 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+-1.5 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+123.456 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+12e-1 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1200e-2 -> Decimal('12.00')
+1200e-3 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+999999999999999999999999999999.99 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+9.9e-10 -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+
+== places=1 digits=None
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+999999999999999999999999999999.99 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+1e999999 -> Decimal('1E+999999')
+1e-999999 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+9.9e-10 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+
+== places=1 digits=0
+0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e-5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.000 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.00 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+
+== places=1 digits=1
+0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+-0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0.0 -> Decimal('0.0')
+0e5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1.0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.00 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+
+== places=1 digits=2
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> ! decimal_whole_digits () 'Decimal input should have no more than 1 digit before the decimal point' ctx={'whole_digits': 1}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e1 -> ! decimal_whole_digits () 'Decimal input should have no more than 1 digit before the decimal point' ctx={'whole_digits': 1}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+12e-1 -> Decimal('1.2')
+1200e-2 -> ! decimal_whole_digits () 'Decimal input should have no more than 1 digit before the decimal point' ctx={'whole_digits': 1}
+1200e-3 -> Decimal('1.200')
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+
+== places=1 digits=5
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+
+== places=1 digits=40
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+999999999999999999999999999999.99 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+9.9e-10 -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+
+== places=2 digits=None
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+999999999999999999999999999999.99 -> Decimal('999999999999999999999999999999.99')
+1e999999 -> Decimal('1E+999999')
+1e-999999 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+9.9e-10 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+
+== places=2 digits=0
+0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e-5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.000 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.00 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+
+== places=2 digits=1
+0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+-0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0.0 -> Decimal('0.0')
+0e5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1.0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.00 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+
+== places=2 digits=2
+0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+-0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0.0 -> Decimal('0.0')
+0e5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1.0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.00 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.10 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+12e-1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-2 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-3 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+
+== places=2 digits=5
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+
+== places=2 digits=40
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> Decimal('-1.5')
+123.456 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+1e-3 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+999999999999999999999999999999.99 -> Decimal('999999999999999999999999999999.99')
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+9.9e-10 -> ! decimal_max_places () 'Decimal input should have no more than 2 decimal places' ctx={'decimal_places': 2}
+
+== places=5 digits=None
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> Decimal('-1.5')
+123.456 -> Decimal('123.456')
+1e-3 -> Decimal('0.001')
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> Decimal('0.001200')
+999999999999999999999999999999.99 -> Decimal('999999999999999999999999999999.99')
+1e999999 -> Decimal('1E+999999')
+1e-999999 -> ! decimal_max_places () 'Decimal input should have no more than 5 decimal places' ctx={'decimal_places': 5}
+9.9e-10 -> ! decimal_max_places () 'Decimal input should have no more than 5 decimal places' ctx={'decimal_places': 5}
+
+== places=5 digits=0
+0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0e-5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.000 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.0 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.00 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+
+== places=5 digits=1
+0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+-0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0.0 -> Decimal('0.0')
+0e5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1.0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.00 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+-1.5 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+12e-1 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-2 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+
+== places=5 digits=2
+0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+-0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0.0 -> Decimal('0.0')
+0e5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+100 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1e2 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1.0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.00 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.10 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10.10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-3 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+12e-1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-2 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-3 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-6 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+
+== places=5 digits=5
+0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+-0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0.0 -> Decimal('0.0')
+0e5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+100 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1e1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1e2 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.0 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.00 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1.10 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+10.10 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+123.456 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-3 -> Decimal('0.001')
+12e-1 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-2 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-3 -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+1200e-6 -> Decimal('0.001200')
+999999999999999999999999999999.99 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+9.9e-10 -> ! decimal_max_digits () 'Decimal input should have no more than 5 digits in total' ctx={'max_digits': 5}
+
+== places=5 digits=40
+0 -> Decimal('0')
+-0 -> Decimal('-0')
+0.0 -> Decimal('0.0')
+0e5 -> Decimal('0E+5')
+0e-5 -> Decimal('0.00000')
+0.000 -> Decimal('0.000')
+1 -> Decimal('1')
+10 -> Decimal('10')
+100 -> Decimal('100')
+1e1 -> Decimal('1E+1')
+1e2 -> Decimal('1E+2')
+1.0 -> Decimal('1.0')
+1.00 -> Decimal('1.00')
+1.10 -> Decimal('1.10')
+10.10 -> Decimal('10.10')
+0.1 -> Decimal('0.1')
+0.10 -> Decimal('0.10')
+0.010 -> Decimal('0.010')
+-1.5 -> Decimal('-1.5')
+123.456 -> Decimal('123.456')
+1e-3 -> Decimal('0.001')
+12e-1 -> Decimal('1.2')
+1200e-2 -> Decimal('12.00')
+1200e-3 -> Decimal('1.200')
+1200e-6 -> Decimal('0.001200')
+999999999999999999999999999999.99 -> Decimal('999999999999999999999999999999.99')
+1e999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+1e-999999 -> ! decimal_max_digits () 'Decimal input should have no more than 40 digits in total' ctx={'max_digits': 40}
+9.9e-10 -> ! decimal_max_places () 'Decimal input should have no more than 5 decimal places' ctx={'decimal_places': 5}
+
+== kinds
+  py SubD<Decimal('1.50')> -> Decimal('1.50')
+  py (0, (1, 5), -1) -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (1, (1, 2, 3), 0) -> Decimal('-123')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (1, 5), 'F') -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (), 0) -> Decimal('0')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (1, 5)) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (1, 'x'), 0) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (12,), 0) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (2, (1,), 0) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py [0, [1, 5], -1] -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, [1, 5], -1) -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py [0, 1] -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '111111111111111111111111111111111111111111111111111111111111' -> Decimal('111111111111111111111111111111111111111111111111111111111111')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '  12\n' -> Decimal('12')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '１２' -> Decimal('12')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1e' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'Infinity' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '-inf' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.1 -> Decimal('1.1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 5e-324 -> Decimal('5E-324')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1e+22 -> Decimal('1E+22')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py -0.0 -> Decimal('-0.0')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1606938044258990275541962092341162602522202993782792835301376 -> Decimal('1606938044258990275541962092341162602522202993782792835301376')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'a\ud800' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py bytearray(b'1') -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py b'1' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1j -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Fraction(1, 2) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py <class object> -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Quiet<Decimal('1')> -> Decimal('1')
+  json '[0, [1, 5], -1]' -> Decimal('1.5')
+    strict -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5], -1]
+  json '[0, [1, 5], "x"]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5], 'x']
+  json '[0, [1, 5]]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5]]
+  json '[1, 2, 3]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[1, 2, 3]
+  json '[0, [1, 5], -1, 2]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5], -1, 2]
+  json '{}' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input={}
+  json '1e22' -> Decimal('10000000000000000000000')
+  json '1e16' -> Decimal('10000000000000000')
+  json '1.5e-7' -> Decimal('1.5E-7')
+  json '-0.0' -> Decimal('-0')
+  json '1.0' -> Decimal('1')
+  json '0.1e1' -> Decimal('1')
+  json '1e-400' -> Decimal('0')
+  json '123456789012345678901234567890' -> Decimal('123456789012345678901234567890')
+  json '"\\u0661"' -> Decimal('1')
+  str '1e5' -> Decimal('1E+5')
+  str '１' -> Decimal('1')
+  str '-0' -> Decimal('-0')
+  str 'Infinity' -> ! finite_number () 'Input should be a finite number'
+
+== kinds, infinities allowed
+  py SubD<Decimal('1.50')> -> Decimal('1.50')
+  py (0, (1, 5), -1) -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (1, (1, 2, 3), 0) -> Decimal('-123')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (1, 5), 'F') -> Decimal('Infinity')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (), 0) -> Decimal('0')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (1, 5)) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (1, 'x'), 0) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (12,), 0) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (2, (1,), 0) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py [0, [1, 5], -1] -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, [1, 5], -1) -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py [0, 1] -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '111111111111111111111111111111111111111111111111111111111111' -> Decimal('111111111111111111111111111111111111111111111111111111111111')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '  12\n' -> Decimal('12')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '１２' -> Decimal('12')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1e' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'Infinity' -> Decimal('Infinity')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '-inf' -> Decimal('-Infinity')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.1 -> Decimal('1.1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 5e-324 -> Decimal('5E-324')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1e+22 -> Decimal('1E+22')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py -0.0 -> Decimal('-0.0')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1606938044258990275541962092341162602522202993782792835301376 -> Decimal('1606938044258990275541962092341162602522202993782792835301376')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'a\ud800' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py bytearray(b'1') -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py b'1' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1j -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Fraction(1, 2) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py <class object> -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Quiet<Decimal('1')> -> Decimal('1')
+  json '[0, [1, 5], -1]' -> Decimal('1.5')
+    strict -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5], -1]
+  json '[0, [1, 5], "x"]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5], 'x']
+  json '[0, [1, 5]]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5]]
+  json '[1, 2, 3]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[1, 2, 3]
+  json '[0, [1, 5], -1, 2]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5], -1, 2]
+  json '{}' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input={}
+  json '1e22' -> Decimal('10000000000000000000000')
+  json '1e16' -> Decimal('10000000000000000')
+  json '1.5e-7' -> Decimal('1.5E-7')
+  json '-0.0' -> Decimal('-0')
+  json '1.0' -> Decimal('1')
+  json '0.1e1' -> Decimal('1')
+  json '1e-400' -> Decimal('0')
+  json '123456789012345678901234567890' -> Decimal('123456789012345678901234567890')
+  json '"\\u0661"' -> Decimal('1')
+  str 'Infinity' -> Decimal('Infinity')
+True <class 'decimal.Decimal'>
+
+== contexts
+12345 of 0.1 -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': Decimal('0.1')}
+1.23456 of 0.1 -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': Decimal('0.1')}
+9999 of 3 -> ! multiple_of () 'Input should be a multiple of 3' ctx={'multiple_of': Decimal('3')}
+1 of 1e-20 -> ! multiple_of () 'Input should be a multiple of 1E-20' ctx={'multiple_of': Decimal('1E-20')}
+1e30 of 7 -> ! multiple_of () 'Input should be a multiple of 7' ctx={'multiple_of': Decimal('7')}
+long -> Decimal('1.23456789')
+inexact -> ! multiple_of () 'Input should be a multiple of 3' ctx={'multiple_of': Decimal('3')}
+long -> Decimal('1.23456789')
+no traps -> ! finite_number () 'Input should be a finite number'
+no traps, NaN allowed -> Decimal('NaN')
+float -> Decimal('1.5')
+
+== multiple of Decimal('0.1')
+  py '0' -> Decimal('0')
+  py '-3' -> Decimal('-3')
+  py '1.5' -> Decimal('1.5')
+  py '1e30' -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': Decimal('0.1')}
+  py '1e-29' -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': Decimal('0.1')}
+  py '4.5' -> Decimal('4.5')
+
+== multiple of 3
+  py '0' -> Decimal('0')
+  py '-3' -> Decimal('-3')
+  py '1.5' -> ! multiple_of () 'Input should be a multiple of 3' ctx={'multiple_of': Decimal('3')}
+  py '1e30' -> ! multiple_of () 'Input should be a multiple of 3' ctx={'multiple_of': Decimal('3')}
+  py '1e-29' -> ! multiple_of () 'Input should be a multiple of 3' ctx={'multiple_of': Decimal('3')}
+  py '4.5' -> ! multiple_of () 'Input should be a multiple of 3' ctx={'multiple_of': Decimal('3')}
+
+== multiple of '0.5'
+  py '0' -> Decimal('0')
+  py '-3' -> Decimal('-3')
+  py '1.5' -> Decimal('1.5')
+  py '1e30' -> ! multiple_of () 'Input should be a multiple of 0.5' ctx={'multiple_of': Decimal('0.5')}
+  py '1e-29' -> ! multiple_of () 'Input should be a multiple of 0.5' ctx={'multiple_of': Decimal('0.5')}
+  py '4.5' -> Decimal('4.5')
+
+== multiple of 1.5
+  py '0' -> Decimal('0')
+  py '-3' -> Decimal('-3')
+  py '1.5' -> Decimal('1.5')
+  py '1e30' -> ! multiple_of () 'Input should be a multiple of 1.5' ctx={'multiple_of': Decimal('1.5')}
+  py '1e-29' -> ! multiple_of () 'Input should be a multiple of 1.5' ctx={'multiple_of': Decimal('1.5')}
+  py '4.5' -> Decimal('4.5')
+
+== multiple of Decimal('1E-30')
+  py '0' -> Decimal('0')
+  py '-3' -> ! multiple_of () 'Input should be a multiple of 1E-30' ctx={'multiple_of': Decimal('1E-30')}
+  py '1.5' -> ! multiple_of () 'Input should be a multiple of 1E-30' ctx={'multiple_of': Decimal('1E-30')}
+  py '1e30' -> ! multiple_of () 'Input should be a multiple of 1E-30' ctx={'multiple_of': Decimal('1E-30')}
+  py '1e-29' -> Decimal('1E-29')
+  py '4.5' -> ! multiple_of () 'Input should be a multiple of 1E-30' ctx={'multiple_of': Decimal('1E-30')}
+
+== several bounds
+  py '1' -> ! greater_than_equal () 'Input should be greater than or equal to 2' ctx={'ge': Decimal('2')}
+  py '1.5' -> ! greater_than_equal () 'Input should be greater than or equal to 2' ctx={'ge': Decimal('2')}
+  py '2' -> Decimal('2')
+  py '4' -> Decimal('4')
+  py '4.5' -> ! less_than_equal () 'Input should be less than or equal to 4' ctx={'le': Decimal('4')}
+  py '5' -> ! less_than_equal () 'Input should be less than or equal to 4' ctx={'le': Decimal('4')}
+  py '2.2' -> ! multiple_of () 'Input should be a multiple of 0.5' ctx={'multiple_of': Decimal('0.5')}
+
+== Python code
+None True
+1 True
+() True
+(0, (1,), 0, 1) True
+(0, [1], 0) True
+(0, (1, 2, 3), 'x') True
+(0, ('x',), 0) True
+(0, (1, 2, 3), 0) True
+(0, (1, 0), 9223372036854775808) True
+(0, (1, 0), -1180591620717411303424) True
+(0, (1, 0), 1180591620717411303424) True
+(0, (0, 0), 1180591620717411303424) True
+bound without str -> ! greater_than () 'Input should be greater than 3' input=NoStr<Decimal('2')> ctx={'gt': Decimal('3')}
+
+== bounds
+  {'type': 'decimal', 'gt': '1'}
+    SchemaValidator -> 'built'
+  {'type': 'decimal', 'gt': 1}
+    SchemaValidator -> 'built'
+  {'type': 'decimal', 'gt': 1.5}
+    SchemaValidator -> 'built'
+  {'type': 'decimal', 'gt': True}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'gt' must be coercible to a Decimal instance
+  {'type': 'decimal', 'gt': None}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'gt' must be coercible to a Decimal instance
+  {'type': 'decimal', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'gt' must be coercible to a Decimal instance
+  {'type': 'decimal', 'gt': []}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'gt' must be coercible to a Decimal instance
+  {'type': 'decimal', 'gt': (0, (1,), 0)}
+    SchemaValidator -> 'built'
+  {'type': 'decimal', 'gt': Decimal('NaN')}
+    SchemaValidator -> 'built'
+
+== multiple_of
+  {'type': 'decimal', 'multiple_of': 'nan'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be a finite number greater than 0
+  {'type': 'decimal', 'multiple_of': 'inf'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be a finite number greater than 0
+  {'type': 'decimal', 'multiple_of': 0}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be a finite number greater than 0
+  {'type': 'decimal', 'multiple_of': -1}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be a finite number greater than 0
+  {'type': 'decimal', 'multiple_of': '0.0'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be a finite number greater than 0
+  {'type': 'decimal', 'multiple_of': 'sNaN'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be a finite number greater than 0
+  {'type': 'decimal', 'multiple_of': None}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be coercible to a Decimal instance
+  {'type': 'decimal', 'multiple_of': 'x'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be coercible to a Decimal instance
+
+== digits
+  {'type': 'decimal', 'max_digits': -1}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        OverflowError: can't convert negative int to unsigned
+  {'type': 'decimal', 'max_digits': None}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        TypeError: 'NoneType' object cannot be interpreted as an integer
+  {'type': 'decimal', 'max_digits': 1.0}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        TypeError: 'float' object cannot be interpreted as an integer
+  {'type': 'decimal', 'max_digits': 9223372036854775808}
+    SchemaValidator -> 'built'
+  {'type': 'decimal', 'max_digits': 18446744073709551616}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        OverflowError: int too big to convert
+  {'type': 'decimal', 'max_digits': True}
+    SchemaValidator -> 'built'
+  {'type': 'decimal', 'decimal_places': -1}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        OverflowError: can't convert negative int to unsigned
+  {'type': 'decimal', 'decimal_places': None}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        TypeError: 'NoneType' object cannot be interpreted as an integer
+  {'type': 'decimal', 'decimal_places': 1.0}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        TypeError: 'float' object cannot be interpreted as an integer
+  {'type': 'decimal', 'decimal_places': 9223372036854775808}
+    SchemaValidator -> 'built'
+  {'type': 'decimal', 'decimal_places': 18446744073709551616}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        OverflowError: int too big to convert
+  {'type': 'decimal', 'decimal_places': True}
+    SchemaValidator -> 'built'
+  {'type': 'decimal', 'allow_inf_nan': True, 'max_digits': 1}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: allow_inf_nan=True cannot be used with max_digits or decimal_places
+  {'type': 'decimal', 'allow_inf_nan': 1}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+SchemaValidator(title="decimal", validator=Decimal(
+    DecimalValidator {
+        strict: true,
+        allow_inf_nan: false,
+        check_digits: true,
+        multiple_of: None,
+        le: None,
+        lt: None,
+        ge: None,
+        gt: None,
+        max_digits: Some(
+            5,
+        ),
+        decimal_places: Some(
+            2,
+        ),
+    },
+), definitions=[], cache_strings=True)
+
+== fraction
+  py SubF(1, 2) -> SubF(1, 2)
+  py '1/2' -> Fraction(1, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '-1/2' -> Fraction(-1, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1/-2' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py ' 3/6 ' -> Fraction(1, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1/0' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '0/5' -> Fraction(0, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1.5e3' -> Fraction(1500, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1e4300' -> raises ValueError: Exceeds the limit (4300 digits) for integer string conversion; use sys.set_int_max_str_digits() to increase the limit
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1e4301' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1e-4300' -> raises ValueError: Exceeds the limit (4300 digits) for integer string conversion; use sys.set_int_max_str_digits() to increase the limit
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1e-4301' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1E 5' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1e+5' -> Fraction(100000, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1e99999999999999999999' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '2e' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 'e' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 'e5' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1/2e9999' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1_000.5' -> Fraction(2001, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '１/２' -> Fraction(1, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 'a\ud800' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 'ae9999\ud800' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 1.1 -> Fraction(2476979795053773, 2251799813685248)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py inf -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py nan -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py Decimal('1.5') -> Fraction(3, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py Decimal('Infinity') -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py Decimal('NaN') -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py True -> Fraction(1, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 1267650600228229401496703205376 -> Fraction(1267650600228229401496703205376, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 1j -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py None -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py b'1' -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py [1, 2] -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py (1, 2) -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py Ratio() -> Fraction(3, 6)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  json '1' -> Fraction(1, 1)
+  json '1.5' -> Fraction(3, 2)
+  json '1e22' -> Fraction(10000000000000000000000, 1)
+  json '"1/3"' -> Fraction(1, 3)
+  json '"1/0"' -> ! fraction_parsing () 'Input is not a valid fraction' input='1/0'
+  json '"x"' -> ! fraction_parsing () 'Input is not a valid fraction' input='x'
+  json '"1e4301"' -> ! fraction_parsing () 'Input is not a valid fraction' input='1e4301'
+  json 'true' -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object' input=True
+  json 'null' -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object' input=None
+  json '[1, 2]' -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object' input=[1, 2]
+  json '123456789012345678901234567890' -> Fraction(123456789012345678901234567890, 1)
+  json '-0.0' -> Fraction(0, 1)
+  json '1e400' -> ! fraction_parsing () 'Input is not a valid fraction' input=inf
+  json 'NaN' -> ! fraction_parsing () 'Input is not a valid fraction' input=nan
+  str '1/2' -> Fraction(1, 2)
+  str '1.5' -> Fraction(3, 2)
+  str 'x' -> ! fraction_parsing () 'Input is not a valid fraction'
+  str '1e5000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  str '1/0' -> ! fraction_parsing () 'Input is not a valid fraction'
+
+== fraction, an exponent that is too large and white space
+  py '1e32000000\t' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\n' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x0b' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x0c' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\r' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x1c' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x1d' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x1e' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x1f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000 ' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x85' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\xa0' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u1680' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2001' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2002' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2003' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2004' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2005' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2006' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2007' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2008' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2009' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u200a' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2028' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2029' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u202f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u205f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u3000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\t1e-32000000\t\t' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\n1e-32000000\n\n' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x0b1e-32000000\x0b\x0b' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x0c1e-32000000\x0c\x0c' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\r1e-32000000\r\r' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x1c1e-32000000\x1c\x1c' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x1d1e-32000000\x1d\x1d' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x1e1e-32000000\x1e\x1e' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x1f1e-32000000\x1f\x1f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py ' 1e-32000000  ' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x851e-32000000\x85\x85' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\xa01e-32000000\xa0\xa0' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u16801e-32000000\u1680\u1680' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20001e-32000000\u2000\u2000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20011e-32000000\u2001\u2001' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20021e-32000000\u2002\u2002' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20031e-32000000\u2003\u2003' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20041e-32000000\u2004\u2004' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20051e-32000000\u2005\u2005' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20061e-32000000\u2006\u2006' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20071e-32000000\u2007\u2007' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20081e-32000000\u2008\u2008' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20091e-32000000\u2009\u2009' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u200a1e-32000000\u200a\u200a' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20281e-32000000\u2028\u2028' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20291e-32000000\u2029\u2029' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u202f1e-32000000\u202f\u202f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u205f1e-32000000\u205f\u205f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u30001e-32000000\u3000\u3000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e2\t' -> Fraction(100, 1)
+  py '1e2\n' -> Fraction(100, 1)
+  py '1e2\x0b' -> Fraction(100, 1)
+  py '1e2\x0c' -> Fraction(100, 1)
+  py '1e2\r' -> Fraction(100, 1)
+  py '1e2\x1c' -> Fraction(100, 1)
+  py '1e2\x1d' -> Fraction(100, 1)
+  py '1e2\x1e' -> Fraction(100, 1)
+  py '1e2\x1f' -> Fraction(100, 1)
+  py '1e2 ' -> Fraction(100, 1)
+  py '1e2\x85' -> Fraction(100, 1)
+  py '1e2\xa0' -> Fraction(100, 1)
+  py '1e2\u1680' -> Fraction(100, 1)
+  py '1e2\u2000' -> Fraction(100, 1)
+  py '1e2\u2001' -> Fraction(100, 1)
+  py '1e2\u2002' -> Fraction(100, 1)
+  py '1e2\u2003' -> Fraction(100, 1)
+  py '1e2\u2004' -> Fraction(100, 1)
+  py '1e2\u2005' -> Fraction(100, 1)
+  py '1e2\u2006' -> Fraction(100, 1)
+  py '1e2\u2007' -> Fraction(100, 1)
+  py '1e2\u2008' -> Fraction(100, 1)
+  py '1e2\u2009' -> Fraction(100, 1)
+  py '1e2\u200a' -> Fraction(100, 1)
+  py '1e2\u2028' -> Fraction(100, 1)
+  py '1e2\u2029' -> Fraction(100, 1)
+  py '1e2\u202f' -> Fraction(100, 1)
+  py '1e2\u205f' -> Fraction(100, 1)
+  py '1e2\u3000' -> Fraction(100, 1)
+  py '1e 32000000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e\x1c32000000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e+\x1c5' -> ! fraction_parsing () 'Input is not a valid fraction'
+  json '"1e32000000\\u001c"' -> ! fraction_parsing () 'Input is not a valid fraction' input='1e32000000\x1c'
+  str '1e32000000\x1f' -> ! fraction_parsing () 'Input is not a valid fraction'
+True
+
+== fraction, bounds
+  py '1/3' -> ! multiple_of () 'Input should be a multiple of 1/4' ctx={'multiple_of': Fraction(1, 4)}
+  py '1/2' -> Fraction(1, 2)
+  py '0.3' -> ! multiple_of () 'Input should be a multiple of 1/4' ctx={'multiple_of': Fraction(1, 4)}
+  py 2 -> Fraction(2, 1)
+  py '9/4' -> ! less_than_equal () 'Input should be less than or equal to 2' ctx={'le': Fraction(2, 1)}
+  py 1.75 -> Fraction(7, 4)
+
+== fraction, wrong
+  {'type': 'fraction', 'ge': 'x'}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'ge' must be coercible to a Fraction instance
+  {'type': 'fraction', 'ge': None}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'ge' must be coercible to a Fraction instance
+  {'type': 'fraction', 'ge': 0}
+    SchemaValidator -> 'built'
+  {'type': 'fraction', 'ge': '-1/2'}
+    SchemaValidator -> 'built'
+  {'type': 'fraction', 'ge': '1/2'}
+    SchemaValidator -> 'built'
+  {'type': 'fraction', 'ge': Decimal('1')}
+    SchemaValidator -> 'built'
+  {'type': 'fraction', 'ge': 1.5}
+    SchemaValidator -> 'built'
+  {'type': 'fraction', 'ge': 'nan'}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'ge' must be coercible to a Fraction instance
+  {'type': 'fraction', 'multiple_of': 'x'}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'multiple_of' must be coercible to a Fraction instance
+  {'type': 'fraction', 'multiple_of': None}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'multiple_of' must be coercible to a Fraction instance
+  {'type': 'fraction', 'multiple_of': 0}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'multiple_of' must be greater than 0
+  {'type': 'fraction', 'multiple_of': '-1/2'}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'multiple_of' must be greater than 0
+  {'type': 'fraction', 'multiple_of': '1/2'}
+    SchemaValidator -> 'built'
+  {'type': 'fraction', 'multiple_of': Decimal('1')}
+    SchemaValidator -> 'built'
+  {'type': 'fraction', 'multiple_of': 1.5}
+    SchemaValidator -> 'built'
+  {'type': 'fraction', 'multiple_of': 'nan'}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'multiple_of' must be coercible to a Fraction instance
+SchemaValidator(title="fraction", validator=Fraction(
+    FractionValidator {
+        strict: true,
+        multiple_of: None,
+        le: None,
+        lt: None,
+        ge: None,
+        gt: None,
+    },
+), definitions=[], cache_strings=True)

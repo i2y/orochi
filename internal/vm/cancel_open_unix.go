@@ -19,6 +19,12 @@ import (
 // the interpreter of ts when it has one. It releases the GIL while it does,
 // and fails with EINTR when the cancellation of the Run of ts interrupts it.
 func fopen_file(ts *ThreadState, path string, flag int) (*os.File, error) {
+	if fd, err, ours := programOpen(ts, path, flag); ours { // program_files.go
+		if err != nil {
+			return nil, err
+		}
+		return os.NewFile(uintptr(fd), path), nil
+	}
 	if ts.interp.sandbox == nil && ts.cancel == nil {
 		_save := PyEval_SaveThread(ts)
 		defer PyEval_RestoreThread(_save)

@@ -22,6 +22,9 @@ def boom(n, f):
     # began. An alarm of the timer of a counting before it can come after
     # that timer stopped, as raising begins: the handler returns for it.
     if time.monotonic() - armed[0] >= 0.1:
+        # Once more later, for an exception that is raised in the callback of
+        # a weak reference, as importlib has them, and is dropped there.
+        signal.setitimer(signal.ITIMER_REAL, 2)
         raise Alarm('alarm')
 def raising(label, f, *args, interrupt=None):
     # The alarm's handler raises while f(*args) waits.
@@ -559,6 +562,90 @@ else:
     time.sleep(0.2)
 c = socket.socket()
 raising('connect', c.connect, addr)
+`)
+}
+
+// TestSignalBeforeOpen checks the opening of files while signals come all the
+// time: one that comes just before the system call prevents it, and the file
+// is opened after the handler has run, not taken for descriptor 0.
+func TestSignalBeforeOpen(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import _io, os, tempfile
+d = tempfile.mkdtemp()
+path = os.path.join(d, 'file')
+with open(path, 'w') as f:
+    f.write('line\n' * 50)
+count = 0
+def handler(n, f):
+    global count
+    count += 1
+signal.signal(signal.SIGALRM, handler)
+def by_file(open, *args):
+    with open(path, *args) as f:
+        return f.fileno() > 2 and f.readline()
+def by_fd(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        return fd > 2 and os.read(fd, 5)
+    finally:
+        os.close(fd)
+for label, f, *args in (('open', by_file, open), ('open rb', by_file, open, 'rb'), ('FileIO', by_file, _io.FileIO),
+                        ('open_code', by_file, _io.open_code), ('os.open', by_fd, path)):
+    got = set()
+    n, begun, end = 0, count, time.monotonic() + 20
+    signal.setitimer(signal.ITIMER_REAL, 0.0001, 0.0001)
+    while n < 4000 or count - begun < 50 and time.monotonic() < end:
+        got.add(f(*args))
+        n += 1
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    print(label, got, count - begun >= 50)
+os.unlink(path)
+os.rmdir(d)
+`)
+}
+
+// TestSignalBeforeConnect checks the connects of a blocking socket while
+// signals come all the time: one that comes just before the system call
+// prevents it, and the socket connects after the handler has run. It is not
+// taken for a connect that a signal interrupted, which goes on by itself.
+func TestSignalBeforeConnect(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import os, socket, tempfile, threading
+d = tempfile.mkdtemp()
+os.chdir(d)
+srv = socket.socket(socket.AF_UNIX)
+srv.bind('s')
+srv.listen(8)
+def serve():
+    for _ in range(3000):
+        c, _ = srv.accept()
+        c.sendall(c.recv(1))
+        c.close()
+t = threading.Thread(target=serve)
+t.start()
+count = 0
+def handler(n, f):
+    global count
+    count += 1
+signal.signal(signal.SIGALRM, handler)
+got = {}
+signal.setitimer(signal.ITIMER_REAL, 0.0001, 0.0001)
+for i in range(3000):
+    with socket.socket(socket.AF_UNIX) as s:
+        if i % 2:
+            s.connect('s')
+        else:
+            assert s.connect_ex('s') == 0
+        s.sendall(b'x')
+        r = s.recv(1)
+    got[r] = got.get(r, 0) + 1
+signal.setitimer(signal.ITIMER_REAL, 0)
+t.join()
+print(got, count > 0)
+os.unlink('s')
+os.rmdir(d)
 `)
 }
 

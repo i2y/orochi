@@ -43,6 +43,22 @@ func PyDec_FromMpdType(ts *ThreadState, typ *TypeObject, x mpdec.Mpd) Value {
 }
 
 func decNumericAsASCII(u Value, stripWS, ignoreUnderscores bool) string {
+	// orochi: an ASCII string is its own result, unless something is taken
+	// out of its middle.
+	if s := asStr(u); PyUnicode_IS_ASCII(s) {
+		data := s.data
+		if stripWS {
+			for len(data) > 0 && _Py_ascii_whitespace[data[len(data)-1]] != 0 {
+				data = data[:len(data)-1]
+			}
+			for len(data) > 0 && _Py_ascii_whitespace[data[0]] != 0 {
+				data = data[1:]
+			}
+		}
+		if strings.IndexByte(data, 0) < 0 && !(ignoreUnderscores && strings.IndexByte(data, '_') >= 0) {
+			return data
+		}
+	}
 	runes := asStr(u).runes()
 	if stripWS {
 		for len(runes) > 0 && Py_UNICODE_ISSPACE(runes[len(runes)-1]) {

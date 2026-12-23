@@ -1,0 +1,159 @@
+
+== locations of the errors of a default
+
+== model fields
+  py {} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 'y'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  py {'b': 'z'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+
+== typed dict
+  py {} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 1} -> {'a': 1, 'b': 2}
+  py {'a': 'y'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== nested
+  py {} -> ! int_parsing ('a', 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('a', 2) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== tuple
+  py (1,) -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py (1, 2) -> (1, 2)
+  py (1, 'y') -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== arguments
+  py ArgsKwargs((), None) -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py ArgsKwargs((), {'a': 1}) -> ((), {'a': 1})
+
+== on_error of a wrong default
+  py {} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 'y'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 1} -> ({'a': 1}, None, set{'a'})
+
+== omitted field
+  py {'a': 'x', 'b': 1} -> {'b': 1}
+  py {'b': 1} -> {'b': 1}
+
+== a factory that takes the data
+
+== model fields
+  py {'a': 1} -> ({'a': 1, 'b': 1, 'c': 2}, None, set{'a'})
+  py {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! default_factory_not_called ('b',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+      ! default_factory_not_called ('c',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+  py {'a': 1, 'b': 'x'} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! default_factory_not_called ('c',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+  py {'a': 1, 'b': 5} -> ({'a': 1, 'b': 5, 'c': 2}, None, set{'a', 'b'})
+  py {'b': 5, 'c': 6} -> ! missing ('a',) 'Field required'
+  py {} -> ! missing ('a',) 'Field required'
+      ! default_factory_not_called ('b',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+      ! default_factory_not_called ('c',) 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+["{'a': 1}", "{'a': 1, 'b': 1}", "{'a': 1, 'b': 5}"]
+
+== a failure in an outer model does not count
+  py {'z': 'x', 'inner': {'a': 1}} -> ! int_parsing ('z',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'z': 1, 'inner': {'a': 'x'}} -> ! int_parsing ('inner', 'a') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! default_factory_not_called ('inner', 'b') 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+      ! default_factory_not_called ('inner', 'c') 'The default factory uses validated data, but at least one validation error occurred' input=PydanticUndefined
+
+== a missing key of the data
+  py {'a': 1} -> raises KeyError: 'nope'
+
+== a factory with the wrong number of arguments
+  py {} -> raises TypeError: <lambda>() takes 0 positional arguments but 1 was given
+
+== without the data
+  py {} -> raises TypeError: <lambda>() missing 1 required positional argument: 'x'
+
+== takes_data for a default that is no factory
+  py PydanticUndefined -> 5
+
+== wrong result, validated
+  py {} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== wrong result, not validated
+  py {} -> ({'b': 'x'}, None, set{})
+
+== omit from a factory
+  py {} -> raises PydanticOmit: PydanticOmit()
+
+== None is a default
+
+== None
+  py PydanticUndefined -> None
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  py None -> None
+Some(None) None None
+None
+
+== defaults in defaults
+  outer without: None
+  outer with: Some(2)
+    PydanticUndefined -> 2
+  nullable: None
+    PydanticUndefined -> 1
+  chain: None
+    PydanticUndefined -> 1
+  function after: None
+    PydanticUndefined -> 2
+  function wrap: None
+    PydanticUndefined -> 1
+  function before: None
+    PydanticUndefined -> 1
+  reference: Some(1)
+    PydanticUndefined -> 1
+  model field: None
+    PydanticUndefined -> ! model_type () 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+
+== copies
+  Hashable([]) Hashable: copied False, twice False, True
+  Hashable([]) Unhashable: copied True, twice True, True
+  Hashable([]) RaisesInHash: copied True, twice True, True
+  (1, []) tuple: copied True, twice True, True
+  frozenset{1} frozenset: copied False, twice False, True
+  OrderedDict{'a': [1]} OrderedDict: copied True, twice True, True
+  bytearray(b'x') bytearray: copied True, twice True, True
+  {1: [2]} dict: copied True, twice True, True
+  copies: 3
+  [[1], [1]] False
+  the result of a factory is not copied: True
+
+== strict
+
+== on_error=default
+  py '1' -> 1
+    strict -> 'made'
+  py 1 -> 1
+  py 'x' -> 'made'
+  json '"1"' -> 1
+    strict -> 'made'
+  json '1' -> 1
+  str '1' -> 1
+  str 'x' -> 'made'
+
+== validate_default
+  py PydanticUndefined -> 5
+    strict -> ! int_type () 'Input should be a valid integer' input='5'
+  py '1' -> 1
+    strict -> ! int_type () 'Input should be a valid integer'
+
+== strict int with a wrong default
+  py PydanticUndefined -> ! int_type () 'Input should be a valid integer' input='5'
+  json '1' -> 1
+  str '1' -> 1
+
+== wrong schemas
+  {'type': 'default', 'schema': {'type': 'int'}, 'on_error': 1}
+    SchemaValidator -> SchemaError Error building "default" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'default', 'schema': {'type': 'int'}, 'default_factory': <built-in function len>, 'default_factory_takes_data': 1}
+    SchemaValidator -> SchemaError Error building "default" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'default', 'schema': {'type': 'x'}, 'default': 1}
+    SchemaValidator -> SchemaError Error building "default" validator:
+        SchemaError: Unknown schema type: "x"
+  {'type': 'default', 'schema': {'type': 'int'}, 'default': None, 'default_factory': None}
+    SchemaValidator -> SchemaError Error building "default" validator:
+        SchemaError: 'default' and 'default_factory' cannot be used together
+validate_default in the config -> SchemaError Error building "default" validator:
+        TypeError: 'str' object is not an instance of 'bool'

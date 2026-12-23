@@ -866,12 +866,8 @@ func stringlib_bytes_join[L stringlibBytes](ts *ThreadState, sep, iterable Value
 	var p int
 	seqlen := 0
 	sz := 0
-	var i, nbufs int
+	var i int
 	var seq, item Value
-	var buffers []Py_buffer
-	var static_buffers [NB_STATIC_BUFFERS]Py_buffer
-	drop_gil := 1
-	var save *ThreadState
 
 	seq = PySequence_Fast(ts, iterable, "can only join an iterable")
 	if seq.IsNULL() {
@@ -940,7 +936,27 @@ func stringlib_bytes_join[L stringlibBytes](ts *ThreadState, sep, iterable Value
 		}
 		return res
 	}
-	sz = 0
+	return bytes_join_buffers[L](ts, sep, seq, seqlen)
+}
+
+// bytes_join_buffers is the general case of stringlib_bytes_join: the items
+// need not be bytes objects.
+//
+// orochi: a function of its own, because the ten buffers of static_buffers cost
+// more than the join of a few short bytes objects, which does not use them.
+func bytes_join_buffers[L stringlibBytes](ts *ThreadState, sep, seq Value, seqlen int) Value {
+	var lib L
+	sepstr := lib.STR(sep)
+	seplen := lib.LEN(sep)
+	var res Value
+	var p int
+	sz := 0
+	var i, nbufs int
+	var item Value
+	var buffers []Py_buffer
+	var static_buffers [NB_STATIC_BUFFERS]Py_buffer
+	drop_gil := 1
+	var save *ThreadState
 
 	if seqlen > NB_STATIC_BUFFERS {
 		buffers = make([]Py_buffer, seqlen)

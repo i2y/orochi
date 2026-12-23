@@ -183,9 +183,16 @@ func AOTDictCopy(ts *ThreadState, d Value) (Value, bool) {
 }
 
 // AOTDictOf is BuildMap: the dict of items, a key, its value, the next key and
-// so on.
+// so on, with room for all of them from the start, as dictFromPairs makes it.
 func AOTDictOf(ts *ThreadState, items ...Value) (Value, bool) {
-	d := PyDict_New()
+	unicode := true
+	for i := 0; i < len(items) && unicode; i += 2 {
+		unicode = items[i].O.ObType == &PyUnicode_Type
+	}
+	if unicode {
+		return dictFromPairs(ts, items), true // strs need no Python code
+	}
+	d := dict_new_presized(len(items)/2, false)
 	for i := 0; i < len(items); i += 2 {
 		if !AOTDictStore(ts, d, items[i], items[i+1]) {
 			return NULL, false

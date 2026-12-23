@@ -1,0 +1,61 @@
+=== environ, two slashes
+http.server makes one slash of them, for the redirects of its own files. The path is the client's.
+404 Not Found
+content-type: "text/plain"
+
+"no route //environ"
+=== environ, cookies
+Cookie headers are joined with "; " (RFC 9113, 8.2.3): with a comma they could not be taken apart.
+200 OK
+content-type: "text/plain"
+
+{"HTTP_COOKIE":"a=1; b=2","HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, underscore
+A header with an underscore is left out: it would pass for the one with a hyphen, which a proxy may have set.
+200 OK
+content-type: "text/plain"
+
+{"HTTP_A_B":"2","HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== writes
+net/http writes the reason phrase of the status itself.
+201 Created
+x-a: "1"
+
+"by write and returned"
+=== headers changed later
+The headers are those of the call of start_response.
+200 OK
+x-a: "1"
+
+"ok"
+=== hop by hop
+These headers are the server's (PEP 3333): they are left out, which is kinder than an error.
+200 OK
+
+"abcd"
+=== empty head
+The length that a GET would have is not known.
+200 OK
+
+""
+=== status 201
+net/http writes the reason phrase of the status itself.
+201 Created
+
+"ok"
+=== status 299
+net/http writes the reason phrase of the status itself.
+299 status code 299
+
+"ok"
+=== status 599
+net/http writes the reason phrase of the status itself.
+599 status code 599
+
+"ok"
+=== exc_info
+net/http writes the reason phrase of the status itself.
+500 Internal Server Error
+x-b: "2"
+
+"error page"

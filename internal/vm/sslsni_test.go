@@ -13,6 +13,7 @@ import "testing"
 // ClientHello; crypto/tls does not call GetConfigForClient for it, so the
 // callbacks of such a handshake are left out.
 func TestSSLServernameCallbackContextSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslGroupsPrelude+`
 import gc
 

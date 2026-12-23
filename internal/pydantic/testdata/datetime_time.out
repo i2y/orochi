@@ -1,0 +1,1348 @@
+
+== time
+  py datetime.time(12, 13, 14, 15) -> datetime.time(12, 13, 14, 15)
+  py MyTime<MyTime(12, 13, 14, 15)> -> MyTime<MyTime(12, 13, 14, 15)>
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> datetime.time(12, 0, tzinfo=datetime.timezone.utc)
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1)))
+  py datetime.time(12, 0, tzinfo=Bare()) -> datetime.time(12, 0, tzinfo=Bare())
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> datetime.time(12, 0, tzinfo=Zone(None))
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0)))
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000)))
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1)))
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> datetime.time(12, 0, tzinfo=Zone(5))
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> datetime.time(12, 0, tzinfo=Zone('x'))
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone')))
+  py datetime.date(2022, 6, 7) -> ! time_type () 'Input should be a valid time'
+  py datetime.datetime(2022, 6, 7, 12, 0) -> ! time_type () 'Input should be a valid time'
+  py datetime.timedelta(days=1) -> ! time_type () 'Input should be a valid time'
+  py 0 -> datetime.time(0, 0, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1 -> datetime.time(0, 0, 1, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py -1 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 86399 -> datetime.time(23, 59, 59, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 86400 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1654560000 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1654560001 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 20000000000 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 20000000001 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -20000000000 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -20000000001 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 253402300799 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 253402300800 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 253402300799000 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 253402300800000 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -62167219200 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -62167219201 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -62135596800 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -62135596801 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -62167219200000 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -62167219200001 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 4294967295 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 4294967296 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 9223372036854775807 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 9223372036854775808 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -9223372036854775808 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -9223372036854775809 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1000000000000000000000000000000 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py True -> ! time_type () 'Input should be a valid time'
+  py False -> ! time_type () 'Input should be a valid time'
+  py 0.0 -> datetime.time(0, 0, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py -0.0 -> datetime.time(0, 0, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 0.5 -> datetime.time(0, 0, 0, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py -0.5 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1.5 -> datetime.time(0, 0, 1, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 86399.999999 -> datetime.time(23, 59, 59, 999999, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 86399.9999999 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 86400.5 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1654560000.0 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1654560000.123456 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1654560000.1234567 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1654560000123.456 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 20000000000.5 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 253402300800.0 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1e-07 -> datetime.time(0, 0, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1000000000000000.0 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1e+19 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -1e+19 -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 1e+300 -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py nan -> ! time_parsing () 'Input should be in a valid time format, NaN values not permitted' ctx={'error': 'NaN values not permitted'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py inf -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py -inf -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py Decimal('86399') -> datetime.time(23, 59, 59, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py Decimal('1.5') -> datetime.time(0, 0, 1, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py Decimal('1654560000.1234565') -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py Decimal('NaN') -> ! time_parsing () 'Input should be in a valid time format, NaN values not permitted' ctx={'error': 'NaN values not permitted'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py Decimal('Infinity') -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py Decimal('1E+400') -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py Fraction(1, 2) -> datetime.time(0, 0, 0, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py <datetimelib.Index object at 0x..> -> datetime.time(23, 59, 59, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py <datetimelib.Float object at 0x..> -> datetime.time(0, 0, 1, 250000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py <datetimelib.BadIndex object at 0x..> -> ! time_type () 'Input should be a valid time'
+  py <datetimelib.BadFloat object at 0x..> -> ! time_type () 'Input should be a valid time'
+  py MyInt<5> -> datetime.time(0, 0, 5, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py MyFloat<5.5> -> datetime.time(0, 0, 5, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py None -> ! time_type () 'Input should be a valid time'
+  py 1j -> ! time_type () 'Input should be a valid time'
+  py [] -> ! time_type () 'Input should be a valid time'
+  py [1] -> ! time_type () 'Input should be a valid time'
+  py {} -> ! time_type () 'Input should be a valid time'
+  py (1,) -> ! time_type () 'Input should be a valid time'
+  py <class object> -> ! time_type () 'Input should be a valid time'
+  py <class date> -> ! time_type () 'Input should be a valid time'
+  py <class timedelta> -> ! time_type () 'Input should be a valid time'
+  py '12:13:14' -> datetime.time(12, 13, 14)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13' -> datetime.time(12, 13)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '00:00:00' -> datetime.time(0, 0)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '23:59:59.999999' -> datetime.time(23, 59, 59, 999999)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14.1' -> datetime.time(12, 13, 14, 100000)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14,123' -> datetime.time(12, 13, 14, 123000)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14.' -> ! time_parsing () 'Input should be in a valid time format, second fraction digits missing after `.`' ctx={'error': 'second fraction digits missing after `.`'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:' -> ! time_parsing () 'Input should be in a valid time format, invalid character in second' ctx={'error': 'invalid character in second'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:1' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '1:13' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '24:00' -> ! time_parsing () 'Input should be in a valid time format, hour value is outside expected range of 0-23' ctx={'error': 'hour value is outside expected range of 0-23'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '24:00:00' -> ! time_parsing () 'Input should be in a valid time format, hour value is outside expected range of 0-23' ctx={'error': 'hour value is outside expected range of 0-23'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:60' -> ! time_parsing () 'Input should be in a valid time format, minute value is outside expected range of 0-59' ctx={'error': 'minute value is outside expected range of 0-59'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '23:59:60' -> ! time_parsing () 'Input should be in a valid time format, second value is outside expected range of 0-59' ctx={'error': 'second value is outside expected range of 0-59'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12-13' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '121314' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'T12:13' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13Z' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+01:00' -> datetime.time(12, 13, 14, tzinfo=TzInfo(3600))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14-0530' -> datetime.time(12, 13, 14, tzinfo=TzInfo(-19800))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14−01:00' -> datetime.time(12, 13, 14, tzinfo=TzInfo(-3600))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14≒01:00' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' ctx={'error': 'invalid timezone sign'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+1' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone hour' ctx={'error': 'invalid timezone hour'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+01' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' ctx={'error': 'invalid timezone minute'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+01:' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' ctx={'error': 'invalid timezone minute'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+01:0' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' ctx={'error': 'invalid timezone minute'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+01:60' -> ! time_parsing () 'Input should be in a valid time format, timezone minute value is outside expected range of 0-59' ctx={'error': 'timezone minute value is outside expected range of 0-59'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+23:59' -> datetime.time(12, 13, 14, tzinfo=TzInfo(86340))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+24:00' -> ! time_parsing () 'Input should be in a valid time format, timezone offset must be less than 24 hours' ctx={'error': 'timezone offset must be less than 24 hours'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14-24:00' -> ! time_parsing () 'Input should be in a valid time format, timezone offset must be less than 24 hours' ctx={'error': 'timezone offset must be less than 24 hours'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14+01:00x' -> ! time_parsing () 'Input should be in a valid time format, unexpected extra characters at the end of the input' ctx={'error': 'unexpected extra characters at the end of the input'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14Zx' -> ! time_parsing () 'Input should be in a valid time format, unexpected extra characters at the end of the input' ctx={'error': 'unexpected extra characters at the end of the input'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14 ' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' ctx={'error': 'invalid timezone sign'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py ' 12:13:14' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14 +01:00' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' ctx={'error': 'invalid timezone sign'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '86399' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '0' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py ' ' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '-' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '+' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '.' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '1.' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '.5' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '1e3' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '1.5e3' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'nan' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'inf' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '1_000' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '٣' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '\x00' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '2020-01-01\x00' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'é2020-01-01' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! time_type () 'Input should be a valid time'
+  py '2020-01-01\udcff' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! time_type () 'Input should be a valid time'
+  py b'\xff' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py b'' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py b'12:13:14' -> datetime.time(12, 13, 14)
+    strict -> ! time_type () 'Input should be a valid time'
+  py b'12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py bytearray(b'12:13') -> ! time_type () 'Input should be a valid time'
+  py MyStr<'12:13'> -> datetime.time(12, 13)
+    strict -> ! time_type () 'Input should be a valid time'
+  py MyBytes<b'12:13'> -> datetime.time(12, 13)
+    strict -> ! time_type () 'Input should be a valid time'
+  json '0' -> datetime.time(0, 0, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=0
+  json '1' -> datetime.time(0, 0, 1, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=1
+  json '-1' -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' input=-1 ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time' input=-1
+  json '86399' -> datetime.time(23, 59, 59, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=86399
+  json '86400' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=86400 ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=86400
+  json '1654560000' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=1654560000 ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=1654560000
+  json '1654560001' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=1654560001 ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=1654560001
+  json '1654560000000' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=1654560000000 ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=1654560000000
+  json '1654560000.5' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=1654560000.5 ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=1654560000.5
+  json '1.5' -> datetime.time(0, 0, 1, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=1.5
+  json '-0.5' -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' input=-0.5 ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time' input=-0.5
+  json '1e3' -> datetime.time(0, 16, 40, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=1000.0
+  json '1e400' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=inf ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=inf
+  json '9223372036854775808' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=9223372036854775808 ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=9223372036854775808
+  json '1000000000000000000000000000000' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=1000000000000000000000000000000 ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=1000000000000000000000000000000
+  json 'NaN' -> ! time_parsing () 'Input should be in a valid time format, NaN values not permitted' input=nan ctx={'error': 'NaN values not permitted'}
+    strict -> ! time_type () 'Input should be a valid time' input=nan
+  json 'Infinity' -> ! time_parsing () 'Input should be in a valid time format, numeric times may not exceed 86,399 seconds' input=inf ctx={'error': 'numeric times may not exceed 86,399 seconds'}
+    strict -> ! time_type () 'Input should be a valid time' input=inf
+  json '-Infinity' -> ! time_parsing () 'Input should be in a valid time format, time in seconds should be positive' input=-inf ctx={'error': 'time in seconds should be positive'}
+    strict -> ! time_type () 'Input should be a valid time' input=-inf
+  json 'true' -> ! time_type () 'Input should be a valid time' input=True
+  json 'false' -> ! time_type () 'Input should be a valid time' input=False
+  json 'null' -> ! time_type () 'Input should be a valid time' input=None
+  json '[]' -> ! time_type () 'Input should be a valid time' input=[]
+  json '{}' -> ! time_type () 'Input should be a valid time' input={}
+  json '""' -> ! time_parsing () 'Input should be in a valid time format, input is too short' input='' ctx={'error': 'input is too short'}
+  json '"x"' -> ! time_parsing () 'Input should be in a valid time format, input is too short' input='x' ctx={'error': 'input is too short'}
+  json '"\\ud800"' -> ! json_invalid () 'Invalid JSON: unexpected end of hex escape at line 1 column 8' ctx={'error': 'unexpected end of hex escape at line 1 column 8'}
+  json '"1654560000"' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' input='1654560000' ctx={'error': 'invalid time separator, expected `:`'}
+  json '"12:13:14"' -> datetime.time(12, 13, 14)
+  json '"12:13"' -> datetime.time(12, 13)
+  json '"00:00:00"' -> datetime.time(0, 0)
+  json '"23:59:59.999999"' -> datetime.time(23, 59, 59, 999999)
+  json '"12:13:14.1"' -> datetime.time(12, 13, 14, 100000)
+  json '"12:13:14,123"' -> datetime.time(12, 13, 14, 123000)
+  json '"12:13:14.123456"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14.1234567"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14."' -> ! time_parsing () 'Input should be in a valid time format, second fraction digits missing after `.`' input='12:13:14.' ctx={'error': 'second fraction digits missing after `.`'}
+  json '"12:13:"' -> ! time_parsing () 'Input should be in a valid time format, invalid character in second' input='12:13:' ctx={'error': 'invalid character in second'}
+  json '"12:1"' -> ! time_parsing () 'Input should be in a valid time format, input is too short' input='12:1' ctx={'error': 'input is too short'}
+  json '"1:13"' -> ! time_parsing () 'Input should be in a valid time format, input is too short' input='1:13' ctx={'error': 'input is too short'}
+  json '"24:00"' -> ! time_parsing () 'Input should be in a valid time format, hour value is outside expected range of 0-23' input='24:00' ctx={'error': 'hour value is outside expected range of 0-23'}
+  json '"24:00:00"' -> ! time_parsing () 'Input should be in a valid time format, hour value is outside expected range of 0-23' input='24:00:00' ctx={'error': 'hour value is outside expected range of 0-23'}
+  json '"12:60"' -> ! time_parsing () 'Input should be in a valid time format, minute value is outside expected range of 0-59' input='12:60' ctx={'error': 'minute value is outside expected range of 0-59'}
+  json '"23:59:60"' -> ! time_parsing () 'Input should be in a valid time format, second value is outside expected range of 0-59' input='23:59:60' ctx={'error': 'second value is outside expected range of 0-59'}
+  json '"12-13"' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' input='12-13' ctx={'error': 'invalid time separator, expected `:`'}
+  json '"121314"' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' input='121314' ctx={'error': 'invalid time separator, expected `:`'}
+  json '"T12:13"' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' input='T12:13' ctx={'error': 'invalid character in hour'}
+  json '"12:13Z"' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+  json '"12:13:14z"' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+  json '"12:13:14+01:00"' -> datetime.time(12, 13, 14, tzinfo=TzInfo(3600))
+  json '"12:13:14-0530"' -> datetime.time(12, 13, 14, tzinfo=TzInfo(-19800))
+  json '"12:13:14−01:00"' -> datetime.time(12, 13, 14, tzinfo=TzInfo(-3600))
+  json '"12:13:14≒01:00"' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' input='12:13:14≒01:00' ctx={'error': 'invalid timezone sign'}
+  json '"12:13:14+1"' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone hour' input='12:13:14+1' ctx={'error': 'invalid timezone hour'}
+  json '"12:13:14+01"' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' input='12:13:14+01' ctx={'error': 'invalid timezone minute'}
+  json '"12:13:14+01:"' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' input='12:13:14+01:' ctx={'error': 'invalid timezone minute'}
+  json '"12:13:14+01:0"' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' input='12:13:14+01:0' ctx={'error': 'invalid timezone minute'}
+  json '"12:13:14+01:60"' -> ! time_parsing () 'Input should be in a valid time format, timezone minute value is outside expected range of 0-59' input='12:13:14+01:60' ctx={'error': 'timezone minute value is outside expected range of 0-59'}
+  json '"12:13:14+23:59"' -> datetime.time(12, 13, 14, tzinfo=TzInfo(86340))
+  json '"12:13:14+24:00"' -> ! time_parsing () 'Input should be in a valid time format, timezone offset must be less than 24 hours' input='12:13:14+24:00' ctx={'error': 'timezone offset must be less than 24 hours'}
+  json '"12:13:14-24:00"' -> ! time_parsing () 'Input should be in a valid time format, timezone offset must be less than 24 hours' input='12:13:14-24:00' ctx={'error': 'timezone offset must be less than 24 hours'}
+  json '"12:13:14+01:00x"' -> ! time_parsing () 'Input should be in a valid time format, unexpected extra characters at the end of the input' input='12:13:14+01:00x' ctx={'error': 'unexpected extra characters at the end of the input'}
+  json '"12:13:14Zx"' -> ! time_parsing () 'Input should be in a valid time format, unexpected extra characters at the end of the input' input='12:13:14Zx' ctx={'error': 'unexpected extra characters at the end of the input'}
+  json '"12:13:14 "' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' input='12:13:14 ' ctx={'error': 'invalid timezone sign'}
+  json '" 12:13:14"' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' input=' 12:13:14' ctx={'error': 'invalid character in hour'}
+  json '"12:13:14 +01:00"' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' input='12:13:14 +01:00' ctx={'error': 'invalid timezone sign'}
+  json '"86399"' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' input='86399' ctx={'error': 'invalid time separator, expected `:`'}
+  json '"0"' -> ! time_parsing () 'Input should be in a valid time format, input is too short' input='0' ctx={'error': 'input is too short'}
+  str '12:13:14' -> datetime.time(12, 13, 14)
+  str '12:13' -> datetime.time(12, 13)
+  str '00:00:00' -> datetime.time(0, 0)
+  str '23:59:59.999999' -> datetime.time(23, 59, 59, 999999)
+  str '12:13:14.1' -> datetime.time(12, 13, 14, 100000)
+  str '12:13:14,123' -> datetime.time(12, 13, 14, 123000)
+  str '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14.' -> ! time_parsing () 'Input should be in a valid time format, second fraction digits missing after `.`' ctx={'error': 'second fraction digits missing after `.`'}
+  str '12:13:' -> ! time_parsing () 'Input should be in a valid time format, invalid character in second' ctx={'error': 'invalid character in second'}
+  str '12:1' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '1:13' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '24:00' -> ! time_parsing () 'Input should be in a valid time format, hour value is outside expected range of 0-23' ctx={'error': 'hour value is outside expected range of 0-23'}
+  str '24:00:00' -> ! time_parsing () 'Input should be in a valid time format, hour value is outside expected range of 0-23' ctx={'error': 'hour value is outside expected range of 0-23'}
+  str '12:60' -> ! time_parsing () 'Input should be in a valid time format, minute value is outside expected range of 0-59' ctx={'error': 'minute value is outside expected range of 0-59'}
+  str '23:59:60' -> ! time_parsing () 'Input should be in a valid time format, second value is outside expected range of 0-59' ctx={'error': 'second value is outside expected range of 0-59'}
+  str '12-13' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+  str '121314' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+  str 'T12:13' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '12:13Z' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+  str '12:13:14z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+  str '12:13:14+01:00' -> datetime.time(12, 13, 14, tzinfo=TzInfo(3600))
+  str '12:13:14-0530' -> datetime.time(12, 13, 14, tzinfo=TzInfo(-19800))
+  str '12:13:14−01:00' -> datetime.time(12, 13, 14, tzinfo=TzInfo(-3600))
+  str '12:13:14≒01:00' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' ctx={'error': 'invalid timezone sign'}
+  str '12:13:14+1' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone hour' ctx={'error': 'invalid timezone hour'}
+  str '12:13:14+01' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' ctx={'error': 'invalid timezone minute'}
+  str '12:13:14+01:' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' ctx={'error': 'invalid timezone minute'}
+  str '12:13:14+01:0' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone minute' ctx={'error': 'invalid timezone minute'}
+  str '12:13:14+01:60' -> ! time_parsing () 'Input should be in a valid time format, timezone minute value is outside expected range of 0-59' ctx={'error': 'timezone minute value is outside expected range of 0-59'}
+  str '12:13:14+23:59' -> datetime.time(12, 13, 14, tzinfo=TzInfo(86340))
+  str '12:13:14+24:00' -> ! time_parsing () 'Input should be in a valid time format, timezone offset must be less than 24 hours' ctx={'error': 'timezone offset must be less than 24 hours'}
+  str '12:13:14-24:00' -> ! time_parsing () 'Input should be in a valid time format, timezone offset must be less than 24 hours' ctx={'error': 'timezone offset must be less than 24 hours'}
+  str '12:13:14+01:00x' -> ! time_parsing () 'Input should be in a valid time format, unexpected extra characters at the end of the input' ctx={'error': 'unexpected extra characters at the end of the input'}
+  str '12:13:14Zx' -> ! time_parsing () 'Input should be in a valid time format, unexpected extra characters at the end of the input' ctx={'error': 'unexpected extra characters at the end of the input'}
+  str '12:13:14 ' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' ctx={'error': 'invalid timezone sign'}
+  str ' 12:13:14' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '12:13:14 +01:00' -> ! time_parsing () 'Input should be in a valid time format, invalid timezone sign' ctx={'error': 'invalid timezone sign'}
+  str '86399' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+  str '0' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str ' ' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '-' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '+' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '.' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '1.' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '.5' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '1e3' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '1.5e3' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str 'nan' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str 'inf' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '1_000' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '٣' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '\x00' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  str '2020-01-01\x00' -> ! time_parsing () 'Input should be in a valid time format, invalid time separator, expected `:`' ctx={'error': 'invalid time separator, expected `:`'}
+  str 'é2020-01-01' -> ! time_parsing () 'Input should be in a valid time format, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  str '2020-01-01\udcff' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  str None -> ! string_type () 'Input should be a valid string'
+  str 1 -> ! string_type () 'Input should be a valid string'
+  str datetime.time(1, 0) -> ! string_type () 'Input should be a valid string'
+  str {} -> ! time_type () 'Input should be a valid time'
+  str {'a': '1'} -> ! time_type () 'Input should be a valid time'
+
+== time, strict in the schema
+  py datetime.time(1, 0) -> datetime.time(1, 0)
+  py MyTime<MyTime(1, 0)> -> MyTime<MyTime(1, 0)>
+  py '01:00' -> ! time_type () 'Input should be a valid time'
+  py 1 -> ! time_type () 'Input should be a valid time'
+  py 1.5 -> ! time_type () 'Input should be a valid time'
+  json '"01:00"' -> datetime.time(1, 0)
+  json '1' -> ! time_type () 'Input should be a valid time' input=1
+  json '1.5' -> ! time_type () 'Input should be a valid time' input=1.5
+  json '9223372036854775808' -> ! time_type () 'Input should be a valid time' input=9223372036854775808
+  str '01:00' -> datetime.time(1, 0)
+
+== time, strict in the config
+  py datetime.time(1, 0) -> datetime.time(1, 0)
+  py '01:00' -> ! time_type () 'Input should be a valid time'
+  json '"01:00"' -> datetime.time(1, 0)
+  json '1' -> ! time_type () 'Input should be a valid time' input=1
+
+== val_temporal_unit does nothing
+  py 1000 -> datetime.time(0, 16, 40, tzinfo=TzInfo(0))
+  py 1000.5 -> datetime.time(0, 16, 40, 500000, tzinfo=TzInfo(0))
+  json '1000' -> datetime.time(0, 16, 40, tzinfo=TzInfo(0))
+
+== microseconds_precision=truncate in the schema
+  py '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  py '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+  py '12:13:14.12345678901234567890' -> datetime.time(12, 13, 14, 123456)
+  py '12:13:14,1234567Z' -> datetime.time(12, 13, 14, 123456, tzinfo=TzInfo(0))
+  py 1.1234567 -> datetime.time(0, 0, 1, 123457, tzinfo=TzInfo(0))
+  json '"12:13:14.123456"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14.1234567"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14.12345678901234567890"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14,1234567Z"' -> datetime.time(12, 13, 14, 123456, tzinfo=TzInfo(0))
+  str '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14.12345678901234567890' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14,1234567Z' -> datetime.time(12, 13, 14, 123456, tzinfo=TzInfo(0))
+
+== microseconds_precision=truncate in the config
+  py '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+
+== microseconds_precision=error in the schema
+  py '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  py '12:13:14.1234567' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py '12:13:14.12345678901234567890' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py '12:13:14,1234567Z' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py 1.1234567 -> datetime.time(0, 0, 1, 123457, tzinfo=TzInfo(0))
+  json '"12:13:14.123456"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14.1234567"' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' input='12:13:14.1234567' ctx={'error': 'second fraction value is more than 6 digits long'}
+  json '"12:13:14.12345678901234567890"' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' input='12:13:14.12345678901234567890' ctx={'error': 'second fraction value is more than 6 digits long'}
+  json '"12:13:14,1234567Z"' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' input='12:13:14,1234567Z' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14.1234567' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '12:13:14.12345678901234567890' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '12:13:14,1234567Z' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+
+== microseconds_precision=error in the config
+  py '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+
+== microseconds_precision=TRUNCATE in the schema
+  py '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  py '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+  py '12:13:14.12345678901234567890' -> datetime.time(12, 13, 14, 123456)
+  py '12:13:14,1234567Z' -> datetime.time(12, 13, 14, 123456, tzinfo=TzInfo(0))
+  py 1.1234567 -> datetime.time(0, 0, 1, 123457, tzinfo=TzInfo(0))
+  json '"12:13:14.123456"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14.1234567"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14.12345678901234567890"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14,1234567Z"' -> datetime.time(12, 13, 14, 123456, tzinfo=TzInfo(0))
+  str '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14.12345678901234567890' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14,1234567Z' -> datetime.time(12, 13, 14, 123456, tzinfo=TzInfo(0))
+
+== microseconds_precision=TRUNCATE in the config
+  py '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+
+== microseconds_precision=Error in the schema
+  py '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  py '12:13:14.1234567' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py '12:13:14.12345678901234567890' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py '12:13:14,1234567Z' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py 1.1234567 -> datetime.time(0, 0, 1, 123457, tzinfo=TzInfo(0))
+  json '"12:13:14.123456"' -> datetime.time(12, 13, 14, 123456)
+  json '"12:13:14.1234567"' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' input='12:13:14.1234567' ctx={'error': 'second fraction value is more than 6 digits long'}
+  json '"12:13:14.12345678901234567890"' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' input='12:13:14.12345678901234567890' ctx={'error': 'second fraction value is more than 6 digits long'}
+  json '"12:13:14,1234567Z"' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' input='12:13:14,1234567Z' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '12:13:14.123456' -> datetime.time(12, 13, 14, 123456)
+  str '12:13:14.1234567' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '12:13:14.12345678901234567890' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '12:13:14,1234567Z' -> ! time_parsing () 'Input should be in a valid time format, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+
+== microseconds_precision=Error in the config
+  py '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+
+== microseconds_precision: the schema wins
+  py '12:13:14.1234567' -> datetime.time(12, 13, 14, 123456)
+
+== gt=naive
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  py datetime.time(12, 13, 14) -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  py datetime.time(12, 13, 14, 1) -> datetime.time(12, 13, 14, 1)
+  py datetime.time(13, 0) -> datetime.time(13, 0)
+  py MyTime<MyTime(11, 0)> -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc) -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  py datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800))) -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  py '12:13' -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14.000001' -> datetime.time(12, 13, 14, 1)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '13:13:14+01:00' -> datetime.time(13, 13, 14, tzinfo=TzInfo(3600))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 43994 -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 43995.5 -> datetime.time(12, 13, 15, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py None -> ! time_type () 'Input should be a valid time'
+  json '"12:13"' -> ! greater_than () 'Input should be greater than 12:13:14' input='12:13' ctx={'gt': '12:13:14'}
+  json '"12:13:14"' -> ! greater_than () 'Input should be greater than 12:13:14' input='12:13:14' ctx={'gt': '12:13:14'}
+  json '"12:13:15"' -> datetime.time(12, 13, 15)
+  json '43994' -> ! greater_than () 'Input should be greater than 12:13:14' input=43994 ctx={'gt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time' input=43994
+  str '12:13' -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  str '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  str '12:13:15' -> datetime.time(12, 13, 15)
+
+== gt=aware
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py datetime.time(12, 13, 14) -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py datetime.time(12, 13, 14, 1) -> datetime.time(12, 13, 14, 1)
+  py datetime.time(13, 0) -> datetime.time(13, 0)
+  py MyTime<MyTime(11, 0)> -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc) -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800))) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800)))
+  py '12:13' -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py '12:13:14.000001' -> datetime.time(12, 13, 14, 1)
+  py '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py '13:13:14+01:00' -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py 43994 -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py 43995.5 -> datetime.time(12, 13, 15, 500000, tzinfo=TzInfo(0))
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  py None -> ! time_type () 'Input should be a valid time'
+
+== gt='12:13:14.5'
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14.500000' ctx={'gt': '12:13:14.500000'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14.500000' ctx={'gt': '12:13:14.500000'}
+
+== gt='12:13:14.5-05:30'
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14.500000-05:30' ctx={'gt': '12:13:14.500000-05:30'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14.500000-05:30' ctx={'gt': '12:13:14.500000-05:30'}
+
+== gt=b'12:13:14'
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+
+== gt=43994
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14Z' ctx={'gt': '12:13:14Z'}
+
+== gt=43994.25
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14.250000Z' ctx={'gt': '12:13:14.250000Z'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14.250000Z' ctx={'gt': '12:13:14.250000Z'}
+
+== gt=MyTime(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14+01:00' ctx={'gt': '12:13:14+01:00'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== gt=datetime.time(12, 13, 14, tzinfo=Zone(None))
+  py datetime.time(12, 0) -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than () 'Input should be greater than 12:13:14' ctx={'gt': '12:13:14'}
+
+== ge=naive
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14' ctx={'ge': '12:13:14'}
+  py datetime.time(12, 13, 14) -> datetime.time(12, 13, 14)
+  py datetime.time(12, 13, 14, 1) -> datetime.time(12, 13, 14, 1)
+  py datetime.time(13, 0) -> datetime.time(13, 0)
+  py MyTime<MyTime(11, 0)> -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14' ctx={'ge': '12:13:14'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc)
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800))) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800)))
+  py '12:13' -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14' ctx={'ge': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14.000001' -> datetime.time(12, 13, 14, 1)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '13:13:14+01:00' -> datetime.time(13, 13, 14, tzinfo=TzInfo(3600))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 43994 -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 43995.5 -> datetime.time(12, 13, 15, 500000, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py None -> ! time_type () 'Input should be a valid time'
+  json '"12:13"' -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14' input='12:13' ctx={'ge': '12:13:14'}
+  json '"12:13:14"' -> datetime.time(12, 13, 14)
+  json '"12:13:15"' -> datetime.time(12, 13, 15)
+  json '43994' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=43994
+  str '12:13' -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14' ctx={'ge': '12:13:14'}
+  str '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+  str '12:13:15' -> datetime.time(12, 13, 15)
+
+== ge=aware
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14Z' ctx={'ge': '12:13:14Z'}
+  py datetime.time(12, 13, 14) -> datetime.time(12, 13, 14)
+  py datetime.time(12, 13, 14, 1) -> datetime.time(12, 13, 14, 1)
+  py datetime.time(13, 0) -> datetime.time(13, 0)
+  py MyTime<MyTime(11, 0)> -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14Z' ctx={'ge': '12:13:14Z'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc)
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14Z' ctx={'ge': '12:13:14Z'}
+  py datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800))) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800)))
+  py '12:13' -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14Z' ctx={'ge': '12:13:14Z'}
+  py '12:13:14.000001' -> datetime.time(12, 13, 14, 1)
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+  py '13:13:14+01:00' -> datetime.time(13, 13, 14, tzinfo=TzInfo(3600))
+  py 43994 -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+  py 43995.5 -> datetime.time(12, 13, 15, 500000, tzinfo=TzInfo(0))
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  py None -> ! time_type () 'Input should be a valid time'
+
+== ge='12:13:14.5'
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14.500000' ctx={'ge': '12:13:14.500000'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14.500000' ctx={'ge': '12:13:14.500000'}
+
+== ge='12:13:14.5-05:30'
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14.500000-05:30' ctx={'ge': '12:13:14.500000-05:30'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14.500000-05:30' ctx={'ge': '12:13:14.500000-05:30'}
+
+== ge=b'12:13:14'
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14' ctx={'ge': '12:13:14'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== ge=43994
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14Z' ctx={'ge': '12:13:14Z'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== ge=43994.25
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14.250000Z' ctx={'ge': '12:13:14.250000Z'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14.250000Z' ctx={'ge': '12:13:14.250000Z'}
+
+== ge=MyTime(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14+01:00' ctx={'ge': '12:13:14+01:00'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== ge=datetime.time(12, 13, 14, tzinfo=Zone(None))
+  py datetime.time(12, 0) -> ! greater_than_equal () 'Input should be greater than or equal to 12:13:14' ctx={'ge': '12:13:14'}
+  py datetime.time(14, 0) -> datetime.time(14, 0)
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== lt=naive
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(12, 13, 14) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py datetime.time(12, 13, 14, 1) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py datetime.time(13, 0) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py MyTime<MyTime(11, 0)> -> MyTime<MyTime(11, 0)>
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800))) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py '12:13' -> datetime.time(12, 13)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14.000001' -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14Z' -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '13:13:14+01:00' -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 43994 -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 43995.5 -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py None -> ! time_type () 'Input should be a valid time'
+  json '"12:13"' -> datetime.time(12, 13)
+  json '"12:13:14"' -> ! less_than () 'Input should be less than 12:13:14' input='12:13:14' ctx={'lt': '12:13:14'}
+  json '"12:13:15"' -> ! less_than () 'Input should be less than 12:13:14' input='12:13:15' ctx={'lt': '12:13:14'}
+  json '43994' -> ! less_than () 'Input should be less than 12:13:14' input=43994 ctx={'lt': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time' input=43994
+  str '12:13' -> datetime.time(12, 13)
+  str '12:13:14Z' -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  str '12:13:15' -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+
+== lt=aware
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(12, 13, 14) -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py datetime.time(12, 13, 14, 1) -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py datetime.time(13, 0) -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py MyTime<MyTime(11, 0)> -> MyTime<MyTime(11, 0)>
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc) -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800))) -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py '12:13' -> datetime.time(12, 13)
+  py '12:13:14.000001' -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py '12:13:14Z' -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py '13:13:14+01:00' -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py 43994 -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py 43995.5 -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  py None -> ! time_type () 'Input should be a valid time'
+
+== lt='12:13:14.5'
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than () 'Input should be less than 12:13:14.500000' ctx={'lt': '12:13:14.500000'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== lt='12:13:14.5-05:30'
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than () 'Input should be less than 12:13:14.500000-05:30' ctx={'lt': '12:13:14.500000-05:30'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== lt=b'12:13:14'
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py '12:13:14Z' -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+
+== lt=43994
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+  py '12:13:14Z' -> ! less_than () 'Input should be less than 12:13:14Z' ctx={'lt': '12:13:14Z'}
+
+== lt=43994.25
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than () 'Input should be less than 12:13:14.250000Z' ctx={'lt': '12:13:14.250000Z'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== lt=MyTime(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than () 'Input should be less than 12:13:14+01:00' ctx={'lt': '12:13:14+01:00'}
+  py '12:13:14Z' -> ! less_than () 'Input should be less than 12:13:14+01:00' ctx={'lt': '12:13:14+01:00'}
+
+== lt=datetime.time(12, 13, 14, tzinfo=Zone(None))
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+  py '12:13:14Z' -> ! less_than () 'Input should be less than 12:13:14' ctx={'lt': '12:13:14'}
+
+== le=naive
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(12, 13, 14) -> datetime.time(12, 13, 14)
+  py datetime.time(12, 13, 14, 1) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+  py datetime.time(13, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+  py MyTime<MyTime(11, 0)> -> MyTime<MyTime(11, 0)>
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc)
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800))) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800)))
+  py '12:13' -> datetime.time(12, 13)
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14.000001' -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py '13:13:14+01:00' -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 43994 -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time'
+  py 43995.5 -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_type () 'Input should be a valid time'
+  py None -> ! time_type () 'Input should be a valid time'
+  json '"12:13"' -> datetime.time(12, 13)
+  json '"12:13:14"' -> datetime.time(12, 13, 14)
+  json '"12:13:15"' -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' input='12:13:15' ctx={'le': '12:13:14'}
+  json '43994' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+    strict -> ! time_type () 'Input should be a valid time' input=43994
+  str '12:13' -> datetime.time(12, 13)
+  str '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+  str '12:13:15' -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+
+== le=aware
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(12, 13, 14) -> datetime.time(12, 13, 14)
+  py datetime.time(12, 13, 14, 1) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14Z' ctx={'le': '12:13:14Z'}
+  py datetime.time(13, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14Z' ctx={'le': '12:13:14Z'}
+  py MyTime<MyTime(11, 0)> -> MyTime<MyTime(11, 0)>
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone.utc)
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(13, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800))) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14Z' ctx={'le': '12:13:14Z'}
+  py '12:13' -> datetime.time(12, 13)
+  py '12:13:14.000001' -> ! less_than_equal () 'Input should be less than or equal to 12:13:14Z' ctx={'le': '12:13:14Z'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+  py '13:13:14+01:00' -> datetime.time(13, 13, 14, tzinfo=TzInfo(3600))
+  py 43994 -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+  py 43995.5 -> ! less_than_equal () 'Input should be less than or equal to 12:13:14Z' ctx={'le': '12:13:14Z'}
+  py 'x' -> ! time_parsing () 'Input should be in a valid time format, input is too short' ctx={'error': 'input is too short'}
+  py None -> ! time_type () 'Input should be a valid time'
+
+== le='12:13:14.5'
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14.500000' ctx={'le': '12:13:14.500000'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== le='12:13:14.5-05:30'
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14.500000-05:30' ctx={'le': '12:13:14.500000-05:30'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== le=b'12:13:14'
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== le=43994
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14Z' ctx={'le': '12:13:14Z'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== le=43994.25
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14.250000Z' ctx={'le': '12:13:14.250000Z'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== le=MyTime(12, 13, 14, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14+01:00' ctx={'le': '12:13:14+01:00'}
+  py '12:13:14Z' -> ! less_than_equal () 'Input should be less than or equal to 12:13:14+01:00' ctx={'le': '12:13:14+01:00'}
+
+== le=datetime.time(12, 13, 14, tzinfo=Zone(None))
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(14, 0) -> ! less_than_equal () 'Input should be less than or equal to 12:13:14' ctx={'le': '12:13:14'}
+  py '12:13:14Z' -> datetime.time(12, 13, 14, tzinfo=TzInfo(0))
+
+== tz_constraint='naive'
+  py datetime.time(12, 0) -> datetime.time(12, 0)
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0, tzinfo=Bare()) -> raises NotImplementedError: a tzinfo subclass must implement utcoffset()
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> datetime.time(12, 0, tzinfo=Zone(None))
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> ! timezone_naive () 'Input should not have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> raises AttributeError: 'int' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> raises ValueError: bad zone
+  py '12:13' -> datetime.time(12, 13)
+  py '12:13Z' -> ! timezone_naive () 'Input should not have timezone info'
+  py '12:13+01:00' -> ! timezone_naive () 'Input should not have timezone info'
+  py '12:13-05:30' -> ! timezone_naive () 'Input should not have timezone info'
+  py 5 -> ! timezone_naive () 'Input should not have timezone info'
+  json '"12:13"' -> datetime.time(12, 13)
+  json '"12:13Z"' -> ! timezone_naive () 'Input should not have timezone info' input='12:13Z'
+  json '5' -> ! timezone_naive () 'Input should not have timezone info' input=5
+  str '12:13' -> datetime.time(12, 13)
+  str '12:13Z' -> ! timezone_naive () 'Input should not have timezone info'
+
+== tz_constraint='aware'
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> datetime.time(12, 0, tzinfo=datetime.timezone.utc)
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1)))
+  py datetime.time(12, 0, tzinfo=Bare()) -> raises NotImplementedError: a tzinfo subclass must implement utcoffset()
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0)))
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000)))
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1)))
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> raises AttributeError: 'int' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> raises ValueError: bad zone
+  py '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:13Z' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+  py '12:13+01:00' -> datetime.time(12, 13, tzinfo=TzInfo(3600))
+  py '12:13-05:30' -> datetime.time(12, 13, tzinfo=TzInfo(-19800))
+  py 5 -> datetime.time(0, 0, 5, tzinfo=TzInfo(0))
+  json '"12:13"' -> ! timezone_aware () 'Input should have timezone info' input='12:13'
+  json '"12:13Z"' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+  json '5' -> datetime.time(0, 0, 5, tzinfo=TzInfo(0))
+  str '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  str '12:13Z' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+
+== tz_constraint=0
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> datetime.time(12, 0, tzinfo=datetime.timezone.utc)
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_offset () 'Timezone offset of 0 required, got 3600' ctx={'tz_expected': 0, 'tz_actual': 3600}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> ! timezone_offset () 'Timezone offset of 0 required, got -19800' ctx={'tz_expected': 0, 'tz_actual': -19800}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> ! timezone_offset () 'Timezone offset of 0 required, got 90' ctx={'tz_expected': 0, 'tz_actual': 90}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1)))
+  py datetime.time(12, 0, tzinfo=Bare()) -> raises NotImplementedError: a tzinfo subclass must implement utcoffset()
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0)))
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> ! timezone_offset () 'Timezone offset of 0 required, got 2' ctx={'tz_expected': 0, 'tz_actual': 2}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> ! timezone_offset () 'Timezone offset of 0 required, got 86400' ctx={'tz_expected': 0, 'tz_actual': 86400}
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> raises AttributeError: 'int' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> raises ValueError: bad zone
+  py '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:13Z' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+  py '12:13+01:00' -> ! timezone_offset () 'Timezone offset of 0 required, got 3600' ctx={'tz_expected': 0, 'tz_actual': 3600}
+  py '12:13-05:30' -> ! timezone_offset () 'Timezone offset of 0 required, got -19800' ctx={'tz_expected': 0, 'tz_actual': -19800}
+  py 5 -> datetime.time(0, 0, 5, tzinfo=TzInfo(0))
+  json '"12:13"' -> ! timezone_aware () 'Input should have timezone info' input='12:13'
+  json '"12:13Z"' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+  json '5' -> datetime.time(0, 0, 5, tzinfo=TzInfo(0))
+  str '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  str '12:13Z' -> datetime.time(12, 13, tzinfo=TzInfo(0))
+
+== tz_constraint=3600
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' ctx={'tz_expected': 3600, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> ! timezone_offset () 'Timezone offset of 3600 required, got -19800' ctx={'tz_expected': 3600, 'tz_actual': -19800}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> ! timezone_offset () 'Timezone offset of 3600 required, got 90' ctx={'tz_expected': 3600, 'tz_actual': 90}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' ctx={'tz_expected': 3600, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Bare()) -> raises NotImplementedError: a tzinfo subclass must implement utcoffset()
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' ctx={'tz_expected': 3600, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> ! timezone_offset () 'Timezone offset of 3600 required, got 2' ctx={'tz_expected': 3600, 'tz_actual': 2}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> ! timezone_offset () 'Timezone offset of 3600 required, got 86400' ctx={'tz_expected': 3600, 'tz_actual': 86400}
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> raises AttributeError: 'int' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> raises ValueError: bad zone
+  py '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:13Z' -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' ctx={'tz_expected': 3600, 'tz_actual': 0}
+  py '12:13+01:00' -> datetime.time(12, 13, tzinfo=TzInfo(3600))
+  py '12:13-05:30' -> ! timezone_offset () 'Timezone offset of 3600 required, got -19800' ctx={'tz_expected': 3600, 'tz_actual': -19800}
+  py 5 -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' ctx={'tz_expected': 3600, 'tz_actual': 0}
+  json '"12:13"' -> ! timezone_aware () 'Input should have timezone info' input='12:13'
+  json '"12:13Z"' -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' input='12:13Z' ctx={'tz_expected': 3600, 'tz_actual': 0}
+  json '5' -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' input=5 ctx={'tz_expected': 3600, 'tz_actual': 0}
+  str '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  str '12:13Z' -> ! timezone_offset () 'Timezone offset of 3600 required, got 0' ctx={'tz_expected': 3600, 'tz_actual': 0}
+
+== tz_constraint=-19800
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> ! timezone_offset () 'Timezone offset of -19800 required, got 0' ctx={'tz_expected': -19800, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_offset () 'Timezone offset of -19800 required, got 3600' ctx={'tz_expected': -19800, 'tz_actual': 3600}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> ! timezone_offset () 'Timezone offset of -19800 required, got 90' ctx={'tz_expected': -19800, 'tz_actual': 90}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> ! timezone_offset () 'Timezone offset of -19800 required, got 0' ctx={'tz_expected': -19800, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Bare()) -> raises NotImplementedError: a tzinfo subclass must implement utcoffset()
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> ! timezone_offset () 'Timezone offset of -19800 required, got 0' ctx={'tz_expected': -19800, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> ! timezone_offset () 'Timezone offset of -19800 required, got 2' ctx={'tz_expected': -19800, 'tz_actual': 2}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> ! timezone_offset () 'Timezone offset of -19800 required, got 86400' ctx={'tz_expected': -19800, 'tz_actual': 86400}
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> raises AttributeError: 'int' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> raises ValueError: bad zone
+  py '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:13Z' -> ! timezone_offset () 'Timezone offset of -19800 required, got 0' ctx={'tz_expected': -19800, 'tz_actual': 0}
+  py '12:13+01:00' -> ! timezone_offset () 'Timezone offset of -19800 required, got 3600' ctx={'tz_expected': -19800, 'tz_actual': 3600}
+  py '12:13-05:30' -> datetime.time(12, 13, tzinfo=TzInfo(-19800))
+  py 5 -> ! timezone_offset () 'Timezone offset of -19800 required, got 0' ctx={'tz_expected': -19800, 'tz_actual': 0}
+  json '"12:13"' -> ! timezone_aware () 'Input should have timezone info' input='12:13'
+  json '"12:13Z"' -> ! timezone_offset () 'Timezone offset of -19800 required, got 0' input='12:13Z' ctx={'tz_expected': -19800, 'tz_actual': 0}
+  json '5' -> ! timezone_offset () 'Timezone offset of -19800 required, got 0' input=5 ctx={'tz_expected': -19800, 'tz_actual': 0}
+  str '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  str '12:13Z' -> ! timezone_offset () 'Timezone offset of -19800 required, got 0' ctx={'tz_expected': -19800, 'tz_actual': 0}
+
+== tz_constraint=90
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> ! timezone_offset () 'Timezone offset of 90 required, got 0' ctx={'tz_expected': 90, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_offset () 'Timezone offset of 90 required, got 3600' ctx={'tz_expected': 90, 'tz_actual': 3600}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> ! timezone_offset () 'Timezone offset of 90 required, got -19800' ctx={'tz_expected': 90, 'tz_actual': -19800}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90)))
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> ! timezone_offset () 'Timezone offset of 90 required, got 0' ctx={'tz_expected': 90, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Bare()) -> raises NotImplementedError: a tzinfo subclass must implement utcoffset()
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> ! timezone_offset () 'Timezone offset of 90 required, got 0' ctx={'tz_expected': 90, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> ! timezone_offset () 'Timezone offset of 90 required, got 2' ctx={'tz_expected': 90, 'tz_actual': 2}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> ! timezone_offset () 'Timezone offset of 90 required, got 86400' ctx={'tz_expected': 90, 'tz_actual': 86400}
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> raises AttributeError: 'int' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> raises ValueError: bad zone
+  py '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:13Z' -> ! timezone_offset () 'Timezone offset of 90 required, got 0' ctx={'tz_expected': 90, 'tz_actual': 0}
+  py '12:13+01:00' -> ! timezone_offset () 'Timezone offset of 90 required, got 3600' ctx={'tz_expected': 90, 'tz_actual': 3600}
+  py '12:13-05:30' -> ! timezone_offset () 'Timezone offset of 90 required, got -19800' ctx={'tz_expected': 90, 'tz_actual': -19800}
+  py 5 -> ! timezone_offset () 'Timezone offset of 90 required, got 0' ctx={'tz_expected': 90, 'tz_actual': 0}
+  json '"12:13"' -> ! timezone_aware () 'Input should have timezone info' input='12:13'
+  json '"12:13Z"' -> ! timezone_offset () 'Timezone offset of 90 required, got 0' input='12:13Z' ctx={'tz_expected': 90, 'tz_actual': 0}
+  json '5' -> ! timezone_offset () 'Timezone offset of 90 required, got 0' input=5 ctx={'tz_expected': 90, 'tz_actual': 0}
+  str '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  str '12:13Z' -> ! timezone_offset () 'Timezone offset of 90 required, got 0' ctx={'tz_expected': 90, 'tz_actual': 0}
+
+== tz_constraint=1000000
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> ! timezone_offset () 'Timezone offset of 1000000 required, got 0' ctx={'tz_expected': 1000000, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_offset () 'Timezone offset of 1000000 required, got 3600' ctx={'tz_expected': 1000000, 'tz_actual': 3600}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> ! timezone_offset () 'Timezone offset of 1000000 required, got -19800' ctx={'tz_expected': 1000000, 'tz_actual': -19800}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> ! timezone_offset () 'Timezone offset of 1000000 required, got 90' ctx={'tz_expected': 1000000, 'tz_actual': 90}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> ! timezone_offset () 'Timezone offset of 1000000 required, got 0' ctx={'tz_expected': 1000000, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Bare()) -> raises NotImplementedError: a tzinfo subclass must implement utcoffset()
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> ! timezone_offset () 'Timezone offset of 1000000 required, got 0' ctx={'tz_expected': 1000000, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> ! timezone_offset () 'Timezone offset of 1000000 required, got 2' ctx={'tz_expected': 1000000, 'tz_actual': 2}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> ! timezone_offset () 'Timezone offset of 1000000 required, got 86400' ctx={'tz_expected': 1000000, 'tz_actual': 86400}
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> raises AttributeError: 'int' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> raises ValueError: bad zone
+  py '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:13Z' -> ! timezone_offset () 'Timezone offset of 1000000 required, got 0' ctx={'tz_expected': 1000000, 'tz_actual': 0}
+  py '12:13+01:00' -> ! timezone_offset () 'Timezone offset of 1000000 required, got 3600' ctx={'tz_expected': 1000000, 'tz_actual': 3600}
+  py '12:13-05:30' -> ! timezone_offset () 'Timezone offset of 1000000 required, got -19800' ctx={'tz_expected': 1000000, 'tz_actual': -19800}
+  py 5 -> ! timezone_offset () 'Timezone offset of 1000000 required, got 0' ctx={'tz_expected': 1000000, 'tz_actual': 0}
+  json '"12:13"' -> ! timezone_aware () 'Input should have timezone info' input='12:13'
+  json '"12:13Z"' -> ! timezone_offset () 'Timezone offset of 1000000 required, got 0' input='12:13Z' ctx={'tz_expected': 1000000, 'tz_actual': 0}
+  json '5' -> ! timezone_offset () 'Timezone offset of 1000000 required, got 0' input=5 ctx={'tz_expected': 1000000, 'tz_actual': 0}
+  str '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  str '12:13Z' -> ! timezone_offset () 'Timezone offset of 1000000 required, got 0' ctx={'tz_expected': 1000000, 'tz_actual': 0}
+
+== tz_constraint=True
+  py datetime.time(12, 0) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=datetime.timezone.utc) -> ! timezone_offset () 'Timezone offset of 1 required, got 0' ctx={'tz_expected': 1, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))) -> ! timezone_offset () 'Timezone offset of 1 required, got 3600' ctx={'tz_expected': 1, 'tz_actual': 3600}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=66600))) -> ! timezone_offset () 'Timezone offset of 1 required, got -19800' ctx={'tz_expected': 1, 'tz_actual': -19800}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=90))) -> ! timezone_offset () 'Timezone offset of 1 required, got 90' ctx={'tz_expected': 1, 'tz_actual': 90}
+  py datetime.time(12, 0, tzinfo=datetime.timezone(datetime.timedelta(microseconds=1))) -> ! timezone_offset () 'Timezone offset of 1 required, got 0' ctx={'tz_expected': 1, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Bare()) -> raises NotImplementedError: a tzinfo subclass must implement utcoffset()
+  py datetime.time(12, 0, tzinfo=Zone(None)) -> ! timezone_aware () 'Input should have timezone info'
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(0))) -> ! timezone_offset () 'Timezone offset of 1 required, got 0' ctx={'tz_expected': 1, 'tz_actual': 0}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(seconds=1, microseconds=500000))) -> ! timezone_offset () 'Timezone offset of 1 required, got 2' ctx={'tz_expected': 1, 'tz_actual': 2}
+  py datetime.time(12, 0, tzinfo=Zone(datetime.timedelta(days=1))) -> ! timezone_offset () 'Timezone offset of 1 required, got 86400' ctx={'tz_expected': 1, 'tz_actual': 86400}
+  py datetime.time(12, 0, tzinfo=Zone(5)) -> raises AttributeError: 'int' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone('x')) -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  py datetime.time(12, 0, tzinfo=Zone(ValueError('bad zone'))) -> raises ValueError: bad zone
+  py '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  py '12:13Z' -> ! timezone_offset () 'Timezone offset of 1 required, got 0' ctx={'tz_expected': 1, 'tz_actual': 0}
+  py '12:13+01:00' -> ! timezone_offset () 'Timezone offset of 1 required, got 3600' ctx={'tz_expected': 1, 'tz_actual': 3600}
+  py '12:13-05:30' -> ! timezone_offset () 'Timezone offset of 1 required, got -19800' ctx={'tz_expected': 1, 'tz_actual': -19800}
+  py 5 -> ! timezone_offset () 'Timezone offset of 1 required, got 0' ctx={'tz_expected': 1, 'tz_actual': 0}
+  json '"12:13"' -> ! timezone_aware () 'Input should have timezone info' input='12:13'
+  json '"12:13Z"' -> ! timezone_offset () 'Timezone offset of 1 required, got 0' input='12:13Z' ctx={'tz_expected': 1, 'tz_actual': 0}
+  json '5' -> ! timezone_offset () 'Timezone offset of 1 required, got 0' input=5 ctx={'tz_expected': 1, 'tz_actual': 0}
+  str '12:13' -> ! timezone_aware () 'Input should have timezone info'
+  str '12:13Z' -> ! timezone_offset () 'Timezone offset of 1 required, got 0' ctx={'tz_expected': 1, 'tz_actual': 0}
+
+== bound and tz_constraint
+  py '11:00' -> ! greater_than () 'Input should be greater than 12:00:00' ctx={'gt': '12:00:00'}
+  py '13:00' -> ! timezone_aware () 'Input should have timezone info'
+  py '11:00Z' -> ! greater_than () 'Input should be greater than 12:00:00' ctx={'gt': '12:00:00'}
+  py '13:00Z' -> datetime.time(13, 0, tzinfo=TzInfo(0))
+
+== wrong schemas
+  {'type': 'time', 'le': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'le' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'le': None}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'le' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'le': []}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'le' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'le': 86400}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'le' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'le': '24:00'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'le' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'le': '12:13:14.1234567'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'le' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'le': datetime.time(1, 0, tzinfo=Bare())}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        NotImplementedError: a tzinfo subclass must implement utcoffset()
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'le': datetime.time(1, 0, tzinfo=Zone(5))}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        AttributeError: 'int' object has no attribute 'total_seconds'
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'lt': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'lt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'lt': None}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'lt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'lt': []}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'lt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'lt': 86400}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'lt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'lt': '24:00'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'lt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'lt': '12:13:14.1234567'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'lt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'lt': datetime.time(1, 0, tzinfo=Bare())}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        NotImplementedError: a tzinfo subclass must implement utcoffset()
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'lt': datetime.time(1, 0, tzinfo=Zone(5))}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        AttributeError: 'int' object has no attribute 'total_seconds'
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'ge': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'ge' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'ge': None}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'ge' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'ge': []}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'ge' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'ge': 86400}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'ge' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'ge': '24:00'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'ge' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'ge': '12:13:14.1234567'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'ge' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'ge': datetime.time(1, 0, tzinfo=Bare())}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        NotImplementedError: a tzinfo subclass must implement utcoffset()
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'ge': datetime.time(1, 0, tzinfo=Zone(5))}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        AttributeError: 'int' object has no attribute 'total_seconds'
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'gt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'gt': None}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'gt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'gt': []}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'gt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'gt': 86400}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'gt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'gt': '24:00'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'gt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'gt': '12:13:14.1234567'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        ValueError: 'gt' must be coercible to a time instance
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'gt': datetime.time(1, 0, tzinfo=Bare())}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        NotImplementedError: a tzinfo subclass must implement utcoffset()
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'gt': datetime.time(1, 0, tzinfo=Zone(5))}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        AttributeError: 'int' object has no attribute 'total_seconds'
+    SchemaSerializer -> 'built'
+
+== wrong options
+  {'type': 'time', 'strict': 1}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'microseconds_precision': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        SchemaError: Invalid `microseconds_precision`, must be one of "truncate" or "error"
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'microseconds_precision': 1}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        TypeError: 'int' object is not an instance of 'str'
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'microseconds_precision': None}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        TypeError: 'None' is not an instance of 'str'
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'tz_constraint': 'x'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        SchemaError: Invalid tz_constraint "x"
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'tz_constraint': 1.5}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        TypeError: 'float' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'tz_constraint': None}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        TypeError: 'NoneType' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'tz_constraint': 1099511627776}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        OverflowError: number too large to fit in target type
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'tz_constraint': 'wrong "quotes" \n'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        SchemaError: Invalid tz_constraint "wrong \"quotes\" \n"
+    SchemaSerializer -> 'built'
+  {'type': 'time', 'tz_constraint': []}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        TypeError: 'list' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+
+== wrong microseconds_precision in the config
+  {'type': 'time'}
+    SchemaValidator -> SchemaError Error building "time" validator:
+        SchemaError: Invalid `microseconds_precision`, must be one of "truncate" or "error"
+    SchemaSerializer -> 'built'
+
+== subclasses with other attributes
+  hour=1
+    -> 'LyingTime'
+    -> ! greater_than () 'Input should be greater than 02:00:00' input=LyingTime<LyingTime(12, 13, 14, 15, tzinfo=datetime.timezone.utc)> ctx={'gt': '02:00:00'}
+    -> 'LyingTime'
+  hour=-1
+    -> 'LyingTime'
+    -> raises OverflowError: number too small to fit in target type
+    -> raises OverflowError: number too small to fit in target type
+  hour=256
+    -> 'LyingTime'
+    -> raises OverflowError: number too large to fit in target type
+    -> raises OverflowError: number too large to fit in target type
+  hour=99
+    -> 'LyingTime'
+    -> 'LyingTime'
+    -> 'LyingTime'
+  hour='x'
+    -> 'LyingTime'
+    -> raises TypeError: 'str' object cannot be interpreted as an integer
+    -> raises TypeError: 'str' object cannot be interpreted as an integer
+  minute=1.5
+    -> 'LyingTime'
+    -> raises TypeError: 'float' object cannot be interpreted as an integer
+    -> raises TypeError: 'float' object cannot be interpreted as an integer
+  second=300
+    -> 'LyingTime'
+    -> raises OverflowError: number too large to fit in target type
+    -> raises OverflowError: number too large to fit in target type
+  microsecond=4294967296
+    -> 'LyingTime'
+    -> raises OverflowError: number too large to fit in target type
+    -> raises OverflowError: number too large to fit in target type
+  microsecond=-1
+    -> 'LyingTime'
+    -> raises OverflowError: number too small to fit in target type
+    -> raises OverflowError: number too small to fit in target type
+  microsecond=5000000
+    -> 'LyingTime'
+    -> 'LyingTime'
+    -> 'LyingTime'
+  tzinfo=None
+    -> 'LyingTime'
+    -> 'LyingTime'
+    -> ! timezone_aware () 'Input should have timezone info' input=LyingTime<LyingTime(12, 13, 14, 15, tzinfo=datetime.timezone.utc)>
+  tzinfo=5
+    -> 'LyingTime'
+    -> raises AttributeError: 'int' object has no attribute 'utcoffset'
+    -> raises AttributeError: 'int' object has no attribute 'utcoffset'
+  tzinfo=datetime.timezone(datetime.timedelta(seconds=3600))
+    -> 'LyingTime'
+    -> 'LyingTime'
+    -> 'LyingTime'
+  tzinfo=Zone('x')
+    -> 'LyingTime'
+    -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+    -> raises AttributeError: 'str' object has no attribute 'total_seconds'
+  tzinfo=ValueError('odd')
+    -> 'LyingTime'
+    -> raises ValueError: odd
+    -> raises ValueError: odd
+  second=AttributeError('none')
+    -> 'LyingTime'
+    -> raises AttributeError: none
+    -> raises AttributeError: none
+
+== the same object
+True True
+TzInfo(0) TzInfo(19800) <class 'pydantic_core._pydantic_core.TzInfo'>

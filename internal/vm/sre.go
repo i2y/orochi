@@ -84,6 +84,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"unsafe"
 )
 
@@ -265,10 +266,14 @@ type PatternObject struct {
 	/* pattern code */
 	codesize int
 	code     []SRE_CODE
+	// run is the code that the engine runs, and sets are the sets of its
+	// SRE_OP_SET operations (see sre_charset.go).
+	run  []SRE_CODE
+	sets []sre_set
 }
 
-// PatternObject_GetCode returns the code of the pattern o.
-func PatternObject_GetCode(o *PatternObject) []SRE_CODE { return o.code }
+// PatternObject_GetCode returns the code of the pattern o for the engine.
+func PatternObject_GetCode(o *PatternObject) []SRE_CODE { return o.run }
 
 // MatchObject is the result of a match: re.Match.
 type MatchObject struct {
@@ -281,8 +286,52 @@ type MatchObject struct {
 	groups      int            /* number of groups (start/end marks) */
 	mark        []int
 	// inlineMark backs the marks of a match with no capture group, as the
-	// variable part of C's allocation does; more marks get their own slice.
+	// variable part of C's allocation does, and is the start of those of a
+	// match with a few (see matchWith).
 	inlineMark [2]int
+}
+
+// matchWith is a match with room for the marks of capture groups after those
+// of the match itself: inlineMark and more are one array, as the last field of
+// MatchObject and more have the same alignment.
+type matchWith[A any] struct {
+	MatchObject
+	more A
+}
+
+func newMatchWith[A any]() *MatchObject { return &(&matchWith[A]{}).MatchObject }
+
+// maxInlineMatchGroups is the number of capture groups for whose marks
+// newMatchObject makes room in the object.
+const maxInlineMatchGroups = 9
+
+// newMatchObject returns a match with room for the marks of groups capture
+// groups, in one allocation unless there are many. The sizes of the arrays are
+// those that fill the allocator's size classes.
+func newMatchObject(groups int) *MatchObject {
+	var match *MatchObject
+	switch {
+	case groups == 0:
+		match = new(MatchObject)
+	case groups == 1:
+		match = newMatchWith[[2]int]()
+	case groups == 2:
+		match = newMatchWith[[4]int]()
+	case groups == 3:
+		match = newMatchWith[[6]int]()
+	case groups == 4:
+		match = newMatchWith[[8]int]()
+	case groups <= 6:
+		match = newMatchWith[[12]int]()
+	case groups <= maxInlineMatchGroups:
+		match = newMatchWith[[18]int]()
+	default:
+		match = new(MatchObject)
+		match.mark = make([]int, 2*(groups+1))
+		return match
+	}
+	match.mark = unsafe.Slice(&match.inlineMark[0], 2*(groups+1))
+	return match
 }
 
 // TemplateObject is a compiled replacement template: _sre.SRE_Template.
@@ -319,9 +368,9 @@ type SRE_REPEAT struct {
 // data_stack_ctx (the first) and data_stack_ctxs (the others, by depth) and
 // the marks and last_ptr values that SRE(match) saves in data_stack_words,
 // in the order in which C's stack keeps them all; data_stack_len is the
-// number of contexts in use, and data_stack_size and data_stack_base count
-// C's bytes (sizeof_sre_match_context for a context, sre_sizeof_ptr for a
-// mark or a last_ptr). ctype is the C library's LC_CTYPE locale (see the
+// number of contexts in use, and data_stack_size counts C's bytes
+// (sizeof_sre_match_context for a context, sre_sizeof_ptr for a mark or a
+// last_ptr; see data_stack_reserve). ctype is the C library's LC_CTYPE locale (see the
 // header).
 type SRE_STATE struct {
 	/* string pointers */
@@ -341,6 +390,8 @@ type SRE_STATE struct {
 	match_all    int
 	must_advance int
 	debug        int
+	// sets are those of the pattern.
+	sets []sre_set
 	/* marks */
 	lastmark  int
 	lastindex int
@@ -349,7 +400,6 @@ type SRE_STATE struct {
 	data_stack_ctxs  []*sre_ucs_match_context
 	data_stack_words []int
 	data_stack_size  int
-	data_stack_base  int
 	data_stack_len   int
 	// data_stack_ctx is the first context of the data stack: the one every
 	// SRE(match) allocates. The contexts a DO_JUMP adds are data_stack_ctxs.
@@ -488,9 +538,22 @@ func SRE_UNI_IS_DIGIT(ch uint32) bool     { return Py_UNICODE_ISDECIMAL(rune(ch)
 func SRE_UNI_IS_SPACE(ch uint32) bool     { return Py_UNICODE_ISSPACE(rune(ch)) }
 func SRE_UNI_IS_LINEBREAK(ch uint32) bool { return Py_UNICODE_ISLINEBREAK(rune(ch)) }
 func SRE_UNI_IS_ALNUM(ch uint32) bool     { return Py_UNICODE_ISALNUM(rune(ch)) }
-func SRE_UNI_IS_WORD(ch uint32) bool      { return SRE_UNI_IS_ALNUM(ch) || ch == '_' }
+
+// SRE_UNI_IS_WORD reports whether ch is alphanumeric or an underscore.
+func SRE_UNI_IS_WORD(ch uint32) bool {
+	if ch < 256 {
+		return sre_latin1_categories[SRE_CATEGORY_UNI_WORD].has(uint8(ch))
+	}
+	return SRE_UNI_IS_ALNUM(ch)
+}
 
 func sre_lower_unicode(ch uint32) uint32 {
+	if ch < 128 {
+		if ch-'A' < 26 {
+			ch += 'a' - 'A'
+		}
+		return ch
+	}
 	return uint32(Py_UNICODE_TOLOWER(rune(ch)))
 }
 
@@ -556,7 +619,7 @@ func data_stack_dealloc(state *SRE_STATE) {
 	// the words stay with the state, for the allocations after the data
 	// stack grows again from nothing (state_reset frees it between the
 	// matches of findall(), split() and sub()), as C's allocator gives back
-	// memory it was given; state_fini passes them on to the thread.
+	// memory it was given; state_give_memory passes them on to the thread.
 	state.data_stack_words = state.data_stack_words[:0]
 	// orochi: the depth counts the embedded first context too. An SRE(match)
 	// that returns an error leaves its contexts on the stack (C's RETURN_ERROR
@@ -564,20 +627,29 @@ func data_stack_dealloc(state *SRE_STATE) {
 	// tell that the stack is not empty.
 	state.data_stack_len = 0
 	state.data_stack_size = 0
-	state.data_stack_base = 0
 }
 
 // sreKeepCtxs and sreKeepWords bound the memory of a data stack that a
-// thread keeps for its next state (see state_fini): a few kilobytes,
+// thread keeps for its next state (see state_give_memory): a few kilobytes,
 // which a deep match goes past.
 const (
 	sreKeepCtxs  = 256
 	sreKeepWords = 4096
 )
 
-func data_stack_grow(state *SRE_STATE, size int) int {
-	var minsize, cursize int
-	minsize = state.data_stack_base + size
+// data_stack_reserve makes the data stack large enough for size more of C's
+// bytes: DATA_STACK_ALLOC and DATA_STACK_PUSH call it before they take new
+// memory. It returns 0 or SRE_ERROR_MEMORY.
+func data_stack_reserve(state *SRE_STATE, size int) int {
+	base := state.data_stack_len*sizeof_sre_match_context + len(state.data_stack_words)*sre_sizeof_ptr
+	if size > state.data_stack_size-base {
+		return data_stack_grow(state, base+size)
+	}
+	return 0
+}
+
+func data_stack_grow(state *SRE_STATE, minsize int) int {
+	var cursize int
 	cursize = state.data_stack_size
 	if cursize < minsize {
 		cursize = minsize + minsize/4 + 1024
@@ -913,6 +985,46 @@ func getstring(ts *ThreadState, string_ Value, p_length *int,
 	return view.Buf, true
 }
 
+// state_take_memory gives state the memory of the marks and of the data stack
+// that the last state of this thread left, or new marks when it left too few.
+// It returns false with an exception set when there are too many marks.
+func state_take_memory(ts *ThreadState, state *SRE_STATE, pattern *PatternObject) bool {
+	state.data_stack_ctxs, ts.sreCtxs = ts.sreCtxs, nil
+	state.data_stack_words, ts.sreWords = ts.sreWords, nil
+	n := pattern.groups * 2
+	if n == 0 {
+		return true
+	}
+	if n <= cap(ts.sreMarks) {
+		// The engine reads no mark that it did not set (see SRE_OP_MARK).
+		state.mark, ts.sreMarks = ts.sreMarks[:n], nil
+		return true
+	}
+	// PyMem_New(const void *, pattern->groups * 2). orochi: see the
+	// header.
+	if allocTooLarge(n * sre_sizeof_ptr) {
+		PyErr_NoMemory(ts)
+		return false
+	}
+	state.mark = make([]int, n, max(n, 16))
+	return true
+}
+
+// state_give_memory leaves the memory of the marks and of the data stack to
+// the next state of this thread, unless it grew past what is worth keeping.
+func state_give_memory(ts *ThreadState, state *SRE_STATE) {
+	if len(state.data_stack_ctxs) <= sreKeepCtxs && cap(state.data_stack_words) <= sreKeepWords {
+		ts.sreCtxs, ts.sreWords = state.data_stack_ctxs, state.data_stack_words[:0]
+	}
+	state.data_stack_ctxs, state.data_stack_words = nil, nil
+	if state.mark != nil {
+		if cap(state.mark) <= sreKeepWords {
+			ts.sreMarks = state.mark
+		}
+		state.mark = nil
+	}
+}
+
 func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, string_ Value,
 	start, end int) Value {
 	/* prepare state object */
@@ -920,21 +1032,11 @@ func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, strin
 	var length int
 	var isbytes, charsize int
 	var ptr []byte
-	var ok bool
 
-	*state = SRE_STATE{}
-	// orochi: the memory of the data stack that the last state of this
-	// thread left (see state_fini).
-	state.data_stack_ctxs, ts.sreCtxs = ts.sreCtxs, nil
-	state.data_stack_words, ts.sreWords = ts.sreWords, nil
-
-	// PyMem_New(const void *, pattern->groups * 2). orochi: see the
-	// header.
-	if allocTooLarge(pattern.groups * 2 * sre_sizeof_ptr) {
-		PyErr_NoMemory(ts)
+	// orochi: C clears the state here; every caller's is new.
+	if !state_take_memory(ts, state, pattern) {
 		goto err
 	}
-	state.mark = make([]int, pattern.groups*2)
 	state.lastmark = -1
 	state.lastindex = -1
 
@@ -944,9 +1046,17 @@ func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, strin
 		charsize = PyUnicode_KIND(str)
 		isbytes = 0
 		ptr = PyUnicode_DATA(str)
-		ok = true
+	} else if PyBytes_CheckExact(string_) {
+		// orochi: a bytes object needs no export, whose view would be an
+		// allocation of its own.
+		data := asBytes(string_).obSval
+		length = len(data)
+		charsize = 1
+		isbytes = 1
+		ptr = unsafe.Slice(unsafe.StringData(data), len(data))
 	} else {
 		state.buffer = new(Py_buffer)
+		var ok bool
 		ptr, ok = getstring(ts, string_, &length, &isbytes, &charsize, state.buffer)
 		if !ok {
 			goto err
@@ -982,6 +1092,7 @@ func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, strin
 	state.match_all = 0
 	state.must_advance = 0
 	state.debug = b2i((pattern.flags & SRE_FLAG_DEBUG) != 0)
+	state.sets = pattern.sets
 
 	state.beginning = ptr
 
@@ -1010,14 +1121,8 @@ func state_fini(ts *ThreadState, state *SRE_STATE) {
 	}
 	// Py_XDECREF(state->string)
 	data_stack_dealloc(state)
-	// orochi: the next state of this thread takes the memory of the data
-	// stack (see state_init), unless it grew past what is worth keeping.
-	if len(state.data_stack_ctxs) <= sreKeepCtxs && cap(state.data_stack_words) <= sreKeepWords {
-		ts.sreCtxs, ts.sreWords = state.data_stack_ctxs, state.data_stack_words
-	}
-	state.data_stack_ctxs, state.data_stack_words = nil, nil
 	/* See above PyMem_Free() for why we explicitly cast here. */
-	state.mark = nil
+	state_give_memory(ts, state)
 	/* SRE_REPEAT pool */
 	repeat_pool_clear(state)
 }
@@ -1241,6 +1346,9 @@ func _sre_SRE_Pattern_fullmatch(ts *ThreadState, self Value, cls *TypeObject, ar
 	pos := 0
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_fullmatch_impl(ts, _PatternObject_CAST(self), cls, args[0], 0, math.MaxInt)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_fullmatch_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -1434,6 +1542,9 @@ func _sre_SRE_Pattern_findall(ts *ThreadState, self Value, args []Value, kwnames
 	pos := 0
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_findall_impl(ts, _PatternObject_CAST(self), args[0], 0, math.MaxInt)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_findall_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -1586,6 +1697,9 @@ func _sre_SRE_Pattern_finditer(ts *ThreadState, self Value, cls *TypeObject, arg
 	pos := 0
 	endpos := math.MaxInt // PY_SSIZE_T_MAX
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_finditer_impl(ts, _PatternObject_CAST(self), cls, args[0], 0, math.MaxInt)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_finditer_parser,
 		/*minpos*/ 1 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -1646,6 +1760,9 @@ func _sre_SRE_Pattern_finditer_impl(ts *ThreadState, self *PatternObject, cls *T
 	}
 
 	iterator = PyCallIter_New(search, Py_None)
+	// orochi: the iterator calls the method without the way through the
+	// callable.
+	cast[calliterobject](iterator.O).scanner = _ScannerObject_CAST(scanner)
 
 	return iterator
 }
@@ -1747,6 +1864,9 @@ func _sre_SRE_Pattern_split(ts *ThreadState, self Value, args []Value, kwnames *
 	var string_ Value
 	maxsplit := 0
 
+	if kwnames == nil && len(args) == 1 {
+		return _sre_SRE_Pattern_split_impl(ts, _PatternObject_CAST(self), args[0], 0)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_split_parser,
 		/*minpos*/ 1 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -1905,6 +2025,28 @@ func compile_template(ts *ThreadState, module_state *_sremodulestate,
 	return result
 }
 
+// template_is_literal reports whether the template of sub() is a string without
+// a backslash. orochi: the first lines of pattern_subx, in a function of their
+// own so that only a template of another type than str and bytes allocates a
+// view.
+func template_is_literal(ts *ThreadState, ptemplate Value) bool {
+	if PyUnicode_Check(ptemplate) {
+		s := asStr(ptemplate)
+		return PyUnicode_FindChar(s, '\\', 0, PyUnicode_GET_LENGTH(s), 1) == -1
+	}
+	if PyBytes_CheckExact(ptemplate) {
+		return strings.IndexByte(asBytes(ptemplate).obSval, '\\') == -1
+	}
+	var view Py_buffer
+	if PyObject_GetBuffer(ts, ptemplate, &view, PyBUF_SIMPLE) != 0 {
+		PyErr_Clear(ts)
+		return false
+	}
+	literal := bytes.IndexByte(view.Buf[:view.Len], '\\') == -1
+	PyBuffer_Release(ts, &view)
+	return literal
+}
+
 func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 	self *PatternObject,
 	ptemplate Value,
@@ -1917,18 +2059,19 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 		CALLABLE
 	)
 	var state SRE_STATE
-	var list *ListObject
+	// orochi: the pieces of the result are on the stack while they are few;
+	// C has a list for them.
+	var buffer [16]Value
+	pieces := buffer[:0]
+	flat := false
 	var joiner Value
 	var item Value
 	var filter Value
 	var match Value
-	var ptr []byte
 	var status int
 	var n int
 	var i, b, e int
-	var isbytes, charsize int
 	var filter_type int
-	var view Py_buffer
 
 	if PyCallable_Check(ptemplate) {
 		/* sub/subn takes either a function or a template */
@@ -1936,24 +2079,7 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 		filter_type = CALLABLE
 	} else {
 		/* if not callable, check if it's a literal string */
-		var literal bool
-		var ok bool
-		view.Buf = nil
-		ptr, ok = getstring(ts, ptemplate, &n, &isbytes, &charsize, &view)
-		if ok {
-			if charsize == 1 {
-				literal = bytes.IndexByte(ptr[:n], '\\') == -1 // memchr(ptr, '\\', n) == NULL
-			} else {
-				literal = PyUnicode_FindChar(asStr(ptemplate), '\\', 0, n, 1) == -1
-			}
-		} else {
-			PyErr_Clear(ts)
-			literal = false
-		}
-		if !view.Obj.IsNULL() {
-			PyBuffer_Release(ts, &view)
-		}
-		if literal {
+		if template_is_literal(ts, ptemplate) {
 			filter = ptemplate
 			filter_type = LITERAL
 		} else {
@@ -1976,7 +2102,16 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 		return NULL
 	}
 
-	list = PyList_New(0)
+	if state.isbytes == 0 {
+		switch filter_type {
+		case LITERAL:
+			if PyUnicode_CheckExact(filter) && PyUnicode_IS_ASCII(asStr(filter)) && PyUnicode_IS_ASCII(asStr(string_)) {
+				return pattern_subx_ascii(ts, self, &state, asStr(filter), asStr(string_), count, subn)
+			}
+		case TEMPLATE:
+			flat = template_is_str(_TemplateObject_CAST(filter))
+		}
+	}
 
 	n = 0
 	i = 0
@@ -2010,14 +2145,17 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 			if item.IsNULL() {
 				goto error
 			}
-			status = PyList_Append(ts, list.value(), item)
-			if status < 0 {
-				goto error
-			}
-
+			pieces = append(pieces, item)
 		}
 
-		if filter_type != LITERAL {
+		if flat {
+			// orochi: C makes a match object and one string of the pieces of
+			// the template.
+			if pieces = template_expand_state(ts, _TemplateObject_CAST(filter), self, &state, string_, pieces); pieces == nil {
+				goto error
+			}
+			item = Py_None
+		} else if filter_type != LITERAL {
 			/* pass match object through filter */
 			match = pattern_new_match(ts, module_state, self, &state, 1)
 			if match.IsNULL() {
@@ -2039,10 +2177,7 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 
 		/* add to list */
 		if !Is(item, Py_None) {
-			status = PyList_Append(ts, list.value(), item)
-			if status < 0 {
-				goto error
-			}
+			pieces = append(pieces, item)
 		}
 
 		i = e
@@ -2058,10 +2193,7 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 		if item.IsNULL() {
 			goto error
 		}
-		status = PyList_Append(ts, list.value(), item)
-		if status < 0 {
-			goto error
-		}
+		pieces = append(pieces, item)
 	}
 
 	state_fini(ts, &state)
@@ -2071,13 +2203,15 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 	if joiner.IsNULL() {
 		return NULL
 	}
-	if PyList_GET_SIZE(list) == 0 {
+	if len(pieces) == 0 {
 		item = joiner
 	} else {
 		if state.isbytes != 0 {
+			list := PyList_New(0)
+			list.ObItem = append(list.ObItem, pieces...)
 			item = PyBytes_Join(ts, joiner, list.value())
 		} else {
-			item = PyUnicode_Join(ts, joiner, list.value())
+			item = _PyUnicode_JoinArray(ts, joiner, pieces)
 		}
 		if item.IsNULL() {
 			return NULL
@@ -2094,6 +2228,115 @@ error:
 	state_fini(ts, &state)
 	return NULL
 
+}
+
+// pattern_subx_ascii is the rest of pattern_subx for an ASCII string and a
+// literal ASCII replacement: it makes no object of the pieces.
+func pattern_subx_ascii(ts *ThreadState, self *PatternObject, state *SRE_STATE, filter, string_ *StrObject, count, subn int) Value {
+	// spans are the start and the end of the text before each match and after
+	// the last one.
+	var buffer [32]int
+	spans := buffer[:0]
+	total := 0
+	i := 0
+	n := 0
+	for count == 0 || n < count {
+		state_reset(state)
+		state.ptr = state.start
+		status := sre_search(ts, state, PatternObject_GetCode(self))
+		if PyErr_Occurred(ts) != nil {
+			state_fini(ts, state)
+			return NULL
+		}
+		if status <= 0 {
+			if status == 0 {
+				break
+			}
+			pattern_error(ts, status)
+			state_fini(ts, state)
+			return NULL
+		}
+		spans = append(spans, i, state.start)
+		total += state.start - i
+		i = state.ptr
+		n++
+		state.must_advance = b2i(state.ptr == state.start)
+		state.start = state.ptr
+	}
+	total += state.endpos - i
+	state_fini(ts, state)
+
+	var item Value
+	switch {
+	case n == 0:
+		item = PyUnicode_Substring(string_, 0, len(string_.data)).value()
+	case n == 1 && total == 0:
+		item = filter.value()
+	default:
+		if len(filter.data) != 0 && n > (maxSsize-total)/len(filter.data) {
+			PyErr_SetString(ts, PyExc_OverflowError,
+				"join() result is too long for a Python string")
+			return NULL
+		}
+		res := PyUnicode_New(ts, total+n*len(filter.data), 127)
+		if res == nil {
+			return NULL
+		}
+		data := PyUnicode_1BYTE_DATA(res)
+		for j := 0; j < len(spans); j += 2 {
+			data = data[copy(data, string_.data[spans[j]:spans[j+1]]):]
+			data = data[copy(data, filter.data):]
+		}
+		copy(data, string_.data[i:])
+		item = res.value()
+	}
+	if subn != 0 {
+		return PyTuple_Pack(item, PyLong_FromSsize_t(n)) // Py_BuildValue("Nn", item, n)
+	}
+	return item
+}
+
+// template_is_str reports whether the literals of a template are strs.
+func template_is_str(template *TemplateObject) bool {
+	if !PyUnicode_Check(template.literal) {
+		return false
+	}
+	for i := range template.items {
+		if literal := template.items[i].literal; !literal.IsNULL() && !PyUnicode_Check(literal) {
+			return false
+		}
+	}
+	return true
+}
+
+// template_expand_state appends the pieces of the template for the match in
+// state to pieces, as expand_template joins those of a match object. It returns
+// nil with an exception set on error.
+func template_expand_state(ts *ThreadState, template *TemplateObject, pattern *PatternObject, state *SRE_STATE, string_ Value, pieces []Value) []Value {
+	pieces = append(pieces, template.literal)
+	for i := range template.items {
+		var item Value
+		index := template.items[i].index
+		if index > pattern.groups {
+			PyErr_SetString(ts, PyExc_IndexError, "no such group")
+			return nil
+		}
+		if index == 0 {
+			item = getslice(state.isbytes, state.beginning, string_, state.start, state.ptr)
+		} else {
+			item = state_getslice(ts, state, index, string_, false)
+		}
+		if item.IsNULL() {
+			return nil
+		}
+		if !Is(item, Py_None) {
+			pieces = append(pieces, item)
+		}
+		if literal := template.items[i].literal; !literal.IsNULL() {
+			pieces = append(pieces, literal)
+		}
+	}
+	return pieces
 }
 
 /*[clinic input]
@@ -2124,6 +2367,9 @@ func _sre_SRE_Pattern_sub(ts *ThreadState, self Value, cls *TypeObject, args []V
 	var string_ Value
 	count := 0
 
+	if kwnames == nil && len(args) == 2 {
+		return _sre_SRE_Pattern_sub_impl(ts, _PatternObject_CAST(self), cls, args[0], args[1], 0)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Pattern_sub_parser,
 		/*minpos*/ 2 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -2599,12 +2845,11 @@ bad_template:
 // code+skip-2 adds the unsigned skip and subtracts 2, while code[skip-2]
 // and code += skip-2 compute skip-2 as an SRE_CODE first, which wraps for
 // a skip below 2. Where crafted code (a skip that points backwards) makes
-// C read outside the code array, C reads other memory or crashes: the
-// IN family's check of code[skip-2] for a skip of 0 or 1 reads 16 GiB
-// past the array, which crashes CPython, and Go panics there (index out
-// of range); the overlap table of an INFO prefix whose skip points before
-// it is read past the end of the array, where C reads other memory before
-// it fails, and FAILs here (see SRE_OP_INFO).
+// C read outside the code array, C reads other memory or crashes, and the
+// functions here FAIL: the IN family's check of code[skip-2] for a skip of 0
+// or 1 reads 16 GiB past the array, which crashes CPython; the overlap table
+// of an INFO prefix whose skip points before it is read past the end of the
+// array, where C reads other memory before it fails.
 
 /* Defining this one enables tracing of the validator */
 // orochi: VVERBOSE is not defined (see the header).
@@ -2743,7 +2988,9 @@ func _validate_charset(c []SRE_CODE, code, end int) int {
 }
 
 /* Returns 0 on success, -1 on failure, and 1 if the last op is JUMP. */
-func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
+// orochi: it appends the index of each set of IN, IN_IGNORE, IN_UNI_IGNORE and
+// INFO to sets, for sre_prepare.
+func _validate_inner(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 	/* Some variables are manipulated by the macros above */
 	var op SRE_CODE
 	var arg SRE_CODE
@@ -2819,14 +3066,19 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 			if !GET_SKIP(c, &code, end, &skip) {
 				return -1
 			}
+			// orochi: C crashes for a skip of 0 or 1 (see above).
+			if skip < 2 {
+				return -1
+			}
 			/* Stop 1 before the end; we check the FAILURE below */
 			if _validate_charset(c, code, code+int(skip)-2) != 0 {
 				return -1
 			}
-			// orochi: a skip of 0 or 1 panics here, where C crashes (see
-			// above).
 			if c[code+int(skip-2)] != SRE_OP_FAILURE {
 				return -1
+			}
+			if op != SRE_OP_IN_LOC_IGNORE {
+				*sets = append(*sets, code)
 			}
 			code += int(skip - 1)
 
@@ -2837,6 +3089,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				   If SRE_INFO_PREFIX or SRE_INFO_CHARSET is in the flags,
 				   more follows. */
 				var flags, i SRE_CODE
+				prefix_skip := 0 // the index of the prefix's skip
 				var newcode int
 				if !GET_SKIP(c, &code, end, &skip) {
 					return -1
@@ -2878,6 +3131,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 					if !GET_ARG(c, &code, end, &arg) {
 						return -1
 					}
+					prefix_skip = code - 1
 					/* Here comes the prefix string */
 					if uint64(prefix_len) > uint64(newcode-code) {
 						return -1
@@ -2911,9 +3165,27 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 					if c[newcode-1] != SRE_OP_FAILURE {
 						return -1
 					}
+					// orochi: a skip can end before the charset, which is
+					// then the code after INFO too and stays as it is.
+					if newcode > code {
+						*sets = append(*sets, code)
+					}
 					code = newcode
 				} else if code != newcode {
 					return -1
+				}
+				// orochi: a search that has found the prefix goes on
+				// behind the first LITERALs after INFO, as many as the
+				// prefix's skip says. C doesn't check that they are
+				// there, and goes on anywhere, also outside the code.
+				// Without them the search goes on right after INFO.
+				if prefix_skip != 0 {
+					for i = 0; i < c[prefix_skip]; i++ {
+						at := code + 2*int(i)
+						if at >= end || c[at] != SRE_OP_LITERAL {
+							c[prefix_skip] = 0
+						}
+					}
 				}
 			}
 
@@ -2928,7 +3200,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 						break
 					}
 					/* Stop 2 before the end; we check the JUMP below */
-					if _validate_inner(c, code, code+int(skip)-3, groups) != 0 {
+					if _validate_inner(c, code, code+int(skip)-3, groups, sets) != 0 {
 						return -1
 					}
 					code += int(skip - 3)
@@ -2976,7 +3248,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if max > SRE_MAXREPEAT {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-4, groups) != 0 {
+				if _validate_inner(c, code, code+int(skip)-4, groups, sets) != 0 {
 					return -1
 				}
 				code += int(skip - 4)
@@ -3010,7 +3282,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if max > SRE_MAXREPEAT {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-3, groups) != 0 {
+				if _validate_inner(c, code, code+int(skip)-3, groups, sets) != 0 {
 					return -1
 				}
 				code += int(skip - 3)
@@ -3033,7 +3305,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if !GET_SKIP(c, &code, end, &skip) {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-2, groups) != 0 {
+				if _validate_inner(c, code, code+int(skip)-2, groups, sets) != 0 {
 					return -1
 				}
 				code += int(skip - 2)
@@ -3095,13 +3367,13 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 			   to allow arbitrary jumps anywhere in the code; so we just look
 			   for a JUMP opcode preceding our skip target.
 			*/
-			rc := _validate_inner(c, code+1, code+int(skip)-1, groups)
+			rc := _validate_inner(c, code+1, code+int(skip)-1, groups, sets)
 			if rc == 1 {
 				code += int(skip - 2) /* Position after JUMP, at <skipno> */
 				if !GET_SKIP(c, &code, end, &skip) {
 					return -1
 				}
-				rc = _validate_inner(c, code, code+int(skip)-1, groups)
+				rc = _validate_inner(c, code, code+int(skip)-1, groups, sets)
 			}
 			if rc != 0 {
 				return -1
@@ -3118,7 +3390,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 			}
 			code-- /* Back up over arg to simplify math below */
 			/* Stop 1 before the end; we check the SUCCESS below */
-			if _validate_inner(c, code+1, code+int(skip)-2, groups) != 0 {
+			if _validate_inner(c, code+1, code+int(skip)-2, groups, sets) != 0 {
 				return -1
 			}
 			code += int(skip - 2)
@@ -3144,19 +3416,22 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 	return 0
 }
 
-func _validate_outer(c []SRE_CODE, code, end int, groups int) int {
+func _validate_outer(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 	if groups < 0 || uint64(groups) > uint64(SRE_MAXGROUPS) ||
 		code >= end || c[end-1] != SRE_OP_SUCCESS {
 		return -1
 	}
-	return _validate_inner(c, code, end-1, groups)
+	return _validate_inner(c, code, end-1, groups, sets)
 }
 
 func _validate(ts *ThreadState, self *PatternObject) bool {
-	if _validate_outer(self.code, 0, self.codesize, self.groups) != 0 {
+	var buf [16]int
+	sets := buf[:0]
+	if _validate_outer(self.code, 0, self.codesize, self.groups, &sets) != 0 {
 		PyErr_SetString(ts, PyExc_RuntimeError, "invalid SRE code")
 		return false
 	}
+	sre_prepare(self, sets)
 	return true
 }
 
@@ -3164,6 +3439,34 @@ func _validate(ts *ThreadState, self *PatternObject) bool {
 /* match methods */
 
 func match_getslice_by_index(ts *ThreadState, self *MatchObject, index int, def Value) Value {
+	index *= 2
+
+	if Is(self.string_, Py_None) || self.mark[index] < 0 {
+		/* return default value if the string or group is undefined */
+		return def
+	}
+
+	// orochi: a str and a bytes object need no view, which would be an
+	// allocation of its own (its address goes through a slot).
+	if PyUnicode_Check(self.string_) {
+		s := asStr(self.string_)
+		length := PyUnicode_GET_LENGTH(s)
+		return PyUnicode_Substring(s, min(self.mark[index], length), min(self.mark[index+1], length)).value()
+	}
+	if PyBytes_CheckExact(self.string_) {
+		data := asBytes(self.string_).obSval
+		i, j := min(self.mark[index], len(data)), min(self.mark[index+1], len(data))
+		if i == 0 && j == len(data) {
+			return self.string_
+		}
+		return bytesCopy(data[i:j])
+	}
+	return match_getslice_buffer(ts, self, index)
+}
+
+// match_getslice_buffer is the rest of match_getslice_by_index, for the other
+// types that a pattern can match; index is that of the mark.
+func match_getslice_buffer(ts *ThreadState, self *MatchObject, index int) Value {
 	var length int
 	var isbytes, charsize int
 	var view Py_buffer
@@ -3171,13 +3474,6 @@ func match_getslice_by_index(ts *ThreadState, self *MatchObject, index int, def 
 	var ptr []byte
 	var ok bool
 	var i, j int
-
-	index *= 2
-
-	if Is(self.string_, Py_None) || self.mark[index] < 0 {
-		/* return default value if the string or group is undefined */
-		return def
-	}
 
 	ptr, ok = getstring(ts, self.string_, &length, &isbytes, &charsize, &view)
 	if !ok {
@@ -3336,6 +3632,9 @@ func _sre_SRE_Match_groups(ts *ThreadState, self Value, args []Value, kwnames *T
 	noptargs := len(args) - 0 // nargs + len(kwnames) - 0
 	default_value := Py_None
 
+	if kwnames == nil && len(args) == 0 {
+		return _sre_SRE_Match_groups_impl(ts, _MatchObject_CAST(self), Py_None)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Match_groups_parser,
 		/*minpos*/ 0 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -3393,6 +3692,9 @@ func _sre_SRE_Match_groupdict(ts *ThreadState, self Value, args []Value, kwnames
 	noptargs := len(args) - 0 // nargs + len(kwnames) - 0
 	default_value := Py_None
 
+	if kwnames == nil && len(args) == 0 {
+		return _sre_SRE_Match_groupdict_impl(ts, _MatchObject_CAST(self), Py_None)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sre_SRE_Match_groupdict_parser,
 		/*minpos*/ 0 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -3420,7 +3722,13 @@ func _sre_SRE_Match_groupdict_impl(ts *ThreadState, self *MatchObject, default_v
 
 	for _PyDict_Next(self.pattern.groupindex, &pos, &key, &value, &hash) {
 		var status int
-		value = match_getslice(ts, self, key, default_value)
+		// orochi: value is the number of the group, which C looks up again
+		// by its name.
+		if i := match_getindex(ts, self, value); i >= 0 {
+			value = match_getslice_by_index(ts, self, i, default_value)
+		} else {
+			value = NULL
+		}
 		if value.IsNULL() {
 			return NULL
 		}
@@ -3701,12 +4009,8 @@ func pattern_new_match(ts *ThreadState, module_state *_sremodulestate,
 		if allocTooLarge(2 * (pattern.groups + 1) * sre_sizeof_ptr) {
 			return PyErr_NoMemory(ts)
 		}
-		match = &MatchObject{Object: Object{ObType: module_state.Match_Type}}
-		if n := 2 * (pattern.groups + 1); n <= len(match.inlineMark) {
-			match.mark = match.inlineMark[:n]
-		} else {
-			match.mark = make([]int, n)
-		}
+		match = newMatchObject(pattern.groups)
+		match.Object.ObType = module_state.Match_Type
 
 		match.pattern = pattern
 
@@ -3812,18 +4116,24 @@ func _sre_SRE_Scanner_prefixmatch_impl(ts *ThreadState, self *ScannerObject, cls
 		return Py_None
 	}
 
+	if !state_take_memory(ts, state, self.pattern) {
+		scanner_end(self)
+		return NULL
+	}
 	state_reset(state)
 
 	state.ptr = state.start
 
 	status = sre_match(ts, state, PatternObject_GetCode(self.pattern))
 	if PyErr_Occurred(ts) != nil {
+		state_give_memory(ts, state)
 		scanner_end(self)
 		return NULL
 	}
 
 	match = pattern_new_match(ts, module_state, self.pattern,
 		state, status)
+	state_give_memory(ts, state)
 
 	if status == 0 {
 		state.start = -1 // NULL
@@ -3873,18 +4183,24 @@ func _sre_SRE_Scanner_search_impl(ts *ThreadState, self *ScannerObject, cls *Typ
 		return Py_None
 	}
 
+	if !state_take_memory(ts, state, self.pattern) {
+		scanner_end(self)
+		return NULL
+	}
 	state_reset(state)
 
 	state.ptr = state.start
 
 	status = sre_search(ts, state, PatternObject_GetCode(self.pattern))
 	if PyErr_Occurred(ts) != nil {
+		state_give_memory(ts, state)
 		scanner_end(self)
 		return NULL
 	}
 
 	match = pattern_new_match(ts, module_state, self.pattern,
 		state, status)
+	state_give_memory(ts, state)
 
 	if status == 0 {
 		state.start = -1 // NULL
@@ -3916,6 +4232,9 @@ func pattern_scanner(ts *ThreadState, module_state *_sremodulestate,
 	if state_init(ts, &scanner.state, self, string_, pos, endpos).IsNULL() {
 		return NULL
 	}
+	// orochi: a scanner has the memory of the marks and of the data stack
+	// during a search only.
+	state_give_memory(ts, &scanner.state)
 
 	scanner.pattern = self
 	memoryview_track_scanner(ts, scanner)

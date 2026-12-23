@@ -1,0 +1,665 @@
+== JSON objects with a key more than once
+ignore {"a": 1, "a": 2, "x": 3}: M(a=2, b=3, fields_set__=['a', 'b'], extra__=None, private__=None)
+ignore {"a": "q", "a": 2, "x": 3}: M(a=2, b=3, fields_set__=['a', 'b'], extra__=None, private__=None)
+ignore {"a": 2, "a": "q", "x": 3, "x": 4}: ! M: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'q'
+ignore {"a": 1, "x": 1, "z": 1, "z": 2}: M(a=1, b=1, fields_set__=['a', 'b'], extra__=None, private__=None)
+ignore {"z": 1, "a": 1, "y": 0, "x": 1, "z": [2]}: M(a=1, b=1, fields_set__=['a', 'b'], extra__=None, private__=None)
+ignore {"a": 1, "x": 1, "\u0061": 5}: M(a=5, b=1, fields_set__=['a', 'b'], extra__=None, private__=None)
+ignore {"a": 1, "x": 1, "": 5}: M(a=1, b=1, fields_set__=['a', 'b'], extra__=None, private__=None)
+ignore {"a": 1, "x": 1, "😀": 5, "\ud83d\ude00": 6}: M(a=1, b=1, fields_set__=['a', 'b'], extra__=None, private__=None)
+forbid {"a": 1, "a": 2, "x": 3}: M(a=2, b=3, fields_set__=['a', 'b'], extra__=None, private__=None)
+forbid {"a": "q", "a": 2, "x": 3}: M(a=2, b=3, fields_set__=['a', 'b'], extra__=None, private__=None)
+forbid {"a": 2, "a": "q", "x": 3, "x": 4}: ! M: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'q'
+forbid {"a": 1, "x": 1, "z": 1, "z": 2}: ! M: z extra_forbidden 'Extra inputs are not permitted' 2
+forbid {"z": 1, "a": 1, "y": 0, "x": 1, "z": [2]}: ! M: z extra_forbidden 'Extra inputs are not permitted' [2]; y extra_forbidden 'Extra inputs are not permitted' 0
+forbid {"a": 1, "x": 1, "\u0061": 5}: M(a=5, b=1, fields_set__=['a', 'b'], extra__=None, private__=None)
+forbid {"a": 1, "x": 1, "": 5}: ! M:  extra_forbidden 'Extra inputs are not permitted' 5
+forbid {"a": 1, "x": 1, "😀": 5, "\ud83d\ude00": 6}: ! M: 😀 extra_forbidden 'Extra inputs are not permitted' 6
+allow {"a": 1, "a": 2, "x": 3}: M(a=2, b=3, fields_set__=['a', 'b'], extra__={}, private__=None)
+allow {"a": "q", "a": 2, "x": 3}: M(a=2, b=3, fields_set__=['a', 'b'], extra__={}, private__=None)
+allow {"a": 2, "a": "q", "x": 3, "x": 4}: ! M: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'q'
+allow {"a": 1, "x": 1, "z": 1, "z": 2}: M(a=1, b=1, fields_set__=['a', 'b', 'z'], extra__={'z': 2}, private__=None)
+allow {"z": 1, "a": 1, "y": 0, "x": 1, "z": [2]}: M(a=1, b=1, fields_set__=['a', 'b', 'y', 'z'], extra__={'z': [2], 'y': 0}, private__=None)
+allow {"a": 1, "x": 1, "\u0061": 5}: M(a=5, b=1, fields_set__=['a', 'b'], extra__={}, private__=None)
+allow {"a": 1, "x": 1, "": 5}: M(a=1, b=1, fields_set__=['', 'a', 'b'], extra__={'': 5}, private__=None)
+allow {"a": 1, "x": 1, "😀": 5, "\ud83d\ude00": 6}: M(a=1, b=1, fields_set__=['a', 'b', '😀'], extra__={'😀': 6}, private__=None)
+== many extra items
+JSON 3: M(a=1, fields_set__=['a', 'k0', 'k1', 'k2'], extra__={'k0': 0, 'k1': 1, 'k2': 2}, private__=None)
+Python 3: M(a=1, fields_set__=['a', 'k0', 'k1', 'k2'], extra__={'k0': 0, 'k1': 1, 'k2': 2}, private__=None)
+forbidden 3: ! M: k0 extra_forbidden 'Extra inputs are not permitted' 0; k1 extra_forbidden 'Extra inputs are not permitted' 1; k2 extra_forbidden 'Extra inputs are not permitted' 2
+JSON 15: M(a=1, fields_set__=['a', 'k0', 'k1', 'k10', 'k11', 'k12', 'k13', 'k14', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9'], extra__={'k0': 0, 'k1': 1, 'k2': 2, 'k3': -3, 'k4': 4, 'k5': 5, 'k6': -6, 'k7': 7, 'k8': 8, 'k9': -9, 'k10': 10, 'k11': 11, 'k12': -12, 'k13': 13, 'k14': 14}, private__=None)
+Python 15: M(a=1, fields_set__=['a', 'k0', 'k1', 'k10', 'k11', 'k12', 'k13', 'k14', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9'], extra__={'k0': 0, 'k1': 1, 'k2': 2, 'k3': 3, 'k4': 4, 'k5': 5, 'k6': 6, 'k7': 7, 'k8': 8, 'k9': 9, 'k10': 10, 'k11': 11, 'k12': 12, 'k13': 13, 'k14': 14}, private__=None)
+forbidden 15: ! M: k0 extra_forbidden 'Extra inputs are not permitted' 0; k1 extra_forbidden 'Extra inputs are not permitted' 1; k2 extra_forbidden 'Extra inputs are not permitted' 2; k3 extra_forbidden 'Extra inputs are not permitted' -3; k4 extra_forbidden 'Extra inputs are not permitted' 4; k5 extra_forbidden 'Extra inputs are not permitted' 5; k6 extra_forbidden 'Extra inputs are not permitted' -6; k7 extra_forbidden 'Extra inputs are not permitted' 7; k8 extra_forbidden 'Extra inputs are not permitted' 8; k9 extra_forbidden 'Extra inputs are not permitted' -9; k10 extra_forbidden 'Extra inputs are not permitted' 10; k11 extra_forbidden 'Extra inputs are not permitted' 11; k12 extra_forbidden 'Extra inputs are not permitted' -12; k13 extra_forbidden 'Extra inputs are not permitted' 13; k14 extra_forbidden 'Extra inputs are not permitted' 14
+JSON 16: M(a=1, fields_set__=['a', 'k0', 'k1', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9'], extra__={'k0': 0, 'k1': 1, 'k2': 2, 'k3': -3, 'k4': 4, 'k5': 5, 'k6': -6, 'k7': 7, 'k8': 8, 'k9': -9, 'k10': 10, 'k11': 11, 'k12': -12, 'k13': 13, 'k14': 14, 'k15': -15}, private__=None)
+Python 16: M(a=1, fields_set__=['a', 'k0', 'k1', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9'], extra__={'k0': 0, 'k1': 1, 'k2': 2, 'k3': 3, 'k4': 4, 'k5': 5, 'k6': 6, 'k7': 7, 'k8': 8, 'k9': 9, 'k10': 10, 'k11': 11, 'k12': 12, 'k13': 13, 'k14': 14, 'k15': 15}, private__=None)
+forbidden 16: ! M: k0 extra_forbidden 'Extra inputs are not permitted' 0; k1 extra_forbidden 'Extra inputs are not permitted' 1; k2 extra_forbidden 'Extra inputs are not permitted' 2; k3 extra_forbidden 'Extra inputs are not permitted' -3; k4 extra_forbidden 'Extra inputs are not permitted' 4; k5 extra_forbidden 'Extra inputs are not permitted' 5; k6 extra_forbidden 'Extra inputs are not permitted' -6; k7 extra_forbidden 'Extra inputs are not permitted' 7; k8 extra_forbidden 'Extra inputs are not permitted' 8; k9 extra_forbidden 'Extra inputs are not permitted' -9; k10 extra_forbidden 'Extra inputs are not permitted' 10; k11 extra_forbidden 'Extra inputs are not permitted' 11; k12 extra_forbidden 'Extra inputs are not permitted' -12; k13 extra_forbidden 'Extra inputs are not permitted' 13; k14 extra_forbidden 'Extra inputs are not permitted' 14; k15 extra_forbidden 'Extra inputs are not permitted' -15
+JSON 17: M(a=1, fields_set__=['a', 'k0', 'k1', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9'], extra__={'k0': 0, 'k1': 1, 'k2': 2, 'k3': -3, 'k4': 4, 'k5': 5, 'k6': -6, 'k7': 7, 'k8': 8, 'k9': -9, 'k10': 10, 'k11': 11, 'k12': -12, 'k13': 13, 'k14': 14, 'k15': -15, 'k16': 16}, private__=None)
+Python 17: M(a=1, fields_set__=['a', 'k0', 'k1', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9'], extra__={'k0': 0, 'k1': 1, 'k2': 2, 'k3': 3, 'k4': 4, 'k5': 5, 'k6': 6, 'k7': 7, 'k8': 8, 'k9': 9, 'k10': 10, 'k11': 11, 'k12': 12, 'k13': 13, 'k14': 14, 'k15': 15, 'k16': 16}, private__=None)
+forbidden 17: ! M: k0 extra_forbidden 'Extra inputs are not permitted' 0; k1 extra_forbidden 'Extra inputs are not permitted' 1; k2 extra_forbidden 'Extra inputs are not permitted' 2; k3 extra_forbidden 'Extra inputs are not permitted' -3; k4 extra_forbidden 'Extra inputs are not permitted' 4; k5 extra_forbidden 'Extra inputs are not permitted' 5; k6 extra_forbidden 'Extra inputs are not permitted' -6; k7 extra_forbidden 'Extra inputs are not permitted' 7; k8 extra_forbidden 'Extra inputs are not permitted' 8; k9 extra_forbidden 'Extra inputs are not permitted' -9; k10 extra_forbidden 'Extra inputs are not permitted' 10; k11 extra_forbidden 'Extra inputs are not permitted' 11; k12 extra_forbidden 'Extra inputs are not permitted' -12; k13 extra_forbidden 'Extra inputs are not permitted' 13; k14 extra_forbidden 'Extra inputs are not permitted' 14; k15 extra_forbidden 'Extra inputs are not permitted' -15; k16 extra_forbidden 'Extra inputs are not permitted' 16
+JSON 40: M(a=1, fields_set__=['a', 'k0', 'k1', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k17', 'k18', 'k19', 'k2', 'k20', 'k21', 'k22', 'k23', 'k24', 'k25', 'k26', 'k27', 'k28', 'k29', 'k3', 'k30', 'k31', 'k32', 'k33', 'k34', 'k35', 'k36', 'k37', 'k38', 'k39', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9'], extra__={'k0': 0, 'k1': 1, 'k2': 2, 'k3': -3, 'k4': 4, 'k5': 5, 'k6': -6, 'k7': 7, 'k8': 8, 'k9': -9, 'k10': 10, 'k11': 11, 'k12': -12, 'k13': 13, 'k14': 14, 'k15': -15, 'k16': 16, 'k17': 17, 'k18': -18, 'k19': 19, 'k20': 20, 'k21': -21, 'k22': 22, 'k23': 23, 'k24': -24, 'k25': 25, 'k26': 26, 'k27': -27, 'k28': 28, 'k29': 29, 'k30': -30, 'k31': 31, 'k32': 32, 'k33': -33, 'k34': 34, 'k35': 35, 'k36': -36, 'k37': 37, 'k38': 38, 'k39': -39}, private__=None)
+Python 40: M(a=1, fields_set__=['a', 'k0', 'k1', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k17', 'k18', 'k19', 'k2', 'k20', 'k21', 'k22', 'k23', 'k24', 'k25', 'k26', 'k27', 'k28', 'k29', 'k3', 'k30', 'k31', 'k32', 'k33', 'k34', 'k35', 'k36', 'k37', 'k38', 'k39', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9'], extra__={'k0': 0, 'k1': 1, 'k2': 2, 'k3': 3, 'k4': 4, 'k5': 5, 'k6': 6, 'k7': 7, 'k8': 8, 'k9': 9, 'k10': 10, 'k11': 11, 'k12': 12, 'k13': 13, 'k14': 14, 'k15': 15, 'k16': 16, 'k17': 17, 'k18': 18, 'k19': 19, 'k20': 20, 'k21': 21, 'k22': 22, 'k23': 23, 'k24': 24, 'k25': 25, 'k26': 26, 'k27': 27, 'k28': 28, 'k29': 29, 'k30': 30, 'k31': 31, 'k32': 32, 'k33': 33, 'k34': 34, 'k35': 35, 'k36': 36, 'k37': 37, 'k38': 38, 'k39': 39}, private__=None)
+forbidden 40: ! M: k0 extra_forbidden 'Extra inputs are not permitted' 0; k1 extra_forbidden 'Extra inputs are not permitted' 1; k2 extra_forbidden 'Extra inputs are not permitted' 2; k3 extra_forbidden 'Extra inputs are not permitted' -3; k4 extra_forbidden 'Extra inputs are not permitted' 4; k5 extra_forbidden 'Extra inputs are not permitted' 5; k6 extra_forbidden 'Extra inputs are not permitted' -6; k7 extra_forbidden 'Extra inputs are not permitted' 7; k8 extra_forbidden 'Extra inputs are not permitted' 8; k9 extra_forbidden 'Extra inputs are not permitted' -9; k10 extra_forbidden 'Extra inputs are not permitted' 10; k11 extra_forbidden 'Extra inputs are not permitted' 11; k12 extra_forbidden 'Extra inputs are not permitted' -12; k13 extra_forbidden 'Extra inputs are not permitted' 13; k14 extra_forbidden 'Extra inputs are not permitted' 14; k15 extra_forbidden 'Extra inputs are not permitted' -15; k16 extra_forbidden 'Extra inputs are not permitted' 16; k17 extra_forbidden 'Extra inputs are not permitted' 17; k18 extra_forbidden 'Extra inputs are not permitted' -18; k19 extra_forbidden 'Extra inputs are not permitted' 19; k20 extra_forbidden 'Extra inputs are not permitted' 20; k21 extra_forbidden 'Extra inputs are not permitted' -21; k22 extra_forbidden 'Extra inputs are not permitted' 22; k23 extra_forbidden 'Extra inputs are not permitted' 23; k24 extra_forbidden 'Extra inputs are not permitted' -24; k25 extra_forbidden 'Extra inputs are not permitted' 25; k26 extra_forbidden 'Extra inputs are not permitted' 26; k27 extra_forbidden 'Extra inputs are not permitted' -27; k28 extra_forbidden 'Extra inputs are not permitted' 28; k29 extra_forbidden 'Extra inputs are not permitted' 29; k30 extra_forbidden 'Extra inputs are not permitted' -30; k31 extra_forbidden 'Extra inputs are not permitted' 31; k32 extra_forbidden 'Extra inputs are not permitted' 32; k33 extra_forbidden 'Extra inputs are not permitted' -33; k34 extra_forbidden 'Extra inputs are not permitted' 34; k35 extra_forbidden 'Extra inputs are not permitted' 35; k36 extra_forbidden 'Extra inputs are not permitted' -36; k37 extra_forbidden 'Extra inputs are not permitted' 37; k38 extra_forbidden 'Extra inputs are not permitted' 38; k39 extra_forbidden 'Extra inputs are not permitted' -39
+schemas of extra items {'a': 1, 'k': '2'}: M(a=1, fields_set__=['a', 'k'], extra__={'k': 2}, private__=None)
+schemas of extra items {'a': 1, 'k': 'x', 'long key': 1}: ! M: k int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'; long key string_too_long 'String should have at most 3 characters' 'long key'
+schemas of extra items {'a': 1, 5: 1}: ! M: 5 invalid_key 'Keys should be strings' 5
+schemas of extra items {'a': 1, b'k': 1}: ! M: b'k' invalid_key 'Keys should be strings' b'k'
+schemas of extra items {'a': 1, '\ud800': 1}: ! M:  string_unicode 'Input should be a valid string, unable to parse raw data as a unicode string' '\ud800'
+in JSON: ! M: long key string_too_long 'String should have at most 3 characters' 'long key'; q int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+== paths of aliases
+{"p": {"q": [1, 2, 3], "s": {"t": 4}}}: M(a=1, b=2, c=3, d=4, fields_set__=['a', 'b', 'c', 'd'], extra__={}, private__=None)
+  the same in Python: M(a=1, b=2, c=3, d=4, fields_set__=['a', 'b', 'c', 'd'], extra__={}, private__=None)
+{"p": {"q": [1], "r": 5, "s": {"t": 4}}}: M(a=1, b=5, c=1, d=4, fields_set__=['a', 'b', 'c', 'd'], extra__={}, private__=None)
+  the same in Python: M(a=1, b=5, c=1, d=4, fields_set__=['a', 'b', 'c', 'd'], extra__={}, private__=None)
+{"p": {"q": [], "s": {}}, "b2": 7, "c": 8}: ! M: p.q.0 missing 'Field required' {'p': {'q': [], 's': {}}, 'b2': 7, 'c': 8}; p.s.t missing 'Field required' {'p': {'q': [], 's': {}}, 'b2': 7, 'c': 8}
+  the same in Python: ! M: p.q.0 missing 'Field required' {'p': {'q': [], 's': {}}, 'b2': 7, 'c': 8}; p.s.t missing 'Field required' {'p': {'q': [], 's': {}}, 'b2': 7, 'c': 8}
+{"p": 1}: ! M: p.q.0 missing 'Field required' {'p': 1}; p.q.1 missing 'Field required' {'p': 1}; p.q.-1 missing 'Field required' {'p': 1}; p.s.t missing 'Field required' {'p': 1}
+  the same in Python: ! M: p.q.0 missing 'Field required' {'p': 1}; p.q.1 missing 'Field required' {'p': 1}; p.q.-1 missing 'Field required' {'p': 1}; p.s.t missing 'Field required' {'p': 1}
+{"p": {"q": {"0": 1}}, "c": 1}: ! M: p.q.0 missing 'Field required' {'p': {'q': {'0': 1}}, 'c': 1}; p.q.1 missing 'Field required' {'p': {'q': {'0': 1}}, 'c': 1}; p.s.t missing 'Field required' {'p': {'q': {'0': 1}}, 'c': 1}
+  the same in Python: ! M: p.q.0 missing 'Field required' {'p': {'q': {'0': 1}}, 'c': 1}; p.q.1 missing 'Field required' {'p': {'q': {'0': 1}}, 'c': 1}; p.s.t missing 'Field required' {'p': {'q': {'0': 1}}, 'c': 1}
+{"p": {"q": "xyz"}}: ! M: p.q.0 missing 'Field required' {'p': {'q': 'xyz'}}; p.q.1 missing 'Field required' {'p': {'q': 'xyz'}}; p.q.-1 missing 'Field required' {'p': {'q': 'xyz'}}; p.s.t missing 'Field required' {'p': {'q': 'xyz'}}
+  the same in Python: ! M: p.q.0 missing 'Field required' {'p': {'q': 'xyz'}}; p.q.1 missing 'Field required' {'p': {'q': 'xyz'}}; p.q.-1 missing 'Field required' {'p': {'q': 'xyz'}}; p.s.t missing 'Field required' {'p': {'q': 'xyz'}}
+{"p": {"q": [1, 2]}, "p": {"s": {"t": 1}}}: ! M: p.q.0 missing 'Field required' {'p': {'s': {'t': 1}}}; p.q.1 missing 'Field required' {'p': {'s': {'t': 1}}}; p.q.-1 missing 'Field required' {'p': {'s': {'t': 1}}}
+  the same in Python: ! M: p.q.0 missing 'Field required' {'p': {'s': {'t': 1}}}; p.q.1 missing 'Field required' {'p': {'s': {'t': 1}}}; p.q.-1 missing 'Field required' {'p': {'s': {'t': 1}}}
+{"p": {"s": {"t": 1}}, "p": {"q": [1, 2]}}: ! M: p.s.t missing 'Field required' {'p': {'q': [1, 2]}}
+  the same in Python: ! M: p.s.t missing 'Field required' {'p': {'q': [1, 2]}}
+{"p": {"q": [1, 2], "q": [3, 4], "s": {"t": 1, "t": 2}}}: M(a=3, b=4, c=4, d=2, fields_set__=['a', 'b', 'c', 'd'], extra__={}, private__=None)
+  the same in Python: M(a=3, b=4, c=4, d=2, fields_set__=['a', 'b', 'c', 'd'], extra__={}, private__=None)
+{"p": {"q": [[1], 2], "s": {"t": 1}}, "z": 1}: ! M: p.q.0 int_type 'Input should be a valid integer' [1]
+  the same in Python: ! M: p.q.0 int_type 'Input should be a valid integer' [1]
+by_alias=None by_name=None {'A': 1, 'B': {'c': 2}}: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+  JSON: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+by_alias=None by_name=None {'a': 1, 'b': 2}: ! M: A missing 'Field required' {'a': 1, 'b': 2}; B.c missing 'Field required' {'a': 1, 'b': 2}; a extra_forbidden 'Extra inputs are not permitted' 1; b extra_forbidden 'Extra inputs are not permitted' 2
+  JSON: ! M: A missing 'Field required' {'a': 1, 'b': 2}; B.c missing 'Field required' {'a': 1, 'b': 2}; a extra_forbidden 'Extra inputs are not permitted' 1; b extra_forbidden 'Extra inputs are not permitted' 2
+by_alias=None by_name=None {'A': 1, 'a': 3, 'B': {'c': 2}, 'b': 4}: ! M: a extra_forbidden 'Extra inputs are not permitted' 3; b extra_forbidden 'Extra inputs are not permitted' 4
+  JSON: ! M: a extra_forbidden 'Extra inputs are not permitted' 3; b extra_forbidden 'Extra inputs are not permitted' 4
+by_alias=True by_name=False {'A': 1, 'B': {'c': 2}}: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+  JSON: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+by_alias=True by_name=False {'a': 1, 'b': 2}: ! M: A missing 'Field required' {'a': 1, 'b': 2}; B.c missing 'Field required' {'a': 1, 'b': 2}; a extra_forbidden 'Extra inputs are not permitted' 1; b extra_forbidden 'Extra inputs are not permitted' 2
+  JSON: ! M: A missing 'Field required' {'a': 1, 'b': 2}; B.c missing 'Field required' {'a': 1, 'b': 2}; a extra_forbidden 'Extra inputs are not permitted' 1; b extra_forbidden 'Extra inputs are not permitted' 2
+by_alias=True by_name=False {'A': 1, 'a': 3, 'B': {'c': 2}, 'b': 4}: ! M: a extra_forbidden 'Extra inputs are not permitted' 3; b extra_forbidden 'Extra inputs are not permitted' 4
+  JSON: ! M: a extra_forbidden 'Extra inputs are not permitted' 3; b extra_forbidden 'Extra inputs are not permitted' 4
+by_alias=True by_name=True {'A': 1, 'B': {'c': 2}}: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+  JSON: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+by_alias=True by_name=True {'a': 1, 'b': 2}: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+  JSON: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+by_alias=True by_name=True {'A': 1, 'a': 3, 'B': {'c': 2}, 'b': 4}: ! M: a extra_forbidden 'Extra inputs are not permitted' 3; b extra_forbidden 'Extra inputs are not permitted' 4
+  JSON: ! M: a extra_forbidden 'Extra inputs are not permitted' 3; b extra_forbidden 'Extra inputs are not permitted' 4
+by_alias=False by_name=True {'A': 1, 'B': {'c': 2}}: ! M: a missing 'Field required' {'A': 1, 'B': {'c': 2}}; b missing 'Field required' {'A': 1, 'B': {'c': 2}}; A extra_forbidden 'Extra inputs are not permitted' 1; B extra_forbidden 'Extra inputs are not permitted' {'c': 2}
+  JSON: ! M: a missing 'Field required' {'A': 1, 'B': {'c': 2}}; b missing 'Field required' {'A': 1, 'B': {'c': 2}}; A extra_forbidden 'Extra inputs are not permitted' 1; B extra_forbidden 'Extra inputs are not permitted' {'c': 2}
+by_alias=False by_name=True {'a': 1, 'b': 2}: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+  JSON: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+by_alias=False by_name=True {'A': 1, 'a': 3, 'B': {'c': 2}, 'b': 4}: ! M: A extra_forbidden 'Extra inputs are not permitted' 1; B extra_forbidden 'Extra inputs are not permitted' {'c': 2}
+  JSON: ! M: A extra_forbidden 'Extra inputs are not permitted' 1; B extra_forbidden 'Extra inputs are not permitted' {'c': 2}
+by_alias=False by_name=False {'A': 1, 'B': {'c': 2}}: ! ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  JSON: ! ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+by_alias=False by_name=False {'a': 1, 'b': 2}: ! ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  JSON: ! ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+by_alias=False by_name=False {'A': 1, 'a': 3, 'B': {'c': 2}, 'b': 4}: ! ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  JSON: ! ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+== keys that are a subclass of str
+M(a=1, fields_set__=['a'], extra__={}, private__=None) [] ['str']
+M(a=1, fields_set__=['a', 'b'], extra__={'b': 2}, private__=None) ['str'] ['str']
+M(a=1, fields_set__=['a', 'odd'], extra__={'odd': 2}, private__=None) ['str'] ['str']
+== instances with wrong attributes
+never M extra=missing set=missing: M(a='1', fields_set__='unset', extra__='unset', private__='unset')
+never M extra=missing set=[]: M(a='1', fields_set__=[], extra__='unset', private__='unset')
+never M extra=missing set=['a']: M(a='1', fields_set__=['a'], extra__='unset', private__='unset')
+never M extra=missing set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__='unset', private__='unset')
+never M extra=missing set=5: M(a='1', fields_set__=5, extra__='unset', private__='unset')
+never M extra=missing set=None: M(a='1', fields_set__=None, extra__='unset', private__='unset')
+never M extra=None set=missing: M(a='1', fields_set__='unset', extra__=None, private__='unset')
+never M extra=None set=[]: M(a='1', fields_set__=[], extra__=None, private__='unset')
+never M extra=None set=['a']: M(a='1', fields_set__=['a'], extra__=None, private__='unset')
+never M extra=None set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__=None, private__='unset')
+never M extra=None set=5: M(a='1', fields_set__=5, extra__=None, private__='unset')
+never M extra=None set=None: M(a='1', fields_set__=None, extra__=None, private__='unset')
+never M extra={} set=missing: M(a='1', fields_set__='unset', extra__={}, private__='unset')
+never M extra={} set=[]: M(a='1', fields_set__=[], extra__={}, private__='unset')
+never M extra={} set=['a']: M(a='1', fields_set__=['a'], extra__={}, private__='unset')
+never M extra={} set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__={}, private__='unset')
+never M extra={} set=5: M(a='1', fields_set__=5, extra__={}, private__='unset')
+never M extra={} set=None: M(a='1', fields_set__=None, extra__={}, private__='unset')
+never M extra={'z': 1} set=missing: M(a='1', fields_set__='unset', extra__={'z': 1}, private__='unset')
+never M extra={'z': 1} set=[]: M(a='1', fields_set__=[], extra__={'z': 1}, private__='unset')
+never M extra={'z': 1} set=['a']: M(a='1', fields_set__=['a'], extra__={'z': 1}, private__='unset')
+never M extra={'z': 1} set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__={'z': 1}, private__='unset')
+never M extra={'z': 1} set=5: M(a='1', fields_set__=5, extra__={'z': 1}, private__='unset')
+never M extra={'z': 1} set=None: M(a='1', fields_set__=None, extra__={'z': 1}, private__='unset')
+never M extra={'a': 9} set=missing: M(a='1', fields_set__='unset', extra__={'a': 9}, private__='unset')
+never M extra={'a': 9} set=[]: M(a='1', fields_set__=[], extra__={'a': 9}, private__='unset')
+never M extra={'a': 9} set=['a']: M(a='1', fields_set__=['a'], extra__={'a': 9}, private__='unset')
+never M extra={'a': 9} set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__={'a': 9}, private__='unset')
+never M extra={'a': 9} set=5: M(a='1', fields_set__=5, extra__={'a': 9}, private__='unset')
+never M extra={'a': 9} set=None: M(a='1', fields_set__=None, extra__={'a': 9}, private__='unset')
+never M extra=5 set=missing: M(a='1', fields_set__='unset', extra__=5, private__='unset')
+never M extra=5 set=[]: M(a='1', fields_set__=[], extra__=5, private__='unset')
+never M extra=5 set=['a']: M(a='1', fields_set__=['a'], extra__=5, private__='unset')
+never M extra=5 set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__=5, private__='unset')
+never M extra=5 set=5: M(a='1', fields_set__=5, extra__=5, private__='unset')
+never M extra=5 set=None: M(a='1', fields_set__=None, extra__=5, private__='unset')
+never M extra=[('q', 1)] set=missing: M(a='1', fields_set__='unset', extra__=[('q', 1)], private__='unset')
+never M extra=[('q', 1)] set=[]: M(a='1', fields_set__=[], extra__=[('q', 1)], private__='unset')
+never M extra=[('q', 1)] set=['a']: M(a='1', fields_set__=['a'], extra__=[('q', 1)], private__='unset')
+never M extra=[('q', 1)] set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__=[('q', 1)], private__='unset')
+never M extra=[('q', 1)] set=5: M(a='1', fields_set__=5, extra__=[('q', 1)], private__='unset')
+never M extra=[('q', 1)] set=None: M(a='1', fields_set__=None, extra__=[('q', 1)], private__='unset')
+never Sub extra=missing set=missing: Sub(a='1', fields_set__='unset', extra__='unset', private__='unset')
+never Sub extra=missing set=[]: Sub(a='1', fields_set__=[], extra__='unset', private__='unset')
+never Sub extra=missing set=['a']: Sub(a='1', fields_set__=['a'], extra__='unset', private__='unset')
+never Sub extra=missing set=['a', 'more', 'z']: Sub(a='1', fields_set__=['a', 'more', 'z'], extra__='unset', private__='unset')
+never Sub extra=missing set=5: Sub(a='1', fields_set__=5, extra__='unset', private__='unset')
+never Sub extra=missing set=None: Sub(a='1', fields_set__=None, extra__='unset', private__='unset')
+never Sub extra=None set=missing: Sub(a='1', fields_set__='unset', extra__=None, private__='unset')
+never Sub extra=None set=[]: Sub(a='1', fields_set__=[], extra__=None, private__='unset')
+never Sub extra=None set=['a']: Sub(a='1', fields_set__=['a'], extra__=None, private__='unset')
+never Sub extra=None set=['a', 'more', 'z']: Sub(a='1', fields_set__=['a', 'more', 'z'], extra__=None, private__='unset')
+never Sub extra=None set=5: Sub(a='1', fields_set__=5, extra__=None, private__='unset')
+never Sub extra=None set=None: Sub(a='1', fields_set__=None, extra__=None, private__='unset')
+never Sub extra={} set=missing: Sub(a='1', fields_set__='unset', extra__={}, private__='unset')
+never Sub extra={} set=[]: Sub(a='1', fields_set__=[], extra__={}, private__='unset')
+never Sub extra={} set=['a']: Sub(a='1', fields_set__=['a'], extra__={}, private__='unset')
+never Sub extra={} set=['a', 'more', 'z']: Sub(a='1', fields_set__=['a', 'more', 'z'], extra__={}, private__='unset')
+never Sub extra={} set=5: Sub(a='1', fields_set__=5, extra__={}, private__='unset')
+never Sub extra={} set=None: Sub(a='1', fields_set__=None, extra__={}, private__='unset')
+never Sub extra={'z': 1} set=missing: Sub(a='1', fields_set__='unset', extra__={'z': 1}, private__='unset')
+never Sub extra={'z': 1} set=[]: Sub(a='1', fields_set__=[], extra__={'z': 1}, private__='unset')
+never Sub extra={'z': 1} set=['a']: Sub(a='1', fields_set__=['a'], extra__={'z': 1}, private__='unset')
+never Sub extra={'z': 1} set=['a', 'more', 'z']: Sub(a='1', fields_set__=['a', 'more', 'z'], extra__={'z': 1}, private__='unset')
+never Sub extra={'z': 1} set=5: Sub(a='1', fields_set__=5, extra__={'z': 1}, private__='unset')
+never Sub extra={'z': 1} set=None: Sub(a='1', fields_set__=None, extra__={'z': 1}, private__='unset')
+never Sub extra={'a': 9} set=missing: Sub(a='1', fields_set__='unset', extra__={'a': 9}, private__='unset')
+never Sub extra={'a': 9} set=[]: Sub(a='1', fields_set__=[], extra__={'a': 9}, private__='unset')
+never Sub extra={'a': 9} set=['a']: Sub(a='1', fields_set__=['a'], extra__={'a': 9}, private__='unset')
+never Sub extra={'a': 9} set=['a', 'more', 'z']: Sub(a='1', fields_set__=['a', 'more', 'z'], extra__={'a': 9}, private__='unset')
+never Sub extra={'a': 9} set=5: Sub(a='1', fields_set__=5, extra__={'a': 9}, private__='unset')
+never Sub extra={'a': 9} set=None: Sub(a='1', fields_set__=None, extra__={'a': 9}, private__='unset')
+never Sub extra=5 set=missing: Sub(a='1', fields_set__='unset', extra__=5, private__='unset')
+never Sub extra=5 set=[]: Sub(a='1', fields_set__=[], extra__=5, private__='unset')
+never Sub extra=5 set=['a']: Sub(a='1', fields_set__=['a'], extra__=5, private__='unset')
+never Sub extra=5 set=['a', 'more', 'z']: Sub(a='1', fields_set__=['a', 'more', 'z'], extra__=5, private__='unset')
+never Sub extra=5 set=5: Sub(a='1', fields_set__=5, extra__=5, private__='unset')
+never Sub extra=5 set=None: Sub(a='1', fields_set__=None, extra__=5, private__='unset')
+never Sub extra=[('q', 1)] set=missing: Sub(a='1', fields_set__='unset', extra__=[('q', 1)], private__='unset')
+never Sub extra=[('q', 1)] set=[]: Sub(a='1', fields_set__=[], extra__=[('q', 1)], private__='unset')
+never Sub extra=[('q', 1)] set=['a']: Sub(a='1', fields_set__=['a'], extra__=[('q', 1)], private__='unset')
+never Sub extra=[('q', 1)] set=['a', 'more', 'z']: Sub(a='1', fields_set__=['a', 'more', 'z'], extra__=[('q', 1)], private__='unset')
+never Sub extra=[('q', 1)] set=5: Sub(a='1', fields_set__=5, extra__=[('q', 1)], private__='unset')
+never Sub extra=[('q', 1)] set=None: Sub(a='1', fields_set__=None, extra__=[('q', 1)], private__='unset')
+always M extra=missing set=missing: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+always M extra=missing set=[]: ! AttributeError: 'M' object has no attribute '__pydantic_extra__'
+always M extra=missing set=['a']: ! AttributeError: 'M' object has no attribute '__pydantic_extra__'
+always M extra=missing set=['a', 'more', 'z']: ! AttributeError: 'M' object has no attribute '__pydantic_extra__'
+always M extra=missing set=5: ! AttributeError: 'M' object has no attribute '__pydantic_extra__'
+always M extra=missing set=None: ! AttributeError: 'M' object has no attribute '__pydantic_extra__'
+always M extra=None set=missing: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+always M extra=None set=[]: M(a=1, fields_set__=[], extra__={}, private__=None)
+always M extra=None set=['a']: M(a=1, fields_set__=['a'], extra__={}, private__=None)
+always M extra=None set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+always M extra=None set=5: M(a=1, fields_set__=5, extra__={}, private__=None)
+always M extra=None set=None: M(a=1, fields_set__=None, extra__={}, private__=None)
+always M extra={} set=missing: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+always M extra={} set=[]: M(a=1, fields_set__=[], extra__={}, private__=None)
+always M extra={} set=['a']: M(a=1, fields_set__=['a'], extra__={}, private__=None)
+always M extra={} set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+always M extra={} set=5: M(a=1, fields_set__=5, extra__={}, private__=None)
+always M extra={} set=None: M(a=1, fields_set__=None, extra__={}, private__=None)
+always M extra={'z': 1} set=missing: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+always M extra={'z': 1} set=[]: M(a=1, fields_set__=[], extra__={'z': 1}, private__=None)
+always M extra={'z': 1} set=['a']: M(a=1, fields_set__=['a'], extra__={'z': 1}, private__=None)
+always M extra={'z': 1} set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={'z': 1}, private__=None)
+always M extra={'z': 1} set=5: M(a=1, fields_set__=5, extra__={'z': 1}, private__=None)
+always M extra={'z': 1} set=None: M(a=1, fields_set__=None, extra__={'z': 1}, private__=None)
+always M extra={'a': 9} set=missing: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+always M extra={'a': 9} set=[]: M(a=9, fields_set__=[], extra__={}, private__=None)
+always M extra={'a': 9} set=['a']: M(a=9, fields_set__=['a'], extra__={}, private__=None)
+always M extra={'a': 9} set=['a', 'more', 'z']: M(a=9, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+always M extra={'a': 9} set=5: M(a=9, fields_set__=5, extra__={}, private__=None)
+always M extra={'a': 9} set=None: M(a=9, fields_set__=None, extra__={}, private__=None)
+always M extra=5 set=missing: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+always M extra=5 set=[]: ! TypeError: 'int' object is not an instance of 'Mapping'
+always M extra=5 set=['a']: ! TypeError: 'int' object is not an instance of 'Mapping'
+always M extra=5 set=['a', 'more', 'z']: ! TypeError: 'int' object is not an instance of 'Mapping'
+always M extra=5 set=5: ! TypeError: 'int' object is not an instance of 'Mapping'
+always M extra=5 set=None: ! TypeError: 'int' object is not an instance of 'Mapping'
+always M extra=[('q', 1)] set=missing: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+always M extra=[('q', 1)] set=[]: ! TypeError: 'list' object is not an instance of 'Mapping'
+always M extra=[('q', 1)] set=['a']: ! TypeError: 'list' object is not an instance of 'Mapping'
+always M extra=[('q', 1)] set=['a', 'more', 'z']: ! TypeError: 'list' object is not an instance of 'Mapping'
+always M extra=[('q', 1)] set=5: ! TypeError: 'list' object is not an instance of 'Mapping'
+always M extra=[('q', 1)] set=None: ! TypeError: 'list' object is not an instance of 'Mapping'
+always Sub extra=missing set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+always Sub extra=missing set=[]: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+always Sub extra=missing set=['a']: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+always Sub extra=missing set=['a', 'more', 'z']: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+always Sub extra=missing set=5: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+always Sub extra=missing set=None: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+always Sub extra=None set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+always Sub extra=None set=[]: M(a=1, fields_set__=[], extra__={}, private__=None)
+always Sub extra=None set=['a']: M(a=1, fields_set__=['a'], extra__={}, private__=None)
+always Sub extra=None set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+always Sub extra=None set=5: M(a=1, fields_set__=5, extra__={}, private__=None)
+always Sub extra=None set=None: M(a=1, fields_set__=None, extra__={}, private__=None)
+always Sub extra={} set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+always Sub extra={} set=[]: M(a=1, fields_set__=[], extra__={}, private__=None)
+always Sub extra={} set=['a']: M(a=1, fields_set__=['a'], extra__={}, private__=None)
+always Sub extra={} set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+always Sub extra={} set=5: M(a=1, fields_set__=5, extra__={}, private__=None)
+always Sub extra={} set=None: M(a=1, fields_set__=None, extra__={}, private__=None)
+always Sub extra={'z': 1} set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+always Sub extra={'z': 1} set=[]: M(a=1, fields_set__=[], extra__={'z': 1}, private__=None)
+always Sub extra={'z': 1} set=['a']: M(a=1, fields_set__=['a'], extra__={'z': 1}, private__=None)
+always Sub extra={'z': 1} set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={'z': 1}, private__=None)
+always Sub extra={'z': 1} set=5: M(a=1, fields_set__=5, extra__={'z': 1}, private__=None)
+always Sub extra={'z': 1} set=None: M(a=1, fields_set__=None, extra__={'z': 1}, private__=None)
+always Sub extra={'a': 9} set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+always Sub extra={'a': 9} set=[]: M(a=9, fields_set__=[], extra__={}, private__=None)
+always Sub extra={'a': 9} set=['a']: M(a=9, fields_set__=['a'], extra__={}, private__=None)
+always Sub extra={'a': 9} set=['a', 'more', 'z']: M(a=9, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+always Sub extra={'a': 9} set=5: M(a=9, fields_set__=5, extra__={}, private__=None)
+always Sub extra={'a': 9} set=None: M(a=9, fields_set__=None, extra__={}, private__=None)
+always Sub extra=5 set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+always Sub extra=5 set=[]: ! TypeError: 'int' object is not an instance of 'Mapping'
+always Sub extra=5 set=['a']: ! TypeError: 'int' object is not an instance of 'Mapping'
+always Sub extra=5 set=['a', 'more', 'z']: ! TypeError: 'int' object is not an instance of 'Mapping'
+always Sub extra=5 set=5: ! TypeError: 'int' object is not an instance of 'Mapping'
+always Sub extra=5 set=None: ! TypeError: 'int' object is not an instance of 'Mapping'
+always Sub extra=[('q', 1)] set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+always Sub extra=[('q', 1)] set=[]: ! TypeError: 'list' object is not an instance of 'Mapping'
+always Sub extra=[('q', 1)] set=['a']: ! TypeError: 'list' object is not an instance of 'Mapping'
+always Sub extra=[('q', 1)] set=['a', 'more', 'z']: ! TypeError: 'list' object is not an instance of 'Mapping'
+always Sub extra=[('q', 1)] set=5: ! TypeError: 'list' object is not an instance of 'Mapping'
+always Sub extra=[('q', 1)] set=None: ! TypeError: 'list' object is not an instance of 'Mapping'
+subclass-instances M extra=missing set=missing: M(a='1', fields_set__='unset', extra__='unset', private__='unset')
+subclass-instances M extra=missing set=[]: M(a='1', fields_set__=[], extra__='unset', private__='unset')
+subclass-instances M extra=missing set=['a']: M(a='1', fields_set__=['a'], extra__='unset', private__='unset')
+subclass-instances M extra=missing set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__='unset', private__='unset')
+subclass-instances M extra=missing set=5: M(a='1', fields_set__=5, extra__='unset', private__='unset')
+subclass-instances M extra=missing set=None: M(a='1', fields_set__=None, extra__='unset', private__='unset')
+subclass-instances M extra=None set=missing: M(a='1', fields_set__='unset', extra__=None, private__='unset')
+subclass-instances M extra=None set=[]: M(a='1', fields_set__=[], extra__=None, private__='unset')
+subclass-instances M extra=None set=['a']: M(a='1', fields_set__=['a'], extra__=None, private__='unset')
+subclass-instances M extra=None set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__=None, private__='unset')
+subclass-instances M extra=None set=5: M(a='1', fields_set__=5, extra__=None, private__='unset')
+subclass-instances M extra=None set=None: M(a='1', fields_set__=None, extra__=None, private__='unset')
+subclass-instances M extra={} set=missing: M(a='1', fields_set__='unset', extra__={}, private__='unset')
+subclass-instances M extra={} set=[]: M(a='1', fields_set__=[], extra__={}, private__='unset')
+subclass-instances M extra={} set=['a']: M(a='1', fields_set__=['a'], extra__={}, private__='unset')
+subclass-instances M extra={} set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__={}, private__='unset')
+subclass-instances M extra={} set=5: M(a='1', fields_set__=5, extra__={}, private__='unset')
+subclass-instances M extra={} set=None: M(a='1', fields_set__=None, extra__={}, private__='unset')
+subclass-instances M extra={'z': 1} set=missing: M(a='1', fields_set__='unset', extra__={'z': 1}, private__='unset')
+subclass-instances M extra={'z': 1} set=[]: M(a='1', fields_set__=[], extra__={'z': 1}, private__='unset')
+subclass-instances M extra={'z': 1} set=['a']: M(a='1', fields_set__=['a'], extra__={'z': 1}, private__='unset')
+subclass-instances M extra={'z': 1} set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__={'z': 1}, private__='unset')
+subclass-instances M extra={'z': 1} set=5: M(a='1', fields_set__=5, extra__={'z': 1}, private__='unset')
+subclass-instances M extra={'z': 1} set=None: M(a='1', fields_set__=None, extra__={'z': 1}, private__='unset')
+subclass-instances M extra={'a': 9} set=missing: M(a='1', fields_set__='unset', extra__={'a': 9}, private__='unset')
+subclass-instances M extra={'a': 9} set=[]: M(a='1', fields_set__=[], extra__={'a': 9}, private__='unset')
+subclass-instances M extra={'a': 9} set=['a']: M(a='1', fields_set__=['a'], extra__={'a': 9}, private__='unset')
+subclass-instances M extra={'a': 9} set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__={'a': 9}, private__='unset')
+subclass-instances M extra={'a': 9} set=5: M(a='1', fields_set__=5, extra__={'a': 9}, private__='unset')
+subclass-instances M extra={'a': 9} set=None: M(a='1', fields_set__=None, extra__={'a': 9}, private__='unset')
+subclass-instances M extra=5 set=missing: M(a='1', fields_set__='unset', extra__=5, private__='unset')
+subclass-instances M extra=5 set=[]: M(a='1', fields_set__=[], extra__=5, private__='unset')
+subclass-instances M extra=5 set=['a']: M(a='1', fields_set__=['a'], extra__=5, private__='unset')
+subclass-instances M extra=5 set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__=5, private__='unset')
+subclass-instances M extra=5 set=5: M(a='1', fields_set__=5, extra__=5, private__='unset')
+subclass-instances M extra=5 set=None: M(a='1', fields_set__=None, extra__=5, private__='unset')
+subclass-instances M extra=[('q', 1)] set=missing: M(a='1', fields_set__='unset', extra__=[('q', 1)], private__='unset')
+subclass-instances M extra=[('q', 1)] set=[]: M(a='1', fields_set__=[], extra__=[('q', 1)], private__='unset')
+subclass-instances M extra=[('q', 1)] set=['a']: M(a='1', fields_set__=['a'], extra__=[('q', 1)], private__='unset')
+subclass-instances M extra=[('q', 1)] set=['a', 'more', 'z']: M(a='1', fields_set__=['a', 'more', 'z'], extra__=[('q', 1)], private__='unset')
+subclass-instances M extra=[('q', 1)] set=5: M(a='1', fields_set__=5, extra__=[('q', 1)], private__='unset')
+subclass-instances M extra=[('q', 1)] set=None: M(a='1', fields_set__=None, extra__=[('q', 1)], private__='unset')
+subclass-instances Sub extra=missing set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+subclass-instances Sub extra=missing set=[]: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+subclass-instances Sub extra=missing set=['a']: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+subclass-instances Sub extra=missing set=['a', 'more', 'z']: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+subclass-instances Sub extra=missing set=5: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+subclass-instances Sub extra=missing set=None: ! AttributeError: 'Sub' object has no attribute '__pydantic_extra__'
+subclass-instances Sub extra=None set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+subclass-instances Sub extra=None set=[]: M(a=1, fields_set__=[], extra__={}, private__=None)
+subclass-instances Sub extra=None set=['a']: M(a=1, fields_set__=['a'], extra__={}, private__=None)
+subclass-instances Sub extra=None set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+subclass-instances Sub extra=None set=5: M(a=1, fields_set__=5, extra__={}, private__=None)
+subclass-instances Sub extra=None set=None: M(a=1, fields_set__=None, extra__={}, private__=None)
+subclass-instances Sub extra={} set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+subclass-instances Sub extra={} set=[]: M(a=1, fields_set__=[], extra__={}, private__=None)
+subclass-instances Sub extra={} set=['a']: M(a=1, fields_set__=['a'], extra__={}, private__=None)
+subclass-instances Sub extra={} set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+subclass-instances Sub extra={} set=5: M(a=1, fields_set__=5, extra__={}, private__=None)
+subclass-instances Sub extra={} set=None: M(a=1, fields_set__=None, extra__={}, private__=None)
+subclass-instances Sub extra={'z': 1} set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+subclass-instances Sub extra={'z': 1} set=[]: M(a=1, fields_set__=[], extra__={'z': 1}, private__=None)
+subclass-instances Sub extra={'z': 1} set=['a']: M(a=1, fields_set__=['a'], extra__={'z': 1}, private__=None)
+subclass-instances Sub extra={'z': 1} set=['a', 'more', 'z']: M(a=1, fields_set__=['a', 'more', 'z'], extra__={'z': 1}, private__=None)
+subclass-instances Sub extra={'z': 1} set=5: M(a=1, fields_set__=5, extra__={'z': 1}, private__=None)
+subclass-instances Sub extra={'z': 1} set=None: M(a=1, fields_set__=None, extra__={'z': 1}, private__=None)
+subclass-instances Sub extra={'a': 9} set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+subclass-instances Sub extra={'a': 9} set=[]: M(a=9, fields_set__=[], extra__={}, private__=None)
+subclass-instances Sub extra={'a': 9} set=['a']: M(a=9, fields_set__=['a'], extra__={}, private__=None)
+subclass-instances Sub extra={'a': 9} set=['a', 'more', 'z']: M(a=9, fields_set__=['a', 'more', 'z'], extra__={}, private__=None)
+subclass-instances Sub extra={'a': 9} set=5: M(a=9, fields_set__=5, extra__={}, private__=None)
+subclass-instances Sub extra={'a': 9} set=None: M(a=9, fields_set__=None, extra__={}, private__=None)
+subclass-instances Sub extra=5 set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+subclass-instances Sub extra=5 set=[]: ! TypeError: 'int' object is not an instance of 'Mapping'
+subclass-instances Sub extra=5 set=['a']: ! TypeError: 'int' object is not an instance of 'Mapping'
+subclass-instances Sub extra=5 set=['a', 'more', 'z']: ! TypeError: 'int' object is not an instance of 'Mapping'
+subclass-instances Sub extra=5 set=5: ! TypeError: 'int' object is not an instance of 'Mapping'
+subclass-instances Sub extra=5 set=None: ! TypeError: 'int' object is not an instance of 'Mapping'
+subclass-instances Sub extra=[('q', 1)] set=missing: ! AttributeError: 'Sub' object has no attribute '__pydantic_fields_set__'
+subclass-instances Sub extra=[('q', 1)] set=[]: ! TypeError: 'list' object is not an instance of 'Mapping'
+subclass-instances Sub extra=[('q', 1)] set=['a']: ! TypeError: 'list' object is not an instance of 'Mapping'
+subclass-instances Sub extra=[('q', 1)] set=['a', 'more', 'z']: ! TypeError: 'list' object is not an instance of 'Mapping'
+subclass-instances Sub extra=[('q', 1)] set=5: ! TypeError: 'list' object is not an instance of 'Mapping'
+subclass-instances Sub extra=[('q', 1)] set=None: ! TypeError: 'list' object is not an instance of 'Mapping'
+__dict__ is no dict: ! AttributeError: 'Lies' object has no attribute '__pydantic_fields_set__'
+a class without __dict__: ! AttributeError: 'NoDict' object has no attribute '__dict__' and no __dict__ for setting new attributes
+== functions around the validator of the fields
+after: as it is: M(a=1, fields_set__=['a'], extra__=None, private__=None)
+  assignment: M(a=5, fields_set__=['a'], extra__=None, private__='unset')
+   M(a=5, fields_set__=['a'], extra__=None, private__='unset')
+after: a list: ! TypeError: 'list' object is not an instance of 'tuple'
+  assignment: ! TypeError: 'list' object is not an instance of 'tuple'
+   M(a=1, fields_set__=['a'], extra__=None, private__='unset')
+after: two: ! ValueError: expected tuple of length 3, but got tuple of length 2
+  assignment: ! ValueError: expected tuple of length 3, but got tuple of length 2
+   M(a=1, fields_set__=['a'], extra__=None, private__='unset')
+after: four: ! ValueError: expected tuple of length 3, but got tuple of length 4
+  assignment: ! ValueError: expected tuple of length 3, but got tuple of length 4
+   M(a=1, fields_set__=['a'], extra__=None, private__='unset')
+after: a dict: ! TypeError: 'dict' object is not an instance of 'tuple'
+  assignment: ! TypeError: 'dict' object is not an instance of 'tuple'
+   M(a=1, fields_set__=['a'], extra__=None, private__='unset')
+after: None: ! TypeError: 'None' is not an instance of 'tuple'
+  assignment: ! TypeError: 'None' is not an instance of 'tuple'
+   M(a=1, fields_set__=['a'], extra__=None, private__='unset')
+after: other types: ! TypeError: __dict__ must be set to a dictionary, not a 'int'
+  assignment: ! TypeError: 'int' object is not an instance of 'dict'
+   M(a=1, fields_set__=['a'], extra__=None, private__='unset')
+after: a new dict: M(b=2, fields_set__=['b'], extra__=None, private__=None)
+  assignment: M(b=2, fields_set__=['a', 'b'], extra__=None, private__='unset')
+   M(b=2, fields_set__=['a', 'b'], extra__=None, private__='unset')
+function-wrap: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+  errors: ! M: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'; b missing 'Field required' {'a': 'x'}
+  assignment: M(a=1, b=7, fields_set__=['a', 'b'], extra__=None, private__=None)
+  a wrong one: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+  no such field: ! M: c no_such_attribute "Object has no attribute 'c'" 1
+function-before: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+  errors: ! M: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'; b missing 'Field required' {'a': 'x'}
+  assignment: M(a=1, b=7, fields_set__=['a', 'b'], extra__=None, private__=None)
+  a wrong one: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+  no such field: ! M: c no_such_attribute "Object has no attribute 'c'" 1
+definitions: M(a=1, b=2, fields_set__=['a', 'b'], extra__=None, private__=None)
+  errors: ! M: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'; b missing 'Field required' {'a': 'x'}
+  assignment: M(a=1, b=7, fields_set__=['a', 'b'], extra__=None, private__=None)
+  a wrong one: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+  no such field: ! M: c no_such_attribute "Object has no attribute 'c'" 1
+== PydanticOmit, PydanticUseDefault and errors in fields
+PydanticOmit() required: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+PydanticOmit() default: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+PydanticOmit() omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+PydanticOmit() use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+PydanticOmit() in extra items: ! SchemaError: Uncaught Omit error, please check your usage of `default` validators.
+PydanticUseDefault() required: ! M: a missing 'Field required' {'a': 1, 'b': '2'}
+  JSON: ! M: a missing 'Field required' {'a': 1, 'b': 'x'}; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+PydanticUseDefault() default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+PydanticUseDefault() omit: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+PydanticUseDefault() use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+PydanticUseDefault() in extra items: ! SchemaError: Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+ValueError('v') required: ! M: a value_error 'Value error, v' 1
+  JSON: ! M: a value_error 'Value error, v' 1; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+ValueError('v') default: ! M: a value_error 'Value error, v' 1
+  JSON: ! M: a value_error 'Value error, v' 1; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+ValueError('v') omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+ValueError('v') use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+ValueError('v') in extra items: ! M: z value_error 'Value error, v' 1
+AssertionError('as') required: ! M: a assertion_error 'Assertion failed, as' 1
+  JSON: ! M: a assertion_error 'Assertion failed, as' 1; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+AssertionError('as') default: ! M: a assertion_error 'Assertion failed, as' 1
+  JSON: ! M: a assertion_error 'Assertion failed, as' 1; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+AssertionError('as') omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+AssertionError('as') use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+AssertionError('as') in extra items: ! M: z assertion_error 'Assertion failed, as' 1
+AssertionError() required: ! M: a assertion_error 'Assertion failed, ' 1
+  JSON: ! M: a assertion_error 'Assertion failed, ' 1; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+AssertionError() default: ! M: a assertion_error 'Assertion failed, ' 1
+  JSON: ! M: a assertion_error 'Assertion failed, ' 1; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+AssertionError() omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+AssertionError() use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+AssertionError() in extra items: ! M: z assertion_error 'Assertion failed, ' 1
+TypeError('t') required: ! TypeError: t
+  JSON: ! TypeError: t
+TypeError('t') default: ! TypeError: t
+  JSON: ! TypeError: t
+TypeError('t') omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+TypeError('t') use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+TypeError('t') in extra items: ! TypeError: t
+text 1 [type=cu, context={'x': 1}] required: ! M: a cu 'text 1' 1
+  JSON: ! M: a cu 'text 1' 1; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+text 1 [type=cu, context={'x': 1}] default: ! M: a cu 'text 1' 1
+  JSON: ! M: a cu 'text 1' 1; b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+text 1 [type=cu, context={'x': 1}] omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+text 1 [type=cu, context={'x': 1}] use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+text 1 [type=cu, context={'x': 1}] in extra items: ! M: z cu 'text 1' 1
+KeyError('k') required: ! KeyError: 'k'
+  JSON: ! KeyError: 'k'
+KeyError('k') default: ! KeyError: 'k'
+  JSON: ! KeyError: 'k'
+KeyError('k') omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+KeyError('k') use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+KeyError('k') in extra items: ! KeyError: 'k'
+RecursionError('deep') required: ! RecursionError: deep
+  JSON: ! RecursionError: deep
+RecursionError('deep') default: ! RecursionError: deep
+  JSON: ! RecursionError: deep
+RecursionError('deep') omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+RecursionError('deep') use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+RecursionError('deep') in extra items: ! RecursionError: deep
+StopIteration(1) required: ! StopIteration: 1
+  JSON: ! StopIteration: 1
+StopIteration(1) default: ! StopIteration: 1
+  JSON: ! StopIteration: 1
+StopIteration(1) omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+StopIteration(1) use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+StopIteration(1) in extra items: ! StopIteration: 1
+KeyboardInterrupt('stop') required: ! KeyboardInterrupt: stop
+  JSON: ! KeyboardInterrupt: stop
+KeyboardInterrupt('stop') default: ! KeyboardInterrupt: stop
+  JSON: ! KeyboardInterrupt: stop
+KeyboardInterrupt('stop') omit: M(b=2, fields_set__=['b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+KeyboardInterrupt('stop') use default: M(a=5, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+  JSON: ! M: b int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+KeyboardInterrupt('stop') in extra items: ! KeyboardInterrupt: stop
+== root models
+int 5: M(root=5, fields_set__=['root'], extra__='unset', private__='unset')
+int '6': M(root=6, fields_set__=['root'], extra__='unset', private__='unset')
+int 'x': ! M:  int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+int PydanticUndefined: ! M:  int_type 'Input should be a valid integer' PydanticUndefined
+int None: ! M:  int_type 'Input should be a valid integer' None
+int JSON: M(root=7, fields_set__=['root'], extra__='unset', private__='unset')
+  again: M(root=5, fields_set__=['root'], extra__='unset', private__='unset')
+  assignment: M(root=8, fields_set__=['root'], extra__='unset', private__='unset')
+  of another name: ! M: a no_such_attribute "Object has no attribute 'a'" '8'
+  a wrong instance: ! M:  int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+  one that was made without a value: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+undefined 5: M(root=5, fields_set__=['root'], extra__='unset', private__='unset')
+undefined '6': M(root='6', fields_set__=['root'], extra__='unset', private__='unset')
+undefined 'x': M(root='x', fields_set__=['root'], extra__='unset', private__='unset')
+undefined PydanticUndefined: M(root=PydanticUndefined, fields_set__=[], extra__='unset', private__='unset')
+undefined None: M(root=None, fields_set__=['root'], extra__='unset', private__='unset')
+undefined JSON: M(root='7', fields_set__=['root'], extra__='unset', private__='unset')
+  again: M(root=5, fields_set__=['root'], extra__='unset', private__='unset')
+  assignment: M(root='8', fields_set__=['root'], extra__='unset', private__='unset')
+  of another name: ! M: a no_such_attribute "Object has no attribute 'a'" '8'
+  a wrong instance: M(root='x', fields_set__=['root'], extra__='unset', private__='unset')
+  one that was made without a value: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+default 5: M(root=5, fields_set__=['root'], extra__='unset', private__='unset')
+default '6': M(root=6, fields_set__=['root'], extra__='unset', private__='unset')
+default 'x': ! M:  int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+default PydanticUndefined: M(root=3, fields_set__=[], extra__='unset', private__='unset')
+default None: ! M:  int_type 'Input should be a valid integer' None
+default JSON: M(root=7, fields_set__=['root'], extra__='unset', private__='unset')
+  again: M(root=5, fields_set__=['root'], extra__='unset', private__='unset')
+  assignment: M(root=8, fields_set__=['root'], extra__='unset', private__='unset')
+  of another name: ! M: a no_such_attribute "Object has no attribute 'a'" '8'
+  a wrong instance: ! M:  int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+  one that was made without a value: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+nullable 5: M(root=5, fields_set__=['root'], extra__='unset', private__='unset')
+nullable '6': M(root=6, fields_set__=['root'], extra__='unset', private__='unset')
+nullable 'x': ! M:  int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+nullable PydanticUndefined: ! M:  int_type 'Input should be a valid integer' PydanticUndefined
+nullable None: M(root=None, fields_set__=['root'], extra__='unset', private__='unset')
+nullable JSON: M(root=7, fields_set__=['root'], extra__='unset', private__='unset')
+  again: M(root=5, fields_set__=['root'], extra__='unset', private__='unset')
+  assignment: M(root=8, fields_set__=['root'], extra__='unset', private__='unset')
+  of another name: ! M: a no_such_attribute "Object has no attribute 'a'" '8'
+  a wrong instance: ! M:  int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+  one that was made without a value: ! AttributeError: 'M' object has no attribute '__pydantic_fields_set__'
+== __init__ of the class
+   __init__ {'a': 1}
+Python: Init(a=1, fields_set__=['a'], extra__=None, private__=None)
+   __init__ {'a': 1}
+JSON: Init(a=1, fields_set__=['a'], extra__=None, private__=None)
+   __init__ {'a': '1'}
+strings: Init(a=1, fields_set__=['a'], extra__=None, private__=None)
+   __init__ {'a': 'x'}
+{'a': 'x'}: ! Init: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+   __init__ {'raise': 1}
+{'raise': 1}: ! Init:  value_error 'Value error, from __init__' {'raise': 1}
+   __init__ {'raise': PydanticOmit()}
+{'raise': PydanticOmit()}: ! SchemaError: Uncaught Omit error, please check your usage of `default` validators.
+   __init__ {'raise': KeyError('k')}
+{'raise': KeyError('k')}: ! KeyError: 'k'
+5: ! Init:  model_type 'Input should be a valid dictionary or instance of Model' 5
+None: ! Init:  model_type 'Input should be a valid dictionary or instance of Model' None
+[]: ! Init:  model_type 'Input should be a valid dictionary or instance of Model' []
+{1: 2}: ! TypeError: keywords must be strings
+JSON list: ! Init:  model_type 'Input should be an object' [1]
+   __init__ {'a': 'x'}
+JSON error: ! Init: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+   __init__ {'a': 3}
+an instance: Init(a=3, fields_set__=['a'], extra__=None, private__=None)
+self_instance: M(a=1, fields_set__=['a'], extra__=None, private__=None)
+== post_init
+   post_init M(a=1, fields_set__=['a'], extra__=None, private__=None) {'c': 1}
+1: M(a=1, fields_set__=['a'], extra__=None, private__=None)
+   post_init M(a=13, fields_set__=['a'], extra__=None, private__=None) {'c': 1}
+13: ! M:  value_error 'Value error, 13' {'a': 13}
+   post_init M(a=14, fields_set__=['a'], extra__=None, private__=None) {'c': 1}
+14: ! KeyError: '14'
+   post_init M(a=15, fields_set__=['a'], extra__=None, private__=None) {'c': 1}
+15: ! SchemaError: Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+no such method: ! AttributeError: 'M' object has no attribute 'nope'
+== assignment
+a = '2': M(a=2, b='x', c=1, fields_set__=['a', 'b', 'z'], extra__={'z': 1}, private__=None)
+   M(a=2, b='x', c=1, fields_set__=['a', 'b', 'z'], extra__={'z': 1}, private__=None)
+a = 'x': ! M: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+   M(a=2, b='x', c=1, fields_set__=['a', 'b', 'z'], extra__={'z': 1}, private__=None)
+b = 'y': ! M: b frozen_field 'Field is frozen' 'y'
+   M(a=2, b='x', c=1, fields_set__=['a', 'b', 'z'], extra__={'z': 1}, private__=None)
+c = '3': M(a=2, b='x', c=3, fields_set__=['a', 'b', 'c', 'z'], extra__={'z': 1}, private__=None)
+   M(a=2, b='x', c=3, fields_set__=['a', 'b', 'c', 'z'], extra__={'z': 1}, private__=None)
+z = '4': M(a=2, b='x', c=3, fields_set__=['a', 'b', 'c', 'z'], extra__={'z': 4}, private__=None)
+   M(a=2, b='x', c=3, fields_set__=['a', 'b', 'c', 'z'], extra__={'z': 4}, private__=None)
+z = 'x': ! M: z int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+   M(a=2, b='x', c=3, fields_set__=['a', 'b', 'c', 'z'], extra__={'z': 4}, private__=None)
+new = '5': M(a=2, b='x', c=3, fields_set__=['a', 'b', 'c', 'new', 'z'], extra__={'z': 4, 'new': 5}, private__=None)
+   M(a=2, b='x', c=3, fields_set__=['a', 'b', 'c', 'new', 'z'], extra__={'z': 4, 'new': 5}, private__=None)
+ = 1: M(a=2, b='x', c=3, fields_set__=['', 'a', 'b', 'c', 'new', 'z'], extra__={'z': 4, 'new': 5, '': 1}, private__=None)
+   M(a=2, b='x', c=3, fields_set__=['', 'a', 'b', 'c', 'new', 'z'], extra__={'z': 4, 'new': 5, '': 1}, private__=None)
+é = 2: M(a=2, b='x', c=3, fields_set__=['', 'a', 'b', 'c', 'new', 'z', 'é'], extra__={'z': 4, 'new': 5, '': 1, 'é': 2}, private__=None)
+   M(a=2, b='x', c=3, fields_set__=['', 'a', 'b', 'c', 'new', 'z', 'é'], extra__={'z': 4, 'new': 5, '': 1, 'é': 2}, private__=None)
+a frozen model: ! M:  frozen_instance 'Instance is frozen' 1
+no instance: ! AttributeError: 'dict' object has no attribute '__dict__'
+an int: ! AttributeError: 'int' object has no attribute '__dict__'
+without its attributes: ! AttributeError: 'M' object has no attribute '__pydantic_extra__'
+the name is no str: ! TypeError: 'int' object is not an instance of 'str'
+ignore a name that is no field: ! M: z no_such_attribute "Object has no attribute 'z'" 1
+forbid a name that is no field: ! M: z no_such_attribute "Object has no attribute 'z'" 1
+== from attributes
+Obj(): M(a=1, b=2, fields_set__=['a', 'b'], extra__={}, private__=None)
+Obj(): M(a=1, b=3, fields_set__=['a', 'b'], extra__={}, private__=None)
+Obj(): M(a=1, b=4, fields_set__=['a', 'b'], extra__={}, private__=None)
+Obj(): ! M: n.b missing 'Field required' Obj()
+Bad(): ! M: b get_attribute_error 'Error extracting attribute: RuntimeError: from b' Bad()
+<class '__main__.M'>: ! M:  model_attributes_type 'Input should be a valid dictionary or object to extract fields from' <class '__main__.M'>
+5: ! M:  model_attributes_type 'Input should be a valid dictionary or object to extract fields from' 5
+'str': ! M:  model_attributes_type 'Input should be a valid dictionary or object to extract fields from' 'str'
+[1]: ! M:  model_attributes_type 'Input should be a valid dictionary or object to extract fields from' [1]
+(1, 2): ! M:  model_attributes_type 'Input should be a valid dictionary or object to extract fields from' (1, 2)
+forbid: M(a=1, fields_set__=['a'], extra__=None, private__=None)
+== an input that changes
+clear ignore 1 missing
+clear forbid 1 missing
+grow ignore valid
+grow forbid 50 extra_forbidden
+an instance that is emptied: Class(a=1, b=2, fields_set__=['a'], extra__=None, private__=None)
+== schemas
+no cls SchemaError Error building "model" validator:
+  KeyError: 'cls'
+cls is no class SchemaError Error building "model" validator:
+  TypeError: 'int' object is not an instance of 'type'
+no schema SchemaError Error building "model" validator:
+  KeyError: 'schema'
+fields is no dict SchemaError Error building "model-fields" validator:
+  TypeError: 'list' object is not an instance of 'dict'
+a field without schema SchemaError Error building "model-fields" validator:
+  KeyError: 'schema'
+a field with a wrong schema SchemaError Error building "model-fields" validator:
+  SchemaError: Field "a":
+  SchemaError: Unknown schema type: "nope"
+a key that is no str SchemaError Error building "model-fields" validator:
+  TypeError: 'int' object is not an instance of 'str'
+extras_schema without allow SchemaError Error building "model-fields" validator:
+  SchemaError: extras_schema can only be used if extra_behavior=allow
+extra_behavior SchemaError Error building "model-fields" validator:
+  SchemaError: Invalid extra_behavior: `x`
+an empty alias SchemaError Error building "model-fields" validator:
+  TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+- variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+- variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by SchemaError: Each alias path should have at least one element
+- variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Lookup paths should have at least one element
+a path that starts with an int SchemaError Error building "model-fields" validator:
+  TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+- variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+- variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: The first item in an alias path should be a string
+- variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+an alias of a wrong type SchemaError Error building "model-fields" validator:
+  TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+- variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'int' object is not an instance of 'str'
+- variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'int' object is not an instance of 'list'
+- variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+revalidate SchemaError Error building "model" validator:
+  SchemaError: Invalid revalidate_instances value: x
+post_init SchemaError Error building "model" validator:
+  TypeError: 'int' object is not an instance of 'str'
+config M
+  : ! M: a int_type 'Input should be a valid integer' '1'
+M
+generic_origin: ! M: a int_parsing 'Input should be a valid integer, unable to parse string as an integer' 'x'
+its instance: Sub(fields_set__='unset', extra__='unset', private__='unset')

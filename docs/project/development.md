@@ -68,8 +68,10 @@ The comment at the top of each file says how the file differs from C's and which
 
 GitHub Actions runs the tests on every push to `main` and on every pull request:
 
-- on Ubuntu 24.04 (x86-64), against setup-python's CPython 3.15.3;
-- on macOS 26 (arm64), against a CPython that `tools/build-cpython.sh` builds.
+- on Ubuntu 24.04 (x86-64);
+- on macOS 26 (arm64).
+
+Both build the CPython 3.15.3 that the tests compare with (`tools/build-cpython.sh`) and keep it in the cache of Actions.
 
 It also checks formatting and runs `go vet` for Linux, macOS and Windows, and vets and loads the C API test modules. It also builds the command for linux/arm64, darwin/amd64 and windows/amd64.
 

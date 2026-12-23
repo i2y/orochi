@@ -1,0 +1,1 @@
+{% extends "shop/base.html" %}{% block body %}<p>{{ order.count }} x {{ order.book }} {{ order.customer|urlize }} {% if order.slip %}<a href="{{ order.slip.url }}">{{ order.slip.size }}</a>{% endif %} {{ order.book.total.sold }}</p>{% endblock %}

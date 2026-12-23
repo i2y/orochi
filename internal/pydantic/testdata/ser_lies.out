@@ -1,0 +1,76 @@
+OrderedDict any python AttributeError 'Lie' object has no attribute 'items'
+OrderedDict any mode json AttributeError 'Lie' object has no attribute 'items'
+OrderedDict any json PydanticSerializationError Error serializing to JSON: AttributeError: 'Lie' object has no attribute 'items'
+OrderedDict ordered-dict python AttributeError 'Lie' object has no attribute 'items'
+OrderedDict ordered-dict mode json AttributeError 'Lie' object has no attribute 'items'
+OrderedDict ordered-dict json PydanticSerializationError Error serializing to JSON: AttributeError: 'Lie' object has no attribute 'items'
+OrderedDict counter python AttributeError 'Lie' object has no attribute 'items'
+OrderedDict counter mode json AttributeError 'Lie' object has no attribute 'items'
+OrderedDict counter json PydanticSerializationError Error serializing to JSON: AttributeError: 'Lie' object has no attribute 'items'
+OrderedDict deque python AttributeError 'Lie' object has no attribute 'items'
+OrderedDict deque mode json AttributeError 'Lie' object has no attribute 'items'
+OrderedDict deque json PydanticSerializationError Error serializing to JSON: AttributeError: 'Lie' object has no attribute 'items'
+OrderedDict generator python AttributeError 'Lie' object has no attribute 'items'
+OrderedDict generator mode json AttributeError 'Lie' object has no attribute 'items'
+OrderedDict generator json PydanticSerializationError Error serializing to JSON: AttributeError: 'Lie' object has no attribute 'items'
+key PydanticSerializationError Error serializing to JSON: TypeError: `ordered_dict` not valid as object key
+in a list PydanticSerializationError Error serializing to JSON: AttributeError: 'Lie' object has no attribute 'items'
+unknown PydanticSerializationError Error serializing to JSON: AttributeError: 'Lie' object has no attribute 'items'
+fallback AttributeError 'Lie' object has no attribute 'items'
+Counter any python TypeError 'Lie' object is not an instance of 'dict'
+Counter any mode json TypeError 'Lie' object is not an instance of 'dict'
+Counter any json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'dict'
+Counter ordered-dict python TypeError 'Lie' object is not an instance of 'dict'
+Counter ordered-dict mode json TypeError 'Lie' object is not an instance of 'dict'
+Counter ordered-dict json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'dict'
+Counter counter python TypeError 'Lie' object is not an instance of 'dict'
+Counter counter mode json TypeError 'Lie' object is not an instance of 'dict'
+Counter counter json PydanticSerializationError Error serializing to JSON: TypeError: 'Lie' object is not an instance of 'dict'
+Counter deque python TypeError 'Lie' object is not an instance of 'dict'
+Counter deque mode json TypeError 'Lie' object is not an instance of 'dict'
+Counter deque json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'dict'
+Counter generator python TypeError 'Lie' object is not an instance of 'dict'
+Counter generator mode json TypeError 'Lie' object is not an instance of 'dict'
+Counter generator json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'dict'
+key PydanticSerializationError Error serializing to JSON: TypeError: `counter` not valid as object key
+in a list PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'dict'
+unknown PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'dict'
+fallback TypeError 'Lie' object is not an instance of 'dict'
+deque any python TypeError object of type 'Lie' has no len()
+deque any mode json TypeError object of type 'Lie' has no len()
+deque any json PydanticSerializationError Error serializing to JSON: TypeError: object of type 'Lie' has no len()
+deque ordered-dict python TypeError object of type 'Lie' has no len()
+deque ordered-dict mode json TypeError object of type 'Lie' has no len()
+deque ordered-dict json PydanticSerializationError Error serializing to JSON: TypeError: object of type 'Lie' has no len()
+deque counter python TypeError object of type 'Lie' has no len()
+deque counter mode json TypeError object of type 'Lie' has no len()
+deque counter json PydanticSerializationError Error serializing to JSON: TypeError: object of type 'Lie' has no len()
+deque deque python TypeError object of type 'Lie' has no len()
+deque deque mode json TypeError object of type 'Lie' has no len()
+deque deque json PydanticSerializationError Error serializing to JSON: TypeError: object of type 'Lie' has no len()
+deque generator python TypeError object of type 'Lie' has no len()
+deque generator mode json TypeError object of type 'Lie' has no len()
+deque generator json PydanticSerializationError Error serializing to JSON: TypeError: object of type 'Lie' has no len()
+key PydanticSerializationError Error serializing to JSON: TypeError: `deque` not valid as object key
+in a list PydanticSerializationError Error serializing to JSON: TypeError: object of type 'Lie' has no len()
+unknown PydanticSerializationError Error serializing to JSON: TypeError: object of type 'Lie' has no len()
+fallback TypeError object of type 'Lie' has no len()
+generator any python TypeError 'Lie' object is not an instance of 'Iterator'
+generator any mode json TypeError 'Lie' object is not an instance of 'Iterator'
+generator any json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'Iterator'
+generator ordered-dict python TypeError 'Lie' object is not an instance of 'Iterator'
+generator ordered-dict mode json TypeError 'Lie' object is not an instance of 'Iterator'
+generator ordered-dict json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'Iterator'
+generator counter python TypeError 'Lie' object is not an instance of 'Iterator'
+generator counter mode json TypeError 'Lie' object is not an instance of 'Iterator'
+generator counter json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'Iterator'
+generator deque python TypeError 'Lie' object is not an instance of 'Iterator'
+generator deque mode json TypeError 'Lie' object is not an instance of 'Iterator'
+generator deque json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'Iterator'
+generator generator python TypeError 'Lie' object is not an instance of 'Iterator'
+generator generator mode json TypeError 'Lie' object is not an instance of 'Iterator'
+generator generator json PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'Iterator'
+key PydanticSerializationError Error serializing to JSON: TypeError: `generator` not valid as object key
+in a list PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'Iterator'
+unknown PydanticSerializationError Error serializing to JSON: 'Lie' object is not an instance of 'Iterator'
+fallback TypeError 'Lie' object is not an instance of 'Iterator'

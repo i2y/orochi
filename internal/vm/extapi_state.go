@@ -33,8 +33,12 @@ func (s InterpSlot[T]) Get(ts *ThreadState) *T {
 	return nil
 }
 
-// Set sets the value of the slot in the interpreter of ts.
+// Set sets the value of the slot in the interpreter of ts. It does nothing in a
+// thread without the GIL (see X_PyThreadState_IsAttached).
 func (s InterpSlot[T]) Set(ts *ThreadState, v *T) {
+	if !X_PyThreadState_IsAttached(ts) {
+		return
+	}
 	interp := ts.interp
 	if s.index >= len(interp.extSlots) {
 		slots := make([]unsafe.Pointer, interpSlotCount.Load())
@@ -42,4 +46,12 @@ func (s InterpSlot[T]) Set(ts *ThreadState, v *T) {
 		interp.extSlots = slots
 	}
 	interp.extSlots[s.index] = unsafe.Pointer(v)
+}
+
+// X_PyThreadState_IsAttached reports whether ts has the GIL. A deferred call
+// that changes what threads share has to ask: a daemon thread that waits for the
+// GIL when its interpreter is closed ends with runtime.Goexit, which runs the
+// deferred calls while another thread has the GIL.
+func X_PyThreadState_IsAttached(ts *ThreadState) bool {
+	return ts.state.Load() == _Py_THREAD_ATTACHED
 }

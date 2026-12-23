@@ -1,0 +1,475 @@
+
+== int | str, smart
+  py 1 -> 1
+  py True -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py 1.0 -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py 1.5 -> ! int_from_float ('int',) 'Input should be a valid integer, got a number with a fractional part'
+      ! string_type ('str',) 'Input should be a valid string'
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py '1' -> '1'
+  py 'x' -> 'x'
+  py b'1' -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py None -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py E.one -> 1
+  py [] -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py Decimal('1') -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  json '1' -> 1
+  json 'true' -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer' input=True
+      ! string_type ('str',) 'Input should be a valid string' input=True
+  json '1.0' -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer' input=1.0
+      ! string_type ('str',) 'Input should be a valid string' input=1.0
+  json '1.5' -> ! int_from_float ('int',) 'Input should be a valid integer, got a number with a fractional part' input=1.5
+      ! string_type ('str',) 'Input should be a valid string' input=1.5
+    strict -> ! int_type ('int',) 'Input should be a valid integer' input=1.5
+      ! string_type ('str',) 'Input should be a valid string' input=1.5
+  json '"1"' -> '1'
+  json '"x"' -> 'x'
+  json 'null' -> ! int_type ('int',) 'Input should be a valid integer' input=None
+      ! string_type ('str',) 'Input should be a valid string' input=None
+  json '[]' -> ! int_type ('int',) 'Input should be a valid integer' input=[]
+      ! string_type ('str',) 'Input should be a valid string' input=[]
+  str '1' -> 1
+  str 'x' -> 'x'
+
+== int | str, left_to_right
+  py 1 -> 1
+  py True -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py 1.0 -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py 1.5 -> ! int_from_float ('int',) 'Input should be a valid integer, got a number with a fractional part'
+      ! string_type ('str',) 'Input should be a valid string'
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py '1' -> 1
+    strict -> '1'
+  py 'x' -> 'x'
+  py b'1' -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py None -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py E.one -> 1
+  py [] -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py Decimal('1') -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  json '1' -> 1
+  json 'true' -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer' input=True
+      ! string_type ('str',) 'Input should be a valid string' input=True
+  json '1.0' -> 1
+    strict -> ! int_type ('int',) 'Input should be a valid integer' input=1.0
+      ! string_type ('str',) 'Input should be a valid string' input=1.0
+  json '1.5' -> ! int_from_float ('int',) 'Input should be a valid integer, got a number with a fractional part' input=1.5
+      ! string_type ('str',) 'Input should be a valid string' input=1.5
+    strict -> ! int_type ('int',) 'Input should be a valid integer' input=1.5
+      ! string_type ('str',) 'Input should be a valid string' input=1.5
+  json '"1"' -> 1
+    strict -> '1'
+  json '"x"' -> 'x'
+  json 'null' -> ! int_type ('int',) 'Input should be a valid integer' input=None
+      ! string_type ('str',) 'Input should be a valid string' input=None
+  json '[]' -> ! int_type ('int',) 'Input should be a valid integer' input=[]
+      ! string_type ('str',) 'Input should be a valid string' input=[]
+  str '1' -> 1
+  str 'x' -> 'x'
+
+== str | int, smart
+  py 1 -> 1
+  py '1' -> '1'
+  py True -> 1
+    strict -> ! string_type ('str',) 'Input should be a valid string'
+      ! int_type ('int',) 'Input should be a valid integer'
+  json '1' -> 1
+  json '"1"' -> '1'
+  json 'true' -> 1
+    strict -> ! string_type ('str',) 'Input should be a valid string' input=True
+      ! int_type ('int',) 'Input should be a valid integer' input=True
+  str '1' -> '1'
+
+== str | int, left_to_right
+  py 1 -> 1
+  py '1' -> '1'
+  py True -> 1
+    strict -> ! string_type ('str',) 'Input should be a valid string'
+      ! int_type ('int',) 'Input should be a valid integer'
+  json '1' -> 1
+  json '"1"' -> '1'
+  json 'true' -> 1
+    strict -> ! string_type ('str',) 'Input should be a valid string' input=True
+      ! int_type ('int',) 'Input should be a valid integer' input=True
+  str '1' -> '1'
+
+== bool | int | float | str, smart
+  py 1 -> 1
+  py True -> True
+  py 1.0 -> 1.0
+  py 1.5 -> 1.5
+  py '1' -> '1'
+  py 'x' -> 'x'
+  py b'1' -> True
+    strict -> ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! int_type ('int',) 'Input should be a valid integer'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! string_type ('str',) 'Input should be a valid string'
+  py None -> ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! int_type ('int',) 'Input should be a valid integer'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! string_type ('str',) 'Input should be a valid string'
+  py E.one -> 1
+  py [] -> ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! int_type ('int',) 'Input should be a valid integer'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! string_type ('str',) 'Input should be a valid string'
+  py Decimal('1') -> 1.0
+  json '1' -> 1
+  json 'true' -> True
+  json '1.0' -> 1.0
+  json '1.5' -> 1.5
+  json '"1"' -> '1'
+  json '"x"' -> 'x'
+  json 'null' -> ! bool_type ('bool',) 'Input should be a valid boolean' input=None
+      ! int_type ('int',) 'Input should be a valid integer' input=None
+      ! float_type ('float',) 'Input should be a valid number' input=None
+      ! string_type ('str',) 'Input should be a valid string' input=None
+  json '[]' -> ! bool_type ('bool',) 'Input should be a valid boolean' input=[]
+      ! int_type ('int',) 'Input should be a valid integer' input=[]
+      ! float_type ('float',) 'Input should be a valid number' input=[]
+      ! string_type ('str',) 'Input should be a valid string' input=[]
+  str '1' -> True
+  str 'true' -> True
+  str '1.5' -> 1.5
+  str 'x' -> 'x'
+
+== bool | int | float | str, left_to_right
+  py 1 -> True
+    strict -> 1
+  py True -> True
+  py 1.0 -> True
+    strict -> 1.0
+  py 1.5 -> 1.5
+  py '1' -> True
+    strict -> '1'
+  py 'x' -> 'x'
+  py b'1' -> True
+    strict -> ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! int_type ('int',) 'Input should be a valid integer'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! string_type ('str',) 'Input should be a valid string'
+  py None -> ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! int_type ('int',) 'Input should be a valid integer'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! string_type ('str',) 'Input should be a valid string'
+  py E.one -> True
+    strict -> 1
+  py [] -> ! bool_type ('bool',) 'Input should be a valid boolean'
+      ! int_type ('int',) 'Input should be a valid integer'
+      ! float_type ('float',) 'Input should be a valid number'
+      ! string_type ('str',) 'Input should be a valid string'
+  py Decimal('1') -> True
+    strict -> 1.0
+  json '1' -> True
+    strict -> 1
+  json 'true' -> True
+  json '1.0' -> True
+    strict -> 1.0
+  json '1.5' -> 1.5
+  json '"1"' -> True
+    strict -> '1'
+  json '"x"' -> 'x'
+  json 'null' -> ! bool_type ('bool',) 'Input should be a valid boolean' input=None
+      ! int_type ('int',) 'Input should be a valid integer' input=None
+      ! float_type ('float',) 'Input should be a valid number' input=None
+      ! string_type ('str',) 'Input should be a valid string' input=None
+  json '[]' -> ! bool_type ('bool',) 'Input should be a valid boolean' input=[]
+      ! int_type ('int',) 'Input should be a valid integer' input=[]
+      ! float_type ('float',) 'Input should be a valid number' input=[]
+      ! string_type ('str',) 'Input should be a valid string' input=[]
+  str '1' -> True
+  str 'true' -> True
+  str '1.5' -> 1.5
+  str 'x' -> 'x'
+
+== float | int, smart
+  py 1 -> 1
+  py 1.0 -> 1.0
+  py '1' -> 1.0
+    strict -> ! float_type ('float',) 'Input should be a valid number'
+      ! int_type ('int',) 'Input should be a valid integer'
+  py True -> 1.0
+    strict -> ! float_type ('float',) 'Input should be a valid number'
+      ! int_type ('int',) 'Input should be a valid integer'
+  json '1' -> 1
+  json '1.0' -> 1.0
+  str '1' -> 1.0
+
+== float | int, left_to_right
+  py 1 -> 1.0
+  py 1.0 -> 1.0
+  py '1' -> 1.0
+    strict -> ! float_type ('float',) 'Input should be a valid number'
+      ! int_type ('int',) 'Input should be a valid integer'
+  py True -> 1.0
+    strict -> ! float_type ('float',) 'Input should be a valid number'
+      ! int_type ('int',) 'Input should be a valid integer'
+  json '1' -> 1.0
+  json '1.0' -> 1.0
+  str '1' -> 1.0
+
+== int | str, strict in the schema
+  py 1 -> 1
+  py True -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py 1.0 -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py 1.5 -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py '1' -> '1'
+  py 'x' -> 'x'
+  py b'1' -> ! int_type ('int',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+
+== one choice
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+  py 1 -> 1
+
+== one choice, auto_collapse=False
+  py 'x' -> ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+  py 1 -> 1
+
+== a union in a union
+  py 'x' -> 'x'
+  py None -> None
+  py 1 -> 1
+  py [] -> ! int_type ('union[int,bool]', 'int') 'Input should be a valid integer'
+      ! bool_type ('union[int,bool]', 'bool') 'Input should be a valid boolean'
+      ! string_type ('nullable[str]',) 'Input should be a valid string'
+  py 1.5 -> ! int_from_float ('union[int,bool]', 'int') 'Input should be a valid integer, got a number with a fractional part'
+      ! bool_type ('union[int,bool]', 'bool') 'Input should be a valid boolean'
+      ! string_type ('nullable[str]',) 'Input should be a valid string'
+
+== labels
+  py [] -> ! int_type ('first',) 'Input should be a valid integer'
+      ! string_type ('second',) 'Input should be a valid string'
+      ! float_type ('float',) 'Input should be a valid number'
+  py None -> ! int_type ('first',) 'Input should be a valid integer'
+      ! string_type ('second',) 'Input should be a valid string'
+      ! float_type ('float',) 'Input should be a valid number'
+
+== labels of containers
+  py ['x'] -> ! int_parsing ('list[int]', 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! dict_type ('dict[str,int]',) 'Input should be a valid dictionary'
+      ! int_parsing ('tuple[int, str]', 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! missing ('tuple[int, str]', 1) 'Field required'
+      ! int_parsing ('set[int]', 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 'x'} -> ! list_type ('list[int]',) 'Input should be a valid list'
+      ! int_parsing ('dict[str,int]', 'a') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! tuple_type ('tuple[int, str]',) 'Input should be a valid tuple'
+      ! set_type ('set[int]',) 'Input should be a valid set'
+  py ('x', 'y') -> ! int_parsing ('list[int]', 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('list[int]', 1) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! dict_type ('dict[str,int]',) 'Input should be a valid dictionary'
+      ! int_parsing ('tuple[int, str]', 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('set[int]', 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('set[int]', 1) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  py 1 -> ! list_type ('list[int]',) 'Input should be a valid list'
+      ! dict_type ('dict[str,int]',) 'Input should be a valid dictionary'
+      ! tuple_type ('tuple[int, str]',) 'Input should be a valid tuple'
+      ! set_type ('set[int]',) 'Input should be a valid set'
+
+== enum and literal
+  py 'a' -> 'a'
+  py 'b' -> 'b'
+  py 'c' -> 'c'
+  py SE.a -> SE.a
+  json '"a"' -> 'a'
+  json '"b"' -> 'b'
+
+== dates
+  py '2020-01-01' -> '2020-01-01'
+  py '2020-01-01T00:00:00' -> '2020-01-01T00:00:00'
+  py '2020-01-01T01:00:00' -> '2020-01-01T01:00:00'
+  py datetime.date(2020, 1, 1) -> datetime.date(2020, 1, 1)
+  py datetime.datetime(2020, 1, 1, 0, 0) -> datetime.datetime(2020, 1, 1, 0, 0)
+  py datetime.datetime(2020, 1, 1, 1, 0) -> datetime.datetime(2020, 1, 1, 1, 0)
+  py 1577836800 -> datetime.date(2020, 1, 1)
+  json '"2020-01-01"' -> datetime.date(2020, 1, 1)
+  json '"2020-01-01T01:00"' -> datetime.datetime(2020, 1, 1, 1, 0)
+  json '1577836800' -> datetime.date(2020, 1, 1)
+
+== list[int] | list[str]
+  py [1] -> [1]
+  py ['1'] -> ['1']
+  py ['x'] -> ['x']
+  py [1, 'x'] -> ! int_parsing ('list[int]', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! string_type ('list[str]', 0) 'Input should be a valid string' input=1
+  py [] -> []
+  py ['1', 2] -> [1, 2]
+  json '[1]' -> [1]
+  json '["1"]' -> ['1']
+
+== tuple exactness
+  py (1,) -> (1,)
+  py [1] -> [1]
+  py set{1} -> set{1}
+  py (1.0,) -> (1,)
+  py ['1'] -> (1,)
+
+== models, smart
+  py {'x': 1} -> A<x=1 set=set{'x'}>
+  py {'x': 1, 'y': 2} -> B<x=1 y=2 set=set{'x', 'y'}>
+  py {'x': '1', 'y': 2} -> B<x=1 y=2 set=set{'x', 'y'}>
+    strict -> ! int_type ('A', 'x') 'Input should be a valid integer' input='1'
+      ! int_type ('B', 'x') 'Input should be a valid integer' input='1'
+  py {'x': 'z'} -> ! int_parsing ('A', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! int_parsing ('B', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_type ('A', 'x') 'Input should be a valid integer' input='z'
+      ! int_type ('B', 'x') 'Input should be a valid integer' input='z'
+  py {} -> ! missing ('A', 'x') 'Field required'
+      ! missing ('B', 'x') 'Field required'
+  py <A> -> A<set='<unset>' extra='<unset>' private='<unset>'>
+  py <B> -> B<set='<unset>' extra='<unset>' private='<unset>'>
+  py <C> -> C<set='<unset>' extra='<unset>' private='<unset>'>
+  py 1 -> ! model_type ('A',) 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+      ! model_type ('B',) 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  json '{"x": 1}' -> A<x=1 set=set{'x'}>
+  json '{"x": 1, "y": 2}' -> B<x=1 y=2 set=set{'x', 'y'}>
+  json '{"x": "z"}' -> ! int_parsing ('A', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! int_parsing ('B', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_type ('A', 'x') 'Input should be a valid integer' input='z'
+      ! int_type ('B', 'x') 'Input should be a valid integer' input='z'
+
+== models, left_to_right
+  py {'x': 1} -> A<x=1 set=set{'x'}>
+  py {'x': 1, 'y': 2} -> A<x=1 set=set{'x'}>
+  py {'x': '1', 'y': 2} -> A<x=1 set=set{'x'}>
+    strict -> ! int_type ('A', 'x') 'Input should be a valid integer' input='1'
+      ! int_type ('B', 'x') 'Input should be a valid integer' input='1'
+  py {'x': 'z'} -> ! int_parsing ('A', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! int_parsing ('B', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_type ('A', 'x') 'Input should be a valid integer' input='z'
+      ! int_type ('B', 'x') 'Input should be a valid integer' input='z'
+  py {} -> ! missing ('A', 'x') 'Field required'
+      ! missing ('B', 'x') 'Field required'
+  py <A> -> A<set='<unset>' extra='<unset>' private='<unset>'>
+  py <B> -> B<set='<unset>' extra='<unset>' private='<unset>'>
+  py <C> -> C<set='<unset>' extra='<unset>' private='<unset>'>
+  py 1 -> ! model_type ('A',) 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+      ! model_type ('B',) 'Input should be a valid dictionary or instance of Model' ctx={'class_name': 'Model'}
+  json '{"x": 1}' -> A<x=1 set=set{'x'}>
+  json '{"x": 1, "y": 2}' -> A<x=1 set=set{'x'}>
+  json '{"x": "z"}' -> ! int_parsing ('A', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! int_parsing ('B', 'x') 'Input should be a valid integer, unable to parse string as an integer' input='z'
+    strict -> ! int_type ('A', 'x') 'Input should be a valid integer' input='z'
+      ! int_type ('B', 'x') 'Input should be a valid integer' input='z'
+
+== the most fields set
+  py {} -> A<a=1 set=set{}>
+  py {'a': 1} -> A<a=1 set=set{'a'}>
+  py {'a': 1, 'b': 2} -> B<a=1 b=2 set=set{'a', 'b'}>
+  py {'a': 1, 'b': 2, 'c': 3} -> C<a=1 b=2 c=3 set=set{'a', 'b', 'c'}>
+  py {'c': 3, 'z': 0} -> C<a=1 b=1 c=3 set=set{'c'}>
+  py {'b': '2'} -> B<a=1 b=2 set=set{'b'}>
+
+== fields set against exactness
+  py {'a': 1} -> A<a=1 set=set{'a'}>
+  py {'a': 1, 'b': 'x'} -> A<a=1 set=set{'a'}>
+  py {'a': '1', 'b': 'x'} -> B<a='1' b='x' set=set{'a', 'b'}>
+  py {'a': '1'} -> A<a=1 set=set{'a'}>
+
+== fields set inside lists
+  py [{'a': 1}, {'b': 1}] -> [B<a=1 b=1 set=set{'a'}>, B<a=1 b=1 set=set{'b'}>]
+  py [{'c': 1}] -> [C<a=1 b=1 c=1 set=set{'c'}>]
+  py [] -> []
+
+== typed dicts
+  py {'a': 1} -> {'a': 1}
+  py {'a': 1, 'b': 2} -> {'a': 1, 'b': 2}
+  py {'b': 1} -> ! missing ('typed-dict', 'a') 'Field required'
+      ! missing ('typed-dict', 'a') 'Field required'
+
+== dataclasses
+  py {'a': 1} -> D(a=1)
+  py {'a': 1, 'b': 2} -> F(a=1, b=2)
+  py F(a=1, b=2) -> F(a=1, b=2)
+  py D(a=1) -> D(a=1)
+  py ArgsKwargs((), {'a': 1, 'b': 2}) -> F(a=1, b=2)
+
+== a custom error
+
+== type and message
+  py 'x' -> ! my_error () 'Bad'
+  py 1 -> 1
+
+== type, message and context
+  py 'x' -> ! my_error () 'Bad 5' ctx={'what': 5}
+
+== a known type
+  py 'x' -> ! greater_than () 'Input should be greater than 5' ctx={'gt': 5}
+
+== omit and use default
+  py [1, 'x'] -> [1]
+
+== use default
+  py 'x' -> 8
+  py 1 -> 1
+
+== functions keep the exactness
+  py '1' -> '1'
+  py 1 -> 1
+
+== a plain function is lax
+  py '1' -> 'plain'
+  py 1 -> 'plain'
+  py 1.0 -> 'plain'
+
+== wrong schemas
+  {'type': 'union'}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        KeyError: 'choices'
+    SchemaSerializer -> SchemaError Error building `union` serializer:
+        KeyError: 'choices'
+  {'type': 'union', 'choices': []}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        SchemaError: One or more union choices required
+    SchemaSerializer -> SchemaError Error building `union` serializer:
+        SchemaError: One or more union choices required
+  {'type': 'union', 'choices': [1]}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+    SchemaSerializer -> SchemaError Error building `union` serializer:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'union', 'choices': [{'type': 'x'}, {'type': 'int'}]}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        SchemaError: Unknown schema type: "x"
+    SchemaSerializer -> SchemaError Error building `union` serializer:
+        SchemaError: Unknown serialization schema type: `x`
+  {'type': 'union', 'choices': [{'type': 'int'}, {'type': 'str'}], 'mode': 'x'}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        SchemaError: Invalid union mode: `x`, expected `smart` or `left_to_right`
+    SchemaSerializer -> 'built'
+  {'type': 'union', 'choices': [{'type': 'int'}, {'type': 'bool'}], 'custom_error_type': 'x'}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        KeyError: 'custom_error_message'
+    SchemaSerializer -> 'built'
+  {'type': 'union', 'choices': [{'type': 'int'}, {'type': 'bool'}], 'custom_error_type': 'greater_than'}
+    SchemaValidator -> SchemaError Error building "union" validator:
+        TypeError: GreaterThan: 'gt' required in context
+    SchemaSerializer -> 'built'

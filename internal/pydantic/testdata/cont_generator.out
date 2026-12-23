@@ -1,0 +1,2939 @@
+
+== any
+generator[any]
+SchemaValidator(title="generator[any]", validator=Generator(
+    GeneratorValidator {
+        item_validator: None,
+        min_length: None,
+        max_length: None,
+        name: "generator[any]",
+        hide_input_in_errors: false,
+        validation_error_cause: false,
+    },
+), definitions=[], cache_strings=True)
+  py list
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    -> 0 3
+    -> None 4
+    end 4
+    end 4
+  strict list
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    -> 0 3
+    -> None 4
+    end 4
+    end 4
+  py empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  strict empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  py tuple
+    ValidatorIterator 0 True True
+    -> 1 1
+    -> 0 2
+    -> 1 3
+    end 3
+    end 3
+  strict tuple
+    ValidatorIterator 0 True True
+    -> 1 1
+    -> 0 2
+    -> 1 3
+    end 3
+    end 3
+  py str
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    -> 'b' 2
+    end 2
+    end 2
+  strict str
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    -> 'b' 2
+    end 2
+    end 2
+  py bytes
+    ValidatorIterator 0 True True
+    -> 97 1
+    -> 98 2
+    end 2
+    end 2
+  strict bytes
+    ValidatorIterator 0 True True
+    -> 97 1
+    -> 98 2
+    end 2
+    end 2
+  py int
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' 5 None
+  strict int
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' 5 None
+  py None
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' None None
+  strict None
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' None None
+  py dict
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    end 2
+    end 2
+  strict dict
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    end 2
+    end 2
+  py loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    -> 'x' 2
+      next False
+    -> False 3
+      end
+    end 3
+      end
+    end 3
+  strict loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    -> 'x' 2
+      next False
+    -> False 3
+      end
+    end 3
+      end
+    end 3
+  py loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  strict loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  py no iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  strict no iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  py bad iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  strict bad iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  py generator
+    ValidatorIterator 0 True True
+    -> 1 1
+    -> 'y' 2
+    -> 0 3
+    end 3
+    end 3
+  strict generator
+    ValidatorIterator 0 True True
+    -> 1 1
+    -> 'y' 2
+    -> 0 3
+    end 3
+    end 3
+  py range
+    ValidatorIterator 0 True True
+    -> 0 1
+    -> 1 2
+    -> 2 3
+    end 3
+    end 3
+  strict range
+    ValidatorIterator 0 True True
+    -> 0 1
+    -> 1 2
+    -> 2 3
+    end 3
+    end 3
+  json [true, "x", 1, null]
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    -> 1 3
+    -> None 4
+    end 4
+    end 4
+  json []
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  json "ab"
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    -> 'b' 2
+    end 2
+    end 2
+  json {"a": 1}
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    end 1
+    end 1
+  json 1
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' 1 None
+  json [[true], ["x", 1]]
+    ValidatorIterator 0 True True
+    -> [True] 1
+    -> ['x', 1] 2
+    end 2
+    end 2
+  json partial
+    ValidatorIterator 0 True True
+    -> True 1
+    end 1
+    end 1
+  strings ['true', 'x']
+    refused: generator[any]
+      string_type () 'Input should be a valid string' ['true', 'x'] None
+  strings 'x'
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' 'x' None
+  strings ('true',)
+    refused: generator[any]
+      string_type () 'Input should be a valid string' ('true',) None
+  strings {'a': 'b'}
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' {'a': 'b'} None
+
+== any_schema
+generator[any]
+SchemaValidator(title="generator[any]", validator=Generator(
+    GeneratorValidator {
+        item_validator: None,
+        min_length: None,
+        max_length: None,
+        name: "generator[any]",
+        hide_input_in_errors: false,
+        validation_error_cause: false,
+    },
+), definitions=[], cache_strings=True)
+  py list
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    -> 0 3
+    -> None 4
+    end 4
+    end 4
+  strict list
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    -> 0 3
+    -> None 4
+    end 4
+    end 4
+  py empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  strict empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  py tuple
+    ValidatorIterator 0 True True
+    -> 1 1
+    -> 0 2
+    -> 1 3
+    end 3
+    end 3
+  strict tuple
+    ValidatorIterator 0 True True
+    -> 1 1
+    -> 0 2
+    -> 1 3
+    end 3
+    end 3
+  py str
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    -> 'b' 2
+    end 2
+    end 2
+  strict str
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    -> 'b' 2
+    end 2
+    end 2
+  py bytes
+    ValidatorIterator 0 True True
+    -> 97 1
+    -> 98 2
+    end 2
+    end 2
+  strict bytes
+    ValidatorIterator 0 True True
+    -> 97 1
+    -> 98 2
+    end 2
+    end 2
+  py int
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' 5 None
+  strict int
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' 5 None
+  py None
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' None None
+  strict None
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' None None
+  py dict
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    end 2
+    end 2
+  strict dict
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    end 2
+    end 2
+  py loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    -> 'x' 2
+      next False
+    -> False 3
+      end
+    end 3
+      end
+    end 3
+  strict loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    -> 'x' 2
+      next False
+    -> False 3
+      end
+    end 3
+      end
+    end 3
+  py loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  strict loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  py no iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  strict no iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  py bad iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  strict bad iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  py generator
+    ValidatorIterator 0 True True
+    -> 1 1
+    -> 'y' 2
+    -> 0 3
+    end 3
+    end 3
+  strict generator
+    ValidatorIterator 0 True True
+    -> 1 1
+    -> 'y' 2
+    -> 0 3
+    end 3
+    end 3
+  py range
+    ValidatorIterator 0 True True
+    -> 0 1
+    -> 1 2
+    -> 2 3
+    end 3
+    end 3
+  strict range
+    ValidatorIterator 0 True True
+    -> 0 1
+    -> 1 2
+    -> 2 3
+    end 3
+    end 3
+  json [true, "x", 1, null]
+    ValidatorIterator 0 True True
+    -> True 1
+    -> 'x' 2
+    -> 1 3
+    -> None 4
+    end 4
+    end 4
+  json []
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  json "ab"
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    -> 'b' 2
+    end 2
+    end 2
+  json {"a": 1}
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    end 1
+    end 1
+  json 1
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' 1 None
+  json [[true], ["x", 1]]
+    ValidatorIterator 0 True True
+    -> [True] 1
+    -> ['x', 1] 2
+    end 2
+    end 2
+  json partial
+    ValidatorIterator 0 True True
+    -> True 1
+    end 1
+    end 1
+  strings ['true', 'x']
+    refused: generator[any]
+      string_type () 'Input should be a valid string' ['true', 'x'] None
+  strings 'x'
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' 'x' None
+  strings ('true',)
+    refused: generator[any]
+      string_type () 'Input should be a valid string' ('true',) None
+  strings {'a': 'b'}
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' {'a': 'b'} None
+
+== bool
+generator[bool]
+SchemaValidator(title="generator[bool]", validator=Generator(
+    GeneratorValidator {
+        item_validator: Some(
+            Bool(
+                BoolValidator {
+                    strict: false,
+                },
+            ),
+        ),
+        min_length: None,
+        max_length: None,
+        name: "generator[bool]",
+        hide_input_in_errors: false,
+        validation_error_cause: false,
+    },
+), definitions=[], cache_strings=True)
+  py list
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    -> False 3
+    ValidationError ValidatorIterator 4
+      bool_type (3,) 'Input should be a valid boolean' None None
+    end 4
+    end 4
+  strict list
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+    ValidationError ValidatorIterator 3
+      bool_type (2,) 'Input should be a valid boolean' 0 None
+    ValidationError ValidatorIterator 4
+      bool_type (3,) 'Input should be a valid boolean' None None
+    end 4
+    end 4
+  py empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  strict empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  py tuple
+    ValidatorIterator 0 True True
+    -> True 1
+    -> False 2
+    -> True 3
+    end 3
+    end 3
+  strict tuple
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 0 None
+    ValidationError ValidatorIterator 3
+      bool_type (2,) 'Input should be a valid boolean' 1 None
+    end 3
+    end 3
+  py str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'b' None
+    end 2
+    end 2
+  strict str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'b' None
+    end 2
+    end 2
+  py bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 97 None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 98 None
+    end 2
+    end 2
+  strict bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 97 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 98 None
+    end 2
+    end 2
+  py int
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' 5 None
+  strict int
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' 5 None
+  py None
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' None None
+  strict None
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' None None
+  py dict
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    end 2
+    end 2
+  strict dict
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+    end 2
+    end 2
+  py loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+      next False
+    -> False 3
+      end
+    end 3
+      end
+    end 3
+  strict loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+      next False
+    -> False 3
+      end
+    end 3
+      end
+    end 3
+  py loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  strict loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  py no iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  strict no iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  py bad iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  strict bad iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  py generator
+    ValidatorIterator 0 True True
+    -> True 1
+    -> True 2
+    -> False 3
+    end 3
+    end 3
+  strict generator
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'y' None
+    ValidationError ValidatorIterator 3
+      bool_type (2,) 'Input should be a valid boolean' 0 None
+    end 3
+    end 3
+  py range
+    ValidatorIterator 0 True True
+    -> False 1
+    -> True 2
+    ValidationError ValidatorIterator 3
+      bool_parsing (2,) 'Input should be a valid boolean, unable to interpret input' 2 None
+    end 3
+    end 3
+  strict range
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 0 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 3
+      bool_type (2,) 'Input should be a valid boolean' 2 None
+    end 3
+    end 3
+  json [true, "x", 1, null]
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    -> True 3
+    ValidationError ValidatorIterator 4
+      bool_type (3,) 'Input should be a valid boolean' None None
+    end 4
+    end 4
+  json []
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  json "ab"
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'b' None
+    end 2
+    end 2
+  json {"a": 1}
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    end 1
+    end 1
+  json 1
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' 1 None
+  json [[true], ["x", 1]]
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' [True] None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' ['x', 1] None
+    end 2
+    end 2
+  json partial
+    ValidatorIterator 0 True True
+    -> True 1
+    end 1
+    end 1
+  strings ['true', 'x']
+    refused: generator[bool]
+      string_type () 'Input should be a valid string' ['true', 'x'] None
+  strings 'x'
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' 'x' None
+  strings ('true',)
+    refused: generator[bool]
+      string_type () 'Input should be a valid string' ('true',) None
+  strings {'a': 'b'}
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' {'a': 'b'} None
+
+== min 2
+generator[bool]
+SchemaValidator(title="generator[bool]", validator=Generator(
+    GeneratorValidator {
+        item_validator: Some(
+            Bool(
+                BoolValidator {
+                    strict: false,
+                },
+            ),
+        ),
+        min_length: Some(
+            2,
+        ),
+        max_length: None,
+        name: "generator[bool]",
+        hide_input_in_errors: false,
+        validation_error_cause: false,
+    },
+), definitions=[], cache_strings=True)
+  py list
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    -> False 3
+    ValidationError ValidatorIterator 4
+      bool_type (3,) 'Input should be a valid boolean' None None
+    end 4
+    end 4
+  strict list
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+    ValidationError ValidatorIterator 3
+      bool_type (2,) 'Input should be a valid boolean' 0 None
+    ValidationError ValidatorIterator 4
+      bool_type (3,) 'Input should be a valid boolean' None None
+    end 4
+    end 4
+  py empty
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+  strict empty
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+  py tuple
+    ValidatorIterator 0 True True
+    -> True 1
+    -> False 2
+    -> True 3
+    end 3
+    end 3
+  strict tuple
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 0 None
+    ValidationError ValidatorIterator 3
+      bool_type (2,) 'Input should be a valid boolean' 1 None
+    end 3
+    end 3
+  py str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'b' None
+    end 2
+    end 2
+  strict str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'b' None
+    end 2
+    end 2
+  py bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 97 None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 98 None
+    end 2
+    end 2
+  strict bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 97 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 98 None
+    end 2
+    end 2
+  py int
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' 5 None
+  strict int
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' 5 None
+  py None
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' None None
+  strict None
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' None None
+  py dict
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    end 2
+    end 2
+  strict dict
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+    end 2
+    end 2
+  py loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+      next False
+    -> False 3
+      end
+    end 3
+      end
+    end 3
+  strict loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+      next False
+    -> False 3
+      end
+    end 3
+      end
+    end 3
+  py loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  strict loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  py no iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  strict no iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  py bad iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  strict bad iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  py generator
+    ValidatorIterator 0 True True
+    -> True 1
+    -> True 2
+    -> False 3
+    end 3
+    end 3
+  strict generator
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'y' None
+    ValidationError ValidatorIterator 3
+      bool_type (2,) 'Input should be a valid boolean' 0 None
+    end 3
+    end 3
+  py range
+    ValidatorIterator 0 True True
+    -> False 1
+    -> True 2
+    ValidationError ValidatorIterator 3
+      bool_parsing (2,) 'Input should be a valid boolean, unable to interpret input' 2 None
+    end 3
+    end 3
+  strict range
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 0 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 3
+      bool_type (2,) 'Input should be a valid boolean' 2 None
+    end 3
+    end 3
+  json [true, "x", 1, null]
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    -> True 3
+    ValidationError ValidatorIterator 4
+      bool_type (3,) 'Input should be a valid boolean' None None
+    end 4
+    end 4
+  json []
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 2 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 0}
+  json "ab"
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'b' None
+    end 2
+    end 2
+  json {"a": 1}
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+  json 1
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' 1 None
+  json [[true], ["x", 1]]
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' [True] None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' ['x', 1] None
+    end 2
+    end 2
+  json partial
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 2 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 2, 'actual_length': 1}
+  strings ['true', 'x']
+    refused: generator[bool]
+      string_type () 'Input should be a valid string' ['true', 'x'] None
+  strings 'x'
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' 'x' None
+  strings ('true',)
+    refused: generator[bool]
+      string_type () 'Input should be a valid string' ('true',) None
+  strings {'a': 'b'}
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' {'a': 'b'} None
+
+== max 2
+generator[bool]
+SchemaValidator(title="generator[bool]", validator=Generator(
+    GeneratorValidator {
+        item_validator: Some(
+            Bool(
+                BoolValidator {
+                    strict: false,
+                },
+            ),
+        ),
+        min_length: None,
+        max_length: Some(
+            2,
+        ),
+        name: "generator[bool]",
+        hide_input_in_errors: false,
+        validation_error_cause: false,
+    },
+), definitions=[], cache_strings=True)
+  py list
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 2 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 4
+    end 4
+  strict list
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 2 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 4
+    end 4
+  py empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  strict empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  py tuple
+    ValidatorIterator 0 True True
+    -> True 1
+    -> False 2
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 3
+    end 3
+  strict tuple
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 0 None
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 3
+    end 3
+  py str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'b' None
+    end 2
+    end 2
+  strict str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'b' None
+    end 2
+    end 2
+  py bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 97 None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 98 None
+    end 2
+    end 2
+  strict bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 97 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 98 None
+    end 2
+    end 2
+  py int
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' 5 None
+  strict int
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' 5 None
+  py None
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' None None
+  strict None
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' None None
+  py dict
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    end 2
+    end 2
+  strict dict
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+    end 2
+    end 2
+  py loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+      next False
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+      end
+    end 3
+      end
+    end 3
+  strict loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'x' None
+      next False
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+      end
+    end 3
+      end
+    end 3
+  py loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  strict loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    -> False 2
+      end
+    end 2
+      end
+    end 2
+  py no iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  strict no iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  py bad iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  strict bad iter
+    refused: generator[bool]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  py generator
+    ValidatorIterator 0 True True
+    -> True 1
+    -> True 2
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 3
+    end 3
+  strict generator
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 'y' None
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 3
+    end 3
+  py range
+    ValidatorIterator 0 True True
+    -> False 1
+    -> True 2
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 3
+    end 3
+  strict range
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 0 None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' 1 None
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 3
+    end 3
+  json [true, "x", 1, null]
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 2 items after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 2 items after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 2, 'actual_length': None}
+    end 4
+    end 4
+  json []
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  json "ab"
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'b' None
+    end 2
+    end 2
+  json {"a": 1}
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_parsing (0,) 'Input should be a valid boolean, unable to interpret input' 'a' None
+    end 1
+    end 1
+  json 1
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' 1 None
+  json [[true], ["x", 1]]
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' [True] None
+    ValidationError ValidatorIterator 2
+      bool_type (1,) 'Input should be a valid boolean' ['x', 1] None
+    end 2
+    end 2
+  json partial
+    ValidatorIterator 0 True True
+    -> True 1
+    end 1
+    end 1
+  strings ['true', 'x']
+    refused: generator[bool]
+      string_type () 'Input should be a valid string' ['true', 'x'] None
+  strings 'x'
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' 'x' None
+  strings ('true',)
+    refused: generator[bool]
+      string_type () 'Input should be a valid string' ('true',) None
+  strings {'a': 'b'}
+    refused: generator[bool]
+      iterable_type () 'Input should be a valid array' {'a': 'b'} None
+
+== any max 0
+generator[any]
+SchemaValidator(title="generator[any]", validator=Generator(
+    GeneratorValidator {
+        item_validator: None,
+        min_length: None,
+        max_length: Some(
+            0,
+        ),
+        name: "generator[any]",
+        hide_input_in_errors: false,
+        validation_error_cause: false,
+    },
+), definitions=[], cache_strings=True)
+  py list
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 4
+    end 4
+  strict list
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 4
+    end 4
+  py empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  strict empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  py tuple
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 3
+    end 3
+  strict tuple
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 3
+    end 3
+  py str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' 'ab' {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' 'ab' {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 2
+    end 2
+  strict str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' 'ab' {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' 'ab' {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 2
+    end 2
+  py bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' b'ab' {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' b'ab' {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 2
+    end 2
+  strict bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' b'ab' {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' b'ab' {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 2
+    end 2
+  py int
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' 5 None
+  strict int
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' 5 None
+  py None
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' None None
+  strict None
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' None None
+  py dict
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' {True: 1, 'x': 2} {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' {True: 1, 'x': 2} {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 2
+    end 2
+  strict dict
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' {True: 1, 'x': 2} {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' {True: 1, 'x': 2} {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 2
+    end 2
+  py loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      next 'x'
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      next False
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      end
+    end 3
+      end
+    end 3
+  strict loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      next 'x'
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      next False
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      end
+    end 3
+      end
+    end 3
+  py loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      end
+    end 2
+      end
+    end 2
+  strict loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+      end
+    end 2
+      end
+    end 2
+  py no iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  strict no iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  py bad iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  strict bad iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  py generator
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 3
+    end 3
+  strict generator
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 3
+    end 3
+  py range
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 3
+    end 3
+  strict range
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 3
+    end 3
+  json [true, "x", 1, null]
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 0 items after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 4
+    end 4
+  json []
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  json "ab"
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' ['a', 'b'] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' ['a', 'b'] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 2
+    end 2
+  json {"a": 1}
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' ['a'] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 1
+    end 1
+  json 1
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' 1 None
+  json [[true], ["x", 1]]
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' [[True], ['x', 1]] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 0 items after validation, not more' [[True], ['x', 1]] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 2
+    end 2
+  json partial
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      too_long () 'Generator should have at most 0 items after validation, not more' [True] {'field_type': 'Generator', 'max_length': 0, 'actual_length': None}
+    end 1
+    end 1
+  strings ['true', 'x']
+    refused: generator[any]
+      string_type () 'Input should be a valid string' ['true', 'x'] None
+  strings 'x'
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' 'x' None
+  strings ('true',)
+    refused: generator[any]
+      string_type () 'Input should be a valid string' ('true',) None
+  strings {'a': 'b'}
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' {'a': 'b'} None
+
+== any min 9 max 1
+generator[any]
+SchemaValidator(title="generator[any]", validator=Generator(
+    GeneratorValidator {
+        item_validator: None,
+        min_length: Some(
+            9,
+        ),
+        max_length: Some(
+            1,
+        ),
+        name: "generator[any]",
+        hide_input_in_errors: false,
+        validation_error_cause: false,
+    },
+), definitions=[], cache_strings=True)
+  py list
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+  strict list
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 0, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 0, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+  py empty
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+  strict empty
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+  py tuple
+    ValidatorIterator 0 True True
+    -> 1 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+  strict tuple
+    ValidatorIterator 0 True True
+    -> 1 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' (1, 0, 1) {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' (1, 0, 1) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+  py str
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' 'ab' {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  strict str
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' 'ab' {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' 'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  py bytes
+    ValidatorIterator 0 True True
+    -> 97 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' b'ab' {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  strict bytes
+    ValidatorIterator 0 True True
+    -> 97 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' b'ab' {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' b'ab' {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  py int
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' 5 None
+  strict int
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' 5 None
+  py None
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' None None
+  strict None
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' None None
+  py dict
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' {True: 1, 'x': 2} {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  strict dict
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' {True: 1, 'x': 2} {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' {True: 1, 'x': 2} {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  py loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+      next False
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+  strict loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next 'x'
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+      next False
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+      end
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+  py loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  strict loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    -> True 1
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+      end
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' <__main__.Loud object at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  py no iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  strict no iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  py bad iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  strict bad iter
+    refused: generator[any]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  py generator
+    ValidatorIterator 0 True True
+    -> 1 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+  strict generator
+    ValidatorIterator 0 True True
+    -> 1 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' <generator object inputs.<locals>.<genexpr> at 0x..> {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+  py range
+    ValidatorIterator 0 True True
+    -> 0 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+  strict range
+    ValidatorIterator 0 True True
+    -> 0 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' range(0, 3) {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+    ValidationError ValidatorIterator 3
+      too_short () 'Generator should have at least 9 items after validation, not 3' range(0, 3) {'field_type': 'Generator', 'min_length': 9, 'actual_length': 3}
+  json [true, "x", 1, null]
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 3
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_long () 'Generator should have at most 1 item after validation, not more' [True, 'x', 1, None] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 1, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 1, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 1, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 1, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 1, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 1, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 1, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+    ValidationError ValidatorIterator 4
+      too_short () 'Generator should have at least 9 items after validation, not 4' [True, 'x', 1, None] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 4}
+  json []
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 9 items after validation, not 0' [] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 0}
+  json "ab"
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' ['a', 'b'] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' ['a', 'b'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  json {"a": 1}
+    ValidatorIterator 0 True True
+    -> 'a' 1
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' ['a'] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+  json 1
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' 1 None
+  json [[true], ["x", 1]]
+    ValidatorIterator 0 True True
+    -> [True] 1
+    ValidationError ValidatorIterator 2
+      too_long () 'Generator should have at most 1 item after validation, not more' [[True], ['x', 1]] {'field_type': 'Generator', 'max_length': 1, 'actual_length': None}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+    ValidationError ValidatorIterator 2
+      too_short () 'Generator should have at least 9 items after validation, not 2' [[True], ['x', 1]] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 2}
+  json partial
+    ValidatorIterator 0 True True
+    -> True 1
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+    ValidationError ValidatorIterator 1
+      too_short () 'Generator should have at least 9 items after validation, not 1' [True] {'field_type': 'Generator', 'min_length': 9, 'actual_length': 1}
+  strings ['true', 'x']
+    refused: generator[any]
+      string_type () 'Input should be a valid string' ['true', 'x'] None
+  strings 'x'
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' 'x' None
+  strings ('true',)
+    refused: generator[any]
+      string_type () 'Input should be a valid string' ('true',) None
+  strings {'a': 'b'}
+    refused: generator[any]
+      iterable_type () 'Input should be a valid array' {'a': 'b'} None
+
+== list of bool
+generator[list[bool]]
+SchemaValidator(title="generator[list[bool]]", validator=Generator(
+    GeneratorValidator {
+        item_validator: Some(
+            List(
+                ListValidator {
+                    strict: false,
+                    item_validator: Some(
+                        Bool(
+                            BoolValidator {
+                                strict: false,
+                            },
+                        ),
+                    ),
+                    min_length: None,
+                    max_length: None,
+                    name: OnceLock(
+                        "list[bool]",
+                    ),
+                    fail_fast: false,
+                },
+            ),
+        ),
+        min_length: None,
+        max_length: None,
+        name: "generator[list[bool]]",
+        hide_input_in_errors: false,
+        validation_error_cause: false,
+    },
+), definitions=[], cache_strings=True)
+  py list
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'x' None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 0 None
+    ValidationError ValidatorIterator 4
+      list_type (3,) 'Input should be a valid list' None None
+    end 4
+    end 4
+  strict list
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'x' None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 0 None
+    ValidationError ValidatorIterator 4
+      list_type (3,) 'Input should be a valid list' None None
+    end 4
+    end 4
+  py empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  strict empty
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  py tuple
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 1 None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 0 None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 1 None
+    end 3
+    end 3
+  strict tuple
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 1 None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 0 None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 1 None
+    end 3
+    end 3
+  py str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 'a' None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'b' None
+    end 2
+    end 2
+  strict str
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 'a' None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'b' None
+    end 2
+    end 2
+  py bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 97 None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 98 None
+    end 2
+    end 2
+  strict bytes
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 97 None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 98 None
+    end 2
+    end 2
+  py int
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be iterable' 5 None
+  strict int
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be iterable' 5 None
+  py None
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be iterable' None None
+  strict None
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be iterable' None None
+  py dict
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'x' None
+    end 2
+    end 2
+  strict dict
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'x' None
+    end 2
+    end 2
+  py loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+      next 'x'
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'x' None
+      next False
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' False None
+      end
+    end 3
+      end
+    end 3
+  strict loud
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+      next 'x'
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'x' None
+      next False
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' False None
+      end
+    end 3
+      end
+    end 3
+  py loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' False None
+      end
+    end 2
+      end
+    end 2
+  strict loud raises
+      iter
+      iter
+    ValidatorIterator 0 True True
+      next True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+      next ValueError('v')
+    raises ValueError v 1
+      next False
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' False None
+      end
+    end 2
+      end
+    end 2
+  py no iter
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  strict no iter
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be iterable' <__main__.BadIter object at 0x..> None
+  py bad iter
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  strict bad iter
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be iterable' <__main__.NotIter object at 0x..> None
+  py generator
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 1 None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'y' None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 0 None
+    end 3
+    end 3
+  strict generator
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 1 None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'y' None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 0 None
+    end 3
+    end 3
+  py range
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 0 None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 1 None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 2 None
+    end 3
+    end 3
+  strict range
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 0 None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 1 None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 2 None
+    end 3
+    end 3
+  json [true, "x", 1, null]
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'x' None
+    ValidationError ValidatorIterator 3
+      list_type (2,) 'Input should be a valid list' 1 None
+    ValidationError ValidatorIterator 4
+      list_type (3,) 'Input should be a valid list' None None
+    end 4
+    end 4
+  json []
+    ValidatorIterator 0 True True
+    end 0
+    end 0
+  json "ab"
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 'a' None
+    ValidationError ValidatorIterator 2
+      list_type (1,) 'Input should be a valid list' 'b' None
+    end 2
+    end 2
+  json {"a": 1}
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' 'a' None
+    end 1
+    end 1
+  json 1
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be a valid array' 1 None
+  json [[true], ["x", 1]]
+    ValidatorIterator 0 True True
+    -> [True] 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1, 0) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    end 2
+    end 2
+  json partial
+    ValidatorIterator 0 True True
+    ValidationError ValidatorIterator 1
+      list_type (0,) 'Input should be a valid list' True None
+    end 1
+    end 1
+  strings ['true', 'x']
+    refused: generator[list[bool]]
+      string_type () 'Input should be a valid string' ['true', 'x'] None
+  strings 'x'
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be a valid array' 'x' None
+  strings ('true',)
+    refused: generator[list[bool]]
+      string_type () 'Input should be a valid string' ('true',) None
+  strings {'a': 'b'}
+    refused: generator[list[bool]]
+      iterable_type () 'Input should be a valid array' {'a': 'b'} None
+
+== config
+{'hide_input_in_errors': True} 1 validation error for ValidatorIterator
+0
+  Input should be a valid boolean, unable to interpret input [type=bool_parsing]
+
+{'hide_input_in_errors': True} 1 validation error for ValidatorIterator
+  Generator should have at most 1 item after validation, not more [type=too_long]
+
+{'validation_error_cause': True} 1 validation error for ValidatorIterator
+0
+  Input should be a valid boolean, unable to interpret input [type=bool_parsing, input_value='x', input_type=str]
+
+{'validation_error_cause': True} 1 validation error for ValidatorIterator
+  Generator should have at most 1 item after validation, not more [type=too_long, input_value=['x', 1], input_type=list]
+
+{'strict': True} 1 validation error for ValidatorIterator
+0
+  Input should be a valid boolean [type=bool_type, input_value='x', input_type=str]
+
+{'strict': True} 1 validation error for ValidatorIterator
+  Generator should have at most 1 item after validation, not more [type=too_long, input_value=['x', 1], input_type=list]
+
+{'title': 'T'} 1 validation error for ValidatorIterator
+0
+  Input should be a valid boolean, unable to interpret input [type=bool_parsing, input_value='x', input_type=str]
+
+{'title': 'T'} 1 validation error for ValidatorIterator
+  Generator should have at most 1 item after validation, not more [type=too_long, input_value=['x', 1], input_type=list]
+
+
+== the options of the call
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 1 None
+    -> True 2
+    end 2
+    end 2
+    ValidationError ValidatorIterator 1
+      bool_type (0,) 'Input should be a valid boolean' 1 None
+    -> True 2
+    end 2
+    end 2
+
+== an iterator in a list
+ValidatorIterator(index=0, schema=Some(Bool(BoolValidator { strict: false })))
+    -> True 1
+    ValidationError ValidatorIterator 2
+      bool_parsing (1,) 'Input should be a valid boolean, unable to interpret input' 'x' None
+    end 2
+    end 2
+ValidatorIterator(index=0, schema=Some(Bool(BoolValidator { strict: false })))
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+    ValidationError ValidatorIterator 0
+      too_short () 'Generator should have at least 1 item after validation, not 0' [] {'field_type': 'Generator', 'min_length': 1, 'actual_length': 0}
+
+== the iterator is asked while it works
+    RuntimeError Already borrowed
+    RuntimeError Already mutably borrowed
+    RuntimeError Already mutably borrowed
+    RuntimeError Already mutably borrowed
+    RuntimeError Already borrowed
+    RuntimeError Already mutably borrowed
+    RuntimeError Already mutably borrowed
+    RuntimeError Already mutably borrowed
+True True 2
+
+== the list changes
+True
+    -> False 2
+    -> True 3
+    end 3
+    end 3
+1
+    end 1
+    end 1

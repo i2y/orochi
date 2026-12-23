@@ -1,0 +1,22 @@
+--- the repr of an item of a location changes the location
+cleared -> [{'type': 'missing', 'loc': ('a', 'changed'), 'msg': 'Field required', 'input': None}]
+raises -> [{'type': 'missing', 'loc': ('<unprintable Raises object>', 1), 'msg': 'Field required', 'input': None}]
+raises -> '1 validation error for T\n  Field required [type=missing, input_value=<unprintable Raises object>, input_type=Raises]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing'
+--- the dict of a line and the list of lines
+dict -> [{'type': 'missing', 'loc': ('changed',), 'msg': 'Field required', 'input': None}]
+subclass -> [{'type': 'missing', 'loc': (), 'msg': 'Field required', 'input': 1}]
+list -> 1
+--- contexts
+[{'type': 'greater_than', 'loc': (), 'msg': 'Input should be greater than 5', 'input': None, 'ctx': {'gt': 6, 'new': 1}}]
+[{'type': 'greater_than', 'loc': (), 'msg': 'Input should be greater than 5', 'input': None, 'ctx': {'gt': 6, 'new': 1}}]
+1 validation error for T
+  Input should be greater than 5 [type=greater_than, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+key -> {'gt': 5}
+bad eq !! ZeroDivisionError 'eq'
+custom -> {'a': 1, 'error_type': 2, 'message_template': 3, 'b': 4}
+custom -> [{'type': 't', 'loc': (), 'msg': '1', 'input': None, 'ctx': {'a': 1}}]
+custom -> [{'type': 't', 'loc': (), 'msg': '2', 'input': None, 'ctx': {}}]
+--- a title that is not text
+5 [{'type': 'missing', 'loc': (), 'msg': 'Field required', 'input': None}]
+[1, ArgsKwargs(([...],), {'x': [...]})] Some([1, ArgsKwargs(([...],), {'x': [...]})])

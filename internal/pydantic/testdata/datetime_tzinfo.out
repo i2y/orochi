@@ -1,0 +1,205 @@
+
+== the class
+<class 'pydantic_core._pydantic_core.TzInfo'> TzInfo TzInfo pydantic_core._pydantic_core (<class 'pydantic_core._pydantic_core.TzInfo'>, <class 'datetime.tzinfo'>, <class 'object'>) '' (seconds=0.0)
+['__deepcopy__', '__doc__', '__eq__', '__ge__', '__gt__', '__hash__', '__le__', '__lt__', '__module__', '__ne__', '__new__', '__reduce__', '__repr__', '__str__', 'dst', 'fromutc', 'tzname', 'utcoffset']
+utcoffset None ($self, dt)
+tzname None ($self, dt)
+dst None ($self, dt)
+fromutc None ($self, dt)
+__deepcopy__ None ($self, _memo)
+__reduce__ None ($self)
+subclass -> raises TypeError: type 'pydantic_core._pydantic_core.TzInfo' is not an acceptable base type
+attribute of the class -> None
+attribute of an instance -> raises AttributeError: 'pydantic_core._pydantic_core.TzInfo' object has no attribute 'x' and no __dict__ for setting new attributes
+slot of an instance -> raises AttributeError: 'pydantic_core._pydantic_core.TzInfo' object has no attribute 'seconds'
+
+== constructor
+TzInfo() -> 'TzInfo(0)'
+TzInfo(0,) -> 'TzInfo(0)'
+TzInfo(0.0,) -> 'TzInfo(0)'
+TzInfo(-0.0,) -> 'TzInfo(0)'
+TzInfo(1,) -> 'TzInfo(1)'
+TzInfo(1.9,) -> 'TzInfo(1)'
+TzInfo(-1.9,) -> 'TzInfo(-1)'
+TzInfo(0.5,) -> 'TzInfo(0)'
+TzInfo(3600.0,) -> 'TzInfo(3600)'
+TzInfo(86399,) -> 'TzInfo(86399)'
+TzInfo(86399.9,) -> 'TzInfo(86399)'
+TzInfo(86399.99,) -> 'TzInfo(86399)'
+TzInfo(86399.999,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got 86400
+TzInfo(86399.9999,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got 86400
+TzInfo(86400,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got 86400
+TzInfo(-86399,) -> 'TzInfo(-86399)'
+TzInfo(-86399.999,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got -86400
+TzInfo(-86400,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got -86400
+TzInfo(10000000000.0,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got 2147483647
+TzInfo(-10000000000.0,) -> 'TzInfo(-2147483648)'
+TzInfo(1e+39,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got 2147483647
+TzInfo(inf,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got 2147483647
+TzInfo(nan,) -> 'TzInfo(0)'
+TzInfo(inf,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got 2147483647
+TzInfo(True,) -> 'TzInfo(1)'
+TzInfo(16777217,) -> raises ValueError: TzInfo offset must be strictly between -86400 and 86400 (24 hours) seconds, got 16777216
+TzInfo(None,) -> raises TypeError: must be real number, not NoneType
+TzInfo('1',) -> raises TypeError: must be real number, not str
+TzInfo(datetime.timedelta(days=1),) -> raises TypeError: must be real number, not datetime.timedelta
+TzInfo(1, 2) -> raises TypeError: TzInfo.__new__() takes from 0 to 1 positional arguments but 2 were given
+TzInfo(10000000000000000000000000000000000000000000000000000000000 -> raises OverflowError: int too large to convert to float
+TzInfo(<datetimelib.Float object at 0x..>,) -> 'TzInfo(1)'
+TzInfo(<datetimelib.Index object at 0x..>,) -> 'TzInfo(86399)'
+TzInfo(<datetimelib.BadFloat object at 0x..>,) -> raises ValueError: no float
+TzInfo(Decimal('5.5'),) -> 'TzInfo(5)'
+TzInfo(1j,) -> raises TypeError: must be real number, not complex
+keyword -> 'TzInfo(60)'
+wrong keyword -> raises TypeError: TzInfo.__new__() got an unexpected keyword argument 'offset'
+both -> raises TypeError: TzInfo.__new__() got multiple values for argument 'seconds'
+
+== one object for UTC
+[True, True, True, False, True, True, True]
+[False, False, False]
+
+== methods
+0 TzInfo(0) UTC UTC datetime.timedelta(0) None -3737345886862931216 ((0,),) UTC TzInfo(0)
+1 TzInfo(1) +00:00:01 +00:00:01 datetime.timedelta(seconds=1) None 1742378985846435984 ((1,),) +00:00:01 TzInfo(1)
+-1 TzInfo(-1) -00:00:01 -00:00:01 datetime.timedelta(days=-1, seconds=86399) None 5963905586759915234 ((-1,),) -00:00:01 TzInfo(-1)
+59 TzInfo(59) +00:00:59 +00:00:59 datetime.timedelta(seconds=59) None -2040757428169891991 ((59,),) +00:00:59 TzInfo(59)
+60 TzInfo(60) +00:01 +00:01 datetime.timedelta(seconds=60) None -8310132881464386508 ((60,),) +00:01 TzInfo(60)
+-60 TzInfo(-60) -00:01 -00:01 datetime.timedelta(days=-1, seconds=86340) None -8000068202794994461 ((-60,),) -00:01 TzInfo(-60)
+-61 TzInfo(-61) -00:01:01 -00:01:01 datetime.timedelta(days=-1, seconds=86339) None 3912320219938607489 ((-61,),) -00:01:01 TzInfo(-61)
+3600 TzInfo(3600) +01:00 +01:00 datetime.timedelta(seconds=3600) None -6999854392838765814 ((3600,),) +01:00 TzInfo(3600)
+-3600 TzInfo(-3600) -01:00 -01:00 datetime.timedelta(days=-1, seconds=82800) None -8352858864157925887 ((-3600,),) -01:00 TzInfo(-3600)
+19800 TzInfo(19800) +05:30 +05:30 datetime.timedelta(seconds=19800) None 7509338817798219373 ((19800,),) +05:30 TzInfo(19800)
+-19800 TzInfo(-19800) -05:30 -05:30 datetime.timedelta(days=-1, seconds=66600) None -3744434546784425963 ((-19800,),) -05:30 TzInfo(-19800)
+4000 TzInfo(4000) +01:06:40 +01:06:40 datetime.timedelta(seconds=4000) None 7089606335574261350 ((4000,),) +01:06:40 TzInfo(4000)
+-4000 TzInfo(-4000) -01:06:40 -01:06:40 datetime.timedelta(days=-1, seconds=82400) None 219031935162693312 ((-4000,),) -01:06:40 TzInfo(-4000)
+86399 TzInfo(86399) +23:59:59 +23:59:59 datetime.timedelta(seconds=86399) None 3306524125475104447 ((86399,),) +23:59:59 TzInfo(86399)
+-86399 TzInfo(-86399) -23:59:59 -23:59:59 datetime.timedelta(days=-1, seconds=1) None -8221052079063042997 ((-86399,),) -23:59:59 TzInfo(-86399)
+utcoffset() -> raises TypeError: TzInfo.utcoffset() missing 1 required positional argument: 'dt'
+utcoffset(None,) -> datetime.timedelta(seconds=60)
+utcoffset(5,) -> datetime.timedelta(seconds=60)
+utcoffset(datetime.datetime(2022, 6, 7, 0, 0),) -> datetime.timedelta(seconds=60)
+utcoffset(1, 2) -> raises TypeError: TzInfo.utcoffset() takes 1 positional arguments but 2 were given
+utcoffset(dt=None) -> datetime.timedelta(seconds=60)
+tzname() -> raises TypeError: TzInfo.tzname() missing 1 required positional argument: 'dt'
+tzname(None,) -> '+00:01'
+tzname(5,) -> '+00:01'
+tzname(datetime.datetime(2022, 6, 7, 0, 0),) -> '+00:01'
+tzname(1, 2) -> raises TypeError: TzInfo.tzname() takes 1 positional arguments but 2 were given
+tzname(dt=None) -> '+00:01'
+dst() -> raises TypeError: TzInfo.dst() missing 1 required positional argument: 'dt'
+dst(None,) -> None
+dst(5,) -> None
+dst(datetime.datetime(2022, 6, 7, 0, 0),) -> None
+dst(1, 2) -> raises TypeError: TzInfo.dst() takes 1 positional arguments but 2 were given
+dst(dt=None) -> None
+
+== fromutc
++1 h: datetime.datetime(2022, 6, 7, 0, 0) -> datetime.datetime(2022, 6, 7, 1, 0)
+-1 h: datetime.datetime(2022, 6, 7, 0, 0) -> datetime.datetime(2022, 6, 6, 23, 0)
++1 h: datetime.datetime(2022, 6, 7, 0, 0, tzinfo=TzInfo(3600)) -> datetime.datetime(2022, 6, 7, 1, 0, tzinfo=TzInfo(3600))
+-1 h: datetime.datetime(2022, 6, 7, 0, 0, tzinfo=TzInfo(3600)) -> datetime.datetime(2022, 6, 6, 23, 0, tzinfo=TzInfo(3600))
++1 h: MyDateTime<MyDateTime(2022, 6, 7, 0, 0, tzinfo=datetime.timezone.utc)> -> MyDateTime<MyDateTime(2022, 6, 7, 1, 0, tzinfo=datetime.timezone.utc)>
+-1 h: MyDateTime<MyDateTime(2022, 6, 7, 0, 0, tzinfo=datetime.timezone.utc)> -> MyDateTime<MyDateTime(2022, 6, 6, 23, 0, tzinfo=datetime.timezone.utc)>
++1 h: datetime.datetime(9999, 12, 31, 23, 59) -> raises OverflowError: date value out of range
+-1 h: datetime.datetime(9999, 12, 31, 23, 59) -> datetime.datetime(9999, 12, 31, 22, 59)
++1 h: datetime.datetime(1, 1, 1, 0, 0) -> datetime.datetime(1, 1, 1, 1, 0)
+-1 h: datetime.datetime(1, 1, 1, 0, 0) -> raises OverflowError: date value out of range
++1 h: datetime.date(2022, 6, 7) -> raises TypeError: 'date' object is not an instance of 'datetime'
+-1 h: datetime.date(2022, 6, 7) -> raises TypeError: 'date' object is not an instance of 'datetime'
++1 h: None -> raises TypeError: 'None' is not an instance of 'datetime'
+-1 h: None -> raises TypeError: 'None' is not an instance of 'datetime'
++1 h: 5 -> raises TypeError: 'int' object is not an instance of 'datetime'
+-1 h: 5 -> raises TypeError: 'int' object is not an instance of 'datetime'
+astimezone -> datetime.datetime(2022, 6, 7, 17, 30, tzinfo=TzInfo(19800))
+fromtimestamp -> datetime.datetime(1969, 12, 31, 23, 0, tzinfo=TzInfo(-3600))
+isoformat -> '2022-06-07T00:00:00+01:06:40'
+isoformat, UTC -> '2022-06-07T00:00:00+00:00'
+strftime -> '+010640 +01:06:40'
+equal datetimes -> True
+time -> True
+
+== comparison
+TzInfo(0) TzInfo(0) -> == True; != False; < False; <= True; > False; >= True;
+  reversed -> == True; != False; < False; <= True; > False; >= True;
+TzInfo(0) TzInfo(3600) -> == False; != True; < True; <= True; > False; >= False;
+  reversed -> == False; != True; < False; <= False; > True; >= True;
+TzInfo(0) TzInfo(-3600) -> == False; != True; < False; <= False; > True; >= True;
+  reversed -> == False; != True; < True; <= True; > False; >= False;
+TzInfo(0) datetime.timezone.utc -> == True; != False; < False; <= True; > False; >= True;
+  reversed -> == True; != False; < False; <= True; > False; >= True;
+TzInfo(0) datetime.timezone(datetime.timedelta(seconds=3600)) -> == False; != True; < True; <= True; > False; >= False;
+  reversed -> == False; != True; < False; <= False; > True; >= True;
+TzInfo(0) datetime.timezone(datetime.timedelta(microseconds=600000)) -> == False; != True; < True; <= True; > False; >= False;
+  reversed -> == False; != True; < False; <= False; > True; >= True;
+TzInfo(0) datetime.timezone(datetime.timedelta(days=-1, seconds=86399, microseconds=500000)) -> == False; != True; < False; <= False; > True; >= True;
+  reversed -> == False; != True; < True; <= True; > False; >= False;
+TzInfo(0) Zone(None) -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'Zone'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'Zone'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'Zone'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'Zone';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'Zone' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'Zone' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'Zone' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'Zone' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(0) Zone(datetime.timedelta(seconds=3600)) -> == False; != True; < True; <= True; > False; >= False;
+  reversed -> == False; != True; < False; <= False; > True; >= True;
+TzInfo(0) Zone(datetime.timedelta(days=2)) -> == False; != True; < True; <= True; > False; >= False;
+  reversed -> == False; != True; < False; <= False; > True; >= True;
+TzInfo(0) Zone(5) -> == raises AttributeError: 'int' object has no attribute 'total_seconds'; != raises AttributeError: 'int' object has no attribute 'total_seconds'; < raises AttributeError: 'int' object has no attribute 'total_seconds'; <= raises AttributeError: 'int' object has no attribute 'total_seconds'; > raises AttributeError: 'int' object has no attribute 'total_seconds'; >= raises AttributeError: 'int' object has no attribute 'total_seconds';
+  reversed -> == raises AttributeError: 'int' object has no attribute 'total_seconds'; != raises AttributeError: 'int' object has no attribute 'total_seconds'; < raises AttributeError: 'int' object has no attribute 'total_seconds'; <= raises AttributeError: 'int' object has no attribute 'total_seconds'; > raises AttributeError: 'int' object has no attribute 'total_seconds'; >= raises AttributeError: 'int' object has no attribute 'total_seconds';
+TzInfo(0) Zone(ValueError('bad zone')) -> == raises ValueError: bad zone; != raises ValueError: bad zone; < raises ValueError: bad zone; <= raises ValueError: bad zone; > raises ValueError: bad zone; >= raises ValueError: bad zone;
+  reversed -> == raises ValueError: bad zone; != raises ValueError: bad zone; < raises ValueError: bad zone; <= raises ValueError: bad zone; > raises ValueError: bad zone; >= raises ValueError: bad zone;
+TzInfo(0) Bare() -> == raises NotImplementedError: a tzinfo subclass must implement utcoffset(); != raises NotImplementedError: a tzinfo subclass must implement utcoffset(); < raises NotImplementedError: a tzinfo subclass must implement utcoffset(); <= raises NotImplementedError: a tzinfo subclass must implement utcoffset(); > raises NotImplementedError: a tzinfo subclass must implement utcoffset(); >= raises NotImplementedError: a tzinfo subclass must implement utcoffset();
+  reversed -> == raises NotImplementedError: a tzinfo subclass must implement utcoffset(); != raises NotImplementedError: a tzinfo subclass must implement utcoffset(); < raises NotImplementedError: a tzinfo subclass must implement utcoffset(); <= raises NotImplementedError: a tzinfo subclass must implement utcoffset(); > raises NotImplementedError: a tzinfo subclass must implement utcoffset(); >= raises NotImplementedError: a tzinfo subclass must implement utcoffset();
+TzInfo(0) None -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'NoneType'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'NoneType'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'NoneType'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'NoneType';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(0) 0 -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(0) 3600 -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(0) 'UTC' -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'str'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'str'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'str'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'str';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'str' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'str' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'str' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'str' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(0) datetime.timedelta(0) -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'datetime.timedelta'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'datetime.timedelta'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'datetime.timedelta'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'datetime.timedelta';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'datetime.timedelta' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'datetime.timedelta' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'datetime.timedelta' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'datetime.timedelta' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(3600) TzInfo(0) -> == False; != True; < False; <= False; > True; >= True;
+  reversed -> == False; != True; < True; <= True; > False; >= False;
+TzInfo(3600) TzInfo(3600) -> == True; != False; < False; <= True; > False; >= True;
+  reversed -> == True; != False; < False; <= True; > False; >= True;
+TzInfo(3600) TzInfo(-3600) -> == False; != True; < False; <= False; > True; >= True;
+  reversed -> == False; != True; < True; <= True; > False; >= False;
+TzInfo(3600) datetime.timezone.utc -> == False; != True; < False; <= False; > True; >= True;
+  reversed -> == False; != True; < True; <= True; > False; >= False;
+TzInfo(3600) datetime.timezone(datetime.timedelta(seconds=3600)) -> == True; != False; < False; <= True; > False; >= True;
+  reversed -> == True; != False; < False; <= True; > False; >= True;
+TzInfo(3600) datetime.timezone(datetime.timedelta(microseconds=600000)) -> == False; != True; < False; <= False; > True; >= True;
+  reversed -> == False; != True; < True; <= True; > False; >= False;
+TzInfo(3600) datetime.timezone(datetime.timedelta(days=-1, seconds=86399, microseconds=500000)) -> == False; != True; < False; <= False; > True; >= True;
+  reversed -> == False; != True; < True; <= True; > False; >= False;
+TzInfo(3600) Zone(None) -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'Zone'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'Zone'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'Zone'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'Zone';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'Zone' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'Zone' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'Zone' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'Zone' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(3600) Zone(datetime.timedelta(seconds=3600)) -> == True; != False; < False; <= True; > False; >= True;
+  reversed -> == True; != False; < False; <= True; > False; >= True;
+TzInfo(3600) Zone(datetime.timedelta(days=2)) -> == False; != True; < True; <= True; > False; >= False;
+  reversed -> == False; != True; < False; <= False; > True; >= True;
+TzInfo(3600) Zone(5) -> == raises AttributeError: 'int' object has no attribute 'total_seconds'; != raises AttributeError: 'int' object has no attribute 'total_seconds'; < raises AttributeError: 'int' object has no attribute 'total_seconds'; <= raises AttributeError: 'int' object has no attribute 'total_seconds'; > raises AttributeError: 'int' object has no attribute 'total_seconds'; >= raises AttributeError: 'int' object has no attribute 'total_seconds';
+  reversed -> == raises AttributeError: 'int' object has no attribute 'total_seconds'; != raises AttributeError: 'int' object has no attribute 'total_seconds'; < raises AttributeError: 'int' object has no attribute 'total_seconds'; <= raises AttributeError: 'int' object has no attribute 'total_seconds'; > raises AttributeError: 'int' object has no attribute 'total_seconds'; >= raises AttributeError: 'int' object has no attribute 'total_seconds';
+TzInfo(3600) Zone(ValueError('bad zone')) -> == raises ValueError: bad zone; != raises ValueError: bad zone; < raises ValueError: bad zone; <= raises ValueError: bad zone; > raises ValueError: bad zone; >= raises ValueError: bad zone;
+  reversed -> == raises ValueError: bad zone; != raises ValueError: bad zone; < raises ValueError: bad zone; <= raises ValueError: bad zone; > raises ValueError: bad zone; >= raises ValueError: bad zone;
+TzInfo(3600) Bare() -> == raises NotImplementedError: a tzinfo subclass must implement utcoffset(); != raises NotImplementedError: a tzinfo subclass must implement utcoffset(); < raises NotImplementedError: a tzinfo subclass must implement utcoffset(); <= raises NotImplementedError: a tzinfo subclass must implement utcoffset(); > raises NotImplementedError: a tzinfo subclass must implement utcoffset(); >= raises NotImplementedError: a tzinfo subclass must implement utcoffset();
+  reversed -> == raises NotImplementedError: a tzinfo subclass must implement utcoffset(); != raises NotImplementedError: a tzinfo subclass must implement utcoffset(); < raises NotImplementedError: a tzinfo subclass must implement utcoffset(); <= raises NotImplementedError: a tzinfo subclass must implement utcoffset(); > raises NotImplementedError: a tzinfo subclass must implement utcoffset(); >= raises NotImplementedError: a tzinfo subclass must implement utcoffset();
+TzInfo(3600) None -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'NoneType'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'NoneType'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'NoneType'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'NoneType';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'NoneType' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(3600) 0 -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(3600) 3600 -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'int';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'int' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(3600) 'UTC' -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'str'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'str'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'str'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'str';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'str' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'str' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'str' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'str' and 'pydantic_core._pydantic_core.TzInfo';
+TzInfo(3600) datetime.timedelta(0) -> == False; != True; < raises TypeError: '<' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'datetime.timedelta'; <= raises TypeError: '<=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'datetime.timedelta'; > raises TypeError: '>' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'datetime.timedelta'; >= raises TypeError: '>=' not supported between instances of 'pydantic_core._pydantic_core.TzInfo' and 'datetime.timedelta';
+  reversed -> == False; != True; < raises TypeError: '<' not supported between instances of 'datetime.timedelta' and 'pydantic_core._pydantic_core.TzInfo'; <= raises TypeError: '<=' not supported between instances of 'datetime.timedelta' and 'pydantic_core._pydantic_core.TzInfo'; > raises TypeError: '>' not supported between instances of 'datetime.timedelta' and 'pydantic_core._pydantic_core.TzInfo'; >= raises TypeError: '>=' not supported between instances of 'datetime.timedelta' and 'pydantic_core._pydantic_core.TzInfo';
+in a set -> 3
+
+== copy and pickle
+TzInfo(0) TzInfo(0) ['TzInfo(0)', 'TzInfo(0)', 'TzInfo(0)', 'TzInfo(0)', 'TzInfo(0)', 'TzInfo(0)'] b'\x80\x04\x951\x00\x00\x00\x00\x00\x00\x00\x8c\x1cpydantic_core._pydantic_core\x94\x8c\x06TzInfo\x94\x93\x94K\x00\x85\x94R\x94.'
+TzInfo(1) TzInfo(1) ['TzInfo(1)', 'TzInfo(1)', 'TzInfo(1)', 'TzInfo(1)', 'TzInfo(1)', 'TzInfo(1)'] b'\x80\x04\x951\x00\x00\x00\x00\x00\x00\x00\x8c\x1cpydantic_core._pydantic_core\x94\x8c\x06TzInfo\x94\x93\x94K\x01\x85\x94R\x94.'
+TzInfo(-19800) TzInfo(-19800) ['TzInfo(-19800)', 'TzInfo(-19800)', 'TzInfo(-19800)', 'TzInfo(-19800)', 'TzInfo(-19800)', 'TzInfo(-19800)'] b'\x80\x04\x954\x00\x00\x00\x00\x00\x00\x00\x8c\x1cpydantic_core._pydantic_core\x94\x8c\x06TzInfo\x94\x93\x94J\xa8\xb2\xff\xff\x85\x94R\x94.'
+TzInfo(86399) TzInfo(86399) ['TzInfo(86399)', 'TzInfo(86399)', 'TzInfo(86399)', 'TzInfo(86399)', 'TzInfo(86399)', 'TzInfo(86399)'] b'\x80\x04\x954\x00\x00\x00\x00\x00\x00\x00\x8c\x1cpydantic_core._pydantic_core\x94\x8c\x06TzInfo\x94\x93\x94J\x7fQ\x01\x00\x85\x94R\x94.'
+deepcopy without a memo -> raises TypeError: TzInfo.__deepcopy__() missing 1 required positional argument: '_memo'
+deepcopy with None -> raises TypeError: 'None' is not an instance of 'dict'
+deepcopy with a dict -> 'TzInfo(1)'
+deepcopy of a datetime -> datetime.datetime(2022, 6, 7, 0, 0, tzinfo=TzInfo(60))
+pickle of a datetime -> datetime.datetime(2022, 6, 7, 0, 0, tzinfo=TzInfo(60))

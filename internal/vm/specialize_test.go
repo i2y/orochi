@@ -41,7 +41,7 @@ def f(n):
 	objects := 0
 	specialized := 0
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
-		codeReady(co)
+		codeReady(nil, co)
 		objects++
 		generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 		for i := range generic {
@@ -99,7 +99,7 @@ def f(d):
 `, "<forunpack>")
 	var fused, plain int
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
-		codeReady(co)
+		codeReady(nil, co)
 		for _, in := range co.code {
 			if in.Op == bytecode.OpForIter {
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
@@ -174,7 +174,7 @@ def f(x):
 `, "<multiply-const>")
 	found := 0
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
-		codeReady(co)
+		codeReady(nil, co)
 		for pc, in := range co.code {
 			if in.Op != bytecode.OpMultiplyConst {
 				continue
@@ -206,7 +206,7 @@ def f(xs):
 `, "<getitem-const>")
 	found := 0
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
-		codeReady(co)
+		codeReady(nil, co)
 		for pc, in := range co.code {
 			if in.Op != bytecode.OpGetItemConst {
 				continue

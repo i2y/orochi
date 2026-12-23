@@ -89,6 +89,9 @@ type StrObject struct {
 	inlineData [3]uint64
 }
 
+// strInlineSize is the size in bytes of the data that inlineData can hold.
+const strInlineSize = int(unsafe.Sizeof(StrObject{}.inlineData))
+
 // String kinds.
 const (
 	PyUnicode_1BYTE_KIND = 1

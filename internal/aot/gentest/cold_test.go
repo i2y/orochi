@@ -140,19 +140,26 @@ func TestColdErrors(t *testing.T) {
 	var prog strings.Builder
 	fmt.Fprintf(&prog, "CALLS = %s\n%s\n", pyCalls(t, calls, names), coldPrelude)
 	prog.WriteString(`
-def show(label, f):
+results = []
+def run(label, f):
     try:
-        r = f()
+        results.append((label, f(), None))
     except Exception as e:
+        results.append((label, None, e))
+def show(label, r, e):
+    if e is not None:
         print(label, 'raises', type(e).__name__, e)
         print(''.join(traceback.format_exception(e)), end='')
     else:
         print(label, type(r).__name__, repr(r))
 `)
 	for _, tc := range cases {
-		fmt.Fprintf(&prog, "show(%q, lambda: cold.%s(%s))\n", tc.label, tc.name, tc.args)
+		fmt.Fprintf(&prog, "run(%q, lambda: cold.%s(%s))\n", tc.label, tc.name, tc.args)
 	}
-	prog.WriteString("states()\n")
+	// The states come first: the functions of traceback are so many that the
+	// interpreter drops the caches of interpreted functions, which compiled
+	// ones keep (internal/vm/codecaches.go).
+	prog.WriteString("states()\nfor result in results: show(*result)\n")
 	out, c := kernelCompare(t, prog.String())
 	aotCheckOutput(t, out, "sqrt(-1.0) raises ValueError ", "log(0.0) raises ValueError ",
 		"floor(nan) raises ValueError cannot convert float NaN to integer\n", "abs(-2**63) int 9223372036854775808\n",

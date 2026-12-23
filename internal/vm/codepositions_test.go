@@ -45,7 +45,7 @@ func TestCodePositionsDecodedAtFirstNeed(t *testing.T) {
 	for _, trusted := range []bool{false, true} {
 		var v Value
 		if trusted {
-			v = PyMarshal_ReadTrustedObjectFromString(ts, data)
+			v = PyMarshal_ReadTrustedObjectFromString(ts, data, false)
 			if v.IsNULL() {
 				t.Fatal(formatExceptionForPanic(ts))
 			}
@@ -158,7 +158,7 @@ func TestMarshalDumpsStdlibLazyPositions(t *testing.T) {
 		if len(pyc) < 16 || binary.LittleEndian.Uint32(pyc[:4]) != uint32(PYC_MAGIC_NUMBER_TOKEN) {
 			t.Fatalf("%s: not a pyc of this orochi: go generate ./stdlib makes them again", f.Name)
 		}
-		v := PyMarshal_ReadTrustedObjectFromString(ts, string(pyc[16:]))
+		v := PyMarshal_ReadTrustedObjectFromString(ts, string(pyc[16:]), false)
 		if v.IsNULL() || !PyCode_Check(v) {
 			t.Fatalf("%s: %s", f.Name, formatExceptionForPanic(ts))
 		}

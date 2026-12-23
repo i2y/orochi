@@ -173,6 +173,9 @@ func sock_recv_intr(ts *ThreadState, e eintr, fd int, flags int, call func(flags
 	if e.none() {
 		return call(flags)
 	}
+	if e.only_ends() {
+		return intr_call(ts, e, intr_again, func() int { return call(flags) })
+	}
 	w := sock_waiter{ts: ts, e: e, fd: fd, events: unix.POLLIN, opt: unix.SO_RCVTIMEO}
 	if flags&unix.MSG_WAITALL != 0 {
 		if !fd_ready_now(ts, fd, unix.POLLIN) && w.blocks() && w.wait() < 0 {
@@ -195,7 +198,7 @@ func sock_recv_intr(ts *ThreadState, e eintr, fd int, flags int, call func(flags
 // e interrupts (see the top of the file): it returns 0 when the accept may
 // go on, or -1 with ts.errno set as the accept's would be.
 func sock_accept_wait(ts *ThreadState, e eintr, fd int) int {
-	if e.none() {
+	if e.none() || e.only_ends() {
 		return 0
 	}
 	w := sock_waiter{ts: ts, e: e, fd: fd, events: unix.POLLIN}
@@ -238,6 +241,9 @@ func sock_send_fails_now(fd int) bool {
 func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, flags int, ancillary bool, call func(off, n, flags int) int) int {
 	if e.none() {
 		return call(0, size, flags)
+	}
+	if e.only_ends() {
+		return intr_call(ts, e, intr_again, func() int { return call(0, size, flags) })
 	}
 	fd := get_sock_fd(s)
 	w := sock_waiter{ts: ts, e: e, fd: fd, events: unix.POLLOUT, opt: unix.SO_SNDTIMEO}

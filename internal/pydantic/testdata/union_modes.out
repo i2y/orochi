@@ -1,0 +1,378 @@
+
+== ValueError
+  alone -> ! value_error (0,) 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> None
+  chain, first -> ! value_error (0,) 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> None
+  chain, last -> ! value_error (0,) 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> None
+  custom-error -> ! other (0,) 'Other' input='x' | ! other () 'Other'
+    get_default_value -> None
+  lax -> ! value_error (0,) 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> None
+  strict in a union -> ['x'] | 'x'
+    get_default_value -> None
+  lax in a union -> ['x'] | 'x'
+    get_default_value -> None
+  nullable -> ! value_error (0,) 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> None
+  union, first -> ['x'] | 'x'
+    get_default_value -> None
+  union, last -> ! int_parsing (0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! value_error (0, 'function-plain[f()]') 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! value_error ('function-plain[f()]',) 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> None
+  left_to_right, first -> ['x'] | 'x'
+    get_default_value -> None
+  left_to_right, last -> ! int_parsing (0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! value_error (0, 'function-plain[f()]') 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! value_error ('function-plain[f()]',) 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> None
+  default -> ! value_error (0,) 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> Some(7)
+  default without one -> ! value_error (0,) 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> None
+  default, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> Some(7)
+  default, default -> [7] | 7
+    get_default_value -> Some(7)
+  default, validated -> ! value_error (0,) 'Value error, bad' input='x' ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' ctx={'error': ValueError('bad')}
+    get_default_value -> ! value_error () 'Value error, bad' input=7 ctx={'error': ValueError('bad')}
+  default, validated, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, validated, default -> ! value_error (0,) 'Value error, bad' input=7 ctx={'error': ValueError('bad')} | ! value_error () 'Value error, bad' input=7 ctx={'error': ValueError('bad')}
+    get_default_value -> ! value_error () 'Value error, bad' input=7 ctx={'error': ValueError('bad')}
+
+== AssertionError
+  alone -> ! assertion_error (0,) 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  chain, first -> ! assertion_error (0,) 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  chain, last -> ! assertion_error (0,) 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  custom-error -> ! other (0,) 'Other' input='x' | ! other () 'Other'
+  lax -> ! assertion_error (0,) 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  strict in a union -> ['x'] | 'x'
+  lax in a union -> ['x'] | 'x'
+  nullable -> ! assertion_error (0,) 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  union, first -> ['x'] | 'x'
+  union, last -> ! int_parsing (0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! assertion_error (0, 'function-plain[f()]') 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! assertion_error ('function-plain[f()]',) 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  left_to_right, first -> ['x'] | 'x'
+  left_to_right, last -> ! int_parsing (0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! assertion_error (0, 'function-plain[f()]') 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! assertion_error ('function-plain[f()]',) 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  default -> ! assertion_error (0,) 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  default without one -> ! assertion_error (0,) 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  default, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, default -> [7] | 7
+  default, validated -> ! assertion_error (0,) 'Assertion failed, bad' input='x' ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' ctx={'error': AssertionError('bad')}
+  default, validated, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, validated, default -> ! assertion_error (0,) 'Assertion failed, bad' input=7 ctx={'error': AssertionError('bad')} | ! assertion_error () 'Assertion failed, bad' input=7 ctx={'error': AssertionError('bad')}
+
+== RuntimeError
+  alone -> raises RuntimeError: bad | raises RuntimeError: bad
+  chain, first -> raises RuntimeError: bad | raises RuntimeError: bad
+  chain, last -> raises RuntimeError: bad | raises RuntimeError: bad
+  custom-error -> ! other (0,) 'Other' input='x' | ! other () 'Other'
+  lax -> raises RuntimeError: bad | raises RuntimeError: bad
+  strict in a union -> ['x'] | 'x'
+  lax in a union -> raises RuntimeError: bad | raises RuntimeError: bad
+  nullable -> raises RuntimeError: bad | raises RuntimeError: bad
+  union, first -> raises RuntimeError: bad | raises RuntimeError: bad
+  union, last -> raises RuntimeError: bad | raises RuntimeError: bad
+  left_to_right, first -> raises RuntimeError: bad | raises RuntimeError: bad
+  left_to_right, last -> raises RuntimeError: bad | raises RuntimeError: bad
+  default -> raises RuntimeError: bad | raises RuntimeError: bad
+  default without one -> raises RuntimeError: bad | raises RuntimeError: bad
+  default, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, default -> [7] | 7
+  default, validated -> raises RuntimeError: bad | raises RuntimeError: bad
+  default, validated, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, validated, default -> raises RuntimeError: bad | raises RuntimeError: bad
+
+== custom
+  alone -> ! my (0,) 'Mine 1' input='x' ctx={'a': 1} | ! my () 'Mine 1' ctx={'a': 1}
+  chain, first -> ! my (0,) 'Mine 1' input='x' ctx={'a': 1} | ! my () 'Mine 1' ctx={'a': 1}
+  chain, last -> ! my (0,) 'Mine 1' input='x' ctx={'a': 1} | ! my () 'Mine 1' ctx={'a': 1}
+  custom-error -> ! other (0,) 'Other' input='x' | ! other () 'Other'
+  lax -> ! my (0,) 'Mine 1' input='x' ctx={'a': 1} | ! my () 'Mine 1' ctx={'a': 1}
+  strict in a union -> ['x'] | 'x'
+  lax in a union -> ['x'] | 'x'
+  nullable -> ! my (0,) 'Mine 1' input='x' ctx={'a': 1} | ! my () 'Mine 1' ctx={'a': 1}
+  union, first -> ['x'] | 'x'
+  union, last -> ! int_parsing (0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! my (0, 'function-plain[f()]') 'Mine 1' input='x' ctx={'a': 1} | ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! my ('function-plain[f()]',) 'Mine 1' ctx={'a': 1}
+  left_to_right, first -> ['x'] | 'x'
+  left_to_right, last -> ! int_parsing (0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! my (0, 'function-plain[f()]') 'Mine 1' input='x' ctx={'a': 1} | ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! my ('function-plain[f()]',) 'Mine 1' ctx={'a': 1}
+  default -> ! my (0,) 'Mine 1' input='x' ctx={'a': 1} | ! my () 'Mine 1' ctx={'a': 1}
+  default without one -> ! my (0,) 'Mine 1' input='x' ctx={'a': 1} | ! my () 'Mine 1' ctx={'a': 1}
+  default, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, default -> [7] | 7
+  default, validated -> ! my (0,) 'Mine 1' input='x' ctx={'a': 1} | ! my () 'Mine 1' ctx={'a': 1}
+  default, validated, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, validated, default -> ! my (0,) 'Mine 1' input=7 ctx={'a': 1} | ! my () 'Mine 1' input=7 ctx={'a': 1}
+
+== known
+  alone -> ! less_than (0,) 'Input should be less than 3' input='x' ctx={'lt': 3} | ! less_than () 'Input should be less than 3' ctx={'lt': 3}
+  chain, first -> ! less_than (0,) 'Input should be less than 3' input='x' ctx={'lt': 3} | ! less_than () 'Input should be less than 3' ctx={'lt': 3}
+  chain, last -> ! less_than (0,) 'Input should be less than 3' input='x' ctx={'lt': 3} | ! less_than () 'Input should be less than 3' ctx={'lt': 3}
+  custom-error -> ! other (0,) 'Other' input='x' | ! other () 'Other'
+  lax -> ! less_than (0,) 'Input should be less than 3' input='x' ctx={'lt': 3} | ! less_than () 'Input should be less than 3' ctx={'lt': 3}
+  strict in a union -> ['x'] | 'x'
+  lax in a union -> ['x'] | 'x'
+  nullable -> ! less_than (0,) 'Input should be less than 3' input='x' ctx={'lt': 3} | ! less_than () 'Input should be less than 3' ctx={'lt': 3}
+  union, first -> ['x'] | 'x'
+  union, last -> ! int_parsing (0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! less_than (0, 'function-plain[f()]') 'Input should be less than 3' input='x' ctx={'lt': 3} | ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! less_than ('function-plain[f()]',) 'Input should be less than 3' ctx={'lt': 3}
+  left_to_right, first -> ['x'] | 'x'
+  left_to_right, last -> ! int_parsing (0, 'int') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! less_than (0, 'function-plain[f()]') 'Input should be less than 3' input='x' ctx={'lt': 3} | ! int_parsing ('int',) 'Input should be a valid integer, unable to parse string as an integer'
+      ! less_than ('function-plain[f()]',) 'Input should be less than 3' ctx={'lt': 3}
+  default -> ! less_than (0,) 'Input should be less than 3' input='x' ctx={'lt': 3} | ! less_than () 'Input should be less than 3' ctx={'lt': 3}
+  default without one -> ! less_than (0,) 'Input should be less than 3' input='x' ctx={'lt': 3} | ! less_than () 'Input should be less than 3' ctx={'lt': 3}
+  default, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, default -> [7] | 7
+  default, validated -> ! less_than (0,) 'Input should be less than 3' input='x' ctx={'lt': 3} | ! less_than () 'Input should be less than 3' ctx={'lt': 3}
+  default, validated, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, validated, default -> ! less_than (0,) 'Input should be less than 3' input=7 ctx={'lt': 3} | ! less_than () 'Input should be less than 3' input=7 ctx={'lt': 3}
+
+== omit
+  alone -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  chain, first -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  chain, last -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  custom-error -> ! other (0,) 'Other' input='x' | ! other () 'Other'
+    get_default_value -> None
+  lax -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  strict in a union -> ['x'] | 'x'
+    get_default_value -> None
+  lax in a union -> ['x'] | 'x'
+    get_default_value -> None
+  nullable -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  union, first -> ['x'] | 'x'
+    get_default_value -> None
+  union, last -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  left_to_right, first -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  left_to_right, last -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  default -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> Some(7)
+  default without one -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> None
+  default, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> Some(7)
+  default, default -> [7] | 7
+    get_default_value -> Some(7)
+  default, validated -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, validated, omit -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  default, validated, default -> [] | SchemaError Uncaught Omit error, please check your usage of `default` validators.
+    get_default_value -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+
+== default
+  alone -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  chain, first -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  chain, last -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  custom-error -> ! other (0,) 'Other' input='x' | ! other () 'Other'
+    get_default_value -> None
+  lax -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  strict in a union -> ['x'] | 'x'
+    get_default_value -> None
+  lax in a union -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  nullable -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  union, first -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  union, last -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  left_to_right, first -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  left_to_right, last -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  default -> [7] | 7
+    get_default_value -> Some(7)
+  default without one -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> None
+  default, omit -> [7] | 7
+    get_default_value -> Some(7)
+  default, default -> [7] | 7
+    get_default_value -> Some(7)
+  default, validated -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  default, validated, omit -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  default, validated, default -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field. | SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+    get_default_value -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+
+== the input type stays after a step of Python objects
+
+== chain
+  py '1' -> ('python', ['1'])
+  json '"1"' -> ('json', ['1'])
+  str '1' -> ('json', ['1'])
+
+== chain with strings
+  py '1' -> 5
+  json '"1"' -> 5
+  str '1' -> 5
+
+== strict steps see Python objects
+  py '2020-01-01' -> ! date_type () 'Input should be a valid date'
+  json '"2020-01-01"' -> ! date_type () 'Input should be a valid date' input='2020-01-01'
+  str '2020-01-01' -> ! date_type () 'Input should be a valid date'
+
+== lax-or-strict in a union
+
+== alone
+  py 1 -> ('lax', 1)
+    strict -> ('strict', 1)
+  py '1' -> ('lax', 1)
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 1.0 -> ('lax', 1)
+    strict -> ! int_type () 'Input should be a valid integer'
+  py True -> ('lax', 1)
+    strict -> ! int_type () 'Input should be a valid integer'
+  py 'x' -> ! int_parsing () 'Input should be a valid integer, unable to parse string as an integer'
+    strict -> ! int_type () 'Input should be a valid integer'
+  json '1' -> ('lax', 1)
+    strict -> ('strict', 1)
+  json '"1"' -> ('lax', 1)
+    strict -> ! int_type () 'Input should be a valid integer' input='1'
+  str '1' -> ('lax', 1)
+    strict -> ('strict', 1)
+
+== int, str
+  py 1 -> ('strict', 1)
+  py '1' -> '1'
+  py 1.0 -> ('lax', 1)
+    strict -> ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py True -> ('lax', 1)
+    strict -> ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  py 'x' -> 'x'
+  py b'1' -> ('lax', 1)
+    strict -> ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  json '1' -> ('strict', 1)
+  json '"1"' -> '1'
+  str '1' -> ('strict', 1)
+
+== str, int
+  py 1 -> ('strict', 1)
+  py '1' -> '1'
+  py 1.0 -> ('lax', 1)
+    strict -> ! string_type ('str',) 'Input should be a valid string'
+      ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+  py True -> ('lax', 1)
+    strict -> ! string_type ('str',) 'Input should be a valid string'
+      ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+  py 'x' -> 'x'
+  py b'1' -> '1'
+    strict -> ! string_type ('str',) 'Input should be a valid string'
+      ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+  json '1' -> ('strict', 1)
+  json '"1"' -> '1'
+  str '1' -> '1'
+
+== float, int
+  py 1 -> ('strict', 1)
+  py '1' -> 1.0
+    strict -> ! float_type ('float',) 'Input should be a valid number'
+      ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+  py 1.0 -> 1.0
+  py True -> 1.0
+    strict -> ! float_type ('float',) 'Input should be a valid number'
+      ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+  json '1' -> ('strict', 1)
+  json '"1"' -> 1.0
+    strict -> ! float_type ('float',) 'Input should be a valid number' input='1'
+      ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer' input='1'
+  str '1' -> 1.0
+
+== left_to_right
+  py 1 -> ('lax', 1)
+    strict -> ('strict', 1)
+  py '1' -> ('lax', 1)
+    strict -> '1'
+  py 1.0 -> ('lax', 1)
+    strict -> ! int_type ('lax-or-strict[lax=function-after[<lambda>(), int],strict=function-after[<lambda>(), int]]',) 'Input should be a valid integer'
+      ! string_type ('str',) 'Input should be a valid string'
+  json '1' -> ('lax', 1)
+    strict -> ('strict', 1)
+  json '"1"' -> ('lax', 1)
+    strict -> '1'
+  str '1' -> ('lax', 1)
+    strict -> ('strict', 1)
+
+== custom-error
+
+== a location inside is lost, one outside stays
+  py {'a': [1, 'x', 'y']} -> ! e ('a',) 'm' input=[1, 'x', 'y']
+
+== text with braces
+  py 'x' -> ! e () 'A 1.5 {A} {a' ctx={'a': 'A', 'b': 1.5}
+
+== known types
+  py 'x' -> ! string_too_short () 'String should have at least 5 characters' ctx={'min_length': 5}
+
+== known type that needs no context
+  py 'x' -> ! recursion_loop () 'Recursion error - cyclic reference detected' ctx={'more': 5}
+the context is not copied -> ! e () 'n is 2' ctx={'n': 2}
+
+== wrong schemas
+  {'type': 'custom-error', 'schema': {'type': 'int'}, 'custom_error_type': 1}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'custom-error', 'schema': {'type': 'int'}, 'custom_error_type': 'x', 'custom_error_message': 1}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'custom-error', 'schema': {'type': 'int'}, 'custom_error_type': 'missing', 'custom_error_message': 'm'}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        SchemaError: custom_error_message should not be provided if 'custom_error_type' matches a known error
+  {'type': 'custom-error', 'schema': {'type': 'int'}, 'custom_error_type': 'missing', 'custom_error_context': 1}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'custom-error', 'custom_error_type': 'missing'}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        KeyError: 'schema'
+  {'type': 'custom-error', 'schema': {'type': 'x'}, 'custom_error_type': 'missing'}
+    SchemaValidator -> SchemaError Error building "custom-error" validator:
+        SchemaError: Unknown schema type: "x"
+  {'type': 'chain', 'steps': [{'type': 'int'}, {'type': 'int', 'strict': 1}]}
+    SchemaValidator -> SchemaError Error building "chain" validator:
+        SchemaError: Error building "int" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'chain', 'steps': ({'type': 'int'}, {'type': 'int'})}
+    SchemaValidator -> SchemaError Error building "chain" validator:
+        TypeError: 'tuple' object is not an instance of 'list'
+  {'type': 'chain', 'steps': [{'type': 'chain', 'steps': []}]}
+    SchemaValidator -> SchemaError Error building "chain" validator:
+        SchemaError: Error building "chain" validator:
+        SchemaError: One or more steps are required for a chain validator
+  {'type': 'lax-or-strict', 'lax_schema': {'type': 'int'}, 'strict_schema': {'type': 'int'}, 'strict': 1}
+    SchemaValidator -> SchemaError Error building "lax-or-strict" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'json-or-python', 'json_schema': {'type': 'int'}, 'python_schema': 5}
+    SchemaValidator -> SchemaError Error building "json-or-python" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+chain[int,str,float,nullable[int]]
+json-or-python[json=list[int],python=nullable[str]]
+lax-or-strict[lax=list[int],strict=nullable[str]]
+custom-error[list[int]]
+default[list[int]]

@@ -10,7 +10,8 @@
 // The scan does not follow other pointers, interfaces and maps: they lead to
 // the state of the implementation, whose objects are not referents of this
 // one. gcReflectFollow has the few structs that belong to one object and
-// are entered. That scan is a close approximation of the
+// are entered, and a GCTreeOwner names the Go structures that are its own.
+// That scan is a close approximation of the
 // tp_traverse functions, not a field-by-field translation of them; where
 // CPython does not visit an object that cannot be part of a cycle (the
 // names of a type or of a descriptor, say), the scan can return more. The
@@ -144,8 +145,9 @@ func gcTypeTraverse(s *gcReferentScanner, t *TypeObject) {
 // gcTraverseInterpreterFrame is _PyFrame_Traverse. Fast locals, cells and
 // free variables are frame state; temporary registers approximate the
 // values below CPython's stack pointer, so only the temporaries live at
-// the frame's instruction are referents. Dead temporaries may be NULL, or
-// poison in a framestress build, but are never Python objects.
+// the frame's instruction are referents, and not the output that it has yet
+// to write (frameRegisterHeld), which can have a value of an earlier
+// instruction, or poison in a framestress build.
 func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame) {
 	visitPointer(s, frame.frameObj)
 	s.visit(frame.fLocals)
@@ -156,21 +158,22 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 	}
 	code := _PyFrame_GetCode(frame)
 	var live []uint64
-	liveIn := code.liveInRegisters()
-	if frame.owner == FRAME_OWNED_BY_GENERATOR && frame.instrPtr >= 0 && frame.instrPtr < len(code.code) &&
+	suspended := false
+	liveness := code.liveness()
+	if frame.ofGenerator() && frame.instrPtr >= 0 && frame.instrPtr < len(code.code) &&
 		monitoringBaseOp(code, frame.instrPtr) == bytecode.OpYield {
 		live = python_suspended_yield_live_registers(code, frame.instrPtr)
-	} else if frame.instrPtr >= 0 && frame.instrPtr < len(liveIn) {
-		live = liveIn[frame.instrPtr]
+		suspended = true
 	}
 	for r, v := range frame.localsplus {
 		if r >= code.coNlocalsplus {
-			word := uint(r) / 64
-			if int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0 {
+			if word := uint(r) / 64; suspended && (int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0) ||
+				!suspended && !liveness.frameRegisterHeld(frame.instrPtr, r) {
 				continue
 			}
 			if !v.IsNULL() {
 				v = virtualIterable(v)
+				genShown(v)
 			}
 		}
 		s.visit(v)
@@ -532,8 +535,90 @@ func gcReflectTraverse(s *gcReferentScanner, obj Value, typ *TypeObject) {
 	if l == nil || l.goType == nil {
 		return
 	}
-	v := reflect.NewAt(l.goType, unsafe.Pointer(obj.O)).Elem()
-	s.reflectScan(v)
+	v := reflect.NewAt(l.goType, unsafe.Pointer(obj.O))
+	s.reflectScan(v.Elem())
+	if owner, ok := v.Interface().(GCTreeOwner); ok {
+		t := gcTreeScan{gcReferentScanner: s, pkg: l.goType.PkgPath(), seen: map[unsafe.Pointer]bool{}}
+		// The type is a heap type, whose instances visit it.
+		s.visit(typeValue(typ))
+		for _, root := range owner.GCTree() {
+			t.scan(reflect.ValueOf(root))
+		}
+	}
+}
+
+// GCTreeOwner is implemented by the pointer to the struct of an object of
+// another package that owns Go structures with objects in them, such as the
+// tree of the validators of a SchemaValidator: these objects are its
+// referents. GCTree returns pointers to the structures.
+//
+// Only one object may own a structure. Another that shares it does not
+// implement the interface, or gc.get_referents reports the objects twice for
+// one reference.
+//
+// The tag `gc:"items"` of a field, which is a Value, says that it holds a list,
+// a dict or a set of the structure's own, as gcPrivateFields does: the items
+// are referents, not the container.
+type GCTreeOwner interface {
+	GCTree() []any
+}
+
+// gcTreeScan scans the structures of a GCTreeOwner. It enters pointers,
+// interfaces and maps, but only to the structs of the package pkg: others,
+// such as a ThreadState or a compiled regular expression, are not the owner's.
+type gcTreeScan struct {
+	*gcReferentScanner
+	pkg string
+	// seen are the structs that were entered: a tree can refer to itself.
+	seen map[unsafe.Pointer]bool
+}
+
+func (s *gcTreeScan) scan(v reflect.Value) {
+	if s.err != 0 || !v.IsValid() {
+		return
+	}
+	t := v.Type()
+	switch v.Kind() {
+	case reflect.Struct:
+		if t == gcReflectValueType {
+			s.visit(reflectedValue(v))
+			return
+		}
+		for i := 0; i < v.NumField(); i++ {
+			if t.Field(i).Tag.Get("gc") == "items" {
+				s.visitItems(reflectedValue(v.Field(i)))
+				continue
+			}
+			s.scan(v.Field(i))
+		}
+	case reflect.Interface:
+		s.scan(v.Elem())
+	case reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		if obj, ok := pythonObjectPointer(t, v.UnsafePointer()); ok {
+			s.visit(obj)
+			return
+		}
+		if t.Elem().PkgPath() != s.pkg || s.seen[v.UnsafePointer()] {
+			return
+		}
+		s.seen[v.UnsafePointer()] = true
+		s.scan(v.Elem())
+	case reflect.Slice, reflect.Array:
+		switch t.Elem().Kind() {
+		case reflect.Struct, reflect.Interface, reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+			for i := 0; i < v.Len(); i++ {
+				s.scan(v.Index(i))
+			}
+		}
+	case reflect.Map:
+		for it := v.MapRange(); it.Next(); {
+			s.scan(it.Key())
+			s.scan(it.Value())
+		}
+	}
 }
 
 // isPythonObjectStruct reports whether t is the struct of a Python object:

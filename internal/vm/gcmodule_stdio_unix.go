@@ -44,3 +44,11 @@ func sysStreamsHeld(ts *ThreadState) []*Object {
 	}
 	return held
 }
+
+// unopenedFileIO reports whether o is an _io.FileIO, not of a subclass, that
+// has no open file, so that its finalizer does nothing. One whose __init__
+// failed to open its file is such an object: each import of a module whose
+// bytecode is not cached leaves one.
+func unopenedFileIO(o *Object) bool {
+	return o.ObType == &PyFileIO_Type && cast[fileio](o).fd < 0
+}

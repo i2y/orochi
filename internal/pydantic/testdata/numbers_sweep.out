@@ -1,0 +1,120 @@
+int of a float 68c8ba5f14c9b34adfceec97ba85067dc19d0a8cbf4db280484a652af5bf6da7
+    1520.03 [('int_from_float', 'Input should be a valid integer, got a number with a fractional part', None)]
+    -8565.52 [('int_from_float', 'Input should be a valid integer, got a number with a fractional part', None)]
+    326621.0 326621
+int of an integral float 5ed0fc91ff8fdab1208f4b79707d83287152427de907908085825cb37725c547
+    172680242554995.0 172680242554995
+    1.8446744073709552e+19 [('int_parsing_size', 'Unable to parse input string as an integer, exceeded maximum size', None)]
+    2147483647.0 2147483647
+multiple of 0.1 ecf78a53b342cce75aaefcefbe38c3439f3e82d62a91ef58a66711275cd1761d
+    -81431.42857142857 [('multiple_of', 'Input should be a multiple of 0.1', None)]
+    0.0 0.0
+    250.775 [('multiple_of', 'Input should be a multiple of 0.1', None)]
+multiple of 0.01 35aaab08d7dfee594a95390e4197a2b86c5d7b9dc5334736899f628a025adaf1
+    -1.8446744073709556e+19 -1.8446744073709556e+19
+    -972907271.5600001 -972907271.5600001
+    -31199.5912871841 [('multiple_of', 'Input should be a multiple of 0.01', None)]
+multiple of 0.3 3a849269c529ddf136301a80cda0c4f81360c247f002181aaf97420df239911a
+    -95322.3 -95322.3
+    -279209.0 [('multiple_of', 'Input should be a multiple of 0.3', None)]
+    0.0 0.0
+multiple of 0.3333333333333333 84965065a611b01b1bec7df287175ce3f6955cb4c8bf3665c3bda29c1ccf1782
+    3516743315.406679 [('multiple_of', 'Input should be a multiple of 0.3333333333333333', None)]
+    269526904389567.25 [('multiple_of', 'Input should be a multiple of 0.3333333333333333', None)]
+    184535970082899.0 184535970082899.0
+multiple of 1e-07 574503099d99b9745037056fe25e4d56396d218e5a9ed7508802ee0bc76dd321
+    -5962444884650.0 -5962444884650.0
+    -5379.134751431964 [('multiple_of', 'Input should be a multiple of 0.0000001', None)]
+    1.8446744073709552e+19 1.8446744073709552e+19
+multiple of 7.0 9cab5a5fc1e8af2e19b184d4022a6dd150de07779ef25670bfa5e2a998149d71
+    -9007199254740988.0 -9007199254740988.0
+    -1.3379682202648438e+253 -1.3379682202648438e+253
+    -3.689348814741911e+19 -3.689348814741911e+19
+datetime of a float 0e0197de1c6cf1233e0a80493b0b6648bf367710966403808d5f99f117bdeed4
+    -27461.333333333332 datetime.datetime(1969, 12, 31, 16, 22, 18, 666667, tzinfo=TzInfo(0))
+    -33.19142578015453 datetime.datetime(1969, 12, 31, 23, 59, 26, 808574, tzinfo=TzInfo(0))
+    4.611686018427388e+18 [('datetime_parsing', 'Input should be a valid datetime, dates after 9999 are not supported as unix timestamps', 'dates after 9999 are not supported as unix timestamps')]
+datetime of a text 5bc386d3a5b2f7af3e17a713fc614eba753ed6c4b8d22be03eb45f992c8f5b5b
+    '46207769315704.0' datetime.datetime(3434, 4, 8, 3, 28, 35, 704000, tzinfo=TzInfo(0))
+    '1.8446744073709556e+19' [('datetime_from_date_parsing', 'Input should be a valid datetime or date, invalid character in year', 'invalid character in year')]
+    '-76578.0' datetime.datetime(1969, 12, 31, 2, 43, 42, tzinfo=TzInfo(0))
+datetime in milliseconds 5822a5f6e347de1f8730fe18864c5cd31a4905841c3e3e174543429856e87d0e
+    -9.14259357583763e-240 datetime.datetime(1970, 1, 1, 0, 0, tzinfo=TzInfo(0))
+    -1.1599995117535375e+283 [('datetime_parsing', 'Input should be a valid datetime, dates before 0000 are not supported as unix timestamps', 'dates before 0000 are not supported as unix timestamps')]
+    -25320091.843494214 datetime.datetime(1969, 12, 31, 16, 57, 59, 908157, tzinfo=TzInfo(0))
+date of a float 158304f7d198d4fedffd54dfafa99a17f27be735cee85ce85a396e1b011ae2b6
+    2147472000.0 datetime.date(2038, 1, 19)
+    0.0 datetime.date(1970, 1, 1)
+    0.0 datetime.date(1970, 1, 1)
+time of a float 2e420167e63457353ab2b722bc7e7ee1673988dd7db07175520933214c4a659c
+    9687.7 datetime.time(2, 41, 27, 700000, tzinfo=TzInfo(0))
+    60991.875 datetime.time(16, 56, 31, 875000, tzinfo=TzInfo(0))
+    74690.32390022278 datetime.time(20, 44, 50, 323900, tzinfo=TzInfo(0))
+timedelta of a float 5178aa311e06e040e2676c34795a22bf8eba0a70cb95e1cdabf61304b019ec72
+    -324470.0 datetime.timedelta(days=-4, seconds=21130)
+    3.689348814741911e+19 [('time_delta_parsing', 'Input should be a valid timedelta, durations may not exceed 999,999,999 days', 'durations may not exceed 999,999,999 days')]
+    66487.19752111248 datetime.timedelta(seconds=66487, microseconds=197521)
+timedelta of a text ba5cc7b53edfbf52619e1df55c8ee9eab2f81b66a5e3b295180bcae3575c03e7
+    'PT2078.766M' datetime.timedelta(days=1, seconds=38325, microseconds=960000)
+    '-PT2455.771M' datetime.timedelta(days=-2, seconds=25453, microseconds=740000)
+    'P2860.3299D' datetime.timedelta(days=2860, seconds=28503, microseconds=360000)
+timedelta in a bound 88fb820e69e33bf04aba177e65930af4b087f5d33e1b4ff5f215d8652bd8099d
+    -3.68934881474191e+19 [('time_delta_parsing', 'Input should be a valid timedelta, durations may not exceed 999,999,999 days', 'durations may not exceed 999,999,999 days')]
+    1169272975.1555386 [('less_than', 'Input should be less than 30 days and 1 microsecond', None)]
+    189789787952671.25 [('time_delta_parsing', 'Input should be a valid timedelta, durations may not exceed 999,999,999 days', 'durations may not exceed 999,999,999 days')]
+float of a text 513936ac6cc6e3e05c58696e0b46e8a5e9cb8181271128e7ca59dfbae402e5e5
+    '5.17466261' 5.17466261
+    '2206.463180717' 2206.463180717
+    '-81460564420.128223370' -81460564420.12822
+float of a JSON text bbcd5d73bd680161a9a601893a797e2409a704aa533a43c7ee3328cea8bea79d
+    '18.53' 18.53
+    '-2288.55856' -2288.55856
+    '0.0e246' 0.0
+int of a JSON text 5d59063dce6d9c62d01cd4c807fbcb661947e71da7bb132e39bde1ff613e695b
+    '28.098832102163' [('int_from_float', 'Input should be a valid integer, got a number with a fractional part', None)]
+    '24418.14413351094772' [('int_from_float', 'Input should be a valid integer, got a number with a fractional part', None)]
+    '-353310878207.17' [('int_from_float', 'Input should be a valid integer, got a number with a fractional part', None)]
+text of a float 61c6b1ff5f3f263f2481237c84fdfb542227b5a140ff611c4f070f7220497c64
+    2973444008.6 b'2973444008.6'
+    3.68934881474191e+19 b'3.68934881474191e+19'
+    3734965908.8798 b'3734965908.8798'
+floats in a list 5ad44e7d2fde2224c8d6bf786b9f61eba3f80d0b36b5085e1a9fc3618d691805
+    4.611686018427388e+18 [4.611686018427388e+18, -4.611686018427388e+18]
+    138730511148955.19 [138730511148955.19, -138730511148955.19]
+    3.331963382601488e-307 [3.331963382601488e-307, -3.331963382601488e-307]
+timedelta as iso8601 ae399f822b90c02769454162b536cbece93189bb18a8628e5831f7c829cc0663
+    datetime.timedelta(days=-539, seconds=46491, microseconds=253324) b'"-P1Y173DT11H5M8.746676S"'
+    datetime.timedelta(days=-1, seconds=81940, microseconds=744037) b'"-PT1H14M19.255963S"'
+    datetime.timedelta(days=-1, seconds=86399, microseconds=133429) b'"-PT0.866571S"'
+datetime as iso8601 131e40ad1def82f452ae961892cf4ded5c5afdf31c0d25d934d04dc19896e376
+    datetime.datetime(3659, 12, 27, 20, 32, 3, 378517, tzinfo=datetime.timezone.utc) b'"3659-12-27T20:32:03.378517Z"'
+    datetime.datetime(4516, 7, 12, 23, 14, 13, 641143, tzinfo=datetime.timezone.utc) b'"4516-07-12T23:14:13.641143Z"'
+    datetime.datetime(4311, 7, 8, 3, 45, 58, 730558, tzinfo=datetime.timezone.utc) b'"4311-07-08T03:45:58.730558Z"'
+time as iso8601 26d015f110d5898ce97b8ffc02c8f11decca6e5c9d88f4137d60f616e4e4c11f
+    datetime.time(18, 18, 27, 644845) b'"18:18:27.644845"'
+    datetime.time(23, 14, 45, 745034) b'"23:14:45.745034"'
+    datetime.time(5, 44, 14, 279671) b'"05:44:14.279671"'
+timedelta as seconds a5a06f74f7d326fcd5ac9619a77c767882862b7938c1b1856cdaa035bb2e40e0
+    datetime.timedelta(days=21651, seconds=16033, microseconds=516724) b'1870662433.516724'
+    datetime.timedelta(days=-42804, seconds=25096, microseconds=305758) b'-3698240503.694242'
+    datetime.timedelta(days=-1, seconds=82021, microseconds=420200) b'-4378.5798'
+datetime as seconds d1b11ba278b4d46609f3f5b3c8b1abd333f8e40a6dcb44929bfa1a9a20573c65
+    datetime.datetime(931, 8, 21, 0, 37, 34, 437445, tzinfo=datetime.timezone.utc) b'-32767629745.562553'
+    datetime.datetime(1384, 7, 1, 10, 7, 29, 61790, tzinfo=datetime.timezone.utc) b'-18476603550.93821'
+    datetime.datetime(4749, 8, 29, 14, 46, 45, 551392, tzinfo=datetime.timezone.utc) b'87717566805.55139'
+time as seconds 479d3378cd976689476a7868101e57fc957a31fe5863458b7e241df280bab1e6
+    datetime.time(1, 24, 29, 129564) b'5069.129564'
+    datetime.time(3, 12, 39, 45909) b'11559.045909'
+    datetime.time(17, 14, 35, 731688) b'62075.731688'
+timedelta as milliseconds 29a8413ce923f663442d5c92c13f984f8ed3da8efcdbd4481bf629f7fe9aea89
+    datetime.timedelta(days=100, seconds=79517, microseconds=724418) b'8719517724.418'
+    datetime.timedelta(days=320, seconds=4745, microseconds=692125) b'27652745692.125'
+    datetime.timedelta(days=-1, seconds=86399, microseconds=999994) b'-0.006'
+datetime as milliseconds a79136b52c2a0d72d79eac39bdd1374a170d5fb4845e75dbf8b46288d5fedbfa
+    datetime.datetime(1743, 9, 28, 7, 34, 57, 263196, tzinfo=datetime.timezone.utc) b'-7140068702736.804'
+    datetime.datetime(1330, 12, 6, 21, 10, 59, 893995, tzinfo=datetime.timezone.utc) b'-20167066140106.004'
+    datetime.datetime(1406, 9, 16, 4, 54, 42, 660526, tzinfo=datetime.timezone.utc) b'-17775831917339.473'
+time as milliseconds fd6fe0ad0a6374c293073572fc10ce73f7c026be022cd099f3d7c43e3a7d101c
+    datetime.time(14, 4, 23, 573245) b'50663573.245'
+    datetime.time(23, 30, 36, 874448) b'84636874.448'
+    datetime.time(6, 41, 13, 189307) b'24073189.307'

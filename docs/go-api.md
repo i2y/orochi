@@ -13,7 +13,9 @@ embedded standard library (package `stdlib`), the single-binary `orochi` command
 interpreters that Python code makes (`concurrent.interpreters`, PEP 734, and
 `concurrent.futures.InterpreterPoolExecutor`; see "Limitations"), the executor of the code of AI
 agents (`Executor`, `RunCode`), in process or in a child process (`ChildProcess`), with its MCP
-server (`orochi --mcp`, package `mcpserver`), and Go values as Python objects (`Class`).
+server (`orochi --mcp`, package `mcpserver`), Go values as Python objects (`Class`), Python web
+applications as `http.Handler`s (packages `asgi`, `wsgi` and `serve`), and `pydantic_core` in Go
+(package `pydantic`).
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
@@ -29,8 +31,8 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   as their first argument. The public package is a layer over them.
 - **Interpreters share a process.** Interpreters may be open at once, each with its own GIL, and
   their code runs in parallel. Some state is the process's (see "Process-wide state").
-- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 12.4 ms, and
-  CPython's 11.6 ms (medians of 60 interleaved runs, 2026-12-20). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 11.2 ms, and
+  CPython's 8.1 ms (medians of 60 interleaved runs, 2026-12-23). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
 - **Execution is bounded in time, steps and memory.** The `ctx` of `Run` cancels running code,
   `Options.MaxSteps` bounds the steps of each Run, and `SetMemoryLimit` limits the memory of the
   process. DESIGN.md's budget for stack depth is not implemented, and memory has no budget for
@@ -100,6 +102,11 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     ones, as CPython 3.15 does, but at most 100 times. The waits themselves have no bounds: it
     waits for the non-daemon threads and for the code of the handlers, whatever they do (see
     "Cancellation and budgets").
+  - The daemon threads end without running any more code. `Close` wakes those that wait, for a
+    lock, a queue, a sleep, a socket, a pipe or `select`, and does not wait for their goroutines
+    to end. A thread in a host function, in a wait for a child process, which `Close` leaves
+    alone, or in a system call that nothing interrupts ends when that returns, and keeps the
+    interpreter in memory until then. On Windows a waiting thread ends when its wait does.
   - Close every interpreter: one that is not closed stays in memory, also when the program no
     longer refers to it.
 - `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
@@ -122,9 +129,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
     under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.11.0`, a pseudo-version for a commit
+  program's build information: a release such as `v0.12.0`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.15.3 (orochi v0.11.0) [Go go1.27.5]`.
+  `3.15.3 (orochi v0.12.0) [Go go1.27.5]`.
 
 ### Thread
 
@@ -378,6 +385,9 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
 - The Run's thread raises `KeyboardInterrupt`, the exception of a request to stop from outside the
   program, as a `SIGINT` handler raises it. It is raised at the thread's next check: see [Where the
   interrupt is raised](#where-the-interrupt-is-raised).
+- Ctrl+C belongs to the Go program: an interpreter installs no handler for `SIGINT`, and
+  `signal.getsignal(signal.SIGINT)` is `None`. To stop the Python code with Ctrl+C, give `Run` the
+  `ctx` of `signal.NotifyContext(ctx, os.Interrupt)`.
 - For a call that waits in the kernel, the interpreter sends the thread of the call a signal that
   the program does not see (`SIGEMT` on macOS, `SIGSTKFLT` on Linux) and that no other code uses.
 - The lookup of a host name cannot be stopped where it waits, in the resolver. The Run gives it
@@ -923,7 +933,7 @@ Processes:
   `/etc/protocols`), the proxy settings of macOS (`_scproxy`, which `urllib.request` reads), and the
   time zone files of the system.
 
-`TestSandboxClasses` lists the functions and methods of the built-in modules (3,949 on darwin):
+`TestSandboxClasses` lists the functions and methods of the built-in modules (4,146 on darwin):
 each has a class (pure, information, descriptor object, descriptor, path read, path write,
 descriptor change, network, subprocess, process), and the test calls each one of a checked class
 in a sandbox and expects the refusal, and calls the 25 functions of other classes that also take
@@ -1103,9 +1113,9 @@ The threads of the code:
 - `Close` interrupts them, as a limit interrupts an Execute's code: `KeyboardInterrupt`, in their
   waits too, with the grace for their handlers. It then closes the interpreter, whose
   finalization waits for the threads that are not daemons and runs the `atexit` functions, within
-  one more grace. A thread that runs or waits still then ends when it next wants the interpreter,
-  as a daemon thread does at the end of CPython, and its goroutine with it. Their output then is
-  dropped.
+  one more grace. A thread that runs still then ends when it next wants the interpreter, as a
+  daemon thread does at the end of CPython, and one that waits is woken for it; their goroutines
+  end with them. Their output then is dropped.
 - `RunCode` closes its interpreter as the python command ends: it waits for the threads that are
   not daemons, and its time limit interrupts them; what they and the `atexit` functions write is
   in the `Result`.
@@ -1242,6 +1252,50 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   whose arguments or result are that large fails with `ToolError`.
 - **Windows.** The kill ends the child but not its subprocesses. The sandbox is not implemented
   there either, as in process.
+
+### Web applications: asgi, wsgi and serve
+
+[Web applications](guide/web.md) is the guide. This section has the rules.
+
+- **The handler.** `asgi.New(ctx, asgi.Config)` and `wsgi.New(ctx, wsgi.Config)` return an `*App`,
+  which is an `http.Handler`. `New` opens the interpreters, imports the application in each, lets
+  an ASGI application start (`lifespan.startup`), and returns when all of them can serve, or with
+  the first error. The `ctx` of `New` ends only this wait.
+- **The interpreters.** `Config.Interpreters` is their number; 0 is one. Each is made with
+  `Config.Options` and has its own GIL and its own copy of the application. `App` gives a request
+  to the interpreter that has the fewest. `Options.MaxSteps` must be 0, since the
+  budget would be that of all requests together.
+- **Requests in one interpreter.** ASGI requests are tasks of its asyncio event loop, whose
+  selector is Go code: the loop waits on Go channels, and polls the operating system only for the
+  descriptors that the application registers. `asgi.Config.MaxRequests` limits their number (0 is
+  no limit). WSGI requests run in threads, `wsgi.Config.Threads` at once (0 is 1). Requests beyond
+  the limit wait in Go, not in an interpreter.
+- **The GIL.** Reading a request's body and writing its response happen on the goroutine of
+  `net/http`, without the GIL. At most 64 KiB of a body or a response wait between it and the
+  application: `receive()` and `send()` then wait, and so does the client.
+- **Errors.** An exception that the application does not handle is a response with status 500, or
+  an aborted connection when the response has begun. The traceback goes to `Config.Logf`, which is
+  `log.Printf` by default.
+- **An interpreter that ends.** `SystemExit` or `KeyboardInterrupt` in a task of the application's
+  own, `MemoryError` in the event loop itself, or a fault in a mapped file ends the interpreter.
+  Its requests fail as for an exception, and a new interpreter takes its place, after a delay that
+  grows from 100 ms to 10 s when it ends again soon.
+- **Websockets** (`asgi` only) come over HTTP/1.1. `WebSocketMaxSize` limits a message (16 MiB by
+  default; a larger one ends the websocket with code 1009), and `WebSocketPing` is the time after
+  which a silent client gets a ping (20 seconds by default). There is no compression.
+- **The end.** `App.Shutdown(ctx)` answers new requests with status 503, closes the websockets with
+  code 1012, waits for the requests that run, runs `lifespan.shutdown`, and closes the
+  interpreters. When its `ctx` ends first, it cancels the tasks of the requests, interrupts code
+  that does not end then, and returns the error of `ctx`. Call it after `http.Server.Shutdown`,
+  which finishes the requests but does not wait for websockets.
+- **serve.** Importing `github.com/i2y/orochi/serve` for its effect adds the module `orochi.serve`
+  to the interpreters of the program, for `orochi.serve.run("main:app")`. The `orochi` command has
+  it, also as `orochi -m orochi.serve main:app`, unless it is built with the tag `orochi_noserve`.
+  A Go program with a server of its own does not need it.
+- **pydantic.** Importing `github.com/i2y/orochi/pydantic` for its effect adds `pydantic_core`
+  2.50.5, translated to Go, to every interpreter that the program opens after that. Pydantic
+  itself is Python code and comes from `Options.Path`. The `orochi` command has it, unless it is
+  built with the tag `orochi_nopydantic`.
 
 ### Standard library and start-up
 
@@ -1546,8 +1600,8 @@ warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in fun
 reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports nothing,
 or only json, which is reached anyway, the command chooses 169 of the 599 modules: `stdlib.zip` is
 6.7 MB with bytecode and 1.2 MB without, against 18.1 MB for `stdlib.FS`'s two zips in a release,
-and a Go program that makes an interpreter is 37.7 MB instead of 49.3 MB with `stdlib.FS` (v0.11.0,
-darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
+and a Go program that makes an interpreter is 38.1 MB instead of 49.7 MB with `stdlib.FS`
+(darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
 library](guide/stdlib.md#how-much-it-adds-to-your-binary) for more sizes). The command takes 1.4
 seconds for it, and 2.4 seconds when it is built without the library's bytecode, which it then
 compiles. `-exclude` trims further, at the cost of a `ModuleNotFoundError` in the paths that need

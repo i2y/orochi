@@ -338,33 +338,38 @@ Inlining is disabled because it's significantly decreases performance
 of writelines() in PGO build.
 */
 func write_bytes_lock_held(ts *ThreadState, self *bytesio, b Value) int {
+	if PyBytes_CheckExact(b) { // orochi: without a view, which is an allocation
+		return write_data_lock_held(ts, self, ucsSlice[uint8](PyBytes_AS_STRING(b)))
+	}
 	var buf Py_buffer
-	var len int
-	var endpos uint
 	if PyObject_GetBuffer(ts, b, &buf, PyBUF_CONTIG_RO) < 0 {
 		return -1
 	}
+	len := write_data_lock_held(ts, self, buf.Buf[:buf.Len])
+	PyBuffer_Release(ts, &buf)
+	return len
+}
+
+// write_data_lock_held is write_bytes_lock_held with the bytes at hand.
+func write_data_lock_held(ts *ThreadState, self *bytesio, data []byte) int {
+	var endpos uint
 
 	if check_closed(ts, self) != 0 || check_exports(ts, self) != 0 {
-		len = -1
-		goto done
+		return -1
 	}
 
-	len = buf.Len
-	if len == 0 {
-		goto done
+	if len(data) == 0 {
+		return 0
 	}
 
-	endpos = uint(self.pos) + uint(len)
+	endpos = uint(self.pos) + uint(len(data))
 	if endpos > uint(PyBytes_GET_SIZE(self.buf)) {
 		if resize_buffer_lock_held(ts, self, endpos) < 0 {
-			len = -1
-			goto done
+			return -1
 		}
 	} else if SHARED_BUF(self) {
 		if unshare_buffer_lock_held(ts, self, max(endpos, uint(self.stringSize))) < 0 {
-			len = -1
-			goto done
+			return -1
 		}
 	}
 
@@ -381,7 +386,7 @@ func write_bytes_lock_held(ts *ThreadState, self *bytesio, b Value) int {
 
 	/* Copy the data to the internal buffer, overwriting some of the existing
 	   data if self->pos < self->string_size. */
-	copy(bytesio_mem(self.buf)[self.pos:], buf.Buf[:len])
+	copy(bytesio_mem(self.buf)[self.pos:], data)
 	self.pos = int(endpos)
 
 	/* Set the new length of the internal string if it has changed. */
@@ -389,9 +394,7 @@ func write_bytes_lock_held(ts *ThreadState, self *bytesio, b Value) int {
 		self.stringSize = int(endpos)
 	}
 
-done:
-	PyBuffer_Release(ts, &buf)
-	return len
+	return len(data)
 }
 
 func bytesio_get_closed(ts *ThreadState, op Value, closure any) Value {

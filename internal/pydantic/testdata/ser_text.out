@@ -1,0 +1,132 @@
+0.0 b'0.0' b'[0.0]' b'{"0.0":1}'
+-0.0 b'-0.0' b'[-0.0]' b'{"-0.0":1}'
+1.0 b'1.0' b'[1.0]' b'{"1.0":1}'
+-1.5 b'-1.5' b'[-1.5]' b'{"-1.5":1}'
+0.1 b'0.1' b'[0.1]' b'{"0.1":1}'
+0.0001 b'0.0001' b'[0.0001]' b'{"0.0001":1}'
+1e-05 b'0.00001' b'[0.00001]' b'{"1e-05":1}'
+9.999999999999999e-06 b'9.999999999999999e-6' b'[9.999999999999999e-6]' b'{"9.999999999999999e-06":1}'
+1e-06 b'1e-6' b'[1e-6]' b'{"1e-06":1}'
+1e-07 b'1e-7' b'[1e-7]' b'{"1e-07":1}'
+1.5e-09 b'1.5e-9' b'[1.5e-9]' b'{"1.5e-09":1}'
+123456789.125 b'123456789.125' b'[123456789.125]' b'{"123456789.125":1}'
+1000000000000000.0 b'1000000000000000.0' b'[1000000000000000.0]' b'{"1000000000000000.0":1}'
+1e+16 b'1e+16' b'[1e+16]' b'{"1e+16":1}'
+9999999999999998.0 b'9999999999999998.0' b'[9999999999999998.0]' b'{"9999999999999998.0":1}'
+1.5e+16 b'1.5e+16' b'[1.5e+16]' b'{"1.5e+16":1}'
+1e+17 b'1e+17' b'[1e+17]' b'{"1e+17":1}'
+1e+22 b'1e+22' b'[1e+22]' b'{"1e+22":1}'
+1e+23 b'1e+23' b'[1e+23]' b'{"1e+23":1}'
+1e+100 b'1e+100' b'[1e+100]' b'{"1e+100":1}'
+1e-100 b'1e-100' b'[1e-100]' b'{"1e-100":1}'
+5e-324 b'5e-324' b'[5e-324]' b'{"5e-324":1}'
+2.2250738585072014e-308 b'2.2250738585072014e-308' b'[2.2250738585072014e-308]' b'{"2.2250738585072014e-308":1}'
+1.7976931348623157e+308 b'1.7976931348623157e+308' b'[1.7976931348623157e+308]' b'{"1.7976931348623157e+308":1}'
+786611940535865.2 b'786611940535865.2' b'[786611940535865.2]' b'{"786611940535865.2":1}'
+0.3 b'0.3' b'[0.3]' b'{"0.3":1}'
+0.6666666666666666 b'0.6666666666666666' b'[0.6666666666666666]' b'{"0.6666666666666666":1}'
+1e+21 b'1e+21' b'[1e+21]' b'{"1e+21":1}'
+1.2345678901234568e+17 b'1.2345678901234568e+17' b'[1.2345678901234568e+17]' b'{"1.2345678901234568e+17":1}'
+inf b'Infinity' b'[null]' b'{"inf":1}'
+-inf b'-Infinity' b'[null]' b'{"-inf":1}'
+nan b'NaN' b'[null]' b'{"nan":1}'
+0 b'0' b'{"0":0}'
+-1 b'-1' b'{"-1":-1}'
+2147483648 b'2147483648' b'{"2147483648":2147483648}'
+9223372036854775807 b'9223372036854775807' b'{"9223372036854775807":9223372036854775807}'
+9223372036854775808 b'9223372036854775808' b'{"9223372036854775808":9223372036854775808}'
+-9223372036854775808 b'-9223372036854775808' b'{"-9223372036854775808":-9223372036854775808}'
+-9223372036854775809 b'-9223372036854775809' b'{"-9223372036854775809":-9223372036854775809}'
+10000000000000000000000000000000000000000 b'10000000000000000000000000000000000000000' b'{"10000000000000000000000000000000000000000":10000000000000000000000000000000000000000}'
+-10000000000000000000000000000000000000000 b'-10000000000000000000000000000000000000000' b'{"-10000000000000000000000000000000000000000":-10000000000000000000000000000000000000000}'
+True b'true' b'{"true":true}'
+9452c253c9b13d07b195881b3f357c177e363d11aaac188c9f7f5807254c6c1f
+'' b'""' b'""' b'{"":""}' b'[\n ""\n]'
+'plain' b'"plain"' b'"plain"' b'{"plain":"plain"}' b'[\n "plain"\n]'
+'"' b'"\\""' b'"\\""' b'{"\\"":"\\""}' b'[\n "\\""\n]'
+'\\' b'"\\\\"' b'"\\\\"' b'{"\\\\":"\\\\"}' b'[\n "\\\\"\n]'
+'/' b'"/"' b'"/"' b'{"/":"/"}' b'[\n "/"\n]'
+'\x08\t\n\x0c\r' b'"\\b\\t\\n\\f\\r"' b'"\\b\\t\\n\\f\\r"' b'{"\\b\\t\\n\\f\\r":"\\b\\t\\n\\f\\r"}' b'[\n "\\b\\t\\n\\f\\r"\n]'
+'\x00\x1f\x7f\x80' b'"\\u0000\\u001f\x7f\xc2\x80"' b'"\\u0000\\u001f\x7f\\u0080"' b'{"\\u0000\\u001f\x7f\\u0080":"\\u0000\\u001f\x7f\\u0080"}' b'[\n "\\u0000\\u001f\x7f\xc2\x80"\n]'
+'\xe9' b'"\xc3\xa9"' b'"\\u00e9"' b'{"\\u00e9":"\\u00e9"}' b'[\n "\xc3\xa9"\n]'
+'\u20ac' b'"\xe2\x82\xac"' b'"\\u20ac"' b'{"\\u20ac":"\\u20ac"}' b'[\n "\xe2\x82\xac"\n]'
+'\uffff' b'"\xef\xbf\xbf"' b'"\\uffff"' b'{"\\uffff":"\\uffff"}' b'[\n "\xef\xbf\xbf"\n]'
+'\U0001f600' b'"\xf0\x9f\x98\x80"' b'"\\ud83d\\ude00"' b'{"\\ud83d\\ude00":"\\ud83d\\ude00"}' b'[\n "\xf0\x9f\x98\x80"\n]'
+'\U0010ffff' b'"\xf4\x8f\xbf\xbf"' b'"\\udbff\\udfff"' b'{"\\udbff\\udfff":"\\udbff\\udfff"}' b'[\n "\xf4\x8f\xbf\xbf"\n]'
+'a"b\\c\nd' b'"a\\"b\\\\c\\nd"' b'"a\\"b\\\\c\\nd"' b'{"a\\"b\\\\c\\nd":"a\\"b\\\\c\\nd"}' b'[\n "a\\"b\\\\c\\nd"\n]'
+'\xe9"' b'"\xc3\xa9\\""' b'"\\u00e9\\""' b'{"\\u00e9\\"":"\\u00e9\\""}' b'[\n "\xc3\xa9\\""\n]'
+'\u2028' b'"\xe2\x80\xa8"' b'"\\u2028"' b'{"\\u2028":"\\u2028"}' b'[\n "\xe2\x80\xa8"\n]'
+'\u65e5\u672c\u8a9e\u65e5\u672c\u8a9e\u65e5\u672c\u8a9e\u65e5\u672c\u8a9e\u65e5\u672c\u8a9e' b'"\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e"' b'"\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e"' b'{"\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e":"\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e\\u65e5\\u672c\\u8a9e"}' b'[\n "\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e"\n]'
+a968a6c755313128f12a65543646c479a3b3f00eab97ba26892014df18808de1 af6ced9123454f172c84b867d537bb6aba291bbeda7ff702c3b3848f32fae087
+True
+PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\udfff' in position 1: surrogates not allowed"
+PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+PydanticSerializationError "Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+== indent
+{"a":[],"b":{},"c":[1,[2,{"d":null}]],"e":[],"f":[[]],"g":{"h":{}}}
+{
+"a": [],
+"b": {},
+"c": [
+1,
+[
+2,
+{
+"d": null
+}
+]
+],
+"e": [],
+"f": [
+[]
+],
+"g": {
+"h": {}
+}
+}
+{
+ "a": [],
+ "b": {},
+ "c": [
+  1,
+  [
+   2,
+   {
+    "d": null
+   }
+  ]
+ ],
+ "e": [],
+ "f": [
+  []
+ ],
+ "g": {
+  "h": {}
+ }
+}
+{
+    "a": [],
+    "b": {},
+    "c": [
+        1,
+        [
+            2,
+            {
+                "d": null
+            }
+        ]
+    ],
+    "e": [],
+    "f": [
+        []
+    ],
+    "g": {
+        "h": {}
+    }
+}
+1005

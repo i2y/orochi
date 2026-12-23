@@ -1,0 +1,23 @@
+# as keys, in lists and in unions
+dict[url,multi-host-url] {Url('http://a/'): MultiHostUrl('foo://c,d')} dict[url,multi-host-url]: url_parsing ('x', '[key]') Input should be a valid URL, relative URL without a base 'x' {'error': 'relative URL without a base'}; url_parsing ('x',) Input should be a valid URL, relative URL without a base 'y' {'error': 'relative URL without a base'}
+list[url['https']] list[url['https']]: url_scheme (1,) URL scheme should be 'https' 'http://a' {'expected_schemes': "'https'"}; url_type (2,) URL input should be a string or URL 1 None
+union[url,str] 'http://a' -> 'http://a'
+union[url,str] 'x' -> 'x'
+union[url,str] Url('http://a/') -> Url('http://a/') None None a 80 / None None
+union[url,str] MultiHostUrl('http://a/') -> Url('http://a/') None None a 80 / None None
+union[url,str] 5 -> union[url,str]: url_type ('url',) URL input should be a string or URL 5 None; string_type ('str',) Input should be a valid string 5 None
+union[str,url] 'http://a' -> 'http://a'
+union[str,url] 'x' -> 'x'
+union[str,url] Url('http://a/') -> Url('http://a/') None None a 80 / None None
+union[str,url] MultiHostUrl('http://a/') -> Url('http://a/') None None a 80 / None None
+union[str,url] 5 -> union[str,url]: string_type ('str',) Input should be a valid string 5 None; url_type ('url',) URL input should be a string or URL 5 None
+union[multi-host-url,url] 'http://a' -> MultiHostUrl('http://a/') [{'username': None, 'password': None, 'host': 'a', 'port': 80}] / None None
+union[multi-host-url,url] 'x' -> union[multi-host-url,url]: url_parsing ('multi-host-url',) Input should be a valid URL, relative URL without a base 'x' {'error': 'relative URL without a base'}; url_parsing ('url',) Input should be a valid URL, relative URL without a base 'x' {'error': 'relative URL without a base'}
+union[multi-host-url,url] Url('http://a/') -> MultiHostUrl('http://a/') [{'username': None, 'password': None, 'host': 'a', 'port': 80}] / None None
+union[multi-host-url,url] MultiHostUrl('http://a/') -> MultiHostUrl('http://a/') [{'username': None, 'password': None, 'host': 'a', 'port': 80}] / None None
+union[multi-host-url,url] 5 -> union[multi-host-url,url]: url_type ('multi-host-url',) URL input should be a string or URL 5 None; url_type ('url',) URL input should be a string or URL 5 None
+union[int,url] 'http://a' -> Url('http://a/') None None a 80 / None None
+union[int,url] 'x' -> union[int,url]: int_parsing ('int',) Input should be a valid integer, unable to parse string as an integer 'x' None; url_parsing ('url',) Input should be a valid URL, relative URL without a base 'x' {'error': 'relative URL without a base'}
+union[int,url] Url('http://a/') -> Url('http://a/') None None a 80 / None None
+union[int,url] MultiHostUrl('http://a/') -> Url('http://a/') None None a 80 / None None
+union[int,url] 5 -> 5

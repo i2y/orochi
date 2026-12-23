@@ -189,10 +189,20 @@ func embeddedStat(ts *ThreadState, fsys fs.FS, args []Value) Value {
 // An embeddedPycRead is the pyc file of the library that _embedded_read
 // returned last on a thread, when the library is part of the executable:
 // its name and the bytes object, which _embedded_code unmarshals without
-// the verifier.
+// the verifier. static says that the bytes are those of the executable, not
+// a copy (stringReader).
 type embeddedPycRead struct {
-	name string
-	data Value
+	name   string
+	data   Value
+	static bool
+}
+
+// A stringReader is an fs.FS, as the embedded library's is, that can return
+// what a file holds as a string that is part of the executable, and so
+// takes no memory and is never freed. ReadString returns false for a file
+// that it can only read as fs.ReadFile does, or not at all.
+type stringReader interface {
+	ReadString(name string) (string, bool)
 }
 
 // isEmbeddedPycName reports whether name is a file of a __pycache__
@@ -206,27 +216,39 @@ func isEmbeddedPycName(name string) bool {
 // _embedded_code may unmarshal without the verifier.
 func embeddedStdlibRead(ts *ThreadState, self Value, args []Value) Value {
 	config := &ts.interp.config.PyConfig
-	v, name := embeddedRead(ts, config.EmbeddedStdlib, args)
-	if !v.IsNULL() && config.EmbeddedStdlibTrusted && isEmbeddedPycName(name) {
-		ts.embeddedPyc = embeddedPycRead{name: name, data: v}
+	return embeddedReadPyc(ts, config.EmbeddedStdlib, config.EmbeddedStdlibTrusted, args)
+}
+
+// embeddedReadPyc is embeddedRead, which records a pyc file for embeddedCode
+// when the files are part of the executable.
+func embeddedReadPyc(ts *ThreadState, fsys fs.FS, trusted bool, args []Value) Value {
+	v, name, static := embeddedRead(ts, fsys, args)
+	if !v.IsNULL() && trusted && isEmbeddedPycName(name) {
+		ts.embeddedPyc = embeddedPycRead{name: name, data: v, static: static}
 	}
 	return v
 }
 
 // embeddedRead returns the contents of the file of fsys that args name, as
-// bytes, or NULL with OSError raised, and the name.
-func embeddedRead(ts *ThreadState, fsys fs.FS, args []Value) (Value, string) {
+// bytes, or NULL with OSError raised, the name, and whether the bytes are
+// part of the executable (stringReader).
+func embeddedRead(ts *ThreadState, fsys fs.FS, args []Value) (v Value, name string, static bool) {
 	if len(args) != 1 || !PyUnicode_Check(args[0]) {
 		PyErr_BadArgument(ts)
-		return NULL, ""
+		return NULL, "", false
 	}
-	name, _ := PyUnicode_AsGoString(args[0])
+	name, _ = PyUnicode_AsGoString(args[0])
+	if r, ok := fsys.(stringReader); ok {
+		if data, ok := r.ReadString(name); ok {
+			return PyBytes_FromString(data), name, true
+		}
+	}
 	data, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		PyErr_SetString(ts, PyExc_OSError, err.Error())
-		return NULL, name
+		return NULL, name, false
 	}
-	return PyBytes_FromString(string(data)), name
+	return bytesFromSlice(data), name, false // the caller of ReadFile may keep the slice
 }
 
 // embeddedStdlibCode is _embedded_code(name, data): the code object of the
@@ -241,15 +263,21 @@ func embeddedRead(ts *ThreadState, fsys fs.FS, args []Value) (Value, string) {
 // __pycache__ directory: the importer then unmarshals data with
 // marshal.loads, which verifies it.
 func embeddedStdlibCode(ts *ThreadState, self Value, args []Value) Value {
+	config := &ts.interp.config.PyConfig
+	return embeddedCode(ts, config.EmbeddedStdlibTrusted && config.EmbeddedStdlib != nil, args)
+}
+
+// embeddedCode is _embedded_code of files that are part of the executable, if
+// trusted says so.
+func embeddedCode(ts *ThreadState, trusted bool, args []Value) Value {
 	if len(args) != 2 || !PyUnicode_Check(args[0]) || !PyBytes_Check(args[1]) {
 		PyErr_BadArgument(ts)
 		return NULL
 	}
-	config := &ts.interp.config.PyConfig
 	name, _ := PyUnicode_AsGoString(args[0])
 	last := ts.embeddedPyc
 	ts.embeddedPyc = embeddedPycRead{}
-	if !config.EmbeddedStdlibTrusted || config.EmbeddedStdlib == nil || !isEmbeddedPycName(name) ||
+	if !trusted || !isEmbeddedPycName(name) ||
 		last.name != name || !Is(last.data, args[1]) {
 		return Py_None
 	}
@@ -257,7 +285,7 @@ func embeddedStdlibCode(ts *ThreadState, self Value, args []Value) Value {
 	if len(data) < 16 {
 		return Py_None
 	}
-	co := PyMarshal_ReadTrustedObjectFromString(ts, data[16:])
+	co := PyMarshal_ReadTrustedObjectFromString(ts, data[16:], last.static)
 	if co.IsNULL() {
 		return NULL
 	}
@@ -315,7 +343,7 @@ func embeddedCacheRead(ts *ThreadState, self Value, args []Value) Value {
 	if err != nil {
 		return Py_None
 	}
-	return PyBytes_FromString(string(data))
+	return bytesFromSlice(data)
 }
 
 func embeddedCacheWrite(ts *ThreadState, self Value, args []Value) Value {
@@ -468,7 +496,7 @@ func runEmbeddedBootstrap(ts *ThreadState, methods []PyMethodDef, root, cacheDir
 	}
 	var co Value
 	if embeddedStdlibBootstrapFingerprint == currentFrozenCodeFingerprint() {
-		co = PyMarshal_ReadTrustedObjectFromString(ts, embeddedStdlibBootstrapMarshaled)
+		co = PyMarshal_ReadTrustedObjectFromString(ts, embeddedStdlibBootstrapMarshaled, true)
 	} else {
 		noteFrozenSourceCompilation()
 		co = Py_CompileStringObject(ts, []byte(embeddedStdlibPythonSource), PyUnicode_FromString("<embedded stdlib>"), Py_file_input, nil, 0)
@@ -490,9 +518,15 @@ func runEmbeddedBootstrap(ts *ThreadState, methods []PyMethodDef, root, cacheDir
 // EmbeddedProgramRoot, the path of the executable, as zipimport serves the
 // files of a zipapp at the path of the archive: the module pkg.mod of the
 // program has the file <executable>/pkg/mod.py. Its importer has no
-// bytecode cache, as zipimport writes none: it compiles a module's source
-// at each run. The files carry no bytecode, so _embedded_code always
-// declines.
+// bytecode cache, as zipimport writes none. orochi-compile puts the bytecode
+// of the files beside them, which is part of the executable as the files are,
+// so _embedded_code takes it without the verifier; a module without bytecode
+// is compiled at each run.
+//
+// The program's packages (PyConfig.EmbeddedProgramPackages) are in
+// directories of the files. They have entries at the end of sys.path, which
+// the same path hook serves, and a finder on sys.meta_path that answers
+// importlib.metadata (embedded_packages.go).
 
 var embeddedProgramMethods = []PyMethodDef{
 	{MlName: "_embedded_stat", MlMeth: methFastcall(embeddedProgramStat), MlFlags: METH_FASTCALL},
@@ -551,8 +585,7 @@ func embeddedProgramStat(ts *ThreadState, self Value, args []Value) Value {
 }
 
 func embeddedProgramRead(ts *ThreadState, self Value, args []Value) Value {
-	v, _ := embeddedRead(ts, ts.interp.config.EmbeddedProgram, args)
-	return v
+	return embeddedReadPyc(ts, ts.interp.config.EmbeddedProgram, true, args)
 }
 
 func embeddedProgramListdir(ts *ThreadState, self Value, args []Value) Value {
@@ -560,14 +593,9 @@ func embeddedProgramListdir(ts *ThreadState, self Value, args []Value) Value {
 }
 
 // embeddedProgramCode is _embedded_code(name, data) of the program's
-// importer: None, so that a pyc file is unmarshaled with the verifier; the
-// program's files have none.
+// importer: the program's files are always part of the executable.
 func embeddedProgramCode(ts *ThreadState, self Value, args []Value) Value {
-	if len(args) != 2 || !PyUnicode_Check(args[0]) || !PyBytes_Check(args[1]) {
-		PyErr_BadArgument(ts)
-		return NULL
-	}
-	return Py_None
+	return embeddedCode(ts, true, args)
 }
 
 // installEmbeddedProgram installs the importer of the files of the program
@@ -583,7 +611,31 @@ func installEmbeddedProgram(ts *ThreadState) int {
 		return -1
 	}
 	ts.interp.embeddedProgramGlobals = dict
-	return 0
+	if config.programFiles == nil {
+		config.programFiles = newProgramFiles(config.EmbeddedProgram, config.EmbeddedProgramRoot)
+	}
+	ts.interp.programFiles = config.programFiles
+	if len(config.EmbeddedProgramPackages) == 0 {
+		return 0
+	}
+	path, metaPath := PySys_GetObject(ts, "path"), PySys_GetObject(ts, "meta_path")
+	if path.IsNULL() || !PyList_Check(path) || metaPath.IsNULL() || !PyList_Check(metaPath) {
+		PyErr_SetString(ts, PyExc_SystemError, "sys.path or sys.meta_path is not a list")
+		return -1
+	}
+	dirs := make([]Value, 0, len(config.EmbeddedProgramPackages))
+	for _, dir := range config.EmbeddedProgramPackages {
+		if PyList_Append(ts, path, PyUnicode_FromString(joinEmbeddedProgramPath(config.EmbeddedProgramRoot, dir))) < 0 {
+			return -1
+		}
+		dirs = append(dirs, PyUnicode_FromString(dir))
+	}
+	return PyList_Append(ts, metaPath, valueOf(&embeddedPackagesFinder{
+		Object:  Object{ObType: &embeddedPackagesFinder_Type},
+		set:     &embeddedPackageSet{},
+		globals: dict,
+		dirs:    PyTuple_Pack(dirs...),
+	}))
 }
 
 // embeddedProgramMainLoader sets d's __loader__, the dict of __main__, to

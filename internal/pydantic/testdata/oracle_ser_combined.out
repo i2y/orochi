@@ -1,0 +1,576 @@
+
+== nullable
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== default
+  5
+    python -> 5
+    json   -> 5
+    text   -> b'5'
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== union of int and str
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+    json   -> 'x'
+    text   -> b'"x"'
+  True
+    python -> True
+    json   -> 1
+    text   -> b'1'
+  1.5
+    python -> 1.5
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.5, input_type=float])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1.5, input_type=float])
+    json   -> 1.5
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.5, input_type=float])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1.5, input_type=float])
+    text   -> b'1.5'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=1.5, input_type=float])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1.5, input_type=float])
+  None
+    python -> None
+    json   -> None
+    text   -> b'null'
+  b'x'
+    python -> b'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=b'x', input_type=bytes])
+
+== union of marked types
+  1
+    python -> 'int 1'
+    json   -> 'int 1'
+    text   -> b'"int 1"'
+  'x'
+    python -> 'int x'
+    json   -> 'int x'
+    text   -> b'"int x"'
+  None
+    python -> 'int None'
+    json   -> 'int None'
+    text   -> b'"int None"'
+
+== union of lists
+  [1]
+    python -> [1]
+    json   -> [1]
+    text   -> b'[1]'
+  ['x']
+    python -> ['x']
+    json   -> ['x']
+    text   -> b'["x"]'
+  [1, 'x']
+    python -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+    json   -> [1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+    text   -> b'[1,"x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [input_value=1, input_type=int])
+  [None]
+    python -> [None]
+    json   -> [None]
+    text   -> b'[null]'
+
+== union of models
+  A<a=1 set=set{'a'}>
+    python -> {'a': 1}
+    json   -> {'a': 1}
+    text   -> b'{"a":1}'
+  B<b='x' set=set{'b'}>
+    python -> {'b': 'x'}
+    json   -> {'b': 'x'}
+    text   -> b'{"b":"x"}'
+  C<a=2 set=set{'a'}>
+    python -> {'a': 2}
+    json   -> {'a': 2}
+    text   -> b'{"a":2}'
+  A<a='wrong' set=set{'a'}>
+    python -> A<a='wrong' set=set{'a'}>
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='wrong', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=<__main__.A object at 0x..>, input_type=A])
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.A'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.A'>
+  {'a': 1}
+    python -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+    json   -> {'a': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+    text   -> b'{"a":1}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value={'a': 1}, input_type=dict])
+
+== union of models in a list
+  [A<a=1 set=set{'a'}>, B<b='x' set=set{'b'}>, 5]
+    python -> [{'a': 1}, {'b': 'x'}, 5]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=5, input_type=int])
+    json   -> [{'a': 1}, {'b': 'x'}, 5]
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=5, input_type=int])
+    text   -> b'[{"a":1},{"b":"x"},5]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=5, input_type=int])
+
+== union with keys
+  {1: True, 'x': 5}
+    python -> {1: True, 'x': 5}
+    json   -> {'1': True, 'x': 5}
+    text   -> b'{"1":true,"x":5}'
+  {None: 1}
+    python -> {None: 1}
+    json   -> {'None': 1}
+    text   -> b'{"None":1}'
+
+== union of float and int
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  1.5
+    python -> 1.5
+    json   -> 1.5
+    text   -> b'1.5'
+  True
+    python -> True
+    json   -> 1.0
+    text   -> b'1.0'
+
+== one choice
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== tagged union
+  A<kind='a' x=1 set=set{'kind', 'x'}>
+    python -> {'kind': 'a', 'x': 1}
+    json   -> {'kind': 'a', 'x': 1}
+    text   -> b'{"kind":"a","x":1}'
+  B<kind='b' x='q' set=set{'kind', 'x'}>
+    python -> {'kind': 'b', 'x': 'q'}
+    json   -> {'kind': 'b', 'x': 'q'}
+    text   -> b'{"kind":"b","x":"q"}'
+  A<kind='zz' x=1 set=set{'kind', 'x'}>
+    python -> A<kind='zz' x=1 set=set{'kind', 'x'}>
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value=<__main__.A object at 0x..>, input_type=A])
+          PydanticSerializationUnexpectedValue(Expected `literal['a']` - serialized value may not be as expected [field_name='kind', input_value='zz', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=<__main__.A object at 0x..>, input_type=A])
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.A'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.A'>
+  A<x=1 set=set{'x'}>
+    python -> A<x=1 set=set{'x'}>
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value=<__main__.A object at 0x..>, input_type=A])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 1: Expected `A` - serialized value may not be as expected [input_value=<__main__.A object at 0x..>, input_type=A])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=<__main__.A object at 0x..>, input_type=A])
+    json   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.A'>
+    text   -> raises PydanticSerializationError: Unable to serialize unknown type: <class '__main__.A'>
+  {'kind': 'a', 'x': 1}
+    python -> {'kind': 'a', 'x': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'kind': 'a', 'x': 1}, input_type=dict])
+    json   -> {'kind': 'a', 'x': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'kind': 'a', 'x': 1}, input_type=dict])
+    text   -> b'{"kind":"a","x":1}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value={'kind': 'a', 'x': 1}, input_type=dict])
+  5
+    python -> 5
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=5, input_type=int])
+    json   -> 5
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=5, input_type=int])
+    text   -> b'5'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [input_value=5, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `B` - serialized value may not be as expected [input_value=5, input_type=int])
+
+== tagged union of dicts
+  {'kind': 'a', 'x': 1}
+    python -> {'kind': 'a', 'x': 1}
+    json   -> {'kind': 'a', 'x': 1}
+    text   -> b'{"kind":"a","x":1}'
+  {'kind': 'b', 'y': 1}
+    python -> {'kind': 'b', 'y': 1}
+    json   -> {'kind': 'b', 'y': 1}
+    text   -> b'{"kind":"b","y":1}'
+  {'kind': 'a', 'y': 1}
+    python -> {'kind': 'a', 'y': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected field `y`: Expected `dict`)
+    json   -> {'kind': 'a', 'y': 1}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected field `y`: Expected `dict`)
+    text   -> b'{"kind":"a","y":1}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Unexpected field `y`: Expected `dict`)
+  {'kind': 'z'}
+    python -> {'kind': 'z'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value={'kind': 'z'}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 1: Expected `dict` - serialized value may not be as expected [input_value={'kind': 'z'}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 1: Expected `dict` - serialized value may not be as expected [input_value={'kind': 'z'}, input_type=dict])
+    json   -> {'kind': 'z'}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value={'kind': 'z'}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 1: Expected `dict` - serialized value may not be as expected [input_value={'kind': 'z'}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 1: Expected `dict` - serialized value may not be as expected [input_value={'kind': 'z'}, input_type=dict])
+    text   -> b'{"kind":"z"}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value={'kind': 'z'}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 1: Expected `dict` - serialized value may not be as expected [input_value={'kind': 'z'}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 1: Expected `dict` - serialized value may not be as expected [input_value={'kind': 'z'}, input_type=dict])
+  {}
+    python -> {}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value={}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 0: Expected `dict` - serialized value may not be as expected [input_value={}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 0: Expected `dict` - serialized value may not be as expected [input_value={}, input_type=dict])
+    json   -> {}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value={}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 0: Expected `dict` - serialized value may not be as expected [input_value={}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 0: Expected `dict` - serialized value may not be as expected [input_value={}, input_type=dict])
+    text   -> b'{}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value={}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 0: Expected `dict` - serialized value may not be as expected [input_value={}, input_type=dict])
+          PydanticSerializationUnexpectedValue(Expected 2 fields but got 0: Expected `dict` - serialized value may not be as expected [input_value={}, input_type=dict])
+
+== tagged union with a function
+  1
+    python -> 'I'
+    json   -> 'I'
+    text   -> b'"I"'
+  'x'
+    python -> 'S'
+    json   -> 'S'
+    text   -> b'"S"'
+  1.5
+    python -> 'I'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value=1.5, input_type=float])
+    json   -> 'I'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value=1.5, input_type=float])
+    text   -> b'"I"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Defaulting to left to right union serialization - failed to get discriminator value for tagged union serialization [input_value=1.5, input_type=float])
+
+== json
+  [1, 2]
+    python -> [1, 2]
+    json   -> [1, 2]
+    text   -> b'[1,2]'
+  ['x']
+    python -> ['x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> ['x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'["x"]'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+  5
+    python -> 5
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value=5, input_type=int])
+    json   -> 5
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value=5, input_type=int])
+    text   -> b'5'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `list[int]` - serialized value may not be as expected [input_value=5, input_type=int])
+  round_trip -> '[1,2]'
+  round_trip, json -> '[1,2]'
+  round_trip, text -> b'"[1,2]"'
+
+== json without a schema
+  [1, b'x']
+    python -> [1, b'x']
+    json   -> [1, 'x']
+    text   -> b'[1,"x"]'
+
+== json as a key
+  {1: 2}
+    python -> {1: 2}
+    json   -> {'1': 2}
+    text   -> b'{"1":2}'
+
+== json-or-python
+  1
+    python -> 'python'
+    json   -> 'python'
+    text   -> b'"json"'
+
+== lax-or-strict
+  1
+    python -> 'strict'
+    json   -> 'strict'
+    text   -> b'"strict"'
+
+== chain
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== custom-error
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== call
+  1
+    python -> 1
+    json   -> 1
+    text   -> b'1'
+  'x'
+    python -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    json   -> 'x'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+    text   -> b'"x"'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== call without a return_schema
+  b'x'
+    python -> b'x'
+    json   -> 'x'
+    text   -> b'"x"'
+
+== arguments
+  SchemaSerializer -> SchemaError: Error building `arguments` serializer:
+      SchemaError: `arguments` validators require a custom serializer
+
+== definitions
+
+== a recursive model
+  A<n='x' sub=A<n='y' sub=A<n='leaf' sub=None set=set{'n', 'sub'}> set=set{'n', 'sub'}> set=set{'n', 'sub'}>
+    python -> {'n': 'x', 'sub': {'n': 'y', 'sub': {'n': 'leaf', 'sub': None}}}
+    json   -> {'n': 'x', 'sub': {'n': 'y', 'sub': {'n': 'leaf', 'sub': None}}}
+    text   -> b'{"n":"x","sub":{"n":"y","sub":{"n":"leaf","sub":null}}}'
+  A<n='x' sub=5 set=set{'n', 'sub'}>
+    python -> {'n': 'x', 'sub': 5}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [field_name='sub', input_value=5, input_type=int])
+    json   -> {'n': 'x', 'sub': 5}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [field_name='sub', input_value=5, input_type=int])
+    text   -> b'{"n":"x","sub":5}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `A` - serialized value may not be as expected [field_name='sub', input_value=5, input_type=int])
+  a cycle, python -> raises ValueError: Circular reference detected (id repeated)
+  a cycle, json -> raises ValueError: Circular reference detected (id repeated)
+  a cycle, text -> raises PydanticSerializationError: Error serializing to JSON: ValueError: Circular reference detected (id repeated)
+  exclude at depth -> {'n': 'x', 'sub': {'sub': None}}
+
+== a definition with serialization
+  [1, 2]
+    python -> [10, 20]
+    json   -> [10, 20]
+    text   -> b'[10,20]'
+
+== a reference with serialization
+  [1]
+    python -> [100]
+    json   -> [100]
+    text   -> b'[100]'
+
+== warnings
+  warnings=True -> {'a': 'x', 'b': [1, 'y'], 'c': {'k': 'v', 5: 1}}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='b', input_value='y', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='c', input_value='v', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='c', input_value=5, input_type=int])
+    text -> b'{"a":"x","b":[1,"y"],"c":{"k":"v","5":1}}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='b', input_value='y', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='c', input_value='v', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='c', input_value=5, input_type=int])
+  warnings=False -> {'a': 'x', 'b': [1, 'y'], 'c': {'k': 'v', 5: 1}}
+    text -> b'{"a":"x","b":[1,"y"],"c":{"k":"v","5":1}}'
+  warnings='none' -> {'a': 'x', 'b': [1, 'y'], 'c': {'k': 'v', 5: 1}}
+    text -> b'{"a":"x","b":[1,"y"],"c":{"k":"v","5":1}}'
+  warnings='warn' -> {'a': 'x', 'b': [1, 'y'], 'c': {'k': 'v', 5: 1}}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='b', input_value='y', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='c', input_value='v', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='c', input_value=5, input_type=int])
+    text -> b'{"a":"x","b":[1,"y"],"c":{"k":"v","5":1}}'
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='b', input_value='y', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='c', input_value='v', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='c', input_value=5, input_type=int])
+  warnings='error' -> raises PydanticSerializationError: Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='b', input_value='y', input_type=str])
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='c', input_value='v', input_type=str])
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='c', input_value=5, input_type=int])
+    text -> raises PydanticSerializationError: Pydantic serializer warnings:
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='x', input_type=str])
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='b', input_value='y', input_type=str])
+        PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='c', input_value='v', input_type=str])
+        PydanticSerializationUnexpectedValue(Expected `str` - serialized value may not be as expected [field_name='c', input_value=5, input_type=int])
+  warnings='x' -> raises TypeError: failed to extract enum WarningsArg ('Bool | Literal')
+      - variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'str' object is not an instance of 'bool'
+      - variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by ValueError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+    text -> raises TypeError: failed to extract enum WarningsArg ('Bool | Literal')
+      - variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'str' object is not an instance of 'bool'
+      - variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by ValueError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+  warnings=1 -> raises TypeError: failed to extract enum WarningsArg ('Bool | Literal')
+      - variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int' object is not an instance of 'bool'
+      - variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+    text -> raises TypeError: failed to extract enum WarningsArg ('Bool | Literal')
+      - variant Bool (Bool): TypeError: failed to extract field WarningsArg::Bool.0, caused by TypeError: 'int' object is not an instance of 'bool'
+      - variant Literal (Literal): TypeError: failed to extract field WarningsArg::Literal.0, caused by TypeError: Invalid warnings parameter, should be `'none'`, `'warn'`, `'error'` or a `bool`
+  long values -> {'a': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'b': [<class object>], 'c': [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='a', input_value='xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [field_name='b', input_value=<class 'object'>, input_type=type])
+          PydanticSerializationUnexpectedValue(Expected `dict[str, int]` - serialized value may not be as expected [field_name='c', input_value=[1, 1, 1, 1, 1, 1, 1, 1, ... 1, 1, 1, 1, 1, 1, 1, 1], input_type=list])
+  serialize_as_any -> A<a='x' b=[1, 'y'] c={'k': 'v', 5: 1} set=set{'a', 'b', 'c'}>
+  no warning for a right value -> {'a': 1, 'b': [1], 'c': {'k': 1}}
+  a missing attribute -> {'a': 1}
+  enum -> [E.a, 1, 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `enum` - serialized value may not be as expected [input_value=1, input_type=int])
+          PydanticSerializationUnexpectedValue(Expected `enum` - serialized value may not be as expected [input_value='x', input_type=str])
+  many -> ['x', 'x', 'x', 'x', 'x']
+      ~ UserWarning: Pydantic serializer warnings:
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+          PydanticSerializationUnexpectedValue(Expected `int` - serialized value may not be as expected [input_value='x', input_type=str])
+
+== the classes
+  SchemaValidator() -> raises TypeError: SchemaValidator.__new__() missing 1 required positional argument: 'schema'
+  SchemaValidator with a config that is no dict -> raises TypeError: 'int' object is not an instance of 'dict'
+  SchemaValidator with more -> raises TypeError: SchemaValidator.__new__() takes from 1 to 3 positional arguments but 4 were given
+  SchemaSerializer() -> raises TypeError: SchemaSerializer.__new__() missing 1 required positional argument: 'schema'
+  SchemaSerializer with a config that is no dict -> raises TypeError: 'int' object is not an instance of 'dict'
+  SchemaSerializer with more -> raises TypeError: SchemaSerializer.__new__() takes from 1 to 3 positional arguments but 4 were given
+  SchemaValidator pickle -> 'SchemaValidator'
+  SchemaValidator copy -> 'SchemaValidator'
+  SchemaValidator deepcopy -> 'SchemaValidator'
+  SchemaSerializer pickle -> 'SchemaSerializer'
+  SchemaSerializer copy -> 'SchemaSerializer'
+  SchemaSerializer deepcopy -> 'SchemaSerializer'
+T (<class 'pydantic_core._pydantic_core.SchemaValidator'>, ({'type': 'int'}, {'title': 'T'}, False)) (<class 'pydantic_core._pydantic_core.SchemaSerializer'>, ({'type': 'int'}, None, False))
+  unknown keyword -> raises TypeError: SchemaValidator.validate_python() got an unexpected keyword argument 'nope'
+  no input -> raises TypeError: SchemaValidator.validate_python() missing 1 required positional argument: 'input'
+  strict=5 -> raises TypeError: 'int' object is not an instance of 'bool'
+  extra=x -> raises ValueError: SchemaError: Invalid extra_behavior: `x`
+  allow_partial=x -> raises ValueError: Invalid partial mode, should be `'off'`, `'on'`, `'trailing-strings'` or a `bool`
+  validate_json of 5 -> ! json_type () 'JSON input should be string, bytes or bytearray'
+  setting an attribute -> raises AttributeError: readonly attribute

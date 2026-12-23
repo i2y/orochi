@@ -1,0 +1,251 @@
+
+== ValidationInfo
+  repr -> '"ValidationInfo(config={\'title\': \'T\'}, context={\'a\': 1}, data=None, field_name=None)"'
+    context dict {'a': 1}
+    data NoneType None
+    field_name NoneType None
+    mode str 'python'
+  repr -> '"ValidationInfo(config={\'title\': \'T\'}, context=None, data=None, field_name=None)"'
+    context NoneType None
+    data NoneType None
+    field_name NoneType None
+    mode str 'python'
+  repr -> '"ValidationInfo(config={\'title\': \'T\'}, context=<unprintable Bad object>, data=None, field_name=None)"'
+    context Bad Bad
+    data NoneType None
+    field_name NoneType None
+    mode str 'python'
+  repr -> '"ValidationInfo(config={\'title\': \'T\'}, context=None, data=None, field_name=None)"'
+    context NoneType None
+    data NoneType None
+    field_name NoneType None
+    mode str 'python'
+  repr -> '"ValidationInfo(config={\'title\': \'T\'}, context=5, data=None, field_name=None)"'
+    context int 5
+    data NoneType None
+    field_name NoneType None
+    mode str 'json'
+  repr -> '"ValidationInfo(config={\'title\': \'T\'}, context=\'\\\\ud800\', data=None, field_name=None)"'
+    context str '\ud800'
+    data NoneType None
+    field_name NoneType None
+    mode str 'string'
+  repr -> raises ValueError: no repr
+    context NoneType None
+    data NoneType None
+    field_name NoneType None
+    mode str 'python'
+  repr -> '"ValidationInfo(config=None, context=None, data=None, field_name=\'a\\\\ud800b\')"'
+    context NoneType None
+    data NoneType None
+    field_name str 'a\ud800b'
+    mode str 'python'
+True {'title': 'T'} True False True
+<class 'pydantic_core._pydantic_core.ValidationInfo'> ValidationInfo ValidationInfo pydantic_core._pydantic_core 64 None ['ValidationInfo', 'object']
+   __doc__ NoneType None
+   __module__ str None
+   config getset_descriptor None
+   context getset_descriptor None
+   data getset_descriptor None
+   field_name getset_descriptor None
+   mode getset_descriptor None
+   new -> raises TypeError: cannot create 'pydantic_core._pydantic_core.ValidationInfo' instances
+   subclass type 'pydantic_core._pydantic_core.ValidationInfo' is not an acceptable base type
+  mode -> raises AttributeError: attribute 'mode' of 'pydantic_core._pydantic_core.ValidationInfo' objects is not writable
+  mode -> raises AttributeError: attribute 'mode' of 'pydantic_core._pydantic_core.ValidationInfo' objects is not writable
+  data -> raises AttributeError: attribute 'data' of 'pydantic_core._pydantic_core.ValidationInfo' objects is not writable
+  data -> raises AttributeError: attribute 'data' of 'pydantic_core._pydantic_core.ValidationInfo' objects is not writable
+  other -> raises AttributeError: 'pydantic_core._pydantic_core.ValidationInfo' object has no attribute 'other' and no __dict__ for setting new attributes
+  other -> raises AttributeError: 'pydantic_core._pydantic_core.ValidationInfo' object has no attribute 'other' and no __dict__ for setting new attributes
+
+== handlers
+<class 'pydantic_core._pydantic_core.ValidatorCallable'> ValidatorCallable ValidatorCallable pydantic_core._pydantic_core 400 None ['ValidatorCallable', 'object']
+   __call__ wrapper_descriptor ($self, /, *args, **kwargs)
+   __doc__ NoneType None
+   __module__ str None
+   __repr__ wrapper_descriptor ($self, /)
+   __str__ wrapper_descriptor ($self, /)
+   new -> raises TypeError: cannot create 'pydantic_core._pydantic_core.ValidatorCallable' instances
+   subclass type 'pydantic_core._pydantic_core.ValidatorCallable' is not an acceptable base type
+  no arguments -> raises TypeError: ValidatorCallable.__call__() missing 1 required positional argument: 'input_value'
+  three -> raises TypeError: ValidatorCallable.__call__() takes from 1 to 2 positional arguments but 3 were given
+  unknown keyword -> raises TypeError: ValidatorCallable.__call__() got an unexpected keyword argument 'x'
+  twice -> raises TypeError: ValidatorCallable.__call__() got multiple values for argument 'input_value'
+  only the location -> raises TypeError: ValidatorCallable.__call__() missing 1 required positional argument: 'input_value'
+  keywords -> ! bool_parsing ('a',) 'Input should be a valid boolean, unable to interpret input' input=5
+True True
+ValidatorCallable ('a',) 1
+ValidatorCallable ('a.b',) 1
+ValidatorCallable (1,) 1
+ValidatorCallable (-1,) 1
+ValidatorCallable (1,) 1
+ValidatorCallable ('1.5',) 1
+ValidatorCallable () 1
+ValidatorCallable ("('a', 1)",) 1
+ValidatorCallable (9223372036854775807,) 1
+ValidatorCallable ('9223372036854775808',) 1
+ValidatorCallable (-9223372036854775808,) 1
+ValidatorCallable ('\ufffd\ufffd\ufffd',) 1
+ValidatorCallable ('<unprintable Bad object>',) 1
+ValidatorCallable ('[]',) 1
+
+== a handler within its own call
+  python -> ['Already borrowed', 'Already mutably borrowed', 'Already mutably borrowed']
+  after it -> ['Already borrowed', 'Already mutably borrowed', 'Already mutably borrowed']
+
+== titles and options of the config
+function-wrap[raises()] 1 validation error for function-wrap[raises()] |   Value error, the cause [type=value_error, input_value='secret', input_type=str] |     None
+function-wrap[raises()] 1 validation error for function-wrap[raises()] |   Value error, the cause [type=value_error] |     None
+function-wrap[raises()] 1 validation error for function-wrap[raises()] |   Value error, the cause [type=value_error, input_value='secret', input_type=str] |     ExceptionGroup('Pydantic User Code Exceptions', [ValueError('the cause')])
+T 1 validation error for T |   Value error, the cause [type=value_error, input_value='secret', input_type=str] |     ExceptionGroup('Pydantic User Code Exceptions', [ValueError('the cause')])
+
+== text of exceptions
+  NoText -> KeyError: "'no text'"
+  NotText -> TypeError: ...
+  Surrogate -> UnicodeEncodeError: "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+  Custom -> "['t', 'm b', ()]"
+  KeyboardInterrupt -> KeyboardInterrupt: 'k'
+  ExceptionGroup -> ExceptionGroup: 'g (1 sub-exception)'
+
+== all four functions
+
+== before no_info
+  py True -> [True, []]
+  py 'x' -> ['x', []]
+  py None -> [None, []]
+  json 'true' -> [True, []]
+  json '[1]' -> [[1], []]
+  str 'true' -> ['true', []]
+
+== before with_info
+  py True -> [True, ['ValidationInfo']]
+  py 'x' -> ['x', ['ValidationInfo']]
+  py None -> [None, ['ValidationInfo']]
+  json 'true' -> [True, ['ValidationInfo']]
+  json '[1]' -> [[1], ['ValidationInfo']]
+  str 'true' -> ['true', ['ValidationInfo']]
+
+== after no_info
+  py True -> [True, []]
+  py 'x' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+  py None -> ! bool_type () 'Input should be a valid boolean'
+  json 'true' -> [True, []]
+  json '[1]' -> ! bool_type () 'Input should be a valid boolean' input=[1]
+  str 'true' -> [True, []]
+
+== after with_info
+  py True -> [True, ['ValidationInfo']]
+  py 'x' -> ! bool_parsing () 'Input should be a valid boolean, unable to interpret input'
+  py None -> ! bool_type () 'Input should be a valid boolean'
+  json 'true' -> [True, ['ValidationInfo']]
+  json '[1]' -> ! bool_type () 'Input should be a valid boolean' input=[1]
+  str 'true' -> [True, ['ValidationInfo']]
+
+== wrap no_info
+  py True -> [True, ['ValidatorCallable']]
+  py 'x' -> ['x', ['ValidatorCallable']]
+  py None -> [None, ['ValidatorCallable']]
+  json 'true' -> [True, ['ValidatorCallable']]
+  json '[1]' -> [[1], ['ValidatorCallable']]
+  str 'true' -> ['true', ['ValidatorCallable']]
+
+== wrap with_info
+  py True -> [True, ['ValidatorCallable', 'ValidationInfo']]
+  py 'x' -> ['x', ['ValidatorCallable', 'ValidationInfo']]
+  py None -> [None, ['ValidatorCallable', 'ValidationInfo']]
+  json 'true' -> [True, ['ValidatorCallable', 'ValidationInfo']]
+  json '[1]' -> [[1], ['ValidatorCallable', 'ValidationInfo']]
+  str 'true' -> ['true', ['ValidatorCallable', 'ValidationInfo']]
+
+== plain no_info
+  py True -> [True, []]
+  py 'x' -> ['x', []]
+  py None -> [None, []]
+  json 'true' -> [True, []]
+  json '[1]' -> [[1], []]
+  str 'true' -> ['true', []]
+
+== plain with_info
+  py True -> [True, ['ValidationInfo']]
+  py 'x' -> ['x', ['ValidationInfo']]
+  py None -> [None, ['ValidationInfo']]
+  json 'true' -> [True, ['ValidationInfo']]
+  json '[1]' -> [[1], ['ValidationInfo']]
+  str 'true' -> ['true', ['ValidationInfo']]
+
+== wrong schemas
+  before without all -> SchemaError Error building "function-before" validator:
+        KeyError: 'schema'
+  before with a wrong schema -> SchemaError Error building "function-before" validator:
+        SchemaError: Unknown schema type: "x"
+  before 5 -> SchemaError Error building "function-before" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+  before {} -> SchemaError Error building "function-before" validator:
+        KeyError: 'function'
+  before {'type': 'no-info'} -> SchemaError Error building "function-before" validator:
+        KeyError: 'function'
+  before {'type': 5, 'function': <built-in function len>} -> SchemaError Error building "function-before" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  before {'type': 'no-info', 'function': 5} -> 'SchemaValidator'
+  before {'type': 'no-info', 'function': <built-in function len>, 'field_name': 5} -> SchemaError Error building "function-before" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  before {'type': 'with-info', 'function': <built-in function len>, 'field_name': 5} -> SchemaError Error building "function-before" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  before {'type': 'with-info', 'function': <built-in function len>, 'field_name': None} -> SchemaError Error building "function-before" validator:
+        TypeError: 'None' is not an instance of 'str'
+  after without all -> SchemaError Error building "function-after" validator:
+        KeyError: 'schema'
+  after with a wrong schema -> SchemaError Error building "function-after" validator:
+        SchemaError: Unknown schema type: "x"
+  after 5 -> SchemaError Error building "function-after" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+  after {} -> SchemaError Error building "function-after" validator:
+        KeyError: 'function'
+  after {'type': 'no-info'} -> SchemaError Error building "function-after" validator:
+        KeyError: 'function'
+  after {'type': 5, 'function': <built-in function len>} -> SchemaError Error building "function-after" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  after {'type': 'no-info', 'function': 5} -> 'SchemaValidator'
+  after {'type': 'no-info', 'function': <built-in function len>, 'field_name': 5} -> SchemaError Error building "function-after" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  after {'type': 'with-info', 'function': <built-in function len>, 'field_name': 5} -> SchemaError Error building "function-after" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  after {'type': 'with-info', 'function': <built-in function len>, 'field_name': None} -> SchemaError Error building "function-after" validator:
+        TypeError: 'None' is not an instance of 'str'
+  wrap without all -> SchemaError Error building "function-wrap" validator:
+        KeyError: 'schema'
+  wrap with a wrong schema -> SchemaError Error building "function-wrap" validator:
+        SchemaError: Unknown schema type: "x"
+  wrap 5 -> SchemaError Error building "function-wrap" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+  wrap {} -> SchemaError Error building "function-wrap" validator:
+        KeyError: 'function'
+  wrap {'type': 'no-info'} -> SchemaError Error building "function-wrap" validator:
+        KeyError: 'function'
+  wrap {'type': 5, 'function': <built-in function len>} -> SchemaError Error building "function-wrap" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  wrap {'type': 'no-info', 'function': 5} -> 'SchemaValidator'
+  wrap {'type': 'no-info', 'function': <built-in function len>, 'field_name': 5} -> SchemaError Error building "function-wrap" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  wrap {'type': 'with-info', 'function': <built-in function len>, 'field_name': 5} -> SchemaError Error building "function-wrap" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  wrap {'type': 'with-info', 'function': <built-in function len>, 'field_name': None} -> SchemaError Error building "function-wrap" validator:
+        TypeError: 'None' is not an instance of 'str'
+  plain without all -> SchemaError Error building "function-plain" validator:
+        KeyError: 'function'
+  plain with a wrong schema -> 'SchemaValidator'
+  plain 5 -> SchemaError Error building "function-plain" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+  plain {} -> SchemaError Error building "function-plain" validator:
+        KeyError: 'function'
+  plain {'type': 'no-info'} -> SchemaError Error building "function-plain" validator:
+        KeyError: 'function'
+  plain {'type': 5, 'function': <built-in function len>} -> SchemaError Error building "function-plain" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  plain {'type': 'no-info', 'function': 5} -> 'SchemaValidator'
+  plain {'type': 'no-info', 'function': <built-in function len>, 'field_name': 5} -> SchemaError Error building "function-plain" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  plain {'type': 'with-info', 'function': <built-in function len>, 'field_name': 5} -> SchemaError Error building "function-plain" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  plain {'type': 'with-info', 'function': <built-in function len>, 'field_name': None} -> SchemaError Error building "function-plain" validator:
+        TypeError: 'None' is not an instance of 'str'

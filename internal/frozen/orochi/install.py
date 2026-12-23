@@ -165,6 +165,39 @@ def _file_name(dist):
     return location.replace("\\", "/").rstrip("/").rpartition("/")[2].split("?")[0].split("#")[0]
 
 
+def _built_in():
+    """The packages that are part of the executable: {canonical name: version}."""
+    from importlib import metadata
+    from orochi._packaging.utils import canonicalize_name
+
+    if not hasattr(os, "__file__"):
+        # The standard library has no directory in which they are found, when a
+        # Go program gives the interpreter its own (orochi.Options.Path).
+        return {}
+    stdlib = os.path.dirname(os.__file__)
+    return {canonicalize_name(d.name): d.version
+            for d in metadata.distributions(path=[stdlib])}
+
+
+def _with_built_in(lock, built_in):
+    """The lock with a wheel for every interpreter in place of the files of
+    the packages in built_in: select() then applies their markers and groups,
+    and does not look for a wheel that fits."""
+    from dataclasses import replace
+    from orochi._packaging import pylock
+    from orochi._packaging.utils import canonicalize_name
+
+    packages = []
+    for package in lock.packages:
+        if (canonicalize_name(package.name) in built_in
+                and (package.wheels or package.sdist or package.archive)):
+            name = f"{package.name.replace('-', '_')}-{package.version or 0}-py3-none-any.whl"
+            package = replace(package, archive=None, sdist=None, wheels=[
+                pylock.PackageWheel(name=name, url=name, hashes={"sha256": ""})])
+        packages.append(package)
+    return replace(lock, packages=packages)
+
+
 def _plan(lock, lock_path, args, tags):
     """The packages to install: one dict for each, in the lock's order."""
     from orochi._packaging import pylock
@@ -190,6 +223,8 @@ def _plan(lock, lock_path, args, tags):
             groups = list(lock.default_groups or []) + wanted
     else:
         groups = None  # the default groups
+    built_in = _built_in()
+    lock = _with_built_in(lock, built_in)
     try:
         selected = list(lock.select(tags=tags, extras=extras,
                                     dependency_groups=groups))
@@ -205,6 +240,16 @@ def _plan(lock, lock_path, args, tags):
                 f"{package.name}: orochi.install does not install {kind} "
                 f"sources; install it with pip"
             )
+        there = built_in.get(canonicalize_name(package.name))
+        if there is not None:
+            if package.version and not _same_version(there, str(package.version)):
+                raise _Error(
+                    f"the lock file has {package.name} {package.version}, but "
+                    f"{package.name} {there} is a part of orochi and no other "
+                    f"version runs on it: lock {package.name}=={there}"
+                )
+            plan.append({"name": package.name, "version": there, "kind": "built-in"})
+            continue
         filename = _file_name(dist)
         direct_url = ""
         if isinstance(dist, pylock.PackageArchive):
@@ -569,7 +614,8 @@ def _main(args, start):
     if "error" in found:
         raise _Error(found["error"])
     found = found["found"]
-    todo, kept = [], []
+    todo, kept = [], [p for p in plan if p["kind"] == "built-in"]
+    plan = [p for p in plan if p["kind"] != "built-in"]
     from orochi._packaging.utils import canonicalize_name
     for p in plan:
         old = found.get(canonicalize_name(p["name"]))

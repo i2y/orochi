@@ -192,6 +192,12 @@ func TestArgs(t *testing.T) {
 		{"-version", "a.py"},
 		{"-version", "-report"},
 		{"-version", "-o", "app"},
+		{"-version", "-path", "x"},
+		{"-path", "x", "-report", "a.py"},
+		{"-path", "", "-o", "app", "a.py"},
+		{"-version", "-data", "x"},
+		{"-data", "x", "-report", "a.py"},
+		{"-data", "", "-o", "app", "a.py"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if status := run(args, &stdout, &stderr, nil); status != 2 {

@@ -1,0 +1,94 @@
+
+== attributes
+['x'] O() -> ! missing ('x',) 'Field required'
+['x'] O() -> ({'f': 1}, None, set{'f'})
+['x'] O() -> ({'f': O()}, None, set{'f'})
+['x'] O() -> ({'f': {'y': 'item'}}, None, set{'f'})
+['x'] O() -> ({'f': Upper{}}, None, set{'f'})
+['x'] O() -> ({'f': Missing{}}, None, set{'f'})
+['x'] O() -> ({'f': [1, 2]}, None, set{'f'})
+['x'] O() -> ({'f': 'str'}, None, set{'f'})
+['x'] O() -> ({'f': O()}, None, set{'f'})
+['x'] O() -> ({'f': <__main__.GetItem object at 0x..>}, None, set{'f'})
+['x'] Property() -> ! missing ('x',) 'Field required'
+['x'] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: ValueError: v' ctx={'error': 'ValueError: v'}
+['x'] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: Quiet' ctx={'error': 'Quiet'}
+['x'] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: NoStr: <exception str() failed>' ctx={'error': 'NoStr: <exception str() failed>'}
+['x'] Property() -> ! get_attribute_error ('f',) "Error extracting attribute: KeyError: 'k'" ctx={'error': "KeyError: 'k'"}
+['x'] O() -> ({'f': Property()}, None, set{'f'})
+['x'] (O(), {}) -> ! missing ('x',) 'Field required'
+['x'] (O(), {'x': 5}) -> ({'f': 5}, None, set{'f'})
+['x'] (O(), {'x': {'y': 2}}) -> ({'f': {'y': 2}}, None, set{'f'})
+['x'] (O(), 5) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x'] (1, {'x': 1}) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x'] (O(), {'x': 'a'}, 3) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x'] {'x': [1]} -> ({'f': [1]}, None, set{'f'})
+['x', 'y'] O() -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] O() -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] O() -> ({'f': [1]}, None, set{'f'})
+['x', 'y'] O() -> ({'f': 'item'}, None, set{'f'})
+['x', 'y'] O() -> ({'f': '<y>'}, None, set{'f'})
+['x', 'y'] O() -> ({'f': 'missing y'}, None, set{'f'})
+['x', 'y'] O() -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] O() -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] O() -> ({'f': 'str'}, None, set{'f'})
+['x', 'y'] O() -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] Property() -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: ValueError: v' ctx={'error': 'ValueError: v'}
+['x', 'y'] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: Quiet' ctx={'error': 'Quiet'}
+['x', 'y'] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: NoStr: <exception str() failed>' ctx={'error': 'NoStr: <exception str() failed>'}
+['x', 'y'] Property() -> ! get_attribute_error ('f',) "Error extracting attribute: KeyError: 'k'" ctx={'error': "KeyError: 'k'"}
+['x', 'y'] O() -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] (O(), {}) -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] (O(), {'x': 5}) -> ! missing ('x', 'y') 'Field required'
+['x', 'y'] (O(), {'x': {'y': 2}}) -> ({'f': 2}, None, set{'f'})
+['x', 'y'] (O(), 5) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 'y'] (1, {'x': 1}) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 'y'] (O(), {'x': 'a'}, 3) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 'y'] {'x': [1]} -> ! missing ('x', 'y') 'Field required'
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] O() -> ({'f': 1}, None, set{'f'})
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] Property() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: ValueError: v' ctx={'error': 'ValueError: v'}
+['x', 'y', 0] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: Quiet' ctx={'error': 'Quiet'}
+['x', 'y', 0] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: NoStr: <exception str() failed>' ctx={'error': 'NoStr: <exception str() failed>'}
+['x', 'y', 0] Property() -> ! get_attribute_error ('f',) "Error extracting attribute: KeyError: 'k'" ctx={'error': "KeyError: 'k'"}
+['x', 'y', 0] O() -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] (O(), {}) -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] (O(), {'x': 5}) -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] (O(), {'x': {'y': 2}}) -> ! missing ('x', 'y', 0) 'Field required'
+['x', 'y', 0] (O(), 5) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 'y', 0] (1, {'x': 1}) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 'y', 0] (O(), {'x': 'a'}, 3) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 'y', 0] {'x': [1]} -> ! missing ('x', 'y', 0) 'Field required'
+['x', 0] O() -> ! missing ('x', 0) 'Field required'
+['x', 0] O() -> ! missing ('x', 0) 'Field required'
+['x', 0] O() -> ! missing ('x', 0) 'Field required'
+['x', 0] O() -> ! missing ('x', 0) 'Field required'
+['x', 0] O() -> ({'f': '<0>'}, None, set{'f'})
+['x', 0] O() -> ({'f': 'missing 0'}, None, set{'f'})
+['x', 0] O() -> ({'f': 1}, None, set{'f'})
+['x', 0] O() -> ! missing ('x', 0) 'Field required'
+['x', 0] O() -> ! missing ('x', 0) 'Field required'
+['x', 0] O() -> ({'f': 2}, None, set{'f'})
+['x', 0] Property() -> ! missing ('x', 0) 'Field required'
+['x', 0] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: ValueError: v' ctx={'error': 'ValueError: v'}
+['x', 0] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: Quiet' ctx={'error': 'Quiet'}
+['x', 0] Property() -> ! get_attribute_error ('f',) 'Error extracting attribute: NoStr: <exception str() failed>' ctx={'error': 'NoStr: <exception str() failed>'}
+['x', 0] Property() -> ! get_attribute_error ('f',) "Error extracting attribute: KeyError: 'k'" ctx={'error': "KeyError: 'k'"}
+['x', 0] O() -> ! missing ('x', 0) 'Field required'
+['x', 0] (O(), {}) -> ! missing ('x', 0) 'Field required'
+['x', 0] (O(), {'x': 5}) -> ! missing ('x', 0) 'Field required'
+['x', 0] (O(), {'x': {'y': 2}}) -> ! missing ('x', 0) 'Field required'
+['x', 0] (O(), 5) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 0] (1, {'x': 1}) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 0] (O(), {'x': 'a'}, 3) -> ! model_attributes_type () 'Input should be a valid dictionary or object to extract fields from'
+['x', 0] {'x': [1]} -> ({'f': 1}, None, set{'f'})

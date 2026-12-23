@@ -13,7 +13,11 @@ package vm
 // peer is derived from its certificate where OpenSSL reads it from the
 // handshake.
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
+)
 
 const sslGroupsPrelude = `import _ssl, os
 
@@ -73,7 +77,15 @@ def trial(label, cfg, **kw):
         print(label, type(e).__name__, e)
 `
 
+// needsOpenSSL35 skips a test of what OpenSSL 3.5 added, or changed since 3.0,
+// where CPython is linked with an older one, as on Ubuntu 24.04.
+func needsOpenSSL35(t *testing.T) {
+	t.Helper()
+	cpytest.Needs(t, "import ssl, sys; sys.exit(ssl.OPENSSL_VERSION_INFO < (3, 5))", "OpenSSL 3.5")
+}
+
 func TestSSLGetSigalgsSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslGroupsPrelude+`
 print(_ssl.get_sigalgs())
 print(type(_ssl.get_sigalgs()), _ssl.get_sigalgs() is _ssl.get_sigalgs())
@@ -87,6 +99,7 @@ print(ssl.get_sigalgs() == _ssl.get_sigalgs(), type(ssl.HAS_PSK_TLS13))
 }
 
 func TestSSLSetGroupsSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslGroupsPrelude+`
 c = _ssl._SSLContext(_ssl.PROTOCOL_TLS_CLIENT)
 print(c.get_groups())
@@ -115,6 +128,7 @@ print(run(c.set_groups, grouplist='X25519'))
 }
 
 func TestSSLGroupSelectionSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslGroupsPrelude+`
 c, s, ci, co, si, so = pair()
 print(run(c.group), run(s.group))
@@ -141,6 +155,7 @@ trial('tls12 server', lambda cc, sc: (sc.set_groups('P-256'), setattr(cc, 'maxim
 }
 
 func TestSSLSetSigalgsSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslGroupsPrelude+`
 c = _ssl._SSLContext(_ssl.PROTOCOL_TLS_SERVER)
 for m in ('set_client_sigalgs', 'set_server_sigalgs'):
@@ -167,6 +182,7 @@ for m in ('set_client_sigalgs', 'set_server_sigalgs'):
 }
 
 func TestSSLSigalgHandshakeSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	// The signature algorithm of the peer is read from the handshake by OpenSSL and derived
 	// from the peer's certificate here, so these use the default preferences of the peer.
 	// A server context's set_client_sigalgs and a client context's set_server_sigalgs
@@ -206,6 +222,7 @@ sigtrial('client cert ecc', None, client_cert='keycertecc.pem', peers=True)
 }
 
 func TestSSLSetCiphersuitesSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	// A TLS 1.2 name or a signalling suite in the list is left out: OpenSSL keeps it in
 	// get_ciphers. crypto/tls picks the TLS 1.3 suite itself, so no handshake is compared.
 	checkSameAsCPython(t, sslGroupsPrelude+`

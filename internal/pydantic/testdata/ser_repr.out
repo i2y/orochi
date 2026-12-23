@@ -1,0 +1,866 @@
+== none
+SchemaSerializer(serializer=None(
+    NoneSerializer,
+), definitions=[])
+== int
+SchemaSerializer(serializer=Int(
+    IntSerializer,
+), definitions=[])
+== bool
+SchemaSerializer(serializer=Bool(
+    BoolSerializer,
+), definitions=[])
+== float
+SchemaSerializer(serializer=Float(
+    FloatSerializer {
+        inf_nan_mode: Null,
+    },
+), definitions=[])
+== str
+SchemaSerializer(serializer=Str(
+    StrSerializer,
+), definitions=[])
+== bytes
+SchemaSerializer(serializer=Bytes(
+    BytesSerializer {
+        bytes_mode: Utf8,
+    },
+), definitions=[])
+== decimal
+SchemaSerializer(serializer=Decimal(
+    DecimalSerializer,
+), definitions=[])
+== uuid
+SchemaSerializer(serializer=Uuid(
+    UuidSerializer,
+), definitions=[])
+== url
+SchemaSerializer(serializer=Url(
+    UrlSerializer,
+), definitions=[])
+== multi-host-url
+SchemaSerializer(serializer=MultiHostUrl(
+    MultiHostUrlSerializer,
+), definitions=[])
+== datetime
+SchemaSerializer(serializer=Datetime(
+    DatetimeSerializer {
+        temporal_mode: Iso8601,
+    },
+), definitions=[])
+== date
+SchemaSerializer(serializer=Date(
+    DateSerializer {
+        temporal_mode: Iso8601,
+    },
+), definitions=[])
+== time
+SchemaSerializer(serializer=Time(
+    TimeSerializer {
+        temporal_mode: Iso8601,
+    },
+), definitions=[])
+== timedelta
+SchemaSerializer(serializer=TimeDelta(
+    TimeDeltaSerializer {
+        temporal_mode: Iso8601,
+    },
+), definitions=[])
+== complex
+SchemaSerializer(serializer=Complex(
+    ComplexSerializer,
+), definitions=[])
+== any
+SchemaSerializer(serializer=Any(
+    AnySerializer,
+), definitions=[])
+== missing-sentinel
+SchemaSerializer(serializer=MissingSentinel(
+    MissingSentinelSerializer {
+        serializer: None,
+    },
+), definitions=[])
+== ellipsis
+SchemaSerializer(serializer=Ellipsis(
+    EllipsisSerializer,
+), definitions=[])
+== fraction
+SchemaSerializer(serializer=Fraction(
+    FractionSerializer,
+), definitions=[])
+== float strings
+SchemaSerializer(serializer=Float(
+    FloatSerializer {
+        inf_nan_mode: Strings,
+    },
+), definitions=[])
+== bytes
+SchemaSerializer(serializer=Bytes(
+    BytesSerializer {
+        bytes_mode: Base64,
+    },
+), definitions=[])
+== timedelta
+SchemaSerializer(serializer=TimeDelta(
+    TimeDeltaSerializer {
+        temporal_mode: Seconds,
+    },
+), definitions=[])
+== datetime
+SchemaSerializer(serializer=Datetime(
+    DatetimeSerializer {
+        temporal_mode: Seconds,
+    },
+), definitions=[])
+== nullable
+SchemaSerializer(serializer=Nullable(
+    NullableSerializer {
+        serializer: Int(
+            IntSerializer,
+        ),
+    },
+), definitions=[])
+== default
+SchemaSerializer(serializer=WithDefault(
+    WithDefaultSerializer {
+        default: Default(
+            Py(
+                0x..,
+            ),
+        ),
+        serializer: Int(
+            IntSerializer,
+        ),
+    },
+), definitions=[])
+== default factory
+SchemaSerializer(serializer=WithDefault(
+    WithDefaultSerializer {
+        default: DefaultFactory(
+            Py(
+                0x..,
+            ),
+            false,
+        ),
+        serializer: Int(
+            IntSerializer,
+        ),
+    },
+), definitions=[])
+== list
+SchemaSerializer(serializer=List(
+    ListSerializer {
+        item_serializer: Int(
+            IntSerializer,
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "list[int]",
+    },
+), definitions=[])
+== list filter
+SchemaSerializer(serializer=List(
+    ListSerializer {
+        item_serializer: Int(
+            IntSerializer,
+        ),
+        filter: SchemaFilter {
+            include: Some(
+                {
+                    1,
+                },
+            ),
+            exclude: Some(
+                {
+                    2,
+                },
+            ),
+        },
+        name: "list[int]",
+    },
+), definitions=[])
+== set
+SchemaSerializer(serializer=Set(
+    SetSerializer {
+        item_serializer: Int(
+            IntSerializer,
+        ),
+        name: "set[int]",
+    },
+), definitions=[])
+== frozenset
+SchemaSerializer(serializer=FrozenSet(
+    FrozenSetSerializer {
+        item_serializer: Int(
+            IntSerializer,
+        ),
+        name: "frozenset[int]",
+    },
+), definitions=[])
+== gen
+SchemaSerializer(serializer=Generator(
+    GeneratorSerializer {
+        item_serializer: Int(
+            IntSerializer,
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+    },
+), definitions=[])
+== deque
+SchemaSerializer(serializer=Deque(
+    DequeSerializer {
+        item_serializer: Any(
+            AnySerializer,
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "deque[any]",
+    },
+), definitions=[])
+== ordered-dict
+SchemaSerializer(serializer=OrderedDict(
+    OrderedDictSerializer {
+        key_serializer: Any(
+            AnySerializer,
+        ),
+        value_serializer: Any(
+            AnySerializer,
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "ordered-dict[any, any]",
+    },
+), definitions=[])
+== counter
+SchemaSerializer(serializer=Counter(
+    CounterSerializer {
+        key_serializer: Any(
+            AnySerializer,
+        ),
+        value_serializer: Any(
+            AnySerializer,
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "counter[any, any]",
+    },
+), definitions=[])
+== dict
+SchemaSerializer(serializer=Dict(
+    DictSerializer {
+        key_serializer: Int(
+            IntSerializer,
+        ),
+        value_serializer: Int(
+            IntSerializer,
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "dict[int, int]",
+    },
+), definitions=[])
+== dict filter
+SchemaSerializer(serializer=Dict(
+    DictSerializer {
+        key_serializer: Any(
+            AnySerializer,
+        ),
+        value_serializer: Any(
+            AnySerializer,
+        ),
+        filter: SchemaFilter {
+            include: Some(
+                {
+                    1,
+                },
+            ),
+            exclude: None,
+        },
+        name: "dict[any, any]",
+    },
+), definitions=[])
+== tuple
+SchemaSerializer(serializer=Tuple(
+    TupleSerializer {
+        serializers: [
+            Int(
+                IntSerializer,
+            ),
+            Int(
+                IntSerializer,
+            ),
+        ],
+        variadic_item_index: Some(
+            1,
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "tuple[int, int, ...]",
+    },
+), definitions=[])
+== tuple2
+SchemaSerializer(serializer=Tuple(
+    TupleSerializer {
+        serializers: [
+            Int(
+                IntSerializer,
+            ),
+        ],
+        variadic_item_index: None,
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "tuple[int]",
+    },
+), definitions=[])
+== union
+SchemaSerializer(serializer=Union(
+    UnionSerializer {
+        choices: UnionChoices {
+            choices: [
+                Int(
+                    IntSerializer,
+                ),
+                Str(
+                    StrSerializer,
+                ),
+            ],
+        },
+        name: "Union[int, str]",
+    },
+), definitions=[])
+== tagged
+SchemaSerializer(serializer=TaggedUnion(
+    TaggedUnionSerializer {
+        discriminator: LookupPaths(
+            [
+                LookupPath {
+                    first_item: PathItemString(
+                        "k",
+                    ),
+                    rest: [],
+                },
+            ],
+        ),
+        lookup: .. choices: UnionChoices {
+            choices: [
+                Int(
+                    IntSerializer,
+                ),
+                Str(
+                    StrSerializer,
+                ),
+            ],
+        },
+        name: OnceLock(
+            <uninit>,
+        ),
+    },
+), definitions=[])
+== tagged path
+SchemaSerializer(serializer=TaggedUnion(
+    TaggedUnionSerializer {
+        discriminator: LookupPaths(
+            [
+                LookupPath {
+                    first_item: PathItemString(
+                        "k",
+                    ),
+                    rest: [
+                        Pos(
+                            1,
+                        ),
+                    ],
+                },
+                LookupPath {
+                    first_item: PathItemString(
+                        "x",
+                    ),
+                    rest: [],
+                },
+            ],
+        ),
+        lookup: .. choices: UnionChoices {
+            choices: [
+                Int(
+                    IntSerializer,
+                ),
+                Str(
+                    StrSerializer,
+                ),
+            ],
+        },
+        name: OnceLock(
+            <uninit>,
+        ),
+    },
+), definitions=[])
+== literal
+SchemaSerializer(serializer=Literal(
+    LiteralSerializer {
+        expected_int: {
+            1,
+        },
+        expected_str: {},
+        expected_py: None,
+        name: "literal[1]",
+    },
+), definitions=[])
+== literal s
+SchemaSerializer(serializer=Literal(
+    LiteralSerializer {
+        expected_int: {},
+        expected_str: {
+            "a",
+        },
+        expected_py: None,
+        name: "literal['a']",
+    },
+), definitions=[])
+== literal o
+SchemaSerializer(serializer=Literal(
+    LiteralSerializer {
+        expected_int: {},
+        expected_str: {},
+        expected_py: Some(
+            Py(
+                0x..,
+            ),
+        ),
+        name: "literal[None]",
+    },
+), definitions=[])
+== enum
+SchemaSerializer(serializer=Enum(
+    EnumSerializer {
+        class: Py(
+            0x..,
+        ),
+        serializer: None,
+    },
+), definitions=[])
+== enum int
+SchemaSerializer(serializer=Enum(
+    EnumSerializer {
+        class: Py(
+            0x..,
+        ),
+        serializer: Some(
+            Int(
+                IntSerializer,
+            ),
+        ),
+    },
+), definitions=[])
+== format
+SchemaSerializer(serializer=Format(
+    FormatSerializer {
+        format_func: Py(
+            0x..,
+        ),
+        formatting_string: Py(
+            0x..,
+        ),
+        when_used: JsonUnlessNone,
+    },
+), definitions=[])
+== to-string
+SchemaSerializer(serializer=ToString(
+    ToStringSerializer {
+        when_used: Always,
+    },
+), definitions=[])
+== json
+SchemaSerializer(serializer=Json(
+    JsonSerializer {
+        serializer: Int(
+            IntSerializer,
+        ),
+    },
+), definitions=[])
+== jop
+SchemaSerializer(serializer=JsonOrPython(
+    JsonOrPythonSerializer {
+        json: Int(
+            IntSerializer,
+        ),
+        python: Str(
+            StrSerializer,
+        ),
+        name: "json-or-python[json=int, python=str]",
+    },
+), definitions=[])
+== plain
+SchemaSerializer(serializer=Function(
+    FunctionPlainSerializer {
+        func: Py(
+            0x..,
+        ),
+        name: "plain_function[f]",
+        function_name: "f",
+        return_serializer: Any(
+            AnySerializer,
+        ),
+        fallback_serializer: Some(
+            Int(
+                IntSerializer,
+            ),
+        ),
+        when_used: Json,
+        is_field_serializer: false,
+        info_arg: false,
+    },
+), definitions=[])
+== wrap
+SchemaSerializer(serializer=FunctionWrap(
+    FunctionWrapSerializer {
+        serializer: Int(
+            IntSerializer,
+        ),
+        func: Py(
+            0x..,
+        ),
+        name: "wrap_function[f, int]",
+        function_name: "f",
+        return_serializer: Any(
+            AnySerializer,
+        ),
+        when_used: Always,
+        is_field_serializer: false,
+        info_arg: true,
+    },
+), definitions=[])
+== model
+SchemaSerializer(serializer=PolymorphismTrampoline(
+    PolymorphismTrampoline {
+        class: Py(
+            0x..,
+        ),
+        serializer: Model(
+            ModelSerializer {
+                class: Py(
+                    0x..,
+                ),
+                serializer: Fields(
+                    GeneralFieldsSerializer {
+                        fields: SerFields {
+                            fields: [
+                                SerField {
+                                    key: "a",
+                                    alias: None,
+                                    serializer: Some(
+                                        Int(
+                                            IntSerializer,
+                                        ),
+                                    ),
+                                    required: true,
+                                    serialize_by_alias: None,
+                                    serialization_exclude_if: None,
+                                },
+                            ],
+                            by_name: {
+                                "a": 0,
+                            },
+                        },
+                        computed_fields: None,
+                        mode: SimpleDict,
+                        extra_serializer: None,
+                        filter: SchemaFilter {
+                            include: None,
+                            exclude: None,
+                        },
+                        required_fields: 1,
+                    },
+                ),
+                has_extra: false,
+                root_model: false,
+                name: "A",
+            },
+        ),
+        enabled_from_config: false,
+    },
+), definitions=[])
+== model2
+SchemaSerializer(serializer=PolymorphismTrampoline(
+    PolymorphismTrampoline {
+        class: Py(
+            0x..,
+        ),
+        serializer: Model(
+            ModelSerializer {
+                class: Py(
+                    0x..,
+                ),
+                serializer: Fields(
+                    GeneralFieldsSerializer {
+                        fields: SerFields {
+                            fields: [
+                                SerField {
+                                    key: "a",
+                                    alias: Some(
+                                        "b",
+                                    ),
+                                    serializer: Some(
+                                        Int(
+                                            IntSerializer,
+                                        ),
+                                    ),
+                                    required: true,
+                                    serialize_by_alias: Some(
+                                        true,
+                                    ),
+                                    serialization_exclude_if: Some(
+                                        Py(
+                                            0x..,
+                                        ),
+                                    ),
+                                },
+                            ],
+                            by_name: {
+                                "a": 0,
+                            },
+                        },
+                        computed_fields: Some(
+                            ComputedFields(
+                                [
+                                    ComputedField {
+                                        property_name: "c",
+                                        serializer: Int(
+                                            IntSerializer,
+                                        ),
+                                        alias: "q",
+                                        serialize_by_alias: Some(
+                                            true,
+                                        ),
+                                        serialization_exclude_if: None,
+                                    },
+                                ],
+                            ),
+                        ),
+                        mode: ModelExtra,
+                        extra_serializer: Some(
+                            Int(
+                                IntSerializer,
+                            ),
+                        ),
+                        filter: SchemaFilter {
+                            include: None,
+                            exclude: None,
+                        },
+                        required_fields: 1,
+                    },
+                ),
+                has_extra: true,
+                root_model: false,
+                name: "A",
+            },
+        ),
+        enabled_from_config: true,
+    },
+), definitions=[])
+== model x
+SchemaSerializer(serializer=PolymorphismTrampoline(
+    PolymorphismTrampoline {
+        class: Py(
+            0x..,
+        ),
+        serializer: Model(
+            ModelSerializer {
+                class: Py(
+                    0x..,
+                ),
+                serializer: Fields(
+                    GeneralFieldsSerializer {
+                        fields: SerFields {
+                            fields: [
+                                SerField {
+                                    key: "a",
+                                    alias: None,
+                                    serializer: None,
+                                    required: true,
+                                    serialize_by_alias: None,
+                                    serialization_exclude_if: None,
+                                },
+                            ],
+                            by_name: {
+                                "a": 0,
+                            },
+                        },
+                        computed_fields: None,
+                        mode: SimpleDict,
+                        extra_serializer: None,
+                        filter: SchemaFilter {
+                            include: None,
+                            exclude: None,
+                        },
+                        required_fields: 1,
+                    },
+                ),
+                has_extra: false,
+                root_model: true,
+                name: "A",
+            },
+        ),
+        enabled_from_config: false,
+    },
+), definitions=[])
+== typed-dict
+SchemaSerializer(serializer=TypedDict(
+    TypedDictSerializer {
+        serializer: GeneralFieldsSerializer {
+            fields: SerFields {
+                fields: [
+                    SerField {
+                        key: "a",
+                        alias: None,
+                        serializer: Some(
+                            Int(
+                                IntSerializer,
+                            ),
+                        ),
+                        required: true,
+                        serialize_by_alias: None,
+                        serialization_exclude_if: None,
+                    },
+                ],
+                by_name: {
+                    "a": 0,
+                },
+            },
+            computed_fields: None,
+            mode: SimpleDict,
+            extra_serializer: None,
+            filter: SchemaFilter {
+                include: None,
+                exclude: None,
+            },
+            required_fields: 1,
+        },
+    },
+), definitions=[])
+== dataclass
+SchemaSerializer(serializer=PolymorphismTrampoline(
+    PolymorphismTrampoline {
+        class: Py(
+            0x..,
+        ),
+        serializer: Dataclass(
+            DataclassSerializer {
+                class: Py(
+                    0x..,
+                ),
+                serializer: Fields(
+                    GeneralFieldsSerializer {
+                        fields: SerFields {
+                            fields: [
+                                SerField {
+                                    key: "a",
+                                    alias: None,
+                                    serializer: Some(
+                                        Int(
+                                            IntSerializer,
+                                        ),
+                                    ),
+                                    required: true,
+                                    serialize_by_alias: None,
+                                    serialization_exclude_if: None,
+                                },
+                            ],
+                            by_name: {
+                                "a": 0,
+                            },
+                        },
+                        computed_fields: None,
+                        mode: SimpleDict,
+                        extra_serializer: None,
+                        filter: SchemaFilter {
+                            include: None,
+                            exclude: None,
+                        },
+                        required_fields: 1,
+                    },
+                ),
+                fields: [
+                    Py(
+                        0x..,
+                    ),
+                ],
+                name: "D",
+            },
+        ),
+        enabled_from_config: false,
+    },
+), definitions=[])
+== defs
+SchemaSerializer(serializer=List(
+    ListSerializer {
+        item_serializer: Recursive(
+            DefinitionRefSerializer {
+                definition: "...",
+                retry_with_lax_check: false,
+            },
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "list[definition-ref]",
+    },
+), definitions=[Nullable(NullableSerializer { serializer: Recursive(DefinitionRefSerializer { definition: "...", retry_with_lax_check: false }) })])
+== named-tuple
+SchemaSerializer(serializer=NamedTuple(
+    NamedTupleSerializer {
+        class: Py(
+            0x..,
+        ),
+        serializers: [],
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "D",
+    },
+), definitions=[])
+True True
+True
+== prebuilt
+SchemaSerializer(serializer=List(
+    ListSerializer {
+        item_serializer: PolymorphismTrampoline(
+            PolymorphismTrampoline {
+                class: Py(
+                    0x..,
+                ),
+                serializer: Prebuilt(
+                    PrebuiltSerializer {
+                        schema_serializer: Py(
+                            0x..,
+                        ),
+                    },
+                ),
+                enabled_from_config: false,
+            },
+        ),
+        filter: SchemaFilter {
+            include: None,
+            exclude: None,
+        },
+        name: "list[A]",
+    },
+), definitions=[])

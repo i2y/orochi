@@ -89,7 +89,7 @@ func TestAOTBindArgs(t *testing.T) {
 				npos -= len(kwnames.ObItem)
 			}
 			want := make([]Value, co.coFramesize)
-			failed := initialize_locals(ts, fn, want, args, npos, kwnames) != 0
+			failed := initialize_locals(ts, fn, want, args, npos, kwnames, nil) != 0
 			if failed {
 				PyErr_Clear(ts)
 				raised++
@@ -193,7 +193,7 @@ def g():
 	store := func(name string, v Value) {
 		t.Helper()
 		co := asFunction(get(name)).funcCode
-		codeReady(co)
+		codeReady(ts, co)
 		for pc, in := range genericInstructions(co) {
 			if in.Op != bytecode.OpStoreGlobal {
 				continue

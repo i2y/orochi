@@ -1,0 +1,572 @@
+
+== decimal
+  py 0 -> Decimal('0')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1 -> Decimal('1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py -1 -> Decimal('-1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py True -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 10000000000000000000000000000000000000000 -> Decimal('10000000000000000000000000000000000000000')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.0 -> Decimal('1.0')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.5 -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 0.1 -> Decimal('0.1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1e+300 -> Decimal('1E+300')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py nan -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py inf -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1' -> Decimal('1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1.50' -> Decimal('1.50')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py ' 1.5 ' -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1e3' -> Decimal('1E+3')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1E-7' -> Decimal('1E-7')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1_000' -> Decimal('1000')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '.5' -> Decimal('0.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '5.' -> Decimal('5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'x' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'nan' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'sNaN' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'Infinity' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '-inf' -> ! finite_number () 'Input should be a finite number'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '٣' -> Decimal('3')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '0x1' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '-0' -> Decimal('-0')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Decimal('1.50') -> Decimal('1.50')
+  py Decimal('NaN') -> ! finite_number () 'Input should be a finite number'
+  py Decimal('sNaN') -> ! finite_number () 'Input should be a finite number'
+  py Decimal('-Infinity') -> ! finite_number () 'Input should be a finite number'
+  py Sub<Decimal('1.5')> -> Decimal('1.5')
+  py E.a -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Fraction(1, 2) -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py b'1.5' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py None -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py [] -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py (0, (1, 5), -1) -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py [0, [1, 5], -1] -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1j -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py <Dec()> -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  json '1' -> Decimal('1')
+  json '-0' -> Decimal('0')
+  json '1.50' -> Decimal('1.5')
+  json '0.1' -> Decimal('0.1')
+  json '1e3' -> Decimal('1000')
+  json '1e400' -> ! finite_number () 'Input should be a finite number' input=inf
+  json '123456789012345678901234567890.123456789' -> Decimal('123456789012345680000000000000')
+  json '"1.50"' -> Decimal('1.50')
+  json '"x"' -> ! decimal_parsing () 'Input should be a valid decimal' input='x'
+  json '"NaN"' -> ! finite_number () 'Input should be a finite number' input='NaN'
+  json 'NaN' -> ! finite_number () 'Input should be a finite number' input=nan
+  json 'Infinity' -> ! finite_number () 'Input should be a finite number' input=inf
+  json 'true' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=True
+  json 'null' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=None
+  json '[]' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[]
+  json '{}' -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input={}
+  json '[0, [1, 5], -1]' -> Decimal('1.5')
+    strict -> ! decimal_type () 'Decimal input should be an integer, float, string or Decimal object' input=[0, [1, 5], -1]
+  str '1.5' -> Decimal('1.5')
+  str 'x' -> ! decimal_parsing () 'Input should be a valid decimal'
+  str 'nan' -> ! finite_number () 'Input should be a finite number'
+  str '' -> ! decimal_parsing () 'Input should be a valid decimal'
+
+== allow_inf_nan=True
+  py Decimal('NaN') -> Decimal('NaN')
+  py Decimal('sNaN') -> Decimal('sNaN')
+  py 'inf' -> Decimal('Infinity')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py nan -> Decimal('NaN')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1' -> Decimal('1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  json 'NaN' -> Decimal('NaN')
+  json '"-Infinity"' -> Decimal('-Infinity')
+  json '1e400' -> Decimal('Infinity')
+  str 'nan' -> Decimal('NaN')
+
+== allow_inf_nan in the config
+  py 'nan' -> Decimal('NaN')
+
+== strict in the schema
+  py '1' -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1 -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.5 -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Decimal('1') -> Decimal('1')
+  json '1' -> Decimal('1')
+  json '"1"' -> Decimal('1')
+  str '1' -> Decimal('1')
+
+== gt=1.5
+  py 1 -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': Decimal('1.5')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1.5' -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': Decimal('1.5')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Decimal('1.50') -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': Decimal('1.5')}
+  py 2 -> Decimal('2')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.5 -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': Decimal('1.5')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'x' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  json '1.5' -> ! greater_than () 'Input should be greater than 1.5' input=1.5 ctx={'gt': Decimal('1.5')}
+  json '1' -> ! greater_than () 'Input should be greater than 1.5' input=1 ctx={'gt': Decimal('1.5')}
+  json '2' -> Decimal('2')
+  str '1.5' -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': Decimal('1.5')}
+
+== gt=1.5, NaN and infinities
+  py 'nan' -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': Decimal('1.5')}
+  py 'inf' -> Decimal('Infinity')
+  py '-inf' -> ! greater_than () 'Input should be greater than 1.5' ctx={'gt': Decimal('1.5')}
+
+== ge=1.5
+  py 1 -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': Decimal('1.5')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1.5' -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Decimal('1.50') -> Decimal('1.50')
+  py 2 -> Decimal('2')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.5 -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'x' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  json '1.5' -> Decimal('1.5')
+  json '1' -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' input=1 ctx={'ge': Decimal('1.5')}
+  json '2' -> Decimal('2')
+  str '1.5' -> Decimal('1.5')
+
+== ge=1.5, NaN and infinities
+  py 'nan' -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': Decimal('1.5')}
+  py 'inf' -> Decimal('Infinity')
+  py '-inf' -> ! greater_than_equal () 'Input should be greater than or equal to 1.5' ctx={'ge': Decimal('1.5')}
+
+== lt=1.5
+  py 1 -> Decimal('1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1.5' -> ! less_than () 'Input should be less than 1.5' ctx={'lt': Decimal('1.5')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Decimal('1.50') -> ! less_than () 'Input should be less than 1.5' ctx={'lt': Decimal('1.5')}
+  py 2 -> ! less_than () 'Input should be less than 1.5' ctx={'lt': Decimal('1.5')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.5 -> ! less_than () 'Input should be less than 1.5' ctx={'lt': Decimal('1.5')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'x' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  json '1.5' -> ! less_than () 'Input should be less than 1.5' input=1.5 ctx={'lt': Decimal('1.5')}
+  json '1' -> Decimal('1')
+  json '2' -> ! less_than () 'Input should be less than 1.5' input=2 ctx={'lt': Decimal('1.5')}
+  str '1.5' -> ! less_than () 'Input should be less than 1.5' ctx={'lt': Decimal('1.5')}
+
+== lt=1.5, NaN and infinities
+  py 'nan' -> ! less_than () 'Input should be less than 1.5' ctx={'lt': Decimal('1.5')}
+  py 'inf' -> ! less_than () 'Input should be less than 1.5' ctx={'lt': Decimal('1.5')}
+  py '-inf' -> Decimal('-Infinity')
+
+== le=1.5
+  py 1 -> Decimal('1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '1.5' -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Decimal('1.50') -> Decimal('1.50')
+  py 2 -> ! less_than_equal () 'Input should be less than or equal to 1.5' ctx={'le': Decimal('1.5')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1.5 -> Decimal('1.5')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 'x' -> ! decimal_parsing () 'Input should be a valid decimal'
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  json '1.5' -> Decimal('1.5')
+  json '1' -> Decimal('1')
+  json '2' -> ! less_than_equal () 'Input should be less than or equal to 1.5' input=2 ctx={'le': Decimal('1.5')}
+  str '1.5' -> Decimal('1.5')
+
+== le=1.5, NaN and infinities
+  py 'nan' -> ! less_than_equal () 'Input should be less than or equal to 1.5' ctx={'le': Decimal('1.5')}
+  py 'inf' -> ! less_than_equal () 'Input should be less than or equal to 1.5' ctx={'le': Decimal('1.5')}
+  py '-inf' -> Decimal('-Infinity')
+
+== multiple_of=0.1
+  py '0.3' -> Decimal('0.3')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py '0.35' -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': Decimal('0.1')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 1 -> Decimal('1')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 0.3 -> Decimal('0.3')
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py 10000000000000000000000000000000000000000 -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': Decimal('0.1')}
+    strict -> ! is_instance_of () 'Input should be an instance of Decimal' ctx={'class': 'Decimal'}
+  py Decimal('0.1') -> Decimal('0.1')
+  json '0.3' -> Decimal('0.3')
+  json '0.35' -> ! multiple_of () 'Input should be a multiple of 0.1' input=0.35 ctx={'multiple_of': Decimal('0.1')}
+
+== multiple_of, infinities
+  py 'inf' -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': Decimal('0.1')}
+  py 'nan' -> ! multiple_of () 'Input should be a multiple of 0.1' ctx={'multiple_of': Decimal('0.1')}
+
+== max_digits=2, decimal_places=None
+  py '0' -> Decimal('0')
+  py '1' -> Decimal('1')
+  py '12' -> Decimal('12')
+  py '123' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1.2' -> Decimal('1.2')
+  py '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '0.12' -> Decimal('0.12')
+  py '0.012' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1e2' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1e3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1e-2' -> Decimal('0.01')
+  py '1e-3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1.200' -> Decimal('1.200')
+  py '100' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '-12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '00012' -> Decimal('12')
+  py '0.00' -> Decimal('0.00')
+  py '1.0e1' -> Decimal('10')
+  py '120e-1' -> Decimal('12.0')
+  json '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' input=1.23 ctx={'max_digits': 2}
+  json '12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' input=12.3 ctx={'max_digits': 2}
+
+== max_digits=None, decimal_places=1
+  py '0' -> Decimal('0')
+  py '1' -> Decimal('1')
+  py '12' -> Decimal('12')
+  py '123' -> Decimal('123')
+  py '1.2' -> Decimal('1.2')
+  py '1.23' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '12.3' -> Decimal('12.3')
+  py '0.12' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '0.012' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '1e2' -> Decimal('1E+2')
+  py '1e3' -> Decimal('1E+3')
+  py '1e-2' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '1e-3' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '1.200' -> Decimal('1.200')
+  py '100' -> Decimal('100')
+  py '-12.3' -> Decimal('-12.3')
+  py '00012' -> Decimal('12')
+  py '0.00' -> Decimal('0.00')
+  py '1.0e1' -> Decimal('10')
+  py '120e-1' -> Decimal('12.0')
+  json '1.23' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' input=1.23 ctx={'decimal_places': 1}
+  json '12.3' -> Decimal('12.3')
+
+== max_digits=3, decimal_places=1
+  py '0' -> Decimal('0')
+  py '1' -> Decimal('1')
+  py '12' -> Decimal('12')
+  py '123' -> ! decimal_whole_digits () 'Decimal input should have no more than 2 digits before the decimal point' ctx={'whole_digits': 2}
+  py '1.2' -> Decimal('1.2')
+  py '1.23' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '12.3' -> Decimal('12.3')
+  py '0.12' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '0.012' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '1e2' -> ! decimal_whole_digits () 'Decimal input should have no more than 2 digits before the decimal point' ctx={'whole_digits': 2}
+  py '1e3' -> ! decimal_max_digits () 'Decimal input should have no more than 3 digits in total' ctx={'max_digits': 3}
+  py '1e-2' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '1e-3' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' ctx={'decimal_places': 1}
+  py '1.200' -> Decimal('1.200')
+  py '100' -> ! decimal_whole_digits () 'Decimal input should have no more than 2 digits before the decimal point' ctx={'whole_digits': 2}
+  py '-12.3' -> Decimal('-12.3')
+  py '00012' -> Decimal('12')
+  py '0.00' -> Decimal('0.00')
+  py '1.0e1' -> Decimal('10')
+  py '120e-1' -> Decimal('12.0')
+  json '1.23' -> ! decimal_max_places () 'Decimal input should have no more than 1 decimal place' input=1.23 ctx={'decimal_places': 1}
+  json '12.3' -> Decimal('12.3')
+
+== max_digits=2, decimal_places=2
+  py '0' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '1' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '12' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '123' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1.2' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '0.12' -> Decimal('0.12')
+  py '0.012' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1e2' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1e3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1e-2' -> Decimal('0.01')
+  py '1e-3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '1.200' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '100' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '-12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' ctx={'max_digits': 2}
+  py '00012' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '0.00' -> Decimal('0.00')
+  py '1.0e1' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '120e-1' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  json '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' input=1.23 ctx={'max_digits': 2}
+  json '12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 2 digits in total' input=12.3 ctx={'max_digits': 2}
+
+== max_digits=1, decimal_places=2
+  py '0' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '1' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+  py '12' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '123' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '1.2' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '0.12' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '0.012' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '1e2' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '1e3' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '1e-2' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '1e-3' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '1.200' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '100' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '-12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '00012' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '0.00' -> Decimal('0.00')
+  py '1.0e1' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '120e-1' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  json '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' input=1.23 ctx={'max_digits': 1}
+  json '12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' input=12.3 ctx={'max_digits': 1}
+
+== max_digits=4, decimal_places=0
+  py '0' -> Decimal('0')
+  py '1' -> Decimal('1')
+  py '12' -> Decimal('12')
+  py '123' -> Decimal('123')
+  py '1.2' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '1.23' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '12.3' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '0.12' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '0.012' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '1e2' -> Decimal('1E+2')
+  py '1e3' -> Decimal('1E+3')
+  py '1e-2' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '1e-3' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '1.200' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '100' -> Decimal('100')
+  py '-12.3' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' ctx={'decimal_places': 0}
+  py '00012' -> Decimal('12')
+  py '0.00' -> Decimal('0.00')
+  py '1.0e1' -> Decimal('10')
+  py '120e-1' -> Decimal('12.0')
+  json '1.23' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' input=1.23 ctx={'decimal_places': 0}
+  json '12.3' -> ! decimal_max_places () 'Decimal input should have no more than 0 decimal places' input=12.3 ctx={'decimal_places': 0}
+
+== max_digits=0, decimal_places=0
+  py '0' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '12' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '123' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1.2' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '0.12' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '0.012' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1e2' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1e3' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1e-2' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1e-3' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1.200' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '100' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '-12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '00012' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '0.00' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '1.0e1' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  py '120e-1' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' ctx={'max_digits': 0}
+  json '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' input=1.23 ctx={'max_digits': 0}
+  json '12.3' -> ! decimal_max_digits () 'Decimal input should have no more than 0 digits in total' input=12.3 ctx={'max_digits': 0}
+
+== max_digits, infinities
+  SchemaValidator -> SchemaError: Error building "decimal" validator:
+      ValueError: allow_inf_nan=True cannot be used with max_digits or decimal_places
+
+== one digit, one place
+  py '1.23' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '12' -> ! decimal_max_digits () 'Decimal input should have no more than 1 digit in total' ctx={'max_digits': 1}
+  py '1' -> ! decimal_whole_digits () 'Decimal input should have no more than 0 digits before the decimal point' ctx={'whole_digits': 0}
+
+== wrong schemas
+  {'type': 'decimal', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'gt' must be coercible to a Decimal instance
+    SchemaSerializer -> 'built'
+  {'type': 'decimal', 'gt': 1}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'decimal', 'max_digits': 'x'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'decimal', 'max_digits': -1}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        OverflowError: can't convert negative int to unsigned
+    SchemaSerializer -> 'built'
+  {'type': 'decimal', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'decimal', 'multiple_of': None}
+    SchemaValidator -> SchemaError Error building "decimal" validator:
+        ValueError: 'multiple_of' must be coercible to a Decimal instance
+    SchemaSerializer -> 'built'
+
+== fraction
+  py 0 -> Fraction(0, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 1 -> Fraction(1, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py True -> Fraction(1, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 10000000000000000000000000000000000000000 -> Fraction(10000000000000000000000000000000000000000, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 1.5 -> Fraction(3, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 0.1 -> Fraction(3602879701896397, 36028797018963968)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py nan -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py inf -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1' -> Fraction(1, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1/2' -> Fraction(1, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py ' 1/2 ' -> Fraction(1, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '-3/6' -> Fraction(-1, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1 / 2' -> Fraction(1, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1.5' -> Fraction(3, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1e3' -> Fraction(1000, 1)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1_0/3' -> Fraction(10, 3)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 'x' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1/0' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py '1/x' -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py Decimal('1.5') -> Fraction(3, 2)
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py Decimal('NaN') -> ! fraction_parsing () 'Input is not a valid fraction'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py Fraction(1, 2) -> Fraction(1, 2)
+  py SubF(1, 2) -> SubF(1, 2)
+  py b'1/2' -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py None -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py [] -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py [1, 2] -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py 1j -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object'
+    strict -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  json '1' -> Fraction(1, 1)
+  json '1.5' -> Fraction(3, 2)
+  json '0.1' -> Fraction(1, 10)
+  json '1e3' -> Fraction(1000, 1)
+  json '"1/2"' -> Fraction(1, 2)
+  json '"1/0"' -> ! fraction_parsing () 'Input is not a valid fraction' input='1/0'
+  json '"x"' -> ! fraction_parsing () 'Input is not a valid fraction' input='x'
+  json 'true' -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object' input=True
+  json 'null' -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object' input=None
+  json '[]' -> ! fraction_type () 'Fraction input should be an integer, float, string or Fraction object' input=[]
+  json 'NaN' -> ! fraction_parsing () 'Input is not a valid fraction' input=nan
+  str '1/2' -> Fraction(1, 2)
+  str 'x' -> ! fraction_parsing () 'Input is not a valid fraction'
+  str '1' -> Fraction(1, 1)
+
+== fraction, strict in the schema
+  py '1/2' -> ! is_instance_of () 'Input should be an instance of Fraction' ctx={'class': 'Fraction'}
+  py Fraction(1, 2) -> Fraction(1, 2)
+  json '1' -> Fraction(1, 1)
+  json '"1/2"' -> Fraction(1, 2)
+  str '1/2' -> Fraction(1, 2)
+
+== fraction gt=1/2
+  py '1/3' -> ! greater_than () 'Input should be greater than 1/2' ctx={'gt': Fraction(1, 2)}
+  py '1/2' -> ! greater_than () 'Input should be greater than 1/2' ctx={'gt': Fraction(1, 2)}
+  py '2/3' -> Fraction(2, 3)
+  py 0.5 -> ! greater_than () 'Input should be greater than 1/2' ctx={'gt': Fraction(1, 2)}
+  py 1 -> Fraction(1, 1)
+  json '0.5' -> ! greater_than () 'Input should be greater than 1/2' input=0.5 ctx={'gt': Fraction(1, 2)}
+  json '"1/3"' -> ! greater_than () 'Input should be greater than 1/2' input='1/3' ctx={'gt': Fraction(1, 2)}
+
+== fraction ge=1/2
+  py '1/3' -> ! greater_than_equal () 'Input should be greater than or equal to 1/2' ctx={'ge': Fraction(1, 2)}
+  py '1/2' -> Fraction(1, 2)
+  py '2/3' -> Fraction(2, 3)
+  py 0.5 -> Fraction(1, 2)
+  py 1 -> Fraction(1, 1)
+  json '0.5' -> Fraction(1, 2)
+  json '"1/3"' -> ! greater_than_equal () 'Input should be greater than or equal to 1/2' input='1/3' ctx={'ge': Fraction(1, 2)}
+
+== fraction lt=1/2
+  py '1/3' -> Fraction(1, 3)
+  py '1/2' -> ! less_than () 'Input should be less than 1/2' ctx={'lt': Fraction(1, 2)}
+  py '2/3' -> ! less_than () 'Input should be less than 1/2' ctx={'lt': Fraction(1, 2)}
+  py 0.5 -> ! less_than () 'Input should be less than 1/2' ctx={'lt': Fraction(1, 2)}
+  py 1 -> ! less_than () 'Input should be less than 1/2' ctx={'lt': Fraction(1, 2)}
+  json '0.5' -> ! less_than () 'Input should be less than 1/2' input=0.5 ctx={'lt': Fraction(1, 2)}
+  json '"1/3"' -> Fraction(1, 3)
+
+== fraction le=1/2
+  py '1/3' -> Fraction(1, 3)
+  py '1/2' -> Fraction(1, 2)
+  py '2/3' -> ! less_than_equal () 'Input should be less than or equal to 1/2' ctx={'le': Fraction(1, 2)}
+  py 0.5 -> Fraction(1, 2)
+  py 1 -> ! less_than_equal () 'Input should be less than or equal to 1/2' ctx={'le': Fraction(1, 2)}
+  json '0.5' -> Fraction(1, 2)
+  json '"1/3"' -> Fraction(1, 3)
+
+== fraction multiple_of=1/3
+  py '2/3' -> Fraction(2, 3)
+  py '1/2' -> ! multiple_of () 'Input should be a multiple of 1/3' ctx={'multiple_of': Fraction(1, 3)}
+  py 1 -> Fraction(1, 1)
+  py 0 -> Fraction(0, 1)
+
+== wrong fraction schemas
+  {'type': 'fraction', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        ValueError: 'gt' must be coercible to a Fraction instance
+    SchemaSerializer -> 'built'
+  {'type': 'fraction', 'gt': 1}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'fraction', 'strict': 'x'}
+    SchemaValidator -> SchemaError Error building "fraction" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'

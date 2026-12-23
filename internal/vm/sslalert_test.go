@@ -102,6 +102,7 @@ server('no crl', 'keycert3.pem', 'pycacert.pem', ssl.VERIFY_CRL_CHECK_LEAF)
 // TestSSLFirstAlert tests an alert that is the first record a client reads:
 // over sockets, and from a memory BIO that gets it in pieces or cut off.
 func TestSSLFirstAlert(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslAlertPrelude+`
 import socket, threading
 def over_socket(label, cc, sc):

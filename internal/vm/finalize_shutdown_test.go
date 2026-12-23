@@ -9,15 +9,13 @@ import (
 
 // TestShutdownCollectionsSkipped: the collections of the interpreter's
 // finalization run Go's collector only when it can change what the program
-// sees. In a program that leaves nothing for one to find, one Go collection
-// runs: that of the second collection of finalize_modules, before which the
-// sys module, which holds the standard streams at the first one, has been
-// cleared. After it has finalized the streams, no round collects again for
-// what their finalizers released, and the collection of
-// finalize_interp_clear runs none. (Py_FinalizeEx's first collection is a
-// manual one, as gc.collect(), and is not counted.) With -v, or with an
-// audit hook, which can see the modules that the first collection of
-// finalize_modules leaves alive, every collection runs.
+// sees. In a program that leaves nothing for one to find, none runs: the
+// standard streams that the sys module held do not count, nor do the
+// weak reference callbacks of importlib, of the ABCs, of WeakSet and of
+// logging (quietWeakrefCallback). With -v, or with an audit hook, which can
+// see the modules that the first collection of finalize_modules leaves
+// alive, with a trace function, a function in gc.callbacks, and a weak
+// reference callback of the program, collections run.
 func TestShutdownCollectionsSkipped(t *testing.T) {
 	collections := func(args ...string) int64 {
 		t.Helper()
@@ -30,14 +28,115 @@ func TestShutdownCollectionsSkipped(t *testing.T) {
 		return shutdownGoCollections.Load() - before
 	}
 	n := collections("-c", "pass")
-	if n != 1 {
-		t.Errorf("the finalization ran Go's collector %d times, want 1", n)
+	if n != 0 {
+		t.Errorf("the finalization ran Go's collector %d times, want 0", n)
+	}
+	if n := collections("-c", `
+import abc, logging, sys, threading, weakref
+class A(abc.ABC): pass
+class B: pass
+A.register(B)
+isinstance(1, A)
+s, d, l = weakref.WeakSet([B]), weakref.WeakKeyDictionary({B: 1}), threading.local()
+l.x = 1
+logging.getLogger("x").addHandler(logging.StreamHandler(sys.stdout))
+`); n != 0 {
+		t.Errorf("with callbacks of the library, the finalization ran Go's collector %d times, want 0", n)
+	}
+	if n := collections("-c", `
+import _io
+for name in ("a", "b"):
+    try: _io.FileIO("/nothing/of/this/name/" + name)
+    except FileNotFoundError: pass
+`); n != 0 {
+		t.Errorf("after files that could not be opened, the finalization ran Go's collector %d times, want 0", n)
+	}
+	for _, src := range []string{
+		"import _io\nclass F(_io.FileIO): pass\ntry: f = F('/nothing/of/this/name')\nexcept FileNotFoundError: pass",
+		"import sys; sys.settrace(lambda *a: None)",
+		"import sys; sys.monitoring.use_tool_id(1, 'x')",
+		"import gc; gc.callbacks.append(lambda *a: None); gc.collect = None",
+		"import weakref\nclass C: pass\nc = C(); r = weakref.ref(c, lambda r: None)",
+		"import weakref\nclass C: pass\nc = C(); d = weakref.WeakValueDictionary({1: c})",
+	} {
+		if n := collections("-c", src); n == 0 && !strings.Contains(src, "gc.callbacks") {
+			t.Errorf("%s: the finalization ran no collection", src)
+		}
 	}
 	if nv := collections("-v", "-c", "pass"); nv <= n {
 		t.Errorf("with -v, the finalization ran Go's collector %d times, want more than %d", nv, n)
 	}
 	if na := collections("-c", "import sys; sys.addaudithook(lambda *a: None)"); na <= n {
 		t.Errorf("with an audit hook, the finalization ran Go's collector %d times, want more than %d", na, n)
+	}
+}
+
+// TestShutdownOutput: what programs print as the interpreter is finalized
+// is what CPython 3.14 prints, whether a collection runs or not.
+func TestShutdownOutput(t *testing.T) {
+	for _, c := range []struct{ name, src, want string }{
+		{"callback of a cycle", `
+import weakref
+class C: pass
+c = C(); c.me = c
+r = weakref.ref(c, lambda r: print("dead"))
+del c
+`, "dead\n"},
+		{"gc.callbacks", `
+import gc, weakref
+class C: pass
+c = C(); c.me = c
+r = weakref.ref(c)
+del c
+gc.callbacks.append(lambda phase, info: print(phase, info["generation"], r() is None))
+`, "start 2 False\nstop 2 True\n"},
+		{"keys of a WeakValueDictionary", `
+import weakref
+class K:
+    def __hash__(s): return 1
+    def __eq__(s, o): print("eq"); return s is o
+class V: pass
+d = weakref.WeakValueDictionary()
+v = V(); v.me = v
+d[K()] = v
+w = V()
+d[K()] = w
+del v
+`, "eq\n"},
+		{"finalize", `
+import weakref
+class C: pass
+c = C(); c.me = c
+f = weakref.finalize(c, print, "finalized")
+del c
+`, "finalized\n"},
+		{"value of a WeakKeyDictionary", `
+import weakref
+class K: pass
+class V:
+    def __del__(s): print("value")
+d = weakref.WeakKeyDictionary()
+k = K(); k.me = k
+d[k] = V()
+del k
+`, "value\n"},
+		{"thread-local", `
+import threading
+class V:
+    def __del__(s): print("local")
+l = threading.local(); l.v = V()
+`, "local\n"},
+		{"stream over the standard output", `
+import io, sys
+sys.stdout = io.TextIOWrapper(io.BufferedWriter(sys.stdout.buffer.raw))
+print("wrapped", end="")
+`, "wrapped"},
+	} {
+		var stdout, stderr strings.Builder
+		status := Py_BytesMain([]string{"orochi", "-I", "-S", "-c", c.src}, strings.NewReader(""), &stdout, &stderr)
+		if status != 0 || stdout.String() != c.want || stderr.Len() != 0 {
+			t.Errorf("%s: status %d, stdout %q, stderr %q, want %q", c.name, status, stdout.String(), stderr.String(), c.want)
+		}
 	}
 }
 

@@ -19,7 +19,7 @@ Python 3.15.3
 
 ```console
 $ orochi -VV
-Python 3.15.3 (orochi v0.11.0) [Go go1.27.5]
+Python 3.15.3 (orochi v0.12.0) [Go go1.27.5]
 ```
 
 !!! tip "One file, no dependencies"
@@ -44,10 +44,22 @@ You can check which Python you are talking to:
 ```pycon
 >>> import sys
 >>> sys.version
-'3.15.3 (orochi v0.11.0) [Go go1.27.5]'
+'3.15.3 (orochi v0.12.0) [Go go1.27.5]'
 >>> sys.implementation.name
 'orochi'
 ```
+
+## Compile a program
+
+`orochi-compile` turns a Python program into one executable, and translates its functions and loops to Go:
+
+```console
+$ go install github.com/i2y/orochi/cmd/orochi-compile@latest
+$ orochi-compile -o app app.py
+$ ./app
+```
+
+The program needs no type annotations. The machine that runs `app` needs neither Python nor orochi. [Compile a program](../guide/compile.md) has an example and says what compiles.
 
 ## What is different from `python3`
 
@@ -55,7 +67,7 @@ Most Python code runs unchanged. The main differences:
 
 - **No C extensions.** Packages that ship compiled C code, such as NumPy, pandas or lxml, cannot be imported. Pure-Python packages work. See [Packages and tools](../guide/packages.md).
 - **The standard library is built in.** The standard library is inside the binary, so there is no `Lib/` directory on disk. Compiled bytecode is cached in your user cache directory.
-- **Memory use.** An empty process takes about 35 MB, against CPython's 15 MB. The command trades memory for speed by running Go's garbage collector less often (`GOGC=500`). Set the `GOGC` environment variable to change that.
+- **Memory use.** An empty process takes about 35 MB, against CPython's 14 MB. The command trades memory for speed by running Go's garbage collector less often (`GOGC=500`). Set the `GOGC` environment variable to change that.
 
 [Compatibility](../reference/compatibility.md) has the details.
 
@@ -69,11 +81,12 @@ Most Python code runs unchanged. The main differences:
 
 ## Make the binary smaller
 
-The binary of v0.11.0 is about 66 MB on darwin/arm64. The standard library takes about 18 MB of it, SQLite about 6 MB and TLS about 4 MB. Leave out what you do not need:
+The binary is about 73 MB on darwin/arm64. The standard library takes about 18 MB of it, SQLite about 6 MB, `pydantic_core` about 4 MB, the web server `orochi.serve` about 2 MB, and TLS, which the web server uses too, about 4 MB. Leave out what you do not need:
 
 ```console
-$ go build -ldflags='-s -w' ./cmd/orochi                     # no symbol table: about 51 MB
-$ go build -tags orochi_nosqlite,orochi_nossl ./cmd/orochi   # without sqlite3 and ssl: about 55 MB
+$ go build -ldflags='-s -w' ./cmd/orochi    # no symbol table: about 56 MB
+$ go build -tags orochi_nopydantic,orochi_noserve ./cmd/orochi    # about 67 MB
+$ go build -tags orochi_nosqlite,orochi_nossl,orochi_nopydantic,orochi_noserve ./cmd/orochi    # about 56 MB
 ```
 
 For the size of a Go program that embeds orochi, and for embedding only the standard-library modules it uses, see [The standard library](../guide/stdlib.md#how-much-it-adds-to-your-binary).
@@ -81,5 +94,6 @@ For the size of a Go program that embeds orochi, and for embedding only the stan
 ## Next steps
 
 - [Embed orochi in a Go program](embed.md)
+- [Compile a program to an executable](../guide/compile.md)
 - [Use venv, pip and pytest](../guide/packages.md)
 - [Learn all the command's options](../guide/command.md)

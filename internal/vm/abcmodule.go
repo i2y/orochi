@@ -155,6 +155,12 @@ func _in_weak_set(ts *ThreadState, impl *_abc_data, pset *Value, obj Value) int 
 	if set.IsNULL() || PySet_GET_SIZE(set) == 0 {
 		return 0
 	}
+	// orochi: a class whose metaclass has the hash and the == of object is
+	// found by its address, where C makes a weak reference to it, which is
+	// another one than that in the set, and compares the two.
+	if tp := Py_TYPE(obj); PyType_Check(obj) && isFunc(tp.TpHash, PyObject_GenericHash) && isFunc(tp.TpRichcompare, object_richcompare) {
+		return b2i(setHasWeakrefTo(asSet(set), obj, PyObject_GenericHash(ts, obj)))
+	}
 	ref := PyWeakref_NewRef(ts, obj, NULL)
 	if ref.IsNULL() {
 		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {

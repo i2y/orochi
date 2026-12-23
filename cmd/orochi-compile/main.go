@@ -8,7 +8,7 @@
 //
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -report app.py
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -out dir [-pkg name] app.py
-//	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -o app app.py
+//	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -o app [-path dir]... [-data files]... app.py
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -record types.json app.py args...
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -version
 //
@@ -53,10 +53,40 @@
 // PATH found for app), the root is a read-only directory at that path made
 // absolute, so that sys.path[0] is the executable, the module pkg.mod has
 // the file <executable>/pkg/mod.py and __main__ has <executable>/app.py.
-// No path of the machine that built it is in it. The root's other files
-// are not embedded: a program that opens files of the root by paths
-// relative to __file__ cannot read them, as in a zipapp. The code of the
-// modules is compiled at each run, as a zipapp's is.
+// No path of the machine that built it is in it. The binary holds the
+// bytecode of the modules too, so that no run compiles them.
+//
+// The root's other files, such as templates, are in the binary only when
+// -data names them: a file, a folder, which stands for all files in it but
+// those of __pycache__, or a pattern for them, under the root. On darwin and
+// linux the program reads them, its .py files and those of the packages of
+// -path as it reads any file, by paths made from __file__: for
+// Path(__file__).parent / "templates", open, os.stat, os.listdir, os.scandir
+// and what is built on them (pathlib, shutil, glob, os.walk) answer as for a
+// folder beside app.py. The files have their modification times of the time
+// of the build, in whole seconds. They cannot be written (OSError EROFS), and
+// functions that need a real directory, such as os.chdir, fail with ENOTDIR,
+// as the executable is a file. Programs that run in another process and
+// libraries that are not Python, such as sqlite3, cannot open the paths:
+// importlib.resources.as_file gives them a real file. A path relative to the
+// working directory does not name a file in the binary.
+//
+// -path puts a folder of installed packages into the binary of -o, such as
+// .venv/lib/python3.15/site-packages, so that it needs no file at run time.
+// The folder is the directory <executable>/.site-packages at the end of
+// sys.path, behind the program's modules and the standard library; the folder
+// of a second -path is .site-packages-2. All its packages are in the binary,
+// whether the program imports them or not, since an import can have a name
+// that only the run knows, and with them their data files, for
+// importlib.resources and pkgutil.get_data, and their metadata, for
+// importlib.metadata. What a run cannot use is left out: __pycache__,
+// extension modules (.so, .pyd, .dylib, .dll), which orochi cannot load and
+// which orochi-compile names, what is for type checkers (.pyi, py.typed), the
+// commands in bin, and pip. A .pth file is not followed: a package that is
+// installed in place (editable) needs a -path of its own. A program that
+// imports pydantic_core gets the one that is written in Go in orochi, not that
+// of the folder, which must have the same version. A virtual environment under
+// the root is not part of the program; its packages come with -path only.
 //
 // orochi-compile builds the binary with the go command, which must be on
 // PATH, and the environment it runs in: go build -mod=mod -trimpath, in a
@@ -97,6 +127,13 @@
 //		the name of the package of -out (default: the base name of dir)
 //	-o file
 //		build the binary file
+//	-path dir
+//		put the packages of the folder dir into the binary of -o; the flag
+//		may be given more than once
+//	-data files
+//		put a file, a folder or the files of a pattern ("static/*.css")
+//		under the program's root into the binary of -o; the flag may be
+//		given more than once
 //	-orochi dir
 //		build the binary with the checkout of github.com/i2y/orochi in
 //		dir, by a replace directive: the checkout that orochi-compile was
@@ -147,6 +184,8 @@ type config struct {
 	record   string   // -record
 	types    string   // -types
 	args     []string // the arguments of app.py (-record)
+	paths    []string // -path, in the order of the command line
+	data     []string // -data
 
 	// printVersion is -version: print the version and do nothing else.
 	printVersion bool
@@ -176,7 +215,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: orochi-compile -report app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -out dir [-pkg name] [-counters] app.py")
-		fmt.Fprintln(stderr, "       orochi-compile -o file [-orochi dir] [-work] [-counters] app.py")
+		fmt.Fprintln(stderr, "       orochi-compile -o file [-path dir]... [-data files]... [-orochi dir] [-work] [-counters] app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -record file app.py [args...]")
 		fmt.Fprintln(stderr, "       orochi-compile -version")
 		flags.PrintDefaults()
@@ -190,6 +229,20 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 	flags.BoolVar(&cfg.counters, "counters", false, "count the runs, stops and unwinds of each compiled function")
 	flags.StringVar(&cfg.record, "record", "", "run the program in the interpreter and write the types that its functions met to the `file`")
 	flags.StringVar(&cfg.types, "types", "", "use the types in the `file` that -record wrote")
+	flags.Func("path", "put the packages of the `folder` (site-packages) into the binary of -o; may be given more than once", func(dir string) error {
+		if dir == "" {
+			return errors.New("give a folder")
+		}
+		cfg.paths = append(cfg.paths, dir)
+		return nil
+	})
+	flags.Func("data", "put the `files` (a file, a folder or a pattern, under the program's root) into the binary of -o; may be given more than once", func(name string) error {
+		if name == "" {
+			return errors.New("give a file, a folder or a pattern")
+		}
+		cfg.data = append(cfg.data, name)
+		return nil
+	})
 	flags.BoolVar(&cfg.printVersion, "version", false, "print the version of orochi-compile and exit")
 	var positional []string
 	for {
@@ -209,7 +262,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		}
 	}
 	if cfg.printVersion {
-		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters || cfg.record != "" || cfg.types != "" {
+		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters || cfg.record != "" || cfg.types != "" || cfg.paths != nil || cfg.data != nil {
 			return nil, errors.New("-version takes no other flags and no script")
 		}
 		return cfg, nil
@@ -231,6 +284,10 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		return nil, errors.New("-pkg names the package of -out: give -out")
 	case (cfg.orochi != "" || cfg.work) && cfg.binary == "":
 		return nil, errors.New("-orochi and -work are for the build of -o")
+	case cfg.paths != nil && cfg.binary == "":
+		return nil, errors.New("-path is for the build of -o")
+	case cfg.data != nil && cfg.binary == "":
+		return nil, errors.New("-data is for the build of -o")
 	case cfg.counters && cfg.binary == "" && cfg.out == "":
 		return nil, errors.New("-counters is for -out and -o")
 	case cfg.types != "" && cfg.record != "":

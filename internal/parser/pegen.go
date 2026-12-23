@@ -6,11 +6,11 @@ import (
 	"bytes"
 	"math/big"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/pyfmt"
 	"github.com/i2y/orochi/internal/pyunicode"
 	"github.com/i2y/orochi/internal/tokenizer"
 )
@@ -410,14 +410,7 @@ func parsenumber(p *Parser, s string) (ast.ConstantValue, *pyerr.Exception) {
 		}
 		return z, nil
 	}
-	f, err := strconv.ParseFloat(s, 64)
-	// CPython's dtoa and Go's ParseFloat both round correctly; range errors
-	// still return the nearest infinity/zero, which is the value Python uses.
-	if err != nil {
-		if ne, ok := err.(*strconv.NumError); !ok || ne.Err != strconv.ErrRange {
-			return nil, pyerr.New(PyExc_ValueError, err.Error())
-		}
-	}
+	f := pyfmt.ParseFloat(s)
 	if imflag {
 		return complex(0, f), nil
 	}

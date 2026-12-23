@@ -1,0 +1,460 @@
+
+== str
+  py '' -> ''
+  py 'x' -> 'x'
+  py 'héllo' -> 'héllo'
+  py '😀' -> '😀'
+  py '\x00' -> '\x00'
+  py 'a\ud800b' -> 'a\ud800b'
+  py b'x' -> 'x'
+    strict -> ! string_type () 'Input should be a valid string'
+  py b'h\xc3\xa9' -> 'hé'
+    strict -> ! string_type () 'Input should be a valid string'
+  py b'\xff' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! string_type () 'Input should be a valid string'
+  py b'' -> ''
+    strict -> ! string_type () 'Input should be a valid string'
+  py bytearray(b'y') -> 'y'
+    strict -> ! string_type () 'Input should be a valid string'
+  py bytearray(b'\xff') -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! string_type () 'Input should be a valid string'
+  py Sub<'s'> -> 's'
+  py Sub<''> -> ''
+  py E.a -> 'A'
+  py I.one -> '1'
+    strict -> ! string_type () 'Input should be a valid string'
+  py 1 -> ! string_type () 'Input should be a valid string'
+  py 1.5 -> ! string_type () 'Input should be a valid string'
+  py True -> ! string_type () 'Input should be a valid string'
+  py None -> ! string_type () 'Input should be a valid string'
+  py Decimal('1.50') -> ! string_type () 'Input should be a valid string'
+  py [] -> ! string_type () 'Input should be a valid string'
+  py ['x'] -> ! string_type () 'Input should be a valid string'
+  py {} -> ! string_type () 'Input should be a valid string'
+  py <Str()> -> ! string_type () 'Input should be a valid string'
+  py <memory at 0x..> -> ! string_type () 'Input should be a valid string'
+  py <class str> -> ! string_type () 'Input should be a valid string'
+  json '""' -> ''
+  json '"x"' -> 'x'
+  json '"h\\u00e9"' -> 'hé'
+  json '"é"' -> 'é'
+  json '"\\ud83d\\ude00"' -> '😀'
+  json '"\\ud800"' -> ! json_invalid () 'Invalid JSON: unexpected end of hex escape at line 1 column 8' ctx={'error': 'unexpected end of hex escape at line 1 column 8'}
+  json '"\\n\\t\\"\\\\\\/"' -> '\n\t"\\/'
+  json '"\\x"' -> ! json_invalid () 'Invalid JSON: invalid escape at line 1 column 3' ctx={'error': 'invalid escape at line 1 column 3'}
+  json '"a\nb"' -> ! json_invalid () 'Invalid JSON: control character (\\u0000-\\u001F) found while parsing a string at line 2 column 0' ctx={'error': 'control character (\\u0000-\\u001F) found while parsing a string at line 2 column 0'}
+  json '1' -> ! string_type () 'Input should be a valid string' input=1
+  json '1.5' -> ! string_type () 'Input should be a valid string' input=1.5
+  json 'true' -> ! string_type () 'Input should be a valid string' input=True
+  json 'null' -> ! string_type () 'Input should be a valid string' input=None
+  json '[]' -> ! string_type () 'Input should be a valid string' input=[]
+  json '{}' -> ! string_type () 'Input should be a valid string' input={}
+  json b'"\xff"' -> ! json_invalid () 'Invalid JSON: invalid unicode code point at line 1 column 2' ctx={'error': 'invalid unicode code point at line 1 column 2'}
+  json b'"h\xc3\xa9"' -> 'hé'
+  json '"abc' -> ! json_invalid () 'Invalid JSON: EOF while parsing a string at line 1 column 4' ctx={'error': 'EOF while parsing a string at line 1 column 4'}
+  str '' -> ''
+  str 'x' -> 'x'
+  str 'é' -> 'é'
+  str Sub<'s'> -> Sub<'s'>
+  str 1 -> ! string_type () 'Input should be a valid string'
+  str b'x' -> ! string_type () 'Input should be a valid string'
+
+== strict in the schema
+  py 'x' -> 'x'
+  py b'x' -> ! string_type () 'Input should be a valid string'
+  py Sub<'s'> -> 's'
+  py E.a -> 'A'
+  json '"x"' -> 'x'
+  str 'x' -> 'x'
+
+== coerce_numbers_to_str
+  py 1 -> '1'
+    strict -> ! string_type () 'Input should be a valid string'
+  py 1000000000000000000000000000000 -> '1000000000000000000000000000000'
+    strict -> ! string_type () 'Input should be a valid string'
+  py 1.5 -> '1.5'
+    strict -> ! string_type () 'Input should be a valid string'
+  py 1.0 -> '1.0'
+    strict -> ! string_type () 'Input should be a valid string'
+  py 1e+300 -> '1e+300'
+    strict -> ! string_type () 'Input should be a valid string'
+  py nan -> 'nan'
+    strict -> ! string_type () 'Input should be a valid string'
+  py inf -> 'inf'
+    strict -> ! string_type () 'Input should be a valid string'
+  py True -> ! string_type () 'Input should be a valid string'
+  py False -> ! string_type () 'Input should be a valid string'
+  py Decimal('1.50') -> '1.50'
+    strict -> ! string_type () 'Input should be a valid string'
+  py Fraction(1, 2) -> ! string_type () 'Input should be a valid string'
+  py 1j -> ! string_type () 'Input should be a valid string'
+  py I.one -> 'I.one'
+    strict -> ! string_type () 'Input should be a valid string'
+  py None -> ! string_type () 'Input should be a valid string'
+  py b'1' -> '1'
+    strict -> ! string_type () 'Input should be a valid string'
+  py 'x' -> 'x'
+  json '1' -> '1'
+    strict -> ! string_type () 'Input should be a valid string' input=1
+  json '1.50' -> '1.5'
+    strict -> ! string_type () 'Input should be a valid string' input=1.5
+  json '1e3' -> '1000'
+    strict -> ! string_type () 'Input should be a valid string' input=1000.0
+  json '1e400' -> 'inf'
+    strict -> ! string_type () 'Input should be a valid string' input=inf
+  json '123456789012345678901234567890' -> '123456789012345678901234567890'
+    strict -> ! string_type () 'Input should be a valid string' input=123456789012345678901234567890
+  json 'NaN' -> 'NaN'
+    strict -> ! string_type () 'Input should be a valid string' input=nan
+  json 'true' -> ! string_type () 'Input should be a valid string' input=True
+  json 'null' -> ! string_type () 'Input should be a valid string' input=None
+  json '"x"' -> 'x'
+  str '1' -> '1'
+
+== coerce_numbers_to_str in the config
+  py 1 -> '1'
+  py 1000000000000000000000000000000 -> '1000000000000000000000000000000'
+  py 1.5 -> '1.5'
+  py 1.0 -> '1.0'
+  py True -> ! string_type () 'Input should be a valid string'
+  json '1' -> '1'
+  json 'true' -> ! string_type () 'Input should be a valid string' input=True
+
+== coerce_numbers_to_str, schema wins
+  py 1 -> ! string_type () 'Input should be a valid string'
+  json '1' -> ! string_type () 'Input should be a valid string' input=1
+
+== min_length=2
+  py '' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  py 'a' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  py 'ab' -> 'ab'
+  py 'é' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  py 'éé' -> 'éé'
+  py '😀' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  py b'a' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  py 1 -> ! string_type () 'Input should be a valid string'
+  json '"a"' -> ! string_too_short () 'String should have at least 2 characters' input='a' ctx={'min_length': 2}
+  json '"ab"' -> 'ab'
+  str 'a' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  str 'ab' -> 'ab'
+
+== min_length=1
+  py '' -> ! string_too_short () 'String should have at least 1 character' ctx={'min_length': 1}
+  py 'a' -> 'a'
+
+== max_length=2
+  py '' -> ''
+  py 'ab' -> 'ab'
+  py 'abc' -> ! string_too_long () 'String should have at most 2 characters' ctx={'max_length': 2}
+  py 'éé' -> 'éé'
+  py '😀😀' -> '😀😀'
+  py '😀😀😀' -> ! string_too_long () 'String should have at most 2 characters' ctx={'max_length': 2}
+  json '"abc"' -> ! string_too_long () 'String should have at most 2 characters' input='abc' ctx={'max_length': 2}
+  str 'abc' -> ! string_too_long () 'String should have at most 2 characters' ctx={'max_length': 2}
+
+== max_length=1
+  py 'ab' -> ! string_too_long () 'String should have at most 1 character' ctx={'max_length': 1}
+
+== max_length=0
+  py '' -> ''
+  py 'a' -> ! string_too_long () 'String should have at most 0 characters' ctx={'max_length': 0}
+
+== strip_whitespace
+  py ' ab ' -> 'ab'
+  py '\t\n\x0b\x0c\r ab\x85\xa0\u2003\u3000' -> 'ab'
+  py '\x1cab\x1f' -> ! string_too_long () 'String should have at most 3 characters' ctx={'max_length': 3}
+  py '\u200bab' -> '\u200bab'
+  py '   ' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  py ' a ' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  py ' abcd ' -> ! string_too_long () 'String should have at most 3 characters' ctx={'max_length': 3}
+  json '" ab "' -> 'ab'
+  str ' ab ' -> 'ab'
+
+== to_lower
+  py 'ABC' -> 'abc'
+  py 'ÀÉ' -> 'àé'
+  py 'İ' -> 'i̇'
+  py 'ΑΣ' -> 'ας'
+  py 'ΑΣΑ' -> 'ασα'
+  py 'ß' -> 'ß'
+  py 'Ǆ' -> 'ǆ'
+  py '𐐀' -> '𐐨'
+  json '"AB"' -> 'ab'
+  str 'AB' -> 'ab'
+
+== to_upper
+  py 'abc' -> 'ABC'
+  py 'àé' -> 'ÀÉ'
+  py 'ß' -> 'SS'
+  py 'ŉ' -> 'ʼN'
+  py 'ǆ' -> 'Ǆ'
+  py 'ﬁ' -> 'FI'
+  py 'ı' -> 'I'
+  py '𐐨' -> '𐐀'
+  py 'ΐ' -> 'Ϊ́'
+  json '"ab"' -> 'AB'
+  str 'ab' -> 'AB'
+
+== to_lower and to_upper
+  py 'aB' -> 'ab'
+
+== strip, lower, then the pattern
+  py ' ABC ' -> ! string_pattern_mismatch () "String should match pattern '^[a-z]+$'" ctx={'pattern': '^[a-z]+$'}
+  py ' A1 ' -> ! string_pattern_mismatch () "String should match pattern '^[a-z]+$'" ctx={'pattern': '^[a-z]+$'}
+
+== length before pattern
+  py 'abc' -> ! string_too_long () 'String should have at most 2 characters' ctx={'max_length': 2}
+  py 'ab' -> ! string_pattern_mismatch () "String should match pattern '^x'" ctx={'pattern': '^x'}
+  py 'xb' -> 'xb'
+
+== lengths are of the text before the case is changed
+  py 'ß' -> 'SS'
+  py 'a' -> 'A'
+
+== ascii_only
+  py '' -> ''
+  py 'abc' -> 'abc'
+  py 'é' -> ! string_not_ascii () 'String should contain only ASCII characters'
+  py '\x7f' -> '\x7f'
+  py '\x80' -> ! string_not_ascii () 'String should contain only ASCII characters'
+  py '😀' -> ! string_not_ascii () 'String should contain only ASCII characters'
+  py b'x' -> 'x'
+  py 1 -> ! string_type () 'Input should be a valid string'
+  json '"\\u0041"' -> 'A'
+  json '"\\u00e9"' -> ! string_not_ascii () 'String should contain only ASCII characters' input='é'
+  str 'é' -> ! string_not_ascii () 'String should contain only ASCII characters'
+
+== a subclass stays or not
+  py Sub<'S'> -> 's'
+  py Sub<'s'> -> 's'
+  py E.a -> 'a'
+
+== a subclass, no constraint
+  py Sub<'S'> -> 'S'
+  py E.a -> 'A'
+
+== config
+  py ' ABC ' -> 'abc'
+  py 'a' -> ! string_too_short () 'String should have at least 2 characters' ctx={'min_length': 2}
+  py 'ABCD' -> ! string_too_long () 'String should have at most 3 characters' ctx={'max_length': 3}
+
+== config str_to_upper
+  py 'ab' -> 'AB'
+
+== schema wins over config
+  py ' AB ' -> ' AB '
+  py '' -> ''
+
+== pattern
+
+== pattern, rust-regex
+  py '12' -> '12'
+  py '1' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+  py '1234' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+  py '٣٣' -> '٣٣'
+  py '12\n' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+  py 'x12' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+  py b'12' -> '12'
+  json '"12"' -> '12'
+  json '"x"' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" input='x' ctx={'pattern': '^\\d{2,3}$'}
+  str '12' -> '12'
+  str 'x' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+
+== pattern is searched, rust-regex
+  py 'abc' -> 'abc'
+  py 'ac' -> ! string_pattern_mismatch () "String should match pattern 'b+'" ctx={'pattern': 'b+'}
+  py '' -> ! string_pattern_mismatch () "String should match pattern 'b+'" ctx={'pattern': 'b+'}
+
+== pattern, python-re
+  py '12' -> '12'
+  py '1' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+  py '1234' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+  py '٣٣' -> '٣٣'
+  py '12\n' -> '12\n'
+  py 'x12' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+  py b'12' -> '12'
+  json '"12"' -> '12'
+  json '"x"' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" input='x' ctx={'pattern': '^\\d{2,3}$'}
+  str '12' -> '12'
+  str 'x' -> ! string_pattern_mismatch () "String should match pattern '^\\d{2,3}$'" ctx={'pattern': '^\\d{2,3}$'}
+
+== pattern is searched, python-re
+  py 'abc' -> 'abc'
+  py 'ac' -> ! string_pattern_mismatch () "String should match pattern 'b+'" ctx={'pattern': 'b+'}
+  py '' -> ! string_pattern_mismatch () "String should match pattern 'b+'" ctx={'pattern': 'b+'}
+
+== pattern in the config
+  py 'ab' -> 'ab'
+  py 'cb' -> ! string_pattern_mismatch () "String should match pattern '(?<=a)b'" ctx={'pattern': '(?<=a)b'}
+
+== a compiled pattern
+  py 'abc' -> 'abc'
+  py 'xab' -> ! string_pattern_mismatch () "String should match pattern '^AB'" ctx={'pattern': '^AB'}
+
+== a compiled pattern, rust-regex
+  py 'ABC' -> 'ABC'
+  py 'abc' -> 'abc'
+
+== a compiled pattern of bytes
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: Invalid pattern, must be str or re.Pattern: re.compile(b'x')
+
+== pattern '(?<=a)b'
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: regex parse error:
+        (?<=a)b
+        ^^^^
+    error: look-around, including look-ahead and look-behind, is not supported
+
+== pattern '('
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: regex parse error:
+        (
+        ^
+    error: unclosed group
+
+== pattern '['
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: regex parse error:
+        [
+        ^
+    error: unclosed character class
+
+== pattern '(a)\\1'
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: regex parse error:
+        (a)\1
+           ^^
+    error: backreferences are not supported
+
+== pattern 'a{1001}{1001}'
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: Compiled regex exceeds size limit of 10485760 bytes.
+
+== pattern '*'
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: regex parse error:
+        *
+        ^
+    error: repetition operator missing expression
+
+== pattern '\\p{Greek}+'
+  py 'ab' -> ! string_pattern_mismatch () "String should match pattern '\\p{Greek}+'" ctx={'pattern': '\\p{Greek}+'}
+  py 'αβγ' -> 'αβγ'
+  py 'é' -> ! string_pattern_mismatch () "String should match pattern '\\p{Greek}+'" ctx={'pattern': '\\p{Greek}+'}
+  py 'foo' -> ! string_pattern_mismatch () "String should match pattern '\\p{Greek}+'" ctx={'pattern': '\\p{Greek}+'}
+  py '' -> ! string_pattern_mismatch () "String should match pattern '\\p{Greek}+'" ctx={'pattern': '\\p{Greek}+'}
+
+== pattern '(?P<n>x)'
+  py 'ab' -> ! string_pattern_mismatch () "String should match pattern '(?P<n>x)'" ctx={'pattern': '(?P<n>x)'}
+  py 'αβγ' -> ! string_pattern_mismatch () "String should match pattern '(?P<n>x)'" ctx={'pattern': '(?P<n>x)'}
+  py 'é' -> ! string_pattern_mismatch () "String should match pattern '(?P<n>x)'" ctx={'pattern': '(?P<n>x)'}
+  py 'foo' -> ! string_pattern_mismatch () "String should match pattern '(?P<n>x)'" ctx={'pattern': '(?P<n>x)'}
+  py '' -> ! string_pattern_mismatch () "String should match pattern '(?P<n>x)'" ctx={'pattern': '(?P<n>x)'}
+
+== pattern '(?i)É'
+  py 'ab' -> ! string_pattern_mismatch () "String should match pattern '(?i)É'" ctx={'pattern': '(?i)É'}
+  py 'αβγ' -> ! string_pattern_mismatch () "String should match pattern '(?i)É'" ctx={'pattern': '(?i)É'}
+  py 'é' -> 'é'
+  py 'foo' -> ! string_pattern_mismatch () "String should match pattern '(?i)É'" ctx={'pattern': '(?i)É'}
+  py '' -> ! string_pattern_mismatch () "String should match pattern '(?i)É'" ctx={'pattern': '(?i)É'}
+
+== pattern '\\w'
+  py 'ab' -> 'ab'
+  py 'αβγ' -> 'αβγ'
+  py 'é' -> 'é'
+  py 'foo' -> 'foo'
+  py '' -> ! string_pattern_mismatch () "String should match pattern '\\w'" ctx={'pattern': '\\w'}
+
+== pattern '(?x) a b # c'
+  py 'ab' -> 'ab'
+  py 'αβγ' -> ! string_pattern_mismatch () "String should match pattern '(?x) a b # c'" ctx={'pattern': '(?x) a b # c'}
+  py 'é' -> ! string_pattern_mismatch () "String should match pattern '(?x) a b # c'" ctx={'pattern': '(?x) a b # c'}
+  py 'foo' -> ! string_pattern_mismatch () "String should match pattern '(?x) a b # c'" ctx={'pattern': '(?x) a b # c'}
+  py '' -> ! string_pattern_mismatch () "String should match pattern '(?x) a b # c'" ctx={'pattern': '(?x) a b # c'}
+
+== pattern '\\z'
+  py 'ab' -> 'ab'
+  py 'αβγ' -> 'αβγ'
+  py 'é' -> 'é'
+  py 'foo' -> 'foo'
+  py '' -> ''
+
+== pattern '\\Z'
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: regex parse error:
+        \Z
+        ^^
+    error: unrecognized escape sequence
+
+== pattern ''
+  py 'ab' -> 'ab'
+  py 'αβγ' -> 'αβγ'
+  py 'é' -> 'é'
+  py 'foo' -> 'foo'
+  py '' -> ''
+
+== pattern 'a(?!b)'
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: regex parse error:
+        a(?!b)
+         ^^^
+    error: look-around, including look-ahead and look-behind, is not supported
+
+== pattern '[[:alpha:]]'
+  py 'ab' -> 'ab'
+  py 'αβγ' -> ! string_pattern_mismatch () "String should match pattern '[[:alpha:]]'" ctx={'pattern': '[[:alpha:]]'}
+  py 'é' -> ! string_pattern_mismatch () "String should match pattern '[[:alpha:]]'" ctx={'pattern': '[[:alpha:]]'}
+  py 'foo' -> 'foo'
+  py '' -> ! string_pattern_mismatch () "String should match pattern '[[:alpha:]]'" ctx={'pattern': '[[:alpha:]]'}
+
+== pattern '\\bfoo\\b'
+  py 'ab' -> ! string_pattern_mismatch () "String should match pattern '\\bfoo\\b'" ctx={'pattern': '\\bfoo\\b'}
+  py 'αβγ' -> ! string_pattern_mismatch () "String should match pattern '\\bfoo\\b'" ctx={'pattern': '\\bfoo\\b'}
+  py 'é' -> ! string_pattern_mismatch () "String should match pattern '\\bfoo\\b'" ctx={'pattern': '\\bfoo\\b'}
+  py 'foo' -> 'foo'
+  py '' -> ! string_pattern_mismatch () "String should match pattern '\\bfoo\\b'" ctx={'pattern': '\\bfoo\\b'}
+
+== pattern '\\'
+  SchemaValidator -> SchemaError: Error building "str" validator:
+      SchemaError: regex parse error:
+        \
+        ^
+    error: incomplete escape sequence, reached end of pattern prematurely
+
+== wrong schemas
+  {'type': 'str', 'min_length': 'x'}
+    SchemaValidator -> SchemaError Error building "str" validator:
+        TypeError: 'str' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'str', 'min_length': -1}
+    SchemaValidator -> SchemaError Error building "str" validator:
+        OverflowError: can't convert negative int to unsigned
+    SchemaSerializer -> 'built'
+  {'type': 'str', 'max_length': 1.5}
+    SchemaValidator -> SchemaError Error building "str" validator:
+        TypeError: 'float' object cannot be interpreted as an integer
+    SchemaSerializer -> 'built'
+  {'type': 'str', 'max_length': 18446744073709551616}
+    SchemaValidator -> SchemaError Error building "str" validator:
+        OverflowError: int too big to convert
+    SchemaSerializer -> 'built'
+  {'type': 'str', 'pattern': 1}
+    SchemaValidator -> SchemaError Error building "str" validator:
+        SchemaError: Invalid pattern, must be str or re.Pattern: 1
+    SchemaSerializer -> 'built'
+  {'type': 'str', 'pattern': 'x', 'regex_engine': 'pcre'}
+    SchemaValidator -> SchemaError Error building "str" validator:
+        SchemaError: Invalid regex engine: pcre
+    SchemaSerializer -> 'built'
+  {'type': 'str', 'regex_engine': 'pcre'}
+    SchemaValidator -> 'built'
+    SchemaSerializer -> 'built'
+  {'type': 'str', 'strip_whitespace': 'x'}
+    SchemaValidator -> SchemaError Error building "str" validator:
+        TypeError: 'str' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'str', 'to_lower': 1}
+    SchemaValidator -> SchemaError Error building "str" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'

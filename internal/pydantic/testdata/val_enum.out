@@ -1,0 +1,1527 @@
+
+== Plain as None
+  py None -> Plain.d
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py True -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py False -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1 -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1.0 -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 2.5 -> Plain.c
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 0.5 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1180591620717411303424 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py -3 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 3 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'x' -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py '1' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py ' 1 ' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py b'x' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py b'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py (1, 2) -> Plain.e
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py [1] -> Plain.f
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py [2] -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'x'> -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'A'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'1'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py I<1> -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py I<3> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Decimal('1') -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Decimal('0.5') -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1j -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py nan -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py inf -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Plain.a -> Plain.a
+  py Ints.one -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Strs.a -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Floats.half -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 6 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'nothing' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'a\ud800'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  json 'null' -> Plain.d
+  json 'true' -> Plain.b
+  json '1' -> Plain.b
+  json '1.0' -> Plain.b
+  json '2.5' -> Plain.c
+  json '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=0.5 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"x"' -> Plain.a
+  json '"A"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='A' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"1"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='1' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"0.5"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='0.5' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '[1, 2]' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=[1, 2] ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '[1]' -> Plain.f
+  json '6' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=6 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '1180591620717411303424' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1180591620717411303424
+  json '-3' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=-3 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '{}' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input={} ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str 'x' -> Plain.a
+  str 'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '1' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '6' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  enum[Plain]
+
+== Ints as int
+  py None -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py True -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py False -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 1 -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 1.0 -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 2.5 -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 0.5 -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 1180591620717411303424 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py -3 -> Ints.neg
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 3 -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 'x' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 'A' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py '1' -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py ' 1 ' -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py '0.5' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py b'x' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py b'A' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py (1, 2) -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py [1] -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py [2] -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py S<'x'> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py S<'A'> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py S<'1'> -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py I<1> -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py I<3> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Decimal('1') -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Decimal('0.5') -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 1j -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py nan -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py inf -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Plain.a -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input='x'
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Ints.one -> Ints.one
+  py Strs.a -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Floats.half -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 6 -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 'nothing' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 'a\ud800' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py S<'a\ud800'> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  json 'null' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=None ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json 'true' -> Ints.one
+  json '1' -> Ints.one
+  json '1.0' -> Ints.one
+  json '2.5' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=2.5 ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '0.5' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=0.5 ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '"x"' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input='x' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '"A"' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input='A' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '"1"' -> Ints.one
+    strict -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input='1' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '"0.5"' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input='0.5' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '[1, 2]' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=[1, 2] ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '[1]' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=[1] ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '6' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=6 ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '1180591620717411303424' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1180591620717411303424
+  json '-3' -> Ints.neg
+  json '{}' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input={} ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str 'x' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str 'A' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str '1' -> Ints.one
+  str '0.5' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str '6' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  int-enum[Ints]
+
+== Ints as None
+  py None -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py True -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py False -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 1 -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 1.0 -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 2.5 -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 0.5 -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 1180591620717411303424 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py -3 -> Ints.neg
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 3 -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 'x' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 'A' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py '1' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py ' 1 ' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py '0.5' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py b'x' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py b'A' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py (1, 2) -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py [1] -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py [2] -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py S<'x'> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py S<'A'> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py S<'1'> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py I<1> -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py I<3> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Decimal('1') -> Ints.one
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Decimal('0.5') -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 1j -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py nan -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py inf -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Plain.a -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Ints.one -> Ints.one
+  py Strs.a -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py Floats.half -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 6 -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 'nothing' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py 'a\ud800' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  py S<'a\ud800'> -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+    strict -> ! is_instance_of () 'Input should be an instance of Ints' ctx={'class': 'Ints'}
+  json 'null' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=None ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json 'true' -> Ints.one
+  json '1' -> Ints.one
+  json '1.0' -> Ints.one
+  json '2.5' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=2.5 ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '0.5' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=0.5 ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '"x"' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input='x' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '"A"' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input='A' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '"1"' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input='1' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '"0.5"' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input='0.5' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '[1, 2]' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=[1, 2] ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '[1]' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=[1] ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '6' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input=6 ctx={'expected': '1, 1180591620717411303424 or -3'}
+  json '1180591620717411303424' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1180591620717411303424
+  json '-3' -> Ints.neg
+  json '{}' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' input={} ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str 'x' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str 'A' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str '1' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str '0.5' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  str '6' -> ! enum () 'Input should be 1, 1180591620717411303424 or -3' ctx={'expected': '1, 1180591620717411303424 or -3'}
+  enum[Ints]
+
+== Strs as str
+  py None -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py True -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py False -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 1 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 1.0 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 2.5 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 0.5 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 1180591620717411303424 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py -3 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 3 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 'x' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 'A' -> Strs.a
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py '1' -> Strs.one
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py ' 1 ' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py '0.5' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py b'x' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py b'A' -> Strs.a
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py (1, 2) -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py [1] -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py [2] -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py S<'x'> -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py S<'A'> -> Strs.a
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py S<'1'> -> Strs.one
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py I<1> -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py I<3> -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Decimal('1') -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Decimal('0.5') -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 1j -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py nan -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py inf -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Plain.a -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Ints.one -> Strs.one
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Strs.a -> Strs.a
+  py Floats.half -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 6 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 'nothing' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py S<'a\ud800'> -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  json 'null' -> ! enum () "Input should be 'A' or '1'" input=None ctx={'expected': "'A' or '1'"}
+  json 'true' -> ! enum () "Input should be 'A' or '1'" input=True ctx={'expected': "'A' or '1'"}
+  json '1' -> ! enum () "Input should be 'A' or '1'" input=1 ctx={'expected': "'A' or '1'"}
+  json '1.0' -> ! enum () "Input should be 'A' or '1'" input=1.0 ctx={'expected': "'A' or '1'"}
+  json '2.5' -> ! enum () "Input should be 'A' or '1'" input=2.5 ctx={'expected': "'A' or '1'"}
+  json '0.5' -> ! enum () "Input should be 'A' or '1'" input=0.5 ctx={'expected': "'A' or '1'"}
+  json '"x"' -> ! enum () "Input should be 'A' or '1'" input='x' ctx={'expected': "'A' or '1'"}
+  json '"A"' -> Strs.a
+  json '"1"' -> Strs.one
+  json '"0.5"' -> ! enum () "Input should be 'A' or '1'" input='0.5' ctx={'expected': "'A' or '1'"}
+  json '[1, 2]' -> ! enum () "Input should be 'A' or '1'" input=[1, 2] ctx={'expected': "'A' or '1'"}
+  json '[1]' -> ! enum () "Input should be 'A' or '1'" input=[1] ctx={'expected': "'A' or '1'"}
+  json '6' -> ! enum () "Input should be 'A' or '1'" input=6 ctx={'expected': "'A' or '1'"}
+  json '1180591620717411303424' -> ! enum () "Input should be 'A' or '1'" input=1180591620717411303424 ctx={'expected': "'A' or '1'"}
+  json '-3' -> ! enum () "Input should be 'A' or '1'" input=-3 ctx={'expected': "'A' or '1'"}
+  json '{}' -> ! enum () "Input should be 'A' or '1'" input={} ctx={'expected': "'A' or '1'"}
+  str 'x' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+  str 'A' -> Strs.a
+  str '1' -> Strs.one
+  str '0.5' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+  str '6' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+  str-enum[Strs]
+
+== Strs as None
+  py None -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py True -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py False -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 1 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 1.0 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 2.5 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 0.5 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 1180591620717411303424 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py -3 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 3 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 'x' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 'A' -> Strs.a
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py '1' -> Strs.one
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py ' 1 ' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py '0.5' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py b'x' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py b'A' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py (1, 2) -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py [1] -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py [2] -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py S<'x'> -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py S<'A'> -> Strs.a
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py S<'1'> -> Strs.one
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py I<1> -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py I<3> -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Decimal('1') -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Decimal('0.5') -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 1j -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py nan -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py inf -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Plain.a -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Ints.one -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py Strs.a -> Strs.a
+  py Floats.half -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 6 -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 'nothing' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  py S<'a\ud800'> -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+    strict -> ! is_instance_of () 'Input should be an instance of Strs' ctx={'class': 'Strs'}
+  json 'null' -> ! enum () "Input should be 'A' or '1'" input=None ctx={'expected': "'A' or '1'"}
+  json 'true' -> ! enum () "Input should be 'A' or '1'" input=True ctx={'expected': "'A' or '1'"}
+  json '1' -> ! enum () "Input should be 'A' or '1'" input=1 ctx={'expected': "'A' or '1'"}
+  json '1.0' -> ! enum () "Input should be 'A' or '1'" input=1.0 ctx={'expected': "'A' or '1'"}
+  json '2.5' -> ! enum () "Input should be 'A' or '1'" input=2.5 ctx={'expected': "'A' or '1'"}
+  json '0.5' -> ! enum () "Input should be 'A' or '1'" input=0.5 ctx={'expected': "'A' or '1'"}
+  json '"x"' -> ! enum () "Input should be 'A' or '1'" input='x' ctx={'expected': "'A' or '1'"}
+  json '"A"' -> Strs.a
+  json '"1"' -> Strs.one
+  json '"0.5"' -> ! enum () "Input should be 'A' or '1'" input='0.5' ctx={'expected': "'A' or '1'"}
+  json '[1, 2]' -> ! enum () "Input should be 'A' or '1'" input=[1, 2] ctx={'expected': "'A' or '1'"}
+  json '[1]' -> ! enum () "Input should be 'A' or '1'" input=[1] ctx={'expected': "'A' or '1'"}
+  json '6' -> ! enum () "Input should be 'A' or '1'" input=6 ctx={'expected': "'A' or '1'"}
+  json '1180591620717411303424' -> ! enum () "Input should be 'A' or '1'" input=1180591620717411303424 ctx={'expected': "'A' or '1'"}
+  json '-3' -> ! enum () "Input should be 'A' or '1'" input=-3 ctx={'expected': "'A' or '1'"}
+  json '{}' -> ! enum () "Input should be 'A' or '1'" input={} ctx={'expected': "'A' or '1'"}
+  str 'x' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+  str 'A' -> Strs.a
+  str '1' -> Strs.one
+  str '0.5' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+  str '6' -> ! enum () "Input should be 'A' or '1'" ctx={'expected': "'A' or '1'"}
+  enum[Strs]
+
+== Floats as float
+  py None -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py True -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py False -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 1 -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 1.0 -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 2.5 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 0.5 -> Floats.half
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 1180591620717411303424 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py -3 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 3 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 'x' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 'A' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py '1' -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py ' 1 ' -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py '0.5' -> Floats.half
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py b'x' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py b'A' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py (1, 2) -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py [1] -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py [2] -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py S<'x'> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py S<'A'> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py S<'1'> -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py I<1> -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py I<3> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Decimal('1') -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Decimal('0.5') -> Floats.half
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 1j -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py nan -> Floats.nan
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py inf -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Plain.a -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Ints.one -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Strs.a -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Floats.half -> Floats.half
+  py 6 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 'nothing' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 'a\ud800' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py S<'a\ud800'> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  json 'null' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=None ctx={'expected': '0.5, 1.0 or nan'}
+  json 'true' -> Floats.one
+  json '1' -> Floats.one
+  json '1.0' -> Floats.one
+  json '2.5' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=2.5 ctx={'expected': '0.5, 1.0 or nan'}
+  json '0.5' -> Floats.half
+  json '"x"' -> ! enum () 'Input should be 0.5, 1.0 or nan' input='x' ctx={'expected': '0.5, 1.0 or nan'}
+  json '"A"' -> ! enum () 'Input should be 0.5, 1.0 or nan' input='A' ctx={'expected': '0.5, 1.0 or nan'}
+  json '"1"' -> Floats.one
+    strict -> ! enum () 'Input should be 0.5, 1.0 or nan' input='1' ctx={'expected': '0.5, 1.0 or nan'}
+  json '"0.5"' -> Floats.half
+    strict -> ! enum () 'Input should be 0.5, 1.0 or nan' input='0.5' ctx={'expected': '0.5, 1.0 or nan'}
+  json '[1, 2]' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=[1, 2] ctx={'expected': '0.5, 1.0 or nan'}
+  json '[1]' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=[1] ctx={'expected': '0.5, 1.0 or nan'}
+  json '6' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=6 ctx={'expected': '0.5, 1.0 or nan'}
+  json '1180591620717411303424' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=1180591620717411303424 ctx={'expected': '0.5, 1.0 or nan'}
+  json '-3' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=-3 ctx={'expected': '0.5, 1.0 or nan'}
+  json '{}' -> ! enum () 'Input should be 0.5, 1.0 or nan' input={} ctx={'expected': '0.5, 1.0 or nan'}
+  str 'x' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  str 'A' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  str '1' -> Floats.one
+  str '0.5' -> Floats.half
+  str '6' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  float-enum[Floats]
+
+== Floats as None
+  py None -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py True -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py False -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 1 -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 1.0 -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 2.5 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 0.5 -> Floats.half
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 1180591620717411303424 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py -3 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 3 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 'x' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 'A' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py '1' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py ' 1 ' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py '0.5' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py b'x' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py b'A' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py (1, 2) -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py [1] -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py [2] -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py S<'x'> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py S<'A'> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py S<'1'> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py I<1> -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py I<3> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Decimal('1') -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Decimal('0.5') -> Floats.half
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 1j -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py nan -> Floats.nan
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py inf -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Plain.a -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Ints.one -> Floats.one
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Strs.a -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py Floats.half -> Floats.half
+  py 6 -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 'nothing' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py 'a\ud800' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  py S<'a\ud800'> -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+    strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
+  json 'null' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=None ctx={'expected': '0.5, 1.0 or nan'}
+  json 'true' -> Floats.one
+  json '1' -> Floats.one
+  json '1.0' -> Floats.one
+  json '2.5' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=2.5 ctx={'expected': '0.5, 1.0 or nan'}
+  json '0.5' -> Floats.half
+  json '"x"' -> ! enum () 'Input should be 0.5, 1.0 or nan' input='x' ctx={'expected': '0.5, 1.0 or nan'}
+  json '"A"' -> ! enum () 'Input should be 0.5, 1.0 or nan' input='A' ctx={'expected': '0.5, 1.0 or nan'}
+  json '"1"' -> ! enum () 'Input should be 0.5, 1.0 or nan' input='1' ctx={'expected': '0.5, 1.0 or nan'}
+  json '"0.5"' -> ! enum () 'Input should be 0.5, 1.0 or nan' input='0.5' ctx={'expected': '0.5, 1.0 or nan'}
+  json '[1, 2]' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=[1, 2] ctx={'expected': '0.5, 1.0 or nan'}
+  json '[1]' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=[1] ctx={'expected': '0.5, 1.0 or nan'}
+  json '6' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=6 ctx={'expected': '0.5, 1.0 or nan'}
+  json '1180591620717411303424' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=1180591620717411303424 ctx={'expected': '0.5, 1.0 or nan'}
+  json '-3' -> ! enum () 'Input should be 0.5, 1.0 or nan' input=-3 ctx={'expected': '0.5, 1.0 or nan'}
+  json '{}' -> ! enum () 'Input should be 0.5, 1.0 or nan' input={} ctx={'expected': '0.5, 1.0 or nan'}
+  str 'x' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  str 'A' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  str '1' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  str '0.5' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  str '6' -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  enum[Floats]
+
+== Flags as int
+  py None -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py True -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py False -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 1 -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 1.0 -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 2.5 -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 0.5 -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 1180591620717411303424 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py -3 -> Flags.r|1
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 3 -> Flags.w|1
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 'x' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 'A' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py '1' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py ' 1 ' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py '0.5' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py b'x' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py b'A' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py (1, 2) -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py [1] -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py [2] -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py S<'x'> -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py S<'A'> -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py S<'1'> -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py I<1> -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py I<3> -> Flags.w|1
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Decimal('1') -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Decimal('0.5') -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 1j -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py nan -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py inf -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Plain.a -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input='x'
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Ints.one -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Strs.a -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Floats.half -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 6 -> Flags.r|w
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 'nothing' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 'a\ud800' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py S<'a\ud800'> -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  json 'null' -> ! enum () 'Input should be 4 or 2' input=None ctx={'expected': '4 or 2'}
+  json 'true' -> Flags.None
+  json '1' -> Flags.None
+  json '1.0' -> Flags.None
+  json '2.5' -> ! enum () 'Input should be 4 or 2' input=2.5 ctx={'expected': '4 or 2'}
+  json '0.5' -> ! enum () 'Input should be 4 or 2' input=0.5 ctx={'expected': '4 or 2'}
+  json '"x"' -> ! enum () 'Input should be 4 or 2' input='x' ctx={'expected': '4 or 2'}
+  json '"A"' -> ! enum () 'Input should be 4 or 2' input='A' ctx={'expected': '4 or 2'}
+  json '"1"' -> ! enum () 'Input should be 4 or 2' input='1' ctx={'expected': '4 or 2'}
+  json '"0.5"' -> ! enum () 'Input should be 4 or 2' input='0.5' ctx={'expected': '4 or 2'}
+  json '[1, 2]' -> ! enum () 'Input should be 4 or 2' input=[1, 2] ctx={'expected': '4 or 2'}
+  json '[1]' -> ! enum () 'Input should be 4 or 2' input=[1] ctx={'expected': '4 or 2'}
+  json '6' -> Flags.r|w
+  json '1180591620717411303424' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1180591620717411303424
+  json '-3' -> Flags.r|1
+  json '{}' -> ! enum () 'Input should be 4 or 2' input={} ctx={'expected': '4 or 2'}
+  str 'x' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  str 'A' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  str '1' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  str '0.5' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  str '6' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  int-enum[Flags]
+
+== Flags as None
+  py None -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py True -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py False -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 1 -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 1.0 -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 2.5 -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 0.5 -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 1180591620717411303424 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py -3 -> Flags.r|1
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 3 -> Flags.w|1
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 'x' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 'A' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py '1' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py ' 1 ' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py '0.5' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py b'x' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py b'A' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py (1, 2) -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py [1] -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py [2] -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py S<'x'> -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py S<'A'> -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py S<'1'> -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py I<1> -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py I<3> -> Flags.w|1
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Decimal('1') -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Decimal('0.5') -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 1j -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py nan -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py inf -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Plain.a -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Ints.one -> Flags.None
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Strs.a -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py Floats.half -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 6 -> Flags.r|w
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 'nothing' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py 'a\ud800' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  py S<'a\ud800'> -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+    strict -> ! is_instance_of () 'Input should be an instance of Flags' ctx={'class': 'Flags'}
+  json 'null' -> ! enum () 'Input should be 4 or 2' input=None ctx={'expected': '4 or 2'}
+  json 'true' -> Flags.None
+  json '1' -> Flags.None
+  json '1.0' -> Flags.None
+  json '2.5' -> ! enum () 'Input should be 4 or 2' input=2.5 ctx={'expected': '4 or 2'}
+  json '0.5' -> ! enum () 'Input should be 4 or 2' input=0.5 ctx={'expected': '4 or 2'}
+  json '"x"' -> ! enum () 'Input should be 4 or 2' input='x' ctx={'expected': '4 or 2'}
+  json '"A"' -> ! enum () 'Input should be 4 or 2' input='A' ctx={'expected': '4 or 2'}
+  json '"1"' -> ! enum () 'Input should be 4 or 2' input='1' ctx={'expected': '4 or 2'}
+  json '"0.5"' -> ! enum () 'Input should be 4 or 2' input='0.5' ctx={'expected': '4 or 2'}
+  json '[1, 2]' -> ! enum () 'Input should be 4 or 2' input=[1, 2] ctx={'expected': '4 or 2'}
+  json '[1]' -> ! enum () 'Input should be 4 or 2' input=[1] ctx={'expected': '4 or 2'}
+  json '6' -> Flags.r|w
+  json '1180591620717411303424' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1180591620717411303424
+  json '-3' -> Flags.r|1
+  json '{}' -> ! enum () 'Input should be 4 or 2' input={} ctx={'expected': '4 or 2'}
+  str 'x' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  str 'A' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  str '1' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  str '0.5' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  str '6' -> ! enum () 'Input should be 4 or 2' ctx={'expected': '4 or 2'}
+  enum[Flags]
+
+== Alias as None
+  py None -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py True -> Alias.a
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py False -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 1 -> Alias.a
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 1.0 -> Alias.a
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 2.5 -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 0.5 -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 1180591620717411303424 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py -3 -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 3 -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 'x' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 'A' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py '1' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py ' 1 ' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py '0.5' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py b'x' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py b'A' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py (1, 2) -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py [1] -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py [2] -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py S<'x'> -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py S<'A'> -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py S<'1'> -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py I<1> -> Alias.a
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py I<3> -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py Decimal('1') -> Alias.a
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py Decimal('0.5') -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 1j -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py nan -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py inf -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py Plain.a -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py Ints.one -> Alias.a
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py Strs.a -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py Floats.half -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 6 -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 'nothing' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py 'a\ud800' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  py S<'a\ud800'> -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+    strict -> ! is_instance_of () 'Input should be an instance of Alias' ctx={'class': 'Alias'}
+  json 'null' -> ! enum () 'Input should be 1' input=None ctx={'expected': '1'}
+  json 'true' -> Alias.a
+  json '1' -> Alias.a
+  json '1.0' -> Alias.a
+  json '2.5' -> ! enum () 'Input should be 1' input=2.5 ctx={'expected': '1'}
+  json '0.5' -> ! enum () 'Input should be 1' input=0.5 ctx={'expected': '1'}
+  json '"x"' -> ! enum () 'Input should be 1' input='x' ctx={'expected': '1'}
+  json '"A"' -> ! enum () 'Input should be 1' input='A' ctx={'expected': '1'}
+  json '"1"' -> ! enum () 'Input should be 1' input='1' ctx={'expected': '1'}
+  json '"0.5"' -> ! enum () 'Input should be 1' input='0.5' ctx={'expected': '1'}
+  json '[1, 2]' -> ! enum () 'Input should be 1' input=[1, 2] ctx={'expected': '1'}
+  json '[1]' -> ! enum () 'Input should be 1' input=[1] ctx={'expected': '1'}
+  json '6' -> ! enum () 'Input should be 1' input=6 ctx={'expected': '1'}
+  json '1180591620717411303424' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1180591620717411303424
+  json '-3' -> ! enum () 'Input should be 1' input=-3 ctx={'expected': '1'}
+  json '{}' -> ! enum () 'Input should be 1' input={} ctx={'expected': '1'}
+  str 'x' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+  str 'A' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+  str '1' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+  str '0.5' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+  str '6' -> ! enum () 'Input should be 1' ctx={'expected': '1'}
+  enum[Alias]
+
+== Plain as str
+  py None -> Plain.d
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py True -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py False -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1 -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1.0 -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 2.5 -> Plain.c
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 0.5 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1180591620717411303424 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py -3 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 3 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'x' -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py '1' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py ' 1 ' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py b'x' -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py b'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py (1, 2) -> Plain.e
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py [1] -> Plain.f
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py [2] -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'x'> -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'A'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'1'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py I<1> -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py I<3> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Decimal('1') -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Decimal('0.5') -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1j -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py nan -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py inf -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Plain.a -> Plain.a
+  py Ints.one -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Strs.a -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Floats.half -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 6 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'nothing' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'a\ud800'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  json 'null' -> Plain.d
+  json 'true' -> Plain.b
+  json '1' -> Plain.b
+  json '1.0' -> Plain.b
+  json '2.5' -> Plain.c
+  json '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=0.5 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"x"' -> Plain.a
+  json '"A"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='A' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"1"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='1' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"0.5"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='0.5' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '[1, 2]' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=[1, 2] ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '[1]' -> Plain.f
+  json '6' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=6 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '1180591620717411303424' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=1180591620717411303424 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '-3' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=-3 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '{}' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input={} ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str 'x' -> Plain.a
+  str 'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '1' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '6' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str-enum[Plain]
+
+== Plain as int
+  py None -> Plain.d
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py True -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py False -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1 -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1.0 -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 2.5 -> Plain.c
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 0.5 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1180591620717411303424 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py -3 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 3 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'x' -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py '1' -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py ' 1 ' -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py b'x' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py b'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py (1, 2) -> Plain.e
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py [1] -> Plain.f
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py [2] -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'x'> -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'A'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'1'> -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py I<1> -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py I<3> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Decimal('1') -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Decimal('0.5') -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1j -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py nan -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py inf -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Plain.a -> Plain.a
+  py Ints.one -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Strs.a -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Floats.half -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 6 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'nothing' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'a\ud800' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'a\ud800'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  json 'null' -> Plain.d
+  json 'true' -> Plain.b
+  json '1' -> Plain.b
+  json '1.0' -> Plain.b
+  json '2.5' -> Plain.c
+  json '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=0.5 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"x"' -> Plain.a
+  json '"A"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='A' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"1"' -> Plain.b
+    strict -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='1' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"0.5"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='0.5' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '[1, 2]' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=[1, 2] ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '[1]' -> Plain.f
+  json '6' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=6 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '1180591620717411303424' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1180591620717411303424
+  json '-3' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=-3 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '{}' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input={} ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str 'x' -> Plain.a
+  str 'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '1' -> Plain.b
+  str '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '6' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  int-enum[Plain]
+
+== Plain as float
+  py None -> Plain.d
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py True -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py False -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1 -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1.0 -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 2.5 -> Plain.c
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 0.5 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1180591620717411303424 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py -3 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 3 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'x' -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py '1' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py ' 1 ' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py b'x' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py b'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py (1, 2) -> Plain.e
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py [1] -> Plain.f
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py [2] -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'x'> -> Plain.a
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'A'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'1'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py I<1> -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py I<3> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Decimal('1') -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Decimal('0.5') -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 1j -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py nan -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py inf -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Plain.a -> Plain.a
+  py Ints.one -> Plain.b
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Strs.a -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py Floats.half -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 6 -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'nothing' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py 'a\ud800' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  py S<'a\ud800'> -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+    strict -> ! is_instance_of () 'Input should be an instance of Plain' ctx={'class': 'Plain'}
+  json 'null' -> Plain.d
+  json 'true' -> Plain.b
+  json '1' -> Plain.b
+  json '1.0' -> Plain.b
+  json '2.5' -> Plain.c
+  json '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=0.5 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"x"' -> Plain.a
+  json '"A"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='A' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"1"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='1' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '"0.5"' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input='0.5' ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '[1, 2]' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=[1, 2] ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '[1]' -> Plain.f
+  json '6' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=6 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '1180591620717411303424' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=1180591620717411303424 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '-3' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input=-3 ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  json '{}' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" input={} ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str 'x' -> Plain.a
+  str 'A' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '1' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '0.5' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  str '6' -> ! enum () "Input should be 'x', 1, 2.5, None, (1, 2) or [1]" ctx={'expected': "'x', 1, 2.5, None, (1, 2) or [1]"}
+  float-enum[Plain]
+
+== identity and subclasses
+True True True
+
+== _missing_
+'a' None -> Missing.a
+'a' None -> Missing.a
+'a' None -> Missing.a
+'a' str -> Missing.a
+'a' str -> Missing.a
+'a' str -> Missing.a
+'a' int -> Missing.a
+'a' int -> Missing.a
+'a' int -> Missing.a
+None None -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+None None -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+None None -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+None str -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+None str -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+None str -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+None int -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+None int -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+None int -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+5 None -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+5 None -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+5 None -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+5 str -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+5 str -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+5 str -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+5 int -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+5 int -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+5 int -> raises TypeError: error in Missing._missing_: returned 5 instead of None or a valid member
+ValueError('v') None -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+ValueError('v') None -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+ValueError('v') None -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+ValueError('v') str -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+ValueError('v') str -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+ValueError('v') str -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+ValueError('v') int -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+ValueError('v') int -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+ValueError('v') int -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+TypeError('t') None -> raises TypeError: t
+TypeError('t') None -> raises TypeError: t
+TypeError('t') None -> raises TypeError: t
+TypeError('t') str -> raises TypeError: t
+TypeError('t') str -> raises TypeError: t
+TypeError('t') str -> raises TypeError: t
+TypeError('t') int -> raises TypeError: t
+TypeError('t') int -> raises TypeError: t
+TypeError('t') int -> raises TypeError: t
+KeyError('k') None -> raises KeyError: 'k'
+KeyError('k') None -> raises KeyError: 'k'
+KeyError('k') None -> raises KeyError: 'k'
+KeyError('k') str -> raises KeyError: 'k'
+KeyError('k') str -> raises KeyError: 'k'
+KeyError('k') str -> raises KeyError: 'k'
+KeyError('k') int -> raises KeyError: 'k'
+KeyError('k') int -> raises KeyError: 'k'
+KeyError('k') int -> raises KeyError: 'k'
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') None -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') None -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') None -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') str -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') str -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') str -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') int -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') int -> ! enum () "Input should be 'a'" input='zz' ctx={'expected': "'a'"}
+UnicodeDecodeError('utf-8', b'', 0, 1, 'u') int -> ! enum () "Input should be 'a'" ctx={'expected': "'a'"}
+
+== a class that is not an Enum
+1 -> Member(1)
+1 strict -> ! is_instance_of () 'Input should be an instance of Name' ctx={'class': 'Name'}
+'a' -> Member('a')
+'a' strict -> ! is_instance_of () 'Input should be an instance of Name' ctx={'class': 'Name'}
+'b' -> NotEnum('b')
+'b' strict -> ! is_instance_of () 'Input should be an instance of Name' ctx={'class': 'Name'}
+NotEnum(1) -> NotEnum(1)
+NotEnum(1) strict -> NotEnum(1)
+enum[Name]
+
+== wrong
+  {'type': 'enum'}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        KeyError: 'members'
+  {'type': 'enum', 'members': [1]}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        AttributeError: 'int' object has no attribute 'value'
+  {'type': 'enum', 'cls': 5, 'members': [Plain.a]}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        TypeError: 'int' object is not an instance of 'type'
+  {'type': 'enum', 'cls': <class Plain>, 'members': (Plain.a,)}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        TypeError: 'tuple' object is not an instance of 'list'
+  {'type': 'enum', 'cls': <class Plain>, 'members': [Plain.a], 'sub_type': None}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        TypeError: 'None' is not an instance of 'str'
+  {'type': 'enum', 'cls': <class Plain>, 'members': [Plain.a], 'sub_type': 'bool', 'strict': 5}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        SchemaError: `sub_type` must be one of: 'int', 'str', 'float' or None
+  {'type': 'enum', 'cls': <class Plain>, 'members': [Plain.a], 'strict': 5}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'enum', 'cls': <class Plain>, 'members': [Plain.a], 'cls_repr': 5}
+    SchemaValidator -> SchemaError Error building "enum" validator:
+        TypeError: 'int' object is not an instance of 'str'
+SchemaValidator(title="enum[Plain]", validator=PlainEnum(
+    EnumValidator {
+        phantom: PhantomData<_pydantic_core::validators::enum_::PlainEnumValidator>,
+        class: Py(
+            0x..,
+        ),
+        lookup: LiteralLookup {
+            expected_bool: None,
+            expected_int: None,
+            expected_str: Some(
+                {
+                    "x": 0,
+                },
+            ),
+            expected_py_dict: None,
+            expected_py_values: None,
+            expected_py_primitives: Some(
+                Py(
+                    0x..,
+                ),
+            ),
+            values: [
+                Py(
+                    0x..,
+                ),
+            ],
+        },
+        expected_repr: "'x'",
+        strict: false,
+        class_repr: "Plain",
+        name: "enum[Plain]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="int-enum[Ints]", validator=IntEnum(
+    EnumValidator {
+        phantom: PhantomData<_pydantic_core::validators::enum_::IntEnumValidator>,
+        class: Py(
+            0x..,
+        ),
+        lookup: LiteralLookup {
+            expected_bool: None,
+            expected_int: Some(
+                {
+                    1: 0,
+                },
+            ),
+            expected_str: None,
+            expected_py_dict: None,
+            expected_py_values: None,
+            expected_py_primitives: Some(
+                Py(
+                    0x..,
+                ),
+            ),
+            values: [
+                Py(
+                    0x..,
+                ),
+            ],
+        },
+        expected_repr: "1",
+        strict: false,
+        class_repr: "Ints",
+        name: "int-enum[Ints]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="str-enum[Strs]", validator=StrEnum(
+    EnumValidator {
+        phantom: PhantomData<_pydantic_core::validators::enum_::StrEnumValidator>,
+        class: Py(
+            0x..,
+        ),
+        lookup: LiteralLookup {
+            expected_bool: None,
+            expected_int: None,
+            expected_str: Some(
+                {
+                    "A": 0,
+                },
+            ),
+            expected_py_dict: None,
+            expected_py_values: None,
+            expected_py_primitives: Some(
+                Py(
+                    0x..,
+                ),
+            ),
+            values: [
+                Py(
+                    0x..,
+                ),
+            ],
+        },
+        expected_repr: "'A'",
+        strict: false,
+        class_repr: "Strs",
+        name: "str-enum[Strs]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="float-enum[Floats]", validator=FloatEnum(
+    EnumValidator {
+        phantom: PhantomData<_pydantic_core::validators::enum_::FloatEnumValidator>,
+        class: Py(
+            0x..,
+        ),
+        lookup: LiteralLookup {
+            expected_bool: None,
+            expected_int: None,
+            expected_str: None,
+            expected_py_dict: Some(
+                Py(
+                    0x..,
+                ),
+            ),
+            expected_py_values: None,
+            expected_py_primitives: None,
+            values: [
+                Py(
+                    0x..,
+                ),
+            ],
+        },
+        expected_repr: "0.5",
+        strict: false,
+        class_repr: "Floats",
+        name: "float-enum[Floats]",
+    },
+), definitions=[], cache_strings=True)

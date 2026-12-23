@@ -479,6 +479,13 @@ func exec_child_signals_of(ts *ThreadState) exec_child_signals {
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
 	signals.ign, signals.dfl = exec_signal_actions()
+	for sig := 1; sig < Py_NSIG; sig++ {
+		// Go's runtime, which clears its handlers in the child, takes an
+		// action of sighub_setraw for one of them.
+		if sighub.raw[sig] && sighub.rawHandler[sig] == SIG_IGN {
+			signals.ign = append(signals.ign, sig)
+		}
+	}
 	signals.mask = exec_child_sigset(sighub_program_mask(ts))
 	return signals
 }
@@ -542,6 +549,7 @@ func posix_system(ts *ThreadState, command string, environ []string) int {
 	// Only the cancellation interrupts the wait: C's goes on after a signal.
 	var e eintr
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
+	e = e.without_end()
 	if e.interrupted() {
 		ts.errno = EINTR
 		return -1
@@ -919,6 +927,7 @@ type waitid_siginfo struct {
 // at once. It returns 0 with *si filled, or -1 with ts.errno set.
 func waitid_intr(ts *ThreadState, e eintr, idtype int, id uint32, si *waitid_siginfo, options int) int {
 	options &^= wait_thread_options
+	e = e.without_end()
 	for !e.none() && options&unix.WNOHANG == 0 {
 		done := waitid_start(waitid_key{idtype, int(id), options | unix.WNOWAIT})
 		ev := e.event()

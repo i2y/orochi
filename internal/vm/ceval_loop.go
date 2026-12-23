@@ -990,14 +990,7 @@ resume:
 						case cacheStoreAdd:
 							next := cacheShape(ce)
 							if next != nil && next.parent == ext.shape && next.index >= 0 {
-								if len(ext.shapeValues) == 0 && cap(ext.shapeValues) == 0 {
-									ext.shapeValues = make([]Value, 0, 4)
-								}
-								for len(ext.shapeValues) <= next.index {
-									ext.shapeValues = append(ext.shapeValues, NULL)
-								}
-								ext.shapeValues[next.index] = value
-								ext.shape = next
+								appendShapeValue(ext, next, value)
 								stored = true
 							}
 						}
@@ -1967,7 +1960,7 @@ resume:
 						}
 					}
 					if simpleFrame != nil {
-						codeReady(callcode)
+						codeReady(ts, callcode)
 						simpleFrame.fExecutable = callcode.value()
 						simpleFrame.previous = frame
 						simpleFrame.fFuncobj = valueOf(fn)
@@ -2205,7 +2198,7 @@ resume:
 									}
 								}
 								if simpleFrame != nil {
-									codeReady(code)
+									codeReady(ts, code)
 									simpleFrame.fExecutable = code.value()
 									simpleFrame.previous = frame
 									simpleFrame.fFuncobj = valueOf(fn)
@@ -2537,6 +2530,9 @@ resume:
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
 				}
+				if Py_IS_TYPE(res, &PyCoro_Type) {
+					coroMarkAwaited(ts, code, pc, callable, res)
+				}
 				regs[in.A] = res
 				// _CHECK_PERIODIC, the end of CALL, which a call C inlines
 				// leaves out: C inlines the call of any Python function
@@ -2583,7 +2579,15 @@ resume:
 						args := asTuple(callargs).ObItem
 						positional := len(args)
 						var kwnames *TupleObject
-						if kwdict != nil && kwdict.maUsed != 0 {
+						var newFrame *_PyInterpreterFrame
+						if kwdict != nil && kwdict.maUsed != 0 && !aotHasEntry(pyfn.funcCode) && kwargsNameNoParameter(pyfn, kwdict) {
+							// The dict, which only this call has, is the
+							// **kwargs.
+							newFrame = pushFrameWithKwargs(ts, pyfn, args, kwdict, frame)
+							if newFrame == nil {
+								goto fail
+							}
+						} else if kwdict != nil && kwdict.maUsed != 0 {
 							// The dict's values follow the positional arguments
 							// and its keys are the keyword names.
 							var stack []Value
@@ -2593,7 +2597,7 @@ resume:
 							}
 							args = stack
 						}
-						if code := pyfn.funcCode; aotHasEntry(code) && (kwnames != nil || positional != code.coArgcount || !code.coSimpleCall) {
+						if code := pyfn.funcCode; newFrame == nil && aotHasEntry(code) && (kwnames != nil || positional != code.coArgcount || !code.coSimpleCall) {
 							if res, entered := aotEnterBound(ts, frame, pc, pyfn, args, kwnames); entered {
 								if res.IsNULL() {
 									goto fail
@@ -2603,8 +2607,7 @@ resume:
 								continue
 							}
 						}
-						var newFrame *_PyInterpreterFrame
-						if kwnames == nil {
+						if newFrame == nil && kwnames == nil {
 							code := pyfn.funcCode
 							if positional == code.coArgcount && code.coSimpleCall && aotHasEntry(code) {
 								if res, entered := aotEnterGeneric(ts, frame, pc, pyfn, args); entered {
@@ -2660,6 +2663,9 @@ resume:
 				}
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
+				}
+				if Py_IS_TYPE(res, &PyCoro_Type) {
+					coroMarkAwaited(ts, code, pc, fn, res)
 				}
 				regs[in.A] = res
 				// _CHECK_PERIODIC
@@ -2763,11 +2769,9 @@ resume:
 				regs[in.A] = set
 
 			case bytecode.OpBuildMap: // BUILD_MAP
-				d := PyDict_New()
-				for i := int(in.B); i < int(in.B)+2*int(in.C); i += 2 {
-					if PyDict_SetItem(ts, d, regs[i], regs[i+1]) != 0 {
-						goto fail
-					}
+				d := dictFromPairs(ts, regs[in.B:int(in.B)+2*int(in.C)])
+				if d.IsNULL() {
+					goto fail
 				}
 				regs[in.A] = d
 
@@ -2924,6 +2928,14 @@ resume:
 
 			case bytecode.OpReturn: // RETURN_VALUE
 				retval := regs[in.A]
+				if frame.owner == FRAME_OWNED_BY_AWAIT {
+					if parent := coroReturn(ts, frame, retval); parent != nil {
+						frame = parent
+						code, instrs, regs, pc = loadFrame(frame)
+						pc = int(instrAt(instrs, pc).C)
+						continue
+					}
+				}
 				// A constructor frame (CALL_ALLOC_AND_ENTER_INIT) returns the
 				// new object in place of None. CPython's _Py_InitCleanup shim
 				// frame checks the value in EXIT_INIT_CHECK once __init__ has
@@ -3088,7 +3100,18 @@ resume:
 					continue
 				}
 				var retval Value
-				if Is(v, Py_None) && PyIter_Check(receiver) {
+				if Is(v, Py_None) && receiver.O.ObType == &_PyAsyncGenASend_Type && !ts.monitoringActive {
+					// orochi: the next value of an async for, without
+					// the StopIteration of the iternext.
+					switch _PyAsyncGenASend_Send(ts, receiver, NULL, &retval) {
+					case PYGEN_RETURN:
+						regs[in.A] = retval
+						pc = int(in.C)
+						continue
+					case PYGEN_ERROR:
+						goto fail
+					}
+				} else if Is(v, Py_None) && PyIter_Check(receiver) {
 					retval = Py_TYPE(receiver).TpIternext(ts, receiver)
 				} else {
 					retval = PyObject_CallMethodOneArg(ts, virtualIterable(receiver), _Py_ID.send.value(), v)
@@ -3723,10 +3746,32 @@ func _PyEvalFramePushAndInit(ts *ThreadState, fn *PyFunctionObject, locals Value
 	frame := _PyThreadState_PushFrame(ts, code.coFramesize)
 	_PyFrame_Initialize(ts, frame, fn, locals, code, previous)
 	if !initializeLocalsSimple(fn, frame.localsplus, args, argcount, kwnames) &&
-		initialize_locals(ts, fn, frame.localsplus, args, argcount, kwnames) != 0 {
+		initialize_locals(ts, fn, frame.localsplus, args, argcount, kwnames, nil) != 0 {
 		clear_thread_frame(ts, frame)
 		return nil
 	}
+	codeReady(ts, code) // the comparison of a keyword may have run other functions
+	_PyFrame_MakeCellsAndFreeVars(frame, code, fn)
+	framestressPoisonFrame(frame)
+	return frame
+}
+
+// pushFrameWithKwargs is _PyEvalFramePushAndInit for a call with the positional
+// arguments args and kwargs, the dict for the **kwargs of fn
+// (kwargsNameNoParameter).
+func pushFrameWithKwargs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwargs *DictObject, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
+	code := fn.funcCode
+	locals := NULL
+	if code.coFlags&CO_OPTIMIZED == 0 {
+		locals = fn.funcGlobals.value()
+	}
+	frame := _PyThreadState_PushFrame(ts, code.coFramesize)
+	_PyFrame_Initialize(ts, frame, fn, locals, code, previous)
+	if initialize_locals(ts, fn, frame.localsplus, args, len(args), nil, kwargs) != 0 {
+		clear_thread_frame(ts, frame)
+		return nil
+	}
+	codeReady(ts, code) // the comparison of a keyword may have run other functions
 	_PyFrame_MakeCellsAndFreeVars(frame, code, fn)
 	framestressPoisonFrame(frame)
 	return frame

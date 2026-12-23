@@ -1274,6 +1274,12 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 		PyErr_Print(tstate)
 		return _PyStatus_ERR("embedded program setup failed")
 	}
+	// orochi: the finders of the Python packages that are part of the
+	// executable.
+	if installEmbeddedPackages(tstate) < 0 {
+		PyErr_Print(tstate)
+		return _PyStatus_ERR("embedded packages setup failed")
+	}
 
 	// orochi: _PyFaulthandler_Init is after init_sys_streams: the
 	// preliminary stderr has no file descriptor.
@@ -2089,7 +2095,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	 * XXX but I'm unclear on exactly how that one happens.  In any case,
 	 * XXX I haven't seen a real-life report of either of these.
 	 */
-	PyGC_Collect(tstate)
+	finalizeCollect(tstate) // orochi: PyGC_Collect
 
 	/* Destroy all modules */
 	finalizeLiveImports(tstate) // orochi: see there.
@@ -2148,7 +2154,9 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 
 	// orochi: Go's collector frees the interpreter and its thread state,
 	// which this detaches and removes, once nothing refers to them.
-	finalize_interp_delete(tstate, tstate.interp)
+	interp := tstate.interp
+	finalize_interp_delete(tstate, interp)
+	cancel_end_waits(interp, list) // orochi: cancel.go
 
 	call_ll_exitfuncs(runtime)
 
@@ -2609,7 +2617,8 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	// orochi: see above.
 	finalizeLiveObjects(tstate, 0)
 	dbm_fini(tstate)
-	finalize_interp_delete(tstate, tstate.interp)
+	finalize_interp_delete(tstate, interp)
+	cancel_end_waits(interp, list) // orochi: cancel.go
 }
 
 // _Py_IsInterpreterFinalizing reports whether the finalization of interp

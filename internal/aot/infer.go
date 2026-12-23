@@ -206,11 +206,14 @@ func newAnalysis(mi *moduleInfo, c *candidate) *analysis {
 	return a
 }
 
-func (a *analysis) line(pc int) int {
-	if pc >= 0 && pc < len(a.co.Positions) {
-		return int(a.co.Positions[pc].Line)
+func (a *analysis) line(pc int) int { return lineAt(a.co, pc) }
+
+// lineAt returns the line of the instruction pc of co.
+func lineAt(co *bytecode.Code, pc int) int {
+	if pc >= 0 && pc < len(co.Positions) {
+		return int(co.Positions[pc].Line)
 	}
-	return a.co.FirstLineNo
+	return co.FirstLineNo
 }
 
 func (a *analysis) reject(pc int, reason Reason, format string, args ...any) *rejection {
