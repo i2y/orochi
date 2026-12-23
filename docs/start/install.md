@@ -81,7 +81,7 @@ Most Python code runs unchanged. The main differences:
 
 ## Make the binary smaller
 
-The binary is about 73 MB on darwin/arm64. The standard library takes about 18 MB of it, SQLite about 6 MB, `pydantic_core` about 4 MB, the web server `orochi.serve` about 2 MB, and TLS, which the web server uses too, about 4 MB. Leave out what you do not need:
+The binary is about 73 MB on darwin/arm64. The standard library takes about 18 MB of it, SQLite about 6 MB, `pydantic_core` about 4 MB, the web server `orochi.serve` about 2 MB, the PostgreSQL driver asyncpg about 1 MB (`orochi_noasyncpg` leaves it out), and TLS, which the web server uses too, about 4 MB. Leave out what you do not need:
 
 ```console
 $ go build -ldflags='-s -w' ./cmd/orochi    # no symbol table: about 56 MB

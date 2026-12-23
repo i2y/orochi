@@ -1,0 +1,5 @@
+# The original reads the size of the tuple from any object.
+-encode tuple interval 5 !! DataError: 'invalid input for query argument $1: 5 (interval tuple encoder: expecting 3 elements in tuple, got 8)' <- ValueError: 'interval tuple encoder: expecting 3 elements in tuple, got 8'
++encode tuple interval 5 !! DataError: 'invalid input for query argument $1: 5 (Expected tuple, got int)' <- TypeError: 'Expected tuple, got int'
+-encode tuple interval [1] !! DataError: 'invalid input for query argument $1: [1] (interval tuple encoder: expecting 3 elements in tuple, got 1)' <- ValueError: 'interval tuple encoder: expecting 3 elements in tuple, got 1'
++encode tuple interval [1] !! DataError: 'invalid input for query argument $1: [1] (Expected tuple, got list)' <- TypeError: 'Expected tuple, got list'

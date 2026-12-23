@@ -1,0 +1,591 @@
+encode _int4 [] -> 1 0000000100000000000000170000000000000001
+encode _int4 [1] -> 1 00000001000000000000001700000001000000010000000400000001
+encode _int4 [1, None, 3] -> 1 00000001000000000000001700000003000000010000000400000001ffffffff0000000400000003
+encode _int4 (1, 2) -> 1 000000010000000000000017000000020000000100000004000000010000000400000002
+encode _int4 {5} -> 1 00000001000000000000001700000001000000010000000400000005
+encode _int4 {1: 2} !! DataError: "invalid input for query argument $1: {1: 2} (a sized iterable container expected (got type 'dict'))" <- TypeError: "a sized iterable container expected (got type 'dict')"
+encode _int4 'abc' !! DataError: "invalid input for query argument $1: 'abc' (a sized iterable container expected (got type 'str'))" <- TypeError: "a sized iterable container expected (got type 'str')"
+encode _int4 b'ab' !! DataError: "invalid input for query argument $1: b'ab' (a sized iterable container expected (got type 'bytes'))" <- TypeError: "a sized iterable container expected (got type 'bytes')"
+encode _int4 5 !! DataError: "invalid input for query argument $1: 5 (a sized iterable container expected (got type 'int'))" <- TypeError: "a sized iterable container expected (got type 'int')"
+encode _int4 None -> 1 None
+encode _int4 [[1, 2], [3, 4]] -> 1 000000020000000000000017000000020000000100000002000000010000000400000001000000040000000200000004000000030000000400000004
+encode _int4 [[1, 2], [3]] !! DataError: 'invalid input for query argument $1: [[1, 2], [3]] (non-homogeneous array)' <- ValueError: 'non-homogeneous array'
+encode _int4 [[1], 2] !! DataError: 'invalid input for query argument $1: [[1], 2] (non-homogeneous array)' <- ValueError: 'non-homogeneous array'
+encode _int4 [1, [2]] !! DataError: 'invalid input for query argument $1: [1, [2]] (non-homogeneous array)' <- ValueError: 'non-homogeneous array'
+encode _int4 [[]] -> 1 00000002000000000000001700000001000000010000000000000001
+encode _int4 [[], []] -> 1 00000002000000000000001700000002000000010000000000000001
+encode _int4 [[1, None], [None, 4]] -> 1 000000020000000000000017000000020000000100000002000000010000000400000001ffffffffffffffff0000000400000004
+encode _int4 [(1, 2)] !! DataError: "invalid input for query argument $1: [(1, 2)] (invalid array element at index 0: 'tuple' object cannot be interpreted as an integer)" <- ValueError: "invalid array element at index 0: 'tuple' object cannot be interpreted as an integer"
+encode _int4 ['x'] !! DataError: "invalid input for query argument $1: ['x'] (invalid array element at index 0: 'str' object cannot be interpreted as an integer)" <- ValueError: "invalid array element at index 0: 'str' object cannot be interpreted as an integer"
+encode _int4 [1.5] -> 1 00000001000000000000001700000001000000010000000400000001
+encode _int4 [1099511627776] !! DataError: 'invalid input for query argument $1: [1099511627776] (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode _int4 range(0, 3) -> 1 0000000100000000000000170000000300000001000000040000000000000004000000010000000400000002
+encode _int4 <list_iterator object at 0x> !! DataError: "invalid input for query argument $1: <list_iterator object at 0x> (a sized iterable container expected (got type 'list_iterator'))" <- TypeError: "a sized iterable container expected (got type 'list_iterator')"
+encode _int4 Sized Sized(1, 2) -> 1 000000010000000000000017000000020000000100000004000000010000000400000002
+encode _int4 Lying Lying -> 1 00000001000000000000001700000005000000010000000400000001
+encode _int4 Lying Lying -> 1 0000000100000000000000170000000100000001000000040000000100000004000000020000000400000003
+encode _int4 Lying Lying !! DataError: 'invalid input for query argument $1: Lying (__len__() should return >= 0)' <- ValueError: '__len__() should return >= 0'
+encode _int4 Lying Lying -> 1 000000010000000000000017000003e8000000010000000400000001
+encode _int4 Growing Growing -> 1 0000000100000000000000170000000100000001000000040000000100000004000000010000000400000001
+encode _int4 [[[[[[[1]]]]]]] !! DataError: 'invalid input for query argument $1: [[[[[[[1]]]]]]] (number of array dimensions (7) exceed the maximum expected (6))' <- ValueError: 'number of array dimensions (7) exceed the maximum expected (6)'
+encode _int4 [[[[[[1]]]]]] -> 1 0000000600000000000000170000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000400000001
+encode _int4 deque deque([1, 2]) -> 1 000000010000000000000017000000020000000100000004000000010000000400000002
+encode _int4 dict_keys([1]) -> 1 00000001000000000000001700000001000000010000000400000001
+encode _int4 [Sized Sized(1,), Sized Sized(2,)] -> 1 0000000200000000000000170000000200000001000000010000000100000004000000010000000400000002
+encode _int4 ['1', 2] !! DataError: "invalid input for query argument $1: ['1', 2] (invalid array element at index 0: 'str' object cannot be interpreted as an integer)" <- ValueError: "invalid array element at index 0: 'str' object cannot be interpreted as an integer"
+encode _int4 [True] -> 1 00000001000000000000001700000001000000010000000400000001
+encode _int4 bytearray(b'ab') !! DataError: "invalid input for query argument $1: bytearray(b'ab') (a sized iterable container expected (got type 'bytearray'))" <- TypeError: "a sized iterable container expected (got type 'bytearray')"
+encode _int4 <memory at 0x> !! DataError: "invalid input for query argument $1: <memory at 0x> (a sized iterable container expected (got type 'memoryview'))" <- TypeError: "a sized iterable container expected (got type 'memoryview')"
+encode _text [] -> 1 0000000100000000000000190000000000000001
+encode _text [''] -> 1 000000010000000000000019000000010000000100000000
+encode _text ['a'] -> 1 00000001000000000000001900000001000000010000000161
+encode _text ['null'] -> 1 0000000100000000000000190000000100000001000000046e756c6c
+encode _text ['NULL'] -> 1 0000000100000000000000190000000100000001000000044e554c4c
+encode _text ['Null', None] -> 1 0000000100000000000000190000000200000001000000044e756c6cffffffff
+encode _text ['nullx'] -> 1 0000000100000000000000190000000100000001000000056e756c6c78
+encode _text ['a b'] -> 1 000000010000000000000019000000010000000100000003612062
+encode _text ['a,b', 'c;d'] -> 1 000000010000000000000019000000020000000100000003612c6200000003633b64
+encode _text ['"', '\\', '{', '}'] -> 1 00000001000000000000001900000004000000010000000122000000015c000000017b000000017d
+encode _text ['\t', '\x0b', '\n', '\xa0', '\u3042'] -> 1 00000001000000000000001900000005000000010000000109000000010b000000010a00000002c2a000000003e38182
+encode _text [['a', 'b'], ['c', None]] -> 1 00000002000000000000001900000002000000010000000200000001000000016100000001620000000163ffffffff
+encode _text [5] !! DataError: 'invalid input for query argument $1: [5] (invalid array element at index 0: expected str, got int)' <- ValueError: 'invalid array element at index 0: expected str, got int'
+encode _text ['a\x00b'] -> 1 000000010000000000000019000000010000000100000003610062
+encode _text ['\udc80'] !! DataError: "invalid input for query argument $1: ['\\udc80'] ('utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed)" <- UnicodeEncodeError: "'utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed"
+encode _text ['xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'y'] -> 1 00000001000000000000001900000002000000010000003278787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878780000000179
+encode _text [None] -> 1 0000000100000000000000190000000100000001ffffffff
+encode _text [None, None] -> 1 0000000100000000000000190000000200000001ffffffffffffffff
+encode _text [' '] -> 1 00000001000000000000001900000001000000010000000120
+encode _text ['a"b\\c'] -> 1 0000000100000000000000190000000100000001000000056122625c63
+encode _mood [] -> 1 000000010000000000004e210000000000000001
+encode _mood [''] -> 1 000000010000000000004e21000000010000000100000000
+encode _mood ['a'] -> 1 000000010000000000004e2100000001000000010000000161
+encode _mood ['null'] -> 1 000000010000000000004e210000000100000001000000046e756c6c
+encode _mood ['NULL'] -> 1 000000010000000000004e210000000100000001000000044e554c4c
+encode _mood ['Null', None] -> 1 000000010000000000004e210000000200000001000000044e756c6cffffffff
+encode _mood ['nullx'] -> 1 000000010000000000004e210000000100000001000000056e756c6c78
+encode _mood ['a b'] -> 1 000000010000000000004e21000000010000000100000003612062
+encode _mood ['a,b', 'c;d'] -> 1 000000010000000000004e21000000020000000100000003612c6200000003633b64
+encode _mood ['"', '\\', '{', '}'] -> 1 000000010000000000004e2100000004000000010000000122000000015c000000017b000000017d
+encode _mood ['\t', '\x0b', '\n', '\xa0', '\u3042'] -> 1 000000010000000000004e2100000005000000010000000109000000010b000000010a00000002c2a000000003e38182
+encode _mood [['a', 'b'], ['c', None]] -> 1 000000020000000000004e2100000002000000010000000200000001000000016100000001620000000163ffffffff
+encode _mood [5] !! DataError: 'invalid input for query argument $1: [5] (invalid array element at index 0: expected str, got int)' <- ValueError: 'invalid array element at index 0: expected str, got int'
+encode _mood ['a\x00b'] -> 1 000000010000000000004e21000000010000000100000003610062
+encode _mood ['\udc80'] !! DataError: "invalid input for query argument $1: ['\\udc80'] ('utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed)" <- UnicodeEncodeError: "'utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed"
+encode _mood ['xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'y'] -> 1 000000010000000000004e2100000002000000010000003278787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878780000000179
+encode _mood [None] -> 1 000000010000000000004e210000000100000001ffffffff
+encode _mood [None, None] -> 1 000000010000000000004e210000000200000001ffffffffffffffff
+encode _mood [' '] -> 1 000000010000000000004e2100000001000000010000000120
+encode _mood ['a"b\\c'] -> 1 000000010000000000004e210000000100000001000000056122625c63
+encode _semi [] -> 0 b'{}'
+encode _semi [''] -> 0 b'{""}'
+encode _semi ['a'] -> 0 b'{a}'
+encode _semi ['null'] -> 0 b'{"null"}'
+encode _semi ['NULL'] -> 0 b'{"NULL"}'
+encode _semi ['Null', None] -> 0 b'{"Null"; NULL}'
+encode _semi ['nullx'] -> 0 b'{nullx}'
+encode _semi ['a b'] -> 0 b'{"a b"}'
+encode _semi ['a,b', 'c;d'] -> 0 b'{a,b; "c;d"}'
+encode _semi ['"', '\\', '{', '}'] -> 0 b'{"\\""; "\\\\"; "{"; "}"}'
+encode _semi ['\t', '\x0b', '\n', '\xa0', '\u3042'] -> 0 b'{"\t"; "\x0b"; "\n"; \xc2\xa0; \xe3\x81\x82}'
+encode _semi [['a', 'b'], ['c', None]] -> 0 b'{{a; b}; {c; NULL}}'
+encode _semi [5] !! DataError: 'invalid input for query argument $1: [5] (invalid array element: expected str, got int)' <- ValueError: 'invalid array element: expected str, got int'
+encode _semi ['a\x00b'] -> 0 b'{a\x00b}'
+encode _semi ['\udc80'] !! DataError: "invalid input for query argument $1: ['\\udc80'] ('utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed)" <- UnicodeEncodeError: "'utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed"
+encode _semi ['xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'y'] -> 0 b'{xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; y}'
+encode _semi [None] -> 0 b'{NULL}'
+encode _semi [None, None] -> 0 b'{NULL; NULL}'
+encode _semi [' '] -> 0 b'{" "}'
+encode _semi ['a"b\\c'] -> 0 b'{"a\\"b\\\\c"}'
+encode _float8 [1, 2.5, nan] -> 1 0000000100000000000002bd0000000300000001000000083ff0000000000000000000084004000000000000000000087ff8000000000000
+encode _float8 ['a'] !! DataError: "invalid input for query argument $1: ['a'] (invalid array element at index 0: must be real number, not str)" <- ValueError: 'invalid array element at index 0: must be real number, not str'
+encode _numeric [1, Decimal Decimal('2.50'), 'x'] !! DataError: "invalid input for query argument $1: [1, Decimal('2.50'), 'x'] ([<class 'decimal.ConversionSyntax'>])" <- InvalidOperation: "[<class 'decimal.ConversionSyntax'>]"
+encode _numeric [1, '2.5'] -> 1 0000000100000000000006a400000002000000010000000a000100000000000000010000000c000200000000000100021388
+encode _json ['{}'] -> 1 0000000100000000000000720000000100000001000000027b7d
+encode _json [5] !! DataError: 'invalid input for query argument $1: [5] (invalid array element at index 0: expected str, got int)' <- ValueError: 'invalid array element at index 0: expected str, got int'
+encode _bytea [b'a', b''] -> 1 0000000100000000000000110000000200000001000000016100000000
+encode _bytea ['a'] !! DataError: "invalid input for query argument $1: ['a'] (invalid array element at index 0: a bytes-like object is required, not 'str')" <- ValueError: "invalid array element at index 0: a bytes-like object is required, not 'str'"
+encode _timestamp [datetime datetime.datetime(2024, 1, 2, 0, 0)] -> 1 00000001000000000000045a0000000100000001000000080002b0e9f2c0a000
+encode _box [((1, 2), (3, 4))] -> 1 00000001000000000000025b0000000100000001000000203ff0000000000000400000000000000040080000000000004010000000000000
+encode int4range (1, 5) -> 1 0600000004000000010000000400000005
+encode int4range [1, 5] -> 1 0600000004000000010000000400000005
+encode int4range (1) -> 1 120000000400000001
+encode int4range () -> 1 01
+encode int4range (None, 5) -> 1 0e0000000400000005
+encode int4range (1, None) -> 1 160000000400000001
+encode int4range (None, None) -> 1 1e
+encode int4range (1, 2, 3) !! DataError: 'invalid input for query argument $1: (1, 2, 3) (expected 0, 1 or 2 elements in range (got 3))' <- ValueError: 'expected 0, 1 or 2 elements in range (got 3)'
+encode int4range Range <Range [1, 5)> -> 1 0200000004000000010000000400000005
+encode int4range Range <Range (1, 5]> -> 1 0400000004000000010000000400000005
+encode int4range Range <Range empty> -> 1 01
+encode int4range Range <Range (, )> -> 1 18
+encode int4range Range <Range [3, )> -> 1 120000000400000003
+encode int4range Range <Range (, 3]> -> 1 0c0000000400000003
+encode int4range 5 !! DataError: "invalid input for query argument $1: 5 (list, tuple or Range object expected (got type <class 'int'>))" <- TypeError: "list, tuple or Range object expected (got type <class 'int'>)"
+encode int4range None -> 1 None
+encode int4range 'ab' !! DataError: "invalid input for query argument $1: 'ab' (list, tuple or Range object expected (got type <class 'str'>))" <- TypeError: "list, tuple or Range object expected (got type <class 'str'>)"
+encode int4range ('a', 1) !! DataError: "invalid input for query argument $1: ('a', 1) ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode int4range {1: 2} !! DataError: "invalid input for query argument $1: {1: 2} (list, tuple or Range object expected (got type <class 'dict'>))" <- TypeError: "list, tuple or Range object expected (got type <class 'dict'>)"
+encode int4range {0: 1, 1: 2} !! DataError: "invalid input for query argument $1: {0: 1, 1: 2} (list, tuple or Range object expected (got type <class 'dict'>))" <- TypeError: "list, tuple or Range object expected (got type <class 'dict'>)"
+encode int4range (1099511627776, 1) !! DataError: 'invalid input for query argument $1: (1099511627776, 1) (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4range Range <Range ['x', 'y')> !! DataError: "invalid input for query argument $1: <Range ['x', 'y')> ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode numrange (1, '2.5') -> 1 060000000a000100000000000000010000000c000200000000000100021388
+encode daterange (date datetime.date(2024, 1, 1), None) -> 1 16000000040000223e
+encode tsrange (datetime datetime.datetime(2024, 1, 1, 0, 0), datetime datetime.datet -> 1 06000000080002b0d5d4e94000000000080002b0e9f2c0a000
+encode _int4range [(1, 2)] -> 1 000000010000000000000f400000000100000001000000110600000004000000010000000400000002
+encode _int4range [Range <Range [1, 2)>] -> 1 000000010000000000000f400000000100000001000000110200000004000000010000000400000002
+encode _int4range [[1, 2]] !! DataError: "invalid input for query argument $1: [[1, 2]] (invalid array element: list, tuple or Range object expected (got type <class 'int'>))" <- ValueError: "invalid array element: list, tuple or Range object expected (got type <class 'int'>)"
+encode _int4range [Range <Range empty>, None] -> 1 000000010000000000000f4000000002000000010000000101ffffffff
+encode int4multirange [] -> 1 00000000
+encode int4multirange [(1, 5)] -> 1 00000001000000110600000004000000010000000400000005
+encode int4multirange [(1, 5), Range <Range [7, 9)>] -> 1 00000002000000110600000004000000010000000400000005000000110200000004000000070000000400000009
+encode int4multirange ((1, 2)) -> 1 00000001000000110600000004000000010000000400000002
+encode int4multirange [None] !! DataError: "invalid input for query argument $1: [None] (list, tuple or Range object expected (got type <class 'NoneType'>))" <- TypeError: "list, tuple or Range object expected (got type <class 'NoneType'>)"
+encode int4multirange 5 !! DataError: "invalid input for query argument $1: 5 (expected a sequence (got type 'int'))" <- TypeError: "expected a sequence (got type 'int')"
+encode int4multirange None -> 1 None
+encode int4multirange 'ab' !! DataError: "invalid input for query argument $1: 'ab' (list, tuple or Range object expected (got type <class 'str'>))" <- TypeError: "list, tuple or Range object expected (got type <class 'str'>)"
+encode int4multirange '' -> 1 00000000
+encode int4multirange [5] !! DataError: "invalid input for query argument $1: [5] (list, tuple or Range object expected (got type <class 'int'>))" <- TypeError: "list, tuple or Range object expected (got type <class 'int'>)"
+encode int4multirange {1: 2} !! DataError: "invalid input for query argument $1: {1: 2} (expected a sequence (got type 'dict'))" <- TypeError: "expected a sequence (got type 'dict')"
+encode int4multirange [(), ()] -> 1 0000000200000001010000000101
+encode int4multirange deque deque([(1, 2)]) -> 1 00000001000000110600000004000000010000000400000002
+encode int4multirange {(1, 2)} !! DataError: "invalid input for query argument $1: {(1, 2)} (expected a sequence (got type 'set'))" <- TypeError: "expected a sequence (got type 'set')"
+encode int4multirange [(1, 2, 3)] !! DataError: 'invalid input for query argument $1: [(1, 2, 3)] (expected 0, 1 or 2 elements in range (got 3))' <- ValueError: 'expected 0, 1 or 2 elements in range (got 3)'
+encode _int4multirange [((1, 2))] -> 1 00000001000000000000116300000001000000010000001900000001000000110600000004000000010000000400000002
+encode _int4multirange [[(1, 2)]] !! DataError: "invalid input for query argument $1: [[(1, 2)]] (invalid array element: list, tuple or Range object expected (got type <class 'int'>))" <- ValueError: "invalid array element: list, tuple or Range object expected (got type <class 'int'>)"
+encode floatrange (1.5, 2) -> 1 06000000083ff8000000000000000000084000000000000000
+encode _floatrange [Range <Range [1, 2)>] -> 1 000000010000000000004e2700000001000000010000001902000000083ff0000000000000000000084000000000000000
+encode moodrange ('a', 'b') -> 1 0600000001610000000162
+encode pair (1, 'x') -> 1 00000002000000170000000400000001000000190000000178
+encode pair [1, 'x'] -> 1 00000002000000170000000400000001000000190000000178
+encode pair (None, None) -> 1 0000000200000017ffffffff00000019ffffffff
+encode pair (1) -> 1 00000001000000170000000400000001
+encode pair (1, 'x', 2) !! DataError: "invalid input for query argument $1: (1, 'x', 2) (tuple index out of range)" <- IndexError: 'tuple index out of range'
+encode pair ('a', 1) !! DataError: "invalid input for query argument $1: ('a', 1) ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode pair {'a': 1, 'b': 'y'} -> 1 00000002000000170000000400000001000000190000000179
+encode pair {'a': 1} -> 1 0000000200000017000000040000000100000019ffffffff
+encode pair {'z': 1} !! DataError: "invalid input for query argument $1: {'z': 1} ('z' is not a valid element of composite type pair)" <- ValueError: "'z' is not a valid element of composite type pair"
+encode pair {} -> 1 0000000200000017ffffffff00000019ffffffff
+encode pair 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode pair None -> 1 None
+encode pair 'ab' !! DataError: "invalid input for query argument $1: 'ab' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode pair (1, 5) !! DataError: 'invalid input for query argument $1: (1, 5) (expected str, got int)' <- TypeError: 'expected str, got int'
+encode pair OrderedDict OrderedDict({'b': 'q', 'a': 9}) -> 1 00000002000000170000000400000009000000190000000171
+encode pair (1099511627776, 'x') !! DataError: "invalid input for query argument $1: (1099511627776, 'x') (value out of int32 range)" <- OverflowError: 'value out of int32 range'
+encode _pair [(1, 'x'), None] -> 1 000000010000000000004e2300000002000000010000001900000002000000170000000400000001000000190000000178ffffffff
+encode _pair [(1, 'x'), (1)] -> 1 000000010000000000004e23000000020000000100000019000000020000001700000004000000010000001900000001780000001000000001000000170000000400000001
+encode _pair [[1, 'x']] !! DataError: "invalid input for query argument $1: [[1, 'x']] (invalid array element: object of type 'int' has no len())" <- ValueError: "invalid array element: object of type 'int' has no len()"
+encode textpair (1, 'x') -> 1 0000000200000017000000040000000100004e210000000178
+encode textpair [1, 'x'] -> 1 0000000200000017000000040000000100004e210000000178
+encode textpair (None, None) -> 1 0000000200000017ffffffff00004e21ffffffff
+encode textpair (1) -> 1 00000001000000170000000400000001
+encode nested ((1, 'a'), [(2, 'b')], 5) -> 1 0000000300004e23000000190000000200000017000000040000000100000019000000016100004e2400000031000000010000000000004e2300000001000000010000001900000002000000170000000400000002000000190000000162000006a40000000a00010000000000000005
+encode nested ((1, 'a'), [(2, 5)], 5) !! DataError: "invalid input for query argument $1: ((1, 'a'), [(2, 5)], 5) (invalid array element at index 0: expected str, got int)" <- ValueError: 'invalid array element at index 0: expected str, got int'
+encode nested ((1), None, None) -> 1 0000000300004e23000000100000000100000017000000040000000100004e24ffffffff000006a4ffffffff
+encode twice (1, 2) -> 1 00000002000000170000000400000001000000170000000400000002
+encode twice {'a': 3} -> 1 0000000200000017ffffffff000000170000000400000003
+encode mood 'happy' -> 1 6861707079
+encode mood 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode mood None -> 1 None
+encode posint 5 -> 1 00000005
+encode posint 'x' !! DataError: "invalid input for query argument $1: 'x' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode posint -1 -> 1 ffffffff
+encode strange 'x' -> 0 b'x'
+encode strange 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode _strange ['x', None, 'null'] -> 0 b'{x, NULL, "null"}'
+encode int2vector prepare InternalClientError: 'no encoder for OID 22'
+encode oidvector prepare InternalClientError: 'no encoder for OID 30'
+encode _void [None] -> 1 0000000100000000000008e60000000100000001ffffffff
+encode _int2 [1, 40000] !! DataError: 'invalid input for query argument $1: [1, 40000] (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode _uuid ['11111111111111111111111111111111'] -> 1 000000010000000000000b8600000001000000010000001011111111111111111111111111111111
+encode _inet ['1.2.3.4', 5] -> 1 0000000100000000000003650000000200000001000000080220000401020304000000080220000400000005
+encode _varchar ['a'] -> 1 00000001000000000000041300000001000000010000000161
+encode _bpchar ['a'] -> 1 00000001000000000000041200000001000000010000000161
+encode endless DataError ValueError 'number of array dimensions (7) exceed the maximum expected (6)'
+decode _int4 000000000000000000000017 -> [] []
+decode _int4 00000001000000000000001700000002000000010000000400000001ffffffff -> [1, None] []
+decode _int4 0000000100000000000000170000000000000001 -> [] []
+decode _int4 00000002000000000000001700000002000000010000000200000001000000040000000100000004 -> [[1, 1], [None, 1]] []
+decode _int4 00000002000000000000001700000002000000010000000000000001 -> [] []
+decode _int4 00000006000000000000001700000001000000010000000100000001000000010000000100000001 -> [[[[[[1]]]]]] []
+decode _int4 00000007000000000000001700000001000000010000000100000001000000010000000100000001 !! ProtocolError: 'number of array dimensions (7) exceed the maximum expected (6)'
+decode _int4 00000001000000000000001700000002000000010000000400000001 !! AssertionError: 'insufficient data
+decode _int4 00000001000000000000001700000001000000010000000100 !! AssertionError: 'insufficient data
+decode _int4 0000000100000000000000170000000100000001000000050000000000 -> [0] []
+decode _int4 000000010000000000000017ffffffff00000001 !! ProtocolError: 'unexpected array dimension size: -1'
+decode _int4 ffffffff0000000000000017 !! ProtocolError: 'unexpected array dimensions value: -1'
+decode _int4  !! AssertionError: 'insufficient data
+decode _int4 0000000000000000000000 !! AssertionError: 'insufficient data
+decode _int4 000000010000000000000017000003e800000001 !! AssertionError: 'insufficient data
+decode _int4 000000010000000000000017000000010000000100000064 !! AssertionError: 'insufficient data
+decode _int4 0000000100000000000000170000000100000001fffffffe !! AssertionError: 'insufficient data
+decode _int4 0000000200000000000000170000001e000000010000001e00000001 !! AssertionError: 'insufficient data
+decode _int4 000000010000000000000017000000010000000100000004000000010000000400000001 !! BufferError: 'unexpected trailing 8 bytes in buffer'
+decode _int4 00000002000000000000001700000002000000010000000300000001000000040000000000000004 -> [[0, 1, 2], [3, 4, 5]] []
+decode _int4 00000003000000000000001700000003000000010000000100000001000000020000000100000004 -> [[[0, 1]], [[2, 3]], [[4, 5]]] []
+decode _text 00000001000000000000001900000003000000010000000161ffffffff00000000 -> ['a', None, ''] []
+decode _text 000000010000000000000019000000010000000100000001ff !! UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
+decode _strange 7b7d -> [] []
+decode _strange 7b617d -> ['a'] []
+decode _strange 7b612c627d -> ['a', 'b'] []
+decode _strange 7b4e554c4c7d -> [None] []
+decode _strange 7b6e756c6c2c224e554c4c227d -> [None, 'NULL'] []
+decode _strange 7b22612c62222c22635c2264227d -> ['a,b', 'c"d'] []
+decode _strange 7b7b612c627d2c7b632c647d7d -> [['a', 'b'], ['c', 'd']] []
+decode _strange 7b7b617d2c7b622c637d7d !! ProtocolError: "malformed array literal '{{a},{b,c}}': inconsistent sub-array dimensions at position 10" (in ValueError: 'inconsistent sub-array dimensions at position 10')
+decode _strange 5b323a335d3d7b612c627d -> ['a', 'b'] []
+decode _strange 5b323a333d7b617d !! ProtocolError: "malformed array literal '[2:3={a}': missing ']' after array dimensions" (in ValueError: "missing ']' after array dimensions")
+decode _strange 5b313a325d5b303a305d3d7b7b617d2c7b627d7d -> [['a'], ['b']] []
+decode _strange  !! ProtocolError: "malformed array literal '': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 7b !! ProtocolError: "malformed array literal '{': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 7d !! ProtocolError: "malformed array literal '}': unexpected character '}' at position 1" (in ValueError: "unexpected character '}' at position 1")
+decode _strange 61 !! ProtocolError: "malformed array literal 'a': unexpected character 'a' at position 1" (in ValueError: "unexpected character 'a' at position 1")
+decode _strange 7b61 !! ProtocolError: "malformed array literal '{a': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 7b617d7d !! ProtocolError: "malformed array literal '{a}}': unexpected character '}' at position 4" (in ValueError: "unexpected character '}' at position 4")
+decode _strange 7b617d78 !! ProtocolError: "malformed array literal '{a}x': unexpected character 'x' at position 4" (in ValueError: "unexpected character 'x' at position 4")
+decode _strange 7b22617d !! ProtocolError: 'malformed array literal \'{"a}\': unexpected end of string' (in ValueError: 'unexpected end of string')
+decode _strange 7b612c7d !! ProtocolError: "malformed array literal '{a,}': unexpected character '}' at position 4" (in ValueError: "unexpected character '}' at position 4")
+decode _strange 7b2c617d !! ProtocolError: "malformed array literal '{,a}': unexpected character ',' at position 2" (in ValueError: "unexpected character ',' at position 2")
+decode _strange 7b2061202c2062207d -> ['a', 'b'] []
+decode _strange 207b617d20 -> ['a'] []
+decode _strange 7b6120627d -> ['a b'] []
+decode _strange 7b5c617d -> ['a'] []
+decode _strange 7b615c7d !! ProtocolError: "malformed array literal '{a\\\\}': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 7b615c207d -> ['a '] []
+decode _strange 7b7b7b7b7b7b7b617d7d7d7d7d7d7d !! ProtocolError: "malformed array literal '{{{{{{{a}}}}}}}': number of array dimensions (6) exceed the maximum expected (6)" (in ValueError: 'number of array dimensions (6) exceed the maximum expected (6)')
+decode _strange 7b7b7b7b7b7b617d7d7d7d7d7d -> [[[[[['a']]]]]] []
+decode _strange 7b7b7d7d !! ProtocolError: "malformed array literal '{{}}': unexpected character '}' at position 3" (in ValueError: "unexpected character '}' at position 3")
+decode _strange 7b7b7d2c7b7d7d !! ProtocolError: "malformed array literal '{{},{}}': unexpected character '}' at position 3" (in ValueError: "unexpected character '}' at position 3")
+decode _strange 7b612c7b627d7d !! ProtocolError: "malformed array literal '{a,{b}}': unexpected character '{' at position 4" (in ValueError: "unexpected character '{' at position 4")
+decode _strange 7b7b617d2c627d !! ProtocolError: "malformed array literal '{{a},b}': unexpected character 'b' at position 6" (in ValueError: "unexpected character 'b' at position 6")
+decode _strange 7b226122627d -> ['ab'] []
+decode _strange 7be381822cf09f98807d -> ['\u3042', '\U0001f600'] []
+decode _strange 7bff7d !! UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 1: invalid start byte"
+decode _strange 7b6100627d !! ProtocolError: "malformed array literal '{a\\x00b}': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 00 !! ProtocolError: "malformed array literal '\\x00': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 5b !! ProtocolError: "malformed array literal '[': missing array dimension value" (in ValueError: 'missing array dimension value')
+decode _strange 5b313a315d !! ProtocolError: "malformed array literal '[1:1]': missing '=' after array dimensions" (in ValueError: "missing '=' after array dimensions")
+decode _strange 5b313a315d3d !! ProtocolError: "malformed array literal '[1:1]=': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 5b785d3d7b617d !! ProtocolError: "malformed array literal '[x]={a}': missing array dimension value" (in ValueError: 'missing array dimension value')
+decode _strange 7b613b627d -> ['a;b'] []
+decode _strange 7b22615c !! ProtocolError: 'malformed array literal \'{"a\\\\\': unexpected end of string' (in ValueError: 'unexpected end of string')
+decode _strange 7b612c62 !! ProtocolError: "malformed array literal '{a,b': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 7b617d0a -> ['a'] []
+decode _strange 7b09610a2c0b627d -> ['a', 'b'] []
+decode _strange 7b7b612c627d !! ProtocolError: "malformed array literal '{{a,b}': unexpected end of string" (in ValueError: 'unexpected end of string')
+decode _strange 7b7b617d2c7b627d7d2c7b637d !! ProtocolError: "malformed array literal '{{a},{b}},{c}': unexpected character ',' at position 10" (in ValueError: "unexpected character ',' at position 10")
+decode _semi 7b613b627d -> ['a', 'b'] []
+decode _semi 7b612c627d -> ['a,b'] []
+decode _box 00000001000000000000025b0000000200000001000000203ff00000000000004000000000000000 -> [Box asyncpg.pgproto.types.Box((asyncpg.pgproto.types.Point((1.0, 2.0)), asyncpg.pgproto.types.Point((3.0, 4.0)))), None] []
+decode int4range 0200000004000000010000000400000005 -> Range <Range [1, 5)> []
+decode int4range 01 -> Range <Range empty> []
+decode int4range 0000000004000000010000000400000001 -> Range <Range (1, 1)> []
+decode int4range 18 -> Range <Range (, )> []
+decode int4range 080000000400000001 -> Range <Range (, 1)> []
+decode int4range 100000000400000001 -> Range <Range (1, )> []
+decode int4range 0600000004000000010000000400000001 -> Range <Range [1, 1]> []
+decode int4range  !! AssertionError: 'insufficient data
+decode int4range 02 !! AssertionError: 'insufficient data
+decode int4range 02ffffffffffffffff -> Range <Range (, )> []
+decode int4range 020000000400000001 !! AssertionError: 'insufficient data
+decode int4range ff -> Range <Range empty> []
+decode int4range 02fffffffb !! AssertionError: 'insufficient data
+decode int4range 0200000001780000000400000001 !! AssertionError: 'insufficient data
+decode int4range 020000000400000001000000040000000178 !! BufferError: 'unexpected trailing 1 bytes in buffer'
+decode int4range 8000000004000000010000000400000001 -> Range <Range (1, 1)> []
+decode int4multirange 00000000 -> [] []
+decode int4multirange 000000010000000101 -> [Range <Range empty>] []
+decode int4multirange 000000020000001102000000040000000100000004000000050000000118 -> [Range <Range [1, 5)>, Range <Range (, )>] []
+decode int4multirange ffffffff !! ProtocolError: 'unexpected multirange size value: -1'
+decode int4multirange 00000001ffffffff !! ProtocolError: 'unexpected NULL element in multirange value'
+decode int4multirange 00000001 !! AssertionError: 'insufficient data
+decode int4multirange 000003e8 !! AssertionError: 'insufficient data
+decode int4multirange  !! AssertionError: 'insufficient data
+decode int4multirange 00000001000000020178 -> [Range <Range empty>] []
+decode int4multirange 00000001fffffff9 !! AssertionError: 'insufficient data
+decode floatrange 02000000083ff8000000000000000000087ff0000000000000 -> Range <Range [1.5, inf)> []
+decode moodrange 5b612c6229 !! BufferError: 'unexpected trailing 4 bytes in buffer'
+decode moodrange 0200000001610000000162 -> Range <Range ['a', 'b')> []
+decode pair 00000002000000170000000400000001000000190000000178 -> Record <Record a=1 b='x'> [(('a', 1), ('b', 'x'))]
+decode pair 0000000200000017ffffffff00000019ffffffff -> Record <Record a=None b=None> [(('a', None), ('b', None))]
+decode pair 00000001000000170000000400000001 !! OutdatedSchemaCacheError: 'unexpected number of attributes of composite type: 1, expected 2'
+decode pair 0000000300000017000000040000000100000019000000017800000017ffffffff !! OutdatedSchemaCacheError: 'unexpected number of attributes of composite type: 3, expected 2'
+decode pair 0000000200000014000000080000000000000000000000190000000178 !! OutdatedSchemaCacheError: "unexpected data type of composite type attribute 0: 'int8', expected 'int4'"
+decode pair  !! AssertionError: 'insufficient data
+decode pair 00000000 !! OutdatedSchemaCacheError: 'unexpected number of attributes of composite type: 0, expected 2'
+decode pair ffffffff !! OutdatedSchemaCacheError: 'unexpected number of attributes of composite type: 4294967295, expected 2'
+decode pair 00000002 !! AssertionError: 'insufficient data
+decode pair 000000020000001700000004000000010000001900000001 !! AssertionError: 'insufficient data
+decode pair 0000000200000017000000040000000100000019000000017878 !! BufferError: 'unexpected trailing 1 bytes in buffer'
+decode pair 0000000200000017fffffffb !! AssertionError: 'insufficient data
+decode _pair 000000010000000000004e2300000002000000010000001900000002000000170000000400000001 -> [Record <Record a=1 b='x'>, None] []
+decode textpair 28312c7829 !! OutdatedSchemaCacheError: 'unexpected number of attributes of composite type: 674311288, expected 2'
+decode textpair 78 !! AssertionError: 'insufficient data
+decode twice 00000002000000170000000400000001000000170000000400000002 !! RuntimeError: 'invalid record mapping'
+decode nested 0000000300004e23000000190000000200000017000000040000000100000019000000017800004e -> Record <Record p=<Record a=1 b='x'> ps=[<Record a=1 b='x'>] n=None> [(('p', <Record a=1 b='x'>), ('ps', [<Record a=1 b='x'>]), ('n', None))]
+decode record 00000000 -> () []
+decode record 00000002000000170000000400000001000000190000000178 -> (1, 'x') []
+decode record 0000000100000017ffffffff -> (None) []
+decode record 000000010000ea600000000178 !! InternalClientError: 'no decoder for composite type element in position 0 of type OID 60000'
+decode record 00000001000008c90000001900000002000000170000000400000001000000190000000178 -> ((1, 'x')) []
+decode record 00000001000003ef0000001c00000001000000000000001700000001000000010000000400000001 -> ([1]) []
+decode record  !! AssertionError: 'insufficient data
+decode record 00000005 !! AssertionError: 'insufficient data
+decode record 0000000100000017 !! AssertionError: 'insufficient data
+decode record 000003e8 !! AssertionError: 'insufficient data
+decode record 0000000200000017000000040000000100000019000000017878 !! BufferError: 'unexpected trailing 1 bytes in buffer'
+decode record 00000001000000010000000178 !! InternalClientError: 'no decoder for composite type element in position 0 of type OID 1'
+decode _record 0000000100000000000008c900000001000000010000001900000002000000170000000400000001 -> [(1, 'x')] []
+decode mood 6861707079 -> 'happy' []
+decode posint 00000001 -> 1 []
+decode strange 78 -> 'x' []
+decode strange ff !! UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
+decode int2vector prepare InternalClientError: 'no decoder for OID 22'
+decode oidvector prepare InternalClientError: 'no decoder for OID 30'
+decode _void 000000010000000000000017000000010000000100000000 -> [None] []
+decode _numeric 0000000100000000000006a400000001000000010000000a00010000000000000005 -> [Decimal Decimal('5')] []
+decode daterange 020000000400000000000000047fffffff -> Range <Range [datetime.date(2000, 1, 1), datetime.date(9999, 12, 31))> []
+mood <Codec oid=20001 elem_oid=NA>
+   (Type(oid=20001, name='mood', kind='scalar', schema='public'),) (Attribute(name='c', type=Type(oid=20001, name='mood', kind='scalar', schema='public')),) set()
+_mood <Codec oid=20002 elem_oid=20001>
+   (Type(oid=20002, name='mood[]', kind='array', schema='public'),) (Attribute(name='c', type=Type(oid=20002, name='mood[]', kind='array', schema='public')),) set()
+pair <Codec oid=20003 elem_oid=NA>
+   (Type(oid=20003, name='pair', kind='composite', schema='public'),) (Attribute(name='c', type=Type(oid=20003, name='pair', kind='composite', schema='public')),) set()
+_pair <Codec oid=20004 elem_oid=20003>
+   (Type(oid=20004, name='pair[]', kind='array', schema='public'),) (Attribute(name='c', type=Type(oid=20004, name='pair[]', kind='array', schema='public')),) set()
+textpair <Codec oid=20005 elem_oid=NA>
+   (Type(oid=20005, name='textpair', kind='composite', schema='public'),) (Attribute(name='c', type=Type(oid=20005, name='textpair', kind='composite', schema='public')),) set()
+posint <Codec oid=23 elem_oid=NA core=1>
+   (Type(oid=20006, name='int4', kind='scalar', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=20006, name='int4', kind='scalar', schema='pg_catalog')),) set()
+floatrange <Codec oid=20007 elem_oid=701>
+   (Type(oid=20007, name='floatrange', kind='range', schema='public'),) (Attribute(name='c', type=Type(oid=20007, name='floatrange', kind='range', schema='public')),) set()
+floatmulti <Codec oid=20008 elem_oid=701>
+   (Type(oid=20008, name='floatmulti', kind='multirange', schema='public'),) (Attribute(name='c', type=Type(oid=20008, name='floatmulti', kind='multirange', schema='public')),) set()
+_box <Codec oid=20009 elem_oid=603>
+   (Type(oid=20009, name='box[]', kind='array', schema='public'),) (Attribute(name='c', type=Type(oid=20009, name='box[]', kind='array', schema='public')),) set()
+strange <Codec oid=20010 elem_oid=NA>
+   (Type(oid=20010, name='strange', kind='scalar', schema='public'),) (Attribute(name='c', type=Type(oid=20010, name='strange', kind='scalar', schema='public')),) set()
+_strange <Codec oid=20011 elem_oid=20010>
+   (Type(oid=20011, name='strange[]', kind='array', schema='public'),) (Attribute(name='c', type=Type(oid=20011, name='strange[]', kind='array', schema='public')),) set()
+nested <Codec oid=20012 elem_oid=NA>
+   (Type(oid=20012, name='nested', kind='composite', schema='public'),) (Attribute(name='c', type=Type(oid=20012, name='nested', kind='composite', schema='public')),) set()
+_floatrange <Codec oid=20013 elem_oid=20007>
+   (Type(oid=20013, name='floatrange[]', kind='array', schema='public'),) (Attribute(name='c', type=Type(oid=20013, name='floatrange[]', kind='array', schema='public')),) set()
+twice <Codec oid=20014 elem_oid=NA>
+   (Type(oid=20014, name='twice', kind='composite', schema='public'),) (Attribute(name='c', type=Type(oid=20014, name='twice', kind='composite', schema='public')),) set()
+moodrange <Codec oid=20015 elem_oid=20001>
+   (Type(oid=20015, name='moodrange', kind='range', schema='public'),) (Attribute(name='c', type=Type(oid=20015, name='moodrange', kind='range', schema='public')),) set()
+_semi <Codec oid=20016 elem_oid=20010>
+   (Type(oid=20016, name='semi[]', kind='array', schema='public'),) (Attribute(name='c', type=Type(oid=20016, name='semi[]', kind='array', schema='public')),) set()
+_void <Codec oid=20017 elem_oid=2278>
+   (Type(oid=20017, name='void[]', kind='array', schema='public'),) (Attribute(name='c', type=Type(oid=20017, name='void[]', kind='array', schema='public')),) set()
+int4range <Codec oid=3904 elem_oid=23 core=0>
+   (Type(oid=3904, name='int4range', kind='range', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=3904, name='int4range', kind='range', schema='pg_catalog')),) set()
+numrange <Codec oid=3906 elem_oid=1700 core=0>
+   (Type(oid=3906, name='numrange', kind='range', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=3906, name='numrange', kind='range', schema='pg_catalog')),) set()
+daterange <Codec oid=3912 elem_oid=1082 core=0>
+   (Type(oid=3912, name='daterange', kind='range', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=3912, name='daterange', kind='range', schema='pg_catalog')),) set()
+tsrange <Codec oid=3908 elem_oid=1114 core=0>
+   (Type(oid=3908, name='tsrange', kind='range', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=3908, name='tsrange', kind='range', schema='pg_catalog')),) set()
+int4multirange <Codec oid=4451 elem_oid=23 core=0>
+   (Type(oid=4451, name='int4multirange', kind='multirange', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=4451, name='int4multirange', kind='multirange', schema='pg_catalog')),) set()
+_int4 <Codec oid=1007 elem_oid=23 core=0>
+   (Type(oid=1007, name='int4[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1007, name='int4[]', kind='array', schema='pg_catalog')),) set()
+_float8 <Codec oid=1022 elem_oid=701 core=0>
+   (Type(oid=1022, name='float8[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1022, name='float8[]', kind='array', schema='pg_catalog')),) set()
+_numeric <Codec oid=1231 elem_oid=1700 core=0>
+   (Type(oid=1231, name='numeric[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1231, name='numeric[]', kind='array', schema='pg_catalog')),) set()
+_json <Codec oid=199 elem_oid=114 core=0>
+   (Type(oid=199, name='json[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=199, name='json[]', kind='array', schema='pg_catalog')),) set()
+_bytea <Codec oid=1001 elem_oid=17 core=0>
+   (Type(oid=1001, name='bytea[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1001, name='bytea[]', kind='array', schema='pg_catalog')),) set()
+_timestamp <Codec oid=1115 elem_oid=1114 core=0>
+   (Type(oid=1115, name='timestamp[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1115, name='timestamp[]', kind='array', schema='pg_catalog')),) set()
+_record <Codec oid=2287 elem_oid=2249 core=0>
+   (Type(oid=2287, name='record[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=2287, name='record[]', kind='array', schema='pg_catalog')),) set()
+_inet <Codec oid=1041 elem_oid=869 core=0>
+   (Type(oid=1041, name='inet[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1041, name='inet[]', kind='array', schema='pg_catalog')),) set()
+_bpchar <Codec oid=1014 elem_oid=1042 core=0>
+   (Type(oid=1014, name='bpchar[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1014, name='bpchar[]', kind='array', schema='pg_catalog')),) set()
+_uuid <Codec oid=2951 elem_oid=2950 core=0>
+   (Type(oid=2951, name='uuid[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=2951, name='uuid[]', kind='array', schema='pg_catalog')),) set()
+_varchar <Codec oid=1015 elem_oid=1043 core=0>
+   (Type(oid=1015, name='varchar[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1015, name='varchar[]', kind='array', schema='pg_catalog')),) set()
+_int2 <Codec oid=1005 elem_oid=21 core=0>
+   (Type(oid=1005, name='int2[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=1005, name='int2[]', kind='array', schema='pg_catalog')),) set()
+_int4range <Codec oid=3905 elem_oid=3904 core=0>
+   (Type(oid=3905, name='int4range[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=3905, name='int4range[]', kind='array', schema='pg_catalog')),) set()
+_int4multirange <Codec oid=6150 elem_oid=4451 core=0>
+   (Type(oid=6150, name='int4multirange[]', kind='array', schema='pg_catalog'),) (Attribute(name='c', type=Type(oid=6150, name='int4multirange[]', kind='array', schema='pg_catalog')),) set()
+encode text int4 5 -> 0 b'5'
+encode text int4 'x' -> 0 b'x'
+encode text int4 None -> 0 None
+encode text int4 [1] -> 0 b'[1]'
+decode text int4 37 -> 7 []
+decode text int4 78 !! ValueError: "invalid literal for int() with base 10: 'x'"
+decode text int4 ff !! UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
+encode text _int4 prepare InternalClientError: 'no encoder for OID 1007'
+<Codec oid=23 elem_oid=NA core=1> <Codec oid=23 elem_oid=NA core=1>
+[(1, b'\x00\x00\x00\x05')]
+encode removed int4 5 -> 1 00000005
+encode binary int4 5 -> 1 00000005
+encode binary int4 9 !! DataError: "invalid input for query argument $1: 9 (a bytes-like object is required, not 'str')" <- TypeError: "a bytes-like object is required, not 'str'"
+decode binary int4 616263 -> b'abc' []
+encode tuple timestamp (1) -> 1 0000000000000001
+encode tuple timestamp (1, 2) !! DataError: 'invalid input for query argument $1: (1, 2) (timestamp tuple encoder: expecting 1 element in tuple, got 2)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 2'
+encode tuple timestamp (1, 2, 3) !! DataError: 'invalid input for query argument $1: (1, 2, 3) (timestamp tuple encoder: expecting 1 element in tuple, got 3)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 3'
+encode tuple timestamp (1, 2, 3, 4) !! DataError: 'invalid input for query argument $1: (1, 2, 3, 4) (timestamp tuple encoder: expecting 1 element in tuple, got 4)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 4'
+encode tuple timestamp () !! DataError: 'invalid input for query argument $1: () (timestamp tuple encoder: expecting 1 element in tuple, got 0)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 0'
+encode tuple timestamp None -> 1 None
+encode tuple timestamp 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode tuple timestamp [1] -> 1 0000000000000001
+encode tuple timestamp ('x', 'y', 'z') !! DataError: "invalid input for query argument $1: ('x', 'y', 'z') (timestamp tuple encoder: expecting 1 element in tuple, got 3)" <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 3'
+encode tuple timestamp (1180591620717411303424, 1180591620717411303424, 118059162071741130342 !! DataError: 'invalid input for query argument $1: (1180591620717411303424, 118059162071741... (timestamp tuple encoder: expecting 1 element in tuple, got 3)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 3'
+decode tuple timestamp 00000008 !! AssertionError: 'insufficient data
+decode tuple timestamp 0000010000000000 -> (1099511627776) []
+decode tuple timestamp 000000000000000500000006 !! BufferError: 'unexpected trailing 4 bytes in buffer'
+decode tuple timestamp 00000000000000050000000600000007 !! BufferError: 'unexpected trailing 8 bytes in buffer'
+decode tuple timestamp  !! AssertionError: 'insufficient data
+encode tuple timestamptz (1) -> 1 0000000000000001
+encode tuple timestamptz (1, 2) !! DataError: 'invalid input for query argument $1: (1, 2) (timestamp tuple encoder: expecting 1 element in tuple, got 2)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 2'
+encode tuple timestamptz (1, 2, 3) !! DataError: 'invalid input for query argument $1: (1, 2, 3) (timestamp tuple encoder: expecting 1 element in tuple, got 3)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 3'
+encode tuple timestamptz (1, 2, 3, 4) !! DataError: 'invalid input for query argument $1: (1, 2, 3, 4) (timestamp tuple encoder: expecting 1 element in tuple, got 4)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 4'
+encode tuple timestamptz () !! DataError: 'invalid input for query argument $1: () (timestamp tuple encoder: expecting 1 element in tuple, got 0)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 0'
+encode tuple timestamptz None -> 1 None
+encode tuple timestamptz 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode tuple timestamptz [1] -> 1 0000000000000001
+encode tuple timestamptz ('x', 'y', 'z') !! DataError: "invalid input for query argument $1: ('x', 'y', 'z') (timestamp tuple encoder: expecting 1 element in tuple, got 3)" <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 3'
+encode tuple timestamptz (1180591620717411303424, 1180591620717411303424, 118059162071741130342 !! DataError: 'invalid input for query argument $1: (1180591620717411303424, 118059162071741... (timestamp tuple encoder: expecting 1 element in tuple, got 3)' <- ValueError: 'timestamp tuple encoder: expecting 1 element in tuple, got 3'
+decode tuple timestamptz 00000008 !! AssertionError: 'insufficient data
+decode tuple timestamptz 0000010000000000 -> (1099511627776) []
+decode tuple timestamptz 000000000000000500000006 !! BufferError: 'unexpected trailing 4 bytes in buffer'
+decode tuple timestamptz 00000000000000050000000600000007 !! BufferError: 'unexpected trailing 8 bytes in buffer'
+decode tuple timestamptz  !! AssertionError: 'insufficient data
+encode tuple date (1) -> 1 00000001
+encode tuple date (1, 2) !! DataError: 'invalid input for query argument $1: (1, 2) (date tuple encoder: expecting 1 element in tuple, got 2)' <- ValueError: 'date tuple encoder: expecting 1 element in tuple, got 2'
+encode tuple date (1, 2, 3) !! DataError: 'invalid input for query argument $1: (1, 2, 3) (date tuple encoder: expecting 1 element in tuple, got 3)' <- ValueError: 'date tuple encoder: expecting 1 element in tuple, got 3'
+encode tuple date (1, 2, 3, 4) !! DataError: 'invalid input for query argument $1: (1, 2, 3, 4) (date tuple encoder: expecting 1 element in tuple, got 4)' <- ValueError: 'date tuple encoder: expecting 1 element in tuple, got 4'
+encode tuple date () !! DataError: 'invalid input for query argument $1: () (date tuple encoder: expecting 1 element in tuple, got 0)' <- ValueError: 'date tuple encoder: expecting 1 element in tuple, got 0'
+encode tuple date None -> 1 None
+encode tuple date 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode tuple date [1] -> 1 00000001
+encode tuple date ('x', 'y', 'z') !! DataError: "invalid input for query argument $1: ('x', 'y', 'z') (date tuple encoder: expecting 1 element in tuple, got 3)" <- ValueError: 'date tuple encoder: expecting 1 element in tuple, got 3'
+encode tuple date (1180591620717411303424, 1180591620717411303424, 118059162071741130342 !! DataError: 'invalid input for query argument $1: (1180591620717411303424, 118059162071741... (date tuple encoder: expecting 1 element in tuple, got 3)' <- ValueError: 'date tuple encoder: expecting 1 element in tuple, got 3'
+decode tuple date 00000008 -> (8) []
+decode tuple date 0000010000000000 !! BufferError: 'unexpected trailing 4 bytes in buffer'
+decode tuple date 000000000000000500000006 !! BufferError: 'unexpected trailing 8 bytes in buffer'
+decode tuple date 00000000000000050000000600000007 !! BufferError: 'unexpected trailing 12 bytes in buffer'
+decode tuple date  !! AssertionError: 'insufficient data
+encode tuple time (1) -> 1 0000000000000001
+encode tuple time (1, 2) !! DataError: 'invalid input for query argument $1: (1, 2) (time tuple encoder: expecting 1 element in tuple, got 2)' <- ValueError: 'time tuple encoder: expecting 1 element in tuple, got 2'
+encode tuple time (1, 2, 3) !! DataError: 'invalid input for query argument $1: (1, 2, 3) (time tuple encoder: expecting 1 element in tuple, got 3)' <- ValueError: 'time tuple encoder: expecting 1 element in tuple, got 3'
+encode tuple time (1, 2, 3, 4) !! DataError: 'invalid input for query argument $1: (1, 2, 3, 4) (time tuple encoder: expecting 1 element in tuple, got 4)' <- ValueError: 'time tuple encoder: expecting 1 element in tuple, got 4'
+encode tuple time () !! DataError: 'invalid input for query argument $1: () (time tuple encoder: expecting 1 element in tuple, got 0)' <- ValueError: 'time tuple encoder: expecting 1 element in tuple, got 0'
+encode tuple time None -> 1 None
+encode tuple time 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode tuple time [1] -> 1 0000000000000001
+encode tuple time ('x', 'y', 'z') !! DataError: "invalid input for query argument $1: ('x', 'y', 'z') (time tuple encoder: expecting 1 element in tuple, got 3)" <- ValueError: 'time tuple encoder: expecting 1 element in tuple, got 3'
+encode tuple time (1180591620717411303424, 1180591620717411303424, 118059162071741130342 !! DataError: 'invalid input for query argument $1: (1180591620717411303424, 118059162071741... (time tuple encoder: expecting 1 element in tuple, got 3)' <- ValueError: 'time tuple encoder: expecting 1 element in tuple, got 3'
+decode tuple time 00000008 !! AssertionError: 'insufficient data
+decode tuple time 0000010000000000 -> (1099511627776) []
+decode tuple time 000000000000000500000006 !! BufferError: 'unexpected trailing 4 bytes in buffer'
+decode tuple time 00000000000000050000000600000007 !! BufferError: 'unexpected trailing 8 bytes in buffer'
+decode tuple time  !! AssertionError: 'insufficient data
+encode tuple timetz (1) !! DataError: 'invalid input for query argument $1: (1,) (time tuple encoder: expecting 2 elements2 in tuple, got 1)' <- ValueError: 'time tuple encoder: expecting 2 elements2 in tuple, got 1'
+encode tuple timetz (1, 2) -> 1 000000000000000100000002
+encode tuple timetz (1, 2, 3) !! DataError: 'invalid input for query argument $1: (1, 2, 3) (time tuple encoder: expecting 2 elements2 in tuple, got 3)' <- ValueError: 'time tuple encoder: expecting 2 elements2 in tuple, got 3'
+encode tuple timetz (1, 2, 3, 4) !! DataError: 'invalid input for query argument $1: (1, 2, 3, 4) (time tuple encoder: expecting 2 elements2 in tuple, got 4)' <- ValueError: 'time tuple encoder: expecting 2 elements2 in tuple, got 4'
+encode tuple timetz () !! DataError: 'invalid input for query argument $1: () (time tuple encoder: expecting 2 elements2 in tuple, got 0)' <- ValueError: 'time tuple encoder: expecting 2 elements2 in tuple, got 0'
+encode tuple timetz None -> 1 None
+encode tuple timetz 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode tuple timetz [1] !! DataError: 'invalid input for query argument $1: [1] (time tuple encoder: expecting 2 elements2 in tuple, got 1)' <- ValueError: 'time tuple encoder: expecting 2 elements2 in tuple, got 1'
+encode tuple timetz ('x', 'y', 'z') !! DataError: "invalid input for query argument $1: ('x', 'y', 'z') (time tuple encoder: expecting 2 elements2 in tuple, got 3)" <- ValueError: 'time tuple encoder: expecting 2 elements2 in tuple, got 3'
+encode tuple timetz (1180591620717411303424, 1180591620717411303424, 118059162071741130342 !! DataError: 'invalid input for query argument $1: (1180591620717411303424, 118059162071741... (time tuple encoder: expecting 2 elements2 in tuple, got 3)' <- ValueError: 'time tuple encoder: expecting 2 elements2 in tuple, got 3'
+decode tuple timetz 00000008 !! AssertionError: 'insufficient data
+decode tuple timetz 0000010000000000 !! AssertionError: 'insufficient data
+decode tuple timetz 000000000000000500000006 -> (5, 6) []
+decode tuple timetz 00000000000000050000000600000007 !! BufferError: 'unexpected trailing 4 bytes in buffer'
+decode tuple timetz  !! AssertionError: 'insufficient data
+encode tuple interval (1) !! DataError: 'invalid input for query argument $1: (1,) (interval tuple encoder: expecting 3 elements in tuple, got 1)' <- ValueError: 'interval tuple encoder: expecting 3 elements in tuple, got 1'
+encode tuple interval (1, 2) !! DataError: 'invalid input for query argument $1: (1, 2) (interval tuple encoder: expecting 3 elements in tuple, got 2)' <- ValueError: 'interval tuple encoder: expecting 3 elements in tuple, got 2'
+encode tuple interval (1, 2, 3) -> 1 00000000000000030000000200000001
+encode tuple interval (1, 2, 3, 4) !! DataError: 'invalid input for query argument $1: (1, 2, 3, 4) (interval tuple encoder: expecting 3 elements in tuple, got 4)' <- ValueError: 'interval tuple encoder: expecting 3 elements in tuple, got 4'
+encode tuple interval () !! DataError: 'invalid input for query argument $1: () (interval tuple encoder: expecting 3 elements in tuple, got 0)' <- ValueError: 'interval tuple encoder: expecting 3 elements in tuple, got 0'
+encode tuple interval None -> 1 None
+encode tuple interval 5 !! DataError: 'invalid input for query argument $1: 5 (interval tuple encoder: expecting 3 elements in tuple, got 8)' <- ValueError: 'interval tuple encoder: expecting 3 elements in tuple, got 8'
+encode tuple interval [1] !! DataError: 'invalid input for query argument $1: [1] (interval tuple encoder: expecting 3 elements in tuple, got 1)' <- ValueError: 'interval tuple encoder: expecting 3 elements in tuple, got 1'
+encode tuple interval ('x', 'y', 'z') !! DataError: "invalid input for query argument $1: ('x', 'y', 'z') (an integer is required)" <- TypeError: 'an integer is required'
+encode tuple interval (1180591620717411303424, 1180591620717411303424, 118059162071741130342 !! DataError: 'invalid input for query argument $1: (1180591620717411303424, 118059162071741... (Python int too large to convert to C long)' <- OverflowError: 'Python int too large to convert to C long'
+decode tuple interval 00000008 !! AssertionError: 'insufficient data
+decode tuple interval 0000010000000000 !! AssertionError: 'insufficient data
+decode tuple interval 000000000000000500000006 !! AssertionError: 'insufficient data
+decode tuple interval 00000000000000050000000600000007 -> (7, 6, 5) []
+decode tuple interval  !! AssertionError: 'insufficient data
+tuple numeric InterfaceError: "numeric type does not support the 'tuple' exchange format"
+tuple int4 InterfaceError: "int4 type does not support the 'tuple' exchange format"
+tuple uuid InterfaceError: "uuid type does not support the 'tuple' exchange format"
+tuple bit InterfaceError: "bit type does not support the 'tuple' exchange format"
+tuple point InterfaceError: "point type does not support the 'tuple' exchange format"
+encode tuple pair ('x', 1) -> 1 00000002000000170000000400000001000000190000000178
+encode tuple pair 5 !! DataError: "invalid input for query argument $1: 5 ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode tuple pair (1, 2) !! DataError: 'invalid input for query argument $1: (1, 2) (expected str, got int)' <- TypeError: 'expected str, got int'
+decode tuple pair 00000002000000170000000400000001000000190000000178 -> ('dec', Record <Record a=1 b='x'>) []
+decode tuple pair  !! AssertionError: 'insufficient data
+encode boom 5 !! DataError: 'invalid input for query argument $1: 5 (boom)' <- Boom: 'boom'
+decode boom 78 !! Boom: 'boom'
+82 [(5,), ('x',), ([1],), ('7',), ('x',), (5,), (9,), (b'abc',), ((1,),), ((1, 2),), ((1, 2, 3),), ((1, 2, 3, 4),)] [((1180591620717411303424, 1180591620717411303424, 1180591620717411303424),), ((7, 6, 5),), (('x', 1),), (5,), ((1, 2),), (<Record a=1 b='x'>,)]
+(114, 'json', 'pg_catalog', 'scalar', 'pg_contrib.hstore', None) <Codec oid=114 elem_oid=NA core=1>
+(30001, 'hstore', 'public', 'scalar', 'pg_contrib.hstore', None) <Codec oid=30001 elem_oid=NA>
+(30002, 'mine', 'public', 'scalar', 'int', None) <Codec oid=30002 elem_oid=NA>
+(30003, 'mine2', 'public', 'scalar', 'nothing', None) InterfaceError: 'cannot alias mine2 to nothing: there is no text codec for nothing'
+(30003, 'mine2', 'public', 'scalar', 'nothing', 'text') InterfaceError: 'cannot alias mine2 to nothing: there is no text codec for nothing'
+(30003, 'mine2', 'public', 'scalar', 'int4', 'text') InterfaceError: 'cannot alias mine2 to int4: there is no text codec for int4'
+(30004, 'mine3', 'public', 'scalar', 'text', 'binary') <Codec oid=30004 elem_oid=NA>
+(30005, 'm', 'public', 'scalar', 'text', 'xml') InterfaceError: "invalid `format` argument, expected 'text' or 'binary', got 'xml'"
+(30006, 'm6', 'public', 'scalar', 25, 'text') <Codec oid=30006 elem_oid=NA>
+encode hstore {'a': 'b', 'c': None} -> 1 00000002000000016100000001620000000163ffffffff
+encode hstore {} -> 1 00000000
+encode hstore {'a': 5} !! DataError: "invalid input for query argument $1: {'a': 5} (expected str, got int)" <- TypeError: 'expected str, got int'
+encode hstore {5: 'a'} !! DataError: "invalid input for query argument $1: {5: 'a'} (expected str, got int)" <- TypeError: 'expected str, got int'
+encode hstore {None: 'a'} !! DataError: "invalid input for query argument $1: {None: 'a'} (null value not allowed in hstore key)" <- ValueError: 'null value not allowed in hstore key'
+encode hstore 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode hstore None -> 1 None
+encode hstore [('a', 'b')] -> 1 0000000100000001610000000162
+encode hstore 'ab' !! DataError: "invalid input for query argument $1: 'ab' (need more than 1 value to unpack)" <- ValueError: 'need more than 1 value to unpack'
+encode hstore [1] !! DataError: "invalid input for query argument $1: [1] ('int' object is not iterable)" <- TypeError: "'int' object is not iterable"
+decode hstore 00000000 -> {} []
+decode hstore 00000002000000016100000001620000000163ffffffff -> {'a': 'b', 'c': None} []
+decode hstore 00000001ffffffff0000000178 !! ValueError: 'null value not allowed in hstore key'
+decode hstore 00000005 !! AssertionError: 'insufficient data
+decode hstore  !! AssertionError: 'insufficient data
+decode hstore 000000010000000161fffffffe -> {'a': None} []
+decode hstore 00000001000000016100000009 !! AssertionError: 'insufficient data
+decode hstore 00000001fffffffd !! ValueError: 'null value not allowed in hstore key'
+decode hstore 0000000100000001ff00000000 !! UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
+decode hstore 000000020000000161000000013100000001610000000132 -> {'a': '2'} []
+xml InterfaceError: "invalid `format` argument, expected 'text', 'binary' or 'tuple', got 'xml'"
+None InterfaceError: "invalid `format` argument, expected 'text', 'binary' or 'tuple', got None"
+5 InterfaceError: "invalid `format` argument, expected 'text', 'binary' or 'tuple', got 5"
+OverflowError
+OverflowError
+<Codec oid=23 elem_oid=NA core=1>
+new UnsupportedClientFeatureError: "unhandled standard data type 'new' (OID 9998)"
+_new UnsupportedClientFeatureError: "unhandled standard data type 'new' (OID 9997)"
+c InternalClientError: 'type record missing field types for composite 40002'
+c InternalClientError: 'no codec for composite attribute type 49999'
+d InternalClientError: 'type record missing base type for domain 40004'
+r InternalClientError: 'type record missing base type for range 40005'
+m InternalClientError: 'type record missing base type for multirange 40006'
+dd <Codec oid=48000 elem_oid=NA>
+rr UnsupportedClientFeatureError: 'cannot decode type "public"."rr": text encoding of range types is not supported'
+mm UnsupportedClientFeatureError: 'cannot decode type "public"."mm": text encoding of range types is not supported'
+bytes _int4 166 39b966f1
+bytes _text 98 72495343
+bytes _strange 299 007fb6d1
+bytes _semi 300 1707bd2c
+bytes _box 219 aba4a9f3
+bytes int4range 154 47bc96bb
+bytes int4multirange 178 942d77b0
+bytes floatrange 203 140aba4d
+bytes _void 102 2e08a1c5
+bytes _numeric 215 97e2ddc2
+bytes daterange 158 dbbf728a

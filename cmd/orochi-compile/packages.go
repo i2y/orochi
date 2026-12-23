@@ -41,6 +41,7 @@ type goPackage struct {
 var goPackages = []goPackage{
 	{name: "pydantic_core", version: "2.50.5", importPath: orochiModule + "/pydantic"},
 	{name: "cryptography", version: "46.0.3", importPath: orochiModule + "/cryptography"},
+	{name: "asyncpg", version: "0.32.0", importPath: orochiModule + "/asyncpg"},
 	{name: "greenlet", version: "3.5.6", importPath: orochiModule + "/greenlet", anyVersion: true},
 	{name: "orochi.serve", importPath: orochiModule + "/serve"},
 }
@@ -68,6 +69,10 @@ type packageFolder struct {
 	files      []stdlibzip.File
 	size       int
 	extensions []string // the extension modules, which are left out
+	// goPackages are the packages of goPackages that the folder has. The
+	// binary has them even if no file imports them: SQLAlchemy imports the
+	// driver that the URL of a database names.
+	goPackages []*goPackage
 	links      []string // the .pth files, which are not followed
 	replaced   []string // the packages of another version than orochi's own
 }
@@ -129,6 +134,9 @@ func (f *packageFolder) read() error {
 					return fmt.Errorf("%s has %s %s, and orochi has %s: install the version that goes with it", f.source, p.name, version, p.version)
 				}
 				f.replaced = append(f.replaced, fmt.Sprintf("%s %s: %s %s is a part of orochi and takes its place", p.name, version, p.name, p.version))
+			}
+			if !slices.Contains(f.goPackages, p) {
+				f.goPackages = append(f.goPackages, p)
 			}
 			continue
 		}
@@ -270,6 +278,20 @@ func withBytecode(files []stdlibzip.File) ([]stdlibzip.File, error) {
 		}
 	}
 	return out, nil
+}
+
+// neededGoPackages returns the packages of goPackages that a file imports or
+// that one of the folders has.
+func neededGoPackages(files []stdlibzip.File, folders []*packageFolder) []*goPackage {
+	needed := importedGoPackages(files)
+	for _, f := range folders {
+		for _, p := range f.goPackages {
+			if !slices.Contains(needed, p) {
+				needed = append(needed, p)
+			}
+		}
+	}
+	return needed
 }
 
 // importedGoPackages returns the packages of goPackages that a file imports.

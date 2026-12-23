@@ -1,4 +1,4 @@
-// What a decimal.Decimal holds, for Go packages outside internal/vm. The two
+// What a decimal.Decimal holds, for Go packages outside internal/vm. The
 // functions take an exact Decimal (PyDec_CheckExact), whose methods Python
 // code cannot replace.
 
@@ -13,3 +13,6 @@ func PyDec_Digits(v Value) (digits string, exponent int64) {
 	d := &asDecimal(v).dec
 	return d.CoeffString(), d.Exp
 }
+
+// PyDec_IsSigned is v.is_signed().
+func PyDec_IsSigned(v Value) bool { return asDecimal(v).dec.Isnegative() }

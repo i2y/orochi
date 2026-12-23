@@ -1296,6 +1296,10 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   2.50.5, translated to Go, to every interpreter that the program opens after that. Pydantic
   itself is Python code and comes from `Options.Path`. The `orochi` command has it, unless it is
   built with the tag `orochi_nopydantic`.
+- **asyncpg.** Importing `github.com/i2y/orochi/asyncpg` for its effect adds asyncpg 0.32.0, the
+  PostgreSQL driver for asyncio, to every interpreter that the program opens after that: its
+  Python files as they are, and its compiled modules translated to Go. The `orochi` command has
+  it, unless it is built with the tag `orochi_noasyncpg`.
 
 ### Standard library and start-up
 

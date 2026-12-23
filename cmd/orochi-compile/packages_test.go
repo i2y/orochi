@@ -263,6 +263,15 @@ func TestPackageFolders(t *testing.T) {
 		}
 	}
 
+	// A driver that no file imports: SQLAlchemy imports it by its name.
+	driver := filepath.Join(root, "driver")
+	writeTree(t, driver, map[string]string{"asyncpg/__init__.py": "", "asyncpg-0.32.0.dist-info/METADATA": metadata("asyncpg", "0.32.0")})
+	if folders, err := packageFolders([]string{driver}, program); err != nil {
+		t.Error(err)
+	} else if needed := neededGoPackages(nil, folders); len(folders[0].files) != 0 || len(needed) != 1 || needed[0].name != "asyncpg" {
+		t.Errorf("a folder with asyncpg: %d files, needs %v", len(folders[0].files), needed)
+	}
+
 	folders, err := packageFolders([]string{site, site}, program)
 	if err != nil {
 		t.Fatal(err)
@@ -307,6 +316,8 @@ func TestGoPackages(t *testing.T) {
 		{"import pydantic", false},
 		{"try:\n    from greenlet import getcurrent\nexcept ImportError: pass", true},
 		{"import greenlets", false},
+		{"import asyncpg.pool", true},
+		{"import asyncpg_extra", false},
 	} {
 		found := importedGoPackages([]stdlibzip.File{{Name: "a.txt", Data: []byte("import pydantic_core")}, {Name: "a.py", Data: []byte(tc.source + "\n")}})
 		if (len(found) == 1) != tc.want {
@@ -407,8 +418,10 @@ func TestGoPackageVersions(t *testing.T) {
 		if !found {
 			t.Errorf("goPackages has another version of %s than internal/%s", name, dir)
 		}
-		if p.name == "greenlet" {
-			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", "greenlet", "python", "greenlet-"+p.version+".dist-info")); err != nil {
+	}
+	for _, p := range goPackages {
+		if p.name == "greenlet" || p.name == "asyncpg" {
+			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", p.name, "python", p.name+"-"+p.version+".dist-info")); err != nil {
 				t.Error(err)
 			}
 		}

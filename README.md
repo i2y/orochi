@@ -237,10 +237,12 @@ Python threads run meanwhile.
 needs no files outside itself. On darwin/arm64 it is about 73 MB, of which
 about 18 MB is the embedded standard library (the sources compressed, the
 compiled bytecode not), about 6 MB is SQLite, about 4 MB is `pydantic_core`,
-about 2 MB is the web server `orochi.serve`, and about 4 MB is TLS, which
+about 2 MB is the web server `orochi.serve`, about 1 MB is the PostgreSQL
+driver asyncpg, and about 4 MB is TLS, which
 `_ssl` and the web server use. `-ldflags='-s -w'` leaves out the symbol table
 (about 56 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
-`orochi_nopydantic` and `orochi_noserve` leave the parts out.
+`orochi_nopydantic`, `orochi_noasyncpg` and `orochi_noserve` leave the parts
+out.
 
 The command takes the options of CPython's `python3` command, and
 `orochi --help` prints them:
@@ -709,8 +711,8 @@ available.
   for one that a program wrote or changed itself.
 - **No C extensions.** Modules with a C API (`.so` files, NumPy and the like)
   cannot be loaded. The C modules of the standard library are Go translations
-  built into the binary, and so is `pydantic_core`, which Pydantic and FastAPI
-  need. NumPy's are being translated (see the
+  built into the binary, and so are `pydantic_core`, which Pydantic and FastAPI
+  need, and those of the PostgreSQL driver asyncpg. NumPy's are being translated (see the
   [roadmap](https://i2y.github.io/orochi/project/roadmap/)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
 - **Source of the standard library.** The library is inside the binary, not in

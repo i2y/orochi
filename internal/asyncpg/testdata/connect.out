@@ -1,0 +1,102 @@
+ServerVersion(major=17, minor=0, micro=2, releaselevel='final', serial=0) True False 17.2
+-- connect
+      start {'client_encoding': "'utf-8'", 'user': 'me', 'database': 'db', 'application_name': 'test'}
+[<Record n=0 t='row 0'>, <Record n=1 t='row 1'>, <Record n=2 t='row 2'>]
+<Record n=0 t='row 0'> None
+row 0
+[1, None]
+[<Record n=0 t='row 0'>, <Record n=1 t='row 1'>, <Record n=0 t='row 0'>]
+SELECT SELECT 2 None
+('count int4 -> n:int4', 'x') DataError: "invalid input for query argument $1: 'x' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+('count int4 -> n:int4',) InterfaceError: 'the server expects 1 argument for this query, 0 were passed\nHINT:  Check the query against the passed list of arguments.' hint='Check the query against the passed list of arguments.'
+('missing',) UndefinedTableError: 'relation "missing" does not exist'
+('fail',) DivisionByZeroError: 'division by zero'
+('missing int4', 5) UndefinedTableError: 'relation "missing" does not exist'
+-- queries
+      parse b'__NsynNpg_stmt_N__' count int4 -> n:int4 t:text
+      parse b'__NsynNpg_stmt_N__' echo int8 float8 bytea text _int4 -> a:int8 b:float8 c:bytea d:text e:_int4
+      parse b'__NsynNpg_stmt_N__' SELECT current_setting('jit') AS cur, set_config('jit', 'off', false) AS new
+      parse b'__NsynNpg_stmt_N__' introspection
+      parse b'__NsynNpg_stmt_N__' SELECT set_config('jit', $1, false)
+      query SELECT
+      parse b'__NsynNpg_stmt_N__' count int4 -> n:int4
+      parse b'__NsynNpg_stmt_N__' count int4
+      parse b'__NsynNpg_stmt_N__' missing
+      parse b'__NsynNpg_stmt_N__' fail
+      parse b'__NsynNpg_stmt_N__' missing int4
+[<Record m='happy'>]
+-- introspection
+      parse b'__NsynNpg_stmt_N__' echo mood -> m:mood
+count int4 -> n:int4 t:text (Type(oid=23, name='int4', kind='scalar', schema='pg_catalog'),) (Attribute(name='n', type=Type(oid=23, name='int4', kind='scalar', schema='pg_catalog')), Attribute(name='t', type=Type(oid=25, name='text', kind='scalar', schema='pg_catalog'))) None
+[<Record n=0 t='row 0'>, <Record n=1 t='row 1'>] 0 None
+True [(0, 'row 0'), (1, 'row 1'), (2, 'row 2'), (3, 'row 3'), (4, 'row 4')]
+[<Record n=0 t='row 0'>, <Record n=1 t='row 1'>] <Record n=2 t='row 2'> [<Record n=3 t='row 3'>, <Record n=4 t='row 4'>, <Record n=5 t='row 5'>, <Record n=6 t='row 6'>] None
+DivisionByZeroError: 'division by zero' True
+False NoActiveSQLTransactionError: 'cursor cannot be created outside of a transaction'
+DivisionByZeroError: 'division by zero' InFailedSQLTransactionError: 'current transaction is aborted'
+-- transactions
+      parse b'__NsynNpg_stmt_N__' count int4 -> n:int4 t:text
+      query BEGIN;
+      close P
+      query SAVEPOINT __asyncpg_savepoint_f__;
+      query ROLLBACK TO __asyncpg_savepoint_f__;
+      query COMMIT;
+      query BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY;
+      query ROLLBACK;
+COPY 5 [b'0\n1\n2\n3\n4\n']
+COPY 2 b'1\n2\n'
+COPY 2 b'PGCOPY\n\xff\r\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01a\x00\x02\x00\x00\x00\x04\x00\x00\x00\x02\xff\xff\xff\xff\xff\xff'
+KeyError: "'source'"
+0
+-- copy
+      query COPY (SELECT 1) TO STDOUT 
+      query COPY "t" FROM STDIN  
+      parse b'__NsynNpg_stmt_N__' SELECT "n", "t" FROM "t" LIMIT 1
+      query COPY "t"("n", "t") FROM STDIN (FORMAT binary) 
+      query COPY "t" FROM STDIN  
+      cancel True
+[('channel', 'hello'), ('PostgresLogMessage', 'PostgresLogMessage: careful', 'NOTICE')]
+-- listeners
+      parse b'__NsynNpg_stmt_N__' LISTEN "channel"
+      query notify hello
+      query notice
+      query SELECT pg_advisory_unlock_all();
+CLOSE ALL;
+UNLISTEN *;
+RESET ALL;
+TimeoutError: ''
+0
+TimeoutError: ''
+0
+-- timeouts
+      parse b'__NsynNpg_stmt_N__' sleep
+      cancel True
+      canceled
+      query sleep
+      cancel True
+      canceled
+InterfaceError: 'cannot perform operation: another operation is in progress'
+cancelled 0
+-- cancellation
+      cancel True
+      canceled
+True InterfaceError: 'connection is closed'
+-- close
+      terminate
+[<Record n=0>] [<Record n=0>] TimeoutError: ''
+ConnectionDoesNotExistError: 'connection was closed in the middle of operation: terminating connection due to administrator command' <- AdminShutdownError: 'terminating connection due to administrator command'
+True InterfaceError: 'connection is closed'
+True
+2 2 2
+[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29] 4
+pool None
+<PoolConnectionProxy <asyncpg. DivisionByZeroError: 'division by zero'
+InterfaceError: 'cannot call Connection.fetch(): connection has been released back to the pool'
+TimeoutError: '' 5
+TimeoutError: '' <- CancelledError: ''
+6
+InterfaceError: 'pool is closed'
+scram
+InvalidPasswordError: 'password authentication failed for user "me"'
+InvalidPasswordError: 'password authentication failed for user "me"'
+refused True
