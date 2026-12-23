@@ -36,10 +36,11 @@ const (
 
 // signalChildModes are the checks that a child runs in Go.
 var signalChildModes = map[string]func(){
-	"fini":   signalFiniChild,
-	"runs":   signalRunsChild,
-	"detach": signalDetachChild,
-	"queued": signalQueuedChild,
+	"fini":    signalFiniChild,
+	"runs":    signalRunsChild,
+	"setting": signalSettingChild,
+	"detach":  signalDetachChild,
+	"queued":  signalQueuedChild,
 }
 
 // signalChildCheck runs the child's work when the test binary is a child
@@ -941,6 +942,32 @@ func signalRunsChild() {
 	Py_FinalizeEx(b)
 	if PyOS_getsig(int(unix.SIGUSR1)) == SIG_DFL {
 		fmt.Println("SIG_DFL")
+	}
+}
+
+// TestSignalSetAsRunEnds: a run that ends gives a signal back that no run
+// handles any more, but not one whose action another run has just set and
+// whose handler it is about to set, as signal.signal does one after the other.
+func TestSignalSetAsRunEnds(t *testing.T) {
+	signalChildCheck()
+	out, errOut, end := signalRunChild(t, "setting", "")
+	want := "true\nfalse\n"
+	if out != want || errOut != "" || end != "exit 0" {
+		t.Errorf("got %q, %q, %s; want %q, \"\", exit 0", out, errOut, end, want)
+	}
+}
+
+// signalSettingChild ends a run between the two halves of the signal.signal
+// of another, and then that one.
+func signalSettingChild() {
+	a, b := signalStart(), signalStart()
+	PyOS_setsig(a, int(unix.SIGUSR1), signal_handler)
+	for _, ts := range []*ThreadState{b, a} {
+		if sighub_state(ts.interp) != nil {
+			_PySignal_Fini(ts)
+		}
+		Py_FinalizeEx(ts)
+		fmt.Println(PyOS_getsig(int(unix.SIGUSR1)) == signal_handler)
 	}
 }
 
