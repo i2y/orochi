@@ -93,6 +93,9 @@ def lines_of(f, *args):
     lines = []
 
     def tracer(frame, event, arg):
+        # Not the callback of a weak reference that the collector finds now.
+        if frame.f_code is not f.__code__:
+            return None
         lines.append(frame.f_lineno)
         return tracer
     sys.settrace(tracer)

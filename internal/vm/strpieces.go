@@ -209,15 +209,20 @@ func strSplit(ts *ThreadState, self *StrObject, sep string, maxcount int) Value 
 			}
 		}
 	} else {
-		for ; maxcount > 0; maxcount-- {
-			k := indexStr(s[i:], sep)
-			if k < 0 {
+		var places [16]int
+		m := newStrMatches(s, sep, 0)
+		for maxcount > 0 {
+			n := m.fill(places[:min(len(places), maxcount)])
+			for _, k := range places[:n] {
+				if !l.add(i, k) {
+					return NULL
+				}
+				i = k + len(sep)
+			}
+			if n < len(places) {
 				break
 			}
-			if !l.add(i, i+k) {
-				return NULL
-			}
-			i += k + len(sep)
+			maxcount -= n
 		}
 	}
 	if l.count == 0 && self.ObType == &PyUnicode_Type {
@@ -402,11 +407,11 @@ func widenUnits[To, From ucs](to []To, from []From) {
 }
 
 // strReplace is replace of one-byte characters: self with up to maxcount (more
-// than 0) old, which is not empty, replaced by new. done is false when there
-// are too many matches to keep their places on the stack: replace goes on.
-func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *StrObject, done bool) {
+// than 0) old, which is not empty, replaced by new. i is the index of the first
+// old in self, or below 0. done is false when the result would be too long:
+// replace goes on.
+func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount, i int) (res *StrObject, done bool) {
 	s, from, to := self.data, old.data, new.data
-	i := indexStr(s, from)
 	if i < 0 {
 		return asStr(unicode_result_unchanged(self.value())), true
 	}
@@ -419,25 +424,32 @@ func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *
 		}
 		replaceChar(unsafe.Pointer(unsafe.StringData(res.data)), s, from[0], to[0])
 	} else {
+		// When there are more places than room for them, the second pass
+		// finds them again.
 		var places [16]int
-		n := 0
-		for at := 0; ; {
-			if n == len(places) {
-				return nil, false
-			}
-			at += i
-			places[n] = at
-			n++
-			at += len(from)
-			if n == maxcount || at > len(s)-len(from) {
-				break
-			}
-			if i = indexStr(s[at:], from); i < 0 {
-				break
+		places[0] = i
+		n := 1
+		if len(s) <= 64 {
+			// Few matches: a strMatches is not worth its beginning.
+			for i += len(from); n < min(len(places), maxcount); n++ {
+				k := indexStr(s[i:], from)
+				if k < 0 {
+					break
+				}
+				places[n] = i + k
+				i += k + len(from)
 			}
 		}
-		if len(to) > maxSsize/64 {
-			return nil, false // the checks for the size
+		if n < maxcount && (n == len(places) || len(s) > 64) {
+			m := newStrMatches(s, from, places[n-1]+len(from))
+			n += m.fill(places[n:min(len(places), maxcount)])
+			var others [16]int
+			for more := n; more == len(places) && n < maxcount; n += more {
+				more = m.fill(others[:min(len(others), maxcount-n)])
+			}
+		}
+		if len(to) > len(from) && len(to)-len(from) > (maxSsize-len(s))/n {
+			return nil, false // the general way raises the error
 		}
 		size := len(s) + n*(len(to)-len(from))
 		if size == 0 {
@@ -447,14 +459,22 @@ func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *
 			return nil, true
 		}
 		data, at, start := unsafe.Pointer(unsafe.StringData(res.data)), 0, 0
-		for _, i := range places[:n] {
-			if i > start {
-				at = putStr(data, at, s[start:i])
+		for {
+			for _, i := range places[:min(n, len(places))] {
+				if i > start {
+					at = putStr(data, at, s[start:i])
+				}
+				if to != "" {
+					at = putStr(data, at, to)
+				}
+				start = i + len(from)
 			}
-			if to != "" {
-				at = putStr(data, at, to)
+			if n -= len(places); n <= 0 {
+				break
 			}
-			start = i + len(from)
+			// start is where the search went on.
+			m := newStrMatches(s, from, start)
+			m.fill(places[:min(n, len(places))])
 		}
 		if start < len(s) {
 			putStr(data, at, s[start:])
