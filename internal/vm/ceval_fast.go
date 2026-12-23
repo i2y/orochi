@@ -715,6 +715,17 @@ eval:
 							continue
 						}
 					}
+				} else if Py_TYPE(container) == &PyBytes_Type {
+					b := PyBytes_AS_STRING(container)
+					i := int(key.smallInt())
+					if i < 0 {
+						i += len(b)
+					}
+					if uint(i) < uint(len(b)) {
+						regs[in.A] = MakeInt(int64(b[i]))
+						pc++
+						continue
+					}
 				} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type {
 					// BINARY_OP_SUBSCR_DICT for a non-negative int, whose hash
 					// is its value, in a table of mixed keys of up to 128
@@ -2060,6 +2071,12 @@ eval:
 					n = PyUnicode_GET_LENGTH(asStr(arg))
 				case &PyDict_Type, &PyFrozenDict_Type:
 					n = asDict(arg).maUsed
+				case &PyBytes_Type:
+					n = PyBytes_GET_SIZE(arg)
+				case &PySet_Type, &PyFrozenSet_Type:
+					n = asSet(arg).used
+				case &PyByteArray_Type:
+					n = PyByteArray_GET_SIZE(arg)
 				default:
 					fastLen = false
 				}

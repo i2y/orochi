@@ -2041,6 +2041,14 @@ resume:
 						default:
 							fastLen = false
 						}
+						if tp := Py_TYPE(arg); !fastLen && tp.SqLength != nil && tp.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+							// What builtin_len does for it.
+							framestressBeforeCall(ts)
+							if n = tp.SqLength(ts, arg); n < 0 {
+								goto fail
+							}
+							fastLen = true
+						}
 						if fastLen {
 							framestressBeforeCall(ts)
 							regs[in.A] = MakeInt(int64(n))
