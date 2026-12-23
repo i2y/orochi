@@ -3,7 +3,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/i2y/orochi.svg)](https://pkg.go.dev/github.com/i2y/orochi)
 [![Documentation](https://img.shields.io/badge/docs-i2y.github.io%2Forochi-blue)](https://i2y.github.io/orochi/)
 
-orochi is Python 3.15 in pure Go, with three things that CPython does not have:
+orochi is Python 3.15 in pure Go. It comes with a sandbox, a compiler and a
+package for Go programs:
 
 - **A sandbox**: code that you do not trust gets no file, network host or
   process that you did not allow, and stops after the time, the steps or the
@@ -15,11 +16,13 @@ orochi is Python 3.15 in pure Go, with three things that CPython does not have:
   Python and Python calls Go, without cgo.
 
 The `orochi` command runs Python programs as `python3` does. It needs no
-installed Python: the standard library is embedded in the binary. orochi
-follows CPython 3.15.3 for the behavior of the language, the built-in types and
-the error messages, and much of its source is a direct translation of CPython's
-C files into Go. Its interpreter has a register bytecode of its own and no JIT.
-The Go API is unstable. See [Status](#status).
+installed Python: the standard library is embedded in the binary.
+
+orochi builds on the work of the people who make CPython. It follows CPython
+3.15.3 for the behavior of the language, the built-in types and the error
+messages, much of its source is a direct translation of CPython's C files into
+Go, and the standard library is CPython's own. The interpreter has a register
+bytecode of its own and no JIT. The Go API is unstable. See [Status](#status).
 
 The documentation is at https://i2y.github.io/orochi/: how to install, embed
 and compile, guides to running untrusted code, code from AI agents and web
@@ -112,9 +115,9 @@ Lower is faster: below 1, orochi is faster than CPython.
   time, asyncio programs at 1.16, Python applications and libraries at 1.56,
   and programs whose work is in CPython's C modules (Go translations in
   orochi) at 1.41. Over the 89 benchmarks that run the same code on both, the
-  geometric mean is 1.32. CPython 3.15 raised the bar: since the comparison of
-  v0.10.1 with CPython 3.14.6, orochi's own times fell by 10% and CPython's by
-  13%.
+  geometric mean is 1.32. CPython 3.15 is faster than 3.14: since the
+  comparison of v0.10.1 with CPython 3.14.6, orochi's own times fell by 10%
+  and CPython's by 13%.
 - **Compiled programs**: compiled with `orochi-compile`, 27 small programs
   without annotations take 0.19 of CPython's time and 0.21 of the
   interpreter's. Loops of arithmetic run 11 to 40 times as fast as in CPython,

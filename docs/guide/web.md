@@ -362,7 +362,7 @@ FastAPI on orochi is about as fast as on CPython with the fastest setup of uvico
 
 uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 115,000 requests per second, the client is the limit.
 
-`orochi.serve` gains where Go does the work: it reads the request and writes the answer beside the interpreter. FastAPI's and Pydantic's own Python code takes longer in orochi than in CPython, so an endpoint that computes much in Python can turn the picture around. A `def` endpoint runs in a thread, and handing it over costs more in orochi.
+`orochi.serve` gains where Go does the work: it reads the request and writes the answer beside the interpreter. FastAPI's and Pydantic's own Python code takes longer in orochi than in CPython, so an endpoint that computes much in Python can be faster with uvicorn on CPython. A `def` endpoint runs in a thread, and handing it over costs more in orochi.
 
 For WSGI, a view of Django 3.2.4 that returns JSON:
 
