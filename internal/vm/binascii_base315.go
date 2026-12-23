@@ -1513,7 +1513,7 @@ func binascii_a2b_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 	}
 	if !args[4].IsNULL() {
 		ignorechars = new(Py_buffer)
-		if PyObject_GetBuffer(ts, args[4], ignorechars, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, args[4], ignorechars) != 0 {
 			goto exit
 		}
 		binasciiNonNullBuffer(ignorechars)
@@ -1531,10 +1531,10 @@ skip_optional_kwonly:
 
 exit:
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, ignorechars)
+		releaseSimpleBuffer(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1568,7 +1568,7 @@ func binascii_b2a_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -1604,7 +1604,7 @@ func binascii_b2a_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	alphabet = new(Py_buffer)
-	if PyObject_GetBuffer(ts, args[4], alphabet, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[4], alphabet) != 0 {
 		goto exit
 	}
 	binasciiNonNullBuffer(alphabet)
@@ -1613,10 +1613,10 @@ skip_optional_kwonly:
 
 exit:
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 	if !alphabet.Obj.IsNULL() {
-		PyBuffer_Release(ts, alphabet)
+		releaseSimpleBuffer(ts, alphabet)
 	}
 	return return_value
 }
@@ -1657,7 +1657,7 @@ func binascii_a2b_hex(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 		goto skip_optional_kwonly
 	}
 	ignorechars = new(Py_buffer)
-	if PyObject_GetBuffer(ts, args[1], ignorechars, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[1], ignorechars) != 0 {
 		goto exit
 	}
 	binasciiNonNullBuffer(ignorechars)
@@ -1666,10 +1666,10 @@ skip_optional_kwonly:
 
 exit:
 	if !hexstr.Obj.IsNULL() {
-		PyBuffer_Release(ts, &hexstr)
+		releaseSimpleBuffer(ts, &hexstr)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, ignorechars)
+		releaseSimpleBuffer(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1709,7 +1709,7 @@ func binascii_unhexlify(ts *ThreadState, module Value, args []Value, kwnames *Tu
 		goto skip_optional_kwonly
 	}
 	ignorechars = new(Py_buffer)
-	if PyObject_GetBuffer(ts, args[1], ignorechars, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[1], ignorechars) != 0 {
 		goto exit
 	}
 	binasciiNonNullBuffer(ignorechars)
@@ -1718,10 +1718,10 @@ skip_optional_kwonly:
 
 exit:
 	if !hexstr.Obj.IsNULL() {
-		PyBuffer_Release(ts, &hexstr)
+		releaseSimpleBuffer(ts, &hexstr)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, ignorechars)
+		releaseSimpleBuffer(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1790,7 +1790,7 @@ func binascii_a2b_ascii85(ts *ThreadState, module Value, args []Value, kwnames *
 	}
 	if !args[3].IsNULL() {
 		ignorechars = new(Py_buffer)
-		if PyObject_GetBuffer(ts, args[3], ignorechars, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, args[3], ignorechars) != 0 {
 			goto exit
 		}
 		binasciiNonNullBuffer(ignorechars)
@@ -1808,10 +1808,10 @@ skip_optional_kwonly:
 
 exit:
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, ignorechars)
+		releaseSimpleBuffer(ts, ignorechars)
 	}
 	return return_value
 }
@@ -1851,7 +1851,7 @@ func binascii_b2a_ascii85(ts *ThreadState, module Value, args []Value, kwnames *
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -1895,7 +1895,7 @@ skip_optional_kwonly:
 
 exit:
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 	return return_value
 }
@@ -1949,7 +1949,7 @@ func binascii_a2b_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 	}
 	if !args[2].IsNULL() {
 		ignorechars = new(Py_buffer)
-		if PyObject_GetBuffer(ts, args[2], ignorechars, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, args[2], ignorechars) != 0 {
 			goto exit
 		}
 		binasciiNonNullBuffer(ignorechars)
@@ -1967,10 +1967,10 @@ skip_optional_kwonly:
 
 exit:
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, ignorechars)
+		releaseSimpleBuffer(ts, ignorechars)
 	}
 	return return_value
 }
@@ -2003,7 +2003,7 @@ func binascii_b2a_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -2029,7 +2029,7 @@ func binascii_b2a_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	alphabet = new(Py_buffer)
-	if PyObject_GetBuffer(ts, args[3], alphabet, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[3], alphabet) != 0 {
 		goto exit
 	}
 	binasciiNonNullBuffer(alphabet)
@@ -2038,10 +2038,10 @@ skip_optional_kwonly:
 
 exit:
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 	if !alphabet.Obj.IsNULL() {
-		PyBuffer_Release(ts, alphabet)
+		releaseSimpleBuffer(ts, alphabet)
 	}
 	return return_value
 }
@@ -2108,7 +2108,7 @@ func binascii_a2b_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 	}
 	if !args[3].IsNULL() {
 		ignorechars = new(Py_buffer)
-		if PyObject_GetBuffer(ts, args[3], ignorechars, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, args[3], ignorechars) != 0 {
 			goto exit
 		}
 		binasciiNonNullBuffer(ignorechars)
@@ -2126,10 +2126,10 @@ skip_optional_kwonly:
 
 exit:
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 	if !ignorechars.Obj.IsNULL() {
-		PyBuffer_Release(ts, ignorechars)
+		releaseSimpleBuffer(ts, ignorechars)
 	}
 	return return_value
 }
@@ -2162,7 +2162,7 @@ func binascii_b2a_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -2188,7 +2188,7 @@ func binascii_b2a_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	alphabet = new(Py_buffer)
-	if PyObject_GetBuffer(ts, args[3], alphabet, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[3], alphabet) != 0 {
 		goto exit
 	}
 	binasciiNonNullBuffer(alphabet)
@@ -2197,10 +2197,10 @@ skip_optional_kwonly:
 
 exit:
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 	if !alphabet.Obj.IsNULL() {
-		PyBuffer_Release(ts, alphabet)
+		releaseSimpleBuffer(ts, alphabet)
 	}
 	return return_value
 }
