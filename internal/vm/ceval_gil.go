@@ -698,10 +698,13 @@ func take_gil(tstate *ThreadState) {
 // has woken when this one blocks in Go. It does not see that a system call blocks
 // until its monitor looks, which takes tens of microseconds: a thread that an event
 // loop gives work, and whose answer ends the wait of the loop, would begin so much
-// later.
+// later. So would the works of coroutine functions of the host that this thread
+// has started (hostasync.go).
 func gil_lets_others_run(ts *ThreadState) bool {
 	gil := ts.interp.ceval.gil
-	if gil == nil || gil.coming.Load() == 0 && gil.locked.Load() == 0 {
+	if ts.hostWorkStarted {
+		ts.hostWorkStarted = false
+	} else if gil == nil || gil.coming.Load() == 0 && gil.locked.Load() == 0 {
 		return false
 	}
 	runtime.Gosched()

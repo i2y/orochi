@@ -203,3 +203,17 @@ func TestHostBellEnds(t *testing.T) {
 		t.Errorf("%d works, exited %v, panic %v", len(ended), r.exited, r.panicked)
 	}
 }
+
+// TestHostWorkStartedBeforeWait: a thread that has started a work lets it run
+// before it waits in a system call, once.
+func TestHostWorkStartedBeforeWait(t *testing.T) {
+	a := newAttrTest(t)
+	defer PyEval_RestoreThread(PyEval_SaveThread(a.ts))
+	if gil_lets_others_run(a.ts) {
+		t.Error("nobody is to run, and the thread gave way")
+	}
+	a.ts.hostWorkStarted = true
+	if !gil_lets_others_run(a.ts) || gil_lets_others_run(a.ts) {
+		t.Error("the thread did not give way once to the work that it started")
+	}
+}

@@ -605,6 +605,11 @@ type ThreadState struct {
 	asyncioRunningTask Value
 	asyncioTasksHead   asyncioTaskNode
 
+	// hostWorkStarted says that the thread has started works of coroutine
+	// functions of the host (hostasync.go) since it last let others run before
+	// a wait (gil_lets_others_run).
+	hostWorkStarted bool
+
 	// tracing suppresses monitoring callbacks inside monitoring callbacks,
 	// and whatEvent is the event being reported (CPython's tracing and
 	// what_event). traceObj and profileObj are this thread's sys.settrace

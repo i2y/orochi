@@ -12,6 +12,7 @@
 package vm
 
 import (
+	"runtime"
 	"slices"
 
 	"golang.org/x/sys/unix"
@@ -70,9 +71,21 @@ func (b *hostBell) openPipe() (int, int) {
 	return p.fd[0], 0
 }
 
+// has reports whether the number of an end (0 the read end, 1 the write end) is
+// still a pipe's of orochi, for a use of it. On darwin the mark of these pipes
+// (intr_mark) says so without the fstat of fd_identity.is, which costs more than
+// the write. The number can be another of orochi's pipes then, whose reader looks
+// once for nothing: hear takes no more bytes than ring wrote.
+func (p *hostPipe) has(end int) bool {
+	if runtime.GOOS == "darwin" {
+		return p.open && intr_marked(p.fd[end])
+	}
+	return p.open && p.id[end].is(p.fd[end])
+}
+
 // ring writes a byte to the pipe, and reports whether it did.
 func (p *hostPipe) ring() bool {
-	if !p.open || !p.id[1].is(p.fd[1]) {
+	if !p.has(1) {
 		return false
 	}
 	b := [1]byte{0}
@@ -84,10 +97,16 @@ func (p *hostPipe) ring() bool {
 	}
 }
 
-// hear takes what ring wrote.
+// hear takes the byte that ring wrote.
 func (p *hostPipe) hear() {
-	if p.open && p.id[0].is(p.fd[0]) {
-		intr_drain(p.fd[0])
+	if !p.has(0) {
+		return
+	}
+	var b [1]byte
+	for {
+		if _, err := unix.Read(p.fd[0], b[:]); err != unix.EINTR {
+			return
+		}
 	}
 }
 

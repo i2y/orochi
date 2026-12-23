@@ -778,6 +778,7 @@ func (call *hostCall) begin(ts *ThreadState) bool {
 	call.port, call.fut, call.iter, call.run, call.finish = port, fut, iter, run, work.Finish
 	run.slot = port.enter(call)
 	port.bell.begin(run)
+	ts.hostWorkStarted = true
 	go run.main(work.Run)
 	return true
 }
