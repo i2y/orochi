@@ -57,11 +57,14 @@ for i in range(6): f([A, lambda a: a, str, B, lambda a: 0])
 `); err != "" {
 		t.Fatal(err)
 	}
-	form := func(name string) (op bytecode.Op, kind uint8) {
+	form := func(name string) (op bytecode.Op, kind uint8, known bool) {
 		code := asFunction(PyDict_GetItemString(g.ts, g.get("sites"), name)).funcCode
+		if framestressBuild && code.coInline == nil {
+			return // it drops the caches at each function that is new
+		}
 		for pc := range code.code {
 			if in := &code.code[pc]; in.Op.Base() == bytecode.OpCall && in.C == 1 {
-				return in.Op, cacheAt(code, pc).kind
+				return in.Op, cacheAt(code, pc).kind, true
 			}
 		}
 		t.Fatalf("%s has no call", name)
@@ -69,13 +72,13 @@ for i in range(6): f([A, lambda a: a, str, B, lambda a: 0])
 	}
 	for name, want := range map[string]bool{"A": true, "B": true, "C": true, "S": true, "D": false, "V": false, "N": false, "E": false,
 		"M": false, "all": true, "defaults too": true} {
-		op, kind := form(name)
-		if got := op == bytecode.OpCallNative && kind == cacheCallInit; got != want {
+		op, kind, known := form(name)
+		if got := op == bytecode.OpCallNative && kind == cacheCallInit; known && got != want {
 			t.Errorf("%s: %v with a cache of kind %d, want the form of callInit: %v", name, op, kind, want)
 		}
 	}
 	// A site that was given up has the form for exact functions all the same.
-	if op, kind := form("functions"); op != bytecode.OpCallPySimple || kind != cacheCallPySimpleMegamorphic {
+	if op, kind, known := form("functions"); known && (op != bytecode.OpCallPySimple || kind != cacheCallPySimpleMegamorphic) {
 		t.Errorf("functions and classes: %v with a cache of kind %d", op, kind)
 	}
 }
@@ -152,6 +155,9 @@ for i in range(1100):
 		t.Helper()
 		if c.TpVersionTag != 0 || c.init != nil {
 			t.Errorf("the class has the version %d and its __init__: %v", c.TpVersionTag, c.init != nil)
+		}
+		if framestressBuild && code.coInline == nil {
+			return // it drops the caches at each function that is new
 		}
 		for pc := range code.code {
 			if in := &code.code[pc]; in.Op.Base() == bytecode.OpCall {
