@@ -335,18 +335,26 @@ const (
 )
 
 // callPySimpleMiss handles the guard failure, or the swept cache, of the
-// OpCallPySimple at pc, whose callable is in regs[base] and whose positional
-// arguments, self included, are regs[args0:args0+positional]. It counts the
-// miss and fills the cache for what the site calls now. It reports whether it
-// did, which makes the driver run the instruction again.
+// OpCallPySimple or OpCallPyGeneral at pc, whose callable is in regs[base] and
+// whose positional arguments, self included, are
+// regs[args0:args0+positional]. It counts the miss and fills the cache for what
+// the site calls now. It reports whether it did, which makes the driver run
+// the instruction again.
 //
 //go:noinline
 func callPySimpleMiss(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int, regs []Value, callable Value, args0, positional int) bool {
 	c := &code.coCaches[pc]
-	if c.kind != cacheEmpty {
+	switch c.kind {
+	case cacheEmpty:
+	case cacheCallPySimple, cacheCallPyGeneral, cacheCallPyGeneralCells:
 		noteSimpleCallMiss(code, pc)
-	}
-	if c.kind == cacheCallPySimpleMegamorphic {
+		if c.kind == cacheCallPySimpleMegamorphic {
+			return false
+		}
+	default:
+		// The site was given up, and has OpCallPySimple for the exact
+		// functions among those that it calls. The generic call of a class
+		// may have made a cache since (cacheCallInit).
 		return false
 	}
 	if Py_IS_TYPE(callable, &PyFunction_Type) {

@@ -99,7 +99,7 @@ func TestAOTAttrRandom(t *testing.T) {
 			f := &AOTFunc{Path: "m.py", slot: 5101 + i}
 			name := fmt.Sprint("m", i+1)
 			v, _ := in(0, name, true)
-			asFunction(v).funcCode.coAOT = f
+			asFunction(v).funcCode.setAOT(f)
 			fs = append(fs, f)
 			k.Globals = append(k.Globals, &AOTGlobal{Kind: AOTGlobalFunc, Path: "m.py", Name: name, Func: f, slot: 5201 + i})
 		}
@@ -266,7 +266,7 @@ func TestAOTNewAfterChange(t *testing.T) {
 		env.globals = growTo(env.globals, 5300)
 		env.closures = growTo(env.closures, 5300)
 		f := &AOTFunc{Path: "m.py", slot: 5101}
-		asFunction(a.eval("C.__init__")).funcCode.coAOT = f
+		asFunction(a.eval("C.__init__")).funcCode.setAOT(f)
 		gC := &AOTGlobal{Kind: AOTGlobalClass, Path: "m.py", Name: "C", slot: 5250}
 		k := &AOTClosure{Path: "m.py", slot: 5250, Globals: []*AOTGlobal{gC, {Kind: AOTGlobalFunc, Of: gC, Name: "__init__", Func: f, slot: 5251}}}
 		s := &AOTNewSite{Class: gC, Init: f, Values: 1}

@@ -205,9 +205,9 @@ const (
 	// object, version its type version, and value the resolved function.
 	cacheCallInit
 
-	// A positional call of one exact Python function object with no keyword
-	// arguments. value is the function and entry its code object, which is
-	// part of the guard because __code__ can be reassigned.
+	// A positional call of any Python function that binds each argument to a
+	// parameter of its own (OpCallPySimple). The guard is a number in the code
+	// of the callee (coExactArgs), and the cache holds nothing.
 	cacheCallPySimple
 
 	// A positional call of one exact Python function object whose binding
@@ -303,8 +303,9 @@ const (
 	cacheCallNativeOther // orochi: what nativeOtherCallable names, by its TpCall
 
 	// orochi: CALL_PY_AOT, a positional call of one exact Python function
-	// object whose code is compiled to Go (aot.go). The cache is that of
-	// cacheCallPySimple, in an OpCallNative.
+	// object whose code is compiled to Go (aot.go), in an OpCallNative. value is
+	// the function and entry its code object, which is part of the guard because
+	// __code__ can be reassigned.
 	cacheCallPyAOT
 
 	// orochi: a positional call of any generator, coroutine or async generator
@@ -1834,28 +1835,28 @@ func registerPythonFunctionCache(ts *ThreadState, ownerCode *PyCodeObject, pc in
 	}
 }
 
-// fillSimpleCallCache publishes the guard of one simple positional Python
-// call site and rewrites its instruction. The cache's strong function
-// reference is registered for the frame sweep, which drops it before Go's
-// collector can otherwise keep the function alive through the cache.
+// fillSimpleCallCache makes the CALL at pc of ownerCode, which calls fn with a
+// positional argument for each parameter, an OpCallPySimple, or a call of
+// compiled code. The cache of the second holds the function, which the frame
+// sweep drops before Go's collector can keep it alive through the cache.
 func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, positional int) {
 	c := &ownerCode.coCaches[pc]
-	c.publishStrong(nil, unsafe.Pointer(fn.funcCode), callable)
+	c.dropObjects()
 	c.shapeOrBuiltins = nil
 	c.version = 0
 	c.auxVersion = 0
 	c.index = int32(positional)
 	c.kind = cacheCallPySimple
 	c.backoffShift = 0
-	if interp := ts.interp; interp != nil {
-		key := pythonCallSimpleCacheKey{code: weak.Make(ownerCode), pc: int32(pc)}
-		if interp.simpleCallCaches == nil {
-			interp.simpleCallCaches = make(map[pythonCallSimpleCacheKey]struct{})
-		}
-		interp.simpleCallCaches[key] = struct{}{}
-	}
 	ownerCode.code[pc].Op = bytecode.OpCallPySimple
+	if fn.funcCode.coAOT == nil {
+		return
+	}
+	// A sweep can put the compiled code of a function that is not used now into
+	// use again (aotEnv.retry): the site then starts anew.
+	registerPythonFunctionCache(ts, ownerCode, pc)
 	if aotHasEntry(fn.funcCode) {
+		c.publishStrong(nil, unsafe.Pointer(fn.funcCode), callable)
 		fillAOTCallCache(ownerCode, pc)
 	}
 }

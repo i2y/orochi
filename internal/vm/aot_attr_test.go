@@ -388,7 +388,7 @@ func (a *attrTest) bind(f *AOTFunc, fn Value) {
 	env := aotEnvOf(a.ts)
 	env.funcs = growTo(env.funcs, f.slot+1)
 	env.funcs[f.slot] = aotFuncState{epoch: env.epoch, ready: env.epoch, fn: asFunction(fn)}
-	asFunction(fn).funcCode.coAOT = f
+	asFunction(fn).funcCode.setAOT(f)
 }
 
 // class makes g a class that the last check of a closure found.

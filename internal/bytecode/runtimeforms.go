@@ -23,9 +23,9 @@ const (
 	// CALL_LIST_APPEND and the like).
 	OpCallNative Op = math.MaxUint8 - iota
 
-	// An adaptive positional call of Python functions with one code, which
-	// binds its arguments directly (CALL_PY_EXACT_ARGS), and of one Python
-	// function that needs more (CALL_PY_GENERAL).
+	// An adaptive positional call of Python functions that bind each argument to
+	// a parameter of its own (CALL_PY_EXACT_ARGS), and of one Python function
+	// that needs more (CALL_PY_GENERAL).
 	OpCallPySimple
 	OpCallPyGeneral
 
@@ -83,7 +83,7 @@ const (
 	OpForIterTuple
 
 	// The step of a loop that unpacks the items of an enumerate, or of a zip
-	// (InstrFlagForIterUnpack), into temporary registers.
+	// (InstrFlagForIterUnpack).
 	OpForIterEnumerate
 	OpForIterZip
 

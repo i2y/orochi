@@ -1129,14 +1129,9 @@ eval:
 		case bytecode.OpForIterEnumerate:
 			// enum_next over a list, a tuple or a range, without the tuple of
 			// its result: forIterUnpack.
+			// The loop that ends has written no register, nor has the step that
+			// the driver takes: code from marshal may read them there.
 			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
-			if in.A != un.A {
-				// None for the register of the item, which the unpacking does not
-				// write over (bytecode's forIterUnpacks). Here it costs least: the
-				// register is a temporary, which the driver writes if it takes the
-				// step, and which nobody reads after the loop.
-				regStore(regs, in.A, Value{O: &_Py_NoneStruct})
-			}
 			if iter.ObType == &PyEnum_Type && un.C == 2 {
 				en := (*enumobject)(unsafe.Pointer(iter))
 				if index := en.en_index; index != math.MaxInt {
@@ -1179,6 +1174,12 @@ eval:
 						continue
 					}
 					en.en_index = index + 1
+					// None for the register of the item where the unpacking does
+					// not write over it (bytecode's forIterUnpacks), before the
+					// items, as it can be the second one's.
+					if in.A != un.A {
+						regStore(regs, in.A, Value{O: &_Py_NoneStruct})
+					}
 					first, second := registerOf(regs, un.A), registerOf(regs, un.A+1)
 					first.N, second.N = uint64(index), item.N
 					first.O, second.O = smallIntObject, item.O
@@ -1188,46 +1189,21 @@ eval:
 			}
 
 		case bytecode.OpForIterZip:
-			// zip_next over lists, tuples and ranges, without the tuple of its
-			// result: forIterUnpack.
+			// zip_next over up to maxForIterZip lists, tuples and ranges, without
+			// the tuple of its result: forIterUnpack. The items wait in a, b and c
+			// until all are in hand, as the loop that ends with a later one has
+			// written no register.
 			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
-			if in.A != un.A {
-				regStore(regs, in.A, Value{O: &_Py_NoneStruct}) // as for enumerate
-			}
 			if iter.ObType == &PyZip_Type {
 				lz := (*zipobject)(unsafe.Pointer(iter))
-				if its := (*TupleObject)(unsafe.Pointer(lz.ittuple.O)).ObItem; len(its) == int(un.C) && len(its) != 0 {
-					// No iterator takes a step before all are known. A strict
-					// zip leaves its end to the driver, which looks for the
-					// longer one: each must have an item, and the two must not
-					// be one iterator, whose item only the first would get.
-					strict := lz.strict != 0
-					if strict && (len(its) != 2 || its[0].O == its[1].O) {
+				if its := (*TupleObject)(unsafe.Pointer(lz.ittuple.O)).ObItem; len(its) == int(un.C) && uint(len(its)-1) < maxForIterZip {
+					// A strict zip leaves its end to the driver, which looks for the
+					// longer one. The two must not be one iterator: its last item
+					// could not be given back.
+					if lz.strict != 0 && (len(its) != 2 || its[0].O == its[1].O) {
 						return frame, pc + 1, regs
 					}
-					for i := range its {
-						left := 0
-						switch inner := its[i].O; inner.ObType {
-						case &PyListIter_Type:
-							left = 1
-							if it := (*_PyListIterObject)(unsafe.Pointer(inner)); strict && (it.itSeq == nil || uint(it.itIndex) >= uint(len(it.itSeq.ObItem))) {
-								left = 0
-							}
-						case &PyTupleIter_Type:
-							left = 1
-							if it := (*_PyTupleIterObject)(unsafe.Pointer(inner)); strict && (it.itSeq == nil || uint(it.itIndex) >= uint(len(it.itSeq.ObItem))) {
-								left = 0
-							}
-						case &PyRangeIter_Type:
-							left = 1
-							if it := (*_PyRangeIterObject)(unsafe.Pointer(inner)); strict && it.len <= 0 {
-								left = 0
-							}
-						}
-						if left == 0 {
-							return frame, pc + 1, regs
-						}
-					}
+					var a, b, c Value // the last item, and those before it
 					for k := range its {
 						inner := its[k].O
 						var item Value
@@ -1260,15 +1236,45 @@ eval:
 								it.start += it.step
 								it.len--
 							}
-						default:
-							return frame, pc + 1, regs
 						}
 						if item.O == nil {
-							pc = int(in.C)
-							continue eval
+							switch inner.ObType {
+							case &PyListIter_Type, &PyTupleIter_Type, &PyRangeIter_Type:
+								if lz.strict == 0 {
+									pc = int(in.C)
+									continue eval
+								}
+							}
+							// The driver takes the whole step, so the iterators
+							// before this one get their items back. If this one is
+							// of another type, the driver takes the form away too.
+							for _, v := range its[:k] {
+								switch v.O.ObType {
+								case &PyListIter_Type:
+									(*_PyListIterObject)(unsafe.Pointer(v.O)).itIndex--
+								case &PyTupleIter_Type:
+									(*_PyTupleIterObject)(unsafe.Pointer(v.O)).itIndex--
+								default:
+									it := (*_PyRangeIterObject)(unsafe.Pointer(v.O))
+									it.start -= it.step
+									it.len++
+								}
+							}
+							return frame, pc + 1, regs
 						}
-						regStore(regs, un.A+int32(k), item)
+						a, b, c = item, a, b
 					}
+					if in.A != un.A {
+						regStore(regs, in.A, Value{O: &_Py_NoneStruct}) // as for enumerate
+					}
+					last := un.A + un.C - 1
+					if len(its) > 2 {
+						regStore(regs, last-2, c)
+					}
+					if len(its) > 1 {
+						regStore(regs, last-1, b)
+					}
+					regStore(regs, last, a)
 					pc += 2
 					continue
 				}
@@ -1882,15 +1888,16 @@ eval:
 			}
 
 		case bytecode.OpCallPySimple:
-			// CALL_PY_EXACT_ARGS. The guard is the code of the function, not the
-			// function: that each argument has its own parameter, with
-			// nothing else to bind, is a property of the code (coSimpleCall),
-			// so the functions that one def makes again and again all hit.
+			// CALL_PY_EXACT_ARGS. The guard is not the function, nor its code:
+			// that each argument has its own parameter, with nothing else to
+			// bind, is a property of the code (coExactArgs), so all functions
+			// that a site calls hit if they have it. What else the frame needs
+			// is taken from the function of this call.
 			callable := regLoad(regs, in.B).O
 			if callable.ObType == &PyFunction_Type {
 				fn := (*PyFunctionObject)(unsafe.Pointer(callable))
 				callcode := fn.funcCode
-				args0, positional := uintptr(in.B)+1, int(in.C)+1
+				args0, positional := uintptr(in.B)+1, in.C+1
 				if regLoad(regs, in.B+1).O == nil {
 					args0++
 					positional--
@@ -1898,10 +1905,12 @@ eval:
 				chunk, fchunk := ts.datastack, ts.framestack
 				// A full chunk, pending work, recursion and a callee whose
 				// code has not run yet (codeReady) all need the slow
-				// instruction's calls. Reject them before any effect.
-				if cacheAt(code, pc).entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount &&
+				// instruction's calls. Reject them before any effect. A frame that
+				// would fill the chunk goes there too: no pointer to its registers
+				// may be one past the end of the chunk, whatever its size.
+				if callcode.coExactArgs == positional &&
 					ts.pyRecursionRemaining > 0 && ts.evalBreakerBits.Load() == 0 && callcode.coCaches != nil &&
-					chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) &&
+					chunk != nil && chunk.top+callcode.coFramesize < len(chunk.data) &&
 					fchunk != nil && uint(fchunk.top) < frameChunkLen {
 					if framestressBuild {
 						// A stress sweep needs the liveness of the call.
@@ -1931,20 +1940,24 @@ eval:
 					next.fBuiltins = builtins
 					*(*registerSlice)(unsafe.Pointer(&next.localsplus)) = registerSlice{locals, size, size}
 					ts.currentFrame = next
-					args := unsafe.Add(unsafe.Pointer(unsafe.SliceData(regs)), args0*unsafe.Sizeof(Value{}))
+					// A call without arguments has no pointer to them: it would be one
+					// past the end of regs where the call has the last of them.
 					switch positional {
 					case 0:
 					case 1:
-						*registerAt(locals, 0) = *registerAt(args, 0)
+						*registerAt(locals, 0) = *registerAt(unsafe.Pointer(unsafe.SliceData(regs)), args0)
 					case 2:
+						args := unsafe.Pointer(registerAt(unsafe.Pointer(unsafe.SliceData(regs)), args0))
 						a, b := *registerAt(args, 0), *registerAt(args, 1)
 						*registerAt(locals, 0), *registerAt(locals, 1) = a, b
 					case 3:
+						args := unsafe.Pointer(registerAt(unsafe.Pointer(unsafe.SliceData(regs)), args0))
 						a, b, c := *registerAt(args, 0), *registerAt(args, 1), *registerAt(args, 2)
 						*registerAt(locals, 0), *registerAt(locals, 1), *registerAt(locals, 2) = a, b, c
 					default:
 						// A loop, not copy: a call would force evalFast to
 						// spill its loop state around every instruction.
+						args := unsafe.Pointer(registerAt(unsafe.Pointer(unsafe.SliceData(regs)), args0))
 						for i := range uintptr(positional) {
 							*registerAt(locals, i) = *registerAt(args, i)
 						}
@@ -2010,7 +2023,7 @@ eval:
 						return frame, pc + 1, regs
 					}
 					chunk, fchunk := ts.datastack, ts.framestack
-					if chunk == nil || chunk.top+callcode.coFramesize > len(chunk.data) || fchunk == nil || uint(fchunk.top) >= frameChunkLen {
+					if chunk == nil || chunk.top+callcode.coFramesize >= len(chunk.data) || fchunk == nil || uint(fchunk.top) >= frameChunkLen {
 						return frame, pc + 1, regs
 					}
 					newFrame := &fchunk.frames[fchunk.top]
