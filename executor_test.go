@@ -681,9 +681,15 @@ sys.`+name+` = sys.__`+name+`__ = Stream()
 // module when the Execute was cancelled does not count as one that waits: another thread
 // that has this lock would find a deadlock where there is none.
 func TestExecutorCancelBlockedImport(t *testing.T) {
-	e := newTestExecutor(t, ExecOptions{CancelGrace: 100 * time.Millisecond, Limits: Limits{Timeout: -1}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := newTestExecutor(t, ExecOptions{CancelGrace: 100 * time.Millisecond, Limits: Limits{Timeout: -1},
+		Tools: []Tool{{Name: "cancel", Call: func(context.Context, string) (string, error) {
+			cancel()
+			return "", nil
+		}}}})
 	execute(t, e, `
-import importlib._bootstrap as B, importlib.util, sys, threading, time
+import importlib._bootstrap as B, importlib.util, sys, threading, time, tools
 class Loader:
     def find_spec(self, name, path=None, target=None):
         return importlib.util.spec_from_loader(name, self) if name in ("first", "second") else None
@@ -692,6 +698,9 @@ class Loader:
     def exec_module(self, module):
         if module.__name__ == "first":
             has_first.set()
+            while not B._module_locks["first"]().waiters:
+                time.sleep(0.001)
+            tools.cancel()
             has_second.wait()
             imports("second")
         else:
@@ -712,8 +721,6 @@ thread = threading.Thread(target=imports, args=("first",))
 thread.start()
 has_first.wait()
 `)
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
 	if res, err := e.Execute(ctx, `
 try:
     import first

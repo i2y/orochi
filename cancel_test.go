@@ -530,12 +530,17 @@ for i in range(60):
 `},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			begins := filepath.Join(t.TempDir(), "begins")
 			src := "import functools, importlib._bootstrap as B, threading\n" + test.src +
+				"open('" + filepath.ToSlash(begins) + "', 'x').close()\n" +
 				"try:\n    while True: pass\nfinally:\n    lock.release()\n"
 			ended := make(chan struct{})
 			go func() {
 				defer close(ended)
-				err, _ := runInterrupted(t, it, src, 100*time.Millisecond)
+				err, _ := runInterruptedWhen(t, it, src, func() bool {
+					_, err := os.Stat(begins)
+					return err == nil
+				})
 				checkInterrupted(t, err, context.Canceled)
 			}()
 			select {
