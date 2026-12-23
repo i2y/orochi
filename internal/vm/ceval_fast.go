@@ -194,34 +194,30 @@ eval:
 
 		case bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst,
 			bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
-			c := code.consts[in.C&0xffff]
-			regStore(regs, in.C>>16, c)
-			lhs := regs[in.B]
+			c, lhs := code.consts[in.C&0xffff], regs[in.B]
 			if !lhs.isSmallInt() || !c.isSmallInt() {
+				regStore(regs, in.C>>16, c)
 				pc++
 				continue
 			}
-			a, b := lhs.smallInt(), c.smallInt()
-			truth := false
-			switch in.Op {
-			case bytecode.OpLtConst:
-				truth = a < b
-			case bytecode.OpLeConst:
-				truth = a <= b
-			case bytecode.OpEqConst:
-				truth = a == b
-			case bytecode.OpNeConst:
-				truth = a != b
-			case bytecode.OpGtConst:
-				truth = a > b
-			case bytecode.OpGeConst:
-				truth = a >= b
+			// The order is written out here and below: a call from this place
+			// would cost every instruction (see OpCallNative).
+			order := uint(orderEqual)
+			if lhs.smallInt() < c.smallInt() {
+				order = orderLess
 			}
-			res := PyBool_FromLong(truth)
-			regs[in.A] = res
+			if lhs.smallInt() > c.smallInt() {
+				order = orderGreater
+			}
+			truth := compareTruth(in.Op-bytecode.OpLtConst, order)
+			// The constant first: the result may have its register.
+			constant, result := registerOf(regs, in.C>>16), registerOf(regs, in.A)
+			constant.N = c.N
+			result.N = 0
+			constant.O, result.O = smallIntObject, boolObject(truth)
 			if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
 				branch := instrAt(instrs, pc+2)
-				if Is(res, Py_True) == (branch.Op == bytecode.OpJumpIfTrue) {
+				if truth == (branch.Op == bytecode.OpJumpIfTrue) {
 					pc = int(branch.B)
 				} else {
 					pc += 3
@@ -521,37 +517,27 @@ eval:
 			truth := false
 			fast := true
 			if lhs.isSmallInt() && rhs.isSmallInt() {
-				a, b := lhs.smallInt(), rhs.smallInt()
-				switch in.Op {
-				case bytecode.OpLt:
-					truth = a < b
-				case bytecode.OpLe:
-					truth = a <= b
-				case bytecode.OpEq:
-					truth = a == b
-				case bytecode.OpNe:
-					truth = a != b
-				case bytecode.OpGt:
-					truth = a > b
-				case bytecode.OpGe:
-					truth = a >= b
+				order := uint(orderEqual)
+				if lhs.smallInt() < rhs.smallInt() {
+					order = orderLess
 				}
+				if lhs.smallInt() > rhs.smallInt() {
+					order = orderGreater
+				}
+				truth = compareTruth(in.Op-bytecode.OpLt, order)
 			} else if lhs.O == floatObject && rhs.O == floatObject {
 				a, b := lhs.inlineFloat(), rhs.inlineFloat()
-				switch in.Op {
-				case bytecode.OpLt:
-					truth = a < b
-				case bytecode.OpLe:
-					truth = a <= b
-				case bytecode.OpEq:
-					truth = a == b
-				case bytecode.OpNe:
-					truth = a != b
-				case bytecode.OpGt:
-					truth = a > b
-				case bytecode.OpGe:
-					truth = a >= b
+				order := uint(orderNone)
+				if a < b {
+					order = orderLess
 				}
+				if a == b {
+					order = orderEqual
+				}
+				if a > b {
+					order = orderGreater
+				}
+				truth = compareTruth(in.Op-bytecode.OpLt, order)
 			} else if lhs.O.ObType == &PyUnicode_Type && rhs.O.ObType == &PyUnicode_Type && (in.Op == bytecode.OpEq || in.Op == bytecode.OpNe) {
 				// COMPARE_OP_STR: two exact strs. The same object is equal;
 				// strs of another kind or length, or whose computed hashes
@@ -587,11 +573,10 @@ eval:
 				fast = false
 			}
 			if fast {
-				res := PyBool_FromLong(truth)
-				regs[in.A] = res
+				regs[in.A] = Value{O: boolObject(truth)}
 				if in.Flags&bytecode.InstrFlagFusedBranch != 0 {
 					next := instrAt(instrs, pc+1)
-					if Is(res, Py_True) == (next.Op == bytecode.OpJumpIfTrue) {
+					if truth == (next.Op == bytecode.OpJumpIfTrue) {
 						pc = int(next.B)
 					} else {
 						pc += 2
@@ -638,9 +623,9 @@ eval:
 			cond := regs[in.A]
 			truth := false
 			switch {
-			case Is(cond, Py_True):
+			case cond.O == &_Py_TrueStruct.Object:
 				truth = true
-			case Is(cond, Py_False), Is(cond, Py_None):
+			case cond.O == &_Py_FalseStruct.Object, cond.O == &_Py_NoneStruct:
 				truth = false
 			case cond.isSmallInt():
 				truth = cond.smallInt() != 0
