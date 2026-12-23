@@ -162,6 +162,57 @@ for a in top:
     print(a, b, end="; ")
 print(list(top))
 `,
+	// A loop that is left for good: nothing in the code reads its iterator any
+	// more, but whoever else has it goes on from where the loop has come.
+	"left": `
+def until(it, most):
+    n = 0
+    for x in it:
+        n += x * x
+        if n > most:
+            break
+    return n
+def first(it, most):
+    n = 0
+    for x in it:
+        n += x * x
+        if n > most:
+            return x
+    return None
+def fails(it, most):
+    n = 0
+    for x in it:
+        n += x * x
+        if n > most:
+            raise ValueError(x)
+for make in range, lambda n: list(range(n)), lambda n: tuple(range(n)), lambda n: "0123456789" * n, lambda n: bytes(range(n)):
+    for f in until, first, fails:
+        it = iter(make(40))
+        try:
+            print(f(it, 500), next(it, "end"), it.__length_hint__())
+            print(f(it, 5000), next(it, "end"), it.__length_hint__())
+            print(f(it, 10 ** 9), next(it, "end"))
+        except (TypeError, ValueError) as e:
+            print(type(e), e, next(it, "end"), it.__length_hint__())
+xs = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]
+it = iter(xs)
+total = 0
+for x in it:
+    total += x
+    if total > 20:
+        break
+print(total, x, list(it))
+def nested(rows, stop):
+    n = 0
+    its = [iter(row) for row in rows]
+    for it in its:
+        for x in it:
+            n += x
+            if n % stop == 0:
+                break
+    return n, [list(it) for it in its]
+print(nested([list(range(i, i + 9)) for i in range(6)], 7))
+`,
 	// Generators, whose frames compiled code cannot have, and closures, whose
 	// cells the loop reads through the frame.
 	"generators": `

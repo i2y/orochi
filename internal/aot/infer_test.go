@@ -216,7 +216,7 @@ func TestFixedPoint(t *testing.T) {
 				if ret := Join(c.ret, a.ret); !ret.Equal(c.ret) {
 					t.Errorf("%s returns %s, and %s before", c.code.QualName, a.ret, c.ret)
 				}
-				s := &solver{a: a, cur: make([]aval, a.nregs), next: make([]aval, a.nregs)}
+				s := &solver{a: a}
 				for _, rare := range []bool{false, true} {
 					s.rare = rare
 					for i := range a.graph.blocks {

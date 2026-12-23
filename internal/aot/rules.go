@@ -341,7 +341,10 @@ func (a *analysis) apply(pc int, in []aval) form {
 func (a *analysis) applyRules(pc int, in []aval) form {
 	ins := a.co.Instrs[pc]
 	st := &state{a: a, pc: pc, in: in}
-	unsupported := a.checkOp(pc)
+	var unsupported *rejection
+	if a.graph.unsupported[pc] {
+		unsupported = a.checkOp(pc)
+	}
 	if unsupported == nil {
 		for _, r := range rulesOf[ins.Op] {
 			info, ok := r.infer(st, pc, ins)

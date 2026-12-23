@@ -193,6 +193,7 @@ func (p *picker) run() {
 		p.cellStores(a)
 		p.attrStores(a)
 		a.items.tell(p)
+		a.release()
 	}
 }
 
