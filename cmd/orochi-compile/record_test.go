@@ -638,7 +638,8 @@ func TestTypes(t *testing.T) {
 			t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
 		}
 		counts := filepath.Join(root, "counts.txt")
-		got := runChild(t, src, app, "app", args, "OROCHI_COMPILE_COUNTS="+counts)
+		binary := func() childRun { return runChild(t, src, app, "app", args, "OROCHI_COMPILE_COUNTS="+counts) }
+		got := binary()
 		// The paths of the files in the tracebacks are those of the binary.
 		clean := func(s string) string {
 			var lines []string
@@ -659,6 +660,6 @@ func TestTypes(t *testing.T) {
 		if with == "ints" {
 			names = append(names, "kernels.dot", "kernels.scale", "kernels.bubble")
 		}
-		checkCounts(t, counts, names)
+		checkCounts(t, counts, names, func() { binary() })
 	}
 }

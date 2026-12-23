@@ -87,28 +87,32 @@ var visitedOnce = map[string]bool{
 // and returns the error and the time from the end of the context to the end of
 // the Run. It ends the process when the Run does not end: nothing else stops
 // it, and some programs take more memory all the time. On a busy machine the
-// context can end before the first line of src runs: then it tries again with
-// more time.
+// context can end before the Run has the interpreter, or before the first line of
+// src runs: then it tries again with more time.
 func runUntilDeadline(it *testInterpreter, src string) (error, time.Duration) {
 	for wait := 30 * time.Millisecond; ; wait *= 2 {
-		err, late := runFor(it, src, wait)
+		err, late, began := runFor(it, src, wait)
 		var exc *Exception
-		early := errors.As(err, &exc) && strings.HasSuffix(strings.TrimSpace(exc.Traceback), "line 0, in <module>\nKeyboardInterrupt")
+		early := !began || errors.As(err, &exc) && strings.HasSuffix(strings.TrimSpace(exc.Traceback), "line 0, in <module>\nKeyboardInterrupt")
 		if !early || wait > 5*time.Second {
 			return err, late
 		}
 	}
 }
 
-// runFor is runUntilDeadline with a context that ends after wait.
-func runFor(it *testInterpreter, src string, wait time.Duration) (error, time.Duration) {
+// runFor is runUntilDeadline with a context that ends after wait. It also reports
+// whether the Run began before that.
+func runFor(it *testInterpreter, src string, wait time.Duration) (err error, late time.Duration, began bool) {
 	watchdog := time.AfterFunc(time.Minute, func() { panic("a Run did not end with its context: " + src) })
 	defer watchdog.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	start := time.Now()
-	err := it.Run(ctx, func(th *Thread) error { return th.Exec(src) })
-	return err, time.Since(start) - wait
+	err = it.Run(ctx, func(th *Thread) error {
+		began = true
+		return th.Exec(src)
+	})
+	return err, time.Since(start) - wait, began
 }
 
 // TestCancelVisits checks that the end of the context stops the builtins that

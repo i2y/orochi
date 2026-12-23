@@ -25,7 +25,7 @@ def number():
     if k == 0: return R.randrange(-10, 300)
     if k == 1: return R.choice([1, -1]) * (10 ** R.randrange(25) + R.randrange(-2, 3))
     if k == 2: return R.choice([1, -1]) * (2 ** R.randrange(130) + R.randrange(-2, 3))
-    if k == 3: return R.random() * 10.0 ** R.randrange(-320, 308)
+    if k == 3: return R.random() * float('1e%d' % R.randrange(-320, 308)) # not 10.0 ** n: its last bit is the C library's
     return R.choice([0.0, -0.0, 1.0, -1.0, 1e16, 1e22, 5e-324, float('inf'), float('-inf'), float('nan')])
 
 def key():
