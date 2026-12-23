@@ -3336,6 +3336,11 @@ handle:
 			goto resume
 
 		case loopExitUnwind:
+			if ts.heldFrame == frame {
+				// A trace function has raised where no handler covers the
+				// end of a handler.
+				settleHeldTraceback(ts)
+			}
 			_Py_LeaveRecursiveCallPy(ts)
 			// GH-99729: We need to unlink the frame *before* clearing it:
 			dying := frame
