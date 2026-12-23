@@ -246,7 +246,11 @@ func superLookupCached(ts *ThreadState, code *PyCodeObject, pc int, suType *Type
 		e.publishBorrowed(unsafe.Pointer(key), unsafe.Pointer(suType), res)
 		e.version = version
 		e.kind = kind
-		e.index = int32(b2i(kind == cacheSuperInstance && Py_IS_TYPE(res, &PyFunction_Type)))
+		// The condition of loadSuperAttr for a method that is not bound. The
+		// version guards the TpGetattro of key too: a __getattr__ that the class
+		// gets or loses changes both.
+		e.index = int32(b2i(kind == cacheSuperInstance && (Py_IS_TYPE(res, &PyFunction_Type) ||
+			_PyType_HasFeature(Py_TYPE(res), Py_TPFLAGS_METHOD_DESCRIPTOR) && isFunc(key.TpGetattro, PyObject_GenericGetAttr))))
 	}
 	return super_bind_descr(ts, res, suObj, key, method)
 }

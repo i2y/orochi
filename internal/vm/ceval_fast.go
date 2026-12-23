@@ -3009,8 +3009,8 @@ eval:
 			}
 
 		case bytecode.OpLoadSuperAttr:
-			// A Python function for a call, found for the class and the type of
-			// self before (superLookupCached).
+			// A method for a call, found for the class and the type of self before
+			// (superLookupCached).
 			if c, args := cacheOf(code, in), regs[in.B:in.B+3]; c.kind == cacheSuperInstance && c.index != 0 && in.Flags&1 != 0 {
 				if self := args[2]; self.O != nil && args[0].O == &PySuper_Type.Object && c.entry.is(unsafe.Pointer(args[1].O)) && !ts.monitoringActive {
 					if tp := self.O.ObType; c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && tp.TpVersionTag == c.version {

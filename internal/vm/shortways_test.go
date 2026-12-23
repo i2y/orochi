@@ -90,7 +90,10 @@ class MetaBase(type): pass
 class Meta(MetaBase): pass
 class A(metaclass=Meta): pass
 class B(A): pass
-class C: pass
+class C0: pass
+class C1:
+    __class__ = property(lambda self: B)
+class C(C0): pass
 class D(C): pass
 class E: __slots__ = ()
 class P:
@@ -109,9 +112,9 @@ def check(what):
                   isinstance(o, (A, C)), isinstance(o, (str, B, (D, E))), isinstance(o, A | int), end=" ")
         print()
 check("plain")
-C.__class__ = property(lambda self: B)
+C.__bases__ = (C1,)
 check("C has __class__")
-del C.__class__
+C.__bases__ = (C0,)
 check("C has none")
 MetaBase.__instancecheck__ = lambda cls, o: (cls.__name__, 1)
 check("check in the base of the metaclass")
@@ -133,6 +136,7 @@ class Other(MetaBase):
     def __instancecheck__(cls, o): return o == 3
 A.__class__ = Other
 check("other metaclass")
+print("end")
 `)
 }
 

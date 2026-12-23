@@ -427,10 +427,12 @@ for cls in list, L:
 for cls in dict, D, set, S:
     a = cls.fromkeys(range(5)) if hasattr(cls, "fromkeys") else cls(range(5))
     it = iter(a); next(it)
-    a.pop(4)
+    if isinstance(a, dict): del a[4]
+    else: a.remove(4)
     for i in range(3):
         try: print(plain(it))
         except RuntimeError as e: print(e)
+print("end")
 `)
 }
 

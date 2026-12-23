@@ -34,7 +34,8 @@ def up():
 def missing():
     from . import missing
 def star():
-    exec("from . import *", globals()); return sorted(k for k in globals() if k[0] != "_")
+    names = {k: globals()[k] for k in ("__name__", "__package__", "__spec__")}
+    exec("from . import *", names); return sorted(k for k in names if k[0] != "_")
 def deep():
     from .sub import inner
     return inner
@@ -54,7 +55,7 @@ def run(f):
 for i in range(2):
     for f in m.here, m.other, m.both, m.up, m.missing, m.star, m2.here, m2.sub, m.deep: run(f)
 pkg.sub.inner = 1; pkg.sub.x = 2; run(m.deep); run(m2.sub)
-del pkg.other; run(m.other); del sys.modules["pkg.other"], pkg.other; run(m.other)
+del pkg.other; run(m.other); del sys.modules["pkg.other"]; run(m.other)
 
 # the spec and the package of the importing module
 spec = m.__spec__
@@ -97,5 +98,6 @@ calls = []
 sys.setprofile(lambda f, e, a: calls.append(f.f_code.co_name) if e == "call" else None); m.here(); sys.setprofile(None)
 print(calls)
 import shutil; shutil.rmtree(d)
+print("end")
 `)
 }

@@ -77,6 +77,8 @@ def again(x):
 def run(f, *a):
     try:
         return repr(f(*a))
+    except TypeError as e:
+        return str(e)
     except (KeyError, ValueError, RecursionError) as e:
         return type(e).__name__
 
@@ -85,6 +87,9 @@ for n in range(3000):
     more = [again(k) for k in keys] + [again(k) for k in keys]
     R.shuffle(more)
     mode = R.randrange(8)
+    # The hash of a nan is its address: how often __eq__ is called is chance.
+    chance = 'nan' in repr(keys)
+    if chance: mode = 2
     d, s = {}, set()
     left = [R.randrange(1, 6)]
     action = None
@@ -104,6 +109,7 @@ for n in range(3000):
         c = R.randrange(6)
         out.append(run([d.get, s.__contains__, d.pop, s.discard, d.__contains__, s.remove][c], k))
     f = [run(x.__eq__, y) + run(x.__lt__, y) + run(x.__ne__, y) for x, y in zip(keys, more)] if mode > 1 else []
+    if chance: log.clear()
     print(n, mode, len(log), len(d), len(s), list(d.items())[:6], out[-20:], f[:10])
     print(hash(tuple(log)) if all(type(x) is tuple and None not in x for x in log) else len(log))
     log.clear()
@@ -120,5 +126,6 @@ class H:
     def __hash__(self): return self.h
 o = H(); d = {o: 1, 3: 4}; o.h = 9
 print(o in d, d.get(o), o in {3: 4, o: 1})
+print("end")
 `)
 }
