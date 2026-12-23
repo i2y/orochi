@@ -973,6 +973,9 @@ func bytes_join_buffers[L stringlibBytes](ts *ThreadState, sep, seq Value, seqle
 	var save *ThreadState
 
 	if seqlen > NB_STATIC_BUFFERS {
+		if largeRefused(ts, seqlen*int(unsafe.Sizeof(Py_buffer{}))) {
+			return NULL
+		}
 		buffers = make([]Py_buffer, seqlen)
 	} else {
 		buffers = static_buffers[:]

@@ -501,13 +501,19 @@ func AOTStrPercent(ts *ThreadState, format, args Value) (Value, bool) {
 
 // aotPercent is format % args for the common conversions of an ASCII format: d,
 // i, s, f, e, g, x, X, o and r, with - or 0, a width and a precision of at most two digits. ok
-// is false for all others, for wrong ones, and where the result can be a str
-// that is there already.
+// is false for all others, for wrong ones, where the result can be a str that is
+// there already, and where the memory limit is near: the general code raises.
 func aotPercent(format string, args []Value) (r Value, ok bool) {
 	if len(args) == 0 {
 		return NULL, false
 	}
 	isInt := PyLong_CheckExact(args[0])
+	room := memLargeAlloc // out can have as many bytes without a question
+	if len(format) >= room {
+		if room = roomFor(len(format)); room == 0 {
+			return NULL, false
+		}
+	}
 	var buf [128]byte
 	out, made := buf[:0], false // made: the result is not one of the strs
 	for i := 0; i < len(format); i++ {
@@ -547,6 +553,11 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 		}
 		from, x := len(out), args[0]
 		args = args[1:]
+		if from >= room {
+			if room = roomFor(from); room == 0 {
+				return NULL, false
+			}
+		}
 		switch p.typ = format[i]; {
 		case PyLong_CheckExact(x) && (p.typ == 'd' || p.typ == 'i' || p.typ == 's' && !p.zero) && p.precision < 0:
 			n, large := longValue(x)
@@ -573,6 +584,11 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 			}
 		case PyUnicode_CheckExact(x) && asStr(x).ascii && p.typ == 'r' && !p.zero && p.precision < 0:
 			text := asStr(x).data
+			if len(text) >= room-from {
+				if room = roomFor(from + len(text)); room == 0 {
+					return NULL, false
+				}
+			}
 			for k := range len(text) {
 				if c := text[k]; c < ' ' || c == '\'' || c == '\\' || c == 0x7f {
 					return NULL, false
@@ -592,7 +608,13 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 			}
 			out, made = strconv.AppendFloat(out, f, p.typ, p.precision, 64), true
 		case PyUnicode_CheckExact(x) && asStr(x).ascii && p.typ == 's' && !p.zero && p.precision < 0:
-			out = append(out, asStr(x).data...)
+			text := asStr(x).data
+			if len(text) >= room-from {
+				if room = roomFor(from + len(text)); room == 0 {
+					return NULL, false
+				}
+			}
+			out = append(out, text...)
 			made = made || from > 0 && len(out) > from
 		default:
 			return NULL, false
@@ -621,6 +643,9 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 	}
 	if len(out) == 1 && (len(format) != 2 || !isInt) {
 		return NULL, false // whether it is the shared str depends on the way it is made
+	}
+	if len(out) >= memLargeAlloc && allocTooLarge(len(out)) {
+		return NULL, false
 	}
 	return newStrPiece(ucsString(out), true).value(), true
 }
