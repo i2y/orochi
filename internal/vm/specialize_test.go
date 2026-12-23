@@ -68,6 +68,9 @@ def f(n):
 			t.Errorf("%s: marshal code view does not decode: %v", co.coQualname.goString(), err)
 			return
 		}
+		for i := range generic {
+			generic[i].Cache = 0 // marshal does not write the index of the inline cache
+		}
 		if !slices.Equal(encoded, generic) {
 			t.Errorf("%s: marshal code view is not the generalized code", co.coQualname.goString())
 		}
