@@ -1918,6 +1918,10 @@ func slot_inherited(t *TypeObject, slotdef *wrapperbase, slot unsafe.Pointer) bo
 // dict (the opposite of fixup_slot_dispatchers).
 func add_operators(ts *ThreadState, t *TypeObject) int {
 	dict := t.TpDict.value()
+	static := t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0
+	// orochi: the slots are found first, so that the dict of a static type
+	// gets the size that it needs, with what type_ready_fill_dict adds.
+	own := make([]*wrapperbase, 0, 128)
 	for i := range slotdefs {
 		p := &slotdefs[i]
 		if p.wrapper == nil && p.wrapperKw == nil {
@@ -1928,11 +1932,18 @@ func add_operators(ts *ThreadState, t *TypeObject) int {
 			continue
 		}
 		// Also ignore when the type slot has been inherited.
-		if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 && !t.specSlots &&
+		if static && !t.specSlots &&
 			t.TpBase != nil &&
 			slot_inherited(t, p, ptr) {
 			continue
 		}
+		own = append(own, p)
+	}
+	if static {
+		reserveStaticDict(ts, t.TpDict, len(own)+len(t.TpMethods)+len(t.TpMembers)+len(t.TpGetset)+1)
+	}
+	for _, p := range own {
+		ptr := slotAt(t, p.offset)
 		name := slotNameStr(ts, p).value()
 		r := PyDict_Contains(ts, dict, name)
 		if r > 0 {

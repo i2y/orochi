@@ -910,7 +910,12 @@ func init() {
 // descr_new returns a new descriptor of the type descrtype for the
 // attribute name of typ.
 func descr_new(ts *ThreadState, descrtype, typ *TypeObject, name string) *PyDescrObject {
-	descr := asDescr(PyType_GenericAlloc(ts, descrtype, 0))
+	var descr *PyDescrObject
+	if staticTypesReady {
+		descr = asDescr(PyType_GenericAlloc(ts, descrtype, 0))
+	} else {
+		descr = staticDescr(ts, descrtype)
+	}
 	descr.dType = typ
 	descr.dName = PyUnicode_InternFromString(ts, name)
 	descr.dQualname = nil

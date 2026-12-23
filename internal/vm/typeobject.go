@@ -159,7 +159,7 @@ func initStaticTypes() {
 		// (pycore_init_runtime); it is random for a caller without one.
 		_Py_HashRandomization_Init(&PyConfig{})
 		interp := &Interpreter{
-			interned:         make(map[string]*StrObject),
+			interned:         make(map[string]*StrObject, staticInternedMin),
 			staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
 		}
 		ts := &ThreadState{interp: interp, cRecursionRemaining: defaultCRecursionLimit, pyRecursionRemaining: defaultRecursionLimit}

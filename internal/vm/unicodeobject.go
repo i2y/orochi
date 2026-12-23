@@ -1095,14 +1095,24 @@ var latin1 [256]*StrObject
 
 func init() {
 	unicode_empty.ObType = &PyUnicode_Type
-	for i := range latin1 {
-		var b [1]byte
-		b[0] = byte(i)
-		latin1[i] = newStrData(string(b[:]), PyUnicode_1BYTE_KIND, i < 128)
+	var b [256]byte
+	for i := range b {
+		b[i] = byte(i)
 	}
-	// The strings of _Py_ID and _Py_STR, which C allocates statically.
-	for _, g := range globalStrings {
-		*g.field = unicodeFromString(g.s)
+	data := string(b[:])
+	strs := make([]StrObject, len(latin1)+len(globalStrings))
+	for i := range latin1 {
+		s := &strs[i]
+		s.ObType, s.data, s.hash, s.kind, s.ascii = &PyUnicode_Type, data[i:i+1], -1, PyUnicode_1BYTE_KIND, i < 128
+		latin1[i] = s
+	}
+	// The strings of _Py_ID and _Py_STR, which C allocates statically: they
+	// are ASCII and have more than one character.
+	for i := range globalStrings {
+		g := &globalStrings[i]
+		s := &strs[len(latin1)+i]
+		s.ObType, s.data, s.hash, s.kind, s.ascii = &PyUnicode_Type, g.s, -1, PyUnicode_1BYTE_KIND, true
+		*g.field = s
 	}
 }
 
@@ -1423,6 +1433,9 @@ func PyUnicode_InternFromString(ts *ThreadState, s string) *StrObject {
 	}
 	if t, ok := ts.interp.interned[s]; ok {
 		return t
+	}
+	if staticInterned == nil {
+		return internStr(ts.interp, staticStr(s))
 	}
 	return internStr(ts.interp, unicodeFromString(s))
 }
