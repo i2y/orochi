@@ -241,6 +241,11 @@ func (self *stringio) piece(ts *ThreadState, start, end int) Value {
 		if start == 0 && end == self.string_size && end > 1 {
 			return _PyUnicode_Copy(self.text).value()
 		}
+		if n := end - start; self.text.ascii && n > strInlineSize && n < self.string_size/2 {
+			// A copy: PyUnicode_Substring shares the memory of the text,
+			// which a few lines would keep.
+			return newStrPiece(self.text.data[start:end], true).value()
+		}
 		return PyUnicode_Substring(self.text, start, end).value()
 	}
 	return PyUnicode_FromKindAndData(ts, PyUnicode_4BYTE_KIND, self.buf[start:end])
