@@ -137,14 +137,8 @@ func AOTCompareSafe(ts *ThreadState, op int, a, b Value) (r, ok bool) {
 // in one another.
 func aotCompare(ts *ThreadState, op int, a, b Value, depth int) (r, ok bool) {
 	ca, cb := aotClassOf(a), aotClassOf(b)
-	if ca == aotOther {
-		ca = aotClassOfRest(a)
-	}
-	if cb == aotOther {
-		cb = aotClassOfRest(b)
-	}
 	if ca == aotOther || cb == aotOther {
-		return false, false
+		return aotCompareRest(ts, op, a, b, ca, cb)
 	}
 	if ca != cb {
 		// Two values that do not know each other are not equal. With the
@@ -167,16 +161,30 @@ func aotCompare(ts *ThreadState, op int, a, b Value, depth int) (r, ok bool) {
 		return aotOrdered(op, int64(unicode_compare(x, y)), 0), true
 	case aotBytes:
 		return aotOrdered(op, int64(strings.Compare(asBytes(a).obSval, asBytes(b).obSval)), 0), true
-	case aotPlain, aotFrozenset:
-		// Of two frozensets that can be equal the items are compared, with
-		// their methods.
-		same := Is(a, b)
-		if op != Py_EQ && op != Py_NE || ca == aotFrozenset && !same && asSet(a).used == asSet(b).used {
-			return false, false
-		}
-		return same == (op == Py_EQ), true
 	}
 	return aotCompareItems(ts, op, a, b, depth)
+}
+
+// aotCompareRest is aotCompare for the classes ca and cb of aotClassOf, one of
+// which is aotOther. An object of these is equal to itself only, but for a
+// frozenset.
+func aotCompareRest(ts *ThreadState, op int, a, b Value, ca, cb aotClass) (r, ok bool) {
+	if ca == aotOther {
+		ca = aotClassOfRest(a)
+	}
+	if cb == aotOther {
+		cb = aotClassOfRest(b)
+	}
+	same := Is(a, b)
+	switch {
+	case ca == aotOther || cb == aotOther || op != Py_EQ && op != Py_NE:
+		return false, false
+	case (ca == aotBytes || cb == aotBytes) && _Py_GetConfig(ts).BytesWarning != 0:
+		return false, false
+	case ca == aotFrozenset && cb == aotFrozenset && !same && asSet(a).used == asSet(b).used:
+		return false, false // their items are compared, with their methods
+	}
+	return same == (op == Py_EQ), true
 }
 
 // aotCompareNumbers is aotCompare for ints, floats and bools.
