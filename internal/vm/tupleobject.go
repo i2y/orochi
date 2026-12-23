@@ -410,6 +410,9 @@ func tuple_contains(ts *ThreadState, self, el Value) int {
 	a := asTuple(self)
 	cmp := 0
 	for i := 0; cmp == 0 && i < len(a.ObItem); i++ {
+		if i += skipUnequal(a.ObItem[i:], el); i >= len(a.ObItem) {
+			break
+		}
 		cmp = PyObject_RichCompareBool(ts, PyTuple_GET_ITEM(a, i), el, Py_EQ)
 	}
 	return cmp
@@ -610,6 +613,9 @@ func tuple_index_impl(ts *ThreadState, self *TupleObject, value Value, start, st
 		stop = len(self.ObItem)
 	}
 	for i = start; i < stop; i++ {
+		if i += skipUnequal(self.ObItem[i:stop], value); i >= stop {
+			break
+		}
 		cmp := PyObject_RichCompareBool(ts, self.ObItem[i], value, Py_EQ)
 		if cmp > 0 {
 			return PyLong_FromSsize_t(i)
@@ -635,6 +641,9 @@ func tuple_count_impl(ts *ThreadState, self *TupleObject, value Value) Value {
 	var i int
 
 	for i = 0; i < len(self.ObItem); i++ {
+		if i += skipUnequal(self.ObItem[i:], value); i >= len(self.ObItem) {
+			break
+		}
 		cmp := PyObject_RichCompareBool(ts, self.ObItem[i], value, Py_EQ)
 		if cmp > 0 {
 			count++

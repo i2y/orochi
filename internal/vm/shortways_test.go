@@ -310,3 +310,49 @@ for f in (len, 5, None, lambda a: a, int, functools.partial(pow, 2), operator.me
     print(show(functools.reduce, f, [1, 2, 3]), show(functools.reduce, f, []), show(functools.reduce, f, [1]))
 `)
 }
+
+// TestSearchInSequences searches lists and tuples of random items for ints, strs
+// and others, with items that compare in Python and change the list.
+func TestSearchInSequences(t *testing.T) {
+	checkSameAsCPython(t, `
+import random
+R = random.Random(7)
+class S(str): pass
+class I(int): pass
+class Q:
+    def __init__(s, v): s.v = v
+    def __eq__(s, o): seen.append(s.v); return s.v == o
+    __hash__ = None
+    def __repr__(s): return "Q%r" % (s.v,)
+class Cut:
+    def __eq__(s, o): del l[1:]; return False
+    def __repr__(s): return "Cut"
+class Bad:
+    def __eq__(s, o): raise ValueError("bad")
+    def __repr__(s): return "Bad"
+def word(): return "".join(R.choice("ab\u00e9\u0416") for i in range(R.randrange(4)))
+def item():
+    k = R.randrange(14)
+    if k < 4: return R.randrange(-3, 4)
+    if k < 9: return word()
+    return (float(R.randrange(3)), 2 ** 64, None, True, S(word()), I(R.randrange(3)), Q(R.randrange(3)), Q(word()), b"a", (1, "a"), 2 ** 62)[R.randrange(11)]
+def run(f):
+    try: return f()
+    except ValueError as e: return str(e)
+seen = []
+for n in range(1500):
+    base = [item() for i in range(R.randrange(12))]
+    if R.randrange(20) == 0: base.insert(R.randrange(len(base) + 1), Bad())
+    v = item()
+    a, b = R.randrange(-14, 14), R.randrange(-14, 14)
+    t = tuple(base)
+    out = [run(lambda: v in base), run(lambda: base.index(v)), run(lambda: base.index(v, a)), run(lambda: base.index(v, a, b)), run(lambda: base.count(v)),
+        run(lambda: v in t), run(lambda: t.index(v)), run(lambda: t.index(v, a, b)), run(lambda: t.count(v))]
+    out.append(run(lambda: base.remove(v)))
+    print(v, base, out, len(seen))
+for v in (3, "x", 2.0):
+    for f in (lambda: v in l, lambda: l.index(v), lambda: l.count(v), lambda: l.remove(v)):
+        l = [1, Cut(), 2, "y", 3, "x"]
+        print(run(f), l)
+`)
+}

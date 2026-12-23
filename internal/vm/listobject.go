@@ -531,6 +531,9 @@ func list_length(ts *ThreadState, a Value) int {
 // list_contains is el in list.
 func list_contains(ts *ThreadState, aa, el Value) int {
 	for i := 0; ; i++ {
+		if a := asList(aa); i < len(a.ObItem) {
+			i += skipUnequal(a.ObItem[i:], el)
+		}
 		item := list_get_item_ref(asList(aa), i)
 		if item.IsNULL() {
 			// out-of-bounds
@@ -3019,6 +3022,11 @@ func list_index_impl(ts *ThreadState, self *ListObject, value Value, start, stop
 		}
 	}
 	for i := start; i < stop; i++ {
+		if i < len(self.ObItem) {
+			if i += skipUnequal(self.ObItem[i:], value); i >= stop {
+				break
+			}
+		}
 		obj := list_get_item_ref(self, i)
 		if obj.IsNULL() {
 			// out-of-bounds
@@ -3047,6 +3055,9 @@ Return number of occurrences of value.
 func list_count_impl(ts *ThreadState, self *ListObject, value Value) Value {
 	count := 0
 	for i := 0; ; i++ {
+		if i < len(self.ObItem) {
+			i += skipUnequal(self.ObItem[i:], value)
+		}
 		obj := list_get_item_ref(self, i)
 		if obj.IsNULL() {
 			// out-of-bounds
@@ -3082,6 +3093,9 @@ func list_remove_impl(ts *ThreadState, self *ListObject, value Value) Value {
 	var i int
 
 	for i = 0; i < len(self.ObItem); i++ {
+		if i += skipUnequal(self.ObItem[i:], value); i >= len(self.ObItem) {
+			break
+		}
 		obj := self.ObItem[i]
 		cmp := PyObject_RichCompareBool(ts, obj, value, Py_EQ)
 		if cmp > 0 {
