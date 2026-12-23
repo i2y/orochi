@@ -485,6 +485,63 @@ class Derived(Base):
         return t + super().value(n), (lambda: __class__.__name__)(), super(Derived, self).value(1)
 print(Derived().value(4))
 `,
+	// Names that a star import binds, or may bind.
+	"star-import": `
+import math, sys, types
+source = types.ModuleType("source")
+source.limit, source.scale, source.Kind = 10, (lambda x: x * 3), type("Kind", (), {"value": 4})
+sys.modules["source"] = source
+other = types.ModuleType("other")
+other.helper, other.len, other.limit = (lambda x: ("helper of other", x)), (lambda x: "len of other"), 11
+sys.modules["other"] = other
+from source import *
+from math import *
+def helper(x):
+    return "helper", x
+class Local:
+    def __init__(self, n: int):
+        self.n = n
+    def get(self):
+        return self.n + limit
+def uses(n: int):
+    k = n * 2 + 1
+    return k, limit + k, scale(k), Kind.value, Kind().value, floor(k / 2), len("abc"), helper(k), Local(k).get(), max(k, 2)
+def missing(n: int):
+    k = n * 2 + 1
+    return k, nothing_has_this_name
+def root(n: int):
+    k = n * 2 + 1
+    return k, math.sqrt(k)
+print(uses(1), uses(2))
+try:
+    missing(1)
+except NameError as e:
+    print(e)
+limit = 20
+print(uses(1))
+nothing_has_this_name = 5
+print(missing(1))
+from other import *
+print(uses(1), uses(2))
+del len, helper
+try:
+    uses(1)
+except NameError as e:
+    print(e)
+helper = abs
+print(uses(1))
+third = types.ModuleType("third")
+third.Local = type("Local", (), {"__init__": lambda self, n: setattr(self, "n", -n), "get": lambda self: ("a Local of third", self.n)})
+sys.modules["third"] = third
+from third import *
+print(uses(1), uses(2))
+fourth = types.ModuleType("fourth")
+fourth.math = types.SimpleNamespace(sqrt=lambda x: ("a root of fourth", x))
+sys.modules["fourth"] = fourth
+print(root(4), root(12))
+from fourth import *
+print(root(4), root(12))
+`,
 	// Iterators and loops over anything.
 	"iterators": `
 def gen(n):
