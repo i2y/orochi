@@ -37,8 +37,10 @@ type ListObject struct {
 	// ObItem holds the items: C's ob_item[0:ob_size]. list.sort() and
 	// list.pop() rely on its length being ob_size.
 	ObItem []Value
-	// allocated is how many items the array of ObItem has room for (its
-	// capacity is at least that), as C's allocated:
+	// allocated is how many items the array of ObItem has room for, as C's
+	// allocated and as sys.getsizeof shows it. The capacity of ObItem is at
+	// least that, and more when list_resize gave the array more (listRoom);
+	// the array belongs to the list alone.
 	//
 	//     0 <= ob_size <= allocated
 	//     len(list) == ob_size
@@ -165,12 +167,27 @@ func list_resize(ts *ThreadState, self *ListObject, newsize int) int {
 		new_allocated = 0
 	}
 
+	// orochi: C's realloc mostly grows the array where it is; Go has none, so
+	// the array of a list that is not short may have more room than allocated
+	// says (listRoom).
+	grows := new_allocated > listRoomMin && newsize > allocated
+	if n := len(self.ObItem); grows && new_allocated <= uint(cap(self.ObItem)) {
+		self.ObItem = self.ObItem[:newsize]
+		clear(self.ObItem[n:])
+		self.allocated = int(new_allocated)
+		return 0
+	}
+
 	var items []Value
 	// orochi: an allocation past allocTooLarge's bound is C's failed
 	// realloc.
 	if new_allocated <= uint(maxSsize)/uint(sizeofValue) && !allocTooLarge(int(new_allocated)*sizeofValue) {
 		// PyMem_Realloc(self->ob_item, target_bytes)
-		items = make([]Value, newsize, new_allocated)
+		room := int(new_allocated)
+		if grows {
+			room = listRoom(room)
+		}
+		items = make([]Value, newsize, room)
 		copy(items, self.ObItem)
 	} else {
 		// integer overflow
@@ -183,6 +200,36 @@ func list_resize(ts *ThreadState, self *ListObject, newsize int) int {
 	self.ObItem = items
 	self.allocated = int(new_allocated)
 	return 0
+}
+
+// listRoomMin is the allocated size up to which the array of a list has no
+// more room than that.
+const listRoomMin = 32
+
+// listRoom returns the number of items that the array of a growing list gets
+// room for when C's allocated becomes allocated, over listRoomMin. C grows a
+// list by an eighth and relies on realloc, which mostly has nothing to copy.
+// An array of Go is allocated and copied at each step, which made an append
+// to a long list cost nearly three times what it costs in CPython. So the
+// array gets a third more, over 64 Ki items a ninth more, and what Go's
+// allocator rounds that up to. Short lists, which are many, get no more than
+// C's, nor does a large array when the memory has a limit, which counts such
+// arrays.
+func listRoom(allocated int) int {
+	n := allocated + allocated/3
+	if allocated > 64<<10 {
+		n = allocated + allocated/9
+	}
+	size := n * sizeofValue
+	if size >= memLargeAlloc && memLimit.Load() != noMemoryLimit {
+		return allocated
+	}
+	// Go keeps a header of 8 bytes in a small block of more than 512 bytes
+	// that holds pointers.
+	if size <= memLargeAlloc-8 {
+		return (byteAllocCapacity(size+8) - 8) / sizeofValue
+	}
+	return byteAllocCapacity(size) / sizeofValue
 }
 
 // list_preallocate_exact gives the list self, whose ob_item is NULL, room
@@ -232,7 +279,9 @@ func listFromSlice(items []Value) *ListObject {
 	if len(items) == 0 {
 		return PyList_New(0)
 	}
-	return &ListObject{Object: Object{ObType: &PyList_Type}, ObItem: items, allocated: len(items)}
+	// The room behind items may belong to another slice of its array, and a
+	// list grows into the room that it has.
+	return &ListObject{Object: Object{ObType: &PyList_Type}, ObItem: items[:len(items):len(items)], allocated: len(items)}
 }
 
 // list_new_prealloc returns a new empty list with room for size items
