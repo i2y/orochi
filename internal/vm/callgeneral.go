@@ -17,7 +17,6 @@ type pythonCallGeneralCache struct {
 	defaults          *TupleObject
 	kwdefaults        *DictObject
 	kwdefaultsVersion uint64
-	closure           *TupleObject
 	kwentries         []*PyDictKeyEntry
 	// kwnames is the tuple of keyword names of a CALL_KW site (the
 	// instruction's constant), nil for a CALL, and kwslots the parameter
@@ -58,7 +57,6 @@ func makePythonCallGeneralCache(fn *PyFunctionObject, positional int) *pythonCal
 
 	aux := &pythonCallGeneralCache{
 		defaults: fn.funcDefaults,
-		closure:  fn.funcClosure,
 	}
 	if kd := fn.funcKwdefaults; kd != nil {
 		aux.kwdefaults = kd
@@ -135,7 +133,6 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 	}
 	aux := &pythonCallGeneralCache{
 		defaults: fn.funcDefaults,
-		closure:  fn.funcClosure,
 		kwnames:  kwnames,
 		kwslots:  kwslots,
 	}
@@ -165,14 +162,18 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 	return aux
 }
 
-// pythonCallGeneralStateCurrent repeats the mutable part of the guard: the
-// same code object is checked by the caller, while __defaults__,
-// __kwdefaults__ and the closure can change or the defaults dict can be
+// pythonCallGeneralStateCurrent repeats the part of the guard that is not a
+// property of the code: the caller checks that fn has the same code object,
+// while __defaults__ and __kwdefaults__ can change or the defaults dict can be
 // mutated. Value replacement in that dict needs no version check because
 // each hit reads the value through the cached entry, as the global caches
-// do.
+// do. A hit takes the closure from fn, which may be another function of the
+// same code: a nested function is made again by each call of the outer one.
 func pythonCallGeneralStateCurrent(fn *PyFunctionObject, aux *pythonCallGeneralCache) bool {
-	if fn.funcDefaults != aux.defaults || fn.funcKwdefaults != aux.kwdefaults || fn.funcClosure != aux.closure {
+	if fn.funcDefaults != aux.defaults || fn.funcKwdefaults != aux.kwdefaults {
+		return false
+	}
+	if n := fn.funcCode.coNfreevars; n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {
 		return false
 	}
 	return aux.kwdefaults == nil || aux.kwdefaults.maVersion == aux.kwdefaultsVersion
@@ -183,7 +184,7 @@ func pythonCallGeneralStateCurrent(fn *PyFunctionObject, aux *pythonCallGeneralC
 // callable with nargs arguments, self and keyword values included, and the
 // keyword names kwnames (nil for a CALL).
 func generalCallGuard(c *inlineCache, callable Value, nargs int, kwnames *TupleObject) bool {
-	if !Py_IS_TYPE(callable, &PyFunction_Type) || !c.value.is(callable) {
+	if !Py_IS_TYPE(callable, &PyFunction_Type) {
 		return false
 	}
 	fn := asFunction(callable)

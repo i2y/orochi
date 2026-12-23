@@ -1850,7 +1850,7 @@ eval:
 				args0 = base + 1
 				positional = nargs + 1
 			}
-			if (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyKw) && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+			if (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyKw) && Py_IS_TYPE(callable, &PyFunction_Type) {
 				// CALL_PY_GENERAL and CALL_KW_PY for a callee without cell
 				// variables, whose binding needs no call (see the comment of
 				// OpCallNative below for why evalFast makes none); the driver
@@ -1861,7 +1861,8 @@ eval:
 				callcode := fn.funcCode
 				aux := (*pythonCallGeneralCache)(c.owner.pointer())
 				if c.entry.is(unsafe.Pointer(callcode)) && positional == int(c.index) &&
-					fn.funcDefaults == aux.defaults && fn.funcKwdefaults == aux.kwdefaults && fn.funcClosure == aux.closure &&
+					fn.funcDefaults == aux.defaults && fn.funcKwdefaults == aux.kwdefaults &&
+					(callcode.coNfreevars == 0 || fn.funcClosure != nil && len(fn.funcClosure.ObItem) == callcode.coNfreevars) &&
 					(aux.kwdefaults == nil || aux.kwdefaults.maVersion == aux.kwdefaultsVersion) {
 					if framestressBuild {
 						frame.instrPtr = pc

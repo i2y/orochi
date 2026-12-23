@@ -1924,7 +1924,7 @@ resume:
 						hit = true
 					}
 				}
-				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) {
 					generalFn := asFunction(callable)
 					generalAux := (*pythonCallGeneralCache)(c.owner.pointer())
 					generalHit = c.entry.is(unsafe.Pointer(generalFn.funcCode)) && positional == int(c.index) && pythonCallGeneralStateCurrent(generalFn, generalAux)
