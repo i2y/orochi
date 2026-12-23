@@ -762,10 +762,21 @@ func AOTLoadMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj Value) 
 		}
 	}
 	tp := Py_TYPE(obj)
-	if !_PyType_IsReady(tp) || !aotPlainNames(ts, tp) {
-		return NULL, false
-	}
 	name := aotMemberName(ts, s, k)
+	if entry := &ts.interp.typeCache.hashtable[MCACHE_HASH_METHOD(tp, name)]; entry.version != tp.TpVersionTag || entry.name != name {
+		if !_PyType_IsReady(tp) || !aotPlainNames(ts, tp) {
+			return NULL, false
+		}
+	}
+	if tp.TpFlags&Py_TPFLAGS_TUPLE_SUBCLASS != 0 && isFunc(tp.TpGetattro, PyObject_GenericGetAttr) {
+		if field := _PyType_Lookup(ts, tp, name); !field.IsNULL() && Py_IS_TYPE(field, &tuplegetter_type) {
+			// The field of a named tuple is an item of the tuple.
+			if items, i := asTuple(obj).ObItem, tuplegetterobject_CAST(field).index; valid_index(i, len(items)) {
+				return items[i], true
+			}
+			return NULL, false
+		}
+	}
 	switch plan := planInstanceAttrCache(ts, obj, name, false); plan.kind {
 	case cacheAttrInstance:
 		x = instExtOf(obj, tp.layout).shapeValues[plan.index]

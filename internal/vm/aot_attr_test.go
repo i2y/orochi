@@ -84,6 +84,7 @@ func (a *attrTest) store(s *AOTSite, k uint8, obj, x Value) bool {
 func TestAOTViewLoad(t *testing.T) {
 	a := newAttrTest(t)
 	a.run(`
+from _collections import _tuplegetter
 class Plain:
     k = 5
     f = 2.5
@@ -126,6 +127,20 @@ class MutableDescr:
     pass
 class HasMutable:
     x = MutableDescr()
+class Named(tuple):
+    __slots__ = ()
+    x = _tuplegetter(0, None)
+    y = _tuplegetter(1, None)
+    z = _tuplegetter(2, None)
+    unset = _tuplegetter(-1, None)
+    k = 5
+class NamedAndDict(Named):
+    k = _tuplegetter(1, None)
+class NamedWithX(Named):
+    __slots__ = ()
+    x = 7
+class NoTuple:
+    y = _tuplegetter(0, None)
 def with_x(cls, *args):
     o = cls(*args)
     o.x = 1
@@ -141,6 +156,9 @@ class Shadow(Plain): pass
 shadow = Shadow()
 shadow.m = 4
 shadow.k = 8
+named = NamedAndDict((1, "s"))
+vars(named)["x"] = "in the dict"
+named.f = 2.5
 `)
 	names := []string{"x", "y", "z", "k", "f", "m", "p", "s", "unset", "a0", "a39", "missing", "__class__", "real"}
 	var members []AOTMember
@@ -162,6 +180,13 @@ shadow.k = 8
 		{"GetAttr()", ""},
 		{"GetAttribute()", ""},
 		{"HasMutable()", ""},
+		// The fields of named tuples are items.
+		{"Named((1, 's'))", "x y k"},
+		{"Named((1, 's', 2.5, None))", "x y z k"},
+		{"Named()", "k"},
+		{"named", "x y k f"},
+		{"NamedWithX((1, 's'))", "x y k"},
+		{"NoTuple()", ""},
 		{"3", ""},
 		{"2.5", ""},
 		{"None", ""},

@@ -1016,6 +1016,104 @@ run("nodes")
 del Node.__eq__, Node.__hash__
 run("nodes")
 `,
+	// The fields of named tuples, which are items of the tuple.
+	"named-tuples": `
+import collections
+from typing import NamedTuple
+class Counter:
+    def __init__(self):
+        self.hits = 0
+    def hit(self, n: int):
+        self.hits += n
+        return self.hits
+class Point(NamedTuple):
+    x: int
+    y: float = 2.5
+    name: str = "p"
+    def total(self, n: int):
+        exec("pass")
+        k = n * 3 + n * 5 - n * 7 + n * 11
+        return self.x * k, self.y, self.name, self.double
+    @property
+    def double(self):
+        return self.x * 2
+class Outer(NamedTuple):
+    counter: Counter
+    point: Point
+class WithDict(Point):
+    pass
+class Hidden(Point):
+    __slots__ = ()
+    y = "of the class"
+    name = property(lambda self: "a property")
+class Thief:
+    x = Point.__dict__["x"]
+    y = 1
+    name = "thief"
+def fields(p: Point, n: int):
+    k = n * 3 + n * 5 - n * 7 + n * 11
+    return p.x * 2 + k, p.y, p.name, p.x
+def sums(points: list[Point], n: int):
+    s = 0
+    for p in points:
+        for i in range(n):
+            s += p.x * i + len(p.name)
+    return s
+def nested(o: Outer, n: int):
+    s = 0
+    for i in range(n):
+        o.counter.hit(i)
+        s += o.point.x + o.counter.hits
+    return s, o.counter.hits, o.point.y
+def put(p: Point, x: int):
+    k = x * 3 + x * 5 - x * 7 + x * 11
+    p.x = k
+    return k
+def unknown(o, n: int):
+    k = n * 3 + n * 5 - n * 7 + n * 11
+    return k, o.y, o.x
+def show(f, *args):
+    try:
+        print(f(*args))
+    except Exception as e:
+        lines, t = [], e.__traceback__.tb_next
+        while t:
+            lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
+            t = t.tb_next
+        print(type(e).__name__, e, lines)
+shadowed, stored = WithDict(5), WithDict(6, 7.5, "stored")
+vars(shadowed)["x"] = "in the dict"
+stored.other = 1
+Named = collections.namedtuple("Named", "y x", defaults=[8])
+points = [Point(1), Point(2, 3.5, "q"), Point("s", None, b"n"), shadowed, stored, Hidden(9), Point._make([1, 2, 3]), Point(1)._replace(x=4),
+          tuple.__new__(Point, (1,)), tuple.__new__(Point, (1, 2, 3, 4)), Named(3), Thief(), None]
+def all_of_them():
+    for p in points:
+        for turn in range(3):
+            show(fields, p, turn)
+            show(put, p, turn)
+            show(unknown, p, turn)
+            if isinstance(p, Point):
+                show(p.total, turn)
+    show(sums, points[:2], 3)
+    show(sums, points[:6], 3)
+    show(sums, points, 3)
+    for turn in range(3):
+        show(nested, Outer(Counter(), points[turn]), 3)
+        show(nested, Outer(points[turn], Counter()), 3)
+all_of_them()
+x = Point.x
+del Point.x
+all_of_them()
+Point.x = 7
+all_of_them()
+Point.x = property(lambda self: "a property")
+all_of_them()
+Point.x = Point.name
+all_of_them()
+Point.x = x
+all_of_them()
+`,
 	// Names that a star import binds, or may bind.
 	"star-import": `
 import math, sys, types
