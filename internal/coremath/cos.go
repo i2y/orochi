@@ -947,7 +947,7 @@ func cos_cr_cos_large(x float64) float64 {
 // and nothing else.
 func cos_raiseInvalid() {
 	z := volatile64(0)
-	fenvSink = z / z
+	raise64(z / z)
 }
 
 // Cos is cr_cos: the cosine of x, correctly rounded.

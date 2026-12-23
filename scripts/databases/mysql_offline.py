@@ -196,8 +196,8 @@ attempt('crypt', _auth._my_crypt, b'abc', b'xyz')
 attempt('crypt', _auth._my_crypt, b'abc', b'x')
 attempt('clamp', _auth._scalar_clamp, bytes(range(200, 232)))
 attempt('ed25519', _auth.ed25519_password, b'secret', bytes(32))
-if not _auth._have_cryptography:
-    attempt('rsa', _auth.sha2_rsa_encrypt, b'secret', bytes(range(20)), b'key')
+_auth._have_cryptography = False  # orochi has the package built in, CPython where it is installed
+attempt('rsa', _auth.sha2_rsa_encrypt, b'secret', bytes(range(20)), b'key')
 
 title('character sets')
 print([(c.id, c.name, c.collation, c.is_default, c.encoding, c.is_binary) for c in charset._charsets._by_id.values()])
