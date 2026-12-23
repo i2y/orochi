@@ -423,18 +423,10 @@ func inferCompare(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 
 // compareCountsRecursion reports whether the interpreter's comparison of
 // operands of the kinds l and r may count the C recursion
-// (StopCRecursion): a bool or None operand (PyObject_RichCompare), or an
-// int and a float (float_richcompare, which compares two ints for operands
-// of one exponent). Two ints or two floats compare in COMPARE_OP's own
-// paths, which count nothing.
+// (StopCRecursion): a bool or None operand (PyObject_RichCompare). Ints and
+// floats compare in COMPARE_OP's own paths, which count nothing.
 func compareCountsRecursion(l, r Kind) bool {
-	switch {
-	case l == KindNone || r == KindNone, l == KindBool || r == KindBool:
-		return true
-	case l != r:
-		return true
-	}
-	return false
+	return l == KindNone || r == KindNone || l == KindBool || r == KindBool
 }
 
 // inferIs accepts identities that do not depend on how values are
@@ -650,7 +642,11 @@ func builtinType(name string, args []Type) (Type, []StopKind, bool) {
 			slices.ContainsFunc(args, func(t Type) bool { return !t.Equal(args[0]) }) {
 			break
 		}
-		// min_max compares the arguments with PyObject_RichCompareBool.
+		if args[0].Kind == KindInt {
+			return TypeInt, nil, true
+		}
+		// min_max compares the arguments with PyObject_RichCompareBool, which
+		// counts the recursion for other values than two ints.
 		return args[0], []StopKind{StopCRecursion}, true
 	case "int":
 		if len(args) != 1 {
