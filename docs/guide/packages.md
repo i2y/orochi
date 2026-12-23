@@ -61,7 +61,7 @@ It has a part of the original:
 
 That is enough for the RS256, RS384, RS512, PS256, PS384 and PS512 tokens of PyJWT, and for the login of PyMySQL and aiomysql to MySQL 8 without TLS.
 
-Everything else raises `cryptography.exceptions.UnsupportedAlgorithm`, the exception with which the package says that the library below it lacks an algorithm: elliptic curves, Ed25519, ciphers (and so Fernet), key derivations. `cryptography.x509` cannot be imported. With RSA, the same exception comes for keys of less than 1024 bits, for PSS with an empty salt or with another hash in MGF1 than that of the message, and for a new key with the public exponent 3.
+Everything else raises `cryptography.exceptions.UnsupportedAlgorithm`, the exception with which the package says that the library below it lacks an algorithm: elliptic curves, Ed25519, ciphers (and so Fernet), key derivations. `cryptography.x509` cannot be imported. With RSA, the same exception comes for keys of less than 1024 bits, for PSS with an empty salt or with another hash in MGF1 than that of the message, and for a new key with the public exponent 3. Reading a private key checks that its numbers belong together, but not that its two factors are primes, as the original does unless `unsafe_skip_rsa_key_validation` is given.
 
 - The original of version 46.0.3 that is installed for CPython in a directory of `sys.path` works like the built-in one: orochi takes its Python files, and its own Go code in place of the compiled module. With another version, the import raises `ImportError`.
 - In a Go program, the import `_ "github.com/i2y/orochi/cryptography"` adds the package to the interpreters.
