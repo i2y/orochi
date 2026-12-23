@@ -107,8 +107,9 @@ func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytec
 		ts.uncountEntry(counted)
 		return nil
 	}
-	// The call has no dict: its register may have an old value.
-	regs[in.A] = NULL
+	// The registers that the four instructions write. Nothing that the compiler
+	// makes reads them after the call, but code from marshal may.
+	regs[in.A], regs[instrAfter(in, 1).A] = kwargs, kwargs
 	enterPushed(ts, frame, next, pc+3)
 	return next
 }

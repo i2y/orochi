@@ -271,6 +271,87 @@ out = repr(out)
 	}
 }
 
+// The registers that an instruction leaves alone, or writes, have what the check
+// of the code takes them to have when the interpreter runs the instruction in
+// another form: a FOR_ITER that knows its iterator, whose item is read after the
+// loop, and a call with ** that makes no dict.
+func TestMarshalCodeRegistersOfFastForms(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	ns := PyDict_New()
+	load := func(name string, h *handMade) {
+		co, msg := h.load(ts)
+		if co.IsNULL() {
+			t.Fatalf("%s: %s", name, msg)
+		}
+		PyDict_SetItemString(ts, ns, name, co)
+	}
+	load("after_loop", &handMade{args: 2, nregs: 5, consts: []Value{MakeInt(7)}, instrs: []bytecode.Instr{
+		{Op: bytecode.OpNop},
+		{Op: bytecode.OpLoadConst, A: 2, B: 0},
+		{Op: bytecode.OpGetIter, A: 3, B: 0},
+		{Op: bytecode.OpMove, A: 4, B: 1},
+		{Op: bytecode.OpLoadNull, A: 5},
+		{Op: bytecode.OpCall, A: 6, B: 4, C: 0},
+		{Op: bytecode.OpForIter, A: 2, B: 3, C: 8},
+		{Op: bytecode.OpJumpBackward, A: 6},
+		{Op: bytecode.OpReturn, A: 2},
+	}})
+	for name, loaded := range map[string]int32{"star_before": 3, "star_after": 8} {
+		load(name, &handMade{args: 3, nregs: 10, instrs: []bytecode.Instr{
+			{Op: bytecode.OpNop},
+			{Op: bytecode.OpMove, A: 4, B: 0},
+			{Op: bytecode.OpLoadNull, A: 5},
+			{Op: bytecode.OpMove, A: 6, B: 1},
+			{Op: bytecode.OpLoadNone, A: 7},
+			{Op: bytecode.OpLoadNone, A: loaded},
+			{Op: bytecode.OpBuildMap, A: 7, B: 7},
+			{Op: bytecode.OpMove, A: loaded, B: 2},
+			{Op: bytecode.OpDictMerge, A: 7, B: loaded, C: 4},
+			{Op: bytecode.OpCallEx, A: 9, B: 4},
+			{Op: bytecode.OpMove, A: 10, B: 7},
+			{Op: bytecode.OpMove, A: 11, B: loaded},
+			{Op: bytecode.OpBuildTuple, A: 12, B: 9, C: 3},
+			{Op: bytecode.OpReturn, A: 12},
+			{Op: bytecode.OpMove, A: 10, B: 7},
+			{Op: bytecode.OpMove, A: 11, B: loaded},
+			{Op: bytecode.OpBuildTuple, A: 12, B: 10, C: 2},
+			{Op: bytecode.OpReturn, A: 12},
+		}, handlers: []bytecode.Handler{{Start: 6, End: 10, Target: 14, Reg: 9}}})
+	}
+	PyDict_SetItemString(ts, ns, "__builtins__", ts.interp.builtins.value())
+	src := `
+import gc, types
+out = []
+for make in tuple, list, lambda x: range(len(x)), enumerate, lambda x: zip(x, x):
+    f = types.FunctionType(after_loop, {})
+    for i in range(20):
+        f(make((1, 2)), int)
+    out.append(f(make(()), gc.collect))
+def plain(a, k=0): return a, k
+def collects(a, **kw): return a, sorted(kw)
+def none(): return 'none'
+def fails(*args, **kw): raise ValueError(kw)
+for code in star_before, star_after:
+    f = types.FunctionType(code, {})
+    for g, args, kw in (plain, (1,), {'k': 2}), (collects, (1,), {'k': 2, 'l': 3}), (none, (), {}), (fails, (1,), {'k': 2}):
+        r = [f(g, args, kw) for i in range(20)]
+        assert r == r[:1] * 20, r
+        out.append(r[0])
+out = '\n'.join(map(str, out))
+`
+	res := PyRun_StringFlags(ts, []byte(src), Py_file_input, ns, ns, nil)
+	if res.IsNULL() {
+		t.Fatal(marshalTestError(ts))
+	}
+	star := `((1, 2), {'k': 2}, {'k': 2})
+((1, ['k', 'l']), {'k': 2, 'l': 3}, {'k': 2, 'l': 3})
+('none', {}, {})
+({'k': 2}, {'k': 2})`
+	if got, want := asStr(PyDict_GetItemString(ts, ns, "out")).goString(), "7\n7\n7\n7\n7\n"+star+"\n"+star; got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
 // Every register that an instruction reads or writes is one of the frame,
 // whatever its operands and flags are: the ones that it implies, as the arguments
 // of a call after the function, too.

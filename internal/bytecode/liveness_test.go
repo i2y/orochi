@@ -346,10 +346,13 @@ func TestForIterExhaustedLiveness(t *testing.T) {
 			4: {Op: OpReturn, A: 2},
 		},
 	}
-	live := LiveInRegisters(co, 1)
-	for pc := 1; pc <= 4; pc++ {
-		if !hasBit(live[pc], 2) {
-			t.Errorf("the register 2 is not live at %d", pc)
+	for _, op := range []Op{OpForIter, OpForIterRange, OpForIterList, OpForIterTuple, OpForIterEnumerate, OpForIterZip} {
+		co.Instrs[2].Op = op
+		live := LiveInRegisters(co, 1)
+		for pc := 1; pc <= 4; pc++ {
+			if !hasBit(live[pc], 2) {
+				t.Errorf("%s: the register 2 is not live at %d", op, pc)
+			}
 		}
 	}
 }

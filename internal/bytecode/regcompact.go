@@ -324,7 +324,7 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 				nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
 			}
 			// An iterator that is exhausted writes no item.
-			if ins := &co.Instrs[pc]; ins.Op == OpForIter && ins.C >= 0 && int(ins.C) < n {
+			if ins := &co.Instrs[pc]; ins.Op.Base() == OpForIter && ins.C >= 0 && int(ins.C) < n {
 				unionInto(nextIn, in[ins.C])
 			}
 			for _, h := range hs[pc] {
