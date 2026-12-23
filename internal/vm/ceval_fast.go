@@ -2272,14 +2272,16 @@ eval:
 					}
 					if ce.kind == cacheAttrMethodWithDict {
 						// The instance's dict is probed below, once the
-						// entries are no longer live. There is one entry
-						// per type.
-						if ext := instExtOf(owner, tp.layout); ext.shape == nil {
-							if ext.dict == nil {
-								meth, isMeth, hit = ce.value.get(), 1, true
-							} else {
-								meth, probeDict = ce.value.get(), ext.dict
-							}
+						// entries are no longer live. An instance that has a
+						// shape can have another entry.
+						ext := instExtOf(owner, tp.layout)
+						if ext.shape != nil {
+							continue
+						}
+						if ext.dict == nil {
+							meth, isMeth, hit = ce.value.get(), 1, true
+						} else {
+							meth, probeDict = ce.value.get(), ext.dict
 						}
 						break
 					}

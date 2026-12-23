@@ -139,8 +139,8 @@ func (c *inlineCache) dropObjects() {
 }
 
 // attrPolyCache holds the polymorphic attribute entries that do not fit in
-// the first cache line. Four types in total cover the ordinary small
-// polymorphism of object-oriented programs (CPython's inline caches are
+// the first cache line. Four types, or shapes of a type, in total cover the
+// ordinary small polymorphism of object-oriented programs (CPython's inline caches are
 // polymorphic as well); a site with more types falls back to replacement
 // and backoff through the first entry.
 type attrPolyCache struct {
@@ -1112,15 +1112,25 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 	c.kind = plan.kind
 }
 
-// fillAttrCachePolymorphic publishes plan in c's entry for tp when there
-// already is one, or in a free polymorphic slot. The first entry is
+// attrCacheReplaces reports whether plan, for tp, takes the place of c: an entry
+// of the same type that has become stale, or that is of the same kind and for
+// the same shape. Two shapes of one type have an entry each: the instances of a
+// class whose constructor sets an attribute only sometimes, or in another
+// order, have several. So have a store that adds an attribute and one that
+// replaces it.
+func attrCacheReplaces(c *inlineCache, tp *TypeObject, plan attrCachePlan) bool {
+	return cacheOwnerIs(c, tp) && (c.version != uint64(tp.TpVersionTag) || c.kind == plan.kind && cacheShape(c) == plan.shape)
+}
+
+// fillAttrCachePolymorphic publishes plan in the entry of c that it replaces
+// (attrCacheReplaces), or in a free polymorphic slot. The first entry is
 // overwritten when the small polymorphic set is full, preserving the old
 // single-entry replacement behavior as the megamorphic fallback.
 func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 	if plan.kind == cacheEmpty {
 		return
 	}
-	if c.kind == cacheEmpty || c.kind == cacheModuleAttr || cacheOwnerIs(c, tp) {
+	if c.kind == cacheEmpty || c.kind == cacheModuleAttr || attrCacheReplaces(c, tp, plan) {
 		fillAttrCache(c, tp, plan)
 		return
 	}
@@ -1136,7 +1146,7 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 			}
 			continue
 		}
-		if cacheOwnerIs(e, tp) {
+		if attrCacheReplaces(e, tp, plan) {
 			fillAttrCache(e, tp, plan)
 			return
 		}

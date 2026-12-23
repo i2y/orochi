@@ -220,6 +220,73 @@ func TestSiteOpFollowsCache(t *testing.T) {
 	}
 }
 
+// TestTwoShapesOfOneType checks that a site which meets instances of one class
+// that have their attributes in two orders keeps an entry for each.
+func TestTwoShapesOfOneType(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, `
+class C:
+    def m(self):
+        return self.x
+
+def make(*names):
+    o = C()
+    for n in names:
+        setattr(o, n, n)
+    return o
+
+def load(o):
+    return o.x
+
+def method(o):
+    return o.m()
+
+def store(o):
+    o.x = 1
+
+a, b = make("x", "y"), make("y", "x")
+for i in range(9):
+    for o in a, b, make():
+        store(o), load(o), method(o)
+`, "<shapes>")
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	if PyEval_EvalCode(ts, co.value(), asDict(globals), globals).IsNULL() {
+		t.Fatalf("run: %s", formatExceptionForPanic(ts))
+	}
+	for name, base := range map[string]bytecode.Op{"load": bytecode.OpLoadAttr, "method": bytecode.OpLoadMethod, "store": bytecode.OpStoreAttr} {
+		f := asFunction(PyDict_GetItemString(ts, globals, name)).funcCode
+		for pc, in := range f.code {
+			if in.Op.Base() != base {
+				continue
+			}
+			c := &f.coCaches[pc]
+			if c.poly == nil {
+				t.Errorf("%s has one entry", name)
+				continue
+			}
+			type entry struct {
+				kind  uint8
+				shape *instanceShape
+			}
+			met := map[entry]bool{{c.kind, cacheShape(c)}: true}
+			for i := range c.poly.entries {
+				if e := &c.poly.entries[i]; e.kind != cacheEmpty {
+					if k := (entry{e.kind, cacheShape(e)}); met[k] {
+						t.Errorf("%s has two entries of the kind %d for one shape", name, e.kind)
+					} else {
+						met[k] = true
+					}
+				}
+			}
+			// The shapes of a, of b, and of an instance that has only x; the
+			// store makes that one of an instance without attributes.
+			if len(met) != 3 {
+				t.Errorf("%s has %d entries, not 3", name, len(met))
+			}
+		}
+	}
+}
+
 // TestSiteOpGenericViews checks that dis, marshal and code comparison do not
 // see the run-time forms.
 func TestSiteOpGenericViews(t *testing.T) {
