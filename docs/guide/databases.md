@@ -212,6 +212,7 @@ interp, err := orochi.New(orochi.Options{
 - `localhost` needs two entries, `localhost:5432` and `127.0.0.1:5432`: a name alone allows public addresses only.
 - A refused connection is a `PermissionError`. asyncpg raises it as it is. The other drivers wrap it in an error of their own, and with pg8000 and aiomysql it is the `__cause__` of that error.
 - `Read` has to name the real folder. A package that is a symbolic link to a place outside of it is not found.
+- asyncpg looks for certificates in `~/.postgresql`. In a sandbox that may not read that folder they count as missing, so `sslmode=require` encrypts the connection without a check of the server's certificate. To have it checked, name the file with `sslrootcert` and add it to `Read`, or pass a context.
 
 ## In a Go program
 
