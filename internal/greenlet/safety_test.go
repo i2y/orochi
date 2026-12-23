@@ -294,6 +294,18 @@ def callbacks():
     con.execute("select f() from (select 1 union select 2)").fetchall()
     reached()
 
+class Index:
+    def __index__(self):
+        main.switch("in an index")
+        reached()
+
+def handles():
+    try:
+        Index() in b"abc" # a TypeError follows the exception that ends __index__
+    except TypeError:
+        print("the handler runs")
+    reached()
+
 def trace(frame, event, arg):
     if event == "call":
         sys.settrace(None)
@@ -311,12 +323,12 @@ def loop():
         reached()
 
 builtins.kept = [greenlet(f) for f in (lambda: sorted([Item(1), Item(2)]), lambda: list(Item(1)), with_statement, callbacks,
-                                       traced, loop, lambda: loop() or reached())]
+                                       traced, loop, lambda: loop() or reached(), handles)]
 print([g.switch() for g in kept])
 sys.unraisablehook = sys.excepthook = reached
 GreenletExit.__init__ = GreenletExit.__new__ = GreenletExit.__str__ = reached
 sys.settrace(None)
-`, "['compares', 'yields', 'in a with statement', 'traces', 'in a trace function', 'maps', 'maps']\n")
+`, "['compares', 'yields', 'in a with statement', 'traces', 'in a trace function', 'maps', 'maps', 'in an index']\n")
 	waitGoroutines(t, before)
 }
 

@@ -1,0 +1,78 @@
+0 [('KeyError', [('raises_again', 2)])]
+[('IndexError', [('worker', 7)])]
+[]
+1
+[('IndexError', [('worker', 7)])]
+[]
+done
+raises_again [('KeyError', [('<module>', 158), ('raises_again', 2)])] True
+None
+0 [('KeyError', [('raises_again', 2)])]
+[('IndexError', [('worker', 7)])]
+[]
+1
+[('IndexError', [('worker', 7)])]
+[]
+done
+raises_again [('KeyError', [('<module>', 158), ('raises_again', 2)])] True
+None
+0 [('KeyError', [('raises_again', 2)])]
+[('IndexError', [('worker', 7)])]
+[]
+1
+[('IndexError', [('worker', 7)])]
+[]
+done
+raises_again [('KeyError', [('<module>', 158), ('raises_again', 2)])] True
+None
+[('IndexError', [('worker', 7)])]
+raises_new [('KeyError', [('<module>', 158), ('raises_new', 10)]), ('IndexError', [('raises_new', 7)]), ('KeyError', [('raises_new', 2)])] True
+None
+[('IndexError', [('worker', 7)])]
+raises_new [('KeyError', [('<module>', 158), ('raises_new', 10)]), ('IndexError', [('raises_new', 7)]), ('KeyError', [('raises_new', 2)])] True
+None
+[('IndexError', [('worker', 7)])]
+raises_new [('KeyError', [('<module>', 158), ('raises_new', 10)]), ('IndexError', [('raises_new', 7)]), ('KeyError', [('raises_new', 2)])] True
+None
+[('ValueError', [('throws', 7), ('worker', 5)])]
+throws [('KeyError', [('<module>', 158), ('throws', 2)])] True
+None
+[('ValueError', [('throws', 7), ('worker', 5)])]
+throws [('KeyError', [('<module>', 158), ('throws', 2)])] True
+None
+[('ValueError', [('throws', 7), ('worker', 5)])]
+throws [('KeyError', [('<module>', 158), ('throws', 2)])] True
+None
+drops [('KeyError', [('<module>', 158), ('drops', 4)])] True
+None
+drops [('KeyError', [('<module>', 158), ('drops', 4)])] True
+None
+drops [('KeyError', [('<module>', 158), ('drops', 4)])] True
+None
+[('KeyError', [('drops_two', 6)])]
+drops_two [('KeyError', [('<module>', 158), ('drops_two', 6)])] True
+None
+[('KeyError', [('drops_two', 6)])]
+drops_two [('KeyError', [('<module>', 158), ('drops_two', 6)])] True
+None
+[('KeyError', [('drops_two', 6)])]
+drops_two [('KeyError', [('<module>', 158), ('drops_two', 6)])] True
+None
+drops_again [('KeyError', [('<module>', 158), ('drops_again', 8)])] True
+None
+drops_again [('KeyError', [('<module>', 158), ('drops_again', 8)])] True
+None
+drops_again [('KeyError', [('<module>', 158), ('drops_again', 8)])] True
+None
+from a generator
+again [('KeyError', [('started_in_generator', 3)])]
+started_in_generator [('KeyError', [('<module>', 158), ('started_in_generator', 7), ('in_generator', 12), ('gen', 7)])] True
+None
+from a generator
+again [('KeyError', [('started_in_generator', 3)])]
+started_in_generator [('KeyError', [('<module>', 158), ('started_in_generator', 7), ('in_generator', 12), ('gen', 7)])] True
+None
+from a generator
+again [('KeyError', [('started_in_generator', 3)])]
+started_in_generator [('KeyError', [('<module>', 158), ('started_in_generator', 7), ('in_generator', 12), ('gen', 7)])] True
+None

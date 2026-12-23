@@ -169,6 +169,42 @@ print(g.switch(6))
 `, "5\n([7, 12, 7], 3, 10)\n")
 }
 
+// TestCachesOfWaitingBodies: the body of a module that waits in a greenlet keeps
+// its inline caches when the same code runs again, and ends, meanwhile.
+func TestCachesOfWaitingBodies(t *testing.T) {
+	checkOutput(t, `
+import greenlet
+main = greenlet.getcurrent()
+body = """
+class A: n = 1
+a = []
+for i in range(20):
+    a.append(i); b = len(a); c = str(b); d = A.n + b
+if waits:
+    main.switch(b)
+for i in range(20):
+    a.append(i); b = len(a); c = str(b); d = A.n + b
+print(waits, b, c, d)
+"""
+for i in range(3):
+    code = compile(body, "body", "exec")
+    g = greenlet.greenlet(exec)
+    print(g.switch(code, {"main": main, "waits": True}))
+    exec(code, {"waits": False})
+    for j in range(5):
+        exec(compile(body + "\nprint(j)" * 9, "another", "exec"), {"waits": False, "j": j})
+    g.switch()
+`, strings.Repeat("20\nFalse 40 40 41\n"+waitingBodiesOthers()+"True 40 40 41\n", 3))
+}
+
+func waitingBodiesOthers() string {
+	var b strings.Builder
+	for j := range 5 {
+		b.WriteString("False 40 40 41\n" + strings.Repeat(strconv.Itoa(j)+"\n", 9))
+	}
+	return b.String()
+}
+
 // TestSweepOfWaitingFrames: what a waiting greenlet does not use any more is not
 // kept by the memory of the frames that it has left.
 func TestSweepOfWaitingFrames(t *testing.T) {
