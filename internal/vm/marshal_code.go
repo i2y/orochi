@@ -1505,10 +1505,14 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 
 	case bytecode.OpLoadSuperAttr:
 		v.rd(in.B, 0, 0)
+		// Without flag 2, for a super() without arguments, the loop looks at
+		// the class and the object too, and calls super when one is NULL.
+		null := rdNull
 		if in.Flags&2 != 0 {
-			v.rd(in.B+1, 0, 0)
-			v.rd(in.B+2, 0, 0)
+			null = 0
 		}
+		v.rd(in.B+1, 0, null)
+		v.rd(in.B+2, 0, null)
 		v.wr(in.A, obj)
 		if in.Flags&1 != 0 {
 			v.wr(in.A+1, avObjOrNull)
@@ -2019,7 +2023,7 @@ func (v *marshalVerifier) precheck() error {
 			ok = reg(a+1) && c >= 0 && c < int64(len(_Py_SpecialMethods))
 		case bytecode.OpLoadSuperAttr:
 			maxFlags = 3
-			ok = (in.Flags&1 == 0 || reg(a+1)) && (in.Flags&2 == 0 || run(b, 3))
+			ok = (in.Flags&1 == 0 || reg(a+1)) && run(b, 3)
 		case bytecode.OpGetAwaitable:
 			ok = c >= 0 && c <= 2
 		case bytecode.OpCall, bytecode.OpCallKw:
