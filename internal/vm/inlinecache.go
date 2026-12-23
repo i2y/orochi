@@ -333,6 +333,7 @@ const (
 	cacheCallNativeBuiltinO      // CALL_BUILTIN_O
 	cacheCallNativeBuiltinFast   // CALL_BUILTIN_FAST
 	cacheCallNativeBuiltinFastKw // CALL_BUILTIN_FAST_WITH_KEYWORDS
+	cacheCallNativeBuiltinNoargs // orochi: a builtin of METH_NOARGS, which CPython does not specialize
 	cacheCallNativeMethodO       // CALL_METHOD_DESCRIPTOR_O
 	cacheCallNativeMethodNoargs  // CALL_METHOD_DESCRIPTOR_NOARGS
 	cacheCallNativeMethodFast    // CALL_METHOD_DESCRIPTOR_FAST

@@ -465,7 +465,7 @@ func find_internal(ts *ThreadState, str []byte,
 	}
 
 	if !subobj.IsNULL() {
-		if PyObject_GetBuffer(ts, subobj, &subbuf, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, subobj, &subbuf) != 0 {
 			return -2
 		}
 
@@ -505,7 +505,7 @@ func find_internal(ts *ThreadState, str []byte,
 	}
 
 	if !subobj.IsNULL() {
-		PyBuffer_Release(ts, &subbuf)
+		releaseSimpleBuffer(ts, &subbuf)
 	}
 
 	return res
@@ -541,11 +541,31 @@ func find_exact_bytes(str []byte, sub Value, start int, end int, dir int) int {
 	return res
 }
 
+// find_small_int is find_internal for an int in range(256) that needs no
+// conversion, from the left; ok is false for anything else.
+func find_small_int(str []byte, sub Value, start int, end int) (res int, ok bool) {
+	if !sub.isSmallInt() || uint64(sub.smallInt()) > 255 {
+		return 0, false
+	}
+	ADJUST_INDICES(&start, &end, len(str))
+	if start >= end {
+		return -1, true
+	}
+	res = bytes.IndexByte(str[start:end], byte(sub.smallInt()))
+	if res >= 0 {
+		res += start
+	}
+	return res, true
+}
+
 // _Py_bytes_find is B.find(sub, start, end) of the bytes str.
 func _Py_bytes_find(ts *ThreadState, str []byte, sub Value,
 	start int, end int) Value {
 	if PyBytes_CheckExact(sub) {
 		return PyLong_FromSsize_t(find_exact_bytes(str, sub, start, end, +1))
+	}
+	if i, ok := find_small_int(str, sub, start, end); ok {
+		return PyLong_FromSsize_t(i)
 	}
 	result := find_internal(ts, str, "find", sub, start, end, +1)
 	if result == -2 {
@@ -634,12 +654,20 @@ func _Py_bytes_count(ts *ThreadState, str []byte, sub_obj Value,
 		}
 		return PyLong_FromSsize_t(count)
 	}
+	if sub_obj.isSmallInt() && uint64(sub_obj.smallInt()) <= 255 {
+		ADJUST_INDICES(&start, &end, len)
+		count := 0
+		if end > start {
+			count = bytes.Count(str[start:end], []byte{byte(sub_obj.smallInt())})
+		}
+		return PyLong_FromSsize_t(count)
+	}
 	if parse_args_finds_byte(ts, "count", &sub_obj, &byte_) == 0 {
 		return NULL
 	}
 
 	if !sub_obj.IsNULL() {
-		if PyObject_GetBuffer(ts, sub_obj, &vsub, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, sub_obj, &vsub) != 0 {
 			return NULL
 		}
 
@@ -666,7 +694,7 @@ func _Py_bytes_count(ts *ThreadState, str []byte, sub_obj Value,
 	)
 
 	if !sub_obj.IsNULL() {
-		PyBuffer_Release(ts, &vsub)
+		releaseSimpleBuffer(ts, &vsub)
 	}
 
 	return count_obj
@@ -678,17 +706,20 @@ func _Py_bytes_contains(ts *ThreadState, str []byte, arg Value) int {
 	if PyBytes_CheckExact(arg) { // orochi: no index, and no buffer to export
 		return b2i(ucslib_find(str, ucsSlice[uint8](PyBytes_AS_STRING(arg)), 0) >= 0)
 	}
+	if arg.isSmallInt() && uint64(arg.smallInt()) <= 255 {
+		return b2i(bytes.IndexByte(str, byte(arg.smallInt())) >= 0)
+	}
 	ival := PyNumber_AsSsize_t(ts, arg, nil)
 	if ival == -1 && PyErr_Occurred(ts) != nil {
 		var varg Py_buffer
 		var pos int
 		PyErr_Clear(ts)
-		if PyObject_GetBuffer(ts, arg, &varg, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, arg, &varg) != 0 {
 			return -1
 		}
 		pos = ucslib_find(str,
 			varg.Buf[:varg.Len], 0)
-		PyBuffer_Release(ts, &varg)
+		releaseSimpleBuffer(ts, &varg)
 		return b2i(pos >= 0)
 	}
 	if ival < 0 || ival >= 256 {
@@ -719,11 +750,11 @@ func bytes_tailmatch(ts *ThreadState, str []byte, substr Value,
 func bytes_tailmatch_slow(ts *ThreadState, str []byte, substr Value,
 	start int, end int, direction int) int {
 	var sub_view Py_buffer // {NULL, NULL}
-	if PyObject_GetBuffer(ts, substr, &sub_view, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, substr, &sub_view) != 0 {
 		return -1
 	}
 	res := tailmatch_data(str, sub_view.Buf[:sub_view.Len], start, end, direction)
-	PyBuffer_Release(ts, &sub_view)
+	releaseSimpleBuffer(ts, &sub_view)
 	return res
 }
 

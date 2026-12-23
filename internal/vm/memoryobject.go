@@ -2729,6 +2729,16 @@ func memory_subscript(ts *ThreadState, _self Value, key Value) Value {
 		}
 	}
 
+	if key.isSmallInt() && view.Ndim == 1 && view.Format == "B" && view.Suboffsets == nil {
+		// orochi: a view of bytes, the usual one.
+		i := int(key.smallInt())
+		if i < 0 {
+			i += view.Shape[0]
+		}
+		if uint(i) < uint(view.Shape[0]) {
+			return MakeInt(int64(*(*byte)(unsafe.Add(bufStart(view), i*view.Strides[0]))))
+		}
+	}
 	if _PyIndex_Check(key) {
 		var index int
 		index = PyNumber_AsSsize_t(ts, key, PyExc_IndexError)
