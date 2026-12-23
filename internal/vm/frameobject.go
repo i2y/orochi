@@ -1795,6 +1795,9 @@ frame.f_lineno as frame_lineno
 [clinic start generated code]*/
 
 func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
+	if ts.heldFrame != nil {
+		settleHeldTraceback(ts)
+	}
 	code := _PyFrame_GetCode(self.fFrame)
 	/* f_lineno must be an integer. */
 	if !PyLong_CheckExact(value) {

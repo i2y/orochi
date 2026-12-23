@@ -442,6 +442,15 @@ type ThreadState struct {
 	// CPython's current_exception.
 	currentException Value
 
+	// excFresh is whether currentException was made by the interpreter just now,
+	// so that nothing else refers to it, and heldFrame and heldPc are the frame
+	// and the instruction that raised the exception of heldItem, when its
+	// traceback entry is held back (heldtraceback.go).
+	excFresh  bool
+	heldFrame *_PyInterpreterFrame
+	heldItem  *errStackItem
+	heldPc    int
+
 	// excInfo is the exception being handled, which sys.exception() returns:
 	// the top of CPython's exc_info stack.
 	excInfo *errStackItem

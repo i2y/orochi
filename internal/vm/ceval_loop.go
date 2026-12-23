@@ -3057,6 +3057,9 @@ resume:
 
 			case bytecode.OpReraise: // RERAISE
 				exc := regs[in.A]
+				if ts.heldFrame != nil {
+					settleHeldTraceback(ts)
+				}
 				if in.B >= 0 {
 					lasti, _ := longValue(regs[in.B])
 					frame.instrPtr = int(lasti)
@@ -3067,6 +3070,9 @@ resume:
 				goto handle
 
 			case bytecode.OpPushExcInfo: // PUSH_EXC_INFO
+				if ts.heldFrame != nil {
+					settleHeldTraceback(ts)
+				}
 				excInfo := ts.excInfo
 				if !excInfo.excValue.IsNULL() {
 					regs[in.A] = excInfo.excValue
@@ -3076,6 +3082,9 @@ resume:
 				excInfo.excValue = regs[in.B]
 
 			case bytecode.OpPopExcept: // POP_EXCEPT
+				if ts.heldFrame == frame {
+					ts.heldFrame = nil
+				}
 				handled := ts.excInfo.excValue
 				excValue := regs[in.A]
 				if Is(excValue, Py_None) {
@@ -3226,6 +3235,13 @@ handle:
 			// Double-check exception status.
 			if PyErr_Occurred(ts) == nil {
 				PyErr_SetString(ts, PyExc_SystemError, "error return without exception set")
+			}
+			if ts.excFresh {
+				ts.excFresh = false
+				if next := holdTraceback(ts, frame, asCode(frame.fExecutable), regs, pc); next >= 0 {
+					pc = next
+					goto resume
+				}
 			}
 			// Log traceback info.
 			if !_PyFrame_IsIncomplete(frame) {

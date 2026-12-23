@@ -747,6 +747,7 @@ func PyThreadState_Clear(tstate *ThreadState) {
 	tstate.currentException = NULL
 
 	tstate.excState.excValue = NULL
+	tstate.heldFrame = nil
 
 	/* The stack of exception states should contain just this thread. */
 	if verbose != 0 && tstate.excInfo != &tstate.excState {
