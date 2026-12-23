@@ -295,6 +295,12 @@ const (
 	// cacheCallPySimple, in an OpCallNative.
 	cacheCallPyAOT
 
+	// orochi: a positional call of any generator, coroutine or async generator
+	// function (CPython's CALL_PY_EXACT_ARGS or CALL_PY_GENERAL and the
+	// RETURN_GENERATOR of the callee), in an OpCallNative (callGenerator). The
+	// cache holds nothing.
+	cacheCallPyGen
+
 	// The caches of FOR_ITER say which iterator the loop has met, and hold
 	// nothing else: noteForIter.
 	cacheForRange

@@ -1926,6 +1926,9 @@ eval:
 			case nativeCallHit:
 				pc++
 				goto frames
+			case nativeCallAwaited:
+				pc += 2
+				goto frames
 			case nativeCallFail:
 				// The exception is set and frame.instrPtr is this
 				// instruction: the driver unwinds from it.

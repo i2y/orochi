@@ -358,9 +358,8 @@ func callPySimpleMiss(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeO
 			fillGeneralCallCache(ts, code, pc, callable, current, positional, aux)
 			return true
 		}
-		return false
 	}
-	// The site now calls a C function or method.
+	// The site now calls a C function or method, or a generator function.
 	return fillNativeCallCache(ts, frame, code, pc, regs, callable, regs[args0:args0+positional])
 }
 
@@ -384,6 +383,8 @@ func fillEmptyCallSite(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCode
 		} else if aux := makePythonCallGeneralCache(fn, positional); aux != nil {
 			fillGeneralCallCache(ts, code, pc, callable, fn, positional, aux)
 			filled = true
+		} else {
+			filled = fillNativeCallCache(ts, frame, code, pc, regs, callable, args)
 		}
 	} else if fillNativeCallCache(ts, frame, code, pc, regs, callable, args) {
 		filled = true

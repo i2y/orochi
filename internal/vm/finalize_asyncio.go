@@ -502,7 +502,7 @@ func coroutineDiscarded(frame *_PyInterpreterFrame, in *bytecode.Instr, fn *PyFu
 func callResultUnused(code *PyCodeObject, pc int) bool {
 	in := &code.code[pc]
 	switch in.Op {
-	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallPyGeneral, bytecode.OpCallKw, bytecode.OpCallEx:
+	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallPyGeneral, bytecode.OpCallNative, bytecode.OpCallKw, bytecode.OpCallEx:
 		return registerUnused(code, pc+1, in.A)
 	}
 	return false
