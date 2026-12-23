@@ -8,7 +8,8 @@ import (
 )
 
 // pythonFiles are the Python files of the wheel of asyncpg 0.32.0, without its
-// tests' helpers (asyncpg/_testbase), and its metadata, verbatim, with
+// tests' helpers (asyncpg/_testbase), and its metadata, verbatim but for
+// asyncpg/connect_utils.py, whose head says what is changed, and with
 // asyncpg/protocol/protocol.py added. INSTALLER is orochi's, and RECORD and
 // WHEEL are left out: no installer put these files where they are, and pip must
 // not try to remove them.

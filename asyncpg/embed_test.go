@@ -1,6 +1,7 @@
 package asyncpg_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -34,6 +35,12 @@ func TestMain(m *testing.M) {
 // internal/asyncpg, and what it writes.
 func open(t testing.TB, sandbox *orochi.Sandbox) (*orochi.Interpreter, *bytes.Buffer) {
 	t.Helper()
+	return openEnv(t, sandbox, nil)
+}
+
+// openEnv is open with an environment, unless env is nil.
+func openEnv(t testing.TB, sandbox *orochi.Sandbox, env []string) (*orochi.Interpreter, *bytes.Buffer) {
+	t.Helper()
 	dir, err := filepath.Abs("../internal/asyncpg/testdata")
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +49,7 @@ func open(t testing.TB, sandbox *orochi.Sandbox) (*orochi.Interpreter, *bytes.Bu
 		sandbox.Read = append(sandbox.Read, dir)
 	}
 	var out bytes.Buffer
-	it, err := orochi.New(orochi.Options{Path: []string{dir}, Stdlib: stdlib.FS, StdlibCacheDir: cacheDir, Args: []string{"test"}, Stdout: &out, Stderr: &out, Sandbox: sandbox})
+	it, err := orochi.New(orochi.Options{Path: []string{dir}, Stdlib: stdlib.FS, StdlibCacheDir: cacheDir, Args: []string{"test"}, Stdout: &out, Stderr: &out, Sandbox: sandbox, Env: env})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,22 +98,105 @@ for _ in range(20):
 	wg.Wait()
 }
 
-// TestSandbox: the package needs no file, and no host is reached without the
-// host's leave.
+// TestSandbox: with its default settings asyncpg reaches the server that the
+// host allows and no other. The files that it looks for by itself in the home
+// directory count as not there; one that the program names is refused.
 func TestSandbox(t *testing.T) {
-	it, out := open(t, &orochi.Sandbox{})
-	defer it.Close()
-	exec(t, it, out, prelude+`
+	home := t.TempDir()
+	folder := filepath.Join(home, ".postgresql")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"postgresql.crt", "postgresql.key", "root.crt", "root.crl"} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte("no certificate"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server, out := open(t, nil)
+	defer server.Close()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	done := make(chan error, 1)
+	ctx, stop := context.WithCancel(context.Background())
+	go func() {
+		defer w.Close()
+		done <- server.Exec(ctx, prelude+fmt.Sprintf(`
+import os
+from server import Server
+async def main():
+    async with Server() as s:
+        os.write(%d, b'%%d\n' %% s.port)
+        await asyncio.sleep(600)
+asyncio.run(main())
+`, w.Fd()))
+	}()
+	defer func() { stop(); <-done }()
+	port, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil {
+		t.Fatalf("no server: %v\n%s", err, out)
+	}
+	port = strings.TrimSpace(port)
+
+	for name, env := range map[string][]string{"files": {"HOME=" + home}, "empty": {"HOME=" + t.TempDir()}, "no home": {}} {
+		t.Run(name, func(t *testing.T) {
+			it, out := openEnv(t, &orochi.Sandbox{Net: []string{"127.0.0.1:" + port}}, env)
+			defer it.Close()
+			exec(t, it, out, prelude+fmt.Sprintf(`
+port, folder = %s, %q
 assert asyncio.run(decode(23, i4(7))) == [(7,)]
 
-async def connect(**kw):
+async def ask(**kw):
+    con = await asyncpg.connect(**dict(host='127.0.0.1', port=port, user='me', database='db', timeout=30) | kw)
     try:
-        await asyncpg.connect(user='me', database='db', timeout=5, **kw)
-    except PermissionError as e:
-        return True
-for kw in dict(host='127.0.0.1', port=1), dict(host='/tmp', port=1), dict(host='127.0.0.1', port=1, passfile='/etc/hosts'):
-    assert asyncio.run(connect(**kw)), kw
-`)
+        return await con.fetchval('echo int4 -> a:int4', 5)
+    finally:
+        await con.close()
+
+def fails(kind, **kw):
+    try:
+        asyncio.run(ask(**kw))
+    except kind as e:
+        return str(e)
+    raise AssertionError(kw)
+
+assert asyncio.run(ask()) == 5
+assert asyncio.run(ask(dsn='postgresql://me@/db?sslmode=allow')) == 5
+# The text names what was refused: the address, and not a file.
+for kw, name in (dict(port=1), "('127.0.0.1', 1)"), (dict(host='/tmp', port=1), '/tmp/.s.PGSQL.1'):
+    text = fails(PermissionError, **kw)
+    assert 'by the sandbox' in text and name in text, text
+for option in 'sslcert', 'sslrootcert', 'sslcrl':
+    mode = 'prefer' if option == 'sslcert' else 'require'
+    text = fails(PermissionError, dsn=f'postgresql://me@/db?sslmode={mode}&{option}={folder}/postgresql.crt')
+    assert 'by the sandbox' in text and '127.0.0.1' not in text, text
+# Without the authority's certificate there is no server that can be trusted.
+fails(asyncpg.ClientConfigurationError, dsn='postgresql://me@/db?sslmode=verify-full')
+
+# A home directory that cannot be found, neither by HOME nor by the user's entry.
+import pathlib
+def home():
+    raise RuntimeError('Could not determine home directory.')
+pathlib.Path.home = home
+assert asyncio.run(ask()) == 5
+`, port, folder))
+		})
+	}
+
+	// Without a sandbox such a file is read, as ever.
+	it, out := openEnv(t, nil, []string{"HOME=" + home})
+	defer it.Close()
+	exec(t, it, out, prelude+fmt.Sprintf(`
+import ssl
+try:
+    asyncio.run(asyncpg.connect(host='127.0.0.1', port=%s, user='me', database='db', timeout=30))
+except ssl.SSLError:
+    pass
+else:
+    raise AssertionError('the certificate was not read')
+`, port))
 }
 
 // TestBrokenAnswers feeds the protocol with answers that are broken at random.

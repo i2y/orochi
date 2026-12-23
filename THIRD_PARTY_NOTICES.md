@@ -1671,10 +1671,10 @@ Go translation of the compiled modules of asyncpg 0.32.0, a PostgreSQL driver: a
 pgproto, which are written in Cython and C. They are changed from the originals: the header of each Go file names the
 files that it translates, and the parts of asyncpg.protocol.protocol that do not run for each message, row or value
 are Python, in internal/asyncpg/python/asyncpg/protocol/protocol.py, which names its originals too. The other Python
-files (internal/asyncpg/python/asyncpg) are embedded as they are in the release; asyncpg/_asyncio_compat.py there has
-code of Python's asyncio, Copyright (c) 2001-2023 Python Software Foundation, under the license of 1.2. The build tag
-`orochi_noasyncpg` leaves asyncpg out of the orochi command, and a Go program has it only if it imports
-`github.com/i2y/orochi/asyncpg`. SPDX: Apache-2.0.
+files (internal/asyncpg/python/asyncpg) are embedded as they are in the release, except asyncpg/connect_utils.py,
+whose head says what is changed; asyncpg/_asyncio_compat.py there has code of Python's asyncio, Copyright (c)
+2001-2023 Python Software Foundation, under the license of 1.2. The build tag `orochi_noasyncpg` leaves asyncpg out of
+the orochi command, and a Go program has it only if it imports `github.com/i2y/orochi/asyncpg`. SPDX: Apache-2.0.
 Source: LICENSE of the release, also in internal/asyncpg/python/asyncpg-0.32.0.dist-info/licenses.
 
 ```text

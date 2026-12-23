@@ -3,6 +3,9 @@
 #
 # This module is part of asyncpg and is released under
 # the Apache 2.0 License: http://www.apache.org/licenses/LICENSE-2.0
+#
+# Changed for orochi: _dot_postgresql_path returns None for a file that the
+# sandbox of the interpreter refuses, so that it counts as not there.
 
 from __future__ import annotations
 
@@ -276,7 +279,15 @@ def _dot_postgresql_path(filename) -> typing.Optional[pathlib.Path]:
     except (RuntimeError, KeyError):
         return None
 
-    return (homedir / '.postgresql' / filename).resolve()
+    path = (homedir / '.postgresql' / filename).resolve()
+    try:
+        path.stat()
+    except PermissionError as e:
+        if 'by the sandbox' in str(e.strerror):
+            return None
+    except OSError:
+        pass
+    return path
 
 
 def _parse_connect_dsn_and_args(*, dsn, host, port, user,
