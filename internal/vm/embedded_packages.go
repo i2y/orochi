@@ -68,6 +68,11 @@ func init() {
 			{MlName: "find_distributions", MlMeth: methVarargsKw(embeddedPackagesFindDistributions), MlFlags: METH_VARARGS | METH_KEYWORDS,
 				MlDoc: "find_distributions($self, /, context=None)\n--\n\nReturn the distributions of the packages that match context."},
 		},
+		TpGetset: []PyGetSetDef{
+			// As the classes of the other finders of sys.meta_path have it:
+			// programs look there for finders that are not the interpreter's.
+			{Name: "__module__", Get: func(ts *ThreadState, _ Value, _ any) Value { return PyUnicode_FromString("importlib._embedded") }},
+		},
 		layout: layoutOf[embeddedPackagesFinder](0),
 	}
 	registerStaticType(&embeddedPackagesFinder_Type)
