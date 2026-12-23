@@ -577,8 +577,8 @@ waits, which take no steps (`time.sleep(1e9)`): only a `ctx` that ends does.
 - The steps are counted only while the Run has a budget: a Run without one counts nothing, and its
   code runs as fast as it did before the budget existed. With a budget, loops run as fast as
   without one, but the calls of Python functions and the resumptions of generators take a slower
-  way: the 21 programs of bench/ ran 2% slower in the median and 11% in the geometric mean, and a
-  tight loop of calls up to 1.7 times slower (2026-12-17).
+  way: the 21 programs of bench/ take 7% more instructions in the median and 19% in the geometric
+  mean, and a recursive function that does little else twice as many (2026-12-23).
 
 ```go
 interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS, MaxSteps: 10_000_000})
@@ -1612,7 +1612,7 @@ warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in fun
 reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports nothing,
 or only json, which is reached anyway, the command chooses 169 of the 599 modules: `stdlib.zip` is
 6.7 MB with bytecode and 1.2 MB without, against 18.1 MB for `stdlib.FS`'s two zips in a release,
-and a Go program that makes an interpreter is 38.1 MB instead of 49.7 MB with `stdlib.FS`
+and a Go program that makes an interpreter is 38.5 MB instead of 50.1 MB with `stdlib.FS`
 (darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
 library](guide/stdlib.md#how-much-it-adds-to-your-binary) for more sizes). The command takes 1.4
 seconds for it, and 2.4 seconds when it is built without the library's bytecode, which it then

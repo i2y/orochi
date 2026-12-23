@@ -48,7 +48,7 @@ The executable takes 0.4 s on an Apple M4 Max. The same program takes 1.1 s with
 
 `orochi-compile -version` prints its version, which is the version of orochi that `-o` builds the executable with.
 
-Building needs the `go` command on `PATH`: `orochi-compile` writes a Go module with the generated code and runs `go build` on it. The executable needs nothing at run time. It holds orochi, the standard library and every `.py` file under the script's directory (the program's root), so it is large: 57 MB for this program.
+Building needs the `go` command on `PATH`: `orochi-compile` writes a Go module with the generated code and runs `go build` on it. The executable needs nothing at run time. It holds orochi, the standard library and every `.py` file under the script's directory (the program's root), so it is large: 65 MB for this program on darwin/arm64, or 51 MB without the symbol table (`GOFLAGS=-ldflags=-s orochi-compile -o balls balls.py`).
 
 It runs the script as `orochi app.py` would. Its command line is `sys.argv`, and it does not read options from it. The exit status, the signals and the tracebacks are the interpreter's. The program's files appear as the files of a zipapp do in CPython (`python app.pyz`): the root is a read-only directory at the executable's path, which is `sys.path[0]`, so the module `pkg.mod` is `<executable>/pkg/mod.py`.
 

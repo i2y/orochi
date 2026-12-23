@@ -169,7 +169,7 @@ $ orochi-compile -o server -path .venv/lib/python3.15/site-packages -data templa
 $ ./server
 ```
 
-`server` needs nothing else on the machine where it runs: no Python, no packages and no other file. It has about 70 MB.
+`server` needs nothing else on the machine where it runs: no Python, no packages and no other file. It has about 83 MB.
 
 - `if __name__ == "__main__":` is needed, because each interpreter imports `main.py`.
 - Build paths from `Path(__file__).parent`, as above. A relative path such as `Jinja2Templates("templates")` is looked for in the working directory, as always.
@@ -192,7 +192,7 @@ They live in one process. Each has its own lock, its own event loop and its own 
 
 This is what other servers do with worker processes, and the same rule follows: **a global variable of the application exists once per interpreter**. If `main.py` keeps its items in a `dict`, an item that a `POST` adds is in the interpreter that got the request, and the next `GET` may ask another one. Before you raise the number, move shared state into a database, or into your Go program, as the next section shows.
 
-Each further interpreter with FastAPI takes about 65 to 80 MB of memory when it starts, as a further worker of uvicorn does, and about 140 MB under full load, where such a worker takes 80, because Go lets the heap grow before it collects. The interpreters start at the same time: a small application gives its first answer after 0.18 s with one of them, and after 0.24 s with four.
+Each further interpreter with FastAPI takes about 50 to 80 MB of memory when it starts, as a further worker of uvicorn does, and about 140 MB under full load, where such a worker takes 80, because Go lets the heap grow before it collects. The interpreters start at the same time: a small application gives its first answer after 0.18 s with one of them, and after 0.24 s with four.
 
 ## Give the application Go functions
 
