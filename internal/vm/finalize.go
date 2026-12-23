@@ -769,10 +769,13 @@ func (q *finQueued) run(ts *ThreadState) {
 	fs.started++
 	call := finalizerCall{o: q.o, outer: ts.finalizing, n: fs.started}
 	ts.finalizing = &call
+	interrupted := ts.lateFrame
+	ts.lateFrame = ts.currentFrame
 	fs.active++
 	ts.finalizers++
 	defer func() {
 		ts.finalizing = call.outer
+		ts.lateFrame = interrupted
 		ts.finalizers--
 		fs.active--
 		steps_leave_collector(ts)

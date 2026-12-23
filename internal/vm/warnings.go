@@ -37,6 +37,10 @@ type WarningsState struct {
 	lock           _PyRecursiveMutex
 	filtersVersion int64
 	context        Value
+	// orochi: lateRegistries holds the registries of late warnings by the file
+	// name, all made under the filters of lateVersion (lateRegistry).
+	lateRegistries map[string]*DictObject
+	lateVersion    int64
 }
 
 // check_interp raises RuntimeError when there is no interpreter.
@@ -82,6 +86,41 @@ func warnings_clear_state(st *WarningsState) {
 	st.onceRegistry = NULL
 	st.defaultAction = NULL
 	st.context = NULL
+	st.lateRegistries = nil
+}
+
+// lateWarning reports whether f, the frame that a warning is about (nil: none), is
+// one of the code that a finalizer or a callback of a weak reference has
+// interrupted, and not a frame of its own.
+func lateWarning(ts *ThreadState, f *PyFrameObject) bool {
+	if ts.lateFrame == nil {
+		return false
+	}
+	for frame := ts.currentFrame; frame != nil && frame != ts.lateFrame; frame = frame.previous {
+		if f != nil && frame == f.fFrame {
+			return false
+		}
+	}
+	return true
+}
+
+// lateRegistry returns the registry of late warnings in the file filename. CPython
+// finalizes most objects where the program drops them, and makes the registry in the
+// globals of that code. orochi finalizes them when Go's collector has found them, in
+// whatever code runs then, which may just go through these globals: a new name in
+// them would end its loop with a RuntimeError. So the registry of a module that has
+// none yet is kept here.
+func (st *WarningsState) lateRegistry(filename Value) Value {
+	if st.lateRegistries == nil || st.lateVersion != st.filtersVersion {
+		st.lateRegistries, st.lateVersion = map[string]*DictObject{}, st.filtersVersion
+	}
+	name := PyUnicode_AsUTF8(asStr(filename))
+	registry := st.lateRegistries[name]
+	if registry == nil {
+		registry = asDict(PyDict_New())
+		st.lateRegistries[name] = registry
+	}
+	return registry.value()
 }
 
 // create_filter returns the filter (action_str, None, category, modname,
@@ -1066,7 +1105,9 @@ func setup_context(ts *ThreadState, stack_level int,
 	if rc < 0 {
 		goto handle_error
 	}
-	if registry.IsNULL() {
+	if registry.IsNULL() && lateWarning(ts, f) {
+		*registry = interp.warnings.lateRegistry(*filename)
+	} else if registry.IsNULL() {
 		*registry = PyDict_New()
 
 		rc = PyDict_SetItem(ts, globals.value(), _Py_ID.__warningregistry__.value(), *registry)

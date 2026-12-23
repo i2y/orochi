@@ -1294,6 +1294,97 @@ print(list(sys.__warningregistry__))
 `)
 }
 
+// TestLateWarnings: a warning about an object that the program has dropped comes
+// when Go's collector has found the object, in whatever code runs then. It adds no
+// name to the globals of that code, which may just go through them (CPython warns
+// where the object is dropped, before the loop), and is shown once for each line.
+func TestLateWarnings(t *testing.T) {
+	checkSameAsCPython(t, `import gc, sys, warnings, weakref
+
+shown = []
+def show(message, category, filename, lineno, file=None, line=None):
+    shown.append(category.__name__ + ' ' + str(message).split(' at 0x')[0])
+
+module = """
+import gc, warnings, weakref
+def go(names):
+    n = 0
+    for name in names:
+        gc.collect()
+        n += 1
+    return n
+"""
+
+def case(label, source, names=None, **more):
+    g = {'__name__': 'm', **more}
+    exec(module + source, g)
+    g['drop']()
+    if names is None:
+        names = g
+    try:
+        print(label, g['go'](names) == len(names), shown)
+    except RuntimeError as e:
+        print(label, e)
+    shown.clear()
+    return g
+
+FILE = """
+def drop():
+    open('/dev/null')
+"""
+DEL = """
+class C:
+    def __del__(self):
+        warnings.warn('deleted', UserWarning, stacklevel=LEVEL)
+def drop():
+    C()
+"""
+CALLBACK = """
+class C: pass
+def callback(ref):
+    warnings.warn('called back', UserWarning, stacklevel=2)
+def drop():
+    global ref
+    c = C()
+    ref = weakref.ref(c, callback)
+    del c
+"""
+TWICE = """
+def drop():
+    for i in range(2):
+        open('/dev/null')
+        gc.collect()
+    warnings.simplefilter('default')
+    for i in range(2):
+        open('/dev/null')
+        gc.collect()
+"""
+
+def texts(registry):
+    return sorted(key[0].split(' at 0x')[0] for key in registry if key != 'version')
+
+case('ignored file', FILE)
+with warnings.catch_warnings():
+    warnings.simplefilter('default')
+    warnings.showwarning = show
+    case('file', FILE)
+    case('__del__', DEL, LEVEL=2)
+    case('no frame', DEL, vars(sys), LEVEL=100)
+    case('callback', CALLBACK)
+    case('twice', TWICE)
+    # The registry of a module that has one, and that of the finalizer's own code.
+    for source in FILE, CALLBACK:
+        g = case('registry', source, __warningregistry__={})
+        print(texts(g['__warningregistry__']))
+    g = case('own frame', DEL, LEVEL=1, __warningregistry__={})
+    print(texts(g['__warningregistry__']))
+    # An ordinary warning makes the registry of its module.
+    g = {'__name__': 'm', 'warnings': warnings}
+    exec("warnings.warn('at once')", g)
+    print(texts(g['__warningregistry__']), shown)
+`)
+}
+
 // TestFStringInvalidEscape: a backslash that ends the literal part of an
 // f-string before a replacement field (f'\{x}') is a backslash, with the
 // SyntaxWarning of the tokenizer for "\{" (orochi raised TypeError), and
