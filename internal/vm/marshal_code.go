@@ -773,6 +773,12 @@ type marshalVerifier struct {
 	cellSteps int64      // the instructions that CellMoves looks at in all
 	cellMoves []cellMove // the memory of before
 
+	// from is what the registers of a frame hold that goes on at the
+	// instruction fromPC, one of targets: another path into the code than its
+	// start (nil: none).
+	from   []Value
+	fromPC int
+
 	// The lists that OpBuildList makes, by the index of the instruction: the
 	// kinds of their items, and whether they escape (anything but the
 	// instructions that append to them, copy them to temporary registers or
@@ -2320,6 +2326,19 @@ func (v *marshalVerifier) verify() error {
 		}
 	}
 	v.dirty[0] = true
+	if v.from != nil {
+		b := v.blockOf[v.fromPC]
+		known := v.in[b] != nil
+		st := v.blockState(b)
+		for i, r := range v.gRegs {
+			if a := v.valueAval(v.from[r]); known {
+				v.join(&st[i], a)
+			} else {
+				st[i] = a
+			}
+		}
+		v.dirty[b] = true
+	}
 	// The work of a pass over the blocks, and the passes that may take. An
 	// instruction joins the state into that of its handler three times: before
 	// it, when it fails and after it.
