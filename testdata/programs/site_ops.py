@@ -222,6 +222,204 @@ for name, source in ("once", LOAD), ("twice", LOAD_TWICE), ("loop", LOAD_LOOP), 
          another(lambda: None), another(lambda: types.SimpleNamespace(x=8)), another(lambda: new_class("K", (), x=10)), another(make))
 
 
+print("-- a method")
+METHOD_LOOP = "def f(o):\n    r = []\n    for _ in range(3):\n        r.append(o.x())\n    return r\n"
+METHOD_ARGS = "def f(o):\n    return o.x(1, *()), o.x(k=2), o.x(3)\n"
+
+
+def with_method(**attrs):
+    def make():
+        class C:
+            def x(self, a=0, k=0):
+                return "method", a, k, sorted(vars(self))
+        o = C()
+        for k, v in attrs.items():
+            setattr(o, k, v)
+        return o
+    return make
+
+
+def no_dict():
+    class S:
+        __slots__ = ()
+
+        def x(self, a=0, k=0):
+            return "method of S", a, k
+    return S()
+
+
+def function(text):
+    return lambda *args, **kwargs: (text, len(args), kwargs)
+
+
+class Sub(list):
+    def x(self, a=0, k=0):
+        return "method of Sub", a, k, len(self)
+
+
+class HasX:
+    @classmethod
+    def x(cls, a=0, k=0):
+        return "class method", cls.__name__, a, k
+
+
+class HasStatic:
+    @staticmethod
+    def x(a=0, k=0):
+        return "static method", a, k
+
+
+def module(name):
+    def make():
+        m = types.ModuleType(name)
+        m.a = 1
+        m.x = function("function of a module")
+        return m
+    return make
+
+
+class Module(types.ModuleType):
+    # Not a property: CPython's LOAD_ATTR_MODULE does not see one that comes
+    # with a class of the module's getattr.
+    def x(self):
+        return "method of a module"
+
+
+def to_class(cls):
+    def change(o):
+        o.__class__ = cls
+    return change
+
+
+def grow_module(o):
+    for i in range(50):
+        setattr(o, f"name{i}", i)
+
+
+def reuse_module_entry(o):
+    d = vars(o)
+    x = d.pop("x")
+    d["x"] = x
+    assert result(lambda: o.x())[0] == "("
+    d.popitem()
+    d["other"] = function("wrong")
+
+
+def module_getattr(o):
+    vars(o)["__getattr__"] = lambda name: function("__getattr__ of a module")
+
+
+for name, source in ("once", METHOD), ("loop", METHOD_LOOP), ("args", METHOD_ARGS):
+    make = with_method(a=1)
+    case(name + ": other added", source, make, set_attr(b=1), set_attr(c=1), del_attr("a"))
+    case(name + ": shadowed", source, make, set_attr(x=function("attribute")), del_attr("x"))
+    case(name + ": class changed", source, make, set_class(x=function("new")), set_class(x=5), del_class("x"))
+    case(name + ": data descriptor", source, make, set_class(x=Data()))
+    case(name + ": __dict__ touched", source, make, touch_dict, dict_write(x=function("in the dict")), del_attr("x"))
+    case(name + ": __dict__ replaced", source, make, set_dict({"x": function("in the dict")}), set_dict({}))
+    case(name + ": __class__", source, make, other_class(), other_class(x=function("of D")), to_class(HasX), to_class(HasStatic))
+    case(name + ": __getattribute__", source, make, getattribute)
+    case(name + ": other kinds", source, make, another(no_dict), another(Sub), another(lambda: HasX), another(HasX), another(HasStatic),
+         another(module("m")), another(instance(x=function("attribute"))), another(lambda: 5), another(make))
+    case(name + ": no dict", source, no_dict, set_class(x=function("new")), another(no_dict), another(make), another(lambda: None))
+    case(name + ": empty instance", source, with_method(), set_attr(z=1), another(with_method()), set_attr(x=function("attribute")))
+    make = module("m")
+    case(name + ": module", source, make, set_attr(x=function("new")), grow_module, set_attr(x=5), del_attr("x"), module_getattr)
+    case(name + ": other module", source, make, another(module("n")), another(make), another(no_dict), another(make))
+    case(name + ": entry of a module reused", source, make, reuse_module_entry, set_attr(x=function("again")))
+    case(name + ": class of a module", source, make, to_class(Module), del_attr("x"), to_class(types.ModuleType))
+
+for source in "def f(o):\n    return o.upper()\n", "def f(o):\n    return o.count('a')\n", "def f(o):\n    return o.append(1), o\n", "def f(o):\n    return o.bit_length()\n":
+    for first in "'abca'", "[1]", "5", "b'abca'", "[]", "2**70", "True":
+        case(first, source, lambda: eval(first), *(another(lambda x=x: eval(x)) for x in ("'xa'", "[2]", "6", "1.5", "(1, 'a')", "None", "bytearray(b'a')")))
+
+print("-- a name of the globals or of the builtins")
+GLOBAL = "x = 1\nlast = 0\ndef f(o=None):\n    return x\n"
+GLOBAL_CALL = "def x():\n    return 1\nlast = 0\ndef f(o=None):\n    return x()\n"
+GLOBAL_LOOP = "x = 1\nlast = 0\ndef f(o=None):\n    r = []\n    for i in range(3):\n        r.append(x)\n    return r\n"
+BUILTIN = "last = 0\ndef f(o=None):\n    return len\n"
+BUILTIN_CALL = "last = 0\ndef f(o=None):\n    return len('abc')\n"
+NAMES = {"GLOBAL": GLOBAL, "GLOBAL_CALL": GLOBAL_CALL, "GLOBAL_LOOP": GLOBAL_LOOP, "BUILTIN": BUILTIN, "BUILTIN_CALL": BUILTIN_CALL}
+
+
+def names(title, *changes):
+    """As case, for changes of the globals ns of the site, which may return
+    another function of the same code."""
+    for source in NAMES:
+        out = []
+        for way in WAYS:
+            ns = {"__name__": "site", "__builtins__": dict(vars(__builtins__))}
+            exec(NAMES[source], ns)
+            f = ns["f"]
+            for _ in range(WARM):
+                last = result(f)
+            line = [last, way(f), plain(f)]
+            for change in changes:
+                f = change(ns) or f
+                line += [way(f), plain(f), plain(f)]
+            out.append([str(x).split(" at 0x")[0] for x in line])
+        assert out[0] == out[1] == out[2], (title, source, out)
+        print(source, title, *out[0], sep=" | ")
+
+
+def bind(**values):
+    return lambda ns: ns.update(values)
+
+
+def unbind(*keys):
+    def change(ns):
+        for k in keys:
+            ns.pop(k, None)
+    return change
+
+
+def grow(ns):
+    for i in range(100):
+        ns[f"name{i}"] = i
+
+
+def builtins(**values):
+    return lambda ns: ns["__builtins__"].update(values)
+
+
+def no_builtin(ns):
+    ns["__builtins__"].pop("len", None)
+
+
+def grow_builtins(ns):
+    for i in range(300):
+        ns["__builtins__"][f"name{i}"] = i
+
+
+def reuse_entry(ns):
+    # popitem gives the last entry of the table to the next key.
+    f = ns["f"]
+    x = ns.pop("x", None)
+    ns["x"] = x
+    for _ in range(WARM):
+        result(f)
+    assert ns.popitem() == ("x", x)
+    ns["other"] = "wrong"
+
+
+def other_globals(ns):
+    return types.FunctionType(ns["f"].__code__, {"x": lambda: "other", "len": lambda s: "other len"}, "f", (None,))
+
+
+def same_globals_again(ns):
+    return ns["f"]
+
+
+names("rebound", bind(x=2, len=3), bind(x=lambda: 4, len=lambda s: 5))
+names("deleted", unbind("x"), bind(x=lambda: 6), unbind("x"))
+names("others", bind(y=1, z=2), unbind("y"), grow, unbind("name5"))
+names("shadowed", bind(len=lambda s: 7), unbind("len"), bind(len=8))
+names("builtins changed", builtins(len=lambda s: 9), builtins(x=10), no_builtin, grow_builtins, builtins(len=lambda s: 11))
+names("table grows", grow, grow_builtins, bind(x=12), builtins(len=13))
+names("entry reused", reuse_entry, bind(x=14))
+names("cleared", lambda ns: ns.clear(), bind(x=15, len=16))
+names("other globals", other_globals, same_globals_again, bind(x=17, len=18), other_globals)
+
 print("-- the site's cache changes while its instruction runs")
 LOAD_SHARED = """
 def f(o):

@@ -235,7 +235,8 @@ const (
 	// module object, shapeOrBuiltins the dict keys object and entry the
 	// entry itself. Reading the entry on each hit tracks replacement of
 	// the value with no dict-version validation at all; structural changes
-	// replace the keys object or clear the entry.
+	// replace the keys object or clear the entry. value is the name, as in
+	// cacheGlobal and cacheBuiltin.
 	cacheModuleAttr
 
 	// A Python __getitem__ function of one exact heap type. owner is the
@@ -1224,7 +1225,7 @@ func fillModuleAttrCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 	}
 	dictWatchLazy(dict)
 	startAttrCacheFill(c)
-	c.publishStrong(unsafe.Pointer(obj.O), unsafe.Pointer(entry), NULL)
+	c.publishStrong(unsafe.Pointer(obj.O), unsafe.Pointer(entry), name.value())
 	c.shapeOrBuiltins = unsafe.Pointer(dict.maKeys)
 	c.version = 0
 	c.auxVersion = 0
@@ -1614,7 +1615,7 @@ func builtinShadowCacheHit(ts *ThreadState, globals, builtins *DictObject, name 
 // wrapper: the interpreter executes one for nearly every global or builtin
 // name, while the fill and revalidation logic is cold enough to live out of
 // line.
-func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) Value {
+func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache, ownerCode *PyCodeObject, pc int) Value {
 	switch c.kind {
 	case cacheGlobal:
 		if cacheGlobalsIs(c, globals) {
@@ -1630,11 +1631,11 @@ func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Va
 			}
 		}
 	}
-	return loadGlobalCacheMiss(ts, globals, builtins, name, c)
+	return loadGlobalCacheMiss(ts, globals, builtins, name, c, ownerCode, pc)
 }
 
 //go:noinline
-func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) Value {
+func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache, ownerCode *PyCodeObject, pc int) Value {
 	if c.kind == cacheBuiltin {
 		if value, shadowHit := builtinShadowCacheHit(ts, globals, builtins, name, c); shadowHit {
 			return value
@@ -1656,13 +1657,8 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 			// namespace of an exec can still hold one after reification.
 			return value
 		}
-		dictWatchLazy(globals)
-		c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
-		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
-		c.version = 0
-		c.auxVersion = 0
-		c.index = 0
-		c.kind = cacheGlobal
+		fillGlobalCache(c, globals, entry, name)
+		syncSiteOp(ownerCode, pc)
 		return value
 	}
 	entry, ok := dictEntryForStr(ts, builtins, name)
@@ -1671,19 +1667,40 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		// not tell whether they have the name (specialize_load_global takes no
 		// such globals either).
 		*c = inlineCache{}
+		syncSiteOp(ownerCode, pc)
 		return value
 	}
 	if PyLazyImport_CheckExact(entry.meValue) {
 		return value
 	}
+	fillBuiltinCache(c, globals, builtins, entry, name)
+	syncSiteOp(ownerCode, pc)
+	return value
+}
+
+// fillGlobalCache publishes the entry of name in globals for a load of it.
+func fillGlobalCache(c *inlineCache, globals *DictObject, entry *PyDictKeyEntry, name Value) {
+	dictWatchLazy(globals)
+	// The keys object and the entry are those of globals, and value is the
+	// name, which the entry must still have.
+	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), name)
+	c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
+	c.version = 0
+	c.auxVersion = 0
+	c.index = 0
+	c.kind = cacheGlobal
+}
+
+// fillBuiltinCache publishes the entry of name in builtins for a load of it in
+// a frame whose globals have no such name.
+func fillBuiltinCache(c *inlineCache, globals, builtins *DictObject, entry *PyDictKeyEntry, name Value) {
 	dictWatchLazy(builtins)
-	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
+	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), name)
 	c.shapeOrBuiltins = unsafe.Pointer(builtins)
 	c.version = globals.maVersion
 	c.auxVersion = builtins.maVersion
 	c.index = 0
 	c.kind = cacheBuiltin
-	return value
 }
 
 // simplePythonCallCandidate reports whether fn's current code can bind this

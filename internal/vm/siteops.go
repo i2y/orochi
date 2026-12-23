@@ -14,8 +14,9 @@ import (
 // The operation of such a site is a function of its base operation and of its
 // cache entry (siteOp), and syncSiteOp, which writes it, runs after every
 // change of the kind of the entry. So a form proves that the entry has its
-// kind and a version that is not 0, and evalFast tests neither: only what can change
-// while the entry stays, which is the object and what it is.
+// kind and, where a type version guards it, a version that is not 0, which is
+// no version. evalFast tests neither: only what can change while the entry
+// stays, which is the object and what it is.
 //
 // A form that misses leaves evalFast, and the driver, for which it is a further
 // name of the base operation, tries every entry and fills the cache. A second
@@ -27,12 +28,32 @@ import (
 // siteOp returns the operation of a site of the operation base with the cache
 // entry c.
 func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
-	if c.poly != nil || c.version == 0 {
+	if c.poly != nil {
 		return base
 	}
-	if base == bytecode.OpLoadAttr {
-		if c.kind == cacheAttrInstance {
+	switch base {
+	case bytecode.OpLoadAttr:
+		if c.kind == cacheAttrInstance && c.version != 0 {
 			return bytecode.OpLoadAttrInstance
+		}
+
+	case bytecode.OpLoadMethod:
+		switch {
+		case c.kind == cacheModuleAttr:
+			return bytecode.OpLoadMethodModule
+		case c.kind == cacheAttrMethod && c.version != 0:
+			if cacheShape(c) == nil {
+				return bytecode.OpLoadMethodNoDict
+			}
+			return bytecode.OpLoadMethodWithValues
+		}
+
+	case bytecode.OpLoadGlobal:
+		switch c.kind {
+		case cacheGlobal:
+			return bytecode.OpLoadGlobalModule
+		case cacheBuiltin:
+			return bytecode.OpLoadGlobalBuiltin
 		}
 	}
 	return base
@@ -40,7 +61,7 @@ func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 
 // hasSiteOp reports whether siteOp gives op a form.
 func hasSiteOp(op bytecode.Op) bool {
-	return op == bytecode.OpLoadAttr
+	return op == bytecode.OpLoadAttr || op == bytecode.OpLoadMethod || op == bytecode.OpLoadGlobal
 }
 
 // syncSiteOp gives the instruction of co at pc the operation that its cache

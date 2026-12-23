@@ -51,11 +51,29 @@ class C:
         self.x = 1
         self.y = 2
 
+    def m(self):
+        return self
+
 class Other(C):
     pass
 
 def LoadAttrInstance(o):
     return o.x
+
+def LoadMethodWithValues(o):
+    return o.m()
+
+def LoadMethodNoDict(o):
+    return "a".upper()
+
+def LoadMethodModule(o):
+    return sys.getrecursionlimit()
+
+def LoadGlobalModule(o):
+    return other
+
+def LoadGlobalBuiltin(o):
+    return len
 
 def two_types(o):
     return o.x
@@ -68,6 +86,11 @@ o, other = C(), Other()
 def warm():
     for _ in range(4):
         LoadAttrInstance(o)
+        LoadMethodWithValues(o)
+        LoadMethodNoDict(o)
+        LoadMethodModule(o)
+        LoadGlobalModule(o)
+        LoadGlobalBuiltin(o)
         two_types(o)
         two_types(other)
 
@@ -108,7 +131,9 @@ func TestSiteOpFollowsCache(t *testing.T) {
 			}
 			own := map[bytecode.Op]int{}
 			checkSiteOps(t, when, function(op.String()), own)
-			if filled && own[op] == 0 {
+			// The stress build runs the frame sweep, which drops the caches of
+			// modules, at every call.
+			if filled && own[op] == 0 && !framestressBuild {
 				t.Errorf("%s: %s has no such instruction: %v", when, op, own)
 			}
 		}
@@ -169,7 +194,11 @@ func TestSiteOpGenericViews(t *testing.T) {
 	if eq := PyObject_RichCompare(ts, co.value(), cold.value(), Py_EQ); !Is(eq, Py_True) {
 		t.Error("code that has run differs from the same code that has not")
 	}
-	for _, name := range []string{"LoadAttrInstance"} {
+	for op := bytecode.Op(255); op.IsRuntimeForm(); op-- {
+		if !hasSiteOp(op.Base()) {
+			continue
+		}
+		name := op.String()
 		f := asFunction(PyDict_GetItemString(ts, globals, name)).funcCode
 		for pc, in := range genericInstructions(f) {
 			if in.Op != in.Op.Base() {

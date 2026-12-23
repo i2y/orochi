@@ -300,7 +300,7 @@ func AOTDeleteAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) bool {
 func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	code := asCode(frame.fExecutable)
 	ts.cRecursionRemaining--
-	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], &code.coCaches[pc])
+	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], &code.coCaches[pc], code, pc)
 	ts.cRecursionRemaining++
 	return res
 }

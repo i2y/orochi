@@ -1469,6 +1469,46 @@ eval:
 				continue
 			}
 
+		case bytecode.OpLoadGlobalModule:
+			// LOAD_GLOBAL_MODULE. A table belongs to one dict, so it proves
+			// the globals. Its entry may have got another key since.
+			c := cacheAt(code, pc)
+			if unsafe.Pointer(frame.fGlobals.maKeys) == c.shapeOrBuiltins {
+				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+					if in.Flags&bytecode.InstrFlagFusedNext == 0 {
+						regStore(regs, in.A, entry.meValue)
+						pc++
+						continue
+					}
+					v := entry.meValue
+					null := instrAt(instrs, pc+1).A
+					regStore(regs, in.A, v)
+					regStore(regs, null, NULL)
+					pc += 2
+					continue
+				}
+			}
+
+		case bytecode.OpLoadGlobalBuiltin:
+			// LOAD_GLOBAL_BUILTIN. The versions prove that the globals still
+			// lack the name, and that the entry of the builtins is still its.
+			c := cacheAt(code, pc)
+			globals, builtins := frame.fGlobals, frame.fBuiltins
+			if cacheGlobalsIs(c, globals) && globals.maVersion == c.version &&
+				cacheBuiltins(c) == builtins && builtins.maVersion == c.auxVersion {
+				v := cacheDictEntry(c).meValue
+				if in.Flags&bytecode.InstrFlagFusedNext == 0 {
+					regStore(regs, in.A, v)
+					pc++
+					continue
+				}
+				null := instrAt(instrs, pc+1).A
+				regStore(regs, in.A, v)
+				regStore(regs, null, NULL)
+				pc += 2
+				continue
+			}
+
 		case bytecode.OpStoreGlobal:
 			name := code.coNames.ObItem[in.B]
 			mp, c, value := frame.fGlobals, &code.coCaches[pc], regs[in.A]
@@ -2126,6 +2166,45 @@ eval:
 				}
 				pc++
 				continue
+			}
+
+		case bytecode.OpLoadMethodWithValues:
+			// LOAD_ATTR_METHOD_WITH_VALUES. The shape proves that owner has
+			// no attribute of the name.
+			owner := regLoad(regs, in.B)
+			c := cacheAt(code, pc)
+			if uint64(owner.O.ObType.TpVersionTag) == c.version {
+				if ext := (*instExt)(unsafe.Add(unsafe.Pointer(owner.O), uintptr(c.auxVersion))); ext.shape == cacheShape(c) {
+					regStore(regs, in.A, c.value.get())
+					regStore(regs, in.A+1, owner)
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpLoadMethodNoDict:
+			// LOAD_ATTR_METHOD_NO_DICT
+			owner := regLoad(regs, in.B)
+			c := cacheAt(code, pc)
+			if uint64(owner.O.ObType.TpVersionTag) == c.version {
+				regStore(regs, in.A, c.value.get())
+				regStore(regs, in.A+1, owner)
+				pc++
+				continue
+			}
+
+		case bytecode.OpLoadMethodModule:
+			// LOAD_ATTR_MODULE: OpLoadGlobalModule with the dict of a module.
+			owner := regLoad(regs, in.B)
+			c := cacheAt(code, pc)
+			if owner.O.ObType == &PyModule_Type && unsafe.Pointer(asModule(owner).mdDict.maKeys) == c.shapeOrBuiltins {
+				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+					v := entry.meValue
+					regStore(regs, in.A, v)
+					regStore(regs, in.A+1, NULL)
+					pc++
+					continue
+				}
 			}
 
 		case bytecode.OpStoreAttr:

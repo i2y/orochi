@@ -654,7 +654,7 @@ resume:
 						}
 					}
 					if !hit {
-						v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
+						v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c, code, pc)
 					}
 				} else {
 					v = _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[in.B]))
@@ -710,7 +710,7 @@ resume:
 					goto fail
 				}
 
-			case bytecode.OpLoadGlobal: // LOAD_GLOBAL
+			case bytecode.OpLoadGlobal, bytecode.OpLoadGlobalModule, bytecode.OpLoadGlobalBuiltin: // LOAD_GLOBAL
 				name := code.coNames.ObItem[in.B]
 				c := &code.coCaches[pc]
 				var v Value
@@ -729,7 +729,7 @@ resume:
 					}
 				}
 				if !hit {
-					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
+					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c, code, pc)
 					if v.IsNULL() {
 						goto fail
 					}
@@ -860,7 +860,7 @@ resume:
 				}
 				regs[in.A] = attr
 
-			case bytecode.OpLoadMethod: // LOAD_ATTR with the method flag
+			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule: // LOAD_ATTR with the method flag
 				owner := regs[in.B]
 				c := &code.coCaches[pc]
 				var meth Value
