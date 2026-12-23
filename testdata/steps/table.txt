@@ -1,0 +1,70 @@
+# The table of TestMaxStepsTable: name: the steps of 3 turns, of 3000 turns, of 3000 more, a digest of
+# the places where 60 budgets stop the program, and the place of half of the steps. From v0.13.0.
+loop: 6 3003 3003 ed8c16d8e543 1 frames, run 4 54 i=1498 n=3000 x=1122751
+while: 6 3003 3003 f269d29c680b 1 frames, run 3 38 n=1501
+call0: 9 6003 6003 011f1a162e3c 2 frames, run 4 44 i=1499 n=3000 > f 1 0
+call1: 9 6003 6003 7ead1f7debca 2 frames, run 4 46 i=1499 n=3000 x=1498 > f 1 0 a=1499
+call5: 9 6003 6003 e982a761d7c8 2 frames, run 6 54 i=1499 n=3000 x=2996 > f 1 0 a=1499 b=1 c=2 d=3 e=1499
+nested calls: 36 33003 33003 1b0a39ab0cc3 4 frames, run 6 64 i=1499 n=3000 x=6004 > f 3 34 a=3002 > g 2 36 a=3003 > h 1 0 a=3003
+many callees: 36 33003 33003 d62b1e8b1615 1 frames, run 7 122 c:type i=1499 n=3000 x='1499'
+defaults: 15 12003 12003 698a03ebf59e 2 frames, run 4 104 i=1499 n=3000 x=4506 > f 1 0 a=1499 b=2 c=3
+defaults change: 9 6003 6003 24c307fc7119 2 frames, run 4 46 i=1499 n=3000 x=1497 > f 1 0 a=1499 b=1497
+code changes: 9 7201 12003 1e0f53ef8599 1 frames, run 9 174 codes:tuple i=1499 n=3000 x=1499
+keywords: 15 12003 12003 10220aabae1b 2 frames, run 4 112 i=1499 n=3000 x=6002 > f 1 0 a=1499 b=2 c=1499
+star args: 21 18003 18003 7d1025bb7417 2 frames, run 6 174 i=1499 n=3000 t:tuple x=1504 > g 2 0 a=1 args:tuple k=1499
+star keywords: 15 12003 12003 a65e62121334 2 frames, run 6 134 d:dict i=1499 n=3000 x=5 > g 2 0 a=1 b=2
+closure read: 10 6004 6004 4444a162d0df 2 frames, run 7 62 f:function i=1499 n=3000 x=1499 > f 2 2 a=1 b=1499
+closure made: 9 6003 6003 f01f4a3186b5 2 frames, run 4 54 f:function i=1499 n=3000 x=1499 > f 3 2 b=1 i=1499
+closure write: 10 6004 6004 4fc929e4ff48 2 frames, run 11 58 f:function i=1499 n=3000 x=1499 > inc 3 2 c=1499
+cell parameter: 9 6003 6003 cce78e25edfe 2 frames, run 5 46 i=1499 n=3000 x=1498 > f 1 2 a=1499
+lambda: 12 9003 9003 c303e0018c4e 2 frames, run 4 68 f:function i=1499 n=3000 x=1498 > <lambda> 2 0 a=1499 b=1499
+method: 10 6004 6004 744580f14b5d 2 frames, run 9 78 i=1499 n=3000 o:C x=1499 > m 3 0 b=1 self:C
+bound method: 9 6003 6003 82d3d5edfd19 2 frames, run 6 80 i=1499 m:method n=3000 x=1498 > m 2 0 b=1499 self:C
+methods of classes: 30 27003 27003 766b8774edc8 1 frames, run 12 154 i=1499 n=3000 o:D t:list x=3
+super: 18 15003 15003 028830fde0c4 3 frames, run 9 74 i=1499 n=3000 x=1499 > m 6 24 __class__:type self:B > m 3 0 self:B
+static and class methods: 18 15003 15003 18a0869b6270 2 frames, run 9 214 i=1499 n=3000 o:C x=5992 > c 4 0 a=1499 cls:type
+property: 9 6003 6003 2197195043e8 2 frames, run 7 56 i=1499 n=3000 o:C x=5 > p 2 0 self:C
+class: 9 6003 6003 16d7f10a169f 2 frames, run 7 48 i=1499 n=3000 x=1498 > __init__ 2 0 a=1499 b=1 self:C
+class without init: 6 3003 3003 8ca59e1afd8e 1 frames, run 4 54 i=1498 n=3000 x:C
+classes: 39 36003 36003 b3f5a3cbba89 1 frames, run 16 112 c:type i=1499 n=3000 x:E
+class changes: 9 10491 10491 0334260de50e 2 frames, run 8 78 first:function i=1499 n=3000 x=1498 > __init__ 2 0 a=1499 self:C
+init fails: 9 6003 6003 ff192a16b3e2 2 frames, run 7 46 i=1499 n=3000 x='ValueError' > __init__ 2 0 a=1499 self:C
+class body: 9 6003 6003 7a29cf32b7c5 2 frames, run 3 52 C:type i=1499 n=3000 x=1498 > C 3 4
+dunder operators: 30 27003 27003 9ca5126e499b 2 frames, run 11 118 a:C b:C i=1499 n=3000 x:tuple > __eq__ 3 0 o:C self:C
+dunder containers: 24 21003 21003 d284773046fe 2 frames, run 12 156 c:C i=1499 n=3000 x='missing' > __getattr__ 7 0 name='missing' self:C
+iterator: 31 6025 6025 81979aeb3479 1 frames, run 9 34 n=3000 x=1496
+generator: 13 9004 9004 77f5b5abff4a 2 frames, run 5 28 n=3000 x=1499 > g 3 42 i=1499 n=3000
+generators: 30 27003 27003 dd84f4f442c4 2 frames, run 8 96 a=1498 b=1499 i=1499 n=3000 x=1500 y=1500 > g 3 36 a=1499
+generator expression: 30 12018 12018 c30fed6eacc5 2 frames, run 2 114 n=3000 > <genexpr> 2 26 .0:range i=1
+generator send: 13 9004 9004 dee564f8430c 2 frames, run 9 100 c:generator i=1499 n=3000 x=1498 > g 4 24 x=1499
+generator throw: 11 9002 9002 374a692ebc07 1 frames, run 8 118 c:generator i=1499 n=3000 x:tuple
+yield from: 17 9008 9008 9bf9c74700a0 4 frames, run 12 28 n=3000 x=1499 > k 10 34 n=3000 > h 6 34 n=3000 > g 3 42 i=1499 n=3000
+yield from tree: 98 2948 2948 d095d6402693 7 frames, run 8 92 i=15 n=3000 x=57 > tree 3 64 d=5 > tree 5 130 d=1 > tree 1 4 d=0
+generator as method: 30 27003 27003 72f3e64b2b33 2 frames, run 9 76 c:C i=1499 n=3000 x=2 y=2 > __iter__ 4 22 self:C
+coroutine: 16 12004 12004 64754b6e5e70 4 frames, run 8 50 c:coroutine n=3000 > main 5 64 i=1499 n=3000 x=1499 > g 2 74 a=1499 > f 1 4 a=1
+await that waits: 22 18004 18004 c02b5314a5a3 5 frames, run 14 56 c:coroutine n=3000 v=1 > main 9 62 i=1499 n=3000 x=1 > f 5 32  > __await__ 3 12 self:W
+async for: 24 9015 9015 7c66c84416b8 3 frames, run 9 46 n=3000 > main 5 36 n=3000 x=1500 y=1500 > ag 3 50 i=1500 n=3000
+async for that waits: 23 18005 18005 806c43256566 2 frames, run 13 52 c:coroutine n=3000 > main 9 58 n=3000 x=1499 y=1499
+async with: 13 9004 9004 137add1a9457 3 frames, run 10 46 n=3000 > main 7 124 i=1499 m:M n=3000 x:M y=1499 > __aexit__ 3 4 a:tuple self:M
+comprehensions: 48 45003 45003 86bb97915e54 1 frames, run 4 222 i=1499 n=3000 x:tuple
+fib: 8 5170 5170 97eda476de30 12 frames, run 3 68 n=3000 > fib 1 48 n=17 > fib 1 48 n=4 > fib 1 0 n=3
+mutual recursion: 65 3785 3785 147d9621fb9a 31 frames, run 5 74 i=30 n=3000 x=True > even 1 48 n=60 > even 1 48 n=32 > odd 2 0 n=31
+recursion limit: 1001 3995 3995 fcbfa618048c 998 frames, run 4 74 i=1 n=3000 x=0 > f 1 30 a=0 > f 1 30 a=995 > f 1 0 a=996
+exceptions: 12 9003 9003 57ed2e65db77 3 frames, run 9 46 i=1499 n=3000 x=1498 > g 5 16 a=0 > f 1 0 a=1499
+with: 12 9003 9003 64e9b493edd7 2 frames, run 7 148 i=1499 m:M n=3000 x=1 > __exit__ 3 0 a:tuple self:M t:type
+contextmanager: 24 21003 21003 461697583503 3 frames, run 7 80 i=1499 n=3000 x=1499 > __exit__ 210 46 self:_GeneratorContextManager traceback=None typ=None value=None > m 4 12 a=1499
+callbacks: 15 3615 3615 98bb99bb30f7 2 frames, run 6 138 i=150 n=3000 x:tuple > key 2 0 a=2
+regular expression: 8 1508 1508 95cdad332b89 2 frames, run 6 104 i=150 n=3000 x='aabbcaabb' > sub 2 0 m:Match
+decorator and cache: 27 24003 24003 4fef95eb68cf 2 frames, run 12 116 i=1499 n=3000 x=6010 > c 8 0 a=19
+partial: 12 9003 9003 c3192faddf0a 2 frames, run 6 160 i=1499 n=3000 p:partial q:partial x=2 > f 2 0 a=1 b=1499 c=2
+namedtuple and dataclass: 21 18003 18003 8d73c9e6e68e 2 frames, run 9 156 i=1499 n=3000 x:tuple > __eq__ 8 0 other:D self:D
+trace function: 9 7803 7803 726b413c065a 3 frames, run 9 124 i=1501 n=3000 x=1500 > f 4 10 a=1501 b=1501 > tracer 5 0 arg=1501 event='return' frame:frame
+profile function: 9 7878 7878 c29bbce538fd 2 frames, profiler 3 0 arg=None event='return' frame:frame > run 8 162 i=1501 n=3000 x=1
+monitoring tool: 33 33153 33153 bfef2109295e 2 frames, run 15 514 i=1501 n=3000 x=1503 y=2 > g 4 4
+calls to Python from a call: 15 9183 9183 a55c90a66446 3 frames, run 5 148 i=1499 n=3000 x=1498 > f 1 10 a=1499 g:function > g 2 0 a=1499
+exec: 12 2712 2712 31049961fd92 3 frames, run 4 80 i=150 n=3000 ns:dict x=1 > <module> 3 40 __builtins__:dict f:function i=1 > f 1 0 a=1
+frames: 12 9003 9003 2f18f8d5f011 2 frames, run 8 66 i=1499 n=3000 x=1506 > g 3 0 a=1499
+generator kept by a frame: 21 18003 18003 161c000ed794 2 frames, run 8 56 i=1499 n=3000 x=2 > g 5 62 f:frame
+match: 9 6003 6003 262ec4d9c819 2 frames, run 6 46 a=1498 i=1499 n=3000 x=1498 > __init__ 3 0 a=1499 self:P
+subinterpreter: 42 24018 24018
+weak references and finalizers: 6 3003 3003

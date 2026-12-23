@@ -1,0 +1,611 @@
+# The programs of TestMaxStepsTable (steps_table_test.go). Each defines run(n), which
+# does the same in each of its turns. The one with finalizers is the last: the
+# objects that it leaves run code later, whose steps have a budget of their own.
+## loop
+def run(n):
+    x = 0
+    for i in range(n):
+        x += i
+    return x
+## while
+def run(n):
+    while n:
+        n -= 1
+## call0
+def f(): pass
+def run(n):
+    for i in range(n):
+        f()
+## call1
+def f(a): return a
+def run(n):
+    for i in range(n):
+        x = f(i)
+## call5
+def f(a, b, c, d, e):
+    g = a + e
+    return g
+def run(n):
+    for i in range(n):
+        x = f(i, 1, 2, 3, i)
+## nested calls
+def h(a): return a + 1
+def g(a): return h(a) + h(a)
+def f(a): return g(h(a))
+def run(n):
+    for i in range(n):
+        x = f(f(i))
+## many callees
+def f(a): return a
+def g(a): return -a
+def h(a, b=2): return a * b
+def run(n):
+    for i in range(n):
+        for c in f, g, h, abs, f, str:
+            x = c(i)
+## defaults
+def f(a, b=1, c=2): return a + b + c
+def run(n):
+    for i in range(n):
+        x = f(i) + f(i, 2) + f(i, 2, 3)
+## defaults change
+def f(a, b=1): return b
+def run(n):
+    for i in range(n):
+        x = f(i)
+        if i % 7 == 6:
+            f.__defaults__ = (i,)
+## code changes
+def f(a): return a
+def g(a):
+    for i in range(2): a += i
+    return a
+def run(n):
+    codes = f.__code__, g.__code__
+    for i in range(n):
+        x = f(i)
+        f.__code__ = codes[i % 5 == 4]
+## keywords
+def f(a, b=1, *, c=2): return a + b + c
+def run(n):
+    for i in range(n):
+        x = f(i, c=3) + f(a=i, b=2) + f(i, 2, c=i)
+## star args
+def f(*args): return len(args)
+def g(a, *args, k=0): return k
+def run(n):
+    t = 1, 2
+    for i in range(n):
+        x = f() + f(i, 1) + g(i, k=2) + f(*t) + g(*t, k=i)
+## star keywords
+def f(**kw): return len(kw)
+def g(a, b): return b
+def run(n):
+    d = dict(a=1, b=2)
+    for i in range(n):
+        x = f(a=i) + f(**d) + g(**d)
+## closure read
+def make(a):
+    def f(b): return a + b
+    return f
+def run(n):
+    f = make(1)
+    for i in range(n):
+        x = f(i)
+## closure made
+def run(n):
+    for i in range(n):
+        def f(b): return i + b
+        x = f(1)
+## closure write
+def counter():
+    c = 0
+    def inc():
+        nonlocal c
+        c += 1
+        return c
+    return inc
+def run(n):
+    f = counter()
+    for i in range(n):
+        x = f()
+## cell parameter
+def f(a):
+    return [lambda: a, a][1]
+def run(n):
+    for i in range(n):
+        x = f(i)
+## lambda
+def run(n):
+    f = lambda a, b: a
+    for i in range(n):
+        x = f(i, (lambda: i)())
+## method
+class C:
+    def __init__(self): self.a = 0
+    def m(self, b):
+        self.a += b
+        return self.a
+def run(n):
+    o = C()
+    for i in range(n):
+        x = o.m(1)
+## bound method
+class C:
+    def m(self, b): return b
+def run(n):
+    m = C().m
+    for i in range(n):
+        x = m(i)
+## methods of classes
+class A:
+    def m(self): return 1
+class B(A):
+    def m(self): return 2
+class C(B): pass
+class D(A):
+    def m(self, a=3): return a
+def run(n):
+    t = [A(), B(), C(), D()]
+    for i in range(n):
+        for o in t:
+            x = o.m()
+## super
+class A:
+    def __init__(self, a): self.a = a
+    def m(self): return self.a
+class B(A):
+    def __init__(self, a): super().__init__(a)
+    def m(self): return super().m() + 1
+def run(n):
+    for i in range(n):
+        x = B(i).m()
+## static and class methods
+class C:
+    @staticmethod
+    def s(a): return a
+    @classmethod
+    def c(cls, a): return a
+def run(n):
+    o = C()
+    for i in range(n):
+        x = C.s(i) + o.s(i) + C.c(i) + o.c(i)
+## property
+class C:
+    @property
+    def p(self): return 5
+def run(n):
+    o = C()
+    for i in range(n):
+        x = o.p
+## class
+class C:
+    def __init__(self, a, b):
+        self.a = a
+        self.b = b
+def run(n):
+    for i in range(n):
+        x = C(i, 1).a
+## class without init
+class C: pass
+def run(n):
+    for i in range(n):
+        x = C()
+## classes
+class A:
+    def __init__(self, a): self.a = a
+class B:
+    def __init__(self, a, b=2): self.b = b
+class S:
+    __slots__ = 'a',
+    def __init__(self, a): self.a = a
+class N:
+    def __new__(cls, a): return object.__new__(cls)
+    def __init__(self, a): pass
+class E(Exception):
+    def __init__(self, a): self.a = a
+def run(n):
+    for i in range(n):
+        for c in A, B, S, N, E:
+            x = c(i)
+## class changes
+class C:
+    def __init__(self, a): self.a = a
+def other(self, a):
+    for i in range(3): self.a = i
+def run(n):
+    first = C.__init__
+    for i in range(n):
+        x = C(i).a
+        if i % 11 == 10:
+            C.__init__ = other if C.__init__ is first else first
+## init fails
+class C:
+    def __init__(self, a):
+        if a % 2: return a
+        raise ValueError(a)
+def run(n):
+    for i in range(n):
+        try: C(i)
+        except (TypeError, ValueError) as e: x = type(e).__name__
+## class body
+def run(n):
+    for i in range(n):
+        class C:
+            a = i
+            def m(self): return 1
+        x = C.a
+## dunder operators
+class C:
+    def __add__(self, o): return 1
+    def __eq__(self, o): return True
+    def __lt__(self, o): return NotImplemented
+    def __gt__(self, o): return False
+    def __hash__(self): return 7
+    def __bool__(self): return False
+def run(n):
+    a, b = C(), C()
+    for i in range(n):
+        x = a + b, a == b, a < b, not a, {a: 1}[b]
+## dunder containers
+class C:
+    def __getitem__(self, i): return i
+    def __setitem__(self, i, v): self.v = v
+    def __len__(self): return 3
+    def __contains__(self, x): return x
+    def __call__(self, a): return a
+    def __getattr__(self, name): return name
+def run(n):
+    c = C()
+    for i in range(n):
+        c[i] = c[1] + len(c) + (0 in c) + c(i)
+        x = c.missing
+## iterator
+class I:
+    def __init__(self, n): self.n = n
+    def __iter__(self): return self
+    def __next__(self):
+        self.n -= 1
+        if self.n < 0: raise StopIteration
+        return self.n
+def run(n):
+    for x in I(n): pass
+    return list(I(5)), [y for y in I(4)]
+## generator
+def g(n):
+    for i in range(n):
+        yield i
+def run(n):
+    for x in g(n):
+        pass
+## generators
+def g(a):
+    yield a
+    yield a + 1
+def run(n):
+    for i in range(n):
+        for x in g(i):
+            y = x
+        a, b = g(i)
+## generator expression
+def run(n):
+    return sum(i for i in range(n)), list(i for i in range(4)), max(i for i in range(n))
+## generator send
+def g():
+    x = 0
+    while True:
+        x = yield x
+def run(n):
+    c = g()
+    next(c)
+    for i in range(n):
+        x = c.send(i)
+    c.close()
+## generator throw
+def g():
+    while True:
+        try: yield 1
+        except ValueError: yield 2
+def run(n):
+    c = g()
+    for i in range(n):
+        x = next(c), c.throw(ValueError)
+## yield from
+def g(n):
+    for i in range(n):
+        yield i
+    return n
+def h(n):
+    x = yield from g(n)
+    y = yield from [1, 2]
+    return x
+def k(n):
+    yield from h(n)
+def run(n):
+    for x in k(n):
+        pass
+## yield from tree
+def tree(d):
+    if d:
+        yield from tree(d - 1)
+        yield d
+        yield from tree(d - 1)
+def run(n):
+    for i in range(n // 100 + 1):
+        x = sum(tree(5))
+## generator as method
+class C:
+    def __iter__(self):
+        yield 1
+        yield 2
+def run(n):
+    c = C()
+    for i in range(n):
+        for x in c: pass
+        x, y = c
+## coroutine
+async def f(a): return a
+async def g(a): return await f(a) + await f(1)
+async def main(n):
+    for i in range(n):
+        x = await g(i)
+def run(n):
+    c = main(n)
+    try: c.send(None)
+    except StopIteration: pass
+## await that waits
+class W:
+    def __await__(self):
+        x = yield 1
+        return x
+async def f(): return await W()
+async def g(): return await f()
+async def main(n):
+    for i in range(n):
+        x = await g()
+def run(n):
+    c = main(n)
+    v = None
+    try:
+        while True: v = c.send(v)
+    except StopIteration: pass
+## async for
+async def ag(n):
+    for i in range(n):
+        yield i
+async def main(n):
+    async for x in ag(n):
+        y = x
+    return [x async for x in ag(3)]
+def run(n):
+    try: main(n).send(None)
+    except StopIteration: pass
+## async for that waits
+class W:
+    def __await__(self): yield
+async def ag(n):
+    for i in range(n):
+        await W()
+        yield i
+async def main(n):
+    async for x in ag(n):
+        y = x
+def run(n):
+    c = main(n)
+    try:
+        while True: c.send(None)
+    except StopIteration: pass
+## async with
+class M:
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return None
+async def main(n):
+    m = M()
+    for i in range(n):
+        async with m as x:
+            y = i
+def run(n):
+    try: main(n).send(None)
+    except StopIteration: pass
+## comprehensions
+def f(a): return a
+def run(n):
+    for i in range(n):
+        x = [f(j) for j in range(3)], {f(j) for j in (1, 2)}, {j: f(j) for j in (1, 2) if j}
+## fib
+def fib(n): return n if n < 2 else fib(n - 1) + fib(n - 2)
+def run(n):
+    return fib(3 if n < 10 else 12 if n < 1000 else 17)
+## mutual recursion
+def even(n): return True if n == 0 else odd(n - 1)
+def odd(n): return False if n == 0 else even(n - 1)
+def run(n):
+    for i in range(n // 50 + 1):
+        x = even(60)
+## recursion limit
+def f(a): return f(a + 1)
+def run(n):
+    for i in range(n // 1000 + 1):
+        try: f(0)
+        except RecursionError: x = i
+## exceptions
+def f(a):
+    if a % 3 == 0: raise KeyError(a)
+    return a
+def g(a):
+    try: return f(a)
+    finally: a = 0
+def run(n):
+    for i in range(n):
+        try: x = g(i)
+        except KeyError: x = None
+## with
+class M:
+    def __enter__(self): return 1
+    def __exit__(self, t, *a): return t is ValueError
+def run(n):
+    m = M()
+    for i in range(n):
+        with m as x:
+            if i % 5 == 4: raise ValueError
+## contextmanager
+import contextlib
+@contextlib.contextmanager
+def m(a):
+    yield a
+def run(n):
+    for i in range(n):
+        with m(i) as x: pass
+## callbacks
+import functools
+def key(a): return -a
+def add(a, b): return a + b
+def run(n):
+    for i in range(n // 10 + 1):
+        x = sorted([3, 1, 2], key=key), list(map(key, (1, 2))), functools.reduce(add, (1, 2, 3)), max(1, 2, key=key), list(filter(key, (0, 1)))
+## regular expression
+import re
+def sub(m): return m[0] * 2
+p = re.compile('[ab]')
+def run(n):
+    for i in range(n // 10 + 1):
+        x = p.sub(sub, 'abcab')
+## decorator and cache
+import functools
+def twice(f):
+    @functools.wraps(f)
+    def g(*args, **kw): return f(*args, **kw) + f(*args, **kw)
+    return g
+@twice
+def f(a, b=1): return a
+@functools.lru_cache(maxsize=10)
+def c(a): return a
+def run(n):
+    for i in range(n):
+        x = f(i) + f(i, b=2) + c(i % 20)
+## partial
+import functools
+def f(a, b, c=0): return c
+def run(n):
+    p, q = functools.partial(f, 1), functools.partial(f, 1, c=2)
+    for i in range(n):
+        x = p(i) + q(i)
+## namedtuple and dataclass
+import collections, dataclasses
+P = collections.namedtuple('P', 'a b')
+@dataclasses.dataclass
+class D:
+    a: int
+    b: int = 2
+def run(n):
+    for i in range(n):
+        x = P(i, 1).a, D(i).b, D(i) == D(i)
+## trace function
+import sys
+def f(a):
+    b = a
+    return b
+def tracer(frame, event, arg): return tracer
+def run(n):
+    for i in range(n):
+        if i % 40 == 20: sys.settrace(tracer)
+        x = f(i)
+        if i % 40 == 25: sys.settrace(None)
+    sys.settrace(None)
+## profile function
+import sys
+def f(a): return len([a])
+def profiler(frame, event, arg): pass
+def run(n):
+    for i in range(n):
+        if i % 40 == 20: sys.setprofile(profiler)
+        x = f(i)
+        if i % 40 == 25: sys.setprofile(None)
+    sys.setprofile(None)
+## monitoring tool
+import sys
+mon = sys.monitoring
+def f(a): return a
+def g():
+    yield 1
+    yield 2
+def start(code, offset): pass
+def run(n):
+    mon.use_tool_id(3, 'x')
+    try:
+        mon.register_callback(3, mon.events.PY_START, start)
+        mon.register_callback(3, mon.events.PY_RESUME, start)
+        for i in range(n):
+            if i % 40 == 20: mon.set_events(3, mon.events.PY_START | mon.events.PY_RESUME)
+            x = f(i) + sum(g())
+            for y in g(): pass
+            if i % 40 == 25: mon.set_events(3, 0)
+    finally:
+        mon.free_tool_id(3)
+## calls to Python from a call
+def f(a, g): return g(a)
+def g(a): return a
+def run(n):
+    for i in range(n):
+        x = f(i, g) + eval('f(1, g)') if i % 50 == 0 else f(i, g)
+## exec
+def run(n):
+    ns = {}
+    for i in range(n // 10 + 1):
+        exec('def f(a):\n return a\nfor i in range(3): f(i)', ns)
+        x = ns['f'](1)
+## frames
+import sys
+def f(a): return sys._getframe(1).f_lineno
+def g(a):
+    frame = sys._getframe()
+    return frame.f_locals['a']
+def run(n):
+    for i in range(n):
+        x = f(i) + g(i)
+## generator kept by a frame
+import sys
+def g():
+    f = sys._getframe()
+    yield f
+    yield 2
+def run(n):
+    for i in range(n):
+        for x in g(): pass
+## match
+class P:
+    __match_args__ = 'a',
+    def __init__(self, a): self.a = a
+def run(n):
+    for i in range(n):
+        match P(i):
+            case P(3): x = 3
+            case P(a): x = a
+## subinterpreter (counts only)
+from concurrent import interpreters
+code = '''
+def f(a): return a
+def g(n):
+    for i in range(n):
+        yield i
+for i in g(%d):
+    x = f(i)
+'''
+def run(n):
+    interp = interpreters.create()
+    for i in range(2): interp.exec(code % n)
+    interp.close()
+## weak references and finalizers (counts only)
+import weakref, gc
+class C:
+    def __del__(self):
+        for i in range(3): pass
+def gone(r):
+    for i in range(3): pass
+def run(n):
+    keep = []
+    for i in range(n):
+        c = C()
+        keep.append(weakref.ref(c, gone))
+        c = None
+        if i % 1000 == 1: gc.collect()
