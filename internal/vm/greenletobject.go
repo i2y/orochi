@@ -508,6 +508,7 @@ func (g *PyGreenlet) g_initialstub(ts *ThreadState) (run Value, ok bool) {
 	// Its frames and exceptions are its own, and so is the count of its recursion
 	// from here on. Its context is the one it was given.
 	s.regs = greenletRegs{
+		datastack:            threadChunks.greenletChunk(),
 		pyRecursionRemaining: ts.pyRecursionRemaining, cRecursionRemaining: ts.cRecursionRemaining,
 		context: s.regs.context,
 	}
@@ -738,7 +739,12 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		regs.load(ts)
 	})
 	if attached && !_PyThreadState_IsAttached(ts) {
-		_PyThreadState_Attach(ts) // SQLite had called it
+		// SQLite had called it. As in sqliteAttach, ts gets the GIL also when its
+		// run has ended: it gives it back as it ends.
+		closes := ts.closesEnded
+		ts.closesEnded = true
+		_PyThreadState_Attach(ts)
+		ts.closesEnded = closes
 	}
 	PyErr_SetRaisedException(ts, exc)
 	ts.tracing, ts.rawFile = tracing, rawFile
@@ -890,9 +896,15 @@ func PyThreadState_FinishGreenlets(ts *ThreadState) {
 // also when its run has ended or it cannot have the GIL any more.
 func PyThreadState_EndGreenlets(ts *ThreadState) {
 	th := ts.greenlets
-	if th == nil || th.current != th.main {
+	if th == nil || th.current != th.main || th.last == nil {
 		return
 	}
+	done := false
+	defer func() {
+		if !done { // the deferred calls of one panicked, or ended the goroutine
+			PyThreadState_EndGreenlets(ts)
+		}
+	}()
 	for th.last != nil {
 		s := th.last
 		if g := s.self.Value(); g != nil {
@@ -900,6 +912,7 @@ func PyThreadState_EndGreenlets(ts *ThreadState) {
 		}
 		th.end(ts, s)
 	}
+	done = true
 }
 
 // greenlets_clear ends what ts, the thread state of the calling thread, keeps for
