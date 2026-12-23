@@ -1,23 +1,44 @@
 """asyncpg against a real PostgreSQL. The program prints what it sees, without anything that changes from one run to the next, so that
 
-    orochi scripts/asyncpg/real.py postgresql://user:password@127.0.0.1:port/database > a
-    python3.12 scripts/asyncpg/real.py postgresql://... > b
+    orochi scripts/asyncpg/real.py --password-file FILE postgresql://user@127.0.0.1:port/database > a
+    python3.12 scripts/asyncpg/real.py --password-file FILE postgresql://... > b
 
-can be compared (the second with the asyncpg 0.32.0 of PyPI). It makes a schema orochi_test and drops it at the end; use an empty database of its own.
+can be compared (the second with the asyncpg 0.32.0 of PyPI). It makes the
+database if it is not there, and in it a schema orochi_test, which it drops at
+the end; use a database of its own.
+With --speed it measures instead: rows and queries per second.
 """
+import argparse
 import asyncio
 import datetime as dt
 import decimal
 import ipaddress
 import json
 import random
-import sys
+import re
+import time
+import urllib.parse
 import uuid
 import zlib
 
 import asyncpg
 
-DSN = sys.argv[1]
+parser = argparse.ArgumentParser()
+parser.add_argument('dsn', help='without a password')
+parser.add_argument('--password-file')
+parser.add_argument('--speed', action='store_true')
+options = parser.parse_args()
+WHERE = {'dsn': options.dsn}
+if options.password_file:
+    with open(options.password_file) as f:
+        WHERE['password'] = f.read().strip()
+write = print
+
+
+def print(*args):
+    write(*[re.sub(r'\bat 0x[0-9a-fA-F]+', 'at 0x', str(a)) for a in args], flush=True)
+
+
 D = decimal.Decimal
 utc = dt.timezone.utc
 
@@ -32,7 +53,7 @@ def text(e):
 
 async def attempt(coro):
     try:
-        return repr(await coro)
+        return repr(await (coro() if callable(coro) else coro))
     except asyncio.CancelledError:
         return 'cancelled'
     except Exception as e:
@@ -80,6 +101,7 @@ async def user_types(con):
         CREATE TYPE pair AS (a int, b text);
         CREATE TYPE deep AS (p pair, ps pair[], m mood, n numeric);
         CREATE DOMAIN positive AS int CHECK (value > 0);
+        CREATE DOMAIN moods AS mood[];
         CREATE TYPE floats AS RANGE (subtype = float8);
         CREATE TABLE things (id serial PRIMARY KEY, m mood, p pair, d deep, n positive, f floats, ms mood[], at timestamptz DEFAULT '2024-01-01Z');
     """)
@@ -99,6 +121,17 @@ async def user_types(con):
     for name, schema in (('jsonb', 'pg_catalog'), ('mood', 'orochi_test'), ('interval', 'pg_catalog'), ('pair', 'orochi_test')):
         await con.reset_type_codec(name, schema=schema)
     print(await con.fetchrow("SELECT '{}'::jsonb AS j, 'sad'::mood AS m, '1 day'::interval AS i"))
+    print(await con.fetchrow("SELECT ARRAY[ROW(1, 'x'), NULL]::pair[] AS ps, ARRAY[1, 2]::positive[] AS ns, ARRAY['[1,2]', 'empty']::floats[] AS fs, '{[1,2), [5,)}'::floats_multirange AS fm, '{sad,ok}'::moods AS ms, ROW(ROW(1, 'x'), NULL, 'ok', 2.50)::deep AS d"))
+    print(await attempt(con.fetchrow('SELECT $1::pair[] AS ps, $2::positive[] AS ns, $3::floats[] AS fs, $4::floats_multirange AS fm, $5::moods AS ms, $6::deep[] AS d',
+                                     [(1, 'x'), None, (None, None)], [3, 4], [(1.5, 2), asyncpg.Range(empty=True)], [(1, 2), (5, None)], ['happy', None], [((1, 'a'), [], None, None)])))
+    # A type that is made after others were looked up, one that changes, and the same name in another schema.
+    await con.execute("CREATE TYPE late AS (x int, y mood[]); ALTER TYPE mood ADD VALUE 'furious'")
+    print(await con.fetchrow("SELECT ROW(1, '{furious}')::late AS l, 'furious'::mood AS m"))
+    print(await con.fetchval("SELECT ROW(1, '{ok}')::late"))
+    await con.execute('ALTER TYPE late ADD ATTRIBUTE z text')
+    print(await attempt(con.fetchval("SELECT ROW(1, '{ok}', 'new')::late")), await attempt(con.fetchval("SELECT ROW(1, '{ok}', 'new')::late")))
+    await con.reload_schema_state()
+    print(await attempt(con.fetchval("SELECT ROW(1, '{ok}', 'new')::late")))
     print(await attempt(con.set_type_codec('nothing', encoder=str, decoder=str)))
 
 
@@ -129,6 +162,18 @@ async def statements(con):
     print(await con.fetch('SELECT * FROM t WHERE a = 1'))
     await con.execute('ALTER TABLE t ADD COLUMN c int DEFAULT 7')
     print(await attempt(con.fetch('SELECT * FROM t WHERE a = 1')), await attempt(con.fetch('SELECT * FROM t WHERE a = 1')))
+    # The same with a statement that the program holds.
+    held = await con.prepare('SELECT * FROM t WHERE a = $1')
+    print(await held.fetch(1))
+    await con.execute('ALTER TABLE t DROP COLUMN c')
+    print(await attempt(held.fetch(1)), await attempt(held.fetch(1)))
+    await con.execute('ALTER TABLE t ALTER COLUMN b TYPE bytea USING b::bytea')
+    print(await attempt(con.fetch('SELECT * FROM t WHERE a = 1')), await attempt(con.fetchval('SELECT b FROM t WHERE a = $1', 1)))
+    async with con.transaction():
+        print(await con.fetch('SELECT * FROM t WHERE a = 1'))
+        await con.execute('ALTER TABLE t ADD COLUMN e int')
+        print(await attempt(con.fetch('SELECT * FROM t WHERE a = 1')))
+    print(await attempt(con.fetch('SELECT * FROM t WHERE a = 1')))
     big = await con.fetch("SELECT n, 'row ' || n AS t, n * 1.5::float8 AS f FROM generate_series(1, 100000) AS n")
     print(len(big), big[0], big[-1], sum(r['n'] for r in big))
     print(len(await con.fetchval("SELECT repeat('x', 20000000)")), len(await con.fetchval('SELECT $1::bytea', bytes(20000000))))
@@ -167,8 +212,18 @@ async def signals(con):
     await con.execute("NOTIFY chan, 'one'")
     await con.fetch("SELECT pg_notify('chan', $1)", 'two')
     await con.execute("DO $$ BEGIN RAISE NOTICE 'careful'; END $$")
-    await asyncio.sleep(0.05)
+    # From another connection, while this one waits.
+    sender = await asyncpg.connect(**WHERE)
+    await sender.execute("NOTIFY chan, 'three'")
+    for _ in range(200):
+        if len(notes) == 4:
+            break
+        await asyncio.sleep(0.01)
     print(notes)
+    await sender.close()
+    for level in ('DEBUG', 'INFO', 'WARNING'):
+        await con.execute("SET client_min_messages TO debug; DO $$ BEGIN RAISE %s 'a %%', 5 USING HINT = 'h', DETAIL = 'd', ERRCODE = '01234'; END $$; RESET client_min_messages" % level)
+    print(notes[4:])
     await con.remove_listener('chan', next(iter(con._listeners['chan'])).cb)
     con.remove_log_listener(on_log)
     loop = asyncio.get_running_loop()
@@ -179,7 +234,7 @@ async def signals(con):
     print(await attempt(con.fetchval('SELECT 1')))
     task.cancel()
     print(await attempt(task), await con.fetchval('SELECT 2'), await attempt(con.execute('SELECT pg_sleep(20)', timeout=0.1)), await con.fetchval('SELECT 3'), loop.time() - start < 10)
-    other = await asyncpg.connect(DSN)
+    other = await asyncpg.connect(**WHERE)
     pid = other.get_server_pid()
     task = asyncio.ensure_future(other.fetch('SELECT pg_sleep(20)'))
     await asyncio.sleep(0.1)
@@ -188,7 +243,7 @@ async def signals(con):
 
 
 async def pool():
-    async with asyncpg.create_pool(DSN, min_size=2, max_size=5, command_timeout=20) as p:
+    async with asyncpg.create_pool(**WHERE, min_size=2, max_size=5, command_timeout=20) as p:
         async def work(n):
             async with p.acquire() as con, con.transaction():
                 await con.execute('SELECT pg_sleep(0.001)')
@@ -200,10 +255,61 @@ async def pool():
         for t in tasks:
             t.cancel()
         print({await attempt(t) for t in tasks}, await p.fetchval('SELECT 6'))
+        # Connections that the server ends: idle in the pool, and in use.
+        async with p.acquire() as a, p.acquire() as b:
+            pids = [a.get_server_pid(), b.get_server_pid()]
+        killer = await asyncpg.connect(**WHERE)
+        print(await killer.fetchval('SELECT count(pg_terminate_backend(p, 5000)) FROM unnest($1::int[]) AS p', pids))
+        await asyncio.sleep(0.1)
+        print(await asyncio.gather(*[attempt(p.fetchval('SELECT $1::int', n)) for n in range(8)]))
+        async with p.acquire() as a:
+            pid = a.get_server_pid()
+            task = asyncio.ensure_future(a.fetch('SELECT pg_sleep(20)'))
+            await asyncio.sleep(0.1)
+            await killer.fetchval('SELECT pg_terminate_backend($1, 5000)', pid)
+            print(await attempt(task), await attempt(lambda: a.fetchval('SELECT 1')))
+        print(await p.fetchval('SELECT 7'), p.get_size() <= 5)
+        await killer.close()
+
+
+async def make_database():
+    # CREATE DATABASE wants a connection to another one.
+    parts = urllib.parse.urlsplit(options.dsn)
+    con = await asyncpg.connect(**{**WHERE, 'dsn': parts._replace(path='/postgres').geturl()})
+    name = parts.path[1:]
+    if not await con.fetchval('SELECT 1 FROM pg_database WHERE datname = $1', name):
+        await con.execute('CREATE DATABASE "%s"' % name.replace('"', '""'))
+    await con.close()
+
+
+async def speed(con):
+    async def best(name, n, make):
+        times = []
+        for _ in range(5):
+            start = time.perf_counter()
+            await make()
+            times.append(time.perf_counter() - start)
+        print('%-44s %9.0f per second' % (name, n / min(times)))
+    six = "SELECT n, 'row ' || n AS t, n * 1.5::float8 AS f, '2024-01-01Z'::timestamptz + n * '1 s'::interval AS at, n % 2 = 0 AS b, n::int8 AS k FROM generate_series(1, 10000) AS n"
+    await best('rows of six columns, 10,000 at a time', 10000, lambda: con.fetch(six))
+    await best('rows of one int, 10,000 at a time', 10000, lambda: con.fetch('SELECT n FROM generate_series(1, 10000) AS n'))
+
+    async def one():
+        for n in range(1000):
+            await con.fetchrow('SELECT $1::int AS a, $2::text AS b', n, 'x')
+
+    async def many():
+        await con.executemany('SELECT $1::int, $2::text', [(n, 'x') for n in range(1000)])
+    await best('queries of one row, one after the other', 1000, one)
+    await best('executemany, 1,000 at a time', 1000, many)
 
 
 async def main():
-    con = await asyncpg.connect(DSN)
+    await make_database()
+    con = await asyncpg.connect(**WHERE)
+    if options.speed:
+        await speed(con)
+        return await con.close()
     await fresh(con)
     for part in (values, user_types, statements, copy, signals):
         print('==', part.__name__)

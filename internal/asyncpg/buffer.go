@@ -266,6 +266,8 @@ type messageReader struct {
 	// after is how much there is after the message. The original tells three
 	// errors apart by it.
 	after int
+	// short says that a read went past the end of the message.
+	short bool
 }
 
 // read is read_bytes, and the original's _try_read_bytes with it.
@@ -275,6 +277,7 @@ func (r *messageReader) read(ts *TS, n int) []byte {
 		r.b = r.b[n:]
 		return b
 	}
+	r.short = true
 	switch all := len(r.b) + r.after; {
 	case all == 0:
 		vm.PyErr_SetString(ts, vm.PyExc_IndexError, "deque index out of range")
@@ -321,6 +324,7 @@ func (r *messageReader) zstring(ts *TS) (string, bool) {
 			return s, true
 		}
 	}
+	r.short = true
 	bufferError(ts, "read_null_str: buffer overread")
 	return "", false
 }
@@ -446,7 +450,7 @@ func (r *readBuffer) takeMessage(ts *TS) (there, ok bool) {
 		return false, false
 	}
 	r.typ, r.ready = typ, true
-	r.messageReader = messageReader{b, r.length}
+	r.messageReader = messageReader{b: b, after: r.length}
 	return true, true
 }
 

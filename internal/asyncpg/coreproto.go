@@ -134,7 +134,15 @@ func (p *coreProtocol) readServerMessages(ts *TS) bool {
 				// The next failure takes its place, so nobody may see it.
 				vm.X_PyErr_Dropped(ts, exc)
 				ok = true
-				if typ == 'Z' {
+				if p.buffer.short {
+					// The message ends too early, so nothing that the server
+					// sends can be relied on: asyncio closes a connection whose
+					// data_received raises. The original reads on in the next
+					// message, and then raises here, too, or waits for ever.
+					p.state = protocolErrorConsume
+					vm.PyErr_SetRaisedException(ts, exc)
+					ok = false
+				} else if typ == 'Z' {
 					if ok = p.pushResult(ts); !ok {
 						raiseWithin(ts, exc, vm.NULL)
 					}
@@ -339,6 +347,7 @@ func (p *coreProtocol) processAuth(ts *TS, typ byte) bool {
 func (p *coreProtocol) parseCommandComplete(ts *TS) bool {
 	b := p.buffer.consumeMessage()
 	if len(b) == 0 {
+		p.buffer.short = true
 		bufferError(ts, "read_null_str: buffer overread")
 		return false
 	}
@@ -401,6 +410,7 @@ func (p *coreProtocol) parseData(ts *TS) bool {
 		}
 		row := p.statement.decodeRow(ts, data)
 		if row.IsNULL() || vm.PyList_Append(ts, rows, row) < 0 {
+			b.short = len(data) < 2 // not even the number of columns
 			return false
 		}
 	}

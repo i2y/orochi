@@ -1,7 +1,8 @@
 # Answers of a server that are broken at random. The arguments are the first
 # seed, the number of seeds and "wild" for messages whose bytes are broken, too,
-# not only their order. A line for each seed says what came of it; the test only
-# wants that the program ends.
+# not only their order. With "patient" a caller that still waits at the end
+# cancels, where its connection is closed otherwise. A line for each seed says
+# what came of it; the test only wants that the program ends.
 
 import asyncio
 import struct
@@ -17,6 +18,7 @@ wild = 'wild' in sys.argv
 # The original makes room for any count, so it never gets broken bytes.
 assert not wild or sys.implementation.name == 'orochi'
 quiet = 'quiet' in sys.argv
+patient = 'patient' in sys.argv
 OID = protocol.BUILTIN_TYPE_NAME_MAP
 i4 = lambda n: struct.pack('!i', n)
 el = lambda b: i4(len(b)) + b
@@ -79,12 +81,14 @@ async def one(seed):
     lines = []
 
     def feed(data):
-        while data:
+        while data and not link.p.is_closed():
             n = r.choice((1, 5, 20, 1000, 1000))
             try:
                 link.p.data_received(data[:n])
             except Exception as e:
                 lines.append('raised ' + describe(e))
+                # asyncio closes the connection then.
+                link.p.connection_lost(e)
             data = data[n:]
     kind = r.choice(('auth', 'query', 'bind', 'bind', 'bind', 'prepare', 'many', 'copy_out', 'copy_in', 'cancel'))
     if kind == 'auth':
@@ -124,9 +128,22 @@ async def one(seed):
     await turn()
     if not task.done():
         lines.append('waiting')
-        link.p.connection_lost(None)
-        await turn()
-        link.p.abort()
+        if patient:
+            # As after a timeout: a cancel request, which the server answers.
+            task.cancel()
+            await turn()
+            for sent, _ in link.con.cancels:
+                if not sent.done():
+                    sent.set_result(None)
+            try:
+                feed(error('57014', 'canceled') + READY)
+            except Exception as e:
+                lines.append(describe(e))
+            await turn()
+        else:
+            link.p.connection_lost(None)
+            await turn()
+            link.p.abort()
     try:
         v = await asyncio.wait_for(task, 5)
         lines.append(show(v) if not isinstance(v, protocol.PreparedStatementState) else 'statement %s %s' % (v._init_types(), v.closed))
@@ -138,6 +155,21 @@ async def one(seed):
     except Exception as e:
         lines.append(describe(e))
     lines.append('%s %s %s' % (link.p.is_closed(), link.transport.calls, link.con.calls))
+    if not link.p.is_closed():
+        # Can the connection still be used?
+        try:
+            task = asyncio.ensure_future(link.p.query('q', None))
+            await turn()
+            link.p.data_received(row_desc(('a', 25)) + complete('AGAIN') + READY)
+            await turn()
+            if task.done():
+                lines.append('then %s' % task.result())
+            else:
+                lines.append('then waiting')
+                task.cancel()
+                await turn()
+        except Exception as e:
+            lines.append('then ' + describe(e))
     return [kind] + lines
 
 
