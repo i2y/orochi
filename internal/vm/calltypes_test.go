@@ -1,0 +1,271 @@
+package vm
+
+import "testing"
+
+// TestCallTypesDirect calls the classes and the __new__ methods that take their
+// arguments without a tuple from one place each, so that the call is cached and
+// then meets another callable, other argument counts and errors.
+func TestCallTypesDirect(t *testing.T) {
+	checkSameAsCPython(t, `
+import weakref, gc
+from collections import namedtuple, deque
+
+def show(f, *a):
+    try:
+        r = f(*a)
+    except Exception as e:
+        return type(e).__name__, str(e)
+    return type(r).__name__
+
+def one(f, x):
+    try:
+        return f(x)
+    except Exception as e:
+        return type(e).__name__, str(e)
+
+def two(f, x, y):
+    try:
+        return f(x, y)
+    except Exception as e:
+        return type(e).__name__, str(e)
+
+def none(f):
+    try:
+        return f()
+    except Exception as e:
+        return type(e).__name__, str(e)
+
+class A: pass
+class Meta(type):
+    def __call__(cls, *a): return "meta", cls.__name__, len(a)
+class M(metaclass=Meta): pass
+class L(list): pass
+class T(tuple):
+    __slots__ = ()
+class TD(tuple): pass
+class Z(zip): pass
+class R(weakref.ref): pass
+class RS(weakref.ref):
+    __slots__ = ("k",)
+class New:
+    def __new__(cls, *a):
+        self = object.__new__(cls)
+        self.a = a
+        return self
+class BadNew:
+    def __new__(cls, *a): return object.__new__(cls, *a)
+class IntArg:
+    def __new__(cls, *a): return object.__new__(3)
+
+a = A()
+types = [list, set, dict, int, float, bool, range, frozenset, tuple, str, type, bytes, bytearray,
+         enumerate, reversed, zip, map, filter, deque, complex, slice, property, staticmethod,
+         A, M, L, T, TD, Z, New, BadNew, IntArg, ValueError, KeyError, object, super]
+norm = lambda r: (type(r).__name__, r if type(r) in (int, float, bool, str, tuple, bytes, list, dict) and "0x" not in repr(r) else None)
+for _ in range(3):
+    for f in types:
+        print(f.__name__, norm(none(f)), end=" ")
+        for x in (3, "ab", [1, 2], (4, 5), None, a, 2.5):
+            print(norm(one(f, x)), end=" ")
+            print(norm(two(f, x, 1)), end=" ")
+            print(norm(two(f, x, [7])), end=" ")
+        print()
+
+# weakref.ref
+ref = weakref.ref
+for r in (ref, R, RS):
+    x = A()
+    for _ in range(4):
+        print(show(r), show(r, x), show(r, x, None), show(r, x, print), show(r, x, None, 1), show(r, 3), show(r, [], None))
+    print(r(x) is r(x), r(x)() is x, r(x, None) is r(x), r(x, print) is r(x))
+    try:
+        r(x, callback=None)
+    except TypeError as e:
+        print(e)
+    log = []
+    keep = r(x, log.append)
+    del x
+    gc.collect()
+    print(keep() is None, len(log) <= 1)
+
+# zip
+print(list(zip()), list(zip([1, 2], "ab", (3, 4, 5))), list(zip(strict=True)))
+for bad in ((1,), ([], 2), ([], [], 3.5)):
+    print(show(zip, *bad))
+try:
+    list(zip([1], [1, 2], strict=True))
+except ValueError as e:
+    print(e)
+try:
+    zip([1], foo=1)
+except TypeError as e:
+    print(e)
+class It:
+    def __iter__(self): raise KeyError("it")
+print(show(zip, [1], It()))
+class NoIter:
+    def __iter__(self): return 3
+print(show(zip, NoIter()))
+
+# __new__ of built-in types
+news = [object.__new__, tuple.__new__, list.__new__, int.__new__, dict.__new__, float.__new__, str.__new__, type.__new__, zip.__new__, weakref.ref.__new__]
+def new1(n, c):
+    try: return n(c)
+    except Exception as e: return type(e).__name__, str(e)
+def new2(n, c, x):
+    try: return n(c, x)
+    except Exception as e: return type(e).__name__, str(e)
+def new3(n, c, x, y):
+    try: return n(c, x, y)
+    except Exception as e: return type(e).__name__, str(e)
+for _ in range(3):
+    for n in news:
+        for c in (object, A, L, T, TD, tuple, list, int, bool, float, str, dict, 3, None, Z, R):
+            row = [new1(n, c), new2(n, c, "12"), new2(n, c, (1, 2)), new2(n, c, 5), new3(n, c, a, None)]
+            print([(type(r).__name__, r if type(r) in (int, tuple, float) and "0x" not in repr(r) else len(r) if isinstance(r, tuple) else None) for r in row])
+
+def keep(n, c, x):
+    y = [x, n]
+    e = n(c, y, x)
+    x = y = n = None
+    return e
+for _ in range(3):
+    e = keep(ValueError.__new__, ValueError, 5)
+    print(e.args[0][0], e.args[1])
+import abc
+class Ab(abc.ABC):
+    @abc.abstractmethod
+    def f(self): pass
+print(new1(object.__new__, Ab), one(Ab, 1), none(Ab))
+`)
+}
+
+// TestSlotWrapperCalls calls the slots of built-in types through their wrappers
+// and method wrappers, as classes of Python code do.
+func TestSlotWrapperCalls(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class D(dict):
+    def __setitem__(self, k, v): super().__setitem__(k, (v,))
+    def __getitem__(self, k): return dict.__getitem__(self, k)
+    def __contains__(self, k): return super().__contains__(k)
+    def __eq__(self, o): return super().__eq__(o)
+    def __len__(self): return dict.__len__(self) + 100
+    def __delitem__(self, k): super().__delitem__(k)
+    def __init__(self, *a, **k): super().__init__(*a, **k)
+class F:
+    def __setattr__(self, n, v): object.__setattr__(self, n, [v])
+    def __getattribute__(self, n): return super().__getattribute__(n)
+    def __delattr__(self, n): object.__delattr__(self, n)
+    def __hash__(self): return super().__hash__() and 1
+    def __repr__(self): return super().__repr__()[:12]
+for i in range(4):
+    d = D({1: 2}, a=3)
+    d["x"] = i
+    del d[1]
+    f = F()
+    f.a = i
+    print(d["x"], "x" in d, d == {"a": 3, "x": (i,)}, len(d), f.a, hash(f), repr(f))
+    del f.a
+    for g in (lambda: f.a, lambda: d[[]], lambda: d["q"]):
+        try: g()
+        except Exception as e: print(type(e).__name__, e)
+
+objs = [3, "s", (1, 2), [1], {1: 2}, 2.5, None, F(), D(), int, b"b", {1}, 2 ** 80]
+wrappers = [object.__eq__, object.__setattr__, object.__getattribute__, object.__repr__, object.__hash__, object.__init__, object.__str__,
+    dict.__setitem__, dict.__getitem__, dict.__contains__, dict.__eq__, dict.__len__, dict.__delitem__, dict.__or__, dict.__iter__,
+    list.__setitem__, list.__getitem__, list.__add__, list.__mul__, list.__contains__, list.__init__, list.__iadd__, list.__lt__,
+    int.__add__, int.__radd__, int.__neg__, float.__pow__, int.__bool__, int.__eq__, int.__float__, str.__add__, str.__contains__, str.__mod__,
+    tuple.__getitem__, tuple.__contains__, tuple.__add__, set.__or__, set.__contains__, type.__setattr__, type.__getattribute__, type.__repr__, float.__mul__]
+def call(f, *a):
+    try: r = f(*a)
+    except Exception as e: r = type(e).__name__, str(e)
+    s = repr(r)
+    return type(r).__name__ if "0x" in s or "hash" in getattr(f, "__name__", "") else s
+def direct(f, n, a, b, c):
+    try:
+        if n == 0: r = f()
+        elif n == 1: r = f(a)
+        elif n == 2: r = f(a, b)
+        else: r = f(a, b, c)
+    except Exception as e: r = type(e).__name__, str(e)
+    s = repr(r)
+    return type(r).__name__ if "0x" in s or "hash" in getattr(f, "__name__", "") else s
+for w in wrappers:
+    for o in objs:
+        if o is int and w is type.__setattr__: continue
+        for args in ((), (0,), ("x",), ([],), (o,), (0, 5), ("x", 5), (S := type("S", (str,), {}), 1), (0, 1, 2)):
+            print(w.__name__, call(w, o, *args), end=" ")
+            x = (o,) + args + (None,) * 3
+            print(direct(w, min(1 + len(args), 3), *x[:3]), end=" ")
+            try: m = w.__get__(o)
+            except TypeError as e: print(e); continue
+            print(call(m, *args), direct(m, len(args), *(args + (None,) * 3)[:3]))
+    print(call(w), direct(w, 0, 1, 2, 3))
+    try: w(3, k=1)
+    except TypeError as e: print(e)
+    try: w({}, k=1)
+    except TypeError as e: print(e)
+
+class Deep(dict):
+    def __getitem__(self, k): return super().__getitem__(k)
+    def __missing__(self, k): return self[k]
+try: Deep()["a"]
+except RecursionError as e: print("RecursionError")
+`)
+}
+
+// TestBareClass checks classes that add nothing to the instances of their
+// built-in base, and those that derive from them.
+func TestBareClass(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, copy, pickle, sys, weakref, types
+from collections import namedtuple
+import __main__
+
+def err(f, *a):
+    try:
+        return f(*a)
+    except Exception as e:
+        return type(e).__name__, str(e)
+
+for n in range(0, 20):
+    N = namedtuple("N", ["f%d" % i for i in range(n)])
+    __main__.N = N
+    N.__module__ = "__main__"
+    v = N(*range(n))
+    print(v, len(v), hash(v) == hash(tuple(range(n))), v == tuple(range(n)), list(v), v[1:3], v + (1,), v * 2)
+    print(copy.copy(v) == v, copy.deepcopy(v) == v, type(copy.deepcopy(v)) is N, pickle.loads(pickle.dumps(v)) == v)
+    print(err(setattr, v, "x", 1), err(weakref.ref, v), hasattr(v, "__dict__"), v._asdict())
+    print(sorted(map(str, gc.get_referents(v))) == sorted(map(str, list(range(n)) + [N])))
+    if n:
+        print(v._replace(f0="z"), err(setattr, v, "f0", 1), v.f0)
+
+bases = [object, tuple, list, dict, int, float, str, bytes, set, frozenset, Exception, types.ModuleType, type]
+args = {tuple: ((1, 2, 3, 4),), list: ([1, 2],), dict: ({"a": 1},), int: (2 ** 70,), float: (1.5,), str: ("abc",), bytes: (b"xy",),
+        set: ([1, 2],), frozenset: ([3],), Exception: ("e",), types.ModuleType: ("m",), type: ("K", (), {})}
+for b in bases:
+    class B1(b): __slots__ = ()
+    class B2(b): __slots__ = ()
+    class B3(B1): __slots__ = ()
+    class D(B1): pass
+    class D2(B3): pass
+    class S(B1):
+        if b not in (int, bytes): __slots__ = ("s", "__weakref__") if b not in (Exception, types.ModuleType, type) else ("s",)
+    a = args.get(b, ())
+    for c in (B1, B2, B3, D, D2, S):
+        x = c(*a)
+        print(b.__name__, c.__name__, isinstance(x, b), err(setattr, x, "s", 5), err(getattr, x, "s"), err(setattr, x, "t", 6), err(getattr, x, "t"), hasattr(x, "__dict__"))
+        for o in (B1, B2, B3, D, D2, S, b):
+            y = c(*a)
+            r = err(setattr, y, "__class__", o)
+            print("  ", o.__name__, r, type(y).__name__, err(setattr, y, "s", 7), err(getattr, y, "s"))
+        gc.collect()
+        refs = gc.get_referents(x)
+        print(c in refs, len(refs) if b is not type and b is not types.ModuleType else None)
+    for c, o in ((D, B2), (D, b), (D, S), (B3, B2), (D2, B1), (S, B2)):
+        print(c.__name__, o.__name__, err(setattr, c, "__bases__", (o,)), c.__bases__[0].__name__)
+        x = c(*a)
+        print(err(setattr, x, "s", 5), err(getattr, x, "s"))
+`)
+}

@@ -304,13 +304,15 @@ restart:
 				if Is(startkey, key) {
 					goto found_active
 				}
-				if PyUnicode_CheckExact(startkey) &&
-					PyUnicode_CheckExact(key) &&
-					unicode_eq(asStr(startkey), asStr(key)) {
+				cmp = quietEqual(startkey, key, quietKeyBudget)
+				if cmp > 0 {
 					goto found_active
 				}
+				if cmp == 0 {
+					goto next
+				}
 				table = so.table
-				cmp = PyObject_RichCompareBool(ts, startkey, key, Py_EQ)
+				cmp = richCompareTruth(ts, startkey, key, Py_EQ)
 				if cmp > 0 {
 					goto found_active
 				}
@@ -329,6 +331,7 @@ restart:
 			} else if entry.hash == -1 {
 				freeslot = entry
 			}
+		next:
 			// entry++ while (probes--)
 			if probes == 0 {
 				break
@@ -561,11 +564,12 @@ func setFind(so *PySetObject, key Value, hash Py_hash_t) int {
 				if k.IsNULL() {
 					return setAbsent
 				}
-				if k.O.ObType == &PyUnicode_Type && key.O.ObType == &PyUnicode_Type &&
-					unicode_eq(asStr(k), asStr(key)) {
+				if eq := quietEqual(k, key, quietKeyBudget); eq > 0 {
 					return int(j)
+				} else if eq < 0 {
+					return setUnknown
 				}
-				return setUnknown
+				continue
 			}
 			if entry.hash == 0 && entry.key.IsNULL() {
 				return setAbsent

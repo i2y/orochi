@@ -298,6 +298,9 @@ const (
 	cacheCallNativeMethodFast    // CALL_METHOD_DESCRIPTOR_FAST
 	cacheCallNativeMethodFastKw  // CALL_METHOD_DESCRIPTOR_FAST_WITH_KEYWORDS
 
+	cacheCallNativeClass // CALL_BUILTIN_CLASS
+	cacheCallNativeNew   // orochi: T.__new__(cls, ...) of a T that Go code makes
+
 	// orochi: CALL_PY_AOT, a positional call of one exact Python function
 	// object whose code is compiled to Go (aot.go). The cache is that of
 	// cacheCallPySimple, in an OpCallNative.

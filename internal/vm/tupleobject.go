@@ -376,12 +376,12 @@ func tuple_hash(ts *ThreadState, op Value) Py_hash_t {
 
 	acc = _PyTuple_HASH_XXPRIME_5
 	for i := 0; i < length; i++ {
-		lane := uint64(PyObject_Hash(ts, item[i]))
-		if lane == ^uint64(0) {
+		h := uint64(setHashFast(ts, item[i]))
+		if h == ^uint64(0) {
 			_Py_LeaveRecursiveCall(ts)
 			return -1
 		}
-		acc += lane * _PyTuple_HASH_XXPRIME_2
+		acc += h * _PyTuple_HASH_XXPRIME_2
 		acc = _PyTuple_HASH_XXROTATE(acc)
 		acc *= _PyTuple_HASH_XXPRIME_1
 	}
@@ -675,9 +675,21 @@ func tuple_richcompare(ts *ThreadState, v, w Value, op int) Value {
 	 * Note that because tuples are immutable, it's safe to reuse
 	 * vlen and wlen across the comparison calls.
 	 */
+	budget := quietKeyBudget
 	for i = 0; i < vlen && i < wlen; i++ {
-		k := PyObject_RichCompareBool(ts, vt.ObItem[i],
-			wt.ObItem[i], Py_EQ)
+		// orochi: most items need no call of a comparison slot. The budget
+		// is for the items of nested tuples, of all of them together.
+		if Is(vt.ObItem[i], wt.ObItem[i]) {
+			continue
+		}
+		k := quietEqual(vt.ObItem[i], wt.ObItem[i], budget)
+		if k > 0 {
+			budget = k
+			continue
+		}
+		if k < 0 {
+			k = richCompareTruth(ts, vt.ObItem[i], wt.ObItem[i], Py_EQ)
+		}
 		if k < 0 {
 			return NULL
 		}
@@ -753,8 +765,8 @@ func tuple_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleOb
 // for every type here (orochi has no tp_alloc slot); the items are a new
 // array of NULLs, which this fills in.
 func tuple_subtype_new(ts *ThreadState, typ *TypeObject, iterable Value) Value {
-	var tmp, newobj, item Value
-	var i, n int
+	var tmp, newobj Value
+	var n int
 
 	if typ.structseq != nil {
 		// orochi: a __new__ that Python code gave the type hides its own from
@@ -767,15 +779,20 @@ func tuple_subtype_new(ts *ThreadState, typ *TypeObject, iterable Value) Value {
 	}
 	/* This may allocate an empty tuple that is not the global one. */
 	n = PyTuple_GET_SIZE(asTuple(tmp))
+	if typ.layout.bare && typ.TpFinalize == nil {
+		// orochi: a named tuple and the like: one allocation with its items, as
+		// a tuple is.
+		t := newTupleObject(n)
+		t.Object.ObType = typ
+		copy(t.ObItem, asTuple(tmp).ObItem)
+		return t.value()
+	}
 	newobj = PyType_GenericAlloc(ts, typ, n)
 	if newobj.IsNULL() {
 		return NULL
 	}
 	asTuple(newobj).ObItem = make([]Value, n)
-	for i = 0; i < n; i++ {
-		item = PyTuple_GET_ITEM(asTuple(tmp), i)
-		PyTuple_SET_ITEM(asTuple(newobj), i, item)
-	}
+	copy(asTuple(newobj).ObItem, asTuple(tmp).ObItem)
 
 	_PyTuple_RESET_HASH_CACHE(asTuple(newobj))
 

@@ -667,14 +667,53 @@ func tp_new_wrapper(ts *ThreadState, self Value, args *TupleObject, kwds *DictOb
 	if len(args.ObItem) < 1 {
 		return PyErr_Format(ts, PyExc_TypeError, "%s.__new__(): not enough arguments", t.TpName)
 	}
-	arg0 := args.ObItem[0]
+	subtype := newWrapperSubtype(ts, t, args.ObItem[0])
+	if subtype == nil {
+		return NULL
+	}
+	return t.TpNew(ts, subtype, tupleFromSlice(args.ObItem[1:]), kwds)
+}
+
+// isNewWrapper reports whether the builtin function callable is the __new__ of
+// a type whose tp_new is Go.
+func isNewWrapper(callable Value) bool {
+	return Py_IS_TYPE(callable, &PyCFunction_Type) && cast[PyCFunctionObject](callable.O).mMl == &tp_new_methoddef
+}
+
+// callNewWrapper is tp_new_wrapper for a call without keywords, which needs no
+// tuple of its arguments. orochi: object and tuple, which classes of Python code
+// call most, get none for their tp_new either.
+func callNewWrapper(ts *ThreadState, self Value, args []Value) Value {
+	if self.IsNULL() || !PyType_Check(self) || len(args) < 1 {
+		return tp_new_wrapper(ts, self, _PyTuple_FromArray(args), nil)
+	}
+	t := asType(self)
+	subtype := newWrapperSubtype(ts, t, args[0])
+	if subtype == nil {
+		return NULL
+	}
+	args = args[1:]
+	if len(args) == 0 {
+		return t.TpNew(ts, subtype, tuple_get_empty(), nil)
+	}
+	if len(args) == 1 && slotIs(&t.TpNew, tuple_new) {
+		return tuple_new_impl(ts, subtype, args[0])
+	}
+	return t.TpNew(ts, subtype, _PyTuple_FromArray(args), nil)
+}
+
+// newWrapperSubtype returns the type arg0 of the call t.__new__(arg0, ...) after
+// the checks of tp_new_wrapper, or nil with an exception set.
+func newWrapperSubtype(ts *ThreadState, t *TypeObject, arg0 Value) *TypeObject {
 	if !PyType_Check(arg0) {
-		return PyErr_Format(ts, PyExc_TypeError, "%s.__new__(X): X is not a type object (%s)", t.TpName, Py_TYPE(arg0).TpName)
+		PyErr_Format(ts, PyExc_TypeError, "%s.__new__(X): X is not a type object (%s)", t.TpName, Py_TYPE(arg0).TpName)
+		return nil
 	}
 	subtype := asType(arg0)
 	if !PyType_IsSubtype(subtype, t) {
-		return PyErr_Format(ts, PyExc_TypeError, "%s.__new__(%s): %s is not a subtype of %s",
+		PyErr_Format(ts, PyExc_TypeError, "%s.__new__(%s): %s is not a subtype of %s",
 			t.TpName, subtype.TpName, subtype.TpName, t.TpName)
+		return nil
 	}
 	// Check that the use doesn't do something silly and unsafe like
 	// object.__new__(dict). To do this, we check that the most derived
@@ -687,12 +726,14 @@ func tp_new_wrapper(ts *ThreadState, self Value, args *TupleObject, kwds *DictOb
 	// of backwards compatibility (?), just shut up.
 	if staticbase != nil && !isFunc(staticbase.TpNew, t.TpNew) {
 		if staticbase.TpNew == nil {
-			return PyErr_Format(ts, PyExc_TypeError, "cannot create '%s' instances", subtype.TpName)
+			PyErr_Format(ts, PyExc_TypeError, "cannot create '%s' instances", subtype.TpName)
+			return nil
 		}
-		return PyErr_Format(ts, PyExc_TypeError, "%s.__new__(%s) is not safe, use %s.__new__()",
+		PyErr_Format(ts, PyExc_TypeError, "%s.__new__(%s) is not safe, use %s.__new__()",
 			t.TpName, subtype.TpName, staticbase.TpName)
+		return nil
 	}
-	return t.TpNew(ts, subtype, tupleFromSlice(args.ObItem[1:]), kwds)
+	return subtype
 }
 
 var tp_new_methoddef PyMethodDef

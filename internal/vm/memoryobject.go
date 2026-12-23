@@ -3716,6 +3716,7 @@ func init() {
 	registerStaticType(&_PyManagedBuffer_Type)
 
 	_PyMemoryIter_Type = TypeObject{
+		holdsExport: true,
 		TpName:      "memory_iterator",
 		TpBasicsize: 48, // sizeof(memoryiterobject) of a 64-bit build
 		// methods
@@ -3728,6 +3729,7 @@ func init() {
 	registerStaticType(&_PyMemoryIter_Type)
 
 	PyMemoryView_Type = TypeObject{
+		holdsExport: true,
 		TpName:      "memoryview",
 		TpBasicsize: 144, // offsetof(PyMemoryViewObject, ob_array) of a 64-bit build
 		TpItemsize:  8,   // sizeof(Py_ssize_t)

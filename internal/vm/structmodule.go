@@ -3500,6 +3500,7 @@ func init() {
 
 	// unpackiter_type_slots and unpackiter_type_spec.
 	unpackiter_type = TypeObject{
+		holdsExport: true,
 		TpName:      "_struct.unpack_iterator",
 		specSlots:   true,
 		TpBasicsize: 112, // sizeof(unpackiterobject)
