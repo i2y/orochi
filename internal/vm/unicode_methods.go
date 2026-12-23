@@ -1058,7 +1058,7 @@ func replace(ts *ThreadState, self Value, str1, str2 Value, maxcount int) Value 
 	}
 
 	if skind == PyUnicode_1BYTE_KIND && kind1 == skind && kind2 == skind && len1 != 0 {
-		if u, done := strReplace(ts, s, s1, s2, maxcount); done {
+		if u, done := strReplace(ts, s, s1, s2, maxcount, indexStr(sbuf, buf1)); done {
 			if u == nil {
 				return NULL
 			}
@@ -2942,6 +2942,20 @@ func unicode_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleOb
 			return NULL
 		}
 		count = ival
+	} else if s, o, n := asStr(self), asStr(old), asStr(new); len(o.data) == 1 && s.kind == PyUnicode_1BYTE_KIND && s.ObType == &PyUnicode_Type {
+		// orochi: most of the replacements that escape a text find nothing.
+		i := indexChar(s.data, o.data[0])
+		if i < 0 {
+			return self
+		}
+		if n.kind == PyUnicode_1BYTE_KIND && o != n {
+			if u, done := strReplace(ts, s, o, n, maxSsize, i); done {
+				if u == nil {
+					return NULL
+				}
+				return u.value()
+			}
+		}
 	}
 	return unicode_replace_impl(ts, self, old, new, count)
 }

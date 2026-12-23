@@ -1088,6 +1088,25 @@ func list_extend_str(ts *ThreadState, self *ListObject, s *StrObject) int {
 	return 0
 }
 
+// list_extend_deque appends the items of deque, which is not empty (orochi: as
+// list_extend_iter_lock_held does with an iterator of it, a block at once).
+func list_extend_deque(ts *ThreadState, self *ListObject, deque *dequeobject) int {
+	m, n := len(self.ObItem), deque.obSize
+	if self.ObItem == nil {
+		if list_preallocate_exact(ts, self, n) < 0 {
+			return -1
+		}
+		self.ObItem = self.ObItem[:n]
+	} else if list_resize(ts, self, m+n) < 0 {
+		return -1
+	}
+	to := self.ObItem[m:]
+	for b, i := deque.leftblock, deque.leftindex; len(to) != 0; b, i = b.rightlink, 0 {
+		to = to[copy(to, b.data[i:]):]
+	}
+	return 0
+}
+
 // list_extend_set appends the items of the set or frozenset other.
 func list_extend_set(ts *ThreadState, self *ListObject, other Value) int {
 	m := len(self.ObItem)
@@ -1202,6 +1221,8 @@ func _list_extend(ts *ThreadState, self *ListObject, iterable Value) int {
 	} else if Py_IS_TYPE(iterable, &PyDictItems_Type) {
 		dict := cast[_PyDictViewObject](iterable.O).dvDict
 		res = list_extend_dictitems(ts, self, dict)
+	} else if deque := exactDeque(iterable); deque != nil && deque.obSize != 0 {
+		res = list_extend_deque(ts, self, deque)
 	} else {
 		res = list_extend_iter_lock_held(ts, self, iterable)
 	}
