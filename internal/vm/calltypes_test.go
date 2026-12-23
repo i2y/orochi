@@ -404,3 +404,54 @@ import hashlib
 print(len(log), hashlib.sha256('|'.join(str(x) for x in log).encode()).hexdigest())
 `)
 }
+
+// TestCallSubclassesOfValues calls classes that derive from str, tuple, int and
+// float with one argument.
+func TestCallSubclassesOfValues(t *testing.T) {
+	checkSameAsCPython(t, `
+class Own:
+    def __str__(self): return 'own str'
+    def __int__(self): return 7
+    def __float__(self): return 7.5
+    def __iter__(self): return iter('xy')
+class Index:
+    def __index__(self): return 9
+class Bad:
+    def __str__(self): return 5
+    __int__ = __float__ = __iter__ = __str__
+class Raises:
+    def __str__(self): raise KeyError('k')
+    __int__ = __float__ = __iter__ = __str__
+def make(base):
+    class Plain(base): pass
+    class Slots(base): __slots__ = ()
+    class Again(Plain): x = 1
+    class New(base):
+        def __new__(cls, a): return super().__new__(cls, a)
+    class Init(base):
+        def __init__(self, a): self.a = a
+    class Metaclass(type):
+        def __call__(cls, *a): return ('meta', type.__call__(cls, *a))
+    class Meta(base, metaclass=Metaclass): pass
+    class Recurses(base):
+        def __str__(self): return type(self)(self)
+    return Plain, Slots, Again, New, Init, Meta, Recurses
+def show(f, *a, **k):
+    try:
+        r = f(*a, **k)
+        return type(r).__name__, base.__repr__(r) if isinstance(r, base) else r, getattr(r, '__dict__', None)
+    except RecursionError: return 'RecursionError'
+    except BaseException as e: return type(e).__name__, str(e)[:60]
+for base in str, tuple, int, float:
+    for T in make(base):
+        for v in 'abc', '12', ' 3.5 ', b'5', bytearray(b'6'), (1, 2), [3], 5, 2**80, 1.5, float('nan'), None, True, Own(), Index(), Bad(), Raises(), T, 'é', '':
+            print(base.__name__, T.__name__, type(v).__name__, str(show(T, v)).split(' at 0x')[0])
+        print(show(T), show(T, 1, 2), show(T, x=1), show(T, '7', 16), show(T, b'a', 'ascii'), show(T, T('5') if base is not tuple else T('5')))
+class E(str):
+    pass
+E.__init__ = lambda self, *a: print('init', a)
+print(E('x')); del E.__init__; print(E('y'))
+E.__new__ = lambda cls, *a: 'other'
+print(type(E('x')).__name__); del E.__new__; print(type(E('y')).__name__)
+`)
+}
