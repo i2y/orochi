@@ -1,0 +1,204 @@
+['__version__', '_C_API', 'GreenletExit', 'error', 'getcurrent', 'greenlet', 'gettrace', 'settrace']
+greenlet 
+The root of the greenlet package.
+
+['CLOCKS_PER_SEC', 'GREENLET_USE_CONTEXT_VARS', 'GREENLET_USE_GC', 'GREENLET_USE_STANDARD_THREADING', 'GREENLET_USE_TRACING', 'GreenletExit', 'UnswitchableGreenlet', '_C_API', 'enable_optional_cleanup', 'error', 'get_clocks_used_doing_optional_cleanup', 'get_pending_cleanup_count', 'get_total_main_greenlets', 'getcurrent', 'gettrace', 'greenlet', 'set_thread_local', 'settrace']
+greenlet._greenlet None greenlet
+1 1 1 1 1000000
+<capsule object "greenlet._C_API" at 0x>
+<class 'greenlet.greenlet'> (<class 'greenlet.greenlet'>, <class 'object'>) greenlet greenlet greenlet(run=None, parent=None) -> greenlet
+
+Creates a new greenlet object (without running it).
+
+ - *run* -- The callable to invoke.
+ - *parent* -- The parent greenlet. The default is the current greenlet.
+<class 'greenlet.error'> (<class 'greenlet.error'>, <class 'Exception'>, <class 'BaseException'>, <class 'object'>) greenlet error None
+<class 'greenlet.GreenletExit'> (<class 'greenlet.GreenletExit'>, <class 'BaseException'>, <class 'object'>) greenlet GreenletExit None
+<class 'greenlet._greenlet.UnswitchableGreenlet'> (<class 'greenlet._greenlet.UnswitchableGreenlet'>, <class 'greenlet.greenlet'>, <class 'object'>) greenlet._greenlet UnswitchableGreenlet Undocumented internal class for testing error conditions
+True
+['GreenletExit', '__bool__', '__dict__', '__getstate__', '__init__', '__new__', '__repr__', '_stack_saved', 'dead', 'error', 'getcurrent', 'gettrace', 'gr_context', 'gr_frame', 'parent', 'run', 'settrace', 'switch', 'throw']
+40 24 16 0x4500
+getcurrent True <built-in function getcurrent>
+settrace True <built-in function settrace>
+gettrace True <built-in function gettrace>
+error True <class 'greenlet.error'>
+GreenletExit True <class 'greenlet.GreenletExit'>
+switch <method 'switch' of 'greenlet.greenlet' objects> switch(*args, **kwargs)
+
+Switch execution to this greenlet.
+
+If this greenlet has never been run, then this greenlet
+will be switched to using the body of ``self.run(*args, **kwargs)``.
+
+If the greenlet is active (has been run, but was switch()'ed
+out before leaving its run function), then this greenlet will
+be resumed and the return value to its switch call will be
+None if no arguments are given, the given argument if one
+argument is given, or the args tuple and keyword args dict if
+multiple arguments are given.
+
+If the greenlet is dead, or is the current greenlet then this
+function will simply return the arguments using the same rules as
+above.
+
+throw <method 'throw' of 'greenlet.greenlet' objects> Switches execution to this greenlet, but immediately raises the
+given exception in this greenlet.  If no argument is provided, the exception
+defaults to `greenlet.GreenletExit`.  The normal exception
+propagation rules apply, as described for `switch`.  Note that calling this
+method is almost equivalent to the following::
+
+    def raiser():
+        raise typ, val, tb
+    g_raiser = greenlet(raiser, parent=g)
+    g_raiser.switch()
+
+except that this trick does not work for the
+`greenlet.GreenletExit` exception, which would not propagate
+from ``g_raiser`` to ``g``.
+
+__getstate__ <method '__getstate__' of 'greenlet.greenlet' objects> None
+run <attribute 'run' of 'greenlet.greenlet' objects> None
+parent <attribute 'parent' of 'greenlet.greenlet' objects> None
+gr_frame <attribute 'gr_frame' of 'greenlet.greenlet' objects> None
+gr_context <attribute 'gr_context' of 'greenlet.greenlet' objects> None
+dead <attribute 'dead' of 'greenlet.greenlet' objects> None
+_stack_saved <attribute '_stack_saved' of 'greenlet.greenlet' objects> None
+__dict__ <attribute '__dict__' of 'greenlet.greenlet' objects> None
+getcurrent greenlet._greenlet getcurrent() -> greenlet
+
+Returns the current greenlet (i.e. the one which called this function).
+
+settrace greenlet._greenlet settrace(callback) -> object
+
+Sets a new tracing function and returns the previous one.
+
+gettrace greenlet._greenlet gettrace() -> object
+
+Returns the currently set tracing function, or None.
+
+enable_optional_cleanup greenlet._greenlet mod_enable_optional_cleanup(bool) -> None
+
+Enable or disable optional cleanup operations.
+See ``get_clocks_used_doing_optional_cleanup()`` for details.
+
+get_total_main_greenlets greenlet._greenlet get_total_main_greenlets() -> Integer
+
+Quickly return the number of main greenlets that exist. Testing only.
+
+get_pending_cleanup_count greenlet._greenlet get_pending_cleanup_count() -> Integer
+
+Get the number of greenlet cleanup operations pending. Testing only.
+
+get_clocks_used_doing_optional_cleanup greenlet._greenlet get_clocks_used_doing_optional_cleanup() -> Integer
+
+Get the number of clock ticks the program has used doing optional greenlet cleanup.
+Beginning in greenlet 2.0, greenlet tries to find and dispose of greenlets
+that leaked after a thread exited. This requires invoking Python's garbage collector,
+which may have a performance cost proportional to the number of live objects.
+This function returns the amount of processor time
+greenlet has used to do this. In programs that run with very large amounts of live
+objects, this metric can be used to decide whether the cost of doing this cleanup
+is worth the memory leak being corrected. If not, you can disable the cleanup
+using ``enable_optional_cleanup(False)``.
+The units are arbitrary and can only be compared to themselves (similarly to ``time.clock()``);
+for example, to see how it scales with your heap. You can attempt to convert them into seconds
+by dividing by the value of CLOCKS_PER_SEC.If cleanup has been disabled, returns None.
+This is an implementation specific, provisional API. It may be changed or removed
+in the future.
+.. versionadded:: 2.0
+set_thread_local greenlet._greenlet set_thread_local(key, value) -> None
+
+Set a value in the current thread-local dictionary. Debugging only.
+
+new <greenlet.greenlet object at 0x (otid=0x) pending> False False
+current <greenlet.greenlet object at 0x (otid=0x) current active started>
+main from another <greenlet.greenlet object at 0x (otid=0x) suspended active started main>
+suspended <greenlet.greenlet object at 0x (otid=0x) suspended active started> True False
+ended <greenlet.greenlet object at 0x (otid=0x) dead> False True
+new <Sub object at 0x (otid=0x) pending> False False
+current <Sub object at 0x (otid=0x) current active started>
+main from another <greenlet.greenlet object at 0x (otid=0x) suspended active started main>
+suspended <Sub object at 0x (otid=0x) suspended active started> True False
+ended <Sub object at 0x (otid=0x) dead> False True
+main <greenlet.greenlet object at 0x (otid=0x) current active started main> True False
+no arguments -> True
+run -> 1
+parent None -> True
+run None -> None
+keywords -> True
+bad parent raises TypeError GreenletChecker: Expected any type of greenlet, not int
+bad keyword raises TypeError green() got an unexpected keyword argument 'x'
+too many raises TypeError green() takes at most 2 arguments (3 given)
+switch without run raises AttributeError run
+switch with run None raises TypeError 'NoneType' object is not callable
+throw without run raises AttributeError run
+switch with run 1 raises TypeError 'int' object is not callable
+run -> True
+run -> <built-in function len>
+del run -> None
+run after del raises AttributeError run
+current <greenlet.greenlet object at 0x (otid=0x) current active started>
+main from another <greenlet.greenlet object at 0x (otid=0x) suspended active started main>
+run of a started one raises AttributeError run
+set run of a started one raises AttributeError run cannot be set after the start of the greenlet
+run of a dead one raises AttributeError run
+run of main raises AttributeError Main greenlets do not have a run attribute.
+set run of main raises AttributeError Main greenlets do not have a run attribute.
+parent of main -> None
+set parent of main raises AttributeError cannot set the parent of a main greenlet
+del parent of main raises AttributeError can't delete attribute
+cycle raises ValueError cyclic parent chain
+self raises ValueError cyclic parent chain
+parent 1 raises TypeError GreenletChecker: Expected any type of greenlet, not int
+parent None raises TypeError GreenletChecker: Expected any type of greenlet, not NoneType
+del parent raises AttributeError can't delete attribute
+True True
+set dead raises AttributeError attribute 'dead' of 'greenlet.greenlet' objects is not writable
+del dead raises AttributeError attribute 'dead' of 'greenlet.greenlet' objects is not writable
+set gr_frame raises AttributeError attribute 'gr_frame' of 'greenlet.greenlet' objects is not writable
+del gr_frame raises AttributeError attribute 'gr_frame' of 'greenlet.greenlet' objects is not writable
+set _stack_saved raises AttributeError attribute '_stack_saved' of 'greenlet.greenlet' objects is not writable
+del _stack_saved raises AttributeError attribute '_stack_saved' of 'greenlet.greenlet' objects is not writable
+{'colour': 'red'} red
+set __dict__ -> None
+{'x': 1} 1
+set __dict__ 1 raises TypeError __dict__ must be a dictionary
+del __dict__ raises TypeError __dict__ may not be deleted
+no attribute raises AttributeError 'greenlet.greenlet' object has no attribute 'colour'
+True True True False True
+order raises TypeError '<' not supported between instances of 'greenlet.greenlet' and 'greenlet.greenlet'
+copy raises TypeError cannot serialize 'greenlet.greenlet' object
+copy of a subclass raises TypeError cannot serialize 'Sub' object
+deepcopy raises TypeError cannot serialize 'greenlet.greenlet' object
+deepcopy of a subclass raises TypeError cannot serialize 'Sub' object
+dumps raises TypeError cannot serialize 'greenlet.greenlet' object
+dumps of a subclass raises TypeError cannot serialize 'Sub' object
+__getstate__ raises TypeError cannot serialize 'greenlet.greenlet' object
+True
+11 end 16 16 True run
+run is looked up
+(1, 2)
+no run raises AttributeError no run here
+no run raises AttributeError no run here
+<Falls object at 0x (otid=0x) pending> False
+__new__ (1, 2, 3) {'x': 4}
+__init__ (1, 2, 3) {'x': 4}
+True
+run of one without __init__ raises AttributeError run
+settrace() raises TypeError function takes exactly 1 argument (0 given)
+settrace(1, 2) raises TypeError function takes exactly 1 argument (2 given)
+gettrace -> None
+gettrace(1) raises TypeError greenlet._greenlet.gettrace() takes no arguments (1 given)
+getcurrent(1) raises TypeError greenlet._greenlet.getcurrent() takes no arguments (1 given)
+1 0
+None <class 'int'>
+None None
+None
+set_thread_local raises TypeError set_thread_local expected 2 arguments, got 1
+- the module is made again
+True
+[True, True, True, True]
+True True
+10
+GreenletExit('x') 1
+False True True

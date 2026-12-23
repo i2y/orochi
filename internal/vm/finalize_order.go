@@ -145,6 +145,27 @@ func ioInUse(ts *ThreadState, v Value) bool {
 	return false
 }
 
+// framesOfDaemons returns the frames of the daemon threads, and those of their
+// greenlets that wait. The lock keeps out a thread that ends now, as it finds
+// the interpreter finalized: its greenlets change its frames without the GIL.
+func framesOfDaemons(interp *Interpreter) []*_PyInterpreterFrame {
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	var frames []*_PyInterpreterFrame
+	add := func(frame *_PyInterpreterFrame) {
+		for ; frame != nil; frame = frame.previous {
+			frames = append(frames, frame)
+		}
+	}
+	for t := interp.fin.daemons; t != nil; t = t.next {
+		add(t.currentFrame)
+		for r := range t.waitingGreenlets {
+			add(r.currentFrame)
+		}
+	}
+	return frames
+}
+
 // finalizationOrder returns the objects of objs that the exit finalizes, in
 // the order of objs, which is that of finalizeLiveObjects, but a file object
 // before what it holds, and one with data before another one that closes the same
@@ -199,10 +220,8 @@ func finalizationOrder(ts *ThreadState, objs []Value) []Value {
 				leave(i)
 			}
 		}
-		for t := daemons; t != nil; t = t.next {
-			for frame := t.currentFrame; frame != nil; frame = frame.previous {
-				o.reach(func(visit func(Value)) { o.frameReferents(frame, visit) }, keep)
-			}
+		for _, frame := range framesOfDaemons(ts.interp) {
+			o.reach(func(visit func(Value)) { o.frameReferents(frame, visit) }, keep)
 		}
 	}
 	closesTooEarly(ts, len(objs), func(i int) *Object { return objs[i].O }, func(i, j int) {

@@ -148,8 +148,8 @@ func (b *bodyCaches) put(first *inlineCache, n int) {
 func bodyCachesSize(n int) int { return bits.Len(uint(n-1) / bodyCachesMin) }
 
 // bodyEnded takes back the caches that co has borrowed, after a run of it has
-// ended. The code can run elsewhere at the same time, in another thread or
-// below this run; it then keeps them.
+// ended. The code can run elsewhere at the same time, in another thread, in a
+// greenlet that waits or below this run; it then keeps them.
 func bodyEnded(ts *ThreadState, co *PyCodeObject) {
 	if co.coCacheDrops != bodyLent || co.coFlags&bodyFlags != 0 {
 		return
@@ -159,9 +159,11 @@ func bodyEnded(ts *ThreadState, co *PyCodeObject) {
 	HEAD_LOCK(interp)
 	defer HEAD_UNLOCK(interp)
 	for t := interp.threads.head; t != nil; t = t.next {
-		for frame := t.currentFrame; frame != nil; frame = frame.previous {
-			if frame.fExecutable.O == &co.Object {
-				return
+		for top := range t.frameChains {
+			for frame := top; frame != nil; frame = frame.previous {
+				if frame.fExecutable.O == &co.Object {
+					return
+				}
 			}
 		}
 	}
@@ -184,9 +186,11 @@ func dropYoungCaches(interp *Interpreter) {
 	}
 	mark := func(running bool) {
 		for ts := interp.threads.head; ts != nil; ts = ts.next {
-			for frame := ts.currentFrame; frame != nil; frame = frame.previous {
-				if !frame.fExecutable.IsNULL() && PyCode_Check(frame.fExecutable) {
-					asCode(frame.fExecutable).coRunning = running
+			for top := range ts.frameChains {
+				for frame := top; frame != nil; frame = frame.previous {
+					if !frame.fExecutable.IsNULL() && PyCode_Check(frame.fExecutable) {
+						asCode(frame.fExecutable).coRunning = running
+					}
 				}
 			}
 		}

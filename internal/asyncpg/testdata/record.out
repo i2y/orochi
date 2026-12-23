@@ -1,0 +1,171 @@
+(<class 'asyncpg.protocol.record.Record'>, <class 'object'>) asyncpg.protocol.record Record None None True
+['get', 'items', 'keys', 'values'] ['make_record']
+r -> <Record a=1 b='x' c=None>
+e -> <Record>
+str(r) -> "<Record a=1 b='x' c=None>"
+len(r) -> 3
+r[0] -> 1
+r[-1] -> None
+r[5] !! IndexError 'record index out of range'
+r[-9] !! IndexError 'record index out of range'
+r['a'] -> 1
+r['zz'] !! KeyError "'zz'"
+r[1.5] !! KeyError '1.5'
+r[None] !! KeyError ''
+r[True] -> 'x'
+r[1:] -> ('x', None)
+r[::-1] -> (None, 'x', 1)
+r[1:1] -> ()
+r[5:] -> ()
+r[::0] !! ValueError 'slice step cannot be zero'
+r[10**30] !! IndexError "cannot fit 'int' into an index-sized integer"
+r[-10**30] !! IndexError "cannot fit 'int' into an index-sized integer"
+r[Index()] -> 'x'
+r[BadIndex()] !! ValueError 'index'
+r[Key('a')] !! KeyError "'a'"
+r[(1,)] !! KeyError '1'
+r[[]] !! KeyError '[]'
+list(r) -> [1, 'x', None]
+tuple(r) -> (1, 'x', None)
+dict(r) -> {'a': 1, 'b': 'x', 'c': None}
+dict(r.items()) -> {'a': 1, 'b': 'x', 'c': None}
+dict(**r) -> {'a': 1, 'b': 'x', 'c': None}
+r.items() -> <asyncpg.protocol.record.RecordItemsIterator object at 0x>
+list(r.keys()) -> ['a', 'b', 'c']
+list(r.values()) -> [1, 'x', None]
+list(r.items()) -> [('a', 1), ('b', 'x'), ('c', None)]
+list(reversed(r)) -> [None, 'x', 1]
+len(iter(r)) !! TypeError "object of type 'asyncpg.protocol.record.RecordIterator' has no len()"
+len(r.items()) !! TypeError "object of type 'asyncpg.protocol.record.RecordItemsIterator' has no len()"
+iter(r).__length_hint__() -> 3
+r.items().__length_hint__() -> 3
+r.get('a') -> 1
+r.get('zz') -> None
+r.get('zz', 5) -> 5
+r.get(0) -> None
+r.get() !! TypeError 'Record.get() expected 1 or 2 arguments, got 0'
+r.get('a', 1, 2) !! TypeError 'Record.get() expected 1 or 2 arguments, got 3'
+r.get('a', default=3) !! TypeError 'Record.get() takes no keyword arguments'
+r.get(key='a') !! TypeError 'Record.get() expected 1 or 2 arguments, got 0'
+r.get([]) -> None
+r.get(Key('a')) -> None
+r.items(1) -> <asyncpg.protocol.record.RecordItemsIterator object at 0x>
+r.keys(1) -> <tuple_iterator object at 0x>
+r.values(a=1) -> <asyncpg.protocol.record.RecordIterator object at 0x>
+r == r -> True
+r == (1, 'x', None) -> True
+(1, 'x', None) == r -> True
+r != (1, 'x', None) -> False
+r == mk({'q': 0, 'b': 1, 'c': 2}, (1, 'x', None)) -> True
+r == mk({'q': 0}, (1,)) -> False
+r < mk({'q': 0}, (2,)) -> True
+r > mk({'q': 0}, (1,)) -> True
+r <= r -> True
+r >= r -> True
+r < (2,) -> True
+r < (1, 'x') -> False
+r < (1, 2) !! TypeError "'<' not supported between instances of 'str' and 'int'"
+r < 5 !! TypeError "'<' not supported between instances of 'asyncpg.protocol.record.Record' and 'int'"
+r == 5 -> False
+r == [1, 'x', None] -> False
+(2,) > r -> True
+loud == loud -> True
+loud == (1,) !! ValueError 'eq'
+hash(loud) !! ValueError 'hash'
+repr(loud) !! ValueError 'repr'
+hash(r) == hash((1, 'x', None)) -> True
+hash(e) == hash(()) -> True
+hash(mk({'a': 0}, ([],))) !! TypeError "unhashable type: 'list'"
+'a' in r -> True
+'zz' in r -> False
+1 in r -> False
+0 in r -> False
+[] in r -> False
+r + (1,) !! TypeError "unsupported operand type(s) for +: 'asyncpg.protocol.record.Record' and 'tuple'"
+r * 2 !! TypeError "unsupported operand type(s) for *: 'asyncpg.protocol.record.Record' and 'int'"
+(1,) + r !! TypeError 'can only concatenate tuple (not "asyncpg.protocol.record.Record") to tuple'
+isinstance(r, tuple) -> False
+bool(e) -> False
+bool(r) -> True
+R() !! TypeError "cannot create 'asyncpg.protocol.record.Record' instances"
+R(1) !! TypeError "cannot create 'asyncpg.protocol.record.Record' instances"
+R.__new__(R) !! TypeError "cannot create 'asyncpg.protocol.record.Record' instances"
+S() !! SystemError "could not get record module state from 'S'"
+S.__new__(S) !! SystemError "could not get record module state from 'S'"
+D() !! TypeError 'RecordDescriptor() takes exactly 2 arguments (0 given)'
+D({}, ()) -> <asyncpg.protocol.record.RecordDescriptor object at 0x>
+D({'a': 0}, ('a',)) -> <asyncpg.protocol.record.RecordDescriptor object at 0x>
+D({}, 5) !! TypeError 'keys must be a tuple'
+D({}, ['a']) !! TypeError 'keys must be a tuple'
+D(5, ()) -> <asyncpg.protocol.record.RecordDescriptor object at 0x>
+D({}, (), 1) !! TypeError 'RecordDescriptor() takes exactly 2 arguments (3 given)'
+D({}, keys=()) !! TypeError 'RecordDescriptor() takes no keyword arguments'
+D({}, ()).make_record(int, 1) !! TypeError 'record subclass is not tracked by GC'
+D({}, ()).make_record(5, 1) !! TypeError 'RecordDescriptor.make_record(): first argument must be a type'
+D({}, ()).make_record(R, 'x') !! TypeError 'an integer is required'
+D({}, ()).make_record(R) !! TypeError 'RecordDescriptor.make_record() takes exactly 2 arguments (1 given)'
+D({}, ()).make_record(R, -1) !! SystemError 'asyncpg/protocol/record/recordobj.c:112: bad argument to internal function'
+D({}, ()).make_record() !! TypeError 'RecordDescriptor.make_record() takes exactly 2 arguments (0 given)'
+D({}, ()).make_record(R, 0) -> <Record>
+D({}, ()).mapping !! AttributeError "'asyncpg.protocol.record.RecordDescriptor' object has no attribute 'mapping'"
+D({}, ()).keys !! AttributeError "'asyncpg.protocol.record.RecordDescriptor' object has no attribute 'keys'"
+d.make_record(S, 1) -> <S a=<NULL>>
+d.make_record(R, 1) -> <Record a=<NULL>>
+d.make_record(New, 0) -> <New>
+d.make_record(Over, 1) -> <Over a=<NULL>>
+copy.copy(r) !! TypeError 'cannot pickle asyncpg.protocol.record.Record objects'
+copy.deepcopy(r) !! TypeError 'cannot pickle asyncpg.protocol.record.Record objects'
+pickle.dumps(r) !! TypeError 'cannot pickle asyncpg.protocol.record.Record objects'
+r.__reduce__() !! TypeError "cannot pickle 'Record' object"
+r.__reduce_ex__(2) !! TypeError 'cannot pickle asyncpg.protocol.record.Record objects'
+r.a !! AttributeError "'asyncpg.protocol.record.Record' object has no attribute 'a'"
+r.count !! AttributeError "'asyncpg.protocol.record.Record' object has no attribute 'count'"
+r.__dict__ !! AttributeError "'asyncpg.protocol.record.Record' object has no attribute '__dict__'"
+r[0] = 1 !! TypeError "'asyncpg.protocol.record.Record' object does not support item assignment"
+del r[0] !! TypeError "'asyncpg.protocol.record.Record' object doesn't support item deletion"
+dup !! RuntimeError 'invalid record mapping'
+dup['a'] -> 2
+dup['b'] -> 3
+dup[2] -> 3
+list(dup.items()) -> [('a', 1), ('b', 2)]
+mk({'a': 0}, (1, 2)) !! RuntimeError 'invalid record mapping'
+mk({'a': 5}, (1,))['a'] !! RuntimeError 'invalid record descriptor'
+mk({'a': 5}, (1,)).get('a') !! RuntimeError 'invalid record descriptor'
+mk({'a': -1}, (1, 2))['a'] !! RuntimeError 'invalid record descriptor'
+mk({'a': 'q'}, (1,))['a'] !! RuntimeError 'invalid record descriptor'
+mk({'a': 'q'}, (1,)).get('a') !! RuntimeError 'invalid record descriptor'
+mk({'k': 0}, (r,)) -> <Record k=<Record a=1 b='x' c=None>>
+mk({'a': 0, 'b': 1}, (1,)) -> <Record a=1>
+list(mk({'a': 0, 'b': 1}, (1,)).items()) -> [('a', 1)]
+dict(mk({'a': 0, 'b': 1}, (1,))) !! RuntimeError 'invalid record descriptor'
+mk({}, (1,)) !! RuntimeError 'invalid record mapping'
+list(mk(None, (1,)).items()) -> []
+mk({'k': 0}, [1]) !! TypeError "Argument 'elems' has incorrect type (expected tuple, got list)"
+mk({'k': 0}, 5) !! TypeError "Argument 'elems' has incorrect type (expected tuple, got int)"
+mk(5, (1,)) !! TypeError "'int' object is not iterable"
+mk({'k': 0}, None) !! TypeError "object of type 'NoneType' has no len()"
+mk({5: 0}, (1,)) -> <Record 5=1>
+mk({'\u3042': 0}, ('\u3042',)) -> <Record \u3042='\u3042'>
+nested -> <Record a=[<Record ...>]>
+type(iter(r)) -> <class 'asyncpg.protocol.record.RecordIterator'>
+type(r.items()) -> <class 'asyncpg.protocol.record.RecordItemsIterator'>
+iter(iter(r)) == iter(r) -> False
+next(iter(e)) !! StopIteration ''
+next(e.items()) !! StopIteration ''
+R.get -> <method 'get' of 'asyncpg.protocol.record.Record' objects>
+issubclass(R, collections.abc.Hashable) -> True
+[n for n in ('Sequence', 'Mapping', 'Collection', 'Iterable', 'Sized', 'Hashable', 'Reversible') if isinstance(r, getattr(collections.abc, n))] -> ['Collection', 'Iterable', 'Sized', 'Hashable']
+sorted([mk({'a': 0}, (n,)) for n in (3, 1, 2)]) -> [<Record a=1>, <Record a=2>, <Record a=3>]
+{r: 1}[(1, 'x', None)] -> 1
+max(r[0:1]) -> 1
+'%s %s %s' % tuple(r) -> '1 x None'
+f'{r}' -> "<Record a=1 b='x' c=None>"
+format(r, 'x') !! TypeError 'unsupported format string passed to asyncpg.protocol.record.Record.__format__'
+[1, 2] [1, 2]
+5 {'attr': 5} True True
+1 2 ['x', None] [] 0
+('a', 1) 2 [('b', 'x'), ('c', None)] [] 0
+neither
+None
+cannot create weak reference to 'asyncpg.protocol.record.Record' object
+freed

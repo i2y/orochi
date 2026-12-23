@@ -13,10 +13,25 @@ import "sync"
 var threadChunks chunkPools
 
 // chunkPools are pools of the chunks of the data stack of the standard size
-// (datastackChunkValues) and of the chunks of frame structs.
+// (datastackChunkValues), of those that greenlets begin with
+// (greenletChunkValues), and of the chunks of frame structs.
 type chunkPools struct {
-	data   sync.Pool
-	frames sync.Pool
+	data     sync.Pool
+	greenlet sync.Pool
+	frames   sync.Pool
+}
+
+// greenletChunkValues is the number of Values in the first chunk of the data
+// stack of a greenlet: enough for the calls of most, of which a program can have
+// thousands that wait.
+const greenletChunkValues = 512
+
+// greenletChunk returns a first chunk for the data stack of a greenlet.
+func (p *chunkPools) greenletChunk() *datastackChunk {
+	if chunk, _ := p.greenlet.Get().(*datastackChunk); chunk != nil {
+		return chunk
+	}
+	return &datastackChunk{data: make([]Value, greenletChunkValues)}
 }
 
 // dataChunk returns a chunk of the data stack of the standard size, after
@@ -59,13 +74,21 @@ func (p *chunkPools) recycle(ts *ThreadState) {
 		return
 	}
 	for _, chunk := range [...]*datastackChunk{ts.datastack, ts.spareChunk} {
-		if chunk == nil || len(chunk.data) != datastackChunkValues {
+		if chunk == nil {
+			continue
+		}
+		pool := &p.data
+		switch len(chunk.data) {
+		case datastackChunkValues:
+		case greenletChunkValues:
+			pool = &p.greenlet
+		default:
 			continue
 		}
 		// The slots at and above dirty hold nothing (datastackChunk).
 		clear(chunk.data[:max(chunk.dirty, chunk.top)])
 		chunk.previous, chunk.top, chunk.dirty = nil, 0, 0
-		p.data.Put(chunk)
+		pool.Put(chunk)
 	}
 	for chunk := ts.frameChunks; chunk != nil; {
 		next := chunk.next

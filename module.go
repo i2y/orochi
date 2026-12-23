@@ -163,6 +163,7 @@ func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, v
 	thread := &Thread{interp: i, ts: ts}
 	thread.active.Store(true)
 	defer thread.active.Store(false)
+	i.enterGreenlet(vm.PyThreadState_GreenletHost(ts), thread)
 
 	result, err := hf.fn(thread, Args{thread: thread, values: values, kwnames: kwnames})
 	vm.PyThreadState_HostReturn(ts)

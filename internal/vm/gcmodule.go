@@ -178,18 +178,23 @@ type _gc_runtime_state struct {
 
 	// weakrefMu guards weakrefPending, which the cleanups of the collected
 	// referents (weakrefListCleanup) append to from goroutines of the Go
-	// runtime.
+	// runtime, and the four fields after it.
 	weakrefMu sync.Mutex
 
 	// weakrefPending are the lists of the weak references with callbacks
 	// whose referents Go has collected, in the order of their cleanups.
 	weakrefPending []*weakrefList
 
+	// weakrefCalls are the callbacks of the list that comes before those: its
+	// weak references are cleared.
+	weakrefCalls []weakrefCall
+
 	// weakrefRunning is set while a thread of the interpreter calls the
 	// pending callbacks. A nested _Py_RunGC, reached when a callback's own
 	// frame checks the eval breaker, returns instead of running the next
-	// callbacks inside the first one.
+	// callbacks inside the first one. weakrefPass counts the passes.
 	weakrefRunning bool
+	weakrefPass    uint64
 
 	// callbackLists is the number of the lists of weak references with
 	// callbacks whose referents Go has not collected yet (setHasCallbacks
@@ -738,6 +743,16 @@ func _Py_ScheduleGC(tstate *ThreadState) {
 	}
 }
 
+// scheduleGCAll is _Py_ScheduleGC for each thread state of interp: whichever
+// runs Python code first runs what is queued.
+func scheduleGCAll(interp *Interpreter) {
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		_Py_ScheduleGC(t)
+	}
+}
+
 // _Py_RunGC runs the collection that _Py_ScheduleGC scheduled.
 //
 // orochi: CPython's runs an automatic collection (GENERATION_AUTO,
@@ -761,6 +776,10 @@ func _Py_ScheduleGC(tstate *ThreadState) {
 // the signal interrupted, as it does in CPython. While the thread has the
 // lock of a buffered file only some of them run (runInFileCall in dropped.go).
 func _Py_RunGC(tstate *ThreadState) {
+	if tstate.unwinds { // no Python code runs (greenletobject.go)
+		tstate.interp.fin.runQueueNative(tstate)
+		return
+	}
 	if !signalHandlersPending(tstate) {
 		if tstate.rawFile == 0 {
 			tstate.interp.fin.idleWake.Store(false)

@@ -668,6 +668,17 @@ func clear_datastack(tstate *ThreadState) {
 // PyThreadState_Clear clears the state of tstate, which runs no Python code
 // any more.
 func PyThreadState_Clear(tstate *ThreadState) {
+	// orochi: a thread that another one clears ends its greenlets itself, if it
+	// still can (thread_run).
+	if th := tstate.greenlets; th != nil {
+		if _PyThreadState_IsAttached(tstate) {
+			greenlets_clear(tstate)
+		} else {
+			HEAD_LOCK(tstate.interp)
+			th.cleared = true
+			HEAD_UNLOCK(tstate.interp)
+		}
+	}
 	tstate.status.finalizing = true // just in case
 
 	/* XXX Conditions we need to enforce:

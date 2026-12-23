@@ -1816,13 +1816,13 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	 * In addition, jumps are forbidden when not tracing,
 	 * as this is a debugging feature.
 	 */
-	whatEvent := ts.whatEvent
-	if whatEvent < 0 {
+	whatEvent, reported := reportedEvent(ts, self.fFrame)
+	if !reported && ts.whatEvent < 0 {
 		PyErr_Format(ts, PyExc_ValueError,
 			"f_lineno can only be set in a trace function")
 		return -1
 	}
-	if self.fFrame != ts.whatFrame {
+	if !reported {
 		PyErr_Format(ts, PyExc_ValueError,
 			"f_lineno can only be set in the frame of the trace event")
 		return -1

@@ -1,0 +1,144 @@
+46.0.3 cryptography.hazmat.bindings._rust
+['ANSIX923PaddingContext', 'ANSIX923UnpaddingContext', 'ObjectIdentifier', 'PKCS7PaddingContext', 'PKCS7UnpaddingContext', '_openssl', 'asn1', 'exceptions', 'openssl']
+aead aead ['AESCCM', 'AESGCM', 'AESGCMSIV', 'AESOCB3', 'AESSIV', 'ChaCha20Poly1305']
+ciphers ciphers ['AEADDecryptionContext', 'AEADEncryptionContext', 'CipherContext', '_advance', '_advance_aad', 'cipher_supported', 'create_decryption_ctx', 'create_encryption_ctx']
+cmac cmac ['CMAC']
+dh dh ['DHParameterNumbers', 'DHParameters', 'DHPrivateKey', 'DHPrivateNumbers', 'DHPublicKey', 'DHPublicNumbers', 'from_der_parameters', 'from_pem_parameters', 'generate_parameters']
+dsa dsa ['DSAParameterNumbers', 'DSAParameters', 'DSAPrivateKey', 'DSAPrivateNumbers', 'DSAPublicKey', 'DSAPublicNumbers', 'generate_parameters']
+ec ec ['ECPrivateKey', 'ECPublicKey', 'EllipticCurvePrivateNumbers', 'EllipticCurvePublicNumbers', 'curve_supported', 'derive_private_key', 'from_public_bytes', 'generate_private_key']
+ed25519 ed25519 ['Ed25519PrivateKey', 'Ed25519PublicKey', 'from_private_bytes', 'from_public_bytes', 'generate_key']
+ed448 ed448 ['Ed448PrivateKey', 'Ed448PublicKey', 'from_private_bytes', 'from_public_bytes', 'generate_key']
+hashes hashes ['Hash', 'XOFHash', 'hash_supported']
+hmac hmac ['HMAC']
+kdf kdf ['Argon2id', 'HKDF', 'HKDFExpand', 'Scrypt', 'derive_pbkdf2_hmac']
+keys keys ['load_der_private_key', 'load_der_public_key', 'load_pem_private_key', 'load_pem_public_key']
+poly1305 poly1305 ['Poly1305']
+rsa rsa ['RSAPrivateKey', 'RSAPrivateNumbers', 'RSAPublicKey', 'RSAPublicNumbers', 'generate_private_key']
+x25519 x25519 ['X25519PrivateKey', 'X25519PublicKey', 'from_private_bytes', 'from_public_bytes', 'generate_key']
+x448 x448 ['X448PrivateKey', 'X448PublicKey', 'from_private_bytes', 'from_public_bytes', 'generate_key']
+['CRYPTOGRAPHY_IS_AWSLC', 'CRYPTOGRAPHY_IS_BORINGSSL', 'CRYPTOGRAPHY_IS_LIBRESSL', 'CRYPTOGRAPHY_OPENSSL_300_OR_GREATER', 'CRYPTOGRAPHY_OPENSSL_309_OR_GREATER', 'CRYPTOGRAPHY_OPENSSL_320_OR_GREATER', 'CRYPTOGRAPHY_OPENSSL_330_OR_GREATER', 'CRYPTOGRAPHY_OPENSSL_350_OR_GREATER', 'OpenSSLError', '_legacy_provider_loaded', '_providers', 'aead', 'capture_error_stack', 'ciphers', 'cmac', 'dh', 'dsa', 'ec', 'ed25519', 'ed448', 'enable_fips', 'hashes', 'hmac', 'is_fips_enabled', 'kdf', 'keys', 'openssl_version', 'openssl_version_text', 'poly1305', 'raise_openssl_error', 'rsa', 'x25519', 'x448']
+{'CRYPTOGRAPHY_IS_AWSLC': False, 'CRYPTOGRAPHY_IS_BORINGSSL': False, 'CRYPTOGRAPHY_IS_LIBRESSL': False, 'CRYPTOGRAPHY_OPENSSL_300_OR_GREATER': True, 'CRYPTOGRAPHY_OPENSSL_309_OR_GREATER': True, 'CRYPTOGRAPHY_OPENSSL_320_OR_GREATER': True, 'CRYPTOGRAPHY_OPENSSL_330_OR_GREATER': True, 'CRYPTOGRAPHY_OPENSSL_350_OR_GREATER': True}
+False [] LoadedProviders
+openssl True scrypt_supported
+cryptography.hazmat.bindings._rust.openssl.hashes Hash '' (algorithm, backend=None)
+   algorithm getset_descriptor None None
+   copy method_descriptor ($self) None
+   finalize method_descriptor ($self) None
+   update method_descriptor ($self, data) None
+cryptography.hazmat.bindings._rust.openssl.hashes XOFHash '' (algorithm)
+   algorithm getset_descriptor None None
+   copy method_descriptor ($self) None
+   squeeze method_descriptor ($self, length) None
+   update method_descriptor ($self, data) None
+cryptography.hazmat.bindings._rust.openssl.hmac HMAC '' (key, algorithm, backend=None)
+   algorithm getset_descriptor None None
+   copy method_descriptor ($self) None
+   finalize method_descriptor ($self) None
+   update method_descriptor ($self, data) None
+   verify method_descriptor ($self, signature) None
+cryptography.hazmat.bindings._rust.openssl.rsa RSAPrivateKey None None
+   __copy__ method_descriptor ($self) None
+   decrypt method_descriptor ($self, ciphertext, padding) None
+   key_size getset_descriptor None None
+   private_bytes method_descriptor ($self, encoding, format, encryption_algorithm) None
+   private_numbers method_descriptor ($self) None
+   public_key method_descriptor ($self) None
+   sign method_descriptor ($self, data, padding, algorithm) None
+cryptography.hazmat.bindings._rust.openssl.rsa RSAPublicKey None None
+   __copy__ method_descriptor ($self) None
+   encrypt method_descriptor ($self, plaintext, padding) None
+   key_size getset_descriptor None None
+   public_bytes method_descriptor ($self, encoding, format) None
+   public_numbers method_descriptor ($self) None
+   recover_data_from_signature method_descriptor ($self, signature, padding, algorithm) None
+   verify method_descriptor ($self, signature, data, padding, algorithm) None
+cryptography.hazmat.primitives.asymmetric.rsa RSAPrivateNumbers '' (p, q, d, dmp1, dmq1, iqmp, public_numbers)
+   d member_descriptor None None
+   dmp1 member_descriptor None None
+   dmq1 member_descriptor None None
+   iqmp member_descriptor None None
+   p member_descriptor None None
+   private_key method_descriptor ($self, backend=None, *, unsafe_skip_rsa_key_validation=False) None
+   public_numbers member_descriptor None None
+   q member_descriptor None None
+cryptography.hazmat.primitives.asymmetric.rsa RSAPublicNumbers '' (e, n)
+   e member_descriptor None None
+   n member_descriptor None None
+   public_key method_descriptor ($self, backend=None) None
+cryptography.hazmat.bindings._rust ObjectIdentifier '' (value)
+   __deepcopy__ method_descriptor ($self, _memo) None
+   dotted_string getset_descriptor None None
+generate_private_key (public_exponent, key_size)
+load_pem_private_key (data, password, backend=None, *, unsafe_skip_rsa_key_validation=False)
+load_der_private_key (data, password, backend=None, *, unsafe_skip_rsa_key_validation=False)
+load_pem_public_key (data, backend=None)
+load_der_public_key (data, backend=None)
+hash_supported (algorithm)
+_Reasons.BACKEND_MISSING_INTERFACE 0 False True True False True
+_Reasons.UNSUPPORTED_CIPHER 2 False True True False True
+_Reasons.UNSUPPORTED_DIFFIE_HELLMAN 10 False True True False True
+_Reasons.UNSUPPORTED_ELLIPTIC_CURVE 6 False True True False True
+_Reasons.UNSUPPORTED_EXCHANGE_ALGORITHM 9 False True True False True
+_Reasons.UNSUPPORTED_HASH 1 False True True False True
+_Reasons.UNSUPPORTED_MAC 11 False True True False False
+_Reasons.UNSUPPORTED_MGF 4 False True True False True
+_Reasons.UNSUPPORTED_PADDING 3 False True True False True
+_Reasons.UNSUPPORTED_PUBLIC_KEY_ALGORITHM 5 False True True False True
+_Reasons.UNSUPPORTED_SERIALIZATION 7 False True True False True
+_Reasons.UNSUPPORTED_X509 8 False True True False True
+hash of a reason: builtins.TypeError: unhashable type: 'cryptography.hazmat.bindings._rust.exceptions._Reasons'
+a reason is less: builtins.TypeError: '<' not supported between instances of 'cryptography.hazmat.bindings._rust.exceptions._Reasons' and 'cryptography.hazmat.bindings._rust.exceptions._Reasons'
+new reason: builtins.TypeError: cannot create 'cryptography.hazmat.bindings._rust.exceptions._Reasons' instances
+new key: builtins.TypeError: cannot create 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey' instances
+new public key: builtins.TypeError: cannot create 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey' instances
+subclass: builtins.TypeError: type 'cryptography.hazmat.bindings._rust.openssl.hashes.Hash' is not an acceptable base type
+subclass: builtins.TypeError: type 'cryptography.hazmat.bindings._rust.openssl.hmac.HMAC' is not an acceptable base type
+subclass: builtins.TypeError: type 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey' is not an acceptable base type
+subclass: builtins.TypeError: type 'cryptography.hazmat.bindings._rust.ObjectIdentifier' is not an acceptable base type
+subclass: builtins.TypeError: type 'cryptography.hazmat.bindings._rust.exceptions._Reasons' is not an acceptable base type
+_Reasons.UNSUPPORTED_MAC []
+--- object identifiers
+'': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'1': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'1.2': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=1.2, name=Unknown OID)> 1.2 Unknown OID True True True True
+'3.1': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'1.39': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=1.39, name=Unknown OID)> 1.39 Unknown OID True True False True
+'1.40': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'1.2.': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'1..2': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'x': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'1.2.3.99999999999999999999': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=1.2.3.99999999999999999999, name=Unknown OID)> 1.2.3.99999999999999999999 Unknown OID True True False True
+'2.999.1': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=2.999.1, name=Unknown OID)> 2.999.1 Unknown OID True True False True
+'0.0': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=0.0, name=Unknown OID)> 0.0 Unknown OID True True False True
+5: builtins.TypeError: argument 'value': 'int' object cannot be converted to 'PyString'
+'1.2.03': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=1.2.3, name=Unknown OID)> 1.2.3 Unknown OID True True False True
+'1.2.-3': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'1.2.4294967296': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=1.2.4294967296, name=Unknown OID)> 1.2.4294967296 Unknown OID True True False True
+'1.2.840.113549.1.1.1': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=1.2.840.113549.1.1.1, name=rsaEncryption)> 1.2.840.113549.1.1.1 rsaEncryption True True False True
+'2.5.4.3': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=2.5.4.3, name=commonName)> 2.5.4.3 commonName True True False True
+'1.2.3': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=1.2.3, name=Unknown OID)> 1.2.3 Unknown OID True True False True
+'01.2': <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=1.2, name=Unknown OID)> 1.2 Unknown OID True True True True
+'10.2': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+' 1.2': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'1.2 ': builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+'2.100.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7: <cryptography.hazmat.bindings._rust.ObjectIdentifier>
+   <ObjectIdentifier(oid=2.100.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.1, name=Unknown OID)> 2.100.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.1 Unknown OID True True False True
+'2.100.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7.7: builtins.ValueError: error parsing asn1 value: ParseError { kind: InvalidValue }
+less: builtins.TypeError: '<' not supported between instances of 'cryptography.hazmat.bindings._rust.ObjectIdentifier' and 'cryptography.hazmat.bindings._rust.ObjectIdentifier'
+set: builtins.AttributeError: attribute 'dotted_string' of 'cryptography.hazmat.bindings._rust.ObjectIdentifier' objects is not writable
+pickle: builtins.TypeError: cannot pickle 'cryptography.hazmat.bindings._rust.ObjectIdentifier' object
+pickle: builtins.TypeError: cannot pickle 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPrivateKey' object
+pickle: builtins.TypeError: cannot pickle 'cryptography.hazmat.bindings._rust.openssl.rsa.RSAPublicKey' object
+pickle: builtins.TypeError: cannot pickle 'cryptography.hazmat.primitives.asymmetric.rsa.RSAPublicNumbers' object
+1.2.840.10045.3.1.7 Encoding.PEM True False

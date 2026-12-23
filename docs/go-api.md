@@ -1296,6 +1296,17 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   2.50.5, translated to Go, to every interpreter that the program opens after that. Pydantic
   itself is Python code and comes from `Options.Path`. The `orochi` command has it, unless it is
   built with the tag `orochi_nopydantic`.
+- **asyncpg.** Importing `github.com/i2y/orochi/asyncpg` for its effect adds asyncpg 0.32.0, the
+  PostgreSQL driver for asyncio, to every interpreter that the program opens after that: its
+  Python files as they are, and its compiled modules translated to Go. The `orochi` command has
+  it, unless it is built with the tag `orochi_noasyncpg`.
+- **greenlet.** Importing `github.com/i2y/orochi/greenlet` for its effect adds greenlet 3.5.6 in the
+  same way (tag `orochi_nogreenlet`). A greenlet is a goroutine: a Go function that Python code calls
+  in a greenlet other than the main one runs on another goroutine than the one that called `Run`,
+  and so perhaps on another thread of the operating system. This matters only to functions that need
+  `runtime.LockOSThread`.
+- **cryptography.** Importing `github.com/i2y/orochi/cryptography` for its effect adds the hashes,
+  HMAC and RSA of cryptography 46.0.3, over Go's crypto packages (tag `orochi_nocryptography`).
 
 ### Standard library and start-up
 

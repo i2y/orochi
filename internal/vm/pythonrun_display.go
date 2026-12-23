@@ -1318,6 +1318,10 @@ func _PyErr_WriteUnraisableDefaultHook(ts *ThreadState, args Value) Value {
 //
 // orochi: format "" is C's NULL format.
 func format_unraisable_v(ts *ThreadState, format string, va []any, obj Value) {
+	if ts.unwinds { // orochi: the hook is Python code (greenletobject.go)
+		PyErr_Clear(ts)
+		return
+	}
 	var err_msg_str string
 	var haveErrMsgStr bool
 	var err_msg, hook, hook_args, res Value

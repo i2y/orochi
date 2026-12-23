@@ -42,6 +42,9 @@ func Py_SetRecursionLimit(ts *ThreadState, newLimit int) {
 	for p := interp.threads.head; p != nil; p = p.next {
 		depth := oldLimit - p.pyRecursionRemaining
 		p.pyRecursionRemaining = newLimit - depth
+		for r := range p.waitingGreenlets {
+			r.pyRecursionRemaining += newLimit - oldLimit
+		}
 	}
 	HEAD_UNLOCK(interp)
 }

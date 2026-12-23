@@ -13,7 +13,7 @@ It depends on the program:
 
 ## Can I use NumPy, pandas or other packages with C code?
 
-No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md). Pydantic works too, because orochi has its Rust core built in, translated to Go. A Go translation of NumPy's C code is under way (see the [roadmap](roadmap.md)), but `import numpy` does not work yet.
+No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md). A few packages with compiled parts work too, because orochi has these parts built in, translated to Go: Pydantic, the PostgreSQL driver asyncpg, greenlet, which SQLAlchemy uses for asyncio, and a part of cryptography. A Go translation of NumPy's C code is under way (see the [roadmap](roadmap.md)), but `import numpy` does not work yet.
 
 ## Can I run FastAPI or Django?
 

@@ -1,0 +1,30 @@
+None True
+start ['switch main>g in g', 'switch g>main in main']
+to g and on to other ['switch main>g in g', 'switch g>other in other', 'switch other>main in main']
+to itself ['switch main>main in main']
+throw raises KeyError 'k'
+throw ['throw main>g in g', 'throw g>main in main']
+dead -> 4
+dead ['switch main>main in main']
+dead throw raises KeyError 'k'
+dead throw ['throw main>main in main']
+throw into a new one raises KeyError 'k'
+throw into a new one ['throw main>g in g', 'throw g>main in main']
+True None
+off []
+quiet raises bad trace switch
+bad raises RuntimeError bad trace switch
+None True
+bad at the start raises RuntimeError bad trace switch
+None True
+trace that switches -> 'result'
+trace that switches ['switches switch', 'inside the trace function']
+thread ['None']
+sys.settrace ['call parent 0', 'line parent 1', 'call child 0', 'line child 1', 'line child 2', 'line parent 2', 'line parent 3', 'line child 3', 'line child 4', 'return child 4', 'line parent 4', 'return parent 4']
+the trace function is None
+on in another greenlet ['call child 0', 'line child 1', 'line child 2']
+sys.setprofile ['call child', 'c_call child switch']
+sys.monitoring, the greenlet that waited []
+sys.monitoring ['child 1', 'child 2']
+sys.monitoring ['later 1', 'later 2', 'later 3', 'later 4']
+2 ['one', 'three']

@@ -3287,9 +3287,11 @@ handle:
 			}
 			if ts.excFresh {
 				ts.excFresh = false
-				if next := holdTraceback(ts, frame, asCode(frame.fExecutable), regs, pc); next >= 0 {
-					pc = next
-					goto resume
+				if !ts.unwinds { // no handler runs then (loopUnwind)
+					if next := holdTraceback(ts, frame, asCode(frame.fExecutable), regs, pc); next >= 0 {
+						pc = next
+						goto resume
+					}
 				}
 			}
 			// Log traceback info.
@@ -3307,7 +3309,7 @@ handle:
 			// set it
 			hcode := asCode(frame.fExecutable)
 			h := get_exception_handler(hcode, pc)
-			if h == nil {
+			if h == nil || ts.unwinds && !import_undoes(ts, hcode) { // orochi: greenletThread.end
 				// No handlers, so exit.
 				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_UNWIND, pc)
 				mode = loopExitUnwind

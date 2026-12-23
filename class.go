@@ -507,6 +507,7 @@ func (c *Class[T]) moduleName(i *Interpreter) string {
 func (i *Interpreter) callbackThread(ts *vm.ThreadState, parent *binding) *Thread {
 	t := &Thread{interp: i, ts: ts, bindParent: parent}
 	t.active.Store(true)
+	i.enterGreenlet(vm.PyThreadState_GreenletHost(ts), t)
 	return t
 }
 

@@ -327,14 +327,14 @@ An interpreter runs one request at a time, or `Config.Threads` at once. The thre
 These gave the same output on orochi as on CPython 3.14.6 with the original pydantic-core, line by line:
 
 - **FastAPI** 0.121.0 with Pydantic 2.14.4: applications with dependencies, forms, files, streams, background tasks and websockets. The tests of the packages pass too: 2338 of FastAPI, 10,897 of Pydantic, 6042 of pydantic-core and 518 of Starlette.
-- **FastAPI with SQLAlchemy** 2.1.10 (SQLite, the synchronous engine) and Jinja2 3.1.6.
+- **FastAPI with SQLAlchemy** 2.1.10 (SQLite; PostgreSQL and MySQL are in [Databases](databases.md#what-was-tested)) and Jinja2 3.1.6.
 - **Django** 3.2.4 over WSGI and ASGI: forms, sessions, uploads, translations, the admin site and the commands of `manage.py`. This version is older than Python 3.12 and needs a small compatibility module there, with CPython too. `manage.py test` also needs a stand-in for `ctypes`. Newer versions were not tried.
 - **Tornado** 6.5.2 on its own server.
 
-Packages that need a compiled extension do not work, except Pydantic. For web applications this means:
+Packages that need a compiled extension do not work, except those that orochi [has built in](packages.md#compiled-packages-that-work). For web applications this means:
 
 - **Install `fastapi`, not `fastapi[standard]`.** The second also asks for uvloop, httptools and watchfiles, which are such extensions. Add what you use by name, such as `uvicorn`, `jinja2` or `python-multipart`. FastAPI's `ORJSONResponse` and `UJSONResponse` need extensions too.
-- **Databases.** SQLite works, through `sqlite3`. For other databases you need a driver that is pure Python (psycopg, asyncpg and mysqlclient are not), or a Go function of your program. SQLAlchemy's asyncio engine needs greenlet, which is an extension.
+- **Databases.** SQLite, PostgreSQL and MySQL work, with SQLAlchemy and its asyncio engine too. [Databases](databases.md) names the drivers: psycopg and mysqlclient are not among them, because they are C extensions.
 
 ## What is different from uvicorn
 
@@ -362,7 +362,7 @@ FastAPI on orochi is about as fast as on CPython with the fastest setup of uvico
 
 uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 115,000 requests per second, the client is the limit.
 
-`orochi.serve` gains where Go does the work: it reads the request and writes the answer beside the interpreter. FastAPI's and Pydantic's own Python code takes longer in orochi than in CPython, so an endpoint that computes much in Python can turn the picture around. A `def` endpoint runs in a thread, and handing it over costs more in orochi.
+`orochi.serve` gains where Go does the work: it reads the request and writes the answer beside the interpreter. FastAPI's and Pydantic's own Python code takes longer in orochi than in CPython, so an endpoint that computes much in Python can be faster with uvicorn on CPython. A `def` endpoint runs in a thread, and handing it over costs more in orochi.
 
 For WSGI, a view of Django 3.2.4 that returns JSON:
 

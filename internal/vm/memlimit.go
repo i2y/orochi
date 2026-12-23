@@ -354,7 +354,7 @@ func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
 	fs := &ts.interp.fin
 	for round := 1; ; round++ {
 		fs.unwindSweep(ts)
-		if !memOver.Load() && (round > 1 || !fs.armedExcept(nil)) {
+		if !memOver.Load() && (round > 1 || !fs.armedExcept(nil) && !greenletsWait(ts.interp)) {
 			// The next collection, which the allocation runs, frees the rest.
 			return 0
 		}

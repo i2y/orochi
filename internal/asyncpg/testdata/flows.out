@@ -1,0 +1,462 @@
+== startup
+{} b"\x00\x00\x005\x00\x03\x00\x00client_encoding\x00'utf-8'\x00user\x00me\x00database\x00db\x00\x00" []
+{'server_settings': {'application_name': 'x', 'jit': 'off'}} b"\x00\x00\x00P\x00\x03\x00\x00client_encoding\x00'utf-8'\x00user\x00me\x00database\x00db\x00application_name\x00x\x00jit\x00off\x00\x00" []
+{'user': 'あ'} b"\x00\x00\x006\x00\x03\x00\x00client_encoding\x00'utf-8'\x00user\x00\xe3\x81\x82\x00database\x00db\x00\x00" []
+{'user': 5} AttributeError: "'Protocol' object has no attribute '_on_error'" (in TypeError: 'Expected str, got int') ['abort']
+<ConnectionSettings {'server_version': '17.2', 'client_encoding': 'UTF8'}> 17.2 4242 True False False 0 False
+AttributeError: 'nothing'
+AttributeError: "'asyncpg.protocol.protocol.ConnectionSettings' object has no attribute '_x'"
+<ConnectionSettings {'server_version': '17.2', 'client_encoding': 'LATIN1', 'TimeZone': 'UTC'}>
+<ConnectionSettings {'server_version': '17.2', 'client_encoding': 'nonsense', 'TimeZone': 'UTC'}>
+True
+== authentication
+ok [b'', b''] None True [] []
+password [b'p\x00\x00\x00\x0bsecret\x00', b''] None True [] []
+no password [b'p\x00\x00\x00\x05\x00'] waiting False [] []
+md5 [b'p\x00\x00\x00(md541c83370953958037c7298c50b238bda\x00', b'', b''] None True [] []
+md5 no password [b'p\x00\x00\x00(md5a2b5f13a29f5da391f0d70c6adb05226\x00'] waiting False [] []
+md5 short [b''] InternalClientError: 'unexpected error while performing authentication: not enough data to read 4 bytes' <- BufferError: 'not enough data to read 4 bytes' False [] []
+kerberos [b''] InterfaceError: "unsupported authentication method requested by the server: 'kerberosv5'" False [] []
+scm [b''] InterfaceError: 'unsupported authentication method requested by the server: 6' False [] []
+gss [b''] InternalClientError: 'unexpected error while performing authentication: gssapi module not found; please install asyncpg[gssauth] to use asyncpg with Kerberos/GSSAPI/SSPI authentication' <- InterfaceError: 'gssapi module not found; please install asyncpg[gssauth] to use asyncpg with Kerberos/GSSAPI/SSPI authentication' False [] []
+sspi [b''] InternalClientError: 'unexpected error while performing authentication: sspilib module not found; please install asyncpg[gssauth] to use asyncpg with Kerberos/GSSAPI/SSPI authentication' <- InterfaceError: 'sspilib module not found; please install asyncpg[gssauth] to use asyncpg with Kerberos/GSSAPI/SSPI authentication' False [] []
+gss continue [b''] InternalClientError: "unexpected error while performing authentication: 'NoneType' object has no attribute 'step'" <- AttributeError: "'NoneType' object has no attribute 'step'" False [] []
+unknown [b''] InterfaceError: 'unsupported authentication method requested by the server: 99' False [] []
+negative [b''] InterfaceError: 'unsupported authentication method requested by the server: -1' False [] []
+empty [b''] InternalClientError: 'unexpected error while performing authentication: deque index out of range' <- IndexError: 'deque index out of range' False [] []
+sasl unknown [b''] InterfaceError: "unsupported SASL Authentication methods requested by the server: 'X-1, Y'" False [] []
+sasl none [b''] InterfaceError: "unsupported SASL Authentication methods requested by the server: ''" False [] []
+sasl open [b''] InternalClientError: 'unexpected error while performing authentication: deque index out of range' <- IndexError: 'deque index out of range' False [] []
+sasl bad first [b'p\x00\x00\x00@SCRAM-SHA-256\x00\x00\x00\x00*n,,n', b''] InternalClientError: "unexpected error while performing authentication: 'NoneType' object has no attribute 'group'" <- AttributeError: "'NoneType' object has no attribute 'group'" False [] []
+sasl other nonce [b'p\x00\x00\x00@SCRAM-SHA-256\x00\x00\x00\x00*n,,n', b''] InternalClientError: 'unexpected error while performing authentication: invalid nonce' <- Exception: 'invalid nonce' False [] []
+refused [b''] InvalidPasswordError: 'no' False [] []
+refused, closed [b'', b''] InvalidPasswordError: 'no' False [] ['cleanup']
+closed [b''] ConnectionDoesNotExistError: 'connection was closed in the middle of operation' False [] ['cleanup']
+unexpected [b''] waiting False [] []
+ready only [b''] None True [] []
+scram b'SCRAM-SHA-256' b'n,,' True b'c=biws,' True
+scram wrong password b'SCRAM-SHA-256' b'n,,' False b'c=biws,' InterfaceError: 'could not verify server signature for SCRAM authentication: scram-sha-256'
+scram wrong server b'SCRAM-SHA-256' b'n,,' True b'c=biws,' InterfaceError: 'could not verify server signature for SCRAM authentication: scram-sha-256'
+scram unicode b'SCRAM-SHA-256' b'n,,' True b'c=biws,' True
+scram one b'SCRAM-SHA-256' b'n,,' True b'c=biws,' True
+scram zero b'SCRAM-SHA-256' b'n,,' InternalClientError: 'unexpected error while performing authentication: iteration value must be greater than 0.' <- ValueError: 'iteration value must be greater than 0.'
+scram many b'SCRAM-SHA-256' b'n,,' InternalClientError: 'unexpected error while performing authentication: value too large to convert to int' <- OverflowError: 'value too large to convert to int'
+scram none b'SCRAM-SHA-256' b'n,,' InternalClientError: "unexpected error while performing authentication: 'NoneType' object has no attribute 'group'" <- AttributeError: "'NoneType' object has no attribute 'group'"
+== simple_query
+one b'Q\x00\x00\x00\rSELECT 1\x00' result 'SELECT 1' False 1
+   b'' [] []
+two b'Q\x00\x00\x00\ta; b\x00' result 'B' False 2
+   b'' [] []
+rows b'Q\x00\x00\x00\rSELECT 1\x00' result 'SELECT 1' False 3
+   b'' [] []
+empty b'Q\x00\x00\x00\x05\x00' error AttributeError: "'NoneType' object has no attribute 'decode'" False 4
+   b'' [] []
+error b'Q\x00\x00\x00\rSELECT 1\x00' error PostgresSyntaxError: 'syntax\nDETAIL:  detail\nHINT:  hint' hint='hint' detail='detail' schema_name='schema' data_type_name='type' position='7' False 5
+   b'' [] []
+error no code b'Q\x00\x00\x00\rSELECT 1\x00' error UnknownPostgresError: 'x' False 6
+   b'' [] []
+empty error b'Q\x00\x00\x00\rSELECT 1\x00' error UnknownPostgresError: '' False 7
+   b'' [] []
+unknown code b'Q\x00\x00\x00\rSELECT 1\x00' error UnknownPostgresError: 'x' False 8
+   b'' [] []
+class code b'Q\x00\x00\x00\rSELECT 1\x00' error UnknownPostgresError: 'x' False 9
+   b'' [] []
+plan b'Q\x00\x00\x00\rSELECT 1\x00' error InvalidCachedStatementError: 'cached statement plan is invalid due to a database schema or configuration change' False 10
+   b'' [] []
+cached b'Q\x00\x00\x00\rSELECT 1\x00' error InvalidCachedStatementError: 'cached statement plan is invalid due to a database schema or configuration change' False 11
+   b'' [] []
+bad utf8 b'Q\x00\x00\x00\rSELECT 1\x00' error UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte" False 12
+   b'' [] []
+notice b'Q\x00\x00\x00\rSELECT 1\x00' result 'SELECT 1' False 13
+   b'' [] [('notice', {'S': 'NOTICE', 'M': 'hello', 'C': '00000'}, 'SELECT 1')]
+notify b'Q\x00\x00\x00\rSELECT 1\x00' result 'SELECT 1' False 14
+   b'' [] [('notification', 5, 'chan', 'load')]
+unknown message b'Q\x00\x00\x00\rSELECT 1\x00' result 'SELECT 1' False 15
+   b'' [] []
+in transaction b'Q\x00\x00\x00\nBEGIN\x00' result 'BEGIN' True 16
+   b'' [] []
+failed transaction b'Q\x00\x00\x00\rSELECT 1\x00' error DataError: 'bad' True 17
+   b'' [] []
+odd status b'Q\x00\x00\x00\rSELECT 1\x00' result 'SELECT 1' False 18
+   b'' [] []
+text b'Q\x00\x00\x00\n\xe3\x81\x82\x00x\x00' result 'SELECT 1' False 19
+   b'' [] []
+tag b'Q\x00\x00\x00\rSELECT 1\x00' error UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte" False 20
+   b'' [] []
+surrogate b'X\x00\x00\x00\x04' error UnicodeEncodeError: "'utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed" False 20
+   b'' ['abort'] []
+True error ValueError: 'invalid timeout value: expected non-negative float (got True)'
+'x' error ValueError: "invalid timeout value: expected non-negative float (got 'x')"
+'1' result 'SELECT 1'
+-1 error TimeoutError: ''
+0 error TimeoutError: ''
+5 result 'SELECT 1'
+[] error TypeError: "float() argument must be a string or a real number, not 'list'"
+None result 'SELECT 1'
+None error AttributeError: "'NoneType' object has no attribute 'encode'" True
+5 error TypeError: 'Expected str, got int' True
+b'x' error TypeError: 'Expected str, got bytes' True
+== extended_query
+b'P\x00\x00\x00\x13s1\x00SELECT $1\x00\x00\x00D\x00\x00\x00\x08Ss1\x00H\x00\x00\x00\x04'
+   PreparedStatementState s1 SELECT $1 True False 0 (Type(oid=23, name='int4', kind='scalar', schema='pg_catalog'), Type(oid=25, name='text', kind='scalar', schema='pg_catalog')) (Attribute(name='a', type=Type(oid=23, name='int4', kind='scalar', schema='pg_catalog')), Attribute(name='b', type=Type(oid=25, name='text', kind='scalar', schema='pg_catalog'))) set() b'' [] []
+(1, 'x') 0 False b'B\x00\x00\x00%port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x00S\x00\x00\x00\x04' result [Record <Record a=1 b='x'>, Record <Record a=2 b=None>]
+   1 b'' [] []
+(None, None) 5 True b'B\x00\x00\x00 port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\xff\xff\xff\xff\xff\xff\xff\xff\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x05S\x00\x00\x00\x04' result ([Record <Record a=None b=None>], None, False)
+   2 b'' [] []
+(1, 'x') 1 True b'B\x00\x00\x00%port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x01S\x00\x00\x00\x04' result ([], b'SELECT 0', True)
+   3 b'' [] []
+(1,) 0 False b'' error InterfaceError: 'the server expects 2 arguments for this query, 1 was passed\nHINT:  Check the query against the passed list of arguments.' hint='Check the query against the passed list of arguments.'
+   3 b'' [] []
+(1, 'x', 2) 0 False b'' error InterfaceError: 'the server expects 2 arguments for this query, 3 were passed\nHINT:  Check the query against the passed list of arguments.' hint='Check the query against the passed list of arguments.'
+   3 b'' [] []
+('a', 'x') 0 False b'' error DataError: "invalid input for query argument $1: 'a' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+   3 b'' [] []
+(1, 5) 0 False b'' error DataError: 'invalid input for query argument $2: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+   3 b'' [] []
+None 0 False b'' error InternalClientError: 'Bind: expected a sequence, got NoneType'
+   3 b'' [] []
+5 0 False b'' error InternalClientError: 'Bind: expected a sequence, got int'
+   3 b'' [] []
+{} 0 False b'' error InternalClientError: 'Bind: expected a sequence, got dict'
+   3 b'' [] []
+'ab' 0 False b'' error DataError: "invalid input for query argument $1: 'a' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+   3 b'' [] []
+[1, 'x'] 0 False b'B\x00\x00\x00%port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x00S\x00\x00\x00\x04' result []
+   4 b'' [] []
+(1, 'yyyyyyyyyyyyyyyyyyyyyyyyy 0 False b'B\x00\x00\x00Vport\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x002yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x00S\x00\x00\x00\x04' error UniqueViolationError: 'dup'
+   5 b'' [] []
+(1, 'x') 0 False b'B\x00\x00\x00%port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x00S\x00\x00\x00\x04' error DataError: 'bad'
+   6 b'' [] []
+(1, 'x') 0 False b'B\x00\x00\x00%port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x00S\x00\x00\x00\x04' error ProtocolError: 'the number of columns in the result row (1) is different from what was described (2)'
+   7 b'' [] []
+(1, 'x') 0 False b'B\x00\x00\x00%port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x00S\x00\x00\x00\x04' error AssertionError: 'insufficient data in buffer: requested 4 remaining 1'
+   8 b'' [] []
+(1, 'x') 0 False b'B\x00\x00\x00%port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x00S\x00\x00\x00\x04' error UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
+   9 b'' [] []
+(1, 'x') 0 False b'B\x00\x00\x00%port\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01E\x00\x00\x00\rport\x00\x00\x00\x00\x00S\x00\x00\x00\x04' result []
+   10 b'' [] []
+bind b'B\x00\x00\x00$cur\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01S\x00\x00\x00\x04' result None
+   b'' [] []
+execute b'E\x00\x00\x00\x0ccur\x00\x00\x00\x00\x02S\x00\x00\x00\x04' result ([Record <Record a=1 b='x'>], None, False)
+   b'' [] []
+execute end b'E\x00\x00\x00\x0ccur\x00\x00\x00\x00\x00S\x00\x00\x00\x04' result ([], b'SELECT 0', True)
+   b'' [] []
+close portal b'C\x00\x00\x00\tPcur\x00S\x00\x00\x00\x04' result None
+   b'' [] []
+bind bad b'' error InterfaceError: 'the server expects 2 arguments for this query, 1 was passed\nHINT:  Check the query against the passed list of arguments.' hint='Check the query against the passed list of arguments.'
+   b'' [] []
+bind error b'B\x00\x00\x00$cur\x00s1\x00\x00\x02\x00\x01\x00\x01\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01x\x00\x01\x00\x01S\x00\x00\x00\x04' error DataError: 'bad'
+   b'' [] []
+1 error InternalClientError: 'cannot close prepared statement; refs == 1 != 0'
+close b'C\x00\x00\x00\x08Ss1\x00S\x00\x00\x00\x04' result None
+   b'' [] []
+True True
+b'P\x00\x00\x00\x0e\x00SELECT\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x01\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00S\x00\x00\x00\x04'
+result [Record <Record a=7>] False
+b'P\x00\x00\x00\x0e\x00SELECT\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x01\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00S\x00\x00\x00\x04'
+result [Record <Record a=7>] False
+InternalClientError: 'named prepared statements cannot be marked unprepared'
+prepare error False b'S\x00\x00\x00\x04' error UndefinedTableError: 'no table'
+   b'' [] []
+no data True result PreparedStatementState <asyncpg.protocol.protocol.PreparedStatementState object at 0x>
+   b'' [] []
+unknown type True result PreparedStatementState <asyncpg.protocol.protocol.PreparedStatementState object at 0x>
+   b'' [] []
+{50000, 50001}
+InternalClientError: 'no encoder for OID 50000'
+InternalClientError: 'missing codec information for OID 50000'
+InternalClientError: 'missing codec information for OID 50001'
+== many
+two
+  sent 75 b'B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x01\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x02\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00S\x00\x00\x00\x04' ['writelines 1']
+   result None False 1
+   b'' ['writelines 1'] []
+none
+  sent 0 b'' []
+  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in InternalClientError: "cannot process message 'Z': protocol is in an unexpected state 0.")
+generator
+  sent 110 b'B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x00\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x01\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00' ['writelines 1']
+   result None False 1
+   b'' ['writelines 1'] []
+rows
+  sent 75 b'B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x01\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x02\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00S\x00\x00\x00\x04' ['writelines 1']
+   result [Record <Record a=5>, Record <Record a=5>] False 1
+   b'' ['writelines 1'] []
+first bad
+  sent 0 b'' []
+   error DataError: "invalid input for query argument $1 in element #0 of executemany() sequence: 'x' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer" False 1
+   b'' [] []
+second bad
+  sent 45 b'P\x00\x00\x00\x10\x00ROLLBACK\x00\x00\x00B\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x00E\x00\x00\x00\t\x00\x00\x00\x00\x00S\x00\x00\x00\x04' []
+   error DataError: "invalid input for query argument $1 in element #1 of executemany() sequence: 'x' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer" False 1
+   b'' [] []
+second bad, transaction
+  sent 5 b'S\x00\x00\x00\x04' []
+   error DataError: 'bad' False 2
+   b'' [] []
+not a sequence
+  sent 45 b'P\x00\x00\x00\x10\x00ROLLBACK\x00\x00\x00B\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x00E\x00\x00\x00\t\x00\x00\x00\x00\x00S\x00\x00\x00\x04' []
+   error DataError: 'invalid input in executemany() argument sequence element #1: expected a sequence, got int' False 1
+   b'' [] []
+dict
+  sent 0 b'' []
+   error DataError: 'invalid input in executemany() argument sequence element #0: expected a sequence, got dict' False 1
+   b'' [] []
+server error
+  sent 75 b'B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x01\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x02\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00S\x00\x00\x00\x04' ['writelines 1']
+   error UniqueViolationError: 'dup' False 1
+   b'' ['writelines 1'] []
+not iterable
+  sent 0 b'' []
+   error TypeError: "'int' object is not iterable" False 1
+   b'' [] []
+raising
+  sent 0 b'' []
+   error ZeroDivisionError: 'integer division or modulo by zero' False 1
+   b'' [] []
+many
+  sent 175005 b'B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x00\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00\x01\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00B\x00\x00\x00\x18\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00\x00\x04\x00\x00\x00' ['writelines 4', 'writelines 2']
+   result None False 1
+   b'' ['writelines 4', 'writelines 2'] []
+resumed 400124 ['writelines 4'] False
+4001245 ['writelines 4', 'writelines 4', 'writelines 4', 'writelines 4', 'writelines 4', 'writelines 4', 'writelines 4', 'writelines 4', 'writelines 4', 'writelines 4', 'writelines 1']
+result None
+timeout 400124 ['writelines 4'] False
+400169 b'x\x00\x01\x00\x01E\x00\x00\x00\t\x00\x00\x00\x00\x00P\x00\x00\x00\x10\x00ROLLBACK\x00\x00\x00B\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x00E\x00\x00\x00\t\x00\x00\x00\x00\x00S\x00\x00\x00\x04' ['cancel']
+False True
+error TimeoutError: ''
+== states
+error InterfaceError: 'cannot perform operation: another operation is in progress'
+error InterfaceError: 'cannot perform operation: another operation is in progress'
+result 'SELECT 1'
+b'Z\x00\x00\x00\x05I' AttributeError: "'NoneType' object has no attribute 'cancelled'" (in InternalClientError: "cannot process message 'Z': protocol is in an unexpected state 0.") False
+   b'' [] []
+   error TimeoutError: ''
+b'C\x00\x00\x00\rSELECT 1\x00' ok False
+   b'' [] []
+   error InternalClientError: 'cannot switch to state 15; another operation (2) is in progress'
+b'E\x00\x00\x00$SFATAL\x00VFATAL\x00C57P01\x00Mshutdown\x00\x00' ok False
+   b'' [] []
+   error InternalClientError: 'cannot switch to state 15; another operation (2) is in progress'
+b'N\x00\x00\x00\x0cMhello\x00\x00' ok False
+   b'' [] [('notice', {'M': 'hello'}, None)]
+   error TimeoutError: ''
+b'A\x00\x00\x00\x0c\x00\x00\x00\x05c\x00p\x00' ok False
+   b'' [] [('notification', 5, 'c', 'p')]
+   error TimeoutError: ''
+b'S\x00\x00\x00\x08a\x00b\x00' ok False
+   b'' [] []
+   error TimeoutError: ''
+b'D\x00\x00\x00\x06\x00\x00' ok False
+   b'' [] []
+   error InternalClientError: 'cannot switch to state 15; another operation (2) is in progress'
+b'X\x00\x00\x00\x04' ok False
+   b'' [] []
+   error InternalClientError: 'cannot switch to state 15; another operation (2) is in progress'
+1 [0, 7, 14, 21, 28, 35] (b'SELECT 6', True) [('notice', {'M': 'hello'}, 'SELECT')]
+2 [0, 7, 14, 21, 28, 35] (b'SELECT 6', True) [('notice', {'M': 'hello'}, 'SELECT')]
+3 [0, 7, 14, 21, 28, 35] (b'SELECT 6', True) [('notice', {'M': 'hello'}, 'SELECT')]
+5 [0, 7, 14, 21, 28, 35] (b'SELECT 6', True) [('notice', {'M': 'hello'}, 'SELECT')]
+7 [0, 7, 14, 21, 28, 35] (b'SELECT 6', True) [('notice', {'M': 'hello'}, 'SELECT')]
+11 [0, 7, 14, 21, 28, 35] (b'SELECT 6', True) [('notice', {'M': 'hello'}, 'SELECT')]
+50 [0, 7, 14, 21, 28, 35] (b'SELECT 6', True) [('notice', {'M': 'hello'}, 'SELECT')]
+100 [0, 7, 14, 21, 28, 35] (b'SELECT 6', True) [('notice', {'M': 'hello'}, 'SELECT')]
+None
+memoryview BufferError
+str BufferError
+NoneType BufferError
+== broken_messages
+query b'Z\x00\x00\x00\x04' ok error IndexError: 'deque index out of range' False 4242 [] []
+query b'Z\x00\x00\x00\x06II'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") error AttributeError: "'NoneType' object has no attribute 'decode'" False 4242 [] []
+query b'C\x00\x00\x00\x04' ok waiting False 4242 [] []
+query b'C\x00\x00\x00\nSELECT' ok result 'SELECT 1' False 4242 [] []
+query b'C\x00\x00\x00\x08a\x00b\x00' ok result 'SELECT 1' False 4242 [] []
+query b'E\x00\x00\x00\x04' ok waiting False 4242 [] []
+query b'E\x00\x00\x00\x05M' ok waiting False 4242 [] []
+query b'E\x00\x00\x00\x08Mabc' ok waiting False 4242 [] []
+query b'E\x00\x00\x00\tMabc\x00' ok waiting False 4242 [] []
+query b'N\x00\x00\x00\x05x' ok waiting False 4242 [] []
+query b'A\x00\x00\x00\x05\x00' ok error BufferError: 'not enough data to read 4 bytes' False 4242 [] []
+query b'A\x00\x00\x00\t\x00\x00\x00\x01x' ok waiting False 4242 [] []
+query b'S\x00\x00\x00\x05x' ok waiting False 4242 [] []
+query b'S\x00\x00\x00\x06x\x00' ok waiting False 4242 [] []
+query b'S\x00\x00\x00\x04' ok waiting False 4242 [] []
+query b'K\x00\x00\x00\x05\x00' ok result 'SELECT 1' False 4242 [] []
+query b'K\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x00' ok result 'SELECT 1' False 4242 [] []
+bind b'D\x00\x00\x00\x04' ok waiting False 4242 [] []
+bind b'D\x00\x00\x00\x05\x00' ok error AssertionError: 'insufficient data in buffer: requested 2 remaining 1' False 4242 [] []
+bind b'D\x00\x00\x00\x06\x00\x01' ok error AssertionError: 'insufficient data in buffer: requested 4 remaining 0' False 4242 [] []
+bind b'D\x00\x00\x00\n\x00\x02\x00\x00\x00\x00' ok error ProtocolError: 'the number of columns in the result row (2) is different from what was described (1)' False 4242 [] []
+bind b'D\x00\x00\x00\x0c\x00\x01\x00\x00\x00\x05ab' ok error AssertionError: 'insufficient data in buffer: requested 5 remaining 2' False 4242 [] []
+bind b'D\x00\x00\x00\n\x00\x01\xff\xff\xff\xfe' ok error SystemError: 'Negative size passed to PyUnicode_New' False 4242 [] []
+bind b'D\x00\x00\x00\x0e\x00\x01\x00\x00\x00\x00more' ok error BufferError: 'unexpected trailing 4 bytes in buffer' False 4242 [] []
+bind b'D\x00\x00\x00\x06\xff\xff' ok error ProtocolError: 'the number of columns in the result row (-1) is different from what was described (1)' False 4242 [] []
+bind b'D\x00\x00\x00\x06\x00\x00' ok error ProtocolError: 'the number of columns in the result row (0) is different from what was described (1)' False 4242 [] []
+bind b'D\x00\x00\x00\n\x00\x01\x00\x00\x03\xe8' ok error AssertionError: 'insufficient data in buffer: requested 1000 remaining 0' False 4242 [] []
+bind b'T\x00\x00\x00\x04' ok result ([], b'SELECT 1', True) False 4242 [] []
+bind b'2\x00\x00\x00\x05x' ok result ([], b'SELECT 1', True) False 4242 [] []
+prepare b't\x00\x00\x00\x04' ok waiting False 4242 [] []
+prepare b't\x00\x00\x00\x06\x00\x01' ok waiting False 4242 [] []
+prepare b't\x00\x00\x00\x06\xff\xff' ok waiting False 4242 [] []
+prepare b't\x00\x00\x00\x07\x00\x01\x00' ok waiting False 4242 [] []
+prepare b't\x00\x00\x00\x07\x00\x00x' ok waiting False 4242 [] []
+prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\x04'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") error IndexError: 'pop from an empty deque' False 4242 [] []
+prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\x06\x00\x01'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") error IndexError: 'deque index out of range' False 4242 [] []
+prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\t\x00\x01abc'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") error IndexError: 'deque index out of range' False 4242 [] []
+prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\x1b\x00\x01abc\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") error BufferError: 'not enough data to read 2 bytes' False 4242 [] []
+prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\x06\xff\xff'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") result PreparedStatementState <asyncpg.protocol.protocol.PreparedStatementState object at 0x> False 4242 [] []
+prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\x1a\x00\x01a\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x17\xff\xff\xff\xff\xff\xff\x00\x00'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") result PreparedStatementState <asyncpg.protocol.protocol.PreparedStatementState object at 0x> False 4242 [] []
+== after_error
+[b'Z\x00\x00\x00\x05', b'I'] ['ok', 'AttributeError'] SELECT 1
+[b'Z', b'\x00\x00\x00\x05I'] ['ok', 'AttributeError'] SELECT 1
+[b'Z\x00\x00\x00\x05I', b'Z\x00\x00\x00\x05', b'I'] ['AttributeError', 'ok', 'AttributeError'] SELECT 1
+[b'Z\x00\x00\x00\x05IZ\x00\x00\x00\x05I', b'Z\x00\x00\x00\x05', b'I'] ['AttributeError', 'AttributeError', 'AttributeError'] SELECT 1
+[b'Z\x00\x00\x00\x05IZ\x00\x00\x00\x05IZ', b'\x00\x00\x00', b'\x05I'] ['AttributeError', 'AttributeError', 'AttributeError'] SELECT 1
+== cancellation
+query cancelled
+   b'' [] ['cancel']
+   waits False b'' [] []
+   sent False False b'' [] []
+   canceled True b'Q\x00\x00\x00\x0bsecond\x00' [] []
+   result 'SECOND'
+bind cancelled
+   b'' [] ['cancel']
+   waits False b'' [] []
+   sent False False b'' [] []
+   canceled True b'Q\x00\x00\x00\x0bsecond\x00' [] []
+   result 'SECOND'
+prepare cancelled
+   b'S\x00\x00\x00\x04' [] ['cancel']
+   waits False b'' [] []
+   sent False False b'' [] []
+   canceled True b'Q\x00\x00\x00\x0bsecond\x00' [] []
+   result 'SECOND'
+timeout error TimeoutError: ''
+   b'Q\x00\x00\x00\tslow\x00' [] ['cancel']
+   error TimeoutError: '' <- CancelledError: ''
+   True b'X\x00\x00\x00\x04' ['abort'] ['terminate']
+   late True b'Q\x00\x00\x00\x06q\x00' [] ['cancel']
+   ('N', b'Q\x00\x00\x00\tnext\x00')
+lost error ConnectionDoesNotExistError: 'connection was closed in the middle of operation' True False
+   b'Q\x00\x00\x00\x06q\x00' [] ['cleanup']
+   error InterfaceError: 'cannot perform operation: connection is closed'
+lost error ConnectionDoesNotExistError: 'connection was closed in the middle of operation' <- ConnectionResetError: 'reset' True False
+   b'Q\x00\x00\x00\x06q\x00' [] ['cleanup']
+   error InterfaceError: 'cannot perform operation: connection is closed'
+fatal error ConnectionDoesNotExistError: 'connection was closed in the middle of operation: terminating' <- AdminShutdownError: 'terminating'
+second cancelled False False
+   ('T', b'Q\x00\x00\x00\x06q\x00Q\x00\x00\x00\nthird\x00')
+== closing
+   terminate False b'X\x00\x00\x00\x04' [] []
+idle result None True False
+   b'' ['abort'] []
+   error InterfaceError: 'cannot perform operation: connection is closed'
+   closing False b'' [] ['cancel']
+   error QueryCanceledError: 'canceled'
+   terminate False b'X\x00\x00\x00\x04' [] []
+busy result None True False
+   b'' ['abort'] []
+   error InterfaceError: 'cannot perform operation: connection is closed'
+   terminate False b'X\x00\x00\x00\x04' [] []
+lost error result None True False
+   b'' ['abort'] []
+   error InterfaceError: 'cannot perform operation: connection is closed'
+   terminate False b'X\x00\x00\x00\x04' [] []
+timeout error TimeoutError: '' <- CancelledError: '' True False
+   b'' ['abort'] ['cancel']
+   error InterfaceError: 'cannot perform operation: connection is closed'
+abort None True False
+   b'X\x00\x00\x00\x04' ['abort'] []
+abort busy error ConnectionDoesNotExistError: 'connection was closed in the middle of operation' True False
+   b'Q\x00\x00\x00\x06q\x00X\x00\x00\x00\x04' ['abort'] []
+   terminate False b'X\x00\x00\x00\x04' [] []
+   result None
+twice result None True False
+   b'' ['abort'] []
+   error InterfaceError: 'cannot perform operation: connection is closed'
+   terminate False b'X\x00\x00\x00\x04' [] []
+cancelled cancelled True False
+   b'' ['abort'] ['cancel']
+   error InterfaceError: 'cannot perform operation: connection is closed'
+== copy
+out result 'COPY 2' [b'a\nb\n']
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' ['pause_reading', 'resume_reading'] []
+pieces result 'COPY 2' [b'a\n', b'b\n']
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' ['pause_reading', 'resume_reading', 'pause_reading', 'resume_reading', 'pause_reading', 'resume_reading'] []
+empty result 'COPY 2' []
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' ['pause_reading', 'resume_reading'] []
+error error InsufficientPrivilegeError: 'no' []
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' [] []
+error later error DataError: 'bad' [b'a']
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' ['pause_reading', 'resume_reading'] []
+sink error KeyError: "'sink'" []
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' ['pause_reading', 'resume_reading'] ['cancel']
+slow sink error TimeoutError: '' <- CancelledError: '' []
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' ['pause_reading', 'resume_reading'] ['cancel']
+no answer error TimeoutError: '' []
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' [] ['cancel']
+large result 'COPY 2' [300000]
+   b'Q\x00\x00\x00\x15COPY t TO STDOUT\x00' ['pause_reading', 'resume_reading'] []
+in b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00\x06a\nd\x00\x00\x00\x06b\nc\x00\x00\x00\x04' [] []
+   result 'COPY 2'
+   b'' [] []
+in buffer b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00\x07xyzc\x00\x00\x00\x04' [] []
+   result 'COPY 2'
+   b'' [] []
+in bytearray b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00\x07xyzc\x00\x00\x00\x04' [] []
+   result 'COPY 2'
+   b'' [] []
+in memoryview b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00\x07xyzc\x00\x00\x00\x04' [] []
+   result 'COPY 2'
+   b'' [] []
+in str b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00f\x00\x00\x008COPY aborted due to an exception in input generator\x00' [] ['cancel']
+   error TypeError: "memoryview: a bytes-like object is required, not 'str'"
+   b'' [] []
+in raises b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00\x05af\x00\x00\x008COPY aborted due to an exception in input generator\x00' [] ['cancel']
+   error KeyError: "'\\udc80'"
+   b'' [] []
+in not iterable b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00f\x00\x00\x008COPY aborted due to an exception in input generator\x00' [] ['cancel']
+   error TypeError: 'reader is not an asynchronous iterable' (in AttributeError: "'int' object has no attribute '__aiter__'")
+   b'' [] []
+in slow b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00\x05af\x00\x00\x00\x11TimeoutError\x00' [] ['cancel']
+   error TimeoutError: '' (in TimeoutError: '' <- CancelledError: '')
+   b'' [] []
+in refused b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00\x05ad\x00\x00\x00\x05bc\x00\x00\x00\x04' [] []
+   error InvalidTextRepresentationError: 'bad'
+   b'' [] []
+in large (600039, b"Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\t'\xc4xxxxxxxxxxxx", b'xxxxxxxxxd\x00\x00\x00\x05yc\x00\x00\x00\x04') [] []
+   result 'COPY 2'
+   b'' [] []
+records b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x003PGCOPY\n\xff\r\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01a\x00\x02\xff\xff\xff\xff\x00\x00\x00\x01b\xff\xffc\x00\x00\x00\x04' [] []
+   result 'COPY 2'
+   b'' [] []
+records async b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x006PGCOPY\n\xff\r\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01a\x00\x02\x00\x00\x00\x04\x00\x00\x00\x02\xff\xff\xff\xff\xff\xffc\x00\x00\x00\x04' [] []
+   result 'COPY 2'
+   b'' [] []
+records none b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00\x19PGCOPY\n\xff\r\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xffc\x00\x00\x00\x04' [] []
+   result 'COPY 2'
+   b'' [] []
+records short b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00f\x00\x00\x008COPY aborted due to an exception in input generator\x00' [] ['cancel']
+   error IndexError: 'tuple index out of range'
+   b'' [] []
+records bad b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00f\x00\x00\x008COPY aborted due to an exception in input generator\x00' [] ['cancel']
+   error TypeError: 'expected str, got int'
+   b'' [] []
+records list b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00d\x00\x00\x00(PGCOPY\n\xff\r\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x01a\xff\xffc\x00\x00\x00\x04' [] []
+   result 'COPY 2'
+   b'' [] []
+records int b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00f\x00\x00\x008COPY aborted due to an exception in input generator\x00' [] ['cancel']
+   error TypeError: "'int' object is not subscriptable"
+   b'' [] []
+records large (1115464, 3606118053) [] []
+   result 'COPY 2'
+   b'' [] []
+not iterable b'Q\x00\x00\x00\x16COPY t FROM STDIN\x00f\x00\x00\x008COPY aborted due to an exception in input generator\x00' [] ['cancel']
+   error TypeError: "'int' object is not iterable"
+   b'' [] []
+no binary encoder error InternalClientError: 'no binary format encoder for type int4 (OID 23)'
+== record_classes
+['Mine', 'Mine'] [<Mine a='1' b='2' a='3'>, <Mine a=None b='' a='x'>] 2 3 ['a', 'b', 'a'] [('a', '1'), ('b', '2'), ('a', '3')] {'a': '3', 'b': '2'}
+<class '__main__.record_classes.<locals>.Mine'> <class '__main__.record_classes.<locals>.Mine'>
+<class 'int'> TypeError: 'record subclass is not tracked by GC' False
+None TypeError: 'RecordDescriptor.make_record(): first argument must be a type' False

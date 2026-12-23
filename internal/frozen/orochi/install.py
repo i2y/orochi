@@ -179,6 +179,11 @@ def _built_in():
             for d in metadata.distributions(path=[stdlib])}
 
 
+# The packages of _built_in() that take the place of any version of a lock file:
+# what needs greenlet asks for no exact version. Pydantic does, and checks it.
+_ANY_VERSION = frozenset(["greenlet"])
+
+
 def _with_built_in(lock, built_in):
     """The lock with a wheel for every interpreter in place of the files of
     the packages in built_in: select() then applies their markers and groups,
@@ -240,15 +245,19 @@ def _plan(lock, lock_path, args, tags):
                 f"{package.name}: orochi.install does not install {kind} "
                 f"sources; install it with pip"
             )
-        there = built_in.get(canonicalize_name(package.name))
+        name = canonicalize_name(package.name)
+        there = built_in.get(name)
         if there is not None:
+            p = {"name": package.name, "version": there, "kind": "built-in"}
             if package.version and not _same_version(there, str(package.version)):
-                raise _Error(
-                    f"the lock file has {package.name} {package.version}, but "
-                    f"{package.name} {there} is a part of orochi and no other "
-                    f"version runs on it: lock {package.name}=={there}"
-                )
-            plan.append({"name": package.name, "version": there, "kind": "built-in"})
+                if name not in _ANY_VERSION:
+                    raise _Error(
+                        f"the lock file has {package.name} {package.version}, but "
+                        f"{package.name} {there} is a part of orochi and no other "
+                        f"version runs on it: lock {package.name}=={there}"
+                    )
+                p["locked"] = str(package.version)
+            plan.append(p)
             continue
         filename = _file_name(dist)
         direct_url = ""
@@ -616,6 +625,12 @@ def _main(args, start):
     found = found["found"]
     todo, kept = [], [p for p in plan if p["kind"] == "built-in"]
     plan = [p for p in plan if p["kind"] != "built-in"]
+    if not args.quiet:
+        for p in kept:
+            if "locked" in p:
+                print(f"{_PROG}: the lock file has {p['name']} {p['locked']}; "
+                      f"{p['name']} {p['version']}, which is a part of orochi, "
+                      f"takes its place", file=sys.stderr)
     from orochi._packaging.utils import canonicalize_name
     for p in plan:
         old = found.get(canonicalize_name(p["name"]))

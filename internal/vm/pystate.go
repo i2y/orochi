@@ -394,6 +394,16 @@ type ThreadState struct {
 	// interpreter core does not import libc in orochi_nosqlite builds; it
 	// still is a GC-scanned pointer, written only by this thread.
 	sqliteTLS unsafe.Pointer
+	// sqliteID is the number of its TLSs: each greenlet has one of its own.
+	sqliteID int32
+	// sqliteCalls are the calls of SQLite that a greenlet is in and that no
+	// cancellation ends, the innermost last, to end them when it is unwound.
+	// sqliteCompiles are the connections that compile a statement and called
+	// Python code meanwhile. (greenletobject.go)
+	sqliteCalls    []cancelUnblocker
+	sqliteCompiles []uintptr
+	// unwinds is set while a greenlet is unwound (greenletThread.end).
+	unwinds bool
 
 	// whence says what made the thread state (_PyThreadState_WHENCE_*).
 	whence int
@@ -646,7 +656,13 @@ type ThreadState struct {
 	// its FileIO (dropped.go).
 	finalizers int
 	finalizing *finalizerCall
-	rawFile    int
+	// finalizerPass is the number of the pass over the queue that the thread
+	// makes, or 0 (finalizerState.pass).
+	finalizerPass uint64
+	// weakrefPass is the same for the callbacks of weak references
+	// (runWeakrefQueue).
+	weakrefPass uint64
+	rawFile     int
 	// noNative is finalizerState.added when this thread last found nothing in
 	// the queue for runQueueNative.
 	noNative uint64
@@ -681,6 +697,10 @@ type ThreadState struct {
 	// aotEnv is the interpreter's (aot_closure.go), nil until the thread's
 	// first check.
 	aotEnv *aotEnv
+
+	// greenlets is what the thread keeps for its greenlets (greenletobject.go),
+	// nil until it uses the module greenlet.
+	greenlets *greenletThread
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:
