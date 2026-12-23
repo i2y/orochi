@@ -72,7 +72,7 @@ aiomysql has the same methods as coroutines, and a pool (`aiomysql.create_pool`)
 
 ## SQLAlchemy
 
-SQLAlchemy 2.1 and 2.0 run in full: Core, the ORM, reflection, pools, and the asyncio extension. Its optional compiled modules are not used.
+SQLAlchemy 2.1 and 2.0 work with Core, the ORM, reflection, pools, and the asyncio extension. Its optional compiled modules are not used.
 
 ```python
 import os
@@ -174,7 +174,7 @@ A query that waits holds a greenlet, which takes about 28 KB in orochi. Ten thou
 
 ## Check the server's certificate
 
-The drivers do the same as on CPython here, and that is less than one may expect: none of them checks the server's certificate unless you say so. A context from `ssl.create_default_context` checks the authority, the dates and the host name:
+The drivers do the same as on CPython here, and that is less than one may expect: by default, none of them checks the server's certificate. A context from `ssl.create_default_context` checks the authority, the dates and the host name:
 
 ```python
 import ssl
@@ -210,7 +210,8 @@ interp, err := orochi.New(orochi.Options{
 
 - The rule is for the host and the port. Which databases and tables the code can reach on that server is decided by the rights of the database user, so give the sandbox a user of its own.
 - `localhost` needs two entries, `localhost:5432` and `127.0.0.1:5432`: a name alone allows public addresses only.
-- A refused connection is a `PermissionError`. The drivers wrap it in an error of their own, and pg8000 and aiomysql show it only as its `__cause__`.
+- A refused connection is a `PermissionError`. asyncpg raises it as it is. The other drivers wrap it in an error of their own, and with pg8000 and aiomysql it is the `__cause__` of that error.
+- `Read` has to name the real folder. A package that is a symbolic link to a place outside of it is not found.
 
 ## In a Go program
 
@@ -239,7 +240,9 @@ The outputs of the same programs on orochi and on CPython were compared line by 
 | PyMySQL, aiomysql | 1.1.2, 0.3.2 | Logins, types, cursors, transactions, errors, TLS |
 | pg8000 | 1.31.8 | The same |
 | asyncpg | 0.32.0 | Queries, prepared statements, cursors, `COPY`, listeners, pools, types, errors |
-| SQLAlchemy | 2.1.10 and 2.0.44 | Core, ORM and DDL for seven databases as text (17,000 lines), and both servers |
+| SQLAlchemy | 2.1.10 and 2.0.44 | The SQL of Core and DDL for six databases, the ORM on SQLite, programs on both servers, and SQLAlchemy's own tests for dialects |
 | SQLObject | 3.14.0 | Its own test suite: 274 of 282 tests pass; the 8 others are those of `sqlobject.versioning` |
 
-MariaDB and other versions of the servers were not tested.
+Each of SQLAlchemy's tests for dialects gives the same result on both interpreters. On each database, about 700 of them run, and 50 to 60 of these fail on both.
+
+SQLObject's tests ran on SQLite. The checks of certificates ran against small test servers, not against PostgreSQL and MySQL themselves. MariaDB and other versions of the servers were not tested.
