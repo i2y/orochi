@@ -16,8 +16,8 @@ import (
 // signal that wakes the next one, so nothing of it is used by two goroutines at
 // a time. A greenlet that ends is a goroutine that ends.
 //
-// A thread ends its own greenlets, and no other thread does it for one: the
-// deferred calls of their Go code use the thread state.
+// A thread ends its own greenlets, and no other thread does it for one: their Go
+// code uses the thread state until it returns.
 
 // A greenletStrand is the goroutine of a greenlet.
 type greenletStrand struct {
@@ -38,8 +38,11 @@ type greenletWhy uint8
 const (
 	// greenletSwitches is a switch.
 	greenletSwitches greenletWhy = iota
-	// greenletMustEnd ends a goroutine that nobody switches to any more. The
-	// deferred calls of its Go code run, but no Python code.
+	// greenletUnwinds ends a goroutine that nobody switches to any more: its Go
+	// code returns, and no Python code runs (greenletThread.end).
+	greenletUnwinds
+	// greenletMustEnd ends such a goroutine of a thread without the GIL: only
+	// the deferred calls of its Go code run.
 	greenletMustEnd
 	// greenletPanics and greenletExits tell the main greenlet that the goroutine
 	// of another greenlet of the thread ended with a panic, or with
@@ -59,18 +62,20 @@ func (s greenletStrand) start(f func()) { go f() }
 // resume lets the goroutine of s go on. For the caller, it is as start.
 func (s greenletStrand) resume(sig greenletSignal) { s.wake <- sig }
 
-// wait stops the calling goroutine, that of s, until another one resumes it. It
-// does not return if the goroutine must end. In the main greenlet, the panic of
-// another greenlet's Go code goes on here, as does its runtime.Goexit: the
-// deferred calls that wait for them (guardRun, thread_run) are on this
-// goroutine.
-func (s greenletStrand) wait() {
-	switch sig := <-s.wake; sig.why {
+// wait stops the calling goroutine, that of s, until another one resumes it, and
+// reports whether the greenlet is to be unwound. It does not return if the
+// goroutine must end. In the main greenlet, the panic of another greenlet's Go
+// code goes on here, as does its runtime.Goexit: the deferred calls that wait for
+// them (guardRun, thread_run) are on this goroutine.
+func (s greenletStrand) wait() (unwinds bool) {
+	sig := <-s.wake
+	switch sig.why {
 	case greenletMustEnd, greenletExits:
 		runtime.Goexit()
 	case greenletPanics:
 		panic(sig.panicked)
 	}
+	return sig.why == greenletUnwinds
 }
 
 // GreenletPanic is the value of a panic that began in Go code called by another

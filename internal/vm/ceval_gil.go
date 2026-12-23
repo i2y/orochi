@@ -1286,6 +1286,15 @@ func check_periodics_after_native(ts *ThreadState) int {
 func _Py_HandlePending(tstate *ThreadState) int {
 	breaker := uint32(tstate.evalBreakerBits.Load())
 
+	// orochi: no Python code runs (greenletobject.go).
+	if (breaker & _PY_UNWIND_BIT) != 0 {
+		if import_unlocks(tstate) {
+			return 0
+		}
+		greenlet_unwind(tstate)
+		return -1
+	}
+
 	/* Stop-the-world */
 	if (breaker & _PY_EVAL_PLEASE_STOP_BIT) != 0 {
 		_Py_unset_eval_breaker_bit(tstate, _PY_EVAL_PLEASE_STOP_BIT)

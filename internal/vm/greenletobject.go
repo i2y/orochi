@@ -3,6 +3,7 @@ package vm
 import (
 	"runtime"
 	"runtime/debug"
+	"time"
 	"unsafe"
 	"weak"
 )
@@ -28,8 +29,17 @@ import (
 //     without running its code.
 //   - A thread that ends while greenlets of it wait raises GreenletExit in each,
 //     as nobody can switch to them any more; in C they leak, or are freed without
-//     running their code. A thread whose Run is cancelled or that the
-//     finalization of the interpreter ends runs no code of them.
+//     running their code. In a thread whose Run is cancelled each gets the
+//     interrupt, as the code of the main greenlet did, with what is left of its
+//     grace. Those that are left, and all in the finalization of the interpreter,
+//     are unwound: their frames end, but no Python code of them runs any more, and
+//     the Go code that they are in releases what it holds.
+//   - A greenlet that has ended looks for the run of a parent that has not
+//     started. When that code switches away, C forgets it, with what its stack
+//     holds. Here it is unwound.
+//   - A greenlet that ends and finds no parent of its thread, as one of them was
+//     started in another thread, ends the process in C. Here the main greenlet of
+//     its thread gets the error.
 //   - Reference counting, tp_traverse and tp_clear are left out.
 
 // PyGreenlet is a greenlet: C's struct _greenlet.
@@ -71,6 +81,8 @@ type greenletState struct {
 	// prev and next link the active greenlets of the thread that are not main
 	// ones, in the order in which they started (greenletThread.first).
 	prev, next *greenletState
+	// linked is set while the state is on the list.
+	linked bool
 	// ends is set when the goroutine is told to end.
 	ends bool
 	// refused is set when GreenletExit did not end the dropped greenlet.
@@ -93,8 +105,15 @@ type greenletThread struct {
 	// dropped are the greenlets that another thread has found dropped (C's
 	// deleteme).
 	dropped []*PyGreenlet
-	// first and last are the ends of the list of active greenlets.
+	// first and last are the ends of the list of the greenlets whose goroutines
+	// live: the active ones, and those of left.
 	first, last *greenletState
+	// left are the greenlets that have ended, but whose goroutine switched away
+	// before it did. The next one ends them.
+	left []*greenletState
+	// cleared is set when another thread clears ts, at the finalization
+	// (greenletsLocked).
+	cleared bool
 	// ended gets the panic, or nil, of a goroutine that was told to end.
 	ended chan any
 	// spareTLSs are the TLSs of SQLite of greenlets that have ended.
@@ -157,6 +176,14 @@ type greenletRegs struct {
 	// is in: each call closes those that are after its first.
 	sandboxPins []int
 
+	// blocked are the calls that the cancellation of the Run ends in their own
+	// way (cancel_block), and sqliteCalls those of SQLite: each is ended by the
+	// greenlet that began it. sqliteCompiles are the connections that compile a
+	// statement, in the middle of which they called the greenlet's code.
+	blocked        *cancelBlocked
+	sqliteCalls    []cancelUnblocker
+	sqliteCompiles []uintptr
+
 	// whatFrame and whatEvent are the event of a callback that the greenlet is
 	// in (reportedEvent). orochi: C leaves what_event to the thread, and takes
 	// the event of another greenlet for that of the frame.
@@ -167,24 +194,28 @@ type greenletRegs struct {
 	stackUsed uintptr
 }
 
-// save moves the greenlet's part of ts to r.
-func (r *greenletRegs) save(ts *ThreadState) {
+// save moves the greenlet's part of ts to r. cleared is that of greenletsLocked.
+func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 	*r = greenletRegs{
 		currentFrame: ts.currentFrame,
 		datastack:    ts.datastack, spareChunk: ts.spareChunk,
 		frameChunks: ts.frameChunks, framestack: ts.framestack,
-		excInfo: ts.excInfo, excState: ts.excState,
+		excInfo:              ts.excInfo,
 		pyRecursionRemaining: ts.pyRecursionRemaining, cRecursionRemaining: ts.cRecursionRemaining,
 		recursionHeadroom: ts.recursionHeadroom,
-		context:           ts.contextState.context,
 		aotRec:            ts.aotRec, aotRefused: ts.aotRefused,
 		heldDepth:   ts.heldDepth,
 		sqliteTLS:   ts.sqliteTLS,
 		sandboxPins: ts.sandboxPins,
-		whatFrame:   ts.whatFrame, whatEvent: ts.whatEvent,
+		blocked:     cancel_takeBlocked(ts),
+		sqliteCalls: ts.sqliteCalls, sqliteCompiles: ts.sqliteCompiles,
+		whatFrame: ts.whatFrame, whatEvent: ts.whatEvent,
 		stackUsed: goroutine_stack_used(),
 	}
-	ts.sqliteTLS, ts.sandboxPins = nil, nil
+	ts.sqliteTLS, ts.sandboxPins, ts.sqliteCalls, ts.sqliteCompiles = nil, nil, nil, nil
+	if !cleared {
+		r.excState, r.context = ts.excState, ts.contextState.context
+	}
 	if ts.excInfo == &ts.excState {
 		r.excInfo = nil
 	}
@@ -195,32 +226,44 @@ func (r *greenletRegs) save(ts *ThreadState) {
 			steps_swap(ts) // the steps of the other greenlet are the Run's
 		}
 		ts.interp.fin.endPass(ts)
+		if _PyThreadState_IsAttached(ts) {
+			ts.interp.fin.active -= ts.finalizers // nobody is to wait for them
+		}
 		ts.interp.gc.collecting = 0 // the next greenlet may need a collection too
 	}
 }
 
 // load moves r, the part of the greenlet that goes on, to ts.
-func (r *greenletRegs) load(ts *ThreadState) {
+func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 	ts.currentFrame = r.currentFrame
 	ts.datastack, ts.spareChunk = r.datastack, r.spareChunk
 	ts.frameChunks, ts.framestack = r.frameChunks, r.framestack
-	ts.excInfo, ts.excState = r.excInfo, r.excState
+	ts.excInfo = r.excInfo
+	if !cleared {
+		ts.excState, ts.contextState.context = r.excState, r.context
+	}
 	if r.excInfo == nil {
 		ts.excInfo = &ts.excState
 	}
 	ts.pyRecursionRemaining, ts.cRecursionRemaining = r.pyRecursionRemaining, r.cRecursionRemaining
 	ts.recursionHeadroom = r.recursionHeadroom
-	ts.contextState.context = r.context
 	ts.contextState.contextVer++ // the cached values of context variables
 	ts.aotRec, ts.aotRefused = r.aotRec, r.aotRefused
 	ts.heldDepth = r.heldDepth
 	ts.finalizers, ts.finalizing, ts.finalizerPass = r.finalizers, r.finalizing, r.finalizerPass
+	if r.finalizers != 0 && _PyThreadState_IsAttached(ts) {
+		ts.interp.fin.active += r.finalizers
+	}
 	ts.stepsCollector = r.stepsCollector
 	if r.stepsCollector != 0 {
 		steps_swap(ts)
 	}
 	ts.sqliteTLS, ts.sandboxPins = r.sqliteTLS, r.sandboxPins
+	ts.sqliteCalls, ts.sqliteCompiles = r.sqliteCalls, r.sqliteCompiles
 	ts.whatFrame, ts.whatEvent = r.whatFrame, r.whatEvent
+	if r.blocked != nil {
+		cancel_giveBlocked(ts, r.blocked)
+	}
 	*r = greenletRegs{}
 }
 
@@ -304,7 +347,7 @@ func greenletsOf(ts *ThreadState) *greenletThread {
 
 // greenletCurrent is greenletsOf for a caller that uses the current greenlet:
 // it ends the dropped greenlets that other threads have found (C's
-// clear_deleteme_list).
+// clear_deleteme_list), which runs Python code.
 func greenletCurrent(ts *ThreadState) *greenletThread {
 	th := greenletsOf(ts)
 	if len(th.dropped) != 0 {
@@ -313,7 +356,12 @@ func greenletCurrent(ts *ThreadState) *greenletThread {
 	return th
 }
 
+// endDropped ends the greenlets of dropped. One that has ended itself cannot do
+// it, as nothing can switch back to it.
 func (th *greenletThread) endDropped(ts *ThreadState) {
+	if !th.current.s.active {
+		return
+	}
 	dropped := th.dropped
 	th.dropped = nil
 	steps_enter_collector(ts) // as finQueued.run
@@ -327,13 +375,11 @@ func (th *greenletThread) endDropped(ts *ThreadState) {
 
 func (s *greenletState) hasArgs() bool { return !s.args.IsNULL() || s.kwargs != nil }
 
-func (s *greenletState) releaseArgs() { s.args, s.kwargs = NULL, nil }
-
 // takeArgs returns the result of the switch with the args of s, and clears them:
 // C's operator<<=(OwnedObject&, SwitchingArgs&).
 func (s *greenletState) takeArgs() Value {
 	args, kwargs := s.args, s.kwargs
-	s.releaseArgs()
+	s.args, s.kwargs = NULL, nil
 	switch {
 	case kwargs == nil || PyDict_GET_SIZE(kwargs) == 0:
 		return args
@@ -401,68 +447,75 @@ func (g *PyGreenlet) check_switch_allowed(ts *ThreadState) bool {
 		PyErr_SetString(ts, st.greenletError, "cannot switch to a garbage collected greenlet")
 		return false
 	}
-	if my.ts == nil {
+	return my.check_thread(ts)
+}
+
+// check_thread checks that th, the thread of a greenlet to switch to, is that of
+// ts.
+func (th *greenletThread) check_thread(ts *ThreadState) bool {
+	st := greenletModuleStateOf(ts)
+	if th.ts == nil {
 		PyErr_SetString(ts, st.greenletError, "cannot switch to a different thread (which happens to have exited)")
 		return false
 	}
-	if th := greenletCurrent(ts); th != my {
+	if current := greenletsOf(ts); current != th {
 		PyErr_Format(ts, st.greenletError, "Cannot switch to a different thread\n\tCurrent:  %R\n\tExpected: %R",
-			valueOf(th.main), valueOf(my.main))
+			valueOf(current.main), valueOf(th.main))
 		return false
 	}
 	return true
 }
 
 // g_switch switches to g, or if it has ended to the nearest of its parents that
-// has not, with the arguments of g or with the current exception. It returns
-// what the switch back to the calling greenlet passes, or NULL with an exception
-// set. gone is set if the calling greenlet has ended and the thread is another
-// one's: the goroutine must end too, and not use ts.
-func (g *PyGreenlet) g_switch(ts *ThreadState) (result Value, gone bool) {
-	if !g.s.hasArgs() && PyErr_Occurred(ts) == nil {
+// has not, with args and kwargs or, if both are NULL, with the current exception.
+// It returns what the switch back to the calling greenlet passes, or NULL with an
+// exception set. last is set for the switch of a greenlet that has ended to its
+// parent: when it succeeds gone is true, and the thread is another one's: the
+// goroutine must end too, and not use ts.
+func (g *PyGreenlet) g_switch(ts *ThreadState, args Value, kwargs *DictObject, last bool) (result Value, gone bool) {
+	if ts.unwinds {
+		greenlet_unwind(ts)
+		return NULL, false
+	}
+	if args.IsNULL() && kwargs == nil && PyErr_Occurred(ts) == nil {
 		PyErr_SetString(ts, greenletModuleStateOf(ts).greenletError, "cannot switch with no pending arguments or exception")
 		return NULL, false
 	}
+	greenletCurrent(ts) // it runs Python code, so args is not in g yet
 	if !g.check_switch_allowed(ts) {
-		g.s.releaseArgs()
 		return NULL, false
 	}
 
 	/* find the real target by ignoring dead greenlets,
 	   and if necessary starting a greenlet. */
-	target, starts := g, false
+	// orochi: a parent that has not started can be moved to another thread, and
+	// start there. C switches to it all the same, and crashes.
+	target := g
 	var run Value
-	for {
-		if target.s.active {
-			break
-		}
+	for !target.s.active {
 		if !target.s.started {
-			if target != g {
-				target.s.args, target.s.kwargs = g.s.args, g.s.kwargs
-				g.s.releaseArgs()
-			}
 			var ok bool
 			if run, ok = target.g_initialstub(ts); !ok {
-				g.s.releaseArgs()
-				target.s.releaseArgs()
 				return NULL, false
 			}
-			if starts = !run.IsNULL(); !starts {
-				// The greenlet was started sometime before this greenlet
-				// actually switched to it, i.e., "concurrent" calls to
-				// switch() or throw(). We need to retry the switch.
-				continue
+			if !run.IsNULL() {
+				break
 			}
-			break
+			// The greenlet was started sometime before this greenlet
+			// actually switched to it, i.e., "concurrent" calls to
+			// switch() or throw(). We need to retry the switch.
+			continue
+		}
+		if target.parent == nil {
+			break // the main greenlet of a thread that has exited
 		}
 		target = target.parent
 	}
-	if target != g && !starts {
-		target.s.args, target.s.kwargs = g.s.args, g.s.kwargs
-		g.s.releaseArgs()
+	if !target.s.thread.check_thread(ts) {
+		return NULL, false
 	}
+	starts := !run.IsNULL()
 	if target.broken != (greenletBroken{}) {
-		target.s.releaseArgs()
 		if PyErr_Occurred(ts) == nil {
 			what := "Failed to switch stacks into a running greenlet."
 			if starts {
@@ -477,12 +530,18 @@ func (g *PyGreenlet) g_switch(ts *ThreadState) (result Value, gone bool) {
 	}
 
 	th := ts.greenlets
+	target.s.args, target.s.kwargs = args, kwargs
 	if target != th.current {
 		from := th.current.s
-		if !th.g_switchstack(ts, target, run) {
+		th.g_switchstack(ts, target, run, last)
+		if last {
 			return NULL, true
 		}
-		from.strand.wait()
+		if from.strand.wait() {
+			greenlet_unwind(ts)
+			return NULL, false
+		}
+		th.endLeft(ts)
 	}
 	return th.g_switch_finish(ts), false
 }
@@ -491,7 +550,6 @@ func (g *PyGreenlet) g_switch(ts *ThreadState) (result Value, gone bool) {
 // returns ok false with an exception set if g cannot start, and NULL if the
 // lookup of its run has started it.
 func (g *PyGreenlet) g_initialstub(ts *ThreadState) (run Value, ok bool) {
-	args, kwargs := g.s.args, g.s.kwargs
 	/* save exception in case getattr clears it */
 	saved := PyErr_GetRaisedException(ts)
 	/*
@@ -502,7 +560,6 @@ func (g *PyGreenlet) g_initialstub(ts *ThreadState) (run Value, ok bool) {
 	if run.IsNULL() {
 		return NULL, false
 	}
-	g.s.args, g.s.kwargs = args, kwargs
 	/* restore saved exception */
 	PyErr_SetRaisedException(ts, saved)
 
@@ -538,34 +595,50 @@ func (g *PyGreenlet) g_initialstub(ts *ThreadState) (run Value, ok bool) {
 }
 
 // g_switchstack gives the thread to target, another greenlet than the current
-// one, which starts with a call of run unless that is NULL. It returns true if
-// the caller is to wait for the switch back, and false if the current greenlet
-// has ended. In both cases ts and th are no longer the caller's.
-func (th *greenletThread) g_switchstack(ts *ThreadState, target *PyGreenlet, run Value) (waits bool) {
+// one, which starts with a call of run unless that is NULL. The caller is to wait
+// for the switch back, or to end if last is set. In both cases ts and th are no
+// longer the caller's.
+func (th *greenletThread) g_switchstack(ts *ThreadState, target *PyGreenlet, run Value, last bool) {
 	from := th.current.s
-	from.regs.save(ts)
-	if waits = from.active; !waits {
+	from.regs.save(ts, false)
+	if last {
 		th.dropRegs(from)
+	} else if !from.active {
+		// It has ended, so nobody can switch back to it.
+		th.link(from)
+		th.left = append(th.left, from)
 	}
-	th.give(ts, target)
+	th.give(ts, target, false)
 	if s := target.s; run.IsNULL() {
 		s.strand.resume(greenletSignal{})
 	} else {
-		th.link(target)
+		s.active = true
+		th.link(s)
 		target.watch(ts)
 		s.strand = newGreenletStrand()
 		s.strand.start(func() { greenlet_goroutine(ts, th, s, run) })
 	}
-	return waits
+}
+
+// endLeft ends the goroutines of the greenlets of left. The current greenlet
+// calls it when it gets the thread.
+func (th *greenletThread) endLeft(ts *ThreadState) {
+	for n := len(th.left); n != 0; n = len(th.left) {
+		s := th.left[n-1]
+		th.left = th.left[:n-1]
+		if s.linked { // PyThreadState_EndGreenlets can have ended it, after a panic
+			th.end(ts, s)
+		}
+	}
 }
 
 // give makes target the current greenlet, before its goroutine goes on.
-func (th *greenletThread) give(ts *ThreadState, target *PyGreenlet) {
+func (th *greenletThread) give(ts *ThreadState, target *PyGreenlet, cleared bool) {
 	if !th.tracefunc.IsNULL() {
 		th.origin = th.current
 	}
 	th.current = target
-	target.s.regs.load(ts)
+	target.s.regs.load(ts, cleared)
 }
 
 // dropRegs ends the use of the regs of s, which has ended: its context stays.
@@ -576,10 +649,9 @@ func (th *greenletThread) dropRegs(s *greenletState) {
 	s.regs = greenletRegs{context: s.regs.context}
 }
 
-// link puts g on the list of active greenlets.
-func (th *greenletThread) link(g *PyGreenlet) {
-	s := g.s
-	s.active = true
+// link puts s on the list of the greenlets whose goroutines live.
+func (th *greenletThread) link(s *greenletState) {
+	s.linked = true
 	s.prev = th.last
 	if th.last != nil {
 		th.last.next = s
@@ -589,9 +661,12 @@ func (th *greenletThread) link(g *PyGreenlet) {
 	th.last = s
 }
 
-// unlink takes s off the list of active greenlets.
+// unlink takes s off the list, unless it is not on it.
 func (th *greenletThread) unlink(s *greenletState) {
-	s.active = false
+	if !s.linked {
+		return
+	}
+	s.linked = false
 	if s.prev != nil {
 		s.prev.next = s.next
 	} else {
@@ -644,7 +719,9 @@ func (th *greenletThread) calltrace(ts *ThreadState, switches bool) bool {
 		PyTuple_Pack(valueOf(origin), valueOf(th.current)))
 	PyThreadState_LeaveTracing(ts)
 	if res.IsNULL() {
-		th.tracefunc = NULL
+		if !ts.unwinds {
+			th.tracefunc = NULL
+		}
 		return false
 	}
 	PyErr_SetRaisedException(ts, saved)
@@ -669,8 +746,9 @@ func greenlet_goroutine(ts *ThreadState, th *greenletThread, s *greenletState, r
 
 	args, kwargs := s.args, s.kwargs
 	switches := s.hasArgs()
-	s.releaseArgs()
+	s.args, s.kwargs = NULL, nil
 	th.current.run = NULL
+	th.endLeft(ts)
 
 	// The first switch we need to manually call the trace
 	// function here instead of in g_switch_finish, because we
@@ -689,17 +767,20 @@ func greenlet_goroutine(ts *ThreadState, th *greenletThread, s *greenletState, r
 		/* call g.run(*args, **kwargs) */
 		result = PyObject_Call(ts, run, asTuple(args), kwargs)
 	}
+	if s.ends {
+		return
+	}
 	result = g_handle_exit(ts, result)
 
 	/* jump back to parent */
-	s.releaseArgs()
+	s.args, s.kwargs = NULL, nil
+	s.active = false
 	th.unlink(s)
 	th.current.unwatch()
 	clear_datastack(ts)
 	for parent := th.current.parent; parent != nil; parent = parent.parent {
 		// The exception, if there is one, is the current one.
-		parent.s.args, parent.s.kwargs = result, nil
-		if _, gone = parent.g_switch(ts); gone {
+		if _, gone = parent.g_switch(ts, result, nil, true); gone || s.ends {
 			return
 		}
 		/* Return here means switch to parent failed,
@@ -709,7 +790,9 @@ func greenlet_goroutine(ts *ThreadState, th *greenletThread, s *greenletState, r
 		result = NULL
 	}
 	/* We ran out of parents, cannot continue */
-	Py_FatalError("greenlet: ran out of parent greenlets while propagating exception; cannot continue")
+	th.main.s.args = result
+	gone = true
+	th.g_switchstack(ts, th.main, NULL, true)
 }
 
 // interrupted ends the goroutine of s when it does not return: with r, the value
@@ -727,48 +810,74 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 	if r != nil {
 		sig = greenletSignal{why: greenletPanics, panicked: greenlet_panicked(ts, r)}
 	}
-	greenletsLocked(ts, func() {
+	greenletsLocked(ts, func(cleared bool) {
 		if s.active {
-			th.unlink(s)
+			s.active = false
 			th.current.unwatch()
 		}
-		s.regs.save(ts)
+		th.unlink(s)
+		s.regs.save(ts, cleared)
 		th.dropRegs(s)
-		th.give(ts, th.main)
+		th.give(ts, th.main, cleared)
 	})
 	th.main.s.strand.resume(sig)
 }
 
 // greenletsLocked calls f, which changes the greenlets of ts, so that no walk
 // over the frames of the threads sees it. The GIL does that, but a thread that
-// ends because it cannot have the GIL any more is without it.
-func greenletsLocked(ts *ThreadState, f func()) {
-	if !_PyThreadState_IsAttached(ts) {
-		HEAD_LOCK(ts.interp)
-		defer HEAD_UNLOCK(ts.interp)
+// ends because it cannot have the GIL any more is without it. The finalization can
+// clear the thread state of such a thread meanwhile: then cleared is set, and what
+// PyThreadState_Clear writes is not f's.
+func greenletsLocked(ts *ThreadState, f func(cleared bool)) {
+	if _PyThreadState_IsAttached(ts) {
+		f(false)
+		return
 	}
-	f()
+	HEAD_LOCK(ts.interp)
+	defer HEAD_UNLOCK(ts.interp)
+	f(ts.greenlets.cleared)
 }
 
-// end ends s, a greenlet of the thread that waits, without running its code. The
-// deferred calls of the Go code on its stack find ts as it was when it switched
-// away.
+// end ends s, a greenlet of the thread that waits, without running its code. Its
+// goroutine is unwound: the switch in which it waits fails, and each Python
+// function ends there, whatever handlers it has, so that the Go code between them
+// releases what it holds, as it does after an error. A thread that does not have
+// the GIL can only end the goroutine, whose deferred calls find ts as it was when
+// the greenlet switched away.
 func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 	var regs greenletRegs
-	exc, attached := PyErr_GetRaisedException(ts), _PyThreadState_IsAttached(ts)
-	tracing, rawFile, repr := ts.tracing, ts.rawFile, len(ts.reprStack)
-	greenletsLocked(ts, func() {
-		regs.save(ts)
-		s.regs.load(ts)
+	var exc Value
+	attached := _PyThreadState_IsAttached(ts)
+	tracing, rawFile, repr, unwinds := ts.tracing, ts.rawFile, len(ts.reprStack), ts.unwinds
+	greenletsLocked(ts, func(cleared bool) {
+		if !cleared {
+			exc = PyErr_GetRaisedException(ts)
+		}
+		regs.save(ts, cleared)
+		s.regs.load(ts, cleared)
 	})
 	s.ends = true
-	s.strand.resume(greenletSignal{why: greenletMustEnd})
+	sig := greenletSignal{why: greenletMustEnd}
+	if attached && !run_has_ended(ts) {
+		sig.why = greenletUnwinds
+		ts.unwinds = true
+		_Py_set_eval_breaker_bit(ts, _PY_UNWIND_BIT)
+		cancel_unwind(ts)
+	}
+	s.strand.resume(sig)
 	r := <-th.ended
-	greenletsLocked(ts, func() {
-		s.regs.save(ts)
+	if ts.unwinds = unwinds; !unwinds {
+		_Py_unset_eval_breaker_bit(ts, _PY_UNWIND_BIT)
+	}
+	greenletsLocked(ts, func(cleared bool) {
+		s.regs.save(ts, cleared)
 		th.dropRegs(s)
+		s.active = false
 		th.unlink(s)
-		regs.load(ts)
+		regs.load(ts, cleared)
+		if !cleared {
+			PyErr_SetRaisedException(ts, exc)
+		}
 	})
 	if attached && !_PyThreadState_IsAttached(ts) {
 		// SQLite had called it. As in sqliteAttach, ts gets the GIL also when its
@@ -778,14 +887,26 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		_PyThreadState_Attach(ts)
 		ts.closesEnded = closes
 	}
-	PyErr_SetRaisedException(ts, exc)
-	ts.tracing, ts.rawFile = tracing, rawFile
-	if len(ts.reprStack) > repr {
-		ts.reprStack = ts.reprStack[:repr]
+	if sig.why == greenletMustEnd {
+		ts.tracing, ts.rawFile = tracing, rawFile
+		if len(ts.reprStack) > repr {
+			ts.reprStack = ts.reprStack[:repr]
+		}
 	}
 	if r != nil {
 		panic(r)
 	}
+}
+
+// _PY_UNWIND_BIT is set while a greenlet is unwound (greenletThread.end), so that
+// a Python function that its Go code calls meanwhile ends where it begins
+// (orochi's bit).
+const _PY_UNWIND_BIT = 1 << 13
+
+// greenlet_unwind raises the exception with which a greenlet is unwound. The
+// program can have given GreenletExit methods of its own, so it is not called.
+func greenlet_unwind(ts *ThreadState) {
+	PyErr_SetRaisedException(ts, BaseException_new(ts, greenletModuleStateOf(ts).greenletExit, nil, nil))
 }
 
 /////////////////////////// The end of a dropped greenlet
@@ -797,11 +918,10 @@ func (g *PyGreenlet) watch(ts *ThreadState) {
 	fs := &ts.interp.fin
 	fs.nextSeq++
 	seq := fs.nextSeq
-	if Py_TYPE(valueOf(g)).TpFinalize != nil {
-		// Its __del__ has a Go finalizer (finalizerAllocated), and an object can
-		// have one only. greenletDropped calls it.
-		runtime.SetFinalizer(g, nil)
-	}
+	// An object can have one Go finalizer only. That of its __del__
+	// (finalizerAllocated) is there also when its class has none any more.
+	// greenletDropped calls __del__.
+	runtime.SetFinalizer(g, nil)
 	runtime.SetFinalizer(g, func(g *PyGreenlet) {
 		if interp := wi.Value(); interp != nil {
 			interp.fin.enqueue(interp, finQueued{seq: seq, action: func(ts *ThreadState) { greenletDropped(ts, g) }})
@@ -835,25 +955,30 @@ func greenletDropped(ts *ThreadState, g *PyGreenlet) {
 		return
 	}
 	th := s.thread
-	if th.current == g {
-		g.watch(ts) // the program found it in a weak reference, and it runs again
-		return
-	}
-	if !greenletMayRun(ts) || s.refused {
-		if s.refused {
-			greenletDidNotEnd(ts, g)
-		}
-		th.end(th.ts, s)
-		return
-	}
-	if th.ts != ts {
+	if th.ts != ts || !th.current.s.active {
 		/* Cannot raise an exception to kill the greenlet if
 		   it is not running in the same thread! */
 		th.dropped = append(th.dropped, g)
 		_Py_ScheduleGC(th.ts)
 		return
 	}
-	greenletKill(ts, g, "Killing the greenlet because all references have vanished.")
+	for p := th.current; p != nil; p = p.parent {
+		if p == g {
+			g.watch(ts) // the program found it in a weak reference, and uses it again
+			return
+		}
+	}
+	switch {
+	case s.refused:
+		greenletDidNotEnd(ts, g)
+		th.end(ts, s)
+	case greenletMayRun(ts):
+		greenletKill(ts, g, "Killing the greenlet because all references have vanished.")
+	case greenletMayHandle(ts):
+		greenletInterrupt(ts, g)
+	default:
+		th.end(ts, s)
+	}
 	if s.active {
 		s.refused = true
 		g.watch(ts)
@@ -864,20 +989,45 @@ func greenletDropped(ts *ThreadState, g *PyGreenlet) {
 // reports what comes out of it.
 func greenletKill(ts *ThreadState, g *PyGreenlet, message string) {
 	saved := PyErr_GetRaisedException(ts)
-	/* The dying greenlet cannot be a parent of ts_current
-	   because the 'parent' field chain would hold a
-	   reference */
-	parent := g.parent
-	g.parent = greenletsOf(ts).current
 	PyErr_SetString(ts, greenletModuleStateOf(ts).greenletExit, message)
 	// Its steps are those of the finalizer that ends it, if one does.
 	g.s.regs.stepsCollector = min(ts.stepsCollector, 1)
-	res, _ := g.g_switch(ts)
+	res := greenletThrow(ts, g)
 	g.s.regs.stepsCollector = 0
-	g.parent = parent
 	if res.IsNULL() {
 		PyErr_WriteUnraisable(ts, valueOf(g))
 	}
+	PyErr_SetRaisedException(ts, saved)
+}
+
+// greenletThrow raises the current exception in g, a greenlet of ts that waits and
+// is not a parent of the current one, and gets what comes out of it.
+func greenletThrow(ts *ThreadState, g *PyGreenlet) Value {
+	parent, current := g.parent, greenletsOf(ts).current
+	g.parent = current
+	res, _ := g.g_switch(ts, NULL, nil, false)
+	if g.parent == current {
+		// Its code can have made it a parent of the old one.
+		for p := parent; p != g; p = p.parent {
+			if p == nil {
+				g.parent = parent
+				break
+			}
+		}
+	}
+	return res
+}
+
+// greenletInterrupt raises the interrupt of the cancelled Run of ts in g, a
+// greenlet that waits: its handlers run as those of the main greenlet do, within
+// the grace of the Run (cancel.go). g has an interrupt of its own, as the host can
+// show the traceback of the other one.
+func greenletInterrupt(ts *ThreadState, g *PyGreenlet) {
+	saved, exc := PyErr_GetRaisedException(ts), ts.cancelExc
+	ts.cancelExc = NULL
+	cancel_raise(ts, ts.cancel)
+	greenletThrow(ts, g)
+	ts.cancelExc = exc
 	PyErr_SetRaisedException(ts, saved)
 }
 
@@ -903,24 +1053,61 @@ func greenletMayRun(ts *ThreadState) bool {
 	return c == nil || c.Interrupted() == nil && !PyThreadState_CancelPending(ts)
 }
 
+// greenletMayHandle reports whether the handlers of a greenlet may run, although
+// ts may not run its code: the Run of the thread is cancelled.
+func greenletMayHandle(ts *ThreadState) bool {
+	c := PyThreadState_Cancellation(ts)
+	return c != nil && c.stage.Load() != cancelNone && _PyThreadState_IsAttached(ts) &&
+		!_Py_IsInterpreterFinalizing(ts.interp) && !run_has_ended(ts)
+}
+
 // PyThreadState_FinishGreenlets ends the greenlets of ts that wait, at the end
-// of its thread: GreenletExit is raised in each, unless their code may not run
-// any more. PyThreadState_Clear ends those that are left.
+// of its thread: GreenletExit is raised in each, or the interrupt when its Run is
+// cancelled. PyThreadState_Clear ends those that are left.
 func PyThreadState_FinishGreenlets(ts *ThreadState) {
 	th := ts.greenlets
-	if th == nil || th.first == nil || !greenletMayRun(ts) {
+	if th == nil || th.first == nil || th.current != th.main || !greenletMayRun(ts) && !greenletMayHandle(ts) {
 		return
 	}
-	runPendingFinalizers(ts)
+	if greenletMayRun(ts) {
+		runPendingFinalizers(ts)
+		// Go clears the weak pointer to a greenlet that it finds dropped shortly
+		// before the finalizer queues the end of it.
+		for range 20 {
+			greenletCurrent(ts)
+			if !th.isLosing() {
+				break
+			}
+			time.Sleep(50 * time.Microsecond)
+			runPendingFinalizers(ts)
+		}
+	}
 	var waiting []*greenletState
 	for s := th.first; s != nil; s = s.next {
 		waiting = append(waiting, s)
 	}
 	for _, s := range waiting {
-		if g := s.self.Value(); g != nil && s.active && s != th.current.s && greenletMayRun(ts) {
+		g := s.self.Value()
+		if g == nil || !s.active || s == th.current.s {
+			continue
+		}
+		if greenletMayRun(ts) {
 			greenletKill(ts, g, "Killing the greenlet because its thread ends.")
+		} else if greenletMayHandle(ts) {
+			greenletInterrupt(ts, g)
 		}
 	}
+}
+
+// isLosing reports whether a greenlet of th that waits is found dropped, and not
+// queued yet.
+func (th *greenletThread) isLosing() bool {
+	for s := th.first; s != nil; s = s.next {
+		if s.active && s.self.Value() == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // PyThreadState_EndGreenlets ends the greenlets of ts that wait, without
@@ -957,7 +1144,7 @@ func greenlets_clear(ts *ThreadState) {
 	PyThreadState_EndGreenlets(ts)
 	th.main.s.active = false
 	th.main.s.regs = greenletRegs{context: ts.contextState.context}
-	th.ts, th.tracefunc, th.origin, th.dropped = nil, NULL, nil, nil
+	th.ts, th.tracefunc, th.origin, th.dropped, th.left = nil, NULL, nil, nil, nil
 	ts.greenlets = nil
 	if st := greenletModuleStateOf(ts); st != nil {
 		st.mainGreenlets--
@@ -1012,9 +1199,7 @@ const green_switch_doc = "switch(*args, **kwargs)\n" +
 	"above.\n"
 
 func green_switch(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
-	g := castGreenlet(self)
-	g.s.args, g.s.kwargs = valueOf(args), kwargs
-	res, _ := g.g_switch(ts)
+	res, _ := castGreenlet(self).g_switch(ts, valueOf(args), kwargs, false)
 	return single_result(res)
 }
 
@@ -1044,12 +1229,12 @@ func green_throw(ts *ThreadState, self Value, args *TupleObject) Value {
 	}
 	PyErr_Restore(ts, typ, val, tb)
 	g := castGreenlet(self)
-	g.s.releaseArgs()
+	var result Value
 	if g.s.started && !g.s.active {
 		/* dead greenlet: turn GreenletExit into a regular return */
-		g.s.args = g_handle_exit(ts, NULL)
+		result = g_handle_exit(ts, NULL)
 	}
-	res, _ := g.g_switch(ts)
+	res, _ := g.g_switch(ts, result, nil, false)
 	return single_result(res)
 }
 

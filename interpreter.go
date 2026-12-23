@@ -538,7 +538,8 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 // panics by itself meanwhile, its panic goes on, as it does without the end
 // of the interpreter. A panic of a deferred function that the end itself runs,
 // or of a Reader or Writer that is a standard stream of the interpreter, is
-// lost: the Run returns ErrInterpreterEnded. The orochi command ends instead,
+// lost: the Run returns ErrInterpreterEnded. The deferred functions of several
+// threads can run at the same time then. The orochi command ends instead,
 // with Go's report of the fault and the status 2, where python ends with the
 // signal SIGBUS.
 var ErrInterpreterEnded = errors.New("orochi: the interpreter has ended: its code read or wrote memory of a mapped file that is no longer there")
@@ -617,6 +618,7 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 			if cause := cancel.Interrupted(); cause != nil {
 				err = &interruptedError{cause: cause, err: err}
 				if !thread.keepGreenlets {
+					vm.PyThreadState_FinishGreenlets(ts)
 					vm.PyThreadState_EndGreenlets(ts)
 				}
 			}

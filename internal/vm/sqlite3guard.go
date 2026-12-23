@@ -46,6 +46,21 @@ func sqliteUnlockSchema(db uintptr, locked bool) {
 	}
 }
 
+// sqliteCheckGreenlet raises ProgrammingError when another greenlet of the thread
+// waits in a callback of a compilation with the connection self. Compilations
+// that begin and end in the order of two threads leave SQLite with a pointer to
+// one that is over; two threads cannot do that, as the second waits for the mutex
+// of the connection.
+func sqliteCheckGreenlet(ts *ThreadState, self *sqliteConnection) bool {
+	for r := range ts.waitingGreenlets {
+		if self.db != 0 && slices.Contains(r.sqliteCompiles, self.db) {
+			sqliteProgrammingError(ts, self, "SQLite objects cannot be used while another greenlet compiles a statement with the connection.")
+			return false
+		}
+	}
+	return true
+}
+
 // sqliteVacuums reports whether db runs a VACUUM. It attaches a temporary
 // database, vacuum_ and a number, and keeps its index and a pointer to it to
 // the end, but the flag only until the tables are copied. The caller has the

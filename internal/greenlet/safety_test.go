@@ -1,0 +1,491 @@
+package greenlet
+
+import (
+	"runtime"
+	"testing"
+)
+
+// The programs of this file end the process with greenlet's C code, or hang there.
+
+// TestParentStartsInOtherThread: a greenlet that has not started is moved to
+// another thread, and starts there, while greenlets of the first one have it for
+// their parent.
+func TestParentStartsInOtherThread(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, `
+import threading
+from greenlet import greenlet, getcurrent, error
+main = getcurrent()
+
+def attempt(name, f, *args):
+    try:
+        print(name, f(*args))
+    except error as e:
+        print(name, "error:", str(e).split("\n")[0])
+
+def run(before, after, ends=False):
+    # before makes, in a thread, a greenlet with the parent p, and after uses it,
+    # when p has started in the main thread.
+    box, ready, go = [], threading.Event(), threading.Event()
+    def thread():
+        p = greenlet(lambda *args: main.switch("p waits"), getcurrent())
+        g = before(p)
+        box.append(p)
+        ready.set()
+        go.wait()
+        after(g)
+        attempt("the thread works", greenlet(lambda x: x + 1).switch, 1)
+    t = threading.Thread(target=thread)
+    t.start()
+    ready.wait()
+    p = box.pop()
+    p.parent = main
+    print(p.switch())
+    if ends:
+        attempt("p ends", p.switch, "result")
+    go.set()
+    t.join()
+    if not ends:
+        attempt("p works", p.switch, "again")
+    print(p.dead)
+
+def waits(p):
+    thread_main = getcurrent()
+    g = greenlet(lambda: thread_main.switch("g waits"), p)
+    print(g.switch())
+    return g
+
+def dead(p):
+    g = greenlet(lambda: "g ends")
+    print(g.switch(), g.dead)
+    g.parent = p
+    return g
+
+for ends in False, True:
+    print("-", ends)
+    run(waits, lambda g: attempt("g returns", g.switch, "x"), ends)
+    run(waits, lambda g: attempt("g raises", g.throw, KeyError), ends)
+    run(dead, lambda g: attempt("switch to a dead one", g.switch, "x"), ends)
+    run(dead, lambda g: attempt("throw in a dead one", g.throw, KeyError), ends)
+
+print("- the thread of the parent has ended")
+def thread():
+    global p
+    p = greenlet(lambda: "p ends")
+    p.switch()
+t = threading.Thread(target=thread)
+t.start(); t.join()
+attempt("switch", p.switch)
+g = greenlet(lambda: "g ends")
+g.switch()
+try:
+    g.parent = p
+except ValueError as e:
+    print(e)
+`, `- False
+g waits
+p waits
+g returns error: Cannot switch to a different thread
+the thread works 2
+p works again
+True
+g waits
+p waits
+g raises error: Cannot switch to a different thread
+the thread works 2
+p works again
+True
+g ends True
+p waits
+switch to a dead one error: Cannot switch to a different thread
+the thread works 2
+p works again
+True
+g ends True
+p waits
+throw in a dead one error: Cannot switch to a different thread
+the thread works 2
+p works again
+True
+- True
+g waits
+p waits
+p ends result
+g returns error: Cannot switch to a different thread
+the thread works 2
+True
+g waits
+p waits
+p ends result
+g raises error: Cannot switch to a different thread
+the thread works 2
+True
+g ends True
+p waits
+p ends result
+switch to a dead one error: Cannot switch to a different thread
+the thread works 2
+True
+g ends True
+p waits
+p ends result
+throw in a dead one error: Cannot switch to a different thread
+the thread works 2
+True
+- the thread of the parent has ended
+switch error: cannot switch to a different thread (which happens to have exited)
+parent cannot be on a different thread
+`)
+	waitGoroutines(t, before)
+}
+
+// TestDroppedBecomesParent: the handler of a greenlet that gets GreenletExit, as
+// the program has dropped it, makes the greenlet a parent of its parent.
+func TestDroppedBecomesParent(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, `
+import gc
+from greenlet import greenlet, getcurrent
+main = getcurrent()
+kept = []
+
+def drop(handler):
+    p = greenlet(lambda *args: ("p", args))
+    def body():
+        try:
+            main.switch()
+        except BaseException:
+            kept.append(getcurrent())
+            handler(p, getcurrent())
+    greenlet(body, p).switch()
+    for i in range(3):
+        gc.collect()
+    g = kept.pop()
+    chain, n = g, 0
+    while chain is not None and n < 10:
+        chain, n = chain.parent, n + 1
+    print(g.dead, n, g.parent is p)
+    try:
+        greenlet(lambda: None).parent = g
+    except ValueError as e:
+        print(e)
+    print(g.switch("x"), p.switch("y"))
+
+drop(lambda p, me: None)
+drop(lambda p, me: setattr(p, "parent", me))
+drop(lambda p, me: setattr(me, "parent", greenlet(lambda *args: ("another", args), p)))
+drop(lambda p, me: setattr(p, "parent", greenlet(lambda *args: ("between", args), me)))
+`, `True 3 True
+('p', ('x',)) y
+True 2 False
+x ('p', ('y',))
+True 4 False
+x y
+True 2 False
+x ('between', (('p', ('y',)),))
+`)
+	waitGoroutines(t, before)
+}
+
+// TestEndedGreenletReleases: a greenlet that has ended switches away in the lookup
+// of the run of its parent, inside builtins that hold locks: they are released.
+func TestEndedGreenletReleases(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, `
+import io, sqlite3, threading
+from greenlet import greenlet, getcurrent
+main = getcurrent()
+con = sqlite3.connect(":memory:", check_same_thread=False)
+con.create_function("away", 0, lambda: main.switch("in SQLite"))
+
+class Raw(io.RawIOBase):
+    away = True
+    def writable(self): return True
+    def write(self, b):
+        if Raw.away:
+            Raw.away = False
+            main.switch("in a buffered file")
+        return len(b)
+raw = Raw()
+file = io.BufferedWriter(raw)
+
+class Parent(greenlet):
+    def __getattribute__(self, name):
+        if name == "run" and self.uses:
+            use, self.uses = self.uses, None
+            try:
+                use()
+            finally:
+                print("not reached")
+        return super().__getattribute__(name)
+
+def write():
+    file.write(b"x")
+    file.flush()
+
+for use in lambda: con.execute("select away()").fetchall(), write:
+    p = Parent(lambda *args: args)
+    p.uses = use
+    print(greenlet(lambda: "ends", p).switch())
+    print(p.switch(1))
+
+def thread():
+    print(con.execute("select 1").fetchall())
+    file.write(b"y")
+    file.flush()
+    print("flushed")
+t = threading.Thread(target=thread, daemon=True)
+t.start()
+t.join(20)
+print(t.is_alive())
+con.close()
+`, `in SQLite
+(1,)
+in a buffered file
+(1,)
+[(1,)]
+flushed
+False
+`)
+	waitGoroutines(t, before)
+}
+
+// TestUnwindRunsNoCode: no Python code runs as a greenlet is unwound: no handlers,
+// no methods of the exception, no hooks and trace functions, and no function that
+// a builtin calls after the switch failed.
+func TestUnwindRunsNoCode(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, `
+import builtins, sys, sqlite3
+from greenlet import greenlet, getcurrent, GreenletExit
+main = getcurrent()
+
+def reached(*args):
+    print("reached", args)
+
+class Item:
+    def __init__(self, n): self.n = n
+    def __lt__(self, other):
+        main.switch("compares")
+        reached()
+    def __iter__(self):
+        yield 1
+        try:
+            main.switch("yields")
+        except BaseException:
+            reached()
+        finally:
+            reached()
+    def __enter__(self): return self
+    def __exit__(self, *args): reached()
+    def __del__(self): pass
+    def close(self): reached()
+
+def with_statement():
+    with Item(1):
+        main.switch("in a with statement")
+    reached()
+
+def callbacks():
+    con = sqlite3.connect(":memory:")
+    con.set_trace_callback(lambda s: main.switch("traces"))
+    con.create_function("f", 0, reached)
+    con.execute("select f() from (select 1 union select 2)").fetchall()
+    reached()
+
+def trace(frame, event, arg):
+    if event == "call":
+        sys.settrace(None)
+        main.switch("in a trace function")
+        reached()
+    return reached
+
+def traced():
+    sys.settrace(trace)
+    (lambda: None)()
+    reached()
+
+def loop():
+    for x in map(lambda x: main.switch("maps"), [1, 2]):
+        reached()
+
+builtins.kept = [greenlet(f) for f in (lambda: sorted([Item(1), Item(2)]), lambda: list(Item(1)), with_statement, callbacks,
+                                       traced, loop, lambda: loop() or reached())]
+print([g.switch() for g in kept])
+sys.unraisablehook = sys.excepthook = reached
+GreenletExit.__init__ = GreenletExit.__new__ = GreenletExit.__str__ = reached
+sys.settrace(None)
+`, "['compares', 'yields', 'in a with statement', 'traces', 'in a trace function', 'maps', 'maps']\n")
+	waitGoroutines(t, before)
+}
+
+// TestUnwindKeepsTracing: a greenlet that waits in a trace function and does not
+// end with GreenletExit is unwound: the events of the thread, which were suspended
+// meanwhile, come again, and the function stays.
+func TestUnwindKeepsTracing(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, `
+import gc, sys
+from greenlet import greenlet, getcurrent, gettrace, settrace
+main = getcurrent()
+sys.stderr = None
+events = []
+
+def waits():
+    while getcurrent() is not main:
+        try:
+            main.switch()
+        except BaseException:
+            pass
+
+def trace(frame, event, arg):
+    waits()
+    events.append(event)
+    return trace
+
+def switches(event, args):
+    waits()
+    events.append(event)
+
+def function():
+    pass
+
+for get, set, function, trace in (sys.gettrace, sys.settrace, function, trace), (gettrace, settrace, main.switch, switches):
+    g = greenlet(lambda: None)
+    set(trace)
+    g.switch()
+    del events[:], g
+    function()
+    print(events)
+    for i in range(5):
+        gc.collect()
+    function()
+    print(events, get() is trace)
+    set(None)
+`, `[]
+['call', 'line', 'return'] True
+['switch']
+['switch', 'switch'] True
+`)
+	waitGoroutines(t, before)
+}
+
+// TestCompilationsOfGreenlets: two greenlets cannot compile statements with one
+// connection of SQLite at a time.
+func TestCompilationsOfGreenlets(t *testing.T) {
+	checkOutput(t, `
+import sqlite3
+from greenlet import greenlet, getcurrent
+main = getcurrent()
+con = sqlite3.connect(":memory:")
+con.executescript("create table t (x); insert into t values (1);")
+other = sqlite3.connect(":memory:")
+
+def authorizer(*args):
+    if getcurrent() is not main:
+        main.switch("waits")
+    return sqlite3.SQLITE_OK
+
+def query(n):
+    return con.execute("select x + %d from t" % n).fetchall()
+
+def finish(g):
+    while (result := g.switch(sqlite3.SQLITE_OK)) == "waits":
+        pass
+    return result
+
+def attempt(f, *args):
+    try:
+        print(f(*args))
+    except sqlite3.Error as e:
+        print(type(e).__name__, e)
+
+con.set_authorizer(authorizer)
+a = greenlet(query)
+print(a.switch(1))
+attempt(greenlet(query).switch, 2)
+attempt(con.execute, "select 3")
+attempt(con.commit)
+attempt(con.close)
+print(other.execute("select 4").fetchall())
+print(finish(a))
+b = greenlet(query)
+print(b.switch(5))
+print(finish(b))
+print(con.execute("select 6").fetchall())
+
+con.set_authorizer(None)
+def makes(n):
+    con.execute("create table u%d (y)" % n)
+    return "made"
+con.create_function("makes", 1, makes)
+print(con.execute("select makes(1)").fetchall())
+con.close()
+`, `waits
+ProgrammingError SQLite objects cannot be used while another greenlet compiles a statement with the connection.
+ProgrammingError SQLite objects cannot be used while another greenlet compiles a statement with the connection.
+ProgrammingError SQLite objects cannot be used while another greenlet compiles a statement with the connection.
+ProgrammingError SQLite objects cannot be used while another greenlet compiles a statement with the connection.
+[(4,)]
+[(2,)]
+waits
+[(6,)]
+[(6,)]
+[('made',)]
+`)
+}
+
+// TestThreadEndsAfterDrop: the code of the greenlets that a thread has dropped
+// just before it ended gets GreenletExit.
+func TestThreadEndsAfterDrop(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, `
+import gc, threading
+from greenlet import greenlet, getcurrent
+ended = []
+
+def body(main):
+    try:
+        main.switch()
+    finally:
+        ended.append(1)
+
+def thread():
+    main = getcurrent()
+    for i in range(20):
+        greenlet(body).switch(main)
+    gc.collect()
+
+for i in range(60):
+    t = threading.Thread(target=thread)
+    t.start()
+    t.join()
+print(len(ended))
+`, "1200\n")
+	waitGoroutines(t, before)
+}
+
+// TestCloseEndsQuery: the finalization of the interpreter ends a greenlet that
+// waits in a callback of a query without end.
+func TestCloseEndsQuery(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, `
+import sqlite3
+from greenlet import greenlet, getcurrent
+main = getcurrent()
+con = sqlite3.connect(":memory:")
+inner = sqlite3.connect(":memory:")
+con.set_trace_callback(lambda s: main.switch("waits"))
+endless = "with recursive c(x) as (select 1 union all select x + 1 from c) select count(*) from c"
+inner.create_function("query", 0, lambda: con.execute(endless).fetchall())
+def body():
+    try:
+        inner.execute("select query() from (select 1 union select 2)").fetchall()
+    finally:
+        print("not reached")
+import builtins
+builtins.g = greenlet(body)
+print(g.switch())
+`, "waits\n")
+	waitGoroutines(t, before)
+}

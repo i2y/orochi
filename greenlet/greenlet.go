@@ -18,10 +18,11 @@
 // [Panic] as its value. A call of runtime.Goexit ends the goroutine of Run too.
 //
 // The greenlets that wait when a Run ends get the exception GreenletExit, so that
-// their finally blocks run, and are gone. A Run that is cancelled, or that has
-// used up its steps, ends them without running their code, and so does
-// Interpreter.Close. The Executes of an Executor are parts of one thread, which
-// keeps its greenlets from one to the next.
+// their finally blocks run, and are gone. In a Run that is cancelled, or that has
+// used up its steps, they get the KeyboardInterrupt that its other code got, and
+// their handlers have what is left of the same grace. Interpreter.Close ends them
+// without running their code. The Executes of an Executor are parts of one
+// thread, which keeps its greenlets from one to the next.
 //
 // The orochi command imports this package, unless it is built with the tag
 // orochi_nogreenlet. A program that does not import it holds nothing of it.
