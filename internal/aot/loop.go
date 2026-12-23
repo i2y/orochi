@@ -228,7 +228,7 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 			typed = false // the generic form goes on in the loop, whatever the operands are
 		}
 	}
-	if !callsAll(f.needs(), func(c *candidate) bool { return c.fn != nil }) {
+	if !callsAll(f.needs(), func(c *candidate) bool { return c.fn != nil }) || in != nil && (ins.Op == bytecode.OpGetIter || ins.Op == bytecode.OpForIter) && overUnknown(ins, in[ins.B].typ) {
 		typed = false
 	}
 	if ins.Op == bytecode.OpLoadSuperAttr || ins.Op == bytecode.OpLoadDeref && slices.ContainsFunc(f.Writes, func(w regType) bool { return w.Type.Kind == KindClass }) {

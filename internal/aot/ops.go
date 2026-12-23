@@ -235,7 +235,7 @@ var mathFuncs = func() map[string]*MathFunc {
 //	divmod(a, b), pow(a, b), pow(a, b, m), round(x), round(x, n)  numbers
 //	isinstance(x, t)  t one of bool, float, int, str -> bool
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
-//	isinstance(x, y), id(x)  of any objects, in a generic call (quickCall)
+//	isinstance(x, y), id(x)  of any objects, in a generic call (quickMixed)
 //	super()      without arguments, only for super().method(...)
 //	list(x), tuple(x), set(x), dict(x)  nothing, or an iterable: a list, a
 //	             tuple, a dict, a set, a str, a range, d.keys(), d.values(),

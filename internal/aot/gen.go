@@ -1601,7 +1601,7 @@ func (fg *funcGen) isJump(pc int) bool {
 func (fg *funcGen) dirtyOut(pc, s int) []bool {
 	info := &fg.fn.Instrs[pc].info
 	out := append([]bool(nil), fg.dirty[pc]...)
-	quick := fg.fn.quickCall(pc) != ""
+	quick := fg.fn.quickMixed(pc)
 	if info.Flushes && !fg.g.callsFast(fg.fn.Instrs[pc].Call) && !quick {
 		// The locals are written before the instruction, and the frame's
 		// are the truth after it. (Before a call of a frameless function

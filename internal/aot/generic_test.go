@@ -2,6 +2,7 @@ package aot
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -250,6 +251,68 @@ def f(a: Shape, n: int):
 	checkOverrides(t, f, 24)
 	if v := rep.Verdict("f"); v.Interpreted != 3 { // the import, the method and its call
 		t.Errorf("%d generic instructions\n%s", v.Interpreted, f.Dump())
+	}
+}
+
+// TestGenericIterations has code with generic instructions, of a function and of
+// a loop, iterate over an object of which nothing is known with the interpreter's
+// code, as it can be a generator, and over a list in its typed form. Code without
+// a frame leaves a generator to the interpreter.
+func TestGenericIterations(t *testing.T) {
+	const src = `
+def f(a, n: int):
+    import sys
+    s = n * 3 + n * 5 - n * 7 + n * 11 - n * 13 + n * 17
+    for x in a:
+        s += n
+    for i in [n, s]:
+        s += i
+    return s
+def plain(a, n: int):
+    for x in a:
+        n += 1
+    return n
+def gen(a, n: int):
+    s = 0
+    while s < n:
+        for x in a:
+            for i in range(n):
+                s += i * n
+    yield s
+`
+	rep := mustPick(t, src)
+	generic := func(f *Function, op bytecode.Op, line int, want bool) {
+		t.Helper()
+		pcs := instrs(f, op, line)
+		if len(pcs) == 0 {
+			t.Errorf("%s: no %s on line %d\n%s", f.QualName, op, line, f.Dump())
+		}
+		for _, pc := range pcs {
+			if ti := f.Instrs[pc]; (ti.info.Class == opGeneric && ti.rule == nil) != want || want && slices.Contains(ti.Stops, StopContainer) {
+				t.Errorf("%s: %s on line %d has the stops %v\n%s", f.QualName, op, line, ti.Stops, f.Dump())
+			}
+		}
+	}
+	f := accepted(t, rep, "f", "(a: object, n: int) -> int")
+	for _, op := range []bytecode.Op{bytecode.OpGetIter, bytecode.OpForIter} {
+		generic(f, op, 5, true)
+		generic(f, op, 7, false)
+	}
+	plain := accepted(t, rep, "plain", "(a: object, n: int) -> int")
+	wantStops(t, plain, bytecode.OpGetIter, 11, StopContainer)
+	wantStops(t, plain, bytecode.OpForIter, 11, StopContainer)
+	var lines []int
+	for _, l := range rep.Loops {
+		if l.Func.QualName == "gen" {
+			lines = append(lines, l.Line)
+			if l.Line == 17 {
+				generic(l.Func, bytecode.OpForIter, 17, true)
+				generic(l.Func, bytecode.OpForIter, 18, false)
+			}
+		}
+	}
+	if !slices.Contains(lines, 17) {
+		t.Errorf("gen has compiled loops on the lines %v", lines)
 	}
 }
 

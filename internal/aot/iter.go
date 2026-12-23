@@ -47,6 +47,15 @@ func iterated(t Type) (Type, bool) {
 	return Type{}, false
 }
 
+// overUnknown reports whether in, whose operand is of the type t, starts an
+// iteration over an object of which nothing is known, or makes a step of it. One
+// over a generator, or over an object with an __iter__ of its own, runs Python
+// code: where the code has a generic form of its instructions, it goes on with
+// that then, instead of a stop in every turn.
+func overUnknown(in bytecode.Instr, t Type) bool {
+	return in.Op == bytecode.OpGetIter && t.Kind == KindObject || in.Op == bytecode.OpForIter && t.Kind == KindIter && t.Name == "object"
+}
+
 func inferIterOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	t := st.typ(in.B)
 	switch t.Kind {

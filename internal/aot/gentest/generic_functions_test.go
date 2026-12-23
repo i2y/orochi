@@ -633,6 +633,181 @@ show(named, 5, 1)
 del globals()["type"]
 show(named, 5, 1)
 `,
+	// Iterations over objects of which nothing is known: a list or a range runs no
+	// Python code, a generator or an object of a class with an __iter__ or a
+	// __getitem__ does, in each step.
+	"iterations": `
+import sys
+class Count:
+    def __init__(self, n): self.n = n
+    def __iter__(self): return self
+    def __next__(self):
+        if self.n == 0:
+            raise StopIteration(self.n)
+        self.n -= 1
+        return self.n
+class Items:
+    def __getitem__(self, i):
+        if i > 3:
+            raise IndexError(i)
+        return i * i
+class Fails:
+    def __iter__(self): raise ValueError("no iterator")
+class Wrong:
+    def __iter__(self): return 5
+class Stops(StopIteration): pass
+class Last:
+    def __init__(self): self.i = 0
+    def __iter__(self): return self
+    def __next__(self):
+        self.i += 1
+        if self.i > 2:
+            raise Stops("end")
+        return self.i
+def gen(n):
+    try:
+        for i in range(n):
+            yield i
+    finally:
+        print("end of gen", n)
+def raises(n):
+    yield from range(n)
+    raise KeyError(n)
+def peeks(n):
+    for i in range(n):
+        yield sys._getframe(1).f_locals["s"] % 7
+def pokes(n):
+    for i in range(n):
+        sys._getframe(1).f_locals["s"] = i * 100
+        yield i
+def grows(n):
+    items = list(range(n))
+    for x in items:
+        if len(items) < 9:
+            items.append(x)
+        yield items
+def total(a, n: int):
+    exec("pass")
+    s = n * 3 + n * 5 - n * 7
+    for x in a:
+        s = s + x
+        if s > 1000:
+            break
+    else:
+        s += 1
+    return s, x
+def nested(a, b, n: int):
+    exec("pass")
+    s = 0
+    for x in a:
+        for y in b():
+            if y == 3:
+                continue
+            s += y * n
+            if s > 60:
+                break
+        else:
+            s += x
+    return s, x, y
+def comps(a, b, n: int):
+    exec("pass")
+    k = n * 3 + n * 5 - n * 7
+    return [x * k for x in a()], {x: k for x in b() if x}, sorted({(x, y) for x in a() for y in b()}), sum(x for x in a())
+def captured(a, n: int):
+    exec("pass")
+    k = n * 3 + n * 5 - n * 7
+    fs = []
+    for x in a:
+        fs.append(lambda: x)
+        k += x
+    return k, [f() for f in fs]
+def pairs(a, b):
+    for x in a:
+        for y in b():
+            yield x * 10 + y
+def show(f, *args):
+    try:
+        print(f.__name__, f(*args))
+    except Exception as e:
+        lines, t = [], e.__traceback__.tb_next
+        while t:
+            lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
+            t = t.tb_next
+        print(f.__name__, type(e).__name__, e, lines)
+makers = [lambda: [1, 2], lambda: (1,), lambda: range(4), lambda: gen(5), lambda: Count(4), Items, lambda: {1: 2}, lambda: {1: 5}.values(), lambda: {3, 4},
+          lambda: b"ab", lambda: "ab", lambda: raises(3), lambda: None, lambda: 5, Fails, Wrong, Last, lambda: iter([1, 2]), lambda: map(int, "123"),
+          lambda: filter(None, [0, 1, 2]), lambda: zip([1], [2]), lambda: enumerate([4]), lambda: reversed([1, 2]), lambda: [], lambda: gen(0),
+          lambda: iter(iter([1, 2, 3]).__next__, 3), lambda: gen(2000), lambda: 1 << 70, lambda: 2.5]
+for turn in range(3):
+    for make in makers:
+        show(total, make(), turn + 1)
+        show(captured, make(), turn + 1)
+    for make in peeks, pokes:
+        show(total, make(4), turn + 1)
+    show(nested, gen(4), lambda: gen(5), turn + 1)
+    show(nested, [1, 2, 3], lambda: Count(6), turn + 1)
+    show(nested, Count(4), lambda: [1, 2, 3, 4], turn + 1)
+    show(nested, gen(3), lambda: raises(2), turn + 1)
+    show(nested, raises(2), lambda: [1], turn + 1)
+    show(comps, lambda: gen(3), lambda: Count(3), turn + 1)
+    show(comps, lambda: [1, 2], lambda: raises(2), turn + 1)
+    show(comps, Items, lambda: (1, 2), turn + 1)
+    print(list(pairs(gen(3), lambda: gen(2))), list(pairs([1, 2, 3], lambda: Count(3))), [len(x) for x in grows(4)])
+# The step of a generator gives the code of the loop another name to read.
+K = 1
+def helper(x: int):
+    return x + 1
+def rebinds(n):
+    global K, helper
+    kept = helper
+    for i in range(n):
+        K = i * 10
+        if i == n - 2:
+            helper = lambda x: "another"
+        yield i
+        helper = kept
+def reads(a, n: int):
+    exec("pass")
+    s, out = n * 3 + n * 5 - n * 7, []
+    for x in a:
+        s += K * n
+        out.append(helper(x))
+    return s, out
+for turn in range(3):
+    show(reads, rebinds(4), 2)
+    show(reads, [1, 2, 3], 2)
+# The loop of a parser, whose tokens a generator makes.
+def tokens(n):
+    for i in range(n):
+        yield {"type": i % 3, "data": str(i)}
+class Main:
+    def __init__(self, n):
+        self.n, self.seen = n, 0
+    def normalized(self):
+        for token in tokens(self.n):
+            yield self.check(token)
+    def check(self, token):
+        return token
+    def first(self, token):
+        return None if token["data"] > "3" else {"type": 1, "data": "x"}
+    def loop(self):
+        exec("pass")
+        out = []
+        for token in self.normalized():
+            new = token
+            while new is not None:
+                self.seen += 1
+                kind = new["type"]
+                if kind == 0:
+                    new = self.first(new)
+                elif kind == 1:
+                    out.append(new["data"])
+                    new = None
+                else:
+                    new = None
+        return out, self.seen
+print(Main(9).loop(), Main(0).loop(), Main(40).loop())
+`,
 	// Attributes that a class statement makes by a call of property, and that
 	// methods of the class or of a base class store as if they were values.
 	"properties": `

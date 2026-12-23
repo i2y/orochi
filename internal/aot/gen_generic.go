@@ -87,6 +87,8 @@ func (f *Function) quick(pc int) bool {
 		return boxes(in.A)
 	case op == bytecode.OpForIter:
 		return boxes(in.B) && ti.info.Next[0].Type.Kind.IsAny()
+	case op == bytecode.OpGetIter:
+		return boxes(in.B)
 	case op == bytecode.OpLoadAttr:
 		return boxes(in.B)
 	case op == bytecode.OpLoadMethod:
@@ -171,6 +173,8 @@ func (fg *funcGen) emitQuick(pc int) {
 		fg.line("if !aotrt.ListAppend(ts, %s, %s) {\n%s\n}", box(in.A), box(in.B), slow)
 	case op == bytecode.OpSetAdd:
 		fg.line("if !aotrt.QuickSetAdd(ts, %s, %s) {\n%s\n}", box(in.A), box(in.B), slow)
+	case op == bytecode.OpGetIter:
+		result(fmt.Sprintf("aotrt.IterOfAny(ts, %s)", box(in.B)))
 	case op == bytecode.OpLoadAttr:
 		result(fmt.Sprintf("aotrt.QuickAttr(f, %d, %s)", pc, box(in.B)))
 	case op == bytecode.OpLoadMethod:
