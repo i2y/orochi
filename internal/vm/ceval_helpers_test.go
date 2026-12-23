@@ -438,7 +438,7 @@ def u12():
 			if after >= 0 {
 				n += 1 + after
 			}
-			had := internedValue(ts, "had")
+			had := unicodeFromString("had").value()
 			out := slices.Repeat([]Value{had}, n)
 			if _PyEval_UnpackIterable(ts, v, before, after, out) == 0 {
 				// The items stored so far, then what out had.
