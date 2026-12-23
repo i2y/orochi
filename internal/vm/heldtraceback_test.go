@@ -271,6 +271,90 @@ print(len(r), all(r))
 `)
 }
 
+// TestHeldTracebackFrames leaves quiet handlers by exceptions of callees, steps
+// generators and coroutines that have quiet handlers of their own inside them,
+// and looks at the handled exception from another thread.
+func TestHeldTracebackFrames(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, threading, traceback
+def lines(e):
+    out = []
+    while e is not None:
+        out.append((type(e).__name__, str(e), [(f.name, f.lineno) for f in traceback.extract_tb(e.__traceback__)]))
+        e = e.__context__
+    return out
+def callee(n):
+    if n == 0: raise ValueError('callee')
+    try: return {}[n]
+    except KeyError: return callee(n - 1)
+def ends(d):
+    try: return d[1]
+    except KeyError: callee(2)
+def ends_quietly(d):
+    try: return d[1]
+    except KeyError: return [][3]
+def gen(d, n):
+    for i in range(n):
+        try: d[i]
+        except KeyError: x = i
+        yield x
+        try: d[-i - 1]
+        except KeyError: yield sys.exception() is not None, lines(sys.exception())
+def steps(d, g):
+    out = []
+    try: d['outer']
+    except KeyError:
+        out.append(next(g)); out.append(next(g))
+    out.append(sys.exception())
+    try: d['shown']
+    except KeyError:
+        out.append(next(g)); out.append(lines(sys.exception())); out.append(next(g)); out.append(lines(sys.exception()))
+    return out
+class Aw:
+    def __await__(self): return (yield 1)
+async def co(d):
+    try: d['co']
+    except KeyError: r = 5
+    try: d['wait']
+    except KeyError: r = await Aw()
+    return lines(sys.exception()), r
+def drive(d):
+    c = co(d); out = []
+    try: d['drive']
+    except KeyError: out.append(c.send(None))
+    try: d['again']
+    except KeyError:
+        try: c.send(7)
+        except StopIteration as e: out.append(e.value)
+        out.append(lines(sys.exception()))
+    return out
+def thrown(d):
+    g = gen(d, 2); next(g); next(g)
+    try: d['thrown']
+    except KeyError:
+        try: g.throw(ValueError('in'))
+        except ValueError as e: return lines(e)
+for i in range(4):
+    for f in ends, ends_quietly:
+        try: f({})
+        except Exception as e: print(lines(e))
+        print(sys.exception())
+    print(steps({}, gen({}, 5)))
+    print(drive({}))
+    print(thrown({}))
+on, stop = threading.Event(), threading.Event()
+def other(d):
+    try: d['other']
+    except KeyError: on.set(); stop.wait()
+    try: d['ended']
+    except KeyError: pass
+for i in range(4):
+    t = threading.Thread(target=other, args=({},)); t.start(); on.wait()
+    print(lines(sys._current_exceptions()[t.ident]))
+    stop.set(); t.join(); on.clear(); stop.clear()
+`)
+}
+
 // TestBuiltinExceptionFields looks at the exceptions that the interpreter makes
 // without a call of their class.
 func TestBuiltinExceptionFields(t *testing.T) {

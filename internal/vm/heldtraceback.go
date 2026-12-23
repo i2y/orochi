@@ -163,13 +163,24 @@ func findQuietHandler(code *PyCodeObject, h *bytecode.Handler) bool {
 		seen[at] = true
 		in := code.code[at.pc]
 		op := in.Op.Base()
-		read, write = bytecode.RegEffects(nil, in)
+		if int(op) >= bytecode.OpCount {
+			return false
+		}
+		read, write = bytecode.AppendRegEffects(read[:0], write[:0], in)
 		if at.holds && op != bytecode.OpCheckExcMatch && op != bytecode.OpReraise && slices.Contains(read, h.Reg) {
 			return false
 		}
 		if inner := get_exception_handler(code, at.pc); inner != nil {
 			holds := at.holds && inner.Reg != h.Reg && !(inner.Lasti && inner.Reg+1 == h.Reg)
 			todo = append(todo, quietStep{int(inner.Target), at.depth, holds})
+		} else {
+			// An exception here would end the frame without a POP_EXCEPT. Only
+			// a RERAISE may, which makes the entry first.
+			switch op {
+			case bytecode.OpMove, bytecode.OpNop, bytecode.OpJump, bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpReraise:
+			default:
+				return false
+			}
 		}
 		next := quietStep{at.pc + 1, at.depth, at.holds && !slices.Contains(write, h.Reg)}
 		to := func(pc int32) { todo = append(todo, quietStep{int(pc), next.depth, next.holds}) }

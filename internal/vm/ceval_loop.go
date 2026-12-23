@@ -3314,6 +3314,9 @@ handle:
 					// exception for the POP_EXCEPT of the handler's
 					// clean-up, which may run next.
 					if in := &monitoringBaseInstructions(asCode(frame.fExecutable))[pc]; in.Op == bytecode.OpPushExcInfo {
+						if ts.heldFrame != nil {
+							settleHeldTraceback(ts)
+						}
 						regs[in.A] = Py_None
 						if handled := ts.excInfo.excValue; !handled.IsNULL() {
 							regs[in.A] = handled
