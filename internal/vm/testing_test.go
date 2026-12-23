@@ -134,15 +134,30 @@ func testEmbeddedLibDir() string {
 	return lib
 }
 
+// testPythonhomeVar names the layout of the test process in the environment of
+// the processes that the tests start. Many of these end by a signal or in the
+// middle, and would leave a layout of their own behind.
+const testPythonhomeVar = "OROCHI_TEST_PYTHONHOME"
+
 // setupTestPythonhome makes the layout of an installed Python whose
 // standard library is testStdlibDir. It points the getpath build
 // constants at the layout, as -ldflags -X would for an installed orochi,
 // so that even isolated runs, which ignore PYTHONPATH and PYTHONHOME,
-// find the standard library. It returns the layout's root.
+// find the standard library. It returns the layout's root, which the caller
+// removes, or "" when the process uses the layout of the one that started it.
 func setupTestPythonhome() string {
 	lib := testEmbeddedLibDir()
 	if lib == "" {
 		return ""
+	}
+	if root, ok := os.LookupEnv(testPythonhomeVar); ok {
+		os.Unsetenv(testPythonhomeVar)
+		if target, err := os.Readlink(filepath.Join(root, "lib", "python3.15", "os.py")); err == nil && target == filepath.Join(lib, "os.py") {
+			testStdlibDir = lib
+			PREFIX = root
+			EXEC_PREFIX = root
+			return ""
+		}
 	}
 	root, err := os.MkdirTemp("", "orochi-pythonhome-")
 	if err != nil {
@@ -266,7 +281,9 @@ func TestMain(m *testing.M) {
 		os.Unsetenv(orochiProcessArgs)
 		pythonhome := setupTestPythonhome()
 		status := py_BytesMain(strings.Split(args, "\x1f"), os.Stdin, os.Stdout, os.Stderr, nil)
-		os.RemoveAll(pythonhome)
+		if pythonhome != "" {
+			os.RemoveAll(pythonhome)
+		}
 		os.Exit(status)
 	}
 	nameTestProcess()
@@ -275,6 +292,9 @@ func TestMain(m *testing.M) {
 	pythonhome := setupTestPythonhome()
 	if testStdlibDir != "" {
 		os.Setenv("PYTHONPATH", testStdlibDir)
+	}
+	if pythonhome != "" {
+		os.Setenv(testPythonhomeVar, pythonhome)
 	}
 	status := m.Run()
 	if pythonhome != "" {
