@@ -219,6 +219,14 @@ func (ts *ThreadState) countEntry() bool {
 	return true
 }
 
+// uncountEntry gives the step of countEntry back, if counted, when the frame was
+// not entered after all.
+func (ts *ThreadState) uncountEntry(counted bool) {
+	if counted {
+		ts.steps--
+	}
+}
+
 // steps_run_out starts the cancellation of the Run of ts, whose budget has
 // run out, and raises its interrupt at once. A cancellation that has
 // started already, by the context or by an earlier step, is left to its

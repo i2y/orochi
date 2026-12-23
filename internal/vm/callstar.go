@@ -22,11 +22,15 @@ const maxStarKeywords = 8
 //
 //go:noinline
 func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, callargs, kwargs Value) *_PyInterpreterFrame {
-	if !PyTuple_CheckExact(callargs) || ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+	if !PyTuple_CheckExact(callargs) || ts.pyRecursionRemaining <= 0 {
 		return nil
 	}
 	fn := asFunction(callable)
 	if !ordinaryCode(fn.funcCode) {
+		return nil
+	}
+	counted := ts.entryBreaker()
+	if counted && !ts.countEntry() {
 		return nil
 	}
 	var next *_PyInterpreterFrame
@@ -35,9 +39,11 @@ func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, cal
 	} else {
 		next = pushStarKeywords(ts, fn, args, asDict(kwargs), true, frame)
 	}
-	if next != nil {
-		enterPushed(ts, frame, next, pc)
+	if next == nil {
+		ts.uncountEntry(counted)
+		return nil
 	}
+	enterPushed(ts, frame, next, pc)
 	return next
 }
 
@@ -55,11 +61,15 @@ func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytec
 	base := in.A - 3
 	callable, callargs, kwargs := regs[base], regs[base+2], regs[instrAfter(in, 1).B]
 	if !PyTuple_CheckExact(callargs) || kwargs.IsNULL() || !PyDict_CheckExact(kwargs) ||
-		ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+		ts.pyRecursionRemaining <= 0 {
 		return nil
 	}
 	fn := asFunction(callable)
 	if !ordinaryCode(fn.funcCode) {
+		return nil
+	}
+	counted := ts.entryBreaker()
+	if counted && !ts.countEntry() {
 		return nil
 	}
 	var next *_PyInterpreterFrame
@@ -68,11 +78,13 @@ func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytec
 	} else {
 		next = pushStarKeywords(ts, fn, args, asDict(kwargs), false, frame)
 	}
-	if next != nil {
-		// The call has no dict: its register may have an old value.
-		regs[in.A] = NULL
-		enterPushed(ts, frame, next, pc+3)
+	if next == nil {
+		ts.uncountEntry(counted)
+		return nil
 	}
+	// The call has no dict: its register may have an old value.
+	regs[in.A] = NULL
+	enterPushed(ts, frame, next, pc+3)
 	return next
 }
 

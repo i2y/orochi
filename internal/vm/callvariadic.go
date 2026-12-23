@@ -160,15 +160,20 @@ func callVariadic(ts *ThreadState, frame *_PyInterpreterFrame, base int32, pc in
 	if !variadicCallee(callable) {
 		return nativeCallMiss
 	}
-	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+	if ts.pyRecursionRemaining <= 0 {
 		return nativeCallRefused
 	}
 	if framestressBuild {
 		frame.instrPtr = pc
 	}
 	framestressBeforeCall(ts)
+	counted := ts.entryBreaker()
+	if counted && !ts.countEntry() {
+		return nativeCallRefused
+	}
 	next := pushPositional(ts, asFunction(callable), regs[args0:args0+total], nil, frame)
 	if next == nil {
+		ts.uncountEntry(counted)
 		return nativeCallRefused
 	}
 	enterPushed(ts, frame, next, pc)
@@ -269,7 +274,7 @@ func kwVariadicGuard(c *inlineCache, callable Value, nargs int, kwnames *TupleOb
 // makes the callee's frame the current one and returns it, or nil, with nothing
 // changed, for a call that the generic instruction has to make.
 func pushKwVariadic(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache, pc int, callable Value, args []Value) *_PyInterpreterFrame {
-	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+	if ts.pyRecursionRemaining <= 0 {
 		return nil
 	}
 	aux := (*kwVariadicCache)(c.owner.pointer())
@@ -277,10 +282,15 @@ func pushKwVariadic(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache,
 		frame.instrPtr = pc
 	}
 	framestressBeforeCall(ts)
+	counted := ts.entryBreaker()
+	if counted && !ts.countEntry() {
+		return nil
+	}
 	fn := asFunction(callable)
 	positional := len(args) - len(aux.kwnames.ObItem)
 	next := pushWithKeywords(ts, fn, args[:positional], args[positional:], aux.slots, frame)
 	if next == nil {
+		ts.uncountEntry(counted)
 		return nil
 	}
 	code := fn.funcCode

@@ -16,13 +16,17 @@ import "github.com/i2y/orochi/internal/bytecode"
 // leave the evaluation. At anything else that is not evalFast's it gives the
 // driver what evalFast returned, so nothing runs twice.
 func _PyEval_EvalFrame(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bool) Value {
-	if throwflag || pairStatsEnabled || ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+	if throwflag || pairStatsEnabled || ts.pyRecursionRemaining <= 0 {
 		return _PyEval_EvalFrameDefault(ts, frame, throwflag, 0)
 	}
 	ts.cRecursionRemaining-- // _Py_EnterRecursiveCallTstate
 	if ts.cRecursionRemaining&31 == 0 && _Py_CheckRecursiveCall(ts, "") != 0 {
 		_PyEval_FrameClearAndPop(ts, frame)
 		return NULL
+	}
+	if ts.entryBreaker() && !entryStep(ts, frame) {
+		ts.cRecursionRemaining++
+		return _PyEval_EvalFrameDefault(ts, frame, throwflag, 0)
 	}
 	ts.pyRecursionRemaining--
 	frame.special |= frameEntry
@@ -63,6 +67,18 @@ func _PyEval_EvalFrame(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bo
 		}
 	}
 	return _PyEval_EvalFrameDefault(ts, frame, false, pc)
+}
+
+// entryStep reports whether the RESUME of frame, which _PyEval_EvalFrame enters
+// while the breaker word is set, has nothing to do (resumeWork) but to count a step
+// of the budget of the Run, and counts it: at the start of a function and after a
+// yield, not after a yield from.
+func entryStep(ts *ThreadState, frame *_PyInterpreterFrame) bool {
+	if ts.evalBreakerBits.Load() != _PY_STEPS_BIT {
+		return false
+	}
+	_, periodic := resumeChecksPeriodic(asCode(frame.fExecutable), frame.instrPtr)
+	return !periodic || ts.countEntry()
 }
 
 // yieldFromEntry is the YIELD_VALUE in at pc of frame, with which the
