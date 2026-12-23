@@ -227,6 +227,31 @@ def fib(n): return n if n < 2 else fib(n - 1) + fib(n - 2)
 print(fib(90), fib.cache_info())
 `)
 }
+
+// TestSpecialMethodsUnbound calls __reversed__, __length_hint__, __format__ and
+// __fspath__ in every form that a class can give them.
+func TestSpecialMethodsUnbound(t *testing.T) {
+	checkSameAsCPython(t, `
+import operator, os, functools
+class D:
+    def __init__(self, r): self.r = r
+    def __get__(self, obj, cls=None):
+        if isinstance(self.r, Exception): raise self.r
+        return self.r
+class C:
+    def __call__(self, *a): return ('called', a)
+def raises(*a): raise TypeError('inner')
+def show(f, *a):
+    try: r = f(*a); return r if isinstance(r, (int, str, bytes, tuple, list)) else type(r).__name__
+    except BaseException as e: return type(e).__name__, str(e)
+forms = {
+    'function': lambda v: lambda self, *a: v, 'noself': lambda v: lambda: v, 'many': lambda v: lambda self, a, b, c: v,
+    'static': lambda v: staticmethod(lambda *a: v), 'class': lambda v: classmethod(lambda cls, *a: (cls.__name__, v)),
+    'none': lambda v: None, 'int': lambda v: 5, 'callable': lambda v: C(), 'partial': lambda v: functools.partial(lambda *a: v, 1),
+    'property': lambda v: property(lambda self: lambda *a: v), 'raising': lambda v: raises,
+    'getattr': lambda v: D(AttributeError('gone')), 'geterror': lambda v: D(ValueError('no')), 'got': lambda v: D(lambda *a: v),
+    'builtin': lambda v: len, 'method': lambda v: list.__len__,
+}
 for name, values, f in (('__reversed__', [7, (1, 2)], reversed), ('__length_hint__', [3, -1, 'x', NotImplemented, 2**70], operator.length_hint),
                         ('__length_hint__', [3, -1, 'x', NotImplemented], lambda o: list(o)),
                         ('__format__', ['ab', 4], format), ('__format__', ['ab', 4], lambda o: f'{o:x}{o}'),

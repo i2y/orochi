@@ -3901,6 +3901,22 @@ func _PyObject_LookupSpecialMethod(ts *ThreadState, attr *StrObject, self Value,
 	return 1
 }
 
+// callSpecialMethod calls what _PyObject_LookupSpecialMethod found, with at
+// most one argument.
+//
+// orochi: C binds the method with _PyObject_LookupSpecial in some of the
+// places that use this.
+func callSpecialMethod(ts *ThreadState, method, selfOrNull, arg Value) Value {
+	args := []Value{selfOrNull, arg}
+	if arg.IsNULL() {
+		args = args[:1]
+	}
+	if selfOrNull.IsNULL() {
+		args = args[1:]
+	}
+	return vectorcallStack(ts, method, args, nil)
+}
+
 // Stuff to implement __reduce_ex__ for pickle protocols >= 2.
 // We fall back to helpers in copyreg for:
 //   - pickle protocols < 2

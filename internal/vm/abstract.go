@@ -74,14 +74,14 @@ func PyObject_LengthHint(ts *ThreadState, o Value, defaultvalue int) int {
 			return res
 		}
 	}
-	hint := _PyObject_LookupSpecial(ts, o, _Py_ID.__length_hint__)
-	if hint.IsNULL() {
-		if PyErr_Occurred(ts) != nil {
+	var hint, self Value
+	if found := _PyObject_LookupSpecialMethod(ts, _Py_ID.__length_hint__, o, &hint, &self); found <= 0 {
+		if found < 0 || PyErr_Occurred(ts) != nil {
 			return -1
 		}
 		return defaultvalue
 	}
-	result := _PyObject_CallNoArgs(ts, hint)
+	result := callSpecialMethod(ts, hint, self, NULL)
 	if result.IsNULL() {
 		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
 			PyErr_Clear(ts)
@@ -265,15 +265,15 @@ func PyObject_Format(ts *ThreadState, obj, formatSpec Value) Value {
 		}
 	}
 	// Find the (unbound!) __format__ method
-	meth := _PyObject_LookupSpecial(ts, obj, _Py_ID.__format__)
-	if meth.IsNULL() {
+	var meth, self Value
+	if _PyObject_LookupSpecialMethod(ts, _Py_ID.__format__, obj, &meth, &self) <= 0 {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_Format(ts, PyExc_TypeError, "Type %.100s doesn't define __format__", Py_TYPE(obj).TpName)
 		}
 		return NULL
 	}
 	// And call it.
-	result := PyObject_CallOneArg(ts, meth, formatSpec)
+	result := callSpecialMethod(ts, meth, self, formatSpec)
 	if !result.IsNULL() && !PyUnicode_Check(result) {
 		return PyErr_Format(ts, PyExc_TypeError, "%T.__format__() must return a str, not %T",
 			obj, result)
