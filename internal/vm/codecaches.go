@@ -101,7 +101,7 @@ func bodyEnded(ts *ThreadState, co *PyCodeObject) {
 		}
 	}
 	a := co.coCaches
-	co.coCaches = nil
+	co.dropCaches()
 	interp.bodyCaches.put(a)
 }
 

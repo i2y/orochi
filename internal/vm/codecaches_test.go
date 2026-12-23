@@ -255,3 +255,52 @@ assert d['total'] == 9 and d['n'] == 6, d
 		t.Error("a body lost its caches while it ran")
 	}
 }
+
+// TestBodyFormsDropped: a body that gave its caches back has no instruction of
+// a form that depends on them, and runs again with other objects.
+func TestBodyFormsDropped(t *testing.T) {
+	g := newGILTest(t)
+	check := func(src string) {
+		t.Helper()
+		if err := g.run(g.ts, src); err != "" {
+			t.Fatal(err)
+		}
+	}
+	check(`
+class A:
+    def __init__(self): self.x = 1
+    def m(self): return self.x
+class B:
+    __slots__ = ("x",)
+    def __init__(self): self.x = 2
+    def m(self): return self.x * 10
+code = compile("""
+total = 0
+for i in items:
+    o = make()
+    total += o.x + o.m() + i
+    o.x = total
+for i, j in pairs():
+    total += i * j
+""", "body", "exec")
+ns = {"items": range(4), "make": A, "pairs": lambda: enumerate([1, 2, 3])}
+exec(code, ns)
+assert ns["total"] == 4 * 2 + 6 + 8, ns["total"]
+`)
+	co := asCode(g.get("code"))
+	if co.coCaches != nil {
+		t.Error("the body has its caches after it ran")
+	}
+	for pc, in := range co.code {
+		// The forms of calls check the cache of the instruction themselves.
+		if in.Op != in.Op.Base() && hasSiteOp(in.Op.Base()) {
+			t.Errorf("instruction %d has the form %d of %d without a cache", pc, in.Op, in.Op.Base())
+		}
+	}
+	check(`
+for make, x in (B, 2 + 20), (A, 2), (B, 2 + 20):
+    ns = {"items": [0, 1, 2, 3], "make": make, "pairs": lambda: zip([1, 2], (3, 4))}
+    exec(code, ns)
+    assert ns["total"] == 4 * x + 6 + 11, (make, ns["total"])
+`)
+}
