@@ -882,7 +882,7 @@ Return the code object being executed in this frame.
 [clinic start generated code]*/
 
 func frame_code_get_impl(ts *ThreadState, self *PyFrameObject) Value {
-	if PySys_Audit(ts, "object.__getattr__", valueOf(self), "f_code") < 0 {
+	if audits(ts) && PySys_Audit(ts, "object.__getattr__", valueOf(self), "f_code") < 0 {
 		return NULL
 	}
 	return PyFrame_GetCode(self).value()
