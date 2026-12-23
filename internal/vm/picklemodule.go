@@ -1067,6 +1067,33 @@ func _Pickler_Write(ts *ThreadState, self *PicklerObject, s []byte) int {
 	return dataLen
 }
 
+// The writes below are orochi's. C's compiler puts _Pickler_Write into its
+// callers, where the size is a constant and the memcpy a store or two; Go
+// calls it and copies in a loop. Most writes are an opcode of a byte or a few
+// bytes into a frame that has begun and a buffer that has room: those are done
+// in place, everything else by _Pickler_Write.
+
+// pickleHasRoom reports whether the next n bytes can be written in place.
+func pickleHasRoom(self *PicklerObject, n int) bool {
+	return n <= len(self.outputBuffer)-self.outputLen && (self.frameStart != -1 || !self.framing)
+}
+
+// pickleWriteOp writes the opcode op. It returns -1 with an exception set.
+func pickleWriteOp(ts *ThreadState, self *PicklerObject, op byte) int {
+	if n := self.outputLen; pickleHasRoom(self, 1) {
+		self.outputBuffer[n] = op
+		self.outputLen = n + 1
+		return 0
+	}
+	return pickleWriteOpSlow(ts, self, op)
+}
+
+// pickleWriteOpSlow is pickleWriteOp when a frame has to begin or the buffer
+// to grow.
+func pickleWriteOpSlow(ts *ThreadState, self *PicklerObject, op byte) int {
+	return min(_Pickler_Write(ts, self, []byte{op}), 0)
+}
+
 // _Pickler_New returns a new Pickler.
 func _Pickler_New(ts *ThreadState) *PicklerObject {
 	memo := PyMemoTable_New()
@@ -1839,6 +1866,18 @@ func memo_get(ts *ThreadState, st *PickleState, self *PicklerObject, key Value) 
 		PyErr_SetObject(ts, PyExc_KeyError, key)
 		return -1
 	}
+	return pickleWriteGet(ts, st, self, value)
+}
+
+// pickleWriteGet writes the GET opcode of the memo entry value: memo_get for
+// a caller that has found it.
+func pickleWriteGet(ts *ThreadState, st *PickleState, self *PicklerObject, value int) int {
+	if self.bin != 0 && uint(value) < 256 && pickleHasRoom(self, 2) {
+		out := (*[2]byte)(self.outputBuffer[self.outputLen:])
+		out[0], out[1] = opBINGET, byte(value)
+		self.outputLen += 2
+		return 0
+	}
 
 	var pdata [30]byte
 	var length int
@@ -1877,8 +1916,6 @@ func memo_get(ts *ThreadState, st *PickleState, self *PicklerObject, key Value) 
 
 // memo_put stores obj in the memo of self and writes its PUT opcode.
 func memo_put(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int {
-	memoizeOp := []byte{opMEMOIZE}
-
 	if self.fast != 0 {
 		return 0
 	}
@@ -1887,10 +1924,7 @@ func memo_put(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 	PyMemoTable_Set(self.memo, obj, idx)
 
 	if self.proto >= 4 {
-		if _Pickler_Write(ts, self, memoizeOp) < 0 {
-			return -1
-		}
-		return 0
+		return pickleWriteOp(ts, self, opMEMOIZE)
 	} else if self.bin == 0 {
 		var pdata [30]byte
 		pdata[0] = opPUT
@@ -2180,12 +2214,7 @@ func fast_save_leave(ts *ThreadState, self *PicklerObject, obj Value) bool {
 
 // save_none writes the NONE opcode.
 func save_none(ts *ThreadState, self *PicklerObject, obj Value) int {
-	noneOp := []byte{opNONE}
-	if _Pickler_Write(ts, self, noneOp) < 0 {
-		return -1
-	}
-
-	return 0
+	return pickleWriteOp(ts, self, opNONE)
 }
 
 // save_bool writes the bool obj.
@@ -2197,9 +2226,7 @@ func save_bool(ts *ThreadState, self *PicklerObject, obj Value) int {
 		} else {
 			boolOp = opNEWFALSE
 		}
-		if _Pickler_Write(ts, self, []byte{boolOp}) < 0 {
-			return -1
-		}
+		return pickleWriteOp(ts, self, boolOp)
 	} else {
 		/* These aren't opcodes -- they're ways to pickle bools before protocol 2
 		 * so that unpicklers written before bools were introduced unpickle them
@@ -2221,6 +2248,25 @@ func save_bool(ts *ThreadState, self *PicklerObject, obj Value) int {
 
 // save_long writes the int obj.
 func save_long(ts *ThreadState, self *PicklerObject, obj Value) int {
+	if v := int64(obj.N); obj.O == smallIntObject && v == int64(int32(v)) && self.bin != 0 && pickleHasRoom(self, 5) {
+		// orochi: the code below for the ints of up to four bytes, in place.
+		out := (*[5]byte)(self.outputBuffer[self.outputLen:])
+		out[1] = byte(v)
+		if uint64(v) < 1<<8 {
+			out[0] = opBININT1
+			self.outputLen += 2
+			return 0
+		}
+		out[2] = byte(v >> 8)
+		if uint64(v) < 1<<16 {
+			out[0] = opBININT2
+			self.outputLen += 3
+			return 0
+		}
+		out[0], out[3], out[4] = opBININT, byte(v>>16), byte(v>>24)
+		self.outputLen += 5
+		return 0
+	}
 	val, overflow := PyLong_AsLongAndOverflow(obj)
 	if overflow == 0 && val <= 0x7fffffff && val >= -0x7fffffff-1 {
 		/* result fits in a signed 4-byte integer. */
@@ -2741,6 +2787,18 @@ func write_unicode_binary(ts *ThreadState, self *PicklerObject, obj Value) int {
 
 // save_unicode writes the str obj.
 func save_unicode(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int {
+	if s := asStr(obj); s.ascii && len(s.data) <= 0xff && self.proto >= 4 && self.fast == 0 && pickleHasRoom(self, len(s.data)+3) {
+		// orochi: a short ASCII str with its MEMOIZE opcode, in place: what
+		// the calls below write.
+		n := len(s.data)
+		out := self.outputBuffer[self.outputLen : self.outputLen+n+3]
+		out[0], out[1] = opSHORT_BINUNICODE, byte(n)
+		copy(out[2:], s.data)
+		out[n+2] = opMEMOIZE
+		self.outputLen += n + 3
+		PyMemoTable_Set(self.memo, obj, PyMemoTable_Size(self.memo))
+		return 0
+	}
 	if self.bin != 0 {
 		if write_unicode_binary(ts, self, obj) < 0 {
 			return -1
@@ -2803,11 +2861,7 @@ func store_tuple_elements(ts *ThreadState, st *PickleState, self *PicklerObject,
 
 // save_tuple writes the tuple obj.
 func save_tuple(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int {
-	markOp := []byte{opMARK}
-	tupleOp := []byte{opTUPLE}
-	popOp := []byte{opPOP}
-	popMarkOp := []byte{opPOP_MARK}
-	len2opcode := []byte{opEMPTY_TUPLE, opTUPLE1, opTUPLE2, opTUPLE3}
+	len2opcode := [4]byte{opEMPTY_TUPLE, opTUPLE1, opTUPLE2, opTUPLE3}
 
 	length := PyTuple_Size(ts, obj)
 
@@ -2842,7 +2896,7 @@ func save_tuple(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value
 		if _, inMemo := PyMemoTable_Get(self.memo, obj); inMemo {
 			/* pop the len elements */
 			for i := 0; i < length; i++ {
-				if _Pickler_Write(ts, self, popOp) < 0 {
+				if pickleWriteOp(ts, self, opPOP) < 0 {
 					return -1
 				}
 			}
@@ -2853,7 +2907,7 @@ func save_tuple(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value
 
 			return 0
 		} else { /* Not recursive. */
-			if _Pickler_Write(ts, self, len2opcode[length:length+1]) < 0 {
+			if pickleWriteOp(ts, self, len2opcode[length&3]) < 0 {
 				return -1
 			}
 		}
@@ -2863,7 +2917,7 @@ func save_tuple(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value
 	/* proto < 2 and len > 0, or proto >= 2 and len > 3.
 	 * Generate MARK e1 e2 ... TUPLE
 	 */
-	if _Pickler_Write(ts, self, markOp) < 0 {
+	if pickleWriteOp(ts, self, opMARK) < 0 {
 		return -1
 	}
 
@@ -2874,7 +2928,7 @@ func save_tuple(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value
 	if _, inMemo := PyMemoTable_Get(self.memo, obj); inMemo {
 		/* pop the stack stuff we pushed */
 		if self.bin != 0 {
-			if _Pickler_Write(ts, self, popMarkOp) < 0 {
+			if pickleWriteOp(ts, self, opPOP_MARK) < 0 {
 				return -1
 			}
 		} else {
@@ -2882,7 +2936,7 @@ func save_tuple(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value
 			 * the MARK too.
 			 */
 			for i := 0; i <= length; i++ {
-				if _Pickler_Write(ts, self, popOp) < 0 {
+				if pickleWriteOp(ts, self, opPOP) < 0 {
 					return -1
 				}
 			}
@@ -2894,7 +2948,7 @@ func save_tuple(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value
 
 		return 0
 	} else { /* Not recursive. */
-		if _Pickler_Write(ts, self, tupleOp) < 0 {
+		if pickleWriteOp(ts, self, opTUPLE) < 0 {
 			return -1
 		}
 	}
@@ -2921,10 +2975,6 @@ func batch_list(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 	var i, n int
 	total := 0
 
-	markOp := []byte{opMARK}
-	appendOp := []byte{opAPPEND}
-	appendsOp := []byte{opAPPENDS}
-
 	// assert(iter != NULL)
 
 	if self.proto == 0 {
@@ -2942,7 +2992,7 @@ func batch_list(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 				_PyErr_FormatNote(ts, "when serializing %T item %zd", origobj, total)
 				return -1
 			}
-			if _Pickler_Write(ts, self, appendOp) < 0 {
+			if pickleWriteOp(ts, self, opAPPEND) < 0 {
 				return -1
 			}
 			total++
@@ -2975,7 +3025,7 @@ func batch_list(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 				_PyErr_FormatNote(ts, "when serializing %T item %zd", origobj, total)
 				return -1
 			}
-			if _Pickler_Write(ts, self, appendOp) < 0 {
+			if pickleWriteOp(ts, self, opAPPEND) < 0 {
 				return -1
 			}
 			firstitem = NULL
@@ -2985,7 +3035,7 @@ func batch_list(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 		/* More than one item to write */
 
 		/* Pump out MARK, items, APPENDS. */
-		if _Pickler_Write(ts, self, markOp) < 0 {
+		if pickleWriteOp(ts, self, opMARK) < 0 {
 			return -1
 		}
 
@@ -3020,7 +3070,7 @@ func batch_list(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 			}
 		}
 
-		if _Pickler_Write(ts, self, appendsOp) < 0 {
+		if pickleWriteOp(ts, self, opAPPENDS) < 0 {
 			return -1
 		}
 
@@ -3048,10 +3098,6 @@ func batch_list_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 	var item Value
 	var thisBatch, total int
 
-	appendOp := []byte{opAPPEND}
-	appendsOp := []byte{opAPPENDS}
-	markOp := []byte{opMARK}
-
 	// assert(obj != NULL)
 	// assert(self.proto > 0)
 	// assert(PyList_CheckExact(obj))
@@ -3072,13 +3118,13 @@ func batch_list_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 				_PyErr_FormatNote(ts, "when serializing %T item %zd", obj, total)
 				return -1
 			}
-			if _Pickler_Write(ts, self, appendOp) < 0 {
+			if pickleWriteOp(ts, self, opAPPEND) < 0 {
 				return -1
 			}
 			return 0
 		}
 		thisBatch = 0
-		if _Pickler_Write(ts, self, markOp) < 0 {
+		if pickleWriteOp(ts, self, opMARK) < 0 {
 			return -1
 		}
 		for total < PyList_GET_SIZE(asList(obj)) {
@@ -3096,7 +3142,7 @@ func batch_list_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 				break
 			}
 		}
-		if _Pickler_Write(ts, self, appendsOp) < 0 {
+		if pickleWriteOp(ts, self, opAPPENDS) < 0 {
 			return -1
 		}
 		if PyList_GET_SIZE(asList(obj)) != listSize {
@@ -3114,8 +3160,6 @@ func batch_list_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 
 // save_list writes the list obj.
 func save_list(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int {
-	var header [3]byte
-
 	// body returns the status of the writing, as the part of C's
 	// save_list before its error label does.
 	body := func() int {
@@ -3124,22 +3168,16 @@ func save_list(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value)
 		}
 
 		/* Create an empty list. */
-		var length int
 		if self.bin != 0 {
-			header[0] = opEMPTY_LIST
-			length = 1
-		} else {
-			header[0] = opMARK
-			header[1] = opLIST
-			length = 2
-		}
-
-		if _Pickler_Write(ts, self, header[:length]) < 0 {
+			if pickleWriteOp(ts, self, opEMPTY_LIST) < 0 {
+				return -1
+			}
+		} else if _Pickler_Write(ts, self, []byte{opMARK, opLIST}) < 0 {
 			return -1
 		}
 
 		/* Get list length, and bow out early if empty. */
-		length = PyList_Size(ts, obj)
+		length := PyList_Size(ts, obj)
 		if length < 0 {
 			return -1
 		}
@@ -3199,10 +3237,6 @@ func batch_dict(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 	var firstitem Value
 	var i, n int
 
-	markOp := []byte{opMARK}
-	setitemOp := []byte{opSETITEM}
-	setitemsOp := []byte{opSETITEMS}
-
 	// assert(iter != NULL)
 
 	if self.proto == 0 {
@@ -3231,7 +3265,7 @@ func batch_dict(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 			if i < 0 {
 				return -1
 			}
-			if _Pickler_Write(ts, self, setitemOp) < 0 {
+			if pickleWriteOp(ts, self, opSETITEM) < 0 {
 				return -1
 			}
 		}
@@ -3272,7 +3306,7 @@ func batch_dict(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 					origobj, PyTuple_GET_ITEM(asTuple(firstitem), 0))
 				return -1
 			}
-			if _Pickler_Write(ts, self, setitemOp) < 0 {
+			if pickleWriteOp(ts, self, opSETITEM) < 0 {
 				return -1
 			}
 			firstitem = NULL
@@ -3282,7 +3316,7 @@ func batch_dict(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 		/* More than one item to write */
 
 		/* Pump out MARK, items, SETITEMS. */
-		if _Pickler_Write(ts, self, markOp) < 0 {
+		if pickleWriteOp(ts, self, opMARK) < 0 {
 			return -1
 		}
 
@@ -3328,7 +3362,7 @@ func batch_dict(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 			}
 		}
 
-		if _Pickler_Write(ts, self, setitemsOp) < 0 {
+		if pickleWriteOp(ts, self, opSETITEMS) < 0 {
 			return -1
 		}
 
@@ -3357,10 +3391,6 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 	var i int
 	var ppos int
 
-	markOp := []byte{opMARK}
-	setitemOp := []byte{opSETITEM}
-	setitemsOp := []byte{opSETITEMS}
-
 	// assert(obj != NULL && PyDict_CheckExact(obj))
 	// assert(self.proto > 0)
 
@@ -3386,14 +3416,14 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 				_PyErr_FormatNote(ts, "when serializing %T item %R", obj, key)
 				return -1
 			}
-			if _Pickler_Write(ts, self, setitemOp) < 0 {
+			if pickleWriteOp(ts, self, opSETITEM) < 0 {
 				return -1
 			}
 			return 0
 		}
 
 		i = 0
-		if _Pickler_Write(ts, self, markOp) < 0 {
+		if pickleWriteOp(ts, self, opMARK) < 0 {
 			return -1
 		}
 		for PyDict_Next(obj, &ppos, &key, &value) {
@@ -3410,7 +3440,7 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 				break
 			}
 		}
-		if _Pickler_Write(ts, self, setitemsOp) < 0 {
+		if pickleWriteOp(ts, self, opSETITEMS) < 0 {
 			return -1
 		}
 		// orochi: a pass that found no item means that the dict was emptied
@@ -3432,8 +3462,6 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 
 // save_dict writes the dict obj.
 func save_dict(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int {
-	var header [3]byte
-
 	// assert(PyDict_Check(obj))
 
 	body := func() int {
@@ -3442,17 +3470,11 @@ func save_dict(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value)
 		}
 
 		/* Create an empty dict. */
-		var length int
 		if self.bin != 0 {
-			header[0] = opEMPTY_DICT
-			length = 1
-		} else {
-			header[0] = opMARK
-			header[1] = opDICT
-			length = 2
-		}
-
-		if _Pickler_Write(ts, self, header[:length]) < 0 {
+			if pickleWriteOp(ts, self, opEMPTY_DICT) < 0 {
+				return -1
+			}
+		} else if _Pickler_Write(ts, self, []byte{opMARK, opDICT}) < 0 {
 			return -1
 		}
 
@@ -3505,8 +3527,6 @@ func save_set(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 	var ppos int
 	var hash Py_hash_t
 
-	emptySetOp := []byte{opEMPTY_SET}
-	markOp := []byte{opMARK}
 	additemsOp := []byte{opADDITEMS}
 
 	if self.proto < 4 {
@@ -3522,7 +3542,7 @@ func save_set(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 		return save_reduce(ts, st, self, reduceValue, obj)
 	}
 
-	if _Pickler_Write(ts, self, emptySetOp) < 0 {
+	if pickleWriteOp(ts, self, opEMPTY_SET) < 0 {
 		return -1
 	}
 
@@ -3539,7 +3559,7 @@ func save_set(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 	total := 0
 	for {
 		i = 0
-		if _Pickler_Write(ts, self, markOp) < 0 {
+		if pickleWriteOp(ts, self, opMARK) < 0 {
 			return -1
 		}
 
@@ -3579,8 +3599,6 @@ func save_set(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 
 // save_frozenset_impl writes the frozenset obj.
 func save_frozenset_impl(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int {
-	markOp := []byte{opMARK}
-	frozensetOp := []byte{opFROZENSET}
 
 	if self.proto < 4 {
 		items := PySequence_List(ts, obj)
@@ -3596,7 +3614,7 @@ func save_frozenset_impl(ts *ThreadState, st *PickleState, self *PicklerObject, 
 		return save_reduce(ts, st, self, reduceValue, obj)
 	}
 
-	if _Pickler_Write(ts, self, markOp) < 0 {
+	if pickleWriteOp(ts, self, opMARK) < 0 {
 		return -1
 	}
 
@@ -3622,9 +3640,8 @@ func save_frozenset_impl(ts *ThreadState, st *PickleState, self *PicklerObject, 
 	   recursive. In this case, throw away everything we put on the
 	   stack, and fetch the object back from the memo. */
 	if _, inMemo := PyMemoTable_Get(self.memo, obj); inMemo {
-		popMarkOp := []byte{opPOP_MARK}
 
-		if _Pickler_Write(ts, self, popMarkOp) < 0 {
+		if pickleWriteOp(ts, self, opPOP_MARK) < 0 {
 			return -1
 		}
 		if memo_get(ts, st, self, obj) < 0 {
@@ -3633,7 +3650,7 @@ func save_frozenset_impl(ts *ThreadState, st *PickleState, self *PicklerObject, 
 		return 0
 	}
 
-	if _Pickler_Write(ts, self, frozensetOp) < 0 {
+	if pickleWriteOp(ts, self, opFROZENSET) < 0 {
 		return -1
 	}
 	if memo_put(ts, st, self, obj) < 0 {
@@ -3769,7 +3786,6 @@ func save_global(ts *ThreadState, st *PickleState, self *PicklerObject, obj, nam
 
 			   Objects with multi-part __qualname__ are represented as
 			   getattr(getattr(..., attrname1), attrname2). */
-			markOp := []byte{opMARK}
 			var tupletwoOp byte
 			if self.proto < 2 {
 				tupletwoOp = opTUPLE
@@ -3783,7 +3799,7 @@ func save_global(ts *ThreadState, st *PickleState, self *PicklerObject, obj, nam
 				}
 				for i := 1; i < PyList_GET_SIZE(asList(dottedPath)); i++ {
 					if save(ts, st, self, st.getattr, false) < 0 ||
-						(self.proto < 2 && _Pickler_Write(ts, self, markOp) < 0) {
+						(self.proto < 2 && pickleWriteOp(ts, self, opMARK) < 0) {
 						return -1
 					}
 				}
@@ -4260,9 +4276,8 @@ func save_reduce(ts *ThreadState, st *PickleState, self *PicklerObject, args, ob
 		   recursive. In this case, throw away everything we put on the
 		   stack, and fetch the object back from the memo. */
 		if _, inMemo := PyMemoTable_Get(self.memo, obj); inMemo {
-			popOp := []byte{opPOP}
 
-			if _Pickler_Write(ts, self, popOp) < 0 {
+			if pickleWriteOp(ts, self, opPOP) < 0 {
 				return -1
 			}
 			if memo_get(ts, st, self, obj) < 0 {
@@ -4303,7 +4318,6 @@ func save_reduce(ts *ThreadState, st *PickleState, self *PicklerObject, args, ob
 			 * Thus, we finally pop the call's output from the stack.*/
 
 			tupletwoOp := []byte{opTUPLE2}
-			popOp := []byte{opPOP}
 			if save(ts, st, self, state_setter, false) < 0 {
 				_PyErr_FormatNote(ts, "when serializing %T state setter", obj)
 				return -1
@@ -4317,7 +4331,7 @@ func save_reduce(ts *ThreadState, st *PickleState, self *PicklerObject, args, ob
 			}
 			if _Pickler_Write(ts, self, tupletwoOp) < 0 ||
 				_Pickler_Write(ts, self, reduceOp) < 0 ||
-				_Pickler_Write(ts, self, popOp) < 0 {
+				pickleWriteOp(ts, self, opPOP) < 0 {
 				return -1
 			}
 		}
@@ -4371,8 +4385,8 @@ func save(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value, pers
 	/* Check the memo to see if it has the object. If so, generate
 	   a GET (or BINGET) opcode, instead of pickling the object
 	   once again. */
-	if _, inMemo := PyMemoTable_Get(self.memo, obj); inMemo {
-		return memo_get(ts, st, self, obj)
+	if value, inMemo := PyMemoTable_Get(self.memo, obj); inMemo {
+		return pickleWriteGet(ts, st, self, value)
 	}
 
 	if typ == &PyBytes_Type {
@@ -4515,7 +4529,6 @@ func persistent_id(ts *ThreadState, self, obj Value) Value {
 
 // dump writes the pickle of obj to the output of self.
 func dump(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int {
-	stopOp := []byte{opSTOP}
 	status := -1
 
 	/* Cache the persistent_id method. */
@@ -4570,7 +4583,7 @@ func dump(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int 
 	}
 
 	if save(ts, st, self, obj, false) < 0 ||
-		_Pickler_Write(ts, self, stopOp) < 0 {
+		pickleWriteOp(ts, self, opSTOP) < 0 {
 		goto error
 	}
 	_Pickler_CommitFrame(self)
