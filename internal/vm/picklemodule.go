@@ -6102,7 +6102,14 @@ func do_setitems(ts *ThreadState, st *PickleState, self *UnpicklerObject, x int)
 	dict := self.stack.data[x-1]
 	exact := PyDict_CheckExact(dict)
 
-	for i := x + 1; i < length; i += 2 {
+	i := x + 1
+	if exact && i < length && asDict(dict).maKeys == Py_EMPTY_KEYS && PyUnicode_CheckExact(self.stack.data[x]) {
+		// orochi: the table of a small dict gets room for its items alone.
+		key := self.stack.data[x]
+		insert_first_of(asDict(dict), key, unicodeHash(asStr(key)), self.stack.data[i], (length-x)/2)
+		i += 2
+	}
+	for ; i < length; i += 2 {
 		key := self.stack.data[i-1]
 		value := self.stack.data[i]
 		if exact && dictSetFast(asDict(dict), key, value) {

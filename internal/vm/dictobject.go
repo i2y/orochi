@@ -1423,9 +1423,15 @@ Fail:
 // Same as insertdict but specialized for ma_keys == Py_EMPTY_KEYS.
 // Consumes key and value references.
 func insert_to_emptydict(mp *DictObject, key Value, hash Py_hash_t, value Value) int {
+	return insert_first_of(mp, key, hash, value, USABLE_FRACTION(PyDict_MINSIZE))
+}
+
+// insert_first_of is insert_to_emptydict for the first of n items that are known
+// to come: the table has room for these (new_keys_room).
+func insert_first_of(mp *DictObject, key Value, hash Py_hash_t, value Value, n int) int {
 	typeDictWriteKey(mp, key, NULL, value)
 	unicode := PyUnicode_CheckExact(key)
-	newkeys := new_keys_object(PyDict_LOG_MINSIZE, unicode)
+	newkeys := new_keys_room(n, unicode)
 
 	/* We don't decref Py_EMPTY_KEYS here because it is immortal. */
 

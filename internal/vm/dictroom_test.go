@@ -50,6 +50,25 @@ for i, make in enumerate(MAKE):
 d = attrs()
 for i in range(9): d[str(i)] = i; print(list(d.items()))
 
+# dicts that pickle makes: the number of items is known
+import pickle
+for d in ({'a': 1}, {'a': 1, 'b': 2}, {'a': 1, 'b': 2, 'c': 3}, {'a': 1, 2: 2}, {1: 1, 'b': 2}, {'a': 1, None: 2, 2.5: 3}, dict.fromkeys('abcd'), dict.fromkeys('abcdef'), dict.fromkeys(map(str, range(1500)))):
+    for protocol in range(6):
+        e = pickle.loads(pickle.dumps(d, protocol))
+        print(e == d, list(e) == list(d), sys.getsizeof(e), end=' ')
+        for i in range(7): e['n%d' % i] = i; print(sys.getsizeof(e), end=' ')
+        print(list(e)[-9:])
+# keys that are made by loads and have no hash yet
+for n in range(1, 8):
+    e = pickle.loads(pickle.dumps({'key number %d' % i: i for i in range(n)}, 4))
+    print([e.get('key number %d' % i) for i in range(n + 1)], 'key number ' + str(n - 1) in e, sys.getsizeof(e), end=' ')
+    for i in range(9): e['key number %d' % i] = -i
+    print(e)
+# the same key twice, a dict that has items already, and one that fails
+for p in (b'}(X\x01\x00\x00\x00aK\x01X\x01\x00\x00\x00aK\x02u.', b'}(X\x01\x00\x00\x00aK\x01u(X\x01\x00\x00\x00bK\x02X\x01\x00\x00\x00cK\x03u.', b'}(X\x01\x00\x00\x00aK\x01]K\x02u.', b'}(X\x01\x00\x00\x00aK\x01K\x02u.', b'}(u.'):
+    try: e = pickle.loads(p); print(show(e)); e['x'] = 1; e['y'] = 2; e[5] = 3; print(show(e))
+    except Exception as x: print(type(x).__name__, x)
+
 # keys of several types in a display: the first one gives the kind of the table
 class S(str): pass
 one, a, b, sa, sb, f = 1, 'a', 'b', S('a'), S('b'), 1.0
