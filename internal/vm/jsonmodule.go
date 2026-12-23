@@ -155,17 +155,48 @@ func IS_WHITESPACE(c rune) bool { return (c == ' ') || (c == '\t') || (c == '\n'
 // orochi: it is S_CHAR for eight characters at once, which the loops below
 // use to skip or copy a run of them.
 func jsonPlainRun(input string, i int) int {
-	const ones = 0x0101010101010101
-	for ; i+8 <= len(input); i += 8 {
-		w := *(*uint64)(unsafe.Add(unsafe.Pointer(unsafe.StringData(input)), i))
-		// The top bit of a byte of these is set for a character over 127,
-		// below ' ', '"', '\\' and 127, and in no other case for the lowest
-		// of them.
-		if (w|(w-' '*ones)|((w^'"'*ones)-ones)|((w^'\\'*ones)-ones)|(w+ones))&(0x80*ones) != 0 {
-			break
-		}
+	for ; i+8 <= len(input) && jsonPlainWord(jsonWord(input, i)); i += 8 {
 	}
 	return i
+}
+
+// jsonWord returns the eight characters at input[i:].
+func jsonWord(input string, i int) uint64 {
+	return *(*uint64)(unsafe.Add(unsafe.Pointer(unsafe.StringData(input)), i))
+}
+
+// jsonPlainWord reports whether S_CHAR is true for each of the characters of w.
+func jsonPlainWord(w uint64) bool {
+	const ones = 0x0101010101010101
+	// The top bit of a byte of these is set for a character over 127,
+	// below ' ', '"', '\\' and 127, and in no other case for the lowest
+	// of them.
+	return (w|(w-' '*ones)|((w^'"'*ones)-ones)|((w^'\\'*ones)-ones)|(w+ones))&(0x80*ones) == 0
+}
+
+// jsonPlain reports whether S_CHAR is true for all the one-byte characters of
+// input: it looks at words that may overlap instead of the last characters one
+// by one.
+func jsonPlain(input string) bool {
+	n := len(input)
+	if n >= 8 {
+		for i := 0; i < n-8; i += 8 {
+			if !jsonPlainWord(jsonWord(input, i)) {
+				return false
+			}
+		}
+		return jsonPlainWord(jsonWord(input, n-8))
+	}
+	if n >= 4 {
+		p := unsafe.Pointer(unsafe.StringData(input))
+		return jsonPlainWord(uint64(*(*uint32)(p)) | uint64(*(*uint32)(unsafe.Add(p, n-4)))<<32)
+	}
+	for i := 0; i < n; i++ {
+		if !S_CHAR(rune(input[i])) {
+			return false
+		}
+	}
+	return true
 }
 
 // ascii_escape_unichar writes the escape of c into output from chars on and
@@ -346,6 +377,9 @@ func write_escaped_ascii(ts *ThreadState, writer *PyUnicodeWriter, pystr Value) 
 	input_chars = PyUnicode_GET_LENGTH(asStr(pystr))
 	input = asStr(pystr).data // PyUnicode_DATA(pystr)
 	kind = PyUnicode_KIND(asStr(pystr))
+	if asStr(pystr).ascii && jsonPlain(input) {
+		return write_quoted_ascii(ts, writer, input)
+	}
 
 	output_size := ascii_escape_size(ts, input, kind, input_chars)
 	if output_size < 0 {
@@ -469,6 +503,9 @@ func write_escaped_unicode(ts *ThreadState, writer *PyUnicodeWriter, pystr Value
 	input := asStr(pystr).data // PyUnicode_DATA(pystr)
 	kind := PyUnicode_KIND(asStr(pystr))
 	maxchar := PyUnicode_MAX_CHAR_VALUE(asStr(pystr))
+	if asStr(pystr).ascii && jsonPlain(input) {
+		return write_quoted_ascii(ts, writer, input)
+	}
 
 	output_size := escape_size(ts, input, kind, input_chars)
 	if output_size < 0 {
@@ -1288,10 +1325,44 @@ func _parse_constant(ts *ThreadState, s *PyScannerObject, constant string, idx i
 	return rval
 }
 
+// jsonShortInt reads the JSON number at str[i:] when it is an int of at most 18
+// digits, and returns it with the index behind it. For anything else, an error
+// too, the index is 0.
+func jsonShortInt(str string, i int) (int64, int) {
+	negative := i < len(str) && str[i] == '-'
+	if negative {
+		i++
+	}
+	first := i
+	var n int64
+	for ; i < len(str) && str[i]-'0' <= 9; i++ {
+		if i-first == 18 {
+			return 0, 0
+		}
+		n = n*10 + int64(str[i]-'0')
+	}
+	if i == first || str[first] == '0' && i-first > 1 {
+		return 0, 0
+	}
+	if i < len(str) && (str[i] == '.' || str[i]|0x20 == 'e') {
+		return 0, 0
+	}
+	if negative {
+		n = -n
+	}
+	return n, i
+}
+
 // _match_number_unicode returns the JSON number of pystr at start, through
 // parse_int or parse_float when they are not int and float, or raises
 // StopIteration(start) when there is none.
 func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, start int, next_idx_ptr *int) Value {
+	if u := asStr(pystr); u.kind == PyUnicode_1BYTE_KIND && Is(s.parse_int, typeValue(&PyLong_Type)) {
+		if n, end := jsonShortInt(u.data, start); end != 0 {
+			*next_idx_ptr = end
+			return MakeInt(n)
+		}
+	}
 	/* Read a JSON number from PyUnicode pystr.
 	   idx is the index of the first character of the number
 	   *next_idx_ptr is a return-by-reference index to the first character after
@@ -1397,22 +1468,29 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 		}
 		rval = PyObject_CallOneArg(ts, custom_func, numstr)
 	} else {
-		var i, n int
-		var buf []byte
 		/* Straight conversion to ASCII, to avoid costly conversion of
 		   decimal unicode digits (which cannot appear here) */
-		n = idx - start
-		// orochi: numstr = PyBytes_FromStringAndSize(NULL, n), whose
-		// buffer buf is filled in before the bytes object is made.
-		buf = make([]byte, n)
-		for i = 0; i < n; i++ {
-			buf[i] = byte(PyUnicode_READ(kind, str, i+start))
-		}
-		numstr = PyBytes_FromStringAndSize(string(buf))
-		if is_float != 0 {
-			rval = PyFloat_FromString(ts, numstr)
+		// orochi: C makes a bytes object of them. The characters of a str of
+		// one-byte characters are taken as they are.
+		var num string
+		if kind == PyUnicode_1BYTE_KIND {
+			num = str[start:idx]
 		} else {
-			rval, _ = PyLong_FromString(ts, PyBytes_AS_STRING(numstr), 10)
+			buf := make([]byte, idx-start)
+			for i := range buf {
+				buf[i] = byte(PyUnicode_READ(kind, str, i+start))
+			}
+			num = string(buf)
+		}
+		if is_float != 0 {
+			// PyFloat_FromString, for a text that is a number.
+			x := PyOS_string_to_double(ts, num, nil, nil)
+			if x == -1.0 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+			rval = PyFloat_FromDouble(x)
+		} else {
+			rval, _ = PyLong_FromString(ts, num, 10)
 		}
 	}
 	*next_idx_ptr = idx
@@ -2011,6 +2089,21 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 	}
 }
 
+// jsonWriteSeparator is _PyUnicodeWriter_WriteStr for a separator, which mostly
+// is one or two ASCII characters that fit into the buffer.
+func jsonWriteSeparator(ts *ThreadState, writer *PyUnicodeWriter, sep Value) int {
+	s := asStr(sep)
+	n := len(s.data)
+	if s.ascii && (n == 1 || n == 2) && writer.kind == PyUnicode_1BYTE_KIND && n <= writer.size-writer.pos {
+		data := writer.data[writer.pos : writer.pos+n]
+		data[0] = s.data[0]
+		data[n-1] = s.data[n-1]
+		writer.pos += n
+		return 0
+	}
+	return _PyUnicodeWriter_WriteStr(ts, writer, s)
+}
+
 // encoder_encode_key_value writes the item key: value of the dict dct,
 // after the item separator or, for the first item, the indent.
 func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, first *bool,
@@ -2051,7 +2144,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 			}
 		}
 	} else {
-		if _PyUnicodeWriter_WriteStr(ts, writer, asStr(item_separator)) < 0 {
+		if jsonWriteSeparator(ts, writer, item_separator) < 0 {
 			return -1
 		}
 	}
@@ -2061,7 +2154,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 	if rv < 0 {
 		return -1
 	}
-	if _PyUnicodeWriter_WriteStr(ts, writer, asStr(s.key_separator)) < 0 {
+	if jsonWriteSeparator(ts, writer, s.key_separator) < 0 {
 		return -1
 	}
 	if encoder_listencode_obj(ts, s, writer, value, indent_level, indent_cache) < 0 {
@@ -2148,8 +2241,7 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		items = NULL // Py_CLEAR(items)
 
 	} else {
-		pos := 0
-		for PyDict_Next(dct, &pos, &key, &value) {
+		for key, value, pos := dictNextItem(asDict(dct), 0); pos >= 0; key, value, pos = dictNextItem(asDict(dct), pos) {
 			// gh-142831: encoder_encode_key_value() can invoke user code
 			// that mutates the dict, invalidating these borrowed refs.
 			if encoder_encode_key_value(ts, s, writer, &first, dct, key, value,
@@ -2238,7 +2330,7 @@ func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		// gh-142831: encoder_listencode_obj() can invoke user code
 		// that mutates the sequence, invalidating this borrowed ref.
 		if i != 0 {
-			if _PyUnicodeWriter_WriteStr(ts, writer, asStr(separator)) < 0 {
+			if jsonWriteSeparator(ts, writer, separator) < 0 {
 				goto bail
 			}
 		}
