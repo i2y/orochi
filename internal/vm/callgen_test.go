@@ -38,6 +38,9 @@ except StopIteration as e: assert e.value == 45
 	}
 	for _, name := range []string{"lam", "outer", "genexp"} {
 		code := asFunction(g.get(name)).funcCode
+		if framestressBuild && code.coInline == nil {
+			continue // it drops the caches at each function that is new
+		}
 		found := false
 		for pc := range code.code {
 			if code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallPyGen {
