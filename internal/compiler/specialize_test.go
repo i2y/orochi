@@ -92,6 +92,15 @@ func legacyMarkFusionFlags(instrs []bytecode.Instr, handlers []bytecode.Handler)
 	}
 }
 
+// loadsFor reports whether load, an instruction of specialized code, loads a
+// constant and runs next, the comparison after it.
+func loadsFor(load, next bytecode.Instr) bool {
+	if _, ok := bytecode.ConstFormBase(load.Op.Base()); ok {
+		return true
+	}
+	return load.Op == bytecode.OpLoadConst && load.Flags&bytecode.InstrFlagFusedNext != 0
+}
+
 // TestSpecializeRoundTripLibCorpus compiles every valid Python module of
 // CPython's Lib and checks both directions of the loader's specialization:
 // the specific forms validate, and applying every inverse restores the
@@ -117,7 +126,7 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 	}
 
 	modules, codeObjects, rewritten := 0, 0, 0
-	unpacked, beside := 0, 0
+	unpacked, beside, jumps := 0, 0, 0
 	var checkCode func(co *bytecode.Code, owner string)
 	checkCode = func(co *bytecode.Code, owner string) {
 		codeObjects++
@@ -130,6 +139,8 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 		// the unpacking fusion of FOR_ITER.
 		withoutStage2Forms := slices.Clone(specialized)
 		for i := range withoutStage2Forms {
+			// Nor has the form of a comparison of two ints that runs its jump.
+			withoutStage2Forms[i].Op = withoutStage2Forms[i].Op.Base()
 			if withoutStage2Forms[i].Op == bytecode.OpMultiplyConst || withoutStage2Forms[i].Op == bytecode.OpGetItemConst {
 				in := withoutStage2Forms[i]
 				withoutStage2Forms[i] = bytecode.Instr{Op: bytecode.OpLoadConst, A: in.C >> 16, B: in.C & 0xffff}
@@ -167,6 +178,21 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 			if specialized[i] != co.Instrs[i] {
 				rewritten++
 				break
+			}
+		}
+		// Every comparison with its jump behind it has the form that runs both
+		// for two ints, but for one that the load of its constant runs.
+		for pc, in := range specialized {
+			compares := in.Op.Base() >= bytecode.OpLt && in.Op.Base() <= bytecode.OpGe
+			if _, ok := bytecode.ConstFormBase(in.Op.Base()); ok || compares && !(pc > 0 && loadsFor(specialized[pc-1], co.Instrs[pc])) {
+				if in.Op.RunsNext() != (in.Flags&bytecode.InstrFlagFusedBranch != 0) {
+					t.Errorf("%s: %s instruction %d: %s with the flags %d", owner, co.QualName, pc, in.Op, in.Flags)
+				}
+				if in.Op.RunsNext() {
+					jumps++
+				}
+			} else if in.Op.RunsNext() {
+				t.Errorf("%s: %s instruction %d: %s runs the instruction after it", owner, co.QualName, pc, in.Op)
 			}
 		}
 		// Every loop that unpacks its items takes the step that makes no
@@ -251,7 +277,10 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 	if len(files) == 0 || modules+skipped != len(files) {
 		t.Errorf("compiled %d of %d modules (%d skipped)", modules, len(files), skipped)
 	}
-	t.Logf("checked %d modules, %d code objects, %d with rewrites (%d known-encoding skip); %d loops unpack their items without a tuple, %d of them beside the item", modules, codeObjects, rewritten, skipped, unpacked, beside)
+	t.Logf("checked %d modules, %d code objects, %d with rewrites (%d known-encoding skip); %d loops unpack their items without a tuple, %d of them beside the item; %d comparisons run their jump", modules, codeObjects, rewritten, skipped, unpacked, beside, jumps)
+	if jumps == 0 {
+		t.Error("no comparison runs its jump")
+	}
 	if beside == 0 {
 		t.Error("no loop has the item beside the registers of its unpacking, which this test is for")
 	}

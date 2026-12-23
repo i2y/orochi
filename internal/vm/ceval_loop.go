@@ -406,7 +406,7 @@ resume:
 				pc++
 				continue
 
-			case bytecode.OpLtConst:
+			case bytecode.OpLtConst, bytecode.OpLtConstIntJump:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
 				c := code.consts[in.C&0xffff]
@@ -429,7 +429,7 @@ resume:
 				pc++
 				continue
 
-			case bytecode.OpLeConst:
+			case bytecode.OpLeConst, bytecode.OpLeConstIntJump:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
 				c := code.consts[in.C&0xffff]
@@ -452,7 +452,7 @@ resume:
 				pc++
 				continue
 
-			case bytecode.OpEqConst:
+			case bytecode.OpEqConst, bytecode.OpEqConstIntJump:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
 				c := code.consts[in.C&0xffff]
@@ -475,7 +475,7 @@ resume:
 				pc++
 				continue
 
-			case bytecode.OpNeConst:
+			case bytecode.OpNeConst, bytecode.OpNeConstIntJump:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
 				c := code.consts[in.C&0xffff]
@@ -498,7 +498,7 @@ resume:
 				pc++
 				continue
 
-			case bytecode.OpGtConst:
+			case bytecode.OpGtConst, bytecode.OpGtConstIntJump:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
 				c := code.consts[in.C&0xffff]
@@ -521,7 +521,7 @@ resume:
 				pc++
 				continue
 
-			case bytecode.OpGeConst:
+			case bytecode.OpGeConst, bytecode.OpGeConstIntJump:
 				// A constant-operand comparison. With InstrFlagFusedBranch it also
 				// takes the branch after the comparison.
 				c := code.consts[in.C&0xffff]
@@ -1368,7 +1368,7 @@ resume:
 				}
 				regs[in.A] = res
 
-			case bytecode.OpLt: // COMPARE_OP
+			case bytecode.OpLt, bytecode.OpLtIntJump: // COMPARE_OP
 				lhs, rhs := regs[in.B], regs[in.C]
 				var res Value
 				if lhs.isSmallInt() && rhs.isSmallInt() {
@@ -1397,7 +1397,7 @@ resume:
 					continue
 				}
 
-			case bytecode.OpLe: // COMPARE_OP
+			case bytecode.OpLe, bytecode.OpLeIntJump: // COMPARE_OP
 				lhs, rhs := regs[in.B], regs[in.C]
 				var res Value
 				if lhs.isSmallInt() && rhs.isSmallInt() {
@@ -1426,7 +1426,7 @@ resume:
 					continue
 				}
 
-			case bytecode.OpEq: // COMPARE_OP
+			case bytecode.OpEq, bytecode.OpEqIntJump: // COMPARE_OP
 				lhs, rhs := regs[in.B], regs[in.C]
 				var res Value
 				if lhs.isSmallInt() && rhs.isSmallInt() {
@@ -1458,7 +1458,7 @@ resume:
 					continue
 				}
 
-			case bytecode.OpNe: // COMPARE_OP
+			case bytecode.OpNe, bytecode.OpNeIntJump: // COMPARE_OP
 				lhs, rhs := regs[in.B], regs[in.C]
 				var res Value
 				if lhs.isSmallInt() && rhs.isSmallInt() {
@@ -1490,7 +1490,7 @@ resume:
 					continue
 				}
 
-			case bytecode.OpGt: // COMPARE_OP
+			case bytecode.OpGt, bytecode.OpGtIntJump: // COMPARE_OP
 				lhs, rhs := regs[in.B], regs[in.C]
 				var res Value
 				if lhs.isSmallInt() && rhs.isSmallInt() {
@@ -1519,7 +1519,7 @@ resume:
 					continue
 				}
 
-			case bytecode.OpGe: // COMPARE_OP
+			case bytecode.OpGe, bytecode.OpGeIntJump: // COMPARE_OP
 				lhs, rhs := regs[in.B], regs[in.C]
 				var res Value
 				if lhs.isSmallInt() && rhs.isSmallInt() {
@@ -3590,6 +3590,18 @@ func richCompareSlow(ts *ThreadState, lhs, rhs Value, op int) Value {
 // in range, and the loop never otherwise leaves the instruction array.
 func instrAt(instrs []bytecode.Instr, pc int) *bytecode.Instr {
 	return (*bytecode.Instr)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(instrs)), uintptr(pc)*unsafe.Sizeof(bytecode.Instr{})))
+}
+
+// instrAfter returns the instruction n after in, which must exist, as for
+// instrAt.
+func instrAfter(in *bytecode.Instr, n uintptr) *bytecode.Instr {
+	return (*bytecode.Instr)(unsafe.Add(unsafe.Pointer(in), n*unsafe.Sizeof(bytecode.Instr{})))
+}
+
+// constOf returns the constant i of code, unchecked: bytecode.Validate proves
+// the index of every load of a constant.
+func constOf(code *PyCodeObject, i int32) *Value {
+	return (*Value)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(code.consts)), uintptr(i)*unsafe.Sizeof(Value{})))
 }
 
 // runsGeneric reports whether the driver's trip runs an instruction that has

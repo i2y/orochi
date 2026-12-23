@@ -587,6 +587,146 @@ eval:
 				continue
 			}
 
+		case bytecode.OpLtIntJump:
+			// Two ints and the jump after the comparison (bytecode.OpLtIntJump).
+			a, b := registerOf(regs, in.B), registerOf(regs, in.C)
+			if a.O != smallIntObject || b.O != smallIntObject {
+				in.Op = bytecode.OpLt
+				continue
+			}
+			if a.smallInt() < b.smallInt() {
+				goto compareTrue
+			}
+			goto compareFalse
+
+		case bytecode.OpLeIntJump:
+			a, b := registerOf(regs, in.B), registerOf(regs, in.C)
+			if a.O != smallIntObject || b.O != smallIntObject {
+				in.Op = bytecode.OpLe
+				continue
+			}
+			if a.smallInt() <= b.smallInt() {
+				goto compareTrue
+			}
+			goto compareFalse
+
+		case bytecode.OpEqIntJump:
+			a, b := registerOf(regs, in.B), registerOf(regs, in.C)
+			if a.O != smallIntObject || b.O != smallIntObject {
+				in.Op = bytecode.OpEq
+				continue
+			}
+			if a.smallInt() == b.smallInt() {
+				goto compareTrue
+			}
+			goto compareFalse
+
+		case bytecode.OpNeIntJump:
+			a, b := registerOf(regs, in.B), registerOf(regs, in.C)
+			if a.O != smallIntObject || b.O != smallIntObject {
+				in.Op = bytecode.OpNe
+				continue
+			}
+			if a.smallInt() != b.smallInt() {
+				goto compareTrue
+			}
+			goto compareFalse
+
+		case bytecode.OpGtIntJump:
+			a, b := registerOf(regs, in.B), registerOf(regs, in.C)
+			if a.O != smallIntObject || b.O != smallIntObject {
+				in.Op = bytecode.OpGt
+				continue
+			}
+			if a.smallInt() > b.smallInt() {
+				goto compareTrue
+			}
+			goto compareFalse
+
+		case bytecode.OpGeIntJump:
+			a, b := registerOf(regs, in.B), registerOf(regs, in.C)
+			if a.O != smallIntObject || b.O != smallIntObject {
+				in.Op = bytecode.OpGe
+				continue
+			}
+			if a.smallInt() >= b.smallInt() {
+				goto compareTrue
+			}
+			goto compareFalse
+
+		case bytecode.OpLtConstIntJump:
+			// The same with a constant, for the three instructions.
+			a, c := registerOf(regs, in.B), constOf(code, in.C&0xffff)
+			if a.O != smallIntObject || c.O != smallIntObject {
+				in.Op = bytecode.OpLtConst
+				continue
+			}
+			registerOf(regs, in.C>>16).N = c.N
+			if a.smallInt() < c.smallInt() {
+				goto compareConstTrue
+			}
+			goto compareConstFalse
+
+		case bytecode.OpLeConstIntJump:
+			a, c := registerOf(regs, in.B), constOf(code, in.C&0xffff)
+			if a.O != smallIntObject || c.O != smallIntObject {
+				in.Op = bytecode.OpLeConst
+				continue
+			}
+			registerOf(regs, in.C>>16).N = c.N
+			if a.smallInt() <= c.smallInt() {
+				goto compareConstTrue
+			}
+			goto compareConstFalse
+
+		case bytecode.OpEqConstIntJump:
+			a, c := registerOf(regs, in.B), constOf(code, in.C&0xffff)
+			if a.O != smallIntObject || c.O != smallIntObject {
+				in.Op = bytecode.OpEqConst
+				continue
+			}
+			registerOf(regs, in.C>>16).N = c.N
+			if a.smallInt() == c.smallInt() {
+				goto compareConstTrue
+			}
+			goto compareConstFalse
+
+		case bytecode.OpNeConstIntJump:
+			a, c := registerOf(regs, in.B), constOf(code, in.C&0xffff)
+			if a.O != smallIntObject || c.O != smallIntObject {
+				in.Op = bytecode.OpNeConst
+				continue
+			}
+			registerOf(regs, in.C>>16).N = c.N
+			if a.smallInt() != c.smallInt() {
+				goto compareConstTrue
+			}
+			goto compareConstFalse
+
+		case bytecode.OpGtConstIntJump:
+			a, c := registerOf(regs, in.B), constOf(code, in.C&0xffff)
+			if a.O != smallIntObject || c.O != smallIntObject {
+				in.Op = bytecode.OpGtConst
+				continue
+			}
+			registerOf(regs, in.C>>16).N = c.N
+			if a.smallInt() > c.smallInt() {
+				goto compareConstTrue
+			}
+			goto compareConstFalse
+
+		case bytecode.OpGeConstIntJump:
+			a, c := registerOf(regs, in.B), constOf(code, in.C&0xffff)
+			if a.O != smallIntObject || c.O != smallIntObject {
+				in.Op = bytecode.OpGeConst
+				continue
+			}
+			registerOf(regs, in.C>>16).N = c.N
+			if a.smallInt() >= c.smallInt() {
+				goto compareConstTrue
+			}
+			goto compareConstFalse
+
 		case bytecode.OpIs, bytecode.OpIsNot:
 			res := PyBool_FromLong(Is(regs[in.B], regs[in.C]) != (in.Op == bytecode.OpIsNot))
 			regs[in.A] = res
@@ -3036,6 +3176,54 @@ eval:
 			// proves that every operation is in the jump table.
 		}
 		return frame, pc + 1, regs
+
+		// The ends of the comparisons of ints with their jump: in is one that was
+		// true, or false. The number of a constant is in its register already.
+	compareTrue:
+		*registerOf(regs, in.A) = Value{O: &_Py_TrueStruct.Object}
+		if jump := instrAfter(in, 1); jump.Op == bytecode.OpJumpIfTrue {
+			pc = int(jump.B)
+		} else {
+			pc += 2
+		}
+		continue
+
+	compareFalse:
+		*registerOf(regs, in.A) = Value{O: &_Py_FalseStruct.Object}
+		if jump := instrAfter(in, 1); jump.Op == bytecode.OpJumpIfFalse {
+			pc = int(jump.B)
+		} else {
+			pc += 2
+		}
+		continue
+
+	compareConstTrue:
+		{
+			// The constant first: the result may have its register.
+			constant, result := registerOf(regs, in.C>>16), registerOf(regs, in.A)
+			result.N = 0
+			constant.O, result.O = smallIntObject, &_Py_TrueStruct.Object
+		}
+		if jump := instrAfter(in, 2); jump.Op == bytecode.OpJumpIfTrue {
+			pc = int(jump.B)
+		} else {
+			pc += 3
+		}
+		continue
+
+	compareConstFalse:
+		{
+			// The constant first: the result may have its register.
+			constant, result := registerOf(regs, in.C>>16), registerOf(regs, in.A)
+			result.N = 0
+			constant.O, result.O = smallIntObject, &_Py_FalseStruct.Object
+		}
+		if jump := instrAfter(in, 2); jump.Op == bytecode.OpJumpIfFalse {
+			pc = int(jump.B)
+		} else {
+			pc += 3
+		}
+		continue
 	}
 }
 
