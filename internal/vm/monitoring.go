@@ -1452,6 +1452,19 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	return pc, monStepRun
 }
 
+// monitoringNotRun is called when a callback of the events before the
+// instruction at pc has raised, so that the instruction does not run. A
+// PUSH_EXC_INFO that does not run saves no exception for the POP_EXCEPT of the
+// handler's clean-up, which runs next: that one finds the exception which the
+// handler was to handle, as it does on CPython's stack.
+func monitoringNotRun(co *PyCodeObject, regs []Value, pc int) {
+	if md := co.coMonitoring; md != nil && pc < len(md.generic) {
+		if in := &md.generic[pc]; in.Op == bytecode.OpPushExcInfo {
+			regs[in.A] = regs[in.B]
+		}
+	}
+}
+
 // monitoringResumeAndPending is the frame-entry sequence of CPython's
 // RESUME: pending work first, then lazy instrumentation and PY_START or
 // PY_RESUME. Instrumentation may swap the code array, so the caller reads

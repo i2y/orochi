@@ -257,6 +257,7 @@ resume:
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
 					pc = newpc
+					monitoringNotRun(code, regs, pc)
 					goto fail
 				}
 				if step == monStepRedirect {

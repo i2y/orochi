@@ -284,3 +284,100 @@ def raising(start):
 print(raising(None))
 `)
 }
+
+// A trace function that raises before an instruction, at every instruction of
+// functions with handlers: the clean-up of a handler whose first instruction
+// did not run restores the handled exception that CPython restores. Each run
+// has a thread of its own, whose handled exception nobody else sees.
+func TestTraceFunctionRaisesAtEveryInstruction(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, threading
+
+class CM:
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return args[0] is ZeroDivisionError
+
+def handled():
+    text = ','.join(['%s' % k for k in 'abc'])
+    try:
+        1 // 0
+    except Exception as e:
+        r = [text, str(e)]
+        return r
+
+def in_loop():
+    for i in 'ab':
+        text = [i, [i], (i, 'x')]
+        try:
+            1 // 0
+        except Exception as e:
+            r = text
+            continue
+    return r
+
+def in_with():
+    text = [len(x) for x in ('ab', 'c')]
+    with CM() as cm:
+        if text:
+            1 // 0
+    return text
+
+def in_finally():
+    try:
+        try:
+            1 // 0
+        finally:
+            r = [str(k) for k in (1, 2)]
+    except ZeroDivisionError:
+        return r
+
+def run(f, n):
+    count = 0
+    line = None
+    def tracer(frame, event, arg):
+        nonlocal count, line
+        if frame.f_code is not f.__code__:
+            return None
+        frame.f_trace_opcodes = True
+        if event == 'opcode':
+            count += 1
+            line = frame.f_lineno
+            if count == n:
+                raise KeyError('from the tracer')
+        return tracer
+    sys.settrace(tracer)
+    try:
+        r = f()
+    except BaseException as e:
+        r = e
+    finally:
+        sys.settrace(None)
+    return r, line, count >= n
+
+def one(f, n, seen):
+    r, line, more = run(f, n)
+    ctx = r.__context__ if isinstance(r, BaseException) else None
+    exc = sys.exception()
+    if line is not None:
+        line -= f.__code__.co_firstlineno
+    seen.add((repr(r), str(line), repr(ctx), repr(exc)))
+    if not more:
+        seen.done = True
+
+class Seen(set):
+    done = False
+
+for f in handled, in_loop, in_with, in_finally:
+    print(f.__name__)
+    seen, n = Seen(), 0
+    while not seen.done and n < 1000:
+        n += 1
+        t = threading.Thread(target=one, args=(f, n, seen))
+        t.start()
+        t.join()
+    for state in sorted(seen):
+        print('   ', *state)
+`)
+}
