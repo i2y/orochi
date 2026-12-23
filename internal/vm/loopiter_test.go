@@ -433,3 +433,76 @@ for cls in dict, D, set, S:
         except RuntimeError as e: print(e)
 `)
 }
+
+// TestLoopIteratorsJumpToCase jumps out of the body of a loop to a case that
+// keeps the subject of its match statement, which is the iterator of the loop
+// then. No other loop may get it, also when a generator jumped while it waited.
+func TestLoopIteratorsJumpToCase(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, warnings
+warnings.simplefilter("ignore")
+def f(a, out):
+    for i in a:
+        out.append(i)
+    match a:
+        case [9, 9]:
+            pass
+        case x:
+            out.append(x)
+def g(a, out):
+    for i in a:
+        yield i
+    match a:
+        case [9, 9]:
+            pass
+        case x:
+            out.append(x)
+def jump(func, frame):
+    first = func.__code__.co_firstlineno
+    if frame.f_lineno == first + 2:
+        frame.f_lineno = first + 6
+def tracer(func):
+    def tr(frame, event, arg):
+        if frame.f_code is not func.__code__: return None
+        if event == "line": jump(func, frame)
+        return tr
+    return tr
+def useup(x):
+    n = 0
+    for _ in x: n += 1
+    return n
+def other(data, probe):
+    seen = []
+    for s in data:
+        seen.append(s)
+        assert next(probe, None) is None
+    return seen
+makers = [lambda k: [k, k + 1, k + 2, k + 3], lambda k: (k, k + 1, k + 2, k + 3), lambda k: {k + i: i for i in range(4)}, lambda k: {k + i: i for i in range(4)}.items(),
+    lambda k: {k + i: -i for i in range(4)}.values(), lambda k: {k + i for i in range(4)}, lambda k: range(k, k + 4)]
+def check(kind, make, x):
+    # C has no iterator for a loop over a list or a tuple: the subject is another object.
+    if hasattr(x, "__next__"): useup(x)
+    else: x = iter(())
+    for i in range(3): assert other(make(100), x) == list(make(100)), kind
+for kind, make in enumerate(makers):
+    for i in range(20): f(make(0), []); list(g(make(0), [])); other(make(0), iter(())); useup(make(0))
+    out = []
+    sys.settrace(tracer(f))
+    try: f(make(0), out)
+    finally: sys.settrace(None)
+    check(kind, make, out[-1])
+    # The frame of a generator that waits.
+    out = []
+    gen = g(make(0), out); next(gen); next(gen)
+    sys.settrace(tracer(g))
+    gen.gi_frame.f_trace = tracer(g)
+    try:
+        try: jump(g, gen.gi_frame)
+        except ValueError as e: print(kind, e)
+        try: next(gen)
+        except (StopIteration, ValueError) as e: print(kind, type(e).__name__)
+    finally: sys.settrace(None)
+    if out: check(kind, make, out[-1])
+    print(kind, len(out))
+`)
+}

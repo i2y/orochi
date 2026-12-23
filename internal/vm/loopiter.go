@@ -9,7 +9,7 @@
 // to the collector. The flag loop of an iterator says that it is one of these: an
 // iterator that Python code can have is never given back. gc.get_referents, which
 // shows the temporaries of frames and generators, takes the flag from it
-// (loopIterShown).
+// (loopIterShown), and so does a jump by f_lineno.
 //
 // An iterator that was given back refers to nothing.
 
@@ -249,7 +249,7 @@ func loopRange(ts *ThreadState, args []Value) Value {
 }
 
 // loopIterShown makes v, if it is the iterator of a loop, one that is not given
-// back: Python code gets it from gc.get_referents.
+// back: Python code gets it from gc.get_referents, or can get it after a jump.
 func loopIterShown(v Value) {
 	switch Py_TYPE(v) {
 	case &PyListIter_Type:
