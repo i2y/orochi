@@ -195,12 +195,13 @@ func AOTIsInstanceOf(ts *ThreadState, v, cls Value) (r, ok bool) {
 			return true, true
 		}
 	case PyTuple_CheckExact(cls) && AOTCallRoom(ts):
-		for _, item := range asTuple(cls).ObItem {
+		for i, item := range asTuple(cls).ObItem {
 			if !PyType_CheckExact(item) {
 				return false, false
 			}
 			if PyType_IsSubtype(tp, asType(item)) {
-				return true, true
+				// For each class before, v was asked for its __class__.
+				return true, i == 0 || aotClassIsType(ts, tp)
 			}
 		}
 	default:

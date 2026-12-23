@@ -605,6 +605,23 @@ for turn in range(2):
         for c in Plain, WithMeta, (int, WithMeta), int, 5, (int, 5), object:
             show(check, o, c, turn)
             show(subclasses, o, c, turn)
+# isinstance asks the object for its __class__ after each class that its type is not.
+asked = []
+class Says:
+    def __init__(self, answer):
+        self.answer = answer
+    @property
+    def __class__(self):
+        asked.append(self.answer.__name__)
+        return self.answer
+class Derived(Says):
+    pass
+for turn in range(2):
+    for o in Says(Plain), Derived(int), Derived(Plain):
+        for c in (Says, int), (int, Says), (int, str), (str, Plain), (Plain, Says), (int, str, Says), (Derived, Says), (Says,), (int,), (), (int, 5), ((int, Says), str), Says, int, Plain:
+            show(check, o, c, turn)
+            print(asked)
+            asked.clear()
 # The caches do not outlive what they hold.
 o = Plain(7)
 for change in (lambda: None, lambda: setattr(Plain, "m", lambda self, x=1: ("new", x)), lambda: setattr(Plain, "a", property(lambda self: "property")),
