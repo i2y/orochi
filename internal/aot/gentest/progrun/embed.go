@@ -91,7 +91,7 @@ func (e *embedded) run(ctx context.Context, name string) (string, error) {
 	e.stderr.Reset()
 	e.lines = 0
 	err := e.it.RunFile(ctx, filepath.Join(e.dir, name+".py"))
-	return e.stdout.String(), err
+	return address.ReplaceAllString(e.stdout.String(), " at 0x"), err
 }
 
 const clear = `
@@ -107,7 +107,7 @@ del gc
 `
 
 func (e *embedded) text(out string, err error) string {
-	return strings.ReplaceAll(out+"-- error\n"+traceback(err), e.dir, "<dir>")
+	return address.ReplaceAllString(strings.ReplaceAll(out+"-- error\n"+traceback(err), e.dir, "<dir>"), " at 0x")
 }
 
 func traceback(err error) string {
