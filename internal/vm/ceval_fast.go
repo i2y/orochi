@@ -923,6 +923,44 @@ eval:
 							i = mask & (i*5 + perturb + 1)
 						}
 					}
+				} else if slotIs(&tp.MpSubscript, array_subscr) {
+					// array_subscr for numbers of up to 64 bits, but not
+					// for the unsigned of 64; the others are the driver's.
+					ap := (*arrayobject)(unsafe.Pointer(container.O))
+					i := int(key.smallInt())
+					if i < 0 {
+						i += ap.ob_size
+					}
+					if uint(i) < uint(ap.ob_size) {
+						data := unsafe.Pointer(unsafe.SliceData(ap.ob_item))
+						switch ap.ob_descr.typecode[0] {
+						case 'd':
+							regs[in.A] = MakeFloat(*(*float64)(unsafe.Add(data, 8*i)))
+						case 'q', 'l':
+							if array_SIZEOF_LONG != 8 {
+								break dispatch
+							}
+							regs[in.A] = MakeInt(*(*int64)(unsafe.Add(data, 8*i)))
+						case 'i':
+							regs[in.A] = MakeInt(int64(*(*int32)(unsafe.Add(data, 4*i))))
+						case 'B':
+							regs[in.A] = MakeInt(int64(*(*uint8)(unsafe.Add(data, i))))
+						case 'b':
+							regs[in.A] = MakeInt(int64(*(*int8)(unsafe.Add(data, i))))
+						case 'h':
+							regs[in.A] = MakeInt(int64(*(*int16)(unsafe.Add(data, 2*i))))
+						case 'H':
+							regs[in.A] = MakeInt(int64(*(*uint16)(unsafe.Add(data, 2*i))))
+						case 'I':
+							regs[in.A] = MakeInt(int64(*(*uint32)(unsafe.Add(data, 4*i))))
+						case 'f':
+							regs[in.A] = MakeFloat(float64(*(*float32)(unsafe.Add(data, 4*i))))
+						default:
+							break dispatch
+						}
+						pc++
+						continue
+					}
 				}
 			} else if tp := Py_TYPE(container); key.O.ObType == &PyUnicode_Type && (tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type) {
 				// BINARY_OP_SUBSCR_DICT for a str, in a table of str keys of
@@ -1070,6 +1108,61 @@ eval:
 							perturb >>= PERTURB_SHIFT
 							i = mask & (i*5 + perturb + 1)
 						}
+					}
+				}
+			} else if key.O == smallIntObject && value.O == floatObject && slotIs(&tp.MpAssSubscript, array_ass_subscr) {
+				// A float in an array of doubles.
+				ap := (*arrayobject)(unsafe.Pointer(container.O))
+				i := int(key.smallInt())
+				if i < 0 {
+					i += ap.ob_size
+				}
+				if uint(i) < uint(ap.ob_size) && ap.ob_descr.typecode[0] == 'd' {
+					*(*float64)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(ap.ob_item)), 8*i)) = value.inlineFloat()
+					pc++
+					continue
+				}
+			} else if key.O == smallIntObject && value.O == smallIntObject {
+				i := int(key.smallInt())
+				if slotIs(&tp.MpAssSubscript, bytearray_ass_subscript) {
+					b := (*PyByteArrayObject)(unsafe.Pointer(container.O))
+					if i < 0 {
+						i += b.ob_size
+					}
+					// A bytearray may have no memory of its own: ob_bytes is nil then.
+					if data := unsafe.Pointer(unsafe.SliceData(b.ob_bytes)); data != nil && uint(i) < uint(b.ob_size) && value.N <= 255 {
+						*(*byte)(unsafe.Add(data, b.ob_start+i)) = byte(value.N)
+						pc++
+						continue
+					}
+				} else if slotIs(&tp.MpAssSubscript, array_ass_subscr) {
+					ap := (*arrayobject)(unsafe.Pointer(container.O))
+					if i < 0 {
+						i += ap.ob_size
+					}
+					if uint(i) < uint(ap.ob_size) {
+						data := unsafe.Pointer(unsafe.SliceData(ap.ob_item))
+						switch n := value.smallInt(); ap.ob_descr.typecode[0] {
+						case 'q', 'l':
+							if array_SIZEOF_LONG != 8 {
+								break dispatch
+							}
+							*(*int64)(unsafe.Add(data, 8*i)) = n
+						case 'i':
+							if n != int64(int32(n)) {
+								break dispatch
+							}
+							*(*int32)(unsafe.Add(data, 4*i)) = int32(n)
+						case 'B':
+							if uint64(n) > 255 {
+								break dispatch
+							}
+							*(*uint8)(unsafe.Add(data, i)) = uint8(n)
+						default:
+							break dispatch
+						}
+						pc++
+						continue
 					}
 				}
 			}

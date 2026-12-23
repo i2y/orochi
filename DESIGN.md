@@ -746,6 +746,12 @@ This section follows Ekuma's approach where Go and Python allow it.
   key when no resize is needed) and `setAddFast`. A string-compare loop in the set probe made
   `evalFast` spill (its frame 64 to 80 bytes, `range_loop10` +7%), so the set probe handles
   ints only.
+- An `array.array` of numbers is indexed in `evalFast` too: the read of an item of every type
+  code but `Q`, `L`, `e`, `u`, `w` and the complex ones, and the store of a float in a `d` array
+  or of an int that fits in a `q`, `l`, `i` or `B` array. So is the store in a `bytearray` that
+  has memory of its own. What raises (an index out of range, a value that does not fit) and a
+  subclass that defines `__getitem__` or `__setitem__` are the driver's. These tests come after
+  those for lists, tuples and dicts, where the instruction went to the driver before.
 - A small dict keys object (8, 16 and 32 slots) is one Go allocation with its indices and
   entries (`dictKeysWith`), and a tuple of 3 to 16 items one allocation with its items
   (`tupleWith`; `inlineItems` stays the last field of `TupleObject`). A Go allocation costs
