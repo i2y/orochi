@@ -44,6 +44,10 @@ for c in codes + ['w']:
         out = [attempt(a.__setitem__, 1, v), attempt(a.__setitem__, -4, v), attempt(a.append, v), attempt(a.insert, 1, v),
                attempt(array.array, c, [v, v]), attempt(a.extend, [v]), attempt(a.fromlist, [fill, v]), attempt(a.count, v), attempt(a.remove, v)]
         r = repr(v)
+        if c == 'e' and str(out[2]).startswith('OverflowError'):
+            # CPython keeps the new items, which nothing has written.
+            print(c, r if len(r) < 60 else len(r), out[:7], a.tolist()[:3])
+            continue
         print(c, r if len(r) < 60 else len(r), out, a.tolist(), a.tobytes().hex())
     if c == 'w': continue
     # The conversion changes the array before the item is stored.
