@@ -196,6 +196,37 @@ try: print("x", file=w)
 except ValueError as e: print(e)
 `)
 }
+
+// TestLruCacheOneArgument calls cached functions with one argument.
+func TestLruCacheOneArgument(t *testing.T) {
+	checkSameAsCPython(t, `
+import functools, random
+r = random.Random(5)
+class I(int): pass
+class T(str): pass
+keys = [0, 1, True, 1.0, "a", "b", 2**70, -1, I(1), T("a"), (1,), None, (), ("a",), 3, 4, 5, 6]
+for size in None, 0, 1, 3, 8:
+    for typed in False, True:
+        calls = []
+        @functools.lru_cache(maxsize=size, typed=typed)
+        def f(x, y=0):
+            calls.append((type(x).__name__, x))
+            if x == 6: raise ValueError(x)
+            return [x, len(calls)]
+        got = []
+        for i in range(400):
+            k = r.choice(keys)
+            try: got.append(f(k) if r.random() < .8 else f(x=k) if r.random() < .5 else f(k, 0))
+            except ValueError as e: got.append(e.args)
+        print(size, typed, f.cache_info(), len(calls), calls[-3:], got)
+        f.cache_clear(); print(f.cache_info())
+        try: f([])
+        except TypeError as e: print(e)
+@functools.cache
+def fib(n): return n if n < 2 else fib(n - 1) + fib(n - 2)
+print(fib(90), fib.cache_info())
+`)
+}
 for name, values, f in (('__reversed__', [7, (1, 2)], reversed), ('__length_hint__', [3, -1, 'x', NotImplemented, 2**70], operator.length_hint),
                         ('__length_hint__', [3, -1, 'x', NotImplemented], lambda o: list(o)),
                         ('__format__', ['ab', 4], format), ('__format__', ['ab', 4], lambda o: f'{o:x}{o}'),

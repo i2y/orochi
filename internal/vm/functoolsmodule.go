@@ -1684,7 +1684,35 @@ func lru_cache_call(ts *ThreadState, op Value, args *TupleObject, kwds *DictObje
 // with a tuple and a dict, as _PyObject_MakeTpCall calls it (orochi: see
 // the header).
 func lru_cache_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if len(args) == 1 && kwnames == nil {
+		if res := lru_cache_hit(ts, lru_cache_object_CAST(callable), args[0]); !res.IsNULL() {
+			return res
+		}
+	}
 	return callTupleDict(ts, lru_cache_call, callable, args, kwnames)
+}
+
+// lru_cache_hit returns the cached result of a call with the argument arg alone
+// when that is the key of the cache itself (lru_cache_make_key), or NULL when the
+// call has to go the general way. orochi: it needs no tuple of the arguments. The
+// comparison of such a key with another key runs no Python code, so a second
+// search is not seen.
+func lru_cache_hit(ts *ThreadState, self *lru_cache_object, arg Value) Value {
+	if self.typed != 0 || !PyUnicode_CheckExact(arg) && !PyLong_CheckExact(arg) {
+		return NULL
+	}
+	var result Value
+	if _PyDict_GetItemRef_KnownHash(ts, asDict(self.cache), arg, setHashFast(ts, arg), &result) <= 0 {
+		return NULL
+	}
+	if self.maxsize > 0 {
+		link := lru_list_elem_CAST(result)
+		lru_cache_extract_link(link)
+		lru_cache_append_link(self, link)
+		result = link.result
+	}
+	self.hits++
+	return result
 }
 
 // lru_cache_descr_get is _lru_cache_wrapper.__get__: the wrapper bound to
