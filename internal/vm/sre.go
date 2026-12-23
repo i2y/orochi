@@ -4705,6 +4705,7 @@ func init() {
 
 	// scanner_slots and scanner_spec.
 	Scanner_Type = TypeObject{
+		holdsExport: true,
 		TpName:      "_sre.SRE_Scanner",
 		specSlots:   true,
 		TpBasicsize: 264, // sizeof(ScannerObject)

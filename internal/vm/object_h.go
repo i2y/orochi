@@ -205,6 +205,10 @@ type TypeObject struct {
 	// depth (iternest.go).
 	iterNests bool
 
+	// holdsExport says that memoryview_scan.value looks at the objects of this
+	// type.
+	holdsExport bool
+
 	// The fields that only the types of the test modules use
 	// (typeslots_testcapi.go).
 	typeTestcapi
