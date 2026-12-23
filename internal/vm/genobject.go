@@ -980,7 +980,14 @@ type pyGenObjectSlots65 struct {
 // make_gen returns a generator, coroutine or async generator of type t for
 // a call of func, with a cleared frame.
 func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
-	framesize := fn.funcCode.coFramesize
+	gen := genAlloc(fn.funcCode.coFramesize)
+	gen.init(t, fn)
+	return gen
+}
+
+// genAlloc returns a generator with room for framesize registers, all of it
+// zero.
+func genAlloc(framesize int) *PyGenObject {
 	var gen *PyGenObject
 	switch {
 	case framesize <= 3:
@@ -1042,7 +1049,6 @@ func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
 		gen = &PyGenObject{}
 		gen.giIframe.localsplus = make([]Value, framesize)
 	}
-	gen.init(t, fn)
 	return gen
 }
 
