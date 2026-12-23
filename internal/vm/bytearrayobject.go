@@ -58,9 +58,10 @@ type PyByteArrayObject struct {
 	ob_exports int64  /* How many buffer exports (orochi: atomic for memoryview Go cleanups) */
 	// orochi: lent is the memory of a bytes object that the bytearray has
 	// until something other than take_bytes wants its bytes, which makes a
-	// copy of them (bytearray_own). ob_bytes is nil then, ob_start 0, and
-	// ob_size and ob_alloc are the length. It is a string, so that nothing
-	// can write to it.
+	// copy of them (bytearray_own). ob_bytes is nil then, not an empty slice
+	// of some memory (evalFast relies on it), ob_start 0, and ob_size and
+	// ob_alloc are the length. It is a string, so that nothing can write to
+	// it.
 	lent string
 	// orochi: the memoryviews that hold exports (memoryview_exports.go).
 	views memoryview_exports
@@ -2683,8 +2684,9 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 				// bytearray_resize_unchecked adds.
 				// With many bytes it needs none until something else wants
 				// them (lent), unless there is a memory limit, which would
-				// not see the copy.
-				if len(bs) >= bytearrayLendMin && memLimit.Load() == noMemoryLimit {
+				// not see the copy, or compiled functions, whose loops over
+				// a bytearray are faster when they need not ask.
+				if len(bs) >= bytearrayLendMin && memLimit.Load() == noMemoryLimit && aotRegistry.n.Load() == 0 {
 					obj.lent, obj.ob_bytes = asBytes(iterable_of_ints).obSval, nil
 				} else {
 					backing := make([]byte, len(bs)+1)

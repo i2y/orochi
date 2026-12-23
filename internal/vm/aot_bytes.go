@@ -34,7 +34,11 @@ func AOTBytesLen(v Value) int64     { return int64(len(asBytes(v).obSval)) }
 func AOTByteArrayLen(v Value) int64 { return int64(_PyByteArray_CAST(v).ob_size) }
 
 // AOTBytesItem is v[index] of bytes and AOTByteArrayItem that of a bytearray;
-// ok is false for an index out of range.
+// ok is false for an index out of range. The interpreter has to do what
+// AOTByteArrayItem and AOTByteArrayStore are asked for when the bytearray has
+// no memory of its own (lent), where ok is false too: the bounds check of
+// ob_bytes, which Go makes in any case, finds that out. It is rare, since
+// extend lends nothing in a program with compiled functions.
 func AOTBytesItem(v Value, index int64) (i int64, ok bool) {
 	s := asBytes(v).obSval
 	if index < 0 {
@@ -50,10 +54,11 @@ func AOTByteArrayItem(v Value, index int64) (i int64, ok bool) {
 	if index < 0 {
 		index += int64(b.ob_size)
 	}
-	if uint64(index) >= uint64(b.ob_size) {
+	p := b.ob_start + int(index)
+	if uint64(index) >= uint64(b.ob_size) || uint(p) >= uint(len(b.ob_bytes)) {
 		return 0, false
 	}
-	return int64(PyByteArray_AS_STRING(v)[index]), true
+	return int64(b.ob_bytes[p]), true
 }
 
 // AOTByteArrayStore is v[index] = i; ok is false for an index out of range and
@@ -63,10 +68,11 @@ func AOTByteArrayStore(v Value, index, i int64) bool {
 	if index < 0 {
 		index += int64(b.ob_size)
 	}
-	if uint64(index) >= uint64(b.ob_size) || uint64(i) > 255 {
+	p := b.ob_start + int(index)
+	if uint64(index) >= uint64(b.ob_size) || uint64(i) > 255 || uint(p) >= uint(len(b.ob_bytes)) {
 		return false
 	}
-	PyByteArray_AS_STRING(v)[index] = byte(i)
+	b.ob_bytes[p] = byte(i)
 	return true
 }
 
@@ -207,7 +213,10 @@ func AOTByteArrayNext(v Value, index int64) (i int64, ok bool) {
 	if uint64(index) >= uint64(b.ob_size) {
 		return 0, false
 	}
-	return int64(PyByteArray_AS_STRING(v)[index]), true
+	if p := b.ob_start + int(index); uint(p) < uint(len(b.ob_bytes)) {
+		return int64(b.ob_bytes[p]), true
+	}
+	return int64(b.lent[index]), true
 }
 
 // AOTBytesIter is a new iterator of the bytes or bytearray seq whose next byte

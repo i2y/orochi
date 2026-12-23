@@ -6,6 +6,7 @@ import "testing"
 // that object until something wants its bytes (PyByteArrayObject.lent). After
 // each step, whatever it is, the object holds what it held.
 func TestByteArrayLentSameAsCPython(t *testing.T) {
+	withoutCompiledFunctions(t)
 	checkSameAsCPython(t, `
 import array, binascii, functools, hashlib, io, operator, pickle, random, re, struct, sys, zlib
 def fresh(n, seed): return bytes(random.Random(seed).choices(b'ab \n,XYz0\x00\xff', k=n))
@@ -97,6 +98,7 @@ i = iter(b); b.clear(); b.extend(x); b[1] ^= 255; b.clear(); b.extend(x); print(
 // lent is what the test above is about: extend uses it, and only without a
 // memory limit.
 func TestByteArrayLentIsUsed(t *testing.T) {
+	withoutCompiledFunctions(t)
 	ts := newInitializedThreadState(t)
 	src := PyBytes_FromStringAndSize(string(make([]byte, bytearrayLendMin)))
 	b := PyByteArray_FromStringAndSize(ts, nil, 0)
@@ -113,4 +115,59 @@ func TestByteArrayLentIsUsed(t *testing.T) {
 	if bytearray_extend(ts, b, src).IsNULL() || _PyByteArray_CAST(b).lent != "" {
 		t.Error("extend made no copy under a memory limit")
 	}
+}
+
+// extend lends nothing in a program with compiled functions. Where a bytearray
+// is lent all the same, compiled code leaves its items and stores to the
+// interpreter, and an iteration goes on.
+func TestAOTByteArrayLent(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	data := make([]byte, bytearrayLendMin)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	src := PyBytes_FromStringAndSize(string(data))
+	lent := func() Value {
+		b := PyByteArray_FromStringAndSize(ts, nil, 0)
+		if bytearray_extend(ts, b, src).IsNULL() {
+			t.Fatal("extend")
+		}
+		return b
+	}
+	aotRegistry.n.Add(1)
+	b := lent()
+	aotRegistry.n.Add(-1)
+	if _PyByteArray_CAST(b).lent != "" {
+		t.Error("extend made no copy in a program with compiled functions")
+	}
+	withoutCompiledFunctions(t)
+	b = lent()
+	n := int64(len(data))
+	for _, i := range []int64{0, 1, n - 1, -1, -n, n, -n - 1} {
+		if _, ok := AOTByteArrayItem(b, i); ok || AOTByteArrayStore(b, i, 1) {
+			t.Errorf("item or store %d of a lent bytearray", i)
+		}
+		x, ok := AOTByteArrayNext(b, i)
+		if in := i >= 0 && i < n; ok != in || in && x != int64(data[i]) {
+			t.Errorf("next %d: %d %v", i, x, ok)
+		}
+	}
+	if _PyByteArray_CAST(b).lent == "" {
+		t.Error("the bytearray is not lent any more")
+	}
+	PyByteArray_AS_STRING(b)
+	if !AOTByteArrayStore(b, -1, 200) || PyBytes_AS_STRING(src) != string(data) {
+		t.Error("a store into a bytearray that was lent")
+	}
+	if x, ok := AOTByteArrayItem(b, n-1); !ok || x != 200 {
+		t.Errorf("item after the store: %d %v", x, ok)
+	}
+}
+
+// withoutCompiledFunctions lets extend lend during the test t: the tests of
+// compiled code leave functions registered.
+func withoutCompiledFunctions(t *testing.T) {
+	n := aotRegistry.n.Load()
+	aotRegistry.n.Add(-n)
+	t.Cleanup(func() { aotRegistry.n.Add(n) })
 }
