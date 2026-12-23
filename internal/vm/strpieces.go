@@ -484,3 +484,17 @@ func replaceChar(out unsafe.Pointer, s string, from, to byte) {
 		putWord(out, i, w^(wordZerosExact(w^pattern)>>7*0xff)&change)
 	}
 }
+
+// strChars writes the characters of s to items, which is as long.
+func strChars(s *StrObject, items []Value) {
+	if s.kind == PyUnicode_1BYTE_KIND {
+		data := s.data[:len(items)]
+		for i := range items {
+			items[i] = latin1[data[i]].value()
+		}
+		return
+	}
+	for i := range items {
+		items[i] = unicode_char(nil, PyUnicode_READ_CHAR(s, i)).value()
+	}
+}

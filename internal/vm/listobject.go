@@ -1020,6 +1020,22 @@ func list_extend_lock_held(ts *ThreadState, self *ListObject, iterable Value) in
 	return res
 }
 
+// list_extend_str appends the characters of s, which is not empty (orochi: as
+// list_extend_iter_lock_held does with an iterator of s).
+func list_extend_str(ts *ThreadState, self *ListObject, s *StrObject) int {
+	m, n := len(self.ObItem), PyUnicode_GET_LENGTH(s)
+	if self.ObItem == nil {
+		if list_preallocate_exact(ts, self, n) < 0 {
+			return -1
+		}
+		self.ObItem = self.ObItem[:n]
+	} else if list_resize(ts, self, m+n) < 0 {
+		return -1
+	}
+	strChars(s, self.ObItem[m:])
+	return 0
+}
+
 // list_extend_set appends the items of the set or frozenset other.
 func list_extend_set(ts *ThreadState, self *ListObject, other Value) int {
 	m := len(self.ObItem)
@@ -1119,6 +1135,8 @@ func _list_extend(ts *ThreadState, self *ListObject, iterable Value) int {
 		res = list_extend_lock_held(ts, self, iterable)
 	} else if container_check_growth(ts, len(self.ObItem)) != 0 {
 		return -1
+	} else if PyUnicode_CheckExact(iterable) && asStr(iterable).data != "" {
+		res = list_extend_str(ts, self, asStr(iterable))
 	} else if PyAnySet_CheckExact(iterable) {
 		res = list_extend_set(ts, self, iterable)
 	} else if PyDict_CheckExact(iterable) {

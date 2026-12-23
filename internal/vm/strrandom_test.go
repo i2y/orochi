@@ -349,3 +349,20 @@ for _ in range(30000):
 print([h.hexdigest() for h in block.values()])
 `)
 }
+
+// TestStrCharsRandom compares the lists and tuples of the characters of strs,
+// repetition and translate with CPython's.
+func TestStrCharsRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+for _ in range(6000):
+    s = text(); n = r.choice((0, 1, 2, 3, 7, 8, 9, 17, 40, -1)); l = list(text(5))
+    show('list', list, s); show('tuple', tuple, s); show('extend', lambda: (l.extend(s), l, sys.getsizeof(l))); show('extend', lambda: [*s, *l]); show('extend', lambda: (*s, *l))
+    l2 = [1, 2, 3]; show('iadd', lambda: (l2.__iadd__(s), sys.getsizeof(l2), l2.append(1), sys.getsizeof(l2)))
+    l3 = []; show('empty', lambda: (l3.extend(s), sys.getsizeof(l3), l3.append(1), sys.getsizeof(l3), l3[:0].extend('')))
+    show('mul', lambda: s * n); show('mul', lambda: s[:1] * n); show('sorted', sorted, s); show('set', lambda: sorted(set(s)))
+    m = {ord(c): r.choice((None, 'x', 'yy', '', 'z', 65, 0xe9, 0x3042, '\u3042', 'q')) for c in piece(s)}
+    show('translate', s.translate, m); show('translate', s.translate, str.maketrans('ab', 'xy', ' ')); show('translate', s.translate, 'abc' * 50)
+    show('identity', lambda: [c is d for c, d in zip(list(s), tuple(s)) if c < '\u0100'])
+print([h.hexdigest() for h in block.values()])
+`)
+}

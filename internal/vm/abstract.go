@@ -1158,6 +1158,11 @@ func PySequence_Tuple(ts *ThreadState, v Value) Value {
 	if PyList_CheckExact(v) {
 		return PyList_AsTuple(ts, v)
 	}
+	if PyUnicode_CheckExact(v) && asStr(v).data != "" { // orochi: without an iterator
+		items := make([]Value, PyUnicode_GET_LENGTH(asStr(v)))
+		strChars(asStr(v), items)
+		return tupleFromSlice(items).value()
+	}
 	// Get iterator.
 	it := PyObject_GetIter(ts, v)
 	if it.IsNULL() {
