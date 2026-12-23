@@ -605,6 +605,13 @@ This section follows Ekuma's approach where Go and Python allow it.
   - An instruction of `evalFast` that changes the frame, the code, the instructions or the
     registers ends with `goto frames`, not with `continue`: in the loop these are constants,
     which amd64 would otherwise store at each dispatch.
+- What compares by identity stays in `evalFast`: `==` and `!=` of None and of instances whose
+  `tp_richcompare` is `object_richcompare` (a class that gets an `__eq__` gets another slot
+  function), the truth of an object whose type has none of `nb_bool`, `mp_length` and
+  `sq_length`, and `in` for a list or tuple of up to 32 items as long as each item is the key or
+  surely different from it: ints of one word, None, such instances, and strs of another length,
+  kind or hash. An item that could need a comparison sends the whole search to the driver, which
+  starts it again; nothing has run by then.
 - Specialization happens when a frame first runs a code object (`codeReady`), where CPython
   quickens a code object when it makes it: most of the code that the start-up unmarshals never
   runs. pyc files hold generic instructions, and `bytecode.Specialize`

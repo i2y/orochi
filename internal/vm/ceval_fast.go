@@ -1197,6 +1197,51 @@ eval:
 						i = (i*5 + 1 + perturb) & mask
 					}
 				}
+			} else if tp == &PyList_Type || tp == &PyTuple_Type {
+				// list_contains and tuple_contains for a few items whose
+				// comparison with the key runs no Python code and needs no
+				// call: the key itself, or one that is surely different. An
+				// int, a str or an instance that compares by identity
+				// (object_richcompare) is never equal to one of another of
+				// these kinds, or to None.
+				var items []Value
+				if tp == &PyList_Type {
+					items = asList(container).ObItem
+				} else {
+					items = asTuple(container).ObItem
+				}
+				str := key.O.ObType == &PyUnicode_Type
+				identity := slotIs(&key.O.ObType.TpRichcompare, object_richcompare) || key.O == &_Py_NoneStruct
+				if len(items) > 32 || !str && !identity && key.O != smallIntObject {
+					break
+				}
+				for i := range items {
+					item := &items[i]
+					if item.O == key.O && item.N == key.N {
+						regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
+						pc++
+						continue eval
+					}
+					if item.O == smallIntObject || item.O == &_Py_NoneStruct {
+						continue
+					}
+					if item.O.ObType == &PyUnicode_Type {
+						if !str {
+							continue
+						}
+						a, b := asStr(key), asStr(*item)
+						if a.kind != b.kind || len(a.data) != len(b.data) || a.hash != b.hash && a.hash != -1 && b.hash != -1 {
+							continue
+						}
+						break dispatch
+					}
+					if !slotIs(&item.O.ObType.TpRichcompare, object_richcompare) {
+						break dispatch
+					}
+				}
+				regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpNotIn)
+				pc++
+				continue
 			}
 
 		case bytecode.OpForIterRange:
