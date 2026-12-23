@@ -129,6 +129,35 @@ func TestLiveInRegistersHandlerEntryWrite(t *testing.T) {
 	}
 }
 
+// TestLiveInRegistersHandlersOfOneTarget checks that the register which one
+// handler gets its exception in stays live before the instructions of another
+// handler with the same target and another register.
+func TestLiveInRegistersHandlersOfOneTarget(t *testing.T) {
+	co := &Code{
+		NRegs: 4,
+		Instrs: []Instr{
+			{Op: OpNop},          // 0
+			{Op: OpNop},          // 1: raises into r1
+			{Op: OpNop},          // 2: raises into r2
+			{Op: OpReturn, A: 0}, // 3
+			{Op: OpReturn, A: 1}, // 4: the handler of both
+		},
+		Handlers: []Handler{
+			{Start: 1, End: 2, Target: 4, Reg: 1},
+			{Start: 2, End: 3, Target: 4, Reg: 2},
+		},
+	}
+	exact := LiveInRegisters(co, 0)
+	for pc, want := range []bool{true, true, true, false, true} {
+		if got := liveAt(exact, pc, 1); got != want {
+			t.Errorf("r1 is live at %d: %v, want %v", pc, got, want)
+		}
+	}
+	if liveAt(exact, 2, 2) {
+		t.Errorf("r2's old value is live into the handler that overwrites it")
+	}
+}
+
 // TestLiveInOrWrittenRegistersSavedException checks that a sweep may clear
 // the register in which PushExcInfo saves the handled exception until that
 // instruction has written it: the clean-up handler, which reads it, protects
