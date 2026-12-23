@@ -92,6 +92,54 @@ func TestStressDisturbed(t *testing.T) {
 	}
 }
 
+// TestDisturbedLooks gives the thread that reads the frames of the others a
+// condition that never holds: it finds that where a loop hands over the GIL,
+// in compiled code and in the interpreter. That TestStressDisturbed finds
+// nothing says something only with that.
+func TestDisturbedLooks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a binary")
+	}
+	const src = `import time
+from rt import emit, invariants
+
+
+def count(n: int) -> int:
+    k = 0
+    while k < n:
+        k += 1
+    return k
+
+
+def never(v):
+    looks.append(v["k"])
+    return False
+
+
+looks = []
+invariants(count=never)
+end = time.perf_counter() + 1
+while time.perf_counter() < end or 0 < len(looks) < 20:
+    count(1000)
+emit(count(1000))
+`
+	built := buildStress(t, []progrun.Program{{Name: "looks", Src: src}})
+	for _, control := range []bool{false, true} {
+		results, err := built.Run(progrun.Options{Env: []string{"RT_DISTURB=gil,frames"}, Control: control})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := results[0]
+		t.Logf("interpreted %t: %d entries; %s", control, r.Entries, r.Disturbed)
+		if !strings.Contains(r.Got, "broken: count line") {
+			t.Errorf("interpreted %t: no look found that the condition does not hold: %s", control, r.Explain())
+		}
+		if !control && r.Entries < 100 {
+			t.Errorf("compiled code ran only %d times", r.Entries)
+		}
+	}
+}
+
 // TestStressEmbedded runs programs as a Go program that embeds orochi can:
 // in several interpreters at once, with a step budget, a cancellation or a
 // memory limit that comes in the middle.
