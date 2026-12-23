@@ -304,6 +304,8 @@ func TestGoPackages(t *testing.T) {
 		{"import pydantic_core_extra", false},
 		{"from . import pydantic_core\nfrom .pydantic_core import x", false},
 		{"import pydantic", false},
+		{"try:\n    from greenlet import getcurrent\nexcept ImportError: pass", true},
+		{"import greenlets", false},
 	} {
 		found := importedGoPackages([]stdlibzip.File{{Name: "a.txt", Data: []byte("import pydantic_core")}, {Name: "a.py", Data: []byte(tc.source + "\n")}})
 		if (len(found) == 1) != tc.want {
@@ -362,6 +364,11 @@ func TestGoPackageVersions(t *testing.T) {
 	for _, p := range goPackages {
 		if p.name == "pydantic_core" && !strings.Contains(string(data), "pydanticCoreVersion = \""+p.version+"\"") {
 			t.Errorf("internal/pydantic has another version of pydantic_core than %s", p.version)
+		}
+		if p.name == "greenlet" {
+			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", "greenlet", "python", "greenlet-"+p.version+".dist-info")); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 }
