@@ -1,6 +1,7 @@
 """Applications for the tests of Ctrl-C in a Go program."""
 
 import atexit
+import os
 import signal
 import time
 
@@ -16,7 +17,9 @@ def app(environ, start_response):
 
 
 def own():
-    signal.signal(signal.SIGINT, lambda *args: print("own handler", flush=True))
+    # Not with print: the signal may come while print("running") still holds the
+    # lock of stdout's buffer, and a second print then raises RuntimeError.
+    signal.signal(signal.SIGINT, lambda *args: os.write(1, b"own handler\n"))
     return app
 
 
