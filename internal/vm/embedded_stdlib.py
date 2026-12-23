@@ -71,6 +71,10 @@ class _EmbeddedTraversable:
             return _embedded_join(self._root, self._rel.replace('/', _embedded_sep))
         return self._root
 
+    # A program can open the files of the packages in its executable by their
+    # paths, as those of a folder, for which files() returns a pathlib.Path.
+    __fspath__ = __str__
+
 
 _as_file_registered = False
 

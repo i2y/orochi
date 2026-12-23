@@ -101,6 +101,7 @@ import importlib.metadata as metadata
 import importlib.resources as resources
 import inspect
 import json
+import os
 import pkgutil
 import sys
 import traceback
@@ -134,6 +135,8 @@ print(files.joinpath('data', 'hello.txt').read_text(), (files / 'templates/index
 print(pkgutil.get_data('greet', 'data/hello.txt'), files.joinpath('missing').is_file())
 with resources.as_file(files / 'data/hello.txt') as path:
     print(path.name, path.read_text())
+with open(files / 'data/hello.txt') as f:
+    print(f.read(), os.access(files / 'data', os.R_OK | os.X_OK), os.access(files / 'missing', os.R_OK), sorted(os.listdir(files / 'data')))
 
 names = {d.name: d.version for d in metadata.distributions() if d.name in ('Greet.Kit', 'other')}
 print(names)
