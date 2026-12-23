@@ -536,6 +536,15 @@ type PyMemoTable struct {
 	mtUsed      int
 	mtAllocated int
 	mtTable     []PyMemoEntry
+
+	// orochi: the empty entry mtTable[missIndex] where the last search for an
+	// object, that at the address missKey, ended, or 0. The pickler looks for
+	// each object before it adds it; no entry has been added since, so the
+	// object goes in there without a second search. An address and not a
+	// pointer: it keeps nothing alive, and a later object at the same address
+	// would be searched in the same way.
+	missKey   uintptr
+	missIndex int
 }
 
 // MT_MINSIZE is the initial size of a memo table. PERTURB_SHIFT is
@@ -610,10 +619,9 @@ func PyMemoTable_Size(self *PyMemoTable) int {
 
 // PyMemoTable_Clear drops every entry of the memo table.
 func PyMemoTable_Clear(self *PyMemoTable) {
-	for i := range self.mtTable {
-		self.mtTable[i] = PyMemoEntry{}
-	}
+	clear(self.mtTable)
 	self.mtUsed = 0
+	self.missKey = 0
 }
 
 /* Since entries cannot be deleted from this hashtable, _PyMemoTable_Lookup()
@@ -624,31 +632,37 @@ func memoKeyPtr(key Value) uintptr {
 	return uintptr(unsafe.Pointer(key.O))
 }
 
-// memoKeyHash is the hash of a memo key, C's (size_t)key >> 3. orochi: an int
-// or a float that a value holds in N has the same O as every other, and its
-// identity is its N (Is), which the hash then also depends on.
+// memoKeyHash is the hash of a memo key. orochi: C takes (size_t)key >> 3,
+// for objects that are 16 bytes apart. Go's allocator puts objects of one size
+// side by side, a str every 64 bytes, so that the low bits of such a hash
+// would be the same for all of them; the product spreads every bit of the
+// address, and its high half comes down to where the mask takes the index
+// from. An int or a float that a value holds in N has the same O as every
+// other, and its identity is its N (Is), which the hash then also depends on.
 func memoKeyHash(key Value) uintptr {
-	return (memoKeyPtr(key) ^ uintptr(key.N*0x9E3779B97F4A7C15>>16)) >> 3
+	h := (uint64(memoKeyPtr(key)) ^ key.N) * 0x9E3779B97F4A7C15
+	return uintptr(h ^ h>>32)
 }
 
-// _PyMemoTable_Lookup returns the entry of key in the memo table: the one
-// it has, or the empty one it would go in.
-func _PyMemoTable_Lookup(self *PyMemoTable, key Value) *PyMemoEntry {
-	mask := self.mtMask
+// _PyMemoTable_Lookup returns the index of the entry of key in the memo
+// table: of the one it has, or of the empty one it would go in.
+func _PyMemoTable_Lookup(self *PyMemoTable, key Value) int {
 	table := self.mtTable
+	mask := uintptr(len(table) - 1) // self.mtMask
 	hash := memoKeyHash(key)
 
-	i := hash & uintptr(mask)
-	entry := &table[i]
-	if entry.meKey.IsNULL() || Is(entry.meKey, key) {
-		return entry
+	i := hash & mask
+	if i >= uintptr(len(table)) {
+		return 0 // never: a table is not empty
+	}
+	if entry := &table[i]; entry.meKey.IsNULL() || Is(entry.meKey, key) {
+		return int(i)
 	}
 
 	for perturb := hash; ; perturb >>= PERTURB_SHIFT {
 		i = (i << 2) + i + perturb + 1
-		entry = &table[i&uintptr(mask)]
-		if entry.meKey.IsNULL() || Is(entry.meKey, key) {
-			return entry
+		if entry := &table[i&mask]; entry.meKey.IsNULL() || Is(entry.meKey, key) {
+			return int(i & mask)
 		}
 	}
 }
@@ -669,6 +683,7 @@ func _PyMemoTable_ResizeTable(self *PyMemoTable, minSize int) {
 	self.mtTable = pickleNewMemoEntries(newSize)
 	self.mtAllocated = newSize
 	self.mtMask = newSize - 1
+	self.missKey = 0
 
 	/* Copy entries from the old table. */
 	toProcess := self.mtUsed
@@ -676,7 +691,7 @@ func _PyMemoTable_ResizeTable(self *PyMemoTable, minSize int) {
 		oldentry := &oldtable[i]
 		if !oldentry.meKey.IsNULL() {
 			toProcess--
-			newentry := _PyMemoTable_Lookup(self, oldentry.meKey)
+			newentry := &self.mtTable[_PyMemoTable_Lookup(self, oldentry.meKey)]
 			newentry.meKey = oldentry.meKey
 			newentry.meValue = oldentry.meValue
 		}
@@ -691,8 +706,12 @@ func _PyMemoTable_ResizeTable(self *PyMemoTable, minSize int) {
 // PyMemoTable_Get returns the value of key in the memo table, or -1 if it
 // has none.
 func PyMemoTable_Get(self *PyMemoTable, key Value) (int, bool) {
-	entry := _PyMemoTable_Lookup(self, key)
+	i := _PyMemoTable_Lookup(self, key)
+	entry := &self.mtTable[i]
 	if entry.meKey.IsNULL() {
+		if key.N == 0 {
+			self.missKey, self.missIndex = memoKeyPtr(key), i
+		}
 		return 0, false
 	}
 	return entry.meValue, true
@@ -702,11 +721,17 @@ func PyMemoTable_Get(self *PyMemoTable, key Value) (int, bool) {
 
 // PyMemoTable_Set sets the value of key in the memo table.
 func PyMemoTable_Set(self *PyMemoTable, key Value, value int) {
-	entry := _PyMemoTable_Lookup(self, key)
-	if !entry.meKey.IsNULL() {
-		entry.meValue = value
-		return
+	var entry *PyMemoEntry
+	if self.missKey == memoKeyPtr(key) && key.N == 0 {
+		entry = &self.mtTable[self.missIndex]
+	} else {
+		entry = &self.mtTable[_PyMemoTable_Lookup(self, key)]
+		if !entry.meKey.IsNULL() {
+			entry.meValue = value
+			return
+		}
 	}
+	self.missKey = 0
 	entry.meKey = key
 	entry.meValue = value
 	self.mtUsed++
