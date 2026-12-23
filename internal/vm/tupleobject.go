@@ -376,12 +376,12 @@ func tuple_hash(ts *ThreadState, op Value) Py_hash_t {
 
 	acc = _PyTuple_HASH_XXPRIME_5
 	for i := 0; i < length; i++ {
-		lane := uint64(PyObject_Hash(ts, item[i]))
-		if lane == ^uint64(0) {
+		h := uint64(setHashFast(ts, item[i]))
+		if h == ^uint64(0) {
 			_Py_LeaveRecursiveCall(ts)
 			return -1
 		}
-		acc += lane * _PyTuple_HASH_XXPRIME_2
+		acc += h * _PyTuple_HASH_XXPRIME_2
 		acc = _PyTuple_HASH_XXROTATE(acc)
 		acc *= _PyTuple_HASH_XXPRIME_1
 	}
@@ -675,9 +675,21 @@ func tuple_richcompare(ts *ThreadState, v, w Value, op int) Value {
 	 * Note that because tuples are immutable, it's safe to reuse
 	 * vlen and wlen across the comparison calls.
 	 */
+	budget := quietKeyBudget
 	for i = 0; i < vlen && i < wlen; i++ {
-		k := PyObject_RichCompareBool(ts, vt.ObItem[i],
-			wt.ObItem[i], Py_EQ)
+		// orochi: most items need no call of a comparison slot. The budget
+		// is for the items of nested tuples, of all of them together.
+		if Is(vt.ObItem[i], wt.ObItem[i]) {
+			continue
+		}
+		k := quietEqual(vt.ObItem[i], wt.ObItem[i], budget)
+		if k > 0 {
+			budget = k
+			continue
+		}
+		if k < 0 {
+			k = richCompareTruth(ts, vt.ObItem[i], wt.ObItem[i], Py_EQ)
+		}
 		if k < 0 {
 			return NULL
 		}

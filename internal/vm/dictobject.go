@@ -1153,9 +1153,15 @@ start:
 			*value_addr = NULL
 		}
 	} else {
-		ix = dictkeys_generic_lookup(ts, mp, dk, key, hash)
-		if ix == DKIX_KEY_CHANGED {
-			goto changed
+		ix = dictProbeSlow
+		if !slotIs(&Py_TYPE(key).TpRichcompare, slot_tp_richcompare) {
+			ix = dictProbeObject(dk, key, hash)
+		}
+		if ix == dictProbeSlow {
+			ix = dictkeys_generic_lookup(ts, mp, dk, key, hash)
+			if ix == DKIX_KEY_CHANGED {
+				goto changed
+			}
 		}
 		if ix >= 0 {
 			*value_addr = DK_ENTRIES(dk)[ix].meValue

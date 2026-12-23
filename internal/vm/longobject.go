@@ -1331,6 +1331,13 @@ func long_compare(a, b Value) int {
 		}
 		return 0
 	}
+	// An int past int64 is beyond every other one: its sign tells.
+	if xb == nil && !yb.IsInt64() {
+		return -yb.Sign()
+	}
+	if yb == nil && !xb.IsInt64() {
+		return xb.Sign()
+	}
 	return longBig(a).Cmp(longBig(b))
 }
 

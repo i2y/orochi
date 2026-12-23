@@ -4,7 +4,11 @@
 
 package vm
 
-import "unsafe"
+import (
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // The singletons.
 var (
@@ -140,6 +144,11 @@ func PyObject_RichCompare(ts *ThreadState, v, w Value, op int) Value {
 // PyObject_RichCompareBool compares v and w and returns the truth of the
 // result, or -1 on error. Identity implies equality.
 func PyObject_RichCompareBool(ts *ThreadState, v, w Value, op int) int {
+	// orochi: two ints held in values and, for ==, two exact strs are compared
+	// here: list.index, min, sorted and the like end here for each item.
+	if v.O == smallIntObject && w.O == smallIntObject {
+		return b2i(compareTruth(bytecode.Op(op), intOrder(v.smallInt(), w.smallInt())))
+	}
 	// Quick result when objects are the same. Guarantees that identity
 	// implies equality.
 	if Is(v, w) {
@@ -148,7 +157,14 @@ func PyObject_RichCompareBool(ts *ThreadState, v, w Value, op int) int {
 		} else if op == Py_NE {
 			return 0
 		}
+	} else if op == Py_EQ && v.O.ObType == &PyUnicode_Type && w.O.ObType == &PyUnicode_Type {
+		return b2i(unicode_eq(asStr(v), asStr(w)))
 	}
+	return richCompareTruth(ts, v, w, op)
+}
+
+// richCompareTruth is PyObject_RichCompareBool without its short ways.
+func richCompareTruth(ts *ThreadState, v, w Value, op int) int {
 	res := PyObject_RichCompare(ts, v, w, op)
 	if res.IsNULL() {
 		return -1

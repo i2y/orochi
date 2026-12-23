@@ -62,6 +62,17 @@ func compareTruth(comparison bytecode.Op, order uint) bool {
 	return uint32(comparisonTruths)>>((uint(comparison)*4+order)&31)&1 != 0
 }
 
+// intOrder returns the order of a and b.
+func intOrder(a, b int64) uint {
+	if a < b {
+		return orderLess
+	}
+	if a == b {
+		return orderEqual
+	}
+	return orderGreater
+}
+
 // bool_repr is repr(bool).
 func bool_repr(ts *ThreadState, self Value) Value {
 	if Is(self, Py_True) {
