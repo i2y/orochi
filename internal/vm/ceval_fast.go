@@ -1118,6 +1118,13 @@ eval:
 			// enum_next over a list, a tuple or a range, without the tuple of
 			// its result: forIterUnpack.
 			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
+			if in.A != un.A {
+				// None for the register of the item, which the unpacking does not
+				// write over (bytecode's forIterUnpacks). Here it costs least: the
+				// register is a temporary, which the driver writes if it takes the
+				// step, and which nobody reads after the loop.
+				regStore(regs, in.A, Value{O: &_Py_NoneStruct})
+			}
 			if iter.ObType == &PyEnum_Type && un.C == 2 {
 				en := (*enumobject)(unsafe.Pointer(iter))
 				if index := en.en_index; index != math.MaxInt {
@@ -1172,6 +1179,9 @@ eval:
 			// zip_next over lists, tuples and ranges, without the tuple of its
 			// result: forIterUnpack.
 			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
+			if in.A != un.A {
+				regStore(regs, in.A, Value{O: &_Py_NoneStruct}) // as for enumerate
+			}
 			if iter.ObType == &PyZip_Type {
 				lz := (*zipobject)(unsafe.Pointer(iter))
 				if its := (*TupleObject)(unsafe.Pointer(lz.ittuple.O)).ObItem; len(its) == int(un.C) && len(its) != 0 {
@@ -1440,7 +1450,16 @@ eval:
 				}
 				di.diPos = i + 1
 				di.len--
-				regs[un.A], regs[un.A+1] = entries[i].meKey, entries[i].meValue
+				// None for the register of the item where the unpacking does not
+				// write over it, before the items, as it can still be the second
+				// one's (bytecode's forIterUnpacks).
+				if in.A != un.A {
+					regStore(regs, in.A, Value{O: &_Py_NoneStruct})
+				}
+				first, second := registerOf(regs, un.A), registerOf(regs, un.A+1)
+				key, value := entries[i].meKey, entries[i].meValue
+				first.N, second.N = key.N, value.N
+				first.O, second.O = key.O, value.O
 				pc += 2
 				continue
 			case fastIterGen:

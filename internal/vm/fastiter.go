@@ -41,14 +41,15 @@ const maxForIterUnpack = 8
 // InstrFlagForIterUnpack, for the iterators whose tp_iternext makes a tuple
 // of items: an exact enumerate, and an exact zip that is not strict. It
 // writes the items into the registers of un, the UnpackSequence after the
-// FOR_ITER, as the unpacking of that tuple would, and the tuple is never
-// made. took reports whether it took the step; ended, that the iterator
+// FOR_ITER in, as the unpacking of that tuple would, and the tuple is never
+// made: its register gets None first, which only code from marshal can read
+// (bytecode's forIterUnpacks). took reports whether it took the step; ended, that the iterator
 // returned NULL instead (exhausted, or with an exception set), as
 // tp_iternext would have. An iterator it does not take, or an unpacking of
 // the wrong length, goes through tp_iternext and the unpacking, which
 // raise what they raise. The items are written only once all are in hand,
 // as an item past the first may end the iteration.
-func forIterUnpack(ts *ThreadState, iter Value, un *bytecode.Instr, regs []Value) (took, ended bool) {
+func forIterUnpack(ts *ThreadState, iter Value, in, un *bytecode.Instr, regs []Value) (took, ended bool) {
 	switch Py_TYPE(iter) {
 	case &PyEnum_Type:
 		if un.C != 2 {
@@ -68,10 +69,12 @@ func forIterUnpack(ts *ThreadState, iter Value, un *bytecode.Instr, regs []Value
 				return true, true
 			}
 			items := asTuple(pair).ObItem
+			regs[in.A] = Py_None
 			regs[un.A], regs[un.A+1] = items[0], items[1]
 			return true, false
 		}
 		en.en_index = index + 1
+		regs[in.A] = Py_None
 		regs[un.A], regs[un.A+1] = PyLong_FromSsize_t(index), item
 		return true, false
 	case &PyZip_Type:
@@ -90,6 +93,7 @@ func forIterUnpack(ts *ThreadState, iter Value, un *bytecode.Instr, regs []Value
 			}
 			items[i] = item
 		}
+		regs[in.A] = Py_None
 		copy(regs[un.A:int(un.A)+n], items[:n])
 		return true, false
 	}

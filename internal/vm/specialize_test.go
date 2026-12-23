@@ -115,6 +115,114 @@ def f(d):
 	}
 }
 
+// unpackPlacements has a loop whose unpacking writes over the register of the
+// item, and one whose dict display makes the compiler place the item beside
+// those that the unpacking writes. loop_sites.py compares both with CPython.
+const unpackPlacements = `
+def over(it):
+    seen = 0
+    for a, b in it:
+        seen = 1
+    return seen
+
+def beside(it):
+    d = {0: None, 1: None, 2: None}
+    seen = 0
+    for a, b in it:
+        seen = 1
+    return seen
+`
+
+// unpackLoop returns the index of the FOR_ITER of the one loop of co, and
+// whether its unpacking writes over the register of the item.
+func unpackLoop(t *testing.T, co *PyCodeObject) (pc int, over bool) {
+	t.Helper()
+	for pc := 0; pc+1 < len(co.code); pc++ {
+		in, next := co.code[pc], co.code[pc+1]
+		if in.Op.Base() == bytecode.OpForIter && next.Op == bytecode.OpUnpackSequence && next.B == in.A {
+			return pc, next.A <= in.A && in.A < next.A+next.C
+		}
+	}
+	t.Fatalf("%s has no loop that unpacks", co.coQualname.goString())
+	return 0, false
+}
+
+// TestForIterUnpackPlacements checks that the compiler still places the item
+// in both ways, and that the loop takes the step without the tuple in both.
+func TestForIterUnpackPlacements(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	walkTestCodeObjects(marshalTestCompile(t, ts, unpackPlacements, "<placements>"), func(co *PyCodeObject) {
+		name := co.coQualname.goString()
+		if name == "<module>" {
+			return
+		}
+		codeReady(nil, co)
+		pc, over := unpackLoop(t, co)
+		if over != (name == "over") {
+			t.Errorf("%s: the unpacking writes over the item: %v", name, over)
+		}
+		if co.code[pc].Flags&bytecode.InstrFlagForIterUnpack == 0 {
+			t.Errorf("%s: the loop makes a tuple for each item", name)
+		}
+	})
+}
+
+// TestForIterUnpackItemFromMarshal runs code that the compiler does not make,
+// as marshal can bring it: the body of the loop reads the register of the item
+// after the unpacking. It must find a value there: None after a step that has
+// made no tuple, and the item after another one.
+func TestForIterUnpackItemFromMarshal(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, unpackPlacements, "<item>")
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		if co.coQualname.goString() != "beside" {
+			return
+		}
+		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+		pc, over := unpackLoop(t, co)
+		if over {
+			t.Fatal("the item is in a register that the unpacking writes")
+		}
+		for i := pc + 2; i < len(co.code); i++ {
+			if in := &co.code[i]; in.Op == bytecode.OpLoadInt && in.B == 1 {
+				*in = bytecode.Instr{Op: bytecode.OpMove, A: in.A, B: co.code[pc].A}
+				return
+			}
+		}
+		t.Fatal("the body has no load of 1")
+	})
+	data := marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION)
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	for _, c := range []struct{ iter, want string }{
+		{"[(1, 2), (3, 4)]", "(3, 4)"},
+		{"((1, 2), (3, 4))", "(3, 4)"},
+		{"{1: 2, 3: 4}.items()", "None"},
+		{"enumerate([5, 6])", "None"},
+		{"enumerate('ab')", "None"},
+		{"zip([1, 2], (3, 4))", "None"},
+		{"zip([1, 2], (3, 4), strict=True)", "None"},
+		{"zip('ab', [1, 2])", "None"},
+	} {
+		// The code is loaded again for each kind, so its loop meets only this
+		// one. The driver takes the first step and evalFast, for the kinds that
+		// it knows, the others.
+		loaded, msg := marshalTestLoad(ts, data)
+		if loaded.IsNULL() {
+			t.Fatalf("the changed code does not load: %s", msg)
+		}
+		if PyEval_EvalCode(ts, loaded, asDict(globals), globals).IsNULL() {
+			t.Fatalf("module: %s", formatExceptionForPanic(ts))
+		}
+		src := "r = None\nfor _ in range(4):\n    r = repr(beside(" + c.iter + "))\n"
+		if PyEval_EvalCode(ts, marshalTestCompile(t, ts, src, "<run>").value(), asDict(globals), globals).IsNULL() {
+			t.Fatalf("%s: %s", c.iter, formatExceptionForPanic(ts))
+		}
+		if got := asStr(PyDict_GetItemString(ts, globals, "r")).goString(); got != c.want {
+			t.Errorf("%s: the register of the item has %s, want %s", c.iter, got, c.want)
+		}
+	}
+}
+
 // TestMarshalRejectsSpecificOpcode checks end to end that a marshaled code
 // object containing one of the loader's specific operations is invalid:
 // pyc files carry generic instructions only.

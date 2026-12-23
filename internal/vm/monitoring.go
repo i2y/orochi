@@ -390,7 +390,7 @@ func restoreCodeInstructions(co *PyCodeObject, md *pyCodeMonitoring) {
 		}
 		co.code[pc] = md.generic[pc]
 	}
-	bytecode.Specialize(co.code, co.coExceptiontable, len(co.coConsts.ObItem))
+	bytecode.Specialize(co.code, co.coExceptiontable, co.coNlocalsplus, len(co.coConsts.ObItem))
 	for pc := range co.code {
 		if op := md.specialized[pc].Op; op.IsRuntimeForm() && op.Base() == co.code[pc].Op {
 			co.code[pc].Op = op
