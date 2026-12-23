@@ -28,15 +28,34 @@ async def main():
     await asyncio.sleep(1e-6)
     await asyncio.sleep(1e-6)
 asyncio.run(main())
-def threadsafe(f):
-    loop = asyncio.new_event_loop()
-    loop.call_soon_threadsafe(f); loop.call_soon_threadsafe(loop.stop); loop.run_forever()
-    loop.close()
-threadsafe(int)
+`); err != "" {
+		t.Fatal(err)
+	}
+	checkSite := func() {
+		t.Helper()
+		once, sites := asFunction(g.get("once")).funcCode, 0
+		if framestressBuild && once.coInline == nil {
+			return // it drops the caches
+		}
+		for pc := range once.code {
+			if in := &once.code[pc]; in.Op == bytecode.OpCallNative && cacheAt(once, pc).kind == cacheCallHandle {
+				sites++
+			}
+		}
+		if sites != 1 {
+			t.Errorf("%d calls of _run_once are those of callHandle", sites)
+		}
+	}
+	checkSite()
+	if err := g.run(g.ts, `
+loop = asyncio.new_event_loop()
+loop.call_soon_threadsafe(int); loop.call_soon_threadsafe(loop.stop); loop.run_forever()
+loop.close()
 asyncio.run(main())
 `); err != "" {
 		t.Fatal(err)
 	}
+	checkSite()
 	code := asFunction(g.get("run")).funcCode
 	sum, ok := AOTCodeHash(code)
 	if got := hex.EncodeToString(sum[:]); !ok || got != handleRunHash {
@@ -58,18 +77,6 @@ asyncio.run(main())
 	tags := map[uint32]bool{h.types[0].tag: true, h.types[1].tag: true}
 	if !tags[asType(g.get("Handle")).TpVersionTag] || !tags[asType(g.get("TimerHandle")).TpVersionTag] || tags[0] {
 		t.Errorf("callHandle does not know the classes of the handles: %+v", h)
-	}
-	once, sites := asFunction(g.get("once")).funcCode, 0
-	if framestressBuild && once.coInline == nil {
-		return // it drops the caches
-	}
-	for pc := range once.code {
-		if in := &once.code[pc]; in.Op == bytecode.OpCallNative && cacheAt(once, pc).kind == cacheCallHandle {
-			sites++
-		}
-	}
-	if sites != 1 {
-		t.Errorf("%d calls of _run_once are those of callHandle", sites)
 	}
 }
 
