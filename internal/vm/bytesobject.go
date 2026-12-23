@@ -3042,10 +3042,12 @@ func bytes_decode(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 	if kwnames == nil && len(args) == 0 {
 		return bytes_decode_impl(ts, self, encoding, errors)
 	}
-	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &bytes_decode_parser,
-		/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
-	if args == nil {
-		goto exit
+	if kwnames != nil || nargs > 2 { // orochi: the usual calls need no parser
+		args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &bytes_decode_parser,
+			/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+		if args == nil {
+			goto exit
+		}
 	}
 	if noptargs == 0 {
 		goto skip_optional_pos

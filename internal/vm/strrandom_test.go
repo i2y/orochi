@@ -168,3 +168,35 @@ for a in ((), ('a',), ('a', 1), (1, 'a'), ('a', 'b', 'c'), ('a', 'b', 1, 2), ('a
     except TypeError as e: print(e)
 `)
 }
+
+// TestStrCodecRandom compares the encoding of strs and the decoding of bytes,
+// right and wrong, with CPython's.
+func TestStrCodecRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+import codecs
+names = ['utf-8', 'utf8', 'UTF-8', 'U8', 'utf_8', 'Utf 8', 'utf-16', 'UTF16', 'utf-16-le', 'utf-32', 'ascii', 'us-ascii', 'ASCII', '646', 'latin-1', 'Latin1', 'iso-8859-1',
+         'ISO8859-1', 'iso8859_1', 'L1', 'cp1252', 'utf-8-sig', 'utf\x008', '', 'nothing', '\u3042', '--utf8', 'utf8-', 'utf.8', 'latin_1!']
+handlers = ['strict', 'ignore', 'replace', 'backslashreplace', 'surrogateescape', 'surrogatepass', 'xmlcharrefreplace', 'namereplace', 'unknown']
+for e in names:
+    show('names', 'a\xe9b'.encode, e); show('names', b'a\xe9b'.decode, e); show('names', b'abc'.decode, e); show('names', 'abc'.encode, e)
+    show('names', b''.decode, e); show('names', ''.encode, e)
+for i in list(range(0x900)) + [0xd7ff, 0xd800, 0xdfff, 0xe000, 0xfffe, 0xffff, 0x10000, 0x10ffff]:
+    show('one', chr(i).encode, 'utf-8', 'surrogatepass'); show('one', chr(i).encode('utf-8', 'surrogatepass').decode)
+pieces = [b'a', b'abc', b'abcdefghi', b'\xc3\xa9', b'\xe3\x81\x82', b'\xf0\x9f\x98\x80', b'\xc2\x80', b'\xdf\xbf', b'\xe0\xa0\x80', b'\xf4\x8f\xbf\xbf', b'\xed\x9f\xbf']
+wrong = [b'\x80', b'\xc0\x80', b'\xc1', b'\xc3', b'\xe3\x81', b'\xe3', b'\xe0\x9f\xbf', b'\xed\xa0\x80', b'\xf0\x8f\xbf\xbf', b'\xf4\x90\x80\x80', b'\xf0\x9f\x98', b'\xf5', b'\xff']
+for _ in range(8000):
+    s = text(r.choice((14, 40))); e = r.choice(('utf-8', 'utf-8', 'ascii', 'latin-1', 'utf-16')); h = r.choice(handlers)
+    show('encode', s.encode); show('encode', s.encode, e); show('encode', s.encode, e, h); show('encode', s.encode, errors=h)
+    b = b''.join([r.choice(pieces[:r.choice((3, 4, 5, 6, 11))]) for _ in range(r.randrange(12))])
+    show('decode', b.decode); show('decode', bytearray(b).decode, 'utf-8'); show('decode', str, b, e, h)
+    if r.random() < .5:
+        i = r.randrange(len(b) + 1); b = b[:i] + r.choice(wrong) + b[i:]
+    show('wrong', b.decode, e, h); show('wrong', b.decode, 'utf-8', h); show('wrong', b.decode)
+    show('partial', codecs.utf_8_decode, b[:r.randrange(len(b) + 1)], h, False)
+    d = codecs.getincrementaldecoder('utf-8')('replace'); i = r.randrange(len(b) + 1); show('partial', lambda: (d.decode(b[:i]), d.decode(b[i:], True)))
+for a, k in ((('a', 'b', 'c'), {}), ((1,), {}), (('utf-8', 1), {}), ((), {'errors': 'strict'}), ((), {'encoding': 'ascii', 'errors': 'x'}), ((None,), {}), (('a\x00',), {}), ((), {'x': 1})):
+    for f in ('abc'.encode, b'abc'.decode):
+        try: print(f(*a, **k))
+        except Exception as e: print(type(e), e)
+`)
+}

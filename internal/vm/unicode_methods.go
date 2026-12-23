@@ -1826,7 +1826,9 @@ func unicode_encode(ts *ThreadState, self Value, args []Value, kwnames *TupleObj
 	errors := cstring{}   // NULL
 	var argsbuf [2]Value
 
-	if !_PyArg_UnpackKeywordsTo(ts, &unicode_encode_parser, args, nargs, nil, kwnames,
+	if kwnames == nil && nargs <= 2 {
+		copy(argsbuf[:], args) // orochi: the usual calls, without the parser
+	} else if !_PyArg_UnpackKeywordsTo(ts, &unicode_encode_parser, args, nargs, nil, kwnames,
 		0, 2, 0, &argsbuf[0], &argsbuf[1]) {
 		return NULL
 	}

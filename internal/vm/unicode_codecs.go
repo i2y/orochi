@@ -141,34 +141,17 @@ func PyUnicode_AsEncodedString(ts *ThreadState, unicode Value, encoding, errors 
 	}
 
 	/* Shortcuts for common default encodings */
-	// (strlen("iso_8859_1\0") == 11, longest shortcut)
-	if lower, ok := _Py_normalize_encoding(encoding.s, 10, true); ok {
-		/* Fast paths */
-		if strings.HasPrefix(lower, "utf") {
-			lower = lower[3:]
-			if strings.HasPrefix(lower, "_") {
-				/* Match "utf8" and "utf_8" */
-				lower = lower[1:]
-			}
-
-			if lower == "8" {
-				return _PyUnicode_AsUTF8String(ts, unicode, errors)
-			} else if lower == "16" {
-				return _PyUnicode_EncodeUTF16(ts, unicode, errors, 0)
-			} else if lower == "32" {
-				return _PyUnicode_EncodeUTF32(ts, unicode, errors, 0)
-			}
-		} else {
-			if lower == "ascii" ||
-				lower == "us_ascii" {
-				return _PyUnicode_AsASCIIString(ts, unicode, errors)
-			} else if lower == "latin1" ||
-				lower == "latin_1" ||
-				lower == "iso_8859_1" ||
-				lower == "iso8859_1" {
-				return _PyUnicode_AsLatin1String(ts, unicode, errors)
-			}
-		}
+	switch encodingOf(encoding.s) {
+	case encodingUTF8:
+		return _PyUnicode_AsUTF8String(ts, unicode, errors)
+	case encodingUTF16:
+		return _PyUnicode_EncodeUTF16(ts, unicode, errors, 0)
+	case encodingUTF32:
+		return _PyUnicode_EncodeUTF32(ts, unicode, errors, 0)
+	case encodingASCII:
+		return _PyUnicode_AsASCIIString(ts, unicode, errors)
+	case encodingLatin1:
+		return _PyUnicode_AsLatin1String(ts, unicode, errors)
 	}
 
 	/* Encode via the codec registry */
@@ -226,6 +209,9 @@ func unicode_encode_utf8(ts *ThreadState, unicode Value, error_handler _Py_error
 		return PyBytes_FromStringAndSize(asStr(unicode).data)
 	}
 
+	if end, ok := encodeUTF8(asStr(unicode)); ok {
+		return PyBytes_FromStringAndSize(unsafe.String(unsafe.SliceData(end), len(end)))
+	}
 	end, ok := utf8_encoder(ts, asStr(unicode), error_handler, errors)
 	if !ok {
 		return NULL
@@ -244,6 +230,10 @@ func unicode_encode_utf8(ts *ThreadState, unicode Value, error_handler _Py_error
 // returns the UTF-8 in *utf8, and the next call makes it again.
 func unicode_fill_utf8(ts *ThreadState, unicode *StrObject, utf8 *string) int {
 	// assert(!PyUnicode_IS_ASCII(unicode))
+	if end, ok := encodeUTF8(unicode); ok {
+		*utf8 = unsafe.String(unsafe.SliceData(end), len(end))
+		return 0
+	}
 	end, ok := utf8_encoder(ts, unicode, _Py_ERROR_STRICT, cstring{})
 	if !ok {
 		return -1
@@ -639,34 +629,17 @@ func PyUnicode_Decode(ts *ThreadState, s string, encoding, errors cstring) Value
 	}
 
 	/* Shortcuts for common default encodings */
-	// (strlen("iso-8859-1\0") == 11, longest shortcut)
-	if lower, ok := _Py_normalize_encoding(encoding.s, 10, true); ok {
-		/* Fast paths */
-		if strings.HasPrefix(lower, "utf") {
-			lower = lower[3:]
-			if strings.HasPrefix(lower, "_") {
-				/* Match "utf8" and "utf_8" */
-				lower = lower[1:]
-			}
-
-			if lower == "8" {
-				return PyUnicode_DecodeUTF8Stateful(ts, s, errors, nil)
-			} else if lower == "16" {
-				return PyUnicode_DecodeUTF16(ts, s, errors, nil)
-			} else if lower == "32" {
-				return PyUnicode_DecodeUTF32(ts, s, errors, nil)
-			}
-		} else {
-			if lower == "ascii" ||
-				lower == "us_ascii" {
-				return PyUnicode_DecodeASCII(ts, s, errors)
-			} else if lower == "latin1" ||
-				lower == "latin_1" ||
-				lower == "iso_8859_1" ||
-				lower == "iso8859_1" {
-				return PyUnicode_DecodeLatin1(ts, s, errors)
-			}
-		}
+	switch encodingOf(encoding.s) {
+	case encodingUTF8:
+		return PyUnicode_DecodeUTF8Stateful(ts, s, errors, nil)
+	case encodingUTF16:
+		return PyUnicode_DecodeUTF16(ts, s, errors, nil)
+	case encodingUTF32:
+		return PyUnicode_DecodeUTF32(ts, s, errors, nil)
+	case encodingASCII:
+		return PyUnicode_DecodeASCII(ts, s, errors)
+	case encodingLatin1:
+		return PyUnicode_DecodeLatin1(ts, s, errors)
 	}
 
 	/* Decode via the codec registry */
@@ -1081,38 +1054,6 @@ Return:
 	return ch
 }
 
-// find_first_nonascii returns the index of the first byte of s from 0x80,
-// or len(s).
-func find_first_nonascii(s string) int {
-	// orochi: a word at a time, as CPython's scan of unicodeobject.c does
-	// with ASCII_CHAR_MASK; the bytes of a word with a non-ASCII one are
-	// scanned again, so the byte order does not matter. The loads are
-	// unaligned, which arm64 and amd64 (the architectures orochi runs on)
-	// allow; C reads aligned words after a byte prologue, but a Go string
-	// has no alignment to rely on, and the portable form that composes the
-	// word from bytes was measured 1.5x slower at 1000 bytes.
-	n := len(s)
-	i := 0
-	p := unsafe.StringData(s)
-	for i+8 <= n {
-		w := *(*uint64)(unsafe.Pointer(unsafe.Add(unsafe.Pointer(p), i)))
-		if w&0x8080808080808080 != 0 {
-			for j := i; j < i+8; j++ {
-				if s[j]&0x80 != 0 {
-					return j
-				}
-			}
-		}
-		i += 8
-	}
-	for ; i < n; i++ {
-		if s[i]&0x80 != 0 {
-			return i
-		}
-	}
-	return n
-}
-
 // ascii_decode copies the ASCII bytes at the start of s to dest and returns
 // how many there are.
 func ascii_decode(s string, dest []byte) int {
@@ -1265,7 +1206,19 @@ func unicode_decode_utf8(ts *ThreadState, s string, error_handler _Py_error_hand
 		if consumed != nil {
 			*consumed = size
 		}
+		if size <= strInlineSize {
+			return newStrPiece(s, true).value()
+		}
 		return newStrData(s, PyUnicode_1BYTE_KIND, true).value()
+	}
+	if s[pos] >= 0xc2 {
+		// orochi: UTF-8 without errors, the usual case.
+		if u := decodeUTF8(ts, s); u != nil {
+			if consumed != nil {
+				*consumed = size
+			}
+			return u.value()
+		}
 	}
 
 	maxchr := rune(127)
