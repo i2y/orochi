@@ -1053,8 +1053,10 @@ Python/legacy_tracing.c of CPython 3.14.6.
   value stack must be compatible. orochi's analogue of CPython's `mark_stacks` is the set
   and type shape of the live temporary registers, computed by a liveness analysis whose
   jump-target view uses normal-flow liveness (handler-only values do not constrain the
-  target) while the jump source keeps full liveness so live values survive. A jump never
-  fires the line event of its landing line, as in CPython.
+  target) while the jump source keeps full liveness so live values survive. `frame_jump.go`
+  then runs the verifier of marshal data from the registers that the jump leaves at its target,
+  and a jump that it does not accept raises `ValueError` too. A jump never fires the line event
+  of its landing line, as in CPython.
   Only the frame whose event is being reported can be jumped (`ts.whatFrame`; CPython
   crashes on the older frames and orochi raises ValueError), and a jump out of an except
   block gives back the exception state that block saved in its register (the register
@@ -1260,12 +1262,15 @@ it):
   tuple of strs for the keyword names of a call, never NULL where NULL would crash, ...). The
   verifier models `ceval_loop.go` and what `frame.f_locals` and generators do with a
   frame's registers: a change there must change it, and `PYC_MAGIC_NUMBER`. A failure is a
-  `ValueError("bad marshal data (...)")`. Known limitation: three operands that the compiler itself fills
-  from variables cannot be verified, so the loop has to check their types, and until it does,
-  crafted marshal data can crash the interpreter through them: the defaults and keyword
-  defaults of `MAKE_FUNCTION` (a generic function's type-parameter scope passes them as
-  arguments) and the parameters of `Generic[*params]` (`INTRINSIC_SUBSCRIPT_GENERIC`, from the
-  cell `.type_params`).
+  `ValueError("bad marshal data (...)")`. An exception can come before or after any instruction, from a
+  trace function, a tool of `sys.monitoring`, a signal handler or `throw()`, so the verifier joins the
+  registers before each instruction and after it into the state of its handler, whether or not the
+  instruction can raise. The loop itself checks what the compiler takes from variables that other
+  code can change: the defaults and keyword defaults of `MAKE_FUNCTION` and the parameters of
+  `Generic[*params]`.
+- An inlined comprehension borrows the registers of its variables, which can be the registers of
+  cells. Where a callback raises next to it, `monitoringNotRun` gives the registers their cells back
+  first (`bytecode.CellMoves`), so that the handlers around the comprehension find them.
 - `FLAG_REF`: CPython marks an object with `FLAG_REF` when its reference count is above 1.
   orochi has no reference counts and counts the references inside the value written, so its
   bytes differ from CPython's only in the `FLAG_REF` and `TYPE_REF` of objects that something

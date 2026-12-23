@@ -375,11 +375,12 @@ func marshal_read_exceptiontable(data string) ([]bytecode.Handler, error) {
 // per register of its states for each block: these keep their memory and
 // time in check on hostile data, far above what the compiler makes.
 const (
-	marshal_MAX_STACKSIZE = 1 << 22 // temporary registers
-	marshal_MAX_CODE_BITS = 1 << 30 // instructions times registers, or times handlers
-	marshal_MAX_READS     = 1 << 24 // registers that the instructions read
-	marshal_MAX_STATES    = 1 << 22 // blocks times the registers of their states
-	marshal_MAX_PASSES    = 64      // the work of the verification, in passes over the code
+	marshal_MAX_STACKSIZE  = 1 << 22 // temporary registers
+	marshal_MAX_CODE_BITS  = 1 << 30 // instructions times registers, or times handlers
+	marshal_MAX_READS      = 1 << 24 // registers that the instructions read
+	marshal_MAX_STATES     = 1 << 22 // blocks times the registers of their states
+	marshal_MAX_CELL_MOVES = 1 << 24 // what bytecode.CellMoves looks at
+	marshal_MAX_PASSES     = 64      // the work of the verification, in passes over the code
 )
 
 // r_code_validate is _PyCode_Validate for the code object that
@@ -607,7 +608,7 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 // exception, ..., any other object, NULL), and more of tuples (their
 // length and the kinds of their items) and of lists (the OpBuildList that
 // made them). It follows the control flow (jumps, and the exception
-// table's edges from the instructions that can raise) from the state of a
+// table's edges, from every instruction: see before) from the state of a
 // new frame: the arguments bound, the cells and free variables made
 // (_PyFrame_MakeCellsAndFreeVars), the other registers NULL. A register's
 // value at an instruction is the union of what reaches it on every path
@@ -623,8 +624,10 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 // then), and never makes one NULL (framelocalsproxy_setitem); generator
 // methods resume a frame at its OpYield, write the sent value to its
 // register A (gen_send_ex2), raise at it (throw() and close()), and raise at
-// the first instruction of a generator that has not started. The other
-// readers of registers check what they read (framelocalsproxy_getval,
+// the first instruction of a generator that has not started; and a jump that
+// a trace function makes with frame.f_lineno puts into the registers only what
+// this verification says that they may hold at its target (frame_jump.go). The
+// other readers of registers check what they read (framelocalsproxy_getval,
 // frame_get_var, super() without arguments), except for _PyGen_yf, which reads
 // the register C of an OpYield with Flags&1. A free variable's register always
 // holds a cell. That of a cell variable, an argument among them, does not: an
@@ -662,21 +665,23 @@ type marshalVerifier struct {
 
 	cur uint32 // the stamp of the block being run (work)
 
-	// wgen counts the writes to the registers of the blocks' states. The
-	// exceptional edge joined last went to raiseH, keeping raiseStart and
-	// raiseCount, at raiseGen: an instruction that raises to the same
-	// handler with nothing written since would join the same state again,
-	// which changes nothing.
-	wgen                   uint64
-	raiseGen               uint64
-	raiseH                 *bytecode.Handler
-	raiseStart, raiseCount int32
+	// raiseH is the handler that the block has joined its state into, or nil: the
+	// next edge to it joins only what was written since (wrote).
+	raiseH *bytecode.Handler
 
 	mode  int
 	pc    int
 	err   error
 	steps int64 // the work done, against budget
 	limit int64
+
+	// targets are the instructions whose state the caller asks for (stateAt),
+	// which start blocks of their own.
+	targets []int
+
+	cells     bool       // the code has variables in cells of its own
+	cellSteps int64      // the instructions that CellMoves looks at in all
+	cellMoves []cellMove // the memory of before
 
 	// The lists that OpBuildList makes, by the index of the instruction: the
 	// kinds of their items, and whether they escape (anything but the
@@ -687,7 +692,7 @@ type marshalVerifier struct {
 
 	constTuples map[*Object]aval // the tuples of constKinds, made when first written
 	reads       int64            // the registers that the instructions read
-	nraise      int64            // the instructions with a handler
+	nraise      int64            // the most states that the instructions join into handlers'
 }
 
 // marshalVerifierMemory holds the slices of a verification. A verifier
@@ -719,6 +724,7 @@ type marshalVerifierMemory struct {
 	work  []aval
 	stamp []uint32
 	read  []bool
+	wrote []int32 // the numbers of the registers of the states written since the edge to raiseH
 
 	preps []int32 // the INTRINSIC_PREP_RERAISE_STAR and their lists
 
@@ -1012,17 +1018,19 @@ func (v *marshalVerifier) set(r int32, a aval) {
 	}
 	v.work[r] = a
 	v.stamp[r] = v.cur
-	if v.read[r] {
-		// A register of the blocks' states (after vmEffects).
-		v.wgen++
+	if v.raiseH != nil && v.read[r] {
+		v.wrote = append(v.wrote, v.gIndex[r])
 	}
 }
 
 // val returns what the register r may hold when it is read: what the
 // instructions wrote to it, and any object that frame.f_locals may have
 // written instead.
-func (v *marshalVerifier) val(r int32) aval {
-	a := v.get(r)
+func (v *marshalVerifier) val(r int32) aval { return v.widen(r, v.get(r)) }
+
+// widen returns a, which is what the instructions have written to the register
+// r, with what frame.f_locals may have written instead.
+func (v *marshalVerifier) widen(r int32, a aval) aval {
 	if v.exposed(r) && (v.kinds[r]&CO_FAST_CELL == 0 || a.k != mkCell) {
 		v.join(&a, avObj)
 	}
@@ -1150,9 +1158,69 @@ func (v *marshalVerifier) blockState(b int32) []aval {
 // marshalNoRegs is the state of a block whose state keeps no register.
 var marshalNoRegs = []aval{}
 
+// before joins the state before the instruction at pc into the handlers that an
+// exception can go to from there.
+//
+// An exception does not only come out of an instruction that can raise. The
+// callback of a tool or a trace function raises before the instruction
+// (monitoringBeforeInstruction) and after it: when the call or the iterator
+// that it ran has returned, or when it has jumped, where the exception is
+// raised at the target. Signal handlers, asynchronous exceptions and
+// cancellation raise before a JUMP_BACKWARD and after a call, a RESUME after its
+// YIELD, and throw() and close() at the YIELD before it. So every instruction
+// has a path to its handler from the state before it (this one) and from the
+// state after it (after), and an instruction that fails with a part of its
+// writes done has one more (step).
+//
+// A PUSH_EXC_INFO that does not run has written its register A all the same
+// (monitoringNotRun), so it has only the path from the state after it. And in place
+// of an instruction that puts cells away for a comprehension, or back, the vm puts
+// them back (bytecode.CellMoves).
+func (v *marshalVerifier) before(pc int) {
+	v.pc = pc
+	op := v.instrs[pc].Op
+	if op == bytecode.OpPushExcInfo {
+		return
+	}
+	if !v.cells || !bytecode.MovesCells(op) {
+		v.raises()
+		return
+	}
+	// The vm puts cells back first, on this path only.
+	v.cellMoves = v.cellMoves[:0]
+	steps := bytecode.CellMoves(v.instrs, v.kinds, pc, func(to, from int32) {
+		a := v.rd(from, 0, rdCopy|rdNull)
+		if v.mode == vmEffects {
+			return
+		}
+		v.cellMoves = append(v.cellMoves, cellMove{to, v.get(to)})
+		v.wr(to, a)
+	})
+	v.steps += int64(steps)
+	v.raises()
+	for i := len(v.cellMoves) - 1; i >= 0; i-- {
+		v.set(v.cellMoves[i].reg, v.cellMoves[i].had)
+	}
+}
+
+// cellMove is a register that before has written, and its value before.
+type cellMove struct {
+	reg int32
+	had aval
+}
+
+// after joins the state after the instruction at pc into its handler, but for
+// those that nothing can raise after: an exception before the next instruction, or
+// before the one that a jump goes to, is that one's.
+func (v *marshalVerifier) after(pc int) {
+	if op := v.instrs[pc].Op; op != bytecode.OpDeleteFast && !bytecode.MovesCells(op) {
+		v.raises()
+	}
+}
+
 // raises joins the state of the exceptional edge of the instruction into
-// its handler, if it has one: the state before the instruction, and the
-// exception (and lasti) that the loop writes (exception_unwind).
+// its handler, if it has one: the state, and the exception (and lasti) that
+// the loop writes (exception_unwind).
 func (v *marshalVerifier) raises() { v.raisesKeeping(0, 0) }
 
 // raisesKeeping is raises for an instruction that may have written any
@@ -1165,11 +1233,6 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 	if h == nil {
 		return
 	}
-	if h == v.raiseH && v.wgen == v.raiseGen && start == v.raiseStart && count == v.raiseCount {
-		v.steps += int64(len(v.gRegs))
-		return
-	}
-	v.raiseH, v.raiseGen, v.raiseStart, v.raiseCount = h, v.wgen, start, count
 	b := v.blockOf[h.Target]
 	st := v.in[b]
 	first := st == nil
@@ -1177,7 +1240,8 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 		st = v.blockState(b)
 	}
 	changed := first
-	for i, g := range v.gRegs {
+	edge := func(i int32) {
+		g := v.gRegs[i]
 		a := v.get(g)
 		if g >= start && g-start < count {
 			v.join(&a, avObj)
@@ -1186,7 +1250,7 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 			a = avOf(mkExc)
 		} else if h.Lasti && g == h.Reg+1 {
 			a = avOf(mkLasti)
-		} else if !v.liveAt(b, i) {
+		} else if !v.liveAt(b, int(i)) {
 			a = avNull
 		}
 		if first {
@@ -1195,7 +1259,24 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 			changed = true
 		}
 	}
-	v.steps += int64(len(v.gRegs))
+	if h == v.raiseH {
+		for _, i := range v.wrote {
+			edge(i)
+		}
+		for g := start; g < start+count; g++ {
+			if i := v.gIndex[g]; i >= 0 {
+				edge(i)
+			}
+		}
+		v.steps += int64(len(v.wrote)) + int64(count)
+	} else {
+		for i := range v.gRegs {
+			edge(int32(i))
+		}
+		v.steps += int64(len(v.gRegs))
+		v.raiseH = h
+	}
+	v.wrote = v.wrote[:0]
 	if changed {
 		v.dirty[b] = true
 	}
@@ -1215,16 +1296,11 @@ func (v *marshalVerifier) tuple(r int32, a aval, items uint16, ok func(int32) bo
 
 // step runs the instruction at pc in the state, joining what follows from
 // it into the states of the blocks it goes to, and reports whether it goes
-// on to the next instruction.
+// on to the next instruction. What the exceptions before and after the
+// instruction leave is not its concern (before).
 func (v *marshalVerifier) step(pc int) (fall bool) {
 	in := &v.instrs[pc]
-	v.pc = pc
 	v.steps++
-	if pc == 0 && v.codeYields() {
-		// throw() into a generator that has not started raises at its
-		// first instruction (gen_send_ex2).
-		v.raises()
-	}
 	obj := avObj
 	effects := v.mode == vmEffects
 	switch in.Op {
@@ -1260,17 +1336,14 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 
 	case bytecode.OpCheckFast:
 		v.rd(in.A, 0, rdNull|rdPeek)
-		v.raises()
 		v.refine(in.A, func(a aval) aval { a.k &^= mkNull; return a })
 
 	case bytecode.OpDeleteFast:
 		v.rd(in.A, 0, rdNull|rdPeek)
-		v.raises()
 		v.wr(in.A, avNull)
 
 	case bytecode.OpLoadDeref:
 		v.rd(in.B, mkCell, 0)
-		v.raises()
 		v.wr(in.A, obj)
 
 	case bytecode.OpStoreDeref:
@@ -1279,12 +1352,10 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 
 	case bytecode.OpDeleteDeref:
 		v.rd(in.A, mkCell, 0)
-		v.raises()
 
 	case bytecode.OpLoadFromDictOrDeref:
 		v.rd(in.B, 0, 0)
 		v.rd(in.C, mkCell, 0)
-		v.raises()
 		v.wr(in.A, obj)
 
 	case bytecode.OpMakeCell:
@@ -1292,15 +1363,12 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.wr(in.A, avOf(mkCell))
 
 	case bytecode.OpLoadName, bytecode.OpLoadGlobal, bytecode.OpLoadLocals, bytecode.OpLoadBuildClass:
-		v.raises()
 		v.wr(in.A, obj)
 
 	case bytecode.OpStoreName, bytecode.OpStoreGlobal, bytecode.OpDeleteAttr:
 		v.rd(in.A, 0, 0)
-		v.raises()
 
 	case bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpSetupAnnotations:
-		v.raises()
 
 	case bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadAttr, bytecode.OpGetItem,
 		bytecode.OpNegative, bytecode.OpPositive, bytecode.OpInvert,
@@ -1310,19 +1378,16 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		if in.Op == bytecode.OpGetItem {
 			v.rd(in.C, 0, 0)
 		}
-		v.raises()
 		v.wr(in.A, obj)
 
 	case bytecode.OpLoadMethod, bytecode.OpLoadSpecial:
 		v.rd(in.B, 0, 0)
-		v.raises()
 		v.wr(in.A, obj)
 		v.wr(in.A+1, avObjOrNull)
 
 	case bytecode.OpStoreAttr:
 		v.rd(in.A, 0, 0)
 		v.rd(in.C, 0, 0)
-		v.raises()
 
 	case bytecode.OpLoadSuperAttr:
 		v.rd(in.B, 0, 0)
@@ -1330,7 +1395,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 			v.rd(in.B+1, 0, 0)
 			v.rd(in.B+2, 0, 0)
 		}
-		v.raises()
 		v.wr(in.A, obj)
 		if in.Flags&1 != 0 {
 			v.wr(in.A+1, avObjOrNull)
@@ -1340,13 +1404,11 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.rd(in.A, 0, 0)
 		v.rd(in.B, 0, 0)
 		v.rd(in.C, 0, 0)
-		v.raises()
 
 	case bytecode.OpBinarySlice:
 		v.rd(in.B, 0, 0)
 		v.rd(in.C, 0, 0)
 		v.rd(in.C+1, 0, 0)
-		v.raises()
 		v.wr(in.A, obj)
 
 	case bytecode.OpStoreSlice:
@@ -1354,22 +1416,18 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.rd(in.B, 0, 0)
 		v.rd(in.B+1, 0, 0)
 		v.rd(in.C, 0, 0)
-		v.raises()
 
 	case bytecode.OpDeleteItem, bytecode.OpDictUpdate:
 		v.rd(in.A, 0, 0)
 		v.rd(in.B, 0, 0)
-		v.raises()
 
 	case bytecode.OpDictMerge:
 		v.rd(in.A, 0, 0)
 		v.rd(in.B, 0, 0)
 		v.rd(in.C, 0, 0)
-		v.raises()
 
 	case bytecode.OpNot, bytecode.OpToBool, bytecode.OpGetLen:
 		v.rd(in.B, 0, 0)
-		v.raises()
 		v.wr(in.A, avOf(mkOther))
 
 	case bytecode.OpIs, bytecode.OpIsNot:
@@ -1380,7 +1438,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	case bytecode.OpIn, bytecode.OpNotIn, bytecode.OpCheckExcMatch:
 		v.rd(in.B, 0, 0)
 		v.rd(in.C, 0, 0)
-		v.raises()
 		v.wr(in.A, avOf(mkOther))
 
 	case bytecode.OpJump:
@@ -1388,14 +1445,11 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		return false
 
 	case bytecode.OpJumpBackward:
-		// The check for interrupts (_Py_HandlePending) may raise.
-		v.raises()
 		v.flowTo(int(in.A), -1, nil)
 		return false
 
 	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
 		v.rd(in.A, 0, 0)
-		v.raises()
 		v.flowTo(int(in.B), -1, nil)
 
 	case bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
@@ -1410,14 +1464,12 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 
 	case bytecode.OpForIter:
 		v.rd(in.B, 0, 0)
-		v.raises()
 		// The exhausted iterator jumps without writing A.
 		v.flowTo(int(in.C), -1, nil)
 		v.wr(in.A, obj)
 
 	case bytecode.OpEndAsyncFor:
 		v.rd(in.A, mkExc, 0)
-		v.raises()
 
 	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallPySimple, bytecode.OpCallLen, bytecode.OpCallNative:
 		v.rd(in.B, 0, 0)
@@ -1437,7 +1489,11 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 
 	case bytecode.OpCallEx:
 		v.rd(in.B, 0, 0)
-		v.rd(in.B+2, 0, 0)
+		// The CALL event makes a tuple of the arguments
+		// (monitoringMakeCallArgsTuple).
+		callargs := v.rd(in.B+2, 0, 0)
+		v.join(&callargs, avOf(mkTuple))
+		v.wr(in.B+2, callargs)
 		v.rd(in.B+3, mkDict, rdNull)
 		v.raises()
 		v.wr(in.A, obj)
@@ -1480,7 +1536,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		if in.Flags&0x10 != 0 { // __annotate__
 			v.rd(r, 0, 0)
 		}
-		v.raises()
 		v.wr(in.A, avOf(mkFunc))
 
 	case bytecode.OpIntrinsic1:
@@ -1507,7 +1562,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		default:
 			v.rd(in.B, 0, 0)
 		}
-		v.raises()
 		v.wr(in.A, res)
 
 	case bytecode.OpIntrinsic2:
@@ -1537,7 +1591,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 			v.rd(in.B, 0, 0)
 			v.rd(in.B+1, 0, 0)
 		}
-		v.raises()
 		v.wr(in.A, res)
 
 	case bytecode.OpBuildTuple:
@@ -1560,22 +1613,18 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 
 	case bytecode.OpBuildSet:
 		v.rdRun(in.B, in.C)
-		v.raises()
 		v.wr(in.A, avOf(mkOther))
 
 	case bytecode.OpBuildMap:
 		v.rdRun(in.B, 2*in.C)
-		v.raises()
 		v.wr(in.A, avOf(mkDict))
 
 	case bytecode.OpBuildString:
 		v.rdRun(in.B, in.C)
-		v.raises()
 		v.wr(in.A, avOf(mkStr))
 
 	case bytecode.OpBuildSlice:
 		v.rdRun(in.B, in.C)
-		v.raises()
 		v.wr(in.A, avOf(mkOther))
 
 	case bytecode.OpBuildInterpolation:
@@ -1584,7 +1633,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		if in.Flags&1 != 0 {
 			v.rd(in.B+2, mkStr, 0)
 		}
-		v.raises()
 		v.wr(in.A, avOf(mkInterp))
 
 	case bytecode.OpBuildTemplate:
@@ -1592,7 +1640,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		s := v.rd(in.B, mkTuple, 0)
 		v.tuple(in.B, s, mkStr, func(n int32) bool { return n >= 1 })
 		v.tuple(in.C, v.rd(in.C, mkTuple, 0), mkInterp, func(n int32) bool { return n == s.tlen-1 })
-		v.raises()
 		v.wr(in.A, avOf(mkOther))
 
 	case bytecode.OpListAppend, bytecode.OpListExtend:
@@ -1608,19 +1655,16 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 			}
 			v.addSiteElems(l.site, item.k)
 		}
-		v.raises()
 
 	case bytecode.OpSetAdd, bytecode.OpSetUpdate:
 		v.rd(in.A, 0, 0)
 		v.rd(in.B, 0, 0)
-		v.raises()
 
 	case bytecode.OpConvertValue, bytecode.OpFormatSimple, bytecode.OpFormatWithSpec:
 		v.rd(in.B, 0, 0)
 		if in.Op == bytecode.OpFormatWithSpec {
 			v.rd(in.C, 0, 0)
 		}
-		v.raises()
 		v.wr(in.A, avOf(mkStr))
 
 	case bytecode.OpUnpackSequence, bytecode.OpUnpackEx:
@@ -1645,21 +1689,17 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 			// The subiterator, which _PyGen_yf reads.
 			v.rd(in.C, 0, 0)
 		}
-		// throw() and close() raise at the OpYield.
-		v.raises()
 		// The value sent in on resumption.
 		v.wr(in.A, obj)
 
 	case bytecode.OpSend:
 		v.rd(in.A, 0, 0)
 		v.rd(in.B, 0, 0)
-		v.raises()
 		v.wr(in.A, obj)
 		v.flowTo(int(in.C), -1, nil)
 
 	case bytecode.OpCleanupThrow:
 		v.rd(in.B, mkExc, 0)
-		v.raises()
 		v.wr(in.A, obj)
 
 	case bytecode.OpRaise:
@@ -1669,7 +1709,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		if in.B >= 0 {
 			v.rd(in.B, 0, 0)
 		}
-		v.raises()
 		return false
 
 	case bytecode.OpReraise:
@@ -1677,7 +1716,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		if in.B >= 0 {
 			v.rd(in.B, mkLasti, 0)
 		}
-		v.raises()
 		return false
 
 	case bytecode.OpPushExcInfo:
@@ -1691,7 +1729,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		// The rest is the exception when nothing matches.
 		v.rd(in.B, mkExc|mkNone, 0)
 		v.rd(in.C, 0, 0)
-		v.raises()
 		v.wr(in.A, avOf(mkExc|mkNone))
 		v.wr(in.A+1, avOf(mkExc|mkNone))
 
@@ -1699,13 +1736,11 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.rd(in.B, 0, 0)
 		v.rd(in.B+1, 0, rdNull)
 		v.rd(in.C, mkExc, 0)
-		v.raises()
 		v.wr(in.A, obj)
 
 	case bytecode.OpImportName:
 		v.rd(in.C, 0, 0)
 		v.rd(in.C+1, 0, 0)
-		v.raises()
 		v.wr(in.A, obj)
 
 	case bytecode.OpMatchClass:
@@ -1713,7 +1748,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.rd(in.B+1, 0, 0)
 		// The names of the keyword patterns.
 		v.tuple(in.B+2, v.rd(in.B+2, mkTuple, 0), mkStr, func(int32) bool { return true })
-		v.raises()
 		v.wr(in.A, avOf(mkTuple|mkNone))
 
 	case bytecode.OpMatchMapping, bytecode.OpMatchSequence:
@@ -1723,7 +1757,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	case bytecode.OpMatchKeys:
 		v.rd(in.B, 0, 0)
 		v.rd(in.C, mkTuple, 0)
-		v.raises()
 		v.wr(in.A, avOf(mkTuple|mkNone))
 
 	default:
@@ -1731,7 +1764,6 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 			// The binary operations and the rich comparisons.
 			v.rd(in.B, 0, 0)
 			v.rd(in.C, 0, 0)
-			v.raises()
 			v.wr(in.A, obj)
 			break
 		}
@@ -1946,6 +1978,16 @@ func (v *marshalVerifier) precheck() error {
 			v.hidx[pc] = int32(i)
 		}
 	}
+	if v.cells = bytecode.HasCellVars(v.kinds); v.cells {
+		// What bytecode.CellMoves looks at: in the compiler's code, the square of
+		// the number of variables that a comprehension borrows.
+		for pc := range v.instrs {
+			v.cellSteps += int64(bytecode.CellMoves(v.instrs, v.kinds, pc, func(_, _ int32) {}))
+			if v.cellSteps > marshal_MAX_CELL_MOVES {
+				return fmt.Errorf("code: %d instructions that move too many cells", n)
+			}
+		}
+	}
 	return nil
 }
 
@@ -2077,8 +2119,8 @@ func (v *marshalVerifier) handlerOf(pc int) *bytecode.Handler {
 func (v *marshalVerifier) verify() error {
 	n := len(v.instrs)
 	// The blocks: an instruction starts one when something jumps to it,
-	// when it is the target of a handler, or when the instruction before
-	// it jumps or ends.
+	// when it is the target of a handler, when the instruction before
+	// it jumps or ends, or where a handler's range starts or ends.
 	leader := marshalZeroed(v.leader, n+1)
 	v.leader = leader
 	leader[0] = true
@@ -2101,7 +2143,12 @@ func (v *marshalVerifier) verify() error {
 		}
 	}
 	for _, h := range v.handlers {
-		leader[h.Target] = true
+		// liveness is exact only when all of a block has the same handler: what a
+		// block writes before a handler's range is not live before it.
+		leader[h.Target], leader[h.Start], leader[h.End] = true, true, true
+	}
+	for _, pc := range v.targets {
+		leader[pc] = true
 	}
 	v.blockOf = marshalResize(v.blockOf, n)
 	for pc := 0; pc < n; pc++ {
@@ -2151,13 +2198,11 @@ func (v *marshalVerifier) verify() error {
 		}
 	}
 	v.dirty[0] = true
-	// The work of a pass over the blocks, and the passes that may take.
-	for pc := range v.instrs {
-		if v.handlerOf(pc) != nil {
-			v.nraise++
-		}
-	}
-	pass := 3*int64(n) + v.reads + (2*int64(nblocks)+v.nraise+1)*int64(len(v.gRegs))
+	// The work of a pass over the blocks, and the passes that may take. An
+	// instruction joins the state into that of its handler three times: before
+	// it, when it fails and after it.
+	v.nraise = 3 * v.nhandled()
+	pass := 3*int64(n) + v.cellSteps + v.reads + (2*int64(nblocks)+v.nraise+1)*int64(len(v.gRegs))
 	v.limit = v.steps + marshal_MAX_PASSES*pass + 1<<20
 	for changed := true; changed; {
 		changed = false
@@ -2203,7 +2248,9 @@ func (v *marshalVerifier) verify() error {
 // the entry of each block: those that a path from the block's start reads
 // before it writes them. The edge into a handler writes the handler's entry
 // registers, and the registers live at a handler are live at the start of
-// every block that has an instruction it protects. A register that is not
+// every block that has an instruction it protects, but for the one that a
+// PUSH_EXC_INFO at the start of the block writes, whether it runs or not
+// (before). A register that is not
 // live at a block's entry is not joined there (flowTo, raisesKeeping): the
 // register compactor gives one register to temporaries whose lives do not
 // overlap, and the stale value of one path, such as the list of an except*
@@ -2272,6 +2319,10 @@ func (v *marshalVerifier) liveness() error {
 				// what it had before.
 				bit(next, in.A)
 			}
+			saved := int32(-1)
+			if in := &v.instrs[v.starts[b]]; in.Op == bytecode.OpPushExcInfo {
+				saved = in.A
+			}
 			var last *bytecode.Handler
 			for pc := int(v.starts[b]); pc < end; pc++ {
 				h := v.handlerOf(pc)
@@ -2285,6 +2336,9 @@ func (v *marshalVerifier) liveness() error {
 				bit(entry, h.Reg)
 				if h.Lasti {
 					bit(entry, h.Reg+1)
+				}
+				if saved >= 0 {
+					bit(entry, saved)
 				}
 				hb := int(v.blockOf[h.Target])
 				for w, x := range v.live[hb*words : (hb+1)*words] {
@@ -2323,23 +2377,43 @@ func (v *marshalVerifier) liveAt(b int32, i int) bool {
 	return v.live[int(b)*words+i/64]&(1<<(uint(i)%64)) != 0
 }
 
+// stateAt calls use with the registers that a path from the instruction at pc,
+// one of targets, reads before it writes them, and what each may hold there. It
+// reports false when no path comes to the instruction.
+func (v *marshalVerifier) stateAt(pc int, use func(r int32, a aval)) bool {
+	b := v.blockOf[pc]
+	st := v.in[b]
+	if st == nil {
+		return false
+	}
+	for i, r := range v.gRegs {
+		if v.liveAt(b, i) {
+			use(r, v.widen(r, st[i]))
+		}
+	}
+	return true
+}
+
 // runBlock runs the block b from its state on entry.
 func (v *marshalVerifier) runBlock(b int) {
 	v.cur++
+	v.raiseH, v.wrote = nil, v.wrote[:0]
 	if v.mode == vmEffects {
 		v.effStart = append(v.effStart, int32(len(v.effUse)), int32(len(v.effDef)), int32(len(v.effSucc)))
 	}
 	if v.mode != vmEffects {
 		for i, r := range v.gRegs {
-			v.set(r, v.in[b][i])
+			v.work[r], v.stamp[r] = v.in[b][i], v.cur
 		}
 		v.steps += int64(len(v.gRegs))
 	}
 	n := len(v.instrs)
 	for pc := int(v.starts[b]); ; pc++ {
+		v.before(pc)
 		if !v.step(pc) || v.err != nil {
 			return
 		}
+		v.after(pc)
 		if pc+1 == n {
 			v.fail("runs off the end of the code")
 			return
