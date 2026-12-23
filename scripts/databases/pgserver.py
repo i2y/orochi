@@ -272,6 +272,10 @@ class Session:
         except Broken as e:
             self.flush()
             self.sock.sendall(e.data)
+            # An end in one direction only: what the client still sends is read, so that it always sees the end and never a reset.
+            self.sock.shutdown(socket.SHUT_WR)
+            while self.sock.recv(65536):
+                pass
         except EOFError:
             self.server.ends.append((self.number, 'gone'))
         except (OSError, ValueError) as e:
