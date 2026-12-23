@@ -529,19 +529,8 @@ func tuple_concat(ts *ThreadState, aa, bb Value) Value {
 		return NULL
 	}
 
-	src := a.ObItem
-	dest := np.ObItem
-	for i := 0; i < len(a.ObItem); i++ {
-		v := src[i]
-		dest[i] = v
-	}
-
-	src = b.ObItem
-	dest = np.ObItem[len(a.ObItem):]
-	for i := 0; i < len(b.ObItem); i++ {
-		v := src[i]
-		dest[i] = v
-	}
+	copyItems(np.ObItem, a.ObItem)
+	copyItems(np.ObItem[len(a.ObItem):], b.ObItem)
 
 	return np.value()
 }

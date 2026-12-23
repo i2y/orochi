@@ -556,6 +556,18 @@ func list_item(ts *ThreadState, aa Value, i int) Value {
 	return a.ObItem[i]
 }
 
+// copyItems copies src to the start of dest. The loop is cheaper than the call
+// that copy is, as long as there are few items.
+func copyItems(dest, src []Value) {
+	if len(src) > 8 {
+		copy(dest, src)
+		return
+	}
+	for i, v := range src {
+		dest[i] = v
+	}
+}
+
 // list_slice_lock_held returns a[ilow:ihigh], for 0 <= ilow <= ihigh <=
 // len(a) (or ihigh <= ilow).
 func list_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int) Value {
@@ -605,18 +617,9 @@ func list_concat_lock_held(ts *ThreadState, a, b *ListObject) Value {
 	if np == nil {
 		return NULL
 	}
-	src := a.ObItem
 	dest := np.ObItem[:size]
-	for i := 0; i < len(a.ObItem); i++ {
-		v := src[i]
-		dest[i] = v
-	}
-	src = b.ObItem
-	dest = np.ObItem[len(a.ObItem):size]
-	for i := 0; i < len(b.ObItem); i++ {
-		v := src[i]
-		dest[i] = v
-	}
+	copyItems(dest, a.ObItem)
+	copyItems(dest[len(a.ObItem):], b.ObItem)
 	np.ObItem = np.ObItem[:size] // Py_SET_SIZE(np, size)
 	return np.value()
 }
@@ -976,11 +979,7 @@ func list_extend_fast(ts *ThreadState, self *ListObject, iterable Value) int {
 	//
 	// populate the end of self with iterable's items.
 	src := PySequence_Fast_ITEMS(iterable)
-	dest := self.ObItem[m:]
-	for i := 0; i < n; i++ {
-		o := src[i]
-		dest[i] = o
-	}
+	copyItems(self.ObItem[m:], src[:n])
 	return 0
 }
 
