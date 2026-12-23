@@ -128,6 +128,51 @@ func TestDelegationFromMarshal(t *testing.T) {
 	}
 }
 
+// TestSendToAsyncGenerator: a SEND to an async generator that does not come from a
+// GET_ANEXT, which only code that the compiler does not make has, looks for a
+// send() that is not there, and leaves the generator as it is.
+func TestSendToAsyncGenerator(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, `
+import sys
+async def awaits(x):
+    r = await x
+    return r
+async def numbers():
+    for i in range(3): yield i
+def run():
+    it = numbers(); c = awaits(it)
+    try: c.send(None)
+    except BaseException as e: out = type(e).__name__ + ": " + str(e)
+    try: it.__anext__().send(None)
+    except StopIteration as e: return out, it.ag_running, e.value
+out = {run() for i in range(100)}
+sys.settrace(lambda *a: None)
+out.add(run())
+sys.settrace(None)
+out = str(out)
+`, "<send>")
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		if co.coQualname.goString() == "awaits" {
+			co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+			in := &co.code[delegationFind(co.code, bytecode.OpGetAwaitable)]
+			*in = bytecode.Instr{Op: bytecode.OpMove, A: in.A, B: in.B}
+		}
+	})
+	loaded, msg := marshalTestLoad(ts, marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION))
+	if loaded.IsNULL() {
+		t.Fatal(msg)
+	}
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	if PyEval_EvalCode(ts, loaded, asDict(globals), globals).IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	want := `{("AttributeError: 'async_generator' object has no attribute 'send'", False, 0)}`
+	if got := asStr(PyDict_GetItemString(ts, globals, "out")).goString(); got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}
+
 // delegationFind returns the first instruction with the operation op.
 func delegationFind(c []bytecode.Instr, op bytecode.Op) int {
 	for pc := range c {

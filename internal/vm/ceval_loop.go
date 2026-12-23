@@ -3051,7 +3051,9 @@ resume:
 			case bytecode.OpSend: // SEND, END_SEND
 				receiver := regs[in.B]
 				v := regs[in.A]
-				if receiver.O.ObType == &PyAsyncGen_Type {
+				if receiver.N != 0 && receiver.O.ObType == &PyAsyncGen_Type {
+					// The awaitable of an async for (anextInit, anextIter).
+					// Another async generator has no send().
 					receiver = anextResume(ts, &regs[in.B])
 				}
 				if genFrame := inlineGenFrame(ts, frame, receiver, v, false); genFrame != nil {
