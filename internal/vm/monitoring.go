@@ -776,7 +776,7 @@ func callOneMonitoring(ts *ThreadState, tool, event, pc int, args []Value) int {
 // destination of a jump or a branch is the index of an instruction too
 // (monitoringOffsets).
 func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, eventArgs ...Value) int {
-	if ts.tracing != 0 {
+	if ts.tracing != 0 || ts.unwinds {
 		return 0
 	}
 	co := asCode(frame.fExecutable)
@@ -913,7 +913,7 @@ func monitoringFireProtected(ts *ThreadState, frame *_PyInterpreterFrame, event,
 // raised, the result is ^dest: as in INSTRUMENTED_JUMP, the traceback has the
 // jump, and the RAISE event and the search for a handler have the destination.
 func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, dest int) int {
-	if ts.tracing != 0 {
+	if ts.tracing != 0 || ts.unwinds {
 		return dest
 	}
 	before := frame.instrPtr
@@ -1769,7 +1769,7 @@ func monitoringExceptionHandled(ts *ThreadState, frame *_PyInterpreterFrame, pc 
 	if exc.IsNULL() {
 		return 0
 	}
-	if ts.tracing != 0 || monitoringToolsForLocation(ts, co, PY_MONITORING_EVENT_EXCEPTION_HANDLED, pc) == 0 {
+	if ts.tracing != 0 || ts.unwinds || monitoringToolsForLocation(ts, co, PY_MONITORING_EVENT_EXCEPTION_HANDLED, pc) == 0 {
 		return 0
 	}
 	if f := _PyFrame_GetFrameObject(frame); f != nil {

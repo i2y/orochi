@@ -1148,12 +1148,30 @@ loop or in a call looks at.
   original.
 - A greenlet that the program drops while it waits gets `GreenletExit`. Go's collector finds it, through a finalizer of
   the object, which nothing that the goroutine refers to keeps alive; the exception is raised at the next point where
-  the thread of the greenlet runs finalizers. One that catches the exception and waits again is ended without running
-  its code when it is found the next time.
-- At the end of a thread or of a Run each greenlet that waits gets `GreenletExit` once. When the Run was cancelled or
-  has used up its steps, and when the interpreter is finalized, they end with `runtime.Goexit` instead, so that the
-  deferred calls of Go functions run, but no Python code. A thread always ends its own greenlets, because these deferred
-  calls use the thread state. CPython leaves them, and what their frames hold, in memory.
+  the thread of the greenlet runs finalizers. One that catches the exception and waits again is unwound when it is found
+  the next time.
+- At the end of a thread or of a Run each greenlet that waits gets `GreenletExit` once, or the interrupt of the Run when
+  that was cancelled or has used up its steps: its handlers run as those of the main greenlet do, within the same grace.
+  Those that are left after that, and all when the interpreter is finalized, are unwound. CPython leaves them, and what
+  their frames hold, in memory.
+- To unwind a greenlet is to end it without running Python code (`greenletThread.end`): the switch in which it waits
+  fails, and `ThreadState.unwinds` makes each Python function end there, without its handlers, and each one that is
+  called meanwhile end where it begins. The Go code between the frames sees a call that failed and releases what it
+  holds: the lock of a buffered file, the mutex of a connection of SQLite, the lock of a module that is imported. For
+  the last, and for the import lock, the handlers of importlib are looked up (`import_undoes`), but the calls that take
+  and release a lock end too, and `import_release` then releases it in Go, as it does after the grace of a cancelled Run:
+  no code of importlib is let run beyond a limit, since a program can call it with objects of its own. `runtime.Goexit`, which releases only
+  what a deferred call does, is left for a thread that cannot have the GIL any more. A thread always ends its own
+  greenlets, because all this uses the thread state.
+- The greenlet that ends another one waits meanwhile as any other does (`greenletThread.unwound`), and the walks over the
+  frames see it. Go code that is unwound can find a further greenlet that has to end. What Python code has to run then,
+  finalizers, callbacks of weak references and handlers of signals, is left for the greenlet that goes on afterwards.
+- Python code can run in the middle of a switch, where a class looks up `run` itself, and can switch away there. A
+  greenlet that has ended does this when it looks for a parent to start: nobody can switch back to it, so the next
+  greenlet of the thread unwinds it (`greenletThread.left`). What a switch has found out before such code runs, the
+  target, its thread and its parents, is looked at again afterwards.
+- Two greenlets cannot compile statements with one connection of SQLite at a time, as SQLite keeps its parsers in a stack:
+  the second use of the connection raises `ProgrammingError`. Two threads wait for one another there.
 - SQLite's functions are Go code with a stack of their own for each thread (`libc.TLS`), which is last in, first out. Each
   greenlet that uses SQLite has one of its own, with the number of its thread, as the mutexes of SQLite belong to the
   thread; the stack of one that has ended goes to the next that needs one.

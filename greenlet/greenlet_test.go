@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"runtime/metrics"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,19 +47,26 @@ host.log(" ".join(g.switch(n) for g, n in zip(gs, "abc")))
 
 // host is a module for the programs of the tests.
 type host struct {
+	mu  sync.Mutex // after a fault the deferred functions of several threads run at a time
 	log []string
 	it  *orochi.Interpreter
+}
+
+func (h *host) says(s string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.log = append(h.log, s)
 }
 
 func (h *host) module() *orochi.Module {
 	return orochi.NewModule("host", orochi.Members{
 		"log": orochi.Func("log", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
 			s, err := t.Str(args.Arg(0))
-			h.log = append(h.log, s)
+			h.says(s)
 			return orochi.None, err
 		}),
 		"call": orochi.Func("call", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
-			defer func() { h.log = append(h.log, "call ends") }()
+			defer h.says("call ends")
 			return t.Call(args.Arg(0))
 		}),
 		"panics": orochi.Func("panics", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
@@ -98,18 +106,18 @@ func newHost(t *testing.T, opts orochi.Options) *host {
 }
 
 func (h *host) takeLog() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	s := strings.Join(h.log, ", ")
 	h.log = nil
 	return s
 }
 
 // TestRunEndsGreenlets: the greenlets that wait when a Run ends get GreenletExit,
-// unless the Run was cancelled or is over its steps: then no code of theirs
-// runs. The deferred calls of the host's functions do. No goroutine stays in any
-// case, before the interpreter is closed.
+// or the interrupt when the Run was cancelled or is over its steps, and their
+// handlers run. No goroutine stays in any case, before the interpreter is closed.
 func TestRunEndsGreenlets(t *testing.T) {
 	const all = "a b c, a ends, b ends, call ends, c ends"
-	const none = "a b c, call ends"
 	for _, test := range []struct {
 		name string
 		end  string // what the program does then
@@ -120,14 +128,14 @@ func TestRunEndsGreenlets(t *testing.T) {
 		{name: "returns", want: all},
 		{name: "raises", end: "raise ValueError", want: all},
 		{name: "keeps them in a cycle", end: "gs[0].x = gs", want: all},
-		{name: "cancelled", end: "while True: pass", want: none, err: context.Canceled,
+		{name: "cancelled", end: "while True: pass", want: all, err: context.Canceled,
 			stop: func(th *orochi.Thread, cancel context.CancelFunc) { time.AfterFunc(20*time.Millisecond, cancel) }},
-		{name: "over its steps", end: "while True: pass", want: none, err: orochi.ErrMaxSteps,
+		{name: "over its steps", end: "while True: pass", want: all, err: orochi.ErrMaxSteps,
 			stop: func(th *orochi.Thread, cancel context.CancelFunc) { th.SetMaxSteps(10000) }},
 		{name: "cancelled in a greenlet", end: `
 def loops():
     while True: pass
-greenlet.greenlet(loops).switch()`, want: none, err: context.Canceled,
+greenlet.greenlet(loops).switch()`, want: all, err: context.Canceled,
 			stop: func(th *orochi.Thread, cancel context.CancelFunc) { time.AfterFunc(20*time.Millisecond, cancel) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -165,6 +173,141 @@ greenlet.greenlet(loops).switch()`, want: none, err: context.Canceled,
 			}
 		})
 	}
+}
+
+// TestCancelledRunReleases: what a greenlet of a cancelled Run holds in the middle
+// of a builtin or an import is free afterwards, also when its handlers do not end
+// within the grace, or switch away.
+func TestCancelledRunReleases(t *testing.T) {
+	for _, handler := range []string{"raise", "while True: pass", "main.switch()", "pass"} {
+		t.Run(handler, func(t *testing.T) {
+			h := newHost(t, orochi.Options{CancelGrace: 50 * time.Millisecond})
+			err := h.it.Exec(context.Background(), `
+import io, sqlite3, sys, zlib
+from greenlet import greenlet, getcurrent
+
+def switches(what):
+    try:
+        main.switch(what)
+    except BaseException:
+        `+handler+`
+
+con = sqlite3.connect(":memory:", check_same_thread=False)
+con.create_function("away", 0, lambda: switches("in SQLite"))
+
+class Raw(io.RawIOBase):
+    def writable(self): return True
+    def write(self, b):
+        if getcurrent() is not main:
+            switches("in a buffered file")
+        return len(b)
+file = io.BufferedWriter(Raw())
+
+def write():
+    file.write(b"x")
+    file.flush()
+
+class Finder:
+    @staticmethod
+    def find_spec(name, path, target=None):
+        if name == "slow":
+            import importlib.util
+            return importlib.util.spec_from_loader(name, Finder)
+    @staticmethod
+    def create_module(spec): return None
+    @staticmethod
+    def exec_module(module):
+        if getcurrent() is not main:
+            switches("in an import")
+sys.meta_path.append(Finder)
+
+def imports():
+    import slow
+
+class Words:
+    def __buffer__(self, flags):
+        switches("in zlib")
+        return memoryview(b"hello")
+c = zlib.compressobj(zdict=b"hello")
+packed = c.compress(b"hello hello") + c.flush()
+unpacks = zlib.decompressobj(zdict=Words())
+`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			err = h.it.Run(ctx, func(th *orochi.Thread) error {
+				if err := th.Exec(`
+main = getcurrent()
+import host
+gs = [greenlet(f) for f in (lambda: con.execute("select away()").fetchall(), write, imports, lambda: unpacks.decompress(packed))]
+host.log(", ".join([g.switch() for g in gs]))
+`); err != nil {
+					return err
+				}
+				cancel()
+				return th.Exec("while True: pass")
+			})
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("the error is %v", err)
+			}
+			if got, want := h.takeLog(), "in SQLite, in a buffered file, in an import, in zlib"; got != want {
+				t.Fatalf("got %s\nwant %s", got, want)
+			}
+			for _, code := range []string{
+				"con.execute('select 1').fetchall()", "file.write(b'y'); file.flush()", "import slow", "unpacks.unused_data", "con.close()",
+			} {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				if err := h.it.Exec(ctx, "main = getcurrent()\n"+code); err != nil {
+					t.Errorf("%s: %v", code, err)
+				}
+				cancel()
+			}
+			if err := h.it.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// TestCloseWhileThreadsSwitch: the interpreter is closed while its threads switch
+// between greenlets all the time. For the race detector: the threads end by
+// themselves, at the same time as Close clears their thread states.
+func TestCloseWhileThreadsSwitch(t *testing.T) {
+	before := runtime.NumGoroutine()
+	for range 5 {
+		h := newHost(t, orochi.Options{})
+		if err := h.it.Exec(context.Background(), `
+import threading
+from greenlet import greenlet, getcurrent
+
+def waits(main):
+    while True:
+        main.switch()
+
+def switches():
+    gs = [greenlet(waits), greenlet(waits)]
+    for g in gs:
+        g.switch(getcurrent())
+    ready.release()
+    while True:
+        for g in gs:
+            g.switch()
+
+ready = threading.Semaphore(0)
+for i in range(3):
+    threading.Thread(target=switches, daemon=True).start()
+for i in range(3):
+    ready.acquire()
+`); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.it.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+	waitGoroutines(t, before)
 }
 
 // TestCleanupIsCancelled: the end of the context stops a greenlet that does not
@@ -341,7 +484,7 @@ print(g.switch())`, "0\n"},
         while E.calls > 1: pass
 print(g.switch())
 raise E`, "2\n"}, // the description of the exception takes too long, not the code
-		{"print(g.switch())\nwhile True: pass", "3\n"},
+		{"print(g.switch())\nwhile True: pass", "3\nends\n"},
 		{"print(g.dead, main is greenlet.getcurrent())\ng = greenlet.greenlet(body)\nprint(g.switch())", "True True\n0\n"},
 	} {
 		res, err := e.Execute(context.Background(), test.code)

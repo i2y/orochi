@@ -195,3 +195,10 @@ None <class 'int'>
 None None
 None
 set_thread_local raises TypeError set_thread_local expected 2 arguments, got 1
+- the module is made again
+True
+[True, True, True, True]
+True True
+10
+GreenletExit('x') 1
+False True True

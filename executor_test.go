@@ -676,3 +676,68 @@ sys.`+name+` = sys.__`+name+`__ = Stream()
 		}
 	}
 }
+
+// TestExecutorCancelBlockedImport checks that a thread which waited for the lock of a
+// module when the Execute was cancelled does not count as one that waits: another thread
+// that has this lock would find a deadlock where there is none.
+func TestExecutorCancelBlockedImport(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := newTestExecutor(t, ExecOptions{CancelGrace: 100 * time.Millisecond, Limits: Limits{Timeout: -1},
+		Tools: []Tool{{Name: "cancel", Call: func(context.Context, string) (string, error) {
+			cancel()
+			return "", nil
+		}}}})
+	execute(t, e, `
+import importlib._bootstrap as B, importlib.util, sys, threading, time, tools
+class Loader:
+    def find_spec(self, name, path=None, target=None):
+        return importlib.util.spec_from_loader(name, self) if name in ("first", "second") else None
+    def create_module(self, spec):
+        return None
+    def exec_module(self, module):
+        if module.__name__ == "first":
+            has_first.set()
+            while not B._module_locks["first"]().waiters:
+                time.sleep(0.001)
+            tools.cancel()
+            has_second.wait()
+            imports("second")
+        else:
+            has_second.set()
+            while not found and not B._module_locks["second"]().waiters:
+                time.sleep(0.001)
+        module.done = True
+sys.meta_path.insert(0, Loader())
+def imports(name):
+    try:
+        if not hasattr(__import__(name), "done"):
+            found.append("half-made")
+    except Exception as e:
+        found.append(type(e).__name__)
+found, interrupts = [], []
+has_first, has_second = threading.Event(), threading.Event()
+thread = threading.Thread(target=imports, args=("first",))
+thread.start()
+has_first.wait()
+`)
+	if res, err := e.Execute(ctx, `
+try:
+    import first
+except BaseException:
+    try:
+        import first # until the grace is over
+    except BaseException as e:
+        interrupts.append(e) # its traceback keeps what the frames of importlib have
+`); err == nil && res.Stop == "" {
+		t.Errorf("the Execute was not cancelled: %+v", res)
+	}
+	res := execute(t, e, `
+imports("second")
+thread.join()
+print(len(interrupts) > 0, found)
+`)
+	if res.Stdout != "True []\n" {
+		t.Errorf("%+v", res)
+	}
+}

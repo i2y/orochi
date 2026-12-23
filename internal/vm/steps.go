@@ -187,6 +187,7 @@ func steps_handover(from, to *ThreadState, budget bool) {
 // whatever else is pending.
 func _Py_HandlePendingStep(ts *ThreadState) int {
 	if _PyThreadState_HandleSteps(ts, 1) != 0 {
+		import_release(ts)
 		return -1
 	}
 	return _Py_HandlePending(ts)

@@ -34,7 +34,8 @@
 //     the interrupt is raised at every check and in every wait, handlers
 //     included, and every handler that ends raises it again: the thread
 //     unwinds its stack, running only the code of the handlers that makes
-//     no call and no loop.
+//     no call and no loop. The locks that importlib has for the modules are
+//     released without it (import_release).
 //
 // The interrupt waits while the thread holds the import lock, within the
 // grace: it is not raised, and the waits of the thread are not
@@ -947,13 +948,62 @@ func (b *cancelBlocked) end() bool {
 	}
 	c := b.c
 	c.blockMu.Lock()
-	c.blocked = b.outer
+	if c.blocked == b {
+		c.blocked = b.outer
+	}
 	again := b.outer != nil && b.outer.kicked
 	c.blockMu.Unlock()
 	if again {
 		c.kick()
 	}
 	return b.kicked
+}
+
+// cancel_takeBlocked takes the calls that cancel_block began and that have not
+// ended from ts, for a greenlet that switches away: a callback of SQLite, for one,
+// can do so in the middle of a statement. cancel_giveBlocked gives them back. They
+// are then calls of the cancellation of the Run of that time: the greenlets of an
+// Executor go on in a later one.
+func cancel_takeBlocked(ts *ThreadState) *cancelBlocked {
+	c := ts.cancel
+	c.blockMu.Lock()
+	defer c.blockMu.Unlock()
+	b := c.blocked
+	c.blocked = nil
+	return b
+}
+
+func cancel_giveBlocked(ts *ThreadState, blocked *cancelBlocked) {
+	c := ts.cancel
+	if c == nil {
+		return
+	}
+	c.blockMu.Lock()
+	for b := blocked; b != nil; b = b.outer {
+		b.c = c
+	}
+	c.blocked = blocked
+	c.blockMu.Unlock()
+	if _, _, pre := cancel_wait(ts); pre || blocked.kicked {
+		c.kick()
+	}
+}
+
+// cancel_unwind ends the calls that ts is in, one after the other, as a greenlet is
+// unwound out of them (greenletThread.end). Those that began in a Run without a
+// cancellation are in ts.sqliteCalls.
+func cancel_unwind(ts *ThreadState) {
+	if c := ts.cancel; c != nil {
+		c.blockMu.Lock()
+		for b := c.blocked; b != nil; b = b.outer {
+			b.kicked = true
+		}
+		c.blockMu.Unlock()
+		c.kick()
+	}
+	if n := len(ts.sqliteCalls); n != 0 {
+		ts.sqliteCalls[n-1].unblock()
+	}
 }
 
 // kick interrupts the call that cancel_block began, if there is one.

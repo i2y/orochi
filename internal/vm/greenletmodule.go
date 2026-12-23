@@ -20,6 +20,8 @@ type greenletModuleState struct {
 	// noCleanup is what enable_optional_cleanup(False) sets. There is nothing to
 	// clean up: a thread ends its greenlets when it ends.
 	noCleanup bool
+	// attributes are those that the module began with.
+	attributes *DictObject
 }
 
 var greenletModuleSlot = NewInterpSlot[greenletModuleState]()
@@ -147,6 +149,11 @@ var greenletMethods = []PyMethodDef{
 var greenletCopiedNames = []string{"getcurrent", "error", "GreenletExit", "settrace", "gettrace"}
 
 func greenletModuleExec(ts *ThreadState, m Value) int {
+	if st := greenletModuleStateOf(ts); st != nil && st.attributes != nil {
+		// A program has deleted the module from sys.modules and imports it again.
+		// The new one has the same classes and functions, as in C.
+		return PyDict_Update(ts, PyModule_GetDict(ts, m), st.attributes.value())
+	}
 	st := &greenletModuleState{}
 	greenletModuleSlot.Set(ts, st)
 
@@ -168,6 +175,7 @@ func greenletModuleExec(ts *ThreadState, m Value) int {
 	}
 	st.greenletError, st.greenletExit = asType(error_), asType(exit)
 
+	attributes := asDict(PyDict_New())
 	one := MakeInt(1)
 	for _, attr := range []struct {
 		name  string
@@ -184,13 +192,22 @@ func greenletModuleExec(ts *ThreadState, m Value) int {
 		{"CLOCKS_PER_SEC", MakeInt(1000000)},
 		{"_C_API", PyCapsule_New(ts, new(int), cstr("greenlet._C_API"), nil)},
 	} {
-		if attr.value.IsNULL() || PyModule_AddObjectRef(ts, m, attr.name, attr.value) < 0 {
+		if attr.value.IsNULL() || PyDict_SetItemString(ts, attributes.value(), attr.name, attr.value) < 0 {
 			return -1
 		}
 	}
+	dict := PyModule_GetDict(ts, m)
+	for _, def := range greenletMethods {
+		v := PyDict_GetItemString(ts, dict, def.MlName)
+		if v.IsNULL() || PyDict_SetItemString(ts, attributes.value(), def.MlName, v) < 0 {
+			return -1
+		}
+	}
+	if PyDict_Update(ts, dict, attributes.value()) < 0 {
+		return -1
+	}
 
 	/* also publish module-level data as attributes of the greentype. */
-	dict := PyModule_GetDict(ts, m)
 	for _, name := range greenletCopiedNames {
 		v := PyDict_GetItemString(ts, dict, name)
 		if v.IsNULL() || PyDict_SetItemString(ts, lookup_tp_dict(ts, st.greenletType).value(), name, v) < 0 {
@@ -198,10 +215,10 @@ func greenletModuleExec(ts *ThreadState, m Value) int {
 		}
 	}
 	PyType_Modified(ts, st.greenletType)
+	st.attributes = attributes
 	return 0
 }
 
-// The module can be made once in an interpreter, as in C.
 var greenletModuleDef = PyModuleDef{
 	MName:    "greenlet._greenlet",
 	MMethods: greenletMethods,

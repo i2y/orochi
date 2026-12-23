@@ -1069,8 +1069,9 @@ func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, db uintptr, s *
 // passed.
 type sqliteCall struct {
 	*cancelBlocked
-	dbs     [2]uintptr // the second is 0 for all calls but that of a backup
-	timeout [2]int32   // the connections'
+	ts      *ThreadState // when the call is in ts.sqliteCalls
+	dbs     [2]uintptr   // the second is 0 for all calls but that of a backup
+	timeout [2]int32     // the connections'
 	ended   bool
 }
 
@@ -1085,7 +1086,8 @@ const (
 )
 
 // sqliteBlock begins a sqliteCall on db, nil for a Run without a
-// cancellation (cancel_block). db is 0 for a statement that is finalized.
+// cancellation (cancel_block), except in a greenlet, which can be unwound out of
+// it. db is 0 for a statement that is finalized.
 func sqliteBlock(ts *ThreadState, db uintptr) *sqliteCall {
 	return sqliteBlock2(ts, db, 0)
 }
@@ -1093,12 +1095,20 @@ func sqliteBlock(ts *ThreadState, db uintptr) *sqliteCall {
 // sqliteBlock2 is sqliteBlock for a call that waits for the locks of two
 // connections.
 func sqliteBlock2(ts *ThreadState, db, db2 uintptr) *sqliteCall {
-	if ts.cancel == nil || db == 0 {
+	if db == 0 {
 		return nil
 	}
-	call := &sqliteCall{dbs: [2]uintptr{db, db2}}
-	call.cancelBlocked = cancel_block(ts, call)
-	return call
+	if ts.cancel != nil {
+		call := &sqliteCall{dbs: [2]uintptr{db, db2}}
+		call.cancelBlocked = cancel_block(ts, call)
+		return call
+	}
+	if th := ts.greenlets; th != nil && th.current != th.main {
+		call := &sqliteCall{ts: ts, dbs: [2]uintptr{db, db2}}
+		ts.sqliteCalls = append(ts.sqliteCalls, call)
+		return call
+	}
+	return nil
 }
 
 // sqliteBlockClose is sqliteBlock for a call that ends a blob of db, which
@@ -1138,6 +1148,12 @@ func (call *sqliteCall) end() {
 		return
 	}
 	call.cancelBlocked.end()
+	if ts := call.ts; ts != nil {
+		ts.sqliteCalls = ts.sqliteCalls[:len(ts.sqliteCalls)-1]
+		if ts.unwinds {
+			cancel_unwind(ts)
+		}
+	}
 	if !call.ended {
 		return
 	}

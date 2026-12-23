@@ -38,7 +38,7 @@ gs.append(g)
 `
 	const thread = `
 def thread(f):
-    exec(source, globals())
+    exec(source, dict(globals())) # the main thread keeps its gs
     f()
 source = """` + waiting + inSQLite + `"""
 `

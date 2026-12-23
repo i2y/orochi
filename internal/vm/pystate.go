@@ -388,6 +388,14 @@ type ThreadState struct {
 	sqliteTLS unsafe.Pointer
 	// sqliteID is the number of its TLSs: each greenlet has one of its own.
 	sqliteID int32
+	// sqliteCalls are the calls of SQLite that a greenlet is in and that no
+	// cancellation ends, the innermost last, to end them when it is unwound.
+	// sqliteCompiles are the connections that compile a statement and called
+	// Python code meanwhile. (greenletobject.go)
+	sqliteCalls    []cancelUnblocker
+	sqliteCompiles []uintptr
+	// unwinds is set while a greenlet is unwound (greenletThread.end).
+	unwinds bool
 
 	// whence says what made the thread state (_PyThreadState_WHENCE_*).
 	whence int
@@ -634,7 +642,10 @@ type ThreadState struct {
 	// finalizerPass is the number of the pass over the queue that the thread
 	// makes, or 0 (finalizerState.pass).
 	finalizerPass uint64
-	rawFile       int
+	// weakrefPass is the same for the callbacks of weak references
+	// (runWeakrefQueue).
+	weakrefPass uint64
+	rawFile     int
 	// noNative is finalizerState.added when this thread last found nothing in
 	// the queue for runQueueNative.
 	noNative uint64

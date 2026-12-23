@@ -29,9 +29,14 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 	   Python code to ensure signals are handled. Checking for the GC here
 	   allows long running native code to clean cycles created using the C-API
 	   even if it doesn't run the evaluation loop */
-	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
+	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) && !tstate.unwinds {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
 		_Py_RunGC(tstate)
+	}
+	// orochi: see signalmodule.go.
+	if tstate.unwinds {
+		greenlet_unwind(tstate)
+		return -1
 	}
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_ASYNC_EXCEPTION_BIT) {
 		// _PyEval_RaiseAsyncExc: the asynchronous exception that
