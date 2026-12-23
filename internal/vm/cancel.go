@@ -34,8 +34,8 @@
 //     the interrupt is raised at every check and in every wait, handlers
 //     included, and every handler that ends raises it again: the thread
 //     unwinds its stack, running only the code of the handlers that makes
-//     no call and no loop, and that with which importlib releases the lock of
-//     a module (import_unlocks).
+//     no call and no loop. The locks that importlib has for the modules are
+//     released without it (import_release).
 //
 // The interrupt waits while the thread holds the import lock, within the
 // grace: it is not raised, and the waits of the thread are not
@@ -572,10 +572,6 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 		return 0
 	case cancelSoft:
 		if cancel_handling(ts, c) || cancel_holds_import_lock(ts) {
-			return 0
-		}
-	case cancelHard:
-		if import_unlocks(ts) {
 			return 0
 		}
 	}

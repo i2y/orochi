@@ -1288,9 +1288,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 
 	// orochi: no Python code runs (greenletobject.go).
 	if (breaker & _PY_UNWIND_BIT) != 0 {
-		if import_unlocks(tstate) {
-			return 0
-		}
+		import_release(tstate)
 		greenlet_unwind(tstate)
 		return -1
 	}
@@ -1358,6 +1356,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 	// orochi: the memory limit of the process (memlimit.go), if the memory
 	// is still over it.
 	if (breaker&_PY_MEMORY_BIT) != 0 && _PyMem_HandleBitAtSafePoint(tstate) != 0 {
+		import_release(tstate)
 		return -1
 	}
 
@@ -1369,6 +1368,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 	// stays set while it lasts.
 	if (breaker & _PY_CANCEL_BIT) != 0 {
 		if _PyThreadState_CheckCancel(tstate) != 0 {
+			import_release(tstate)
 			return -1
 		}
 	}

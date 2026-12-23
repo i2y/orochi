@@ -484,3 +484,72 @@ func TestRunCancelModuleLock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestRunCancelImportlib checks that a program does not outlive the end of its Run
+// in the code with which importlib releases the lock of a module, which it can call
+// for objects of its own.
+func TestRunCancelImportlib(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 100 * time.Millisecond })
+	for _, test := range []struct{ name, src string }{
+		{"wait", `
+class Lock:
+    release = B._ModuleLock.release
+lock = Lock()
+lock.lock = threading.Lock()
+lock.lock.acquire()
+`},
+		{"module lock", `
+lock = B._ModuleLock("mine")
+held, done = threading.Event(), threading.Event()
+def holds():
+    with lock.lock:
+        held.set()
+        done.wait()
+thread = threading.Thread(target=holds)
+thread.start()
+held.wait()
+`},
+		{"calls", `
+class Count:
+    pop = staticmethod(int)
+    __len__ = staticmethod(functools.partial(int, 1))
+class Lock:
+    release = B._ModuleLock.release
+    owner, count = threading.get_ident(), Count()
+def calls_twice(lock):
+    manager = B._ModuleLockManager("mine")
+    manager._lock = lock
+    outer = Lock()
+    outer.lock = type("Guard", (), {"__enter__": staticmethod(lock.release),
+        "__exit__": staticmethod(functools.partial(B._ModuleLockManager.__exit__, manager))})()
+    return outer
+lock = Lock()
+lock.lock = threading.RLock()
+for i in range(60):
+    lock = calls_twice(lock)
+`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			src := "import functools, importlib._bootstrap as B, threading\n" + test.src +
+				"try:\n    while True: pass\nfinally:\n    lock.release()\n"
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				err, _ := runInterrupted(t, it, src, 100*time.Millisecond)
+				checkInterrupted(t, err, context.Canceled)
+			}()
+			select {
+			case <-ended:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the Run goes on after its end")
+			}
+		})
+		if t.Failed() {
+			return // the interpreter cannot be closed
+		}
+	}
+	if err := it.Exec(context.Background(), "done.set()\nthread.join()\n"); err != nil {
+		t.Error(err)
+	}
+	closeTestInterpreter(t, it)
+}
