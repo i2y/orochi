@@ -1803,6 +1803,11 @@ func AOTInstrState(fn Value, pc int) (state string, ok bool) {
 		return "", false
 	}
 	in := code.code[pc]
+	if in.Op.RunsNext() {
+		// The interpreter takes such a form back at operands of other types,
+		// which compiled code does not tell it.
+		in.Op = in.Op.Base()
+	}
 	state = fmt.Sprintf("%s A=%d B=%d C=%d flags=%d", in.Op, in.A, in.B, in.C, in.Flags)
 	if code.coInline == nil {
 		return state + "; cache none", true

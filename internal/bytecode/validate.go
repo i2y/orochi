@@ -58,6 +58,10 @@ func validateFusionFlags(co *Code) error {
 	entry := fusionEntries(co.Instrs, co.Handlers)
 	n := len(co.Instrs)
 	for pc, in := range co.Instrs {
+		if in.Op.RunsNext() && in.Flags&InstrFlagFusedBranch == 0 {
+			return fmt.Errorf("bytecode: instruction %d (%s): no jump to run", pc, in.Op)
+		}
+		in.Op = in.Op.Base()
 		switch in.Op {
 		case OpLoadConst, OpLoadGlobal,
 			OpLt, OpLe, OpEq, OpNe, OpGt, OpGe, OpIs, OpIsNot, OpMove, OpLoadMethod, OpForIter:
@@ -197,6 +201,9 @@ func validate(co *Code, specialized bool, npool int) error {
 		return nil
 	}
 	for pc, in := range co.Instrs {
+		if specialized {
+			in.Op = in.Op.Base()
+		}
 		if in.Op >= opCount {
 			return fmt.Errorf("bytecode: instruction %d: unknown operation %d", pc, in.Op)
 		}
@@ -322,7 +329,7 @@ func validateConstForms(co *Code, npool int) error {
 	var entry []bool
 	n := len(co.Instrs)
 	for pc, in := range co.Instrs {
-		base, ok := ConstFormBase(in.Op)
+		base, ok := ConstFormBase(in.Op.Base())
 		if !ok {
 			continue
 		}

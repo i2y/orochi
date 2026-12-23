@@ -526,8 +526,8 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 			in := md.generic[pc]
 			if wrap[pc] != 0 {
 				in.Op = opMonitoring
-			} else if co.code[pc].Op.IsRuntimeForm() {
-				in.Op = co.code[pc].Op
+			} else if op := co.code[pc].Op; op.IsRuntimeForm() && !op.RunsNext() {
+				in.Op = op
 			}
 			co.code[pc] = in
 		}

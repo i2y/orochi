@@ -122,6 +122,29 @@ var specializationRules = []specializationRule{
 		},
 	},
 	{
+		// The form for two ints, which most comparisons before a jump have.
+		// A comparison that the load of its constant runs has none: only
+		// operands that are not two ints come to it.
+		name: "int comparison with its jump",
+		match: func(s *specializationState, pc int) bool {
+			in := &s.instrs[pc]
+			if _, ok := intJumpForm(in.Op); !ok || in.Flags&InstrFlagFusedBranch == 0 {
+				return false
+			}
+			if pc == 0 || !isCompareOp(in.Op) {
+				return true
+			}
+			before := &s.instrs[pc-1]
+			_, constant := ConstFormBase(before.Op.Base())
+			return !constant && !(before.Op == OpLoadConst && before.Flags&InstrFlagFusedNext != 0)
+		},
+		rewrite: func(s *specializationState, pc int) {
+			in := &s.instrs[pc]
+			in.Op, _ = intJumpForm(in.Op)
+		},
+		inverse: func(in *Instr) { in.Op = in.Op.Base() },
+	},
+	{
 		name: "global load null fusion",
 		match: func(s *specializationState, pc int) bool {
 			in := &s.instrs[pc]

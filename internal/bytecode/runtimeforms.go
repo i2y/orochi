@@ -87,6 +87,25 @@ const (
 	OpForIterEnumerate
 	OpForIterZip
 
+	// A comparison of two ints that fit a machine word with the conditional jump
+	// after it (COMPARE_OP_INT and the POP_JUMP_IF after it), and the same for a
+	// constant-operand comparison, which stands for three instructions
+	// (OpLtConst). The loader gives them to the comparisons with
+	// InstrFlagFusedBranch, whose operands it does not know (Specialize): the
+	// first that are not two such ints put the operation back for good.
+	OpLtIntJump
+	OpLeIntJump
+	OpEqIntJump
+	OpNeIntJump
+	OpGtIntJump
+	OpGeIntJump
+	OpLtConstIntJump
+	OpLeConstIntJump
+	OpEqConstIntJump
+	OpNeConstIntJump
+	OpGtConstIntJump
+	OpGeConstIntJump
+
 	runtimeFormsEnd
 )
 
@@ -127,6 +146,20 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 
 	math.MaxUint8 - OpForIterEnumerate: {OpForIter, "ForIterEnumerate"},
 	math.MaxUint8 - OpForIterZip:       {OpForIter, "ForIterZip"},
+
+	math.MaxUint8 - OpLtIntJump: {OpLt, "LtIntJump"},
+	math.MaxUint8 - OpLeIntJump: {OpLe, "LeIntJump"},
+	math.MaxUint8 - OpEqIntJump: {OpEq, "EqIntJump"},
+	math.MaxUint8 - OpNeIntJump: {OpNe, "NeIntJump"},
+	math.MaxUint8 - OpGtIntJump: {OpGt, "GtIntJump"},
+	math.MaxUint8 - OpGeIntJump: {OpGe, "GeIntJump"},
+
+	math.MaxUint8 - OpLtConstIntJump: {OpLtConst, "LtConstIntJump"},
+	math.MaxUint8 - OpLeConstIntJump: {OpLeConst, "LeConstIntJump"},
+	math.MaxUint8 - OpEqConstIntJump: {OpEqConst, "EqConstIntJump"},
+	math.MaxUint8 - OpNeConstIntJump: {OpNeConst, "NeConstIntJump"},
+	math.MaxUint8 - OpGtConstIntJump: {OpGtConst, "GtConstIntJump"},
+	math.MaxUint8 - OpGeConstIntJump: {OpGeConst, "GeConstIntJump"},
 }
 
 // IsRuntimeForm reports whether op is a run-time form.
@@ -140,3 +173,19 @@ func (op Op) Base() Op {
 	}
 	return op
 }
+
+// intJumpForm returns the run-time form of op, a comparison or its
+// constant-operand form, for two ints and the jump after it.
+func intJumpForm(op Op) (Op, bool) {
+	switch {
+	case isCompareOp(op):
+		return OpLtIntJump - (op - OpLt), true
+	case op >= OpLtConst && op <= OpGeConst:
+		return OpLtConstIntJump - (op - OpLtConst), true
+	}
+	return 0, false
+}
+
+// RunsNext reports whether op is a run-time form that runs the instruction after
+// it too. It has no place in code whose instructions have events.
+func (op Op) RunsNext() bool { return op <= OpLtIntJump && op >= OpGeConstIntJump }
