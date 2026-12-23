@@ -241,6 +241,7 @@ resume:
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
 					pc = newpc
+					frame.monPending = 0
 					monitoringNotRun(code, regs, pc)
 					goto fail
 				}
@@ -3133,7 +3134,10 @@ resume:
 			case bytecode.OpCleanupThrow: // CLEANUP_THROW
 				excValue := regs[in.B]
 				if PyErr_GivenExceptionMatches(ts, excValue, typeValue(PyExc_StopIteration)) {
-					regs[in.A] = cast[PyStopIterationObject](excValue.O).value
+					// orochi: None for a StopIteration that was made without its
+					// __init__, as where SEND ends (_PyGen_FetchStopIterationValue).
+					// C has NULL there.
+					regs[in.A] = orNone(cast[PyStopIterationObject](excValue.O).value)
 				} else {
 					PyErr_SetRaisedException(ts, excValue)
 					monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
@@ -3158,12 +3162,14 @@ resume:
 
 			case bytecode.OpReraise: // RERAISE
 				exc := regs[in.A]
+				PyErr_SetRaisedException(ts, exc)
 				if in.B >= 0 {
 					lasti, _ := longValue(regs[in.B])
 					frame.instrPtr = int(lasti)
+					frame.monPending = monKeepRegisters
 				}
-				PyErr_SetRaisedException(ts, exc)
 				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
+				frame.monPending = 0
 				mode = loopUnwind
 				goto handle
 
@@ -3366,7 +3372,8 @@ handle:
 					// its PUSH_EXC_INFO does not save the handled
 					// exception for the POP_EXCEPT of the handler's
 					// clean-up, which may run next.
-					if in := &monitoringBaseInstructions(asCode(frame.fExecutable))[pc]; in.Op == bytecode.OpPushExcInfo {
+					monitoringNotRun(hcode, regs, pc)
+					if in := &monitoringBaseInstructions(hcode)[pc]; in.Op == bytecode.OpPushExcInfo {
 						regs[in.A] = Py_None
 						if handled := ts.excInfo.excValue; !handled.IsNULL() {
 							regs[in.A] = handled
@@ -3377,6 +3384,7 @@ handle:
 				}
 			} else {
 				frame.instrPtr = pc
+				frame.monPending = 0
 			}
 			// Resume normal execution
 			goto resume

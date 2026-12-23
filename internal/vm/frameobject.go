@@ -1043,9 +1043,10 @@ func jumpLiveInRegisters(code *PyCodeObject, handlers []bytecode.Handler) [][]ui
 		return everyRegisterLive(code)
 	}
 	return bytecode.LiveInRegisters(&bytecode.Code{
-		Instrs:   monitoringBaseInstructions(code),
-		NRegs:    code.coFramesize - code.coNlocalsplus,
-		Handlers: handlers,
+		Instrs:          monitoringBaseInstructions(code),
+		NRegs:           code.coFramesize - code.coNlocalsplus,
+		Handlers:        handlers,
+		LocalsPlusKinds: code.coLocalspluskinds,
 	}, code.coNlocalsplus)
 }
 
@@ -1896,6 +1897,17 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		return -1
 	}
 	stacks := mark_stacks(code, instrs)
+	proof := newJumpProof(ts, code)
+	for i := 0; i < length; i++ {
+		for _, head := range endFors[i] {
+			if int(code.positions()[head].Line) == newLineno {
+				proof.addTarget(int(instrs[head].C))
+			}
+		}
+		if lines[i] == newLineno {
+			proof.addTarget(i)
+		}
+	}
 
 	bestStack := int64(jumpOverflowed)
 	bestAddr, bestDepth := -1, 0
@@ -1914,14 +1926,18 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		if marked {
 			targetStack = jumpModel(target)
 		}
+		unproven := false
 		if compatible_stack(startStack, targetStack) {
 			if moves, ok := stacks.moves(self.fFrame, startSlots, target, addr); ok {
-				err = 0
-				if targetStack > bestStack {
-					bestStack = targetStack
-					bestAddr, bestDepth, bestMoves = addr, len(target), moves
+				if proof.registers(self.fFrame, moves, addr) != nil {
+					err = 0
+					if targetStack > bestStack {
+						bestStack = targetStack
+						bestAddr, bestDepth, bestMoves = addr, len(target), moves
+					}
+					return
 				}
-				return
+				unproven = true
 			}
 		}
 		if err < 0 {
@@ -1929,6 +1945,9 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 				msg = "stack to deep to analyze"
 			} else if startStack == jumpUninitialized {
 				msg = "can't jump from unreachable code"
+			} else if unproven {
+				msg = jumpUnprovenMessage
+				err = 1
 			} else {
 				msg = explain_incompatible_stack(targetStack)
 				err = 1
@@ -1983,11 +2002,13 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 			// too. C goes on with the stack of the line before that jump.
 			return frame_lineno_set_impl(ts, self, value)
 		}
-		for i := 0; i < localsLimit; i++ {
-			if self.fFrame.localsplus[i].IsNULL() {
-				self.fFrame.localsplus[i] = Py_None
-			}
-		}
+	}
+	// The registers for the target, None for the unbound locals included. The
+	// code that showed the warning may have changed the locals.
+	regs := proof.registers(self.fFrame, bestMoves, bestAddr)
+	if regs == nil {
+		PyErr_SetString(ts, PyExc_ValueError, jumpUnprovenMessage)
+		return -1
 	}
 	if isSuspended && len(startSlots) > 0 {
 		/* Account for value popped by yield */
@@ -2005,15 +2026,15 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		}
 		startSlots = startSlots[:len(startSlots)-1]
 	}
-	for _, move := range bestMoves {
-		self.fFrame.localsplus[move.reg] = move.val
+	for r, v := range regs {
+		self.fFrame.localsplus[r] = v
 	}
 	self.fFrame.instrPtr = bestAddr
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source
 	// nor the target line repeat for the jump itself.
 	self.fFrame.monLine = int32(newLineno)
-	self.fFrame.monPending = 0
+	self.fFrame.monPending = monPendingRedirect
 	self.fLineno = newLineno
 	return 0
 }

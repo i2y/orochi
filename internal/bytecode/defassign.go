@@ -267,9 +267,9 @@ func intersectInto(dst, src []uint64) bool {
 // defAssignMemory holds the slices of validateDefiniteAssignment, whose
 // memory the next validation reuses.
 type defAssignMemory struct {
-	in, scratch                                            []uint64
-	reached, pending                                       []bool
-	cover, entryNext, queue, block, leaders, reads, writes []int32
+	in, scratch                                 []uint64
+	reached, pending                            []bool
+	cover, queue, block, leaders, reads, writes []int32
 }
 
 // defAssignMemories holds the memory of the validations that ended.
@@ -323,6 +323,15 @@ func controlFlow(ins *Instr) (target int, fall bool) {
 // deliberately exempt: Python locals may be unbound and OpCheckFast/OpLoadDeref
 // implement those runtime errors.
 //
+// An exception can come before any instruction, not only out of one that can
+// raise: a trace function or the callback of a tool raises before the
+// instruction runs (monitoringBeforeInstruction of internal/vm). So the path
+// to the handler starts from the registers as they are before the instruction,
+// and the handler's own registers are written on this path only. PushExcInfo
+// is the exception to the rule: the vm writes its register A when it does not
+// run (monitoringNotRun). And the instructions that put cells away and back read
+// the registers of CellMoves too.
+//
 // The registers known to be written are a bit set, narrowed to the
 // intersection over the paths that reach a point. The analysis keeps one only
 // at the start of each basic block, a block's leader (the first instruction,
@@ -342,23 +351,16 @@ func validateDefiniteAssignment(co *Code) error {
 	m := defAssignMemories.Get().(*defAssignMemory)
 	defer m.release()
 	// The handler that covers each instruction (validate checked that the
-	// ranges do not overlap), and the handlers whose target each instruction
-	// is, chained through entryNext.
-	cover := resize(m.cover, 2*n)
+	// ranges do not overlap).
+	cover := resize(m.cover, n)
 	m.cover = cover
-	entry := cover[n:]
-	cover = cover[:n]
 	for i := range cover {
-		cover[i], entry[i] = -1, -1
+		cover[i] = -1
 	}
-	entryNext := resize(m.entryNext, len(co.Handlers))
-	m.entryNext = entryNext
 	for i, h := range co.Handlers {
 		for pc := h.Start; pc < h.End; pc++ {
 			cover[pc] = int32(i)
 		}
-		entryNext[i] = entry[h.Target]
-		entry[h.Target] = int32(i)
 	}
 	// The blocks. block[pc] is the number of the block that begins at pc, or
 	// -1; leaders[b] is the first instruction of block b.
@@ -396,10 +398,12 @@ func validateDefiniteAssignment(co *Code) error {
 	clear(reached)
 	pending := resize(m.pending, nb)
 	clear(pending)
-	scratch := resize(m.scratch, words)
+	scratch := resize(m.scratch, 2*words)
 	m.in, m.reached, m.pending, m.scratch = in, reached, pending, scratch
+	scratch, raised := scratch[:words], scratch[words:]
 	isTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
 	reads, writes := m.reads[:0], m.writes[:0]
+	cells := HasCellVars(co.LocalsPlusKinds)
 	reached[0], pending[0] = true, true
 	queue := append(m.queue[:0], 0)
 	defer func() { m.queue, m.reads, m.writes = queue, reads, writes }()
@@ -422,22 +426,43 @@ func validateDefiniteAssignment(co *Code) error {
 			queue = append(queue, b)
 		}
 	}
+	// raise is flow for an exception that goes to handler h, for which the vm
+	// writes the exception and optionally lasti.
+	raise := func(h int32, state []uint64, saved int32) {
+		to := &co.Handlers[h]
+		copy(raised, state)
+		setBit(raised, to.Reg)
+		if to.Lasti {
+			setBit(raised, to.Reg+1)
+		}
+		if saved >= 0 {
+			setBit(raised, saved)
+		}
+		flow(int(to.Target), raised)
+	}
 	for head := 0; head < len(queue); head++ {
 		b := queue[head]
 		pending[b] = false
 		state := scratch
 		copy(state, in[int(b)*words:int(b+1)*words])
+		handler := int32(-1) // the one that has the state of this block
 		for pc := int(leaders[b]); pc < n; pc++ {
-			// At a handler target the vm first writes the exception and optionally lasti.
-			for i := entry[pc]; i >= 0; i = entryNext[i] {
-				h := &co.Handlers[i]
-				setBit(state, h.Reg)
-				if h.Lasti {
-					setBit(state, h.Reg+1)
+			ins := &co.Instrs[pc]
+			// A block only adds registers to the state, so the handler of
+			// several of its instructions needs the state of the first one.
+			if h := cover[pc]; h != handler {
+				if handler = h; h >= 0 {
+					saved := int32(-1)
+					if ins.Op == OpPushExcInfo {
+						saved = ins.A
+					}
+					raise(h, state, saved)
 				}
 			}
-			ins := &co.Instrs[pc]
 			reads, writes = appendRegEffects(reads[:0], writes[:0], co, *ins)
+			if cells && MovesCells(ins.Op) {
+				CellMoves(co.Instrs, co.LocalsPlusKinds, pc, func(_, from int32) { reads = append(reads, from) })
+			}
 			for _, r := range reads {
 				if isTemp(r) && !hasBit(state, r) {
 					return fmt.Errorf("bytecode: instruction %d (%s): temporary register r%d read before assignment", pc, ins.Op, r)
@@ -448,16 +473,10 @@ func validateDefiniteAssignment(co *Code) error {
 					setBit(state, r)
 				}
 			}
-			// The successors: a jump's target, the next instruction, and the
-			// handler. An exception at any covered instruction may enter its
-			// handler. This conservative edge is exactly the path validate
-			// must account for.
+			// The other successors: a jump's target and the next instruction.
 			target, fall := controlFlow(ins)
 			if target >= 0 && target < n {
 				flow(target, state)
-			}
-			if h := cover[pc]; h >= 0 {
-				flow(int(co.Handlers[h].Target), state)
 			}
 			if !fall || pc+1 >= n {
 				break
