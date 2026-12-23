@@ -1689,7 +1689,8 @@ func binascii_a2b_hex(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 	if ascii_buffer_converter(ts, args[0], &hexstr) == 0 {
 		goto exit
 	}
-	if noptargs == 0 {
+	if noptargs == 0 || (PyBytes_CheckExact(args[1]) && PyBytes_GET_SIZE(args[1]) == 0) {
+		// orochi: b'' is the default.
 		goto skip_optional_kwonly
 	}
 	if !binasciiOption(ts, args[1], &ignorechars) {
@@ -1736,7 +1737,8 @@ func binascii_unhexlify(ts *ThreadState, module Value, args []Value, kwnames *Tu
 	if ascii_buffer_converter(ts, args[0], &hexstr) == 0 {
 		goto exit
 	}
-	if noptargs == 0 {
+	if noptargs == 0 || (PyBytes_CheckExact(args[1]) && PyBytes_GET_SIZE(args[1]) == 0) {
+		// orochi: b'' is the default.
 		goto skip_optional_kwonly
 	}
 	if !binasciiOption(ts, args[1], &ignorechars) {
