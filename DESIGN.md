@@ -1125,6 +1125,39 @@ another thread raises (`signal.raise_signal()`) runs C's handler on that thread,
 `_thread.interrupt_main()` sends no signal (`PyErr_SetInterruptEx` only sets the flags), so
 neither ends a wait: the handler runs when the wait ends, as in CPython.
 
+### Greenlets
+
+The module `greenlet._greenlet` (`internal/vm/greenletobject.go`, `greenletmodule.go`) is a translation of greenlet
+3.5.6, whose C code copies pieces of the C stack to let calls of one thread go on in another order than they began.
+Here a greenlet is a goroutine, of which one runs at a time: a switch puts the part of the thread state that belongs to
+the greenlet aside (`greenletRegs`: the frames and their chunks, the stack of handled exceptions, the counts of the
+recursion, the context, what compiled code, the finalizers, a callback of the monitoring and a socket call in a sandbox
+keep), puts that of the target in its place, and wakes the target through its channel. A field of `ThreadState` belongs
+there when Go code changes it, calls Python code and puts the old value back, or cuts it back to an earlier length: with
+greenlets such calls of a thread do not end in the reverse order of their begin. `greenlet_switch.go` is all that knows
+of goroutines. The thread state itself, and with it the GIL, the thread's identity, its locks and its cancellation, is
+one for all greenlets of a thread. A thread that uses no greenlets has a nil pointer, which nothing in the evaluation
+loop or in a call looks at.
+
+- What walks over the frames of the threads sees those of the greenlets that wait (`ThreadState.frameChains`): the
+  caches of code that nobody runs, the sweep of dead frame slots, and the search for views of a buffer. The
+  instrumentation of running code for `sys.monitoring` does not, as CPython reports no event of a greenlet that waited
+  when a tool was turned on until another call has instrumented the code.
+- A panic or `runtime.Goexit` in the goroutine of a greenlet goes on in that of the main greenlet, where the deferred
+  calls that expect it are. The value of a panic is then a `*GreenletPanic`, with the value and the stack of the
+  original.
+- A greenlet that the program drops while it waits gets `GreenletExit`. Go's collector finds it, through a finalizer of
+  the object, which nothing that the goroutine refers to keeps alive; the exception is raised at the next point where
+  the thread of the greenlet runs finalizers. One that catches the exception and waits again is ended without running
+  its code when it is found the next time.
+- At the end of a thread or of a Run each greenlet that waits gets `GreenletExit` once. When the Run was cancelled or
+  has used up its steps, and when the interpreter is finalized, they end with `runtime.Goexit` instead, so that the
+  deferred calls of Go functions run, but no Python code. A thread always ends its own greenlets, because these deferred
+  calls use the thread state. CPython leaves them, and what their frames hold, in memory.
+- SQLite's functions are Go code with a stack of their own for each thread (`libc.TLS`), which is last in, first out. Each
+  greenlet that uses SQLite has one of its own, with the number of its thread, as the mutexes of SQLite belong to the
+  thread; the stack of one that has ended goes to the next that needs one.
+
 ## Tracing and monitoring (PEP 669)
 
 `sys.monitoring`, `sys.settrace` and `sys.setprofile` follow Python/instrumentation.c and

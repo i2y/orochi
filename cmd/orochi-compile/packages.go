@@ -35,11 +35,13 @@ type goPackage struct {
 	name       string // the module, also the name of the distribution
 	version    string // of the distribution, or ""
 	importPath string // what the binary imports for it
+	anyVersion bool   // it takes the place of every version: no package needs an exact one
 }
 
 var goPackages = []goPackage{
-	{"pydantic_core", "2.50.5", orochiModule + "/pydantic"},
-	{"orochi.serve", "", orochiModule + "/serve"},
+	{name: "pydantic_core", version: "2.50.5", importPath: orochiModule + "/pydantic"},
+	{name: "greenlet", version: "3.5.6", importPath: orochiModule + "/greenlet", anyVersion: true},
+	{name: "orochi.serve", importPath: orochiModule + "/serve"},
 }
 
 // goPackageOf returns the package of goPackages that has the entry name of a
@@ -66,6 +68,7 @@ type packageFolder struct {
 	size       int
 	extensions []string // the extension modules, which are left out
 	links      []string // the .pth files, which are not followed
+	replaced   []string // the packages of another version than orochi's own
 }
 
 // packageFolders reads the folders of -path. root is the program's root.
@@ -121,7 +124,10 @@ func (f *packageFolder) read() error {
 		}
 		if p, version := goPackageOf(name); p != nil {
 			if version != "" && version != p.version {
-				return fmt.Errorf("%s has %s %s, and orochi has %s: install the version that goes with it", f.source, p.name, version, p.version)
+				if !p.anyVersion {
+					return fmt.Errorf("%s has %s %s, and orochi has %s: install the version that goes with it", f.source, p.name, version, p.version)
+				}
+				f.replaced = append(f.replaced, fmt.Sprintf("%s %s: %s %s is a part of orochi and takes its place", p.name, version, p.name, p.version))
 			}
 			continue
 		}
@@ -231,6 +237,9 @@ func writeFolders(w io.Writer, folders []*packageFolder) {
 		if len(f.extensions) != 0 {
 			fmt.Fprintf(w, "orochi-compile: left out %d extension modules, which orochi cannot load; an import of one raises ModuleNotFoundError: %s\n",
 				len(f.extensions), strings.Join(f.extensions, ", "))
+		}
+		for _, s := range f.replaced {
+			fmt.Fprintf(w, "orochi-compile: left out %s\n", s)
 		}
 		if len(f.links) != 0 {
 			fmt.Fprintf(w, "orochi-compile: did not follow %s: give the folders of packages that are installed in place (editable) with a -path of their own\n",

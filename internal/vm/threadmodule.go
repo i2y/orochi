@@ -353,6 +353,10 @@ func thread_run(boot_raw any) {
 		}()
 	}
 
+	// orochi: a thread that cannot take the GIL any more ends with
+	// runtime.Goexit, here or in one of its greenlets.
+	defer PyThreadState_EndGreenlets(tstate)
+
 	// orochi: the thread state takes the identifier of its thread, which
 	// ThreadHandle_start stored in the handle (see the top of the file).
 	tstate.threadId = handle.ident.Load()
@@ -371,7 +375,7 @@ func thread_run(boot_raw any) {
 		defer func() {
 			if r := recover(); r != nil {
 				if !run_is_fault(tstate, r) {
-					tstate.thread.hostPanic = run_host_panicked()
+					tstate.thread.hostPanic = run_host_panicked(r)
 					_Py_CrashHook(tstate.interp.config.runtime, tstate, r)
 				}
 				panic(r)
@@ -388,6 +392,8 @@ func thread_run(boot_raw any) {
 				"Exception ignored in thread started by %R", boot.func_)
 		}
 	}
+
+	PyThreadState_FinishGreenlets(tstate) // orochi: greenletobject.go
 
 	thread_bootstate_free(boot, 1)
 

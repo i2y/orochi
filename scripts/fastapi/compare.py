@@ -20,7 +20,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-PROGRAMS = ['params', 'bodies', 'deps', 'server']  # and orm, which needs sqlalchemy and jinja2 on a --path
+PROGRAMS = ['params', 'bodies', 'deps', 'server']  # and orm, async_core and async_orm, which need more packages on a --path
 
 
 def run(python, program, paths, home, seconds):

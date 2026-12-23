@@ -1,0 +1,30 @@
+waiting
+dropped ['one: GreenletExit Killing the greenlet because all references have vanished.', 'one: the parent is the current one: True', 'one ends']
+dropped, with another parent ['two: GreenletExit Killing the greenlet because all references have vanished.', 'two: the parent is the current one: True', 'two ends']
+the other parent False True
+not started, and ended []
+raises ["unraisable ValueError('instead of GreenletExit') in a greenlet, None"]
+returns []
+switches in its cleanup ['cleaning', 'another greenlet', 'cleaned']
+stored []
+1 True False end
+True
+after it []
+a subclass with __del__ ['__del__ False True slot', 'with __del__: GreenletExit Killing the greenlet because all references have vanished.', 'with __del__: the parent is the current one: True', 'with __del__ ends']
+one that has ended ['__del__ True False None']
+one that never started ['__del__ False False None']
+a subclass with attributes ['Attributes [1, 2]']
+True
+weak reference ['callback True', 'weak ends', 'weak: GreenletExit Killing the greenlet because all references have vanished.', 'weak: the parent is the current one: True']
+None
+while it waits []
+held ['Held.__del__']
+resumed ()
+['link 0', 'link 3']
+a chain of parents []
+context ['greenlet']
+main
+KeyError('handled')
+KeyError('handled') None
+dropped by another thread ['dropped by another thread ends in its thread: True']
+in a cycle []

@@ -345,11 +345,11 @@ func frameOffset(ts *ThreadState, frame *_PyInterpreterFrame) int {
 	case frame.ofGenerator() && _PyGen_GetGeneratorFromFrame(frame).giFrameState != FRAME_EXECUTING:
 		return suspendedOffset(co, pc)
 	}
-	if frame == ts.whatFrame {
+	if event, ok := reportedEvent(ts, frame); ok {
 		// While an event for the resumption is reported, CPython's instruction
 		// pointer is at the RESUME after the YIELD_VALUE; so it is for the
 		// events of an exception that throw() raised there.
-		switch ts.whatEvent {
+		switch event {
 		case PY_MONITORING_EVENT_PY_RESUME, PY_MONITORING_EVENT_PY_THROW, PY_MONITORING_EVENT_RAISE,
 			PY_MONITORING_EVENT_RERAISE, PY_MONITORING_EVENT_PY_UNWIND:
 			return suspendedOffset(co, pc)

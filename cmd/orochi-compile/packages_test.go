@@ -304,6 +304,8 @@ func TestGoPackages(t *testing.T) {
 		{"import pydantic_core_extra", false},
 		{"from . import pydantic_core\nfrom .pydantic_core import x", false},
 		{"import pydantic", false},
+		{"try:\n    from greenlet import getcurrent\nexcept ImportError: pass", true},
+		{"import greenlets", false},
 	} {
 		found := importedGoPackages([]stdlibzip.File{{Name: "a.txt", Data: []byte("import pydantic_core")}, {Name: "a.py", Data: []byte(tc.source + "\n")}})
 		if (len(found) == 1) != tc.want {
@@ -352,8 +354,42 @@ func TestBytecode(t *testing.T) {
 	}
 }
 
-// TestGoPackageVersions checks the version of goPackages, which refuses a
-// folder with another one.
+// TestOtherVersions checks a folder of packages with other versions than those
+// that orochi has: the one of greenlet is left out, with a line that says so, and
+// that of pydantic_core is an error.
+func TestOtherVersions(t *testing.T) {
+	folder := func(names ...string) (*packageFolder, error) {
+		dir := t.TempDir()
+		for _, name := range names {
+			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f := &packageFolder{source: dir}
+		return f, f.read()
+	}
+	f, err := folder("app.py", "greenlet/__init__.py", "greenlet-3.2.4.dist-info/METADATA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	writeFolders(&out, []*packageFolder{f})
+	want := "left out greenlet 3.2.4: greenlet 3.5.6 is a part of orochi and takes its place\n"
+	if len(f.files) != 1 || !strings.Contains(out.String(), want) {
+		t.Errorf("%d files, output %q, want %q", len(f.files), out.String(), want)
+	}
+	if f, err = folder("greenlet-3.5.6.dist-info/METADATA"); err != nil || len(f.replaced) != 0 {
+		t.Errorf("the version of orochi: %v, %q", err, f.replaced)
+	}
+	if _, err = folder("pydantic_core-1.0.dist-info/METADATA"); err == nil || !strings.Contains(err.Error(), "install the version that goes with it") {
+		t.Errorf("pydantic_core 1.0: %v", err)
+	}
+}
+
+// TestGoPackageVersions checks the version of goPackages.
 func TestGoPackageVersions(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", "pydantic", "module.go"))
 	if err != nil {
@@ -362,6 +398,11 @@ func TestGoPackageVersions(t *testing.T) {
 	for _, p := range goPackages {
 		if p.name == "pydantic_core" && !strings.Contains(string(data), "pydanticCoreVersion = \""+p.version+"\"") {
 			t.Errorf("internal/pydantic has another version of pydantic_core than %s", p.version)
+		}
+		if p.name == "greenlet" {
+			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", "greenlet", "python", "greenlet-"+p.version+".dist-info")); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 }
