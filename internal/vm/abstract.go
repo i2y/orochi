@@ -1168,6 +1168,13 @@ func PySequence_Tuple(ts *ThreadState, v Value) Value {
 		}
 		return tupleFromSlice(items).value()
 	}
+	if b, ok := exactBytes(v); ok && len(b) != 0 { // orochi: without an iterator
+		items := make([]Value, len(b))
+		for i, c := range b {
+			items[i] = MakeInt(int64(c))
+		}
+		return tupleFromSlice(items).value()
+	}
 	// Get iterator.
 	it := PyObject_GetIter(ts, v)
 	if it.IsNULL() {
