@@ -3,6 +3,7 @@ package vm
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -305,6 +306,17 @@ func TestMarshalCodeRejectsRegistersPastTheEnd(t *testing.T) {
 	}
 	if accepted < 200 {
 		t.Errorf("only %d instructions are loaded", accepted)
+	}
+
+	// A class pattern has at most as many positional patterns as the frame has
+	// registers.
+	for count, ok := range map[int32]bool{0: true, nregs + 1: true, nregs + 2: false, math.MaxInt32: false} {
+		h := &handMade{args: 1, nregs: nregs, consts: []Value{PyTuple_New(0).value()}, instrs: []bytecode.Instr{
+			{Op: bytecode.OpMove, A: 1, B: 0}, {Op: bytecode.OpMove, A: 2, B: 0}, {Op: bytecode.OpLoadConst, A: 3, B: 0},
+			{Op: bytecode.OpMatchClass, A: 4, B: 1, C: count}, {Op: bytecode.OpReturn, A: 4}}}
+		if co, _ := h.load(ts); co.IsNULL() == ok {
+			t.Errorf("a class pattern with %d positional patterns in a frame of %d registers: loaded is %v", count, nregs+1, !ok)
+		}
 	}
 
 	// Both forms of super() that the compiler makes.
