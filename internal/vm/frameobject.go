@@ -1381,6 +1381,26 @@ func frame_is_suspended(frame *PyFrameObject) bool {
 frame.f_lineno as frame_lineno
 [clinic start generated code]*/
 
+// jumpMove is a value that a jump puts in a register.
+type jumpMove struct {
+	reg int32
+	val Value
+}
+
+// jumpMoves returns the values that a jump to pc takes along to other registers
+// (jumpRegisterState).
+func jumpMoves(code *PyCodeObject, frame *_PyInterpreterFrame, liveIn [][]uint64, pc int, sourceBits []uint64, sourceSigs map[int32]uint32) []jumpMove {
+	var copies [2][2]int32
+	jumpRegisterState(code, frame, liveIn, pc, sourceBits, sourceSigs, &copies)
+	var moves []jumpMove
+	for _, pair := range copies {
+		if pair[0] >= 0 {
+			moves = append(moves, jumpMove{pair[0], frame.localsplus[pair[1]]})
+		}
+	}
+	return moves
+}
+
 func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
 	code := _PyFrame_GetCode(self.fFrame)
 	if value.IsNULL() {
@@ -1508,6 +1528,13 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	}
 	bestPC := -1
 	bestMatch := false
+	var bestMoves []jumpMove
+	proof := newJumpProof(ts, code)
+	for pc, line := range lines {
+		if line == newLineno {
+			proof.addTarget(pc)
+		}
+	}
 	err := -1
 	msg := "cannot find bytecode for specified line"
 	missing := int32(-1)
@@ -1523,6 +1550,14 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		if ok && liveCount > sourceLive {
 			ok = false
 			missingPC = -2
+		}
+		var moves []jumpMove
+		if ok {
+			moves = jumpMoves(code, self.fFrame, liveIn, pc, sourceBits, sourceSigs)
+			if proof.registers(self.fFrame, moves, pc) == nil {
+				ok = false
+				missingPC = -4
+			}
 		}
 		if ok {
 			err = 0
@@ -1540,6 +1575,7 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 			if bestPC < 0 || match && !bestMatch {
 				bestPC = pc
 				bestMatch = match
+				bestMoves = moves
 			}
 		} else if err < 0 {
 			missing = missingPC
@@ -1547,6 +1583,8 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 				msg = "can't jump into an exception handler, or code may be unreachable"
 			} else if missing == -3 {
 				msg = "can't jump into an 'except' block as there's no exception"
+			} else if missing == -4 {
+				msg = jumpUnprovenMessage
 			} else {
 				msg = jumpIncompatibleMessage(code, instrs, reach, sourcePC, pc, missing)
 			}
@@ -1589,19 +1627,16 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 			// too. C goes on with the stack of the line before that jump.
 			return frame_lineno_set_impl(ts, self, value)
 		}
-		for i := 0; i < localsLimit; i++ {
-			if self.fFrame.localsplus[i].IsNULL() {
-				self.fFrame.localsplus[i] = Py_None
-			}
-		}
+	}
+	// The registers for the target, None for the unbound locals included. The
+	// code that showed the warning may have changed the locals.
+	regs := proof.registers(self.fFrame, bestMoves, bestPC)
+	if regs == nil {
+		PyErr_SetString(ts, PyExc_ValueError, jumpUnprovenMessage)
+		return -1
 	}
 	var copies [2][2]int32
 	jumpRegisterState(code, self.fFrame, liveIn, bestPC, sourceBits, sourceSigs, &copies)
-	for _, pair := range copies {
-		if pair[0] >= 0 {
-			self.fFrame.localsplus[pair[0]] = self.fFrame.localsplus[pair[1]]
-		}
-	}
 	// A jump out of an except block leaves it as CPython's does, by popping
 	// its entry of the stack with the exception state it saved: the register
 	// that PUSH_EXC_INFO filled with the previous exception, which only a
@@ -1624,6 +1659,9 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		}
 	}
 	_ = isSuspended
+	for r, v := range regs {
+		self.fFrame.localsplus[r] = v
+	}
 	self.fFrame.instrPtr = bestPC
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source

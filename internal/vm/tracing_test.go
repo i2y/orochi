@@ -1071,3 +1071,212 @@ for src in 3, 5, 7: # when it goes on
     for dst in 1, 3, 4, 7, 8: gen(src, dst)
 `)
 }
+
+// jumpRun defines run, which calls f with a trace function that jumps at the
+// n-th line event to the line target of f, and returns what came of it.
+const jumpRun = `
+def run(f, n, target, *args):
+    first = f.__code__.co_firstlineno
+    count, did, out = 0, None, []
+    def tracer(frame, event, arg):
+        nonlocal count, did
+        if frame.f_code is not f.__code__:
+            return None
+        if event == 'line':
+            count += 1
+            if count == n:
+                did = frame.f_lineno - first
+                try:
+                    frame.f_lineno = first + target
+                    did = did, 'jumped'
+                except ValueError as e:
+                    did = did, str(e)
+            if count > 60: raise RuntimeError
+        return tracer
+    sys.settrace(tracer)
+    try:
+        r = f(*args or (out,))
+        if hasattr(r, 'send'): r = list(r)
+    except Exception as e:
+        r = repr(e)
+    finally:
+        sys.settrace(None)
+    return did, r, out
+`
+
+// Every line event as the source of a jump to every line, those of the backward
+// jumps included: a jump to the line of the instruction that jumps goes on where
+// it goes.
+func TestTraceJumpsFromEveryLineEventMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, warnings
+warnings.simplefilter('ignore')
+
+def loop(out):
+    i = 0
+    while i < 3:
+        i += 1
+        if i == 2:
+            continue
+        out.append(i)
+    out.append('end')
+
+def short(out):
+    i = 0
+    while i < 3: i += 1
+    for j in 1, 2: out.append(j)
+    for k in 1, 2:
+        if k == 1:
+            continue
+        out.append(k)
+    out.append(i)
+
+def tries(out):
+    for i in 1, 2:
+        try:
+            out.append(i)
+            if i == 1:
+                continue
+        finally:
+            out.append('f')
+    out.append('end')
+
+`+jumpRun+`
+for f, lines in (loop, 8), (short, 9), (tries, 9):
+    for n in range(1, 40):
+        for target in range(1, lines):
+            did, r, out = run(f, n, target)
+            if did is None:
+                break
+            print(f.__name__, n, target, did, r, out)
+        if did is None:
+            break
+`)
+}
+
+// A jump out of a comprehension whose variable is also a cell of the function
+// around it would leave the value of the variable where the code expects the
+// cell. CPython reads the value as a cell. Here such a jump is refused, and every
+// other one leaves the variable with its cell, and its value.
+func TestTraceJumpsOutOfComprehensionWithCell(t *testing.T) {
+	stdout, stderr, status := runOrochi(`
+import sys, warnings
+warnings.simplefilter('ignore')
+source = '''
+def local(seq):
+    x = 'outer'
+    r = [x
+         for x in seq
+         if x]
+    g = lambda: %(x)s
+    return x, r
+
+def argument(x):
+    r = [x
+         for x in 'ab'
+         if x]
+    g = lambda: %(x)s
+    return x, r
+
+class C:
+    def method(self):
+        r = [self
+             for self in 'ab'
+             if self]
+        g = lambda: %(self)s
+        return type(self).__name__, r
+
+method = C.method
+'''
+` + jumpRun + `
+plain, captured = {}, {}
+exec(source % {'x': '0', 'self': '0'}, plain)
+exec(source % {'x': 'x', 'self': 'self'}, captured)
+refused = "can't jump to a line whose code expects other values in the frame"
+same = left = 0
+# start is the event of the comprehension's first line, body its lines, and value
+# the first item of the result when the variable has its cell.
+for name, arg, start, body, lines, value in ('local', 'ab', 2, (2, 3, 4), 7, 'outer'), ('argument', 'arg', 1, (1, 2, 3), 6, 'arg'), ('method', None, 1, (1, 2, 3), 6, 'C'):
+    for n in range(start, 60):
+        for target in range(1, lines):
+            a = run(plain[name], n, target, arg or plain['C']())
+            b = run(captured[name], n, target, arg or captured['C']())
+            if a[0] is None and b[0] is None:
+                break
+            if a == b or b[0][1] == 'jumped' and n > start and b[0][0] in body and target in body and b[1][0] == value:
+                same += 1
+            elif a[0] == (b[0][0], 'jumped') and b[0][1] == refused and n > start and b[0][0] in body:
+                left += 1
+            else:
+                print(name, n, target, a, b)
+        else:
+            continue
+        break
+print(same > 50, left > 20)
+`)
+	if stdout != "True True\n" || status != 0 {
+		t.Errorf("exit status %d\n%s\n%.2000s", status, stdout, stderr)
+	}
+}
+
+// A trace function that assigns f_lineno and then raises: the exception comes at
+// the target of the jump, as the registers are the ones for it. CPython looks for
+// the handler of the line before the jump, with the stack of the target.
+func TestTraceFunctionJumpsThenRaises(t *testing.T) {
+	stdout, stderr, status := runOrochi(`
+import sys, warnings
+warnings.simplefilter('ignore')
+
+def out_of_try(out):
+    for i in 1, 2:
+        try:
+            out.append(i)
+        except KeyError:
+            out.append('except')
+    out.append('after')
+
+def into_try(out):
+    for i in 1, 2:
+        out.append(i)
+    try:
+        out.append('target')
+    except KeyError:
+        out.append('except')
+
+def out_of_with(out):
+    with memoryview(b'x') as m:
+        out.append(m[0])
+    out.append('after')
+
+def run(f, source, target):
+    first = f.__code__.co_firstlineno
+    out = []
+    def tracer(frame, event, arg):
+        if frame.f_code is not f.__code__:
+            return None
+        if event == 'line' and frame.f_lineno == first + source:
+            sys.settrace(None)
+            frame.f_lineno = first + target
+            raise KeyError
+        return tracer
+    sys.settrace(tracer)
+    try:
+        f(out)
+        print(f.__name__, 'returns', out)
+    except KeyError as e:
+        print(f.__name__, 'raises at', e.__traceback__.tb_next.tb_lineno - first, out)
+    finally:
+        sys.settrace(None)
+
+run(out_of_try, 3, 6)
+run(into_try, 2, 4)
+run(out_of_with, 2, 3)
+`)
+	const want = `out_of_try raises at 6 []
+into_try returns ['except']
+out_of_with raises at 3 []
+`
+	if status != 0 || stdout != want {
+		t.Errorf("status %d, stderr %s\ngot:\n%s\nwant:\n%s", status, stderr, stdout, want)
+	}
+}
