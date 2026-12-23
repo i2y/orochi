@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"unsafe"
@@ -412,44 +413,38 @@ func TestStrConcatInPlaceInvariants(t *testing.T) {
 	}
 }
 
-// TestStrConcatLinear checks that appending to a str one piece at a time
-// takes time proportional to the length: 10 times the appends take far
-// less than 100 times as long (a copy of the whole string at each append
-// would take 100 times as long). The program times itself, so the start of
-// the interpreter is not part of it.
+// TestStrConcatLinear checks that appending to a str one piece at a time does
+// work proportional to the length: 10 times the appends allocate far less than
+// 100 times as many bytes, which a copy of the whole string at each append
+// would.
 func TestStrConcatLinear(t *testing.T) {
-	const prog = `
-import time
+	// The bytes that a program allocates, unlike its time, do not depend on
+	// the load of the machine, and each copy of a str is an allocation.
+	allocated := func(n int) float64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		out, errOut, status := runOrochi(fmt.Sprintf(`
 def f(n):
     s = ""
     for i in range(n):
         s += "x"
     return len(s)
-def best(n, reps):
-    b = None
-    for _ in range(reps):
-        t = time.process_time()
-        assert f(n) == n
-        d = time.process_time() - t
-        if b is None or d < b:
-            b = d
-    return b
-print(best(20000, 7), best(200000, 3))
-`
-	out, errOut, status := runOrochi(prog)
-	if status != 0 {
-		t.Fatalf("status %d: %s%s", status, out, errOut)
+print(f(%d))
+`, n))
+		runtime.ReadMemStats(&after)
+		if status != 0 || out != fmt.Sprintln(n) {
+			t.Fatalf("status %d: %s%s", status, out, errOut)
+		}
+		return float64(after.TotalAlloc - before.TotalAlloc)
 	}
-	var small, large float64
-	if _, err := fmt.Sscan(out, &small, &large); err != nil {
-		t.Fatalf("output %q: %v", out, err)
-	}
-	t.Logf("20000 appends: %.2f ms, 200000 appends: %.2f ms", small*1e3, large*1e3)
-	// Linear: about 10x; quadratic: about 100x. 40x leaves room for noise.
-	// The times are CPU times: on a loaded machine each of the long runs is
-	// interrupted, and the best of the short ones is not.
-	if large > 40*small {
-		t.Errorf("200000 appends took %.2f ms, more than 40 times the %.2f ms of 20000", large*1e3, small*1e3)
+	allocated(0)
+	start := allocated(0)
+	small, large := allocated(20000)-start, allocated(200000)-start
+	t.Logf("20000 appends: %.0f bytes, 200000 appends: %.0f bytes, an empty program: %.0f bytes", small, large, start)
+	// Each append makes a str object. Linear: about 10x; quadratic: about
+	// 100x, and 200 MB for the 20000 alone.
+	if large > 20*small || small > 20e6 {
+		t.Errorf("200000 appends allocate %.0f bytes, 20000 allocate %.0f", large, small)
 	}
 }
 
