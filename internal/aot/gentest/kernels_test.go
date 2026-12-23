@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -687,5 +688,83 @@ func TestKernelGoAPI(t *testing.T) {
 	// interpreter runs floop.
 	if n := got.counts; n.entries[aotFloopIdx] != 1 || n.stops[aotFloopIdx] != 0 || n.unwinds[aotFloopIdx] != 1 {
 		t.Errorf("the compiled loop ran %d times, stopped %d times and unwound %d times, want once, never and once", n.entries[aotFloopIdx], n.stops[aotFloopIdx], n.unwinds[aotFloopIdx])
+	}
+}
+
+// TestKernelBudgetPlaces checks that a budget stops hot interpreted code that calls
+// compiled functions, and what these functions do under a budget, at the step where
+// it stops the same program when nothing is compiled.
+func TestKernelBudgetPlaces(t *testing.T) {
+	compiledDir, interpretedDir := testDirs(t)
+	lib, err := filepath.Abs(gentest.LibDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(dir string) (places []string, c counts) {
+		it, err := orochi.New(orochi.Options{Path: []string{lib, dir}, CancelGrace: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer it.Close()
+		compiled.Reset()
+		if err := it.Exec(context.Background(), `
+import aotmod
+class C:
+    def __init__(self, a): self.a = aotmod.iadd(a, 1)
+def items(n):
+    for i in range(n): yield aotmod.fib(i)
+def turn(i):
+    return aotmod.fib(4) + aotmod.floop(5) + aotmod.idiv2(i, 3) + aotmod.rec(3) + C(i).a + sum(items(3))
+def run(n):
+    global turns
+    for turns in range(n): turn(turns)
+run(500)
+`); err != nil {
+			t.Fatal(err)
+		}
+		c = snapshot()
+		for budget := int64(3000); budget < 3120; budget++ {
+			var steps int64
+			err := it.Run(context.Background(), func(th *orochi.Thread) error {
+				th.SetMaxSteps(budget)
+				err := th.Exec("run(1000)")
+				steps = th.Steps()
+				return err
+			})
+			var exc *orochi.Exception
+			if !errors.Is(err, orochi.ErrMaxSteps) || !errors.As(err, &exc) {
+				t.Fatalf("a budget of %d: the error is %v", budget, err)
+			}
+			if err := it.Run(context.Background(), func(th *orochi.Thread) error {
+				turns, err := th.Eval("str(turns)")
+				if err != nil {
+					return err
+				}
+				text, err := th.Str(turns)
+				places = append(places, fmt.Sprintf("%d steps, turn %s\n%s", steps, text, strings.ReplaceAll(exc.Traceback, dir, "<dir>")))
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return places, c
+	}
+	want, c := run(interpretedDir)
+	if !c.zero() {
+		t.Errorf("compiled code ran for the interpreted module: %v", c)
+	}
+	got, c := run(compiledDir)
+	aotCheckRan(t, c, aotFibIdx, aotFloopIdx, aotIaddIdx, aotRecIdx)
+	inCompiled := 0
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("with a budget of %d:\n%s\nwant\n%s", 3000+i, got[i], want[i])
+		}
+		if last := want[i][strings.LastIndex(want[i], "File "):]; strings.Contains(last, "aotmod.py") {
+			inCompiled++
+		}
+	}
+	if inCompiled < 30 {
+		t.Errorf("only %d budgets ended in a function of aotmod", inCompiled)
 	}
 }

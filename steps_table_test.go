@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -230,5 +232,76 @@ t.join()
 	}
 	if got, want := evalString(t, it, "f'{alone} {together} {seen > 100}'"), "75000 [75000, 75000, 75000] True"; got != want {
 		t.Errorf("the steps alone and next to another thread: %s, want %s", got, want)
+	}
+}
+
+// TestMaxStepsTwoInterpreters runs hot code in two interpreters at the same time,
+// one with a budget for each Run and one without: the first stops where it stops
+// alone, and the other counts nothing and never stops. A Run without a budget
+// after one that has run out counts nothing either.
+func TestMaxStepsTwoInterpreters(t *testing.T) {
+	limited, free := stepsHost(t), stepsHost(t)
+	defer closeTestInterpreter(t, limited)
+	defer closeTestInterpreter(t, free)
+	src := stepsMixed + stepsProbe + "def run(n):\n    for i in range(n): turn(i)\n"
+	for _, it := range []*testInterpreter{limited, free} {
+		if err := it.Exec(context.Background(), src+"run(200)"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// places runs the program with 60 budgets, with a Run without one in between.
+	places := func() (places []string) {
+		for budget := int64(5000); budget < 5060; budget++ {
+			err := limited.Run(context.Background(), func(th *Thread) error {
+				th.SetMaxSteps(budget)
+				return th.Exec("probe(run, 3000)")
+			})
+			if !errors.Is(err, ErrMaxSteps) {
+				t.Fatalf("a budget of %d: the error is %v", budget, err)
+			}
+			places = append(places, evalString(t, limited, "out"))
+			if err := limited.Run(context.Background(), func(th *Thread) error {
+				err := th.Exec("run(20)")
+				if n := th.Steps(); n != 0 {
+					t.Errorf("a Run without a budget after one with a budget took %d steps", n)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return places
+	}
+	alone := places()
+	var stop atomic.Bool
+	turns := 0
+	done := make(chan error)
+	go func() {
+		var err error
+		for err == nil && !stop.Load() {
+			turns++
+			err = free.Run(context.Background(), func(th *Thread) error {
+				err := th.Exec("run(500)")
+				if n := th.Steps(); n != 0 {
+					t.Errorf("the interpreter without a budget took %d steps", n)
+				}
+				return err
+			})
+		}
+		done <- err
+	}()
+	together := places()
+	stop.Store(true)
+	if err := <-done; err != nil {
+		t.Errorf("the interpreter without a budget: %v", err)
+	}
+	if turns < 2 {
+		t.Errorf("the interpreter without a budget ran %d times", turns)
+	}
+	if !slices.Equal(together, alone) {
+		t.Errorf("the places next to another interpreter:\n%s\nwant\n%s", strings.Join(together, "\n"), strings.Join(alone, "\n"))
+	}
+	if got, want := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(alone, "\n"))))[:16], "a0eb07abeca9e55b"; got != want {
+		t.Errorf("the places have the digest %s, want %s:\n%s", got, want, strings.Join(alone, "\n"))
 	}
 }
