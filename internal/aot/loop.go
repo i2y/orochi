@@ -146,8 +146,10 @@ func (a *analysis) setCode(code *bytecode.Code, n int) {
 // nameRegisters returns the code of c with the names in registers: a load of
 // a variable of the module is a Move from its register, which is past those
 // of the frame, a store is a Move to it, and a load of another name in the
-// code of the module is a LoadGlobal, as in a function. The instructions keep
-// their indexes.
+// code of the module is a LoadGlobal, as in a function. So is that of a
+// variable that a function only reads and of whose value nothing is known: a Go
+// variable would take it again after every call. The instructions keep their
+// indexes.
 func nameRegisters(mi *moduleInfo, c *candidate) (*bytecode.Code, []nameReg) {
 	co := c.code
 	module := co == mi.code
@@ -158,6 +160,12 @@ func nameRegisters(mi *moduleInfo, c *candidate) (*bytecode.Code, []nameReg) {
 	first := int32(len(co.LocalsPlusNames) + co.NRegs)
 	var names []nameReg
 	regs := map[int32]int32{}
+	stored := map[int32]bool{}
+	for _, in := range co.Instrs {
+		if in.Op == bytecode.OpStoreName || in.Op == bytecode.OpStoreGlobal {
+			stored[in.B] = true
+		}
+	}
 	// register returns the register of the name, or false for one that is no
 	// variable.
 	register := func(pc int, index int32) (int32, bool) {
@@ -166,7 +174,8 @@ func nameRegisters(mi *moduleInfo, c *candidate) (*bytecode.Code, []nameReg) {
 		}
 		name := co.Names[index]
 		regs[index] = -1
-		if mi.variable(name) == nil || mi.scope != nil && mi.scope.classes[name] != nil {
+		v := mi.variable(name)
+		if v == nil || mi.scope != nil && mi.scope.classes[name] != nil || !module && !stored[index] && v.typ.Kind.IsAny() {
 			return -1, false
 		}
 		if _, _, err := mi.resolve(quiet, pc, name); err == nil {
