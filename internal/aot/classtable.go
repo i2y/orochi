@@ -28,6 +28,8 @@ type classTable struct {
 	// withAttrs and withMethods keep what withAttr and withMethod return for a
 	// name, as they look at every class: until a class gets the attribute.
 	withAttrs, withMethods map[string][]*class
+	// spaces are the memory of the analyses that have ended.
+	spaces []*space
 }
 
 // attribute is what is known of the attribute that a class statement and its
