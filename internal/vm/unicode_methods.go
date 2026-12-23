@@ -1057,6 +1057,15 @@ func replace(ts *ThreadState, self Value, str1, str2 Value, maxcount int) Value 
 		return nothing()
 	}
 
+	if skind == PyUnicode_1BYTE_KIND && kind1 == skind && kind2 == skind && len1 != 0 {
+		if u, done := strReplace(ts, s, s1, s2, maxcount); done {
+			if u == nil {
+				return NULL
+			}
+			return u.value()
+		}
+	}
+
 	maxchar = PyUnicode_MAX_CHAR_VALUE(s)
 	maxchar_str1 = PyUnicode_MAX_CHAR_VALUE(s1)
 	if maxchar < maxchar_str1 {

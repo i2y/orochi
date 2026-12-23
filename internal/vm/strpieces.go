@@ -374,3 +374,87 @@ func widenUnits[To, From ucs](to []To, from []From) {
 		to[i] = To(c)
 	}
 }
+
+// strReplace is replace of one-byte characters: self with up to maxcount (more
+// than 0) old, which is not empty, replaced by new. done is false when there
+// are too many matches to keep their places on the stack: replace goes on.
+func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *StrObject, done bool) {
+	s, from, to := self.data, old.data, new.data
+	i := indexStr(s, from)
+	if i < 0 {
+		return asStr(unicode_result_unchanged(self.value())), true
+	}
+	// Without the only characters that are not ASCII the result can be.
+	mayshrink := !self.ascii && !old.ascii && new.ascii
+	maxchar := max(PyUnicode_MAX_CHAR_VALUE(self), PyUnicode_MAX_CHAR_VALUE(new))
+	if len(from) == 1 && len(to) == 1 && maxcount >= len(s) {
+		if res = PyUnicode_New(ts, len(s), maxchar); res == nil {
+			return nil, true
+		}
+		replaceChar(res, s, from[0], to[0])
+	} else {
+		var places [16]int
+		n := 0
+		for at := 0; ; {
+			if n == len(places) {
+				return nil, false
+			}
+			at += i
+			places[n] = at
+			n++
+			at += len(from)
+			if n == maxcount || at > len(s)-len(from) {
+				break
+			}
+			if i = indexStr(s[at:], from); i < 0 {
+				break
+			}
+		}
+		if len(to) > maxSsize/64 {
+			return nil, false // the checks for the size
+		}
+		size := len(s) + n*(len(to)-len(from))
+		if size == 0 {
+			return unicode_empty, true
+		}
+		if res = PyUnicode_New(ts, size, maxchar); res == nil {
+			return nil, true
+		}
+		data, at, start := unsafe.Pointer(unsafe.StringData(res.data)), 0, 0
+		for _, i := range places[:n] {
+			if i > start {
+				at = putStr(data, at, s[start:i])
+			}
+			if to != "" {
+				at = putStr(data, at, to)
+			}
+			start = i + len(from)
+		}
+		if start < len(s) {
+			putStr(data, at, s[start:])
+		}
+	}
+	if mayshrink {
+		unicode_adjust_maxchar(ts, &res)
+	}
+	return res, true
+}
+
+// replaceChar writes the characters of s to res, which is as long, with to for
+// each from.
+func replaceChar(res *StrObject, s string, from, to byte) {
+	in, out := unsafe.Pointer(unsafe.StringData(s)), unsafe.Pointer(unsafe.StringData(res.data))
+	pattern, change := uint64(from)*wordOnes, uint64(from^to)*wordOnes
+	if len(s) < 8 {
+		// res has room for a word (strInlineSize).
+		w := shortWord(in, len(s))
+		hits := wordZerosExact(w^pattern) & (1<<(uint(len(s))*8&63) - 1)
+		*(*uint64)(out) = w ^ (hits>>7*0xff)&change
+		return
+	}
+	for i := 0; i < len(s); i += 8 {
+		i = min(i, len(s)-8) // the last eight, some of them again
+		w := wordAt(in, i)
+		*(*uint64)(unsafe.Add(out, i)) = w ^ (wordZerosExact(w^pattern)>>7*0xff)&change
+	}
+}
