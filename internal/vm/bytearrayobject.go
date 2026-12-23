@@ -56,6 +56,12 @@ type PyByteArrayObject struct {
 	ob_bytes   []byte /* Physical backing buffer */
 	ob_start   int    /* Logical start inside ob_bytes (orochi: an offset) */
 	ob_exports int64  /* How many buffer exports (orochi: atomic for memoryview Go cleanups) */
+	// orochi: lent is the memory of a bytes object that the bytearray has
+	// until something other than take_bytes wants its bytes, which makes a
+	// copy of them (bytearray_own). ob_bytes is nil then, ob_start 0, and
+	// ob_size and ob_alloc are the length. It is a string, so that nothing
+	// can write to it.
+	lent string
 	// orochi: the memoryviews that hold exports (memoryview_exports.go).
 	views memoryview_exports
 	// orochi: scanCounts is the scan-mode bookkeeping of the exports

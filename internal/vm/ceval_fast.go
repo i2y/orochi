@@ -1617,7 +1617,11 @@ eval:
 					next = NULL
 				} else if seq := it.it_seq; index < seq.ob_size {
 					it.it_index = index + 1
-					next = MakeInt(int64(seq.ob_bytes[seq.ob_start+index]))
+					if seq.lent != "" {
+						next = MakeInt(int64(seq.lent[index]))
+					} else {
+						next = MakeInt(int64(seq.ob_bytes[seq.ob_start+index]))
+					}
 				} else {
 					it.it_index = -1
 					it.it_seq = nil
