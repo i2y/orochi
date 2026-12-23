@@ -81,7 +81,7 @@ func _super_lookup_descr(ts *ThreadState, suType, suObjType *TypeObject, name Va
 // do_super_lookup looks name up past suType in the MRO of suObjType. If
 // method is not nil, we are looking for a method descriptor, and setting
 // *method = 1 means we found one.
-func do_super_lookup(ts *ThreadState, su *superobject, suType *TypeObject, suObj Value, suObjType *TypeObject, name Value, method *int) Value {
+func do_super_lookup(ts *ThreadState, su *superobject, suType *TypeObject, suObj Value, suObjType *TypeObject, name Value, method *int, suppress bool) Value {
 	if suObjType != nil {
 		res := _super_lookup_descr(ts, suType, suObjType, name)
 		if !res.IsNULL() {
@@ -108,18 +108,25 @@ func do_super_lookup(ts *ThreadState, su *superobject, suType *TypeObject, suObj
 		}
 		su = asSuper(suv)
 	}
-	return PyObject_GenericGetAttr(ts, valueOf(su), asStr(name))
+	return _PyObject_GenericGetAttrWithDict(ts, valueOf(su), asStr(name), nil, suppress)
 }
 
 // super_getattro is the tp_getattro of super.
 func super_getattro(ts *ThreadState, self Value, name *StrObject) Value {
+	return super_getattro_impl(ts, self, name, false)
+}
+
+// super_getattro_impl is super_getattro. orochi: with suppress, an attribute
+// that neither the classes nor the super object have is NULL without an
+// exception, for PyObject_GetOptionalAttr.
+func super_getattro_impl(ts *ThreadState, self Value, name *StrObject, suppress bool) Value {
 	su := asSuper(self)
 	// We want __class__ to return the class of the super object (i.e.
 	// super, or a subclass), not the class of su->obj.
 	if PyUnicode_GET_LENGTH(name) == 9 && _PyUnicode_Equal(name, _Py_ID.__class__) {
-		return PyObject_GenericGetAttr(ts, self, name)
+		return _PyObject_GenericGetAttrWithDict(ts, self, name, nil, suppress)
 	}
-	return do_super_lookup(ts, su, su.typ, su.obj, su.objType, name.value(), nil)
+	return do_super_lookup(ts, su, su.typ, su.obj, su.objType, name.value(), nil, suppress)
 }
 
 // supercheck checks that a super() call makes sense and returns a type.
@@ -174,7 +181,7 @@ func _PySuper_Lookup(ts *ThreadState, suType *TypeObject, suObj, name Value, met
 	if suObjType == nil {
 		return NULL
 	}
-	return do_super_lookup(ts, nil, suType, suObj, suObjType, name, method)
+	return do_super_lookup(ts, nil, suType, suObj, suObjType, name, method, false)
 }
 
 // loadSuperAttr is LOAD_SUPER_ATTR: in.A gets super(class, obj).name, and,

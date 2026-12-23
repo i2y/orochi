@@ -354,6 +354,11 @@ func PyObject_GetOptionalAttr(ts *ThreadState, v Value, name Value, result *Valu
 			return -1
 		}
 		return 0
+	} else if isFunc(tp.TpGetattro, super_getattro) {
+		*result = super_getattro_impl(ts, v, n, true)
+		if result.IsNULL() && PyErr_Occurred(ts) == nil {
+			return 0
+		}
 	} else if tp.TpGetattro != nil {
 		*result = tp.TpGetattro(ts, v, n)
 	} else {
@@ -498,6 +503,17 @@ func _PyObject_GenericGetAttrWithDict(ts *ThreadState, obj Value, name *StrObjec
 	if !descr.IsNULL() {
 		f = Py_TYPE(descr).TpDescrGet
 		if f != nil && PyDescr_IsData(descr) {
+			if suppress && Py_TYPE(descr) == &PyMemberDescr_Type {
+				// orochi: an unset slot is absent without an exception that
+				// is made to be dropped.
+				if i, ok := pythonObjectSlot(descr, obj, false); ok {
+					res := instExtOf(obj, tp.layout).slots[i]
+					if res.IsNULL() {
+						PyErr_Clear(ts)
+					}
+					return res
+				}
+			}
 			res := f(ts, descr, obj, typeValue(Py_TYPE(obj)))
 			if res.IsNULL() && suppress && PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
 				PyErr_Clear(ts)
