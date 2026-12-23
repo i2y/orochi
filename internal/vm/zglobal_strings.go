@@ -188,6 +188,7 @@ var _Py_ID struct {
 	__warningregistry__                 *StrObject
 	__xor__                             *StrObject
 	_abc_impl                           *StrObject
+	_asyncgens                          *StrObject
 	_asyncio_future_blocking            *StrObject
 	_bless_my_loader                    *StrObject
 	_blksize                            *StrObject
@@ -210,6 +211,7 @@ var _Py_ID struct {
 	_loop                               *StrObject
 	_module_repr                        *StrObject
 	_reduce_ex                          *StrObject
+	_remove                             *StrObject
 	_shutdown                           *StrObject
 	_slotnames                          *StrObject
 	_uninitialized_submodules           *StrObject
@@ -240,6 +242,7 @@ var _Py_ID struct {
 	conversion                          *StrObject
 	copy                                *StrObject
 	copyreg                             *StrObject
+	data                                *StrObject
 	decode                              *StrObject
 	difference_update                   *StrObject
 	discard                             *StrObject
@@ -550,6 +553,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__warningregistry__, "__warningregistry__"},
 	{&_Py_ID.__xor__, "__xor__"},
 	{&_Py_ID._abc_impl, "_abc_impl"},
+	{&_Py_ID._asyncgens, "_asyncgens"},
 	{&_Py_ID._asyncio_future_blocking, "_asyncio_future_blocking"},
 	{&_Py_ID._bless_my_loader, "_bless_my_loader"},
 	{&_Py_ID._blksize, "_blksize"},
@@ -572,6 +576,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID._loop, "_loop"},
 	{&_Py_ID._module_repr, "_module_repr"},
 	{&_Py_ID._reduce_ex, "_reduce_ex"},
+	{&_Py_ID._remove, "_remove"},
 	{&_Py_ID._shutdown, "_shutdown"},
 	{&_Py_ID._slotnames, "_slotnames"},
 	{&_Py_ID._uninitialized_submodules, "_uninitialized_submodules"},
@@ -602,6 +607,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.conversion, "conversion"},
 	{&_Py_ID.copy, "copy"},
 	{&_Py_ID.copyreg, "copyreg"},
+	{&_Py_ID.data, "data"},
 	{&_Py_ID.decode, "decode"},
 	{&_Py_ID.difference_update, "difference_update"},
 	{&_Py_ID.discard, "discard"},

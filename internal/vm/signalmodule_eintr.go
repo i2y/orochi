@@ -43,10 +43,8 @@
 //     is interrupted when its count moved, else the byte was an old one:
 //     it drains the pipe and waits again, with the time that remains. The
 //     descriptors that are ready are returned, interrupted or not: the
-//     wait fails with EINTR only when none is. select.select, the poll
-//     objects, epoll.poll and kqueue.control wait so (libc_select_intr,
-//     poll_intr, epoll_wait_intr in selectmodule_linux.go, kevent_intr in
-//     selectmodule_darwin.go).
+//     wait fails with EINTR only when none is. select.select and the poll
+//     objects wait so (libc_select_intr, poll_intr).
 //   - A call that blocks until a descriptor is ready waits so first
 //     (fd_wait_intr), then makes the call: the reads and writes of
 //     _Py_read and _Py_write (fileutils.go: os.read, os.write, FileIO, so
@@ -60,7 +58,11 @@
 //     system call itself, with a signal sent to its thread. That is the call
 //     after such a wait, as another process may have read what there was, a
 //     write of more than PIPE_BUF bytes, the open of a FIFO, the lock of a
-//     file and connect. So the interruption of every call is an eintr, which
+//     file and connect. epoll.poll and kqueue.control, in which an event
+//     loop waits at each turn, are such calls too, one system call each, as
+//     in C (intr_wait: epoll_wait_intr in selectmodule_linux.go, kevent_intr
+//     in selectmodule_darwin.go). So the interruption of every call is an
+//     eintr, which
 //     either a wait watches or intr_call acts on, whether a signal or the
 //     cancellation causes it; the exceptions are the few calls that no
 //     signal ends.
@@ -372,7 +374,7 @@ func (e eintr) without_end() eintr {
 // signal_wake has the thread that handles the signals of the run of state
 // run the finalizers that wait (_Py_RunGC) when it waits (see the top of
 // the file). The idle run calls it (idlegc.go). A system call that
-// intr_call makes goes on.
+// intr_call makes goes on, unless it is a wait (intr_wait).
 //
 // It leaves the wait alone while the handler of a signal waits for its end:
 // a signal that another thread took, or _thread.interrupt_main(), does not
@@ -528,10 +530,14 @@ func (p *intrPipe) write() {
 	p.write_byte()
 }
 
-// wake writes a byte to the interrupt fd p (signal_wake).
+// wake writes a byte to the interrupt fd p (signal_wake), and interrupts the
+// wait of intr_call.
 func (p *intrPipe) wake() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.call.active && p.call.mode == intr_wait {
+		p.interrupt_call()
+	}
 	p.write_byte()
 }
 
@@ -629,6 +635,11 @@ const (
 	// intr_once: it goes on without the caller, which must not make it
 	// again (connect, close), nor may the kernel (without_signals).
 	intr_once
+	// intr_wait: nothing, as intr_again, but it is a wait that C never
+	// restarts (epoll_wait, kevent), which ends for the finalizers too
+	// (signal_wake). It is made even when e is interrupted before it starts:
+	// it must not block then, and says what is ready.
+	intr_wait
 )
 
 // intr_call_mask is the mask of the thread of an intr_partial or intr_once
@@ -691,6 +702,10 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 	if e.none() {
 		return call()
 	}
+	interrupted := e.signaled
+	if mode == intr_wait {
+		interrupted = e.interrupted
+	}
 	p, _ := e.pipe()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -701,9 +716,9 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 		p.mu.Unlock()
 		n := -1
 		switch {
-		case e.signaled():
+		case mode != intr_wait && e.signaled():
 			ts.errno = EINTR
-		case mode != intr_again || intr_blocked():
+		case mode == intr_partial || mode == intr_once || intr_blocked():
 			var old exec_thread_sigset
 			exec_thread_setmask(intr_call_mask, &old)
 			n = call()
@@ -721,7 +736,7 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 		p.call.active = false
 		p.call.e = eintr{}
 		p.mu.Unlock()
-		if n < 0 && ts.errno == EINTR && mode != intr_once && !e.signaled() {
+		if n < 0 && ts.errno == EINTR && mode != intr_once && !interrupted() {
 			continue
 		}
 		return n
@@ -760,8 +775,19 @@ func fd_write_intr(ts *ThreadState, e eintr, fd int, size int, call func() int) 
 // come is one that interrupts it. The caller holds p.mu.
 func (p *intrPipe) interrupt_call() {
 	c := &p.call
-	if c.interrupting || c.mode != intr_partial && !c.e.signaled() {
+	if c.interrupting {
 		return
+	}
+	switch c.mode {
+	case intr_partial:
+	case intr_wait:
+		if !c.e.interrupted() {
+			return
+		}
+	default:
+		if !c.e.signaled() {
+			return
+		}
 	}
 	c.interrupting = true
 	go p.interrupt_run(c.number)

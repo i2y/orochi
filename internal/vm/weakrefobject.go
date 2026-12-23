@@ -151,6 +151,11 @@ type weakrefList struct {
 
 	// counted is set when the list counts in callbackLists.
 	counted atomic.Bool
+
+	// waits is set while the referent is a young async generator and has no
+	// cleanup for the callbacks in the list yet (cleanupWaits). The GIL guards
+	// it.
+	waits bool
 }
 
 // next returns the weak reference of l at index i or after it that Go has
@@ -1280,10 +1285,22 @@ func (l *weakrefList) setHasCallbacks(ts *ThreadState, obj, callback Value) {
 			interp.gc.callbackLists.Add(1)
 		}
 	}
-	if !l.hasCallbacks.Load() && l.hasCallbacks.CompareAndSwap(false, true) {
-		runtime.AddCleanup(obj.O, weakrefListCleanup, l)
+	if !l.hasCallbacks.Load() {
+		if asyncgenYoung(obj) && !l.counted.Load() {
+			l.waits = true
+			return
+		}
+		l.addCleanup(obj.O)
 	}
 	runtime.KeepAlive(obj.O)
+}
+
+// addCleanup gives obj, the referent of l, the cleanup that queues l.
+func (l *weakrefList) addCleanup(obj *Object) {
+	l.waits = false
+	if l.hasCallbacks.CompareAndSwap(false, true) {
+		runtime.AddCleanup(obj, weakrefListCleanup, l)
+	}
 }
 
 // interpreterWeakPointer returns a weak pointer to interp, made once.
