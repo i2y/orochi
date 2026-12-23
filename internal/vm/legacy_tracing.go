@@ -69,6 +69,11 @@ func legacyProfileHook(ts *ThreadState, frame *PyFrameObject, what int, arg Valu
 // legacyTraceHook is trace_trampoline. A non-None result becomes the frame's
 // local trace function; None leaves the existing one unchanged.
 func legacyTraceHook(ts *ThreadState, frame *PyFrameObject, what int, arg Value) int {
+	if ts.traceObj.IsNULL() {
+		// Tracing is off, and the function still has the events: it has waited
+		// in a greenlet since (updateWaitingCode).
+		return 0
+	}
 	if what != PyTrace_LINE && what != PyTrace_OPCODE && frame.fTraceOpcodes {
 		if _PyEval_SetOpcodeTrace(ts, frame, true) != 0 {
 			return -1
@@ -142,6 +147,7 @@ func _PyEval_SetOpcodeTrace(ts *ThreadState, frame *PyFrameObject, enable bool) 
 		}
 		events &^= 1 << PY_MONITORING_EVENT_INSTRUCTION
 	}
+	md.localChanged = true
 	md.localEvents[PY_MONITORING_SYS_TRACE_ID] = events
 	md.localVersions[PY_MONITORING_SYS_TRACE_ID] = ts.interp.monitoring.toolVersions[PY_MONITORING_SYS_TRACE_ID]
 	monitoringVersionChanged(ts)

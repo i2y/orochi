@@ -1,0 +1,37 @@
+trace stays in_call call-b0 line-b1 call-i0 line-i1 line-i2 return-i2 line-b2 line-b3 line-b4 line-b3 line-b4 line-b3 line-b5 return-b5
+trace stays in_greenlet call-b0 line-b1 call-i0 line-i1 line-i2 return-i2 line-b2 line-b3 line-b4 line-b3 line-b4 line-b3 line-b5 return-b5
+trace off and on in_call call-b0 line-b1 call-i0 line-i1 line-i2 return-i2 line-b2 line-b3 line-b4 line-b3 line-b4 line-b3 line-b5 return-b5
+trace off and on in_greenlet call-b0 line-b1 call-i0 line-i1 line-i2 return-i2 line-b2 line-b3 line-b4 line-b3 line-b4 line-b3 line-b5 return-b5
+trace off, code, on in_call call-b0 line-b1 call-i0 line-i1 line-i2 return-i2 line-b2 line-b3 line-b4 line-b3 line-b4 line-b3 line-b5 return-b5
+trace off, code, on in_greenlet call-b0 line-b1 call-i0 line-i1 line-i2 return-i2 line-b2 line-b3 line-b4 line-b3 line-b4 line-b3 line-b5 return-b5
+trace off in_call call-b0 line-b1 call-i0 line-i1
+trace off in_greenlet call-b0 line-b1 call-i0 line-i1
+trace on in_call
+trace on in_greenlet
+trace off, with a tool in_call call-b0 line-b1 call-i0 line-i1 3return-i 3return-b
+trace off, with a tool in_greenlet call-b0 line-b1 call-i0 line-i1
+tool stays in_call 3start-b 3line-b1 3start-i 3line-i1 3line-i2 3return-i 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+tool stays in_greenlet 3start-b 3line-b1 3start-i 3line-i1 3line-i2 3return-i 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+tool off and on in_call 3start-b 3line-b1 3start-i 3line-i1 3line-i2 3return-i 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+tool off and on in_greenlet 3start-b 3line-b1 3start-i 3line-i1 3line-i2 3return-i 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+tool off, code, on in_call 3start-b 3line-b1 3start-i 3line-i1 3line-i2 3return-i 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+tool off, code, on in_greenlet 3start-b 3line-b1 3start-i 3line-i1 3line-i2 3return-i 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+tool off, other events in_call 3line-b1 3line-i1 3return-i 3return-b
+tool off, other events in_greenlet 3line-b1 3line-i1
+tool off in_call 3start-b 3line-b1 3start-i 3line-i1
+tool on in_call 3line-i2 3return-i 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+tool on in_greenlet
+tool less in_call 3start-b 3line-b1 3start-i 3line-i1 3return-i 3return-b
+tool less in_greenlet 3start-b 3line-b1 3start-i 3line-i1 3return-i 3return-b
+tool on, less in_call 3return-i 3return-b
+tool on, less in_greenlet
+second tool on in_call 3start-b 3line-b1 3start-i 3line-i1 4line-i2 3line-i2 4return-i 3return-i 4line-b2 3line-b2 4line-b3 3line-b3 4line-b4 3line-b4 4line-b3 3line-b3 4line-b4 3line-b4 4line-b3 3line-b3 4line-b5 3line-b5 4return-b 3return-b
+second tool on in_greenlet 3start-b 3line-b1 3start-i 3line-i1 4line-i2 3line-i2 3return-i 4line-b2 3line-b2 4line-b3 3line-b3 4line-b4 3line-b4 4line-b3 3line-b3 4line-b4 3line-b4 4line-b3 3line-b3 4line-b5 3line-b5 3return-b
+one tool for another in_call 3line-b1 3line-i1 4line-i2 4line-b2 4line-b3 4line-b4 4line-b3 4line-b4 4line-b3 4line-b5
+one tool for another in_greenlet 3line-b1 3line-i1 4line-i2 4line-b2 4line-b3 4line-b4 4line-b3 4line-b4 4line-b3 4line-b5
+local events in_call 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+local events in_greenlet 3line-b2 3line-b3 3line-b4 3line-b3 3line-b4 3line-b3 3line-b5 3return-b
+local events off in_call 3start-b 3line-b1
+local events off in_greenlet 3start-b 3line-b1
+local events off, with a tool in_call 3line-b1
+local events off, with a tool in_greenlet 3line-b1

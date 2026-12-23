@@ -158,6 +158,13 @@ type pyCodeMonitoring struct {
 	// active is the union of the valid local and global tools for each
 	// instrumented event.
 	active [_PY_MONITORING_LOCAL_EVENTS]uint8
+	// made is active as it was when the instructions were instrumented. It
+	// stays when all tools are off if the code is that of a function that waits
+	// in a greenlet (updateWaitingCode).
+	made [_PY_MONITORING_LOCAL_EVENTS]uint8
+	// localChanged reports that a tool's local events have changed since then:
+	// CPython instruments the code at once, also that of a waiting function.
+	localChanged bool
 	// disabled holds the per-location tools whose callback returned DISABLE.
 	disabled map[int]uint8
 	// specialized is the uninstrumented runtime instruction array. generic
@@ -441,7 +448,14 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		// INSTRUMENTED_RESUME becomes RESUME again.
 		md.resumed = nil
 	}
+	instrumentCode(interp, co, md)
+	md.version = interp.monitoring.version
+}
 
+// instrumentCode makes co's executable array for the event sets md.active.
+func instrumentCode(interp *Interpreter, co *PyCodeObject, md *pyCodeMonitoring) {
+	md.made = md.active
+	md.localChanged = false
 	restoreCodeInstructions(co, md)
 	aotUninstall(co)
 	md.generic = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
@@ -537,7 +551,41 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		aotInstall(co)
 	}
 	monitoringRegisterCode(interp, co, md)
-	md.version = interp.monitoring.version
+}
+
+// updateWaitingCode updates co, the code of a function that waits in a greenlet,
+// when an event set has changed. CPython leaves such code as it is until the
+// function is entered again: one that waited before a tool was used gives no
+// events, and another goes on with those that it was instrumented for. LINE and
+// INSTRUCTION are for the tools that have the event now, unless there were
+// several tools (line_tools and per_instruction_tools).
+func updateWaitingCode(interp *Interpreter, co *PyCodeObject) {
+	md := co.coMonitoring
+	if md == nil || md.version == interp.monitoring.version {
+		return
+	}
+	if md.localChanged {
+		updateCodeInstrumentation(interp, co)
+		return
+	}
+	made := md.made
+	several := false
+	for _, tools := range made {
+		several = several || tools&(tools-1) != 0
+	}
+	if !md.inPlace {
+		if made == ([_PY_MONITORING_LOCAL_EVENTS]uint8{}) {
+			return
+		}
+		md.active = made
+		instrumentCode(interp, co, md)
+	}
+	updateActiveMonitors(interp, co, md)
+	for event, tools := range made {
+		if tools == 0 || several || event != PY_MONITORING_EVENT_LINE && event != PY_MONITORING_EVENT_INSTRUCTION {
+			md.active[event] = tools
+		}
+	}
 }
 
 // monitoringEnableChangedTools takes the tools that an event has lost or gained
@@ -588,19 +636,20 @@ func ensureCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 }
 
 // instrumentExecutingCode updates every code object on every thread's frame
-// chain. Python's GIL already stops the other threads while this runs.
+// chain, and those of the functions that wait in greenlets (updateWaitingCode).
+// Python's GIL already stops the other threads while this runs.
 func instrumentExecutingCode(interp *Interpreter) {
 	HEAD_LOCK(interp)
 	// A frame of a code object that had no LINE event has not kept the line of
 	// its previous instruction: that is the one that runs now (the call that
 	// turned the tool on).
-	for t := interp.threads.head; t != nil; t = t.next {
-		for frame := t.currentFrame; frame != nil; frame = frame.previous {
+	begins := func(frame, whatFrame *_PyInterpreterFrame, whatEvent int) {
+		for ; frame != nil; frame = frame.previous {
 			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
 				co := asCode(frame.fExecutable)
 				if md := co.coMonitoring; md == nil || !md.inPlace || md.active[PY_MONITORING_EVENT_LINE] == 0 {
 					frame.monLine = monitoringLine(co, frame.instrPtr)
-					if frame == t.whatFrame && t.whatEvent == PY_MONITORING_EVENT_PY_START {
+					if frame == whatFrame && whatEvent == PY_MONITORING_EVENT_PY_START {
 						// The RESUME, in the callback of PY_START, hides no line.
 						frame.monLine = -1
 					}
@@ -609,11 +658,11 @@ func instrumentExecutingCode(interp *Interpreter) {
 			}
 		}
 	}
-	for t := interp.threads.head; t != nil; t = t.next {
-		for frame := t.currentFrame; frame != nil; frame = frame.previous {
+	updates := func(frame *_PyInterpreterFrame, update func(*Interpreter, *PyCodeObject)) {
+		for ; frame != nil; frame = frame.previous {
 			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
 				co := asCode(frame.fExecutable)
-				updateCodeInstrumentation(interp, co)
+				update(interp, co)
 				// The event after a call is only for a call that runs now: one
 				// that has ended while the tool was off has none left, and the
 				// frame may come to the instruction after it on another way.
@@ -622,6 +671,20 @@ func instrumentExecutingCode(interp *Interpreter) {
 					frame.monPending |= md.pendingInstruction(frame.instrPtr)
 				}
 			}
+		}
+	}
+	for t := interp.threads.head; t != nil; t = t.next {
+		begins(t.currentFrame, t.whatFrame, t.whatEvent)
+		for r := range t.waitingGreenlets {
+			begins(r.currentFrame, r.whatFrame, r.whatEvent)
+		}
+	}
+	for t := interp.threads.head; t != nil; t = t.next {
+		updates(t.currentFrame, updateCodeInstrumentation)
+	}
+	for t := interp.threads.head; t != nil; t = t.next {
+		for r := range t.waitingGreenlets {
+			updates(r.currentFrame, updateWaitingCode)
 		}
 	}
 	HEAD_UNLOCK(interp)
@@ -646,16 +709,49 @@ func monitoringAnyEvents(interp *Interpreter) bool {
 // monitoringDeinstrumentAll restores every instrumented code object, once no
 // tool has events.
 func monitoringDeinstrumentAll(interp *Interpreter) {
+	waiting := codeOfWaitingGreenlets(interp)
 	for _, co := range interp.monitoring.instrumented {
 		md := co.coMonitoring
 		restoreCodeInstructions(co, md)
 		md.active = [_PY_MONITORING_LOCAL_EVENTS]uint8{}
-		md.disabled = nil
+		if !waiting[co] || md.localChanged {
+			md.made = md.active
+			md.localChanged = false
+			md.disabled = nil
+		}
 		md.version = 0
 		md.registered = false
 	}
 	clear(interp.monitoring.instrumented)
 	interp.monitoring.instrumented = interp.monitoring.instrumented[:0]
+}
+
+// codeOfWaitingGreenlets returns the code of the functions that wait in greenlets
+// and do not run elsewhere, or nil.
+func codeOfWaitingGreenlets(interp *Interpreter) map[*PyCodeObject]bool {
+	var waiting map[*PyCodeObject]bool
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		for r := range t.waitingGreenlets {
+			for frame := r.currentFrame; frame != nil; frame = frame.previous {
+				if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
+					if waiting == nil {
+						waiting = map[*PyCodeObject]bool{}
+					}
+					waiting[asCode(frame.fExecutable)] = true
+				}
+			}
+		}
+	}
+	for t := interp.threads.head; t != nil; t = t.next {
+		for frame := t.currentFrame; frame != nil; frame = frame.previous {
+			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
+				delete(waiting, asCode(frame.fExecutable))
+			}
+		}
+	}
+	return waiting
 }
 
 // monitoringSetActive publishes whether monitoring is on to every thread.
@@ -1402,6 +1498,7 @@ func monitoring_set_local_events(ts *ThreadState, module Value, args []Value) Va
 		PyErr_Format(ts, PyExc_ValueError, "tool %d is not in use", tool)
 		return NULL
 	}
+	md.localChanged = md.localChanged || md.localEvents[tool] != uint16(eventSet)
 	md.localEvents[tool] = uint16(eventSet)
 	md.localVersions[tool] = ts.interp.monitoring.toolVersions[tool]
 	// The code object joins the instrumented ones, as CPython instruments
