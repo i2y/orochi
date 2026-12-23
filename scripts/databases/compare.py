@@ -19,7 +19,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-PROGRAMS = ['mysql_offline', 'mysql_client', 'mysql_async', 'pg_offline', 'pg_client', 'objects']
+PROGRAMS = ['mysql_offline', 'mysql_client', 'mysql_async', 'pg_offline', 'pg_client', 'objects', 'alchemy_sql']
 
 
 def run(python, program, paths, seconds, key):
