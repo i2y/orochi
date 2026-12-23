@@ -286,6 +286,7 @@ func parserCreate(encodingName xmlString, namespaceSeparator byte, useNS bool, s
 	p.attsSize = initAttsSize
 	p.atts = make([]xmlAttribute, p.attsSize)
 	p.appAtts = make([]xmlString, p.attsSize*2)
+	p.appAttIDs = make([]*attributeID, len(p.appAtts))
 	p.dataBuf = make([]byte, initDataBufSize)
 	if sharedDTD != nil {
 		p.dtd = sharedDTD
