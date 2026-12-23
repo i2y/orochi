@@ -163,6 +163,10 @@ type PySocketSockObject struct {
 	// in chunks read it (darwin: sock_send_lowat), 0 until then and after
 	// setsockopt sets SO_SNDLOWAT or SO_SNDBUF, which bounds it.
 	sndlowat atomic.Int32
+	// orochi: recvFull is whether the last recv got all of the many bytes
+	// that it asked for, so that the next one is likely to get as many
+	// (sock_recv_scratch).
+	recvFull bool
 }
 
 /* --- C API ----------------------------------------------------*/

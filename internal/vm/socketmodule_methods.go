@@ -932,10 +932,12 @@ func sock_recv(ts *ThreadState, self Value, args *TupleObject) Value {
 
 // sock_scratch_size is the size of the memory that sock_recv_scratch receives
 // into, that of a read of asyncio's transports, and sock_scratch_min the most
-// that sock_recv receives into the memory of the result.
+// that sock_recv receives into the memory of the result. From sock_direct_min
+// on, a recv that follows a full one receives into the result too.
 const (
 	sock_scratch_size = 256 * 1024
 	sock_scratch_min  = 1024
+	sock_direct_min   = 64 * 1024
 )
 
 // sock_recv_scratch is sock_recv for a buffer that is larger than most of what
@@ -947,7 +949,23 @@ const (
 // request of 200 bytes, and collect garbage all the time. So the bytes go to
 // memory that the calls of the interpreter share, one after the other, and the
 // result gets a copy of those that recv has put there, and of nothing else.
+//
+// A stream of much data fills the buffer each time. After a recv that did, the
+// next one receives into memory of its own, as in C, which the result keeps
+// when it is nearly full.
 func sock_recv_scratch(ts *ThreadState, s *PySocketSockObject, recvlen, flags int) Value {
+	if s.recvFull && flags == 0 {
+		b := make([]byte, recvlen)
+		outlen := sock_recv_guts(ts, s, b, recvlen, flags)
+		s.recvFull = outlen == recvlen
+		if outlen < 0 {
+			return NULL
+		}
+		if recvlen-outlen <= recvlen/8 {
+			return bytesFromSlice(b[:outlen])
+		}
+		return bytesCopyNew(b[:outlen])
+	}
 	pool := &ts.interp.sockScratch
 	scratch, _ := pool.Get().(*[sock_scratch_size]byte)
 	if scratch == nil {
@@ -959,6 +977,7 @@ func sock_recv_scratch(ts *ThreadState, s *PySocketSockObject, recvlen, flags in
 		PyErr_SetString(ts, PyExc_ValueError, "size larger than allocated size")
 	case outlen >= 0:
 		buf = bytesCopyNew(scratch[:outlen])
+		s.recvFull = flags == 0 && outlen == recvlen && recvlen >= sock_direct_min
 	}
 	pool.Put(scratch)
 	return buf
