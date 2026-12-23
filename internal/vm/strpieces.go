@@ -391,7 +391,7 @@ func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *
 		if res = PyUnicode_New(ts, len(s), maxchar); res == nil {
 			return nil, true
 		}
-		replaceChar(res, s, from[0], to[0])
+		replaceChar(unsafe.Pointer(unsafe.StringData(res.data)), s, from[0], to[0])
 	} else {
 		var places [16]int
 		n := 0
@@ -440,13 +440,13 @@ func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *
 	return res, true
 }
 
-// replaceChar writes the characters of s to res, which is as long, with to for
-// each from.
-func replaceChar(res *StrObject, s string, from, to byte) {
-	in, out := unsafe.Pointer(unsafe.StringData(s)), unsafe.Pointer(unsafe.StringData(res.data))
+// replaceChar writes the characters of s to out, which has room for them and for
+// eight at least, with to for each from.
+func replaceChar(out unsafe.Pointer, s string, from, to byte) {
+	in := unsafe.Pointer(unsafe.StringData(s))
 	pattern, change := uint64(from)*wordOnes, uint64(from^to)*wordOnes
 	if len(s) < 8 {
-		// res has room for a word (strInlineSize).
+		// Both kinds of objects have room for a word.
 		w := shortWord(in, len(s))
 		hits := wordZerosExact(w^pattern) & (1<<(uint(len(s))*8&63) - 1)
 		*(*uint64)(out) = w ^ (hits>>7*0xff)&change

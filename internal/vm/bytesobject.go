@@ -258,6 +258,37 @@ func PyBytes_FromString(s string) Value {
 	return PyBytes_FromStringAndSize(s)
 }
 
+// A bytesArg is the memory of a bytes-like argument of a method (orochi's own):
+// that of an exact bytes object itself, which needs no view, as nothing changes
+// it, or that of a view.
+type bytesArg struct {
+	data []byte
+	obj  Value // the object that has the memory
+	view *Py_buffer
+}
+
+// get sets a to the memory of v. It returns false with an exception set when v
+// is not bytes-like.
+func (a *bytesArg) get(ts *ThreadState, v Value) bool {
+	if PyBytes_CheckExact(v) {
+		a.data, a.obj = ucsSlice[uint8](PyBytes_AS_STRING(v)), v
+		return true
+	}
+	view := new(Py_buffer)
+	if PyObject_GetBuffer(ts, v, view, PyBUF_SIMPLE) != 0 {
+		return false
+	}
+	a.data, a.obj, a.view = view.Buf[:view.Len], view.Obj, view
+	return true
+}
+
+// release ends the use of the memory.
+func (a *bytesArg) release(ts *ThreadState) {
+	if a.view != nil {
+		PyBuffer_Release(ts, a.view)
+	}
+}
+
 // bytesCopy is PyBytes_FromStringAndSize(str, size) where str points into
 // the memory of another object (a string or a []byte): it copies the
 // bytes, as C does.
@@ -2187,28 +2218,20 @@ const bytes_partition__doc__ = "partition($self, sep, /)\n" +
 	"original bytes object and two empty bytes objects."
 
 func bytes_partition(ts *ThreadState, self Value, arg Value) Value {
-	var return_value Value
-	var sep Py_buffer
-
-	if PyObject_GetBuffer(ts, arg, &sep, PyBUF_SIMPLE) != 0 {
-		goto exit
+	var sep bytesArg
+	if !sep.get(ts, arg) {
+		return NULL
 	}
-	return_value = bytes_partition_impl(ts, self, &sep)
-
-exit:
-	/* Cleanup for sep */
-	if !sep.Obj.IsNULL() {
-		PyBuffer_Release(ts, &sep)
-	}
-
+	return_value := bytes_partition_impl(ts, self, &sep)
+	sep.release(ts)
 	return return_value
 }
 
-func bytes_partition_impl(ts *ThreadState, self Value, sep *Py_buffer) Value {
+func bytes_partition_impl(ts *ThreadState, self Value, sep *bytesArg) Value {
 	return stringlib_partition[bytesStringlib](ts,
 		self,
 		ucsSlice[uint8](PyBytes_AS_STRING(self)),
-		sep.Obj, sep.Buf[:sep.Len],
+		sep.obj, sep.data,
 	)
 }
 
@@ -2226,28 +2249,20 @@ const bytes_rpartition__doc__ = "rpartition($self, sep, /)\n" +
 	"empty bytes objects and the original bytes object."
 
 func bytes_rpartition(ts *ThreadState, self Value, arg Value) Value {
-	var return_value Value
-	var sep Py_buffer
-
-	if PyObject_GetBuffer(ts, arg, &sep, PyBUF_SIMPLE) != 0 {
-		goto exit
+	var sep bytesArg
+	if !sep.get(ts, arg) {
+		return NULL
 	}
-	return_value = bytes_rpartition_impl(ts, self, &sep)
-
-exit:
-	/* Cleanup for sep */
-	if !sep.Obj.IsNULL() {
-		PyBuffer_Release(ts, &sep)
-	}
-
+	return_value := bytes_rpartition_impl(ts, self, &sep)
+	sep.release(ts)
 	return return_value
 }
 
-func bytes_rpartition_impl(ts *ThreadState, self Value, sep *Py_buffer) Value {
+func bytes_rpartition_impl(ts *ThreadState, self Value, sep *bytesArg) Value {
 	return stringlib_rpartition[bytesStringlib](ts,
 		self,
 		ucsSlice[uint8](PyBytes_AS_STRING(self)),
-		sep.Obj, sep.Buf[:sep.Len],
+		sep.obj, sep.data,
 	)
 }
 
@@ -2457,16 +2472,16 @@ func bytes_rindex_impl(ts *ThreadState, self Value, sub Value, start int,
 }
 
 func bytes_do_xstrip(ts *ThreadState, self Value, striptype int, sepobj Value) Value {
-	var vsep Py_buffer
+	var vsep bytesArg
 	s := PyBytes_AS_STRING(self)
 	length := PyBytes_GET_SIZE(self)
 	var sep []byte
 	var i, j int
 
-	if PyObject_GetBuffer(ts, sepobj, &vsep, PyBUF_SIMPLE) != 0 {
+	if !vsep.get(ts, sepobj) {
 		return NULL
 	}
-	sep = vsep.Buf[:vsep.Len]
+	sep = vsep.data
 
 	i = 0
 	if striptype != RIGHTSTRIP {
@@ -2486,7 +2501,7 @@ func bytes_do_xstrip(ts *ThreadState, self Value, striptype int, sepobj Value) V
 		j++
 	}
 
-	PyBuffer_Release(ts, &vsep)
+	vsep.release(ts)
 
 	if i == 0 && j == length && PyBytes_CheckExact(self) {
 		return self
@@ -2868,7 +2883,7 @@ var bytes_replace_parser = _PyArg_Parser{keywords: []string{"", "", "count"}, fn
 
 func bytes_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	var return_value Value
-	var old, new Py_buffer
+	var old, new bytesArg
 	count := -1
 	nargs := len(args)
 	if kwnames != nil {
@@ -2883,10 +2898,10 @@ func bytes_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObje
 		2, 3, 0, &argsbuf[0], &argsbuf[1], &argsbuf[2]) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, argsbuf[0], &old, PyBUF_SIMPLE) != 0 {
+	if !old.get(ts, argsbuf[0]) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, argsbuf[1], &new, PyBUF_SIMPLE) != 0 {
+	if !new.get(ts, argsbuf[1]) {
 		goto exit
 	}
 	if noptargs != 0 {
@@ -2903,23 +2918,17 @@ func bytes_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObje
 	return_value = bytes_replace_impl(ts, self, &old, &new, count)
 
 exit:
-	/* Cleanup for old */
-	if !old.Obj.IsNULL() {
-		PyBuffer_Release(ts, &old)
-	}
-	/* Cleanup for new */
-	if !new.Obj.IsNULL() {
-		PyBuffer_Release(ts, &new)
-	}
+	old.release(ts)
+	new.release(ts)
 
 	return return_value
 }
 
-func bytes_replace_impl(ts *ThreadState, self Value, old *Py_buffer, new *Py_buffer,
+func bytes_replace_impl(ts *ThreadState, self Value, old, new *bytesArg,
 	count int) Value {
 	return stringlib_replace[bytesStringlib](ts, self,
-		old.Buf[:old.Len],
-		new.Buf[:new.Len], count)
+		old.data,
+		new.data, count)
 }
 
 /** End DALKE **/
@@ -2934,28 +2943,20 @@ const bytes_removeprefix__doc__ = "removeprefix($self, prefix, /)\n" +
 	"bytes."
 
 func bytes_removeprefix(ts *ThreadState, self Value, arg Value) Value {
-	var return_value Value
-	var prefix Py_buffer
-
-	if PyObject_GetBuffer(ts, arg, &prefix, PyBUF_SIMPLE) != 0 {
-		goto exit
+	var prefix bytesArg
+	if !prefix.get(ts, arg) {
+		return NULL
 	}
-	return_value = bytes_removeprefix_impl(ts, self, &prefix)
-
-exit:
-	/* Cleanup for prefix */
-	if !prefix.Obj.IsNULL() {
-		PyBuffer_Release(ts, &prefix)
-	}
-
+	return_value := bytes_removeprefix_impl(ts, self, &prefix)
+	prefix.release(ts)
 	return return_value
 }
 
-func bytes_removeprefix_impl(ts *ThreadState, self Value, prefix *Py_buffer) Value {
+func bytes_removeprefix_impl(ts *ThreadState, self Value, prefix *bytesArg) Value {
 	self_start := PyBytes_AS_STRING(self)
 	self_len := PyBytes_GET_SIZE(self)
-	prefix_start := prefix.Buf
-	prefix_len := prefix.Len
+	prefix_start := prefix.data
+	prefix_len := len(prefix.data)
 
 	if self_len >= prefix_len &&
 		prefix_len > 0 &&
@@ -2980,28 +2981,20 @@ const bytes_removesuffix__doc__ = "removesuffix($self, suffix, /)\n" +
 	"original bytes."
 
 func bytes_removesuffix(ts *ThreadState, self Value, arg Value) Value {
-	var return_value Value
-	var suffix Py_buffer
-
-	if PyObject_GetBuffer(ts, arg, &suffix, PyBUF_SIMPLE) != 0 {
-		goto exit
+	var suffix bytesArg
+	if !suffix.get(ts, arg) {
+		return NULL
 	}
-	return_value = bytes_removesuffix_impl(ts, self, &suffix)
-
-exit:
-	/* Cleanup for suffix */
-	if !suffix.Obj.IsNULL() {
-		PyBuffer_Release(ts, &suffix)
-	}
-
+	return_value := bytes_removesuffix_impl(ts, self, &suffix)
+	suffix.release(ts)
 	return return_value
 }
 
-func bytes_removesuffix_impl(ts *ThreadState, self Value, suffix *Py_buffer) Value {
+func bytes_removesuffix_impl(ts *ThreadState, self Value, suffix *bytesArg) Value {
 	self_start := PyBytes_AS_STRING(self)
 	self_len := PyBytes_GET_SIZE(self)
-	suffix_start := suffix.Buf
-	suffix_len := suffix.Len
+	suffix_start := suffix.data
+	suffix_len := len(suffix.data)
 
 	if self_len >= suffix_len &&
 		suffix_len > 0 &&
