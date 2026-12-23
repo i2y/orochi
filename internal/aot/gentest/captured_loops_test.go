@@ -363,16 +363,20 @@ func TestCapturedLoops(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a binary")
 	}
+	testLoopPrograms(t, capturedPrograms)
+}
+
+func testLoopPrograms(t *testing.T, set map[string]capturedProgram) {
 	var programs []progrun.Program
-	for name, p := range capturedPrograms {
+	for name, p := range set {
 		programs = append(programs, progrun.Program{Name: name, Src: p.src})
 	}
 	for _, only := range []bool{true, false} {
-		t.Run(map[bool]string{true: "loops", false: "all"}[only], func(t *testing.T) { checkCaptured(t, programs, only) })
+		t.Run(map[bool]string{true: "loops", false: "all"}[only], func(t *testing.T) { checkCaptured(t, set, programs, only) })
 	}
 }
 
-func checkCaptured(t *testing.T, programs []progrun.Program, only bool) {
+func checkCaptured(t *testing.T, set map[string]capturedProgram, programs []progrun.Program, only bool) {
 	opts := scriptOptions(t, nil)
 	opts.OnlyLoops = only
 	built, err := progrun.Build(programs, opts)
@@ -400,7 +404,7 @@ func checkCaptured(t *testing.T, programs []progrun.Program, only bool) {
 					loops[name] += n
 				}
 			}
-			p := capturedPrograms[r.Name]
+			p := set[r.Name]
 			for _, name := range p.ran {
 				// What disturbs a run can keep the interpreter from the loops.
 				if only && run.Env == nil && loops[name] == 0 {
