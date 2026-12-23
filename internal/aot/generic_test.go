@@ -146,6 +146,25 @@ class Parser(Holder, Container):
 	}
 }
 
+// TestGenericMethodOfNone has a function that calls a method of what another
+// method of the program returns, which is None as far as the program goes.
+func TestGenericMethodOfNone(t *testing.T) {
+	const src = `
+class Case:
+    def fetch(self, path):
+        self.path = path
+
+    def check(self, x):
+        y = x @ x
+        response = self.fetch(y)
+        response.rethrow()
+        return y
+`
+	if v := mustPick(t, src).Verdict("Case.check"); v == nil {
+		t.Error("no verdict on Case.check")
+	}
+}
+
 // overrides has two methods in several classes: those of area compile, but
 // for one that only raises, and one of those of name does not.
 const overrides = `

@@ -393,6 +393,8 @@ func (ti *Instr) gain(in bytecode.Instr) int {
 			return gainBuiltin
 		}
 		return gainCall
+	case in.Op == bytecode.OpLoadMethod && len(ti.info.Writes) == 0:
+		return gainLeave // of None
 	case in.Op == bytecode.OpLoadMethod && ti.info.Writes[0].Type.Kind == KindMethod:
 		return 0 // the call has it
 	case ti.ofAny():
