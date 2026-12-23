@@ -211,7 +211,8 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.fLocals = src.fLocals
 	dest.frameObj = src.frameObj
 	dest.instrPtr = src.instrPtr
-	dest.initObj = src.initObj
+	// orochi: not initObj, the object that an __init__ has initialized. C has it
+	// in the frame that called __init__, so no frame object holds it.
 	dest.monLine = src.monLine
 	// A frame object exposes only fast locals, cells and free variables;
 	// execution never resumes in the copy, so its temporaries are dead.
