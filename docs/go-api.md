@@ -31,8 +31,8 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   as their first argument. The public package is a layer over them.
 - **Interpreters share a process.** Interpreters may be open at once, each with its own GIL, and
   their code runs in parallel. Some state is the process's (see "Process-wide state").
-- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 11.5 ms, and
-  CPython's 8.5 ms (medians of 60 interleaved runs, 2026-12-23). In a Go program that has one interpreter, a further one takes about
+- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 10.6 ms, and
+  CPython's 7.8 ms (medians of 60 interleaved runs, 2026-12-24). In a Go program that has one interpreter, a further one takes about
   2.3 ms to make and close, and 1.4 MiB while it waits. DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
 - **Execution is bounded in time, steps and memory.** The `ctx` of `Run` cancels running code,
   `Options.MaxSteps` bounds the steps of each Run, and `SetMemoryLimit` limits the memory of the
@@ -130,9 +130,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
     under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.13.0`, a pseudo-version for a commit
+  program's build information: a release such as `v0.14.0`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.15.3 (orochi v0.13.0) [Go go1.27.5]`.
+  `3.15.3 (orochi v0.14.0) [Go go1.27.5]`.
 
 ### Thread
 
@@ -574,11 +574,10 @@ waits, which take no steps (`time.sleep(1e9)`): only a `ctx` that ends does.
 - `Thread.SetMaxSteps(n)` gives the Run n steps more than it has taken, from the Run's function or
   from a host function; 0 removes the budget, and a budget that ran out cannot be renewed.
   `Thread.Steps()` returns the steps taken, without those of finalizers and callbacks.
-- The steps are counted only while the Run has a budget: a Run without one counts nothing, and its
-  code runs as fast as it did before the budget existed. With a budget, loops run as fast as
-  without one, but the calls of Python functions and the resumptions of generators take a slower
-  way: the 21 programs of bench/ take 7% more instructions in the median and 19% in the geometric
-  mean, and a recursive function that does little else twice as many (2026-12-23).
+- The steps are counted only while the Run has a budget: a Run without one counts nothing. With a
+  budget, loops, calls of Python functions and generators keep the fast paths of the interpreter:
+  the 21 programs of bench/ take 1.5% more instructions than without one (geometric mean), and a
+  recursive function that does little else 3% more (2026-12-24).
 
 ```go
 interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS, MaxSteps: 10_000_000})
@@ -1612,7 +1611,7 @@ warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in fun
 reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports nothing,
 or only json, which is reached anyway, the command chooses 169 of the 599 modules: `stdlib.zip` is
 6.7 MB with bytecode and 1.2 MB without, against 18.1 MB for `stdlib.FS`'s two zips in a release,
-and a Go program that makes an interpreter is 38.5 MB instead of 50.1 MB with `stdlib.FS`
+and a Go program that makes an interpreter is 38.6 MB instead of 50.2 MB with `stdlib.FS`
 (darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
 library](guide/stdlib.md#how-much-it-adds-to-your-binary) for more sizes). The command takes 1.4
 seconds for it, and 2.4 seconds when it is built without the library's bytecode, which it then

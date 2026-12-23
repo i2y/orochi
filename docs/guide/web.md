@@ -350,15 +350,15 @@ In a Go program there is one more rule for websockets: `http.Server.Shutdown` do
 
 ## Speed
 
-FastAPI answers 5 to 43% more requests on orochi than on CPython with the fastest setup of uvicorn, and takes more memory. These are requests per second on an Apple M4 Max, from a client on the same machine that keeps 64 connections busy (medians of three rounds):
+FastAPI answers 10 to 49% more requests on orochi than on CPython with the fastest setup of uvicorn, and takes more memory. These are requests per second on an Apple M4 Max, from a client on the same machine that keeps 64 connections busy (medians of three rounds):
 
 | | orochi.serve, 1 interpreter | uvicorn, 1 worker | orochi.serve, 4 interpreters | uvicorn, 4 workers |
 |---|---:|---:|---:|---:|
-| FastAPI, `async def` | 26,200 | 19,000 | 99,300 | 72,800 |
-| FastAPI, `def` | 11,600 | 11,000 | 35,100 | 29,800 |
-| FastAPI, `POST` of a model | 25,700 | 17,900 | 95,100 | 67,300 |
-| ASGI without a framework | 119,000 | 65,800 | 120,000 | 101,000 |
-| Memory after the load | 216 MB | 65 MB | 639 MB | 308 MB |
+| FastAPI, `async def` | 26,700 | 18,900 | 95,400 | 72,700 |
+| FastAPI, `def` | 12,200 | 11,100 | 36,400 | 30,100 |
+| FastAPI, `POST` of a model | 26,500 | 17,800 | 92,000 | 67,300 |
+| ASGI without a framework | 115,000 | 66,200 | 117,000 | 101,000 |
+| Memory after the load | 212 MB | 65 MB | 618 MB | 306 MB |
 
 uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 120,000 requests per second, the client is the limit.
 
@@ -370,9 +370,9 @@ For WSGI, a view of Django 3.2.4 that returns JSON:
 
 | | orochi.serve | uvicorn, WSGI mode | gunicorn |
 |---|---:|---:|---:|
-| 1 interpreter or worker | 14,700 | 14,200 | 3,100 |
-| 4 interpreters or workers | 50,900 | 34,800 | 7,500 |
-| Memory after the load, 1 and 4 | 177 and 461 MB | 57 and 277 MB | 78 and 163 MB |
+| 1 interpreter or worker | 14,900 | 14,200 | 3,200 |
+| 4 interpreters or workers | 52,000 | 35,100 | 7,700 |
+| Memory after the load, 1 and 4 | 173 and 449 MB | 57 and 275 MB | 78 and 163 MB |
 
 gunicorn 27.0.1 ran with its default worker, which closes the connection after each answer. With threads, which keep the connections, it answered about as many.
 

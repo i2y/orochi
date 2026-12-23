@@ -44,7 +44,7 @@ $ ./balls
 6.118 m
 ```
 
-The executable takes 0.4 s on an Apple M4 Max. The same program takes 1.1 s with `orochi balls.py`, and 1.3 s with CPython 3.15.
+The executable takes 0.4 s on an Apple M4 Max. The same program takes 1.2 s with `orochi balls.py`, and 1.3 s with CPython 3.15.
 
 `orochi-compile -version` prints its version, which is the version of orochi that `-o` builds the executable with.
 
@@ -155,15 +155,15 @@ These are some of the [27 programs](../benchmarks.md#compiled-programs) that mea
 
 | Program | orochi, interpreted | orochi, compiled | CPython 3.15.3 |
 |---|---:|---:|---:|
-| sums of ints in a loop | 57.5 | 2.4 | 100.4 |
-| recursive Fibonacci numbers | 21.0 | 1.7 | 25.1 |
-| matrix multiplication with lists of lists | 53.3 | 10.8 | 78.0 |
-| planets as objects of a class | 41.7 | 14.9 | 61.4 |
-| a binary heap, heapsort, shortest paths | 44.9 | 19.6 | 69.9 |
-| a ray tracer: classes, inheritance, floats | 50.6 | 27.3 | 59.6 |
-| a tokenizer, character by character | 54.5 | 24.2 | 54.2 |
-| word and letter counts of a text | 56.0 | 34.4 | 61.4 |
-| records as data classes, mostly sorted | 56.1 | 48.6 | 47.3 |
+| sums of ints in a loop | 57.1 | 2.5 | 100.2 |
+| recursive Fibonacci numbers | 21.3 | 1.7 | 25.0 |
+| matrix multiplication with lists of lists | 53.5 | 10.8 | 78.1 |
+| planets as objects of a class | 41.9 | 15.0 | 61.4 |
+| a binary heap, heapsort, shortest paths | 45.3 | 19.0 | 69.8 |
+| a ray tracer: classes, inheritance, floats | 49.6 | 26.5 | 58.7 |
+| a tokenizer, character by character | 54.2 | 23.8 | 54.4 |
+| word and letter counts of a text | 54.7 | 33.6 | 61.9 |
+| records as data classes, mostly sorted | 54.2 | 47.1 | 46.2 |
 
 Compiled code does not make the interpreter's own work faster: a sort with a key function, a method of `str` or `dict` on a large object, or a call into the standard library takes the time that it takes in the interpreter. To see where a program spends its time, run it with `orochi -m profiling.tracing app.py`.
 
@@ -180,6 +180,8 @@ import _ "example.com/app/kernels"
 ```
 
 The package registers the compiled functions with orochi when it is imported. An interpreter of the program then runs a function's compiled code when it loads the function's file from any directory. A function binds by the path of its file in the program (`pkg/mod.py`), by its name and by a hash of its code, so only the code it was compiled from uses it. Build the package with the version of orochi that `orochi-compile` came from, which its `doc.go` names. The runtime of compiled code has no compatibility promise between versions.
+
+While a `Run` has a step budget (`Options.MaxSteps`), the interpreter runs the compiled functions too, because it counts the steps. Such a `Run` stops at the same step with and without the package, and it does not get the speed of compiled code.
 
 ## Counting what ran
 

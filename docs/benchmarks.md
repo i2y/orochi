@@ -10,7 +10,7 @@ faster, and below 1 orochi is faster than CPython. Means are geometric.
 | | |
 |---|---|
 | Machine | Apple M4 Max (10 performance and 4 efficiency cores), 36 GB of memory, macOS 27.0.1 |
-| orochi | v0.13.0, built as a release is (docs/go-api.md, "Making a release"): `go generate ./stdlib` for the standard library's compiled bytecode, then `go build ./cmd/orochi` (Go 1.27.0, with the PGO profile `cmd/orochi/default.pgo`, no build flags) |
+| orochi | v0.14.0, built as a release is (docs/go-api.md, "Making a release"): `go generate ./stdlib` for the standard library's compiled bytecode, then `go build ./cmd/orochi` (Go 1.27.0, with the PGO profile `cmd/orochi/default.pgo`, no build flags) |
 | CPython | 3.15.3, built from its source with the options of Homebrew's formula for 3.14: Clang 21, PGO and LTO (`--enable-optimizations --with-lto`), without the experimental JIT |
 | Environment variables | Both interpreters run with an empty environment, except that `bench/` gives orochi `PYTHONPATH` (the standard library's sources) and pyperformance gives both `PATH` and `HOME`. So orochi uses its default `GOGC=500`. `scripts/interpscale` is a Go program of its own and runs with Go's default `GOGC=100` |
 
@@ -21,43 +21,40 @@ program the interpreter loop was tuned on. Each times its own work with
 `time.perf_counter()` and prints the milliseconds, so start-up is not counted.
 `go run ./scripts/benchrunner -n 9` runs every program nine times on each
 interpreter, alternating, and keeps the best time of each. The table gives
-the means of two such runs on 2026-12-23, which differ by at most 7% on any
-program. Geometric mean: 0.58.
+the means of two such runs on 2026-12-24, which differ by at most 7% on any
+program. Geometric mean: 0.59.
 
-It was 0.68 for v0.12.0. Since then orochi takes 15% less time on these
-programs.
-
-![Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.35 for 07_dict_iter to 1.06 for 14_try_except; geometric mean 0.58. The table below has every value.](images/bench-light.svg#only-light)
-![Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.35 for 07_dict_iter to 1.06 for 14_try_except; geometric mean 0.58. The table below has every value.](images/bench-dark.svg#only-dark)
+![Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.36 for 11_list_ops to 1.07 for 14_try_except; geometric mean 0.59. The table below has every value.](images/bench-light.svg#only-light)
+![Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.36 for 11_list_ops to 1.07 for 14_try_except; geometric mean 0.59. The table below has every value.](images/bench-dark.svg#only-dark)
 
 | program | what it does | orochi ms | CPython ms | orochi/CPython |
 |---|---|---:|---:|---:|
-| `01_loop_arithmetic` | a while loop of int arithmetic | 72.8 | 195.2 | 0.37 |
-| `02_function_calls` | calls of a small function | 25.0 | 57.3 | 0.44 |
-| `03_fib` | recursive calls (fib) | 19.7 | 24.4 | 0.81 |
-| `04_object_attr` | instance creation and an attribute load | 61.2 | 98.0 | 0.62 |
-| `05_dict_update` | dict stores and loads | 27.7 | 45.8 | 0.60 |
-| `06_instance_method` | instance creation and a method call | 34.3 | 48.5 | 0.71 |
-| `07_dict_iter` | iteration over keys, values and items of a dict | 13.5 | 38.5 | 0.35 |
-| `08_str_ops` | str methods, join and count | 12.5 | 13.2 | 0.95 |
-| `09_method_calls` | method calls on one instance | 29.0 | 63.5 | 0.46 |
-| `10_global_builtin` | global and builtin loads (`len`) | 24.8 | 65.5 | 0.38 |
-| `11_list_ops` | list append, indexing and iteration | 31.4 | 87.6 | 0.36 |
-| `12_closures` | closures | 34.8 | 75.5 | 0.46 |
-| `13_generators` | generators | 17.5 | 39.2 | 0.45 |
-| `14_try_except` | raising and catching exceptions | 35.7 | 33.7 | 1.06 |
-| `15_str_concat_format` | str concatenation, `%`, `format` and f-strings | 26.3 | 34.7 | 0.76 |
-| `16_nbody` | n-body simulation (floats) | 29.1 | 40.3 | 0.72 |
-| `17_spectral_norm` | spectral norm (int and float arithmetic) | 34.8 | 67.6 | 0.52 |
-| `18_fannkuch` | fannkuch (list slices and swaps) | 181.8 | 174.3 | 1.04 |
-| `19_float` | float math in objects | 15.0 | 24.1 | 0.63 |
-| `20_chaos` | chaos game (objects and floats) | 15.6 | 25.9 | 0.60 |
-| `21_richards` | richards (classes and method calls) | 96.5 | 139.9 | 0.69 |
+| `01_loop_arithmetic` | a while loop of int arithmetic | 87.3 | 194.9 | 0.45 |
+| `02_function_calls` | calls of a small function | 26.1 | 58.3 | 0.45 |
+| `03_fib` | recursive calls (fib) | 21.1 | 24.9 | 0.85 |
+| `04_object_attr` | instance creation and an attribute load | 64.1 | 99.3 | 0.65 |
+| `05_dict_update` | dict stores and loads | 28.3 | 47.0 | 0.60 |
+| `06_instance_method` | instance creation and a method call | 35.6 | 50.1 | 0.71 |
+| `07_dict_iter` | iteration over keys, values and items of a dict | 14.0 | 38.5 | 0.36 |
+| `08_str_ops` | str methods, join and count | 12.7 | 13.7 | 0.93 |
+| `09_method_calls` | method calls on one instance | 29.4 | 64.6 | 0.46 |
+| `10_global_builtin` | global and builtin loads (`len`) | 25.7 | 67.7 | 0.38 |
+| `11_list_ops` | list append, indexing and iteration | 32.2 | 89.6 | 0.36 |
+| `12_closures` | closures | 36.1 | 77.1 | 0.47 |
+| `13_generators` | generators | 18.0 | 39.5 | 0.46 |
+| `14_try_except` | raising and catching exceptions | 36.8 | 34.4 | 1.07 |
+| `15_str_concat_format` | str concatenation, `%`, `format` and f-strings | 26.6 | 35.1 | 0.76 |
+| `16_nbody` | n-body simulation (floats) | 29.9 | 41.1 | 0.73 |
+| `17_spectral_norm` | spectral norm (int and float arithmetic) | 36.1 | 68.8 | 0.52 |
+| `18_fannkuch` | fannkuch (list slices and swaps) | 185.2 | 178.7 | 1.04 |
+| `19_float` | float math in objects | 15.1 | 24.9 | 0.60 |
+| `20_chaos` | chaos game (objects and floats) | 16.0 | 26.6 | 0.60 |
+| `21_richards` | richards (classes and method calls) | 97.9 | 142.9 | 0.69 |
 
 ## pyperformance
 
 [pyperformance](https://github.com/python/pyperformance) 1.14.0, run with
-[`scripts/pyperfrun`](https://github.com/i2y/orochi/blob/main/scripts/pyperfrun/README.md) on 2026-12-23. It runs
+[`scripts/pyperfrun`](https://github.com/i2y/orochi/blob/main/scripts/pyperfrun/README.md) on 2026-12-24. It runs
 each benchmark in process through a stand-in for pyperf, so that both
 implementations do the same work: the loop count doubles until a timed call
 takes 0.2 s, then one warm-up and five timed values, of which it takes the
@@ -65,24 +62,24 @@ median. Each benchmark runs three times per implementation, alternating, one
 process at a time, and its time is the median of the three. Nothing else ran on
 the machine but the background work of macOS.
 
-![Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 0.88, asyncio 1.06, Python applications and libraries 1.29, work in C modules 1.11, start-up 1.55, different code on the two sides 1.59. The tables below list every value.](images/pyperformance-light.svg#only-light)
-![Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 0.88, asyncio 1.06, Python applications and libraries 1.29, work in C modules 1.11, start-up 1.55, different code on the two sides 1.59. The tables below list every value.](images/pyperformance-dark.svg#only-dark)
+![Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 0.84, asyncio 0.86, Python applications and libraries 1.17, work in C modules 1.05, start-up 1.47, different code on the two sides 1.24. The tables below list every value.](images/pyperformance-light.svg#only-light)
+![Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 0.84, asyncio 0.86, Python applications and libraries 1.17, work in C modules 1.05, start-up 1.47, different code on the two sides 1.24. The tables below list every value.](images/pyperformance-dark.svg#only-dark)
 
 The groups are by where a program spends its time:
 
 | group | rows | geometric mean | faster than CPython | examples (orochi/CPython) |
 |---|---:|---:|---:|---|
-| Small Python programs | 24 | 0.88 | 14 | `pidigits` 0.41, `spectral_norm` 0.57, `nbody` 0.67, `float` 0.59, `richards` 0.55, `go` 0.85, `chaos` 0.84, `raytrace` 0.92, `generators` 1.24 |
-| asyncio | 19 | 1.06 | 6 | `async_tree_cpu_io_mixed` 0.97, `async_tree_io` 1.02, `async_tree` 1.13, `asyncio_websockets` 1.35, `asyncio_tcp` 1.41, `async_generators` 0.65 |
-| Python applications and libraries | 29 | 1.29 | 2 | `tomli_loads` 1.15, `html5lib` 0.90, `networkx` 1.22, `django_template` 1.20, `docutils` 1.18, `sympy` 1.30, `logging` 1.27, `coverage` 8.08 |
-| Work in CPython's C modules, which orochi has as Go translations (`_pickle`, `_json`, `_sre`, `_decimal`, `_sqlite3`, `binascii`, `_elementtree`), and the collector (`gc_traversal`) | 15 | 1.11 | 5 | `regex_dna` 0.99, `sqlite_synth` 1.32, `xml_etree` 1.11, `json_loads` 1.14, `pickle` 0.81, `regex_v8` 1.22, `json_dumps` 0.95, `telco` 1.28, `base64` 1.69 |
-| Start-up | 2 | 1.55 | 0 | `python_startup` 1.50, `python_startup_no_site` 1.61 |
-| Different code on the two sides: `tornado_http`, for which only CPython loads an extension module, and `asyncio_tcp_ssl`, whose TLS is OpenSSL's in CPython and Go's `crypto/tls` in orochi | 2 | 1.59 | 0 | `tornado_http` 1.44, `asyncio_tcp_ssl` 1.76 |
+| Small Python programs | 24 | 0.84 | 15 | `pidigits` 0.41, `spectral_norm` 0.57, `nbody` 0.67, `float` 0.60, `richards` 0.53, `go` 0.84, `chaos` 0.85, `raytrace` 0.90, `generators` 1.22 |
+| asyncio | 19 | 0.86 | 15 | `async_tree_cpu_io_mixed` 0.82, `async_tree_io` 0.75, `async_tree` 0.77, `asyncio_websockets` 1.35, `asyncio_tcp` 0.99, `async_generators` 0.66 |
+| Python applications and libraries | 29 | 1.17 | 6 | `tomli_loads` 0.97, `html5lib` 0.87, `networkx` 1.10, `django_template` 1.16, `docutils` 1.16, `sympy` 1.28, `logging` 1.24, `coverage` 1.86 |
+| Work in CPython's C modules, which orochi has as Go translations (`_pickle`, `_json`, `_sre`, `_decimal`, `_sqlite3`, `binascii`, `_elementtree`), and the collector (`gc_traversal`) | 15 | 1.05 | 6 | `regex_dna` 1.00, `sqlite_synth` 1.30, `xml_etree` 1.07, `json_loads` 1.17, `pickle` 0.81, `regex_v8` 1.22, `json_dumps` 0.97, `telco` 1.31, `base64` 0.69 |
+| Start-up | 2 | 1.47 | 0 | `python_startup` 1.45, `python_startup_no_site` 1.50 |
+| Different code on the two sides: `tornado_http`, for which only CPython loads an extension module, and `asyncio_tcp_ssl`, whose TLS is OpenSSL's in CPython and Go's `crypto/tls` in orochi | 2 | 1.24 | 0 | `tornado_http` 1.36, `asyncio_tcp_ssl` 1.12 |
 
 Of the 99 benchmarks selected, 91 ran on both implementations. The geometric
-mean of the 91 is 1.10, of the 89 that run the same code on both (all but the
-last group) 1.09, and of the 72 that run Python code (the first three groups)
-1.08. Of the 8 that failed, four failed on both: `genshi` and
+mean of the 91 is 0.99, of the 89 that run the same code on both (all but the
+last group) 0.99, and of the 72 that run Python code (the first three groups)
+0.97. Of the 8 that failed, four failed on both: `genshi` and
 `sqlalchemy_imperative` do not work with the versions used here, `hg_startup`
 needs pyperformance itself and `fastapi` needs `pydantic_core` for CPython
 3.15. Two need a C extension on orochi (`dask` psutil, `xdsl` `_ctypes`), one a
@@ -95,26 +92,25 @@ charset-normalizer (`sphinx`), and runs their Python code, as orochi does. With
 extension modules for its version, CPython can be faster on these. `coverage`
 measures through `sys.monitoring` on both sides.
 
-For v0.12.0, measured in the same way, the mean of these 91 was 1.32. Since
-then orochi's own times have fallen by 17%, most of all for `chameleon`,
-`async_generators`, `coroutines`, `pickle`, `deltablue`, `pickle_dict`,
-`richards` and `richards_super`, which take 0.47 to 0.67 of the time that they
-took in v0.12.0.
+For v0.13.0, measured in the same way, the mean of these 91 was 1.10. The
+largest gains are those of
+`coverage`, `base64`, `async_tree_io_tg`, `async_tree_tg`, `asyncio_tcp_ssl`, `async_tree_eager_tg`, `async_tree` and `asyncio_tcp`,
+which take 0.23 to 0.70 of the time that they took in v0.13.0.
 
 Every benchmark by group:
 
-- Small Python programs: `pidigits` 0.41, `unpack_sequence` 0.44, `richards` 0.55, `spectral_norm` 0.57, `richards_super` 0.59, `float` 0.59, `nbody` 0.67, `chaos` 0.84, `go` 0.85, `deltablue` 0.90, `raytrace` 0.92, `scimark` 0.92, `coroutines` 0.93, `hexiom` 0.99, `pyflate` 1.00, `fannkuch` 1.06, `bpe_tokeniser` 1.09, `pickle_pure_python` 1.12, `unpickle_pure_python` 1.20, `generators` 1.24, `mdp` 1.30, `meteor_contest` 1.30, `nqueens` 1.34, `comprehensions` 1.42
-- asyncio: `async_generators` 0.65, `async_tree_eager_io_tg` 0.93, `async_tree_eager_cpu_io_mixed_tg` 0.93, `async_tree_cpu_io_mixed_tg` 0.96, `async_tree_cpu_io_mixed` 0.97, `async_tree_eager_memoization_tg` 0.97, `async_tree_io_tg` 1.00, `async_tree_eager_tg` 1.01, `async_tree_memoization_tg` 1.01, `async_tree_io` 1.02, `async_tree_eager_io` 1.02, `async_tree_memoization` 1.04, `async_tree_eager_cpu_io_mixed` 1.04, `async_tree_tg` 1.12, `async_tree` 1.13, `async_tree_eager_memoization` 1.25, `asyncio_websockets` 1.35, `asyncio_tcp` 1.41, `async_tree_eager` 1.79
-- Python applications and libraries: `chameleon` 0.77, `html5lib` 0.90, `networkx_k_core` 1.00, `sqlglot_v2_parse` 1.05, `sqlglot_v2_transpile` 1.06, `concurrent_imap` 1.07, `yaml` 1.12, `tomli_loads` 1.15, `sphinx` 1.17, `docutils` 1.18, `django_template` 1.20, `sqlglot_v2_optimize` 1.22, `argparse_subparsers` 1.22, `networkx` 1.22, `sqlglot_v2` 1.22, `networkx_connected_components` 1.23, `pathlib` 1.24, `argparse` 1.25, `pprint` 1.26, `logging` 1.27, `sympy` 1.30, `deepcopy` 1.30, `mako` 1.33, `regex_compile` 1.37, `2to3` 1.39, `dulwich_log` 1.41, `typing_runtime_protocols` 1.44, `sqlalchemy_declarative` 2.06, `coverage` 8.08
-- Work in CPython's C modules and the collector: `pickle` 0.81, `pickle_dict` 0.81, `pickle_list` 0.87, `json_dumps` 0.95, `regex_dna` 0.99, `regex_effbot` 1.02, `unpickle_list` 1.03, `xml_etree` 1.11, `json_loads` 1.14, `regex_v8` 1.22, `telco` 1.28, `sqlite_synth` 1.32, `unpickle` 1.35, `gc_traversal` 1.51, `base64` 1.69
-- Start-up: `python_startup` 1.50, `python_startup_no_site` 1.61
-- Different code on the two sides: `tornado_http` 1.44, `asyncio_tcp_ssl` 1.76
+- Small Python programs: `pidigits` 0.41, `unpack_sequence` 0.44, `richards` 0.53, `richards_super` 0.56, `spectral_norm` 0.57, `float` 0.60, `scimark` 0.66, `nbody` 0.67, `go` 0.84, `chaos` 0.85, `hexiom` 0.85, `deltablue` 0.89, `raytrace` 0.90, `coroutines` 0.93, `pyflate` 0.99, `unpickle_pure_python` 1.05, `fannkuch` 1.06, `pickle_pure_python` 1.07, `bpe_tokeniser` 1.08, `generators` 1.22, `mdp` 1.25, `nqueens` 1.28, `meteor_contest` 1.31, `comprehensions` 1.34
+- asyncio: `async_tree_io_tg` 0.60, `async_generators` 0.66, `async_tree_eager_io_tg` 0.68, `async_tree_eager_tg` 0.69, `async_tree_tg` 0.72, `async_tree_io` 0.75, `async_tree_eager_io` 0.75, `async_tree` 0.77, `async_tree_memoization_tg` 0.80, `async_tree_cpu_io_mixed` 0.82, `async_tree_cpu_io_mixed_tg` 0.83, `async_tree_eager_memoization_tg` 0.83, `async_tree_memoization` 0.86, `async_tree_eager_cpu_io_mixed_tg` 0.86, `asyncio_tcp` 0.99, `async_tree_eager_cpu_io_mixed` 1.01, `async_tree_eager_memoization` 1.19, `asyncio_websockets` 1.35, `async_tree_eager` 1.65
+- Python applications and libraries: `chameleon` 0.76, `html5lib` 0.87, `sqlglot_v2_parse` 0.94, `networkx_k_core` 0.96, `tomli_loads` 0.97, `sqlglot_v2_transpile` 0.98, `concurrent_imap` 1.08, `networkx_connected_components` 1.09, `networkx` 1.10, `yaml` 1.10, `mako` 1.13, `sphinx` 1.15, `django_template` 1.16, `docutils` 1.16, `deepcopy` 1.16, `argparse_subparsers` 1.17, `pprint` 1.20, `sqlglot_v2` 1.20, `sqlglot_v2_optimize` 1.22, `pathlib` 1.23, `logging` 1.24, `argparse` 1.25, `sympy` 1.28, `regex_compile` 1.31, `2to3` 1.38, `dulwich_log` 1.44, `typing_runtime_protocols` 1.47, `sqlalchemy_declarative` 1.75, `coverage` 1.86
+- Work in CPython's C modules and the collector: `base64` 0.69, `pickle` 0.81, `pickle_dict` 0.83, `pickle_list` 0.85, `json_dumps` 0.97, `regex_dna` 1.00, `unpickle_list` 1.03, `regex_effbot` 1.04, `xml_etree` 1.07, `json_loads` 1.17, `regex_v8` 1.22, `sqlite_synth` 1.30, `telco` 1.31, `unpickle` 1.34, `gc_traversal` 1.53
+- Start-up: `python_startup` 1.45, `python_startup_no_site` 1.50
+- Different code on the two sides: `asyncio_tcp_ssl` 1.12, `tornado_http` 1.36
 
 ## Start-up and memory
 
-`orochi -I -S -c pass` takes 11.5 ms, against 8.5 ms for CPython (medians
-of 60 interleaved runs, 2026-12-23). An empty orochi process (`-c pass`)
-peaks at about 33 MB of resident memory, against 14 MB for CPython (medians of
+`orochi -I -S -c pass` takes 10.6 ms, against 7.8 ms for CPython (medians
+of 60 interleaved runs, 2026-12-24). An empty orochi process (`-c pass`)
+peaks at about 34 MB of resident memory, against 14 MB for CPython (medians of
 10 runs, the same day).
 
 The `orochi` command sets `GOGC=500` when the environment does not set
@@ -124,8 +120,8 @@ zstd and LZMA compressors are left out of that count: they add their own size.
 
 ## Interpreters in parallel
 
-![Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.89 with two, 3.65 with four, 7.21 with eight. Separate processes, one interpreter each: 1.94, 3.78 and 7.40. A dashed line marks linear scaling.](images/parallel-light.svg#only-light)
-![Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.89 with two, 3.65 with four, 7.21 with eight. Separate processes, one interpreter each: 1.94, 3.78 and 7.40. A dashed line marks linear scaling.](images/parallel-dark.svg#only-dark)
+![Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.92 with two, 3.63 with four, 7.36 with eight. Separate processes, one interpreter each: 2.00, 3.90 and 7.70. A dashed line marks linear scaling.](images/parallel-light.svg#only-light)
+![Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.92 with two, 3.63 with four, 7.36 with eight. Separate processes, one interpreter each: 2.00, 3.90 and 7.70. A dashed line marks linear scaling.](images/parallel-dark.svg#only-dark)
 
 [`scripts/interpscale`](https://github.com/i2y/orochi/blob/main/scripts/interpscale/main.go) measures how the work
 grows with the number of interpreters that run at once in one process. It makes
@@ -137,32 +133,32 @@ chart above draws the two tables below.
 five rounds, of which the first is a warm-up, the counts in alternating order.
 Throughput is the number of calls per second relative to one interpreter, from
 the median round time (32 rounds of each count). It ran ten times on
-2026-12-23; the table gives the median of the ten median round times of each
+2026-12-24; the table gives the median of the ten median round times of each
 count, and the throughput from them:
 
 | interpreters | median round (ms) | throughput |
 |---:|---:|---:|
-| 1 | 63.5 | 1.00 |
-| 2 | 67.3 | 1.89 |
-| 4 | 69.7 | 3.65 |
-| 8 | 70.5 | 7.21 |
+| 1 | 65.1 | 1.00 |
+| 2 | 67.8 | 1.92 |
+| 4 | 71.7 | 3.63 |
+| 8 | 70.8 | 7.36 |
 
 Each interpreter has its own GIL, so the Python code of different interpreters
 runs in parallel; they share the Go heap and its collector. With `-procs`, a
 count of N runs N processes of one interpreter each instead, which share
-nothing: their throughput is 1.94, 3.78 and 7.40 for 2, 4 and 8 processes
-(rounds of 63.9, 65.8, 67.7 and 69.1 ms, taken the same way). So sharing a
-process costs eight interpreters 3% of the time of a round, and the rest of
+nothing: their throughput is 2.00, 3.90 and 7.70 for 2, 4 and 8 processes
+(rounds of 65.5, 65.6, 67.2 and 68.0 ms, taken the same way). So sharing a
+process costs eight interpreters about 4% of the time of a round, and the rest of
 what they lose against eight times the work of one, separate processes lose
 too. Across the ten runs, the throughput of four interpreters varied from
-3.55 to 3.70, and that of four processes from 3.76 to 3.91.
+3.55 to 3.72, and that of four processes from 3.75 to 3.97.
 
 ## Compiled programs
 
-[`orochi-compile`](guide/compile.md) builds an executable of a program and translates its functions and loops to Go. The 27 programs of [`bench/compiled/plain/`](https://github.com/i2y/orochi/tree/main/bench/compiled/plain) are ordinary Python without annotations: loops of arithmetic, recursion, classes, containers, strings, closures, exceptions and generators. Like those of `bench/`, each times its own work and prints the milliseconds, so start-up is not counted. `go run ./scripts/compilebench -n 7 -short` runs each program seven times in the interpreter, compiled and on CPython, and takes the median of each. This measurement is of 2026-12-23, with v0.13.0 on the same machine.
+[`orochi-compile`](guide/compile.md) builds an executable of a program and translates its functions and loops to Go. The 27 programs of [`bench/compiled/plain/`](https://github.com/i2y/orochi/tree/main/bench/compiled/plain) are ordinary Python without annotations: loops of arithmetic, recursion, classes, containers, strings, closures, exceptions and generators. Like those of `bench/`, each times its own work and prints the milliseconds, so start-up is not counted. `go run ./scripts/compilebench -n 7 -short` runs each program seven times in the interpreter, compiled and on CPython, and takes the median of each. This measurement is of 2026-12-24, with v0.14.0 on the same machine.
 
-![Dot plot of the 27 programs on a log scale: the time in orochi's interpreter and the time compiled, each divided by CPython's. Compiled, from 0.024 for loop arithmetic to 1.0 for dataclasses; in the interpreter, from 0.35 to 1.2. The table below has every value.](images/compiled-light.svg#only-light)
-![Dot plot of the 27 programs on a log scale: the time in orochi's interpreter and the time compiled, each divided by CPython's. Compiled, from 0.024 for loop arithmetic to 1.0 for dataclasses; in the interpreter, from 0.35 to 1.2. The table below has every value.](images/compiled-dark.svg#only-dark)
+![Dot plot of the 27 programs on a log scale: the time in orochi's interpreter and the time compiled, each divided by CPython's. Compiled, from 0.025 for loop arithmetic to 1.0 for dataclasses; in the interpreter, from 0.34 to 1.2. The table below has every value.](images/compiled-light.svg#only-light)
+![Dot plot of the 27 programs on a log scale: the time in orochi's interpreter and the time compiled, each divided by CPython's. Compiled, from 0.025 for loop arithmetic to 1.0 for dataclasses; in the interpreter, from 0.34 to 1.2. The table below has every value.](images/compiled-dark.svg#only-dark)
 
 Compiled, 26 of the 27 are faster than on CPython 3.15.3. They take 0.18 of CPython's time and 0.24 of the interpreter's (geometric means), so they run 5.5 times as fast as on CPython and 4.1 times as fast as in the interpreter. Loops over ints and floats and calls of small functions gain the most: 11 to 40 times CPython's speed. Programs that work with objects, lists, dicts and strings run about 2 to 9 times as fast. Little is gained where the work stays in the interpreter or in the runtime: `generators` runs in the interpreter, because generators do not compile, and `dataclasses` and `wordcount` spend much of their time in sorting and in methods of `str` and `dict`.
 
@@ -170,33 +166,33 @@ Times in milliseconds:
 
 | program | what it does | interpreter | compiled | CPython | CPython / compiled |
 |---|---|---:|---:|---:|---:|
-| loop arithmetic | sums of ints in a loop | 57.5 | 2.4 | 100.4 | 42 |
-| module loops | loops outside of functions | 31.4 | 3.2 | 89.3 | 28 |
-| leibniz | a series for pi | 53.4 | 3.2 | 84.4 | 26 |
-| collatz | the longest Collatz sequence | 194.7 | 18.9 | 389.5 | 21 |
-| mandelbrot | the Mandelbrot set, floats in nested loops | 62.6 | 4.3 | 72.5 | 17 |
-| fib | recursive Fibonacci numbers | 21.0 | 1.7 | 25.1 | 15 |
-| helpers | small functions called in loops | 42.1 | 6.7 | 83.6 | 12 |
-| recursion | tak, Ackermann, Hanoi and other recursive functions | 26.7 | 3.1 | 33.7 | 11 |
-| dynamic programming | tables of dynamic programming | 45.8 | 6.2 | 54.0 | 8.7 |
-| closures | closures, nonlocal, lambdas, eight queens | 32.8 | 5.2 | 41.6 | 8.0 |
-| matmul | matrix multiplication with lists of lists | 53.3 | 10.8 | 78.0 | 7.2 |
-| nbody lists | planets as lists | 39.9 | 11.3 | 65.3 | 5.8 |
-| integrate | numerical integration by Simpson's rule | 37.5 | 7.6 | 43.3 | 5.7 |
-| sieve | prime sieves | 54.9 | 15.2 | 66.9 | 4.4 |
-| nbody objects | planets as objects of a class | 41.7 | 14.9 | 61.4 | 4.1 |
-| exceptions | exceptions raised and caught in loops | 29.5 | 10.6 | 40.3 | 3.8 |
-| heap | a binary heap, heapsort, shortest paths | 44.9 | 19.6 | 69.9 | 3.6 |
-| messages | a simulated scheduler: objects that pass messages | 41.3 | 22.6 | 67.3 | 3.0 |
-| stack machine | an interpreter of a stack machine | 72.7 | 24.4 | 60.5 | 2.5 |
-| graph search | breadth-first searches in a grid | 55.6 | 25.5 | 57.5 | 2.3 |
-| tokenizer | a tokenizer, character by character | 54.5 | 24.2 | 54.2 | 2.2 |
-| raytracer | a ray tracer: classes, inheritance, floats | 50.6 | 27.3 | 59.6 | 2.2 |
-| parser | a recursive descent parser of JSON | 42.1 | 18.3 | 39.9 | 2.2 |
-| vectors | a vector class with operators | 67.1 | 33.5 | 67.1 | 2.0 |
-| wordcount | word and letter counts of a text | 56.0 | 34.4 | 61.4 | 1.8 |
-| generators | chains of generators | 29.2 | 32.1 | 56.2 | 1.8 |
-| dataclasses | records as data classes | 56.1 | 48.6 | 47.3 | 1.0 |
+| loop arithmetic | sums of ints in a loop | 57.1 | 2.5 | 100.2 | 40 |
+| module loops | loops outside of functions | 30.8 | 3.2 | 89.7 | 28 |
+| leibniz | a series for pi | 54.4 | 3.3 | 83.8 | 25 |
+| collatz | the longest Collatz sequence | 195.5 | 18.3 | 390.8 | 21 |
+| mandelbrot | the Mandelbrot set, floats in nested loops | 61.6 | 4.3 | 72.6 | 17 |
+| fib | recursive Fibonacci numbers | 21.3 | 1.7 | 25.0 | 15 |
+| helpers | small functions called in loops | 43.0 | 6.7 | 83.6 | 12 |
+| recursion | tak, Ackermann, Hanoi and other recursive functions | 27.0 | 3.1 | 33.4 | 11 |
+| dynamic programming | tables of dynamic programming | 45.2 | 6.2 | 54.1 | 8.7 |
+| closures | closures, nonlocal, lambdas, eight queens | 33.7 | 5.3 | 42.1 | 7.9 |
+| matmul | matrix multiplication with lists of lists | 53.5 | 10.8 | 78.1 | 7.2 |
+| nbody lists | planets as lists | 40.7 | 11.3 | 65.6 | 5.8 |
+| integrate | numerical integration by Simpson's rule | 38.3 | 7.8 | 43.5 | 5.6 |
+| sieve | prime sieves | 45.3 | 15.8 | 65.9 | 4.2 |
+| nbody objects | planets as objects of a class | 41.9 | 15.0 | 61.4 | 4.1 |
+| exceptions | exceptions raised and caught in loops | 30.4 | 10.5 | 40.4 | 3.8 |
+| heap | a binary heap, heapsort, shortest paths | 45.3 | 19.0 | 69.8 | 3.7 |
+| messages | a simulated scheduler: objects that pass messages | 40.2 | 22.5 | 67.5 | 3.0 |
+| stack machine | an interpreter of a stack machine | 72.7 | 24.2 | 60.5 | 2.5 |
+| graph search | breadth-first searches in a grid | 54.5 | 24.7 | 56.7 | 2.3 |
+| tokenizer | a tokenizer, character by character | 54.2 | 23.8 | 54.4 | 2.3 |
+| raytracer | a ray tracer: classes, inheritance, floats | 49.6 | 26.5 | 58.7 | 2.2 |
+| parser | a recursive descent parser of JSON | 40.7 | 17.9 | 39.6 | 2.2 |
+| vectors | a vector class with operators | 60.6 | 32.7 | 67.3 | 2.1 |
+| generators | chains of generators | 28.8 | 29.7 | 56.3 | 1.9 |
+| wordcount | word and letter counts of a text | 54.7 | 33.6 | 61.9 | 1.8 |
+| dataclasses | records as data classes | 54.2 | 47.1 | 46.2 | 1.0 |
 
 The programs also exist [with annotations](https://github.com/i2y/orochi/tree/main/bench/compiled). They run at the same speed, within 8% in both directions, because the compiler finds these types itself.
 
