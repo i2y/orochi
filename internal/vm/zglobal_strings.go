@@ -188,6 +188,8 @@ var _Py_ID struct {
 	__warningregistry__                 *StrObject
 	__xor__                             *StrObject
 	_abc_impl                           *StrObject
+	_abc_instancecheck                  *StrObject
+	_abc_subclasscheck                  *StrObject
 	_asyncgens                          *StrObject
 	_asyncio_future_blocking            *StrObject
 	_bless_my_loader                    *StrObject
@@ -553,6 +555,8 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__warningregistry__, "__warningregistry__"},
 	{&_Py_ID.__xor__, "__xor__"},
 	{&_Py_ID._abc_impl, "_abc_impl"},
+	{&_Py_ID._abc_instancecheck, "_abc_instancecheck"},
+	{&_Py_ID._abc_subclasscheck, "_abc_subclasscheck"},
 	{&_Py_ID._asyncgens, "_asyncgens"},
 	{&_Py_ID._asyncio_future_blocking, "_asyncio_future_blocking"},
 	{&_Py_ID._bless_my_loader, "_bless_my_loader"},

@@ -282,7 +282,7 @@ func callKwSite(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject,
 	if !regs[base+1].IsNULL() {
 		args0, nargs = base+1, nargs+1
 	}
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	switch c.kind {
 	case cacheCallPyKw, cacheCallPyKwCells:
 		if generalCallGuard(c, callable, nargs, kwnames) {
@@ -343,7 +343,7 @@ const (
 //
 //go:noinline
 func callPySimpleMiss(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int, regs []Value, callable Value, args0, positional int) bool {
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	switch c.kind {
 	case cacheEmpty:
 	case cacheCallPySimple, cacheCallPyGeneral, cacheCallPyGeneralCells:
@@ -379,7 +379,7 @@ func callPySimpleMiss(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeO
 //
 //go:noinline
 func fillEmptyCallSite(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int, regs []Value, callable Value, args []Value, positional int) {
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	filled := false
 	if builtinLenCallable(callable) && positional == 1 {
 		fillLenCallCache(ts, code, pc, callable, positional)

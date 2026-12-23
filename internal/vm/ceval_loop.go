@@ -241,6 +241,7 @@ resume:
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
 					pc = newpc
+					frame.monPending = 0
 					monitoringNotRun(code, regs, pc)
 					goto fail
 				}
@@ -638,7 +639,7 @@ resume:
 					// _PyEval_LoadName. The hit tests are the same ones LOAD_GLOBAL
 					// runs in line; the wrapper remains for misses and revalidation.
 					name := code.coNames.ObItem[in.B]
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					hit := false
 					if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 						if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
@@ -648,7 +649,7 @@ resume:
 						}
 					} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 						cacheBuiltins(c) == frame.fBuiltins &&
-						frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+						frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 							v, hit = entry.meValue, true
 						}
@@ -678,7 +679,7 @@ resume:
 				// namespace would keep the namespace, and through its
 				// __classdictcell__ the class, alive.
 				if PyDict_CheckExact(ns) && Is(ns, frame.fGlobals.value()) {
-					mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
+					mp, c, value := asDict(ns), cacheOf(code, in), regs[in.A]
 					stored := false
 					// A lazy import object takes the generic store: the hit
 					// writes the entry without invalidating the dict's caches.
@@ -712,7 +713,7 @@ resume:
 
 			case bytecode.OpLoadGlobal, bytecode.OpLoadGlobalModule, bytecode.OpLoadGlobalBuiltin: // LOAD_GLOBAL
 				name := code.coNames.ObItem[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var v Value
 				hit := false
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
@@ -723,7 +724,7 @@ resume:
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
-					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+					frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
@@ -742,7 +743,7 @@ resume:
 				}
 
 			case bytecode.OpStoreGlobal: // STORE_GLOBAL
-				if storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[in.B], regs[in.A], &code.coCaches[pc]) != 0 {
+				if storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[in.B], regs[in.A], cacheOf(code, in)) != 0 {
 					goto fail
 				}
 
@@ -804,22 +805,22 @@ resume:
 			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance, bytecode.OpLoadAttrSlot, bytecode.OpLoadAttrNondescriptor,
 				bytecode.OpLoadAttrClass, bytecode.OpLoadAttrModule, bytecode.OpLoadAttrInstances: // LOAD_ATTR
 				obj := regs[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var attr Value
 				hit := false
 				tp := Py_TYPE(obj)
 				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 					ce := c
 					if entryIndex >= 0 {
-						if c.poly == nil {
+						if !c.polymorphic {
 							break
 						}
-						ce = &c.poly.entries[entryIndex]
+						ce = &c.poly().entries[entryIndex]
 						if ce.kind == cacheEmpty {
 							break
 						}
 					}
-					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 						continue
 					}
 					shapeOK := cacheShape(ce) == nil
@@ -875,7 +876,7 @@ resume:
 			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule,
 				bytecode.OpLoadMethodLazyDict, bytecode.OpLoadMethods: // LOAD_ATTR with the method flag
 				owner := regs[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var meth Value
 				isMeth := 0
 				hit := false
@@ -891,15 +892,15 @@ resume:
 					for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 						ce := c
 						if entryIndex >= 0 {
-							if c.poly == nil {
+							if !c.polymorphic {
 								break
 							}
-							ce = &c.poly.entries[entryIndex]
+							ce = &c.poly().entries[entryIndex]
 							if ce.kind == cacheEmpty {
 								break
 							}
 						}
-						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrMethodLazyDict) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrMethodLazyDict) {
 							continue
 						}
 						if ce.kind == cacheAttrMethodLazyDict {
@@ -972,22 +973,22 @@ resume:
 			case bytecode.OpStoreAttr, bytecode.OpStoreAttrInstance, bytecode.OpStoreAttrAdd, bytecode.OpStoreAttrSlot: // STORE_ATTR
 				obj := regs[in.A]
 				value := regs[in.C]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				tp := Py_TYPE(obj)
 				stored := false
 				if isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
 					for entryIndex := -1; !stored && entryIndex < 3; entryIndex++ {
 						ce := c
 						if entryIndex >= 0 {
-							if c.poly == nil {
+							if !c.polymorphic {
 								break
 							}
-							ce = &c.poly.entries[entryIndex]
+							ce = &c.poly().entries[entryIndex]
 							if ce.kind == cacheEmpty {
 								break
 							}
 						}
-						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 							continue
 						}
 						ext, active := instanceShapeStorage(obj)
@@ -1028,7 +1029,7 @@ resume:
 				special := &_Py_SpecialMethods[in.C]
 				var meth, self Value
 				tp, version := Py_TYPE(owner), uint32(0)
-				if c := &code.coCaches[pc]; attrCacheMayFill(c) && assign_version_tag(ts, tp) {
+				if c := cacheOf(code, in); attrCacheMayFill(c) && assign_version_tag(ts, tp) {
 					version = tp.TpVersionTag
 				}
 				err := _PyObject_LookupSpecialMethod(ts, _Py_SpecialMethodName(int(in.C)), owner, &meth, &self)
@@ -1044,10 +1045,10 @@ resume:
 				}
 				if version != 0 && version == tp.TpVersionTag && !self.IsNULL() {
 					// orochi: evalFast takes it from there the next time.
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					noteAttrCacheFill(c)
 					c.publishBorrowed(unsafe.Pointer(tp), nil, meth)
-					c.version = uint64(version)
+					c.version = version
 					c.kind = cacheSpecial
 				}
 				regs[in.A] = meth
@@ -1056,7 +1057,7 @@ resume:
 			case bytecode.OpGetItem: // BINARY_OP NB_SUBSCR
 				container, key := regs[in.B], regs[in.C]
 				if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
 						// BINARY_OP_SUBSCR_GETITEM: run the frame of __getitem__ as
 						// a call of it.
@@ -1740,7 +1741,7 @@ resume:
 			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple,
 				bytecode.OpForIterEnumerate, bytecode.OpForIterZip: // FOR_ITER
 				iter := regs[in.B]
-				if code.coCaches[pc].kind != cacheForOther && !runsGeneric(code, instrs) {
+				if iterKind(in) != cacheForOther && !runsGeneric(code, instrs) {
 					noteForIter(code, pc, iter)
 				}
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
@@ -1942,7 +1943,7 @@ resume:
 				base := int(in.B)
 				callable := regs[base]
 				nargs := int(in.C)
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				args0 := base + 2
 				positional := nargs
 				if !regs[base+1].IsNULL() {
@@ -2033,7 +2034,7 @@ resume:
 					base := int(in.B)
 					callable := regs[base]
 					nargs := int(in.C)
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					args0 := base + 2
 					positional := nargs
 					if !regs[base+1].IsNULL() {
@@ -2055,6 +2056,19 @@ resume:
 							n = asDict(arg).maUsed
 						default:
 							fastLen = false
+						}
+						if tp := Py_TYPE(arg); !fastLen && tp.SqLength != nil && tp.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+							// What builtin_len does for it. The __len__ of
+							// the referent of a proxy can change this
+							// instruction: it is read before.
+							a := in.A
+							framestressBeforeCall(ts)
+							if n = tp.SqLength(ts, arg); n < 0 {
+								goto fail
+							}
+							regs[a] = MakeInt(int64(n))
+							pc++
+							continue
 						}
 						if fastLen {
 							framestressBeforeCall(ts)
@@ -2088,7 +2102,7 @@ resume:
 				// of a callee without cells), in a case of its own so that
 				// the generic call below keeps its registers. The cases above
 				// fall through here into the generic call.
-				if in.Op == bytecode.OpCallKw && code.coCaches[pc].kind != cacheCallPySimpleMegamorphic && !runsGeneric(code, instrs) {
+				if in.Op == bytecode.OpCallKw && cacheOf(code, in).kind != cacheCallPySimpleMegamorphic && !runsGeneric(code, instrs) {
 					if newFrame := callKwSite(ts, frame, code, pc, in, regs); newFrame != nil {
 						frame = newFrame
 						code = asCode(frame.fExecutable)
@@ -2134,12 +2148,12 @@ resume:
 				if kwnames != nil {
 					positional -= len(kwnames.ObItem)
 				}
-				if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheEmpty && !runsGeneric(code, instrs) {
+				if in.Op == bytecode.OpCall && cacheOf(code, in).kind == cacheEmpty && !runsGeneric(code, instrs) {
 					fillEmptyCallSite(ts, frame, code, pc, regs, callable, args, positional)
 					// orochi: a site that calls compiled code now
 					// (CALL_PY_AOT, aot.go) runs again, so that its first
 					// call is compiled too.
-					if code.coCaches[pc].kind == cacheCallPyAOT {
+					if cacheOf(code, in).kind == cacheCallPyAOT {
 						continue
 					}
 				}
@@ -2175,7 +2189,7 @@ resume:
 								// A site that was given up gets the form that needs no
 								// cache, for the exact functions among those that it
 								// calls.
-								if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic && callcode.coExactArgs >= 0 && !runsGeneric(code, instrs) {
+								if in.Op == bytecode.OpCall && cacheOf(code, in).kind == cacheCallPySimpleMegamorphic && callcode.coExactArgs >= 0 && !runsGeneric(code, instrs) {
 									code.code[pc].Op = bytecode.OpCallPySimple
 								}
 								newFrame = pushExactCall(ts, fn, args[:positional], frame)
@@ -2236,12 +2250,12 @@ resume:
 					t := asType(callable)
 					if isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
 						t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
-						callCache := &code.coCaches[pc]
+						callCache := cacheOf(code, in)
 						meth := NULL
 						mayFill := false
 						cacheHit := callCache.kind == cacheCallInit &&
 							callCache.owner.is(unsafe.Pointer(callable.O)) &&
-							t.TpVersionTag != 0 && uint64(t.TpVersionTag) == callCache.version &&
+							t.TpVersionTag != 0 && t.TpVersionTag == callCache.version &&
 							Py_IS_TYPE(callCache.value.get(), &PyFunction_Type)
 						if cacheHit {
 							meth = callCache.value.get()
@@ -2266,7 +2280,7 @@ resume:
 									// there.
 									callCache.publishBorrowed(unsafe.Pointer(callable.O), nil, meth)
 									callCache.shapeOrBuiltins = nil
-									callCache.version = uint64(t.TpVersionTag)
+									callCache.version = t.TpVersionTag
 									callCache.auxVersion = 0
 									callCache.index = 0
 									callCache.kind = cacheCallInit
@@ -3093,7 +3107,10 @@ resume:
 			case bytecode.OpCleanupThrow: // CLEANUP_THROW
 				excValue := regs[in.B]
 				if PyErr_GivenExceptionMatches(ts, excValue, typeValue(PyExc_StopIteration)) {
-					regs[in.A] = cast[PyStopIterationObject](excValue.O).value
+					// orochi: None for a StopIteration that was made without its
+					// __init__, as where SEND ends (_PyGen_FetchStopIterationValue).
+					// C has NULL there.
+					regs[in.A] = orNone(cast[PyStopIterationObject](excValue.O).value)
 				} else {
 					PyErr_SetRaisedException(ts, excValue)
 					monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
@@ -3121,12 +3138,14 @@ resume:
 				if ts.heldFrame != nil {
 					settleHeldTraceback(ts)
 				}
+				PyErr_SetRaisedException(ts, exc)
 				if in.B >= 0 {
 					lasti, _ := longValue(regs[in.B])
 					frame.instrPtr = int(lasti)
+					frame.monPending = monKeepRegisters
 				}
-				PyErr_SetRaisedException(ts, exc)
 				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
+				frame.monPending = 0
 				mode = loopUnwind
 				goto handle
 
@@ -3342,7 +3361,8 @@ handle:
 					// its PUSH_EXC_INFO does not save the handled
 					// exception for the POP_EXCEPT of the handler's
 					// clean-up, which may run next.
-					if in := &monitoringBaseInstructions(asCode(frame.fExecutable))[pc]; in.Op == bytecode.OpPushExcInfo {
+					monitoringNotRun(hcode, regs, pc)
+					if in := &monitoringBaseInstructions(hcode)[pc]; in.Op == bytecode.OpPushExcInfo {
 						if ts.heldFrame != nil {
 							settleHeldTraceback(ts)
 						}
@@ -3356,6 +3376,7 @@ handle:
 				}
 			} else {
 				frame.instrPtr = pc
+				frame.monPending = 0
 			}
 			// Resume normal execution
 			goto resume

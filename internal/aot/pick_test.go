@@ -214,7 +214,7 @@ func checkTyped(t *testing.T, f *Function) {
 		}
 	}
 	for pc, in := range co.Instrs {
-		ti := &f.Instrs[pc]
+		ti := f.Instrs[pc]
 		if !ti.Reachable {
 			continue
 		}
@@ -1193,6 +1193,31 @@ def g(x: float) -> int:
 	}
 }
 
+// TestStarImports checks what a star import leaves known: the guards of the
+// compiled code notice when it binds one of these names. Another name is that
+// of a value of which nothing is known, not of a builtin.
+func TestStarImports(t *testing.T) {
+	rep := mustPick(t, `import math
+from os import *
+
+class Point:
+    def __init__(self, x: float):
+        self.x = x
+
+def root(x: float) -> float:
+    return math.sqrt(x)
+
+def twice(x: float) -> float:
+    return root(x) * 2
+
+def make(x: float):
+    return Point(x).x, len("ab"), sep
+`)
+	accepted(t, rep, "root", "(x: float) -> float")
+	accepted(t, rep, "twice", "(x: float) -> float")
+	accepted(t, rep, "make", "(x: float) -> tuple[float, int, object]")
+}
+
 // TestAnyOperands checks the operations on values of which nothing is known.
 func TestAnyOperands(t *testing.T) {
 	rep := mustPick(t, `import math
@@ -1370,6 +1395,9 @@ func TestRejected(t *testing.T) {
 		{"generator", "def f(n: int) -> int:\n    yield n\n", "f", ReasonGenerator, 1},
 		{"async", "async def f(n: int) -> int:\n    return n\n", "f", ReasonAsync, 1},
 		{"await", "async def f(n: int) -> int:\n    await n\n    return n\n", "f", ReasonAsync, 1},
+		{"comprehension-over-a-cell", "def f(x: int) -> int:\n    g = lambda: x\n    r = [x for x in (1, 2)]\n    return g()\n", "f", ReasonComp, 3},
+		{"comprehension-over-a-cell-of-a-local", "def f(n: int) -> int:\n    x = n\n    def g() -> int:\n        return x\n    r = {x: n for x in (1, 2)}\n    return x\n", "f", ReasonComp, 5},
+		{"comprehension-with-a-cell", "def f(x: int) -> int:\n    r = [lambda: x for x in (1, 2)]\n    return x\n", "f", ReasonComp, 2},
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
 		{"class-call", "class K:\n    def __new__(cls): return 1\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonNew, 4},
@@ -1415,8 +1443,7 @@ func TestRejected(t *testing.T) {
 		{"builtin-two-types", "def f(a: int, x: float) -> float:\n    return max(a, x)\n", "f", ReasonBuiltinCall, 2},
 		{"range-float", "def f(x: float) -> int:\n    for i in range(x):\n        pass\n    return 1\n", "f", ReasonBuiltinCall, 2},
 		{"range-not-iterated", "def f(n: int) -> int:\n    r = range(n)\n    return n\n", "f", ReasonOperandTypes, 2},
-		{"star-import", "from math import *\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonStarImport, 3},
-		{"star-import-math", "import math\nfrom os import *\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonStarImport, 4},
+		{"star-import", "from math import *\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonCallShape, 3},
 		{"math-rebound", "import math\nmath = None\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 4},
 		{"math-twice", "import math\nimport math\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 4},
 		{"math-other-module", "import cmath as math\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 3},

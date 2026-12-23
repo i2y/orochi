@@ -132,7 +132,7 @@ func AOTGetItem(ts *ThreadState, frame *AOTFrame, pc int, obj, key Value) Value 
 	}
 	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
 		code := asCode(frame.fExecutable)
-		c := &code.coCaches[pc]
+		c := cacheAt(code, pc)
 		if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
 			// BINARY_OP_SUBSCR_GETITEM
 			fn := asFunction(c.value.get())
@@ -223,15 +223,15 @@ func AOTStoreSlice(ts *ThreadState, frame *AOTFrame, pc int, obj, start, stop, v
 // AOTLoadAttr is the LOAD_ATTR at pc of the object obj.
 func AOTLoadAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) Value {
 	code := asCode(frame.fExecutable)
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	tp := Py_TYPE(obj)
 	for i := -1; i < 3; i++ {
 		ce := c
 		if i >= 0 {
-			if c.poly == nil {
+			if !c.polymorphic {
 				break
 			}
-			ce = &c.poly.entries[i]
+			ce = &c.poly().entries[i]
 		}
 		if ce.kind != cacheAttrInstance && ce.kind != cacheAttrProperty || !attrCacheTypeValid(ce, tp) {
 			continue
@@ -262,7 +262,7 @@ func AOTLoadAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) Value {
 // obj.
 func AOTLoadMethod(ts *ThreadState, frame *AOTFrame, pc int, obj Value) (meth, self Value) {
 	code := asCode(frame.fExecutable)
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	if c.kind == cacheAttrMethod && attrCacheTypeValid(c, Py_TYPE(obj)) {
 		if _, ok := attrCacheShape(c, obj); ok {
 			return c.value.get(), obj
@@ -300,7 +300,7 @@ func AOTDeleteAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) bool {
 func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	code := asCode(frame.fExecutable)
 	ts.cRecursionRemaining--
-	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], &code.coCaches[pc], code, pc)
+	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], cacheAt(code, pc), code, pc)
 	ts.cRecursionRemaining++
 	return res
 }
@@ -309,7 +309,7 @@ func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 func AOTStoreGlobal(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
 	code := asCode(frame.fExecutable)
 	ts.cRecursionRemaining--
-	err := storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[code.code[pc].B], v, &code.coCaches[pc])
+	err := storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[code.code[pc].B], v, cacheAt(code, pc))
 	ts.cRecursionRemaining++
 	return err == 0
 }
@@ -360,12 +360,34 @@ func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
 		return nil
 	}
 	name := code.coNames.ObItem[in.B]
+	// The cache of the instruction has the entry. Where this function has
+	// filled it, code may also write the entry: a name whose value compiled code
+	// comes to depend on moves the table of the dict (aotEnv.watch).
+	c := cacheAt(code, pc)
+	if c.kind == cacheGlobal && c.auxVersion == cacheGlobalStores && cacheGlobalsIs(c, mp) {
+		if v, ok := dictEntryCacheHit(mp, c.shapeOrBuiltins, cacheDictEntry(c), name); ok && !Py_IS_TYPE(v, &PyLazyImport_Type) {
+			return &cacheDictEntry(c).meValue
+		}
+	}
 	entry, ok := dictEntryForStr(ts, mp, name)
 	if !ok || entry.meValue.IsNULL() || PyLazyImport_CheckExact(entry.meValue) || mp.maOwner != nil && !mp.maOwner.mayCacheStore(name) {
 		return nil
 	}
+	if c.kind == cacheEmpty || c.kind == cacheGlobal {
+		dictWatchLazy(mp)
+		c.publishStrong(unsafe.Pointer(mp), unsafe.Pointer(entry), NULL)
+		c.shapeOrBuiltins = unsafe.Pointer(mp.maKeys)
+		c.version = 0
+		c.auxVersion = cacheGlobalStores
+		c.index = 0
+		c.kind = cacheGlobal
+	}
 	return &entry.meValue
 }
+
+// cacheGlobalStores is the auxVersion of a cacheGlobal entry that AOTNameRef
+// has filled.
+const cacheGlobalStores = 1
 
 // AOTCellValue is the contents of the cell in register reg.
 func AOTCellValue(frame *AOTFrame, reg int) Value {

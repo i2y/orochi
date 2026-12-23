@@ -29,11 +29,11 @@ import (
 // siteOp returns the operation of a site of the operation base with the cache
 // entry c.
 func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
-	if c.poly != nil {
+	if c.polymorphic {
 		switch {
-		case base == bytecode.OpLoadAttr && c.poly.kind == cacheAttrInstance:
+		case base == bytecode.OpLoadAttr && c.poly().kind == cacheAttrInstance:
 			return bytecode.OpLoadAttrInstances
-		case base == bytecode.OpLoadMethod && c.poly.kind == cacheAttrMethod:
+		case base == bytecode.OpLoadMethod && c.poly().kind == cacheAttrMethod:
 			return bytecode.OpLoadMethods
 		}
 		return base
@@ -86,32 +86,41 @@ func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 			return bytecode.OpLoadGlobalBuiltin
 		}
 
-	case bytecode.OpForIter:
-		switch c.kind {
-		case cacheForRange:
-			return bytecode.OpForIterRange
-		case cacheForList:
-			return bytecode.OpForIterList
-		case cacheForTuple:
-			return bytecode.OpForIterTuple
-		case cacheForEnumerate:
-			return bytecode.OpForIterEnumerate
-		case cacheForZip:
-			return bytecode.OpForIterZip
-		}
 	}
 	return base
+}
+
+// iterKind returns what the FOR_ITER in has met, or what is known of the
+// GET_ITER in, one of the kinds from cacheForRange on or cacheEmpty. It is in the
+// place of the index of a cache (Instr.Cache), as they need no more.
+func iterKind(in *bytecode.Instr) uint8 { return uint8(in.Cache) }
+
+// forIterOp returns the operation of a FOR_ITER of the kind kind.
+func forIterOp(kind uint8) bytecode.Op {
+	switch kind {
+	case cacheForRange:
+		return bytecode.OpForIterRange
+	case cacheForList:
+		return bytecode.OpForIterList
+	case cacheForTuple:
+		return bytecode.OpForIterTuple
+	case cacheForEnumerate:
+		return bytecode.OpForIterEnumerate
+	case cacheForZip:
+		return bytecode.OpForIterZip
+	}
+	return bytecode.OpForIter
 }
 
 // polySite is an entry of a polymorphic cache as a form reads it: what decides
 // a hit, and what the hit loads. The version is unique among all types and
 // never reused, so it stands for the type, and it proves that value is alive.
 type polySite struct {
-	version uint64 // 0: no entry
-	shape   *instanceShape
+	version uint32 // 0: no entry
 	offset  uint32 // of the instExt in the instance; for an entry with a shape
-	index   int32
+	shape   *instanceShape
 	value   cacheRef
+	index   int32
 }
 
 // sync fills sites from the entries of c, whose poly is p, when they are all of
@@ -131,7 +140,7 @@ func (p *attrPolyCache) sync(c *inlineCache) {
 		if e.kind != c.kind || e.version == 0 {
 			return
 		}
-		p.sites[i] = polySite{version: e.version, shape: cacheShape(e), offset: uint32(e.auxVersion), index: e.index, value: e.value.o}
+		p.sites[i] = polySite{version: e.version, shape: cacheShape(e), offset: e.auxVersion, index: e.index, value: e.value.o}
 	}
 	p.kind = c.kind
 }
@@ -175,7 +184,7 @@ func unpackForm(iter Value, n int) uint8 {
 // noteForIter gives the FOR_ITER of co at pc, which steps iter now, the form
 // for it, or none once it has met two kinds of iterators.
 func noteForIter(co *PyCodeObject, pc int, iter Value) {
-	c, kind := &co.coCaches[pc], cacheForOther
+	in, kind := &co.code[pc], cacheForOther
 	switch Py_TYPE(iter) {
 	case &PyRangeIter_Type:
 		kind = cacheForRange
@@ -188,13 +197,13 @@ func noteForIter(co *PyCodeObject, pc int, iter Value) {
 			kind = unpackForm(iter, int(co.code[pc+1].C))
 		}
 	}
-	if c.kind == kind {
+	if iterKind(in) == kind {
 		return
 	}
-	if c.kind != cacheEmpty {
+	if iterKind(in) != cacheEmpty {
 		kind = cacheForOther
 	}
-	c.kind = kind
+	in.Cache = uint16(kind)
 	syncSiteOp(co, pc)
 }
 
@@ -212,10 +221,12 @@ func syncSiteOp(co *PyCodeObject, pc int) {
 		return
 	}
 	next := base
-	if co.coCaches != nil {
-		c := &co.coCaches[pc]
-		if c.poly != nil {
-			c.poly.sync(c)
+	if base == bytecode.OpForIter {
+		next = forIterOp(iterKind(&co.code[pc]))
+	} else if co.coInline != nil {
+		c := cacheAt(co, pc)
+		if c.polymorphic {
+			c.poly().sync(c)
 		}
 		next = siteOp(base, c)
 	}
@@ -227,14 +238,29 @@ func syncSiteOp(co *PyCodeObject, pc int) {
 // dropCaches drops the caches of co, and the forms of its instructions that
 // depend on them.
 func (co *PyCodeObject) dropCaches() {
-	co.coCaches = nil
+	co.coInline = nil
 	for pc := range co.code {
 		syncSiteOp(co, pc)
 	}
 }
 
-// cacheAt returns the cache of the instruction pc of code. A frame that runs
-// has the caches of its code (codeReady), one for each instruction.
+// cacheAt returns the cache of the instruction pc of code, one that has a cache
+// (hasCache). A frame that runs has the caches of its code (codeReady).
 func cacheAt(code *PyCodeObject, pc int) *inlineCache {
-	return (*inlineCache)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(code.coCaches)), uintptr(pc)*unsafe.Sizeof(inlineCache{})))
+	in := &code.code[pc]
+	if framestressBuild && in.Op == opMonitoring {
+		framestressCheckSite(code, in, code.coMonitoring.generic[pc].Op.Base())
+		return &code.inlineCaches()[in.Cache]
+	}
+	return cacheOf(code, in)
+}
+
+// cacheOf is cacheAt for the instruction in, of the code or of the generic form
+// that it has while it is instrumented. It is as small as what Go inlines into
+// evalFast.
+func cacheOf(code *PyCodeObject, in *bytecode.Instr) *inlineCache {
+	if framestressBuild {
+		framestressCheckSite(code, in, in.Op.Base())
+	}
+	return (*inlineCache)(unsafe.Add(unsafe.Pointer(code.coInline), uintptr(in.Cache)*unsafe.Sizeof(inlineCache{})))
 }

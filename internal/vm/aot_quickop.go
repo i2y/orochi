@@ -10,15 +10,15 @@ package vm
 // AOTQuickAttr is the LOAD_ATTR at pc of an attribute that is a value in the
 // instance obj, as the inline cache of the instruction says.
 func AOTQuickAttr(frame *AOTFrame, pc int, obj Value) (v Value, ok bool) {
-	c := &asCode(frame.fExecutable).coCaches[pc]
+	c := cacheAt(asCode(frame.fExecutable), pc)
 	tp := Py_TYPE(obj)
 	for i := -1; i < 3; i++ {
 		ce := c
 		if i >= 0 {
-			if c.poly == nil {
+			if !c.polymorphic {
 				break
 			}
-			ce = &c.poly.entries[i]
+			ce = &c.poly().entries[i]
 		}
 		if ce.kind != cacheAttrInstance || !attrCacheTypeValid(ce, tp) {
 			continue
@@ -34,7 +34,7 @@ func AOTQuickAttr(frame *AOTFrame, pc int, obj Value) (v Value, ok bool) {
 // AOTQuickMethod is the LOAD_ATTR with the method flag at pc of the object obj
 // where its inline cache has the method.
 func AOTQuickMethod(frame *AOTFrame, pc int, obj Value) (meth Value, ok bool) {
-	c := &asCode(frame.fExecutable).coCaches[pc]
+	c := cacheAt(asCode(frame.fExecutable), pc)
 	if c.kind == cacheAttrMethod && attrCacheTypeValid(c, Py_TYPE(obj)) {
 		if _, ok := attrCacheShape(c, obj); ok {
 			meth = c.value.get()

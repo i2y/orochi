@@ -715,6 +715,17 @@ eval:
 							continue
 						}
 					}
+				} else if Py_TYPE(container) == &PyBytes_Type {
+					b := PyBytes_AS_STRING(container)
+					i := int(key.smallInt())
+					if i < 0 {
+						i += len(b)
+					}
+					if uint(i) < uint(len(b)) {
+						regs[in.A] = MakeInt(int64(b[i]))
+						pc++
+						continue
+					}
 				} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type {
 					// BINARY_OP_SUBSCR_DICT for a non-negative int, whose hash
 					// is its value, in a table of mixed keys of up to 128
@@ -1276,7 +1287,7 @@ eval:
 			fast := true
 			switch Py_TYPE(iter).fastIter {
 			case fastIterList:
-				if cacheAt(code, pc).kind == cacheEmpty {
+				if iterKind(in) == cacheEmpty {
 					return frame, pc + 1, regs
 				}
 				it := cast[_PyListIterObject](iter.O)
@@ -1292,7 +1303,7 @@ eval:
 					next = PyList_GET_ITEM(it.itSeq, index)
 				}
 			case fastIterRange:
-				if cacheAt(code, pc).kind == cacheEmpty {
+				if iterKind(in) == cacheEmpty {
 					return frame, pc + 1, regs
 				}
 				it := cast[_PyRangeIterObject](iter.O)
@@ -1311,7 +1322,7 @@ eval:
 			// Latin-1), and leaves those to the driver with the iterator
 			// unchanged.
 			case fastIterTuple:
-				if cacheAt(code, pc).kind == cacheEmpty {
+				if iterKind(in) == cacheEmpty {
 					return frame, pc + 1, regs
 				}
 				it := cast[_PyTupleIterObject](iter.O)
@@ -1774,7 +1785,7 @@ eval:
 
 		case bytecode.OpLoadName:
 			name := code.coNames.ObItem[in.B]
-			c := &code.coCaches[pc]
+			c := cacheOf(code, in)
 			hit := false
 			var v Value
 			if Is(frame.fLocals, frame.fGlobals.value()) && (Py_TYPE(frame.fLocals) == &PyDict_Type || Py_TYPE(frame.fLocals) == &PyFrozenDict_Type) {
@@ -1786,7 +1797,7 @@ eval:
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
-					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+					frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
@@ -1802,7 +1813,7 @@ eval:
 			name := code.coNames.ObItem[in.B]
 			ns := frame.fLocals
 			if !ns.IsNULL() && PyDict_CheckExact(ns) {
-				mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
+				mp, c, value := asDict(ns), cacheOf(code, in), regs[in.A]
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						entry.meValue = value
@@ -1814,7 +1825,7 @@ eval:
 
 		case bytecode.OpLoadGlobal:
 			name := code.coNames.ObItem[in.B]
-			c := &code.coCaches[pc]
+			c := cacheOf(code, in)
 			var v Value
 			hit := false
 			if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
@@ -1825,7 +1836,7 @@ eval:
 				}
 			} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 				cacheBuiltins(c) == frame.fBuiltins &&
-				frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+				frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 					v, hit = entry.meValue, true
 				}
@@ -1844,7 +1855,7 @@ eval:
 		case bytecode.OpLoadGlobalModule:
 			// LOAD_GLOBAL_MODULE. A table belongs to one dict, so it proves
 			// the globals. Its entry may have got another key since.
-			c := cacheAt(code, pc)
+			c := cacheOf(code, in)
 			if unsafe.Pointer(frame.fGlobals.maKeys) == c.shapeOrBuiltins {
 				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
 					if in.Flags&bytecode.InstrFlagFusedNext == 0 {
@@ -1864,10 +1875,10 @@ eval:
 		case bytecode.OpLoadGlobalBuiltin:
 			// LOAD_GLOBAL_BUILTIN. The versions prove that the globals still
 			// lack the name, and that the entry of the builtins is still its.
-			c := cacheAt(code, pc)
+			c := cacheOf(code, in)
 			globals, builtins := frame.fGlobals, frame.fBuiltins
-			if cacheGlobalsIs(c, globals) && globals.maVersion == c.version &&
-				cacheBuiltins(c) == builtins && builtins.maVersion == c.auxVersion {
+			if cacheGlobalsIs(c, globals) && globals.maVersion == c.globalsVersion() &&
+				cacheBuiltins(c) == builtins && builtins.maVersion == c.builtinsVersion() {
 				v := cacheDictEntry(c).meValue
 				if in.Flags&bytecode.InstrFlagFusedNext == 0 {
 					regStore(regs, in.A, v)
@@ -1883,7 +1894,7 @@ eval:
 
 		case bytecode.OpStoreGlobal:
 			name := code.coNames.ObItem[in.B]
-			mp, c, value := frame.fGlobals, &code.coCaches[pc], regs[in.A]
+			mp, c, value := frame.fGlobals, cacheOf(code, in), regs[in.A]
 			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 					entry.meValue = value
@@ -1914,7 +1925,7 @@ eval:
 				// would fill the chunk goes there too: no pointer to its registers
 				// may be one past the end of the chunk, whatever its size.
 				if callcode.coExactArgs == positional &&
-					ts.pyRecursionRemaining > 0 && ts.evalBreakerBits.Load() == 0 && callcode.coCaches != nil &&
+					ts.pyRecursionRemaining > 0 && ts.evalBreakerBits.Load() == 0 && callcode.coInline != nil &&
 					chunk != nil && chunk.top+callcode.coFramesize < len(chunk.data) &&
 					fchunk != nil && uint(fchunk.top) < frameChunkLen {
 					if framestressBuild {
@@ -1999,7 +2010,7 @@ eval:
 			base := int(in.B)
 			callable := regs[base]
 			nargs := int(in.C)
-			c := &code.coCaches[pc]
+			c := cacheOf(code, in)
 			args0 := base + 2
 			positional := nargs
 			if !regs[base+1].IsNULL() {
@@ -2024,7 +2035,7 @@ eval:
 						frame.instrPtr = pc
 					}
 					framestressBeforeCall(ts)
-					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() || callcode.coCaches == nil {
+					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() || callcode.coInline == nil {
 						return frame, pc + 1, regs
 					}
 					chunk, fchunk := ts.datastack, ts.framestack
@@ -2108,7 +2119,7 @@ eval:
 			base := int(in.B)
 			callable := regs[base]
 			nargs := int(in.C)
-			c := &code.coCaches[pc]
+			c := cacheOf(code, in)
 			args0 := base + 2
 			positional := nargs
 			if !regs[base+1].IsNULL() {
@@ -2128,6 +2139,12 @@ eval:
 					n = PyUnicode_GET_LENGTH(asStr(arg))
 				case &PyDict_Type, &PyFrozenDict_Type:
 					n = asDict(arg).maUsed
+				case &PyBytes_Type:
+					n = PyBytes_GET_SIZE(arg)
+				case &PySet_Type, &PyFrozenSet_Type:
+					n = asSet(arg).used
+				case &PyByteArray_Type:
+					n = PyByteArray_GET_SIZE(arg)
 				default:
 					fastLen = false
 				}
@@ -2150,7 +2167,7 @@ eval:
 			// move up to the block that dominates them all, which is the
 			// dispatch of every instruction. With one call site they stay
 			// in this case. The kinds with no call are written out first.
-			c := &code.coCaches[pc]
+			c := cacheOf(code, in)
 			base := in.B
 			args0, total := base+2, in.C
 			if !regLoad(regs, base+1).IsNULL() {
@@ -2303,22 +2320,22 @@ eval:
 
 		case bytecode.OpLoadAttr:
 			obj := regs[in.B]
-			c := &code.coCaches[pc]
+			c := cacheOf(code, in)
 			var attr Value
 			hit := false
 			tp := Py_TYPE(obj)
 			for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 				ce := c
 				if entryIndex >= 0 {
-					if c.poly == nil {
+					if !c.polymorphic {
 						break
 					}
-					ce = &c.poly.entries[entryIndex]
+					ce = &c.poly().entries[entryIndex]
 					if ce.kind == cacheEmpty {
 						break
 					}
 				}
-				if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+				if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 					// The caches that the version of the receiver's type
 					// does not guard.
 					if ce.kind == cacheAttrClassObject {
@@ -2331,8 +2348,8 @@ eval:
 						// version is the guard of the first; zero is no
 						// version, and ce.version is never zero.
 						if cacheOwnerIs(ce, tp) {
-							if cls := asType(obj); (ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
-								uint64(cls.TpVersionTag) == ce.version {
+							if cls := asType(obj); (ce.auxVersion == 0 || tp.TpVersionTag == ce.auxVersion) &&
+								cls.TpVersionTag == ce.version {
 								if v := ce.value.get(); ce.entry == 0 || ce.entry.is(unsafe.Pointer(Py_TYPE(v))) && Py_TYPE(v).TpVersionTag == uint32(ce.index) {
 									attr, hit = v, true
 								}
@@ -2403,8 +2420,8 @@ eval:
 			// and so where its instExt is, and the shape that index is in
 			// shapeValues, which is as long as the shape says.
 			obj := regLoad(regs, in.B).O
-			c := cacheAt(code, pc)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if obj.ObType.TpVersionTag == c.version {
 				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
 				if ext.shape == cacheShape(c) {
 					if i := uint(c.index); i < uint(len(ext.shapeValues)) {
@@ -2417,7 +2434,7 @@ eval:
 
 		case bytecode.OpLoadMethod:
 			owner := regs[in.B]
-			c := &code.coCaches[pc]
+			c := cacheOf(code, in)
 			var meth Value
 			isMeth := 0
 			hit := false
@@ -2429,26 +2446,26 @@ eval:
 						meth, hit = entry.meValue, true
 					}
 				}
-			} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && cacheOwnerIs(c, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+			} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && cacheOwnerIs(c, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == c.version {
 				meth, isMeth, hit = c.value.get(), 1, true
 			} else {
 				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 					ce := c
 					if entryIndex >= 0 {
-						if c.poly == nil {
+						if !c.polymorphic {
 							break
 						}
-						ce = &c.poly.entries[entryIndex]
+						ce = &c.poly().entries[entryIndex]
 						if ce.kind == cacheEmpty {
 							break
 						}
 					}
-					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 						// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK,
 						// as in OpLoadAttr.
 						if ce.kind == cacheAttrClassObject && cacheOwnerIs(ce, tp) {
-							if cls := asType(owner); (ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
-								uint64(cls.TpVersionTag) == ce.version {
+							if cls := asType(owner); (ce.auxVersion == 0 || tp.TpVersionTag == ce.auxVersion) &&
+								cls.TpVersionTag == ce.version {
 								if v := ce.value.get(); ce.entry == 0 || ce.entry.is(unsafe.Pointer(Py_TYPE(v))) && Py_TYPE(v).TpVersionTag == uint32(ce.index) {
 									meth, hit = v, true
 								}
@@ -2563,8 +2580,8 @@ eval:
 
 		case bytecode.OpLoadAttrInstances:
 			obj := regLoad(regs, in.B).O
-			if version := uint64(obj.ObType.TpVersionTag); version != 0 {
-				sites := &cacheAt(code, pc).poly.sites
+			if version := obj.ObType.TpVersionTag; version != 0 {
+				sites := &(*attrPolyCache)(cacheOf(code, in).more).sites
 				for i := range sites {
 					site := &sites[i]
 					if site.version != version {
@@ -2586,8 +2603,8 @@ eval:
 		case bytecode.OpLoadAttrSlot:
 			// LOAD_ATTR_SLOT. An unset slot is the full protocol's to report.
 			obj := regLoad(regs, in.B).O
-			c := cacheAt(code, pc)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if obj.ObType.TpVersionTag == c.version {
 				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
 				if i := uint(c.index); i < uint(len(ext.slots)) {
 					if v := ext.slots[i]; v.O != nil {
@@ -2603,8 +2620,8 @@ eval:
 			// instance has no attribute of the name, and
 			// LOAD_ATTR_NONDESCRIPTOR_NO_DICT.
 			obj := regLoad(regs, in.B).O
-			c := cacheAt(code, pc)
-			if uint64(obj.ObType.TpVersionTag) == c.version &&
+			c := cacheOf(code, in)
+			if obj.ObType.TpVersionTag == c.version &&
 				(cacheShape(c) == nil || (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion))).shape == cacheShape(c)) {
 				regStore(regs, in.A, c.value.get())
 				pc++
@@ -2615,9 +2632,9 @@ eval:
 			// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK; see the
 			// general case for the order of the guards.
 			obj := regLoad(regs, in.B).O
-			c := cacheAt(code, pc)
-			if tp := obj.ObType; cacheOwnerIs(c, tp) && (c.auxVersion == 0 || uint64(tp.TpVersionTag) == c.auxVersion) &&
-				uint64((*TypeObject)(unsafe.Pointer(obj)).TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if tp := obj.ObType; cacheOwnerIs(c, tp) && (c.auxVersion == 0 || tp.TpVersionTag == c.auxVersion) &&
+				(*TypeObject)(unsafe.Pointer(obj)).TpVersionTag == c.version {
 				if v := c.value.get(); c.entry == 0 || c.entry.is(unsafe.Pointer(v.O.ObType)) && v.O.ObType.TpVersionTag == uint32(c.index) {
 					regStore(regs, in.A, v)
 					pc++
@@ -2628,7 +2645,7 @@ eval:
 		case bytecode.OpLoadAttrModule:
 			// LOAD_ATTR_MODULE
 			obj := regLoad(regs, in.B).O
-			c := cacheAt(code, pc)
+			c := cacheOf(code, in)
 			if c.owner.is(unsafe.Pointer(obj)) && obj.ObType == &PyModule_Type {
 				if mp := (*PyModuleObject)(unsafe.Pointer(obj)).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 					if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
@@ -2641,8 +2658,8 @@ eval:
 
 		case bytecode.OpLoadMethods:
 			owner := regLoad(regs, in.B)
-			if version := uint64(owner.O.ObType.TpVersionTag); version != 0 {
-				sites := &cacheAt(code, pc).poly.sites
+			if version := owner.O.ObType.TpVersionTag; version != 0 {
+				sites := &(*attrPolyCache)(cacheOf(code, in).more).sites
 				for i := range sites {
 					site := &sites[i]
 					if site.version != version {
@@ -2661,8 +2678,8 @@ eval:
 		case bytecode.OpLoadMethodLazyDict:
 			// LOAD_ATTR_METHOD_LAZY_DICT: lazyDictAbsent, written out.
 			owner := regLoad(regs, in.B)
-			c := cacheAt(code, pc)
-			if tp := owner.O.ObType; uint64(tp.TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if tp := owner.O.ObType; tp.TpVersionTag == c.version {
 				if *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), tp.layout.dictOffset)) == nil {
 					regStore(regs, in.A, c.value.get())
 					regStore(regs, in.A+1, owner)
@@ -2675,8 +2692,8 @@ eval:
 			// LOAD_ATTR_METHOD_WITH_VALUES. The shape proves that owner has
 			// no attribute of the name.
 			owner := regLoad(regs, in.B)
-			c := cacheAt(code, pc)
-			if uint64(owner.O.ObType.TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if owner.O.ObType.TpVersionTag == c.version {
 				if ext := (*instExt)(unsafe.Add(unsafe.Pointer(owner.O), uintptr(c.auxVersion))); ext.shape == cacheShape(c) {
 					regStore(regs, in.A, c.value.get())
 					regStore(regs, in.A+1, owner)
@@ -2688,8 +2705,8 @@ eval:
 		case bytecode.OpLoadMethodNoDict:
 			// LOAD_ATTR_METHOD_NO_DICT
 			owner := regLoad(regs, in.B)
-			c := cacheAt(code, pc)
-			if uint64(owner.O.ObType.TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if owner.O.ObType.TpVersionTag == c.version {
 				regStore(regs, in.A, c.value.get())
 				regStore(regs, in.A+1, owner)
 				pc++
@@ -2699,7 +2716,7 @@ eval:
 		case bytecode.OpLoadMethodModule:
 			// LOAD_ATTR_MODULE: OpLoadGlobalModule with the dict of a module.
 			owner := regLoad(regs, in.B)
-			c := cacheAt(code, pc)
+			c := cacheOf(code, in)
 			if owner.O.ObType == &PyModule_Type && unsafe.Pointer(asModule(owner).mdDict.maKeys) == c.shapeOrBuiltins {
 				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
 					v := entry.meValue
@@ -2714,8 +2731,8 @@ eval:
 			// STORE_ATTR_INSTANCE_VALUE. The version proves that the type has
 			// object's __setattr__ and no data descriptor of the name.
 			obj := regLoad(regs, in.A).O
-			c := cacheAt(code, pc)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if obj.ObType.TpVersionTag == c.version {
 				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
 				if ext.shape == cacheShape(c) {
 					if i := uint(c.index); i < uint(len(ext.shapeValues)) {
@@ -2730,8 +2747,8 @@ eval:
 			// The attributes that a constructor sets, while there is room for
 			// them: appendShapeValue, written out as in OpStoreAttr.
 			obj := regLoad(regs, in.A).O
-			c := cacheAt(code, pc)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if obj.ObType.TpVersionTag == c.version {
 				ext, next := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion))), cacheShape(c)
 				if n := len(ext.shapeValues); ext.shape != nil && next.parent == ext.shape && next.index == n && n < cap(ext.shapeValues) {
 					values := ext.shapeValues[:n+1]
@@ -2746,8 +2763,8 @@ eval:
 		case bytecode.OpStoreAttrSlot:
 			// STORE_ATTR_SLOT
 			obj := regLoad(regs, in.A).O
-			c := cacheAt(code, pc)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			c := cacheOf(code, in)
+			if obj.ObType.TpVersionTag == c.version {
 				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
 				if i := uint(c.index); i < uint(len(ext.slots)) {
 					ext.slots[i] = regLoad(regs, in.C)
@@ -2759,22 +2776,22 @@ eval:
 		case bytecode.OpStoreAttr:
 			obj := regs[in.A]
 			value := regs[in.C]
-			c := &code.coCaches[pc]
+			c := cacheOf(code, in)
 			tp := Py_TYPE(obj)
 			stored := false
 			if isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
 				for entryIndex := -1; !stored && entryIndex < 3; entryIndex++ {
 					ce := c
 					if entryIndex >= 0 {
-						if c.poly == nil {
+						if !c.polymorphic {
 							break
 						}
-						ce = &c.poly.entries[entryIndex]
+						ce = &c.poly().entries[entryIndex]
 						if ce.kind == cacheEmpty {
 							break
 						}
 					}
-					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 						continue
 					}
 					if ce.kind != cacheStoreShape {
@@ -2974,8 +2991,8 @@ eval:
 		case bytecode.OpLoadFromDictOrDeref, bytecode.OpMakeCell, bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadLocals:
 		case bytecode.OpLoadSpecial:
 			// The method of the last type (cacheSpecial).
-			if v, c := regs[in.B], cacheAt(code, pc); c.kind == cacheSpecial {
-				if tp := Py_TYPE(v); c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+			if v, c := regs[in.B], cacheOf(code, in); c.kind == cacheSpecial {
+				if tp := Py_TYPE(v); c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && tp.TpVersionTag == c.version {
 					regs[in.A] = c.value.get()
 					regs[in.A+1] = v
 					pc++
@@ -2986,9 +3003,9 @@ eval:
 		case bytecode.OpLoadSuperAttr:
 			// A Python function for a call, found for the class and the type of
 			// self before (superLookupCached).
-			if c, args := cacheAt(code, pc), regs[in.B:in.B+3]; c.kind == cacheSuperInstance && c.index != 0 && in.Flags&1 != 0 {
+			if c, args := cacheOf(code, in), regs[in.B:in.B+3]; c.kind == cacheSuperInstance && c.index != 0 && in.Flags&1 != 0 {
 				if self := args[2]; self.O != nil && args[0].O == &PySuper_Type.Object && c.entry.is(unsafe.Pointer(args[1].O)) && !ts.monitoringActive {
-					if tp := self.O.ObType; c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+					if tp := self.O.ObType; c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && tp.TpVersionTag == c.version {
 						regs[in.A] = c.value.get()
 						regs[in.A+1] = self
 						pc++

@@ -614,3 +614,53 @@ b = D(Bad(), False)
 show('bad setstate', lambda: b.setstate((b'', 0)))
 `)
 }
+
+// TestStringIOMixed runs random sequences of the methods on a StringIO, so that
+// each is called in each state of the contents (the writer, a str, the buffer),
+// with texts of each kind and each newline.
+func TestStringIOMixed(t *testing.T) {
+	checkStringIOProgram(t, `
+seed = 12345
+def rnd(n):
+    global seed
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return (seed >> 8) % n
+texts = ['', 'a', '\n', 'hello\n', 'a\r\nb\rc\n', 'x' * 30 + '\n' + 'y' * 40, '\xe9t\xe9\n', '\u3042\n\u3044',
+         '\U0001f600\r\n', MyStr('sub\nclass'), '\0\n\r']
+newlines = ['\n', None, '', '\r', '\r\n']
+def step(s):
+    k = rnd(12)
+    if k < 3: return 'w', s.write(texts[rnd(len(texts))])
+    if k == 3: return 'r', s.read(rnd(8))
+    if k == 4: return 'ra', s.read()
+    if k == 5: return 'rl', s.readline()
+    if k == 6: return 'rl', s.readline(rnd(6))
+    if k == 7: return 'n', next(s, None)
+    if k == 8: return 'g', s.getvalue()
+    if k == 9: return 's', s.seek(rnd(60))
+    if k == 10: return 's0', s.seek(0, rnd(3))
+    if rnd(3): return 'l', list(s)
+    return 't', s.truncate(rnd(50))
+for i in range(600):
+    nl = newlines[i % 5]
+    out = []
+    try:
+        s = S(texts[rnd(len(texts))], nl) if rnd(3) else S(newline=nl)
+        for _ in range(14):
+            r = step(s)
+            out.append(r)
+            assert all(type(x) in (str, int, type(None), list) for x in r)
+            if rnd(6) == 0:
+                z = S(); z.__setstate__(s.__getstate__()); s = z
+        out += [s.tell(), s.getvalue(), s.newlines]
+    except Exception as e:
+        out.append(repr(e))
+    print(i, ascii(out))
+v = MyStr('text of a subclass, more than a few characters')
+s = S(v); print(type(s.getvalue()), s.getvalue() is v, type(s.read()), type(S(v).readline()))
+v = 'a text of the exact type, more than a few characters'
+s = S(v); print(s.getvalue() is v, s.getvalue() is s.getvalue(), s.read() is v, S(v).readline() is v, sys.getsizeof(s) == sys.getsizeof(S()))
+s = S(); s.write('abc' * 9); a = s.getvalue(); s.write('d'); print(a, s.getvalue(), a, s.getvalue() == a + 'd')
+s = S('one\ntwo\n'); s.close(); ashow('closed', s.read)
+`)
+}

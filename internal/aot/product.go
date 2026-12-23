@@ -43,7 +43,7 @@ func chooseFrameless(fns []*Function) {
 // stay in it.
 func (f *Function) framelessCode() bool {
 	for pc := range f.Instrs {
-		ti := &f.Instrs[pc]
+		ti := f.Instrs[pc]
 		if !ti.Reachable {
 			continue
 		}
@@ -84,7 +84,7 @@ func (f *Function) headers() []int {
 
 // callsFramed reports whether f calls a function that has a frame.
 func (f *Function) callsFramed() bool {
-	return slices.ContainsFunc(f.Instrs, func(ti Instr) bool {
+	return slices.ContainsFunc(f.Instrs, func(ti *Instr) bool {
 		if !ti.Reachable || ti.Call == nil {
 			return false
 		}
@@ -193,7 +193,7 @@ func (k Kind) isStatic() bool {
 
 // staticsAfter returns the statics after the instruction pc.
 func (f *Function) staticsAfter(pc int, in map[int32]static) map[int32]static {
-	ins, ti := f.Code.Instrs[pc], &f.Instrs[pc]
+	ins, ti := f.Code.Instrs[pc], f.Instrs[pc]
 	out := make(map[int32]static, len(in)+1)
 	for r, x := range in {
 		out[r] = x
@@ -293,7 +293,7 @@ func (l *Loop) saves() int {
 		}
 	}
 	for pc := range f.Instrs {
-		ti := &f.Instrs[pc]
+		ti := f.Instrs[pc]
 		if !ti.Reachable || !own[pc] {
 			continue
 		}
@@ -301,6 +301,8 @@ func (l *Loop) saves() int {
 		switch op := f.Code.Instrs[pc].Op; {
 		case ti.info.Class == opLeave:
 			saved = savedLeave
+		case op == bytecode.OpForIter && f.quick(pc):
+			saved = savedIter
 		case f.quick(pc):
 			saved = savedQuick
 			if op != bytecode.OpLoadAttr && op != bytecode.OpLoadMethod && op != bytecode.OpJumpIfTrue && op != bytecode.OpJumpIfFalse && op != bytecode.OpNot {

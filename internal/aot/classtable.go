@@ -25,6 +25,11 @@ type classTable struct {
 	// bound are the methods that code loads from instances, by the names of
 	// their types (KindBound).
 	bound map[string]*boundMethod
+	// withAttrs and withMethods keep what withAttr and withMethod return for a
+	// name, as they look at every class: until a class gets the attribute.
+	withAttrs, withMethods map[string][]*class
+	// spaces are the memory of the analyses that have ended.
+	spaces []*space
 }
 
 // attribute is what is known of the attribute that a class statement and its
@@ -43,6 +48,17 @@ type attribute struct {
 	// any is set when the program reads the attribute and nothing says that
 	// it is there.
 	any bool
+	// property is set when the class statement makes the attribute by a call of
+	// property: neither the object nor the class has its value then.
+	property bool
+}
+
+// special reports whether an attribute of the instances of the class is no
+// value of the object, as far as its class statement tells: a function, a
+// property.
+func (c *class) special(name string) bool {
+	x := c.attrs[name]
+	return c.defs[name] != nil || x != nil && x.property
 }
 
 // plainOutside are the names of the bases outside the program that add no
@@ -69,7 +85,8 @@ var exceptionBases = map[string]bool{
 
 // linkClasses makes the class table of the modules.
 func linkClasses(units []*pickUnit) *classTable {
-	table := &classTable{classes: map[string]*class{}, loose: map[string]*attribute{}, bound: map[string]*boundMethod{}}
+	table := &classTable{classes: map[string]*class{}, loose: map[string]*attribute{}, bound: map[string]*boundMethod{},
+		withAttrs: map[string][]*class{}, withMethods: map[string][]*class{}}
 	for _, u := range units {
 		defs := map[ast.StmtTy]*defInfo{}
 		for _, d := range u.defs {
@@ -172,6 +189,7 @@ func (c *class) attr(name string) *attribute {
 	if x == nil {
 		x = &attribute{}
 		c.attrs[name] = x
+		delete(c.table.withAttrs, name)
 	}
 	return x
 }
@@ -194,6 +212,11 @@ func (c *class) collect(body []ast.StmtTy, defs map[ast.StmtTy]*defInfo) {
 			name := c.mangle(n.Id)
 			x := c.attr(name)
 			x.value = Join(x.value, c.scope.valueType(value))
+			x.property = false
+			if call, ok := value.(*ast.Call); ok {
+				f, _ := c.scope.symbol(call.Func)
+				x.property = f.name == "builtins.property"
+			}
 			delete(c.defs, name)
 		}
 	}
@@ -413,7 +436,7 @@ func (c *class) field(name string) (t Type, ok bool) {
 	var declared, seen Type
 	known := false
 	for _, k := range c.family {
-		if k.defs[name] != nil || k.defs["__getattr__"] != nil || k.defs["__getattribute__"] != nil {
+		if k.special(name) || k.defs["__getattr__"] != nil || k.defs["__getattribute__"] != nil {
 			return TypeObject, false
 		}
 		x := k.attrs[name]

@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // writerPrograms make a str piece by piece that passes the memory limit: the
@@ -124,7 +125,7 @@ func TestMemoryLimitOfWriters(t *testing.T) {
 	}
 	for _, test := range writerPrograms {
 		t.Run(test.name, func(t *testing.T) {
-			cmd := exec.Command(os.Args[0], "-test.run=^TestMemoryLimitOfWritersChild$", "-test.v", "-test.timeout=60s")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestMemoryLimitOfWritersChild$", "-test.v", "-test.timeout=60s")
 			cmd.Env = append(os.Environ(), "OROCHI_WRITER_CHILD="+test.name)
 			out, err := cmd.CombinedOutput()
 			if err != nil {

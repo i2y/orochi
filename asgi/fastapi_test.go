@@ -2,12 +2,12 @@ package asgi
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/web/webtest"
 	_ "github.com/i2y/orochi/pydantic"
 )
@@ -43,7 +43,7 @@ func TestUvicornFastAPI(t *testing.T) {
 	ref := webtest.Reference{Name: "uvicorn", Answers: "testdata/fastapi/uvicorn.txt", Differences: "testdata/fastapi/differences.txt"}
 	if python := os.Getenv("OROCHI_ASGI_UVICORN"); python != "" {
 		ref.Start = func() string {
-			cmd := exec.Command(python, "-B", "-m", "uvicorn", "fast:app", "--host", "127.0.0.1", "--port", "0", "--no-server-header",
+			cmd := cpytest.Child(t, python, "-B", "-m", "uvicorn", "fast:app", "--host", "127.0.0.1", "--port", "0", "--no-server-header",
 				"--no-date-header", "--no-access-log", "--app-dir", dir)
 			cmd.Env = []string{"PATH=/usr/bin:/bin", "PYTHONPATH=" + site, "HOME=" + t.TempDir()}
 			return webtest.StartCommand(t, cmd)

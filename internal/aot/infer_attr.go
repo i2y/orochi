@@ -138,7 +138,7 @@ func inferObjectStore(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		known := false
 		if c, _, known = st.unknownField(name); known && c == nil {
 			for _, k := range st.a.mod.classes.order {
-				if k.defs[name] != nil || k.defs["__setattr__"] != nil {
+				if k.special(name) || k.defs["__setattr__"] != nil {
 					known = false
 				}
 			}
@@ -154,7 +154,7 @@ func inferObjectStore(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return st.refuseTypes(ReasonAttribute, []int32{in.A}, "an assignment to the attribute %s of %s", name, st.typ(in.A))
 	}
 	for _, k := range c.family {
-		if k.defs[name] != nil || k.defs["__setattr__"] != nil {
+		if k.special(name) || k.defs["__setattr__"] != nil {
 			return st.refuse(ReasonAttribute, "an assignment to the attribute %s of %s, which is no value of the object", name, c.key)
 		}
 	}
@@ -181,53 +181,82 @@ func (p *picker) fieldChanged(cs []*class, name string) {
 	}
 }
 
-// attrStores joins the types that the analyzed code stores in attributes into
-// theirs.
-func (p *picker) attrStores(a *analysis) {
-	if !slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool {
-		return in.Op == bytecode.OpStoreAttr || in.Op == bytecode.OpCall || in.Op == bytecode.OpCallKw
-	}) {
+// givenAttr is the attribute name of an instance of the class, or of an object
+// of any class where that is nil, in which code stores a value. made is set where
+// the call of the class stores it.
+type givenAttr struct {
+	class *class
+	name  string
+	made  bool
+}
+
+// attrGifts is gifts for the instruction ins that can store in attributes.
+func (a *analysis) attrGifts(ins bytecode.Instr, in []aval, f *form, give func(g gift)) {
+	if n, ok := f.Data.(*newObject); ok && n.fields != nil {
+		for i, r := range n.stores(ins, f.Call) {
+			if r >= 0 {
+				give(gift{kind: giftAttr, attr: givenAttr{n.class, n.fields[i], true}, typ: dataType(in[r].typ).seen().bare()})
+			}
+		}
 		return
 	}
-	table := a.mod.classes
-	a.quiet = true
-	a.each(func(pc int, in []aval, f *form) {
-		ins := a.co.Instrs[pc]
-		if n, ok := f.Data.(*newObject); ok && n.fields != nil {
-			for i, r := range n.stores(ins, f.Call) {
-				if r >= 0 {
-					fieldFact{n.class, n.fields[i]}.learn(p, dataType(in[r].typ).seen().bare())
-				}
-			}
-			return
+	if ins.Op != bytecode.OpStoreAttr {
+		return
+	}
+	c, t := a.mod.classOf(in[ins.A].typ), dataType(in[ins.C].typ).seen().bare()
+	// Of an object of any class, what is known of the value counts for all the
+	// classes that have the attribute.
+	if c == nil && (t.Kind == KindObject || in[ins.A].typ.Kind == KindNone) {
+		return
+	}
+	give(gift{kind: giftAttr, attr: givenAttr{c, a.co.Names[ins.B], false}, typ: t})
+}
+
+// takeAttr is take for an attribute.
+func (p *picker) takeAttr(table *classTable, g *gift) {
+	x := &g.attr
+	if x.made {
+		fieldFact{x.class, x.name}.learn(p, g.typ)
+		return
+	}
+	var of *attribute
+	family := table.order
+	if x.class != nil {
+		of, family = x.class.attr(x.name), x.class.family
+	} else if of = table.loose[x.name]; of == nil {
+		of = &attribute{}
+		table.loose[x.name] = of
+	}
+	if t := Join(of.stored, g.typ); !t.Equal(of.stored) {
+		of.stored = t
+		p.fieldChanged(family, x.name)
+	}
+}
+
+// tellsAttr is tells for an attribute.
+func (g *gift) tellsAttr(c *candidate, table *classTable) bool {
+	x := &g.attr
+	var of *attribute
+	if x.class != nil {
+		if of = x.class.attrs[x.name]; of == nil {
+			return true // the class has it from now on
 		}
-		if ins.Op != bytecode.OpStoreAttr {
-			return
+	} else if of = table.loose[x.name]; of == nil {
+		of = &attribute{}
+	}
+	t := Join(of.stored, g.typ)
+	if x.made {
+		t = t.cut(maxTypeDepth)
+	}
+	if t.Equal(of.stored) {
+		return false
+	}
+	for fact := range c.facts {
+		if f, ok := fact.(fieldFact); ok && f.name == x.name {
+			return true
 		}
-		name, t := a.co.Names[ins.B], dataType(in[ins.C].typ).seen().bare()
-		if c := a.mod.classOf(in[ins.A].typ); c != nil {
-			if x := c.attr(name); !Join(x.stored, t).Equal(x.stored) {
-				x.stored = Join(x.stored, t)
-				p.fieldChanged(c.family, name)
-			}
-			return
-		}
-		// An object of any class: what is known of the value counts for all
-		// the classes that have the attribute.
-		if t.Kind == KindObject || in[ins.A].typ.Kind == KindNone {
-			return
-		}
-		x := table.loose[name]
-		if x == nil {
-			x = &attribute{}
-			table.loose[name] = x
-		}
-		if !Join(x.stored, t).Equal(x.stored) {
-			x.stored = Join(x.stored, t)
-			p.fieldChanged(table.order, name)
-		}
-	})
-	a.quiet = false
+	}
+	return false
 }
 
 // unknownFields decides, after the fixed point, on the attributes that code
@@ -251,6 +280,8 @@ func (p *picker) unknownFields(table *classTable) bool {
 				continue
 			case t.Kind == KindNever:
 				c.attr(name).any = true
+			case c.attr(name).stored.Kind == KindObject:
+				continue // declared to be None: see refine
 			default:
 				c.attr(name).stored = TypeObject
 			}

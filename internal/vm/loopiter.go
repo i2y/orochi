@@ -10,23 +10,24 @@ import "github.com/i2y/orochi/internal/bytecode"
 // that was made just before (loopFillsList). It is false the first times, as
 // code that runs once is not worth a look.
 func iterFillsList(code *PyCodeObject, pc int) bool {
-	c := &code.coCaches[pc]
-	if c.kind == cacheEmpty {
-		if c.backoff < iterLookAfter {
-			c.backoff++
+	in := &code.code[pc]
+	if iterKind(in) == cacheEmpty {
+		// The first times are counted in the byte after the kind.
+		if in.Cache>>8 < iterLookAfter {
+			in.Cache += 1 << 8
 			return false
 		}
-		c.kind = cacheIterOther
+		in.Cache = uint16(cacheIterOther)
 		at := func(pc int) bytecode.Instr {
 			in := code.code[pc]
 			in.Op = monitoringBaseOp(code, pc)
 			return in
 		}
 		if pc+1 < len(code.code) && at(pc+1).Op == bytecode.OpForIter && loopFillsList(code, pc, at) {
-			c.kind = cacheIterFillsList
+			in.Cache = uint16(cacheIterFillsList)
 		}
 	}
-	return c.kind == cacheIterFillsList
+	return iterKind(in) == cacheIterFillsList
 }
 
 const iterLookAfter = 8

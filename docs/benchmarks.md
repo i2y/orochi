@@ -66,23 +66,23 @@ median. Each benchmark runs three times per implementation, alternating, one
 process at a time, and its time is the median of the three. The machine was
 otherwise idle.
 
-![Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.16, Python applications and libraries 1.56, work in C modules 1.41, start-up 1.55, different code on the two sides 1.76. The tables below list every value.](images/pyperformance-light.svg#only-light)
-![Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.16, Python applications and libraries 1.56, work in C modules 1.41, start-up 1.55, different code on the two sides 1.76. The tables below list every value.](images/pyperformance-dark.svg#only-dark)
+![Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.12, asyncio 1.16, Python applications and libraries 1.56, work in C modules 1.41, start-up 1.55, different code on the two sides 1.76. The tables below list every value.](images/pyperformance-light.svg#only-light)
+![Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.12, asyncio 1.16, Python applications and libraries 1.56, work in C modules 1.41, start-up 1.55, different code on the two sides 1.76. The tables below list every value.](images/pyperformance-dark.svg#only-dark)
 
 The groups are by where a program spends its time:
 
 | group | rows | geometric mean | faster than CPython | examples (orochi/CPython) |
 |---|---:|---:|---:|---|
-| Small Python programs | 24 | 1.10 | 7 | `pidigits` 0.41, `spectral_norm` 0.64, `nbody` 0.68, `float` 0.86, `richards` 0.86, `go` 1.09, `chaos` 1.10, `raytrace` 1.22, `generators` 1.50 |
-| asyncio | 19 | 1.16 | 6 | `async_tree_cpu_io_mixed` 0.94, `async_tree_io` 1.10, `async_tree` 1.23, `asyncio_websockets` 1.36, `asyncio_tcp` 1.79, `async_generators` 1.44 |
+| Small Python programs | 24 | 1.12 | 7 | `pidigits` 0.41, `spectral_norm` 0.64, `nbody` 0.68, `float` 0.86, `richards` 0.86, `go` 1.09, `chaos` 1.10, `raytrace` 1.22, `generators` 1.52 |
+| asyncio | 19 | 1.16 | 5 | `async_tree_cpu_io_mixed` 0.94, `async_tree_io` 1.07, `async_tree` 1.23, `asyncio_websockets` 1.35, `asyncio_tcp` 2.05, `async_generators` 1.33 |
 | Python applications and libraries | 29 | 1.56 | 0 | `tomli_loads` 1.24, `html5lib` 1.08, `networkx` 1.31, `django_template` 1.45, `docutils` 1.36, `sympy` 1.55, `logging` 1.71, `coverage` 8.06 |
 | Work in CPython's C modules, which orochi has as Go translations (`_pickle`, `_json`, `_sre`, `_decimal`, `_sqlite3`, `binascii`, `_elementtree`), and the collector (`gc_traversal`) | 15 | 1.41 | 0 | `regex_dna` 1.03, `sqlite_synth` 1.38, `xml_etree` 1.40, `json_loads` 1.32, `pickle` 1.46, `regex_v8` 1.29, `json_dumps` 1.24, `telco` 1.82, `base64` 1.82 |
 | Start-up | 2 | 1.55 | 0 | `python_startup` 1.52, `python_startup_no_site` 1.58 |
-| Different code on the two sides: `tornado_http`, for which only CPython loads an extension module, and `asyncio_tcp_ssl`, whose TLS is OpenSSL's in CPython and Go's `crypto/tls` in orochi | 2 | 1.76 | 0 | `tornado_http` 1.65, `asyncio_tcp_ssl` 1.87 |
+| Different code on the two sides: `tornado_http`, for which only CPython loads an extension module, and `asyncio_tcp_ssl`, whose TLS is OpenSSL's in CPython and Go's `crypto/tls` in orochi | 2 | 1.76 | 0 | `tornado_http` 1.68, `asyncio_tcp_ssl` 1.84 |
 
 Of the 99 benchmarks selected, 91 ran on both implementations. The geometric
 mean of the 91 is 1.32, of the 89 that run the same code on both (all but the
-last group) 1.31, and of the 72 that run Python code (the first three groups)
+last group) 1.32, and of the 72 that run Python code (the first three groups)
 1.29. Of the 8 that failed, four failed on both: `genshi` and
 `sqlalchemy_imperative` do not work with the versions used here, `hg_startup`
 needs pyperformance itself and `fastapi` needs `pydantic_core` for CPython
@@ -97,19 +97,19 @@ extension modules for its version, CPython can be faster on these. `coverage`
 measures through `sys.monitoring` on both sides.
 
 In the measurement of v0.10.1 against CPython 3.14.6 on this machine, the mean
-of these 91 was 1.28. Since then orochi's own times have fallen by 11%, and
-CPython 3.15.3 takes 14% less time than 3.14.6. That CPython was Homebrew's
+of these 91 was 1.28. Since then orochi's own times have fallen by 10%, and
+CPython 3.15.3 takes 13% less time than 3.14.6. That CPython was Homebrew's
 framework build, whose `python3` starts a second program, which takes about 3
 ms. The build used here does not, so it looks better in the start-up rows.
 
 Every benchmark by group:
 
-- Small Python programs: `pidigits` 0.41, `unpack_sequence` 0.41, `spectral_norm` 0.64, `nbody` 0.68, `richards` 0.86, `float` 0.86, `richards_super` 0.89, `fannkuch` 1.08, `go` 1.09, `chaos` 1.10, `raytrace` 1.22, `pyflate` 1.28, `scimark` 1.33, `hexiom` 1.37, `bpe_tokeniser` 1.37, `coroutines` 1.38, `meteor_contest` 1.41, `nqueens` 1.43, `pickle_pure_python` 1.47, `generators` 1.50, `deltablue` 1.50, `mdp` 1.63, `comprehensions` 1.71, `unpickle_pure_python` 1.71
-- asyncio: `async_tree_cpu_io_mixed` 0.94, `async_tree_eager_cpu_io_mixed_tg` 0.94, `async_tree_eager_io_tg` 0.94, `async_tree_cpu_io_mixed_tg` 0.94, `async_tree_io_tg` 0.97, `async_tree_memoization_tg` 0.97, `async_tree_eager_cpu_io_mixed` 1.05, `async_tree_eager_memoization_tg` 1.05, `async_tree_io` 1.10, `async_tree_eager_io` 1.11, `async_tree_memoization` 1.12, `async_tree_eager_tg` 1.17, `async_tree_tg` 1.17, `async_tree` 1.23, `async_tree_eager_memoization` 1.33, `asyncio_websockets` 1.36, `async_generators` 1.44, `asyncio_tcp` 1.79, `async_tree_eager` 1.99
-- Python applications and libraries: `html5lib` 1.08, `networkx_k_core` 1.10, `concurrent_imap` 1.16, `yaml` 1.24, `tomli_loads` 1.24, `pathlib` 1.29, `networkx` 1.31, `networkx_connected_components` 1.34, `docutils` 1.36, `mako` 1.36, `sqlglot_v2_transpile` 1.40, `sphinx` 1.40, `argparse_subparsers` 1.40, `sqlglot_v2_parse` 1.41, `django_template` 1.45, `pprint` 1.46, `argparse` 1.47, `sympy` 1.55, `2to3` 1.58, `sqlglot_v2_optimize` 1.58, `sqlglot_v2` 1.63, `chameleon` 1.65, `regex_compile` 1.67, `logging` 1.71, `dulwich_log` 1.82, `deepcopy` 1.87, `typing_runtime_protocols` 2.15, `sqlalchemy_declarative` 2.22, `coverage` 8.06
+- Small Python programs: `pidigits` 0.41, `unpack_sequence` 0.41, `spectral_norm` 0.64, `nbody` 0.68, `richards` 0.86, `float` 0.86, `richards_super` 0.89, `fannkuch` 1.08, `go` 1.09, `chaos` 1.10, `raytrace` 1.22, `pyflate` 1.28, `scimark` 1.33, `hexiom` 1.37, `bpe_tokeniser` 1.37, `meteor_contest` 1.41, `nqueens` 1.43, `pickle_pure_python` 1.47, `deltablue` 1.50, `generators` 1.52, `mdp` 1.63, `comprehensions` 1.71, `unpickle_pure_python` 1.71, `coroutines` 1.86
+- asyncio: `async_tree_cpu_io_mixed_tg` 0.90, `async_tree_cpu_io_mixed` 0.94, `async_tree_eager_cpu_io_mixed_tg` 0.94, `async_tree_eager_io_tg` 0.95, `async_tree_memoization_tg` 0.99, `async_tree_io_tg` 1.01, `async_tree_eager_cpu_io_mixed` 1.05, `async_tree_eager_memoization_tg` 1.06, `async_tree_io` 1.07, `async_tree_eager_io` 1.08, `async_tree_memoization` 1.10, `async_tree_tg` 1.15, `async_tree_eager_tg` 1.17, `async_tree` 1.23, `async_generators` 1.33, `async_tree_eager_memoization` 1.33, `asyncio_websockets` 1.35, `async_tree_eager` 2.01, `asyncio_tcp` 2.05
+- Python applications and libraries: `html5lib` 1.08, `networkx_k_core` 1.10, `concurrent_imap` 1.15, `yaml` 1.24, `tomli_loads` 1.24, `pathlib` 1.29, `networkx` 1.31, `networkx_connected_components` 1.34, `docutils` 1.36, `mako` 1.36, `sqlglot_v2_transpile` 1.40, `sphinx` 1.40, `argparse_subparsers` 1.40, `sqlglot_v2_parse` 1.41, `django_template` 1.45, `pprint` 1.46, `argparse` 1.47, `sympy` 1.55, `2to3` 1.58, `sqlglot_v2_optimize` 1.58, `sqlglot_v2` 1.63, `chameleon` 1.65, `regex_compile` 1.67, `logging` 1.71, `dulwich_log` 1.82, `deepcopy` 1.87, `typing_runtime_protocols` 2.15, `sqlalchemy_declarative` 2.22, `coverage` 8.06
 - Work in CPython's C modules and the collector: `regex_dna` 1.03, `regex_effbot` 1.11, `pickle_list` 1.22, `json_dumps` 1.24, `regex_v8` 1.29, `json_loads` 1.32, `pickle_dict` 1.38, `sqlite_synth` 1.38, `xml_etree` 1.40, `pickle` 1.46, `unpickle_list` 1.49, `gc_traversal` 1.63, `unpickle` 1.80, `telco` 1.82, `base64` 1.82
 - Start-up: `python_startup` 1.52, `python_startup_no_site` 1.58
-- Different code on the two sides: `tornado_http` 1.65, `asyncio_tcp_ssl` 1.87
+- Different code on the two sides: `tornado_http` 1.68, `asyncio_tcp_ssl` 1.84
 
 ## Start-up and memory
 

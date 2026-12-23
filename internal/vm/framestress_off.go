@@ -11,7 +11,14 @@ const framestressBuild = false
 // framestress state.
 type codeStress struct{}
 
+// maxSites is the number of instructions of a code object that can have an
+// inline cache of their own (Instr.Cache). The others share a further one, which
+// nothing fills (cacheNever).
+const maxSites = 1<<16 - 1
+
 // The framestress build's hooks compile to nothing in a normal build.
+func framestressCheckSite(code *PyCodeObject, in *bytecode.Instr, op bytecode.Op) {}
+
 func framestressPoisonFrame(frame *_PyInterpreterFrame) {}
 
 func framestressCheckFree(frame *_PyInterpreterFrame) {}

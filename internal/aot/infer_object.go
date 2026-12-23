@@ -162,7 +162,7 @@ func (c *class) owner(d *defInfo) *class {
 // classOfName returns the class of the program that the global name of the
 // module is, or nil.
 func (mi *moduleInfo) classOfName(name string) *class {
-	if mi.starImport || len(mi.writes[name]) != 1 || mi.otherWrites[name] || len(mi.topDefs[name]) > 0 || len(mi.imports[name]) > 1 {
+	if len(mi.writes[name]) != 1 || mi.otherWrites[name] || len(mi.topDefs[name]) > 0 || len(mi.imports[name]) > 1 {
 		return nil
 	}
 	return mi.scope.lookup(name, 0).class

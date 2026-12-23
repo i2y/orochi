@@ -16,9 +16,14 @@ type Op uint8
 
 // Instr is an instruction: an operation and the operands it says how to
 // read (registers, indices of constants or names, jump targets, counts).
+//
+// Cache belongs to the interpreter: the index of the instruction's inline cache
+// among those of its code object, once that is about to run. It is 0 in all
+// other instructions, and in those that have no inline cache.
 type Instr struct {
 	Op    Op
 	Flags uint8
+	Cache uint16
 	A     int32
 	B     int32
 	C     int32

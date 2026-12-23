@@ -11,7 +11,7 @@
 //   - The buffer is a bytes object, as in C, which bytesio writes into
 //     while no one else refers to it. A bytes object holds a Go string
 //     here, so bytesio makes its buffers itself (bytesio_bytes_new and
-//     bytesio_bytes_resize, for C's PyBytes_FromStringAndSize(NULL, size)
+//     resize_unshared_buffer_lock_held, for C's PyBytes_FromStringAndSize(NULL, size)
 //     and _PyBytes_Resize: the string is over the memory of a slice made
 //     there) and writes through a slice over that memory (bytesio_mem),
 //     only while the buffer is its own. Bytes it hands out are copies or
@@ -68,6 +68,9 @@ type bytesio struct {
 	// orochi: bufShared stands in for the reference count of buf (see
 	// SHARED_BUF).
 	bufShared bool
+	// orochi: memCap is the size of the memory that the string of buf starts,
+	// while the buffer is its own.
+	memCap int
 	// orochi: holders is what the search for dropped objects over the
 	// BytesIO remembers (dropped.go).
 	holders holderMark
@@ -167,62 +170,48 @@ func bytesio_bytes_new(ts *ThreadState, size int) Value {
 }
 
 // resize_unshared_buffer_lock_held resizes the buffer of self, which is its
-// own, with _PyBytes_ResizeKeepOnError: on failure the old buffer stays, so
-// the BytesIO is not closed by it (C's _PyBytes_Resize would leave NULL).
+// own, as _PyBytes_ResizeKeepOnError does: on failure the old buffer stays, so
+// the BytesIO is not closed by it (C's _PyBytes_Resize would leave NULL). C
+// reallocates the bytes object. orochi: nothing else refers to it, so its string
+// changes. New memory has room for half as much again, up to bytesioRoomMost
+// bytes, so that many small writes do not copy what is there at each; the room
+// is not part of the string, whose length is what sys.getsizeof sees.
 func resize_unshared_buffer_lock_held(ts *ThreadState, self *bytesio, size int) int {
-	old := self.buf
-	ret := bytesio_bytes_resize(ts, &self.buf, size)
-	if ret != 0 {
-		self.buf = old
-	}
-	return ret
-}
-
-// bytesio_bytes_resize is _PyBytes_Resize(pv, newsize) for the buffer of
-// bytesio, which calls it only on a buffer that is its own (see
-// SHARED_BUF): C reallocates the bytes object. orochi: the new buffer is
-// a new bytes object (bytesio_bytes_new) holding the bytes of the old
-// one, as C's realloc copies them when it moves the block; as in C, a
-// failure leaves *pv NULL, which closes the BytesIO.
-func bytesio_bytes_resize(ts *ThreadState, pv *Value, newsize int) int {
-	v := *pv
-	if !PyBytes_Check(v) || newsize < 0 {
-		*pv = NULL
-		PyErr_BadInternalCall(ts)
-		return -1
-	}
-	oldsize := PyBytes_GET_SIZE(v)
-	if oldsize == newsize {
-		/* return early if newsize equals to v->ob_size */
+	old := PyBytes_GET_SIZE(self.buf)
+	if size == old {
 		return 0
 	}
-	if oldsize == 0 {
-		*pv = bytesio_bytes_new(ts, newsize) // _PyBytes_FromSize(newsize, 0)
-		if (*pv).IsNULL() {
+	if size <= 0 {
+		if size < 0 {
+			PyErr_BadInternalCall(ts)
 			return -1
 		}
+		self.buf = PyBytes_FromString("") // bytes_get_empty()
 		return 0
 	}
-	if newsize == 0 {
-		*pv = PyBytes_FromString("") // bytes_get_empty()
-		return 0
+	op := asBytes(self.buf)
+	if size > self.memCap || size < self.memCap-self.memCap/8 && self.memCap > bytesioKeepMost {
+		if allocTooLarge(size) {
+			PyErr_NoMemory(ts)
+			return -1
+		}
+		room := size
+		if size > old && size <= bytesioRoomMost {
+			room += max(size/2, 32)
+		}
+		mem := make([]byte, room)
+		copy(mem, op.obSval)
+		op.obSval = unsafe.String(&mem[0], room)
+		self.memCap = room
 	}
-
-	// PyObject_Realloc(v, PyBytesObject_SIZE + newsize)
-	if allocTooLarge(newsize) {
-		*pv = NULL
-		PyErr_NoMemory(ts)
-		return -1
-	}
-	nv := bytesio_bytes_new(ts, newsize)
-	if nv.IsNULL() {
-		*pv = NULL
-		return -1
-	}
-	copy(bytesio_mem(nv), bytesio_mem(v))
-	*pv = nv
+	op.obSval = unsafe.String(unsafe.StringData(op.obSval), size)
 	return 0
 }
+
+const (
+	bytesioRoomMost = 4 << 20 // the largest buffer that gets room to grow
+	bytesioKeepMost = 256     // memory that a smaller buffer keeps
+)
 
 /*
 Internal routine to get a line from the buffer of a BytesIO
@@ -270,6 +259,7 @@ func unshare_buffer_lock_held(ts *ThreadState, self *bytesio, size uint) int {
 	}
 	copy(bytesio_mem(new_buf), bytesio_mem(self.buf)[:self.stringSize])
 	self.buf = new_buf
+	self.memCap = int(size)
 	self.bufShared = false
 	return 0
 }
@@ -616,7 +606,7 @@ func read_bytes_lock_held(ts *ThreadState, self *bytesio, size int) Value {
 
 	output = self.pos
 	self.pos += size
-	return PyBytes_FromStringAndSize(string(bytesio_mem(self.buf)[output : output+size]))
+	return bytesCopy(bytesio_mem(self.buf)[output : output+size])
 }
 
 /*[clinic input]
@@ -1304,6 +1294,26 @@ var _io_BytesIO___init___parser = _PyArg_Parser{
 	fname:    "BytesIO",
 }
 
+// bytesio_vectorcall is type_call for BytesIO() and BytesIO(initial_bytes)
+// (orochi: C has no tp_vectorcall here).
+func bytesio_vectorcall(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if len(args) > 1 || kwnames != nil && len(kwnames.ObItem) != 0 {
+		return callTupleDict(ts, type_call, callable, args, kwnames)
+	}
+	self := bytesio_new(ts, asType(callable), nil, nil)
+	if self.IsNULL() {
+		return NULL
+	}
+	initvalue := NULL
+	if len(args) == 1 {
+		initvalue = args[0]
+	}
+	if _io_BytesIO___init___impl(ts, bytesio_CAST(self), initvalue) < 0 {
+		return NULL
+	}
+	return self
+}
+
 func _io_BytesIO___init__(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) int {
 	return_value := -1
 	var argsbuf [1]Value
@@ -1483,6 +1493,7 @@ func init() {
 		TpGetset:         bytesio_getsetlist,
 		TpInit:           _io_BytesIO___init__,
 		TpNew:            bytesio_new,
+		TpVectorcall:     bytesio_vectorcall,
 		TpBase:           &PyBufferedIOBase_Type,
 		TpDictoffset:     40, // offsetof(bytesio, dict)
 		TpWeaklistoffset: 48, // offsetof(bytesio, weakreflist)

@@ -63,7 +63,7 @@ func fileutilsPython(t *testing.T) string {
 // env alone (as env -i does), and returns its standard output.
 func fileutilsRun(t *testing.T, python string, env []string, src string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(python, append([]string{"-I", "-c", src}, args...)...)
+	cmd := cpytest.Child(t, python, append([]string{"-I", "-c", src}, args...)...)
 	cmd.Env = env
 	out, err := cmd.Output()
 	if err != nil {
@@ -557,7 +557,7 @@ func TestFileutilsDeviceEncoding(t *testing.T) {
 				flags = append(flags, "-X", "utf8=0")
 				preconfig.Utf8Mode = 0
 			}
-			cmd := exec.Command(python, append(flags, "-c", fileutilsDeviceEncodingPy)...)
+			cmd := cpytest.Child(t, python, append(flags, "-c", fileutilsDeviceEncodingPy)...)
 			cmd.Env = env
 			out, err := cmd.Output()
 			if err != nil {

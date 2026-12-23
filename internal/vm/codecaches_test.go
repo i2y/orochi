@@ -1,16 +1,21 @@
 package vm
 
-import "testing"
+import (
+	"testing"
+	"unsafe"
 
-// codeCachesSource defines many(), which runs functions of more instructions
-// than youngCachesMax allows for.
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// codeCachesSource defines many(), which runs functions of more caches than
+// youngCachesMax allows for.
 const codeCachesSource = `
 class C:
     def __init__(self, n): self.n = n
     @property
     def double(self): return self.n * 2
     def __getitem__(self, i): return self.n + i
-def helper(x, *, k=1): return x + k
+def helper(x, *, k=1): return x.real + k
 def work(n, then=None):
     c = C(n)
     total = 0
@@ -29,13 +34,13 @@ def many():
     global round
     round += 1
     ns = {}
-    exec("\n".join(f"def f{i}(a):\n x = a + {round}\n return " + " + ".join(["x"] * 100) for i in range(200)), ns)
+    exec("\n".join(f"def f{i}(a):\n x = a + {round}\n return " + " + ".join(["x.real"] * 100) for i in range(200)), ns)
     for i in range(200):
         assert ns[f"f{i}"](1) == 100 * (1 + round)
 `
 
 func codeCachesOf(g *gilTest, name string) bool {
-	return cast[PyFunctionObject](g.get(name).O).funcCode.coCaches != nil
+	return cast[PyFunctionObject](g.get(name).O).funcCode.coInline != nil
 }
 
 // TestCachesDropped: a function that no frame runs loses its caches after
@@ -63,7 +68,7 @@ assert next(it) == 1
 	if !framestressBuild && (codeCachesOf(g, "work") || codeCachesOf(g, "helper")) {
 		t.Error("the functions have their caches after many others ran")
 	}
-	if n := g.ts.interp.youngCacheInstrs; n > youngCachesMax {
+	if n := g.ts.interp.youngCacheCount; n > youngCachesMax {
 		t.Errorf("the caches of %d instructions wait", n)
 	}
 	check("assert next(it) == 4 and work(5) == want")
@@ -71,7 +76,7 @@ assert next(it) == 1
 	if codeCachesOf(g, "work") && !framestressBuild {
 		t.Error("work has its caches after they were dropped")
 	}
-	if len(g.ts.interp.youngCaches) != 0 || g.ts.interp.youngCacheInstrs != 0 {
+	if len(g.ts.interp.youngCaches) != 0 || g.ts.interp.youngCacheCount != 0 {
 		t.Errorf("%d functions wait after they were dropped", len(g.ts.interp.youngCaches))
 	}
 	check(`
@@ -99,14 +104,14 @@ func TestStartCachesDropped(t *testing.T) {
 	}
 	PyInterpreterState_DropStartCaches(g.ts)
 	for i, co := range started {
-		if co.coCaches != nil {
+		if co.coInline != nil {
 			t.Errorf("%s has its caches after the start", PyUnicode_AsUTF8(co.coName))
 		}
 		if co.coCacheDrops != drops[i] {
 			t.Errorf("%s: %d drops, want %d", PyUnicode_AsUTF8(co.coName), co.coCacheDrops, drops[i])
 		}
 	}
-	if n := g.ts.interp.youngCacheInstrs; n != 0 {
+	if n := g.ts.interp.youngCacheCount; n != 0 {
 		t.Errorf("the caches of %d instructions wait", n)
 	}
 	if err := g.run(g.ts, "import colorsys, bisect\nassert bisect.bisect([1, 2, 3], 2) == 2"); err != "" {
@@ -206,13 +211,13 @@ assert d['seen'] == [(1, 4)], d['seen']
 		t.Fatal(err)
 	}
 	for _, name := range []string{"co", "C"} {
-		if code(name).coCaches != nil || code(name).coCacheDrops != bodyRun {
+		if code(name).coInline != nil || code(name).coCacheDrops != bodyRun {
 			t.Errorf("%s has its caches after its run", name)
 		}
 	}
 	for i := range g.ts.interp.bodyCaches {
-		if a, _ := g.ts.interp.bodyCaches[i].Get().(*[]inlineCache); a != nil {
-			for _, c := range (*a)[:cap(*a)] {
+		if first, _ := g.ts.interp.bodyCaches[i].Get().(*inlineCache); first != nil {
+			for _, c := range unsafe.Slice(first, bodyCachesMin<<i) {
 				if c != (inlineCache{}) {
 					t.Fatal("caches that wait are not empty")
 				}
@@ -227,7 +232,7 @@ for i in range(3):
 `); err != "" {
 		t.Fatal(err)
 	}
-	if code("co").coCaches == nil || code("C").coCaches == nil {
+	if code("co").coInline == nil || code("C").coInline == nil {
 		t.Error("a body that ran again has no caches of its own")
 	}
 
@@ -251,7 +256,7 @@ assert d['total'] == 9 and d['n'] == 6, d
 `); err != "" {
 		t.Fatal(err)
 	}
-	if code("co").coCaches == nil {
+	if code("co").coInline == nil {
 		t.Error("a body lost its caches while it ran")
 	}
 }
@@ -288,12 +293,13 @@ exec(code, ns)
 assert ns["total"] == 4 * 2 + 6 + 8, ns["total"]
 `)
 	co := asCode(g.get("code"))
-	if co.coCaches != nil {
+	if co.coInline != nil {
 		t.Error("the body has its caches after it ran")
 	}
 	for pc, in := range co.code {
-		// The forms of calls check the cache of the instruction themselves.
-		if in.Op != in.Op.Base() && hasSiteOp(in.Op.Base()) {
+		// The forms of calls check the cache of the instruction themselves, and
+		// those of FOR_ITER have none.
+		if in.Op != in.Op.Base() && hasSiteOp(in.Op.Base()) && in.Op.Base() != bytecode.OpForIter {
 			t.Errorf("instruction %d has the form %d of %d without a cache", pc, in.Op, in.Op.Base())
 		}
 	}

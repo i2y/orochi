@@ -205,10 +205,10 @@ func superLookupCached(ts *ThreadState, code *PyCodeObject, pc int, suType *Type
 		if e.kind == kind && e.entry.is(unsafe.Pointer(suType)) && attrCacheTypeValid(e, key) {
 			return super_bind_descr(ts, e.value.get(), suObj, key, method)
 		}
-		if c.poly == nil || i == len(c.poly.entries) {
+		if !c.polymorphic || i == len(c.poly().entries) {
 			break
 		}
-		e = &c.poly.entries[i]
+		e = &c.poly().entries[i]
 	}
 
 	suObjType := supercheck(ts, suType, suObj)
@@ -231,20 +231,20 @@ func superLookupCached(ts *ThreadState, code *PyCodeObject, pc int, suType *Type
 	if key.TpVersionTag == version {
 		e := c
 		if c.kind != cacheEmpty && !(c.entry.is(unsafe.Pointer(suType)) && cacheOwnerIs(c, key)) {
-			if c.poly == nil {
-				c.poly = &attrPolyCache{}
+			if !c.polymorphic {
+				c.makePolymorphic()
 			}
-			e = &c.poly.entries[int(c.backoffShift)%len(c.poly.entries)]
-			for i := range c.poly.entries {
-				if c.poly.entries[i].kind == cacheEmpty {
-					e = &c.poly.entries[i]
+			e = &c.poly().entries[int(c.backoffShift)%len(c.poly().entries)]
+			for i := range c.poly().entries {
+				if c.poly().entries[i].kind == cacheEmpty {
+					e = &c.poly().entries[i]
 					break
 				}
 			}
 		}
 		noteAttrCacheFill(c)
 		e.publishBorrowed(unsafe.Pointer(key), unsafe.Pointer(suType), res)
-		e.version = uint64(version)
+		e.version = version
 		e.kind = kind
 		e.index = int32(b2i(kind == cacheSuperInstance && Py_IS_TYPE(res, &PyFunction_Type)))
 	}
@@ -394,7 +394,11 @@ func super_init_without_args(ts *ThreadState, cframe *_PyInterpreterFrame, typeP
 		return -1
 	}
 	// The first argument might be a cell.
-	if _PyLocals_GetKind(co.coLocalspluskinds, 0)&CO_FAST_CELL != 0 && _PyInterpreterFrame_LASTI(cframe) >= 0 {
+	// orochi: a comprehension with a variable of the same name has the value of
+	// that variable in the slot, which C takes for a cell. It is the first
+	// argument then, as it is when no closure captures the argument, but for a
+	// cell object, of which this takes the content, as C does.
+	if _PyLocals_GetKind(co.coLocalspluskinds, 0)&CO_FAST_CELL != 0 && _PyInterpreterFrame_LASTI(cframe) >= 0 && PyCell_Check(firstarg) {
 		// orochi: CPython's frame keeps the argument in its slot until
 		// MAKE_CELL turns it into a cell; orochi's frames make the cells
 		// before the first instruction, so the slot holds the cell.

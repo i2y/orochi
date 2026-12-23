@@ -45,6 +45,9 @@ type ProgramOptions struct {
 	// of a file (vm.AOTProfileHashes).
 	Types      *aotprofile.Profile
 	CodeHashes func(path string, src []byte) (map[FuncKey][]string, error)
+	// Refused are functions of the program that the interpreter runs, since
+	// Generate has no code for them.
+	Refused []*NotGenerated
 	// Every accepts the functions that PickEvery does. For tests.
 	Every bool
 }
@@ -576,6 +579,15 @@ func (d *programDiscovery) pick() (*Program, error) {
 		f.unit = unit
 		units = append(units, unit)
 		pp.units = append(pp.units, unit)
+	}
+	for _, r := range d.opts.Refused {
+		for _, unit := range units {
+			for _, c := range unit.cands {
+				if c.refused == nil && unit.file.module.Path == r.Path && (FuncKey{c.code.QualName, c.code.FirstLineNo}) == r.Key {
+					c.refused = &rejection{reason: ReasonNotGenerated, msg: r.Err.Error(), pc: -1, line: c.def.line}
+				}
+			}
+		}
 	}
 	classes := linkClasses(units)
 	var profile *types

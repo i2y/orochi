@@ -27,7 +27,7 @@ func runOrochiScriptArgs(script string, args ...string) (string, string, int) {
 // arguments args after it.
 func runCPythonScript(t testing.TB, script string, args ...string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command(cpytest.Path(t), append([]string{"-P", "-s", "-B", script}, args...)...)
+	cmd := cpytest.Child(t, cpytest.Path(t), append([]string{"-P", "-s", "-B", script}, args...)...)
 	cmd.Env = cpytest.Env()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

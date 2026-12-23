@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
@@ -212,7 +212,7 @@ func TestPackages(t *testing.T) {
 
 	output := func(dir, exe string, args []string, env ...string) string {
 		t.Helper()
-		cmd := exec.Command(exe, args...)
+		cmd := cpytest.Child(t, exe, args...)
 		cmd.Dir = dir
 		cmd.Env = append(childEnv(), env...)
 		var errs bytes.Buffer

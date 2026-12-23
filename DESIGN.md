@@ -268,11 +268,16 @@ there in groups, each with its reason.
   (`dictresize` too), because the builtin caches keep a pointer into the entries of the keys
   object and check only the versions.
 - Instance attributes live in slots described by shapes (hidden classes, Ekuma's `Shape`;
-  CPython's key-sharing dicts), with a per-instruction inline cache for loads and stores. A
+  CPython's key-sharing dicts), with an inline cache for each load and store. A
   real dict replaces the shape storage when code asks for `__dict__` as a mapping that it can
-  change. The caches are a side array of each code object, indexed by instruction, so neither
-  the bytecode encoding nor marshal depends on them. A code object gets the array when a frame
-  first runs it (`codeReady`, with the specialization below), so code that never runs has none.
+  change. The caches are a side array of each code object, so neither the bytecode encoding nor
+  marshal depends on them. Only the operations of `opCaches` have one, at the index
+  `Instr.Cache`, those that run most first: a program of thousands of functions runs as fast as
+  its instructions and caches fit into the data cache of the processor. Instructions past the
+  first 65,535 share one entry that nothing fills (`cacheNever`). What `FOR_ITER` and `GET_ITER`
+  remember is one byte, which is in the place of the index. A code object gets the array when a
+  frame first runs it (`codeReady`, with the specialization below), so code that never runs has
+  none.
   Attribute sites cache one monomorphic entry and a small polymorphic set, with backoff for
   megamorphic sites, and a site whose plan fails backs off exponentially before it plans again
   (CPython's `adaptive_counter_backoff` after a failed specialization).
@@ -1231,7 +1236,9 @@ Python/legacy_tracing.c of CPython 3.15.3.
   each instruction the values that CPython would have on it, and the registers that hold them:
   the iterator of a loop, the `__exit__` of a `with`, the exception that the end of a handler
   restores, and the temporaries that are read later. A jump that is refused has CPython's
-  message. A jump never fires the line event of its landing line, as in CPython.
+  message. Where the stacks agree, `frame_jump.go` runs the verifier of marshal data from the
+  registers that the jump leaves at its target, and a jump that it does not accept raises
+  `ValueError` too. A jump never fires the line event of its landing line, as in CPython.
   Only the frame whose event is being reported can be jumped (`ts.whatFrame`; CPython
   crashes on the older frames and orochi raises ValueError), and a jump out of an except
   block gives back the exception state that block saved in its register (the register
@@ -1259,6 +1266,10 @@ Python/legacy_tracing.c of CPython 3.15.3.
   the finalizers run Python code at the safe points, traced like any call by the thread that
   reaches the point (events are off inside callbacks, so a tracer that makes finalizable
   objects itself does not recurse).
+- An exception that a trace function raises after it has assigned `f_lineno` goes to the handler
+  of the line that it jumped to. CPython takes the handler of the line before the jump, with the
+  stack of the new one. The registers have been verified for the new line only, so the old handler
+  could read one that holds something else.
 - `threading.settrace`/`setprofile` and their `_all_threads` forms walk the interpreter's
   thread states as `PyThreadState` does.
 
@@ -1455,15 +1466,17 @@ it):
   breaker) or an `OpYield`, and a flow-sensitive verifier of what `ceval_loop.go` assumes of the
   registers it reads without checking (a cell for `LOAD_DEREF`, an exception for `RERAISE`, a
   tuple of strs for the keyword names of a call, never NULL where NULL would crash, ...). The
-  verifier models `ceval_loop.go` and what `frame.f_locals`, generators and `super()` do with a
+  verifier models `ceval_loop.go` and what `frame.f_locals` and generators do with a
   frame's registers: a change there must change it, and `PYC_MAGIC_NUMBER`. A failure is a
-  `ValueError("bad marshal data (...)")`. Known limitation: three operands that the compiler itself fills
-  from variables cannot be verified, so the loop has to check their types, and until it does,
-  crafted marshal data can crash the interpreter through them: the defaults and keyword
-  defaults of `MAKE_FUNCTION` (a generic function's type-parameter scope passes them as
-  arguments) and the parameters of `Generic[*params]` (`INTRINSIC_SUBSCRIPT_GENERIC`, from the
-  cell `.type_params`). Marshal rejects two kinds of code that the compiler makes, which the
-  loop could misexecute (`marshalCodeDifferences` in `marshal_test.go`).
+  `ValueError("bad marshal data (...)")`. An exception can come before or after any instruction, from a
+  trace function, a tool of `sys.monitoring`, a signal handler or `throw()`, so the verifier joins the
+  registers before each instruction and after it into the state of its handler, whether or not the
+  instruction can raise. The loop itself checks what the compiler takes from variables that other
+  code can change: the defaults and keyword defaults of `MAKE_FUNCTION` and the parameters of
+  `Generic[*params]`.
+- An inlined comprehension borrows the registers of its variables, which can be the registers of
+  cells. Where a callback raises next to it, `monitoringNotRun` gives the registers their cells back
+  first (`bytecode.CellMoves`), so that the handlers around the comprehension find them.
 - `FLAG_REF`: CPython marks an object with `FLAG_REF` when its reference count is above 1.
   orochi has no reference counts and counts the references inside the value written, so its
   bytes differ from CPython's only in the `FLAG_REF` and `TYPE_REF` of objects that something

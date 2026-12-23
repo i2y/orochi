@@ -385,7 +385,7 @@ func checkSameAsCPythonExcept(t *testing.T, differences map[string]struct{ got, 
 // when their output or exit status differ.
 func runWithArgs(t *testing.T, args []string, src string) {
 	t.Helper()
-	cmd := exec.Command(cpython(t), append(append([]string{}, args...), "-c", src)...)
+	cmd := cpytest.Child(t, cpython(t), append(append([]string{}, args...), "-c", src)...)
 	cmd.Env = cpytest.Env()
 	var wantOut, wantErr bytes.Buffer
 	cmd.Stdout = &wantOut

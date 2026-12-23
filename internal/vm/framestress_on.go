@@ -31,6 +31,32 @@ var (
 	framestressPoisonObject Object
 )
 
+// maxSites is as in the normal build. OROCHI_FRAMESTRESS_SITES lowers it, so that
+// most sites of every program share the entry that nothing may fill.
+var maxSites = func() int {
+	n, err := strconv.ParseUint(os.Getenv("OROCHI_FRAMESTRESS_SITES"), 10, 16)
+	if err != nil {
+		return 1<<16 - 1
+	}
+	return int(n)
+}()
+
+// framestressCheckSite checks, before the cache of the instruction in of code is
+// used, that its generic operation op is one that has a cache, and that the entry
+// of the sites past maxSites is still empty.
+func framestressCheckSite(code *PyCodeObject, in *bytecode.Instr, op bytecode.Op) {
+	if !hasCache(op) {
+		panic("framestress: the cache of a " + op.String() + ", which has none")
+	}
+	caches := code.inlineCaches()
+	if int(in.Cache) >= len(caches) {
+		panic("framestress: a " + op.String() + " with the cache " + strconv.Itoa(int(in.Cache)) + " of " + strconv.Itoa(len(caches)))
+	}
+	if len(caches) > maxSites && caches[maxSites] != (inlineCache{kind: cacheNever}) {
+		panic("framestress: the shared cache of the sites past the limit was filled")
+	}
+}
+
 func framestressSweepEveryValue() uint64 {
 	n, err := strconv.ParseUint(os.Getenv("OROCHI_FRAMESTRESS_SWEEP_EVERY"), 10, 64)
 	if err != nil || n == 0 {

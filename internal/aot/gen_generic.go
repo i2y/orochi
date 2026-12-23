@@ -52,7 +52,7 @@ func quickOp(op bytecode.Op) bool {
 // part of it that runs no Python code (aotrt/quick.go), on the values that the
 // Go holds, with nothing written to the frame.
 func (f *Function) quick(pc int) bool {
-	in, ti := f.Code.Instrs[pc], &f.Instrs[pc]
+	in, ti := f.Code.Instrs[pc], f.Instrs[pc]
 	if f.loop == nil || ti.info.Class != opGeneric || ti.rule != nil {
 		return false
 	}
@@ -87,6 +87,8 @@ func (f *Function) quick(pc int) bool {
 		return boxes(in.A)
 	case op == bytecode.OpForIter:
 		return boxes(in.B) && ti.info.Next[0].Type.Kind.IsAny()
+	case op == bytecode.OpGetIter:
+		return boxes(in.B)
 	case op == bytecode.OpLoadAttr:
 		return boxes(in.B)
 	case op == bytecode.OpLoadMethod:
@@ -171,6 +173,8 @@ func (fg *funcGen) emitQuick(pc int) {
 		fg.line("if !aotrt.ListAppend(ts, %s, %s) {\n%s\n}", box(in.A), box(in.B), slow)
 	case op == bytecode.OpSetAdd:
 		fg.line("if !aotrt.QuickSetAdd(ts, %s, %s) {\n%s\n}", box(in.A), box(in.B), slow)
+	case op == bytecode.OpGetIter:
+		result(fmt.Sprintf("aotrt.IterOfAny(ts, %s)", box(in.B)))
 	case op == bytecode.OpLoadAttr:
 		result(fmt.Sprintf("aotrt.QuickAttr(f, %d, %s)", pc, box(in.B)))
 	case op == bytecode.OpLoadMethod:
@@ -228,15 +232,8 @@ func (fg *funcGen) emitWhole(pc int) error {
 		fg.line("aotrt.SetValue(f, %d, %s)", in.A, x)
 		fg.genericAgain(pc, pc+1, "g")
 		return fg.takeResults(pc, info.Next)
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
-		x := fg.use("truth", "int")
-		fg.line("%s = aotrt.Truth(ts, f, %d, aotrt.Local(f, %d))", x, pc, in.A)
-		fg.line("if %s < 0 {\n%s\n}", x, raised)
-		op := "=="
-		if in.Op == bytecode.OpJumpIfTrue {
-			op = "!="
-		}
-		fg.line("if %s %s 0 {", x, op)
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		fg.line("if %s {", fg.genericTest(pc, fmt.Sprintf("aotrt.Local(f, %d)", in.A), raised))
 		fg.genericAgain(pc, int(in.B), "e")
 		fg.line("%s\n}", fg.goTo(pc, int(in.B)))
 		fg.genericAgain(pc, pc+1, "g")

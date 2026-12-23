@@ -2,10 +2,10 @@ package asgi
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/web/webtest"
 )
 
@@ -26,7 +26,7 @@ func checkUvicorn(t *testing.T, app, golden string, cases []webtest.Case) {
 	ref := webtest.Reference{Name: "uvicorn", Answers: golden, Differences: "testdata/differences.txt"}
 	if python := os.Getenv("OROCHI_ASGI_UVICORN"); python != "" {
 		ref.Start = func() string {
-			cmd := exec.Command(python, "-B", "-m", "uvicorn", app, "--host", "127.0.0.1", "--port", "0", "--no-server-header",
+			cmd := cpytest.Child(t, python, "-B", "-m", "uvicorn", app, "--host", "127.0.0.1", "--port", "0", "--no-server-header",
 				"--no-date-header", "--no-access-log", "--app-dir", "testdata")
 			cmd.Env = []string{"PATH=/usr/bin:/bin", "PYTHONPATH=" + os.Getenv("OROCHI_ASGI_SITE"), "HOME=" + t.TempDir()}
 			return webtest.StartCommand(t, cmd)

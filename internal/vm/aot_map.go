@@ -145,6 +145,8 @@ func aotKeySafe(ts *ThreadState, key Value) bool {
 		return true
 	case aotNumber, aotNone:
 		return key.O == smallIntObject || AOTCompareRoom(ts)
+	case aotOther:
+		return aotClassOfRest(key) == aotPlain && AOTCompareRoom(ts)
 	}
 	return false
 }

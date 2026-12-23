@@ -23,6 +23,9 @@ import (
 // value's life on the path that leaves it normally, so that a loop around a
 // try statement does not keep the last iteration's temporaries.
 func python_clear_dead_frame_registers(frame *_PyInterpreterFrame) {
+	if frame.monPending&monKeepRegisters != 0 {
+		return
+	}
 	python_clear_dead_frame_registers_at(frame, frame.instrPtr, -1)
 }
 
@@ -138,9 +141,10 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 		return y
 	}
 	liveIn := bytecode.LiveInRegisters(&bytecode.Code{
-		Instrs:   base,
-		Handlers: code.coExceptiontable,
-		NRegs:    code.coStacksize,
+		Instrs:          base,
+		Handlers:        code.coExceptiontable,
+		NRegs:           code.coStacksize,
+		LocalsPlusKinds: code.coLocalspluskinds,
 	}, code.coNlocalsplus)
 	for pc, in := range base {
 		if in.Op != bytecode.OpYield {
@@ -211,11 +215,11 @@ func python_sweep_thread_frames(ts *ThreadState) {
 				delete(interp.simpleCallCaches, key)
 				continue
 			}
-			if key.pc < 0 || int(key.pc) >= len(code.coCaches) {
+			if key.pc < 0 || code.coInline == nil || int(key.pc) >= len(code.code) {
 				delete(interp.simpleCallCaches, key)
 				continue
 			}
-			c := &code.coCaches[key.pc]
+			c := cacheAt(code, int(key.pc))
 			if c.kind == cacheCallPySimple || c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells || c.kind == cacheCallLen ||
 				c.kind == cacheCallPyKw || c.kind == cacheCallPyKwCells ||
 				c.kind == cacheCallNativeListAppend || c.kind == cacheCallNativeIsinstance || c.kind == cacheModuleAttr ||
@@ -349,9 +353,10 @@ func (code *PyCodeObject) liveness() *codeLiveIn {
 			return
 		}
 		l.regs, l.stale = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
-			Instrs:   monitoringBaseInstructions(code),
-			Handlers: code.coExceptiontable,
-			NRegs:    code.coStacksize,
+			Instrs:          monitoringBaseInstructions(code),
+			Handlers:        code.coExceptiontable,
+			NRegs:           code.coStacksize,
+			LocalsPlusKinds: code.coLocalspluskinds,
 		}, code.coNlocalsplus)
 	})
 	return l

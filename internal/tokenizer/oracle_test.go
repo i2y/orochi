@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,12 +36,12 @@ type oracleResult struct {
 	Encoding    string       `json:"encoding"`
 }
 
-func runOraclePython(py string, requests []map[string]string, extra bool) ([]oracleResult, error) {
+func runOraclePython(t testing.TB, py string, requests []map[string]string, extra bool) ([]oracleResult, error) {
 	args := []string{"-I", "-B", "testdata/tokenize_ref.py"}
 	if extra {
 		args = append(args, "--extra")
 	}
-	cmd := exec.Command(py, args...)
+	cmd := cpytest.Child(t, py, args...)
 	var input bytes.Buffer
 	for _, req := range requests {
 		b, err := json.Marshal(req)
@@ -72,7 +71,7 @@ func runOraclePython(py string, requests []map[string]string, extra bool) ([]ora
 
 func runOracle(t *testing.T, requests []map[string]string, extra bool) []oracleResult {
 	t.Helper()
-	results, err := runOraclePython(oraclePython(t), requests, extra)
+	results, err := runOraclePython(t, oraclePython(t), requests, extra)
 	if err != nil {
 		t.Fatalf("oracle failed: %v", err)
 	}

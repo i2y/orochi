@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -34,7 +34,7 @@ func TestProcessHashSeed(t *testing.T) {
 		return
 	}
 	run := func(seed string) string {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestProcessHashSeed$", "-test.v")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestProcessHashSeed$", "-test.v")
 		cmd.Env = append(os.Environ(), child+"=1", "PYTHONHASHSEED="+seed)
 		out, err := cmd.CombinedOutput()
 		if err != nil {

@@ -167,10 +167,19 @@ func inferExpected(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if len(regs) == 0 {
 		return opInfo{}, false
 	}
-	with := &state{a: st.a, pc: pc, in: slices.Clone(st.in), expected: true}
+	with := &st.a.space.expect
+	*with = state{a: st.a, pc: pc, in: st.in, expected: true}
+	var saved [4]aval
+	was := saved[:0]
 	for _, x := range regs {
-		with.in[x.reg] = avalOf(x.typ)
+		was = append(was, st.in[x.reg])
+		st.in[x.reg] = avalOf(x.typ)
 	}
+	defer func() {
+		for i := len(regs) - 1; i >= 0; i-- {
+			st.in[regs[i].reg] = was[i]
+		}
+	}()
 	for _, r := range rulesOf[in.Op] {
 		info, ok := r.infer(with, pc, in)
 		if !ok {

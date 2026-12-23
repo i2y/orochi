@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -358,7 +357,7 @@ func TestGetpathPth(t *testing.T) {
 	}
 	stdlib := strings.TrimSpace(runCPython(t, "import os; print(os.path.dirname(os.__file__))"))
 	dir, executable := setup(exe, stdlib)
-	cmd := exec.Command(executable, "-c", src)
+	cmd := cpytest.Child(t, executable, "-c", src)
 	cmd.Env = cpytest.Env()
 	out, err := cmd.Output()
 	if err != nil {

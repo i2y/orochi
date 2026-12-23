@@ -169,6 +169,22 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcallKw)(ts, cf.mSelf, regs[args0:args0+total:args0+total], nil)
 
+	case cacheCallNativeBuiltinNoargs:
+		if total != 0 || !Py_IS_TYPE(callable, &PyCFunction_Type) {
+			return nativeCallMiss
+		}
+		cf := cast[PyCFunctionObject](callable.O)
+		ml := cf.mMl
+		if ml.MlFlags != METH_NOARGS {
+			return nativeCallMiss
+		}
+		if !exec {
+			return nativeCallHit
+		}
+		frame.instrPtr = pc
+		framestressBeforeCall(ts)
+		res = ml.MlMeth.(methNoargs)(ts, cf.mSelf)
+
 	case cacheCallNativeMethodFastKw:
 		// CALL_METHOD_DESCRIPTOR_FAST_WITH_KEYWORDS: total counts the
 		// descriptor's self.
@@ -446,6 +462,10 @@ func classifyNativeCall(callable Value, args []Value) uint8 {
 			return cacheCallNativeBuiltinFast
 		case METH_FASTCALL | METH_KEYWORDS:
 			return cacheCallNativeBuiltinFastKw
+		case METH_NOARGS:
+			if total == 0 {
+				return cacheCallNativeBuiltinNoargs
+			}
 		}
 		if isNewWrapper(callable) {
 			return cacheCallNativeNew
@@ -537,7 +557,7 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 	if kind == cacheEmpty {
 		return false
 	}
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	c.dropObjects()
 	c.shapeOrBuiltins = nil
 	c.version = 0
@@ -582,7 +602,7 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, in *bytecode.Instr, pc int, regs []Value) int {
 	base := int(in.B)
 	callable := regs[base]
-	c := &code.coCaches[pc]
+	c := cacheOf(code, in)
 	args0 := base + 2
 	positional := int(in.C)
 	if !regs[base+1].IsNULL() {

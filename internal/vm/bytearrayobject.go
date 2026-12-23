@@ -536,8 +536,8 @@ func PyByteArray_Concat(ts *ThreadState, a, b Value) Value {
 
 	va.Len = -1
 	vb.Len = -1
-	if PyObject_GetBuffer(ts, a, &va, PyBUF_SIMPLE) != 0 ||
-		PyObject_GetBuffer(ts, b, &vb, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, a, &va) != 0 ||
+		getSimpleBuffer(ts, b, &vb) != 0 {
 		PyErr_Format(ts, PyExc_TypeError, "can't concat %.100s to %.100s",
 			Py_TYPE(b).TpName, Py_TYPE(a).TpName)
 		goto done
@@ -559,10 +559,10 @@ func PyByteArray_Concat(ts *ThreadState, a, b Value) Value {
 
 done:
 	if va.Len != -1 {
-		PyBuffer_Release(ts, &va)
+		releaseSimpleBuffer(ts, &va)
 	}
 	if vb.Len != -1 {
-		PyBuffer_Release(ts, &vb)
+		releaseSimpleBuffer(ts, &vb)
 	}
 	return result
 }
@@ -607,7 +607,7 @@ func bytearray_iconcat_slow(ts *ThreadState, op Value, other Value) Value {
 	}
 
 	var vo Py_buffer
-	if PyObject_GetBuffer(ts, other, &vo, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, other, &vo) != 0 {
 		PyErr_Format(ts, PyExc_TypeError, "can't concat %.100s to %.100s",
 			Py_TYPE(other).TpName, Py_TYPE(op).TpName)
 		return NULL
@@ -615,17 +615,17 @@ func bytearray_iconcat_slow(ts *ThreadState, op Value, other Value) Value {
 
 	size := self.ob_size
 	if size > pyByteArraySizeMax-vo.Len {
-		PyBuffer_Release(ts, &vo)
+		releaseSimpleBuffer(ts, &vo)
 		return PyErr_NoMemory(ts)
 	}
 
 	if bytearray_resize_lock_held(ts, op, size+vo.Len) < 0 {
-		PyBuffer_Release(ts, &vo)
+		releaseSimpleBuffer(ts, &vo)
 		return NULL
 	}
 
 	copy(PyByteArray_AS_STRING(op)[size:], vo.Buf[:vo.Len])
-	PyBuffer_Release(ts, &vo)
+	releaseSimpleBuffer(ts, &vo)
 	return op
 }
 
@@ -704,6 +704,15 @@ func bytearray_getitem(ts *ThreadState, op Value, i int) Value {
 
 func bytearray_subscript_lock_held(ts *ThreadState, op Value, index Value) Value {
 	self := _PyByteArray_CAST(op)
+	if index.isSmallInt() {
+		i := int(index.smallInt())
+		if i < 0 {
+			i += self.ob_size
+		}
+		if uint(i) < uint(self.ob_size) {
+			return MakeInt(int64(self.ob_bytes[self.ob_start+i]))
+		}
+	}
 	if _PyIndex_Check(index) {
 		i := PyNumber_AsSsize_t(ts, index, PyExc_IndexError)
 
@@ -870,7 +879,7 @@ func bytearray_setslice(ts *ThreadState, self *PyByteArrayObject, lo int, hi int
 		bytes = nil
 		needed = 0
 	} else {
-		if PyObject_GetBuffer(ts, values, &vbytes, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, values, &vbytes) != 0 {
 			PyErr_Format(ts, PyExc_TypeError,
 				"can't set bytearray slice from %.100s",
 				Py_TYPE(values).TpName)
@@ -895,7 +904,7 @@ func bytearray_setslice(ts *ThreadState, self *PyByteArrayObject, lo int, hi int
 
 	res = bytearray_setslice_linear(ts, self, lo, hi, bytes, needed)
 	if vbytes.Len != -1 {
-		PyBuffer_Release(ts, &vbytes)
+		releaseSimpleBuffer(ts, &vbytes)
 	}
 	return res
 }
@@ -939,6 +948,17 @@ func bytearray_ass_subscript_lock_held(ts *ThreadState, op Value, index Value, v
 	// Do not store a reference to the internal buffer since
 	// index.__index__() or _getbytevalue() may alter 'self'.
 	// See https://github.com/python/cpython/issues/91153.
+
+	if index.isSmallInt() && values.isSmallInt() && uint64(values.smallInt()) <= 255 {
+		i := int(index.smallInt())
+		if i < 0 {
+			i += self.ob_size
+		}
+		if uint(i) < uint(self.ob_size) {
+			self.ob_bytes[self.ob_start+i] = byte(values.smallInt())
+			return 0
+		}
+	}
 
 	if _PyIndex_Check(index) {
 		i := PyNumber_AsSsize_t(ts, index, PyExc_IndexError)
@@ -1093,6 +1113,22 @@ func bytearray_ass_subscript(ts *ThreadState, op Value, index Value, values Valu
 
 var bytearray___init___parser = _PyArg_Parser{keywords: []string{"source", "encoding", "errors"}, fname: "bytearray"}
 
+// bytearray_vectorcall is type_call for bytearray() and bytearray(source)
+// (orochi: C has no tp_vectorcall here).
+func bytearray_vectorcall(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if len(args) > 1 || kwnames != nil && len(kwnames.ObItem) != 0 {
+		return callTupleDict(ts, type_call, callable, args, kwnames)
+	}
+	obj := PyType_GenericNew(ts, asType(callable), nil, nil)
+	if obj.IsNULL() {
+		return NULL
+	}
+	if len(args) == 1 && bytearray___init___impl(ts, obj, args[0], cstring{}, cstring{}) < 0 {
+		return NULL
+	}
+	return obj
+}
+
 // bytearray___init__ is the tp_init of bytearray:
 // bytearray(source=NULL, encoding=NULL, errors=NULL).
 func bytearray___init__(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) int {
@@ -1223,6 +1259,14 @@ func bytearray___init___impl(ts *ThreadState, self Value, arg Value,
 			}
 			return 0
 		}
+	}
+
+	if src, ok := exactBytes(arg); ok && !Is(arg, self) { // orochi: no view, which is an allocation
+		if PyByteArray_Resize(ts, self, len(src)) < 0 {
+			return -1
+		}
+		copy(PyByteArray_AS_STRING(self), src)
+		return 0
 	}
 
 	/* Use the buffer API */
@@ -1363,11 +1407,31 @@ func bytearray_str(ts *ThreadState, op Value) Value {
 	return bytearray_repr(ts, op)
 }
 
+// exactBytes returns the memory of an exact bytes or bytearray, for as long as
+// no Python code runs.
+func exactBytes(v Value) (b []byte, ok bool) {
+	switch Py_TYPE(v) {
+	case &PyBytes_Type:
+		return ucsSlice[uint8](PyBytes_AS_STRING(v)), true
+	case &PyByteArray_Type:
+		return PyByteArray_AS_STRING(v), true
+	}
+	return nil, false
+}
+
 func bytearray_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	var self_size, other_size int
 	var self_bytes, other_bytes Py_buffer
 	var cmp int
 
+	if a, ok := exactBytes(self); ok { // orochi: no buffers to export
+		if b, ok := exactBytes(other); ok {
+			if op == Py_EQ || op == Py_NE {
+				return PyBool_FromLong((string(a) == string(b)) == (op == Py_EQ))
+			}
+			return Py_RETURN_RICHCOMPARE(bytes.Compare(a, b), 0, op)
+		}
+	}
 	if !PyObject_CheckBuffer(self) || !PyObject_CheckBuffer(other) {
 		if PyUnicode_Check(self) || PyUnicode_Check(other) {
 			if _Py_GetConfig(ts).BytesWarning != 0 && (op == Py_EQ || op == Py_NE) {
@@ -1381,31 +1445,31 @@ func bytearray_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	}
 
 	/* Bytearrays can be compared to anything that supports the buffer API. */
-	if PyObject_GetBuffer(ts, self, &self_bytes, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, self, &self_bytes) != 0 {
 		PyErr_Clear(ts)
 		return Py_NotImplemented
 	}
 	self_size = self_bytes.Len
 
-	if PyObject_GetBuffer(ts, other, &other_bytes, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, other, &other_bytes) != 0 {
 		PyErr_Clear(ts)
-		PyBuffer_Release(ts, &self_bytes)
+		releaseSimpleBuffer(ts, &self_bytes)
 		return Py_NotImplemented
 	}
 	other_size = other_bytes.Len
 
 	if self_size != other_size && (op == Py_EQ || op == Py_NE) {
 		/* Shortcut: if the lengths differ, the objects differ */
-		PyBuffer_Release(ts, &self_bytes)
-		PyBuffer_Release(ts, &other_bytes)
+		releaseSimpleBuffer(ts, &self_bytes)
+		releaseSimpleBuffer(ts, &other_bytes)
 		return PyBool_FromLong(op == Py_NE)
 	} else {
 		n := min(self_size, other_size)
 		cmp = bytes.Compare(self_bytes.Buf[:n], other_bytes.Buf[:n])
 		/* In ISO C, memcmp() guarantees to use unsigned bytes! */
 
-		PyBuffer_Release(ts, &self_bytes)
-		PyBuffer_Release(ts, &other_bytes)
+		releaseSimpleBuffer(ts, &self_bytes)
+		releaseSimpleBuffer(ts, &other_bytes)
 
 		if cmp != 0 {
 			return Py_RETURN_RICHCOMPARE(cmp, 0, op)
@@ -1666,7 +1730,7 @@ func bytearray_removeprefix(ts *ThreadState, self Value, arg Value) Value {
 	var return_value Value
 	var prefix Py_buffer
 
-	if PyObject_GetBuffer(ts, arg, &prefix, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, arg, &prefix) != 0 {
 		goto exit
 	}
 	return_value = bytearray_removeprefix_impl(ts, self, &prefix)
@@ -1674,7 +1738,7 @@ func bytearray_removeprefix(ts *ThreadState, self Value, arg Value) Value {
 exit:
 	/* Cleanup for prefix */
 	if !prefix.Obj.IsNULL() {
-		PyBuffer_Release(ts, &prefix)
+		releaseSimpleBuffer(ts, &prefix)
 	}
 
 	return return_value
@@ -1708,7 +1772,7 @@ func bytearray_removesuffix(ts *ThreadState, self Value, arg Value) Value {
 	var return_value Value
 	var suffix Py_buffer
 
-	if PyObject_GetBuffer(ts, arg, &suffix, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, arg, &suffix) != 0 {
 		goto exit
 	}
 	return_value = bytearray_removesuffix_impl(ts, self, &suffix)
@@ -1716,7 +1780,7 @@ func bytearray_removesuffix(ts *ThreadState, self Value, arg Value) Value {
 exit:
 	/* Cleanup for suffix */
 	if !suffix.Obj.IsNULL() {
-		PyBuffer_Release(ts, &suffix)
+		releaseSimpleBuffer(ts, &suffix)
 	}
 
 	return return_value
@@ -1840,22 +1904,22 @@ func bytearray_translate_impl(ts *ThreadState, self Value, table Value,
 	if Is(table, Py_None) {
 		table_chars = nil
 		table = NULL
-	} else if PyObject_GetBuffer(ts, table, &vtable, PyBUF_SIMPLE) != 0 {
+	} else if getSimpleBuffer(ts, table, &vtable) != 0 {
 		return NULL
 	} else {
 		if vtable.Len != 256 {
 			PyErr_SetString(ts, PyExc_ValueError,
 				"translation table must be 256 characters long")
-			PyBuffer_Release(ts, &vtable)
+			releaseSimpleBuffer(ts, &vtable)
 			return NULL
 		}
 		table_chars = vtable.Buf[:vtable.Len]
 	}
 
 	if !deletechars.IsNULL() {
-		if PyObject_GetBuffer(ts, deletechars, &vdel, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, deletechars, &vdel) != 0 {
 			if !table.IsNULL() {
-				PyBuffer_Release(ts, &vtable)
+				releaseSimpleBuffer(ts, &vtable)
 			}
 			return NULL
 		}
@@ -1915,10 +1979,10 @@ func bytearray_translate_impl(ts *ThreadState, self Value, table Value,
 
 done:
 	if !table.IsNULL() {
-		PyBuffer_Release(ts, &vtable)
+		releaseSimpleBuffer(ts, &vtable)
 	}
 	if !deletechars.IsNULL() {
-		PyBuffer_Release(ts, &vdel)
+		releaseSimpleBuffer(ts, &vdel)
 	}
 	return result
 }
@@ -1941,10 +2005,10 @@ func bytearray_maketrans(ts *ThreadState, null Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "maketrans", nargs, 2, 2) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &frm, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &frm) != 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[1], &to, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[1], &to) != 0 {
 		goto exit
 	}
 	return_value = bytearray_maketrans_impl(ts, &frm, &to)
@@ -1952,11 +2016,11 @@ func bytearray_maketrans(ts *ThreadState, null Value, args []Value) Value {
 exit:
 	/* Cleanup for frm */
 	if !frm.Obj.IsNULL() {
-		PyBuffer_Release(ts, &frm)
+		releaseSimpleBuffer(ts, &frm)
 	}
 	/* Cleanup for to */
 	if !to.Obj.IsNULL() {
-		PyBuffer_Release(ts, &to)
+		releaseSimpleBuffer(ts, &to)
 	}
 
 	return return_value
@@ -1997,10 +2061,10 @@ func bytearray_replace(ts *ThreadState, self Value, args []Value, kwnames *Tuple
 		2, 3, 0, &argsbuf[0], &argsbuf[1], &argsbuf[2]) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, argsbuf[0], &old, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, argsbuf[0], &old) != 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, argsbuf[1], &new, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, argsbuf[1], &new) != 0 {
 		goto exit
 	}
 	if noptargs != 0 {
@@ -2019,11 +2083,11 @@ func bytearray_replace(ts *ThreadState, self Value, args []Value, kwnames *Tuple
 exit:
 	/* Cleanup for old */
 	if !old.Obj.IsNULL() {
-		PyBuffer_Release(ts, &old)
+		releaseSimpleBuffer(ts, &old)
 	}
 	/* Cleanup for new */
 	if !new.Obj.IsNULL() {
-		PyBuffer_Release(ts, &new)
+		releaseSimpleBuffer(ts, &new)
 	}
 
 	return return_value
@@ -2078,13 +2142,13 @@ func bytearray_split_impl(ts *ThreadState, self Value, sep Value,
 		goto done
 	}
 
-	if PyObject_GetBuffer(ts, sep, &vsub, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, sep, &vsub) != 0 {
 		goto done
 	}
 
 	list = stringlib_split[bytearrayStringlib](ts, self, sbuf[:slen],
 		vsub.Buf[:vsub.Len], maxsplit)
-	PyBuffer_Release(ts, &vsub)
+	releaseSimpleBuffer(ts, &vsub)
 
 done:
 	atomic.AddInt64(&obj.ob_exports, -1)
@@ -2212,13 +2276,13 @@ func bytearray_rsplit_impl(ts *ThreadState, self Value, sep Value,
 		goto done
 	}
 
-	if PyObject_GetBuffer(ts, sep, &vsub, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, sep, &vsub) != 0 {
 		goto done
 	}
 
 	list = stringlib_rsplit[bytearrayStringlib](ts, self, sbuf[:slen],
 		vsub.Buf[:vsub.Len], maxsplit)
-	PyBuffer_Release(ts, &vsub)
+	releaseSimpleBuffer(ts, &vsub)
 
 done:
 	atomic.AddInt64(&obj.ob_exports, -1)
@@ -2828,7 +2892,7 @@ func bytearray_strip_impl_helper(ts *ThreadState, self Value, bytes_ Value, stri
 		bytesptr = []byte("\t\n\r\f\v ")
 		byteslen = 6
 	} else {
-		if PyObject_GetBuffer(ts, bytes_, &vbytes, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, bytes_, &vbytes) != 0 {
 			return NULL
 		}
 		bytesptr = vbytes.Buf
@@ -2854,7 +2918,7 @@ func bytearray_strip_impl_helper(ts *ThreadState, self Value, bytes_ Value, stri
 		right++
 	}
 	if !Is(bytes_, Py_None) {
-		PyBuffer_Release(ts, &vbytes)
+		releaseSimpleBuffer(ts, &vbytes)
 	}
 	return PyByteArray_FromStringAndSize(ts, myptr[left:], right-left)
 }
@@ -2985,6 +3049,9 @@ func bytearray_decode(ts *ThreadState, self Value, args []Value, kwnames *TupleO
 	var encoding cstring // NULL
 	var errors cstring   // NULL
 
+	if len(args) == 0 {
+		return bytearray_decode_impl(ts, self, encoding, errors)
+	}
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &bytearray_decode_parser,
 		/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
 	if args == nil {
@@ -3014,6 +3081,10 @@ exit:
 
 func bytearray_decode_impl(ts *ThreadState, self Value, encoding cstring,
 	errors cstring) Value {
+	if b := PyByteArray_AS_STRING(self); encoding.isNULL() && errors.isNULL() && PyByteArray_CheckExact(self) && len(b) <= 256 && ucs1lib_find_max_char(b) < 128 {
+		// orochi: UTF-8 is the default, and no codec, view or copy is needed.
+		return newStrPiece(ucsString(b), true).value()
+	}
 	if encoding.isNULL() {
 		encoding = cstr(PyUnicode_GetDefaultEncoding())
 	}
@@ -3579,6 +3650,7 @@ func init() {
 		TpMethods:     bytearray_methods,
 		TpInit:        bytearray___init__,
 		TpNew:         PyType_GenericNew,
+		TpVectorcall:  bytearray_vectorcall,
 		layout:        layoutOf[PyByteArrayObject](0),
 	}
 	PyByteArrayIter_Type = TypeObject{
