@@ -365,6 +365,8 @@ var (
 		{"vars(builtins).pop('abs') if 'abs' in vars(builtins) else setattr(builtins, 'abs', @one)", "abs(-i)"},
 	}
 	siteStatements = []string{
+		"for y, z in @table.items(): log.append((y, z))", "for y, z in @table.items(): @hook(); log.append((y, z))", "for y, z in @table.items(): log.append(y); @table[y] = i", "for y, z in vars(o).items(): @hook(); log.append((y, str(z)[:9]))", "for y, (w, z) in enumerate(@table.items()): @hook(); log.append((y, w, z))", "for y, (w, z) in zip(@it, @pairs(@seq)): @hook(); log.append((y, w, z))",
+		"it = iter(@table.items()); log.append([(y, z) for y, z in it]); log.append(next(it, 'end'))",
 		"for y, z in enumerate(@it): log.append((y, z))", "for y, z in zip(@it, @seq): log.append((y, z))", "for y, z in @pairs(@it): log.append((y, z))", "for y, z in @pairs(@it): log.append((y, z))", "for y, z in @pairs(@seq): @hook(); log.append((y, z))", "for w, y, z in zip(@it, @seq, (1, 2)): log.append((w, y, z))", "for y, z in enumerate(@seq, i): log.append((y, z))",
 		"y = enumerate(@seq); log.append([z for z in y]); @seq.append(1); log.append(list(y))", "y = zip(@seq, @it); log.append([z for z, w in y]); @seq.append(1); log.append([z for z, w in y])", "for y, z in enumerate(@seq): log.append(z); @seq.append(z) if size(@seq) < 9 else None", "for y, z in zip(@it, @seq, strict=True): log.append((y, z))", "for y, z in enumerate(range(2**62, 2**63, 2**61), 2**63 - 2): log.append((y, z))",
 		"for t in objs: t.a = i", "for t in objs: t.new = i; log.append(t.new)", "for t in objs: t.b = i; log.append(t.b)", "@A.c = i; log.append(@A.c)", "x = @C(i); log.append(x.a); x.b = i; log.append(x.b)", "del o.b; log.append(o.b)",
@@ -378,6 +380,7 @@ var (
 	// siteChanges are bodies of the function that changes something: o is the
 	// object at the step, x another one, i the step.
 	siteChanges = []string{
+		"@table[i] = 'new'", "@table[1] = i", "@table.pop(1, 0); @table[1] = 'again'", "@table.clear()", "SPACE['@table'] = {i: 1, 'b': 2, None: 3}", "SPACE['@table'] = {'k': 1}", "SPACE['@table'] = types.MappingProxyType({1: 2, 3: 4})", "SPACE['@table'] = type('T', (dict,), {'items': lambda self: ((k, 'of T') for k in self)})({1: 2})",
 		"@l.m = lambda x=0: ('own m of l', x)", "@l.k = 21", "@l.other = 1", "vars(@l)['ex'] = len", "vars(@l)", "@L.m = @L.ex", "@L.ex = lambda self, x: ('late ex of L', x)", "del @L.ex", "SPACE['@l'] = @L()", "@V.__get__ = lambda self, obj, cls=None: 'got'", "@V.__get__ = lambda self, obj, cls=None: 'got'; @V.__set__ = lambda self, obj, v: None",
 		"SPACE['@pairs'] = lambda v: zip(v, v)", "SPACE['@pairs'] = lambda v: zip(v, v, strict=True)", "SPACE['@pairs'] = lambda v: zip(v, (1, 2), strict=True)", "SPACE['@pairs'] = zip", "SPACE['@pairs'] = lambda v: zip(v, v, v)", "SPACE['@pairs'] = lambda v: [(1, 2), (3, 4)]", "SPACE['@pairs'] = lambda v: ((z, z) for z in v)", "SPACE['@pairs'] = lambda v: enumerate(v, 5)", "SPACE['@pairs'] = lambda v: enumerate(z for z in v)", "SPACE['@pairs'] = lambda v: enumerate(iter(v))", "SPACE['@pairs'] = lambda v: {1: 2, 3: 4}.items()", "SPACE['@pairs'] = lambda v: enumerate('text')", "SPACE['@pairs'] = lambda v: zip('text', v)",
 		"objs.append(@C())", "objs.append(@D())", "objs[:] = [@D(), @C(), @B(), @A()]", "o.__class__ = @D", "o.__class__ = @C", "@D.a = property(lambda self: 'a of D')", "@D.m = lambda self, x=0: ('m of D', x)", "del @D.ex", "@D.k = 14", "@D.__bases__ = (@B,)", "@C.b = 5", "@C.a = 6", "@C.a = property(lambda self: 'a of C', lambda self, v: None)", "del @C.ex", "@A.c = property(lambda self: 'c property')", "@A.c = @f", "@A.c = classmethod(lambda cls: 1)", "@B.m = @A.m", "@A.__get__ = lambda self, obj, cls=None: 'got'; @B.c = @A(1)", "type(@A).c = property(lambda cls: 'c of the metaclass') if type(@A) is not REAL['type'] else 0", "type(o).__setattr__ = lambda self, name, v: None", "del o.a; del o.b", "o.b = o.a; del o.a; o.a = i",
@@ -544,6 +547,11 @@ func (g *sitesGen) block() {
 		ind = 1
 	}
 	g.line(ind, "log = []")
+	if r.chance(50) {
+		// A dict display moves the registers of the loops: the item of a loop
+		// that unpacks it is then not in one that the unpacking writes.
+		g.line(ind, "pad = {0: None, 1: None, 2: None}")
+	}
 	g.line(ind, "objs = [@A()%s]", []string{"", "", ", @A(3)", ", @A(3), @B()", ", @C()", ", @D(), @A(2)", ", @B(), @C(), @D()", ", @B(), @C(), @D(), @A(5)"}[r.intn(8)])
 	g.line(ind, "o = x = objs[-1]")
 	g.line(ind, "live = @live(o)")
