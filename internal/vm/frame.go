@@ -166,10 +166,7 @@ func (frame *_PyInterpreterFrame) setInitObj(obj Value) {
 }
 
 // clearSpecial makes frame, which is popped, one without rare fields.
-func (frame *_PyInterpreterFrame) clearSpecial(ts *ThreadState) {
-	if frame.special&frameCallbacks != 0 {
-		weakrefFrameLeft(ts)
-	}
+func (frame *_PyInterpreterFrame) clearSpecial() {
 	frame.fLocals = NULL
 	frame.frameObj = nil
 	frame.gen = nil
@@ -397,7 +394,10 @@ func pushFrameStruct(ts *ThreadState) *_PyInterpreterFrame {
 // their use, and the GC sweep drops references held by popped frames.
 func popFrameStruct(ts *ThreadState, frame *_PyInterpreterFrame) {
 	if frame.special != 0 {
-		frame.clearSpecial(ts)
+		if frame.special&frameCallbacks != 0 {
+			weakrefFrameLeft(ts)
+		}
+		frame.clearSpecial() // small enough to be inlined
 	}
 	chunk := ts.framestack
 	chunk.top--
