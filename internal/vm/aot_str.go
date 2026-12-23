@@ -553,12 +553,8 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 		}
 		from, x := len(out), args[0]
 		args = args[1:]
-		size := from
-		if PyUnicode_CheckExact(x) {
-			size += len(asStr(x).data)
-		}
-		if size >= room {
-			if room = roomFor(size); room == 0 {
+		if from >= room {
+			if room = roomFor(from); room == 0 {
 				return NULL, false
 			}
 		}
@@ -588,6 +584,11 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 			}
 		case PyUnicode_CheckExact(x) && asStr(x).ascii && p.typ == 'r' && !p.zero && p.precision < 0:
 			text := asStr(x).data
+			if len(text) >= room-from {
+				if room = roomFor(from + len(text)); room == 0 {
+					return NULL, false
+				}
+			}
 			for k := range len(text) {
 				if c := text[k]; c < ' ' || c == '\'' || c == '\\' || c == 0x7f {
 					return NULL, false
@@ -607,7 +608,13 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 			}
 			out, made = strconv.AppendFloat(out, f, p.typ, p.precision, 64), true
 		case PyUnicode_CheckExact(x) && asStr(x).ascii && p.typ == 's' && !p.zero && p.precision < 0:
-			out = append(out, asStr(x).data...)
+			text := asStr(x).data
+			if len(text) >= room-from {
+				if room = roomFor(from + len(text)); room == 0 {
+					return NULL, false
+				}
+			}
+			out = append(out, text...)
 			made = made || from > 0 && len(out) > from
 		default:
 			return NULL, false
