@@ -1,6 +1,6 @@
 # Interpreters in parallel
 
-CPython runs one Python thread at a time per interpreter, because of its global interpreter lock (GIL). orochi has the same rule, with one difference that matters: **every interpreter has its own lock**. Interpreters that you open in one Go program run truly in parallel, each on its own goroutine.
+The Python threads of one interpreter take turns: as in CPython, each interpreter has a global interpreter lock (GIL). **Every interpreter has its own lock**, so interpreters that you open in one Go program run truly in parallel, each on its own goroutine.
 
 ## Run work on many cores
 
