@@ -1212,6 +1212,10 @@ Python/legacy_tracing.c of CPython 3.15.3.
   the finalizers run Python code at the safe points, traced like any call by the thread that
   reaches the point (events are off inside callbacks, so a tracer that makes finalizable
   objects itself does not recurse).
+- An exception that a trace function raises after it has assigned `f_lineno` goes to the handler
+  of the line that it jumped to. CPython takes the handler of the line before the jump, with the
+  stack of the new one. The registers have been verified for the new line only, so the old handler
+  could read one that holds something else.
 - `threading.settrace`/`setprofile` and their `_all_threads` forms walk the interpreter's
   thread states as `PyThreadState` does.
 
