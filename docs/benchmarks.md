@@ -158,23 +158,48 @@ what they lose against eight times the work of one, separate processes lose
 too. Across the ten runs, the throughput of four interpreters varied from
 3.42 to 3.65, and that of four processes from 3.65 to 3.79.
 
-## Compiled functions
+## Compiled programs
 
-The six programs of [`bench/compiled/`](https://github.com/i2y/orochi/tree/main/bench/compiled) are numeric functions with annotated parameters, which [`orochi-compile`](guide/compile.md) compiles whole. Like those of `bench/`, each times its own work and prints the milliseconds. `01_fib` and `02_loop_arithmetic` do the work of `bench/03_fib` and `bench/01_loop_arithmetic`, in annotated functions. `go run ./scripts/benchrunner -dir bench/compiled -compiled DIR -n 9` runs each program nine times on orochi, on CPython and as the binary of it in `DIR`, alternating, and keeps the best time of each.
+[`orochi-compile`](guide/compile.md) builds an executable of a program and translates its functions and loops to Go. The 27 programs of [`bench/compiled/plain/`](https://github.com/i2y/orochi/tree/main/bench/compiled/plain) are ordinary Python without annotations: loops of arithmetic, recursion, classes, containers, strings, closures, exceptions and generators. Like those of `bench/`, each times its own work and prints the milliseconds, so start-up is not counted. `go run ./scripts/compilebench -n 7 -short` runs each program seven times in the interpreter, compiled and on CPython, and takes the median of each. This measurement is of 2026-12-23, with the version after v0.11.0 on the same machine.
 
-![Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.023 for 02_loop_arithmetic to 0.824 for 01_fib; in the interpreter, from 0.46 to 1.12. The table below has every value.](images/compiled-light.svg#only-light)
-![Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.023 for 02_loop_arithmetic to 0.824 for 01_fib; in the interpreter, from 0.46 to 1.12. The table below has every value.](images/compiled-dark.svg#only-dark)
+![Dot plot of the 27 programs on a log scale: the time in orochi's interpreter and the time compiled, each divided by CPython's. Compiled, from 0.025 for loop arithmetic to 1.1 for dataclasses; in the interpreter, from 0.38 to 1.5. The table below has every value.](images/compiled-light.svg#only-light)
+![Dot plot of the 27 programs on a log scale: the time in orochi's interpreter and the time compiled, each divided by CPython's. Compiled, from 0.025 for loop arithmetic to 1.1 for dataclasses; in the interpreter, from 0.38 to 1.5. The table below has every value.](images/compiled-dark.svg#only-dark)
 
-| program | what it does | orochi ms | compiled ms | CPython ms | compiled/orochi | compiled/CPython |
-|---|---|---:|---:|---:|---:|---:|
-| `01_fib` | recursive calls (fib) | 26.6 | 19.58 | 23.8 | 0.736 | 0.824 |
-| `02_loop_arithmetic` | a while loop of int arithmetic | 44.2 | 2.21 | 96.4 | 0.050 | 0.023 |
-| `03_leibniz` | a for loop of float division (the Leibniz series) | 46.4 | 3.34 | 80.7 | 0.072 | 0.041 |
-| `04_mandelbrot` | loops of float arithmetic, with a call for each point | 60.1 | 5.01 | 69.0 | 0.083 | 0.073 |
-| `05_integrate` | Simpson's rule, with a call of `math.sin` for each step | 36.9 | 15.75 | 41.1 | 0.427 | 0.384 |
-| `06_collatz` | loops of int arithmetic, with a call for each number | 195.0 | 19.85 | 368.6 | 0.102 | 0.054 |
+Compiled, 26 of the 27 are faster than on CPython 3.15.3. They take 0.19 of CPython's time and 0.21 of the interpreter's (geometric means), so they run about five times as fast. Loops over ints and floats and calls of small functions gain the most: 11 to 40 times CPython's speed. Programs that work with objects, lists, dicts and strings run about 2 to 7 times as fast. Little is gained where the work stays in the interpreter or in the runtime: `generators` runs in the interpreter, because generators do not compile, and `dataclasses` and `wordcount` spend much of their time in sorting and in methods of `str` and `dict`.
 
-Each time is the median of three runs of the runner on 2026-12-22, with Go 1.27.0. The three agree within 6%, except `02_loop_arithmetic` on orochi, which took 44.2 to 49.2 ms. The compiled code runs the loops of arithmetic 10 to 20 times as fast as the interpreter. It gains less where the work is calls: 1.4 times in `01_fib` and 2.3 times in `05_integrate`.
+Times in milliseconds:
+
+| program | what it does | interpreter | compiled | CPython | CPython / compiled |
+|---|---|---:|---:|---:|---:|
+| loop arithmetic | sums of ints in a loop | 59.9 | 2.5 | 100.8 | 40 |
+| module loops | loops outside of functions | 34.1 | 3.2 | 89.9 | 28 |
+| leibniz | a series for pi | 54.6 | 3.3 | 84.4 | 26 |
+| collatz | the longest Collatz sequence | 211.7 | 19.3 | 393.8 | 20 |
+| mandelbrot | the Mandelbrot set, floats in nested loops | 63.9 | 4.3 | 72.9 | 17 |
+| fib | recursive Fibonacci numbers | 28.9 | 1.7 | 25.1 | 15 |
+| helpers | small functions called in loops | 49.4 | 6.8 | 84.0 | 12 |
+| recursion | tak, Ackermann, Hanoi and other recursive functions | 32.5 | 3.1 | 33.8 | 11 |
+| dynamic programming | tables of dynamic programming | 54.4 | 7.2 | 54.2 | 7.5 |
+| closures | closures, nonlocal, lambdas, eight queens | 36.0 | 5.8 | 42.0 | 7.2 |
+| matmul | matrix multiplication with lists of lists | 57.8 | 11.2 | 78.7 | 7.0 |
+| nbody lists | planets as lists | 52.8 | 11.3 | 66.0 | 5.8 |
+| integrate | numerical integration by Simpson's rule | 40.2 | 7.8 | 43.3 | 5.6 |
+| sieve | prime sieves | 71.3 | 15.7 | 66.0 | 4.2 |
+| nbody objects | planets as objects of a class | 65.8 | 15.0 | 62.0 | 4.1 |
+| heap | a binary heap, heapsort, shortest paths | 53.6 | 19.6 | 69.9 | 3.6 |
+| exceptions | exceptions raised and caught in loops | 34.9 | 11.4 | 40.4 | 3.5 |
+| messages | a simulated scheduler: objects that pass messages | 62.8 | 22.2 | 67.4 | 3.0 |
+| stack machine | an interpreter of a stack machine | 91.0 | 23.2 | 60.5 | 2.6 |
+| graph search | breadth-first searches in a grid | 59.8 | 25.4 | 57.5 | 2.3 |
+| raytracer | a ray tracer: classes, inheritance, floats | 72.4 | 27.7 | 59.4 | 2.1 |
+| parser | a recursive descent parser of JSON | 50.9 | 18.9 | 40.3 | 2.1 |
+| tokenizer | a tokenizer, character by character | 66.0 | 26.1 | 54.9 | 2.1 |
+| vectors | a vector class with operators | 88.3 | 34.8 | 67.6 | 1.9 |
+| generators | chains of generators | 31.8 | 34.0 | 56.3 | 1.7 |
+| wordcount | word and letter counts of a text | 65.0 | 39.0 | 61.8 | 1.6 |
+| dataclasses | records as data classes | 62.3 | 52.1 | 46.7 | 0.9 |
+
+The programs also exist [with annotations](https://github.com/i2y/orochi/tree/main/bench/compiled). They run at the same speed, within 8% in both directions, because the compiler finds these types itself.
 
 ## Running them
 
@@ -184,9 +209,8 @@ Each time is the median of three runs of the runner on 2026-12-22, with Go 1.27.
     go run ./scripts/benchrunner -n 9 -out bench.md
     go run ./scripts/interpscale -reps 8
     go run ./scripts/interpscale -reps 8 -procs
-    go build -o .cache/bin/orochi-compile ./cmd/orochi-compile
-    for f in bench/compiled/*.py; do .cache/bin/orochi-compile -orochi . -o .cache/compiled/$(basename $f .py) $f; done
-    go run ./scripts/benchrunner -dir bench/compiled -compiled .cache/compiled -n 9
+    go run ./scripts/compilebench -build
+    go run ./scripts/compilebench -n 7 -short -python python3.15
 
 `go generate ./stdlib` writes the compiled bytecode of the standard library,
 which a release embeds; without it, the command compiles the modules that it
@@ -199,6 +223,6 @@ then run `python3 -I scripts/pyperfrun/runner.py` with CPython 3.15
 the README's charts from the runner's `report.md` and benchrunner's tables.
 With `--parallel SCALE PROCS` before `docs/images`, naming the tables that
 `interpscale` and `interpscale -procs` print, saved to files, it also draws the
-chart of interpreters in parallel. With `--compiled TABLE...` at the end, naming
-the tables that `benchrunner -compiled` writes with `-out`, it draws the chart
-of compiled functions. With either, `docs/images` alone draws only those charts.
+chart of interpreters in parallel. With `--compiled TABLE` at the end, naming the
+table that `compilebench -short` prints, it draws the chart of compiled
+programs. With either, `docs/images` alone draws only those charts.

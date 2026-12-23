@@ -10,6 +10,8 @@ Traceback (most recent call last):
 ModuleNotFoundError: No module named 'pandas'
 ```
 
+One compiled package works all the same: Pydantic's core, which orochi has built in (see [Pydantic and FastAPI](#pydantic-and-fastapi)).
+
 ## A virtual environment with pip
 
 ```console
@@ -30,6 +32,23 @@ pip installs, builds and uninstalls as usual: `pip install -e .` and `pip wheel`
 ??? note "Messages you may see"
     - On macOS, pip prints `Disabling truststore`. truststore needs `ctypes`, which orochi does not have, so pip checks PyPI's certificates with its own bundle instead.
     - In environment markers, `implementation_name` is `orochi`, while `platform_python_implementation` is `CPython`, as `platform.python_implementation()` returns.
+
+## Pydantic and FastAPI
+
+Pydantic's core, `pydantic-core`, is written in Rust, and orochi cannot load it. orochi brings its own, translated to Go, as a part of the executable, and pip sees it as installed:
+
+```console
+$ .venv/bin/pip install --only-binary pydantic-core fastapi
+```
+
+It is pydantic-core 2.50.5, the version that Pydantic 2.14.4 needs. The option `--only-binary pydantic-core` makes pip choose the newest Pydantic that fits it. Without the option, pip takes a newer Pydantic as soon as there is one, tries to build its core from source, and stops with an error.
+
+- `pip install --target DIR` and `--force-reinstall` do not see the built-in package and stop with an error.
+- `orochi.install` accepts a lock file with `pydantic-core==2.50.5`. For another version it stops and names the one that it has.
+- A `pydantic_core` 2.50.5 that is installed for CPython in a directory of `sys.path` works too: orochi takes its Python files, and its own Go code in place of the compiled module.
+- In a Go program, the import `_ "github.com/i2y/orochi/pydantic"` adds the package to the interpreters.
+
+[Web applications](web.md) shows how to serve FastAPI applications.
 
 ## Lock files with uv
 

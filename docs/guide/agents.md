@@ -11,7 +11,11 @@ Many AI agents write a short Python program instead of calling tools one at a ti
 !!! note "Since v0.6.0"
     `Executor` and `RunCode` came in v0.6.0: `go get github.com/i2y/orochi@latest` gets them.
 
-[Agent frameworks](frameworks.md) shows the executor as a tool of Eino, ADK Go, Genkit and others. To give Python to an MCP client, such as Claude Desktop, without writing Go, see [Use from MCP clients](mcp.md).
+There are three ways to give it to a model:
+
+- **To an agent that has tools already:** [orochi-codemode](https://i2y.github.io/orochi-codemode/) turns them into Python functions and gives the model one tool, `run_python`. See [Code mode for the tools of an agent](#code-mode-for-the-tools-of-an-agent).
+- **To an agent of your own:** make the executor a tool of the framework, as [Agent frameworks](frameworks.md) shows for Eino, ADK Go, Genkit and others.
+- **To an MCP client**, such as Claude Desktop, without writing Go: [Use from MCP clients](mcp.md).
 
 ## Run code once
 
@@ -80,6 +84,27 @@ time KeyboardInterrupt
 - `w` from the first run is still there in the second.
 - The sandbox refuses `/etc/hosts`, as it refuses every file that you did not allow.
 - `while True: pass` stops after the one-second `Timeout`, and the session can still be used.
+
+## Code mode for the tools of an agent
+
+In an agent framework, a tool has a type of the framework and a JSON Schema of its arguments. [orochi-codemode](https://i2y.github.io/orochi-codemode/) turns such tools into Python functions, with a signature and a docstring, so the agent that you have gets code mode as it is:
+
+```go
+mw, err := eino.CodeMode(ctx, &eino.Config{ // github.com/i2y/orochi-codemode/eino
+	ToolsNodeConfig: compose.ToolsNodeConfig{Tools: []tool.BaseTool{getOrder}},
+	ExecOptions:     orochi.ExecOptions{Stdlib: stdlib.FS},
+})
+```
+
+With the middleware `mw`, the model sees one tool, `run_python`. It sends a program that calls `get_order` three times, and only the total goes back into its context:
+
+```python
+import tools
+orders = [tools.get_order(i) for i in (1, 2, 3)]
+sum(o["total"] for o in orders if o["status"] == "open")
+```
+
+There is a Go module for each of Eino, ADK Go, Genkit Go, the Microsoft Agent Framework, LangChainGo, Charm's Fantasy and the Anthropic SDK. One more, `connectgo`, serves the methods of [Connect services](https://i2y.github.io/orochi-codemode/server/connect/) to MCP clients in this way.
 
 ## What goes back to the model
 

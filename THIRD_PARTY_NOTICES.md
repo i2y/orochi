@@ -1580,8 +1580,8 @@ MIT license, or which have the MIT license alone. SPDX: MIT.
 
 - url 2.5.8, idna 1.1.0, percent-encoding 2.3.2 and form_urlencoded 1.2.2 (internal/pydantic/weburl):
   Copyright (c) 2013-2025 The rust-url developers
-- regex-syntax 0.8.11, and the tests of regex 1.13.1 as test data (internal/pydantic/rustregex):
-  Copyright (c) 2014 The Rust Project Developers
+- regex-syntax 0.8.11, the count of an NFA's states of regex-automata 0.4.18, and the tests of regex 1.13.1 as test
+  data (internal/pydantic/rustregex): Copyright (c) 2014 The Rust Project Developers
 - the parser of uuid 1.23.4 (internal/pydantic/val_uuid.go): Copyright (c) 2014 The Rust Project Developers,
   Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
 - the PrettyFormatter of serde_json 1.0.151 and the form of floats of zmij 1.0.6 (internal/pydantic/ser_json.go):
@@ -3531,7 +3531,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Every orochi executable contains the Go runtime and standard library (BSD-3-Clause). Source: LICENSE of the Go
 1.27.0 distribution used for the build (GOROOT/LICENSE; go.mod requires go 1.27). stdlib/zipfs.go follows parts
 of the standard library's archive/zip (its checksum reader, its pool of flate readers and its time-zone
-estimate) under the same license.
+estimate) under the same license, and internal/pydantic/ser_numbers.go follows shortFloat of its internal/strconv
+(uscale.go).
 
 ```text
 Copyright 2009 The Go Authors.

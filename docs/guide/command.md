@@ -13,6 +13,7 @@ orochi [option] ... [-c cmd | -m mod | file | -] [arg] ...
 | Run a script with arguments | `orochi script.py arg1 arg2` |
 | Run one line | `orochi -c 'print(2 ** 100)'` |
 | Run a module | `orochi -m http.server 8000` |
+| Serve a [web application](web.md) | `orochi -m orochi.serve main:app` |
 | Read the program from standard input | `echo 'print(1)' \| orochi -` |
 | Open the interactive prompt | `orochi` |
 | Run a script, then stay in the prompt | `orochi -i script.py` |
