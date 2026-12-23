@@ -1049,7 +1049,7 @@ func (m *jsonKeyMemo) scanKey(ts *ThreadState, pystr Value, end int, strict int,
 		}
 	}
 	if key == nil {
-		key = _PyUnicode_FromASCII(data)
+		key = newStrPiece(data, true) // a copy: a key does not keep the document
 		if len(data) > 1 {
 			key.hash = hash
 		}
