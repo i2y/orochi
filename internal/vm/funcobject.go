@@ -11,14 +11,19 @@ import "unsafe"
 // PyFunctionObject is a function.
 type PyFunctionObject struct {
 	Object
+
+	// What a call reads comes first.
+
 	funcGlobals    *DictObject
 	funcBuiltins   *DictObject
-	funcName       Value
-	funcQualname   Value
 	funcCode       *PyCodeObject // A code object, the __code__ attribute
 	funcDefaults   *TupleObject  // nil or a tuple
 	funcKwdefaults *DictObject   // nil or a dict
 	funcClosure    *TupleObject  // nil or a tuple of cell objects
+
+	// The rest is not read by an ordinary call.
+	funcName     Value
+	funcQualname Value
 
 	funcDoc         Value        // The __doc__ attribute, can be anything
 	funcDict        *DictObject  // The __dict__ attribute, a dict or nil
