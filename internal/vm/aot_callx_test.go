@@ -151,6 +151,9 @@ func aotReprForTest(ts *ThreadState, v Value) string {
 // function that counts in a global must not make the other compiled code of
 // the module check its closures again. The write of a constant starts one.
 func TestAOTStoreKeepsEpoch(t *testing.T) {
+	if framestressBuild {
+		t.Skip("the sweeps before calls start epochs")
+	}
 	limit := &AOTGlobal{Kind: AOTGlobalInt, Path: "m.py", Name: "LIMIT", Int: 7}
 	counter := &AOTGlobal{Kind: AOTGlobalVar, Path: "m.py", Name: "counter"}
 	k := &AOTClosure{Path: "m.py", Globals: []*AOTGlobal{limit, counter}}
