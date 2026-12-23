@@ -124,11 +124,6 @@ type PyCodeObject struct {
 	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
 	coGenFinalize atomic.Uint32
 
-	// quietHandlers has for each entry of coExceptiontable whether its handler
-	// shows the exception to anybody (heldtraceback.go), and is made by the
-	// first exception.
-	quietHandlers atomic.Pointer[[]atomic.Uint32]
-
 	coLocalsplusnames *TupleObject
 	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
 	// coLocalspluskinds its bytes, which the frames read.
@@ -180,7 +175,6 @@ type PyCodeObject struct {
 	// coYieldLiveness is the atomically published suspended-Yield register
 	// liveness table (frame_liveness.go).
 	coYieldLiveness atomic.Pointer[pythonYieldLiveness]
-	coYieldLiveMu   sync.Mutex
 
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.

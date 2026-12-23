@@ -25,6 +25,7 @@ import (
 	"errors"
 	"hash/crc32"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -52,6 +53,14 @@ type codeUnits struct {
 type codeLazy struct {
 	live  codeLiveIn
 	units atomic.Pointer[codeUnits]
+
+	// quietHandlers has for each entry of coExceptiontable whether its handler
+	// shows the exception to anybody (heldtraceback.go), and is made by the
+	// first exception.
+	quietHandlers atomic.Pointer[[]atomic.Uint32]
+
+	// yieldLiveMu is held while coYieldLiveness is made.
+	yieldLiveMu sync.Mutex
 }
 
 // lazy returns the lazy part of co, which it makes at its first use.
