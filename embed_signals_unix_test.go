@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // TestRunKeepsSignals checks that the signals of a Go program stay its own
@@ -28,7 +30,7 @@ func TestRunKeepsSignals(t *testing.T) {
 	const env = "OROCHI_TEST_KEEPS_SIGNALS"
 	dir := os.Getenv(env)
 	if dir == "" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestRunKeepsSignals$", "-test.timeout=60s")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRunKeepsSignals$", "-test.timeout=60s")
 		cmd.Env = append(os.Environ(), env+"="+t.TempDir())
 		cmd.WaitDelay = 5 * time.Second
 		out, err := cmd.CombinedOutput()

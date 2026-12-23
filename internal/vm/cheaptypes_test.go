@@ -2,9 +2,10 @@ package vm
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // TestCHeapTypes compares what Python code sees of the types that are heap
@@ -154,7 +155,7 @@ for t in (array.array, collections.deque, functools.partial, io.IOBase, io.Bytes
 		}
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestCHeapTypeAnnotationsShareNothing$", "-test.v")
+	cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestCHeapTypeAnnotationsShareNothing$", "-test.v")
 	cmd.Env = append(os.Environ(), "OROCHI_C_HEAP_TYPE_CHILD=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestCHeapTypeAnnotationsShareNothing") {

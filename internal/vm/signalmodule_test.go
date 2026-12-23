@@ -1326,7 +1326,7 @@ print('alive')
 		return stdout + stderr + end
 	}
 	want := run(cpytest.Command(t, "-c", src))
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd := cpytest.Child(t, os.Args[0], "-test.run=^"+t.Name()+"$")
 	cmd.Env = append(cpytest.Env(), signalModeEnv+"=command", signalProgramEnv+"="+src)
 	if got := run(cmd); got != want {
 		t.Errorf("output differs:\n%s", lineDiff(got, want))

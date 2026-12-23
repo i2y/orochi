@@ -4,12 +4,16 @@
 package cpytest
 
 import (
+	"context"
 	_ "embed"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 var (
@@ -78,8 +82,33 @@ func Needs(t testing.TB, src, what string) {
 // the environment.
 func Command(t testing.TB, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command(Path(t), append([]string{"-P", "-s", "-B"}, args...)...)
+	cmd := Child(t, Path(t), append([]string{"-P", "-s", "-B"}, args...)...)
 	cmd.Env = Env()
+	return cmd
+}
+
+// childLimit is how long a child process of a test may run. The slowest ones
+// need about a minute.
+const childLimit = 10 * time.Minute
+
+// Child returns a command like that of exec.Command, for a child process of
+// the test t. When the child hangs, its test fails after childLimit; without a
+// limit it would keep the whole test binary waiting until its -timeout. The
+// child gets SIGQUIT, at which a Go program prints its goroutines. A child that
+// still runs when the test ends is killed.
+func Child(t testing.TB, name string, args ...string) *exec.Cmd {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), childLimit)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Cancel = func() error {
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return cmd.Process.Kill()
+		}
+		t.Logf("still running after %v: %s", childLimit, cmd)
+		return cmd.Process.Signal(syscall.SIGQUIT)
+	}
+	cmd.WaitDelay = time.Minute
 	return cmd
 }
 

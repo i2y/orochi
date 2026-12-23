@@ -3,11 +3,12 @@ package vm
 import (
 	"bytes"
 	"math/big"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // Differential tests of the sys module (sysmodule.go) and of the standard
@@ -819,7 +820,7 @@ func TestBreakpointHookEnvironment(t *testing.T) {
 		if c.optE {
 			args = append([]string{"-E"}, args...)
 		}
-		cmd := exec.Command(python, args...)
+		cmd := cpytest.Child(t, python, args...)
 		cmd.Env = env
 		var wantOut, wantErr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &wantOut, &wantErr

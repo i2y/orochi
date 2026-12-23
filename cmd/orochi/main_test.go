@@ -2,10 +2,10 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -39,7 +39,7 @@ func init() {
 
 func runCommand(t *testing.T, args ...string) error {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], args...)
+	cmd := cpytest.Child(t, os.Args[0], args...)
 	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
 	return cmd.Run()
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -201,7 +200,7 @@ print("ps", repr(sys.ps1), repr(sys.ps2))
 // reads ahead for the next, as the FILE of C's does.
 func TestInteractiveAPI(t *testing.T) {
 	python := cpython(t)
-	cmd := exec.Command(python, "-c", interactiveTestSetup+interactiveAPIProgram)
+	cmd := cpytest.Child(t, python, "-c", interactiveTestSetup+interactiveAPIProgram)
 	cmd.Env = cpytest.Env()
 	var wantOut, wantErr bytes.Buffer
 	cmd.Stdout = &wantOut

@@ -302,3 +302,25 @@ func TestForIterIteratorOnlyInBody(t *testing.T) {
 		}
 	}
 }
+
+// TestForIterExhaustedLiveness: a FOR_ITER writes its item only when there is
+// one, so what the register had is still there after the loop.
+func TestForIterExhaustedLiveness(t *testing.T) {
+	co := &Code{
+		LocalsPlusNames: []string{"x"},
+		NRegs:           2,
+		Instrs: []Instr{
+			0: {Op: OpLoadNone, A: 2},
+			1: {Op: OpGetIter, A: 1, B: 0},
+			2: {Op: OpForIter, A: 2, B: 1, C: 4},
+			3: {Op: OpJumpBackward, A: 2},
+			4: {Op: OpReturn, A: 2},
+		},
+	}
+	live := LiveInRegisters(co, 1)
+	for pc := 1; pc <= 4; pc++ {
+		if !hasBit(live[pc], 2) {
+			t.Errorf("the register 2 is not live at %d", pc)
+		}
+	}
+}

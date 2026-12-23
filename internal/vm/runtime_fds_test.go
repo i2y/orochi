@@ -4,12 +4,13 @@ package vm
 
 import (
 	"os"
-	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // closeAllPrograms are programs that take every descriptor number that they
@@ -70,7 +71,7 @@ func TestRuntimeDescriptors(t *testing.T) {
 	for _, p := range closeAllPrograms {
 		t.Run(p.name, func(t *testing.T) {
 			want, wantErr, wantStatus := runCPythonFull(t, closeAllPrologue+p.src+closeAllEpilogue)
-			cmd := exec.Command(os.Args[0], "-test.run=^TestRuntimeDescriptors$")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRuntimeDescriptors$")
 			cmd.Env = append(os.Environ(), env+"="+p.name)
 			out, err := cmd.CombinedOutput()
 			got := string(out)
@@ -124,7 +125,7 @@ func TestRuntimeDescriptorsAfterNotify(t *testing.T) {
 				}
 			}
 			want, wantErr, wantStatus := runCPythonFull(t, src)
-			cmd := exec.Command(os.Args[0], "-test.run=^TestRuntimeDescriptorsAfterNotify$")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRuntimeDescriptorsAfterNotify$")
 			cmd.Env = append(os.Environ(), env+"="+name)
 			out, err := cmd.CombinedOutput()
 			got, _, _ := strings.Cut(string(out), "goroutine ")
