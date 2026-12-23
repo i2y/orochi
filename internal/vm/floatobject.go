@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"unsafe"
 
+	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyunicode"
 )
 
@@ -417,6 +418,9 @@ func float_richcompare(ts *ThreadState, v, w Value, op int) Value {
 				return NULL
 			}
 
+			if PyLong_CheckExact(w) {
+				return PyBool_FromLong(compareTruth(bytecode.Op(op), intOrder(int64(long_compare(vv, w)), 0)))
+			}
 			r := PyObject_RichCompareBool(ts, vv, w, op)
 			if r < 0 {
 				return NULL

@@ -135,3 +135,178 @@ A.__class__ = Other
 check("other metaclass")
 `)
 }
+
+// TestPrintToObjects prints to files of every kind.
+func TestPrintToObjects(t *testing.T) {
+	checkSameAsCPython(t, `
+import io, sys, traceback, types
+class F:
+    def __init__(self): self.out = []
+    def write(self, s): self.out.append(s)
+class S:
+    out = []
+    @staticmethod
+    def write(s): S.out.append(s)
+class K:
+    out = []
+    @classmethod
+    def write(cls, s): cls.out.append((cls.__name__, s))
+class P:
+    out = []
+    @property
+    def write(self): self.out.append("get"); return self.out.append
+class B:
+    out = []
+    write = out.append
+class G:
+    out = []
+    def __getattr__(self, n): self.out.append(n); return self.out.append
+class N:
+    out = []
+    write = None
+class Bad:
+    out = []
+    def write(self): pass
+class IO(io.StringIO):
+    out = property(lambda self: self.getvalue())
+class IO2(io.StringIO):
+    log = []
+    out = property(lambda self: (self.getvalue(), self.log))
+    def write(self, s): self.log.append(s); return super().write(s)
+class Changes:
+    def __str__(self):
+        F.write = lambda self, s: self.out.append("changed " + s)
+        return "changes"
+class Raises:
+    def __str__(self): raise ValueError("str")
+m = types.ModuleType("m"); m.out = []; m.write = m.out.append
+i = F(); i.write = lambda s: i.out.append("own " + s)
+for f in F(), S(), S, K(), K, P(), B(), G(), N(), Bad(), IO(), IO2(), m, i, F(), 5:
+    for args, kw in (("a", 1), {}), ((), {}), (("x", "y"), dict(sep="-", end="!")), ((2.5, None, [1]), {}), ((Raises(),), {}):
+        try: print(*args, file=f, **kw)
+        except Exception as e: print(type(e).__name__, e)
+    print(type(f).__name__, getattr(f, "out", None))
+f = F()
+print(1, Changes(), 2, file=f)
+print(f.out)
+w = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="")
+print("h", "\u00e9", file=w); w.flush(); print(w.buffer.getvalue())
+w.close()
+try: print("x", file=w)
+except ValueError as e: print(e)
+`)
+}
+
+// TestLruCacheOneArgument calls cached functions with one argument.
+func TestLruCacheOneArgument(t *testing.T) {
+	checkSameAsCPython(t, `
+import functools, random
+r = random.Random(5)
+class I(int): pass
+class T(str): pass
+keys = [0, 1, True, 1.0, "a", "b", 2**70, -1, I(1), T("a"), (1,), None, (), ("a",), 3, 4, 5, 6]
+for size in None, 0, 1, 3, 8:
+    for typed in False, True:
+        calls = []
+        @functools.lru_cache(maxsize=size, typed=typed)
+        def f(x, y=0):
+            calls.append((type(x).__name__, x))
+            if x == 6: raise ValueError(x)
+            return [x, len(calls)]
+        got = []
+        for i in range(400):
+            k = r.choice(keys)
+            try: got.append(f(k) if r.random() < .8 else f(x=k) if r.random() < .5 else f(k, 0))
+            except ValueError as e: got.append(e.args)
+        print(size, typed, f.cache_info(), len(calls), calls[-3:], got)
+        f.cache_clear(); print(f.cache_info())
+        try: f([])
+        except TypeError as e: print(e)
+@functools.cache
+def fib(n): return n if n < 2 else fib(n - 1) + fib(n - 2)
+print(fib(90), fib.cache_info())
+`)
+}
+
+// TestSpecialMethodsUnbound calls __reversed__, __length_hint__, __format__ and
+// __fspath__ in every form that a class can give them.
+func TestSpecialMethodsUnbound(t *testing.T) {
+	checkSameAsCPython(t, `
+import operator, os, functools
+class D:
+    def __init__(self, r): self.r = r
+    def __get__(self, obj, cls=None):
+        if isinstance(self.r, Exception): raise self.r
+        return self.r
+class C:
+    def __call__(self, *a): return ('called', a)
+def raises(*a): raise TypeError('inner')
+def show(f, *a):
+    try: r = f(*a); return r if isinstance(r, (int, str, bytes, tuple, list)) else type(r).__name__
+    except BaseException as e: return type(e).__name__, str(e)
+forms = {
+    'function': lambda v: lambda self, *a: v, 'noself': lambda v: lambda: v, 'many': lambda v: lambda self, a, b, c: v,
+    'static': lambda v: staticmethod(lambda *a: v), 'class': lambda v: classmethod(lambda cls, *a: (cls.__name__, v)),
+    'none': lambda v: None, 'int': lambda v: 5, 'callable': lambda v: C(), 'partial': lambda v: functools.partial(lambda *a: v, 1),
+    'property': lambda v: property(lambda self: lambda *a: v), 'raising': lambda v: raises,
+    'getattr': lambda v: D(AttributeError('gone')), 'geterror': lambda v: D(ValueError('no')), 'got': lambda v: D(lambda *a: v),
+    'builtin': lambda v: len, 'method': lambda v: list.__len__,
+}
+for name, values, f in (('__reversed__', [7, (1, 2)], reversed), ('__length_hint__', [3, -1, 'x', NotImplemented, 2**70], operator.length_hint),
+                        ('__length_hint__', [3, -1, 'x', NotImplemented], lambda o: list(o)),
+                        ('__format__', ['ab', 4], format), ('__format__', ['ab', 4], lambda o: f'{o:x}{o}'),
+                        ('__fspath__', ['/nowhere/x', b'/nowhere/y', 3], os.fspath), ('__fspath__', ['/nowhere/x', b'/nowhere/y', 3], os.stat)):
+    for form, make in forms.items():
+        for v in values:
+            for base in (object, list):
+                ns = {name: make(v)}
+                if base is object: ns['__iter__'] = lambda self: iter([1, 2])
+                T = type('T', (base,), ns)
+                print(name, form, v, base.__name__, show(f, T()))
+                o = T()
+                try: setattr(o, name, lambda *a: 'instance'); print(show(f, o))
+                except AttributeError: pass
+for o in [1, 2], (1, 2), {1: 2}, {1: 2}.items(), range(3), 'ab', 5, {1}, None:
+    print(show(reversed, o), show(lambda: list(reversed(o))), show(operator.length_hint, iter(o) if hasattr(o, '__iter__') else o))
+`)
+}
+
+// TestItemsOfBuiltins gives sum, min, max, reduce and others lists, tuples and
+// their iterators, some of which change on the way.
+func TestItemsOfBuiltins(t *testing.T) {
+	checkSameAsCPython(t, `
+import functools, operator, random
+r = random.Random(3)
+pool = [0, 1, -1, 7, 2**31, 2**60, -2**60, 2**62, -2**62, 2**63 - 1, -2**63, 2**64, True, False, 1.5, -0.0, 1e300, 2j]
+def show(f, *a, **k):
+    try: return f(*a, **k)
+    except Exception as e: return type(e).__name__, str(e)
+for i in range(600):
+    l = [r.choice(pool[:r.randrange(3, len(pool) + 1)]) for _ in range(r.randrange(8))]
+    t = tuple(l); it = iter(l); jt = iter(t)
+    for _ in range(r.randrange(3)): next(it, None); next(jt, None)
+    print(show(sum, l), show(sum, t), show(sum, it), next(it, 'end'), show(sum, jt), next(jt, 'end'), show(sum, l, r.choice(pool)), show(sum, l, start=0.0), show(max, l), show(min, t))
+    print(show(functools.reduce, operator.add, l), show(functools.reduce, lambda a, b: (a, b), t, 'x'), show(functools.reduce, max, l), any(l), all(t), set(map(type, l)) == set(type(x) for x in t))
+for n in range(40): print(tuple(i * i for i in range(n)), tuple(iter(range(n))) == tuple(range(n)), len(tuple({i for i in range(n)})))
+def stops(n):
+    yield from range(n)
+    raise KeyError(n)
+print([show(tuple, stops(n)) for n in (0, 1, 15, 16, 17, 40)], tuple(x for x in ()) is ())
+def grow(l, n):
+    def key(x):
+        if len(l) < n: l.append(x + 1)
+        elif len(l) > 12: l.clear()
+        return -x
+    return key
+for n in (3, 9, 14):
+    l = [3, 1, 2]; print(show(max, l, key=grow(l, n)), l)
+    l = [3, 1, 2]; print(show(min, l, key=grow(l, n)), l)
+    l = [3, 1, 2]; k = grow(l, n); print(show(functools.reduce, lambda a, b: a + k(b), l), l)
+class I(int):
+    def __radd__(self, o): return ('radd', int(self))
+    def __add__(self, o): return ('add', int(self))
+print(show(sum, [1, 2, I(3)]), show(sum, [I(3), 1]), show(sum, (1, I(2))), show(sum, [1, 'a']), show(sum, []), show(sum, ()))
+for f in (len, 5, None, lambda a: a, int, functools.partial(pow, 2), operator.methodcaller('x'), dict.get):
+    print(show(functools.reduce, f, [1, 2, 3]), show(functools.reduce, f, []), show(functools.reduce, f, [1]))
+`)
+}

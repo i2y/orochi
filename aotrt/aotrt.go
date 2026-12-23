@@ -378,8 +378,8 @@ func HitFastKw(f *Frame, pc int) bool { return vm.AOTHitFastKw(f, pc) }
 
 // FillRoom reports whether the interpreter's first run of a call of a
 // builtin function, whose generic call counts the C recursion n times, one
-// inside the other (2 for min, max and floor or ceil of an int, 1 for the
-// others), raises no RecursionError now (StopCRecursion).
+// inside the other (2 for floor or ceil of an int, and for min and max of other
+// arguments than ints, 1 for the others), raises no RecursionError now (StopCRecursion).
 func FillRoom(ts *Thread, n int) bool { return vm.AOTFillRoom(ts, n) }
 
 // MathFill fills the empty cache of the call at pc of f of the math
@@ -415,10 +415,16 @@ func RefillLen(ts *Thread, f *Frame, pc int, callable Value) bool {
 // would not raise RecursionError now.
 func CompareRoom(ts *Thread) bool { return vm.AOTCompareRoom(ts) }
 
+// CompareOpRoom is CompareRoom for a comparison of the values a and b, which are
+// of any types: some are compared without a count in the recursion.
+func CompareOpRoom(ts *Thread, a, b Value) bool { return vm.AOTCompareOpRoom(ts, a, b) }
+
+// MinMaxRoom is CompareRoom for min and max of the values a and b.
+func MinMaxRoom(ts *Thread, a, b Value) bool { return vm.AOTMinMaxRoom(ts, a, b) }
+
 // CompareFloatInt compares the float x and the int i with op (CmpLt, ...)
-// as the interpreter does; ok is false when the interpreter is to compare
-// them.
-func CompareFloatInt(ts *Thread, x float64, i int64, op int) (r, ok bool) {
+// as the interpreter does.
+func CompareFloatInt(ts *Thread, x float64, i int64, op int) bool {
 	return vm.AOTCompareFloatInt(ts, x, i, op)
 }
 

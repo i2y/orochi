@@ -1606,15 +1606,14 @@ func PyUnicode_FSDecoder(ts *ThreadState, arg Value, addr *Value) int {
 func PyOS_FSPath(ts *ThreadState, path Value) Value {
 	// For error message reasons, this function is manually inlined in
 	// path_converter().
-	var fn Value
+	var fn, self Value
 	var path_repr Value
 
 	if PyUnicode_Check(path) || PyBytes_Check(path) {
 		return path
 	}
 
-	fn = _PyObject_LookupSpecial(ts, path, _Py_ID.__fspath__)
-	if fn.IsNULL() || Is(fn, Py_None) {
+	if lookupSpecialUnbound(ts, _Py_ID.__fspath__, path, &fn, &self) <= 0 || Is(fn, Py_None) {
 		// orochi: C's NULL here is also an error that the lookup raised,
 		// which this TypeError replaces, as in C.
 		return PyErr_Format(ts, PyExc_TypeError,
@@ -1623,7 +1622,7 @@ func PyOS_FSPath(ts *ThreadState, path Value) Value {
 			_PyType_Name(Py_TYPE(path)))
 	}
 
-	path_repr = _PyObject_CallNoArgs(ts, fn)
+	path_repr = callSpecialMethod(ts, fn, self, NULL)
 	if path_repr.IsNULL() {
 		return NULL
 	}

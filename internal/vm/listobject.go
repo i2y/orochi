@@ -3457,6 +3457,7 @@ type _PyListIterObject struct {
 	Object
 	itIndex int
 	itSeq   *ListObject /* Set to NULL when iterator is exhausted */
+	loop    bool        // loopiter.go
 }
 
 // PyListIter_Type is list_iterator.

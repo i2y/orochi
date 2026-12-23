@@ -321,6 +321,23 @@ const (
 	cacheForEnumerate // with the unpacking of its items
 	cacheForZip       // with the unpacking of its items
 	cacheForOther     // another one, or more than one
+
+	// The caches of GET_ITER say whether only the FOR_ITER after it reads the
+	// iterator (loopKind), and whether the loop fills the list that was made
+	// just before (loopFillsList).
+	cacheIterShared
+	cacheIterPlain
+	cacheIterFillsList
+
+	// What _super_lookup_descr found for the class in entry and the object
+	// type in owner, whose version guards it: for an instance of the type, or
+	// for the type itself, as in a classmethod.
+	// index is 1 for an instance when the value is a Python function.
+	cacheSuperInstance
+	cacheSuperType
+
+	// The method descriptor that a LOAD_SPECIAL found for the type in owner.
+	cacheSpecial
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
@@ -364,7 +381,7 @@ func attrCacheMayFill(c *inlineCache) bool {
 // frame sweep drops, the Python frames that the slow loop pushes, and the
 // class-object caches, whose owner is a metatype that many classes share.
 func singleEntryCacheKind(kind uint8) bool {
-	return kind == cacheAttrProperty || kind == cacheAttrClassObject || kind == cacheGetItemPy
+	return kind == cacheAttrProperty || kind == cacheAttrClassObject || kind == cacheGetItemPy || kind == cacheSpecial
 }
 
 // noteAttrCacheFill remembers a publication in the backoff state. A cache
@@ -982,12 +999,30 @@ func planAttrCache(ts *ThreadState, obj Value, name *StrObject, forMethod bool) 
 	return plan
 }
 
+// missedProperty returns the function of the property name of tp when a frame of
+// it can be run as for cacheAttrProperty, or nil. An instruction that met
+// properties and now meets many types asks for it, which has only one entry.
+func missedProperty(ts *ThreadState, tp *TypeObject, name *StrObject) *PyFunctionObject {
+	if !_PyType_IsReady(tp) || !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) || !PyUnicode_CheckExact(name.value()) {
+		return nil
+	}
+	descr := _PyType_Lookup(ts, tp, name)
+	if descr.IsNULL() {
+		return nil
+	}
+	fget, _, ok := cacheablePropertyFget(descr)
+	if !ok {
+		return nil
+	}
+	return asFunction(fget)
+}
+
 // planInstanceAttrCache is planAttrCache for an object that is not a class.
 func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMethod bool) attrCachePlan {
 	var plan attrCachePlan
 	tp := Py_TYPE(obj)
-	if !_PyType_IsReady(tp) || !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) ||
-		!PyUnicode_CheckExact(name.value()) {
+	if !_PyType_IsReady(tp) || !PyUnicode_CheckExact(name.value()) ||
+		!isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && !(isFunc(tp.TpGetattro, contextGetAttr) && !contextOwnAttr(name)) {
 		return plan
 	}
 	if !assign_version_tag(ts, tp) {

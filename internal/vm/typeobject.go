@@ -1478,6 +1478,20 @@ func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleO
 		}
 		return obj
 	}
+	if len(args) == 1 && kwnames == nil && t.TpInit != nil && isFunc(t.TpInit, object_init) {
+		// orochi: class T(str) and the like, without a tuple for the argument
+		// and for an object_init that does nothing after another tp_new.
+		switch {
+		case slotIs(&t.TpNew, unicode_new):
+			return unicode_new_impl(ts, t, args[0], "", false, "", false)
+		case slotIs(&t.TpNew, tuple_new):
+			return tuple_new_impl(ts, t, args[0])
+		case slotIs(&t.TpNew, long_new):
+			return long_new_impl(ts, t, args[0], NULL)
+		case slotIs(&t.TpNew, float_new):
+			return float_new_impl(ts, t, args[0])
+		}
+	}
 	return callTupleDict(ts, type_call, callable, args, kwnames)
 }
 
@@ -3899,6 +3913,47 @@ func _PyObject_LookupSpecialMethod(ts *ThreadState, attr *StrObject, self Value,
 	}
 	*selfOrNull = NULL // clear self
 	return 1
+}
+
+// lookupSpecialUnbound is _PyObject_LookupSpecialMethod for the places where C
+// binds the method (_PyObject_LookupSpecial). Only what binding could not refuse
+// is left unbound: the method of another builtin type raises there, in other
+// words than its call.
+func lookupSpecialUnbound(ts *ThreadState, attr *StrObject, self Value, method, selfOrNull *Value) int {
+	found := _PyObject_LookupSpecialMethod(ts, attr, self, method, selfOrNull)
+	if found <= 0 || selfOrNull.IsNULL() {
+		return found
+	}
+	switch Py_TYPE(*method) {
+	case &PyFunction_Type:
+		return found
+	case &PyMethodDescr_Type, &PyWrapperDescr_Type:
+		if PyObject_TypeCheck(self, cast[PyDescrObject](method.O).dType) {
+			return found
+		}
+	}
+	if get := Py_TYPE(*method).TpDescrGet; get != nil {
+		bound := get(ts, *method, self, typeValue(Py_TYPE(self)))
+		if bound.IsNULL() {
+			return -1
+		}
+		*method = bound
+	}
+	*selfOrNull = NULL
+	return found
+}
+
+// callSpecialMethod calls what lookupSpecialUnbound found, with at most one
+// argument.
+func callSpecialMethod(ts *ThreadState, method, selfOrNull, arg Value) Value {
+	args := []Value{selfOrNull, arg}
+	if arg.IsNULL() {
+		args = args[:1]
+	}
+	if selfOrNull.IsNULL() {
+		args = args[1:]
+	}
+	return vectorcallStack(ts, method, args, nil)
 }
 
 // Stuff to implement __reduce_ex__ for pickle protocols >= 2.

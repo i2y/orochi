@@ -186,6 +186,15 @@ func _PyObject_Call(ts *ThreadState, callable Value, args *TupleObject, kwargs *
 	}
 	// Fast path for no keywords
 	if kwargs == nil || PyDict_GET_SIZE(kwargs) == 0 {
+		if len(args.ObItem) != 1 && isFunc(fn, lru_cache_tp_call) {
+			// It takes the tuple itself, and needs no copy of it.
+			if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+				return NULL
+			}
+			result := lru_cache_call(ts, callable, args, nil)
+			_Py_LeaveRecursiveCallTstate(ts)
+			return _Py_CheckFunctionResult(ts, callable, result, "")
+		}
 		return _Py_CheckFunctionResult(ts, callable, fn(ts, callable, args.ObItem, nil), "")
 	}
 	if call := tupleDictCall(callable); call != nil {

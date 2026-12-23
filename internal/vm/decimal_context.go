@@ -371,6 +371,12 @@ func contextClearFlags(ts *ThreadState, self Value) Value {
 	return Py_None
 }
 
+// contextOwnAttr reports whether contextGetAttr finds name itself. Every other
+// attribute of a context is an ordinary one.
+func contextOwnAttr(name *StrObject) bool {
+	return _PyUnicode_EqualToASCIIString(name, "traps") || _PyUnicode_EqualToASCIIString(name, "flags")
+}
+
 func contextGetAttr(ts *ThreadState, self Value, name *StrObject) Value {
 	if _PyUnicode_EqualToASCIIString(name, "traps") {
 		return asDecContext(self).traps

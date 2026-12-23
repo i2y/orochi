@@ -702,3 +702,43 @@ TypeError SignalDict must be a type, not int
 0.25 True
 `)
 }
+
+// TestDecimalContextAttrsInLoop runs instructions that load the attributes of a
+// context many times, traps and flags too, which the context finds itself, and
+// changes what they find in between.
+func TestDecimalContextAttrsInLoop(t *testing.T) {
+	checkSameAsCPython(t, `
+import decimal
+from decimal import Decimal, Context, Inexact, ROUND_DOWN
+class Own(Context):
+    quantize = lambda self, *a: ('own', a)
+class Late(Context): pass
+def load(c):
+    return (c.prec, c.rounding, c.traps[Inexact], c.flags[Inexact], c.quantize(Decimal('1.26'), Decimal('0.1')), c.divide(1, 3), len(c.traps), sorted(map(repr, c.flags))[:1])
+c, own, late = Context(prec=5), Own(prec=3, rounding=ROUND_DOWN), Late(prec=7)
+seen = []
+for i in range(60):
+    for x in (c, own, late) if i % 20 > 10 else (c,):
+        r = load(x)
+        if r not in seen: seen.append(r)
+    if i == 20: c.prec = 9
+    if i == 30: late.quantize = lambda *a: 'of the instance'
+    if i == 40: Late.divide = lambda self, *a: 'of the class'
+    if i == 45: Late.traps = 'never seen'
+    if i == 50:
+        c.flags[Inexact] = False
+        c.traps[Inexact] = False
+        late.traps = {k: False for k in late.traps}
+for r in seen: print(r)
+for name in ('traps', 'flags', 'nothing'):
+    for i in range(12):
+        try: r = type(getattr(c, name)).__name__
+        except AttributeError as e: r = str(e)
+    print(name, r)
+def missing(c): return c.nothing
+for i in range(12):
+    try: missing(c)
+    except AttributeError as e: r = str(e)
+print(r)
+`)
+}

@@ -3,7 +3,11 @@
 
 package vm
 
-import "github.com/i2y/orochi/internal/bytecode"
+import (
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // superobject is a super object.
 type superobject struct {
@@ -85,18 +89,7 @@ func do_super_lookup(ts *ThreadState, su *superobject, suType *TypeObject, suObj
 	if suObjType != nil {
 		res := _super_lookup_descr(ts, suType, suObjType, name)
 		if !res.IsNULL() {
-			if method != nil && _PyType_HasFeature(Py_TYPE(res), Py_TPFLAGS_METHOD_DESCRIPTOR) {
-				*method = 1
-			} else if f := Py_TYPE(res).TpDescrGet; f != nil {
-				// Only pass 'obj' param if this is instance-mode super
-				// (See SF ID #743627)
-				obj := suObj
-				if Is(suObj, typeValue(suObjType)) {
-					obj = NULL
-				}
-				res = f(ts, res, obj, typeValue(suObjType))
-			}
-			return res
+			return super_bind_descr(ts, res, suObj, suObjType, method)
 		} else if PyErr_Occurred(ts) != nil {
 			return NULL
 		}
@@ -109,6 +102,23 @@ func do_super_lookup(ts *ThreadState, su *superobject, suType *TypeObject, suObj
 		su = asSuper(suv)
 	}
 	return _PyObject_GenericGetAttrWithDict(ts, valueOf(su), asStr(name), nil, suppress)
+}
+
+// super_bind_descr is the end of do_super_lookup for res, which
+// _super_lookup_descr found.
+func super_bind_descr(ts *ThreadState, res, suObj Value, suObjType *TypeObject, method *int) Value {
+	if method != nil && _PyType_HasFeature(Py_TYPE(res), Py_TPFLAGS_METHOD_DESCRIPTOR) {
+		*method = 1
+	} else if f := Py_TYPE(res).TpDescrGet; f != nil {
+		// Only pass 'obj' param if this is instance-mode super
+		// (See SF ID #743627)
+		obj := suObj
+		if Is(suObj, typeValue(suObjType)) {
+			obj = NULL
+		}
+		res = f(ts, res, obj, typeValue(suObjType))
+	}
+	return res
 }
 
 // super_getattro is the tp_getattro of super.
@@ -184,6 +194,63 @@ func _PySuper_Lookup(ts *ThreadState, suType *TypeObject, suObj, name Value, met
 	return do_super_lookup(ts, nil, suType, suObj, suObjType, name, method, false)
 }
 
+// superLookupCached is _PySuper_Lookup for the LOAD_SUPER_ATTR at pc of code,
+// which remembers what the classes of a few objects gave it.
+func superLookupCached(ts *ThreadState, code *PyCodeObject, pc int, suType *TypeObject, suObj, name Value, method *int) Value {
+	c, key, kind := cacheAt(code, pc), Py_TYPE(suObj), cacheSuperInstance
+	if key.TpFlags&Py_TPFLAGS_TYPE_SUBCLASS != 0 {
+		key, kind = asType(suObj), cacheSuperType
+	}
+	for e, i := c, 0; ; i++ {
+		if e.kind == kind && e.entry.is(unsafe.Pointer(suType)) && attrCacheTypeValid(e, key) {
+			return super_bind_descr(ts, e.value.get(), suObj, key, method)
+		}
+		if c.poly == nil || i == len(c.poly.entries) {
+			break
+		}
+		e = &c.poly.entries[i]
+	}
+
+	suObjType := supercheck(ts, suType, suObj)
+	if suObjType == nil {
+		return NULL
+	}
+	// The key is another type for a type whose super() goes on in its
+	// metatype, and for an object whose __class__ is not its type.
+	if suObjType != key || !attrCacheMayFill(c) || !assign_version_tag(ts, key) {
+		return do_super_lookup(ts, nil, suType, suObj, suObjType, name, method, false)
+	}
+	version := key.TpVersionTag
+	res := _super_lookup_descr(ts, suType, key, name)
+	if res.IsNULL() {
+		if PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		return do_super_lookup(ts, nil, suType, suObj, suObjType, name, method, false)
+	}
+	if key.TpVersionTag == version {
+		e := c
+		if c.kind != cacheEmpty && !(c.entry.is(unsafe.Pointer(suType)) && cacheOwnerIs(c, key)) {
+			if c.poly == nil {
+				c.poly = &attrPolyCache{}
+			}
+			e = &c.poly.entries[int(c.backoffShift)%len(c.poly.entries)]
+			for i := range c.poly.entries {
+				if c.poly.entries[i].kind == cacheEmpty {
+					e = &c.poly.entries[i]
+					break
+				}
+			}
+		}
+		noteAttrCacheFill(c)
+		e.publishBorrowed(unsafe.Pointer(key), unsafe.Pointer(suType), res)
+		e.version = uint64(version)
+		e.kind = kind
+		e.index = int32(b2i(kind == cacheSuperInstance && Py_IS_TYPE(res, &PyFunction_Type)))
+	}
+	return super_bind_descr(ts, res, suObj, key, method)
+}
+
 // loadSuperAttr is LOAD_SUPER_ATTR: in.A gets super(class, obj).name, and,
 // for a method, in.A+1 gets the object, or NULL for an attribute that is
 // not a method. B is the global super, B+1 the class and B+2 the object of
@@ -192,7 +259,7 @@ func _PySuper_Lookup(ts *ThreadState, suType *TypeObject, suObj, name Value, met
 // It is out of the loop of the interpreter, whose frame it keeps small.
 //
 //go:noinline
-func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *bytecode.Instr) bool {
+func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *bytecode.Instr, pc int) bool {
 	if ts.monitoringActive {
 		if handled, ok := monitoringLoadSuperAttr(ts, code, regs, in); handled {
 			return ok
@@ -225,7 +292,7 @@ func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *byteco
 			if flags&1 != 0 && !PyType_Check(self) {
 				methodP = &method
 			}
-			res := _PySuper_Lookup(ts, asType(class), self, name, methodP)
+			res := superLookupCached(ts, code, pc, asType(class), self, name, methodP)
 			if method != 0 && !Py_IS_TYPE(res, &PyFunction_Type) &&
 				!isFunc(Py_TYPE(self).TpGetattro, PyObject_GenericGetAttr) {
 				// Any other method is bound: that raises its own error for

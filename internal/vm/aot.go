@@ -1164,9 +1164,30 @@ func AOTHitFastKw(frame *AOTFrame, pc int) bool {
 // AOTCompareRoom reports whether a comparison of the interpreter through
 // PyObject_RichCompare, which counts the C recursion once and raises
 // RecursionError at an interpreter count of 1, does not raise now: the
-// comparisons of a bool or None, the one of min and max, and those of
-// float_richcompare that compare two ints.
+// comparisons of a bool or None, and that of min and max when it is not of two
+// ints.
 func AOTCompareRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 2 }
+
+// AOTCompareOpRoom is AOTCompareRoom for COMPARE_OP of a and b: it compares two
+// values of these types without PyObject_RichCompare (quietRichCompare).
+func AOTCompareOpRoom(ts *ThreadState, a, b Value) bool {
+	if AOTCompareRoom(ts) {
+		return true
+	}
+	number := func(v Value) bool { return PyLong_CheckExact(v) || PyFloat_CheckExact(v) }
+	return number(a) && number(b) || PyUnicode_CheckExact(a) && PyUnicode_CheckExact(b) ||
+		PyList_CheckExact(a) && PyList_CheckExact(b) || PyTuple_CheckExact(a) && PyTuple_CheckExact(b)
+}
+
+// AOTMinMaxRoom is AOTCompareRoom for the comparison of min and max of a and b.
+func AOTMinMaxRoom(ts *ThreadState, a, b Value) bool {
+	return a.O == smallIntObject && b.O == smallIntObject || AOTCompareRoom(ts)
+}
+
+// aotEqualRoom is AOTCompareRoom for PyObject_RichCompareBool(a, b, Py_EQ).
+func aotEqualRoom(ts *ThreadState, a, b Value) bool {
+	return Is(a, b) || a.O == smallIntObject && b.O == smallIntObject || PyUnicode_CheckExact(a) && PyUnicode_CheckExact(b) || AOTCompareRoom(ts)
+}
 
 // The first run of the CALL of a builtin function. The driver's CALL whose
 // cache is empty fills the cache (fillEmptyCallSite: for a builtin
@@ -1190,8 +1211,8 @@ func AOTCompareRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 2 }
 //     only in those cases.
 //   - The generic call counts the C recursion (_Py_EnterRecursiveCallTstate)
 //     n times, one inside the other: once in the driver or in
-//     callMethodDefClass, once more in min and max (PyObject_RichCompare)
-//     and in floor and ceil of an int or a bool (int.__floor__, a method
+//     callMethodDefClass, once more in min and max of other
+//     arguments than ints (PyObject_RichCompare) and in floor and ceil of an int or a bool (int.__floor__, a method
 //     descriptor's call). It raises RecursionError where the interpreter's
 //     count is n or less; the hit raises at a smaller count, or never.
 //     Compiled code fills the cache only where AOTFillRoom(ts, n) holds,
@@ -1482,13 +1503,9 @@ func AOTBuildTuple(items ...Value) Value { return tupleFromRegs(items).value() }
 // AOTCompareFloatInt is the comparison op (Py_LT, ...) of the float x and
 // the int i (float_richcompare, which the interpreter calls for an exact
 // float and an exact int in either order, with the reflected op for i op
-// x). ok is false where float_richcompare could count the C recursion at
-// a count that raises (AOTCompareRoom).
-func AOTCompareFloatInt(ts *ThreadState, x float64, i int64, op int) (r, ok bool) {
-	if !AOTCompareRoom(ts) {
-		return false, false
-	}
-	return Is(float_richcompare(ts, MakeFloat(x), MakeInt(i), op), Py_True), true
+// x).
+func AOTCompareFloatInt(ts *ThreadState, x float64, i int64, op int) bool {
+	return Is(float_richcompare(ts, MakeFloat(x), MakeInt(i), op), Py_True)
 }
 
 // AOTFloatFloorDiv is x // y of two floats (float_floor_div without the
