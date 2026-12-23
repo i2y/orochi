@@ -74,6 +74,11 @@ type App struct {
 // New makes the interpreters and imports the application in each. It returns
 // when all of them can serve, or with the error of the first that failed.
 // The end of ctx ends the wait, not the App.
+//
+// SIGINT is the program's, which ends the App with Shutdown: Python's own
+// handler, which raises KeyboardInterrupt, is not installed in these
+// interpreters (signal.getsignal(SIGINT) is None). The application can set a
+// handler.
 func New(ctx context.Context, cfg Config) (*App, error) {
 	if cfg.Options.MaxSteps != 0 {
 		return nil, errors.New("wsgi: Config.Options.MaxSteps must be 0")
