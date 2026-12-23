@@ -77,9 +77,8 @@ func aotFindTruth(ts *ThreadState, v Value, want bool) (found, ok bool) {
 	for _, x := range items {
 		truth, ok := AOTQuickTruth(x)
 		if !ok {
-			switch aotClassOf(x) {
-			case aotOther, aotPlain: // which can have a __bool__ or a __len__
-				return false, false
+			if aotClassOf(x) == aotOther && aotClassOfRest(x) != aotFrozenset {
+				return false, false // it can have a __bool__ or a __len__
 			}
 			// An int beyond int64, a bytes or a frozenset.
 			truth = PyObject_IsTrue(ts, x) > 0

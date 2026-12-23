@@ -143,8 +143,10 @@ func aotKeySafe(ts *ThreadState, key Value) bool {
 	switch aotClassOf(key) {
 	case aotStr:
 		return true
-	case aotNumber, aotNone, aotPlain:
+	case aotNumber, aotNone:
 		return key.O == smallIntObject || AOTCompareRoom(ts)
+	case aotOther:
+		return aotClassOfRest(key) == aotPlain && AOTCompareRoom(ts)
 	}
 	return false
 }
