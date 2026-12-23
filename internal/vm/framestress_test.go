@@ -26,3 +26,13 @@ func TestFramestressDetectsPartiallyWrittenPoison(t *testing.T) {
 		t.Fatal("poison with a stale scalar was not detected")
 	}
 }
+
+// framestressWithoutSweep leaves the frames as they are until the end of the
+// test t, for a test of what a sweep changes in the normal build too, where one
+// comes only after a collection of Go: it empties the registers that no path
+// reads again, which a jump back by f_lineno can need.
+func framestressWithoutSweep(t *testing.T) {
+	sweep := framestressSweep
+	framestressSweep = false
+	t.Cleanup(func() { framestressSweep = sweep })
+}

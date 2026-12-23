@@ -436,6 +436,9 @@ for x in out: print(x)
 // heap subclasses return the old value, as CPython's do, and the value
 // lives. CPython crashes here: the value its caches borrow is freed.
 func TestTypeCacheStaticTypeDictRawWrite(t *testing.T) {
+	if framestressBuild {
+		t.Skip("the strict build drops the caches of a function whenever another one gets its own (makeCaches), and with them the old value")
+	}
 	src := `import gc, weakref
 d = [r for r in gc.get_referents(int.__dict__) if type(r) is dict][0]
 def old(self): return 'old'

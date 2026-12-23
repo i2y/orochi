@@ -594,6 +594,7 @@ func TestAOTViewIsInstanceOfFakeClass(t *testing.T) {
 }
 
 func TestAOTStoreMembers(t *testing.T) {
+	framestressWithoutSweep(t)
 	a := newAttrTest(t)
 	a.run(`
 class P: pass

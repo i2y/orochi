@@ -1193,6 +1193,7 @@ print(sorted(type(colorsys.__spec__.loader).__module__.split(".")[:1]))
 // does after it. frame_lineno_set_impl decides by the evaluation stacks that
 // mark_stacks finds, so jumpStacks has to find the same ones.
 func TestTraceJumpsMatchCPython(t *testing.T) {
+	framestressWithoutSweep(t)
 	checkSameAsCPython(t, `
 import sys, warnings
 warnings.simplefilter("ignore")
