@@ -19,7 +19,7 @@ func TestHandleRunHash(t *testing.T) {
 import asyncio, marshal
 from asyncio import base_events, events
 # as it comes from a .pyc file, and has not run
-events.Handle._run.__code__ = marshal.loads(marshal.dumps(events.Handle._run.__code__))
+events.Handle._run.__code__ = marshal.loads(memoryview(marshal.dumps(events.Handle._run.__code__)))
 run = events.Handle._run
 once = base_events.BaseEventLoop._run_once
 Handle, TimerHandle = events.Handle, events.TimerHandle
