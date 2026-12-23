@@ -741,6 +741,10 @@ func list_ass_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int, v
 
 	norig = ihigh - ilow
 	d = n - norig
+	if len(a.ObItem)+d == 0 {
+		list_clear(a)
+		return 0
+	}
 	item = a.ObItem
 	if d == 0 {
 		// The common slice reversal/copy replaces exactly as many items as
@@ -750,10 +754,6 @@ func list_ass_slice_lock_held(ts *ThreadState, a *ListObject, ilow, ihigh int, v
 		for k = 0; k < n; k, ilow = k+1, ilow+1 {
 			item[ilow] = vitem[k]
 		}
-		return 0
-	}
-	if len(a.ObItem)+d == 0 {
-		list_clear(a)
 		return 0
 	}
 	if d < 0 { /* Delete -d items */

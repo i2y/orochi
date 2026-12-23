@@ -52,6 +52,14 @@ while l:
     sizes.append(sys.getsizeof(l))
 print(sizes, l)
 
+# a list without items that still has room: an empty slice of it gives the room back
+for change in (lambda l: l.__delitem__(slice(0, 0)), lambda l: l.__setitem__(slice(0, 0), []), lambda l: l.__setitem__(slice(2, 5), ())):
+    l = []
+    l.extend(x for x in ())
+    a = shape(l)
+    change(l)
+    print(a, shape(l))
+
 # errors
 for f in (lambda: [].pop(), lambda: [1].pop(1), lambda: [1].pop(-2), lambda: [1].pop("a"),
           lambda: [1].pop(1, 2), lambda: [1, 2].pop(1.0)):
