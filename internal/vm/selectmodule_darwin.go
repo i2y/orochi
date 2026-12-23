@@ -227,10 +227,12 @@ func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set
 // C, that a signal ends (intr_call in signalmodule_eintr.go). It fails with
 // EINTR when a signal came and there are no events. When it is made again,
 // since a signal of Go's runtime ended it, it waits for the time that remains
-// and makes no changes: a kevent that a signal interrupts has made them.
+// and makes no changes: a kevent that a signal interrupts has made them. The
+// threads that are about to run do so before it waits (gil_lets_others_run).
 func kevent_intr(ts *ThreadState, e eintr, kq int, old *atomic.Bool, changelist []struct_kevent, nchanges int,
 	eventlist []struct_kevent, nevents int, timeout *timespec) int {
-	if e.none() || nevents == 0 || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_nsec == 0) {
+	var zero timespec
+	if nevents == 0 || timeout != nil && *timeout == zero {
 		return kevent(ts, kq, old, changelist, nchanges, eventlist, nevents, timeout)
 	}
 	var deadline PyTime_t
@@ -239,13 +241,33 @@ func kevent_intr(ts *ThreadState, e eintr, kq int, old *atomic.Bool, changelist 
 		_ = pytime_fromtimespec(ts, &t, timeout, false)
 		deadline = _PyDeadline_Init(t)
 	}
+	remains := func() *timespec {
+		if timeout == nil {
+			return nil
+		}
+		var left timespec
+		_ = _PyTime_AsTimespec(ts, max(_PyDeadline_Get(deadline), 0), &left)
+		return &left
+	}
 	again := false
+	if nchanges == 0 && gil_lets_others_run(ts) {
+		// They can have caused an event.
+		if n := kevent(ts, kq, old, nil, 0, eventlist, nevents, &zero); n > 0 || n < 0 && ts.errno != EINTR {
+			return n
+		}
+		ts.errno = 0
+		again = true
+	}
+	if e.none() {
+		if again {
+			timeout = remains()
+		}
+		return kevent(ts, kq, old, changelist, nchanges, eventlist, nevents, timeout)
+	}
 	return intr_call(ts, e, intr_wait, func() int {
-		wait, zero := timeout, timespec{}
-		if again && timeout != nil {
-			var left timespec
-			_ = _PyTime_AsTimespec(ts, max(_PyDeadline_Get(deadline), 0), &left)
-			wait = &left
+		wait := timeout
+		if again {
+			wait = remains()
 		}
 		interrupted := e.interrupted()
 		if interrupted {

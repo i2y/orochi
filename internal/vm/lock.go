@@ -810,6 +810,14 @@ type wait_entry struct {
 	sema         _PySemaphore
 	node         llist_node
 	is_unparking bool
+	gil          *_gil_runtime_state // orochi: that the thread takes when it is woken, or nil
+}
+
+// wakes tells the GIL of the waiter that it comes.
+func (wait *wait_entry) wakes() {
+	if wait.gil != nil {
+		wait.gil.coming.Add(1)
+	}
 }
 
 // Prime number to avoid correlations with memory addresses.
@@ -983,6 +991,9 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 		addr:         addr,
 		is_unparking: false,
 	}
+	if detach != 0 && ts != nil && _PyThreadState_IsAttached(ts) {
+		wait.gil = ts.interp.ceval.gil
+	}
 
 	bucket := &buckets[uintptr(addr)%NUM_BUCKETS]
 
@@ -1039,6 +1050,9 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 done:
 	_PySemaphore_Destroy(&wait.sema)
 	if tstate != nil {
+		if res == Py_PARK_OK {
+			wait.gil.coming.Add(-1) // it runs, and take_gil counts it if it waits
+		}
 		PyEval_AcquireThread(tstate)
 	} else if e.end != nil && _PyThreadState_MustExit(waiter) {
 		_PyThreadState_HangThread(waiter)
@@ -1070,6 +1084,7 @@ func _PyParkingLot_Unpark(addr unsafe.Pointer, fn _Py_unpark_fn_t, arg any) {
 
 	if waiter != nil {
 		// Wakeup the waiter outside of the bucket lock
+		waiter.wakes()
 		_PySemaphore_Wakeup(&waiter.sema)
 	}
 }
@@ -1087,6 +1102,7 @@ func _PyParkingLot_UnparkAll(addr unsafe.Pointer) {
 	for node, next := head.next, head.next.next; node != &head; node, next = next, next.next {
 		waiter := llist_data[wait_entry](node, unsafe.Offsetof(wait_entry{}.node))
 		llist_remove(node)
+		waiter.wakes()
 		_PySemaphore_Wakeup(&waiter.sema)
 	}
 }

@@ -164,7 +164,8 @@ func epoll_wait(ts *ThreadState, epfd int, events []unix.EpollEvent, maxevents i
 // as in C, that a signal ends (intr_call in signalmodule_eintr.go). It fails
 // with EINTR when a signal came and there are no events. When it is made
 // again, since a signal of Go's runtime ended it, it waits for the time that
-// remains. timeout is in milliseconds, negative for none.
+// remains. timeout is in milliseconds, negative for none. The threads that are
+// about to run do so before it waits (gil_lets_others_run).
 func epoll_wait_intr(ts *ThreadState, e eintr, epfd int, events []unix.EpollEvent, maxevents int, timeout int) int {
 	// orochi: a descriptor of the code, held during the wait
 	// (sandbox_fds.go).
@@ -172,18 +173,38 @@ func epoll_wait_intr(ts *ThreadState, e eintr, epfd int, events []unix.EpollEven
 		return -1
 	}
 	defer sandboxFdDone(ts, epfd)
-	if e.none() || timeout == 0 {
+	if timeout == 0 {
 		return epoll_wait(ts, epfd, events, maxevents, timeout)
 	}
 	var deadline PyTime_t
 	if timeout > 0 {
 		deadline = _PyDeadline_Init(PyTime_t(timeout) * 1000000)
 	}
+	remains := func() int {
+		if timeout < 0 {
+			return timeout
+		}
+		return int(_PyTime_AsMilliseconds(max(_PyDeadline_Get(deadline), 0), _PyTime_ROUND_CEILING))
+	}
 	again := false
+	if gil_lets_others_run(ts) {
+		// They can have caused an event.
+		if n := epoll_wait(ts, epfd, events, maxevents, 0); n > 0 || n < 0 && ts.errno != EINTR {
+			return n
+		}
+		ts.errno = 0
+		again = true
+	}
+	if e.none() {
+		if again {
+			timeout = remains()
+		}
+		return epoll_wait(ts, epfd, events, maxevents, timeout)
+	}
 	return intr_call(ts, e, intr_wait, func() int {
 		wait := timeout
-		if again && timeout > 0 {
-			wait = int(_PyTime_AsMilliseconds(max(_PyDeadline_Get(deadline), 0), _PyTime_ROUND_CEILING))
+		if again {
+			wait = remains()
 		}
 		interrupted := e.interrupted()
 		if interrupted {
