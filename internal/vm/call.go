@@ -229,7 +229,7 @@ func tupleDictCall(callable Value) func(ts *ThreadState, callable Value, args *T
 		if vc == nil || isFunc(vc, bytes_vectorcall) || isFunc(vc, memoryview_vectorcall) ||
 			isFunc(vc, asyncioFutureVectorcall) || isFunc(vc, asyncioTaskVectorcall) ||
 			isFunc(vc, zip_vectorcall) || isFunc(vc, elementVectorcall) ||
-			isFunc(vc, bytearray_vectorcall) || isFunc(vc, bytesio_vectorcall) || callable.O == &_PyWeakref_RefType.Object {
+			isFunc(vc, bytearray_vectorcall) || isBytesioCall(vc) || callable.O == &_PyWeakref_RefType.Object {
 			return type_call
 		}
 	case isFunc(tp_call, cfunction_vectorcall):

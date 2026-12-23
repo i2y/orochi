@@ -1294,6 +1294,9 @@ var _io_BytesIO___init___parser = _PyArg_Parser{
 	fname:    "BytesIO",
 }
 
+// isBytesioCall reports whether vc is bytesio_vectorcall.
+func isBytesioCall(vc vectorcallfunc) bool { return isFunc(vc, bytesio_vectorcall) }
+
 // bytesio_vectorcall is type_call for BytesIO() and BytesIO(initial_bytes)
 // (orochi: C has no tp_vectorcall here).
 func bytesio_vectorcall(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {

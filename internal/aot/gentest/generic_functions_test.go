@@ -652,7 +652,8 @@ show(named, 5, 1)
 `,
 	// Iterations over objects of which nothing is known: a list or a range runs no
 	// Python code, a generator or an object of a class with an __iter__ or a
-	// __getitem__ does, in each step.
+	// __getitem__ does, in each step. The program closes the generators that a loop
+	// leaves in the middle: when the garbage collector finds them is not certain.
 	"iterations": `
 import sys
 class Count:
@@ -681,12 +682,16 @@ class Last:
         if self.i > 2:
             raise Stops("end")
         return self.i
-def gen(n):
+def steps(n):
     try:
         for i in range(n):
             yield i
     finally:
         print("end of gen", n)
+made = []
+def gen(n):
+    made.append(steps(n))
+    return made[-1]
 def raises(n):
     yield from range(n)
     raise KeyError(n)
@@ -751,6 +756,8 @@ def show(f, *args):
             lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
             t = t.tb_next
         print(f.__name__, type(e).__name__, e, lines)
+    while made:
+        made.pop(0).close()
 makers = [lambda: [1, 2], lambda: (1,), lambda: range(4), lambda: gen(5), lambda: Count(4), Items, lambda: {1: 2}, lambda: {1: 5}.values(), lambda: {3, 4},
           lambda: b"ab", lambda: "ab", lambda: raises(3), lambda: None, lambda: 5, Fails, Wrong, Last, lambda: iter([1, 2]), lambda: map(int, "123"),
           lambda: filter(None, [0, 1, 2]), lambda: zip([1], [2]), lambda: enumerate([4]), lambda: reversed([1, 2]), lambda: [], lambda: gen(0),
@@ -910,7 +917,9 @@ Later.label = 5
 all_of_them()
 `,
 	// Objects that are equal to themselves only, as items of lists and sets and as
-	// keys of dicts, next to those of classes with an == or a hash of their own.
+	// keys of dicts, next to those of classes with an == or a hash of their own. No
+	// group has both a Node, whose hash is its address, and two objects of one hash
+	// that are not equal: the order of these in a set would depend on addresses.
 	"identity": `
 class Node:
     def __init__(self, name):
@@ -991,7 +1000,7 @@ chars = frozenset("ab")
 groups = {
     "nodes": [a, b, c], "classes": [Node, Same, int, type], "functions": [index, len, member, "a".join],
     "mixed": [a, 1, "a", None, 2.5, True, (a, 1), Node, b"a", chars], "frozensets": [chars, frozenset("ab"), frozenset("b"), frozenset()],
-    "same": [a, Same("a"), Same("b"), c], "unhashable": [a, Unhashable("u")], "empty": [Empty("e"), a], "strs": ["a", Str("a"), a],
+    "same": [Same("a"), Same("b"), Same("a")], "same-node": [a, Same("a"), c], "unhashable": [a, Unhashable("u")], "empty": [Empty("e"), a], "strs": ["a", Str("a"), a],
 }
 def run(name):
     print("--", name)

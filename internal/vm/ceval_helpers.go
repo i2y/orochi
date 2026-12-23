@@ -1002,7 +1002,9 @@ func _PyEval_ExceptionGroupMatch(ts *ThreadState, frame *_PyInterpreterFrame, ex
 // orochi: CPython's _PyEval_UnpackIterableStackRef, which pushes the items
 // on the stack from its top down; here out takes them in order (out[0] is
 // the first item, then the list of a starred target, then the items after
-// it), as registers do. On error, the items stored so far are cleared.
+// it), as registers do. On error, those stored so far stay in out, where the
+// verifier of marshal data expects an object in every register
+// (raisesKeeping), and the other registers are as they were.
 func _PyEval_UnpackIterable(ts *ThreadState, v Value, argcnt, argcntafter int, out []Value) int {
 	i, j := 0, 0
 	ll := 0
@@ -1103,7 +1105,6 @@ func _PyEval_UnpackIterable(ts *ThreadState, v Value, argcnt, argcntafter int, o
 	return 1
 
 Error:
-	clear(out[:i])
 	return 0
 }
 

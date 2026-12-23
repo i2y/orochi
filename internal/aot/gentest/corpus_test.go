@@ -1,6 +1,7 @@
 package gentest_test
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"testing"
@@ -61,7 +62,9 @@ func TestCorpusAccepted(t *testing.T) {
 // compiled code calls, calls of classes and of methods of the program, and
 // calls of compiled functions with a result of each kind, in the code that the
 // picker accepted. (TestProgramSites checks that the
-// generated code tests each kind, and TestMain that each one fires.)
+// generated code tests each kind, and TestMain that each one fires.) The Go of
+// genericPrograms has the calls that a generic instruction first tries without
+// the frame.
 func TestCorpusCovers(t *testing.T) {
 	_, reports := pickCorpus(t)
 	prog, _ := theProgram(t)
@@ -123,7 +126,16 @@ func TestCorpusCovers(t *testing.T) {
 			t.Errorf("no accepted code of the corpus has the stop %s", k)
 		}
 	}
-	want := []string{"range/1", "range/2", "range/3", "len/list", "len/tuple", "class", "method", "method of several classes"}
+	// Of a call with an object of any type, a generic instruction without a Call,
+	// the picker does not say that the code first tries isinstance or id without the
+	// frame. The Go does. (id has no other form.)
+	for name, src := range genericPrograms {
+		text := genericGo(t, name, src)
+		for call, fn := range map[string]string{"isinstance with an object of any type": "aotrt.IsInstanceOf(", "id": "aotrt.ID("} {
+			calls[call] = calls[call] || bytes.Contains(text, []byte(fn))
+		}
+	}
+	want := []string{"range/1", "range/2", "range/3", "len/list", "len/tuple", "class", "method", "method of several classes", "isinstance with an object of any type"}
 	for _, m := range aot.MathFuncs {
 		want = append(want, "math."+m.Name)
 	}
@@ -137,4 +149,25 @@ func TestCorpusCovers(t *testing.T) {
 			t.Errorf("no accepted code of the corpus calls %s", c)
 		}
 	}
+}
+
+// genericGo returns the Go of the program src with every function compiled.
+func genericGo(t *testing.T, name, src string) []byte {
+	t.Helper()
+	r, err := aot.PickEvery(name+".py", []byte(src))
+	if err != nil {
+		t.Fatalf("picking %s: %v", name, err)
+	}
+	m := aot.GenModule{Name: "__main__", Path: name + ".py", Report: r, Hashes: make(map[aot.FuncKey][32]byte)}
+	for _, fn := range r.Accepted() {
+		m.Hashes[aot.FuncKey{QualName: fn.QualName, FirstLineNo: fn.FirstLineNo}] = [32]byte{}
+	}
+	for _, l := range r.Loops {
+		m.Hashes[l.Key] = [32]byte{}
+	}
+	text, err := aot.Generate([]aot.GenModule{m}, aot.GenOptions{Package: "gen"})
+	if err != nil {
+		t.Fatalf("generating the Go of %s: %v", name, err)
+	}
+	return text
 }
