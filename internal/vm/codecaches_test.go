@@ -178,3 +178,80 @@ func TestCachesDroppedWithEmptyFrame(t *testing.T) {
 		t.Error("work has its caches after they were dropped")
 	}
 }
+
+// TestBodyCaches: the body of a module or a class gives its caches back when
+// its run ends, unless it runs elsewhere, and has its own when it runs again.
+func TestBodyCaches(t *testing.T) {
+	g := newGILTest(t)
+	code := func(name string) *PyCodeObject { return asCode(g.get(name)) }
+	if err := g.run(g.ts, `
+import types
+co = compile("""
+n += 1
+class C(Base):
+    len('ab')
+    if n < depth:
+        exec(co, globals())
+    x = n + len('abc')
+seen.append((n, C.x))
+""", "body", "exec")
+C = next(c for c in co.co_consts if isinstance(c, types.CodeType))
+class Base: pass
+def ns(depth):
+    return {'n': 0, 'depth': depth, 'seen': [], 'co': co, 'Base': Base}
+d = ns(1)
+exec(co, d)
+assert d['seen'] == [(1, 4)], d['seen']
+`); err != "" {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"co", "C"} {
+		if code(name).coCaches != nil || code(name).coCacheDrops != bodyRun {
+			t.Errorf("%s has its caches after its run", name)
+		}
+	}
+	for i := range g.ts.interp.bodyCaches {
+		if a, _ := g.ts.interp.bodyCaches[i].Get().(*[]inlineCache); a != nil {
+			for _, c := range (*a)[:cap(*a)] {
+				if c != (inlineCache{}) {
+					t.Fatal("caches that wait are not empty")
+				}
+			}
+		}
+	}
+	if err := g.run(g.ts, `
+for i in range(3):
+    d = ns(3)
+    exec(co, d)
+    assert d['seen'] == [(3, 6), (3, 6), (3, 6)], d['seen']
+`); err != "" {
+		t.Fatal(err)
+	}
+	if code("co").coCaches == nil || code("C").coCaches == nil {
+		t.Error("a body that ran again has no caches of its own")
+	}
+
+	// A first run that runs itself, in this thread and in another one.
+	if err := g.run(g.ts, `
+import threading
+co = compile("""
+n += 1
+if n < 4:
+    exec(co, globals())
+    if n == 4:
+        n += 1
+        t = threading.Thread(target=exec, args=(co, globals()))
+        t.start()
+        t.join()
+total = sum(len(s) for s in ('a', 'bc')) + n
+""", "body2", "exec")
+d = {'n': 0, 'co': co, 'threading': threading}
+exec(co, d)
+assert d['total'] == 9 and d['n'] == 6, d
+`); err != "" {
+		t.Fatal(err)
+	}
+	if code("co").coCaches == nil {
+		t.Error("a body lost its caches while it ran")
+	}
+}

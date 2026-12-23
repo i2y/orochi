@@ -104,7 +104,8 @@ type PyCodeObject struct {
 	coRawLinetable bool
 
 	// coQuickened is whether the instructions are specialized, which they stay
-	// when the caches are dropped, coCacheDrops counts that, and coRunning
+	// when the caches are dropped, coCacheDrops counts that (for the body of a
+	// module or a class it is bodyNotRun, bodyLent or bodyRun), and coRunning
 	// marks the code of the running frames meanwhile (codecaches.go).
 	coQuickened  bool
 	coRunning    bool

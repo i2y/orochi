@@ -1,5 +1,10 @@
 package vm
 
+import (
+	"math/bits"
+	"sync"
+)
+
 // Most functions that a program runs while it starts never run again, or not
 // before their caches would have to be filled anew, and an inline cache for
 // each of their instructions is more memory than everything else of them. So
@@ -16,8 +21,8 @@ const (
 )
 
 // makeCaches makes the inline caches of co, which ts is to run, and
-// remembers those that may be dropped. The ones of a module or a class body
-// go with the code object, those of a generator may be needed by one that is
+// remembers those that may be dropped. The body of a module or a class borrows
+// them (bodyCaches), those of a generator may be needed by one that is
 // suspended, and compiled code expects its own. ts is nil for code that keeps
 // them.
 func (co *PyCodeObject) makeCaches(ts *ThreadState) {
@@ -30,7 +35,74 @@ func (co *PyCodeObject) makeCaches(ts *ThreadState) {
 		interp.youngCaches = append(interp.youngCaches, co)
 		interp.youngCacheInstrs += len(co.code)
 	}
+	if n := len(co.code); ts != nil && co.coCacheDrops == bodyNotRun && co.coAOT == nil && n <= bodyCachesMax && co.coFlags&bodyFlags == 0 {
+		co.coCacheDrops = bodyLent
+		co.coCaches = ts.interp.bodyCaches.take(n)
+		return
+	}
 	co.coCaches = make([]inlineCache, len(co.code))
+}
+
+// The body of a module or a class runs once, so what it learns is of no use
+// afterwards. Its caches are lent to it, and the next body has them: the
+// import of a large program would otherwise make an array for each. A body that
+// runs again gets caches of its own.
+const (
+	bodyNotRun uint8 = iota
+	bodyLent         // coCaches is lent (bodyEnded)
+	bodyRun
+
+	// Bodies of up to bodyCachesMin<<(bodyCachesSizes-1) instructions borrow.
+	bodyCachesMin   = 1 << 6
+	bodyCachesSizes = 7
+	bodyCachesMax   = bodyCachesMin << (bodyCachesSizes - 1)
+
+	// bodyFlags are the flags that code other than such a body has.
+	bodyFlags = CO_OPTIMIZED | CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR
+)
+
+// bodyCaches are cleared arrays of inline caches that no code uses, by their
+// size: bodyCachesMin caches, twice as many, and so on. Go's collector frees
+// those that wait.
+type bodyCaches [bodyCachesSizes]sync.Pool
+
+// take returns empty caches for n instructions.
+func (b *bodyCaches) take(n int) []inlineCache {
+	size := bits.Len(uint(max(n, 1)-1) / bodyCachesMin)
+	if a, _ := b[size].Get().(*[]inlineCache); a != nil {
+		return (*a)[:n]
+	}
+	return make([]inlineCache, bodyCachesMin<<size)[:n]
+}
+
+// put takes back a, which nothing uses any more.
+func (b *bodyCaches) put(a []inlineCache) {
+	clear(a)
+	size := bits.Len(uint(cap(a)-1) / bodyCachesMin)
+	b[size].Put(&a)
+}
+
+// bodyEnded takes back the caches that co has borrowed, after a run of it has
+// ended. The code can run elsewhere at the same time, in another thread or
+// below this run; it then keeps them.
+func bodyEnded(ts *ThreadState, co *PyCodeObject) {
+	if co.coCacheDrops != bodyLent || co.coFlags&bodyFlags != 0 {
+		return
+	}
+	co.coCacheDrops = bodyRun
+	interp := ts.interp
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		for frame := t.currentFrame; frame != nil; frame = frame.previous {
+			if frame.fExecutable.O == &co.Object {
+				return
+			}
+		}
+	}
+	a := co.coCaches
+	co.coCaches = nil
+	interp.bodyCaches.put(a)
 }
 
 // dropYoungCaches drops the caches of the functions of interp.youngCaches
