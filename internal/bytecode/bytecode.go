@@ -55,6 +55,10 @@ const (
 	// iterated value into registers that include the value's own, or that value
 	// is in a temporary register (forIterUnpacks).
 	InstrFlagForIterUnpack = 0x01
+	// On a BuildMap of no items, the next instructions are the non-entry Move,
+	// DictMerge and CallEx of a call whose only keyword arguments are those of
+	// **name (starStarCall).
+	InstrFlagStarStarCall = 0x01
 	// On Nop, the place of RETURN_GENERATOR (FirstTraceable). The low bits are
 	// left to the passes of the compiler.
 	InstrFlagReturnGenerator = 0x80

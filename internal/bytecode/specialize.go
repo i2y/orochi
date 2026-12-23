@@ -211,6 +211,35 @@ var specializationRules = []specializationRule{
 			}
 		},
 	},
+	{
+		name: "call with the keywords of one dict",
+		match: func(s *specializationState, pc int) bool {
+			return s.instrs[pc].Op == OpBuildMap && s.instrs[pc].Flags == 0 && starStarCall(s.instrs[pc:]) &&
+				!s.entry[pc+1] && !s.entry[pc+2] && !s.entry[pc+3]
+		},
+		rewrite: func(s *specializationState, pc int) {
+			s.instrs[pc].Flags |= InstrFlagStarStarCall
+		},
+		inverse: func(in *Instr) {
+			if in.Op == OpBuildMap {
+				in.Flags &^= InstrFlagStarStarCall
+			}
+		},
+	},
+}
+
+// starStarCall reports whether instrs begins with the four instructions that end a
+// call f(..., **name): an empty dict, the load of the variable, the merge of it
+// into the dict, and the call. The interpreter can then make the call from the
+// first of them, and leave the dict out where nothing would see it.
+func starStarCall(instrs []Instr) bool {
+	if len(instrs) < 4 {
+		return false
+	}
+	dict, load, merge, call := &instrs[0], &instrs[1], &instrs[2], &instrs[3]
+	return dict.Op == OpBuildMap && dict.C == 0 && load.Op == OpMove && load.A != dict.A && load.B != dict.A &&
+		merge.Op == OpDictMerge && merge.A == dict.A && merge.B == load.A && merge.C == call.B &&
+		call.Op == OpCallEx && call.B+3 == dict.A && (load.A < call.B || load.A > dict.A)
 }
 
 // forIterUnpacks reports whether next, the instruction after the FOR_ITER in, is

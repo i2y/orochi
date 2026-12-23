@@ -2711,6 +2711,16 @@ resume:
 				regs[in.A] = set
 
 			case bytecode.OpBuildMap: // BUILD_MAP
+				if in.Flags&bytecode.InstrFlagStarStarCall != 0 && Py_IS_TYPE(regs[in.A-3], &PyFunction_Type) {
+					if newFrame := callStarStar(ts, frame, pc, in, regs); newFrame != nil {
+						frame = newFrame
+						code = asCode(frame.fExecutable)
+						instrs = code.code
+						regs = frame.localsplus
+						pc = int(code.coEntry)
+						continue
+					}
+				}
 				d := dictFromPairs(ts, regs[in.B:int(in.B)+2*int(in.C)])
 				if d.IsNULL() {
 					goto fail

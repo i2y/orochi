@@ -145,6 +145,9 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 				in := withoutStage2Forms[i]
 				withoutStage2Forms[i] = bytecode.Instr{Op: bytecode.OpLoadConst, A: in.C >> 16, B: in.C & 0xffff}
 			}
+			if withoutStage2Forms[i].Op == bytecode.OpBuildMap {
+				withoutStage2Forms[i].Flags &^= bytecode.InstrFlagStarStarCall
+			}
 			if withoutStage2Forms[i].Op == bytecode.OpForIter {
 				withoutStage2Forms[i].Flags &^= bytecode.InstrFlagForIterUnpack
 			}

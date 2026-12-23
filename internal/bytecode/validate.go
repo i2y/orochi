@@ -64,7 +64,7 @@ func validateFusionFlags(co *Code) error {
 		in.Op = in.Op.Base()
 		switch in.Op {
 		case OpLoadConst, OpLoadGlobal,
-			OpLt, OpLe, OpEq, OpNe, OpGt, OpGe, OpIs, OpIsNot, OpMove, OpLoadMethod, OpForIter:
+			OpLt, OpLe, OpEq, OpNe, OpGt, OpGe, OpIs, OpIsNot, OpMove, OpLoadMethod, OpForIter, OpBuildMap:
 		default:
 			// The same low bits mean other things on other operations
 			// (the moves of inlined comprehensions, LOAD_SUPER_ATTR's
@@ -150,6 +150,10 @@ func validateFusionFlags(co *Code) error {
 			next, ok := nextFusible()
 			if !ok || !forIterUnpacks(&in, next, len(co.LocalsPlusNames)) {
 				return bad("next is not an unpacking of the iterated value, over its register or out of a temporary")
+			}
+		case OpBuildMap:
+			if flags != InstrFlagStarStarCall || !starStarCall(co.Instrs[pc:]) || entry[pc+1] || entry[pc+2] || entry[pc+3] {
+				return bad("no call with the keywords of one dict follows")
 			}
 		default:
 			return bad("the operation has no such fusion")

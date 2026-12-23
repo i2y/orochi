@@ -488,3 +488,27 @@ for _ in range(9):
 		}
 	}
 }
+
+// TestStarStarCallFusion: the calls that can leave out the merged dict have
+// InstrFlagStarStarCall: those whose only keywords are those of one variable.
+func TestStarStarCallFusion(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, `
+def yes(f, args, kw):
+    f(*args, **kw); f(**kw); f(1, **kw); f(1, *args, **kw); return f(*args, **kw)
+def no(f, args, kw):
+    f(*args); f(*args, k=1, **kw); f(**kw, k=1); f(**kw, **kw); f(**f(1)); f(*args, **{}); {**kw}; {}
+`, "<starstar>")
+	got := map[string]int{}
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		codeReady(nil, co)
+		for _, in := range co.code {
+			if in.Op == bytecode.OpBuildMap && in.Flags&bytecode.InstrFlagStarStarCall != 0 {
+				got[co.coQualname.goString()]++
+			}
+		}
+	})
+	if got["yes"] != 5 || got["no"] != 0 {
+		t.Errorf("fused calls: %v, want 5 in yes", got)
+	}
+}

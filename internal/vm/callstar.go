@@ -1,5 +1,7 @@
 package vm
 
+import "github.com/i2y/orochi/internal/bytecode"
+
 // Calls with * and ** (CALL_FUNCTION_EX) of Python functions: CPython's
 // CALL_EX_PY, whose _PyEvalFramePushAndInit_Ex makes one array of the positional
 // arguments and the values of the dict, with a tuple of its keys, and binds that
@@ -31,7 +33,7 @@ func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, cal
 	if args := asTuple(callargs).ObItem; kwargs.IsNULL() || asDict(kwargs).maUsed == 0 {
 		next = pushPositional(ts, fn, args, nil, frame)
 	} else {
-		next = pushStarKeywords(ts, fn, args, asDict(kwargs), frame)
+		next = pushStarKeywords(ts, fn, args, asDict(kwargs), true, frame)
 	}
 	if next != nil {
 		enterPushed(ts, frame, next, pc)
@@ -39,18 +41,56 @@ func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, cal
 	return next
 }
 
+// callStarStar makes the call f(..., **name) from the BUILD_MAP in at pc, which has
+// InstrFlagStarStarCall and whose callable is a function: the load of the variable, the DICT_MERGE and the
+// CALL_FUNCTION_EX after it. The merged dict is a copy that is made for the
+// **kwargs of the callee, or for a C function: a call that binds the keywords to
+// parameters, or that has none, does without. It returns the callee's frame as
+// callStar does, or nil, with nothing changed, when the four instructions have to
+// run one after the other: whenever one of them would raise, or do more than read
+// an exact dict of strs.
+//
+//go:noinline
+func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytecode.Instr, regs []Value) *_PyInterpreterFrame {
+	base := in.A - 3
+	callable, callargs, kwargs := regs[base], regs[base+2], regs[instrAfter(in, 1).B]
+	if !PyTuple_CheckExact(callargs) || kwargs.IsNULL() || !PyDict_CheckExact(kwargs) ||
+		ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+		return nil
+	}
+	fn := asFunction(callable)
+	if !ordinaryCode(fn.funcCode) {
+		return nil
+	}
+	var next *_PyInterpreterFrame
+	if args := asTuple(callargs).ObItem; asDict(kwargs).maUsed == 0 {
+		next = pushPositional(ts, fn, args, nil, frame)
+	} else {
+		next = pushStarKeywords(ts, fn, args, asDict(kwargs), false, frame)
+	}
+	if next != nil {
+		// The call has no dict: its register may have an old value.
+		regs[in.A] = NULL
+		enterPushed(ts, frame, next, pc+3)
+	}
+	return next
+}
+
 // pushStarKeywords pushes the frame of a call of fn from the frame previous with
-// the positional arguments args and the keyword arguments kwargs. It returns nil,
-// with nothing changed, for a call that raises, and for keys that are not exact
+// the positional arguments args and the keyword arguments kwargs, a dict that only
+// this call has if own. It returns nil, with nothing changed, for a call that raises, and for keys that are not exact
 // strs or are too many.
-func pushStarKeywords(ts *ThreadState, fn *PyFunctionObject, args []Value, kwargs *DictObject, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
+func pushStarKeywords(ts *ThreadState, fn *PyFunctionObject, args []Value, kwargs *DictObject, own bool, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
 	code, keys := fn.funcCode, kwargs.maKeys
 	toDict := code.coFlags&CO_VARKEYWORDS != 0
 	if keys.dkKind == DICT_KEYS_GENERAL {
 		return nil
 	}
 	if toDict && code.coPosonlyargcount == code.coArgcount+code.coKwonlyargcount && likeNew(kwargs) {
-		// No keyword names a parameter, and only this call has the dict.
+		// No keyword names a parameter: the dict is the **kwargs.
+		if !own {
+			kwargs = copyLikeNew(kwargs)
+		}
 		return pushPositional(ts, fn, args, kwargs, previous)
 	}
 	if kwargs.maUsed > maxStarKeywords {
@@ -87,12 +127,18 @@ func pushStarKeywords(ts *ThreadState, fn *PyFunctionObject, args []Value, kwarg
 			kwargs = newDict()
 		case bound != 0 || !likeNew(kwargs):
 			kwargs = dictFromStrs(restKeys[:rest], restValues[:rest], 1, rest)
+		case !own:
+			kwargs = copyLikeNew(kwargs)
 		}
-		// Else the dict, which only this call has, is the **kwargs.
 		setKwargs(frame, code, kwargs)
 	}
 	finishKeywords(frame, fn, code)
 	return frame
+}
+
+// copyLikeNew returns a copy of d, which is likeNew.
+func copyLikeNew(d *DictObject) *DictObject {
+	return asDict(new_dict(clone_combined_dict_keys(d), d.maUsed))
 }
 
 // likeNew reports whether the table of d is as large as that of a new dict of the
