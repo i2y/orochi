@@ -353,6 +353,47 @@ for i in range(9):
 	}
 }
 
+// TestUnpackFormsThatStep loops over enumerate and zip objects of several kinds:
+// only those whose steps evalFast takes may give FOR_ITER a form, since each step
+// of another would pay for the attempt.
+func TestUnpackFormsThatStep(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for _, c := range []struct {
+		iter string
+		want bytecode.Op
+	}{
+		{"enumerate([1, 2])", bytecode.OpForIterEnumerate},
+		{"enumerate(range(3), 5)", bytecode.OpForIterEnumerate},
+		{"enumerate('ab')", bytecode.OpForIter},
+		{"enumerate({1: 2}.items())", bytecode.OpForIter},
+		{"enumerate(i for i in range(3))", bytecode.OpForIter},
+		{"zip([1, 2], (3, 4))", bytecode.OpForIterZip},
+		{"zip([1, 2], 'ab')", bytecode.OpForIter},
+		{"zip([1, 2], (3, 4), strict=True)", bytecode.OpForIterZip},
+		{"zip(*[iter([1, 2, 3, 4])] * 2)", bytecode.OpForIterZip},
+		{"zip(*[iter([1, 2, 3, 4])] * 2, strict=True)", bytecode.OpForIter},
+		{"zip((x for x in 'ab'), [1, 2], strict=True)", bytecode.OpForIter},
+	} {
+		co := marshalTestCompile(t, ts, "def f():\n    for a, b in "+c.iter+":\n        pass\nfor _ in range(3):\n    f()\n", "<unpack>")
+		globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+		if PyEval_EvalCode(ts, co.value(), asDict(globals), globals).IsNULL() {
+			t.Fatalf("%s: %s", c.iter, formatExceptionForPanic(ts))
+		}
+		found := false
+		for _, in := range asFunction(PyDict_GetItemString(ts, globals, "f")).funcCode.code {
+			if in.Op.Base() == bytecode.OpForIter {
+				found = true
+				if in.Op != c.want {
+					t.Errorf("%s: the loop has %s, want %s", c.iter, in.Op, c.want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no loop", c.iter)
+		}
+	}
+}
+
 // TestSiteOpGenericViews checks that dis, marshal and code comparison do not
 // see the run-time forms.
 func TestSiteOpGenericViews(t *testing.T) {

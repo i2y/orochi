@@ -1189,10 +1189,35 @@ eval:
 			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
 			if iter.ObType == &PyZip_Type {
 				lz := (*zipobject)(unsafe.Pointer(iter))
-				if its := (*TupleObject)(unsafe.Pointer(lz.ittuple.O)).ObItem; lz.strict == 0 && len(its) == int(un.C) && len(its) != 0 {
-					// No iterator takes a step before all are known.
+				if its := (*TupleObject)(unsafe.Pointer(lz.ittuple.O)).ObItem; len(its) == int(un.C) && len(its) != 0 {
+					// No iterator takes a step before all are known. A strict
+					// zip leaves its end to the driver, which looks for the
+					// longer one: each must have an item, and the two must not
+					// be one iterator, whose item only the first would get.
+					strict := lz.strict != 0
+					if strict && (len(its) != 2 || its[0].O == its[1].O) {
+						return frame, pc + 1, regs
+					}
 					for i := range its {
-						if tp := its[i].O.ObType; tp != &PyListIter_Type && tp != &PyTupleIter_Type && tp != &PyRangeIter_Type {
+						left := 0
+						switch inner := its[i].O; inner.ObType {
+						case &PyListIter_Type:
+							left = 1
+							if it := (*_PyListIterObject)(unsafe.Pointer(inner)); strict && (it.itSeq == nil || uint(it.itIndex) >= uint(len(it.itSeq.ObItem))) {
+								left = 0
+							}
+						case &PyTupleIter_Type:
+							left = 1
+							if it := (*_PyTupleIterObject)(unsafe.Pointer(inner)); strict && (it.itSeq == nil || uint(it.itIndex) >= uint(len(it.itSeq.ObItem))) {
+								left = 0
+							}
+						case &PyRangeIter_Type:
+							left = 1
+							if it := (*_PyRangeIterObject)(unsafe.Pointer(inner)); strict && it.len <= 0 {
+								left = 0
+							}
+						}
+						if left == 0 {
 							return frame, pc + 1, regs
 						}
 					}

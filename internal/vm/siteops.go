@@ -145,6 +145,33 @@ func hasSiteOp(op bytecode.Op) bool {
 	return false
 }
 
+// unpackForm returns cacheForEnumerate or cacheForZip for an enumerate or a zip
+// whose steps into n registers the form takes, and cacheForOther for one whose
+// every step it would leave to the driver.
+func unpackForm(iter Value, n int) uint8 {
+	stepped := func(inner Value) bool {
+		tp := Py_TYPE(inner)
+		return tp == &PyListIter_Type || tp == &PyTupleIter_Type || tp == &PyRangeIter_Type
+	}
+	if Py_TYPE(iter) == &PyEnum_Type {
+		if n == 2 && stepped(_enumobject_CAST(iter).en_sit) {
+			return cacheForEnumerate
+		}
+		return cacheForOther
+	}
+	lz := cast[zipobject](iter.O)
+	its := asTuple(lz.ittuple).ObItem
+	if len(its) != n || n == 0 || lz.strict != 0 && (n != 2 || Is(its[0], its[1])) {
+		return cacheForOther
+	}
+	for _, inner := range its {
+		if !stepped(inner) {
+			return cacheForOther
+		}
+	}
+	return cacheForZip
+}
+
 // noteForIter gives the FOR_ITER of co at pc, which steps iter now, the form
 // for it, or none once it has met two kinds of iterators.
 func noteForIter(co *PyCodeObject, pc int, iter Value) {
@@ -161,10 +188,7 @@ func noteForIter(co *PyCodeObject, pc int, iter Value) {
 		// the items before it: only registers that no code can see may get
 		// them.
 		if co.code[pc].Flags&bytecode.InstrFlagForIterUnpack != 0 && int(co.code[pc+1].A) >= co.coNlocalsplus {
-			kind = cacheForEnumerate
-			if Py_TYPE(iter) == &PyZip_Type {
-				kind = cacheForZip
-			}
+			kind = unpackForm(iter, int(co.code[pc+1].C))
 		}
 	}
 	if c.kind == kind {

@@ -255,6 +255,11 @@ class Raises:
         return self.n
 
 
+def same_strict(n):
+    it = iter(list(range(n)))
+    return zip(it, it, strict=True)
+
+
 unpacked = {
     "enumerate list": lambda: enumerate(["a", "b"]), "enumerate tuple": lambda: enumerate(("a", None, 2.5)), "enumerate range": lambda: enumerate(range(3, 9, 2)),
     "enumerate start": lambda: enumerate([1, 2, 3], 2**63 - 3), "enumerate far": lambda: enumerate([1, 2, 3], 2**63 - 2), "enumerate big": lambda: enumerate((1, 2), 2**70),
@@ -263,11 +268,13 @@ unpacked = {
     "zip lists": lambda: zip([1, 2], [3, 4]), "zip short": lambda: zip((1, 2, 3), [4]), "zip long": lambda: zip([1], (2, 3)), "zip empty": lambda: zip([], [1]), "zip none": lambda: zip(),
     "zip one": lambda: zip([1, 2]), "zip ranges": lambda: zip(range(3), range(0, -9, -3)), "zip same": same, "zip strict": lambda: zip([1, 2], (3, 4), strict=True),
     "zip strict short": lambda: zip([1, 2], (3,), strict=True), "zip strict long": lambda: zip([1], (3, 4), strict=True), "zip str": lambda: zip("ab", [1, 2]),
+    "zip strict ranges": lambda: zip(range(4), range(4), strict=True), "zip strict same": lambda: same_strict(3), "zip strict same even": lambda: same_strict(4), "zip strict tuple list": lambda: zip((1, 2, 3), [4, 5], strict=True),
+    "zip strict empty": lambda: zip([], (), strict=True), "zip strict three": lambda: zip([1], (2,), range(1), strict=True), "zip strict str": lambda: zip("ab", [1, 2], strict=True), "zip strict one": lambda: zip([1, 2], strict=True),
     "zip raises": lambda: zip([1, 2, 3], Raises(1)), "zip raises first": lambda: zip(Raises(1), [1, 2, 3]), "zip three": lambda: zip([1, 2], (3, 4), range(5)), "zip nine": lambda: zip(*[[i, i] for i in range(9)]),
     "zip of pairs": lambda: zip([(1, 2)], ["ab"]), "zip state": lambda: zip(state(1), state(-5)), "items": lambda: iter({1: 2, 3: 4}.items()), "pairs": lambda: iter([(1, 2), "ab", [3, 4]]),
 }
 for name, source in ("pairs", PAIRS), ("triples", TRIPLES), ("globals", TO_GLOBAL), ("nested", NESTED):
-    for first in "enumerate list", "zip lists", "zip three", "items":
+    for first in "enumerate list", "zip lists", "zip strict", "zip three", "items", "enumerate str":
         row = []
         for second in unpacked:
             f = fresh(source)
@@ -317,6 +324,34 @@ def pair_seen():
 
 for _ in range(4):
     print([changed(n) for n in (0, 3, 9)], [enumerated(n) for n in (0, 4, 6)], ends(lambda x, y: zip(x, y)), ends(lambda x, y: zip(y, x)), ends(lambda x, y: enumerate(x)), pair_seen())
+
+print("-- a strict zip whose list changes, and one that goes on after its end")
+
+
+def strict_changed(change, n=4):
+    x, y, r = list(range(n)), list(range(10, 10 + n)), []
+    z = zip(x, y, strict=True)
+    try:
+        for a, b in z:
+            r.append((a, b))
+            if a == 1:
+                change(x, y)
+    except ValueError as e:
+        r.append(str(e))
+    x += [7, 8]
+    y += [9]
+    for _ in range(2):
+        try:
+            for a, b in z:
+                r.append((a, b))
+        except ValueError as e:
+            r.append(str(e))
+    return r
+
+
+changes = lambda x, y: None, lambda x, y: x.pop(), lambda x, y: y.pop(), lambda x, y: y.append(5), lambda x, y: x.append(5), lambda x, y: (x.clear(), y.clear()), lambda x, y: x.clear()
+for _ in range(3):
+    print([strict_changed(c) for c in changes])
 
 print("-- lines, and a tool that begins in the loop")
 for name, source in SOURCES.items():
