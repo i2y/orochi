@@ -445,7 +445,9 @@ func TestSiteOpGenericViews(t *testing.T) {
 // then report what they do from there on.
 func TestToolBeginsInsideCall(t *testing.T) {
 	checkSameAsCPython(t, `
-import sys
+import gc, sys
+# The callbacks of importlib's module locks run now, not in the middle of the events.
+gc.collect()
 
 def result(f, *args):
     return repr(f(*args))

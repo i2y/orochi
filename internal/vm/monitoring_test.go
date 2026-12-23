@@ -401,7 +401,9 @@ except ZeroDivisionError as e:
 // event.
 func TestLegacyProfileMethodDescriptors(t *testing.T) {
 	checkSameAsCPython(t, `
-import sys
+import gc, sys
+# The callbacks of importlib's module locks run now, not in the middle of the events.
+gc.collect()
 log = []
 def show(x):
     r = repr(x)

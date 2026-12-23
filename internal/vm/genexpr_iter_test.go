@@ -148,7 +148,9 @@ t([1])
 // sys.settrace, sys.setprofile and sys.monitoring, and a generator that is
 // closed or thrown into before it starts.
 func TestGenexprIterFails(t *testing.T) {
-	checkSameAsCPython(t, `import sys, traceback
+	checkSameAsCPython(t, `import gc, sys, traceback
+# The callbacks of importlib's module locks run now, not in the middle of the events.
+gc.collect()
 class Bad:
     def __iter__(self):
         raise ValueError("bad iter")
