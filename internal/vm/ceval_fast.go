@@ -38,6 +38,7 @@ eval:
 		if framestressBuild && framestressCheckReads(ts, code, instrs, regs, pc) {
 			return frame, pc + 1, regs
 		}
+		var slot uint // for insertKey
 	dispatch:
 		switch in.Op {
 		case bytecode.OpNop:
@@ -1027,11 +1028,11 @@ eval:
 					continue
 				}
 			} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
-				// STORE_SUBSCR_DICT where the key is present: insertdict
-				// replaces the value (a new key, which may resize the table,
-				// is the driver's). The key is found as BINARY_OP_SUBSCR_DICT
-				// finds it, for an int in a table of mixed keys and a str in a
-				// table of str keys, of up to 128 slots. A dict subclass whose
+				// STORE_SUBSCR_DICT: insertdict replaces the value or adds a
+				// new key (insertKey; the driver's when the table must grow).
+				// The key is found as BINARY_OP_SUBSCR_DICT finds it, for an
+				// int in a table of mixed keys and a str in a table of str
+				// keys, of up to 128 slots. A dict subclass whose
 				// mp_ass_subscript is dict's (defaultdict, or a class that
 				// defines neither __setitem__ nor __delitem__) stores as
 				// dict_ass_sub does for it.
@@ -1067,7 +1068,8 @@ eval:
 									break
 								}
 							} else if ix == DKIX_EMPTY {
-								break
+								slot = i
+								goto insertKey
 							}
 							perturb >>= PERTURB_SHIFT
 							i = mask & (i*5 + perturb + 1)
@@ -1075,13 +1077,17 @@ eval:
 					}
 				} else if key.O.ObType == &PyUnicode_Type {
 					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
-						indices, ents := dk.dkIndices8, dk.dkEntries
-						mask := uint(len(indices) - 1)
+						// Pointers in place of the slices and strings: the
+						// loops have no registers left for the lengths. The
+						// slots are 1<<dkLog2Size, and an index that is not
+						// negative is that of an entry.
+						indices, ents := unsafe.Pointer(unsafe.SliceData(dk.dkIndices8)), unsafe.Pointer(unsafe.SliceData(dk.dkEntries))
+						mask := uint(1)<<dk.dkLog2Size - 1
 						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
 						for {
-							ix := int(indices[i])
+							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
-								ep := &ents[ix]
+								ep := (*PyDictKeyEntry)(unsafe.Add(ents, uintptr(ix)*unsafe.Sizeof(PyDictKeyEntry{})))
 								if ep.meKey.O == key.O {
 									ep.meValue = value
 									pc++
@@ -1092,8 +1098,9 @@ eval:
 									if n > 32 {
 										break
 									}
+									a, b := unsafe.Pointer(unsafe.StringData(ks.data)), unsafe.Pointer(unsafe.StringData(es.data))
 									k := 0
-									for k < n && es.data[k] == ks.data[k] {
+									for k < n && *(*byte)(unsafe.Add(a, k)) == *(*byte)(unsafe.Add(b, k)) {
 										k++
 									}
 									if k == n {
@@ -1103,7 +1110,8 @@ eval:
 									}
 								}
 							} else if ix == DKIX_EMPTY {
-								break
+								slot = i
+								goto insertKey
 							}
 							perturb >>= PERTURB_SHIFT
 							i = mask & (i*5 + perturb + 1)
@@ -1163,6 +1171,86 @@ eval:
 						}
 						pc++
 						continue
+					}
+				}
+			}
+
+		case bytecode.OpMapAdd:
+			// The dict of a comprehension, with the loops of STORE_SUBSCR_DICT.
+			container, key, value := regs[in.A], regs[in.B], regs[in.C]
+			if container.O.ObType == &PyDict_Type {
+				mp := asDict(container)
+				if mp.maOwner != nil || mp.maVersion&dictLazyWatch != 0 {
+					break
+				}
+				dk := mp.maKeys
+				if key.O == smallIntObject {
+					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
+						indices, ents := dk.dkIndices8, dk.dkEntries
+						mask := uint(len(indices) - 1)
+						i, perturb := uint(key.N)&mask, uint(key.N)
+						for {
+							ix := int(indices[i])
+							if ix >= 0 {
+								ep := &ents[ix]
+								if ep.meKey.O == smallIntObject {
+									if ep.meKey.N == key.N {
+										ep.meValue = value
+										pc++
+										continue eval
+									}
+								} else if ep.meKey.N == key.N || ep.meKey.O == floatObject {
+									break
+								}
+							} else if ix == DKIX_EMPTY {
+								slot = i
+								goto insertKey
+							}
+							perturb >>= PERTURB_SHIFT
+							i = mask & (i*5 + perturb + 1)
+						}
+					}
+				} else if key.O.ObType == &PyUnicode_Type {
+					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
+						// Pointers in place of the slices and strings: the
+						// loops have no registers left for the lengths. The
+						// slots are 1<<dkLog2Size, and an index that is not
+						// negative is that of an entry.
+						indices, ents := unsafe.Pointer(unsafe.SliceData(dk.dkIndices8)), unsafe.Pointer(unsafe.SliceData(dk.dkEntries))
+						mask := uint(1)<<dk.dkLog2Size - 1
+						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
+						for {
+							ix := int(*(*int8)(unsafe.Add(indices, i)))
+							if ix >= 0 {
+								ep := (*PyDictKeyEntry)(unsafe.Add(ents, uintptr(ix)*unsafe.Sizeof(PyDictKeyEntry{})))
+								if ep.meKey.O == key.O {
+									ep.meValue = value
+									pc++
+									continue eval
+								}
+								if es := ep.meKey.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+									n := len(ks.data)
+									if n > 32 {
+										break
+									}
+									a, b := unsafe.Pointer(unsafe.StringData(ks.data)), unsafe.Pointer(unsafe.StringData(es.data))
+									k := 0
+									for k < n && *(*byte)(unsafe.Add(a, k)) == *(*byte)(unsafe.Add(b, k)) {
+										k++
+									}
+									if k == n {
+										ep.meValue = value
+										pc++
+										continue eval
+									}
+								}
+							} else if ix == DKIX_EMPTY {
+								slot = i
+								goto insertKey
+							}
+							perturb >>= PERTURB_SHIFT
+							i = mask & (i*5 + perturb + 1)
+						}
 					}
 				}
 			}
@@ -1336,6 +1424,61 @@ eval:
 				regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpNotIn)
 				pc++
 				continue
+			}
+
+		case bytecode.OpSetAdd:
+			// set_add_entry_takeref of an int or a str of known hash while the
+			// table needs no resize. Another key of the same hash, a float,
+			// whose hash is not at hand (tableKey), and a deleted entry (whose N
+			// is that of dummy) are the driver's.
+			container, key := regs[in.A], regs[in.B]
+			if container.O.ObType == &PySet_Type {
+				so := asSet(container)
+				var hash uint64
+				if key.O == smallIntObject {
+					if hash = key.N; hash >= _PyHASH_MODULUS {
+						break
+					}
+				} else if key.O.ObType == &PyUnicode_Type {
+					if hash = uint64(asStr(key).hash); hash == math.MaxUint64 {
+						break
+					}
+				} else {
+					break
+				}
+				table, mask := unsafe.Pointer(unsafe.SliceData(so.table)), uint64(so.mask)
+				i, perturb := hash&mask, hash
+				for {
+					j, last := i, i
+					if i+LINEAR_PROBES <= mask {
+						last = i + LINEAR_PROBES
+					}
+					for ; j <= last; j++ {
+						e := (*setentry)(unsafe.Add(table, j*uint64(unsafe.Sizeof(setentry{}))))
+						if e.key.O == nil {
+							if uint64(so.fill+1)*5 >= mask*3 {
+								break dispatch
+							}
+							so.fill++
+							so.used++
+							e.key = tableKey{N: hash, O: key.O}
+							pc++
+							continue eval
+						}
+						if e.key.N == hash {
+							if e.key.O != key.O {
+								break dispatch
+							}
+							pc++
+							continue eval
+						}
+						if e.key.O == floatObject || e.key.N == math.MaxUint64 {
+							break dispatch
+						}
+					}
+					perturb >>= PERTURB_SHIFT
+					i = (i*5 + 1 + perturb) & mask
+				}
 			}
 
 		case bytecode.OpForIterRange:
@@ -3384,8 +3527,8 @@ eval:
 		case bytecode.OpGetAIter, bytecode.OpGetAwaitable:
 		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
 		case bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
-		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpSetAdd:
-		case bytecode.OpMapAdd, bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpDictMerge, bytecode.OpConvertValue:
+		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate:
+		case bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpDictMerge, bytecode.OpConvertValue:
 		case bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpUnpackEx, bytecode.OpCleanupThrow:
 		case bytecode.OpRaise, bytecode.OpReraise, bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:
 		case bytecode.OpWithExceptStart, bytecode.OpImportName, bytecode.OpImportFrom, bytecode.OpMatchClass, bytecode.OpMatchKeys, bytecode.OpBinarySlice:
@@ -3394,6 +3537,38 @@ eval:
 			// proves that every operation is in the jump table.
 		}
 		return frame, pc + 1, regs
+
+	insertKey:
+		// insert_combined_dict for in, a STORE_SUBSCR or MAP_ADD whose probe has
+		// ended at the slot of the indices: while the table holds one more entry
+		// (which one made by new_keys_room may not, though dk_usable says so) and
+		// nothing was deleted from it, since a new key takes the place of a
+		// deleted one (find_empty_slot). The operands are read again here, so that
+		// the probes need not keep them.
+		{
+			mp, key, value := asDict(regs[in.A]), regs[in.B], regs[in.C]
+			dk := mp.maKeys
+			n := dk.dkNentries
+			if uint(n) >= uint(len(dk.dkEntries)) || dk.dkUsable+mp.maUsed != USABLE_FRACTION(1<<dk.dkLog2Size) {
+				return frame, pc + 1, regs
+			}
+			var hash uint64 // of the entry: a table of str keys has none
+			if key.O == smallIntObject {
+				hash = key.N
+			} else if asStr(key).hash == -1 {
+				return frame, pc + 1, regs
+			}
+			ep := &dk.dkEntries[n]
+			dk.dkIndices8[slot] = int8(n)
+			ep.meKey = tableKey{N: hash, O: key.O}
+			ep.meValue = value
+			dk.dkUsable--
+			dk.dkNentries++
+			mp.maUsed++
+			mp.maVersion += dictVersionIncrement
+			pc++
+			continue
+		}
 
 	jumpOnValue:
 		// in is a JumpIfTrue or JumpIfFalse on a value that is no bool, no small
