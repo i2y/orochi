@@ -4172,6 +4172,20 @@ func unicode_mod(ts *ThreadState, v, w Value) Value {
 	return PyUnicode_Format(ts, v, w)
 }
 
+// unicode_slice returns the n characters of s from start on, which are in range.
+func unicode_slice(s *StrObject, start, n int) Value {
+	if n <= 0 {
+		return unicode_empty.value() // _Py_RETURN_UNICODE_EMPTY()
+	}
+	if n == PyUnicode_GET_LENGTH(s) {
+		return unicode_result_unchanged(s.value())
+	}
+	if s.ascii && n <= strInlineSize {
+		return asciiPiece(s, start, n).value()
+	}
+	return PyUnicode_Substring(s, start, start+n).value()
+}
+
 // unicode_subscript is str's mp_subscript: self[item].
 func unicode_subscript(ts *ThreadState, self, item Value) Value {
 	s := asStr(self)
@@ -4199,17 +4213,8 @@ func unicode_subscript(ts *ThreadState, self, item Value) Value {
 		slicelength = PySlice_AdjustIndices(PyUnicode_GET_LENGTH(s),
 			&start, &stop, step)
 
-		if slicelength <= 0 {
-			return unicode_empty.value() // _Py_RETURN_UNICODE_EMPTY()
-		} else if start == 0 && step == 1 &&
-			slicelength == PyUnicode_GET_LENGTH(s) {
-			return unicode_result_unchanged(self)
-		} else if step == 1 {
-			if s.ascii && slicelength <= strInlineSize {
-				return asciiPiece(s, start, slicelength).value()
-			}
-			return PyUnicode_Substring(s,
-				start, start+slicelength).value()
+		if slicelength <= 0 || step == 1 {
+			return unicode_slice(s, start, slicelength)
 		}
 		// General case
 		src_kind = PyUnicode_KIND(s)

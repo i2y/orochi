@@ -1099,9 +1099,9 @@ resume:
 
 			case bytecode.OpBinarySlice: // BINARY_SLICE
 				// container[start:stop]: _BINARY_SLICE builds the slice and
-				// calls PyObject_GetItem. An exact list with inline integer
-				// bounds is sliced without making the slice object, as
-				// list_subscript would.
+				// calls PyObject_GetItem. An exact list, str, tuple or bytes
+				// with inline integer bounds is sliced without making the
+				// slice object, as the subscript of its type would.
 				container, start, stop := regs[in.B], regs[in.C], regs[in.C+1]
 				var res Value
 				if Py_TYPE(container) == &PyList_Type {
@@ -1111,6 +1111,8 @@ resume:
 							goto fail
 						}
 					}
+				} else if si, so, ok := smallSliceBounds(start, stop); ok {
+					res = binarySlice(container, si, so)
 				}
 				if res.IsNULL() {
 					slice := PySlice_New(start, stop, NULL)
