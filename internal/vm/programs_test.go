@@ -1068,11 +1068,13 @@ func runOrochi(src string) (string, string, int) {
 
 // runCPythonFull runs the Python source src with CPython 3.15 as
 // `python3 -P -s -B -c src` and returns its standard output, standard error
-// and exit status.
+// and exit status. The tracebacks of a program too long for an argument begin
+// with the line of -c that runs it (cpythonProgram).
 func runCPythonFull(t testing.TB, src string) (string, string, int) {
 	t.Helper()
+	src, env := cpythonProgram(t, src)
 	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-c", src)
-	cmd.Env = cpytest.Env()
+	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

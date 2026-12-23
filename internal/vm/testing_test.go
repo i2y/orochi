@@ -190,9 +190,10 @@ func cpython(t testing.TB) string {
 // standard output.
 func runCPython(t testing.TB, src string) string {
 	t.Helper()
+	src, env := cpythonProgram(t, src)
 	// Not -I: isolated mode implies -E, which ignores PYTHONHASHSEED.
 	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-c", src)
-	cmd.Env = cpytest.Env()
+	cmd.Env = env
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("python3: %v\n%s", err, out)
@@ -200,10 +201,27 @@ func runCPython(t testing.TB, src string) string {
 	return string(out)
 }
 
-// cpythonArgMax bounds the program that runCPythonChunked passes in one
-// -c argument: linux limits a single argument to MAX_ARG_STRLEN (32 pages,
-// 128 KiB with its NUL), and macOS all of them together to ARG_MAX (1 MiB).
+// cpythonArgMax bounds the program that a -c argument holds: linux limits a
+// single argument to MAX_ARG_STRLEN (32 pages, 128 KiB with its NUL), and
+// macOS all of them together to ARG_MAX (1 MiB).
 const cpythonArgMax = 120 << 10
+
+// cpythonProgram returns the -c argument that runs src, and the environment
+// that CPython needs for it. The argument is src itself, or, when src is longer
+// than cpythonArgMax bytes, a line that runs it from a file.
+func cpythonProgram(t testing.TB, src string) (string, []string) {
+	t.Helper()
+	env := cpytest.Env()
+	if len(src) <= cpythonArgMax {
+		return src, env
+	}
+	path := filepath.Join(t.TempDir(), "program.py")
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return "exec(compile(open(__import__('os').environ.pop('OROCHI_TEST_PROGRAM'), encoding='utf-8').read(), '<string>', 'exec'))",
+		append(env, "OROCHI_TEST_PROGRAM="+path)
+}
 
 // runCPythonChunked runs with CPython 3.15 the programs that program makes
 // of the cases lo to hi-1, for consecutive runs of the n cases that keep each
