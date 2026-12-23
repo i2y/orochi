@@ -38,6 +38,9 @@ type zipFS struct {
 	size int64
 	cd   string   // the central directory
 	offs []uint32 // the offset in cd of the header of each entry
+
+	// trusted is whether the zip is one that this package embeds.
+	trusted bool
 }
 
 const (
@@ -83,7 +86,7 @@ func newZipFS(r io.ReaderAt, size int64, whole string, trusted bool) (*zipFS, er
 	case cdOff+cdSize != size-zipEndLen:
 		return nil, errors.New("central directory not before the end record")
 	}
-	z := &zipFS{r: r, size: size, offs: make([]uint32, 0, count)}
+	z := &zipFS{r: r, size: size, offs: make([]uint32, 0, count), trusted: trusted}
 	if whole != "" {
 		z.all = whole
 		z.cd = whole[cdOff : cdOff+cdSize]
@@ -420,6 +423,31 @@ func (z *zipFS) Stat(name string) (fs.FileInfo, error) {
 		return nil, err
 	}
 	return z.header(i).FileInfo(), nil
+}
+
+// EmbeddedKind returns what Stat tells of name in a number: 1 for a file, 2
+// for a directory and 0 for an error, such as that of a name that is not
+// there. The importer asks for several names for each module and needs no more.
+func (z *zipFS) EmbeddedKind(name string) int {
+	if !fs.ValidPath(name) {
+		return 0
+	}
+	i := -1
+	if name != "." {
+		if i = z.lookup(name); i < 0 {
+			return 0
+		}
+	}
+	if i < 0 || strings.HasSuffix(z.name(i), "/") {
+		return 2
+	}
+	// The local headers of the embedded zips are good (TestZipFSLibrary).
+	if !z.trusted {
+		if _, err := z.bodyOffset(i); err != nil {
+			return 0
+		}
+	}
+	return 1
 }
 
 // zipDir is an open directory of a zipFS.

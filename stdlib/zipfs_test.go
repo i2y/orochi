@@ -508,3 +508,30 @@ func TestEmbeddedZipsTrusted(t *testing.T) {
 		}
 	}
 }
+
+// TestEmbeddedKind checks EmbeddedKind against Stat, for every name of FS and
+// names that it does not have.
+func TestEmbeddedKind(t *testing.T) {
+	kinds, ok := FS.(interface{ EmbeddedKind(string) int })
+	if !ok {
+		t.Fatalf("%T has no EmbeddedKind", FS)
+	}
+	names := []string{"", ".", "/", "/os.py", "os.py/", "os.pyc", "json/", "json//decoder.py", "../os.py", "nothing", "json/nothing.py", "os.py/x", "a\x00b"}
+	if err := fs.WalkDir(FS, ".", func(name string, d fs.DirEntry, err error) error {
+		names = append(names, name, name+"x", strings.TrimSuffix(name, "y"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		want := 0
+		if info, err := fs.Stat(FS, name); err == nil && info.IsDir() {
+			want = 2
+		} else if err == nil {
+			want = 1
+		}
+		if got := kinds.EmbeddedKind(name); got != want {
+			t.Errorf("EmbeddedKind(%q) = %d, want %d", name, got, want)
+		}
+	}
+}
