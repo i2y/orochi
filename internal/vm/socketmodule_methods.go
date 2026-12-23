@@ -581,21 +581,32 @@ func internal_connect(ts *ThreadState, s *PySocketSockObject, addr *sock_addr_t,
 	var res, err int
 	var wait_connect bool
 
-	// orochi: a signal interrupts the connect of a blocking socket, as EINTR
-	// does in C (socketmodule_eintr.go).
-	var e eintr
-	if s.sock_timeout < 0 {
-		if e = eintr_start_restartable(ts); !sock_connect_restarts {
-			e = e.every()
+	for made := false; ; {
+		// orochi: a signal interrupts the connect of a blocking socket, as
+		// EINTR does in C (socketmodule_eintr.go).
+		var e eintr
+		if s.sock_timeout < 0 {
+			if e = eintr_start_restartable(ts); !sock_connect_restarts {
+				e = e.every()
+			}
+		} else if sock_made_blocking(ts, s) {
+			e.cancel, e.stage, e.pre = cancel_wait(ts)
 		}
-	} else if sock_made_blocking(ts, s) {
-		e.cancel, e.stage, e.pre = cancel_wait(ts)
+		_save := PyEval_SaveThread(ts)
+		res = intr_call(ts, e, intr_once, func() int {
+			made = true
+			return libc_connect(ts, get_sock_fd(s), addr, socklen_t(addrlen))
+		})
+		PyEval_RestoreThread(_save)
+		if made {
+			break
+		}
+		// A signal that came just before the call prevented it, so no
+		// connection is under way: it starts after the handler.
+		if PyErr_CheckSignals(ts) != 0 {
+			return -1
+		}
 	}
-	_save := PyEval_SaveThread(ts)
-	res = intr_call(ts, e, intr_once, func() int {
-		return libc_connect(ts, get_sock_fd(s), addr, socklen_t(addrlen))
-	})
-	PyEval_RestoreThread(_save)
 
 	if res == 0 {
 		/* connect() succeeded, the socket is connected */
