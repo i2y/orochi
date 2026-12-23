@@ -251,6 +251,8 @@ func freezeSharedObjects(ts *ThreadState) {
 		freeze(Value{O: &c.Object})
 	}
 	freeze(emptyTuple.value())
+	freeze(abcNames.subclasscheck.value())
+	freeze(abcNames.instancecheck.value())
 	for _, s := range latin1 {
 		freeze(s.value())
 	}
