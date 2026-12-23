@@ -20,7 +20,7 @@ KEY = os.environ.get('TEST_KEY')
 KINDS = (Cursor, DictCursor, SSCursor, SSDictCursor, DeserializationCursor)
 
 
-async def attempt(name, f, *args, **kwargs):
+async def attempt(name, f, /, *args, **kwargs):
     """common.attempt for a function that may give something to wait for."""
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter('always')

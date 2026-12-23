@@ -31,7 +31,7 @@ def describe(e):
     return text
 
 
-def attempt(name, f, *args, **kwargs):
+def attempt(name, f, /, *args, **kwargs):
     """Prints what a call gives: its result or its exception, and its warnings. It returns the result."""
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter('always')
