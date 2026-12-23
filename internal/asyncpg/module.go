@@ -1,5 +1,6 @@
 // Package asyncpg is asyncpg 0.32.0, the PostgreSQL driver for asyncio, for
-// the interpreters of internal/vm: its Python files as they are, and its
+// the interpreters of internal/vm: its Python files as they are (but for
+// connect_utils.py, whose head says what is changed), and its
 // compiled modules asyncpg.pgproto.pgproto, asyncpg.protocol.record and
 // asyncpg.protocol.protocol in Go. A program has it when it imports the
 // package github.com/i2y/orochi/asyncpg, as the orochi command does.
