@@ -97,7 +97,7 @@ func (l *iterWriter) pick(from ...string) string { return from[l.r.intn(len(from
 func (l *iterWriter) iterable() string {
 	return l.pick("L", "L", "L", "T", "T", "D", "S", "M", "[a, n]", "(a, n, 7)", "range(3)", "range(4)", "range(a, a + 3)", "range(n % 3)", "range(9, 0, -3)", "range(0)",
 		"{a, 5, 6}", "frozenset((4, 5))", "D.keys()", "D.values()", "E", "E.values()", "dict.fromkeys(T)", "enumerate(L)", "zip(L, T)", "zip(range(2), D)",
-		"'abc'", "iter(L)", "iter(range(3))", "iter(D)", "reversed(L)", "map(abs, T)", "[]", "()", "{}", "Odd(n % 3)", "L[1:]", "list(S)", "tuple(D)", "sorted(S)")
+		"'abc'", "iter(L)", "iter(range(3))", "iter(D)", "reversed(L)", "map(abs, T)", "[]", "()", "{}", "Odd(n % 3)", "made(n)", "made(n)", "made(a)", "L[1:]", "list(S)", "tuple(D)", "sorted(S)")
 }
 
 func (l *iterWriter) loop(ind, depth int) {
@@ -145,6 +145,8 @@ func (l *iterWriter) statement(ind, depth int, x string) {
 		l.line(ind+1, "%s", l.pick("break", "break", "continue", "raise Oops(n)", "return r"))
 	case k == 6 || k == 16:
 		l.line(ind, "steal(sys._getframe())")
+	case k == 17:
+		l.line(ind, "comprehend(%s, n)", l.pick("0", "1", "2", "3", "4", "n", "n"))
 	case k == 7:
 		l.line(ind, "%s", l.pick("states()", "states()", "steal(sys._getframe(), True)", "steal(sys._getframe(), True)"))
 	case k == 8:
@@ -198,7 +200,10 @@ func (l *iterWriter) statement(ind, depth int, x string) {
 	}
 }
 
-const iterHead = `import gc
+const iterHead = `import array
+import collections
+import gc
+import itertools
 import operator
 import sys
 import threading
@@ -247,6 +252,7 @@ MINE = threading.local()
 
 def begin(steps, alone):
     MINE.alone = alone  # what switch does is for all threads
+    MINE.warm = set()
     MINE.steps, MINE.held, MINE.wrong, MINE.waiting, MINE.log, MINE.sum, MINE.probes, MINE.threads, MINE.gone = steps, [], [], [], [], 0, 0, 0, 0
 
 
@@ -305,6 +311,93 @@ def states():
             MINE.wrong.append((type(v).__name__, last[0], n))
         # One of a list or tuple that has ended refers to it no more.
         last[:] = n, type(v) in SEQUENCES and len(v.__reduce__()) == 2
+
+
+def used(n):
+    yield from range(n % 4)
+
+
+SOURCES = [
+    lambda n: [1, 2, 3, n], lambda n: list(range(n % 11)), lambda n: (1, 2, n), lambda n: tuple(range(n % 11)), lambda n: range(n % 11), lambda n: range(9, n % 9, -2),
+    lambda n: {1, 2, n}, lambda n: frozenset((1, n)), lambda n: {1: n, 2: 3}, lambda n: {1: n, 2: 3}.values(), lambda n: {1: n, 2: 3}.items(), lambda n: "abcde"[n % 5:], lambda n: "\u3042b" * (n % 3),
+    lambda n: b"abc"[n % 3:], lambda n: bytearray(b"abc"), lambda n: memoryview(b"abcd"), lambda n: reversed([1, 2, n]), lambda n: reversed({1: 2, n: 3}), lambda n: enumerate([4, n]), lambda n: zip((1, 2), [n, 4]),
+    lambda n: map(abs, [1, n]), lambda n: filter(None, [0, n, 1]), used, lambda n: iter([1, 2, 0, 3].pop, 0), lambda n: collections.deque((1, n)), lambda n: itertools.chain([1], (n,)), lambda n: itertools.islice([1, 2, n], 2),
+    lambda n: array.array("i", [1, n]), lambda n: [], lambda n: (),
+]
+NEW = threading.local()
+
+
+def made(n):
+    """An iterator that the program made: new, used in part or to its end, and
+    what it goes over may have changed since."""
+    k = NEW.k = getattr(NEW, "k", 0) + 1
+    source = SOURCES[(k * 7 + n) % len(SOURCES)](n)
+    it = iter(source)
+    for _ in range((0, 0, 1, 2, 3, 99)[k * k % 6 if k % 5 else 5]):
+        if next(it, "end") == "end":
+            break
+    how = k % 8
+    try:
+        if how == 1:
+            source.append(n)
+        elif how == 2:
+            source.extend([n] * 9)
+        elif how == 3:
+            source.pop()
+        elif how == 4:
+            source.clear()
+        elif how == 5:
+            del source[1:]
+    except (AttributeError, TypeError, IndexError, BufferError, KeyError):
+        pass
+    return it
+
+
+def twice(it):
+    r = []
+    for x in it:
+        for y in it:
+            r.append((x, y))
+            if len(r) % 3 == 0:
+                break
+    return r
+
+
+def again(it):
+    r = []
+    for x in it:
+        r.append(x)
+        if len(r) == 2:
+            break
+    for x in it:
+        r.append(x)
+    for x in it:
+        r.append("more")
+    return r
+
+
+# Each of them is a place that sees iterators of all kinds.
+PLACES = [
+    lambda it: [x for x in it], lambda it: [(x, 1) for x in it], lambda it: [[y for y in it] for x in it], lambda it: [(x, y) for x in it for y in it], lambda it: [str(x) for x in it],
+    lambda it: {str(x) for x in it} == 0, lambda it: {str(x): 1 for x in it}, lambda it: [x for x in it if x], lambda it: [x for x in iter(it)], lambda it: [None for _ in it], lambda it: [*it], twice, again,
+    lambda it: sum(1 for x in it),
+]
+
+
+def comprehend(k, n):
+    """A warm place gets iterators of the program, and sys.getsizeof shows the
+    room of the list."""
+    f = PLACES[k % len(PLACES)]
+    if k not in MINE.warm:
+        MINE.warm.add(k)
+        for i in range(12):
+            f([1, 2])
+    for i in range(3):
+        try:
+            x = f(made(n + i))
+            note((x, sys.getsizeof(x)) if type(x) is list else x)
+        except ERRORS as e:
+            note(e)
 
 
 def start(g, n):
@@ -452,6 +545,9 @@ def state(v):
 def drive(k, n):
     begin(6000, True)
     gone()
+    NEW.k = k * 100
+    for i in range(3 * len(PLACES)):
+        comprehend(i % len(PLACES), i)
     rounds(n)
     total, log, steps = MINE.sum, MINE.log[-12:], MINE.steps
     emit(k, steps, total, log, changed())
@@ -462,6 +558,7 @@ def drive_threads(k, n):
 
     def run(i):
         begin(3000, False)
+        NEW.k = i * 1000
         rounds(n + i)
         total = MINE.sum
         for f in sys._current_frames().values():
