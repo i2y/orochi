@@ -1205,6 +1205,9 @@ func PySequence_Fast(ts *ThreadState, v Value, m string) Value {
 	if PyList_CheckExact(v) || PyTuple_CheckExact(v) {
 		return v
 	}
+	if exactDeque(v) != nil || PyUnicode_CheckExact(v) {
+		return PySequence_List(ts, v) // orochi: without an iterator
+	}
 	it := PyObject_GetIter(ts, v)
 	if it.IsNULL() {
 		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
