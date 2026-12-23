@@ -230,6 +230,7 @@ import (
 
 - **Close what you open.** orochi has no reference counts, so a cursor or a connection that you just drop stays open until the garbage collector finds it. Use `with` or `close()`. This matters most for unbuffered cursors (`SSCursor`), which keep the connection busy.
 - For the same reason, an ORM session can know objects for longer that nothing else refers to any more. Within one transaction, such an object may keep the values with which it was read. `session.expire_all()` or a new session reads them again.
+- Each `commit()` goes through all objects that the session knows, also through those. Give each request or job a session of its own, as SQLAlchemy recommends. A session that lives long and commits often gets slower with the number of objects that wait for the garbage collector; `session.expunge_all()` after a commit forgets them.
 - SQLObject works, except for `sqlobject.versioning` with a versioned class that has subclasses.
 
 ## What was tested
