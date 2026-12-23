@@ -1404,6 +1404,11 @@ eval:
 					for ; j <= last; j++ {
 						e := (*setentry)(unsafe.Add(table, j*uint64(unsafe.Sizeof(setentry{}))))
 						if e.key.O == key.O {
+							if e.key.N != hash {
+								// The hash of the key has changed since it was
+								// added: a frozenset has it, a set need not.
+								break dispatch
+							}
 							regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
 							pc++
 							continue eval
