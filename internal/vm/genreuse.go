@@ -1,10 +1,12 @@
-// The reuse of finished coroutines.
+// The reuse of finished coroutines and generators.
 //
 // orochi: CPython frees the coroutine of `await f()` when it returns, and its
 // memory serves the next call. Here Go's collector would have to find it: a
 // coroutine has its frame in it, of 300 to 1300 bytes, and a server's request
 // awaits dozens. So a coroutine that only the frame that awaits it refers to
 // is taken back when it returns, and make_gen makes the next generator in it.
+// The same goes for the generator of `for x in f()` and `yield from f()`, which
+// callGenerator marks and which returns to the FOR_ITER or the SEND.
 //
 // coroMarkAwaited finds these when they are made: the instruction after the
 // call awaits the result, and the call was one of the coroutine's own
@@ -37,47 +39,27 @@ type genFreeList struct {
 	gens [genFreeMax]*PyGenObject
 }
 
-// genSizeOf returns the index of the size of a generator with n registers, or
-// genSizes for one with an array of its own.
-func genSizeOf(n int) int {
-	switch {
-	case n <= 3:
-		return 0
-	case n <= 5:
-		return 1
-	case n <= 7:
-		return 2
-	case n <= 9:
-		return 3
-	case n <= 13:
-		return 4
-	case n <= 17:
-		return 5
-	case n <= 21:
-		return 6
-	case n <= 25:
-		return 7
-	case n <= 33:
-		return 8
-	case n <= 45:
-		return 9
-	case n <= 65:
-		return 10
-	}
-	return genSizes
+// genSizeOf has the index of the size of a generator with n registers. One with
+// more has an array of its own.
+var genSizeOf = [...]uint8{
+	0, 0, 0, 0, 1, 1, 2, 2, 3, 3,
+	4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7,
+	8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+	10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
 }
 
-// genTake returns a finished coroutine with room for n registers, all of its
-// fields and registers zero, or nil.
+// genWaits reports whether genTake has a generator with room for n registers.
+func genWaits(ts *ThreadState, n int) bool {
+	return n < len(genSizeOf) && ts.genFree[genSizeOf[n]].n != 0
+}
+
+// genTake returns a finished coroutine or generator with room for n registers,
+// all of its fields and registers zero, or nil.
 func genTake(ts *ThreadState, n int) *PyGenObject {
-	size := genSizeOf(n)
-	if size == genSizes {
+	if !genWaits(ts, n) {
 		return nil
 	}
-	free := &ts.genFree[size]
-	if free.n == 0 {
-		return nil
-	}
+	free := &ts.genFree[genSizeOf[n]]
 	free.n--
 	gen := free.gens[free.n]
 	free.gens[free.n] = nil
@@ -116,7 +98,7 @@ func coroMarkAwaited(ts *ThreadState, code *PyCodeObject, pc int, callable, res 
 }
 
 // coroReturn returns retval from frame, that of a coroutine with the mark of
-// coroMarkAwaited, to the SEND of the frame that awaits it, and takes the
+// coroMarkAwaited, to the instruction of the frame that awaits it, and takes the
 // coroutine back. It returns the frame that goes on, at its SEND, or nil when
 // the return is one for the interpreter loop. evalFast has this written out for
 // the coroutines that are not listed for finalization.
@@ -128,9 +110,9 @@ func coroReturn(ts *ThreadState, frame *_PyInterpreterFrame, retval Value) *_PyI
 		return nil
 	}
 	code := asCode(parent.fExecutable)
-	send := &code.code[parent.instrPtr]
+	in := &code.code[parent.instrPtr] // SEND, or the FOR_ITER of a loop over a generator
 	size := gen.giSize
-	if send.Op != bytecode.OpSend || size == 0 {
+	if in.Op != bytecode.OpSend && in.Op != bytecode.OpForIter || size == 0 {
 		return nil
 	}
 	free := &ts.genFree[size-1]
@@ -151,8 +133,10 @@ func coroReturn(ts *ThreadState, frame *_PyInterpreterFrame, retval Value) *_PyI
 	ts.pyRecursionRemaining++
 	ts.excInfo = gen.giExcState.previous
 	ts.currentFrame = parent
-	parent.localsplus[send.B] = NULL
-	parent.localsplus[send.A] = retval
+	parent.localsplus[in.B] = NULL
+	if in.Op == bytecode.OpSend {
+		parent.localsplus[in.A] = retval
+	}
 	regs := frame.localsplus
 	clear(regs)
 	*gen = PyGenObject{giSize: size}
@@ -165,7 +149,7 @@ func coroReturn(ts *ThreadState, frame *_PyInterpreterFrame, retval Value) *_PyI
 // genShown takes the mark of coroMarkAwaited off v, a value that a program
 // gets from the registers of a frame or generator.
 func genShown(v Value) {
-	if Py_IS_TYPE(v, &PyCoro_Type) {
+	if Py_IS_TYPE(v, &PyCoro_Type) || Py_IS_TYPE(v, &PyGen_Type) {
 		if frame := &_PyGen_CAST(v).giIframe; frame.owner == FRAME_OWNED_BY_AWAIT {
 			frame.owner = FRAME_OWNED_BY_GENERATOR
 		}

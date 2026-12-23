@@ -1699,9 +1699,11 @@ resume:
 				}
 
 			case bytecode.OpGetIter: // GET_ITER
-				iter := PyObject_GetIter(ts, regs[in.B])
+				iter := iterGenerator(ts, regs[in.B:in.B+1])
 				if iter.IsNULL() {
-					goto fail
+					if iter = PyObject_GetIter(ts, regs[in.B]); iter.IsNULL() {
+						goto fail
+					}
 				}
 				regs[in.A] = iter
 
@@ -1850,9 +1852,11 @@ resume:
 					regs[in.A] = iterable
 				} else {
 					// `iterable` is not a generator.
-					iter := PyObject_GetIter(ts, iterable)
+					iter := iterGenerator(ts, regs[in.B:in.B+1])
 					if iter.IsNULL() {
-						goto fail
+						if iter = PyObject_GetIter(ts, iterable); iter.IsNULL() {
+							goto fail
+						}
 					}
 					switch Py_TYPE(iterable) {
 					case &PyList_Type, &PyTuple_Type, &PyUnicode_Type, &PyBytes_Type:

@@ -238,3 +238,85 @@ sys.set_coroutine_origin_tracking_depth(0)
 `
 	checkSameAsCPython(t, strings.TrimLeft(src, "\n"))
 }
+
+// TestIterGenerator: GET_ITER and GET_YIELD_FROM_ITER of an object whose class
+// has a generator function as its __iter__ (iterGenerator), and of those whose
+// __iter__ is something else.
+func TestIterGenerator(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, types, weakref, gc
+def run(o):
+    out = []
+    for i in range(2):
+        try:
+            for x in o: out.append(x)
+            def g(): return (yield from o)
+            out.extend(g())
+            out.append([x for x in o])
+        except Exception as e:
+            tb, names = e.__traceback__, []
+            while tb: names.append(tb.tb_frame.f_code.co_name); tb = tb.tb_next
+            out.append((type(e).__name__, str(e), names))
+    return out
+class A:
+    n = 3
+    def __iter__(self):
+        for i in range(self.n): yield i
+        return 'end'
+class B(A): n = 2
+class C(list):
+    def __iter__(self): yield from reversed(self)
+class D(dict):
+    def __iter__(self): yield len(self); yield from super().__iter__()
+def two(self, k=5): yield k
+def more(self, k): yield k
+def many(*args): yield len(args)
+def kwonly(self, *, k=7): yield k
+def plain(self): return iter('ab')
+def no(self): return 5
+@types.coroutine
+def cor(self): yield 'coroutine'
+async def agen(self): yield 1
+for o in A(), B(), C('abc'), D(a=1, b=2): print(type(o).__name__, run(o))
+for f in two, more, many, kwonly, plain, no, cor, agen, None, 5, staticmethod(lambda: iter('s')), staticmethod(many), classmethod(two), A.__iter__, C.__iter__, property(lambda self: lambda: iter('p')):
+    o = type('X', (), {'__iter__': f, 'n': 1, '__reversed__': lambda self: 'r'})()
+    print(getattr(f, '__name__', type(f).__name__), run(o))
+# another function while it runs, on the class and on its base
+a, b = A(), B(); print(run(b))
+A.__iter__ = two; print(run(a), run(b))
+B.__iter__ = more; print(run(b)); del B.__iter__
+del A.__iter__; print(run(b))
+A.__getitem__ = lambda self, i: [7, 8][i]; print(run(b))
+a.__iter__ = lambda: iter('no'); print(run(a))
+# closures, cells, a finally that a collection finds
+def closure(k):
+    class E:
+        def __iter__(self):
+            f = lambda: (self.v, k)
+            try: yield f; yield f()
+            finally: log.append(k)
+        v = 1
+    return E()
+log = []
+e = closure(9); print([x if type(x) is tuple else x() for x in e], log)
+for x in e: break
+gc.collect(); print(log)
+# hooks
+events = []
+def trace(frame, event, arg):
+    events.append((event, frame.f_code.co_name)); return trace
+class F:
+    def __iter__(self): yield 1; yield 2
+for on in sys.settrace, sys.setprofile:
+    on(trace)
+    for x in F(): pass
+    on(None); print(events); events.clear()
+E, T = sys.monitoring.events, 3
+sys.monitoring.use_tool_id(T, 'test')
+for e in ('PY_START', 'PY_RESUME', 'PY_YIELD', 'PY_RETURN', 'CALL', 'STOP_ITERATION'):
+    sys.monitoring.register_callback(T, getattr(E, e), lambda code, *a, e=e: events.append((e, code.co_name)))
+sys.monitoring.set_events(T, E.PY_START | E.PY_RESUME | E.PY_YIELD | E.PY_RETURN | E.CALL | E.STOP_ITERATION)
+for x in F(): pass
+sys.monitoring.set_events(T, 0); sys.monitoring.free_tool_id(T); print(events)
+`)
+}

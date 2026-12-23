@@ -35,6 +35,15 @@ def drive(c):
 drive(many())
 sys.set_coroutine_origin_tracking_depth(0)
 drive(many())
+def gen(n, x, k=2):
+    y = [x, k]
+    if n: yield from gen(n - 1, y)
+    for i in range(n): yield i, lambda: y
+def loops():
+    for n in range(12):
+        for x in gen(n, Big()): pass
+        for x in (i for i in (n, n)): pass
+loops()
 `); err != "" {
 		t.Fatal(err)
 	}
@@ -55,7 +64,7 @@ drive(many())
 					t.Errorf("size %d: register %d is not NULL", size, r)
 				}
 			}
-			if genSizeOf(cap(frame.localsplus)) != size || int(gen.giSize) != size+1 {
+			if int(genSizeOf[cap(frame.localsplus)]) != size || int(gen.giSize) != size+1 {
 				t.Errorf("size %d: %d registers, giSize %d", size, cap(frame.localsplus), gen.giSize)
 			}
 			// What init, setGenerator and _PyFrame_Initialize fill, but for
@@ -303,4 +312,194 @@ def trace(frame, event, arg):
 sys.settrace(trace); r = drive(deep(3)); sys.settrace(None)
 print(r, len(events), events[:6]); print(drive(many()))
 `)
+}
+
+// TestLoopGeneratorReuse: a generator that a program got hold of while a for
+// loop or a yield from ran it stays what it was, whatever runs after it.
+func TestLoopGeneratorReuse(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, inspect, sys, threading, traceback, weakref
+def count(n, *more):
+    big = [n] * 3
+    for i in range(n): yield i
+    return big
+def wide(n, a=1, b=2, c=3, d=4, e=5):
+    f = g = h = i = j = k = a + b
+    yield from count(n)
+    yield f, g, h, i, j, k
+def tree(d): 
+    if d:
+        yield from tree(d - 1)
+        yield d
+        yield from tree(d - 1)
+class Node:
+    def __init__(self, l, v, r): self.l, self.v, self.r = l, v, r
+    def __iter__(self):
+        if self.l: yield from self.l
+        yield self.v
+        if self.r: yield from self.r
+def make(lo, hi):
+    if lo >= hi: return None
+    m = (lo + hi) // 2
+    return Node(make(lo, m), m, make(m + 1, hi))
+nodes = make(0, 40)
+def many(n=12):
+    out = []
+    for i in range(n):
+        for x in count(i % 4): out.append(x)
+        for x in wide(i % 3): out.append(x)
+        for x in tree(i % 5): out.append(x)
+        for x in count(5):
+            if x == 2: break
+        else: out.append('else')
+        for x in count(2):
+            for y in count(2):
+                if y: continue
+                out.append((x, y))
+        else: out.append('else')
+    out.append([*nodes] == list(range(40)))
+    for x in nodes: out.append(x)
+    return out
+first = many(); print(first, many() == first)
+
+def show(what, g):
+    print(what, g.__name__, g.__qualname__, g.gi_code.co_name, inspect.getgeneratorstate(g), g.gi_frame, g.gi_yieldfrom, list(g))
+
+# the generator that runs, by its frame
+held = []
+def shows(n):
+    f = sys._getframe()
+    if n % 2: held.append(f.f_generator)
+    yield n
+    if not n % 2: held.append(f.f_generator)
+def loop():
+    for i in range(4):
+        for x in shows(i): held.append((x, held[-1].gi_running if i % 2 else None))
+    yield from shows(4)
+print(list(loop())); many()
+for g in held:
+    if inspect.isgenerator(g): show('f_generator', g)
+    else: print(g)
+held.clear()
+def caller():
+    f = sys._getframe(1); held.append((f.f_code.co_name, f.f_generator, f)); return 1
+def asks(n):
+    local = [n]
+    yield caller()
+    yield local
+def loop2():
+    for i in range(3):
+        for x in asks(i): pass
+loop2(); many()
+for name, g, f in held: show(name, g); print(f.f_locals)
+held.clear()
+
+# gi_yieldfrom, gc, a weak reference
+def outer(n):
+    yield from count(n)
+    for x in count(n): yield x
+    return 'outer'
+for steps in (1, 4):
+    o = outer(3)
+    for i in range(steps): next(o)
+    g = o.gi_yieldfrom
+    refs = [r for r in gc.get_referents(o) if inspect.isgenerator(r)]
+    w = weakref.ref(refs[0]) if refs else None
+    print(g is None, len(refs), list(o)); many()
+    if g is not None: show('gi_yieldfrom', g)
+    for r in refs: show('get_referents', r)
+    refs = g = r = None; gc.collect(); print(w and w())
+
+# exceptions
+errors = []
+def fails(n):
+    v = 'value %d' % n
+    try:
+        yield n
+        raise KeyError(n)
+    except KeyError as e: errors.append(e)
+def raises(n):
+    v = 'raises %d' % n
+    yield n
+    raise ValueError(n)
+def loop3():
+    for i in range(3):
+        for x in fails(i): pass
+        try:
+            for x in raises(i): pass
+        except ValueError as e: errors.append(e)
+loop3(); many()
+print([(e.args, [(f.f_code.co_name, f.f_locals.get('v')) for f, _ in traceback.walk_tb(e.__traceback__)]) for e in errors])
+def handled(n):
+    yield repr(sys.exception())
+def loop4():
+    for i in range(2):
+        try: raise KeyError(i)
+        except KeyError:
+            for x in handled(i): print(x)
+        for x in handled(i): print(x)
+loop4()
+
+# variables, a call that keeps it, a finally, close and throw
+def names():
+    g = count(2); a = [x for x in g]
+    for x in (h := count(3)): a.append(x)
+    return g, h, a
+g, h, a = names(); many(); print(a); show('variable', g); show('walrus', h)
+kept = []
+def keeps(n): kept.append(count(n)); return kept[-1]
+def loop5():
+    for i in range(3):
+        for x in keeps(i): pass
+loop5(); many()
+for g in kept: show('kept', g)
+log = []
+def cleans(n):
+    try: yield from count(n)
+    finally: log.append(n)
+def loop6():
+    for i in range(4):
+        for x in cleans(i): pass
+        for x in cleans(10 + i):
+            if x == 1: gc.collect()
+loop6(); print(log)
+def renamed():
+    g = sys._getframe().f_generator; g.__name__ = 'new name'; held.append(g); yield 1
+def loop7():
+    for x in renamed(): pass
+    for x in renamed(): pass
+    for x in handled(0): pass
+loop7(); many(); print([g.__name__ for g in held], renamed.__name__); held.clear()
+
+# threads, tracing
+def body(out): out.append(many() == first)
+out = []
+ts = [threading.Thread(target=body, args=(out,)) for _ in range(4)]
+for t in ts: t.start()
+for t in ts: t.join()
+print(out)
+events = []
+def trace(frame, event, arg):
+    events.append((event, frame.f_code.co_name, frame.f_lineno - frame.f_code.co_firstlineno)); return trace
+def traced(): return [x for x in range(2)], [x for x in tree(2)], sum(x for x in count(3))
+sys.settrace(trace); r = traced(); sys.settrace(None); print(r, events)
+print(many() == first)
+`)
+}
+
+// TestGenSizes: genSizeOf agrees with what genAlloc makes.
+func TestGenSizes(t *testing.T) {
+	for n := range 80 {
+		gen := genAlloc(n)
+		regs := gen.giIframe.localsplus
+		if len(regs) != n || (n < len(genSizeOf)) != (gen.giSize != 0) || gen.giSize > genSizes {
+			t.Fatalf("%d registers: %d of %d, giSize %d", n, len(regs), cap(regs), gen.giSize)
+		}
+		if gen.giSize == 0 {
+			continue
+		}
+		if genSizeOf[n] != gen.giSize-1 || genSizeOf[cap(regs)] != gen.giSize-1 {
+			t.Errorf("%d registers: the index %d, giSize %d, %d registers", n, genSizeOf[n], gen.giSize, cap(regs))
+		}
+	}
 }

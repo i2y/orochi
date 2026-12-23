@@ -24,10 +24,9 @@ const (
 	FRAME_OWNED_BY_GENERATOR    = 1
 	FRAME_OWNED_BY_FRAME_OBJECT = 2
 	FRAME_OWNED_BY_INTERPRETER  = 3
-	// FRAME_OWNED_BY_AWAIT is FRAME_OWNED_BY_GENERATOR for a coroutine that only
-	// the frame that awaits it refers to (genreuse.go). A frame with a frame
-	// object never has it. evalFast leaves the return from such a frame to the
-	// driver, as that of any owner that it does not know.
+	// FRAME_OWNED_BY_AWAIT is FRAME_OWNED_BY_GENERATOR for a coroutine or
+	// generator that only the frame that awaits it or loops over it refers to
+	// (genreuse.go). A frame with a frame object never has it.
 	FRAME_OWNED_BY_AWAIT = -1
 )
 

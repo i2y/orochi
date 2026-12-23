@@ -1067,7 +1067,12 @@ func (gen *PyGenObject) init(t *TypeObject, fn *PyFunctionObject) {
 func _Py_MakeCoro(ts *ThreadState, fn *PyFunctionObject) Value {
 	coroFlags := fn.funcCode.coFlags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR)
 	if coroFlags == CO_GENERATOR {
-		return valueOf(make_gen(&PyGen_Type, fn))
+		gen := genTake(ts, fn.funcCode.coFramesize)
+		if gen == nil {
+			return valueOf(make_gen(&PyGen_Type, fn))
+		}
+		gen.init(&PyGen_Type, fn)
+		return valueOf(gen)
 	}
 	if coroFlags == CO_ASYNC_GENERATOR {
 		return valueOf(make_gen(&PyAsyncGen_Type, fn))
