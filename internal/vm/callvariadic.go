@@ -33,11 +33,11 @@ func ordinaryCode(code *PyCodeObject) bool {
 }
 
 // pushPositional pushes the frame of a call of fn, whose code is ordinaryCode,
-// from the frame previous with the positional arguments args. It returns nil,
-// with nothing changed, when initialize_locals has to bind them: when there are
+// from the frame previous with the positional arguments args. kwargs is the dict
+// for the **kwargs, nil for a new one. It returns nil, with nothing changed, when initialize_locals has to bind them: when there are
 // too many or too few, or a keyword-only parameter has no default that a lookup
 // of strs finds.
-func pushPositional(ts *ThreadState, fn *PyFunctionObject, args []Value, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
+func pushPositional(ts *ThreadState, fn *PyFunctionObject, args []Value, kwargs *DictObject, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
 	code := fn.funcCode
 	argcount, flags := code.coArgcount, code.coFlags
 	given := len(args)
@@ -80,7 +80,10 @@ func pushPositional(ts *ThreadState, fn *PyFunctionObject, args []Value, previou
 		next++
 	}
 	if flags&CO_VARKEYWORDS != 0 {
-		locals[next] = PyDict_New()
+		if kwargs == nil {
+			kwargs = newDict()
+		}
+		locals[next] = kwargs.value()
 		next++
 	}
 	finishBinding(frame, fn, code, next)
@@ -164,7 +167,7 @@ func callVariadic(ts *ThreadState, frame *_PyInterpreterFrame, base int32, pc in
 		frame.instrPtr = pc
 	}
 	framestressBeforeCall(ts)
-	next := pushPositional(ts, asFunction(callable), regs[args0:args0+total], frame)
+	next := pushPositional(ts, asFunction(callable), regs[args0:args0+total], nil, frame)
 	if next == nil {
 		return nativeCallRefused
 	}

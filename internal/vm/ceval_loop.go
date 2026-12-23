@@ -2199,7 +2199,7 @@ resume:
 							} else if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
 								newFrame = simpleFrame
 							} else if variadicCallee(callable) {
-								newFrame = pushPositional(ts, fn, args, frame)
+								newFrame = pushPositional(ts, fn, args, nil, frame)
 							}
 						}
 						if newFrame == nil {
@@ -2285,7 +2285,7 @@ resume:
 							if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, initArgs, initPositional, frame); ok {
 								newFrame = simpleFrame
 							} else if ordinaryCode(fn.funcCode) {
-								newFrame = pushPositional(ts, fn, initArgs, frame)
+								newFrame = pushPositional(ts, fn, initArgs, nil, frame)
 							}
 						}
 						if newFrame == nil {
@@ -2488,6 +2488,17 @@ resume:
 				fn := regs[base]
 				callargs := regs[base+2]
 				kwargs := regs[base+3]
+				if !Py_IS_TYPE(fn, &PyFunction_Type) {
+					// The call of another object is below.
+				} else if newFrame := callStar(ts, frame, pc, fn, callargs, kwargs); newFrame != nil {
+					// CALL_EX_PY
+					frame = newFrame
+					code = asCode(frame.fExecutable)
+					instrs = code.code
+					regs = frame.localsplus
+					pc = int(code.coEntry)
+					continue
+				}
 				// _MAKE_CALLARGS_A_TUPLE
 				if !PyTuple_CheckExact(callargs) {
 					if _Py_Check_ArgsIterable(ts, fn, callargs) < 0 {
