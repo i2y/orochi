@@ -43,6 +43,9 @@
 //     of the process: its descriptors, signals and databases. It runs no
 //     Python code: no finalizer, no atexit function, no flush of a file.
 //     The memory is Go's collector's.
+//   - PyRuntime_Abandon ends a run without a fault in the same way: one whose
+//     start failed or was interrupted, whose threads, files and exit functions
+//     nobody waits for.
 //
 // A host function that recovers every panic of the Python code that it calls
 // recovers the fault too. The run then goes on, unless the thread is
@@ -527,6 +530,17 @@ func (l *leftOpen) close() {
 		run_close_descriptor(ts, Value{O: o})
 	}
 	l.objects = nil
+}
+
+// PyRuntime_Abandon ends the run of ts, the main thread state of its main
+// interpreter, which the calling goroutine no longer runs, as a memory fault
+// does, and gives back what it has of the process: for a start that failed
+// and a finalization that did not come to its end. No Python code runs any
+// more. The host has called PyInterpreterState_EndOnFault.
+func PyRuntime_Abandon(ts *ThreadState) {
+	run_end(ts.interp.runtime)
+	run_thread_gone(ts)
+	PyRuntime_CloseEnded(ts)
 }
 
 // PyRuntime_CloseEnded gives back what the ended run of ts, the main thread

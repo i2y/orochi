@@ -1405,6 +1405,7 @@ func _PySignal_Init(tstate *ThreadState, install_signal_handlers int) int {
 	if state == nil {
 		return 0
 	}
+	cancel_handles_signals(tstate) // orochi
 
 	state.default_handler = PyLong_FromUnsignedLong(uint64(SIG_DFL)) // PyLong_FromVoidPtr((void *)SIG_DFL)
 	state.ignore_handler = PyLong_FromUnsignedLong(uint64(SIG_IGN))  // PyLong_FromVoidPtr((void *)SIG_IGN)

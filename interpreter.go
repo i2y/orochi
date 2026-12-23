@@ -128,13 +128,11 @@ type Interpreter struct {
 	mainTS   *vm.ThreadState
 
 	stateMu      sync.Mutex
-	closing      bool
+	closing      *finalization // the one that is under way, or nil
 	closed       bool
 	closedAtomic atomic.Bool
 	runs         int
 	active       map[uint64]*Thread // innermost Run's Thread per goroutine
-
-	closeMu sync.Mutex
 
 	modules []*Module
 
@@ -151,13 +149,41 @@ type Interpreter struct {
 }
 
 // New opens an interpreter configured by opts. Interpreters may be open at
-// once, each with its own GIL, and run on goroutines in parallel.
+// once, each with its own GIL, and run on goroutines in parallel. A New that
+// fails leaves nothing of the interpreter behind. New is NewWithContext
+// without an end: it waits for the Python code of the start, whatever it does.
 func New(opts Options) (*Interpreter, error) {
+	return NewWithContext(context.Background(), opts)
+}
+
+// NewWithContext is New with a time limit. When ctx is done before the
+// interpreter is ready, the Python code of the start (importlib, the encodings
+// module and, with Options.Site, the site module, sitecustomize and the .pth
+// files) is interrupted as the code of a Run is, with Options.CancelGrace for
+// its handlers, and NewWithContext returns an error that wraps ctx.Err(). The
+// end of ctx after NewWithContext has returned means nothing to the
+// interpreter. Go code of the host that the start calls (Options.Stdlib, the
+// standard streams, the functions of Modules) is not interrupted; a host
+// function can watch Thread.Context.
+//
+// When NewWithContext fails, for whatever reason, it ends what the code of the
+// start began without running any more Python code: its threads, daemons or
+// not, stop, its files are closed without a flush, and its atexit functions do
+// not run. A thread that is in Go code or a system call that nothing
+// interrupts ends when that returns.
+func NewWithContext(ctx context.Context, opts Options) (*Interpreter, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := validateModules(opts.Modules); err != nil {
 		return nil, err
 	}
 	if opts.MaxSteps < 0 {
 		return nil, fmt.Errorf("orochi: negative MaxSteps %d", opts.MaxSteps)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, startInterrupted(err, nil)
 	}
 
 	sandbox, err := newSandbox(opts.Sandbox)
@@ -212,7 +238,7 @@ func New(opts Options) (*Interpreter, error) {
 	}
 	config.Sandbox = sandbox
 	config.Embedded = 1
-	if err := interp.initialize(&config); err != nil {
+	if err := interp.initialize(ctx, &config); err != nil {
 		return nil, err
 	}
 	return interp, nil
@@ -222,59 +248,104 @@ func New(opts Options) (*Interpreter, error) {
 // of Options (vm.PyConfig_Another).
 func newFromConfig(config *vm.PyConfig) (*Interpreter, error) {
 	interp := &Interpreter{active: make(map[uint64]*Thread), cancelGrace: cancelGrace(0)}
-	if err := interp.initialize(config); err != nil {
+	if err := interp.initialize(context.Background(), config); err != nil {
 		return nil, err
 	}
 	return interp, nil
 }
 
-// initialize starts the interpreter with config. When that fails, it
-// releases the sandbox.
-func (i *Interpreter) initialize(config *vm.PyConfig) error {
-	sandbox := i.sandbox
+// initialize starts the interpreter with config, whose Python code the end of
+// ctx interrupts. When that fails, it ends the interpreter and releases the
+// sandbox.
+func (i *Interpreter) initialize(ctx context.Context, config *vm.PyConfig) error {
+	// The first part makes the interpreter, with code of orochi's own only.
+	config.InitMain = 0
 	ts, status := vm.Py_InitializeFromConfig(config)
-	if status.Type != 0 {
-		if sandbox != nil {
-			sandbox.Release()
-		}
-		msg := status.ErrMsg
-		if msg == "" {
-			msg = "interpreter initialization failed"
-		}
-		if status.Func != "" {
-			msg = status.Func + ": " + msg
-		}
-		// The exception behind the status, which the command prints.
-		if ts != nil {
-			if exc := vm.PyErr_GetRaisedException(ts); !exc.IsNULL() {
-				msg += ": " + describeException(ts, i, exc).Error()
-			}
-		}
-		return fmt.Errorf("orochi: %s", msg)
-	}
 	if ts == nil {
-		if sandbox != nil {
-			sandbox.Release()
+		if i.sandbox != nil {
+			i.sandbox.Release()
 		}
-		return fmt.Errorf("orochi: interpreter initialization returned no thread state")
+		if status.Type == 0 {
+			return fmt.Errorf("orochi: interpreter initialization returned no thread state")
+		}
+		return i.statusError(nil, status)
 	}
-
 	i.vmInterp = vm.PyThreadState_GetInterpreter(ts)
 	i.mainTS = ts
 	vm.PyInterpreterState_EndOnFault(i.vmInterp)
-	if err := i.cacheBuiltinTypes(); err != nil {
-		vm.Py_FinalizeEx(ts)
-		if sandbox != nil {
-			sandbox.Release()
+
+	ready := false
+	defer func() {
+		if !ready { // also when the Go code of the host panicked
+			i.abandon()
+		}
+	}()
+	err := guardRun(ts, func() error {
+		vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
+		vm.PyThreadState_QuietInterrupt(ts)
+		var err error
+		if status.Type == 0 {
+			status = vm.Py_InitializeMain(ts)
+		}
+		if status.Type != 0 {
+			err = i.statusError(ts, status)
+		} else if err = i.cacheBuiltinTypes(); err == nil {
+			vm.PyInterpreterState_DropStartCaches(ts)
+		}
+		vm.PyThreadState_HostReturn(ts)
+		if cause := ctx.Err(); cause != nil {
+			err = startInterrupted(cause, err)
+		}
+		if err == nil && i.audit != nil {
+			vm.PySys_SetInterpreterAuditHook(i.vmInterp, i.callAuditHook)
 		}
 		return err
+	}, func() {
+		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
+			cancel.Release()
+		}
+		vm.PyThreadState_UnwatchContext(ts)
+		vm.PyEval_SaveThread(ts)
+	})
+	ready = err == nil
+	return err
+}
+
+// statusError is the error of a start that failed with status, with the
+// exception behind it, which the command prints. ts is nil when the
+// interpreter was not made.
+func (i *Interpreter) statusError(ts *vm.ThreadState, status vm.PyStatus) error {
+	msg := status.ErrMsg
+	if msg == "" {
+		msg = "interpreter initialization failed"
 	}
-	if i.audit != nil {
-		vm.PySys_SetInterpreterAuditHook(i.vmInterp, i.callAuditHook)
+	if status.Func != "" {
+		msg = status.Func + ": " + msg
 	}
-	vm.PyInterpreterState_DropStartCaches(ts)
-	vm.PyEval_SaveThread(ts)
-	return nil
+	if ts != nil {
+		if exc := vm.PyErr_GetRaisedException(ts); !exc.IsNULL() {
+			msg += ": " + describeException(ts, i, exc).Error()
+		}
+	}
+	return fmt.Errorf("orochi: %s", msg)
+}
+
+// startInterrupted is the error of a start whose context ended with the error
+// cause. err, which can be nil, is that of the start, which tells where it was.
+func startInterrupted(cause, err error) error {
+	if err == nil {
+		return fmt.Errorf("orochi: interpreter start interrupted: %w", cause)
+	}
+	return fmt.Errorf("orochi: interpreter start interrupted: %w: %s", cause, strings.TrimPrefix(err.Error(), "orochi: "))
+}
+
+// abandon ends an interpreter whose start failed or whose finalization did not
+// come to its end, without running Python code.
+func (i *Interpreter) abandon() {
+	vm.PyRuntime_Abandon(i.mainTS)
+	if i.sandbox != nil {
+		i.sandbox.Release()
+	}
 }
 
 // callAuditHook is the audit hook of the embedder of the interpreter: it
@@ -336,55 +407,152 @@ const closeRounds = 100
 // that these start or register, up to 100 times: handlers and threads that
 // start one another without an end do not keep Close from returning. Nothing
 // else bounds them: Close does not return while a handler, a finalizer or such
-// a thread runs on. The daemon threads end without running any more code, also
-// those that wait. An Executor, whose Close interrupts them, is the way to
-// run code that is not trusted. Close is idempotent. It returns an error if a
-// Run is still active in another goroutine.
+// a thread runs on; CloseContext has a time limit. The daemon threads end
+// without running any more code, also those that wait. Close is idempotent,
+// and waits for a Close that is under way in another goroutine. It returns an
+// error if a Run is still active in another goroutine.
 func (i *Interpreter) Close() error {
-	return i.closeContext(nil, 0)
+	return i.CloseContext(context.Background())
 }
 
-// closeContext is Close with the Python code of the finalization (the wait
-// for the non-daemon threads, the atexit functions and the finalizers)
-// watching ctx, with grace for its handlers, as the code of a Run watches
-// its context: when ctx is done, that code is interrupted, and the
-// finalization goes on. A nil ctx is none.
-func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) error {
+// CloseContext is Close with a time limit. When ctx is done, the Python code
+// of the end (the wait for the threads that are not daemons, the atexit
+// functions, the finalizers, the flush of sys.stdout and sys.stderr) is
+// interrupted as the code of a Run is, with Options.CancelGrace for its
+// handlers, and what is left of it does not run. The threads that still run
+// then end as daemon threads do, without running any more code. So whatever
+// the Python code does, CloseContext returns within CancelGrace and a small
+// rest after the end of ctx. A ctx that is done already closes the interpreter
+// as fast as possible.
+//
+// The interpreter is closed in any case. When the end of ctx interrupted code
+// or left some out, the error wraps ctx.Err(); otherwise it is that of Close.
+// Only a Run that is active, for which CloseContext returns an error at once
+// as Close does, leaves the interpreter open. While another goroutine closes
+// the interpreter, CloseContext waits for that, and the end of ctx interrupts
+// the code of that Close, which then returns an error too.
+//
+// Go code of the host is not interrupted, as in Run: CloseContext waits for a
+// host function that holds the GIL, for a Reader or Writer that is a standard
+// stream, and for the fs.FS of Options.Stdlib. A thread in a host function
+// that has released the GIL (Thread.Detach), or in a system call that nothing
+// interrupts, is not waited for: it ends when that returns.
+func (i *Interpreter) CloseContext(ctx context.Context) error {
 	if i == nil {
 		return fmt.Errorf("orochi: nil Interpreter")
 	}
-	i.closeMu.Lock()
-	defer i.closeMu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	interrupted, failed, err := i.finalize(ctx, i.cancelGrace, true)
+	switch {
+	case err != nil:
+		return err
+	case interrupted != nil:
+		return fmt.Errorf("orochi: interpreter close interrupted: %w", interrupted)
+	case failed:
+		return fmt.Errorf("orochi: interpreter finalization failed")
+	}
+	return nil
+}
 
+// closeContext is CloseContext with grace for the handlers, for a host that
+// ends its interpreters so by design (the Executor): that ctx interrupted the
+// code is no error. A nil ctx is none.
+func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	_, failed, err := i.finalize(ctx, grace, false)
+	// The end of ctx can have interrupted a flush, which is no failure.
+	if err == nil && failed && ctx.Err() == nil {
+		return fmt.Errorf("orochi: interpreter finalization failed")
+	}
+	return err
+}
+
+// A finalization is the end of an interpreter that is under way.
+type finalization struct {
+	gid  uint64        // the goroutine that runs it
+	done chan struct{} // closed at its end
+	// interrupt ends the context of its Python code, with a closeCause.
+	interrupt context.CancelCauseFunc
+	// interrupted is, once done is closed, why its code was interrupted, or
+	// nil.
+	interrupted error
+}
+
+// closeCause is the end of the context of a CloseContext that waits for the
+// finalization of another goroutine.
+type closeCause struct{ err error }
+
+func (c *closeCause) Error() string { return c.err.Error() }
+func (c *closeCause) Unwrap() error { return c.err }
+
+// finalize ends the interpreter. interrupted is the error of the context that
+// interrupted the Python code of that, ctx or that of another CloseContext;
+// failed tells that sys.stdout or sys.stderr was not flushed. With an err the
+// interpreter is as it was. With quiet nothing is written of the interrupt.
+func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet bool) (interrupted error, failed bool, err error) {
+	if i == nil {
+		return nil, false, fmt.Errorf("orochi: nil Interpreter")
+	}
 	i.stateMu.Lock()
 	if i.closed {
 		i.stateMu.Unlock()
-		return nil
+		return nil, false, nil
+	}
+	if f := i.closing; f != nil {
+		i.stateMu.Unlock()
+		return i.awaitFinalization(ctx, f)
 	}
 	if i.runs != 0 {
 		i.stateMu.Unlock()
-		return fmt.Errorf("orochi: cannot close interpreter while a Run is active")
+		return nil, false, fmt.Errorf("orochi: cannot close interpreter while a Run is active")
 	}
-	i.closing = true
+	closeCtx, interrupt := context.WithCancelCause(ctx)
+	defer interrupt(nil)
+	f := &finalization{gid: goroutineID(), done: make(chan struct{}), interrupt: interrupt}
+	i.closing = f
 	i.stateMu.Unlock()
 
-	var rc int
-	err := guardRun(i.mainTS, func() error {
-		if ctx != nil {
-			vm.PyThreadState_WatchContext(i.mainTS, ctx, grace)
+	ended := false
+	defer func() {
+		if !ended { // the Go code of the host panicked
+			i.abandon()
 		}
+		i.stateMu.Lock()
+		i.closing = nil
+		i.closed = true
+		i.closedAtomic.Store(true)
+		i.stateMu.Unlock()
+		close(f.done)
+	}()
+
+	var rc int
+	var cancel *vm.ThreadCancel
+	runErr := guardRun(i.mainTS, func() error {
+		vm.PyThreadState_WatchContext(i.mainTS, closeCtx, grace)
+		if quiet {
+			vm.PyThreadState_QuietInterrupt(i.mainTS)
+		}
+		cancel = vm.PyThreadState_Cancellation(i.mainTS)
 		vm.PyThreadState_InsistOnGIL(i.mainTS)
 		vm.PyEval_RestoreThread(i.mainTS)
 		vm.PyThreadState_LimitFinalization(i.mainTS, closeRounds)
 		rc = vm.Py_FinalizeEx(i.mainTS)
-		if cancel := vm.PyThreadState_Cancellation(i.mainTS); cancel != nil {
-			cancel.Release()
-		}
+		cancel.Release()
 		return nil
 	}, nil)
-	if err != nil {
-		// The interpreter has ended, before or in the finalization: no
-		// Python code runs any more.
+	ended = true
+	if cancel.CutShort() != nil {
+		if f.interrupted = ctx.Err(); f.interrupted == nil {
+			f.interrupted = context.Cause(closeCtx)
+		}
+	}
+	if runErr != nil {
+		// The interpreter has ended, before the finalization or in it, as
+		// the end of ctx can end it: no Python code runs any more.
 		vm.PyRuntime_CloseEnded(i.mainTS)
 	}
 	if i.sandbox != nil {
@@ -392,20 +560,26 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 		// directories close once nothing uses them.
 		i.sandbox.Release()
 	}
+	return f.interrupted, rc != 0, nil
+}
 
-	i.stateMu.Lock()
-	i.closing = false
-	i.closed = true
-	i.closedAtomic.Store(true)
-	i.stateMu.Unlock()
-
-	// rc tells that sys.stdout or sys.stderr was not flushed. The end of ctx
-	// interrupts the flush like the other code of the finalization, which is no
-	// failure.
-	if rc != 0 && (ctx == nil || ctx.Err() == nil) {
-		return fmt.Errorf("orochi: interpreter finalization failed")
+// awaitFinalization waits for the finalization f of another goroutine, whose
+// Python code the end of ctx interrupts. interrupted is ctx.Err() when it did.
+func (i *Interpreter) awaitFinalization(ctx context.Context, f *finalization) (interrupted error, failed bool, err error) {
+	if f.gid == goroutineID() {
+		return nil, false, fmt.Errorf("orochi: the interpreter is being closed by this goroutine")
 	}
-	return nil
+	cause := new(closeCause)
+	stop := context.AfterFunc(ctx, func() {
+		cause.err = ctx.Err()
+		f.interrupt(cause)
+	})
+	<-f.done
+	stop()
+	if f.interrupted == error(cause) {
+		return cause.err, false, nil
+	}
+	return nil, false, nil
 }
 
 // cancelGrace is the grace of the clean-up of a cancelled Run that
@@ -679,7 +853,7 @@ func (e *interruptedError) Unwrap() []error {
 func (i *Interpreter) enterRun(gid uint64, thread *Thread) error {
 	i.stateMu.Lock()
 	defer i.stateMu.Unlock()
-	if i.closing || i.closed {
+	if i.closing != nil || i.closed {
 		return fmt.Errorf("orochi: interpreter is closed")
 	}
 	if vm.PyInterpreterState_HasEnded(i.vmInterp) {

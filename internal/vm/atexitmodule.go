@@ -126,6 +126,12 @@ func atexit_callfuncs(ts *ThreadState, state *atexit_state) {
 		args := PyTuple_GET_ITEM(tuple, 1)
 		kwargs := PyTuple_GET_ITEM(tuple, 2)
 
+		// orochi: an interrupted finalization calls no function in Python code
+		// any more. Each would raise the interrupt where it starts.
+		if atexit_is_python(fn) && cancel_leave_out(ts) {
+			continue
+		}
+
 		var kw *DictObject
 		if !Is(kwargs, Py_None) {
 			kw = asDict(kwargs)
@@ -138,6 +144,15 @@ func atexit_callfuncs(ts *ThreadState, state *atexit_state) {
 	}
 
 	atexit_cleanup(ts, state)
+}
+
+// atexit_is_python reports whether fn is a function in Python code or a bound
+// method that is one.
+func atexit_is_python(fn Value) bool {
+	if PyMethod_Check(fn) {
+		fn = PyMethod_GET_FUNCTION(fn)
+	}
+	return PyFunction_Check(fn)
 }
 
 // _PyAtExit_Call calls the atexit callbacks of interp, which runs on ts.

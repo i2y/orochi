@@ -13,8 +13,8 @@ import (
 // cancellation fires and writes to as well; another thread watches the
 // cancellation's own.
 type cancelHub struct {
+	eventMu sync.Mutex // guards sig
 	sig     *_signals_runtime_state
-	eventMu sync.Mutex
 	ev      atomic.Pointer[chan struct{}]
 	pipe    intrPipe
 	// shared is the interrupt fd that the thread watches in place of the one of
@@ -36,6 +36,17 @@ type endingPipe struct {
 func (h *cancelHub) init(ts *ThreadState) {
 	h.sig = eintr_state(ts)
 	h.pipe.fd = [2]int{-1, -1}
+}
+
+// cancel_handles_signals gives the cancellation of ts the signal state of its
+// run, which the initialization of the interpreter has just made: the context
+// of that is watched from before.
+func cancel_handles_signals(ts *ThreadState) {
+	if c := ts.cancel; c != nil {
+		c.hub.eventMu.Lock()
+		c.hub.sig = eintr_state(ts)
+		c.hub.eventMu.Unlock()
+	}
 }
 
 // event returns the cancellation's event: a channel that the next move of
@@ -62,11 +73,12 @@ func (h *cancelHub) wake() {
 	if p := h.ev.Swap(nil); p != nil {
 		close(*p)
 	}
+	sig := h.sig
 	h.eventMu.Unlock()
 	h.pipe.write()
-	if h.sig != nil {
-		h.sig.fire_event()
-		h.sig.intr_write()
+	if sig != nil {
+		sig.fire_event()
+		sig.intr_write()
 	}
 }
 

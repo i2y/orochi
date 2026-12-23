@@ -1470,6 +1470,15 @@ func Py_InitializeFromConfig(config *PyConfig) (*ThreadState, PyStatus) {
 	return tstate, _PyStatus_OK()
 }
 
+// Py_InitializeMain completes the start of the interpreter of tstate, which
+// Py_InitializeFromConfig began with a configuration whose InitMain is 0:
+// what runs code that is not orochi's own (the encodings, the site module)
+// is here. orochi: the _Py_InitializeMain of earlier versions of CPython.
+func Py_InitializeMain(tstate *ThreadState) PyStatus {
+	tstate.interp.config.InitMain = 1
+	return pyinit_main(tstate)
+}
+
 // finalize_modules_delete_special sets builtins._ and the attributes of
 // sys where user values hide (sys.path, sys.argv, sys.last_exc, ...) to
 // None, and sys.stdin, sys.stdout and sys.stderr back to the streams of the
@@ -1977,6 +1986,7 @@ func make_pre_finalization_calls(tstate *ThreadState, subinterpreters bool) {
 		// the interrupt ends what the functions above run (cancel.go), or
 		// after the rounds that the program allows.
 		if c := tstate.cancel; c != nil && c.stage.Load() != cancelNone {
+			c.leftOut = true
 			break
 		}
 		if limit := interp.runtime.finalizationRounds; limit > 0 && round >= limit {
@@ -2019,6 +2029,16 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	runPendingWeakrefCallbacks(tstate) // orochi: those that waited (weakrefwait.go)
 	make_pre_finalization_calls(tstate, true /*subinterpreters*/)
 	idle_stop(tstate) // orochi: idlegc.go
+
+	// orochi: a finalization whose context is done does not wait for an
+	// interpreter that another thread makes or ends, and the main interpreter
+	// cannot go before that one. So the run ends as after a memory fault
+	// (runtime_end.go), and the host's Close gives back what it has.
+	if runtime.end.ch != nil && interp_left(runtime) {
+		flush_std_files(tstate)
+		run_end(runtime)
+		_PyThreadState_HangThread(tstate)
+	}
 
 	// orochi: the copies of show_ref_count, dump_refs, dump_refs_file and
 	// malloc_stats: see the top of the file.

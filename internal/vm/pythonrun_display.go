@@ -138,7 +138,7 @@ func _PyErr_PrintEx(ts *ThreadState, set_sys_last_vars int) {
 	handle_system_exit(ts)
 
 	exc = PyErr_GetRaisedException(ts) // _PyErr_GetRaisedException
-	if exc.IsNULL() {
+	if exc.IsNULL() || cancel_drops_report(ts, exc) {
 		goto done
 	}
 	typ = typeValue(Py_TYPE(exc))
@@ -180,6 +180,10 @@ func _PyErr_PrintEx(ts *ThreadState, set_sys_last_vars int) {
 
 			exc2 := PyErr_GetRaisedException(ts) // _PyErr_GetRaisedException
 			cFlush(sysConfigStdout(ts.interp))   // fflush(stdout)
+			if cancel_drops_report(ts, exc2) {
+				PyErr_DisplayException(ts, exc)
+				goto done
+			}
 			PySys_WriteStderr(ts, "Error in sys.excepthook:\n")
 			PyErr_DisplayException(ts, exc2)
 			PySys_WriteStderr(ts, "\nOriginal exception was:\n")
@@ -1328,6 +1332,9 @@ func format_unraisable_v(ts *ThreadState, format string, va []any, obj Value) {
 	var exc_type, exc_value, exc_tb Value
 
 	_PyErr_Fetch(ts, &exc_type, &exc_value, &exc_tb)
+	if cancel_drops_report(ts, exc_value) { // orochi: cancel.go
+		return
+	}
 
 	if exc_type.IsNULL() {
 		/* sys.unraisablehook requires that at least exc_type is set */
@@ -1401,6 +1408,9 @@ error:
 	}
 	err_msg = PyUnicode_FromString(err_msg_str)
 	_PyErr_Fetch(ts, &exc_type, &exc_value, &exc_tb)
+	if cancel_drops_report(ts, exc_value) { // orochi: cancel.go
+		goto done
+	}
 
 default_hook:
 	/* Call the default unraisable hook (ignore failure) */
