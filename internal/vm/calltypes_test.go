@@ -309,6 +309,7 @@ log = []
 def show(f, *a):
     try: x = f(*a)
     except BaseException as e: return type(e).__name__, str(e)
+    if isinstance(x, property): return 'property'
     if callable(x) and not isinstance(x, type):
         try: x = 'called', x()
         except BaseException as e: x = type(e).__name__, str(e)
