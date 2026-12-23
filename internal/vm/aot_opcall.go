@@ -21,7 +21,7 @@ func AOTCall(ts *ThreadState, frame *AOTFrame, pc int) Value {
 		r, _ := callNativeRun(ts, frame, pc, in, &code.coCaches[pc])
 		ts.cRecursionRemaining++
 		switch r {
-		case nativeCallHit:
+		case nativeCallHit, nativeCallAwaited:
 			return regLoad(frame.localsplus, out)
 		case nativeCallFail:
 			return NULL

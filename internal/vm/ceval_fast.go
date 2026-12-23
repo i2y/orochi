@@ -1530,96 +1530,136 @@ eval:
 				continue
 			}
 		case bytecode.OpYield:
+			// YIELD_VALUE of a generator that a SEND or a FOR_ITER of this loop
+			// entered. The value goes to that instruction. When it is the SEND of
+			// a yield from or an await, whose YIELD_VALUE follows it and only
+			// passes the value on, so does this, to the first frame that does
+			// more: a round of the loop for each generator on the way.
 			if frame.gen != nil && !frame.isEntry() {
-				gen := runningGen(ts)
-				parent := frame.previous
-				if parent != nil {
-					parentCode := asCode(parent.fExecutable)
-					parentInstrs := parentCode.code
-					parentPC := parent.instrPtr
-					parentInstr := instrAt(parentInstrs, parentPC)
-					if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
-						yl := code.coYieldLiveness.Load()
-						if yl != nil {
-							frame.instrPtr = pc
-							gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
-							retval := regs[in.B]
-							dead := framestressDeadValue()
-							for _, r := range yl.dead[pc] {
-								regs[r].O = dead.O
-							}
-							ts.excInfo = gen.giExcState.previous
-							gen.giExcState.previous = nil
-							ts.pyRecursionRemaining++
-							genFrame := frame
-							frame = parent
-							ts.currentFrame = frame
-							genFrame.previous = nil
-							regStore(frame.localsplus, parentInstr.A, retval)
-							code = parentCode
-							instrs = parentInstrs
-							regs = frame.localsplus
-							pc = parentPC + 1
-							goto frames
-						}
+				retval := regs[in.B]
+				dead := framestressDeadValue()
+				exc := ts.excInfo
+				left := 0
+				a := in.A // of the instruction that gets the value
+				for {
+					parent := frame.previous
+					yl := code.coYieldLiveness.Load()
+					if parent == nil || yl == nil {
+						break
 					}
+					parentCode := asCode(parent.fExecutable)
+					to := instrAt(parentCode.code, parent.instrPtr)
+					if to.Op != bytecode.OpSend && to.Op != bytecode.OpForIter {
+						break
+					}
+					gen := genOfExcState(exc)
+					exc = gen.giExcState.previous
+					gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
+					frame.instrPtr = pc
+					// Next to each other, with one test of the write barrier.
+					gen.giExcState.previous = nil
+					frame.previous = nil
+					for _, r := range yl.dead[pc] {
+						registerOf(frame.localsplus, r).O = dead.O
+					}
+					left++
+					a = to.A
+					frame, code, pc = parent, parentCode, parent.instrPtr+1
+					if to.Op != bytecode.OpSend || framestressBuild {
+						break
+					}
+					in = instrAt(parentCode.code, pc)
+					if in.Op != bytecode.OpYield || in.B != a || parent.gen == nil || parent.isEntry() {
+						break
+					}
+				}
+				if left != 0 {
+					regStore(frame.localsplus, a, retval)
+					ts.excInfo = exc
+					ts.pyRecursionRemaining += left
+					ts.currentFrame = frame
+					instrs = code.code
+					regs = frame.localsplus
+					goto frames
 				}
 			}
 
 		case bytecode.OpSend:
+			// SEND to a generator or a coroutine. One that waits in a yield from
+			// or an await goes on with the SEND of that, so this does it too: a
+			// round of the loop for each generator down to the one that runs.
 			receiver := regs[in.B]
 			if Py_IS_TYPE(receiver, &PyGen_Type) || Py_IS_TYPE(receiver, &PyCoro_Type) {
-				gen := _PyGen_CAST(receiver)
-				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
+				v := regs[in.A]
+				if v.IsNULL() {
+					v = Py_None
+				}
+				exc := ts.excInfo
+				remaining := ts.pyRecursionRemaining
+				a := int32(-1) // the register that gets the value
+				for {
+					gen := _PyGen_CAST(receiver)
+					if gen.giFrameState >= FRAME_EXECUTING || remaining <= 0 {
+						break
+					}
 					genFrame := &gen.giIframe
 					if gen.giDetached {
 						genFrame = genFrame.previous
 					}
 					genCode := asCode(genFrame.fExecutable)
-					genInstrs := genCode.code
-					genPC := genFrame.instrPtr + 1
+					genPC := genFrame.instrPtr
+					at := instrAt(genCode.code, genPC)
 					created := gen.giFrameState == FRAME_CREATED
 					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
 					// pending is for the driver, except for a resumption after a
 					// yield from. INSTRUMENTED_RESUME has no such exception: with
 					// a tool's events on, the driver fires PY_RESUME after every
 					// yield. (With none, the instructions are the plain ones.)
-					enter := !ts.entryBreaker()
-					if !enter && !ts.monitoringActive {
-						periodic := created
-						if !created {
-							prev := instrAt(genInstrs, genPC-1)
-							periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
-						}
-						enter = !periodic
+					if ts.entryBreaker() && (ts.monitoringActive || created || at.Op != bytecode.OpYield || at.Flags&1 == 0) {
+						break
 					}
-					if enter {
-						if !created {
-							v := regs[in.A]
-							if v.IsNULL() {
-								v = Py_None
-							}
-							yieldInstr := instrAt(genInstrs, genPC-1)
-							regStore(genFrame.localsplus, yieldInstr.A, v)
-						}
-						genFrame.instrPtr = genPC
-						gen.giFrameState = FRAME_EXECUTING
-						gen.giExcState.previous = ts.excInfo
-						ts.excInfo = &gen.giExcState
-						frame.instrPtr = pc
-						genFrame.previous = frame
-						frame = genFrame
-						ts.currentFrame = frame
-						ts.pyRecursionRemaining--
-						code = genCode
-						instrs = genInstrs
-						regs = frame.localsplus
-						pc = genPC
-						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
+					frame.instrPtr = pc
+					gen.giFrameState = FRAME_EXECUTING
+					genFrame.previous = frame
+					gen.giExcState.previous = exc
+					exc = &gen.giExcState
+					remaining--
+					frame, code = genFrame, genCode
+					pc = genPC + 1
+					next := instrAt(genCode.code, pc)
+					if created {
+						if next.Op == bytecode.OpNop {
 							pc++
 						}
-						goto frames
+						a = -1
+						break
 					}
+					a = at.A
+					if at.Flags&1 == 0 || next.Op != bytecode.OpJump || framestressBuild {
+						break
+					}
+					// The JUMP_BACKWARD_NO_INTERRUPT to the SEND.
+					send := instrAt(genCode.code, int(next.A))
+					if send.Op != bytecode.OpSend || send.A != a {
+						break
+					}
+					receiver = *registerOf(genFrame.localsplus, send.B)
+					pc = int(next.A)
+					if !Py_IS_TYPE(receiver, &PyGen_Type) && !Py_IS_TYPE(receiver, &PyCoro_Type) {
+						break
+					}
+				}
+				if remaining != ts.pyRecursionRemaining {
+					if a >= 0 {
+						regStore(frame.localsplus, a, v)
+					}
+					frame.instrPtr = pc
+					ts.excInfo = exc
+					ts.pyRecursionRemaining = remaining
+					ts.currentFrame = frame
+					instrs = code.code
+					regs = frame.localsplus
+					goto frames
 				}
 			}
 
@@ -2049,6 +2089,9 @@ eval:
 			switch res {
 			case nativeCallHit:
 				pc++
+				goto frames
+			case nativeCallAwaited:
+				pc += 2
 				goto frames
 			case nativeCallFail:
 				// The exception is set and frame.instrPtr is this
