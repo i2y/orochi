@@ -10,14 +10,14 @@
 // _PyUnicode_FromUCS1), which make the same str of ASCII code units, so
 // uint8 serves both. A string is a []T whose length is C's separate
 // length argument. The memchr and memrchr shortcuts of find_char and
-// rfind_char, which find the same index, are plain loops (bytes.IndexByte
-// for one-byte code units).
+// rfind_char, which find the same index, are plain loops (indexChar and
+// lastIndexChar for one-byte code units).
 
 package vm
 
 import (
-	"bytes"
 	"slices"
+	"unsafe"
 )
 
 // The modes of FASTSEARCH.
@@ -43,9 +43,9 @@ func STRINGLIB_BLOOM[T ucs](mask uint64, ch T) bool {
 
 // ucslib_find_char returns the index of the first ch in s, or -1.
 func ucslib_find_char[T ucs](s []T, ch T) int {
-	if b, ok := any(s).([]uint8); ok {
+	if unsafe.Sizeof(ch) == 1 {
 		// STRINGLIB_FAST_MEMCHR
-		return bytes.IndexByte(b, uint8(ch))
+		return indexChar(ucsString(s), uint8(ch))
 	}
 	n := len(s)
 	p := 0
@@ -61,9 +61,9 @@ func ucslib_find_char[T ucs](s []T, ch T) int {
 
 // ucslib_rfind_char returns the index of the last ch in s, or -1.
 func ucslib_rfind_char[T ucs](s []T, ch T) int {
-	if b, ok := any(s).([]uint8); ok {
+	if unsafe.Sizeof(ch) == 1 {
 		// memrchr
-		return bytes.LastIndexByte(b, uint8(ch))
+		return lastIndexChar(ucsString(s), uint8(ch))
 	}
 	n := len(s)
 	p := n
@@ -592,8 +592,27 @@ func ucslib_count_char_no_maxcount[T ucs](s []T, p0 T) int {
 
 // ucslib_fastsearch is FASTSEARCH: with FAST_SEARCH the index of the first
 // p in s, with FAST_RSEARCH that of the last, or -1; with FAST_COUNT the
-// number of p in s up to maxcount, or -1 when p cannot be in s.
+// number of p in s up to maxcount, or -1 when p cannot be in s. orochi:
+// one-byte code units have searches of their own (strsearch.go).
 func ucslib_fastsearch[T ucs](s []T, p []T, maxcount int, mode int) int {
+	var t T
+	if unsafe.Sizeof(t) == 1 && len(p) > 0 {
+		switch mode {
+		case FAST_SEARCH:
+			return indexStr(ucsString(s), ucsString(p))
+		case FAST_RSEARCH:
+			return lastIndexStr(ucsString(s), ucsString(p))
+		}
+		if len(s) < len(p) || maxcount == 0 {
+			return -1
+		}
+		return countStr(ucsString(s), ucsString(p), maxcount)
+	}
+	return ucslib_fastsearch_units(s, p, maxcount, mode)
+}
+
+// ucslib_fastsearch_units is the FASTSEARCH of C, for all code units.
+func ucslib_fastsearch_units[T ucs](s []T, p []T, maxcount int, mode int) int {
 	n, m := len(s), len(p)
 	if n < m || (mode == FAST_COUNT && maxcount == 0) {
 		return -1

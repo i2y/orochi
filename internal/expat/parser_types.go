@@ -401,6 +401,7 @@ type Parser struct {
 	handlerCallDepth              int
 	atts                          []xmlAttribute
 	appAtts                       []xmlString
+	appAttIDs                     []*attributeID // of the names in appAtts
 	nsAtts                        []nsAtt
 	nsAttsVersion                 uint64
 	nsAttsPower                   uint8

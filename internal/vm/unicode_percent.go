@@ -5,7 +5,10 @@
 
 package vm
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // Helpers for PyUnicode_Format()
 
@@ -190,6 +193,10 @@ func _PyUnicode_FormatLong(ts *ThreadState, val Value, alt bool, prec int, typ r
 	}
 	if result.IsNULL() {
 		return NULL
+	}
+
+	if (typ == 'd' || typ == 'i' || typ == 'u') && prec <= len(strings.TrimPrefix(asStr(result).data, "-")) {
+		return result // orochi: nothing to change; one digit is not the shared str
 	}
 
 	// To modify the string in-place, there can only be one reference.
@@ -964,6 +971,27 @@ func PyUnicode_Format(ts *ThreadState, format Value, args Value) Value {
 
 	if ensure_unicode(ts, format) < 0 {
 		return NULL
+	}
+
+	if s := asStr(format); s.ascii {
+		// orochi: the usual conversions of ints, floats and strs.
+		one := [1]Value{args}
+		items := one[:]
+		switch Py_TYPE(args) {
+		case &PyTuple_Type:
+			items = asTuple(args).ObItem
+		case &PyLong_Type, &PyFloat_Type, &PyUnicode_Type:
+		default:
+			items = nil
+		}
+		if len(items) == 1 && s.data == "%s" && PyUnicode_CheckExact(items[0]) {
+			return items[0]
+		}
+		if len(items) != 0 {
+			if r, ok := aotPercent(s.data, items); ok {
+				return r
+			}
+		}
 	}
 
 	ctx.fmtstr = asStr(format)

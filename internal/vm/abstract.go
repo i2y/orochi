@@ -256,6 +256,13 @@ func PyObject_Format(ts *ThreadState, obj, formatSpec Value) Value {
 	// If no format_spec is provided, use an empty string
 	if formatSpec.IsNULL() {
 		formatSpec = unicode_empty.value()
+	} else if s := asStr(formatSpec); s.ascii && len(s.data) != 0 {
+		// orochi: the __format__ of these types is known.
+		if PyLong_CheckExact(obj) || PyFloat_CheckExact(obj) || PyUnicode_CheckExact(obj) {
+			if r := formatShort(obj, s.data); !r.IsNULL() {
+				return r
+			}
+		}
 	}
 	// Find the (unbound!) __format__ method
 	meth := _PyObject_LookupSpecial(ts, obj, _Py_ID.__format__)

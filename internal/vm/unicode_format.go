@@ -234,13 +234,14 @@ func writerNewBuffer(ts *ThreadState, writer *PyUnicodeWriter, newlen int, maxch
 }
 
 // writerCapacity returns the number of code points that the memory of
-// buffer, a str just made with capacity code points, holds: those of the
-// inline storage of the object when its code units are there (see
-// newStrAlloc), as realloc grows a block in place up to its size class.
+// buffer, a str just made with capacity code points, holds: those that the
+// object has room for when its code units are there (see newStrAlloc), as
+// realloc grows a block in place up to its size class.
 func writerCapacity(buffer *StrObject, capacity int) int {
-	if n := len(buffer.inlineData) * 8 / int(buffer.kind); n > capacity &&
-		unsafe.StringData(buffer.data) == (*byte)(unsafe.Pointer(&buffer.inlineData[0])) {
-		return n
+	if n := capacity * int(buffer.kind); n <= strInlineSize {
+		return strInlineSize / int(buffer.kind)
+	} else if n <= strInlineMost {
+		return strRoom(n) / int(buffer.kind)
 	}
 	return capacity
 }

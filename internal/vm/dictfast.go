@@ -344,3 +344,17 @@ func setAddFast(so *PySetObject, key Value) bool {
 		i = (i*5 + 1 + perturb) & mask
 	}
 }
+
+// dictNextItem returns the first item of mp at or after the position pos and
+// the position after it, or -1 when there is none: PyDict_Next for the loops of
+// the C modules, whose compiler puts it in place. The table is read again at
+// each call, as mp may have changed since.
+func dictNextItem(mp *DictObject, pos int) (key, value Value, next int) {
+	keys := mp.maKeys
+	for n := keys.dkNentries; pos < n; pos++ {
+		if entry := &keys.dkEntries[pos]; !entry.meValue.IsNULL() {
+			return entry.meKey, entry.meValue, pos + 1
+		}
+	}
+	return NULL, NULL, -1
+}
