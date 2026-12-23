@@ -305,7 +305,7 @@ func emitAnyCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		}
 		fg.line("if %s, %s = aotrt.%s(%s); ok {\n%s = %s %s %s\n} else {", x, fg.scratch("ok"), layouts[k].as, fg.box(pc, other), xb, l, op.goOp, r)
 	}
-	fg.compareRoom(pc)
+	fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.CompareOpRoom(ts, %s, %s)", fg.box(pc, B), fg.box(pc, C)), pc)
 	fg.line("%s, %s = aotrt.CompareSafe(ts, aotrt.%s, %s, %s)", xb, fg.scratch("ok"), op.cmp, fg.box(pc, B), fg.box(pc, C))
 	fg.stopIf(StopOperand, "!ok", pc)
 	if fast {
@@ -476,7 +476,7 @@ func emitAnyBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		fg.builtinCall(pc, in, builtin, func() {
 			// min_max: the second argument when it compares less (greater) than
 			// the first.
-			fg.compareRoom(pc)
+			fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.MinMaxRoom(ts, %s, %s)", fg.box(pc, arg+1), fg.box(pc, arg)), pc)
 			x := fg.temp("aotrt.Value")
 			fg.line("%s, %s = aotrt.CompareSafe(ts, aotrt.%s, %s, %s)", fg.scratch("xb"), fg.scratch("ok"), compareOps[op].cmp, fg.box(pc, arg+1), fg.box(pc, arg))
 			fg.stopIf(StopOperand, "!ok", pc)

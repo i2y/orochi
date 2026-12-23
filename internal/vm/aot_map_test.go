@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 )
@@ -514,6 +515,72 @@ func TestAOTIterators(t *testing.T) {
 		got, state := AOTNext(ts, v)
 		if state != AOTIterItem {
 			t.Errorf("%s: after the stop, %v in state %d", name, got, state)
+		}
+	}
+}
+
+// TestAOTComparisonRoom compares, searches and looks up where one more count in
+// the recursion of C code raises: compiled code must stop there, and only there,
+// where the interpreter raises.
+func TestAOTComparisonRoom(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	big, _ := PyLong_FromString(ts, "18446744073709551616", 10)
+	values := []Value{MakeInt(3), MakeInt(4), MakeInt(math.MinInt64), big, MakeFloat(3), MakeFloat(1 << 63), MakeFloat(-(1 << 63) * 1.5), Py_True, Py_None,
+		PyUnicode_FromString("a"), PyUnicode_FromString("bc")}
+	saved := ts.cRecursionRemaining
+	defer func() { ts.cRecursionRemaining = saved }()
+	// The count of compiled code is one more than the interpreter's.
+	interpreter := func(f func() Value) (Value, bool) {
+		ts.cRecursionRemaining = 1
+		r := f()
+		ts.cRecursionRemaining = saved
+		if !r.IsNULL() {
+			return r, true
+		}
+		raised := PyErr_ExceptionMatches(ts, PyExc_RecursionError)
+		PyErr_Clear(ts)
+		return r, !raised
+	}
+	name := func(v Value) string { return asStr(PyObject_Repr(ts, v)).goString() }
+	truth := func(i int) Value {
+		if i < 0 {
+			return NULL
+		}
+		return PyBool_FromLong(i != 0)
+	}
+	check := func(what string, a, b Value, compiled func() (Value, bool), f func() Value) {
+		t.Helper()
+		want, free := interpreter(f)
+		ts.cRecursionRemaining = 2
+		got, ok := compiled()
+		ts.cRecursionRemaining = saved
+		if ok != free || ok && !Is(got, want) {
+			t.Errorf("%s of %s and %s: compiled %v, interpreted %v", what, name(a), name(b), ok, free)
+		}
+	}
+	has := func(r, ok bool) (Value, bool) { return PyBool_FromLong(r), ok }
+	for _, a := range values {
+		for _, b := range values {
+			check("==", a, b, func() (Value, bool) {
+				r, ok := AOTCompareSafe(ts, Py_EQ, a, b)
+				return PyBool_FromLong(r), ok && AOTCompareOpRoom(ts, a, b)
+			}, func() Value { return richCompareSlow(ts, a, b, Py_EQ) })
+			list := AOTBuildList(b)
+			check("in a list", a, b, func() (Value, bool) { return has(AOTSeqHas(ts, list, a)) }, func() Value { return truth(PySequence_Contains(ts, list, a)) })
+			if a.O == b.O && a.O == smallIntObject || Is(a, b) || aotClassOf(a) == aotNumber && aotClassOf(b) == aotNumber {
+				check("min", a, b, func() (Value, bool) {
+					r, ok := AOTCompareSafe(ts, Py_LT, b, a)
+					return PyBool_FromLong(r), ok && AOTMinMaxRoom(ts, b, a)
+				}, func() Value { return truth(PyObject_RichCompareBool(ts, b, a, Py_LT)) })
+			}
+			set := PySet_New(ts, list)
+			check("in a set", a, b, func() (Value, bool) { return has(AOTSetHas(ts, set, a)) }, func() Value { return truth(PySequence_Contains(ts, set, a)) })
+			dict := PyDict_New()
+			PyDict_SetItem(ts, dict, b, Py_None)
+			check("in a dict", a, b, func() (Value, bool) {
+				_, found, ok := AOTDictFind(ts, dict, a)
+				return PyBool_FromLong(found), ok
+			}, func() Value { return truth(PySequence_Contains(ts, dict, a)) })
 		}
 	}
 }

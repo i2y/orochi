@@ -633,6 +633,7 @@ type _PyRangeIterObject struct {
 	start int64
 	step  int64
 	len   int64
+	loop  bool // loopiter.go
 }
 
 // PyRangeIter_Type is range_iterator.
@@ -966,6 +967,16 @@ func longrangeiter_next(ts *ThreadState, op Value) Value {
 
 // range_iter is iter(range).
 func range_iter(ts *ThreadState, seq Value) Value {
+	start, step, length, ok := range_iter_fields(ts, seq)
+	if !ok {
+		return range_iter_long_range(asRange(seq))
+	}
+	return fast_range_iter(start, 0, step, length)
+}
+
+// range_iter_fields returns the first value, the step and the length of the
+// range seq for a range_iterator, or false when they are too large for one.
+func range_iter_fields(ts *ThreadState, seq Value) (start, step, length int64, ok bool) {
 	r := asRange(seq)
 
 	/* If all three fields and the length convert to long, use the int
@@ -973,35 +984,35 @@ func range_iter(ts *ThreadState, seq Value) Value {
 	lstart := PyLong_AsLong(ts, r.start)
 	if lstart == -1 && PyErr_Occurred(ts) != nil {
 		PyErr_Clear(ts)
-		return range_iter_long_range(r)
+		return 0, 0, 0, false
 	}
 	lstop := PyLong_AsLong(ts, r.stop)
 	if lstop == -1 && PyErr_Occurred(ts) != nil {
 		PyErr_Clear(ts)
-		return range_iter_long_range(r)
+		return 0, 0, 0, false
 	}
 	lstep := PyLong_AsLong(ts, r.step)
 	if lstep == -1 && PyErr_Occurred(ts) != nil {
 		PyErr_Clear(ts)
-		return range_iter_long_range(r)
+		return 0, 0, 0, false
 	}
 	ulen := get_len_of_range(lstart, lstop, lstep)
 	if ulen > uint64(math.MaxInt64) {
-		return range_iter_long_range(r)
+		return 0, 0, 0, false
 	}
 	/* check for potential overflow of lstart + ulen * lstep */
 	if ulen != 0 {
 		if lstep > 0 {
 			if lstop > math.MaxInt64-(lstep-1) {
-				return range_iter_long_range(r)
+				return 0, 0, 0, false
 			}
 		} else {
 			if lstop < math.MinInt64+(-1-lstep) {
-				return range_iter_long_range(r)
+				return 0, 0, 0, false
 			}
 		}
 	}
-	return fast_range_iter(lstart, lstop, lstep, int64(ulen))
+	return lstart, lstep, int64(ulen), true
 }
 
 // range_iter_length is the length of range_iter's int64 iterator of the

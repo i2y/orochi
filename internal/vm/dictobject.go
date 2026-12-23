@@ -3859,6 +3859,7 @@ type dictiterobject struct {
 	diUsed int
 	diPos  int
 	len    int
+	loop   bool // loopiter.go
 }
 
 var (

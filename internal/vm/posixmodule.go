@@ -645,7 +645,7 @@ func path_converter(ts *ThreadState, o Value, path *path_t) int {
 	var narrow string
 	var wo Value
 	var wide string
-	var fn, res Value
+	var fn, self, res Value
 
 	FORMAT_EXCEPTION := func(exc *TypeObject, format string) {
 		function_name, sep := "", ""
@@ -684,11 +684,10 @@ func path_converter(ts *ThreadState, o Value, path *path_t) int {
 
 	if !is_index && !is_unicode && !is_bytes {
 		/* Inline PyOS_FSPath() for better error messages. */
-		fn = _PyObject_LookupSpecial(ts, o, _Py_ID.__fspath__)
-		if fn.IsNULL() || Is(fn, Py_None) {
+		if lookupSpecialUnbound(ts, _Py_ID.__fspath__, o, &fn, &self) <= 0 || Is(fn, Py_None) {
 			goto error_format
 		}
-		res = _PyObject_CallNoArgs(ts, fn)
+		res = callSpecialMethod(ts, fn, self, NULL)
 		if res.IsNULL() {
 			goto error_exit
 		} else if PyUnicode_Check(res) {

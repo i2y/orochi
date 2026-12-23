@@ -474,6 +474,7 @@ func _PyObject_SetAttributeErrorContext(ts *ThreadState, v Value, name *StrObjec
 	}
 	// Intercept AttributeError exceptions and augment them to offer
 	// suggestions later.
+	fresh := ts.excFresh
 	exc := PyErr_GetRaisedException(ts)
 	if !PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_AttributeError)) {
 		goto restore
@@ -485,6 +486,10 @@ func _PyObject_SetAttributeErrorContext(ts *ThreadState, v Value, name *StrObjec
 			goto restore
 		}
 		// Augment the exception with the name and object.
+		if Py_TYPE(exc) == PyExc_AttributeError {
+			theExc.name, theExc.obj = name.value(), v
+			goto restore
+		}
 		if PyObject_SetAttr(ts, exc, _Py_ID.name.value(), name.value()) < 0 ||
 			PyObject_SetAttr(ts, exc, _Py_ID.obj.value(), v) < 0 {
 			return 1
@@ -492,6 +497,7 @@ func _PyObject_SetAttributeErrorContext(ts *ThreadState, v Value, name *StrObjec
 	}
 restore:
 	PyErr_SetRaisedException(ts, exc)
+	ts.excFresh = fresh
 	return 0
 }
 

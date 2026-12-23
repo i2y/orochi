@@ -201,7 +201,13 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		}
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
-		res = asType(callable).TpVectorcall(ts, callable, regs[args0:args0+total:args0+total], nil)
+		args := regs[args0 : args0+total : args0+total]
+		if asType(callable) == &PyRange_Type && loopTakes(asCode(frame.fExecutable), pc, in.A) {
+			res = loopRange(ts, args)
+		}
+		if res.IsNULL() {
+			res = asType(callable).TpVectorcall(ts, callable, args, nil)
+		}
 
 	case cacheCallNativeNew:
 		if !isNewWrapper(callable) || ts.cRecursionRemaining <= 0 {

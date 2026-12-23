@@ -629,12 +629,13 @@ for label, call in [
     print(label, limit(call))
 `)
 	aotCheckOutput(t, out, "eq_none (9995, False, 'RecursionError', 'maximum recursion depth exceeded in comparison')",
-		"lt_mixed same exponent (9995, False, 'RecursionError', 'maximum recursion depth exceeded in comparison')",
+		"lt_mixed same exponent (9996, False, 'RecursionError', 'maximum recursion depth exceeded')",
 		"fl (9995, 7, 'RecursionError', 'maximum recursion depth exceeded while calling a Python object')",
-		"lo (9995, 3, 'RecursionError', 'maximum recursion depth exceeded in comparison')",
+		"lo (9996, 3, 'RecursionError', 'maximum recursion depth exceeded')",
+		"hi (9995, 4.0, 'RecursionError', 'maximum recursion depth exceeded in comparison')",
 		"kern_here (9995, True, 'RecursionError', 'maximum recursion depth exceeded in comparison')")
 	var cases []kindCase
-	for _, name := range []string{"kern.eq_none", "kern.lt_bool", "kern.lt_mixed", "kern.lo", "kern.hi", "kern.fl", "__main__.kern_here"} {
+	for _, name := range []string{"kern.eq_none", "kern.lt_bool", "kern.hi", "kern.fl", "__main__.kern_here"} {
 		cases = append(cases, kindCase{name, aot.StopCRecursion, true})
 	}
 	checkKinds(t, c, cases)

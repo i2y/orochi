@@ -652,9 +652,14 @@ def clamp(a: int, lo: int, hi: int) -> int:
 
 def conv(a: int, x: float, b: bool) -> float:
     return float(a) + int(x) + abs(a) + abs(x) + int(b) + bool(x)
+
+def clampf(a: float, lo: float, hi: float) -> float:
+    return max(lo, min(a, hi))
 `)
 	f := accepted(t, rep, "clamp", "(a: int, lo: int, hi: int) -> int")
-	wantStops(t, f, bytecode.OpCall, 3, StopCRecursion, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpCall, 3, StopPendingLocals, StopPendingBreaker)
+	f = accepted(t, rep, "clampf", "(a: float, lo: float, hi: float) -> float")
+	wantStops(t, f, bytecode.OpCall, 9, StopCRecursion, StopPendingLocals, StopPendingBreaker)
 	f = accepted(t, rep, "conv", "(a: int, x: float, b: bool) -> float")
 	var stops [][]StopKind
 	for _, pc := range instrs(f, bytecode.OpCall, 6) {
@@ -917,8 +922,8 @@ def methods(xs: list[int], d: dict[int, float], s: set[int], n: int):
 }
 
 // TestCRecursionStops checks the comparisons that have StopCRecursion: those
-// with a bool or None operand and those of an int and a float, not those
-// of two ints or two floats, and not the identity test of two bools.
+// with a bool or None operand, not those of ints and floats, and not the
+// identity test of two bools.
 func TestCRecursionStops(t *testing.T) {
 	rep := mustPick(t, `
 def cmps(a: int, b: int, x: float, y: float, p: bool, q: bool) -> int:
@@ -957,7 +962,7 @@ def cmps(a: int, b: int, x: float, y: float, p: bool, q: bool) -> int:
 			}
 		}
 	}
-	want := []bool{false, false, true, true, true, true, true, true, false}
+	want := []bool{false, false, false, false, true, true, true, true, false}
 	if !slices.Equal(got, want) {
 		t.Errorf("StopCRecursion of the comparisons %v, want %v:\n%s", got, want, f.Dump())
 	}

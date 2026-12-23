@@ -171,12 +171,20 @@ for i in range(4):
         try: g()
         except Exception as e: print(type(e).__name__, e)
 
-objs = [3, "s", (1, 2), [1], {1: 2}, 2.5, None, F(), D(), int, b"b", {1}, 2 ** 80]
+def call_me(*a): return len(a)
+for g in (property(call_me), staticmethod(4), classmethod(call_me), call_me, int.real, int.to_bytes, F.__dict__["__dict__"]):
+    for a in ((3,), (3, int), (None, int), (None, None), (3, None), (None,), (), (3, int, 1), (F, type), ("s", str)):
+        for i in range(3):
+            try: r = g.__get__(*a)
+            except Exception as e: r = type(e).__name__, str(e)
+        print(a, type(r).__name__, r if type(r) in (int, tuple, str) else "", [getattr(r, "__self__", "")] == [*a[:1]])
+objs = [3, "s", (1, 2), [1], {1: 2}, 2.5, None, F(), D(), int, b"b", {1}, 2 ** 80, property(call_me), staticmethod(3), int.real, dict.get, call_me]
 wrappers = [object.__eq__, object.__setattr__, object.__getattribute__, object.__repr__, object.__hash__, object.__init__, object.__str__,
     dict.__setitem__, dict.__getitem__, dict.__contains__, dict.__eq__, dict.__len__, dict.__delitem__, dict.__or__, dict.__iter__,
     list.__setitem__, list.__getitem__, list.__add__, list.__mul__, list.__contains__, list.__init__, list.__iadd__, list.__lt__,
     int.__add__, int.__radd__, int.__neg__, float.__pow__, int.__bool__, int.__eq__, int.__float__, str.__add__, str.__contains__, str.__mod__,
-    tuple.__getitem__, tuple.__contains__, tuple.__add__, set.__or__, set.__contains__, type.__setattr__, type.__getattribute__, type.__repr__, float.__mul__]
+    tuple.__getitem__, tuple.__contains__, tuple.__add__, set.__or__, set.__contains__, type.__setattr__, type.__getattribute__, type.__repr__, float.__mul__,
+    property.__get__, staticmethod.__get__, type(int.real).__get__, type(dict.get).__get__, type(call_me).__get__]
 def call(f, *a):
     try: r = f(*a)
     except Exception as e: r = type(e).__name__, str(e)
@@ -267,5 +275,341 @@ for b in bases:
         print(c.__name__, o.__name__, err(setattr, c, "__bases__", (o,)), c.__bases__[0].__name__)
         x = c(*a)
         print(err(setattr, x, "s", 5), err(getattr, x, "s"))
+`)
+}
+
+// TestSuperAttrAfterChanges runs the same super() expressions for objects of
+// many classes, which change all the time.
+func TestSuperAttrAfterChanges(t *testing.T) {
+	checkSameAsCPython(t, `
+import random
+r = random.Random(5)
+class Desc:
+    def __init__(self, v): self.v = v
+    def __get__(self, o, c=None): return ('get', self.v, o is None, getattr(c, '__name__', None))
+class Meta(type):
+    def m(cls): return ('meta', cls.__name__)
+    def viameta(cls): return super().mro()[0].__name__
+    def __call__(cls, *a): return super().__call__(*a)
+def value(i):
+    k = r.randrange(8)
+    if k < 3: return lambda self, *a: ('f', i, type(self).__name__, a)
+    if k == 3: return classmethod(lambda cls, *a: ('c', i, cls.__name__, a))
+    if k == 4: return staticmethod(lambda *a: ('s', i, len(a)))
+    if k == 5: return property(lambda self: ('p', i))
+    if k == 6: return Desc(i)
+    return i
+class Root(metaclass=Meta):
+    def __new__(cls, *a): return super().__new__(cls)
+    def __init__(self, *a): super().__init__(); self.a = a
+    def base(self): return 'root'
+def body():
+    def m(self, *a): return super().m(*a)
+    def attr(self): return super().m
+    def base(self): return super().base()
+    def two(self, other): return super(type(self), other).m
+    @classmethod
+    def k(cls): return super().m
+    def text(self): return super().__repr__()[:3]
+    return m, attr, base, two, k, text
+classes = [Root]
+log = []
+def show(f, *a):
+    try: x = f(*a)
+    except BaseException as e: return type(e).__name__, str(e)
+    if isinstance(x, property): return 'property'
+    if callable(x) and not isinstance(x, type):
+        try: x = 'called', x()
+        except BaseException as e: x = type(e).__name__, str(e)
+    return x
+ns = {}
+src = '''
+class {n}({b}):
+    def viasuper(self, *a): return super().m(*a)
+    def attr(self): return super().m
+    def base(self): return super().base()
+    @classmethod
+    def k(cls): return super().m
+    @staticmethod
+    def st(c, o): return super(c, o).m
+    def text(self): return super().__repr__()[:3]
+'''
+ns['Root'] = Root
+for i in range(24):
+    bases = r.sample(classes, min(len(classes), r.randrange(1, 3)))
+    try: exec(src.format(n=f'C{i}', b=', '.join(b.__name__ for b in bases)), ns)
+    except TypeError as e: continue
+    classes.append(ns[f'C{i}'])
+print(len(classes))
+def generic(c, o): return super(c, o).m
+objs = [c() for c in classes[1:]]
+for step in range(1500):
+    k = r.randrange(12); c = r.choice(classes)
+    if k == 0: c.m = value(step)
+    elif k == 1 and 'm' in c.__dict__: del c.m
+    elif k == 2 and c is not Root:
+        try: c.__bases__ = tuple(r.sample(classes, r.randrange(1, 3)))
+        except (TypeError, SystemError) as e: pass
+    elif k == 3:
+        o = r.choice(objs)
+        try: o.__class__ = r.choice(classes[1:])
+        except TypeError as e: log.append(str(e))
+    for o in r.sample(objs, 4):
+        log.append((show(o.viasuper, 1), show(o.attr), show(o.base), show(type(o).k), show(o.text)))
+        d = r.choice(classes)
+        log.append((show(generic, d, o), show(generic, d, type(o)), show(type(o).st, d, o), show(type(o).viameta)))
+    if step % 50 == 0: print(step, log[-6:])
+import hashlib
+print(len(log), hashlib.sha256(repr(log).encode()).hexdigest())
+class P:
+    @property
+    def __class__(self): return classes[1]
+print(show(generic, Root, P()), show(generic, classes[1], P()), show(generic, 5, P()))
+`)
+}
+
+// TestWithAfterChanges runs the same with statements over objects of classes
+// whose methods change.
+func TestWithAfterChanges(t *testing.T) {
+	checkSameAsCPython(t, `
+import random, threading
+r = random.Random(9)
+log = []
+class Desc:
+    def __init__(self, f): self.f = f
+    def __get__(self, o, c=None): return lambda *a: (log.append('desc'), self.f)[1]
+class A:
+    def __enter__(self): log.append('A in'); return 1
+    def __exit__(self, *a): log.append(('A out', a[0])); return False
+class B(A):
+    def __enter__(self): log.append('B in'); return 2
+class C:
+    __enter__ = Desc('d'); __exit__ = Desc(True)
+class S:
+    __enter__ = staticmethod(lambda: log.append('static')); __exit__ = staticmethod(lambda *a: log.append(len(a)))
+class None_: __enter__ = None; __exit__ = None
+class Bare: pass
+objs = [A(), B(), C(), S(), None_(), Bare(), threading.Lock(), threading.RLock(), 5]
+def use(o, bad):
+    with o as v:
+        if bad: raise KeyError('x')
+        return type(v).__name__
+def one(o): 
+    with o: pass
+def show(f, *a):
+    try: return f(*a)
+    except BaseException as e: return type(e).__name__, str(e)
+for i in range(400):
+    k = r.randrange(9)
+    if k == 0: A.__enter__ = lambda self, i=i: log.append(('new', i))
+    elif k == 1: A.__exit__ = lambda self, *a, i=i: log.append(('new out', i)) or i % 2
+    elif k == 2 and '__enter__' in B.__dict__: del B.__enter__
+    elif k == 3: B.__enter__ = Desc(i)
+    elif k == 4: objs[0].__class__ = r.choice([A, B])
+    elif k == 5: objs[1].__enter__ = lambda: 'never'
+    for o in r.sample(objs, 3): log.append((show(use, o, r.random() < .3), show(one, o)))
+    if i % 20 == 0: print(i, [str(x).split(' at 0x')[0] for x in log[-9:]])
+import hashlib
+print(len(log), hashlib.sha256('|'.join(str(x) for x in log).encode()).hexdigest())
+`)
+}
+
+// TestCallSubclassesOfValues calls classes that derive from str, tuple, int and
+// float with one argument.
+func TestCallSubclassesOfValues(t *testing.T) {
+	checkSameAsCPython(t, `
+class Own:
+    def __str__(self): return 'own str'
+    def __int__(self): return 7
+    def __float__(self): return 7.5
+    def __iter__(self): return iter('xy')
+class Index:
+    def __index__(self): return 9
+class Bad:
+    def __str__(self): return 5
+    __int__ = __float__ = __iter__ = __str__
+class Raises:
+    def __str__(self): raise KeyError('k')
+    __int__ = __float__ = __iter__ = __str__
+def make(base):
+    class Plain(base): pass
+    class Slots(base): __slots__ = ()
+    class Again(Plain): x = 1
+    class New(base):
+        def __new__(cls, a): return super().__new__(cls, a)
+    class Init(base):
+        def __init__(self, a): self.a = a
+    class Metaclass(type):
+        def __call__(cls, *a): return ('meta', type.__call__(cls, *a))
+    class Meta(base, metaclass=Metaclass): pass
+    class Recurses(base):
+        def __str__(self): return type(self)(self)
+    return Plain, Slots, Again, New, Init, Meta, Recurses
+def show(f, *a, **k):
+    try:
+        r = f(*a, **k)
+        return type(r).__name__, base.__repr__(r) if isinstance(r, base) else r, getattr(r, '__dict__', None)
+    except RecursionError: return 'RecursionError'
+    except BaseException as e: return type(e).__name__, str(e)[:60]
+for base in str, tuple, int, float:
+    for T in make(base):
+        for v in 'abc', '12', ' 3.5 ', b'5', bytearray(b'6'), (1, 2), [3], 5, 2**80, 1.5, float('nan'), None, True, Own(), Index(), Bad(), Raises(), T, 'é', '':
+            print(base.__name__, T.__name__, type(v).__name__, str(show(T, v)).split(' at 0x')[0])
+        print(show(T), show(T, 1, 2), show(T, x=1), show(T, '7', 16), show(T, b'a', 'ascii'), show(T, T('5') if base is not tuple else T('5')))
+class E(str):
+    pass
+E.__init__ = lambda self, *a: print('init', a)
+print(E('x')); del E.__init__; print(E('y'))
+E.__new__ = lambda cls, *a: 'other'
+print(type(E('x')).__name__); del E.__new__; print(type(E('y')).__name__)
+`)
+}
+
+// TestPropertiesOfManyTypes loads a property from one place for more types than
+// the instruction remembers, while the types change.
+func TestPropertiesOfManyTypes(t *testing.T) {
+	checkSameAsCPython(t, `
+import random, sys
+r = random.Random(4)
+def kind(i):
+    k = r.randrange(9)
+    if k < 4: return property(lambda self: ('p', i, self.v))
+    if k == 4: return property(lambda self, x=1: ('default', i, x))
+    if k == 5: return property(lambda self: self.missing)
+    if k == 6: return property(lambda self: [self.v for _ in range(2)])
+    if k == 7: return i
+    return property(None)
+class Base:
+    v = 0
+    def __init__(self, v): self.v = v
+types = [type('T%d' % i, (Base,), {'x': kind(i)}) for i in range(12)]
+class G(Base):
+    x = property(lambda self: self.nothing)
+    def __getattr__(self, n): return ('getattr', n)
+class S(Base):
+    __slots__ = ()
+    x = property(lambda self: ('slots', self.v))
+types += [G, S]
+objs = [t(i) for i, t in enumerate(types)]
+log = []
+def load(o): return o.x
+def show(o):
+    try: return load(o)
+    except Exception as e: return type(e).__name__, str(e), e.__traceback__.tb_lineno - load.__code__.co_firstlineno > 0
+for step in range(3000):
+    k = r.randrange(12)
+    if k == 0: r.choice(types).x = kind(step)
+    elif k == 1:
+        o = r.choice(objs)
+        try: o.x = step
+        except AttributeError as e: log.append(str(e))
+    elif k == 2: r.choice(objs).__dict__['x'] = 'dict'
+    elif k == 3: r.choice(objs).__dict__.pop('x', None)
+    log.append(show(r.choice(objs)))
+    if step % 100 == 0: print(step, log[-5:])
+import hashlib
+print(len(log), hashlib.sha256(repr(log).encode()).hexdigest())
+class R(Base):
+    x = property(lambda self: load(self))
+R2 = type('R2', (R,), {}); types += [R, R2]
+try: load(R(1))
+except RecursionError as e: print('recursion')
+seen = []
+def tr(f, e, a): seen.append((f.f_code.co_name, e)); return tr
+sys.settrace(tr)
+for o in objs[:6]: show(o)
+sys.settrace(None)
+print(seen)
+`)
+}
+
+// TestSlotsOfNewClasses makes classes with special methods here and there in
+// their bases, and changes them afterwards.
+func TestSlotsOfNewClasses(t *testing.T) {
+	checkSameAsCPython(t, `
+import random, operator as op, enum, abc, collections
+r = random.Random(11)
+names = '__len__ __bool__ __getitem__ __setitem__ __delitem__ __contains__ __iter__ __next__ __call__ __eq__ __ne__ __lt__ __hash__ __repr__ __str__ __add__ __radd__ __iadd__ __mul__ __rmul__ __neg__ __int__ __index__ __float__ __or__ __ror__ __getattr__ __getattribute__ __setattr__ __delattr__ __get__ __set__ __init__ __new__ __pow__ __del__ __await__ __aiter__'.split()
+class S(str):
+    __hash__ = str.__hash__
+def value(n, i):
+    if n == '__hash__' and r.randrange(3) == 0: return None
+    if n == '__del__': return lambda self: None
+    if n == '__new__': return lambda cls, *a: object.__new__(cls) if cls.__basicsize__ < 40 else ('new', i)
+    if n == '__init__': return lambda self, *a: None
+    if n == '__getattribute__': return lambda self, k: object.__getattribute__(self, k)
+    if n in ('__repr__', '__str__'): return lambda self: '%s of %d' % (n, i)
+    if n in ('__len__', '__int__', '__index__', '__hash__'): return lambda self: i
+    if n == '__bool__': return lambda self: i % 2 == 0
+    if n == '__float__': return lambda self: i / 4
+    if n == '__iter__': return lambda self: iter((n, i))
+    if n == '__getitem__':
+        def item(self, k):
+            if k == 2: raise IndexError(i)
+            return n, i, k
+        return item
+    return lambda self, *a: (n, i, len(a))
+def setitem(o): o[1] = 2; return 'set'
+def delitem(o): del o[1]; return 'del'
+def setattr_(o): o.zz = 2; return sorted(getattr(o, '__dict__', {}))
+def delattr_(o): del o.zz; return 'del'
+uses = [len, bool, lambda o: o[3], setitem, delitem, lambda o: 5 in o, lambda o: list(o), lambda o: next(o), lambda o: o(1, 2), lambda o: o == 3, lambda o: o != 3,
+    lambda o: o < 3, lambda o: (hash(o), 0)[1], lambda o: repr(o)[:4], lambda o: str(o)[:4], lambda o: o + 1, lambda o: 1 + o, lambda o: op.iadd(o, 1), lambda o: o * 2, lambda o: 2 * o,
+    lambda o: -o, int, op.index, float, lambda o: o | 1, lambda o: 1 | o, lambda o: o.missing, setattr_, delattr_, lambda o: o ** 2, lambda o: isinstance(hash(o), int)]
+def show(c):
+    out = []
+    try: o = c()
+    except Exception as e: return type(e).__name__, str(e)
+    for u in uses:
+        try: x = u(o)
+        except Exception as e: x = type(e).__name__, str(e)
+        if not isinstance(x, (int, str, tuple, list, float)): x = type(x).__name__
+        out.append(x)
+    return out
+pool = [object, object, list, dict, int, tuple, collections.OrderedDict, collections.UserList, abc.ABC, Exception]
+made = []
+log = []
+for i in range(400):
+    ns = {}
+    for n in r.sample(names, r.randrange(5)):
+        ns[S(n) if r.randrange(8) == 0 else n] = value(n, i)
+    if r.randrange(6) == 0: ns['__slots__'] = ()
+    try: c = type('C%d' % i, tuple(r.sample(made[-12:] + pool, r.randrange(1, 3))), ns)
+    except TypeError as e: log.append(('no', str(e).split(chr(10))[0])); continue
+    made.append(c)
+    log.append((i, [b.__name__ for b in c.__mro__], show(c)))
+    if r.randrange(3) == 0:
+        d = r.choice(made); n = r.choice(names)
+        if n in d.__dict__ and r.randrange(2): delattr(d, n)
+        elif n != '__new__': setattr(d, n, value(n, i))
+        log.append((i, d.__name__, show(d), show(c)))
+print(len(made))
+for x in log: print(x)
+class E(enum.IntFlag): A = 1; B = 2
+print(len(E), E.A | E.B, E(3) == 3, hash(E.A) == hash(1))
+`)
+}
+
+// TestCachedCallsWithStar calls cached functions with a tuple, which they get
+// as it is: what they keep of it and what their function gets.
+func TestCachedCallsWithStar(t *testing.T) {
+	checkSameAsCPython(t, `
+import functools, sys
+class T(tuple): pass
+log = []
+def f(*a, **k): log.append((a, k)); return len(log)
+for deco in (functools.cache, functools.lru_cache(2), functools.lru_cache(0), functools.lru_cache(8, typed=True)):
+    del log[:]
+    g = deco(f)
+    out = []
+    for a in ((), (1,), (1, 2), (1.0, 2), T((1, 2)), ("a", "b", "c"), (True, 2), (1, 2), (), [1, 2], range(2), ("x",), T(("x",))):
+        for k in ({}, {"z": 1}, {}):
+            out.append(g(*a, **k))
+    try: g(*([], 1))
+    except TypeError as e: out.append(str(e))
+    print(out, g.cache_info(), log[-3:], [type(a) is tuple for a, k in log].count(False))
+@functools.cache
+def deep(n, m): return 0 if n == 0 else deep(*(n - 1, m)) + 1
+print(deep(*(100, 1)), deep.cache_info())
 `)
 }

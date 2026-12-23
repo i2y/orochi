@@ -3254,6 +3254,20 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 		/* If this already overflowed, don't even enter the loop. */
 		if overflow == 0 {
 			result = NULL
+			// orochi: the small ints at the start of a list or tuple.
+			rest, index := iterRest(iter)
+			for _, v := range rest {
+				if !v.isSmallInt() {
+					break
+				}
+				b := int(v.smallInt())
+				sum := i_result + b
+				if (i_result^sum)&(b^sum) < 0 {
+					break
+				}
+				i_result = sum
+				*index++
+			}
 		}
 		for result.IsNULL() {
 			item = PyIter_Next(ts, iter)

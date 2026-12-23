@@ -79,7 +79,10 @@ func PyFile_WriteObject(ts *ThreadState, v, f Value, flags int) int {
 		PyErr_SetString(ts, PyExc_TypeError, "writeobject with NULL file")
 		return -1
 	}
-	writer := PyObject_GetAttr(ts, f, _Py_ID.write.value())
+	// orochi: the method is not bound to the file, as PyObject_VectorcallMethod
+	// does without it.
+	var writer Value
+	unbound := getMethodForCall(ts, f, _Py_ID.write.value(), &writer)
 	if writer.IsNULL() {
 		return -1
 	}
@@ -91,8 +94,11 @@ func PyFile_WriteObject(ts *ThreadState, v, f Value, flags int) int {
 	if value.IsNULL() {
 		return -1
 	}
-	result := PyObject_CallOneArg(ts, writer, value)
-	if result.IsNULL() {
+	args := []Value{f, value}
+	if unbound == 0 {
+		args = args[1:]
+	}
+	if vectorcallStack(ts, writer, args, nil).IsNULL() {
 		return -1
 	}
 	return 0

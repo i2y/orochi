@@ -13,7 +13,7 @@ import (
 // int.__floor__): at the depth of calls from Go where the interpreter raises
 // RecursionError, compiled code stops, so that the limits are the
 // interpreter's, with its exceptions. Where the interpreter raises in the
-// operation (a comparison, min and max, floor of an int), the compiled code
+// operation (a comparison, max of floats, floor of an int), the compiled code
 // stops at the limit. The other calls (abs, the math functions of a float, log2
 // of an int) raise no RecursionError at the count of a running frame, once
 // their inline caches are filled, at the top of the search: their compiled code
@@ -79,18 +79,21 @@ for label, call in [
     print(label, limit(call))
 `)
 	aotCheckOutput(t, out, "eq_bb (9997, False, 'RecursionError', 'maximum recursion depth exceeded in comparison')",
-		"lt_if same exponent (9997, False, 'RecursionError', 'maximum recursion depth exceeded in comparison')",
+		"max_ff (9997, 4.0, 'RecursionError', 'maximum recursion depth exceeded in comparison')",
+		"lt_if same exponent (9998, False, 'RecursionError', 'maximum recursion depth exceeded')",
+		"min_ii (9998, 3, 'RecursionError', 'maximum recursion depth exceeded')",
 		"mi_floor (9997, 7, 'RecursionError', 'maximum recursion depth exceeded while calling a Python object')")
-	for _, name := range []string{"ops.eq_bb", "ops.lt_bi", "ops.ge_fb", "ops.eq_none_i", "ops.ne_f_none", "ops.lt_if", "ops.gt_fi",
-		"blt.min_ii", "blt.max_ff", "mathfns.mi_floor", "mathfns.mb_floor"} {
+	for _, name := range []string{"ops.eq_bb", "ops.lt_bi", "ops.ge_fb", "ops.eq_none_i", "ops.ne_f_none",
+		"blt.max_ff", "mathfns.mi_floor", "mathfns.mb_floor"} {
 		if i := funcIndex(name); c.entries[i] == 0 || c.kinds[i][aot.StopCRecursion] == 0 {
 			t.Errorf("the compiled code of %s did not run, or did not stop at the limit: %s: %v", name, kindsOf(c, i), c)
 		}
 	}
-	// int(x), float(x) and bool(x) count nothing, and the hits of abs, of
+	// int(x), float(x), bool(x), the min of two ints and the comparison of an
+	// int with a float count nothing, and the hits of abs, of
 	// the math functions of a float and of log2 of an int raise no
 	// RecursionError here: their compiled code does not stop.
-	for _, name := range []string{"blt.int_f", "blt.float_i", "blt.bool_f",
+	for _, name := range []string{"ops.lt_if", "ops.gt_fi", "blt.min_ii", "blt.int_f", "blt.float_i", "blt.bool_f",
 		"blt.abs_i", "blt.abs_f", "mathfns.m_floor", "mathfns.m_sqrt", "mathfns.m_cos",
 		"mathfns.m_log", "mathfns.mi_log2", "mathfns.m_atan2", "mathfns.m_isnan"} {
 		if i := funcIndex(name); c.entries[i] == 0 || c.stops[i] != 0 {

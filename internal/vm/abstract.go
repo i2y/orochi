@@ -74,14 +74,14 @@ func PyObject_LengthHint(ts *ThreadState, o Value, defaultvalue int) int {
 			return res
 		}
 	}
-	hint := _PyObject_LookupSpecial(ts, o, _Py_ID.__length_hint__)
-	if hint.IsNULL() {
-		if PyErr_Occurred(ts) != nil {
+	var hint, self Value
+	if found := lookupSpecialUnbound(ts, _Py_ID.__length_hint__, o, &hint, &self); found <= 0 {
+		if found < 0 || PyErr_Occurred(ts) != nil {
 			return -1
 		}
 		return defaultvalue
 	}
-	result := _PyObject_CallNoArgs(ts, hint)
+	result := callSpecialMethod(ts, hint, self, NULL)
 	if result.IsNULL() {
 		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
 			PyErr_Clear(ts)
@@ -265,15 +265,15 @@ func PyObject_Format(ts *ThreadState, obj, formatSpec Value) Value {
 		}
 	}
 	// Find the (unbound!) __format__ method
-	meth := _PyObject_LookupSpecial(ts, obj, _Py_ID.__format__)
-	if meth.IsNULL() {
+	var meth, self Value
+	if lookupSpecialUnbound(ts, _Py_ID.__format__, obj, &meth, &self) <= 0 {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_Format(ts, PyExc_TypeError, "Type %.100s doesn't define __format__", Py_TYPE(obj).TpName)
 		}
 		return NULL
 	}
 	// And call it.
-	result := PyObject_CallOneArg(ts, meth, formatSpec)
+	result := callSpecialMethod(ts, meth, self, formatSpec)
 	if !result.IsNULL() && !PyUnicode_Check(result) {
 		return PyErr_Format(ts, PyExc_TypeError, "%T.__format__() must return a str, not %T",
 			obj, result)
@@ -1851,9 +1851,33 @@ func PyIter_NextItem(ts *ThreadState, iter Value, item *Value) int {
 // PyErr_Occurred() will be false. Else return the next object.
 // PyErr_Occurred() will be false.
 func PyIter_Next(ts *ThreadState, iter Value) Value {
+	// orochi: the next item of the most usual iterators.
+	if rest, index := iterRest(iter); len(rest) != 0 {
+		*index++
+		return rest[0]
+	}
 	var item Value
 	iternext(ts, iter, &item)
 	return item
+}
+
+// iterRest returns the items that the iterator of an exact list or tuple still
+// has, now that nothing else runs, and where it counts those that it has given.
+// It returns none for another iterator.
+func iterRest(iter Value) (rest []Value, index *int) {
+	switch Py_TYPE(iter) {
+	case &PyListIter_Type:
+		it := cast[_PyListIterObject](iter.O)
+		if it.itSeq != nil && uint(it.itIndex) < uint(len(it.itSeq.ObItem)) {
+			return it.itSeq.ObItem[it.itIndex:], &it.itIndex
+		}
+	case &PyTupleIter_Type:
+		it := cast[_PyTupleIterObject](iter.O)
+		if it.itSeq != nil && uint(it.itIndex) < uint(len(it.itSeq.ObItem)) {
+			return it.itSeq.ObItem[it.itIndex:], &it.itIndex
+		}
+	}
+	return nil, nil
 }
 
 // PyIter_Send sends arg into iter.
