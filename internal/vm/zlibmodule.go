@@ -89,6 +89,7 @@ package vm
 import (
 	"math"
 	"sync/atomic"
+	"weak"
 
 	"github.com/i2y/orochi/internal/zlib"
 )
@@ -130,7 +131,17 @@ import (
 
 // _BlocksOutputBuffer is an output buffer made of blocks. orochi: its
 // zero value is C's {.list = NULL}.
+//
+// Most outputs are smaller than the first block, which malloc gives C again
+// and again while Go would clear 32 KB each time. So a module can keep the
+// first block between calls: scratch points to where it is kept (nil: it is a
+// bytes object like the others). It is then first and not in the list, and
+// Finish copies what the output needs of it. The next collection of Go's drops
+// a block that no call uses.
 type _BlocksOutputBuffer struct {
+	scratch *weak.Pointer[firstBlock]
+	taken   weak.Pointer[firstBlock]
+	first   []byte
 	// List of bytes objects
 	list *ListObject
 	// Number of whole allocated size
@@ -209,6 +220,10 @@ func _BlocksOutputBuffer_InitAndGrow(ts *ThreadState, buffer *_BlocksOutputBuffe
 
 	// ensure .list was set to NULL
 
+	if buffer.scratch != nil && (max_length < 0 || max_length >= BUFFER_BLOCK_SIZE[0]) {
+		return buffer.takeScratch(BUFFER_BLOCK_SIZE[0], max_length, next_out)
+	}
+
 	// get block size
 	if 0 <= max_length && max_length < BUFFER_BLOCK_SIZE[0] {
 		block_size = max_length
@@ -237,6 +252,47 @@ func _BlocksOutputBuffer_InitAndGrow(ts *ThreadState, buffer *_BlocksOutputBuffe
 	return block_size
 }
 
+// A firstBlock is the memory of a first block, BUFFER_BLOCK_SIZE[0] bytes.
+type firstBlock [32 * 1024]byte
+
+// takeScratch makes size bytes of the kept block (at most
+// BUFFER_BLOCK_SIZE[0]) the first block. The slot stays empty until
+// putScratch: another thread that comes in between makes a block of its own.
+func (buffer *_BlocksOutputBuffer) takeScratch(size, max_length int, next_out *[]byte) int {
+	buffer.taken = *buffer.scratch
+	*buffer.scratch = weak.Pointer[firstBlock]{}
+	b := buffer.taken.Value()
+	if b == nil {
+		b = new(firstBlock)
+		buffer.taken = weak.Make(b)
+	}
+	buffer.first = b[:size:size]
+	buffer.allocated = size
+	buffer.max_length = max_length
+	*next_out = buffer.first
+	return size
+}
+
+// putScratch gives the first block back. The caller drops its next_out.
+func (buffer *_BlocksOutputBuffer) putScratch() {
+	if buffer.first != nil {
+		*buffer.scratch = buffer.taken
+		buffer.first = nil
+	}
+}
+
+// blocks is the number of blocks.
+func (buffer *_BlocksOutputBuffer) blocks() int {
+	n := 0
+	if buffer.first != nil {
+		n = 1
+	}
+	if buffer.list != nil {
+		n += PyList_GET_SIZE(buffer.list)
+	}
+	return n
+}
+
 /* Initialize the buffer, with an initial size.
 
    Check block size limit in the outer wrapper function. For example, some libs
@@ -259,6 +315,9 @@ func _BlocksOutputBuffer_InitWithSize(ts *ThreadState, buffer *_BlocksOutputBuff
 	// chooses) would take that memory for a small output. The buffer grows
 	// when the output is larger. A size that C cannot allocate is still an
 	// error.
+	if buffer.scratch != nil && 0 < init_size && init_size <= BUFFER_BLOCK_SIZE[0] {
+		return buffer.takeScratch(init_size, -1, next_out)
+	}
 	const initBlockMax = 16 * 1024 * 1024
 	if init_size > initBlockMax {
 		if uint(init_size) > uint(maxSsize)-PyBytesObject_SIZE {
@@ -301,7 +360,7 @@ func _BlocksOutputBuffer_InitWithSize(ts *ThreadState, buffer *_BlocksOutputBuff
 // _BlocksOutputBuffer_InitAndGrow).
 func _BlocksOutputBuffer_Grow(ts *ThreadState, buffer *_BlocksOutputBuffer, next_out *[]byte, avail_out int) int {
 	var b Value
-	list_len := PyList_GET_SIZE(buffer.list)
+	list_len := buffer.blocks()
 	var block_size int
 
 	// ensure no gaps in the data
@@ -341,6 +400,9 @@ func _BlocksOutputBuffer_Grow(ts *ThreadState, buffer *_BlocksOutputBuffer, next
 		PyErr_SetString(ts, PyExc_MemoryError, unable_allocate_msg)
 		return -1
 	}
+	if buffer.list == nil {
+		buffer.list = PyList_New(0)
+	}
 	if PyList_Append(ts, valueOf(buffer.list), b) < 0 {
 		return -1
 	}
@@ -363,11 +425,17 @@ func _BlocksOutputBuffer_GetDataSize(buffer *_BlocksOutputBuffer, avail_out int)
 // Return NULL on failure
 func _BlocksOutputBuffer_Finish(ts *ThreadState, buffer *_BlocksOutputBuffer, avail_out int) Value {
 	var result, block Value
+
+	if buffer.list == nil {
+		result = bytesCopyNew(buffer.first[:buffer.allocated-avail_out])
+		buffer.putScratch()
+		return result
+	}
 	list_len := PyList_GET_SIZE(buffer.list)
 
 	// fast path for single block
-	if (list_len == 1 && avail_out == 0) ||
-		(list_len == 2 && PyBytes_GET_SIZE(PyList_GET_ITEM(buffer.list, 1)) == avail_out) {
+	if buffer.first == nil && ((list_len == 1 && avail_out == 0) ||
+		(list_len == 2 && PyBytes_GET_SIZE(PyList_GET_ITEM(buffer.list, 1)) == avail_out)) {
 		block = PyList_GET_ITEM(buffer.list, 0)
 		buffer.list = nil // Py_CLEAR(buffer->list)
 		return block
@@ -382,6 +450,7 @@ func _BlocksOutputBuffer_Finish(ts *ThreadState, buffer *_BlocksOutputBuffer, av
 	// memory copy
 	if list_len > 0 {
 		posi := bytesData(result)
+		posi = posi[copy(posi, buffer.first):]
 
 		// blocks except the last one
 		i := 0
@@ -396,12 +465,14 @@ func _BlocksOutputBuffer_Finish(ts *ThreadState, buffer *_BlocksOutputBuffer, av
 	}
 
 	buffer.list = nil // Py_CLEAR(buffer->list)
+	buffer.putScratch()
 	return result
 }
 
 /* Clean up the buffer when an error occurred. */
 func _BlocksOutputBuffer_OnError(buffer *_BlocksOutputBuffer) {
 	buffer.list = nil // Py_CLEAR(buffer->list)
+	buffer.putScratch()
 }
 
 /* --- Modules/zlibmodule.c ---------------------------------------------- */
@@ -673,6 +744,9 @@ type zlibstate struct {
 	Decomptype           *TypeObject
 	ZlibDecompressorType *TypeObject
 	ZlibError            Value
+	// block is the first block of the output buffers, kept between the calls
+	// (see _BlocksOutputBuffer). The interpreter's GIL guards it.
+	block weak.Pointer[firstBlock]
 }
 
 // zlibStates holds the state of each interpreter's zlib module
@@ -844,6 +918,7 @@ func zlib_compress_impl(ts *ThreadState, module Value, data *Py_buffer, level in
 	var err int
 
 	state := get_zlib_state(module)
+	buffer.scratch = &state.block
 
 	ibuf := data.Buf[:0:data.Len] // Byte *ibuf = data->buf (orochi: see the header)
 	ibuflen := data.Len
@@ -948,6 +1023,7 @@ func zlib_decompress_impl(ts *ThreadState, module Value, data *Py_buffer, wbits 
 	var window _Uint32Window       // output buffer's UINT32_MAX sliding window
 
 	state := get_zlib_state(module)
+	buffer.scratch = &state.block
 
 	if bufsize == 0 {
 		bufsize = 1
@@ -1238,6 +1314,7 @@ func zlib_Compress_compress_impl(ts *ThreadState, self *compobject, cls *TypeObj
 	if state == nil {
 		return NULL
 	}
+	buffer.scratch = &state.block
 
 	ENTER_ZLIB(ts, self.lock)
 
@@ -1286,8 +1363,23 @@ error:
 	OutputBuffer_OnError(&buffer)
 	return_value = NULL
 success:
+	self.zst.In, self.zst.Out = nil, nil
 	LEAVE_ZLIB(self.lock)
 	return return_value
+}
+
+// zlibTail returns the last n bytes of data as a bytes object. A program that
+// finds the end of a stream in a block that it read, as one does with a file of
+// many streams, gets nearly all of the block back. So a tail of at least half of
+// a bytes object shares its memory. The limits are for a tail of a tail of a
+// tail: none of them keeps more than 256 KB alive, and none below 4 KB shares.
+func zlibTail(data *Py_buffer, n int) Value {
+	if !data.Obj.IsNULL() && PyBytes_CheckExact(data.Obj) && n >= 4<<10 && data.Len <= 256<<10 && n >= data.Len/2 {
+		if s := PyBytes_AS_STRING(data.Obj); len(s) == data.Len {
+			return PyBytes_FromStringAndSize(s[len(s)-n:])
+		}
+	}
+	return bytesCopy(data.Buf[data.Len-n : data.Len])
 }
 
 /* Helper for objdecompress() and flush(). Saves any unconsumed input data in
@@ -1295,6 +1387,9 @@ success:
 //
 // orochi: data->buf + data->len - self->zst.next_in, the input left from
 // next_in on, is cap(self.zst.In) (see the header).
+//
+// orochi: what is left of a bytes object is not copied when it is large (see
+// zlibTail).
 func save_unconsumed_input(ts *ThreadState, self *compobject, data *Py_buffer, err int) int {
 	if err == Z_STREAM_END {
 		/* The end of the compressed data has been reached. Store the leftover
@@ -1309,14 +1404,18 @@ func save_unconsumed_input(ts *ThreadState, self *compobject, data *Py_buffer, e
 				return -1
 			}
 			new_size = old_size + left_size
-			new_data = PyBytes_FromStringAndSizeNULL(ts, new_size)
-			if new_data.IsNULL() {
-				return -1
+			if old_size == 0 && left_size > 1 {
+				new_data = zlibTail(data, left_size)
+			} else {
+				new_data = PyBytes_FromStringAndSizeNULL(ts, new_size)
+				if new_data.IsNULL() {
+					return -1
+				}
+				copy(bytesData(new_data),
+					PyBytes_AS_STRING(self.unused_data)[:old_size])
+				copy(bytesData(new_data)[old_size:],
+					self.zst.In[:left_size])
 			}
-			copy(bytesData(new_data),
-				PyBytes_AS_STRING(self.unused_data)[:old_size])
-			copy(bytesData(new_data)[old_size:],
-				self.zst.In[:left_size])
 			self.unused_data = new_data // Py_SETREF
 			// self->zst.next_in += left_size; self->zst.avail_in = 0
 			self.zst.In = self.zst.In[:cap(self.zst.In)][left_size:]
@@ -1327,12 +1426,8 @@ func save_unconsumed_input(ts *ThreadState, self *compobject, data *Py_buffer, e
 		/* This code handles two distinct cases:
 		   1. Output limit was reached. Save leftover input in unconsumed_tail.
 		   2. All input data was consumed. Clear unconsumed_tail. */
-		left_size := cap(self.zst.In) // (Byte *)data->buf + data->len - self->zst.next_in
-		new_data := bytesCopy(self.zst.In[:left_size])
-		if new_data.IsNULL() {
-			return -1
-		}
-		self.unconsumed_tail = new_data // Py_SETREF
+		left_size := cap(self.zst.In)                    // (Byte *)data->buf + data->len - self->zst.next_in
+		self.unconsumed_tail = zlibTail(data, left_size) // Py_SETREF
 	}
 
 	return 0
@@ -1370,6 +1465,7 @@ func zlib_Decompress_decompress_impl(ts *ThreadState, self *compobject, cls *Typ
 	if state == nil {
 		return NULL
 	}
+	buffer.scratch = &state.block
 	if max_length == 0 {
 		max_length = -1
 	}
@@ -1452,6 +1548,7 @@ abort:
 	OutputBuffer_OnError(&buffer)
 	return_value = NULL
 success:
+	self.zst.In, self.zst.Out = nil, nil
 	LEAVE_ZLIB(self.lock)
 	return return_value
 }
@@ -1481,6 +1578,7 @@ func zlib_Compress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObject
 	if state == nil {
 		return NULL
 	}
+	buffer.scratch = &state.block
 	/* Flushing with Z_NO_FLUSH is a no-op, so there's no point in
 	   doing any work at all; just return an empty string. */
 	if mode == Z_NO_FLUSH {
@@ -1546,6 +1644,7 @@ error:
 	OutputBuffer_OnError(&buffer)
 	return_value = NULL
 success:
+	self.zst.In, self.zst.Out = nil, nil
 	LEAVE_ZLIB(self.lock)
 	return return_value
 }
@@ -1743,6 +1842,7 @@ func zlib_Decompress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObje
 	if state == nil {
 		return NULL
 	}
+	buffer.scratch = &state.block
 
 	if length <= 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "length must be greater than zero")
@@ -1837,6 +1937,7 @@ abort:
 	OutputBuffer_WindowOnError(&buffer, &window)
 	return_value = NULL
 success:
+	self.zst.In, self.zst.Out = nil, nil
 	releaseSimpleBuffer(ts, &data)
 	LEAVE_ZLIB(self.lock)
 	return return_value
