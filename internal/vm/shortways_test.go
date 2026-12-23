@@ -135,3 +135,82 @@ A.__class__ = Other
 check("other metaclass")
 `)
 }
+
+// TestPrintToObjects prints to files of every kind.
+func TestPrintToObjects(t *testing.T) {
+	checkSameAsCPython(t, `
+import io, sys, traceback, types
+class F:
+    def __init__(self): self.out = []
+    def write(self, s): self.out.append(s)
+class S:
+    out = []
+    @staticmethod
+    def write(s): S.out.append(s)
+class K:
+    out = []
+    @classmethod
+    def write(cls, s): cls.out.append((cls.__name__, s))
+class P:
+    out = []
+    @property
+    def write(self): self.out.append("get"); return self.out.append
+class B:
+    out = []
+    write = out.append
+class G:
+    out = []
+    def __getattr__(self, n): self.out.append(n); return self.out.append
+class N:
+    out = []
+    write = None
+class Bad:
+    out = []
+    def write(self): pass
+class IO(io.StringIO):
+    out = property(lambda self: self.getvalue())
+class IO2(io.StringIO):
+    log = []
+    out = property(lambda self: (self.getvalue(), self.log))
+    def write(self, s): self.log.append(s); return super().write(s)
+class Changes:
+    def __str__(self):
+        F.write = lambda self, s: self.out.append("changed " + s)
+        return "changes"
+class Raises:
+    def __str__(self): raise ValueError("str")
+m = types.ModuleType("m"); m.out = []; m.write = m.out.append
+i = F(); i.write = lambda s: i.out.append("own " + s)
+for f in F(), S(), S, K(), K, P(), B(), G(), N(), Bad(), IO(), IO2(), m, i, F(), 5:
+    for args, kw in (("a", 1), {}), ((), {}), (("x", "y"), dict(sep="-", end="!")), ((2.5, None, [1]), {}), ((Raises(),), {}):
+        try: print(*args, file=f, **kw)
+        except Exception as e: print(type(e).__name__, e)
+    print(type(f).__name__, getattr(f, "out", None))
+f = F()
+print(1, Changes(), 2, file=f)
+print(f.out)
+w = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="")
+print("h", "\u00e9", file=w); w.flush(); print(w.buffer.getvalue())
+w.close()
+try: print("x", file=w)
+except ValueError as e: print(e)
+`)
+}
+for name, values, f in (('__reversed__', [7, (1, 2)], reversed), ('__length_hint__', [3, -1, 'x', NotImplemented, 2**70], operator.length_hint),
+                        ('__length_hint__', [3, -1, 'x', NotImplemented], lambda o: list(o)),
+                        ('__format__', ['ab', 4], format), ('__format__', ['ab', 4], lambda o: f'{o:x}{o}'),
+                        ('__fspath__', ['/nowhere/x', b'/nowhere/y', 3], os.fspath), ('__fspath__', ['/nowhere/x', b'/nowhere/y', 3], os.stat)):
+    for form, make in forms.items():
+        for v in values:
+            for base in (object, list):
+                ns = {name: make(v)}
+                if base is object: ns['__iter__'] = lambda self: iter([1, 2])
+                T = type('T', (base,), ns)
+                print(name, form, v, base.__name__, show(f, T()))
+                o = T()
+                try: setattr(o, name, lambda *a: 'instance'); print(show(f, o))
+                except AttributeError: pass
+for o in [1, 2], (1, 2), {1: 2}, {1: 2}.items(), range(3), 'ab', 5, {1}, None:
+    print(show(reversed, o), show(lambda: list(reversed(o))), show(operator.length_hint, iter(o) if hasattr(o, '__iter__') else o))
+`)
+}
