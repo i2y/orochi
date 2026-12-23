@@ -21,6 +21,7 @@ var _Py_ID struct {
 	GEN_CREATED                         *StrObject
 	GEN_RUNNING                         *StrObject
 	GEN_SUSPENDED                       *StrObject
+	Handle                              *StrObject
 	JSONDecodeError                     *StrObject
 	None                                *StrObject
 	NotImplemented                      *StrObject
@@ -190,12 +191,20 @@ var _Py_ID struct {
 	_abc_impl                           *StrObject
 	_abc_instancecheck                  *StrObject
 	_abc_subclasscheck                  *StrObject
+	_args                               *StrObject
 	_asyncgens                          *StrObject
 	_asyncio_future_blocking            *StrObject
 	_bless_my_loader                    *StrObject
 	_blksize                            *StrObject
 	_bootstrap                          *StrObject
+	_call_soon                          *StrObject
+	_callback                           *StrObject
+	_cancelled                          *StrObject
+	_check_closed                       *StrObject
+	_closed                             *StrObject
+	_context                            *StrObject
 	_dealloc_warn                       *StrObject
+	_debug                              *StrObject
 	_field_types                        *StrObject
 	_filters                            *StrObject
 	_finalizing                         *StrObject
@@ -212,10 +221,13 @@ var _Py_ID struct {
 	_lock_unlock_module                 *StrObject
 	_loop                               *StrObject
 	_module_repr                        *StrObject
+	_ready                              *StrObject
 	_reduce_ex                          *StrObject
 	_remove                             *StrObject
+	_repr                               *StrObject
 	_shutdown                           *StrObject
 	_slotnames                          *StrObject
+	_source_traceback                   *StrObject
 	_uninitialized_submodules           *StrObject
 	aclose                              *StrObject
 	add                                 *StrObject
@@ -256,6 +268,7 @@ var _Py_ID struct {
 	end_lineno                          *StrObject
 	end_offset                          *StrObject
 	errors                              *StrObject
+	events                              *StrObject
 	excepthook                          *StrObject
 	exception                           *StrObject
 	expression                          *StrObject
@@ -388,6 +401,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.GEN_CREATED, "GEN_CREATED"},
 	{&_Py_ID.GEN_RUNNING, "GEN_RUNNING"},
 	{&_Py_ID.GEN_SUSPENDED, "GEN_SUSPENDED"},
+	{&_Py_ID.Handle, "Handle"},
 	{&_Py_ID.JSONDecodeError, "JSONDecodeError"},
 	{&_Py_ID.None, "None"},
 	{&_Py_ID.NotImplemented, "NotImplemented"},
@@ -557,12 +571,20 @@ var globalStrings = [...]struct {
 	{&_Py_ID._abc_impl, "_abc_impl"},
 	{&_Py_ID._abc_instancecheck, "_abc_instancecheck"},
 	{&_Py_ID._abc_subclasscheck, "_abc_subclasscheck"},
+	{&_Py_ID._args, "_args"},
 	{&_Py_ID._asyncgens, "_asyncgens"},
 	{&_Py_ID._asyncio_future_blocking, "_asyncio_future_blocking"},
 	{&_Py_ID._bless_my_loader, "_bless_my_loader"},
 	{&_Py_ID._blksize, "_blksize"},
 	{&_Py_ID._bootstrap, "_bootstrap"},
+	{&_Py_ID._call_soon, "_call_soon"},
+	{&_Py_ID._callback, "_callback"},
+	{&_Py_ID._cancelled, "_cancelled"},
+	{&_Py_ID._check_closed, "_check_closed"},
+	{&_Py_ID._closed, "_closed"},
+	{&_Py_ID._context, "_context"},
 	{&_Py_ID._dealloc_warn, "_dealloc_warn"},
+	{&_Py_ID._debug, "_debug"},
 	{&_Py_ID._field_types, "_field_types"},
 	{&_Py_ID._filters, "_filters"},
 	{&_Py_ID._finalizing, "_finalizing"},
@@ -579,10 +601,13 @@ var globalStrings = [...]struct {
 	{&_Py_ID._lock_unlock_module, "_lock_unlock_module"},
 	{&_Py_ID._loop, "_loop"},
 	{&_Py_ID._module_repr, "_module_repr"},
+	{&_Py_ID._ready, "_ready"},
 	{&_Py_ID._reduce_ex, "_reduce_ex"},
 	{&_Py_ID._remove, "_remove"},
+	{&_Py_ID._repr, "_repr"},
 	{&_Py_ID._shutdown, "_shutdown"},
 	{&_Py_ID._slotnames, "_slotnames"},
+	{&_Py_ID._source_traceback, "_source_traceback"},
 	{&_Py_ID._uninitialized_submodules, "_uninitialized_submodules"},
 	{&_Py_ID.aclose, "aclose"},
 	{&_Py_ID.add, "add"},
@@ -623,6 +648,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.end_lineno, "end_lineno"},
 	{&_Py_ID.end_offset, "end_offset"},
 	{&_Py_ID.errors, "errors"},
+	{&_Py_ID.events, "events"},
 	{&_Py_ID.excepthook, "excepthook"},
 	{&_Py_ID.exception, "exception"},
 	{&_Py_ID.expression, "expression"},

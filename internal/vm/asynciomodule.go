@@ -128,6 +128,9 @@ type asyncio_state struct {
 
 	taskNameCounter uint64
 
+	// callSoon is the event loop that callSoonStock saw last (orochi's).
+	callSoon callSoonCache
+
 	// orochi: the interned strings the hot paths use (CPython's _Py_IDs).
 	idCallSoon              Value
 	idContext               Value
@@ -395,6 +398,9 @@ func get_event_loop(ts *ThreadState, state *asyncio_state) Value {
 // call_soon calls loop.call_soon(func, [arg,] context=ctx), or without
 // the keyword when ctx is NULL.
 func call_soon(ts *ThreadState, state *asyncio_state, loop, function, arg, ctx Value) int {
+	if callSoonStock(ts, state, loop, function, arg, ctx) {
+		return 0
+	}
 	var handle Value
 	if ctx.IsNULL() {
 		stack := []Value{loop, function, arg}
