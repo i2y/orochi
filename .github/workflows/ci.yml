@@ -51,13 +51,23 @@ jobs:
           done
 
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}, ${{ matrix.part.name }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26]
+        # The tests of internal/vm take more than half of the time, one after
+        # the other, so they run in two parts. The second one leaves out what
+        # the first one runs, so that no test is in neither.
+        part:
+          - name: internal/vm, A to L
+            args: "-run '^Test[A-L]' ./internal/vm"
+          - name: internal/vm, the rest
+            args: "-skip '^Test[A-L]' ./internal/vm"
+          - name: other packages
+            args: "$(go list ./... | grep -v '/internal/vm$')"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -109,4 +119,4 @@ jobs:
       - name: Choose the reference CPython
         run: echo "OROCHI_CPYTHON=$RUNNER_TEMP/cpython/bin/python3" >> "$GITHUB_ENV"
       - name: go test
-        run: go test -timeout 170m ./...
+        run: go test -timeout 120m ${{ matrix.part.args }}
