@@ -9,7 +9,7 @@ import (
 // Adaptive calls of C functions and methods (OpCallNative). They translate
 // CPython's CALL_BUILTIN_O, CALL_BUILTIN_FAST, CALL_BUILTIN_FAST_WITH_KEYWORDS,
 // CALL_METHOD_DESCRIPTOR_O, _NOARGS, _FAST, _FAST_WITH_KEYWORDS, CALL_TYPE_1,
-// CALL_STR_1, CALL_TUPLE_1, CALL_ISINSTANCE and CALL_LIST_APPEND (Python/
+// CALL_STR_1, CALL_TUPLE_1, CALL_BUILTIN_CLASS, CALL_ISINSTANCE and CALL_LIST_APPEND (Python/
 // bytecodes.c) with the guards those instructions have, so that a rebound
 // name or an object of another type fails the guard and the instruction goes
 // back to the generic call:
@@ -21,7 +21,9 @@ import (
 //     flags are the kind's;
 //   - the method descriptor kinds by an exact method descriptor with the
 //     kind's flags, applied to an object of exactly the descriptor's type
-//     (a subclass instance takes the generic call, as CPython's guard does).
+//     (a subclass instance takes the generic call, as CPython's guard does);
+//   - the class kind by a class of the metaclass type that has a vectorcall,
+//     and the kind of T.__new__ by a builtin function that is tp_new_wrapper.
 //
 // Only calls without keyword arguments are specialized, as in CPython.
 
@@ -188,6 +190,29 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcallKw)(ts, self, regs[args0+1:args0+total:args0+total], nil)
+
+	case cacheCallNativeClass:
+		// CALL_BUILTIN_CLASS
+		if !Py_IS_TYPE(callable, &PyType_Type) || asType(callable).TpVectorcall == nil {
+			return nativeCallMiss
+		}
+		if !exec {
+			return nativeCallHit
+		}
+		frame.instrPtr = pc
+		framestressBeforeCall(ts)
+		res = asType(callable).TpVectorcall(ts, callable, regs[args0:args0+total:args0+total], nil)
+
+	case cacheCallNativeNew:
+		if !isNewWrapper(callable) || ts.cRecursionRemaining <= 0 {
+			return nativeCallMiss
+		}
+		if !exec {
+			return nativeCallHit
+		}
+		frame.instrPtr = pc
+		framestressBeforeCall(ts)
+		res = callNewWrapper(ts, cast[PyCFunctionObject](callable.O).mSelf, regs[args0:args0+total:args0+total])
 
 	case cacheCallPyAOT:
 		// orochi: CALL_PY_AOT, a call of compiled code (aot.go). Its result
@@ -395,6 +420,9 @@ func classifyNativeCall(callable Value, args []Value) uint8 {
 		case METH_FASTCALL | METH_KEYWORDS:
 			return cacheCallNativeBuiltinFastKw
 		}
+		if isNewWrapper(callable) {
+			return cacheCallNativeNew
+		}
 	case &PyMethodDescr_Type:
 		if total == 0 {
 			return cacheEmpty
@@ -432,6 +460,9 @@ func classifyNativeCall(callable Value, args []Value) uint8 {
 			case &PyTuple_Type.Object:
 				return cacheCallNativeTuple1
 			}
+		}
+		if asType(callable).TpVectorcall != nil {
+			return cacheCallNativeClass
 		}
 	}
 	return cacheEmpty

@@ -3539,8 +3539,6 @@ func _zipobject_CAST(op Value) *zipobject { return cast[zipobject](op.O) }
 
 // zip_new is zip.__new__.
 func zip_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
-	var i int
-	var tuplesize int
 	strict := 0
 
 	if kwds != nil {
@@ -3553,12 +3551,27 @@ func zip_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObje
 	}
 
 	/* args must be a tuple */
-	tuplesize = PyTuple_GET_SIZE(args)
+	return zip_of(ts, typ, args.ObItem, strict)
+}
+
+// zip_vectorcall is zip(*iterables) without a tuple of the arguments. orochi:
+// CPython has none.
+func zip_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	if kwnames != nil && len(kwnames.ObItem) != 0 {
+		return callTupleDict(ts, type_call, typ, args, kwnames)
+	}
+	return zip_of(ts, asType(typ), args, 0)
+}
+
+// zip_of makes the zip object of the iterables args.
+func zip_of(ts *ThreadState, typ *TypeObject, args []Value, strict int) Value {
+	var i int
+	tuplesize := len(args)
 
 	/* obtain iterators */
 	ittuple := PyTuple_New(tuplesize)
 	for i = 0; i < tuplesize; i++ {
-		item := PyTuple_GET_ITEM(args, i)
+		item := args[i]
 		it := PyObject_GetIter(ts, item)
 		if it.IsNULL() {
 			return NULL
@@ -3739,8 +3752,9 @@ func init() {
 			{MlName: "__reduce__", MlMeth: methNoargs(zip_reduce), MlFlags: METH_NOARGS, MlDoc: reduce_doc},
 			{MlName: "__setstate__", MlMeth: methO(zip_setstate), MlFlags: METH_O, MlDoc: setstate_doc},
 		},
-		TpNew:  zip_new,
-		layout: layoutOf[zipobject](0),
+		TpNew:        zip_new,
+		TpVectorcall: zip_vectorcall,
+		layout:       layoutOf[zipobject](0),
 	}
 	registerStaticType(&PyFilter_Type)
 	registerStaticType(&PyMap_Type)
