@@ -486,6 +486,10 @@ func _PyObject_SetAttributeErrorContext(ts *ThreadState, v Value, name *StrObjec
 			goto restore
 		}
 		// Augment the exception with the name and object.
+		if Py_TYPE(exc) == PyExc_AttributeError {
+			theExc.name, theExc.obj = name.value(), v
+			goto restore
+		}
 		if PyObject_SetAttr(ts, exc, _Py_ID.name.value(), name.value()) < 0 ||
 			PyObject_SetAttr(ts, exc, _Py_ID.obj.value(), v) < 0 {
 			return 1

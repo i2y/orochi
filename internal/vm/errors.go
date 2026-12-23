@@ -36,7 +36,22 @@ func PyErr_GetRaisedException(ts *ThreadState) Value {
 // _PyErr_CreateException calls exceptionType with value as its arguments.
 func _PyErr_CreateException(ts *ThreadState, exceptionType Value, value Value) Value {
 	var exc Value
-	if value.IsNULL() || Is(value, Py_None) {
+	none := value.IsNULL() || Is(value, Py_None)
+	t := asType(exceptionType)
+	if (t == PyExc_AttributeError || t.TpVectorcall != nil && isFunc(t.TpVectorcall, BaseException_vectorcall)) && (none || !PyTuple_Check(value)) {
+		// orochi: what the calls below come to for most built-in exceptions.
+		// AttributeError has an __init__ only for its keywords.
+		if none {
+			return BaseException_vectorcall(ts, exceptionType, nil, nil)
+		}
+		return BaseException_vectorcall(ts, exceptionType, []Value{value}, nil)
+	}
+	if none && t == PyExc_StopIteration {
+		exc = BaseException_vectorcall(ts, exceptionType, nil, nil)
+		cast[PyStopIterationObject](exc.O).value = Py_None
+		return exc
+	}
+	if none {
 		exc = _PyObject_CallNoArgs(ts, exceptionType)
 	} else if PyTuple_Check(value) {
 		exc = PyObject_Call(ts, exceptionType, asTuple(value), nil)
@@ -284,7 +299,7 @@ func _PyErr_SetKeyError(ts *ThreadState, arg Value) {
 	// a result with an exception set.
 	PyErr_Clear(ts)
 
-	exc := PyObject_CallOneArg(ts, typeValue(PyExc_KeyError), arg)
+	exc := BaseException_vectorcall(ts, typeValue(PyExc_KeyError), []Value{arg}, nil)
 	if exc.IsNULL() {
 		// caller will expect error to be set anyway
 		return

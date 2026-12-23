@@ -270,3 +270,39 @@ for t in ts: t.join()
 print(len(r), all(r))
 `)
 }
+
+// TestBuiltinExceptionFields looks at the exceptions that the interpreter makes
+// without a call of their class.
+func TestBuiltinExceptionFields(t *testing.T) {
+	checkSameAsCPython(t, `
+import pickle
+class C: __slots__ = ("a",)
+class D: pass
+class M(AttributeError): pass
+class G:
+    def __getattr__(self, n): raise M(n)
+class H:
+    def __getattr__(self, n): raise AttributeError
+def show(f):
+    try: f()
+    except Exception as e:
+        try: p = pickle.loads(pickle.dumps(e)).args
+        except Exception as x: p = type(x).__name__
+        print(type(e).__name__, e.args, repr(e), str(e), e.__dict__, getattr(e, "name", 0), type(getattr(e, "obj", 0)).__name__, getattr(e, "value", 0), e.__context__, e.__cause__, e.__suppress_context__, p)
+def store(o): o.zz = 1
+def drop(o): del o.zz
+for o in C(), D(), G(), H(), D, 5, "s", {}, len, None:
+    show(lambda: o.zz); show(lambda: o.a); show(lambda: store(o) if o is not D else None); show(lambda: drop(o)); show(lambda: getattr(o, "zz"))
+import sys
+show(lambda: sys.zz)
+show(lambda: next(iter([])))
+show(lambda: iter([]).__next__())
+show(lambda: {}[1]); show(lambda: {}[(1, 2)]); show(lambda: {}[()]); show(lambda: {}[None]); show(lambda: {}.pop("x")); show(lambda: set().pop()); show(lambda: {1}.remove((1, 2)))
+show(lambda: [][1]); show(lambda: ()[1]); show(lambda: ""[1]); show(lambda: [].index(4)); show(lambda: int("x")); show(lambda: 1 + ""); show(lambda: 1 / 0)
+show(lambda: nothing)
+def gen():
+    if 0: yield
+    return (1, 2)
+show(lambda: next(gen()))
+`)
+}
