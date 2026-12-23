@@ -53,7 +53,7 @@ func AOTByteArrayItem(v Value, index int64) (i int64, ok bool) {
 	if uint64(index) >= uint64(b.ob_size) {
 		return 0, false
 	}
-	return int64(b.ob_bytes[b.ob_start+int(index)]), true
+	return int64(PyByteArray_AS_STRING(v)[index]), true
 }
 
 // AOTByteArrayStore is v[index] = i; ok is false for an index out of range and
@@ -66,7 +66,7 @@ func AOTByteArrayStore(v Value, index, i int64) bool {
 	if uint64(index) >= uint64(b.ob_size) || uint64(i) > 255 {
 		return false
 	}
-	b.ob_bytes[b.ob_start+int(index)] = byte(i)
+	PyByteArray_AS_STRING(v)[index] = byte(i)
 	return true
 }
 
@@ -207,7 +207,7 @@ func AOTByteArrayNext(v Value, index int64) (i int64, ok bool) {
 	if uint64(index) >= uint64(b.ob_size) {
 		return 0, false
 	}
-	return int64(b.ob_bytes[b.ob_start+int(index)]), true
+	return int64(PyByteArray_AS_STRING(v)[index]), true
 }
 
 // AOTBytesIter is a new iterator of the bytes or bytearray seq whose next byte

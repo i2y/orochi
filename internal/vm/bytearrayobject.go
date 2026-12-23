@@ -107,10 +107,24 @@ const pyBytesObjectSize = 33
 // empty slice of _PyByteArray_empty_string.
 func PyByteArray_AS_STRING(op Value) []byte {
 	self := _PyByteArray_CAST(op)
+	if self.lent != "" {
+		bytearray_own(self)
+	}
 	if self.ob_size != 0 {
 		return self.ob_bytes[self.ob_start : self.ob_start+self.ob_size]
 	}
 	return _PyByteArray_empty_string.b[:0]
+}
+
+// bytearray_own gives self memory of its own for the bytes that it has from a
+// bytes object (lent).
+//
+//go:noinline
+func bytearray_own(self *PyByteArrayObject) {
+	lent := self.lent // a variable, for which Go makes and copies without clearing
+	backing := make([]byte, len(lent)+1)
+	copy(backing, lent)
+	self.ob_bytes, self.lent = backing, ""
 }
 
 // PyByteArray_GET_SIZE returns the number of bytes of the bytearray op.
@@ -202,6 +216,10 @@ func byteAllocGrowthCapacity(n int) int {
 // bytearrayTakeMin is the least number of bytes whose memory take_bytes hands
 // on: copying fewer costs less than what else it does.
 const bytearrayTakeMin = 512
+
+// bytearrayLendMin is the least number of bytes for which extend takes the
+// memory of a bytes object (lent): copying fewer costs little.
+const bytearrayLendMin = 16 << 10
 
 func makeByteSliceGrowth(n int) []byte {
 	return make([]byte, n, byteAllocGrowthCapacity(n))
@@ -399,11 +417,16 @@ func bytearray_resize_unchecked(ts *ThreadState, obj *PyByteArrayObject, request
 
 	/* Resize to 0 resets to empty bytes (see issue #153419). */
 	if requested_size == 0 {
+		obj.lent = ""
 		obj.ob_bytes = nil
 		obj.ob_start = 0
 		obj.ob_size = 0
 		obj.ob_alloc = 0
 		return 0
+	}
+
+	if obj.lent != "" {
+		bytearray_own(obj)
 	}
 
 	if size+logical_offset <= alloc {
@@ -518,7 +541,7 @@ func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int)
 func bytearray_resize_quick(obj *PyByteArrayObject, requested_size int) bool {
 	alloc := uint(obj.ob_alloc)
 	size := uint(requested_size)
-	if requested_size == 0 || size+uint(obj.ob_start) > alloc || size < alloc/2 {
+	if requested_size == 0 || size+uint(obj.ob_start) > alloc || size < alloc/2 || obj.lent != "" {
 		return false
 	}
 	obj.ob_size = requested_size
@@ -699,7 +722,7 @@ func bytearray_getitem_lock_held(ts *ThreadState, op Value, i int) Value {
 		PyErr_SetString(ts, PyExc_IndexError, "bytearray index out of range")
 		return NULL
 	}
-	return _PyLong_FromUnsignedChar(self.ob_bytes[self.ob_start+i])
+	return _PyLong_FromUnsignedChar(PyByteArray_AS_STRING(op)[i])
 }
 
 func bytearray_getitem(ts *ThreadState, op Value, i int) Value {
@@ -715,7 +738,7 @@ func bytearray_subscript_lock_held(ts *ThreadState, op Value, index Value) Value
 		if i < 0 {
 			i += self.ob_size
 		}
-		if uint(i) < uint(self.ob_size) {
+		if uint(i) < uint(self.ob_size) && self.lent == "" {
 			return MakeInt(int64(self.ob_bytes[self.ob_start+i]))
 		}
 	}
@@ -734,7 +757,7 @@ func bytearray_subscript_lock_held(ts *ThreadState, op Value, index Value) Value
 			PyErr_SetString(ts, PyExc_IndexError, "bytearray index out of range")
 			return NULL
 		}
-		return _PyLong_FromUnsignedChar(self.ob_bytes[self.ob_start+i])
+		return _PyLong_FromUnsignedChar(PyByteArray_AS_STRING(op)[i])
 	} else if PySlice_Check(index) {
 		var start, stop, step, slicelength, i int
 		var cur uint
@@ -960,7 +983,7 @@ func bytearray_ass_subscript_lock_held(ts *ThreadState, op Value, index Value, v
 		if i < 0 {
 			i += self.ob_size
 		}
-		if uint(i) < uint(self.ob_size) {
+		if uint(i) < uint(self.ob_size) && self.lent == "" {
 			self.ob_bytes[self.ob_start+i] = byte(values.smallInt())
 			return 0
 		}
@@ -2509,6 +2532,15 @@ func bytearray_take_bytes(ts *ThreadState, self Value, args []Value) Value {
 	}
 
 	remaining_length := size - to_take
+	if obj.lent != "" {
+		if remaining_length == 0 {
+			// A new bytes object of the same memory.
+			result := valueOf(newBytesObject(obj.lent))
+			obj.lent, obj.ob_size, obj.ob_alloc = "", 0, 0
+			return result
+		}
+		bytearray_own(obj)
+	}
 	data := obj.ob_bytes[obj.ob_start : obj.ob_start+size]
 
 	// optimization: If taking less than leaving, just copy the small to_take
@@ -2649,9 +2681,17 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 				// (asyncio's StreamReader): memory of their size, which
 				// take_bytes hands on, without the room to grow that
 				// bytearray_resize_unchecked adds.
-				backing := make([]byte, len(bs)+1)
-				copy(backing, bs)
-				obj.ob_bytes, obj.ob_start = backing, 0
+				// With many bytes it needs none until something else wants
+				// them (lent), unless there is a memory limit, which would
+				// not see the copy.
+				if len(bs) >= bytearrayLendMin && memLimit.Load() == noMemoryLimit {
+					obj.lent, obj.ob_bytes = asBytes(iterable_of_ints).obSval, nil
+				} else {
+					backing := make([]byte, len(bs)+1)
+					copy(backing, bs)
+					obj.ob_bytes, obj.lent = backing, ""
+				}
+				obj.ob_start = 0
 				obj.ob_size, obj.ob_alloc = len(bs), len(bs)
 				return Py_None
 			}
