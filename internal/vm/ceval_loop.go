@@ -2230,7 +2230,9 @@ resume:
 				// tp_alloc == PyType_GenericAlloc: here it always is, since
 				// TypeObject has no tp_alloc and object_new allocates with
 				// PyType_GenericAlloc, as this path does.
-				if PyType_Check(callable) && isFunc(Py_TYPE(callable).TpCall, type_tp_call) {
+				// A method object whose function is a class has put its self there,
+				// which is the first argument of the class.
+				if PyType_Check(callable) && regs[base+1].IsNULL() && isFunc(Py_TYPE(callable).TpCall, type_tp_call) {
 					t := asType(callable)
 					if isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
 						t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
