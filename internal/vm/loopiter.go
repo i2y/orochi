@@ -1,17 +1,25 @@
 // The iterators of for loops. orochi: this has no counterpart in CPython.
 //
 // The iterator that GET_ITER makes for the FOR_ITER after it is in one register,
-// which nothing but this FOR_ITER reads. C frees it at the end of the loop; here
-// the loop gives it back (ThreadState.loopIters) when it is exhausted, and the
-// next loop over an object of the same kind takes it. A loop that ends in another
-// way leaves its iterator to the collector. The flag loop of an iterator says that
-// it is one of these: an iterator that Python code can have is never given back.
+// which nothing but this FOR_ITER reads in what the compiler makes, and code that
+// comes from elsewhere is looked through for that (findLoopKind). C frees the
+// iterator at the end of the loop; here the loop gives it back
+// (ThreadState.loopIters) when it is exhausted, and the next loop over an object
+// of the same kind takes it. A loop that ends in another way leaves its iterator
+// to the collector. The flag loop of an iterator says that it is one of these: an
+// iterator that Python code can have is never given back. gc.get_referents, which
+// shows the temporaries of frames and generators, takes the flag from it
+// (loopIterShown).
 //
 // An iterator that was given back refers to nothing.
 
 package vm
 
-import "github.com/i2y/orochi/internal/bytecode"
+import (
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // loopIters has at most one exhausted loop iterator of each kind.
 type loopIters struct {
@@ -105,16 +113,108 @@ func loopRangeIter(ts *ThreadState, start, step, length int64) Value {
 	return valueOf(it)
 }
 
-// loopRange returns the iterator of range(*args) when the call at pc of instrs,
-// whose result goes to the register dst, is the iterable of a for loop, so that
-// nothing sees the range. It returns NULL when it is not, and for other args than
-// one or two ints of an ordinary size.
-func loopRange(ts *ThreadState, instrs []bytecode.Instr, pc int, dst int32, args []Value) Value {
-	if pc+2 >= len(instrs) || len(args) == 0 || len(args) > 2 {
-		return NULL
+// loopKind returns what is known of the GET_ITER at pc: cacheIterPlain or
+// cacheIterFillsList for one whose iterator only its FOR_ITER reads,
+// cacheIterShared for another one, and cacheEmpty the first times, as code that
+// runs once is not worth a look.
+func loopKind(code *PyCodeObject, pc int) uint8 {
+	c := &code.coCaches[pc]
+	if c.kind != cacheEmpty {
+		return c.kind
 	}
-	get, step := &instrs[pc+1], &instrs[pc+2]
-	if get.Op != bytecode.OpGetIter || get.A != dst || get.B != dst || step.Op.Base() != bytecode.OpForIter || step.B != dst {
+	if c.backoff < loopKindAfter {
+		c.backoff++
+		return cacheEmpty
+	}
+	c.kind = findLoopKind(code, pc)
+	return c.kind
+}
+
+const loopKindAfter = 8
+
+// findLoopKind finds the answer of loopKind. It follows the instructions from
+// the FOR_ITER until something else is in the register of the iterator, also
+// after the loop, where the register is empty when the iterator was given back.
+func findLoopKind(code *PyCodeObject, pc int) uint8 {
+	at := func(pc int) bytecode.Instr {
+		in := code.code[pc]
+		in.Op = monitoringBaseOp(code, pc)
+		return in
+	}
+	n, start := len(code.code), pc+1
+	if start >= n {
+		return cacheIterShared
+	}
+	get, step := at(pc), at(start)
+	r := get.A
+	if get.Op != bytecode.OpGetIter || step.Op != bytecode.OpForIter || step.B != r || step.A == r || int(r) < code.coNlocalsplus {
+		return cacheIterShared
+	}
+	seen := make([]uint64, (n+63)/64)
+	var todo []int
+	to := func(pc int) {
+		if seen[pc/64]&(1<<(pc%64)) == 0 {
+			seen[pc/64] |= 1 << (pc % 64)
+			todo = append(todo, pc)
+		}
+	}
+	to(start)
+	var read, write []int32
+	for steps := 0; len(todo) != 0; steps++ {
+		pc := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		in := at(pc)
+		if in.Op == opJumpBackwardAOT {
+			in.Op = bytecode.OpJumpBackward
+		}
+		if steps == loopKindSteps || int(in.Op) >= bytecode.OpCount {
+			return cacheIterShared
+		}
+		read, write = bytecode.AppendRegEffects(read[:0], write[:0], in)
+		if pc != start && slices.Contains(read, r) {
+			return cacheIterShared
+		}
+		if h := get_exception_handler(code, pc); h != nil && h.Reg != r && !(h.Lasti && h.Reg+1 == r) {
+			to(int(h.Target))
+		}
+		if slices.Contains(write, r) {
+			continue
+		}
+		target, fall := bytecode.ControlFlow(&in)
+		if target >= 0 {
+			to(target)
+		}
+		if fall && pc+1 < n {
+			to(pc + 1)
+		}
+	}
+	if loopFillsList(code, pc, at) {
+		return cacheIterFillsList
+	}
+	return cacheIterPlain
+}
+
+// loopKindSteps bounds the instructions that findLoopKind looks at.
+const loopKindSteps = 20000
+
+// loopTakes reports whether the result of the call at pc, which goes to the
+// register dst, is the iterable of a for loop that nothing else sees.
+func loopTakes(code *PyCodeObject, pc int, dst int32) bool {
+	if pc+2 >= len(code.code) {
+		return false
+	}
+	get := &code.code[pc+1]
+	if get.Op != bytecode.OpGetIter || get.A != dst || get.B != dst {
+		return false
+	}
+	kind := loopKind(code, pc+1)
+	return kind == cacheIterPlain || kind == cacheIterFillsList
+}
+
+// loopRange returns the iterator of range(*args) for a for loop, which needs no
+// range, or NULL for other args than one or two ints of an ordinary size.
+func loopRange(ts *ThreadState, args []Value) Value {
+	if len(args) == 0 || len(args) > 2 {
 		return NULL
 	}
 	var start int64
@@ -155,20 +255,19 @@ func loopIterShown(v Value) {
 
 // loopFillsList reports whether the FOR_ITER after the GET_ITER at pc appends an
 // item to the list of the BUILD_LIST before it for each item that it takes, as
-// [f(x) for x in y] does: there is no jump in its body.
-func loopFillsList(code *PyCodeObject, instrs []bytecode.Instr, pc int) bool {
-	c := &code.coCaches[pc]
-	if c.kind != cacheEmpty {
-		return c.kind == cacheIterFillsList
+// [f(x) for x in y] does: there is no jump in its body. at gives the
+// instructions.
+func loopFillsList(code *PyCodeObject, pc int, at func(int) bytecode.Instr) bool {
+	if pc == 0 {
+		return false
 	}
-	c.kind = cacheIterPlain
-	list, start, end := instrs[pc-1], pc+1, int(instrs[pc+1].C)
-	if list.C != 0 || end <= start+1 || end > len(instrs) || end-start > 100 {
+	list, start, end := at(pc-1), pc+1, int(at(pc+1).C)
+	if list.Op != bytecode.OpBuildList || list.C != 0 || end <= start+1 || end > len(code.code) || end-start > 100 {
 		return false
 	}
 	appends := 0
 	for i := start + 1; i < end; i++ {
-		switch in := &instrs[i]; in.Op.Base() {
+		switch in := at(i); in.Op {
 		case bytecode.OpListAppend:
 			if in.A != list.A {
 				return false
@@ -183,11 +282,7 @@ func loopFillsList(code *PyCodeObject, instrs []bytecode.Instr, pc int) bool {
 			return false
 		}
 	}
-	if appends != 1 {
-		return false
-	}
-	c.kind = cacheIterFillsList
-	return true
+	return appends == 1
 }
 
 // listMakeRoom gives the empty list an array for as many items as iter has,

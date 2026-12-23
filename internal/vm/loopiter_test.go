@@ -1,6 +1,10 @@
 package vm
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // TestLoopIterators runs random nests of loops over every kind of iterable, which
 // end in every way, in functions and generators.
@@ -194,4 +198,138 @@ for at in range(1, 13):
     for to in range(1, 13):
         print(at, to, run(at, to), len(f([], [1, 2])))
 `)
+}
+
+// TestLoopIteratorsShown gets hold of the iterators of running loops in the
+// other ways: the frame of a traceback, sys._current_frames and gc.get_objects.
+func TestLoopIteratorsShown(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, sys, threading
+def its(o): return [x for x in gc.get_referents(o) if type(x).__name__.endswith('iterator') and type(x).__name__ != 'callable_iterator']
+# CPython makes no iterator for the loops over lists and tuples.
+def names(kept): return [type(k).__name__ for k in kept if type(k).__name__ not in ('list_iterator', 'tuple_iterator')]
+def same(kept, seqs):
+    for s in seqs:
+        for a in s: pass
+        for a in s:
+            for k in kept: assert list(k) == [], k
+    return names(kept)
+seqs = [[1, 2], (3, 4), range(5), {6: 7}, {8, 9}]
+def boom(s):
+    for a in s: raise ValueError(a)
+def after(s, kept):
+    for a in s:
+        kept += its(sys._getframe())
+    for a in s: assert all(list(k) == [] for k in kept)
+def by_traceback(s):
+    try: boom(s)
+    except ValueError as e:
+        got = its(e.__traceback__.tb_next.tb_frame)
+        for g in got: list(g)
+        return got
+def agen(s):
+    for a in s: yield a
+for n in range(6):
+    for s in seqs:
+        kept = by_traceback(s)
+        print(same(kept, seqs))
+        kept = []; after(s, kept); print(len(kept) > 0, same(kept, seqs))
+        g = agen(s); next(g); kept = its(g.gi_frame) + its(g); list(g)
+        print(same(kept, seqs))
+        print(its(g))
+stop, on = threading.Event(), threading.Event()
+def other():
+    for r in range(8):
+        for s in seqs:
+            for a in s:
+                on.set(); stop.wait(); stop.clear()
+t = threading.Thread(target=other); t.start()
+found = set()
+while t.is_alive():
+    if on.wait(0.01):
+        on.clear()
+        f = sys._current_frames().get(t.ident)
+        while f is not None and f.f_code.co_name != 'other': f = f.f_back
+        if f is not None:
+            kept = its(f)
+            f = None
+            found.update(names(kept))
+        stop.set()
+t.join()
+for k in kept: assert list(k) == []
+print(sorted(found))
+print(same(kept, seqs))
+`)
+}
+
+const loopReaders = `def inside(x):
+    out = []
+    for a in x: out.append([a, 1])
+    return out
+def after(x):
+    for a in x: pass
+    return [1]
+`
+
+// TestLoopIteratorFromMarshal runs code that the compiler does not make, as
+// marshal can bring it: it reads the register of the iterator inside the loop
+// and after it. No other loop may get an iterator that it keeps.
+func TestLoopIteratorFromMarshal(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, loopReaders, "<iter>")
+	changed := 0
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		if co.coQualname.goString() == "<module>" {
+			return
+		}
+		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+		for pc := range co.code {
+			if co.code[pc].Op != bytecode.OpGetIter {
+				continue
+			}
+			for i := pc + 2; i < len(co.code); i++ {
+				if in := &co.code[i]; in.Op == bytecode.OpLoadInt && in.B == 1 {
+					*in = bytecode.Instr{Op: bytecode.OpMove, A: in.A, B: co.code[pc].A}
+					changed++
+					return
+				}
+			}
+		}
+	})
+	if changed != 2 {
+		t.Fatalf("%d functions of 2 have a load of 1 after their loop", changed)
+	}
+	data := marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION)
+	loaded, msg := marshalTestLoad(ts, data)
+	if loaded.IsNULL() {
+		t.Fatalf("the changed code does not load: %s", msg)
+	}
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	if PyEval_EvalCode(ts, loaded, asDict(globals), globals).IsNULL() {
+		t.Fatalf("module: %s", formatExceptionForPanic(ts))
+	}
+	src := `def run():
+    for n in range(12):
+        for s in [1, 2], (3, 4), {5: 6, 7: 8}, {9, 10}, {1: 2, 3: 4}.items():
+            kept = [i[1] for i in inside(s)] + after(s)
+            left = [len(list(k)) for k in kept]
+            for a in s: pass
+            for a in s:
+                for k in kept: assert list(k) == []
+            for b in range(3):
+                for k in kept: assert list(k) == []
+            seen.append(left)
+        for args in (3,), (1, 4):
+            kept = [i[1] for i in inside(range(*args))] + after(range(*args))
+            seen.append([len(list(k)) for k in kept])
+            for b in range(3):
+                for k in kept: assert list(k) == []
+seen = []
+run()
+r = str(set(map(str, seen)))
+`
+	if PyEval_EvalCode(ts, marshalTestCompile(t, ts, src, "<run>").value(), asDict(globals), globals).IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	t.Log(asStr(PyDict_GetItemString(ts, globals, "r")).goString())
 }

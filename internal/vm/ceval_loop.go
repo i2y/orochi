@@ -1727,12 +1727,13 @@ resume:
 
 			case bytecode.OpGetIter: // GET_ITER
 				var iter Value
-				if next := instrAt(instrs, pc+1); next.Op.Base() == bytecode.OpForIter && next.B == in.A {
+				switch loopKind(code, pc) {
+				case cacheIterPlain:
 					iter = loopIter(ts, regs[in.B])
-					if pc > 0 && instrs[pc-1].Op == bytecode.OpBuildList && loopFillsList(code, instrs, pc) {
-						listMakeRoom(regs[instrs[pc-1].A], iter)
-					}
-				} else {
+				case cacheIterFillsList:
+					iter = loopIter(ts, regs[in.B])
+					listMakeRoom(regs[code.code[pc-1].A], iter)
+				default:
 					iter = PyObject_GetIter(ts, regs[in.B])
 				}
 				if iter.IsNULL() {

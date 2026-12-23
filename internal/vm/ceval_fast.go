@@ -1584,8 +1584,7 @@ eval:
 			}
 			// loopIter, when a loop has given an iterator back. The driver
 			// makes the first one, and the one of a loop that fills a list.
-			if next := instrAt(instrs, pc+1); next.Op.Base() != bytecode.OpForIter || next.B != in.A ||
-				pc > 0 && instrAt(instrs, pc-1).Op == bytecode.OpBuildList {
+			if cacheAt(code, pc).kind != cacheIterPlain {
 				break
 			}
 			var dict *DictObject
