@@ -231,6 +231,7 @@ func python_sweep_thread_frames(ts *ThreadState) {
 				c.auxVersion = 0
 				c.index = 0
 				c.kind = cacheEmpty
+				syncSiteOp(code, int(key.pc))
 			}
 		}
 	}

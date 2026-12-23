@@ -1,0 +1,180 @@
+package vm
+
+import (
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// checkSiteOps checks the rule of siteops.go in co and in the code objects
+// among its constants: the operation of every site is the one that its cache
+// entry calls for. It returns the number of instructions in a run-time form
+// that siteOp gives, by form.
+func checkSiteOps(t *testing.T, when string, co *PyCodeObject, forms map[bytecode.Op]int) {
+	t.Helper()
+	for pc, in := range co.code {
+		if in.Op == opMonitoring {
+			in = co.coMonitoring.specialized[pc]
+			if g := co.coMonitoring.generic[pc].Op; g != g.Base() {
+				t.Errorf("%s: %s, instruction %d: the generic form is %s", when, PyUnicode_AsUTF8(co.coQualname), pc, g)
+			}
+		}
+		base := in.Op.Base()
+		if !hasSiteOp(base) {
+			continue
+		}
+		want := base
+		if co.coCaches != nil {
+			want = siteOp(base, &co.coCaches[pc])
+		}
+		if in.Op != want {
+			t.Errorf("%s: %s, instruction %d is %s, but its cache calls for %s", when, PyUnicode_AsUTF8(co.coQualname), pc, in.Op, want)
+		}
+		if in.Op != base {
+			forms[in.Op]++
+		}
+	}
+	for _, c := range co.coConsts.ObItem {
+		if PyCode_Check(c) {
+			checkSiteOps(t, when, asCode(c), forms)
+		}
+	}
+}
+
+// siteOpsSource has one function for each run-time form that siteOp gives,
+// named after it, which has met nothing but what the form is for.
+const siteOpsSource = `
+import gc, sys
+
+class C:
+    def __init__(self):
+        self.x = 1
+        self.y = 2
+
+class Other(C):
+    pass
+
+def LoadAttrInstance(o):
+    return o.x
+
+def two_types(o):
+    return o.x
+
+def never(o):
+    return o.x
+
+o, other = C(), Other()
+
+def warm():
+    for _ in range(4):
+        LoadAttrInstance(o)
+        two_types(o)
+        two_types(other)
+
+warm()
+`
+
+// TestSiteOpFollowsCache runs sites of every form and checks the rule of
+// siteops.go while the caches are filled, dropped by the frame sweep and by
+// makeCaches, and while the code is instrumented and after that.
+func TestSiteOpFollowsCache(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, siteOpsSource, "<siteops>")
+	main := PyImport_AddModule(ts, "__main__")
+	globals := PyModule_GetDict(ts, main)
+	run := func(co *PyCodeObject) {
+		t.Helper()
+		if PyEval_EvalCode(ts, co.value(), asDict(globals), globals).IsNULL() {
+			t.Fatalf("run: %s", formatExceptionForPanic(ts))
+		}
+	}
+	exec := func(src string) { t.Helper(); run(marshalTestCompile(t, ts, src, "<siteops>")) }
+	function := func(name string) *PyCodeObject {
+		t.Helper()
+		f := PyObject_GetAttrString(ts, main, name)
+		if f.IsNULL() {
+			t.Fatalf("no %s: %s", name, formatExceptionForPanic(ts))
+		}
+		return asFunction(f).funcCode
+	}
+	forms := map[bytecode.Op]int{}
+	check := func(when string, filled bool) {
+		t.Helper()
+		clear(forms)
+		checkSiteOps(t, when, co, forms)
+		for op := bytecode.Op(255); op.IsRuntimeForm(); op-- {
+			if !hasSiteOp(op.Base()) {
+				continue
+			}
+			own := map[bytecode.Op]int{}
+			checkSiteOps(t, when, function(op.String()), own)
+			if filled && own[op] == 0 {
+				t.Errorf("%s: %s has no such instruction: %v", when, op, own)
+			}
+		}
+		for _, name := range []string{"two_types", "never"} {
+			own := map[bytecode.Op]int{}
+			checkSiteOps(t, when, function(name), own)
+			if len(own) != 0 {
+				t.Errorf("%s: %s has the run-time forms %v", when, name, own)
+			}
+		}
+	}
+
+	run(co)
+	check("warm", true)
+
+	exec("gc.collect()\n")
+	check("after a collection", false)
+	exec("warm()\n")
+	check("warm again", true)
+
+	const tool = "m = sys.monitoring\nm.use_tool_id(3, 'site')\nm.register_callback(3, m.events.INSTRUCTION, lambda code, at: None)\n" +
+		"m.set_events(3, m.events.INSTRUCTION)\n"
+	exec(tool + "warm()\n")
+	check("instrumented", true)
+	exec("two_types(o)\nLoadAttrInstance(other)\ngc.collect()\n")
+	check("instrumented, after a second type", false)
+	exec("m.set_events(3, 0)\nm.free_tool_id(3)\nwarm()\n")
+	check("after the instrumentation", false)
+
+	if framestressBuild {
+		return // it has dropped them as often as it may
+	}
+	for range maxCacheDrops {
+		dropYoungCaches(ts.interp)
+		if function("LoadAttrInstance").coCaches != nil {
+			t.Fatal("dropYoungCaches has kept the caches of a function that no frame runs")
+		}
+		check("without caches", false)
+		exec("warm()\n")
+		check("with new caches", true)
+	}
+}
+
+// TestSiteOpGenericViews checks that dis, marshal and code comparison do not
+// see the run-time forms.
+func TestSiteOpGenericViews(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, siteOpsSource, "<siteops>")
+	cold := marshalTestCompile(t, ts, siteOpsSource, "<siteops>")
+	before := marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	if PyEval_EvalCode(ts, co.value(), asDict(globals), globals).IsNULL() {
+		t.Fatalf("run: %s", formatExceptionForPanic(ts))
+	}
+	if string(marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)) != string(before) {
+		t.Error("marshal sees that the code has run")
+	}
+	if eq := PyObject_RichCompare(ts, co.value(), cold.value(), Py_EQ); !Is(eq, Py_True) {
+		t.Error("code that has run differs from the same code that has not")
+	}
+	for _, name := range []string{"LoadAttrInstance"} {
+		f := asFunction(PyDict_GetItemString(ts, globals, name)).funcCode
+		for pc, in := range genericInstructions(f) {
+			if in.Op != in.Op.Base() {
+				t.Errorf("%s: the generic instruction %d is %s", name, pc, in.Op)
+			}
+		}
+	}
+}

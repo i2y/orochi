@@ -356,7 +356,7 @@ func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
 	in := &code.code[pc]
 	mp := frame.fGlobals
 	if mp == nil || !PyDict_CheckExact(mp.value()) || !DK_IS_UNICODE(mp.maKeys) ||
-		(in.Op == bytecode.OpLoadName || in.Op == bytecode.OpStoreName) && frame.fLocals.O != &mp.Object {
+		(in.Op.Base() == bytecode.OpLoadName || in.Op == bytecode.OpStoreName) && frame.fLocals.O != &mp.Object {
 		return nil
 	}
 	name := code.coNames.ObItem[in.B]

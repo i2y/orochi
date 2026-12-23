@@ -1879,7 +1879,10 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	/* PyCode_NewWithPosOnlyArgs limits co_code to be under INT_MAX so this
 	 * should never overflow. */
 	length := len(code.code)
-	instrs := monitoringBaseInstructions(code)
+	instrs := slices.Clone(monitoringBaseInstructions(code))
+	for i := range instrs {
+		instrs[i].Op = instrs[i].Op.Base()
+	}
 	lines, endFors := marklines(code, instrs, length)
 
 	newLineno = first_line_not_before(lines, length, newLineno)

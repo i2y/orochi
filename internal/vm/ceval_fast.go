@@ -1967,6 +1967,23 @@ eval:
 				continue
 			}
 
+		case bytecode.OpLoadAttrInstance:
+			// LOAD_ATTR_INSTANCE_VALUE. The version proves the type of obj
+			// and so where its instExt is, and the shape that index is in
+			// shapeValues, which is as long as the shape says.
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
+				if ext.shape == cacheShape(c) {
+					if i := uint(c.index); i < uint(len(ext.shapeValues)) {
+						regStore(regs, in.A, ext.shapeValues[i])
+						pc++
+						continue
+					}
+				}
+			}
+
 		case bytecode.OpLoadMethod:
 			owner := regs[in.B]
 			c := &code.coCaches[pc]

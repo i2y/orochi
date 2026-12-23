@@ -30,6 +30,10 @@ const (
 	// An adaptive positional call of the exact len builtin.
 	OpCallLen
 
+	// The load of an attribute that instances of one class hold in their
+	// shape storage (LOAD_ATTR_INSTANCE_VALUE).
+	OpLoadAttrInstance
+
 	runtimeFormsEnd
 )
 
@@ -42,6 +46,8 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 	math.MaxUint8 - OpCallNative:   {OpCall, "CallNative"},
 	math.MaxUint8 - OpCallPySimple: {OpCall, "CallPySimple"},
 	math.MaxUint8 - OpCallLen:      {OpCall, "CallLen"},
+
+	math.MaxUint8 - OpLoadAttrInstance: {OpLoadAttr, "LoadAttrInstance"},
 }
 
 // IsRuntimeForm reports whether op is a run-time form.

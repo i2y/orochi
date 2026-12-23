@@ -14,7 +14,7 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	in := &code.code[pc]
 	regs := frame.localsplus
 	var res Value // for register A; NULL when the instruction raised
-	switch in.Op {
+	switch in.Op.Base() {
 	case bytecode.OpNop:
 		return true
 
@@ -168,7 +168,7 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	case bytecode.OpGetIter:
 		res = AOTGetIter(ts, frame, pc, regs[in.B])
 
-	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallNative, bytecode.OpCallLen:
+	case bytecode.OpCall:
 		return !AOTCall(ts, frame, pc).IsNULL()
 
 	case bytecode.OpCallKw:

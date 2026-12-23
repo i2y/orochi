@@ -139,7 +139,7 @@ func (w *aotWalker) run(ts *ThreadState, frame *AOTFrame, pc int) int {
 			aotWalkHook(ts)
 		}
 		in := &w.instrs[pc]
-		aotWalkOps[in.Op].Add(1)
+		aotWalkOps[in.Op.Base()].Add(1)
 		frame.instrPtr = pc
 		next := pc + 1
 		switch in.Op {

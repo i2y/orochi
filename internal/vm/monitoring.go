@@ -1798,15 +1798,16 @@ func monitoringFireCurrentExceptionActive(ts *ThreadState, frame *_PyInterpreter
 }
 
 // instrBaseOp is the operation of in, the instruction at pc of code, without
-// the marker of instrumentation.
+// the marker of instrumentation and not in a run-time form.
 func instrBaseOp(code *PyCodeObject, in *bytecode.Instr, pc int) bytecode.Op {
 	if in.Op == opMonitoring {
 		return code.coMonitoring.generic[pc].Op
 	}
-	return in.Op
+	return in.Op.Base()
 }
 
-// monitoringBaseOp returns the uninstrumented operation at pc.
+// monitoringBaseOp returns the uninstrumented operation at pc, not in a
+// run-time form.
 func monitoringBaseOp(co *PyCodeObject, pc int) bytecode.Op {
 	if pc < 0 || pc >= len(co.code) {
 		return 0
@@ -1814,7 +1815,7 @@ func monitoringBaseOp(co *PyCodeObject, pc int) bytecode.Op {
 	if md := co.coMonitoring; md != nil && md.inPlace && pc < len(md.wrappers) && md.wrappers[pc] != 0 {
 		return md.generic[pc].Op
 	}
-	return co.code[pc].Op
+	return co.code[pc].Op.Base()
 }
 
 // monitoringHasEventWrapper reports whether pc carries a primary operation

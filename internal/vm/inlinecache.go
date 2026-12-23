@@ -35,6 +35,12 @@ import (
 // is held strongly: it points to its parent shapes and attribute names,
 // never to a class, and an instance of another class (after a __class__
 // assignment) can still use a shape whose type has died.
+//
+// auxVersion is a second version for the kinds with two guards. An attribute
+// entry with a shape has the offset of the instExt in its instances there.
+//
+// The kind of an entry decides the operation of its instruction (siteOp): call
+// syncSiteOp after a change of it.
 type inlineCache struct {
 	owner           cacheRef
 	shapeOrBuiltins unsafe.Pointer
@@ -1087,6 +1093,11 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 		c.version = uint64(plan.version)
 	}
 	c.auxVersion = uint64(plan.auxVersion)
+	if plan.shape != nil {
+		// The version guards the type, and so its layout, which it was made
+		// with.
+		c.auxVersion = uint64(tp.layout.extOffset)
+	}
 	c.index = int32(plan.index)
 	c.kind = plan.kind
 }
@@ -1254,6 +1265,7 @@ func loadAttrCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineCac
 		if c.kind == cacheEmpty {
 			noteAttrCacheFailure(c)
 		}
+		syncSiteOp(ownerCode, pc)
 	}
 	return value
 }
@@ -1387,6 +1399,7 @@ func loadMethodCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 		if c.kind == cacheEmpty {
 			noteAttrCacheFailure(c)
 		}
+		syncSiteOp(ownerCode, pc)
 	}
 	return isMeth
 }

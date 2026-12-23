@@ -801,7 +801,7 @@ resume:
 					}
 				}
 
-			case bytecode.OpLoadAttr: // LOAD_ATTR
+			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance: // LOAD_ATTR
 				obj := regs[in.B]
 				c := &code.coCaches[pc]
 				var attr Value
