@@ -11,6 +11,7 @@ sys.unraisablehook = lambda unraisable: None
 def clean(text):
     """Without addresses in memory and without ports."""
     text = re.sub(r'0x[0-9a-f]{6,}', '0xN', text)
+    text = re.sub(r'\bport \d+', 'port N', text)
     text = re.sub(r"\('127\.0\.0\.1', \d+\)", "('127.0.0.1', N)", text)
     return re.sub(r'\b(127\.0\.0\.1|localhost):\d+', r'\1:N', text)
 

@@ -4,7 +4,7 @@
     python3.15 -I -B scripts/databases/compare.py --path DIR [--path DIR ...] --save DIR [program ...]                       write CPython's output
     python3 -I -B scripts/databases/compare.py --path DIR [--path DIR ...] --against DIR --python BINARY [program ...]       compare with written output
 
---path is a directory with packages: pymysql, aiomysql and sqlalchemy (without its compiled modules, so that both interpreters run the same code).
+--path is a directory with packages: pymysql, aiomysql, pg8000 (with scramp, asn1crypto and dateutil) and sqlalchemy (without its compiled modules, so that both interpreters run the same code).
 --key is a PEM file with a certificate and its RSA key, for the tests with TLS, such as Lib/test/certdata/keycert.pem of CPython's source.
 BINARY is orochi. The programs are the other files of this directory; no database server is needed. With --save and --python, orochi's output is written.
 """
@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-PROGRAMS = ['mysql_offline', 'mysql_client', 'mysql_async']
+PROGRAMS = ['mysql_offline', 'mysql_client', 'mysql_async', 'pg_offline', 'pg_client']
 
 
 def run(python, program, paths, seconds, key):
