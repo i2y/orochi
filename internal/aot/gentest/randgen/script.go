@@ -2066,6 +2066,12 @@ func (g *programGen) main() {
 			g.vars = nil
 		}
 	}
+	if g.has(Closures) && g.has(Comprehensions) && g.has(Idioms) {
+		g.hiddenHelpers()
+		for range 2 + r.intn(4) {
+			g.hiddenCell()
+		}
+	}
 	for _, v := range g.globals {
 		g.line("emit(%s)", v.name)
 	}
