@@ -1,6 +1,6 @@
 # Packages and tools
 
-orochi runs **pure-Python packages**: those whose wheels are `py3-none-any`, as many packages on PyPI are. It cannot load C extensions, so NumPy, pandas, lxml, cryptography and the like do not import:
+orochi runs **pure-Python packages**: those whose wheels are `py3-none-any`, as many packages on PyPI are. It cannot load C extensions, so NumPy, pandas, lxml and the like do not import:
 
 ```pycon
 >>> import pandas
@@ -10,7 +10,7 @@ Traceback (most recent call last):
 ModuleNotFoundError: No module named 'pandas'
 ```
 
-One compiled package works all the same: Pydantic's core, which orochi has built in (see [Pydantic and FastAPI](#pydantic-and-fastapi)).
+A few compiled packages work all the same, because orochi [has them built in](#compiled-packages-that-work): Pydantic's core, asyncpg, greenlet and a part of cryptography.
 
 ## A virtual environment with pip
 
@@ -50,26 +50,22 @@ It is pydantic-core 2.50.5, the version that Pydantic 2.14.4 needs. The option `
 
 [Web applications](web.md) shows how to serve FastAPI applications.
 
-## asyncpg
+## Compiled packages that work
 
-The PostgreSQL driver [asyncpg](https://magicstack.github.io/asyncpg/) is partly compiled code, too. orochi has asyncpg 0.32.0 as a part of the executable, with the compiled part translated to Go, so `import asyncpg` works without an installation, and pip sees it as installed:
+These packages have compiled parts that orochi cannot load. It has the parts built in instead, translated to Go, and the packages' Python files with them. So `import` works without an installation, and pip sees the packages as installed:
 
-```python
-import asyncio
-import asyncpg
+| Package | Version | What it is for | Import in a Go program |
+|---|---|---|---|
+| `pydantic-core` | 2.50.5 | [Pydantic and FastAPI](#pydantic-and-fastapi) | `github.com/i2y/orochi/pydantic` |
+| `asyncpg` | 0.32.0 | [PostgreSQL](databases.md#postgresql) with asyncio | `github.com/i2y/orochi/asyncpg` |
+| `greenlet` | 3.5.6 | [SQLAlchemy](databases.md#sqlalchemy) with asyncio | `github.com/i2y/orochi/greenlet` |
+| `cryptography` | 46.0.3, in part | Logins of the [MySQL](databases.md#mysql) drivers, RSA signatures of PyJWT | `github.com/i2y/orochi/cryptography` |
 
-async def main():
-    con = await asyncpg.connect("postgresql://me@localhost/db")
-    print(await con.fetch("SELECT name, price FROM items WHERE price > $1", 100))
-    await con.close()
-
-asyncio.run(main())
-```
-
-- Queries, prepared statements, cursors, `COPY`, listeners, pools, type codecs and `asyncpg.Record` work as in the original.
-- Kerberos (`gsslib`) needs the package `gssapi`, which is an extension, so it does not work.
-- In a Go program, the import `_ "github.com/i2y/orochi/asyncpg"` adds the package to the interpreters.
-- [orochi-compile](compile.md) puts it into a binary when a file of the program imports it, or when a folder of `-path` has asyncpg 0.32.0. A program that only names it in the URL of a database (`postgresql+asyncpg://`) and has no such folder needs an `import asyncpg`.
+- The `orochi` command has all of them. A Go program that embeds orochi has those that it imports, as `_ "github.com/i2y/orochi/asyncpg"`.
+- [orochi-compile](compile.md) puts one into a binary when a file of the program imports it, or when a folder of `-path` has it. A program that names a driver only in the URL of a database (`postgresql+asyncpg://`) and has no such folder needs an `import asyncpg`.
+- **cryptography** has the hashes, HMAC and RSA (keys, signatures, encryption). Everything else raises `UnsupportedAlgorithm`, and `cryptography.x509` cannot be imported. RSA keys of fewer than 1024 bits do not work, and loading a private key does not check that its two factors are primes: load keys only from where you trust them.
+- **asyncpg** works in full, but for Kerberos (`gsslib`), which needs the package `gssapi`.
+- **greenlet** works in full. gevent does not run, because it is a C extension itself.
 
 ## Lock files with uv
 

@@ -712,7 +712,8 @@ available.
 - **No C extensions.** Modules with a C API (`.so` files, NumPy and the like)
   cannot be loaded. The C modules of the standard library are Go translations
   built into the binary, and so are `pydantic_core`, which Pydantic and FastAPI
-  need, and those of the PostgreSQL driver asyncpg. NumPy's are being translated (see the
+  need, those of the PostgreSQL driver asyncpg, greenlet, and a part of
+  cryptography. NumPy's are being translated (see the
   [roadmap](https://i2y.github.io/orochi/project/roadmap/)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
 - **Source of the standard library.** The library is inside the binary, not in
@@ -901,8 +902,6 @@ The work ahead, in no fixed order:
 - **Compiled programs.** Generators, `async` functions and `with` statements,
   which run in the interpreter today, and values whose types the compiler does
   not find.
-- **Databases.** Connections to PostgreSQL, MySQL and others, and SQLAlchemy
-  and SQLObject on top of them. SQLAlchemy works with `sqlite3` today.
 - **NumPy.** A Go translation of NumPy 2.5.5's C code that gives the results
   of NumPy built without SIMD and BLAS, bit for bit. Its first pieces are in
   `internal/numpy`; `import numpy` does not work yet.

@@ -30,6 +30,7 @@ nav = [
     { "Code mode for agents: orochi-codemode" = "https://i2y.github.io/orochi-codemode/" },
     { "Use from MCP clients" = "guide/mcp.md" },
     { "Web applications" = "guide/web.md" },
+    { "Databases" = "guide/databases.md" },
     { "Interpreters in parallel" = "guide/parallel.md" },
     { "Packages and tools" = "guide/packages.md" },
     { "The standard library" = "guide/stdlib.md" },

@@ -150,7 +150,7 @@ hide:
 
 **Not a fit (yet):**
 
-- Packages with C extensions: NumPy, pandas, lxml and the like. orochi runs pure Python only, and `import numpy` fails with `ModuleNotFoundError`. Pydantic and asyncpg are the exceptions: their compiled parts are built in. A Go translation of NumPy is on the [roadmap](project/roadmap.md).
+- Packages with C extensions: NumPy, pandas, lxml and the like. orochi runs pure Python only, and `import numpy` fails with `ModuleNotFoundError`. Pydantic, asyncpg, greenlet and a part of cryptography are the exceptions: orochi has [their compiled parts built in](guide/packages.md#compiled-packages-that-work). A Go translation of NumPy is on the [roadmap](project/roadmap.md).
 - A drop-in replacement for CPython everywhere. orochi follows CPython 3.15.3 closely, and CPython's own test suites mostly pass, but not everything works yet. See [Compatibility](reference/compatibility.md).
 
 !!! note "Status"
