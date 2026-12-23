@@ -479,13 +479,10 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 					}
 				} else {
 					// orochi: a signal interrupts the open of a FIFO
-					// (intr_call), as EINTR does in C.
-					intr_call(ts, intr, intr_again, func() int {
-						if nfd, e = unix.Open(name, flags, 0666); e != nil {
-							ts.errno = posix_errno(e)
-							return -1
-						}
-						return nfd
+					// (intr_call), as EINTR does in C, and one that comes
+					// just before the call prevents it.
+					nfd = intr_call(ts, intr, intr_again, func() int {
+						return posix_result_n[int](ts)(unix.Open(name, flags, 0666))
 					})
 				}
 				if e != nil {
@@ -949,12 +946,7 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio, cls *TypeObject) Val
 		bytes_read += n
 	}
 
-	if len(result) > bytes_read {
-		// _PyBytes_Resize(&result, bytes_read): a bytes object of
-		// exactly the bytes read.
-		return PyBytes_FromStringAndSize(string(result[:bytes_read]))
-	}
-	return bytesFromSlice(result)
+	return bytesFromPart(result, bytes_read) // _PyBytes_Resize(&result, bytes_read)
 }
 
 // read_size_first is the size from which read_size looks at the file.

@@ -9,7 +9,7 @@ import (
 // Adaptive calls of C functions and methods (OpCallNative). They translate
 // CPython's CALL_BUILTIN_O, CALL_BUILTIN_FAST, CALL_BUILTIN_FAST_WITH_KEYWORDS,
 // CALL_METHOD_DESCRIPTOR_O, _NOARGS, _FAST, _FAST_WITH_KEYWORDS, CALL_TYPE_1,
-// CALL_STR_1, CALL_TUPLE_1, CALL_ISINSTANCE and CALL_LIST_APPEND (Python/
+// CALL_STR_1, CALL_TUPLE_1, CALL_BUILTIN_CLASS, CALL_ISINSTANCE and CALL_LIST_APPEND (Python/
 // bytecodes.c) with the guards those instructions have, so that a rebound
 // name or an object of another type fails the guard and the instruction goes
 // back to the generic call:
@@ -21,7 +21,9 @@ import (
 //     flags are the kind's;
 //   - the method descriptor kinds by an exact method descriptor with the
 //     kind's flags, applied to an object of exactly the descriptor's type
-//     (a subclass instance takes the generic call, as CPython's guard does).
+//     (a subclass instance takes the generic call, as CPython's guard does);
+//   - the class kind by a class of the metaclass type that has a vectorcall,
+//     and the kind of T.__new__ by a builtin function that is tp_new_wrapper.
 //
 // Only calls without keyword arguments are specialized, as in CPython.
 
@@ -30,6 +32,7 @@ const (
 	nativeCallHit     = iota // the call was made and its result stored (or, for a dry run, would be)
 	nativeCallMiss           // the guard failed: nothing happened
 	nativeCallFail           // the call raised: an exception is set
+	nativeCallAwaited        // orochi: as nativeCallHit, and the GET_AWAITABLE that follows is done too (callGenerator)
 	nativeCallRefused        // orochi: CALL_PY_AOT's guard held, its entry guards did not: the interpreter makes the call
 )
 
@@ -142,7 +145,7 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 			return nativeCallFail
 		}
 
-	case cacheCallNativeBuiltinO, cacheCallNativeBuiltinFast, cacheCallNativeMethodO, cacheCallNativeMethodNoargs, cacheCallNativeMethodFast:
+	case cacheCallNativeBuiltinO, cacheCallNativeBuiltinFast, cacheCallNativeMethodO, cacheCallNativeMethodNoargs, cacheCallNativeMethodFast, cacheCallPyGen:
 		if !exec {
 			return callNativeGuard(ts, c.kind, in, regs, args0, total)
 		}
@@ -166,6 +169,22 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcallKw)(ts, cf.mSelf, regs[args0:args0+total:args0+total], nil)
 
+	case cacheCallNativeBuiltinNoargs:
+		if total != 0 || !Py_IS_TYPE(callable, &PyCFunction_Type) {
+			return nativeCallMiss
+		}
+		cf := cast[PyCFunctionObject](callable.O)
+		ml := cf.mMl
+		if ml.MlFlags != METH_NOARGS {
+			return nativeCallMiss
+		}
+		if !exec {
+			return nativeCallHit
+		}
+		frame.instrPtr = pc
+		framestressBeforeCall(ts)
+		res = ml.MlMeth.(methNoargs)(ts, cf.mSelf)
+
 	case cacheCallNativeMethodFastKw:
 		// CALL_METHOD_DESCRIPTOR_FAST_WITH_KEYWORDS: total counts the
 		// descriptor's self.
@@ -187,6 +206,56 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcallKw)(ts, self, regs[args0+1:args0+total:args0+total], nil)
+
+	case cacheCallNativeClass:
+		// CALL_BUILTIN_CLASS
+		if !Py_IS_TYPE(callable, &PyType_Type) || asType(callable).TpVectorcall == nil {
+			return nativeCallMiss
+		}
+		if !exec {
+			return nativeCallHit
+		}
+		frame.instrPtr = pc
+		framestressBeforeCall(ts)
+		args := regs[args0 : args0+total : args0+total]
+		if asType(callable) == &PyRange_Type && loopTakes(asCode(frame.fExecutable), pc, in.A) {
+			res = loopRange(args)
+		}
+		if res.IsNULL() {
+			res = asType(callable).TpVectorcall(ts, callable, args, nil)
+		}
+
+	case cacheCallNativeNew:
+		if !isNewWrapper(callable) || ts.cRecursionRemaining <= 0 {
+			return nativeCallMiss
+		}
+		if !exec {
+			return nativeCallHit
+		}
+		frame.instrPtr = pc
+		framestressBeforeCall(ts)
+		res = callNewWrapper(ts, cast[PyCFunctionObject](callable.O).mSelf, regs[args0:args0+total:args0+total])
+
+	case cacheCallNativeOther:
+		if total == 0 && slotIs(&Py_TYPE(callable).TpCall, weakref_vectorcall) {
+			if exec {
+				obj := _PyWeakref_GET_REF(callable)
+				if obj.IsNULL() {
+					obj = Py_None
+				}
+				regStore(regs, in.A, obj)
+			}
+			return nativeCallHit
+		}
+		if !nativeOtherCallable(callable) {
+			return nativeCallMiss
+		}
+		if !exec {
+			return nativeCallHit
+		}
+		frame.instrPtr = pc
+		framestressBeforeCall(ts)
+		res = Py_TYPE(callable).TpCall(ts, callable, regs[args0:args0+total:args0+total], nil)
 
 	case cacheCallPyAOT:
 		// orochi: CALL_PY_AOT, a call of compiled code (aot.go). Its result
@@ -300,6 +369,11 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcall)(ts, self, regs[args0+1:args0+total:args0+total])
+	case cacheCallPyGen:
+		if !generatorCallee(callable) {
+			return nativeCallMiss, ts
+		}
+		return callGenerator(ts, frame, in, pc, regs, args0, total), ts
 	default:
 		return callNativeFast(ts, frame, in, c, pc, regs, args0, total, true), ts
 	}
@@ -324,6 +398,10 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 func callNativeGuard(ts *ThreadState, kind uint8, in *bytecode.Instr, regs []Value, args0, total int32) int {
 	callable := regLoad(regs, in.B)
 	switch kind {
+	case cacheCallPyGen:
+		if generatorCallee(callable) {
+			return nativeCallHit
+		}
 	case cacheCallNativeBuiltinO:
 		if total == 1 && Py_IS_TYPE(callable, &PyCFunction_Type) &&
 			cast[PyCFunctionObject](callable.O).mMl.MlFlags == METH_O && ts.cRecursionRemaining > 0 {
@@ -366,6 +444,10 @@ func callNativeGuard(ts *ThreadState, kind uint8, in *bytecode.Instr, regs []Val
 func classifyNativeCall(callable Value, args []Value) uint8 {
 	total := len(args)
 	switch Py_TYPE(callable) {
+	case &PyFunction_Type:
+		if generatorCallee(callable) {
+			return cacheCallPyGen
+		}
 	case &PyCFunction_Type:
 		cf := cast[PyCFunctionObject](callable.O)
 		switch cf.mMl.MlFlags {
@@ -380,6 +462,13 @@ func classifyNativeCall(callable Value, args []Value) uint8 {
 			return cacheCallNativeBuiltinFast
 		case METH_FASTCALL | METH_KEYWORDS:
 			return cacheCallNativeBuiltinFastKw
+		case METH_NOARGS:
+			if total == 0 {
+				return cacheCallNativeBuiltinNoargs
+			}
+		}
+		if isNewWrapper(callable) {
+			return cacheCallNativeNew
 		}
 	case &PyMethodDescr_Type:
 		if total == 0 {
@@ -419,8 +508,33 @@ func classifyNativeCall(callable Value, args []Value) uint8 {
 				return cacheCallNativeTuple1
 			}
 		}
+		if asType(callable).TpVectorcall != nil {
+			return cacheCallNativeClass
+		}
+	}
+	if nativeOtherCallable(callable) {
+		return cacheCallNativeOther
 	}
 	return cacheEmpty
+}
+
+// nativeOtherCallable reports whether callable is of a builtin type that has no
+// instruction of its own in CPython, and its call can be made where those of C
+// functions are: the functions and methods that take a tuple or their class
+// (re.Pattern.match), slot wrappers, weak references and the callables of
+// operator and functools.
+func nativeOtherCallable(callable Value) bool {
+	switch Py_TYPE(callable) {
+	case &PyMethodDescr_Type:
+		return cast[PyMethodDescrObject](callable.O).dMethod.MlFlags&(METH_METHOD|METH_VARARGS) != 0
+	case &PyCFunction_Type:
+		return cast[PyCFunctionObject](callable.O).mMl.MlFlags&(METH_METHOD|METH_VARARGS) != 0
+	case &_PyMethodWrapper_Type, &PyWrapperDescr_Type, &itemgetter_type, &attrgetter_type, &methodcaller_type, &partial_type, &lru_cache_type:
+		return true
+	}
+	// Weak references, those of weakref.WeakValueDictionary too, which are of
+	// a subclass.
+	return slotIs(&Py_TYPE(callable).TpCall, weakref_vectorcall)
 }
 
 // builtinIsinstanceCallable reports whether callable is the builtin
@@ -443,7 +557,7 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 	if kind == cacheEmpty {
 		return false
 	}
-	c := &ownerCode.coCaches[pc]
+	c := cacheAt(ownerCode, pc)
 	c.dropObjects()
 	c.shapeOrBuiltins = nil
 	c.version = 0
@@ -488,7 +602,7 @@ func fillNativeCallCache(ts *ThreadState, frame *_PyInterpreterFrame, ownerCode 
 func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, in *bytecode.Instr, pc int, regs []Value) int {
 	base := int(in.B)
 	callable := regs[base]
-	c := &code.coCaches[pc]
+	c := cacheOf(code, in)
 	args0 := base + 2
 	positional := int(in.C)
 	if !regs[base+1].IsNULL() {
@@ -501,7 +615,7 @@ func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeOb
 	expired := c.kind == cacheEmpty
 	if !expired {
 		switch callNativeFast(ts, frame, in, c, pc, regs, int32(args0), int32(positional), true) {
-		case nativeCallHit:
+		case nativeCallHit, nativeCallAwaited:
 			return callSiteDone
 		case nativeCallFail:
 			return callSiteFail

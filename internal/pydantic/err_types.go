@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -672,7 +673,7 @@ func newErrorType3(kind errorKind, a, b, c ctxValue) errorType {
 }
 
 // errorKinds finds an error type by its name. custom_error is not in it.
-var errorKinds = func() map[string]errorKind {
+var errorKinds = sync.OnceValue(func() map[string]errorKind {
 	m := make(map[string]errorKind, numErrorKinds)
 	for k := range errorInfos {
 		if errorKind(k) != kindCustomError {
@@ -680,11 +681,11 @@ var errorKinds = func() map[string]errorKind {
 		}
 	}
 	return m
-}()
+})
 
 // validErrorType is ErrorType::valid_type.
 func validErrorType(name string) bool {
-	_, ok := errorKinds[name]
+	_, ok := errorKinds()[name]
 	return ok
 }
 
@@ -692,7 +693,7 @@ func validErrorType(name string) bool {
 // that the dict context (or NULL) has for it. It returns false with KeyError or
 // TypeError set when there is no such type or the context does not fit.
 func errorTypeFromPython(ts *TS, name string, context Value) (errorType, bool) {
-	kind, ok := errorKinds[name]
+	kind, ok := errorKinds()[name]
 	if !ok {
 		setError(ts, vm.PyExc_KeyError, "Invalid error type: '"+name+"'")
 		return errorType{}, false

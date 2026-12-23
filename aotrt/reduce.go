@@ -39,3 +39,8 @@ func PowMod(a, b, m int64) (r int64, ok bool) { return vm.AOTPowMod(a, b, m) }
 
 // IsInstance is isinstance(v, t) of the builtin type t.
 func IsInstance(ts *Thread, v Value, t Builtin) (r, ok bool) { return vm.AOTIsInstance(ts, v, t) }
+
+// IsInstanceOf is isinstance(v, cls) of any object cls, and ID is id(v). ok is
+// false, with nothing done, where Python code may run or an exception is raised.
+func IsInstanceOf(ts *Thread, v, cls Value) (r, ok bool) { return vm.AOTIsInstanceOf(ts, v, cls) }
+func ID(ts *Thread, v Value) (r Value, ok bool)          { return vm.AOTID(ts, v) }

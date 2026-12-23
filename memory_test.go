@@ -5,13 +5,14 @@ import (
 	"errors"
 	"math"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"runtime/metrics"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // mappedMemory returns the memory that the Go runtime maps and has not
@@ -366,7 +367,7 @@ func TestUnfinishedObjectsHeapGrowth(t *testing.T) {
 	if os.Getenv(env) == "" {
 		// It runs in a process of its own: what other tests have left in
 		// this one makes every heap larger.
-		cmd := exec.Command(os.Args[0], "-test.run=^TestUnfinishedObjectsHeapGrowth$", "-test.v", "-test.timeout=2m")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestUnfinishedObjectsHeapGrowth$", "-test.v", "-test.timeout=2m")
 		cmd.Env = append(os.Environ(), env+"=1")
 		out, err := cmd.CombinedOutput()
 		t.Logf("%s", out)

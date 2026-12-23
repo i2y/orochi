@@ -8,6 +8,7 @@ package vm
 import (
 	"bytes"
 	"math/bits"
+	"runtime"
 	"strings"
 	"unsafe"
 )
@@ -17,12 +18,45 @@ const (
 	wordHighs = 0x8080808080808080
 )
 
+// bigEndian is whether the first byte of a word in memory is its highest one.
+// It is a constant: the swaps below are no code where they are not needed.
+const bigEndian = runtime.GOARCH == "s390x" || runtime.GOARCH == "ppc64" || runtime.GOARCH == "mips" || runtime.GOARCH == "mips64"
+
 // wordAt returns the eight bytes at offset i of the memory at p, the first of
-// them in the lowest bits (the memory of the strings is little-endian).
-func wordAt(p unsafe.Pointer, i int) uint64 { return *(*uint64)(unsafe.Add(p, i)) }
+// them in the lowest bits on every machine. All words of bytes are loaded and
+// stored by these four functions.
+func wordAt(p unsafe.Pointer, i int) uint64 {
+	w := *(*uint64)(unsafe.Add(p, i))
+	if bigEndian {
+		w = bits.ReverseBytes64(w)
+	}
+	return w
+}
+
+// putWord stores the eight bytes w at offset i of the memory at p.
+func putWord(p unsafe.Pointer, i int, w uint64) {
+	if bigEndian {
+		w = bits.ReverseBytes64(w)
+	}
+	*(*uint64)(unsafe.Add(p, i)) = w
+}
 
 // halfAt returns the four bytes at offset i of the memory at p.
-func halfAt(p unsafe.Pointer, i int) uint64 { return uint64(*(*uint32)(unsafe.Add(p, i))) }
+func halfAt(p unsafe.Pointer, i int) uint64 {
+	w := *(*uint32)(unsafe.Add(p, i))
+	if bigEndian {
+		w = bits.ReverseBytes32(w)
+	}
+	return uint64(w)
+}
+
+// putHalf stores the four bytes w at offset i of the memory at p.
+func putHalf(p unsafe.Pointer, i int, w uint32) {
+	if bigEndian {
+		w = bits.ReverseBytes32(w)
+	}
+	*(*uint32)(unsafe.Add(p, i)) = w
+}
 
 // wordZeros returns a word with the high bit of each byte of x that is 0. A
 // byte 1 above a byte 0 can have it too: only the lowest one is sure.
@@ -225,35 +259,98 @@ func countStr(s, sub string, maxcount int) int {
 	if len(sub) == 1 && maxcount == maxSsize {
 		return countChar(s, sub[0])
 	}
-	if len(s) > 2048 && len(sub) > 1 {
-		// The search for a needle is prepared once.
-		return max(0, ucslib_fastsearch_units(ucsSlice[uint8](s), ucsSlice[uint8](sub), maxcount, FAST_COUNT))
-	}
-	// As indexStr, over all of s: next is the first position that the last
-	// sub found does not cover.
-	m := len(sub)
-	w := len(s) - m // the last position
-	p := unsafe.Pointer(unsafe.StringData(s))
-	first, last := uint64(sub[0])*wordOnes, uint64(sub[m-1])*wordOnes
-	count, next, i := 0, 0, 0
-	for ; i <= w-7; i += 8 {
-		x := wordAt(p, i) ^ first | wordAt(p, i+m-1) ^ last
-		for t := wordZeros(x); t != 0; t &= t - 1 {
-			if k := i + bits.TrailingZeros64(t)>>3; k >= next && s[k:k+m] == sub {
-				if count++; count == maxcount {
-					return count
-				}
-				next = k + m
-			}
+	var places [32]int
+	m, count := newStrMatches(s, sub, 0), 0
+	for count < maxcount {
+		n := m.fill(places[:min(len(places), maxcount-count)])
+		if n == 0 {
+			break
 		}
-	}
-	for i = max(i, next); i <= w; i++ {
-		if s[i] == sub[0] && s[i:i+m] == sub {
-			if count++; count == maxcount {
-				return count
-			}
-			i += m - 1
-		}
+		count += n
 	}
 	return count
+}
+
+// strMatches finds the places of sub, which is not empty, in s one after the
+// other, as indexStr finds the first one, many of them in one call: what it
+// knows of the eight positions it looks at stays from one match to the next.
+type strMatches struct {
+	s, sub     string
+	head, tail uint64 // the first and the last character of sub, eight times
+	word, mask uint64 // the first eight characters of sub, and where it has them
+	at         int    // the first of the eight positions
+	hits       uint64 // the high bits of those that are left and can be a match
+	next       int    // the first position that the last match does not cover
+}
+
+// newStrMatches returns the search for sub in s from position next on.
+func newStrMatches(s, sub string, next int) strMatches {
+	n := len(sub)
+	m := strMatches{s: s, sub: sub, head: uint64(sub[0]) * wordOnes, tail: uint64(sub[n-1]) * wordOnes, at: next - 8, next: next}
+	if n < 8 {
+		m.word, m.mask = shortWord(unsafe.Pointer(unsafe.StringData(sub)), n), 1<<(uint(n)*8&63)-1
+	} else {
+		m.word, m.mask = wordAt(unsafe.Pointer(unsafe.StringData(sub)), 0), ^uint64(0)
+	}
+	return m
+}
+
+// fill writes the next places to places and returns how many there are: fewer
+// than places has room for when there are no more.
+func (m *strMatches) fill(places []int) int {
+	s, sub, n := m.s, m.sub, len(m.sub)
+	p, last := unsafe.Pointer(unsafe.StringData(s)), len(s)-n // the last position
+	head, tail, word, mask := m.head, m.tail, m.word, m.mask
+	at, hits, next := m.at, m.hits, m.next
+	got, idle := 0, 0
+	for got < len(places) {
+		if hits != 0 {
+			k := at + bits.TrailingZeros64(hits)>>3
+			hits &= hits - 1
+			if k < next {
+				continue
+			}
+			if k+8 <= len(s) {
+				if wordAt(p, k)&mask != word || n > 8 && s[k+8:k+n] != sub[8:] {
+					idle++
+					continue
+				}
+			} else if s[k:k+n] != sub {
+				idle++
+				continue
+			}
+			places[got] = k
+			got++
+			next, idle = k+n, 0
+			continue
+		}
+		// The next eight positions, from where a match can begin.
+		if at = max(at+8, next); at > last {
+			at = len(s)
+			break
+		}
+		if idle >= 8 {
+			// Few matches, or many places that look like one: indexStr is
+			// made for both.
+			k := indexStr(s[at:], sub)
+			if k < 0 {
+				at = len(s)
+				break
+			}
+			places[got] = at + k
+			got++
+			next, idle = at+k+n, 0
+			at = next - 8
+			continue
+		}
+		idle++
+		if rest := last - at + 1; rest >= 8 {
+			hits = wordZeros(wordAt(p, at) ^ head | wordAt(p, at+n-1) ^ tail)
+		} else {
+			x := shortWord(unsafe.Add(p, at), rest) ^ head | shortWord(unsafe.Add(p, at+n-1), rest) ^ tail
+			hits = wordZeros(x) & (1<<(uint(rest)*8&63) - 1)
+		}
+	}
+	m.at, m.hits, m.next = at, hits, next
+	return got
 }

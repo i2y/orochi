@@ -58,7 +58,9 @@ func legacyProfileHook(ts *ThreadState, frame *PyFrameObject, what int, arg Valu
 	}
 	result := callLegacyHook(ts, profile, frame, what, arg)
 	if result.IsNULL() {
-		_PyEval_SetProfile(ts, NULL)
+		if !ts.unwinds { // orochi: the greenlet ends, not the function (greenletobject.go)
+			_PyEval_SetProfile(ts, NULL)
+		}
 		return -1
 	}
 	return 0
@@ -81,7 +83,9 @@ func legacyTraceHook(ts *ThreadState, frame *PyFrameObject, what int, arg Value)
 	}
 	result := callLegacyHook(ts, callback, frame, what, arg)
 	if result.IsNULL() {
-		_PyEval_SetTrace(ts, NULL)
+		if !ts.unwinds { // orochi: as above
+			_PyEval_SetTrace(ts, NULL)
+		}
 		frame.fTrace = NULL
 		return -1
 	}

@@ -199,8 +199,8 @@ func coldDelta(t *testing.T, a, b string, i, pc int) (entries, stops, crec, at i
 // has the interpreter raise, at the depth where the interpreter does when the
 // caches are filled, which the program has it do before the probe: one deeper
 // than at the interpreter's own first run of the call for abs, math.sqrt,
-// math.floor of a float, math.atan2 and len, and for math.floor of an int
-// (int.__floor__) and min and max (the comparison), where compiled code tests
+// math.floor of a float, math.atan2, min of ints and len, and for math.floor
+// of an int (int.__floor__) and max of floats (the comparison), where compiled code tests
 // the room (StopCRecursion). At the deepest probe that returns, the compiled
 // code runs to its end. The end of the message of the RecursionError is that of
 // the interpreter's first run of the call where compiled code stopped, so the
@@ -219,7 +219,7 @@ func TestColdRecursion(t *testing.T) {
 		{"floor of a float", "floor_first", "(7.5,)", "(7,)", "", false},
 		{"floor of an int", "floori_first", "(7,)", "(7.5,)", "while calling a Python object", true},
 		{"atan2", "atan2_first", "(1.0, 2.0)", "(1, 2)", "", false},
-		{"min", "min_first", "(3, 4)", "(3.0, 4)", "in comparison", true},
+		{"min", "min_first", "(3, 4)", "(3.0, 4)", "", false},
 		{"max", "max_first", "(3.0, 4.0)", "(3, 4)", "in comparison", true},
 		{"len", "len_first", "([1, 2],)", "((1, 2),)", "", false},
 	}

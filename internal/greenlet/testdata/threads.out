@@ -1,0 +1,41 @@
+False (True, None) <greenlet.greenlet object at 0x (otid=0x) (thread exited) dead> True False
+switch to the main greenlet of a dead thread raises error cannot switch to a different thread (which happens to have exited)
+suspended raises error Cannot switch to a different thread
+	Current:  <greenlet.greenlet object at 0x (otid=0x) current active started main>
+	Expected: <greenlet.greenlet object at 0x (otid=0x) suspended active started main>
+throw raises error Cannot switch to a different thread
+	Current:  <greenlet.greenlet object at 0x (otid=0x) current active started main>
+	Expected: <greenlet.greenlet object at 0x (otid=0x) suspended active started main>
+new raises error Cannot switch to a different thread
+	Current:  <greenlet.greenlet object at 0x (otid=0x) current active started main>
+	Expected: <greenlet.greenlet object at 0x (otid=0x) suspended active started main>
+main raises error Cannot switch to a different thread
+	Current:  <greenlet.greenlet object at 0x (otid=0x) current active started main>
+	Expected: <greenlet.greenlet object at 0x (otid=0x) suspended active started main>
+<greenlet.greenlet object at 0x (otid=0x) suspended active started> False waits
+<greenlet.greenlet object at 0x (otid=0x) suspended active started main> <greenlet.greenlet object at 0x (otid=0x) pending>
+context of main raises ValueError cannot get context of a greenlet that is running in a different thread
+set context of main raises ValueError cannot set context of a greenlet that is running in a different thread
+frame of main -> None
+parent of another thread, new -> None
+True
+parent of another thread, started raises ValueError parent cannot be on a different thread
+parent main of another thread, started raises ValueError parent cannot be on a different thread
+waits got end
+waits ends
+new after its parent changed -> 'waits'
+waits got end of new
+waits ends
+waits got still works
+waits ends
+still works
+<greenlet.greenlet object at 0x (otid=0x) pending> False
+its thread is gone raises error cannot switch to a different thread (which happens to have exited)
+with another parent -> 'made elsewhere'
+switch to one of a dead thread raises error cannot switch to a different thread (which happens to have exited)
+throw to one of a dead thread raises error cannot switch to a different thread (which happens to have exited)
+True False <greenlet.greenlet object at 0x (otid=0x) (thread exited) dead>
+[(200, {0}, True), (200, {1}, True), (200, {2}, True), (200, {3}, True), (200, {4}, True), (200, {5}, True), (200, {6}, True), (200, {7}, True)]
+main changed True
+holds the lock True True
+released False

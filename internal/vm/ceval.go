@@ -399,7 +399,9 @@ func PyEval_EvalCode(ts *ThreadState, co Value, globals *DictObject, locals Valu
 	if fn == nil {
 		return NULL
 	}
-	return _PyEval_Vector(ts, fn, locals, nil, 0, nil)
+	res := _PyEval_Vector(ts, fn, locals, nil, 0, nil)
+	bodyEnded(ts, code)
+	return res
 }
 
 // PyEval_EvalCodeEx runs the code object co with the globals and locals

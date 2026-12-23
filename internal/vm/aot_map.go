@@ -30,7 +30,10 @@ func aotDictLookup(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t) i
 		// No other value that has a hash here is equal to a str.
 		return DKIX_EMPTY
 	}
-	// The comparisons count in the recursion.
+	if ix := dictProbeObject(dk, key, hash); ix != dictProbeSlow {
+		return ix
+	}
+	// The other comparisons count in the recursion.
 	if !AOTCompareRoom(ts) {
 		return aotNotSafe
 	}
@@ -126,7 +129,7 @@ func AOTDictUpdate(ts *ThreadState, d, e Value) bool {
 	if mp == other || other.maUsed == 0 {
 		return true
 	}
-	if mp.maOwner != nil || !AOTCompareRoom(ts) || !aotKeysSafe(mp) || !aotKeysSafe(other) {
+	if mp.maOwner != nil || !aotKeysSafe(ts, mp) || !aotKeysSafe(ts, other) {
 		return false
 	}
 	// When there is no memory for a larger table, some of the keys are in it.
@@ -134,20 +137,29 @@ func AOTDictUpdate(ts *ThreadState, d, e Value) bool {
 	return aotDid(ts, dict_merge(ts, d, e, 1, nil))
 }
 
+// aotKeySafe is aotKeysSafe for one key. Ints held in values and exact strs are
+// compared without a count in the recursion (quietEqual).
+func aotKeySafe(ts *ThreadState, key Value) bool {
+	switch aotClassOf(key) {
+	case aotStr:
+		return true
+	case aotNumber, aotNone, aotPlain:
+		return key.O == smallIntObject || AOTCompareRoom(ts)
+	}
+	return false
+}
+
 // aotKeysSafe reports whether the comparisons of the keys of mp with one
-// another, and with the keys of another such dict, run no Python code.
-func aotKeysSafe(mp *DictObject) bool {
+// another, and with the keys of another such dict, run no Python code and find
+// room in the recursion where they count in it.
+func aotKeysSafe(ts *ThreadState, mp *DictObject) bool {
 	dk := mp.maKeys
 	if dk.dkKind != DICT_KEYS_GENERAL {
 		return true
 	}
 	for i := range dk.dkEntries[:dk.dkNentries] {
-		if key := dk.dkEntries[i].meKey; !key.IsNULL() {
-			switch aotClassOf(key) {
-			case aotNumber, aotStr, aotNone:
-			default:
-				return false
-			}
+		if key := dk.dkEntries[i].meKey; !key.IsNULL() && !aotKeySafe(ts, key) {
+			return false
 		}
 	}
 	return true
@@ -175,7 +187,7 @@ func AOTDictFrom(ts *ThreadState, d Value) (Value, bool) {
 // AOTDictCopy is d.copy() of the dict d.
 func AOTDictCopy(ts *ThreadState, d Value) (Value, bool) {
 	mp := asDict(d)
-	if mp.maUsed < (mp.maKeys.dkNentries*2)/3 && !aotKeysSafe(mp) {
+	if mp.maUsed < (mp.maKeys.dkNentries*2)/3 && !aotKeysSafe(ts, mp) {
 		// The copy inserts the keys one by one.
 		return NULL, false
 	}
@@ -223,9 +235,6 @@ func aotDictSeq(v Value) (*DictObject, *TypeObject) {
 // entry that holds it, an unused one when so does not have it, or nil when a
 // comparison can run Python code. It probes as set_lookkey.
 func aotSetLookup(ts *ThreadState, so *PySetObject, key Value, hash Py_hash_t) *setentry {
-	if !AOTCompareRoom(ts) {
-		return nil
-	}
 	table, mask := so.table, uint64(so.mask)
 	perturb := uint64(hash)
 	i := perturb & mask
@@ -240,11 +249,16 @@ func aotSetLookup(ts *ThreadState, so *PySetObject, key Value, hash Py_hash_t) *
 				return entry
 			}
 			if entry.hash == hash {
-				eq, ok := AOTSame(ts, entry.key, key)
-				if !ok {
-					return nil
+				eq := quietEqual(entry.key, key, quietKeyBudget)
+				if eq < 0 {
+					// This comparison counts in the recursion.
+					same, ok := AOTSame(ts, entry.key, key)
+					if !ok || !AOTCompareRoom(ts) {
+						return nil
+					}
+					eq = b2i(same)
 				}
-				if eq {
+				if eq > 0 {
 					return entry
 				}
 			}
@@ -300,21 +314,17 @@ func AOTSetUpdate(ts *ThreadState, s, v Value) bool {
 	// The interpreter makes the table large enough first, which the order of
 	// the items shows.
 	so, other := asSet(s), asSet(v)
-	if so.fill != 0 && (!AOTCompareRoom(ts) || !aotItemsSafe(so) || !aotItemsSafe(other)) {
+	if so.fill != 0 && (!aotItemsSafe(ts, so) || !aotItemsSafe(ts, other)) {
 		return false
 	}
 	return aotDid(ts, set_merge_lock_held(ts, so, v))
 }
 
 // aotItemsSafe is aotKeysSafe for the items of a set.
-func aotItemsSafe(so *PySetObject) bool {
+func aotItemsSafe(ts *ThreadState, so *PySetObject) bool {
 	for i := range so.table[:so.mask+1] {
-		if key := so.table[i].key; !key.IsNULL() && !Is(key, dummy) {
-			switch aotClassOf(key) {
-			case aotNumber, aotStr, aotNone:
-			default:
-				return false
-			}
+		if key := so.table[i].key; !key.IsNULL() && !Is(key, dummy) && !aotKeySafe(ts, key) {
+			return false
 		}
 	}
 	return true
@@ -367,7 +377,7 @@ func AOTSetFrom(ts *ThreadState, v Value) (Value, bool) {
 		// The table of another set is copied without a comparison.
 		return aotDone(ts, make_new_set(ts, &PySet_Type, v))
 	case &PyDict_Type:
-		if !AOTCompareRoom(ts) || !aotKeysSafe(asDict(v)) {
+		if !aotKeysSafe(ts, asDict(v)) {
 			return NULL, false
 		}
 		return aotDone(ts, make_new_set(ts, &PySet_Type, v))

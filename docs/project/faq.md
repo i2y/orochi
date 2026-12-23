@@ -5,7 +5,7 @@
 It depends on the program:
 
 - **Small CPU-bound programs:** usually faster. On the 21 programs of `bench/`, orochi takes 0.68 of CPython's time.
-- **Typical pure-Python code:** slower. Over the pyperformance benchmarks that run the same code on both, it takes 1.31 of CPython 3.15's time; small programs take 1.10, applications and libraries 1.56.
+- **Typical pure-Python code:** slower. Over the pyperformance benchmarks that run the same code on both, it takes 1.32 of CPython 3.15's time; small programs take 1.12, applications and libraries 1.56.
 - **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): slower, 1.41. These modules are Go translations of C, and they are being optimized.
 - **Start-up:** slower, 11.2 ms against 8.1 ms.
 
@@ -13,7 +13,7 @@ It depends on the program:
 
 ## Can I use NumPy, pandas or other packages with C code?
 
-No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md). Pydantic works too, because orochi has its Rust core built in, translated to Go. A Go translation of NumPy's C code is under way (see the [roadmap](roadmap.md)), but `import numpy` does not work yet.
+No. orochi does not load C extension modules. Packages written in pure Python work; see [Packages and tools](../guide/packages.md). A few packages with compiled parts work too, because orochi has these parts built in, translated to Go: Pydantic, the PostgreSQL driver asyncpg, greenlet, which SQLAlchemy uses for asyncio, and a part of cryptography. A Go translation of NumPy's C code is under way (see the [roadmap](roadmap.md)), but `import numpy` does not work yet.
 
 ## Can I run FastAPI or Django?
 

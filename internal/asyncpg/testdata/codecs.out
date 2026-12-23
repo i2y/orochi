@@ -1,0 +1,1012 @@
+encode bool True -> 1 01
+encode bool False -> 1 00
+encode bool None -> 1 None
+encode bool 0 !! DataError: 'invalid input for query argument $1: 0 (a boolean is required (got type int))' <- TypeError: 'a boolean is required (got type int)'
+encode bool 1 !! DataError: 'invalid input for query argument $1: 1 (a boolean is required (got type int))' <- TypeError: 'a boolean is required (got type int)'
+encode bool 'x' !! DataError: "invalid input for query argument $1: 'x' (a boolean is required (got type str))" <- TypeError: 'a boolean is required (got type str)'
+encode bool Bad <Bad> !! DataError: 'invalid input for query argument $1: <Bad> (a boolean is required (got type Bad))' <- TypeError: 'a boolean is required (got type Bad)'
+encode int2 0 -> 1 0000
+encode int2 1 -> 1 0001
+encode int2 -1 -> 1 ffff
+encode int2 True -> 1 0001
+encode int2 127 -> 1 007f
+encode int2 32767 -> 1 7fff
+encode int2 32768 !! DataError: 'invalid input for query argument $1: 32768 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 -32768 -> 1 8000
+encode int2 -32769 !! DataError: 'invalid input for query argument $1: -32769 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 2147483647 !! DataError: 'invalid input for query argument $1: 2147483647 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 2147483648 !! DataError: 'invalid input for query argument $1: 2147483648 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 -2147483648 !! DataError: 'invalid input for query argument $1: -2147483648 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 -2147483649 !! DataError: 'invalid input for query argument $1: -2147483649 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 4294967295 !! DataError: 'invalid input for query argument $1: 4294967295 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 4294967296 !! DataError: 'invalid input for query argument $1: 4294967296 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 9223372036854775807 !! DataError: 'invalid input for query argument $1: 9223372036854775807 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 9223372036854775808 !! DataError: 'invalid input for query argument $1: 9223372036854775808 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 -9223372036854775808 !! DataError: 'invalid input for query argument $1: -9223372036854775808 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 -9223372036854775809 !! DataError: 'invalid input for query argument $1: -9223372036854775809 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 18446744073709551615 !! DataError: 'invalid input for query argument $1: 18446744073709551615 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 18446744073709551616 !! DataError: 'invalid input for query argument $1: 18446744073709551616 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: 1000000000000000000000000000000000000000... (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 -10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: -100000000000000000000000000000000000000... (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 1.5 -> 1 0001
+encode int2 inf !! DataError: 'invalid input for query argument $1: inf (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 nan !! DataError: 'invalid input for query argument $1: nan (cannot convert float NaN to integer)' <- ValueError: 'cannot convert float NaN to integer'
+encode int2 '5' !! DataError: "invalid input for query argument $1: '5' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode int2 b'5' !! DataError: "invalid input for query argument $1: b'5' ('bytes' object cannot be interpreted as an integer)" <- TypeError: "'bytes' object cannot be interpreted as an integer"
+encode int2 None -> 1 None
+encode int2 Decimal Decimal('7.9') -> 1 0007
+encode int2 Decimal Decimal('1E+30') !! DataError: "invalid input for query argument $1: Decimal('1E+30') (value out of int16 range)" <- OverflowError: 'value out of int16 range'
+encode int2 Fraction Fraction(7, 2) -> 1 0003
+encode int2 Index Index 5 -> 1 0005
+encode int2 Int Int 6 -> 1 0006
+encode int2 Index Index 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Index 1180591620717411303424 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 Int Int 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Int 1180591620717411303424 (value out of int16 range)' <- OverflowError: 'value out of int16 range'
+encode int2 Bad <Bad> !! DataError: "invalid input for query argument $1: <Bad> ('int')" <- KeyError: "'int'"
+encode int2 <class 'object'> !! DataError: "invalid input for query argument $1: <class 'object'> ('type' object cannot be interpreted as an integer)" <- TypeError: "'type' object cannot be interpreted as an integer"
+encode int2 [] !! DataError: "invalid input for query argument $1: [] ('list' object cannot be interpreted as an integer)" <- TypeError: "'list' object cannot be interpreted as an integer"
+encode int2 (1) !! DataError: "invalid input for query argument $1: (1,) ('tuple' object cannot be interpreted as an integer)" <- TypeError: "'tuple' object cannot be interpreted as an integer"
+encode int4 0 -> 1 00000000
+encode int4 1 -> 1 00000001
+encode int4 -1 -> 1 ffffffff
+encode int4 True -> 1 00000001
+encode int4 127 -> 1 0000007f
+encode int4 32767 -> 1 00007fff
+encode int4 32768 -> 1 00008000
+encode int4 -32768 -> 1 ffff8000
+encode int4 -32769 -> 1 ffff7fff
+encode int4 2147483647 -> 1 7fffffff
+encode int4 2147483648 !! DataError: 'invalid input for query argument $1: 2147483648 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 -2147483648 -> 1 80000000
+encode int4 -2147483649 !! DataError: 'invalid input for query argument $1: -2147483649 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 4294967295 !! DataError: 'invalid input for query argument $1: 4294967295 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 4294967296 !! DataError: 'invalid input for query argument $1: 4294967296 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 9223372036854775807 !! DataError: 'invalid input for query argument $1: 9223372036854775807 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 9223372036854775808 !! DataError: 'invalid input for query argument $1: 9223372036854775808 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 -9223372036854775808 !! DataError: 'invalid input for query argument $1: -9223372036854775808 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 -9223372036854775809 !! DataError: 'invalid input for query argument $1: -9223372036854775809 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 18446744073709551615 !! DataError: 'invalid input for query argument $1: 18446744073709551615 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 18446744073709551616 !! DataError: 'invalid input for query argument $1: 18446744073709551616 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: 1000000000000000000000000000000000000000... (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 -10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: -100000000000000000000000000000000000000... (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 1.5 -> 1 00000001
+encode int4 inf !! DataError: 'invalid input for query argument $1: inf (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 nan !! DataError: 'invalid input for query argument $1: nan (cannot convert float NaN to integer)' <- ValueError: 'cannot convert float NaN to integer'
+encode int4 '5' !! DataError: "invalid input for query argument $1: '5' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode int4 b'5' !! DataError: "invalid input for query argument $1: b'5' ('bytes' object cannot be interpreted as an integer)" <- TypeError: "'bytes' object cannot be interpreted as an integer"
+encode int4 None -> 1 None
+encode int4 Decimal Decimal('7.9') -> 1 00000007
+encode int4 Decimal Decimal('1E+30') !! DataError: "invalid input for query argument $1: Decimal('1E+30') (value out of int32 range)" <- OverflowError: 'value out of int32 range'
+encode int4 Fraction Fraction(7, 2) -> 1 00000003
+encode int4 Index Index 5 -> 1 00000005
+encode int4 Int Int 6 -> 1 00000006
+encode int4 Index Index 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Index 1180591620717411303424 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 Int Int 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Int 1180591620717411303424 (value out of int32 range)' <- OverflowError: 'value out of int32 range'
+encode int4 Bad <Bad> !! DataError: "invalid input for query argument $1: <Bad> ('int')" <- KeyError: "'int'"
+encode int4 <class 'object'> !! DataError: "invalid input for query argument $1: <class 'object'> ('type' object cannot be interpreted as an integer)" <- TypeError: "'type' object cannot be interpreted as an integer"
+encode int4 [] !! DataError: "invalid input for query argument $1: [] ('list' object cannot be interpreted as an integer)" <- TypeError: "'list' object cannot be interpreted as an integer"
+encode int4 (1) !! DataError: "invalid input for query argument $1: (1,) ('tuple' object cannot be interpreted as an integer)" <- TypeError: "'tuple' object cannot be interpreted as an integer"
+encode int8 0 -> 1 0000000000000000
+encode int8 1 -> 1 0000000000000001
+encode int8 -1 -> 1 ffffffffffffffff
+encode int8 True -> 1 0000000000000001
+encode int8 127 -> 1 000000000000007f
+encode int8 32767 -> 1 0000000000007fff
+encode int8 32768 -> 1 0000000000008000
+encode int8 -32768 -> 1 ffffffffffff8000
+encode int8 -32769 -> 1 ffffffffffff7fff
+encode int8 2147483647 -> 1 000000007fffffff
+encode int8 2147483648 -> 1 0000000080000000
+encode int8 -2147483648 -> 1 ffffffff80000000
+encode int8 -2147483649 -> 1 ffffffff7fffffff
+encode int8 4294967295 -> 1 00000000ffffffff
+encode int8 4294967296 -> 1 0000000100000000
+encode int8 9223372036854775807 -> 1 7fffffffffffffff
+encode int8 9223372036854775808 !! DataError: 'invalid input for query argument $1: 9223372036854775808 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 -9223372036854775808 -> 1 8000000000000000
+encode int8 -9223372036854775809 !! DataError: 'invalid input for query argument $1: -9223372036854775809 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 18446744073709551615 !! DataError: 'invalid input for query argument $1: 18446744073709551615 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 18446744073709551616 !! DataError: 'invalid input for query argument $1: 18446744073709551616 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: 1000000000000000000000000000000000000000... (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 -10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: -100000000000000000000000000000000000000... (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 1.5 -> 1 0000000000000001
+encode int8 inf !! DataError: 'invalid input for query argument $1: inf (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 nan !! DataError: 'invalid input for query argument $1: nan (cannot convert float NaN to integer)' <- ValueError: 'cannot convert float NaN to integer'
+encode int8 '5' !! DataError: "invalid input for query argument $1: '5' ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode int8 b'5' !! DataError: "invalid input for query argument $1: b'5' ('bytes' object cannot be interpreted as an integer)" <- TypeError: "'bytes' object cannot be interpreted as an integer"
+encode int8 None -> 1 None
+encode int8 Decimal Decimal('7.9') -> 1 0000000000000007
+encode int8 Decimal Decimal('1E+30') !! DataError: "invalid input for query argument $1: Decimal('1E+30') (value out of int64 range)" <- OverflowError: 'value out of int64 range'
+encode int8 Fraction Fraction(7, 2) -> 1 0000000000000003
+encode int8 Index Index 5 -> 1 0000000000000005
+encode int8 Int Int 6 -> 1 0000000000000006
+encode int8 Index Index 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Index 1180591620717411303424 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 Int Int 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Int 1180591620717411303424 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode int8 Bad <Bad> !! DataError: "invalid input for query argument $1: <Bad> ('int')" <- KeyError: "'int'"
+encode int8 <class 'object'> !! DataError: "invalid input for query argument $1: <class 'object'> ('type' object cannot be interpreted as an integer)" <- TypeError: "'type' object cannot be interpreted as an integer"
+encode int8 [] !! DataError: "invalid input for query argument $1: [] ('list' object cannot be interpreted as an integer)" <- TypeError: "'list' object cannot be interpreted as an integer"
+encode int8 (1) !! DataError: "invalid input for query argument $1: (1,) ('tuple' object cannot be interpreted as an integer)" <- TypeError: "'tuple' object cannot be interpreted as an integer"
+encode oid 0 -> 1 00000000
+encode oid 1 -> 1 00000001
+encode oid -1 !! DataError: 'invalid input for query argument $1: -1 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid True -> 1 00000001
+encode oid 127 -> 1 0000007f
+encode oid 32767 -> 1 00007fff
+encode oid 32768 -> 1 00008000
+encode oid -32768 !! DataError: 'invalid input for query argument $1: -32768 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid -32769 !! DataError: 'invalid input for query argument $1: -32769 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid 2147483647 -> 1 7fffffff
+encode oid 2147483648 -> 1 80000000
+encode oid -2147483648 !! DataError: 'invalid input for query argument $1: -2147483648 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid -2147483649 !! DataError: 'invalid input for query argument $1: -2147483649 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid 4294967295 -> 1 ffffffff
+encode oid 4294967296 !! DataError: 'invalid input for query argument $1: 4294967296 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid 9223372036854775807 !! DataError: 'invalid input for query argument $1: 9223372036854775807 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid 9223372036854775808 !! DataError: 'invalid input for query argument $1: 9223372036854775808 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid -9223372036854775808 !! DataError: 'invalid input for query argument $1: -9223372036854775808 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid -9223372036854775809 !! DataError: 'invalid input for query argument $1: -9223372036854775809 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid 18446744073709551615 !! DataError: 'invalid input for query argument $1: 18446744073709551615 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid 18446744073709551616 !! DataError: 'invalid input for query argument $1: 18446744073709551616 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid 10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: 1000000000000000000000000000000000000000... (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid -10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: -100000000000000000000000000000000000000... (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid 1.5 -> 1 00000001
+encode oid inf !! DataError: 'invalid input for query argument $1: inf (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid nan !! DataError: 'invalid input for query argument $1: nan (cannot convert float NaN to integer)' <- ValueError: 'cannot convert float NaN to integer'
+encode oid '5' !! DataError: "invalid input for query argument $1: '5' (an integer is required)" <- TypeError: 'an integer is required'
+encode oid b'5' !! DataError: "invalid input for query argument $1: b'5' (an integer is required)" <- TypeError: 'an integer is required'
+encode oid None -> 1 None
+encode oid Decimal Decimal('7.9') -> 1 00000007
+encode oid Decimal Decimal('1E+30') !! DataError: "invalid input for query argument $1: Decimal('1E+30') (value out of uint32 range)" <- OverflowError: 'value out of uint32 range'
+encode oid Fraction Fraction(7, 2) -> 1 00000003
+encode oid Index Index 5 !! DataError: 'invalid input for query argument $1: Index 5 (an integer is required)' <- TypeError: 'an integer is required'
+encode oid Int Int 6 -> 1 00000006
+encode oid Index Index 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Index 1180591620717411303424 (an integer is required)' <- TypeError: 'an integer is required'
+encode oid Int Int 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Int 1180591620717411303424 (value out of uint32 range)' <- OverflowError: 'value out of uint32 range'
+encode oid Bad <Bad> !! DataError: "invalid input for query argument $1: <Bad> ('int')" <- KeyError: "'int'"
+encode oid <class 'object'> !! DataError: "invalid input for query argument $1: <class 'object'> (an integer is required)" <- TypeError: 'an integer is required'
+encode oid [] !! DataError: 'invalid input for query argument $1: [] (an integer is required)' <- TypeError: 'an integer is required'
+encode oid (1) !! DataError: 'invalid input for query argument $1: (1,) (an integer is required)' <- TypeError: 'an integer is required'
+encode xid8 0 -> 1 0000000000000000
+encode xid8 1 -> 1 0000000000000001
+encode xid8 -1 !! DataError: 'invalid input for query argument $1: -1 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 True -> 1 0000000000000001
+encode xid8 127 -> 1 000000000000007f
+encode xid8 32767 -> 1 0000000000007fff
+encode xid8 32768 -> 1 0000000000008000
+encode xid8 -32768 !! DataError: 'invalid input for query argument $1: -32768 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 -32769 !! DataError: 'invalid input for query argument $1: -32769 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 2147483647 -> 1 000000007fffffff
+encode xid8 2147483648 -> 1 0000000080000000
+encode xid8 -2147483648 !! DataError: 'invalid input for query argument $1: -2147483648 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 -2147483649 !! DataError: 'invalid input for query argument $1: -2147483649 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 4294967295 -> 1 00000000ffffffff
+encode xid8 4294967296 -> 1 0000000100000000
+encode xid8 9223372036854775807 -> 1 7fffffffffffffff
+encode xid8 9223372036854775808 -> 1 8000000000000000
+encode xid8 -9223372036854775808 !! DataError: 'invalid input for query argument $1: -9223372036854775808 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 -9223372036854775809 !! DataError: 'invalid input for query argument $1: -9223372036854775809 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 18446744073709551615 -> 1 ffffffffffffffff
+encode xid8 18446744073709551616 !! DataError: 'invalid input for query argument $1: 18446744073709551616 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: 1000000000000000000000000000000000000000... (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 -10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: -100000000000000000000000000000000000000... (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 1.5 -> 1 0000000000000001
+encode xid8 inf !! DataError: 'invalid input for query argument $1: inf (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 nan !! DataError: 'invalid input for query argument $1: nan (cannot convert float NaN to integer)' <- ValueError: 'cannot convert float NaN to integer'
+encode xid8 '5' !! DataError: "invalid input for query argument $1: '5' (an integer is required)" <- TypeError: 'an integer is required'
+encode xid8 b'5' !! DataError: "invalid input for query argument $1: b'5' (an integer is required)" <- TypeError: 'an integer is required'
+encode xid8 None -> 1 None
+encode xid8 Decimal Decimal('7.9') -> 1 0000000000000007
+encode xid8 Decimal Decimal('1E+30') !! DataError: "invalid input for query argument $1: Decimal('1E+30') (value out of uint64 range)" <- OverflowError: 'value out of uint64 range'
+encode xid8 Fraction Fraction(7, 2) -> 1 0000000000000003
+encode xid8 Index Index 5 !! DataError: 'invalid input for query argument $1: Index 5 (an integer is required)' <- TypeError: 'an integer is required'
+encode xid8 Int Int 6 -> 1 0000000000000006
+encode xid8 Index Index 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Index 1180591620717411303424 (an integer is required)' <- TypeError: 'an integer is required'
+encode xid8 Int Int 1180591620717411303424 !! DataError: 'invalid input for query argument $1: Int 1180591620717411303424 (value out of uint64 range)' <- OverflowError: 'value out of uint64 range'
+encode xid8 Bad <Bad> !! DataError: "invalid input for query argument $1: <Bad> ('int')" <- KeyError: "'int'"
+encode xid8 <class 'object'> !! DataError: "invalid input for query argument $1: <class 'object'> (an integer is required)" <- TypeError: 'an integer is required'
+encode xid8 [] !! DataError: 'invalid input for query argument $1: [] (an integer is required)' <- TypeError: 'an integer is required'
+encode xid8 (1) !! DataError: 'invalid input for query argument $1: (1,) (an integer is required)' <- TypeError: 'an integer is required'
+encode pg_lsn 0 -> 1 0000000000000000
+encode pg_lsn 1 -> 1 0000000000000001
+encode pg_lsn -1 -> 1 ffffffffffffffff
+encode pg_lsn True -> 1 0000000000000001
+encode pg_lsn 127 -> 1 000000000000007f
+encode pg_lsn 32767 -> 1 0000000000007fff
+encode pg_lsn 32768 -> 1 0000000000008000
+encode pg_lsn -32768 -> 1 ffffffffffff8000
+encode pg_lsn -32769 -> 1 ffffffffffff7fff
+encode pg_lsn 2147483647 -> 1 000000007fffffff
+encode pg_lsn 2147483648 -> 1 0000000080000000
+encode pg_lsn -2147483648 -> 1 ffffffff80000000
+encode pg_lsn -2147483649 -> 1 ffffffff7fffffff
+encode pg_lsn 4294967295 -> 1 00000000ffffffff
+encode pg_lsn 4294967296 -> 1 0000000100000000
+encode pg_lsn 9223372036854775807 -> 1 7fffffffffffffff
+encode pg_lsn 9223372036854775808 !! DataError: 'invalid input for query argument $1: 9223372036854775808 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode pg_lsn -9223372036854775808 -> 1 8000000000000000
+encode pg_lsn -9223372036854775809 !! DataError: 'invalid input for query argument $1: -9223372036854775809 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode pg_lsn 18446744073709551615 !! DataError: 'invalid input for query argument $1: 18446744073709551615 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode pg_lsn 18446744073709551616 !! DataError: 'invalid input for query argument $1: 18446744073709551616 (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode pg_lsn 10000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: 1000000000000000000000000000000000000000... (value out of int64 range)' <- OverflowError: 'value out of int64 range'
+encode float4 0.0 -> 1 00000000
+encode float4 -0.0 -> 1 80000000
+encode float4 1.5 -> 1 3fc00000
+encode float4 1e+300 !! DataError: 'invalid input for query argument $1: 1e+300 (value out of float32 range)' <- ValueError: 'value out of float32 range'
+encode float4 -1e+300 !! DataError: 'invalid input for query argument $1: -1e+300 (value out of float32 range)' <- ValueError: 'value out of float32 range'
+encode float4 3.4028234e+38 -> 1 7f7fffff
+encode float4 3.4028236e+38 !! DataError: 'invalid input for query argument $1: 3.4028236e+38 (value out of float32 range)' <- ValueError: 'value out of float32 range'
+encode float4 1e-46 -> 1 00000000
+encode float4 inf -> 1 7f800000
+encode float4 -inf -> 1 ff800000
+encode float4 nan -> 1 7fc00000
+encode float4 5 -> 1 40a00000
+encode float4 100000000000000000000000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: 1000000000000000000000000000000000000000... (int too large to convert to float)' <- OverflowError: 'int too large to convert to float'
+encode float4 '1.5' !! DataError: "invalid input for query argument $1: '1.5' (must be real number, not str)" <- TypeError: 'must be real number, not str'
+encode float4 Index Index 3 -> 1 40400000
+encode float4 Int Int 3 !! DataError: 'invalid input for query argument $1: Int 3 (must be real number, not Int)' <- TypeError: 'must be real number, not Int'
+encode float4 Float Float -> 1 3fc00000
+encode float4 Bad <Bad> !! DataError: "invalid input for query argument $1: <Bad> ('float')" <- KeyError: "'float'"
+encode float4 Decimal Decimal('1.25') -> 1 3fa00000
+encode float4 None -> 1 None
+encode float8 0.0 -> 1 0000000000000000
+encode float8 -0.0 -> 1 8000000000000000
+encode float8 1.5 -> 1 3ff8000000000000
+encode float8 1e+300 -> 1 7e37e43c8800759c
+encode float8 -1e+300 -> 1 fe37e43c8800759c
+encode float8 3.4028234e+38 -> 1 47efffffd586b834
+encode float8 3.4028236e+38 -> 1 47effffff514a7bc
+encode float8 1e-46 -> 1 366244ce242c5561
+encode float8 inf -> 1 7ff0000000000000
+encode float8 -inf -> 1 fff0000000000000
+encode float8 nan -> 1 7ff8000000000000
+encode float8 5 -> 1 4014000000000000
+encode float8 100000000000000000000000000000000000000000000000000000000000 !! DataError: 'invalid input for query argument $1: 1000000000000000000000000000000000000000... (int too large to convert to float)' <- OverflowError: 'int too large to convert to float'
+encode float8 '1.5' !! DataError: "invalid input for query argument $1: '1.5' (must be real number, not str)" <- TypeError: 'must be real number, not str'
+encode float8 Index Index 3 -> 1 4008000000000000
+encode float8 Int Int 3 !! DataError: 'invalid input for query argument $1: Int 3 (must be real number, not Int)' <- TypeError: 'must be real number, not Int'
+encode float8 Float Float -> 1 3ff8000000000000
+encode float8 Bad <Bad> !! DataError: "invalid input for query argument $1: <Bad> ('float')" <- KeyError: "'float'"
+encode float8 Decimal Decimal('1.25') -> 1 3ff4000000000000
+encode float8 None -> 1 None
+encode text '' -> 1 
+encode text 'abc' -> 1 616263
+encode text '\u3042\U0001f600' -> 1 e38182f09f9880
+encode text 'a\x00b' -> 1 610062
+encode text '\udc80' !! DataError: "invalid input for query argument $1: '\\udc80' ('utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed)" <- UnicodeEncodeError: "'utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed"
+encode text 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> 1 (300, '7878787878787878787878787878787878787878')
+encode text Str 'sub' -> 1 737562
+encode text b'abc' !! DataError: "invalid input for query argument $1: b'abc' (expected str, got bytes)" <- TypeError: 'expected str, got bytes'
+encode text 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode text None -> 1 None
+encode text Bad <Bad> !! DataError: 'invalid input for query argument $1: <Bad> (expected str, got Bad)' <- TypeError: 'expected str, got Bad'
+encode varchar '' -> 1 
+encode varchar 'abc' -> 1 616263
+encode varchar '\u3042\U0001f600' -> 1 e38182f09f9880
+encode varchar 'a\x00b' -> 1 610062
+encode varchar '\udc80' !! DataError: "invalid input for query argument $1: '\\udc80' ('utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed)" <- UnicodeEncodeError: "'utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed"
+encode varchar 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> 1 (300, '7878787878787878787878787878787878787878')
+encode varchar Str 'sub' -> 1 737562
+encode varchar b'abc' !! DataError: "invalid input for query argument $1: b'abc' (expected str, got bytes)" <- TypeError: 'expected str, got bytes'
+encode varchar 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode varchar None -> 1 None
+encode varchar Bad <Bad> !! DataError: 'invalid input for query argument $1: <Bad> (expected str, got Bad)' <- TypeError: 'expected str, got Bad'
+encode xml '' -> 1 
+encode xml 'abc' -> 1 616263
+encode xml '\u3042\U0001f600' -> 1 e38182f09f9880
+encode json '{}' -> 1 7b7d
+encode json '' -> 1 
+encode json '[1]' -> 1 5b315d
+encode json 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode json None -> 1 None
+encode json {'a': 1} !! DataError: "invalid input for query argument $1: {'a': 1} (expected str, got dict)" <- TypeError: 'expected str, got dict'
+encode json b'{}' !! DataError: "invalid input for query argument $1: b'{}' (expected str, got bytes)" <- TypeError: 'expected str, got bytes'
+encode jsonb '{}' -> 1 017b7d
+encode jsonb '' -> 1 01
+encode jsonb '[1]' -> 1 015b315d
+encode jsonb 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode jsonb None -> 1 None
+encode jsonb {'a': 1} !! DataError: "invalid input for query argument $1: {'a': 1} (expected str, got dict)" <- TypeError: 'expected str, got dict'
+encode jsonb b'{}' !! DataError: "invalid input for query argument $1: b'{}' (expected str, got bytes)" <- TypeError: 'expected str, got bytes'
+encode jsonpath '{}' -> 1 017b7d
+encode jsonpath '' -> 1 01
+encode jsonpath '[1]' -> 1 015b315d
+encode jsonpath 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode jsonpath None -> 1 None
+encode jsonpath {'a': 1} !! DataError: "invalid input for query argument $1: {'a': 1} (expected str, got dict)" <- TypeError: 'expected str, got dict'
+encode jsonpath b'{}' !! DataError: "invalid input for query argument $1: b'{}' (expected str, got bytes)" <- TypeError: 'expected str, got bytes'
+encode regclass '' -> 0 
+encode regclass 'abc' -> 0 616263
+encode regclass '\u3042\U0001f600' -> 0 e38182f09f9880
+encode money '' -> 0 
+encode money 'abc' -> 0 616263
+encode money '\u3042\U0001f600' -> 0 e38182f09f9880
+encode cstring '' -> 1 
+encode cstring 'abc' -> 1 616263
+encode cstring '\u3042\U0001f600' -> 1 e38182f09f9880
+encode unknown '' -> 0 
+encode unknown 'abc' -> 0 616263
+encode unknown '\u3042\U0001f600' -> 0 e38182f09f9880
+encode macaddr '' -> 0 
+encode macaddr 'abc' -> 0 616263
+encode macaddr '\u3042\U0001f600' -> 0 e38182f09f9880
+encode macaddr 'a\x00b' -> 0 610062
+encode macaddr '\udc80' !! DataError: "invalid input for query argument $1: '\\udc80' ('utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed)" <- UnicodeEncodeError: "'utf-8' codec can't encode character '\\udc80' in position 0: surrogates not allowed"
+encode macaddr 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> 0 (300, '7878787878787878787878787878787878787878')
+encode macaddr Str 'sub' -> 0 737562
+encode macaddr b'abc' !! DataError: "invalid input for query argument $1: b'abc' (expected str, got bytes)" <- TypeError: 'expected str, got bytes'
+encode macaddr 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode macaddr None -> 0 None
+encode macaddr Bad <Bad> !! DataError: 'invalid input for query argument $1: <Bad> (expected str, got Bad)' <- TypeError: 'expected str, got Bad'
+encode bytea b'' -> 1 
+encode bytea b'abc' -> 1 616263
+encode bytea bytearray(b'xy') -> 1 7879
+encode bytea <memory at 0x> -> 1 616263646566
+encode bytea <memory at 0x> !! DataError: 'invalid input for query argument $1: <memory at 0x> (memoryview: underlying buffer is not C-contiguous)' <- BufferError: 'memoryview: underlying buffer is not C-contiguous'
+encode bytea <memory at 0x> -> 1 6162
+encode bytea 'abc' !! DataError: "invalid input for query argument $1: 'abc' (a bytes-like object is required, not 'str')" <- TypeError: "a bytes-like object is required, not 'str'"
+encode bytea 5 !! DataError: "invalid input for query argument $1: 5 (a bytes-like object is required, not 'int')" <- TypeError: "a bytes-like object is required, not 'int'"
+encode bytea None -> 1 None
+encode bytea [1] !! DataError: "invalid input for query argument $1: [1] (a bytes-like object is required, not 'list')" <- TypeError: "a bytes-like object is required, not 'list'"
+encode char b'' !! DataError: "invalid input for query argument $1: b'' (expected str, got bytes)" <- TypeError: 'expected str, got bytes'
+encode char b'abc' !! DataError: "invalid input for query argument $1: b'abc' (expected str, got bytes)" <- TypeError: 'expected str, got bytes'
+encode char bytearray(b'xy') !! DataError: "invalid input for query argument $1: bytearray(b'xy') (expected str, got bytearray)" <- TypeError: 'expected str, got bytearray'
+encode char <memory at 0x> !! DataError: 'invalid input for query argument $1: <memory at 0x> (expected str, got memoryview)' <- TypeError: 'expected str, got memoryview'
+encode char <memory at 0x> !! DataError: 'invalid input for query argument $1: <memory at 0x> (expected str, got memoryview)' <- TypeError: 'expected str, got memoryview'
+encode char <memory at 0x> !! DataError: 'invalid input for query argument $1: <memory at 0x> (expected str, got memoryview)' <- TypeError: 'expected str, got memoryview'
+encode char 'abc' -> 1 616263
+encode char 5 !! DataError: 'invalid input for query argument $1: 5 (expected str, got int)' <- TypeError: 'expected str, got int'
+encode char None -> 1 None
+encode char [1] !! DataError: 'invalid input for query argument $1: [1] (expected str, got list)' <- TypeError: 'expected str, got list'
+encode date date datetime.date(2000, 1, 1) -> 1 00000000
+encode date date datetime.date(1, 1, 1) -> 1 80000000
+encode date date datetime.date(1, 1, 2) -> 1 fff4dbfa
+encode date date datetime.date(9999, 12, 31) -> 1 7fffffff
+encode date date datetime.date(9999, 12, 30) -> 1 002c95d2
+encode date date datetime.date(2024, 2, 29) -> 1 00002279
+encode date date datetime.date(1900, 3, 1) -> 1 ffff718f
+encode date datetime datetime.datetime(2024, 5, 6, 7, 8) -> 1 000022bc
+encode date '2024-01-01' !! DataError: "invalid input for query argument $1: '2024-01-01' ('str' object has no attribute 'toordinal')" <- AttributeError: "'str' object has no attribute 'toordinal'"
+encode date 5 !! DataError: "invalid input for query argument $1: 5 ('int' object has no attribute 'toordinal')" <- AttributeError: "'int' object has no attribute 'toordinal'"
+encode date None -> 1 None
+encode date Duck Duck -> 1 00000001
+encode date Duck Duck -> 1 fff4dbf8
+encode date Duck Duck !! DataError: "invalid input for query argument $1: Duck ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode timestamp datetime datetime.datetime(2000, 1, 1, 0, 0) -> 1 0000000000000000
+encode timestamp datetime datetime.datetime(1, 1, 1, 0, 0) -> 1 8000000000000000
+encode timestamp datetime datetime.datetime(1, 1, 1, 0, 0, 0, 1) -> 1 ff1fe2ffc59c6001
+encode timestamp datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999) -> 1 7fffffffffffffff
+encode timestamp datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999998) -> 1 0380e70b913b7ffe
+encode timestamp datetime datetime.datetime(1999, 12, 31, 23, 59, 59, 999999) -> 1 ffffffffffffffff
+encode timestamp datetime datetime.datetime(2024, 2, 29, 12, 30, 45, 123456) -> 1 0002b58332726980
+encode timestamp datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=datetime !! DataError: "invalid input for query argument $1: datetime.datetime(2024, 1, 1, 0, 0, tzin... (can't subtract offset-naive and offset-aware datetimes)" <- TypeError: "can't subtract offset-naive and offset-aware datetimes"
+encode timestamp datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=datetime !! DataError: "invalid input for query argument $1: datetime.datetime(2024, 1, 1, 0, 0, tzin... (can't subtract offset-naive and offset-aware datetimes)" <- TypeError: "can't subtract offset-naive and offset-aware datetimes"
+encode timestamp datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=Zone) !! DataError: "invalid input for query argument $1: datetime.datetime(2024, 1, 1, 0, 0, tzin... (can't subtract offset-naive and offset-aware datetimes)" <- TypeError: "can't subtract offset-naive and offset-aware datetimes"
+encode timestamp datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=Zone) -> 1 0002b0d5d4e94000
+encode timestamp datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=Zone) !! DataError: "invalid input for query argument $1: datetime.datetime(2024, 1, 1, 0, 0, tzin... (tzinfo.utcoffset() must return None or timedelta, not 'int')" <- TypeError: "tzinfo.utcoffset() must return None or timedelta, not 'int'"
+encode timestamp datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999, !! DataError: "invalid input for query argument $1: datetime.datetime(9999, 12, 31, 23, 59, ... (can't subtract offset-naive and offset-aware datetimes)" <- TypeError: "can't subtract offset-naive and offset-aware datetimes"
+encode timestamp datetime datetime.datetime(1, 1, 1, 0, 0, tzinfo=datetime.ti !! DataError: "invalid input for query argument $1: datetime.datetime(1, 1, 1, 0, 0, tzinfo=... (can't subtract offset-naive and offset-aware datetimes)" <- TypeError: "can't subtract offset-naive and offset-aware datetimes"
+encode timestamp datetime datetime.datetime(1, 1, 1, 0, 0, tzinfo=datetime.ti !! DataError: "invalid input for query argument $1: datetime.datetime(1, 1, 1, 0, 0, tzinfo=... (can't subtract offset-naive and offset-aware datetimes)" <- TypeError: "can't subtract offset-naive and offset-aware datetimes"
+encode timestamp datetime datetime.datetime(2024, 7, 1, 10, 0, fold=1) -> 1 0002bf2b6dcbe800
+encode timestamp date datetime.date(2024, 7, 1) -> 1 0002bf230c078000
+encode timestamp date datetime.date(1, 1, 1) -> 1 8000000000000000
+encode timestamp time datetime.time(1, 0) !! DataError: "invalid input for query argument $1: datetime.time(1, 0) (expected a datetime.date or datetime.datetime instance, got 'time')" <- TypeError: "expected a datetime.date or datetime.datetime instance, got 'time'"
+encode timestamp 'now' !! DataError: "invalid input for query argument $1: 'now' (expected a datetime.date or datetime.datetime instance, got 'str')" <- TypeError: "expected a datetime.date or datetime.datetime instance, got 'str'"
+encode timestamp 5 !! DataError: "invalid input for query argument $1: 5 (expected a datetime.date or datetime.datetime instance, got 'int')" <- TypeError: "expected a datetime.date or datetime.datetime instance, got 'int'"
+encode timestamp None -> 1 None
+encode timestamptz datetime datetime.datetime(2024, 2, 29, 12, 30, 45, 123456) -> 1 0002b57ba741a580
+encode timestamptz datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=datetime -> 1 0002b0d5d4e94000
+encode timestamptz datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=datetime -> 1 0002b0ce49b87c00
+encode timestamptz datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=Zone) -> 1 0002b0d85894e9c0
+encode timestamptz datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=Zone) -> 1 0002b0ce49b87c00
+encode timestamptz datetime datetime.datetime(2024, 1, 1, 0, 0, tzinfo=Zone) !! DataError: "invalid input for query argument $1: datetime.datetime(2024, 1, 1, 0, 0, tzin... (tzinfo.utcoffset() must return None or timedelta, not 'int')" <- TypeError: "tzinfo.utcoffset() must return None or timedelta, not 'int'"
+encode timestamptz datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999, -> 1 7fffffffffffffff
+encode timestamptz datetime datetime.datetime(1, 1, 1, 0, 0, tzinfo=datetime.ti -> 1 8000000000000000
+encode timestamptz datetime datetime.datetime(1, 1, 1, 0, 0, tzinfo=datetime.ti !! DataError: 'invalid input for query argument $1: datetime.datetime(1, 1, 1, 0, 0, tzinfo=... (date value out of range)' <- OverflowError: 'date value out of range'
+encode timestamptz datetime datetime.datetime(2024, 7, 1, 10, 0, fold=1) -> 1 0002bf23e29b2400
+encode timestamptz date datetime.date(2024, 7, 1) -> 1 0002bf1b80d6bc00
+encode timestamptz date datetime.date(1, 1, 1) !! DataError: 'invalid input for query argument $1: datetime.date(1, 1, 1) (date value out of range)' <- OverflowError: 'date value out of range'
+encode timestamptz time datetime.time(1, 0) !! DataError: "invalid input for query argument $1: datetime.time(1, 0) (expected a datetime.date or datetime.datetime instance, got 'time')" <- TypeError: "expected a datetime.date or datetime.datetime instance, got 'time'"
+encode timestamptz 'now' !! DataError: "invalid input for query argument $1: 'now' (expected a datetime.date or datetime.datetime instance, got 'str')" <- TypeError: "expected a datetime.date or datetime.datetime instance, got 'str'"
+encode timestamptz 5 !! DataError: "invalid input for query argument $1: 5 (expected a datetime.date or datetime.datetime instance, got 'int')" <- TypeError: "expected a datetime.date or datetime.datetime instance, got 'int'"
+encode timestamptz None -> 1 None
+encode time time datetime.time(0, 0) -> 1 0000000000000000
+encode time time datetime.time(23, 59, 59, 999999) -> 1 000000141dd75fff
+encode time time datetime.time(12, 34, 56, 789) -> 1 0000000a8bda1f15
+encode time time datetime.time(1, 2, tzinfo=datetime.timezone.utc) -> 1 00000000ddbab200
+encode time time datetime.time(1, 2, tzinfo=datetime.timezone(datetime.t -> 1 00000000ddbab200
+encode time time datetime.time(1, 2, tzinfo=datetime.timezone(datetime.t -> 1 00000000ddbab200
+encode time time datetime.time(1, 2, tzinfo=Zone) -> 1 00000000ddbab200
+encode time datetime datetime.datetime(2024, 1, 1, 3, 4, 5, 6) -> 1 0000000292555346
+encode time datetime datetime.datetime(2024, 1, 1, 3, 0, tzinfo=datetime -> 1 0000000283baec00
+encode time timedelta datetime.timedelta(days=1) !! DataError: "invalid input for query argument $1: datetime.timedelta(days=1) ('datetime.timedelta' object has no attribute 'hour')" <- AttributeError: "'datetime.timedelta' object has no attribute 'hour'"
+encode time '10:00' !! DataError: "invalid input for query argument $1: '10:00' ('str' object has no attribute 'hour')" <- AttributeError: "'str' object has no attribute 'hour'"
+encode time None -> 1 None
+encode time Duck Duck -> 1 00000000dde878c4
+encode time Duck Duck !! DataError: "invalid input for query argument $1: Duck ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode timetz time datetime.time(0, 0) !! DataError: "invalid input for query argument $1: datetime.time(0, 0) ('NoneType' object has no attribute 'utcoffset')" <- AttributeError: "'NoneType' object has no attribute 'utcoffset'"
+encode timetz time datetime.time(23, 59, 59, 999999) !! DataError: "invalid input for query argument $1: datetime.time(23, 59, 59, 999999) ('NoneType' object has no attribute 'utcoffset')" <- AttributeError: "'NoneType' object has no attribute 'utcoffset'"
+encode timetz time datetime.time(12, 34, 56, 789) !! DataError: "invalid input for query argument $1: datetime.time(12, 34, 56, 789) ('NoneType' object has no attribute 'utcoffset')" <- AttributeError: "'NoneType' object has no attribute 'utcoffset'"
+encode timetz time datetime.time(1, 2, tzinfo=datetime.timezone.utc) -> 1 00000000ddbab20000000000
+encode timetz time datetime.time(1, 2, tzinfo=datetime.timezone(datetime.t -> 1 00000000ddbab20000004d58
+encode timetz time datetime.time(1, 2, tzinfo=datetime.timezone(datetime.t -> 1 00000000ddbab200fffff1ef
+encode timetz time datetime.time(1, 2, tzinfo=Zone) !! DataError: "invalid input for query argument $1: datetime.time(1, 2, tzinfo=Zone) ('NoneType' object has no attribute 'days')" <- AttributeError: "'NoneType' object has no attribute 'days'"
+encode timetz datetime datetime.datetime(2024, 1, 1, 3, 4, 5, 6) !! DataError: "invalid input for query argument $1: datetime.datetime(2024, 1, 1, 3, 4, 5, 6... ('NoneType' object has no attribute 'utcoffset')" <- AttributeError: "'NoneType' object has no attribute 'utcoffset'"
+encode timetz datetime datetime.datetime(2024, 1, 1, 3, 0, tzinfo=datetime -> 1 0000000283baec00fffff1f0
+encode timetz timedelta datetime.timedelta(days=1) !! DataError: "invalid input for query argument $1: datetime.timedelta(days=1) ('datetime.timedelta' object has no attribute 'tzinfo')" <- AttributeError: "'datetime.timedelta' object has no attribute 'tzinfo'"
+encode timetz '10:00' !! DataError: "invalid input for query argument $1: '10:00' ('str' object has no attribute 'tzinfo')" <- AttributeError: "'str' object has no attribute 'tzinfo'"
+encode timetz None -> 1 None
+encode timetz Duck Duck -> 1 00000000dde878c400000000
+encode timetz Duck Duck !! DataError: "invalid input for query argument $1: Duck ('Duck' object has no attribute 'tzinfo')" <- AttributeError: "'Duck' object has no attribute 'tzinfo'"
+encode interval timedelta datetime.timedelta(0) -> 1 00000000000000000000000000000000
+encode interval timedelta datetime.timedelta(days=-1) -> 1 0000000000000000ffffffff00000000
+encode interval timedelta datetime.timedelta(days=5, seconds=6, microseconds -> 1 00000000005b8d870000000500000000
+encode interval timedelta datetime.timedelta(days=-1, seconds=86399, microse -> 1 000000141dd75fffffffffff00000000
+encode interval timedelta datetime.timedelta(days=999999999, seconds=86399,  -> 1 000000141dd75fff3b9ac9ff00000000
+encode interval timedelta datetime.timedelta(days=-999999999) -> 1 0000000000000000c465360100000000
+encode interval 5 !! DataError: "invalid input for query argument $1: 5 ('int' object has no attribute 'days')" <- AttributeError: "'int' object has no attribute 'days'"
+encode interval None -> 1 None
+encode interval Duck Duck -> 1 0f424000000000030000000100000000
+encode interval Duck Duck !! DataError: 'invalid input for query argument $1: Duck (Python int too large to convert to C long)' <- OverflowError: 'Python int too large to convert to C long'
+encode interval Duck Duck !! DataError: "invalid input for query argument $1: Duck ('str' object cannot be interpreted as an integer)" <- TypeError: "'str' object cannot be interpreted as an integer"
+encode numeric Decimal Decimal('0') -> 1 00010000000000000000
+encode numeric Decimal Decimal('-0') -> 1 00010000400000000000
+encode numeric Decimal Decimal('0.00') -> 1 0001ffff000000020000
+encode numeric Decimal Decimal('0E+10') -> 1 00010002000000000000
+encode numeric Decimal Decimal('0E-10') -> 1 0001fffd0000000a0000
+encode numeric Decimal Decimal('1') -> 1 00010000000000000001
+encode numeric Decimal Decimal('-1.5') -> 1 000200004000000100011388
+encode numeric Decimal Decimal('12345.6789') -> 1 0003000100000004000109291a85
+encode numeric Decimal Decimal('10000') -> 1 000200010000000000010000
+encode numeric Decimal Decimal('100000000') -> 1 0003000200000000000100000000
+encode numeric Decimal Decimal('0.0001') -> 1 0001ffff000000040001
+encode numeric Decimal Decimal('0.00001') -> 1 0001fffe0000000503e8
+encode numeric Decimal Decimal('1E-16383') -> 1 0001f00000003fff000a
+encode numeric Decimal Decimal('1E-16384') !! DataError: "invalid input for query argument $1: Decimal('1E-16384') (cannot encode Decimal value into numeric: exponent is too small)" <- ValueError: 'cannot encode Decimal value into numeric: exponent is too small'
+encode numeric Decimal Decimal('1E+100') -> 1 00010019000000000001
+encode numeric Decimal Decimal('1E+131071') -> 1 00017fff0000000003e8
+encode numeric Decimal Decimal('1E+262143') -> 1 0001ffff0000000003e8
+encode numeric Decimal Decimal('1E+262144') !! DataError: "invalid input for query argument $1: Decimal('1E+262144') (cannot encode Decimal value into numeric: exponent is too large)" <- ValueError: 'cannot encode Decimal value into numeric: exponent is too large'
+encode numeric Decimal Decimal('1E+999999') !! DataError: "invalid input for query argument $1: Decimal('1E+999999') (cannot encode Decimal value into numeric: exponent is too large)" <- ValueError: 'cannot encode Decimal value into numeric: exponent is too large'
+encode numeric Decimal Decimal('NaN') -> 1 00000000c0000000
+encode numeric Decimal Decimal('-NaN') -> 1 00000000c0000000
+encode numeric Decimal Decimal('sNaN') -> 1 00000000c0000000
+encode numeric Decimal Decimal('Infinity') -> 1 00000000d0000000
+encode numeric Decimal Decimal('-Infinity') -> 1 00000000f0000000
+encode numeric Decimal Decimal('9999999999999999999999999999999999999999999 -> 1 (62, '001b000e0000002d270f270f270f270f270f270f')
+encode numeric 5 -> 1 00010000000000000005
+encode numeric -7 -> 1 00010000400000000007
+encode numeric 100000000000000000000000000000000000000000000000000 -> 1 000d000c000000000064000000000000000000000000000000000000000000000000
+encode numeric 1.5 -> 1 000200000000000100011388
+encode numeric 0.1 -> 1 000effff0000003703e8000000000000022b045b04cf0a120a8e049d16ca01c603f7186a
+encode numeric inf -> 1 00000000d0000000
+encode numeric nan -> 1 00000000c0000000
+encode numeric '3.14' -> 1 000200000000000200030578
+encode numeric ' 3.14 ' -> 1 000200000000000200030578
+encode numeric 'x' !! DataError: "invalid input for query argument $1: 'x' ([<class 'decimal.ConversionSyntax'>])" <- InvalidOperation: "[<class 'decimal.ConversionSyntax'>]"
+encode numeric (0, (1, 2), -1) -> 1 0002000000000001000107d0
+encode numeric (1, (), 0) -> 1 00010000400000000000
+encode numeric True -> 1 00010000000000000001
+encode numeric None -> 1 None
+encode numeric b'5' !! DataError: "invalid input for query argument $1: b'5' (conversion from bytes to Decimal is not supported)" <- TypeError: 'conversion from bytes to Decimal is not supported'
+encode numeric [1] !! DataError: 'invalid input for query argument $1: [1] (argument must be a sequence of length 3)' <- ValueError: 'argument must be a sequence of length 3'
+encode numeric Fraction Fraction(1, 2) !! DataError: 'invalid input for query argument $1: Fraction(1, 2) (conversion from Fraction to Decimal is not supported)' <- TypeError: 'conversion from Fraction to Decimal is not supported'
+encode inet '127.0.0.1' -> 1 022000047f000001
+encode inet '::1' -> 1 0380001000000000000000000000000000000001
+encode inet '10.0.0.0/8' -> 1 020801040a000000
+encode inet '10.1.2.3/8' -> 1 020801040a010203
+encode inet '2001:db8::/32' -> 1 0320011020010db8000000000000000000000000
+encode inet '2001:db8::1/32' -> 1 0320011020010db8000000000000000000000001
+encode inet '1.2.3' !! DataError: "invalid input for query argument $1: '1.2.3' ('1.2.3' does not appear to be an IPv4 or IPv6 interface)" <- ValueError: "'1.2.3' does not appear to be an IPv4 or IPv6 interface" (in ValueError: "'1.2.3' does not appear to be an IPv4 or IPv6 address")
+encode inet '1.2.3.4/33' !! DataError: "invalid input for query argument $1: '1.2.3.4/33' ('1.2.3.4/33' does not appear to be an IPv4 or IPv6 interface)" <- ValueError: "'1.2.3.4/33' does not appear to be an IPv4 or IPv6 interface" (in ValueError: "'1.2.3.4/33' does not appear to be an IPv4 or IPv6 address")
+encode inet '' !! DataError: "invalid input for query argument $1: '' ('' does not appear to be an IPv4 or IPv6 interface)" <- ValueError: "'' does not appear to be an IPv4 or IPv6 interface" (in ValueError: "'' does not appear to be an IPv4 or IPv6 address")
+encode inet 5 -> 1 0220000400000005
+encode inet 1099511627776 -> 1 0380001000000000000000000000010000000000
+encode inet -1 !! DataError: 'invalid input for query argument $1: -1 (-1 does not appear to be an IPv4 or IPv6 interface)' <- ValueError: '-1 does not appear to be an IPv4 or IPv6 interface' (in ValueError: '-1 does not appear to be an IPv4 or IPv6 address')
+encode inet None -> 1 None
+encode inet b'\x01\x02\x03\x04' -> 1 0220000401020304
+encode inet b'abc' !! DataError: "invalid input for query argument $1: b'abc' (b'abc' does not appear to be an IPv4 or IPv6 interface)" <- ValueError: "b'abc' does not appear to be an IPv4 or IPv6 interface" (in ValueError: "b'abc' does not appear to be an IPv4 or IPv6 address")
+encode inet IPv4Address IPv4Address('1.2.3.4') -> 1 0220000401020304
+encode inet IPv4Network IPv4Network('10.0.0.0/24') -> 1 021801040a000000
+encode inet IPv4Interface IPv4Interface('10.0.0.5/24') -> 1 021801040a000005
+encode inet IPv6Interface IPv6Interface('::5/64') -> 1 0340011000000000000000000000000000000005
+encode inet ('1.2.3.4', 24) -> 1 0218010401020304
+encode inet 'fe80::1%eth0' -> 1 03800010fe800000000000000000000000000001
+encode inet [1] !! DataError: 'invalid input for query argument $1: [1] ([1] does not appear to be an IPv4 or IPv6 interface)' <- ValueError: '[1] does not appear to be an IPv4 or IPv6 interface' (in ValueError: '[1] does not appear to be an IPv4 or IPv6 address')
+encode cidr '127.0.0.1' -> 1 022001047f000001
+encode cidr '::1' -> 1 0380011000000000000000000000000000000001
+encode cidr '10.0.0.0/8' -> 1 020801040a000000
+encode cidr '10.1.2.3/8' !! DataError: "invalid input for query argument $1: '10.1.2.3/8' (10.1.2.3/8 has host bits set)" <- ValueError: '10.1.2.3/8 has host bits set'
+encode cidr '2001:db8::/32' -> 1 0320011020010db8000000000000000000000000
+encode cidr '2001:db8::1/32' !! DataError: "invalid input for query argument $1: '2001:db8::1/32' (2001:db8::1/32 has host bits set)" <- ValueError: '2001:db8::1/32 has host bits set'
+encode cidr '1.2.3' !! DataError: "invalid input for query argument $1: '1.2.3' ('1.2.3' does not appear to be an IPv4 or IPv6 network)" <- ValueError: "'1.2.3' does not appear to be an IPv4 or IPv6 network"
+encode cidr '1.2.3.4/33' !! DataError: "invalid input for query argument $1: '1.2.3.4/33' ('1.2.3.4/33' does not appear to be an IPv4 or IPv6 network)" <- ValueError: "'1.2.3.4/33' does not appear to be an IPv4 or IPv6 network"
+encode cidr '' !! DataError: "invalid input for query argument $1: '' ('' does not appear to be an IPv4 or IPv6 network)" <- ValueError: "'' does not appear to be an IPv4 or IPv6 network"
+encode cidr 5 -> 1 0220010400000005
+encode cidr 1099511627776 -> 1 0380011000000000000000000000010000000000
+encode cidr -1 !! DataError: 'invalid input for query argument $1: -1 (-1 does not appear to be an IPv4 or IPv6 network)' <- ValueError: '-1 does not appear to be an IPv4 or IPv6 network'
+encode cidr None -> 1 None
+encode cidr b'\x01\x02\x03\x04' -> 1 0220010401020304
+encode cidr b'abc' !! DataError: "invalid input for query argument $1: b'abc' (b'abc' does not appear to be an IPv4 or IPv6 network)" <- ValueError: "b'abc' does not appear to be an IPv4 or IPv6 network"
+encode cidr IPv4Address IPv4Address('1.2.3.4') -> 1 0220010401020304
+encode cidr IPv4Network IPv4Network('10.0.0.0/24') -> 1 021801040a000000
+encode cidr IPv4Interface IPv4Interface('10.0.0.5/24') !! DataError: "invalid input for query argument $1: IPv4Interface('10.0.0.5/24') (10.0.0.5/24 has host bits set)" <- ValueError: '10.0.0.5/24 has host bits set'
+encode cidr IPv6Interface IPv6Interface('::5/64') !! DataError: "invalid input for query argument $1: IPv6Interface('::5/64') (::5/64 has host bits set)" <- ValueError: '::5/64 has host bits set'
+encode cidr ('1.2.3.4', 24) !! DataError: "invalid input for query argument $1: ('1.2.3.4', 24) (1.2.3.4/24 has host bits set)" <- ValueError: '1.2.3.4/24 has host bits set'
+encode cidr 'fe80::1%eth0' -> 1 03800110fe800000000000000000000000000001
+encode cidr [1] !! DataError: 'invalid input for query argument $1: [1] ([1] does not appear to be an IPv4 or IPv6 network)' <- ValueError: '[1] does not appear to be an IPv4 or IPv6 network'
+encode uuid '12345678-1234-5678-1234-567812345678' -> 1 12345678123456781234567812345678
+encode uuid '12345678123456781234567812345678' -> 1 12345678123456781234567812345678
+encode uuid '1234567-81234567812345678123456780' !! DataError: "invalid input for query argument $1: '1234567-81234567812345678123456780' (invalid UUID '1234567-81234567812345678123456780': decodes to more than 16 bytes)" <- ValueError: "invalid UUID '1234567-81234567812345678123456780': decodes to more than 16 bytes"
+encode uuid 'ABCDEFabcdef00001111222233334444' -> 1 abcdefabcdef00001111222233334444
+encode uuid '1234' !! DataError: "invalid input for query argument $1: '1234' (invalid UUID '1234': length must be between 32..36 characters, got 4)" <- ValueError: "invalid UUID '1234': length must be between 32..36 characters, got 4"
+encode uuid '1111111111111111111111111111111111111' !! DataError: "invalid input for query argument $1: '1111111111111111111111111111111111111' (invalid UUID '1111111111111111111111111111111111111': length must be between 32..36 characters, got 37)" <- ValueError: "invalid UUID '1111111111111111111111111111111111111': length must be between 32..36 characters, got 37"
+encode uuid 'gggggggggggggggggggggggggggggggg' !! DataError: "invalid input for query argument $1: 'gggggggggggggggggggggggggggggggg' (invalid UUID 'gggggggggggggggggggggggggggggggg': unexpected character 'g')" <- ValueError: "invalid UUID 'gggggggggggggggggggggggggggggggg': unexpected character 'g'"
+encode uuid '\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u304 !! DataError: "invalid input for query argument $1: '\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042\u3042' (invalid UUID {u!r}: unexpected character)" <- ValueError: 'invalid UUID {u!r}: unexpected character'
+encode uuid '1111111111111111111111111111111-' !! DataError: "invalid input for query argument $1: '1111111111111111111111111111111-' (invalid UUID '1111111111111111111111111111111-': decodes to less than 16 bytes)" <- ValueError: "invalid UUID '1111111111111111111111111111111-': decodes to less than 16 bytes"
+encode uuid '111111111111111111111111111111111' !! DataError: "invalid input for query argument $1: '111111111111111111111111111111111' (invalid UUID '111111111111111111111111111111111': decodes to more than 16 bytes)" <- ValueError: "invalid UUID '111111111111111111111111111111111': decodes to more than 16 bytes"
+encode uuid '111111111111111111111111111111111111' !! DataError: "invalid input for query argument $1: '111111111111111111111111111111111111' (invalid UUID '111111111111111111111111111111111111': decodes to more than 16 bytes)" <- ValueError: "invalid UUID '111111111111111111111111111111111111': decodes to more than 16 bytes"
+encode uuid '--------------------------------' !! DataError: "invalid input for query argument $1: '--------------------------------' (invalid UUID '--------------------------------': decodes to less than 16 bytes)" <- ValueError: "invalid UUID '--------------------------------': decodes to less than 16 bytes"
+encode uuid UUID UUID('00000000-0000-0000-0000-000000000005') -> 1 00000000000000000000000000000005
+encode uuid UUID UUID('00000000-0000-0000-0000-000000000000') -> 1 00000000000000000000000000000000
+encode uuid b'1111111111111111' !! DataError: "invalid input for query argument $1: b'1111111111111111' ('bytes' object has no attribute 'bytes')" <- AttributeError: "'bytes' object has no attribute 'bytes'"
+encode uuid 5 !! DataError: "invalid input for query argument $1: 5 ('int' object has no attribute 'bytes')" <- AttributeError: "'int' object has no attribute 'bytes'"
+encode uuid None -> 1 None
+encode uuid Duck Duck -> 1 313233
+encode uuid Duck Duck !! DataError: "invalid input for query argument $1: Duck (a bytes-like object is required, not 'str')" <- TypeError: "a bytes-like object is required, not 'str'"
+encode uuid Str '11111111111111111111111111111111' !! DataError: "invalid input for query argument $1: '11111111111111111111111111111111' (Expected str, got Str)" <- TypeError: 'Expected str, got Str'
+encode point Point asyncpg.pgproto.types.Point((1.0, 2.0)) -> 1 3ff00000000000004000000000000000
+encode point (1, 2) -> 1 3ff00000000000004000000000000000
+encode point [1.5, inf] -> 1 3ff80000000000007ff0000000000000
+encode point (1) !! DataError: 'invalid input for query argument $1: (1,) (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode point (1, 2, 3) -> 1 3ff00000000000004000000000000000
+encode point ('a', 'b') !! DataError: "invalid input for query argument $1: ('a', 'b') (must be real number, not str)" <- TypeError: 'must be real number, not str'
+encode point 'ab' !! DataError: "invalid input for query argument $1: 'ab' (must be real number, not str)" <- TypeError: 'must be real number, not str'
+encode point 5 !! DataError: "invalid input for query argument $1: 5 ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode point None -> 1 None
+encode point {0: 1, 1: 2} -> 1 3ff00000000000004000000000000000
+encode point (Bad <Bad>, 1) !! DataError: "invalid input for query argument $1: (<Bad>, 1) ('float')" <- KeyError: "'float'"
+encode point (nan, -0.0) -> 1 7ff80000000000008000000000000000
+encode box ((1, 2), (3, 4)) -> 1 3ff0000000000000400000000000000040080000000000004010000000000000
+encode box Box asyncpg.pgproto.types.Box((asyncpg.pgproto.types.Point(( -> 1 3ff0000000000000400000000000000040080000000000004010000000000000
+encode box LineSegment asyncpg.pgproto.types.LineSegment((asyncpg.pgpro -> 1 3ff0000000000000400000000000000040080000000000004010000000000000
+encode box ((1, 2)) !! DataError: 'invalid input for query argument $1: ((1, 2),) (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode box (1, 2) !! DataError: "invalid input for query argument $1: (1, 2) ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode box 5 !! DataError: "invalid input for query argument $1: 5 ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode box None -> 1 None
+encode box [[1, 2], [3, 4], [5, 6]] -> 1 3ff0000000000000400000000000000040080000000000004010000000000000
+encode box ((1, 2), (3)) !! DataError: 'invalid input for query argument $1: ((1, 2), (3,)) (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode lseg ((1, 2), (3, 4)) -> 1 3ff0000000000000400000000000000040080000000000004010000000000000
+encode lseg Box asyncpg.pgproto.types.Box((asyncpg.pgproto.types.Point(( -> 1 3ff0000000000000400000000000000040080000000000004010000000000000
+encode lseg LineSegment asyncpg.pgproto.types.LineSegment((asyncpg.pgpro -> 1 3ff0000000000000400000000000000040080000000000004010000000000000
+encode lseg ((1, 2)) !! DataError: 'invalid input for query argument $1: ((1, 2),) (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode lseg (1, 2) !! DataError: "invalid input for query argument $1: (1, 2) ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode lseg 5 !! DataError: "invalid input for query argument $1: 5 ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode lseg None -> 1 None
+encode lseg [[1, 2], [3, 4], [5, 6]] -> 1 3ff0000000000000400000000000000040080000000000004010000000000000
+encode lseg ((1, 2), (3)) !! DataError: 'invalid input for query argument $1: ((1, 2), (3,)) (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode line (1, 2, 3) -> 1 3ff000000000000040000000000000004008000000000000
+encode line Line (1, 2, 3) -> 1 3ff000000000000040000000000000004008000000000000
+encode line (1, 2) !! DataError: 'invalid input for query argument $1: (1, 2) (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode line 'abc' !! DataError: "invalid input for query argument $1: 'abc' (must be real number, not str)" <- TypeError: 'must be real number, not str'
+encode line None -> 1 None
+encode line 5 !! DataError: "invalid input for query argument $1: 5 ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode path () -> 1 0100000000
+encode path [] -> 1 0000000000
+encode path [(1, 2)] -> 1 00000000013ff00000000000004000000000000000
+encode path ((1, 2), (3, 4)) -> 1 01000000023ff0000000000000400000000000000040080000000000004010000000000000
+encode path Path <asyncpg.pgproto.types.Path object at 0x> -> 1 00000000023ff0000000000000400000000000000040080000000000004010000000000000
+encode path Path <asyncpg.pgproto.types.Path object at 0x> -> 1 01000000013ff00000000000004000000000000000
+encode path Polygon <asyncpg.pgproto.types.Polygon object at 0x -> 1 01000000023ff0000000000000400000000000000040080000000000004010000000000000
+encode path {(1, 2)} -> 1 00000000013ff00000000000004000000000000000
+encode path [(1)] !! DataError: 'invalid input for query argument $1: [(1,)] (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode path [1] !! DataError: "invalid input for query argument $1: [1] ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode path 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode path None -> 1 None
+encode path 'ab' !! DataError: "invalid input for query argument $1: 'ab' (must be real number, not str)" <- TypeError: 'must be real number, not str'
+encode path Duck Duck !! DataError: "invalid input for query argument $1: Duck (object of type 'Duck' has no len())" <- TypeError: "object of type 'Duck' has no len()"
+encode path {1: 2} !! DataError: "invalid input for query argument $1: {1: 2} ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode polygon () -> 1 00000000
+encode polygon [] -> 1 00000000
+encode polygon [(1, 2)] -> 1 000000013ff00000000000004000000000000000
+encode polygon ((1, 2), (3, 4)) -> 1 000000023ff0000000000000400000000000000040080000000000004010000000000000
+encode polygon Path <asyncpg.pgproto.types.Path object at 0x> -> 1 000000023ff0000000000000400000000000000040080000000000004010000000000000
+encode polygon Path <asyncpg.pgproto.types.Path object at 0x> -> 1 000000013ff00000000000004000000000000000
+encode polygon Polygon <asyncpg.pgproto.types.Polygon object at 0x -> 1 000000023ff0000000000000400000000000000040080000000000004010000000000000
+encode polygon {(1, 2)} -> 1 000000013ff00000000000004000000000000000
+encode polygon [(1)] !! DataError: 'invalid input for query argument $1: [(1,)] (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode polygon [1] !! DataError: "invalid input for query argument $1: [1] ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode polygon 5 !! DataError: "invalid input for query argument $1: 5 (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode polygon None -> 1 None
+encode polygon 'ab' !! DataError: "invalid input for query argument $1: 'ab' (must be real number, not str)" <- TypeError: 'must be real number, not str'
+encode polygon Duck Duck !! DataError: "invalid input for query argument $1: Duck (object of type 'Duck' has no len())" <- TypeError: "object of type 'Duck' has no len()"
+encode polygon {1: 2} !! DataError: "invalid input for query argument $1: {1: 2} ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode circle ((1, 2), 3) -> 1 3ff000000000000040000000000000004008000000000000
+encode circle Circle ((1, 2), 3) -> 1 3ff000000000000040000000000000004008000000000000
+encode circle (1, 2) !! DataError: "invalid input for query argument $1: (1, 2) ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode circle ((1), 2) !! DataError: 'invalid input for query argument $1: ((1,), 2) (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode circle ((1, 2)) !! DataError: 'invalid input for query argument $1: ((1, 2),) (tuple index out of range)' <- IndexError: 'tuple index out of range'
+encode circle 5 !! DataError: "invalid input for query argument $1: 5 ('int' object is not subscriptable)" <- TypeError: "'int' object is not subscriptable"
+encode circle None -> 1 None
+encode txid_snapshot (1, 2, ()) -> 1 0000000000000000000000010000000000000002
+encode txid_snapshot [1, 2, [3, 4]] -> 1 000000020000000000000001000000000000000200000000000000030000000000000004
+encode txid_snapshot (18446744073709551615, 18446744073709551615, (18446744073709 -> 1 00000001ffffffffffffffffffffffffffffffffffffffffffffffff
+encode txid_snapshot (18446744073709551616, 1, ()) !! DataError: 'invalid input for query argument $1: (18446744073709551616, 1, ()) (Python int too large to convert to C unsigned long)' <- OverflowError: 'Python int too large to convert to C unsigned long'
+encode txid_snapshot (-1, 1, ()) !! DataError: "invalid input for query argument $1: (-1, 1, ()) (can't convert negative value to uint64_t)" <- OverflowError: "can't convert negative value to uint64_t"
+encode txid_snapshot (1, 2, (-1)) !! DataError: "invalid input for query argument $1: (1, 2, (-1,)) (can't convert negative int to unsigned)" <- OverflowError: "can't convert negative int to unsigned"
+encode txid_snapshot (1, 2, (18446744073709551616)) !! DataError: 'invalid input for query argument $1: (1, 2, (18446744073709551616,)) (int too big to convert)' <- OverflowError: 'int too big to convert'
+encode txid_snapshot (1, 2, ('x')) !! DataError: "invalid input for query argument $1: (1, 2, ('x',)) (an integer is required)" <- TypeError: 'an integer is required'
+encode txid_snapshot (1.5, 2, ()) -> 1 0000000000000000000000010000000000000002
+encode txid_snapshot ('a', 2, ()) !! DataError: "invalid input for query argument $1: ('a', 2, ()) (an integer is required)" <- TypeError: 'an integer is required'
+encode txid_snapshot (1, 2) !! DataError: 'invalid input for query argument $1: (1, 2) (invalid number of elements in txid_snapshot tuple, expecting 4)' <- ValueError: 'invalid number of elements in txid_snapshot tuple, expecting 4'
+encode txid_snapshot (1, 2, 3) !! DataError: "invalid input for query argument $1: (1, 2, 3) (object of type 'int' has no len())" <- TypeError: "object of type 'int' has no len()"
+encode txid_snapshot 5 !! DataError: "invalid input for query argument $1: 5 (list or tuple expected (got type <class 'int'>))" <- TypeError: "list or tuple expected (got type <class 'int'>)"
+encode txid_snapshot None -> 1 None
+encode txid_snapshot (Index Index 1, Int Int 2, ()) !! DataError: 'invalid input for query argument $1: (Index 1, Int 2, ()) (an integer is required)' <- TypeError: 'an integer is required'
+encode txid_snapshot (1, 2, (Index Index 3)) !! DataError: 'invalid input for query argument $1: (1, 2, (Index 3,)) (an integer is required)' <- TypeError: 'an integer is required'
+encode tid (1, 2) -> 1 000000010002
+encode tid [4294967295, 65535] -> 1 ffffffffffff
+encode tid (4294967296, 1) !! DataError: 'invalid input for query argument $1: (4294967296, 1) (tuple id block value out of uint32 range)' <- OverflowError: 'tuple id block value out of uint32 range'
+encode tid (1, 65536) !! DataError: 'invalid input for query argument $1: (1, 65536) (tuple id offset value out of uint16 range)' <- OverflowError: 'tuple id offset value out of uint16 range'
+encode tid (-1, 1) !! DataError: 'invalid input for query argument $1: (-1, 1) (tuple id block value out of uint32 range)' <- OverflowError: 'tuple id block value out of uint32 range'
+encode tid (1, -1) !! DataError: 'invalid input for query argument $1: (1, -1) (tuple id offset value out of uint16 range)' <- OverflowError: 'tuple id offset value out of uint16 range'
+encode tid (1180591620717411303424, 1) !! DataError: 'invalid input for query argument $1: (1180591620717411303424, 1) (tuple id block value out of uint32 range)' <- OverflowError: 'tuple id block value out of uint32 range'
+encode tid ('a', 1) !! DataError: "invalid input for query argument $1: ('a', 1) (an integer is required)" <- TypeError: 'an integer is required'
+encode tid (1.5, 1) !! DataError: 'invalid input for query argument $1: (1.5, 1) (an integer is required)' <- TypeError: 'an integer is required'
+encode tid (1) !! DataError: 'invalid input for query argument $1: (1,) (invalid number of elements in tid tuple, expecting 2)' <- ValueError: 'invalid number of elements in tid tuple, expecting 2'
+encode tid (1, 2, 3) !! DataError: 'invalid input for query argument $1: (1, 2, 3) (invalid number of elements in tid tuple, expecting 2)' <- ValueError: 'invalid number of elements in tid tuple, expecting 2'
+encode tid 5 !! DataError: "invalid input for query argument $1: 5 (list or tuple expected (got type <class 'int'>))" <- TypeError: "list or tuple expected (got type <class 'int'>)"
+encode tid None -> 1 None
+encode tid (Index Index 1, 2) !! DataError: 'invalid input for query argument $1: (Index 1, 2) (an integer is required)' <- TypeError: 'an integer is required'
+encode bit BitString <BitString 1010> -> 1 00000004a0
+encode bit BitString <BitString > -> 1 00000000
+encode bit BitString <BitString 1010 1111 1> -> 1 00000009af80
+encode bit b'\xff' -> 1 00000008ff
+encode bit b'' -> 1 00000000
+encode bit bytearray(b'ab') -> 1 000000106162
+encode bit <memory at 0x> -> 1 0000002061626364
+encode bit '1010' !! DataError: "invalid input for query argument $1: '1010' (a bytes-like object is required, not 'str')" <- TypeError: "a bytes-like object is required, not 'str'"
+encode bit 5 !! DataError: "invalid input for query argument $1: 5 (a bytes-like object is required, not 'int')" <- TypeError: "a bytes-like object is required, not 'int'"
+encode bit None -> 1 None
+encode bit BitString <BitString 1111> -> 1 00000004f0
+encode varbit BitString <BitString 1010> -> 1 00000004a0
+encode varbit BitString <BitString > -> 1 00000000
+encode varbit BitString <BitString 1010 1111 1> -> 1 00000009af80
+encode varbit b'\xff' -> 1 00000008ff
+encode varbit b'' -> 1 00000000
+encode varbit bytearray(b'ab') -> 1 000000106162
+encode varbit <memory at 0x> -> 1 0000002061626364
+encode varbit '1010' !! DataError: "invalid input for query argument $1: '1010' (a bytes-like object is required, not 'str')" <- TypeError: "a bytes-like object is required, not 'str'"
+encode varbit 5 !! DataError: "invalid input for query argument $1: 5 (a bytes-like object is required, not 'int')" <- TypeError: "a bytes-like object is required, not 'int'"
+encode varbit None -> 1 None
+encode varbit BitString <BitString 1111> -> 1 00000004f0
+encode void None -> 1 None
+encode void 5 -> 1 
+encode void 'x' -> 1 
+encode record (1) !! UnsupportedClientFeatureError: 'query argument $1: input of anonymous composite types is not supported\nDETAIL:  PostgreSQL does not implement anonymous composite type input.\nHINT:  Consider declaring an explicit composite type and using it to cast the argument.' hint='Consider declaring an explicit composite type and using it to cast the argument.' detail='PostgreSQL does not implement anonymous composite type input.'
+encode record None -> 1 None
+encode aclitem '' -> 0 
+encode aclitem 'abc' -> 0 616263
+encode aclitem '\u3042\U0001f600' -> 0 e38182f09f9880
+encode tsvector '' -> 0 
+encode tsvector 'abc' -> 0 616263
+encode tsvector '\u3042\U0001f600' -> 0 e38182f09f9880
+encode any !! InternalClientError: 'no encoder for OID 2276'
+encode internal !! InternalClientError: 'no encoder for OID 2281'
+encode pg_node_tree !! InternalClientError: 'no encoder for OID 194'
+encode anyenum !! InternalClientError: 'no encoder for OID 3500'
+encode gtsvector !! InternalClientError: 'no encoder for OID 3642'
+encode pg_brin_bloom_summary !! InternalClientError: 'no encoder for OID 4600'
+decode bool 00 -> False
+decode bool 01 -> True
+decode bool 02 -> False
+decode bool  !! AssertionError: 'insufficient data in buffer: requested 1 remaining 0'
+decode bool 0101 !! BufferError: 'unexpected trailing 1 bytes in buffer'
+decode int2 fffb -> -5
+decode int2  !! AssertionError: 'insufficient data in buffer: requested 2 remaining 0'
+decode int2 00 !! AssertionError: 'insufficient data in buffer: requested 2 remaining 1'
+decode int2 000000 !! BufferError: 'unexpected trailing 1 bytes in buffer'
+decode int4 80000000 -> -2147483648
+decode int4 616263 !! AssertionError: 'insufficient data in buffer: requested 4 remaining 3'
+decode int4 0000000000000000 !! BufferError: 'unexpected trailing 4 bytes in buffer'
+decode int8 8000000000000000 -> -9223372036854775808
+decode int8 00000000 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 4'
+decode oid ffffffff -> 4294967295
+decode xid8 ffffffffffffffff -> 18446744073709551615
+decode xid8 7fffffffffffffff -> 9223372036854775807
+decode float4 3fc00000 -> 1.5
+decode float4 3dcccccd -> 0.10000000149011612
+decode float4 7f800000 -> inf
+decode float4 7fc00000 -> nan
+decode float4 80000000 -> -0.0
+decode float4 00 !! AssertionError: 'insufficient data in buffer: requested 4 remaining 1'
+decode float8 3ff8000000000000 -> 1.5
+decode float8 3fb999999999999a -> 0.1
+decode float8 fff0000000000000 -> -inf
+decode float8 7ff8000000000000 -> nan
+decode float8 8000000000000000 -> -0.0
+decode float8 00 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 1'
+decode text  -> ''
+decode text 616263 -> 'abc'
+decode text e38182f09f9880 -> '\u3042\U0001f600'
+decode text ff !! UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
+decode text 610062 -> 'a\x00b'
+decode text eda080 !! UnicodeDecodeError: "'utf-8' codec can't decode byte 0xed in position 0: invalid continuation byte"
+decode text e381 !! UnicodeDecodeError: "'utf-8' codec can't decode bytes in position 0-1: unexpected end of data"
+decode json 7b2261223a20317d -> '{"a": 1}'
+decode jsonb 017b7d -> '{}'
+decode jsonb 027b7d !! ValueError: 'unexpected JSONB format: 2'
+decode jsonb  !! AssertionError: 'insufficient data in buffer: requested 1 remaining 0'
+decode jsonb 01 -> ''
+decode jsonb 01ff !! UnicodeDecodeError: "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
+decode jsonpath 0124 -> '$'
+decode jsonpath 0024 !! ValueError: 'unexpected jsonpath format: 0'
+decode bytea  -> b''
+decode bytea 00ff -> b'\x00\xff'
+decode void  -> None
+decode void 78 !! BufferError: 'unexpected trailing 1 bytes in buffer'
+decode regclass 70675f636c617373 -> 'pg_class'
+decode macaddr 30383a30303a32623a30313a30323a3033 -> '08:00:2b:01:02:03'
+decode date 00000000 -> date datetime.date(2000, 1, 1)
+decode date ffffffff -> date datetime.date(1999, 12, 31)
+decode date 002c95d3 -> date datetime.date(9999, 12, 31)
+decode date 002c95d4 !! ValueError: 'datetime: out of range'
+decode date 002c95d5 !! ValueError: 'datetime: out of range'
+decode date fff4dbf9 -> date datetime.date(1, 1, 1)
+decode date fff4dbf8 !! ValueError: 'ordinal must be >= 1'
+decode date fff4dbf7 !! ValueError: 'ordinal must be >= 1'
+decode date 7fffffff -> date datetime.date(9999, 12, 31)
+decode date 7ffffffe !! ValueError: 'ordinal must be >= 1'
+decode date 80000000 -> date datetime.date(1, 1, 1)
+decode date 80000001 !! ValueError: 'ordinal must be >= 1'
+decode date 00002278 -> date datetime.date(2024, 2, 28)
+decode date 00 !! AssertionError: 'insufficient data in buffer: requested 4 remaining 1'
+decode timestamp 0000000000000000 -> datetime datetime.datetime(2000, 1, 1, 0, 0)
+decode timestamp 0000000000000001 -> datetime datetime.datetime(2000, 1, 1, 0, 0, 0, 1)
+decode timestamp ffffffffffffffff -> datetime datetime.datetime(1999, 12, 31, 23, 59, 59, 999999)
+decode timestamp 0380e70b913b7fff -> datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999)
+decode timestamp 0380e70b913b8000 !! OverflowError: 'date value out of range'
+decode timestamp ff1fe2ffc59c6000 -> datetime datetime.datetime(1, 1, 1, 0, 0)
+decode timestamp ff1fe2ffc59c5fff !! OverflowError: 'date value out of range'
+decode timestamp 7fffffffffffffff -> datetime datetime.datetime(9999, 12, 31, 23, 59, 59, 999999)
+decode timestamp 7ffffffffffffffe !! OverflowError: 'date value out of range'
+decode timestamp 8000000000000000 -> datetime datetime.datetime(1, 1, 1, 0, 0)
+decode timestamp 8000000000000001 !! OverflowError: 'date value out of range'
+decode timestamp 0002b508f3538240 -> datetime datetime.datetime(2024, 2, 23, 10, 40, 0, 123456)
+decode timestamp ffffffebe228a000 -> datetime datetime.datetime(1999, 12, 31, 0, 0)
+decode timestamp ffffffebe2289fff -> datetime datetime.datetime(1999, 12, 30, 23, 59, 59, 999999)
+decode timestamp 00000000000000 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 7'
+decode timestamp 000000000000000000 !! BufferError: 'unexpected trailing 1 bytes in buffer'
+decode time 0000000000000000 -> time datetime.time(0, 0)
+decode time 000000141dd75fff -> time datetime.time(23, 59, 59, 999999)
+decode time 000000141dd76000 !! ValueError: 'datetime: out of range'
+decode time ffffffffffffffff -> time datetime.time(0, 0, 59, 999999)
+decode time fffffffffc6c7900 -> time datetime.time(0, 59)
+decode time ffffffff296c5c00 !! ValueError: 'datetime: out of range'
+decode time 7fffffffffffffff -> time datetime.time(0, 0)
+decode time 7ffffffffffffffe !! OverflowError: 'datetime: out of range'
+decode time 8000000000000000 -> time datetime.time(0, 0)
+decode time 8000000000000001 !! OverflowError: 'datetime: out of range'
+decode time 0000000a8bda1f15 -> time datetime.time(12, 34, 56, 789)
+decode time 00000014f46b0400 !! ValueError: 'datetime: out of range'
+decode timetz 000000000000000000000000 -> time datetime.time(0, 0, tzinfo=datetime.timezone.utc)
+decode timetz 000000000000000000000e10 -> time datetime.time(0, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800)))
+decode timetz 0000000000000000ffffb2a8 -> time datetime.time(0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))
+decode timetz 00000000000000000000003b -> time datetime.time(0, 0, tzinfo=datetime.timezone.utc)
+decode timetz 0000000000000000ffffffc5 -> time datetime.time(0, 0, tzinfo=datetime.timezone.utc)
+decode timetz 00000000000000000001517f -> time datetime.time(0, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=60)))
+decode timetz 000000000000000000015180 !! ValueError: 'datetime: out of range'
+decode timetz 0000000000000000fffeaebc -> time datetime.time(0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=86340)))
+decode timetz 0000000000000000fffeae80 !! ValueError: 'datetime: out of range'
+decode timetz 00000000000000007fffffff !! ValueError: 'datetime: out of range'
+decode timetz 000000000000000080000000 !! ValueError: 'datetime: out of range'
+decode timetz 0000000a8bda1f1500000000 -> time datetime.time(12, 34, 56, 789, tzinfo=datetime.timezone.utc)
+decode timetz 0000000a8bda1f1500000e10 -> time datetime.time(12, 34, 56, 789, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800)))
+decode timetz 0000000a8bda1f15ffffb2a8 -> time datetime.time(12, 34, 56, 789, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))
+decode timetz 0000000a8bda1f150000003b -> time datetime.time(12, 34, 56, 789, tzinfo=datetime.timezone.utc)
+decode timetz 0000000a8bda1f15ffffffc5 -> time datetime.time(12, 34, 56, 789, tzinfo=datetime.timezone.utc)
+decode timetz 0000000a8bda1f150001517f -> time datetime.time(12, 34, 56, 789, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=60)))
+decode timetz 0000000a8bda1f1500015180 !! ValueError: 'datetime: out of range'
+decode timetz 0000000a8bda1f15fffeaebc -> time datetime.time(12, 34, 56, 789, tzinfo=datetime.timezone(datetime.timedelta(seconds=86340)))
+decode timetz 0000000a8bda1f15fffeae80 !! ValueError: 'datetime: out of range'
+decode timetz 0000000a8bda1f157fffffff !! ValueError: 'datetime: out of range'
+decode timetz 0000000a8bda1f1580000000 !! ValueError: 'datetime: out of range'
+decode timetz ffffffffffffffff00000000 -> time datetime.time(0, 0, 59, 999999, tzinfo=datetime.timezone.utc)
+decode timetz ffffffffffffffff00000e10 -> time datetime.time(0, 0, 59, 999999, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800)))
+decode timetz ffffffffffffffffffffb2a8 -> time datetime.time(0, 0, 59, 999999, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))
+decode timetz ffffffffffffffff0000003b -> time datetime.time(0, 0, 59, 999999, tzinfo=datetime.timezone.utc)
+decode timetz ffffffffffffffffffffffc5 -> time datetime.time(0, 0, 59, 999999, tzinfo=datetime.timezone.utc)
+decode timetz ffffffffffffffff0001517f -> time datetime.time(0, 0, 59, 999999, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=60)))
+decode timetz ffffffffffffffff00015180 !! ValueError: 'datetime: out of range'
+decode timetz fffffffffffffffffffeaebc -> time datetime.time(0, 0, 59, 999999, tzinfo=datetime.timezone(datetime.timedelta(seconds=86340)))
+decode timetz fffffffffffffffffffeae80 !! ValueError: 'datetime: out of range'
+decode timetz ffffffffffffffff7fffffff !! ValueError: 'datetime: out of range'
+decode timetz ffffffffffffffff80000000 !! ValueError: 'datetime: out of range'
+decode timetz 7fffffffffffffff00000000 -> time datetime.time(0, 0, tzinfo=datetime.timezone.utc)
+decode timetz 7fffffffffffffff00000e10 -> time datetime.time(0, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=82800)))
+decode timetz 7fffffffffffffffffffb2a8 -> time datetime.time(0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=19800)))
+decode timetz 7fffffffffffffff0000003b -> time datetime.time(0, 0, tzinfo=datetime.timezone.utc)
+decode timetz 7fffffffffffffffffffffc5 -> time datetime.time(0, 0, tzinfo=datetime.timezone.utc)
+decode timetz 7fffffffffffffff0001517f -> time datetime.time(0, 0, tzinfo=datetime.timezone(datetime.timedelta(days=-1, seconds=60)))
+decode timetz 7fffffffffffffff00015180 !! ValueError: 'datetime: out of range'
+decode timetz 7ffffffffffffffffffeaebc -> time datetime.time(0, 0, tzinfo=datetime.timezone(datetime.timedelta(seconds=86340)))
+decode timetz 7ffffffffffffffffffeae80 !! ValueError: 'datetime: out of range'
+decode timetz 7fffffffffffffff7fffffff !! ValueError: 'datetime: out of range'
+decode timetz 7fffffffffffffff80000000 !! ValueError: 'datetime: out of range'
+decode timetz 0000000000000000 !! AssertionError: 'insufficient data in buffer: requested 4 remaining 0'
+decode interval 00000000000000000000000000000000 -> timedelta datetime.timedelta(0)
+decode interval 00000000000000000000000100000002 -> timedelta datetime.timedelta(days=61)
+decode interval 0000000000000000fffffffffffffffe -> timedelta datetime.timedelta(days=-61)
+decode interval 0000000000000000000000050000000c -> timedelta datetime.timedelta(days=370)
+decode interval 000000000000000000000005fffffff3 -> timedelta datetime.timedelta(days=-390)
+decode interval 00000000000000007fffffff00000000 !! OverflowError: 'days=2147483647; must have magnitude <= 999999999'
+decode interval 0000000000000000000000007fffffff -> timedelta datetime.timedelta(days=894784820)
+decode interval 00000000000000000000000080000000 -> timedelta datetime.timedelta(days=894784855)
+decode interval 00000000000000008000000080000000 !! OverflowError: 'days=-1252698793; must have magnitude <= 999999999'
+decode interval ffffffffffffffff0000000000000000 -> timedelta datetime.timedelta(days=-1, seconds=86399, microseconds=999999)
+decode interval ffffffffffffffff0000000100000002 -> timedelta datetime.timedelta(days=60, seconds=86399, microseconds=999999)
+decode interval fffffffffffffffffffffffffffffffe -> timedelta datetime.timedelta(days=-62, seconds=86399, microseconds=999999)
+decode interval ffffffffffffffff000000050000000c -> timedelta datetime.timedelta(days=369, seconds=86399, microseconds=999999)
+decode interval ffffffffffffffff00000005fffffff3 -> timedelta datetime.timedelta(days=-391, seconds=86399, microseconds=999999)
+decode interval ffffffffffffffff7fffffff00000000 !! OverflowError: 'days=2147483646; must have magnitude <= 999999999'
+decode interval ffffffffffffffff000000007fffffff -> timedelta datetime.timedelta(days=894784819, seconds=86399, microseconds=999999)
+decode interval ffffffffffffffff0000000080000000 -> timedelta datetime.timedelta(days=894784854, seconds=86399, microseconds=999999)
+decode interval ffffffffffffffff8000000080000000 !! OverflowError: 'days=-1252698794; must have magnitude <= 999999999'
+decode interval 000000141dd760010000000000000000 -> timedelta datetime.timedelta(days=1, microseconds=1)
+decode interval 000000141dd760010000000100000002 -> timedelta datetime.timedelta(days=62, microseconds=1)
+decode interval 000000141dd76001fffffffffffffffe -> timedelta datetime.timedelta(days=-60, microseconds=1)
+decode interval 000000141dd76001000000050000000c -> timedelta datetime.timedelta(days=371, microseconds=1)
+decode interval 000000141dd7600100000005fffffff3 -> timedelta datetime.timedelta(days=-389, microseconds=1)
+decode interval 000000141dd760017fffffff00000000 !! OverflowError: 'datetime: out of range'
+decode interval 000000141dd76001000000007fffffff -> timedelta datetime.timedelta(days=894784821, microseconds=1)
+decode interval 000000141dd760010000000080000000 -> timedelta datetime.timedelta(days=894784856, microseconds=1)
+decode interval 000000141dd760018000000080000000 !! OverflowError: 'days=-1252698792; must have magnitude <= 999999999'
+decode interval 7fffffffffffffff0000000000000000 -> timedelta datetime.timedelta(0)
+decode interval 7fffffffffffffff0000000100000002 -> timedelta datetime.timedelta(days=61)
+decode interval 7ffffffffffffffffffffffffffffffe -> timedelta datetime.timedelta(days=-61)
+decode interval 7fffffffffffffff000000050000000c -> timedelta datetime.timedelta(days=370)
+decode interval 7fffffffffffffff00000005fffffff3 -> timedelta datetime.timedelta(days=-390)
+decode interval 7fffffffffffffff7fffffff00000000 !! OverflowError: 'days=2147483647; must have magnitude <= 999999999'
+decode interval 7fffffffffffffff000000007fffffff -> timedelta datetime.timedelta(days=894784820)
+decode interval 7fffffffffffffff0000000080000000 -> timedelta datetime.timedelta(days=894784855)
+decode interval 7fffffffffffffff8000000080000000 !! OverflowError: 'days=-1252698793; must have magnitude <= 999999999'
+decode interval 7ffffffffffffffe0000000000000000 -> timedelta datetime.timedelta(days=106751991, seconds=14454, microseconds=775806)
+decode interval 7ffffffffffffffe0000000100000002 -> timedelta datetime.timedelta(days=106752052, seconds=14454, microseconds=775806)
+decode interval 7ffffffffffffffefffffffffffffffe -> timedelta datetime.timedelta(days=106751930, seconds=14454, microseconds=775806)
+decode interval 7ffffffffffffffe000000050000000c -> timedelta datetime.timedelta(days=106752361, seconds=14454, microseconds=775806)
+decode interval 7ffffffffffffffe00000005fffffff3 -> timedelta datetime.timedelta(days=106751601, seconds=14454, microseconds=775806)
+decode interval 7ffffffffffffffe7fffffff00000000 !! OverflowError: 'datetime: out of range'
+decode interval 7ffffffffffffffe000000007fffffff !! OverflowError: 'days=1001536811; must have magnitude <= 999999999'
+decode interval 7ffffffffffffffe0000000080000000 !! OverflowError: 'days=1001536846; must have magnitude <= 999999999'
+decode interval 7ffffffffffffffe8000000080000000 !! OverflowError: 'days=-1145946802; must have magnitude <= 999999999'
+decode interval 80000000000000010000000000000000 -> timedelta datetime.timedelta(days=-106751992, seconds=71945, microseconds=224193)
+decode interval 80000000000000010000000100000002 -> timedelta datetime.timedelta(days=-106751931, seconds=71945, microseconds=224193)
+decode interval 8000000000000001fffffffffffffffe -> timedelta datetime.timedelta(days=-106752053, seconds=71945, microseconds=224193)
+decode interval 8000000000000001000000050000000c -> timedelta datetime.timedelta(days=-106751622, seconds=71945, microseconds=224193)
+decode interval 800000000000000100000005fffffff3 -> timedelta datetime.timedelta(days=-106752382, seconds=71945, microseconds=224193)
+decode interval 80000000000000017fffffff00000000 !! OverflowError: 'days=2040731655; must have magnitude <= 999999999'
+decode interval 8000000000000001000000007fffffff -> timedelta datetime.timedelta(days=788032828, seconds=71945, microseconds=224193)
+decode interval 80000000000000010000000080000000 -> timedelta datetime.timedelta(days=788032863, seconds=71945, microseconds=224193)
+decode interval 80000000000000018000000080000000 !! OverflowError: 'days=-1359450785; must have magnitude <= 999999999'
+decode numeric 0000000000000000 -> Decimal Decimal('0')
+decode numeric 0000000000000005 -> Decimal Decimal('0.00000')
+decode numeric 00000000c0000000 -> Decimal Decimal('NaN')
+decode numeric 00000000d0000000 -> Decimal Decimal('Infinity')
+decode numeric 00000000f0000000 -> Decimal Decimal('-Infinity')
+decode numeric 00010000000000000001 -> Decimal Decimal('1')
+decode numeric 0001000000000000270f -> Decimal Decimal('9999')
+decode numeric 0002000040000002000c1388 -> Decimal Decimal('-12.50')
+decode numeric 000200010000000000010000 -> Decimal Decimal('10000')
+decode numeric 00010002000000000001 -> Decimal Decimal('1E+8')
+decode numeric 0001ffff000000040001 -> Decimal Decimal('0.0001')
+decode numeric 0001ffff000000011388 -> Decimal Decimal('0.5')
+decode numeric 0001fffe000000080001 -> Decimal Decimal('1E-8')
+decode numeric 0002000000000003007b11d0 -> Decimal Decimal('123.456')
+decode numeric 0002000000000009007b11d0 -> Decimal Decimal('123.456000000')
+decode numeric 0002000000000000000a0014 -> Decimal Decimal('10.0020')
+decode numeric 00010064000000030007 -> Decimal Decimal('70000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.000')
+decode numeric 0001ff9c000001920007 -> Decimal Decimal('7.00E-400')
+decode numeric 0002000000000004000100 !! AssertionError: 'insufficient data in buffer: requested 2 remaining 1'
+decode numeric 00010000000000 !! AssertionError: 'insufficient data in buffer: requested 2 remaining 1'
+decode numeric 000600034000000700010016014d115c15b31a04 -> Decimal Decimal('-1002203334444.5555666')
+decode numeric 00010000123400000005 -> Decimal Decimal('5')
+decode numeric 00010000000000000000 -> Decimal Decimal('0')
+decode numeric 00010000000000020064 -> Decimal Decimal('100.00')
+decode inet 0220000401020304 -> IPv4Address IPv4Address('1.2.3.4')
+decode inet 0218000401020304 -> IPv4Interface IPv4Interface('1.2.3.4/24')
+decode inet 0380001000000000000000000000000000000001 -> IPv6Address IPv6Address('::1')
+decode inet 0340001000000000000000000000000000000001 -> IPv6Interface IPv6Interface('::1/64')
+decode inet 0221000401020304 !! ValueError: 'invalid network prefix length in "inet" value'
+decode inet 0420000401020304 !! ValueError: 'invalid address family in "inet" value'
+decode inet 0220010401020304 !! ValueError: 'unexpected CIDR flag set in non-cidr value'
+decode inet 022000050102030405 !! ValueError: 'invalid address length in "inet" value'
+decode inet 0220000401 !! AssertionError: 'insufficient data in buffer: requested 4 remaining 1'
+decode inet ff200004 !! ValueError: 'invalid address family in "inet" value'
+decode inet 0220020401020304 !! ValueError: 'unexpected CIDR flag set in non-cidr value'
+decode inet 022000ff !! ValueError: 'invalid address length in "inet" value'
+decode inet  !! AssertionError: 'insufficient data in buffer: requested 1 remaining 0'
+decode cidr 0218010401020300 -> IPv4Network IPv4Network('1.2.3.0/24')
+decode cidr 0220010401020304 -> IPv4Network IPv4Network('1.2.3.4/32')
+decode cidr 0218010401020304 !! ValueError: '1.2.3.4/24 has host bits set'
+decode cidr 0218000401020300 !! ValueError: 'unexpected CIDR flag set in non-cidr value'
+decode cidr 0340011000000000000000000000000000000000 -> IPv6Network IPv6Network('::/64')
+decode cidr 09400110 !! ValueError: 'invalid address family in "cidr" value'
+decode uuid 000102030405060708090a0b0c0d0e0f -> UUID UUID('00010203-0405-0607-0809-0a0b0c0d0e0f')
+decode uuid  !! TypeError: 'cannot decode UUID, expected 16 bytes, got 0'
+decode uuid 000000000000000000000000000000 !! TypeError: 'cannot decode UUID, expected 16 bytes, got 15'
+decode uuid 0000000000000000000000000000000000 !! TypeError: 'cannot decode UUID, expected 16 bytes, got 17'
+decode point 3ff00000000000004000000000000000 -> Point asyncpg.pgproto.types.Point((1.0, 2.0))
+decode point 3ff0000000000000 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 0'
+decode box 400800000000000040100000000000003ff0000000000000400000000000 -> Box asyncpg.pgproto.types.Box((asyncpg.pgproto.types.Point((3.0, 4.0)), asyncpg.pgproto.types.Point((1.0, 2.0))))
+decode lseg 400800000000000040100000000000003ff0000000000000400000000000 -> LineSegment asyncpg.pgproto.types.LineSegment((asyncpg.pgproto.types.Point((3.0, 4.0)), asyncpg.pgproto.types.Point((1.0, 2.0))))
+decode line 3ff000000000000040000000000000007ff8000000000000 -> Line (1.0, 2.0, nan)
+decode circle 3ff000000000000040000000000000004008000000000000 -> Circle ((1.0, 2.0), 3.0)
+decode path 0000000000 -> Path <asyncpg.pgproto.types.Path object at 0x>
+decode path 010000000140000000000000004008000000000000 -> Path <asyncpg.pgproto.types.Path object at 0x>
+decode path 00000000023ff00000000000004000000000000000400800000000000040 -> Path <asyncpg.pgproto.types.Path object at 0x>
+decode path 00000000023ff00000000000004000000000000000 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 0'
+decode path 0200000000 -> Path <asyncpg.pgproto.types.Path object at 0x>
+decode path 00000003e8 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 0'
+decode polygon 00000000 -> Polygon <asyncpg.pgproto.types.Polygon object at 0x>
+decode polygon 000000023ff0000000000000400000000000000040080000000000004010 -> Polygon <asyncpg.pgproto.types.Polygon object at 0x>
+decode polygon  !! AssertionError: 'insufficient data in buffer: requested 4 remaining 0'
+decode txid_snapshot 0000000000000000000000010000000000000002 -> (1, 2, ())
+decode txid_snapshot 000000020000000000000001ffffffffffffffff00000000000000038000 -> (1, 18446744073709551615, (3, 9223372036854775808))
+decode txid_snapshot 00000002000000000000000100000000000000020000000000000003 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 0'
+decode txid_snapshot 00000001 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 0'
+decode tid ffffffffffff -> (4294967295, 65535)
+decode tid 0000000000 !! AssertionError: 'insufficient data in buffer: requested 2 remaining 1'
+decode bit 00000004a0 -> BitString <BitString 1010>
+decode bit 00000000 -> BitString <BitString >
+decode bit 00000009a0 !! ValueError: 'invalid bit length specified'
+decode bit 00000009a080 -> BitString <BitString 1010 0000 1>
+decode bit ffffffff !! ValueError: 'invalid bit length specified'
+decode bit 00000064 !! ValueError: 'invalid bit length specified'
+decode any prepare InternalClientError: 'no decoder for OID 2276'
+decode pg_node_tree 78 -> 'x'
+decode pg_brin_bloom_summary 78 -> b'x'
+values date 300 8e684760
+values timestamp 300 841eb36a
+values timestamptz 300 84878304
+values time 300 88399d54
+values interval 300 452dd1b2
+values numeric 300 b491c78b
+values float4 300 9a340f75
+values float8 300 b4a97c6b
+values int8 300 2e9c822d
+values uuid 300 3ca4db8f
+values inet 300 ce4bbc44
+bytes bool 300 4e0f5a73
+bytes int2 300 baf25c29
+bytes int4 300 7bc32658
+bytes int8 300 1c7bf86e
+bytes oid 300 e5a20c41
+bytes xid8 300 d1783027
+bytes float4 300 784da72b
+bytes float8 300 6cf6dbc0
+bytes text 300 076f388e
+bytes json 300 8c9a5c7b
+bytes jsonb 300 924bb1e4
+bytes jsonpath 300 5dc3ae50
+bytes bytea 300 654dc548
+bytes void 300 0da2b216
+bytes regclass 300 779869a3
+bytes macaddr 300 9e0be267
+bytes date 300 8bb7fe19
+bytes timestamp 300 32fda09d
+bytes time 300 8d471f21
+bytes timetz 300 b4908b9e
+bytes numeric 300 17673d3a
+bytes inet 300 a7b3f132
+bytes cidr 300 0d5e5b62
+bytes uuid 300 20eebc84
+bytes point 300 b0043dbc
+bytes box 300 0bf2739b
+bytes lseg 300 e3826869
+bytes line 300 a4b730fc
+bytes circle 300 69d7ff2a
+bytes path 300 c5c637e1
+bytes polygon 300 64c3e8d3
+bytes txid_snapshot 300 2f6a1e05
+bytes tid 300 8a1a0cd1
+bytes bit 300 7cd86769
+bytes pg_node_tree 300 0a767178
+bytes pg_brin_bloom_summary 300 6b31556c

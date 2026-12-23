@@ -2,6 +2,7 @@ package aot
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func TestGenericInstructions(t *testing.T) {
 		{"print", "def f(n: int):\n" + work + "    print(s)\n    return s\n", 1, ReasonGlobal, 5},
 		{"print-in-the-loop", "def f(n: int):\n    s = 0\n    for i in range(n):\n        s += i\n        print(s)\n    return s\n", 1, ReasonGlobal, 5},
 		{"nothing-else", "def f(n: int):\n    print(n)\n", -1, ReasonGlobal, 2},
-		{"builtins", "def f(a, b, n: int):\n    c = id(a) + hash(b)\n    d = next(iter(b), c)\n    print(callable(a), n * 2)\n    return d, hex(n)\n", -1, ReasonGlobal, 2},
+		{"builtins", "def f(a, b, n: int):\n    c = id(a) + hash(b)\n    d = next(iter(b), c)\n    print(callable(a), n * 2)\n    return d, hex(n)\n", -1, ReasonBuiltinCall, 2},
 		{"builtins-in-a-loop", "def f(a, n: int):\n    out = []\n    for x in a:\n        out.append(repr(x))\n        n += 1\n    return out, n\n", -1, ReasonBuiltinCall, 4},
 		{"calls-in-a-loop", "def f(a, n: int):\n    for x in a:\n        print(x)\n        x.go(n)\n    return n\n", -1, ReasonGlobal, 3},
 		{"call", "def g(n):\n    yield n\ndef f(n: int):\n" + work + "    return g(s)\n", 1, ReasonCalleeRejected, 7},
@@ -60,6 +61,37 @@ func TestGenericInstructions(t *testing.T) {
 				t.Errorf("[%s] line %d: %s; want [%s] line %d", v.Reason, v.At, v.Message, tt.reason, tt.line)
 			}
 		})
+	}
+}
+
+// TestLoopAfterBranches has loops over what is a list on the short way to the loop
+// and any object on the long one. The analysis comes to the loop when it has seen
+// both, so that the iterator is that of any object: with the list alone it would
+// be that of a list first, and the register would have one or the other.
+func TestLoopAfterBranches(t *testing.T) {
+	rep := mustPick(t, `
+def after_if(items: list, other: object, many: bool):
+    chosen = list(items)
+    if many:
+        chosen = other
+    n = 0
+    for v in chosen:
+        n += 1
+    return n
+def after_loop(items: list, other: object, many: int):
+    chosen = list(items)
+    for i in range(many):
+        if i > 3:
+            chosen = other
+    n = 0
+    for v in chosen:
+        n += 1
+    return n
+`)
+	for _, name := range []string{"after_if", "after_loop"} {
+		if v := rep.Verdict(name); !v.Accepted || v.Interpreted != 0 {
+			t.Errorf("%s: accepted %t with %d generic instructions, [%s] line %d: %s", name, v.Accepted, v.Interpreted, v.Reason, v.At, v.Message)
+		}
 	}
 }
 
@@ -117,6 +149,54 @@ def only(n: int):
 	}
 }
 
+// TestGenericCalleeThatNeverReturns has a function call, on the way to an
+// exception, a method that is taken never to return until it is seen that it does
+// not compile: the function is analyzed again then, though its code had no call.
+func TestGenericCalleeThatNeverReturns(t *testing.T) {
+	const src = `
+class Parser(Holder, Container):
+
+    def parse(self, args=None, namespace=None):
+        if argv:
+            if self.exit_on_error:
+                self.error(msg)
+            else:
+                raise Failure(None, msg)
+
+    def exit(self, status=0, message=None):
+        system.exit(status)
+
+    def error(self, message):
+        fmt = translate('%(prog)s: error: %(message)s\n')
+        self.exit(2, fmt % args)
+`
+	rep := mustPick(t, src)
+	for _, name := range []string{"Parser.parse", "Parser.exit", "Parser.error"} {
+		if v := rep.Verdict(name); v == nil {
+			t.Errorf("no verdict on %s", name)
+		}
+	}
+}
+
+// TestGenericMethodOfNone has a function that calls a method of what another
+// method of the program returns, which is None as far as the program goes.
+func TestGenericMethodOfNone(t *testing.T) {
+	const src = `
+class Case:
+    def fetch(self, path):
+        self.path = path
+
+    def check(self, x):
+        y = x @ x
+        response = self.fetch(y)
+        response.rethrow()
+        return y
+`
+	if v := mustPick(t, src).Verdict("Case.check"); v == nil {
+		t.Error("no verdict on Case.check")
+	}
+}
+
 // overrides has two methods in several classes: those of area compile, but
 // for one that only raises, and one of those of name does not.
 const overrides = `
@@ -171,6 +251,68 @@ def f(a: Shape, n: int):
 	checkOverrides(t, f, 24)
 	if v := rep.Verdict("f"); v.Interpreted != 3 { // the import, the method and its call
 		t.Errorf("%d generic instructions\n%s", v.Interpreted, f.Dump())
+	}
+}
+
+// TestGenericIterations has code with generic instructions, of a function and of
+// a loop, iterate over an object of which nothing is known with the interpreter's
+// code, as it can be a generator, and over a list in its typed form. Code without
+// a frame leaves a generator to the interpreter.
+func TestGenericIterations(t *testing.T) {
+	const src = `
+def f(a, n: int):
+    import sys
+    s = n * 3 + n * 5 - n * 7 + n * 11 - n * 13 + n * 17
+    for x in a:
+        s += n
+    for i in [n, s]:
+        s += i
+    return s
+def plain(a, n: int):
+    for x in a:
+        n += 1
+    return n
+def gen(a, n: int):
+    s = 0
+    while s < n:
+        for x in a:
+            for i in range(n):
+                s += i * n
+    yield s
+`
+	rep := mustPick(t, src)
+	generic := func(f *Function, op bytecode.Op, line int, want bool) {
+		t.Helper()
+		pcs := instrs(f, op, line)
+		if len(pcs) == 0 {
+			t.Errorf("%s: no %s on line %d\n%s", f.QualName, op, line, f.Dump())
+		}
+		for _, pc := range pcs {
+			if ti := f.Instrs[pc]; (ti.info.Class == opGeneric && ti.rule == nil) != want || want && slices.Contains(ti.Stops, StopContainer) {
+				t.Errorf("%s: %s on line %d has the stops %v\n%s", f.QualName, op, line, ti.Stops, f.Dump())
+			}
+		}
+	}
+	f := accepted(t, rep, "f", "(a: object, n: int) -> int")
+	for _, op := range []bytecode.Op{bytecode.OpGetIter, bytecode.OpForIter} {
+		generic(f, op, 5, true)
+		generic(f, op, 7, false)
+	}
+	plain := accepted(t, rep, "plain", "(a: object, n: int) -> int")
+	wantStops(t, plain, bytecode.OpGetIter, 11, StopContainer)
+	wantStops(t, plain, bytecode.OpForIter, 11, StopContainer)
+	var lines []int
+	for _, l := range rep.Loops {
+		if l.Func.QualName == "gen" {
+			lines = append(lines, l.Line)
+			if l.Line == 17 {
+				generic(l.Func, bytecode.OpForIter, 17, true)
+				generic(l.Func, bytecode.OpForIter, 18, false)
+			}
+		}
+	}
+	if !slices.Contains(lines, 17) {
+		t.Errorf("gen has compiled loops on the lines %v", lines)
 	}
 }
 

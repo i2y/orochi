@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -41,7 +42,7 @@ func TestHostSigintEnds(t *testing.T) {
 		os.Exit(0)
 	}
 	for _, src := range hostSigintModules {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestHostSigintEnds$")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestHostSigintEnds$")
 		cmd.Env = append(os.Environ(), hostSigint+"="+src)
 		out, err := cmd.StdoutPipe()
 		if err != nil {
@@ -184,7 +185,7 @@ func TestHostSigintNotify(t *testing.T) {
 	}
 	for name := range cases {
 		for _, order := range []string{"before", "after"} {
-			cmd := exec.Command(os.Args[0], "-test.run=^TestHostSigintNotify$", "-test.timeout=60s")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestHostSigintNotify$", "-test.timeout=60s")
 			cmd.Env = append(os.Environ(), hostSigint+"="+order+": "+name)
 			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "the end of "+name) {
 				t.Errorf("Notify %s New, %s: %v\n%s", order, name, err, out)

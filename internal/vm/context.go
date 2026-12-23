@@ -375,6 +375,16 @@ func PyContextVar_New(ts *ThreadState, name string, def Value) Value {
 	return valueOf(var_)
 }
 
+// contextVarCached returns the value of the context variable ovar that the last
+// PyContextVar_Get of the thread left in its cache, or NULL.
+func contextVarCached(ts *ThreadState, ovar Value) Value {
+	v := cast[PyContextVar](ovar.O)
+	if cts := &ts.contextState; !cts.context.IsNULL() && v.varCachedTsid == ts.id && v.varCachedTsver == cts.contextVer {
+		return v.varCached
+	}
+	return NULL
+}
+
 // PyContextVar_Get gets a value for the variable.
 //
 // Returns -1 if an error occurred during lookup.

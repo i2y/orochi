@@ -37,7 +37,7 @@
 //     of the Go runtime, which must not run Python code: it queues the
 //     list to its interpreter and schedules a collection on the
 //     interpreter's thread states (_Py_ScheduleGC, gcmodule.go); the
-//     _Py_RunGC that their eval breakers then run calls handle_callbacks,
+//     _Py_RunGC that their eval breakers then run calls runWeakrefQueue,
 //     the callback part of PyObject_ClearWeakRefs, for each queued list on
 //     a thread of the interpreter, in CPython's order. As in CPython, only
 //     the weak references still alive get their callback: the callback of
@@ -607,6 +607,23 @@ func weakref___new__(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs
 	return NULL
 }
 
+// weakref_type_vectorcall is ref(object[, callback]) without a tuple of the
+// arguments, for ref itself. orochi: CPython has none.
+func weakref_type_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	if kwnames != nil && len(kwnames.ObItem) != 0 || len(args) < 1 || len(args) > 2 {
+		return callTupleDict(ts, type_call, typ, args, kwnames)
+	}
+	callback := NULL
+	if len(args) == 2 {
+		callback = args[1]
+	}
+	wr := get_or_create_weakref(ts, asType(typ), args[0], callback)
+	if wr == nil {
+		return NULL
+	}
+	return wr.value()
+}
+
 // weakref___init__ is ref.__init__(object[, callback]), which only checks
 // its arguments.
 func weakref___init__(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) int {
@@ -975,6 +992,7 @@ func init() {
 		TpMembers:     weakref_members,
 		TpInit:        weakref___init__,
 		TpNew:         weakref___new__,
+		TpVectorcall:  weakref_type_vectorcall,
 		layout:        layoutOf[PyWeakReference](0),
 	}
 
@@ -1135,8 +1153,8 @@ func handle_callback(ts *ThreadState, ref *PyWeakReference, callback Value) {
 // orochi: no tp_dealloc calls it (there is no deallocation); it clears
 // the weak references of the live object and calls their callbacks.
 // There is no reference count to check. The work after the list is found
-// is handle_callbacks, which also runs for the lists of the referents
-// that Go collects.
+// is that of clear_callbacks and call_callbacks, which also run for the lists of the
+// referents that Go collects.
 func PyObject_ClearWeakRefs(ts *ThreadState, object Value) {
 	if object.IsNULL() ||
 		!_PyType_SUPPORTS_WEAKREFS(Py_TYPE(object)) {
@@ -1149,15 +1167,38 @@ func PyObject_ClearWeakRefs(ts *ThreadState, object Value) {
 		// Fast path for the common case
 		return
 	}
-	handle_callbacks(ts, *list)
+	calls := clear_callbacks(*list)
+	for i, call := range calls {
+		if ts.unwinds { // the callback before it had switched to another greenlet
+			gcstate := &ts.interp.gc
+			gcstate.weakrefMu.Lock()
+			gcstate.weakrefCalls = append(gcstate.weakrefCalls, calls[i:]...)
+			gcstate.weakrefMu.Unlock()
+			return
+		}
+		call.run(ts)
+	}
 }
 
-// handle_callbacks clears the weak references of list and calls their
-// callbacks: the part of PyObject_ClearWeakRefs after it finds the list.
-// orochi: runPendingWeakrefCallbacks calls it for the list of each
-// referent that Go has collected; a slice holds the weak references and
-// their callbacks in place of the tuple.
-func handle_callbacks(ts *ThreadState, list *weakrefList) {
+// weakrefCall is a weak reference that is cleared, and its callback.
+type weakrefCall struct{ ref, callback Value }
+
+// run calls the callback.
+func (call weakrefCall) run(ts *ThreadState) {
+	// orochi: see dropInterrupted (finalize.go).
+	if PyCFunction_Check(call.callback) || !PyThreadState_CancelPending(ts) {
+		exc := PyErr_GetRaisedException(ts)
+		handle_callback(ts, _PyWeakref_CAST(call.ref), call.callback)
+		PyErr_SetRaisedException(ts, exc)
+	}
+}
+
+// clear_callbacks clears the weak references of list and returns those that have a
+// callback: the part of PyObject_ClearWeakRefs after it finds the list, before the
+// callbacks. orochi: runWeakrefQueue calls it for the list of each referent that Go
+// has collected; a slice holds the weak references and their callbacks in place of
+// the tuple.
+func clear_callbacks(list *weakrefList) []weakrefCall {
 	/* Remove the callback-less basic and proxy references, which always appear
 	   at the head of the list.
 	*/
@@ -1177,11 +1218,10 @@ func handle_callbacks(ts *ThreadState, list *weakrefList) {
 		num_weakrefs++
 	}
 	if num_weakrefs == 0 {
-		return
+		return nil
 	}
 
-	exc := PyErr_GetRaisedException(ts)
-	tuple := make([]Value, 0, num_weakrefs*2)
+	tuple := make([]weakrefCall, 0, num_weakrefs)
 
 	for done := false; !done; {
 		var callback Value
@@ -1190,22 +1230,15 @@ func handle_callbacks(ts *ThreadState, list *weakrefList) {
 			clear_weakref_lock_held(cur, &callback)
 			// orochi: _Py_TryIncref(cur) succeeds: next returned a live
 			// weak reference.
-			tuple = append(tuple, cur.value(), callback)
+			if !callback.IsNULL() {
+				tuple = append(tuple, weakrefCall{cur.value(), callback})
+			}
 		}
 		head, _ := list.next(0)
 		done = head == nil
 	}
 
-	for i := 0; i < len(tuple); i += 2 {
-		callback := tuple[i+1]
-		// orochi: see dropInterrupted (finalize.go).
-		if !callback.IsNULL() && (PyCFunction_Check(callback) || !PyThreadState_CancelPending(ts)) {
-			weakref := tuple[i]
-			handle_callback(ts, _PyWeakref_CAST(weakref), callback)
-		}
-	}
-
-	PyErr_SetRaisedException(ts, exc)
+	return tuple
 }
 
 // PyUnstable_Object_ClearWeakRefsNoCallbacks clears the weak references to
@@ -1316,9 +1349,7 @@ func interpreterWeakPointer(interp *Interpreter) weak.Pointer[Interpreter] {
 // runs on a goroutine of its own once the referent is unreachable. It must
 // not run Python code: it queues the list to its interpreter, when the
 // list has weak references with callbacks, and schedules a collection
-// (_Py_ScheduleGC) on each thread state of the interpreter, as
-// _Py_set_eval_breaker_bit_all sets a bit, whichever runs Python code
-// first running the callbacks.
+// (_Py_ScheduleGC) on each thread state of the interpreter.
 func weakrefListCleanup(list *weakrefList) {
 	if !list.hasCallbacks.Load() {
 		return
@@ -1334,11 +1365,7 @@ func weakrefListCleanup(list *weakrefList) {
 	if list.counted.Load() {
 		gcstate.callbackLists.Add(-1)
 	}
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		_Py_ScheduleGC(t)
-	}
-	HEAD_UNLOCK(interp)
+	scheduleGCAll(interp)
 }
 
 // runPendingWeakrefCallbacks clears the weak references of the lists that
@@ -1355,38 +1382,67 @@ func runPendingWeakrefCallbacks(ts *ThreadState) { runWeakrefQueue(ts, false) }
 // the next list when a signal has arrived whose handler ts is to run
 // (_Py_RunGC): the lists that are left stay queued.
 func runWeakrefQueue(ts *ThreadState, yield bool) {
+	if ts.unwinds {
+		return // as runQueue (finalize.go)
+	}
 	gcstate := &ts.interp.gc
 	gcstate.weakrefMu.Lock()
-	if gcstate.weakrefRunning {
+	if gcstate.weakrefRunning || len(gcstate.weakrefPending)+len(gcstate.weakrefCalls) == 0 {
 		gcstate.weakrefMu.Unlock()
 		return
 	}
 	gcstate.weakrefRunning = true
+	gcstate.weakrefPass++
+	ts.weakrefPass = gcstate.weakrefPass
 	gcstate.weakrefMu.Unlock()
+	defer gcstate.endWeakrefPass(ts)
 	// orochi: their steps are counted apart (steps.go).
 	steps_enter_collector(ts)
 	defer steps_leave_collector(ts)
 	for {
 		gcstate.weakrefMu.Lock()
-		pending := gcstate.weakrefPending
-		gcstate.weakrefPending = nil
-		if len(pending) == 0 {
-			gcstate.weakrefRunning = false
+		if len(gcstate.weakrefCalls) != 0 {
+			call := gcstate.weakrefCalls[0]
+			gcstate.weakrefCalls[0] = weakrefCall{}
+			gcstate.weakrefCalls = gcstate.weakrefCalls[1:]
+			gcstate.weakrefMu.Unlock()
+			call.run(ts)
+			if ts.weakrefPass == 0 { // endWeakrefPass
+				if idle_queued(ts.interp) {
+					_Py_ScheduleGC(ts)
+				}
+				return
+			}
+			continue
+		}
+		gcstate.weakrefCalls = nil
+		if len(gcstate.weakrefPending) == 0 || yield && signalHandlersPending(ts) {
 			gcstate.weakrefMu.Unlock()
 			return
 		}
+		list := gcstate.weakrefPending[0]
+		gcstate.weakrefPending[0] = nil
+		gcstate.weakrefPending = gcstate.weakrefPending[1:]
 		gcstate.weakrefMu.Unlock()
-		for i, list := range pending {
-			if yield && signalHandlersPending(ts) {
-				gcstate.weakrefMu.Lock()
-				gcstate.weakrefPending = append(slices.Clone(pending[i:]), gcstate.weakrefPending...)
-				gcstate.weakrefRunning = false
-				gcstate.weakrefMu.Unlock()
-				return
-			}
-			handle_callbacks(ts, list)
-		}
+		calls := clear_callbacks(list)
+		gcstate.weakrefMu.Lock()
+		gcstate.weakrefCalls = append(gcstate.weakrefCalls, calls...)
+		gcstate.weakrefMu.Unlock()
 	}
+}
+
+// endWeakrefPass ends the pass of ts over the callbacks: at its end, or when a
+// callback switches to another greenlet, as endPass does (finalize.go).
+func (gcstate *_gc_runtime_state) endWeakrefPass(ts *ThreadState) {
+	if ts.weakrefPass == 0 {
+		return
+	}
+	gcstate.weakrefMu.Lock()
+	if gcstate.weakrefPass == ts.weakrefPass {
+		gcstate.weakrefRunning = false
+	}
+	gcstate.weakrefMu.Unlock()
+	ts.weakrefPass = 0
 }
 
 // dropPendingWeakrefCallbacks drops the callbacks in Python code that wait for
@@ -1398,6 +1454,7 @@ func dropPendingWeakrefCallbacks(interp *Interpreter) {
 	if gcstate.weakrefRunning {
 		return
 	}
+	gcstate.weakrefCalls = slices.DeleteFunc(gcstate.weakrefCalls, func(call weakrefCall) bool { return !PyCFunction_Check(call.callback) })
 	for _, list := range gcstate.weakrefPending {
 		for _, ref := range list.refs {
 			if wr := ref.Value(); wr != nil && !wr.wrCallback.IsNULL() && !PyCFunction_Check(wr.wrCallback) {

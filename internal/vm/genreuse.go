@@ -85,10 +85,16 @@ func genTake(ts *ThreadState, n int) *PyGenObject {
 	return gen
 }
 
+// reuseCoroutines is whether finished coroutines are used again. It is off: a
+// program can get at such a coroutine by ways that do not take the mark off,
+// as the jump of a trace function, which copies the registers of an await. So
+// no coroutine gets the mark, and all are left to the garbage collector.
+const reuseCoroutines = false
+
 // coroMarkAwaited marks res, the result of the call of callable at pc of code,
 // if it is a coroutine that only the instruction after the call gets.
 func coroMarkAwaited(ts *ThreadState, code *PyCodeObject, pc int, callable, res Value) {
-	if pc+1 >= len(code.code) {
+	if !reuseCoroutines || pc+1 >= len(code.code) {
 		return
 	}
 	if next := &code.code[pc+1]; next.Op != bytecode.OpGetAwaitable || next.B != code.code[pc].A {
@@ -118,21 +124,22 @@ func coroMarkAwaited(ts *ThreadState, code *PyCodeObject, pc int, callable, res 
 // coroReturn returns retval from frame, that of a coroutine with the mark of
 // coroMarkAwaited, to the SEND of the frame that awaits it, and takes the
 // coroutine back. It returns the frame that goes on, at its SEND, or nil when
-// the return is one for the interpreter loop.
+// the return is one for the interpreter loop. evalFast has this written out for
+// the coroutines that are not listed for finalization.
 func coroReturn(ts *ThreadState, frame *_PyInterpreterFrame, retval Value) *_PyInterpreterFrame {
 	gen, parent := frame.gen, frame.previous
 	frame.owner = FRAME_OWNED_BY_GENERATOR
-	if gen == nil || frame.isEntry || frame.frameObj != nil || ts.monitoringActive ||
+	if gen == nil || frame.isEntry() || frame.frameObj != nil || ts.monitoringActive ||
 		gen.giDetached || gen.giWeakreflist != nil || parent == nil {
 		return nil
 	}
 	code := asCode(parent.fExecutable)
 	send := &code.code[parent.instrPtr]
-	size := genSizeOf(cap(frame.localsplus))
-	if send.Op != bytecode.OpSend || size == genSizes {
+	size := gen.giSize
+	if send.Op != bytecode.OpSend || size == 0 {
 		return nil
 	}
-	free := &ts.genFree[size]
+	free := &ts.genFree[size-1]
 	if free.n == genFreeMax {
 		return nil
 	}
@@ -154,7 +161,7 @@ func coroReturn(ts *ThreadState, frame *_PyInterpreterFrame, retval Value) *_PyI
 	parent.localsplus[send.A] = retval
 	regs := frame.localsplus
 	clear(regs)
-	*gen = PyGenObject{}
+	*gen = PyGenObject{giSize: size}
 	gen.giIframe.localsplus = regs
 	free.gens[free.n] = gen
 	free.n++

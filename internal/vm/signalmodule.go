@@ -1180,9 +1180,16 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_EVAL_PLEASE_STOP_BIT) {
 		PyThreadState_ExitEnded(tstate)
 	}
-	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
+	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) && !tstate.unwinds {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
 		_Py_RunGC(tstate)
+	}
+	// orochi: a greenlet that is unwound (greenletobject.go), out of what ran above
+	// too, waits for nothing any more. The handlers of signals and the asynchronous
+	// exception are left for the next one.
+	if tstate.unwinds {
+		greenlet_unwind(tstate)
+		return -1
 	}
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_ASYNC_EXCEPTION_BIT) {
 		// _PyEval_RaiseAsyncExc: the asynchronous exception that

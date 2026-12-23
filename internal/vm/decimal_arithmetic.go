@@ -46,6 +46,9 @@ func decBinaryOperands(ts *ThreadState, v, w Value) (context, a, b, res Value, o
 	if context.IsNULL() {
 		return NULL, NULL, NULL, NULL, false
 	}
+	if PyDec_CheckExact(v) && PyDec_CheckExact(w) {
+		return context, v, w, NULL, true
+	}
 	a = decConvertOp(ts, v, context, false)
 	if a.IsNULL() || Is(a, Py_NotImplemented) {
 		return NULL, NULL, NULL, a, false

@@ -167,10 +167,19 @@ func inferExpected(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if len(regs) == 0 {
 		return opInfo{}, false
 	}
-	with := &state{a: st.a, pc: pc, in: slices.Clone(st.in), expected: true}
+	with := &st.a.space.expect
+	*with = state{a: st.a, pc: pc, in: st.in, expected: true}
+	var saved [4]aval
+	was := saved[:0]
 	for _, x := range regs {
-		with.in[x.reg] = avalOf(x.typ)
+		was = append(was, st.in[x.reg])
+		st.in[x.reg] = avalOf(x.typ)
 	}
+	defer func() {
+		for i := len(regs) - 1; i >= 0; i-- {
+			st.in[regs[i].reg] = was[i]
+		}
+	}()
 	for _, r := range rulesOf[in.Op] {
 		info, ok := r.infer(with, pc, in)
 		if !ok {
@@ -305,7 +314,7 @@ func emitAnyCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		}
 		fg.line("if %s, %s = aotrt.%s(%s); ok {\n%s = %s %s %s\n} else {", x, fg.scratch("ok"), layouts[k].as, fg.box(pc, other), xb, l, op.goOp, r)
 	}
-	fg.compareRoom(pc)
+	fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.CompareOpRoom(ts, %s, %s)", fg.box(pc, B), fg.box(pc, C)), pc)
 	fg.line("%s, %s = aotrt.CompareSafe(ts, aotrt.%s, %s, %s)", xb, fg.scratch("ok"), op.cmp, fg.box(pc, B), fg.box(pc, C))
 	fg.stopIf(StopOperand, "!ok", pc)
 	if fast {
@@ -476,7 +485,7 @@ func emitAnyBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		fg.builtinCall(pc, in, builtin, func() {
 			// min_max: the second argument when it compares less (greater) than
 			// the first.
-			fg.compareRoom(pc)
+			fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.MinMaxRoom(ts, %s, %s)", fg.box(pc, arg+1), fg.box(pc, arg)), pc)
 			x := fg.temp("aotrt.Value")
 			fg.line("%s, %s = aotrt.CompareSafe(ts, aotrt.%s, %s, %s)", fg.scratch("xb"), fg.scratch("ok"), compareOps[op].cmp, fg.box(pc, arg+1), fg.box(pc, arg))
 			fg.stopIf(StopOperand, "!ok", pc)

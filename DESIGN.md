@@ -268,11 +268,16 @@ there in groups, each with its reason.
   (`dictresize` too), because the builtin caches keep a pointer into the entries of the keys
   object and check only the versions.
 - Instance attributes live in slots described by shapes (hidden classes, Ekuma's `Shape`;
-  CPython's key-sharing dicts), with a per-instruction inline cache for loads and stores. A
+  CPython's key-sharing dicts), with an inline cache for each load and store. A
   real dict replaces the shape storage when code asks for `__dict__` as a mapping that it can
-  change. The caches are a side array of each code object, indexed by instruction, so neither
-  the bytecode encoding nor marshal depends on them. A code object gets the array when a frame
-  first runs it (`codeReady`, with the specialization below), so code that never runs has none.
+  change. The caches are a side array of each code object, so neither the bytecode encoding nor
+  marshal depends on them. Only the operations of `opCaches` have one, at the index
+  `Instr.Cache`, those that run most first: a program of thousands of functions runs as fast as
+  its instructions and caches fit into the data cache of the processor. Instructions past the
+  first 65,535 share one entry that nothing fills (`cacheNever`). What `FOR_ITER` and `GET_ITER`
+  remember is one byte, which is in the place of the index. A code object gets the array when a
+  frame first runs it (`codeReady`, with the specialization below), so code that never runs has
+  none.
   Attribute sites cache one monomorphic entry and a small polymorphic set, with backoff for
   megamorphic sites, and a site whose plan fails backs off exponentially before it plans again
   (CPython's `adaptive_counter_backoff` after a failed specialization).
@@ -391,8 +396,10 @@ Performance choices of the codec and stringlib paths:
 - The ASCII scans of the decoders (`find_first_nonascii`) and of max-char detection
   (`ucs1lib_find_max_char`) read a word at a time with the 0x8080.. mask, as CPython's
   ASCII_CHAR_MASK loops of unicodeobject.c and stringlib/find_max_char.h do; Go has no
-  unaligned size_t, so the reads are explicit unsafe loads whose bytes are rescanned
-  where the position matters, which keeps them endian-independent.
+  unaligned size_t, so the reads are explicit unsafe loads. The searches, copies and case
+  mappings of one-byte strs work on such words too. All of them load and store through
+  `wordAt`, `halfAt`, `putWord` and `putHalf` (`strsearch.go`), which put the first byte in the
+  lowest bits on every machine, which keeps them endian-independent.
 - `_PyUnicode_FromUCS1` copies into the object's inline storage (`newStrAlloc` + copy):
   `string(u)` + `newStrData` costs a separate data allocation per piece, so a
   whitespace split paid two allocations per word instead of one.
@@ -545,26 +552,60 @@ This section follows Ekuma's approach where Go and Python allow it.
   to the driver with the iterator unchanged.
 - A for loop that unpacks each item into names (`for k, v in d.items()`, `enumerate`, `zip`)
   never makes the item's tuple, where CPython reuses one. Its `FOR_ITER` gets
-  `InstrFlagForIterUnpack` when the code is specialized if the `UNPACK_SEQUENCE` of the
-  iterated value comes next and its registers include the value's own register. The step writes
-  the items into those registers and skips the unpacking, which leaves the same registers
-  behind as the tuple and the unpacking would. Dict items take this step in `evalFast`. An
-  exact `enumerate` and an exact `zip` that is not strict take it in the driver
-  (`forIterUnpack`), because their inner iterators may run Python code. Any other iterator, or
-  an unpacking of the wrong length, takes `tp_iternext` and the unpacking, which raise what
-  they raise.
+  `InstrFlagForIterUnpack` when the code is specialized if the `UNPACK_SEQUENCE` of the iterated
+  value comes next. The step writes the items into the registers of the unpacking and skips it.
+  In most loops the unpacking writes over the value's own register, and the step leaves the same
+  registers behind. In one of ten (302 of 2,863 in CPython's `Lib`) the value is in a temporary
+  register beside them, which the step sets to None: no code of the compiler reads it after the
+  unpacking (`TestSpecializeRoundTripLibCorpus` checks that with the liveness of the registers),
+  and code from marshal that does finds a value there. No step writes a register before it has
+  all its items: when the loop ends or an iterator raises, the registers are as they were, which
+  the loader's check of the code relies on. Dict items take this step in `evalFast`,
+  and so do an `enumerate` and a `zip` of up to three lists, tuples and ranges, by a form of
+  their own (below) that such a site gets only if the form can take the steps (`unpackForm`). A
+  strict `zip` has the form for two different iterators, and leaves its end to the driver. Over other
+  iterators, which may run Python code, an exact `enumerate` and an exact `zip` take the step in
+  the driver (`forIterUnpack`). Any other iterator, or an unpacking of the wrong length, takes
+  `tp_iternext` and the unpacking, which raise what they raise.
+- An instruction whose inline cache is filled takes a form that says what the cache holds, as
+  CPython's `specialize.c` rewrites `LOAD_ATTR` to `LOAD_ATTR_INSTANCE_VALUE`: loads and stores
+  of attributes, loads of methods and of global names, and `FOR_ITER`
+  (`internal/bytecode/runtimeforms.go`). The rules are:
+  - The operation of a site is a function of its base operation and its cache entry (`siteOp`),
+    and one function writes it (`syncSiteOp`), after every change of an entry's kind. So a form
+    proves the kind of the entry and that its type version is not 0, and its case in `evalFast`
+    tests only what can change while the entry stays. The forms of `CALL` are older, and their
+    cases test the kind.
+  - `Op.Base` is the only table from forms to operations. Whatever analyses instructions uses
+    it (the liveness of registers does), and marshal, code comparison and the events of
+    `sys.monitoring` see base operations only. Marshal data that holds a form is refused.
+  - A form that misses leaves to the driver, where it is another name of the base operation:
+    the driver tries every entry of the site and fills the cache. A site with several types or
+    shapes has a form too if all its entries are of one kind (`attrPolyCache.sites`).
+  - A handler in either loop reads what it needs of the instruction before its first call that
+    can run Python code or write a cache: that code can run the same instruction, or drop the
+    caches, and change the operation in place.
+  - An instruction of `evalFast` that changes the frame, the code, the instructions or the
+    registers ends with `goto frames`, not with `continue`: in the loop these are constants,
+    which amd64 would otherwise store at each dispatch.
 - Specialization happens when a frame first runs a code object (`codeReady`), where CPython
   quickens a code object when it makes it: most of the code that the start-up unmarshals never
   runs. pyc files hold generic instructions, and `bytecode.Specialize`
   (`internal/bytecode/specialize.go`) rewrites them in place, without
   moving any index, through a table of rules that each have an inverse (constant-operand
   forms, fusion flags, move chains). The code units, marshal and code comparison see the generic
-  instructions (`bytecode.Generalize`). Call sites adapt as they run: a `CALL` of the same exact
-  Python function (or a bound method of it, whose `self` is unpacked into the argument window)
-  becomes `OpCallPySimple`, which binds any number of positional arguments and, for a callee
-  that has defaults, keyword-only defaults or free variables, fills them from the function
-  object once its `__defaults__`, `__kwdefaults__` and closure still match what the cache saw
-  (CPython's `CALL_PY_EXACT_ARGS` and `CALL_PY_GENERAL`). One of `len` becomes `OpCallLen`.
+  instructions (`bytecode.Generalize`). Call sites adapt as they run: a `CALL` of a Python
+  function (or a bound method of one, whose `self` is unpacked into the argument window) that
+  binds each positional argument to a parameter of its own, with nothing else to bind, becomes
+  `OpCallPySimple` (CPython's `CALL_PY_EXACT_ARGS`). Whether a call is one is a number in the code
+  of the callee (`coExactArgs`), and what else its frame needs is taken from the function of the
+  call, so the instruction has no cache and serves all such functions that a site calls, where
+  CPython's compares the version of the one function that it has seen. The number is -1 while
+  calls enter the compiled code of the function. A callee that has defaults, keyword-only defaults
+  or free variables makes the site an `OpCallPyGeneral`, which fills them from the function object
+  once its `__defaults__`, `__kwdefaults__` and closure still match what the cache saw
+  (`CALL_PY_GENERAL`). A site that was given up for several kinds of callees still gets
+  `OpCallPySimple` with the first exact function that it calls. One of `len` becomes `OpCallLen`.
   A `CALL_KW` of the same exact Python function is cached as CPython's `CALL_KW_PY` and stays
   `CALL_KW` (a `CALL` has no register of keyword names). CPython binds the arguments of each
   hit with `initialize_locals`; the cache instead holds the binding that `initialize_locals`
@@ -609,12 +650,12 @@ This section follows Ekuma's approach where Go and Python allow it.
   budget, with the stores listed with their source lines, and when any call that can return
   (not a panic, the stack check or the write barrier) is made from outside the `OpCallNative`
   case, whose lines it finds in `ceval_fast.go`. The budget is 0 on arm64, where the second
-  call site of a cold path in `OpCallLen` brings eight stores; on amd64 it is 9: with fewer
-  registers, `evalFast` spills nine loop values at the dispatch with no call site at all (a build of
-  `evalFast` that made no calls has the same nine; many cases reload them, 23 to 87
-  loads of each slot, so the spill goes to the one block that dominates every reload, the
-  dispatch), so there the call-site check is what
-  guards the single call site, and the budget only keeps the nine from growing. The test
+  call site of a cold path in `OpCallLen` brings eight stores, and 2 on amd64, which has fewer
+  registers: the pc and its byte offset, which every instruction changes. The frame, its
+  registers, the code and the instructions change with a call and a return only. An instruction
+  that changes them does not `continue` but goes back to the label `frames` before the loop, so
+  in the loop they are constants, and amd64 stores them once at the label (seven values) and not
+  at each dispatch, as it did when they were variables of the loop. The test
   skips on other architectures, in race, coverage, msan, asan and framestress builds and when
   inlining is off, where the code differs, and without the go tool. `OROCHI_EVALFAST_BINARY`
   and `OROCHI_EVALFAST_GOARCH` point it at the test binary of another architecture
@@ -1125,6 +1166,57 @@ another thread raises (`signal.raise_signal()`) runs C's handler on that thread,
 `_thread.interrupt_main()` sends no signal (`PyErr_SetInterruptEx` only sets the flags), so
 neither ends a wait: the handler runs when the wait ends, as in CPython.
 
+### Greenlets
+
+The module `greenlet._greenlet` (`internal/vm/greenletobject.go`, `greenletmodule.go`) is a translation of greenlet
+3.5.6, whose C code copies pieces of the C stack to let calls of one thread go on in another order than they began.
+Here a greenlet is a goroutine, of which one runs at a time: a switch puts the part of the thread state that belongs to
+the greenlet aside (`greenletRegs`: the frames and their chunks, the stack of handled exceptions, the counts of the
+recursion, the context, what compiled code, the finalizers, a callback of the monitoring and a socket call in a sandbox
+keep), puts that of the target in its place, and wakes the target through its channel. A field of `ThreadState` belongs
+there when Go code changes it, calls Python code and puts the old value back, or cuts it back to an earlier length: with
+greenlets such calls of a thread do not end in the reverse order of their begin. `greenlet_switch.go` is all that knows
+of goroutines. The thread state itself, and with it the GIL, the thread's identity, its locks and its cancellation, is
+one for all greenlets of a thread. A thread that uses no greenlets has a nil pointer, which nothing in the evaluation
+loop or in a call looks at.
+
+- What walks over the frames of the threads sees those of the greenlets that wait (`ThreadState.frameChains`): the
+  caches of code that nobody runs, the sweep of dead frame slots, and the search for views of a buffer. The
+  instrumentation of running code for `sys.monitoring` does not, as CPython reports no event of a greenlet that waited
+  when a tool was turned on until another call has instrumented the code.
+- A panic or `runtime.Goexit` in the goroutine of a greenlet goes on in that of the main greenlet, where the deferred
+  calls that expect it are. The value of a panic is then a `*GreenletPanic`, with the value and the stack of the
+  original.
+- A greenlet that the program drops while it waits gets `GreenletExit`. Go's collector finds it, through a finalizer of
+  the object, which nothing that the goroutine refers to keeps alive; the exception is raised at the next point where
+  the thread of the greenlet runs finalizers. One that catches the exception and waits again is unwound when it is found
+  the next time.
+- At the end of a thread or of a Run each greenlet that waits gets `GreenletExit` once, or the interrupt of the Run when
+  that was cancelled or has used up its steps: its handlers run as those of the main greenlet do, within the same grace.
+  Those that are left after that, and all when the interpreter is finalized, are unwound. CPython leaves them, and what
+  their frames hold, in memory.
+- To unwind a greenlet is to end it without running Python code (`greenletThread.end`): the switch in which it waits
+  fails, and `ThreadState.unwinds` makes each Python function end there, without its handlers, and each one that is
+  called meanwhile end where it begins. The Go code between the frames sees a call that failed and releases what it
+  holds: the lock of a buffered file, the mutex of a connection of SQLite, the lock of a module that is imported. For
+  the last, and for the import lock, the handlers of importlib are looked up (`import_undoes`), but the calls that take
+  and release a lock end too, and `import_release` then releases it in Go, as it does after the grace of a cancelled Run:
+  no code of importlib is let run beyond a limit, since a program can call it with objects of its own. `runtime.Goexit`, which releases only
+  what a deferred call does, is left for a thread that cannot have the GIL any more. A thread always ends its own
+  greenlets, because all this uses the thread state.
+- The greenlet that ends another one waits meanwhile as any other does (`greenletThread.unwound`), and the walks over the
+  frames see it. Go code that is unwound can find a further greenlet that has to end. What Python code has to run then,
+  finalizers, callbacks of weak references and handlers of signals, is left for the greenlet that goes on afterwards.
+- Python code can run in the middle of a switch, where a class looks up `run` itself, and can switch away there. A
+  greenlet that has ended does this when it looks for a parent to start: nobody can switch back to it, so the next
+  greenlet of the thread unwinds it (`greenletThread.left`). What a switch has found out before such code runs, the
+  target, its thread and its parents, is looked at again afterwards.
+- Two greenlets cannot compile statements with one connection of SQLite at a time, as SQLite keeps its parsers in a stack:
+  the second use of the connection raises `ProgrammingError`. Two threads wait for one another there.
+- SQLite's functions are Go code with a stack of their own for each thread (`libc.TLS`), which is last in, first out. Each
+  greenlet that uses SQLite has one of its own, with the number of its thread, as the mutexes of SQLite belong to the
+  thread; the stack of one that has ended goes to the next that needs one.
+
 ## Tracing and monitoring (PEP 669)
 
 `sys.monitoring`, `sys.settrace` and `sys.setprofile` follow Python/instrumentation.c and
@@ -1182,7 +1274,9 @@ Python/legacy_tracing.c of CPython 3.15.3.
   each instruction the values that CPython would have on it, and the registers that hold them:
   the iterator of a loop, the `__exit__` of a `with`, the exception that the end of a handler
   restores, and the temporaries that are read later. A jump that is refused has CPython's
-  message. A jump never fires the line event of its landing line, as in CPython.
+  message. Where the stacks agree, `frame_jump.go` runs the verifier of marshal data from the
+  registers that the jump leaves at its target, and a jump that it does not accept raises
+  `ValueError` too. A jump never fires the line event of its landing line, as in CPython.
   Only the frame whose event is being reported can be jumped (`ts.whatFrame`; CPython
   crashes on the older frames and orochi raises ValueError), and a jump out of an except
   block gives back the exception state that block saved in its register (the register
@@ -1210,6 +1304,10 @@ Python/legacy_tracing.c of CPython 3.15.3.
   the finalizers run Python code at the safe points, traced like any call by the thread that
   reaches the point (events are off inside callbacks, so a tracer that makes finalizable
   objects itself does not recurse).
+- An exception that a trace function raises after it has assigned `f_lineno` goes to the handler
+  of the line that it jumped to. CPython takes the handler of the line before the jump, with the
+  stack of the new one. The registers have been verified for the new line only, so the old handler
+  could read one that holds something else.
 - `threading.settrace`/`setprofile` and their `_all_threads` forms walk the interpreter's
   thread states as `PyThreadState` does.
 
@@ -1406,15 +1504,17 @@ it):
   breaker) or an `OpYield`, and a flow-sensitive verifier of what `ceval_loop.go` assumes of the
   registers it reads without checking (a cell for `LOAD_DEREF`, an exception for `RERAISE`, a
   tuple of strs for the keyword names of a call, never NULL where NULL would crash, ...). The
-  verifier models `ceval_loop.go` and what `frame.f_locals`, generators and `super()` do with a
+  verifier models `ceval_loop.go` and what `frame.f_locals` and generators do with a
   frame's registers: a change there must change it, and `PYC_MAGIC_NUMBER`. A failure is a
-  `ValueError("bad marshal data (...)")`. Known limitation: three operands that the compiler itself fills
-  from variables cannot be verified, so the loop has to check their types, and until it does,
-  crafted marshal data can crash the interpreter through them: the defaults and keyword
-  defaults of `MAKE_FUNCTION` (a generic function's type-parameter scope passes them as
-  arguments) and the parameters of `Generic[*params]` (`INTRINSIC_SUBSCRIPT_GENERIC`, from the
-  cell `.type_params`). Marshal rejects two kinds of code that the compiler makes, which the
-  loop could misexecute (`marshalCodeDifferences` in `marshal_test.go`).
+  `ValueError("bad marshal data (...)")`. An exception can come before or after any instruction, from a
+  trace function, a tool of `sys.monitoring`, a signal handler or `throw()`, so the verifier joins the
+  registers before each instruction and after it into the state of its handler, whether or not the
+  instruction can raise. The loop itself checks what the compiler takes from variables that other
+  code can change: the defaults and keyword defaults of `MAKE_FUNCTION` and the parameters of
+  `Generic[*params]`.
+- An inlined comprehension borrows the registers of its variables, which can be the registers of
+  cells. Where a callback raises next to it, `monitoringNotRun` gives the registers their cells back
+  first (`bytecode.CellMoves`), so that the handlers around the comprehension find them.
 - `FLAG_REF`: CPython marks an object with `FLAG_REF` when its reference count is above 1.
   orochi has no reference counts and counts the references inside the value written, so its
   bytes differ from CPython's only in the `FLAG_REF` and `TYPE_REF` of objects that something

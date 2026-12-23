@@ -1,0 +1,33 @@
+  body ('inner',)
+  inner switch -> ('body', ('inner',))
+outer switch raises AttributeError run
+  got next
+next -> ('body', 'next')
+the parent changes at the start -> ('other took', 2)
+[3, 1, 2, [3, 1, 2]]
+['lt', 'lt', 'lt', 'lt', 'lt', 'lt', [1, 2, 3]]
+['hash', 'hash', 'eq', 'hash', 'eq', 2]
+['hash', 'hash', 'eq', 1]
+['repr', 'repr', "[Item(1), {'k': Item(2)}]"]
+['repr', 'repr', 'Item(1) and Item(2)']
+['index', 20]
+['iter', (0, 1, 2, 3)]
+[0, 1, 2, 6]
+[3, 4, 2]
+['a', 'b', 'x1y2z']
+[1, 2, 3, 3]
+['get', 1]
+['enter', 'inside 1', 'exit ValueError', 'after']
+['handler', 'finally', ("ZeroDivisionError('division by zero')", "ZeroDivisionError('division by zero')")]
+[0, 1, 2, 0, 1, 0, 1, ([1, 2, 3], {4, 5}, {0: 6, 1: 7})]
+['inner', 'inner 2', [1, 2, 'returned']]
+['awaited', 'awaited', [1, 2]]
+repr [...]
+a -> "[Item('a'), [...]]"
+b -> 'b'
+['x', 'y', (1, 2)]
+['eval', 2]
+['exec', 1, (1, 2)]
+40 [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4]
+[True, False, False, False, False]
+[True, True, True, True, True]

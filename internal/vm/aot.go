@@ -166,8 +166,30 @@ func AOTRegister(f *AOTFunc) {
 // its key whose hash is co's. _PyCode_New calls it once the registry is not
 // empty.
 func aotBind(co *PyCodeObject) {
-	if co.coAOT = aotRegistered(co); co.coAOT == nil && aotTestCode != nil {
-		co.coAOT = aotTestCode(co)
+	f := aotRegistered(co)
+	if f == nil && aotTestCode != nil {
+		f = aotTestCode(co)
+	}
+	co.setAOT(f)
+}
+
+// setAOT makes f, which may be nil, the compiled function of co.
+func (co *PyCodeObject) setAOT(f *AOTFunc) {
+	co.coAOT = f
+	co.setExactArgs()
+}
+
+// setAOTEntry sets coAOTEntry.
+func (co *PyCodeObject) setAOTEntry(entry uint8) {
+	co.coAOTEntry = entry
+	co.setExactArgs()
+}
+
+// setExactArgs sets coExactArgs after a change of what it depends on.
+func (co *PyCodeObject) setExactArgs() {
+	co.coExactArgs = -1
+	if co.coSimpleCall && !aotHasEntry(co) {
+		co.coExactArgs = int32(co.coArgcount)
 	}
 }
 
@@ -465,7 +487,7 @@ func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
 // inline call paths of OpCallPySimple test nothing for it, and evalFast
 // reaches it through its one call (callNativeRun, then callNativeFast).
 func fillAOTCallCache(ownerCode *PyCodeObject, pc int) {
-	ownerCode.coCaches[pc].kind = cacheCallPyAOT
+	cacheAt(ownerCode, pc).kind = cacheCallPyAOT
 	ownerCode.code[pc].Op = bytecode.OpCallNative
 }
 
@@ -791,7 +813,7 @@ func AOTCallee(v Value, f *AOTFunc) *PyFunctionObject {
 func AOTLoadGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int) (Value, bool) {
 	code := asCode(frame.fExecutable)
 	name := code.coNames.ObItem[nameIndex]
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	switch c.kind {
 	case cacheGlobal:
 		if cacheGlobalsIs(c, frame.fGlobals) {
@@ -801,19 +823,19 @@ func AOTLoadGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int) (Value, 
 		}
 	case cacheBuiltin:
 		if cacheGlobalsIs(c, frame.fGlobals) && cacheBuiltins(c) == frame.fBuiltins &&
-			frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+			frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 			if value, ok := builtinEntryCacheHit(cacheDictEntry(c), name); ok {
 				return value, true
 			}
 		}
 	}
-	return aotLoadGlobalMiss(ts, frame, c, name)
+	return aotLoadGlobalMiss(ts, frame, code, c, pc, name)
 }
 
 // aotLoadGlobalMiss is AOTLoadGlobal when the cache does not hit: the
 // lookups of _PyDict_LoadGlobal in exact dicts whose keys are all str,
 // which run no Python code, and the cache entry of loadGlobalCacheMiss.
-func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Value) (Value, bool) {
+func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, c *inlineCache, pc int, name Value) (Value, bool) {
 	globals, builtins := frame.fGlobals, frame.fBuiltins
 	if globals == nil || builtins == nil || !PyAnyDict_CheckExact(globals.value()) ||
 		!PyAnyDict_CheckExact(builtins.value()) || !DK_IS_UNICODE(globals.maKeys) {
@@ -825,13 +847,8 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Va
 			// cache is filled from a lazy value.
 			return NULL, false
 		}
-		dictWatchLazy(globals)
-		c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
-		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
-		c.version = 0
-		c.auxVersion = 0
-		c.index = 0
-		c.kind = cacheGlobal
+		fillGlobalCache(c, globals, entry, name)
+		syncSiteOp(code, pc)
 		return entry.meValue, true
 	}
 	entry, ok := dictEntryForStr(ts, builtins, name)
@@ -841,13 +858,8 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Va
 	if PyLazyImport_CheckExact(entry.meValue) {
 		return NULL, false
 	}
-	dictWatchLazy(builtins)
-	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
-	c.shapeOrBuiltins = unsafe.Pointer(builtins)
-	c.version = globals.maVersion
-	c.auxVersion = builtins.maVersion
-	c.index = 0
-	c.kind = cacheBuiltin
+	fillBuiltinCache(c, globals, builtins, entry, name)
+	syncSiteOp(code, pc)
 	return entry.meValue, true
 }
 
@@ -859,7 +871,7 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, c *inlineCache, name Va
 func AOTLoadModuleAttr(ts *ThreadState, frame *AOTFrame, pc, nameIndex int, module Value) (Value, bool) {
 	code := asCode(frame.fExecutable)
 	name := asStr(code.coNames.ObItem[nameIndex])
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	if c.kind == cacheModuleAttr {
 		if value, ok := moduleAttrCacheHit(module, c, name); ok {
 			return value, true
@@ -888,6 +900,7 @@ func aotLoadModuleAttrMiss(ts *ThreadState, code *PyCodeObject, c *inlineCache, 
 	if (c.kind == cacheEmpty || c.kind == cacheModuleAttr) && fillModuleAttrCache(ts, module, name, c) {
 		registerPythonFunctionCache(ts, code, pc)
 		noteAttrCacheFill(c)
+		syncSiteOp(code, pc)
 	}
 	return value, true
 }
@@ -916,7 +929,7 @@ const (
 // the call.
 func AOTSqrt(ts *ThreadState, frame *AOTFrame, pc int, x float64) (float64, bool) {
 	code := asCode(frame.fExecutable)
-	if code.code[pc].Op != bytecode.OpCallNative || code.coCaches[pc].kind != cacheCallNativeBuiltinO || ts.cRecursionRemaining <= 1 {
+	if code.code[pc].Op != bytecode.OpCallNative || cacheAt(code, pc).kind != cacheCallNativeBuiltinO || ts.cRecursionRemaining <= 1 {
 		return 0, false
 	}
 	ts.errno = 0
@@ -1007,6 +1020,7 @@ const (
 	AOTBuiltinRound
 	AOTBuiltinSorted
 	AOTBuiltinSum
+	AOTBuiltinID
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -1083,6 +1097,9 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinASCII:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ascii)
+	case AOTBuiltinID:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_id)
 	case AOTBuiltinMax, AOTBuiltinMin, AOTBuiltinPow, AOTBuiltinRound, AOTBuiltinSorted, AOTBuiltinSum:
 		meth, ok := ml.MlMeth.(methFastcallKw)
 		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {
@@ -1125,7 +1142,7 @@ func AOTHitO(ts *ThreadState, frame *AOTFrame, pc int) bool {
 // StopCallCache where the cache is still not the hit).
 func AOTCacheO(frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
-	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinO
+	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinO
 }
 
 // AOTCallRoom is the recursion condition of AOTHitO alone: the call of a
@@ -1139,21 +1156,42 @@ func AOTCallRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 1 }
 // the recursion.
 func AOTHitFast(frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
-	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinFast
+	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinFast
 }
 
 // AOTHitFastKw is AOTHitFast for CALL_BUILTIN_FAST_WITH_KEYWORDS (min, max).
 func AOTHitFastKw(frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
-	return code.code[pc].Op == bytecode.OpCallNative && code.coCaches[pc].kind == cacheCallNativeBuiltinFastKw
+	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinFastKw
 }
 
 // AOTCompareRoom reports whether a comparison of the interpreter through
 // PyObject_RichCompare, which counts the C recursion once and raises
 // RecursionError at an interpreter count of 1, does not raise now: the
-// comparisons of a bool or None, the one of min and max, and those of
-// float_richcompare that compare two ints.
+// comparisons of a bool or None, and that of min and max when it is not of two
+// ints.
 func AOTCompareRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 2 }
+
+// AOTCompareOpRoom is AOTCompareRoom for COMPARE_OP of a and b: it compares two
+// values of these types without PyObject_RichCompare (quietRichCompare).
+func AOTCompareOpRoom(ts *ThreadState, a, b Value) bool {
+	if AOTCompareRoom(ts) {
+		return true
+	}
+	number := func(v Value) bool { return PyLong_CheckExact(v) || PyFloat_CheckExact(v) }
+	return number(a) && number(b) || PyUnicode_CheckExact(a) && PyUnicode_CheckExact(b) ||
+		PyList_CheckExact(a) && PyList_CheckExact(b) || PyTuple_CheckExact(a) && PyTuple_CheckExact(b)
+}
+
+// AOTMinMaxRoom is AOTCompareRoom for the comparison of min and max of a and b.
+func AOTMinMaxRoom(ts *ThreadState, a, b Value) bool {
+	return a.O == smallIntObject && b.O == smallIntObject || AOTCompareRoom(ts)
+}
+
+// aotEqualRoom is AOTCompareRoom for PyObject_RichCompareBool(a, b, Py_EQ).
+func aotEqualRoom(ts *ThreadState, a, b Value) bool {
+	return Is(a, b) || a.O == smallIntObject && b.O == smallIntObject || PyUnicode_CheckExact(a) && PyUnicode_CheckExact(b) || AOTCompareRoom(ts)
+}
 
 // The first run of the CALL of a builtin function. The driver's CALL whose
 // cache is empty fills the cache (fillEmptyCallSite: for a builtin
@@ -1177,8 +1215,8 @@ func AOTCompareRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 2 }
 //     only in those cases.
 //   - The generic call counts the C recursion (_Py_EnterRecursiveCallTstate)
 //     n times, one inside the other: once in the driver or in
-//     callMethodDefClass, once more in min and max (PyObject_RichCompare)
-//     and in floor and ceil of an int or a bool (int.__floor__, a method
+//     callMethodDefClass, once more in min and max of other
+//     arguments than ints (PyObject_RichCompare) and in floor and ceil of an int or a bool (int.__floor__, a method
 //     descriptor's call). It raises RecursionError where the interpreter's
 //     count is n or less; the hit raises at a smaller count, or never.
 //     Compiled code fills the cache only where AOTFillRoom(ts, n) holds,
@@ -1226,7 +1264,7 @@ func AOTFillRoom(ts *ThreadState, n int) bool { return ts.cRecursionRemaining > 
 func aotFillNativeCall(ts *ThreadState, frame *AOTFrame, pc int, kind uint8) bool {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	// The test of the driver's CALL for fillEmptyCallSite. Compiled code
 	// runs the code's own instructions, as the driver does but for an
 	// instruction with events (opMonitoring), which it runs from the
@@ -1297,7 +1335,7 @@ func AOTFillFastKw(ts *ThreadState, frame *AOTFrame, pc int) bool {
 // StopCallCache where the cache is still not the hit: of another kind.)
 func AOTHitLen(frame *AOTFrame, pc int, callable Value) bool {
 	code := asCode(frame.fExecutable)
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	return code.code[pc].Op == bytecode.OpCallLen && c.kind == cacheCallLen && c.value.is(callable)
 }
 
@@ -1311,7 +1349,7 @@ func AOTHitLen(frame *AOTFrame, pc int, callable Value) bool {
 func AOTFillLen(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	// As in aotFillNativeCall: an instruction with events is not OpCall
 	// here.
 	if in.Op != bytecode.OpCall || c.kind != cacheEmpty || in.C != 1 {
@@ -1339,7 +1377,7 @@ func AOTFillLen(ts *ThreadState, frame *AOTFrame, pc int) bool {
 func AOTRefillLen(ts *ThreadState, frame *AOTFrame, pc int, callable Value) bool {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	if in.Op != bytecode.OpCallLen || c.kind != cacheEmpty || in.C != 1 || !builtinLenCallable(callable) {
 		return false
 	}
@@ -1469,13 +1507,9 @@ func AOTBuildTuple(items ...Value) Value { return tupleFromRegs(items).value() }
 // AOTCompareFloatInt is the comparison op (Py_LT, ...) of the float x and
 // the int i (float_richcompare, which the interpreter calls for an exact
 // float and an exact int in either order, with the reflected op for i op
-// x). ok is false where float_richcompare could count the C recursion at
-// a count that raises (AOTCompareRoom).
-func AOTCompareFloatInt(ts *ThreadState, x float64, i int64, op int) (r, ok bool) {
-	if !AOTCompareRoom(ts) {
-		return false, false
-	}
-	return Is(float_richcompare(ts, MakeFloat(x), MakeInt(i), op), Py_True), true
+// x).
+func AOTCompareFloatInt(ts *ThreadState, x float64, i int64, op int) bool {
+	return Is(float_richcompare(ts, MakeFloat(x), MakeInt(i), op), Py_True)
 }
 
 // AOTFloatFloorDiv is x // y of two floats (float_floor_div without the
@@ -1770,10 +1804,13 @@ func AOTInstrState(fn Value, pc int) (state string, ok bool) {
 	}
 	in := code.code[pc]
 	state = fmt.Sprintf("%s A=%d B=%d C=%d flags=%d", in.Op, in.A, in.B, in.C, in.Flags)
-	if code.coCaches == nil {
+	if code.coInline == nil {
 		return state + "; cache none", true
 	}
-	c := &code.coCaches[pc]
+	c := &inlineCache{kind: iterKind(&in)}
+	if hasCache(monitoringBaseInstructions(code)[pc].Op.Base()) {
+		c = cacheAt(code, pc)
+	}
 	kind := strconv.Itoa(int(c.kind))
 	switch c.kind {
 	case cacheEmpty:
@@ -1788,12 +1825,16 @@ func AOTInstrState(fn Value, pc int) (state string, ok bool) {
 		kind = "CALL_LEN"
 	}
 	keep := "nil"
-	if c.keep != nil {
-		keep = fmt.Sprintf("{%t %t %t}", c.keep.owner != nil, c.keep.entry != nil, c.keep.value != nil)
+	if k := c.keep(); k != nil {
+		keep = fmt.Sprintf("{%t %t %t}", k.owner != nil, k.entry != nil, k.value != nil)
+	}
+	version, auxVersion := uint64(c.version), uint64(c.auxVersion)
+	if c.kind == cacheBuiltin {
+		version, auxVersion = c.globalsVersion(), c.builtinsVersion()
 	}
 	return state + fmt.Sprintf("; cache kind=%s backoff=%d backoffShift=%d version=%d auxVersion=%d index=%d owner=%t shape=%t entry=%t value=%t keep=%s poly=%t",
-		kind, c.backoff, c.backoffShift, c.version, c.auxVersion, c.index,
-		c.owner != 0, c.shapeOrBuiltins != nil, c.entry != 0, c.value.o != 0 || c.value.n != 0, keep, c.poly != nil), true
+		kind, c.backoff, c.backoffShift, version, auxVersion, c.index,
+		c.owner != 0, c.shapeOrBuiltins != nil, c.entry != 0, c.value.o != 0 || c.value.n != 0, keep, c.polymorphic), true
 }
 
 // AOTCodeKey is the key of a code object among those of its module:

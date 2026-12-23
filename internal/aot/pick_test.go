@@ -214,7 +214,7 @@ func checkTyped(t *testing.T, f *Function) {
 		}
 	}
 	for pc, in := range co.Instrs {
-		ti := &f.Instrs[pc]
+		ti := f.Instrs[pc]
 		if !ti.Reachable {
 			continue
 		}
@@ -652,9 +652,14 @@ def clamp(a: int, lo: int, hi: int) -> int:
 
 def conv(a: int, x: float, b: bool) -> float:
     return float(a) + int(x) + abs(a) + abs(x) + int(b) + bool(x)
+
+def clampf(a: float, lo: float, hi: float) -> float:
+    return max(lo, min(a, hi))
 `)
 	f := accepted(t, rep, "clamp", "(a: int, lo: int, hi: int) -> int")
-	wantStops(t, f, bytecode.OpCall, 3, StopCRecursion, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpCall, 3, StopPendingLocals, StopPendingBreaker)
+	f = accepted(t, rep, "clampf", "(a: float, lo: float, hi: float) -> float")
+	wantStops(t, f, bytecode.OpCall, 9, StopCRecursion, StopPendingLocals, StopPendingBreaker)
 	f = accepted(t, rep, "conv", "(a: int, x: float, b: bool) -> float")
 	var stops [][]StopKind
 	for _, pc := range instrs(f, bytecode.OpCall, 6) {
@@ -917,8 +922,8 @@ def methods(xs: list[int], d: dict[int, float], s: set[int], n: int):
 }
 
 // TestCRecursionStops checks the comparisons that have StopCRecursion: those
-// with a bool or None operand and those of an int and a float, not those
-// of two ints or two floats, and not the identity test of two bools.
+// with a bool or None operand, not those of ints and floats, and not the
+// identity test of two bools.
 func TestCRecursionStops(t *testing.T) {
 	rep := mustPick(t, `
 def cmps(a: int, b: int, x: float, y: float, p: bool, q: bool) -> int:
@@ -957,7 +962,7 @@ def cmps(a: int, b: int, x: float, y: float, p: bool, q: bool) -> int:
 			}
 		}
 	}
-	want := []bool{false, false, true, true, true, true, true, true, false}
+	want := []bool{false, false, false, false, true, true, true, true, false}
 	if !slices.Equal(got, want) {
 		t.Errorf("StopCRecursion of the comparisons %v, want %v:\n%s", got, want, f.Dump())
 	}
@@ -1188,6 +1193,31 @@ def g(x: float) -> int:
 	}
 }
 
+// TestStarImports checks what a star import leaves known: the guards of the
+// compiled code notice when it binds one of these names. Another name is that
+// of a value of which nothing is known, not of a builtin.
+func TestStarImports(t *testing.T) {
+	rep := mustPick(t, `import math
+from os import *
+
+class Point:
+    def __init__(self, x: float):
+        self.x = x
+
+def root(x: float) -> float:
+    return math.sqrt(x)
+
+def twice(x: float) -> float:
+    return root(x) * 2
+
+def make(x: float):
+    return Point(x).x, len("ab"), sep
+`)
+	accepted(t, rep, "root", "(x: float) -> float")
+	accepted(t, rep, "twice", "(x: float) -> float")
+	accepted(t, rep, "make", "(x: float) -> tuple[float, int, object]")
+}
+
 // TestAnyOperands checks the operations on values of which nothing is known.
 func TestAnyOperands(t *testing.T) {
 	rep := mustPick(t, `import math
@@ -1365,6 +1395,9 @@ func TestRejected(t *testing.T) {
 		{"generator", "def f(n: int) -> int:\n    yield n\n", "f", ReasonGenerator, 1},
 		{"async", "async def f(n: int) -> int:\n    return n\n", "f", ReasonAsync, 1},
 		{"await", "async def f(n: int) -> int:\n    await n\n    return n\n", "f", ReasonAsync, 1},
+		{"comprehension-over-a-cell", "def f(x: int) -> int:\n    g = lambda: x\n    r = [x for x in (1, 2)]\n    return g()\n", "f", ReasonComp, 3},
+		{"comprehension-over-a-cell-of-a-local", "def f(n: int) -> int:\n    x = n\n    def g() -> int:\n        return x\n    r = {x: n for x in (1, 2)}\n    return x\n", "f", ReasonComp, 5},
+		{"comprehension-with-a-cell", "def f(x: int) -> int:\n    r = [lambda: x for x in (1, 2)]\n    return x\n", "f", ReasonComp, 2},
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
 		{"class-call", "class K:\n    def __new__(cls): return 1\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonNew, 4},
@@ -1410,8 +1443,7 @@ func TestRejected(t *testing.T) {
 		{"builtin-two-types", "def f(a: int, x: float) -> float:\n    return max(a, x)\n", "f", ReasonBuiltinCall, 2},
 		{"range-float", "def f(x: float) -> int:\n    for i in range(x):\n        pass\n    return 1\n", "f", ReasonBuiltinCall, 2},
 		{"range-not-iterated", "def f(n: int) -> int:\n    r = range(n)\n    return n\n", "f", ReasonOperandTypes, 2},
-		{"star-import", "from math import *\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonStarImport, 3},
-		{"star-import-math", "import math\nfrom os import *\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonStarImport, 4},
+		{"star-import", "from math import *\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonCallShape, 3},
 		{"math-rebound", "import math\nmath = None\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 4},
 		{"math-twice", "import math\nimport math\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 4},
 		{"math-other-module", "import cmath as math\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 3},

@@ -334,8 +334,19 @@ func sqliteThreadTLS(ts *ThreadState) *libc.TLS {
 	if tls := (*libc.TLS)(ts.sqliteTLS); tls != nil {
 		return tls
 	}
+	if th := ts.greenlets; th != nil {
+		if n := len(th.spareTLSs); n != 0 {
+			ts.sqliteTLS, th.spareTLSs = th.spareTLSs[n-1], th.spareTLSs[:n-1]
+			return (*libc.TLS)(ts.sqliteTLS)
+		}
+	}
 	tls := libc.NewTLS()
 	ts.sqliteTLS = unsafe.Pointer(tls)
+	own := tls.ID
+	if ts.sqliteID == 0 {
+		ts.sqliteID = own
+	}
+	tls.ID = ts.sqliteID // the thread owns the mutexes, whatever greenlet it runs
 	key := weak.Make(ts)
 	sqliteTLSs.Lock()
 	if sqliteTLSs.tsOf == nil {
@@ -347,6 +358,7 @@ func sqliteThreadTLS(ts *ThreadState) *libc.TLS {
 		sqliteTLSs.Lock()
 		delete(sqliteTLSs.tsOf, tls)
 		sqliteTLSs.Unlock()
+		tls.ID = own
 		tls.Close()
 	}, tls)
 	return tls
@@ -384,7 +396,13 @@ func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState))
 	if run_has_ended(ts) {
 		return false
 	}
-	defer sqliteUnlockSchema(db, sqliteLockSchema(db))
+	if sqliteLockSchema(db) {
+		ts.sqliteCompiles = append(ts.sqliteCompiles, db)
+		defer func() {
+			ts.sqliteCompiles = ts.sqliteCompiles[:len(ts.sqliteCompiles)-1]
+			sqliteUnlockSchema(db, true)
+		}()
+	}
 	fun(ts)
 	return true
 }

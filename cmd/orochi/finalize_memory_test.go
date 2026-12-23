@@ -4,9 +4,10 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // chainsProgram drops chains of argv[1] objects with a __del__ over a payload
@@ -49,7 +50,7 @@ func TestFinalizerChainsDoNotGrowTheHeap(t *testing.T) {
 		{"GOGC=100, 6 levels", "GOGC=100", "6", "15000"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cmd := exec.Command(os.Args[0], "-c", chainsProgram, c.levels, c.count)
+			cmd := cpytest.Child(t, os.Args[0], "-c", chainsProgram, c.levels, c.count)
 			for _, v := range os.Environ() {
 				if !strings.HasPrefix(v, "GOGC=") {
 					cmd.Env = append(cmd.Env, v)
@@ -71,7 +72,7 @@ func TestFinalizerChainsDoNotGrowTheHeap(t *testing.T) {
 // make their garbage at the same time, 1800 MB together. On the same machine it
 // used 300 MB, and all of it before.
 func TestFinalizersOfInterpretersDoNotGrowTheHeap(t *testing.T) {
-	cmd := exec.Command(os.Args[0], "-c", `
+	cmd := cpytest.Child(t, os.Args[0], "-c", `
 import resource, sys, threading
 from concurrent import interpreters
 program = '''

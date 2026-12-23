@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
@@ -100,6 +101,7 @@ import importlib.metadata as metadata
 import importlib.resources as resources
 import inspect
 import json
+import os
 import pkgutil
 import sys
 import traceback
@@ -133,6 +135,8 @@ print(files.joinpath('data', 'hello.txt').read_text(), (files / 'templates/index
 print(pkgutil.get_data('greet', 'data/hello.txt'), files.joinpath('missing').is_file())
 with resources.as_file(files / 'data/hello.txt') as path:
     print(path.name, path.read_text())
+with open(files / 'data/hello.txt') as f:
+    print(f.read(), os.access(files / 'data', os.R_OK | os.X_OK), os.access(files / 'missing', os.R_OK), sorted(os.listdir(files / 'data')))
 
 names = {d.name: d.version for d in metadata.distributions() if d.name in ('Greet.Kit', 'other')}
 print(names)
@@ -212,7 +216,7 @@ func TestPackages(t *testing.T) {
 
 	output := func(dir, exe string, args []string, env ...string) string {
 		t.Helper()
-		cmd := exec.Command(exe, args...)
+		cmd := cpytest.Child(t, exe, args...)
 		cmd.Dir = dir
 		cmd.Env = append(childEnv(), env...)
 		var errs bytes.Buffer
@@ -262,6 +266,15 @@ func TestPackageFolders(t *testing.T) {
 		}
 	}
 
+	// A driver that no file imports: SQLAlchemy imports it by its name.
+	driver := filepath.Join(root, "driver")
+	writeTree(t, driver, map[string]string{"asyncpg/__init__.py": "", "asyncpg-0.32.0.dist-info/METADATA": metadata("asyncpg", "0.32.0")})
+	if folders, err := packageFolders([]string{driver}, program); err != nil {
+		t.Error(err)
+	} else if needed := neededGoPackages(nil, folders); len(folders[0].files) != 0 || len(needed) != 1 || needed[0].name != "asyncpg" {
+		t.Errorf("a folder with asyncpg: %d files, needs %v", len(folders[0].files), needed)
+	}
+
 	folders, err := packageFolders([]string{site, site}, program)
 	if err != nil {
 		t.Fatal(err)
@@ -304,6 +317,10 @@ func TestGoPackages(t *testing.T) {
 		{"import pydantic_core_extra", false},
 		{"from . import pydantic_core\nfrom .pydantic_core import x", false},
 		{"import pydantic", false},
+		{"try:\n    from greenlet import getcurrent\nexcept ImportError: pass", true},
+		{"import greenlets", false},
+		{"import asyncpg.pool", true},
+		{"import asyncpg_extra", false},
 	} {
 		found := importedGoPackages([]stdlibzip.File{{Name: "a.txt", Data: []byte("import pydantic_core")}, {Name: "a.py", Data: []byte(tc.source + "\n")}})
 		if (len(found) == 1) != tc.want {
@@ -352,16 +369,64 @@ func TestBytecode(t *testing.T) {
 	}
 }
 
-// TestGoPackageVersions checks the version of goPackages, which refuses a
-// folder with another one.
-func TestGoPackageVersions(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", "pydantic", "module.go"))
+// TestOtherVersions checks a folder of packages with other versions than those
+// that orochi has: the one of greenlet is left out, with a line that says so, and
+// that of pydantic_core is an error.
+func TestOtherVersions(t *testing.T) {
+	folder := func(names ...string) (*packageFolder, error) {
+		dir := t.TempDir()
+		for _, name := range names {
+			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f := &packageFolder{source: dir}
+		return f, f.read()
+	}
+	f, err := folder("app.py", "greenlet/__init__.py", "greenlet-3.2.4.dist-info/METADATA")
 	if err != nil {
 		t.Fatal(err)
 	}
+	var out bytes.Buffer
+	writeFolders(&out, []*packageFolder{f})
+	want := "left out greenlet 3.2.4: greenlet 3.5.6 is a part of orochi and takes its place\n"
+	if len(f.files) != 1 || !strings.Contains(out.String(), want) {
+		t.Errorf("%d files, output %q, want %q", len(f.files), out.String(), want)
+	}
+	if f, err = folder("greenlet-3.5.6.dist-info/METADATA"); err != nil || len(f.replaced) != 0 {
+		t.Errorf("the version of orochi: %v, %q", err, f.replaced)
+	}
+	if _, err = folder("pydantic_core-1.0.dist-info/METADATA"); err == nil || !strings.Contains(err.Error(), "install the version that goes with it") {
+		t.Errorf("pydantic_core 1.0: %v", err)
+	}
+}
+
+// TestGoPackageVersions checks the version of goPackages.
+func TestGoPackageVersions(t *testing.T) {
+	for name, version := range map[string]string{"pydantic_core": "pydantic/pydanticCoreVersion", "cryptography": "cryptography/packageVersion"} {
+		dir, constant, _ := strings.Cut(version, "/")
+		data, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", dir, "module.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, p := range goPackages {
+			if p.name == name {
+				found = regexp.MustCompile(constant + ` += "` + regexp.QuoteMeta(p.version) + `"`).Match(data)
+			}
+		}
+		if !found {
+			t.Errorf("goPackages has another version of %s than internal/%s", name, dir)
+		}
+	}
 	for _, p := range goPackages {
-		if p.name == "pydantic_core" && !strings.Contains(string(data), "pydanticCoreVersion = \""+p.version+"\"") {
-			t.Errorf("internal/pydantic has another version of pydantic_core than %s", p.version)
+		if p.name == "greenlet" || p.name == "asyncpg" {
+			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", p.name, "python", p.name+"-"+p.version+".dist-info")); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 }

@@ -147,8 +147,6 @@ package aot
 import (
 	"bytes"
 	"fmt"
-	"go/format"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -296,7 +294,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		if fn := gf.fn; len(fn.Instrs) == len(fn.Code.Instrs) {
 			// Where a register has not one name, its use says so.
 			gf.statics, _ = fn.statics(func(pc int, out map[int32]static) {
-				switch ti := &fn.Instrs[pc]; {
+				switch ti := fn.Instrs[pc]; {
 				case gf.fast:
 				case g.runsPython(ti):
 					clear(out)
@@ -323,7 +321,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 				g.dropLoop(gf) // the interpreter runs it
 				continue
 			}
-			return nil, fmt.Errorf("aot: %s.%s: %v", gf.mod.Name, gf.countName(), err)
+			return nil, &NotGenerated{gf.mod.Path, FuncKey{gf.fn.QualName, gf.fn.FirstLineNo}, fmt.Errorf("aot: %s.%s: %w", gf.mod.Name, gf.countName(), err)}
 		}
 		fgs[i] = fg
 		for site := range fg.sites {
@@ -335,10 +333,11 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		})
 	}
 	var bodies bytes.Buffer
-	for _, fg := range fgs {
+	for i, fg := range fgs {
 		if fg == nil {
 			continue // a dropped loop
 		}
+		fgs[i] = nil
 		switch {
 		case fg.loop != nil:
 			fg.assembleLoop()
@@ -352,12 +351,26 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	g.writeSites()
 	g.writeNews()
 	src := g.file(bodies.Bytes(), mods)
-	out, err := format.Source(src)
+	bodies = bytes.Buffer{}
+	out, err := formatGo(src)
 	if err != nil {
 		return nil, fmt.Errorf("aot: the generated code does not parse: %v\n%s", err, numbered(src))
 	}
 	return out, nil
 }
+
+// NotGenerated is the error of Generate about an accepted function for which it
+// has no code: a fault of this package, not of the program. The code of others
+// can refer to the function, so that the program has to be picked again without
+// it (ProgramOptions.Refused).
+type NotGenerated struct {
+	Path string // of the module
+	Key  FuncKey
+	Err  error
+}
+
+func (e *NotGenerated) Error() string { return e.Err.Error() }
+func (e *NotGenerated) Unwrap() error { return e.Err }
 
 // numbered returns src with line numbers, for the error of code that does
 // not parse.
@@ -486,6 +499,16 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 			b.WriteString("\t\"sync/atomic\"\n")
 		}
 		b.WriteString("\n\t\"github.com/i2y/orochi/aotrt\"\n)\n\n")
+		// Go refuses an import that nothing uses, as math is when only a loop
+		// needs it that dropLoop leaves out.
+		b.WriteString("var _ aotrt.Value\n")
+		if g.useMath {
+			b.WriteString("var _ = math.Pi\n")
+		}
+		if g.opts.Counters || g.opts.ForceStops {
+			b.WriteString("var _ atomic.Bool\n")
+		}
+		b.WriteString("\n")
 	}
 	if len(g.funcs)+len(g.codes) > 0 {
 		b.WriteString("// The compiled functions, which init registers.\nvar (\n")
@@ -673,13 +696,14 @@ type funcGen struct {
 
 	objects objectViews // what the code knows of the objects in the registers
 
-	vars   map[string]string // declared variables: their Go types
-	read   map[string]bool   // variables the code reads
-	params map[string]bool
-	ntemps map[string]int  // the temps of the instruction, by Go type
-	stops  map[int]bool    // the states whose stop blocks are used
-	sites  map[[2]int]bool // the stops by instruction and kind
-	tail   bytes.Buffer    // the blocks after the code: stops, after-call and pending
+	vars     map[string]string // declared variables: their Go types
+	params   map[string]bool
+	ntemps   map[string]int  // the temps of the instruction, by Go type
+	stops    map[int]bool    // the states whose stop blocks are used
+	reloads  []*reloadBlock  // the blocks that take the locals again (reload)
+	nreloads int             // the instructions that use them
+	sites    map[[2]int]bool // the stops by instruction and kind
+	tail     bytes.Buffer    // the blocks after the code: stops, after-call and pending
 }
 
 func newFuncGen(g *generator, gf *genFunc) *funcGen {
@@ -691,7 +715,6 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 		nreg:   nloc + co.NRegs,
 		labels: make(map[int]bool),
 		vars:   make(map[string]string),
-		read:   make(map[string]bool),
 		params: make(map[string]bool),
 		ntemps: make(map[string]int),
 		stops:  make(map[int]bool),
@@ -701,7 +724,7 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 		fg.loop = &loopGen{Loop: gf.loop}
 	}
 	for pc := range gf.fn.Instrs {
-		ti := &gf.fn.Instrs[pc]
+		ti := gf.fn.Instrs[pc]
 		if gf.fast || !ti.Reachable {
 			continue
 		}
@@ -778,12 +801,8 @@ func (fg *funcGen) declare(name, typ string) string {
 	return name
 }
 
-// use returns the name of the variable, which the code reads.
-func (fg *funcGen) use(name, typ string) string {
-	fg.declare(name, typ)
-	fg.read[name] = true
-	return name
-}
+// use is declare for code that reads the variable.
+func (fg *funcGen) use(name, typ string) string { return fg.declare(name, typ) }
 
 // temp returns a variable of Go type typ for the values that the code of the
 // instruction computes: another one at each call. The next instruction uses
@@ -798,25 +817,8 @@ func (fg *funcGen) temp(typ string) string {
 	return fg.declare(fmt.Sprintf("x%d%s", n, letter), typ)
 }
 
-var tempNames = regexp.MustCompile(`\bx[0-9]+[ifbvc]\b`)
-
-// readTemps marks the variables of temp that the code reads: nothing reads the
-// value of an instruction whose result no other needs.
-func (fg *funcGen) readTemps() {
-	for _, text := range [][]byte{fg.head.Bytes(), fg.body.Bytes(), fg.tail.Bytes()} {
-		for line := range bytes.Lines(text) {
-			if left, right, ok := bytes.Cut(line, []byte(" = ")); ok && !bytes.ContainsAny(left, "([{;") && !bytes.HasPrefix(bytes.TrimSpace(left), []byte("if ")) {
-				line = right
-			}
-			for _, name := range tempNames.FindAll(line, -1) {
-				fg.read[string(name)] = true
-			}
-		}
-	}
-}
-
-// scratch returns one of the scratch variables that all instructions share,
-// read: ok, a bool; v and r, Values; xi, xf, xb and xl, an int64, a float64, a
+// scratch returns one of the scratch variables that all instructions share:
+// ok, a bool; v and r, Values; xi, xf, xb and xl, an int64, a float64, a
 // bool and a Value; callee, a function; st, the status of a call of frameless
 // code, room, the calls that may run inside the frame, and checked, that the
 // closure held (gen_fast.go).
@@ -942,7 +944,7 @@ func (fg *funcGen) slot(pc, r int) Slot {
 	if x, ok := fg.expects[r]; ok && pc == fg.expectsAt {
 		return Slot{Type: x.typ, Binding: Set}
 	}
-	return fg.fn.Instrs[pc].In[r]
+	return *fg.fn.Instrs[pc].In[r]
 }
 
 // kind returns the kind of register r before instruction pc.
@@ -1381,7 +1383,7 @@ func (fg *funcGen) generate() error {
 		}
 		clear(fg.ntemps)
 		fg.asked = false
-		ti := &fn.Instrs[pc]
+		ti := fn.Instrs[pc]
 		if fg.loop != nil && ti.info.Class == opLeave {
 			fg.emitLeave(pc)
 			fg.dropViews()
@@ -1430,6 +1432,7 @@ func (fg *funcGen) generate() error {
 			fg.loopMoves(pc)
 		}
 	}
+	fg.writeReloads()
 	// The stop blocks.
 	states := make([]int, 0, len(fg.stops))
 	for q := range fg.stops {
@@ -1598,13 +1601,14 @@ func (fg *funcGen) isJump(pc int) bool {
 func (fg *funcGen) dirtyOut(pc, s int) []bool {
 	info := &fg.fn.Instrs[pc].info
 	out := append([]bool(nil), fg.dirty[pc]...)
-	if info.Flushes && !fg.g.callsFast(fg.fn.Instrs[pc].Call) {
+	quick := fg.fn.quickMixed(pc)
+	if info.Flushes && !fg.g.callsFast(fg.fn.Instrs[pc].Call) && !quick {
 		// The locals are written before the instruction, and the frame's
 		// are the truth after it. (Before a call of a frameless function
 		// they are written only when it stops.)
 		clear(out)
 	}
-	if info.Class == opGeneric && fg.fn.Instrs[pc].rule == nil {
+	if info.Class == opGeneric && fg.fn.Instrs[pc].rule == nil && !quick {
 		return out // the frame has the results (emitMixed)
 	}
 	written := [][]regType{info.Writes}
@@ -1685,19 +1689,16 @@ func (fg *funcGen) writeCode(w *bytes.Buffer) {
 		names = append(names, name)
 	}
 	sort.Slice(names, func(i, j int) bool { return varOrder(names[i]) < varOrder(names[j]) })
-	fg.readTemps()
 	if len(names) > 0 {
 		w.WriteString("var (\n")
 		for _, name := range names {
 			fmt.Fprintf(w, "%s %s\n", name, fg.vars[name])
 		}
 		w.WriteString(")\n")
+		// Go refuses a variable that is only assigned, and the code that was to
+		// read one can have been left out, or find its value in the frame.
 		for _, name := range names {
-			// The instructions of a loop that read a variable can be left out
-			// after it was declared.
-			if !fg.read[name] || fg.loop != nil {
-				fmt.Fprintf(w, "_ = %s\n", name)
-			}
+			fmt.Fprintf(w, "_ = %s\n", name)
 		}
 	}
 	fg.viewsLine(w)
@@ -1837,6 +1838,65 @@ func (fg *funcGen) liveTemps(pc int) []int {
 		}
 	}
 	return out
+}
+
+// reloadBlock is code in the tail that takes the locals from the frame again. The
+// instructions for which it is the same share it: a large function has as many
+// locals as instructions after which other code can have written them.
+type reloadBlock struct {
+	code  string // with reloadStop for the label where a local that does not fit goes
+	backs []int  // the numbers of the labels h where the instructions go on
+	stops []string
+}
+
+const reloadStop = "RELOAD"
+
+// reload writes the code that takes the locals again after the instruction pc,
+// except the registers skip, which it writes itself, where the frame has an
+// object through which other code can have written them. It goes to the label
+// stop when a local does not fit.
+func (fg *funcGen) reload(pc int, skip []int, stop string) {
+	code := fg.reloadLocals(pc, skip, reloadStop)
+	if code == "" {
+		return
+	}
+	i := slices.IndexFunc(fg.reloads, func(b *reloadBlock) bool { return b.code == code })
+	if i < 0 {
+		i = len(fg.reloads)
+		fg.reloads = append(fg.reloads, &reloadBlock{code: code})
+	}
+	b := fg.reloads[i]
+	b.backs, b.stops = append(b.backs, fg.nreloads), append(b.stops, stop)
+	fg.line("if aotrt.HasFrameObject(f) {\n%s = %d\ngoto f%d\n}\nh%d:", fg.use("at", "int"), len(b.backs)-1, i, fg.nreloads)
+	fg.nreloads++
+}
+
+// writeReloads writes the blocks of reload to the tail.
+func (fg *funcGen) writeReloads() {
+	w := &fg.tail
+	// to writes the jump to the label of the instruction in at.
+	to := func(label func(i int) string, n int) {
+		fmt.Fprintf(w, "switch at {\n")
+		for i := range n - 1 {
+			fmt.Fprintf(w, "case %d:\ngoto %s\n", i, label(i))
+		}
+		fmt.Fprintf(w, "}\ngoto %s\n", label(n-1))
+	}
+	for i, b := range fg.reloads {
+		stop := func(i int) string { return b.stops[i] }
+		code := b.code
+		if len(b.stops) == 1 {
+			code = strings.ReplaceAll(code, reloadStop, stop(0))
+		} else {
+			code = strings.ReplaceAll(code, reloadStop, fmt.Sprintf("f%ds", i))
+		}
+		fmt.Fprintf(w, "f%d:\n%s", i, code)
+		to(func(i int) string { return fmt.Sprintf("h%d", b.backs[i]) }, len(b.backs))
+		if len(b.stops) > 1 {
+			fmt.Fprintf(w, "f%ds:\n", i)
+			to(stop, len(b.stops))
+		}
+	}
 }
 
 // reloadLocals returns the code that reloads from the frame the locals of

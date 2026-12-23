@@ -462,6 +462,11 @@ func _PySys_Audit(ts *ThreadState, event string, args ...any) int {
 	return res
 }
 
+// audits reports whether an audit event has a hook to call. orochi: the
+// arguments of PySys_Audit are allocated before it can find that there is
+// none, so an event that a program raises often asks this first.
+func audits(ts *ThreadState) bool { return should_audit(ts.interp) != 0 }
+
 // PySys_Audit is _PySys_Audit for the current thread state, ts.
 func PySys_Audit(ts *ThreadState, event string, args ...any) int {
 	res := sys_audit_tstate(ts, event, args)
@@ -1804,7 +1809,7 @@ func sys__getframe_impl(ts *ThreadState, module Value, depth int) Value {
 	}
 
 	pyFrame := valueOf(_PyFrame_GetFrameObject(frame))
-	if !pyFrame.IsNULL() && _PySys_Audit(ts, "sys._getframe", PyTuple_Pack(pyFrame)) < 0 {
+	if !pyFrame.IsNULL() && audits(ts) && _PySys_Audit(ts, "sys._getframe", PyTuple_Pack(pyFrame)) < 0 {
 		return NULL
 	}
 	return pyFrame
@@ -1904,7 +1909,7 @@ skip_optional_pos:
 // sys__getframemodulename_impl is sys._getframemodulename(depth=0):
 // returns the name of the module for a calling frame.
 func sys__getframemodulename_impl(ts *ThreadState, module Value, depth int) Value {
-	if _PySys_Audit(ts, "sys._getframemodulename", depth) < 0 {
+	if audits(ts) && _PySys_Audit(ts, "sys._getframemodulename", depth) < 0 {
 		return NULL
 	}
 	f := ts.currentFrame

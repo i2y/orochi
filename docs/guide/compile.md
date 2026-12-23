@@ -64,7 +64,7 @@ orochi-compile -o server -path .venv/lib/python3.15/site-packages -data template
 
 The program finds them where it finds them without the executable: `import jinja2` works, and so does `open(Path(__file__).parent / "templates" / "index.html")`. The files can be read, not written. Another process, or `sqlite3`, cannot open them, because they exist only inside the executable; [`importlib.resources.as_file`](https://docs.python.org/3/library/importlib.resources.html#importlib.resources.as_file) gives such code a real file.
 
-All packages of the folder go in, whether the program imports them or not. Extension modules (`.so`) are left out, since orochi cannot load them, and `orochi-compile` names them. `pydantic_core` is the exception: orochi has it built in ([Pydantic and FastAPI](packages.md#pydantic-and-fastapi)).
+All packages of the folder go in, whether the program imports them or not. Extension modules (`.so`) are left out, since orochi cannot load them, and `orochi-compile` names them. The exceptions are the [compiled packages that orochi has built in](packages.md#compiled-packages-that-work), such as `pydantic_core` and asyncpg.
 
 The packages run in the interpreter; only the program's own functions are compiled.
 
@@ -202,4 +202,5 @@ Each line has a function's module and qualified name, then the three counts. A c
 - **`multiprocessing` needs the `spawn` start method.** `spawn` is the default on macOS, also for `ProcessPoolExecutor`. As in CPython, the program needs `if __name__ == "__main__":` around what only the first process does. `fork` and `forkserver`, the default on Linux, need `os.fork`, which orochi does not have: call `multiprocessing.set_start_method("spawn")`.
 - **Every `.py` file under the root goes in.** Build from the program's own directory, not from a directory such as your home directory.
 - **Imports are followed in the source.** `orochi-compile` finds the program's modules by the import statements of the script and of each module it finds, without running any of the program's code. A module whose name is computed (`importlib.import_module(name)`) runs in the interpreter. A module with a syntax error does not stop the build: `orochi-compile` names it, and the program raises the `SyntaxError` when it imports the module.
+- **Very large programs take long to build, and much memory.** On an Apple M4 Max, a program with 98 modules of its own took about 30 seconds. With 260 modules and more, Go's compiler needed more than 6 GB of memory. What `orochi-compile` does before it starts Go's compiler takes less: 30 seconds and 1.4 GB for a program with 658 modules. Packages of `-path` are not compiled and do not count.
 - **The executable pins its orochi version.** An `orochi-compile` installed with `go install ...@version` builds with that version. One built from a checkout of orochi needs `-orochi <dir>`, the checkout's directory.

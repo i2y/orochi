@@ -1,0 +1,59 @@
+- a greenlet ends, and the lookup of the run of its parent switches away
+switch from the lookup True
+True False False [('dead', True, False, False)]
+4999950000 [('dead', True, False, False)]
+the parent ('run', (5,)) True
+the child 6 True
+raise from the lookup True
+the parent ('KeyError', "'k'") True
+True True [('dead', True, False, False)]
+to a third one ('other', ('from the lookup',)) True
+the third one ('x', 'end of other') True
+True False True [('dead', True, False, False)]
+to a new one that ends ('run', (42,)) True
+True True [('dead', True, False, False)]
+two parents inner True
+two parents outer True
+two parents ('run', ()) True
+True True True [('dead', True, False, False), ('dead', True, False, False)]
+- the lookup starts or changes the greenlet
+inner ('run', ('inner',))
+starts ('AttributeError', 'run') True
+sets run ('other run', (1,)) True
+sets parent ('new parent', (('run', (1,)),)) True
+raises ('ZeroDivisionError', 'division by zero') True
+raises once ('run', (1,)) True
+raises in the parent ('ZeroDivisionError', 'division by zero') True
+True False
+not callable ('TypeError', "'int' object is not callable") True
+True
+property from the property True
+True False
+property ('property', (1,)) True
+property 1 True
+- with a trace function
+switch from the lookup True
+the parent ('run', (5,)) True
+[('switch', ['main', 'c']), ('switch', ['c', 'main']), ('switch', ['main', 'p']), ('switch', ['p', 'main'])]
+- __del__ and the class change
+del waits False
+del del False
+GreenletExit
+gone True
+plain waits False
+GreenletExit
+gone True
+del, then plain waits False
+GreenletExit
+gone True
+del, then plain while it waits waits False
+GreenletExit
+gone True
+plain, then del while it waits waits False
+del plain, then del while it waits False
+GreenletExit
+gone True
+loses __del__ waits False
+GreenletExit
+gone True
+end

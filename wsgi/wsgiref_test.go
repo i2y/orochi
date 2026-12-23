@@ -2,9 +2,9 @@ package wsgi
 
 import (
 	"os"
-	"os/exec"
 	"testing"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/web/webtest"
 )
 
@@ -20,7 +20,7 @@ func TestWsgiref(t *testing.T) {
 	ref := webtest.Reference{Name: "wsgiref", Answers: "testdata/wsgiref.txt", Differences: "testdata/differences.txt", Once: true}
 	if python := os.Getenv("OROCHI_WSGI_PYTHON"); python != "" {
 		ref.Start = func() string {
-			cmd := exec.Command(python, "-B", "testdata/apps.py")
+			cmd := cpytest.Child(t, python, "-B", "testdata/apps.py")
 			cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()}
 			return webtest.StartCommand(t, cmd)
 		}

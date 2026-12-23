@@ -17,9 +17,11 @@ type frozenFunctions struct {
 	abcInstancecheck *PyCodeObject // abc.ABCMeta.__instancecheck__
 }
 
-// note finds the functions in co, the code object of the frozen module id.
+// note finds the functions in co, the code object of the frozen module id. The
+// first one counts, that of the import: a later one is of a program that looks
+// at the code.
 func (f *frozenFunctions) note(id string, co Value) {
-	if id == "abc" {
+	if id == "abc" && f.abcSubclasscheck == nil {
 		f.abcSubclasscheck = nestedCode(co, "ABCMeta", "__subclasscheck__")
 		f.abcInstancecheck = nestedCode(co, "ABCMeta", "__instancecheck__")
 	}
@@ -65,7 +67,7 @@ func abcCachedCheck(ts *ThreadState, checker, cls, arg Value) Value {
 		if !PyType_Check(arg) {
 			return NULL
 		}
-		name, def, subclass = abcNames.subclasscheck, abcSubclasscheckDef, arg
+		name, def, subclass = _Py_ID._abc_subclasscheck, abcSubclasscheckDef, arg
 	case runsCode(checker, known.abcInstancecheck):
 		// The __class__ of arg must be its type: that of object, found by
 		// a lookup that calls nothing.
@@ -74,7 +76,7 @@ func abcCachedCheck(ts *ThreadState, checker, cls, arg Value) Value {
 			!Is(_PyType_Lookup(ts, tp, _Py_ID.__class__), _PyType_Lookup(ts, &PyBaseObject_Type, _Py_ID.__class__)) {
 			return NULL
 		}
-		name, def, subclass = abcNames.instancecheck, abcInstancecheckDef, typeValue(tp)
+		name, def, subclass = _Py_ID._abc_instancecheck, abcInstancecheckDef, typeValue(tp)
 	default:
 		return NULL
 	}
@@ -113,11 +115,6 @@ func abcCachedCheck(ts *ThreadState, checker, cls, arg Value) Value {
 	}
 	PyErr_Clear(ts)
 	return NULL
-}
-
-// abcNames are the globals that the checks of ABCMeta call.
-var abcNames = struct{ subclasscheck, instancecheck *StrObject }{
-	unicodeFromString("_abc_subclasscheck"), unicodeFromString("_abc_instancecheck"),
 }
 
 // abcSubclasscheckDef and abcInstancecheckDef are the definitions of the

@@ -123,7 +123,7 @@ func validateFusionFlags(co *Code) error {
 			}
 			if flags&InstrFlagFusedCall != 0 {
 				next, ok := nextFusible()
-				if !ok || (next.Op != OpCall && next.Op != OpCallPySimple && next.Op != OpCallLen && next.Op != OpCallNative) || next.B != in.A {
+				if !ok || next.Op != OpCall || next.B != in.A {
 					return bad("next is not the positional call of the method")
 				}
 			}
@@ -144,8 +144,8 @@ func validateFusionFlags(co *Code) error {
 				return bad("an iteration has only the unpacking fusion")
 			}
 			next, ok := nextFusible()
-			if !ok || next.Op != OpUnpackSequence || next.B != in.A || in.A < next.A || in.A >= next.A+next.C {
-				return bad("next is not an unpacking of the iterated value over its register")
+			if !ok || !forIterUnpacks(&in, next, len(co.LocalsPlusNames)) {
+				return bad("next is not an unpacking of the iterated value, over its register or out of a temporary")
 			}
 		default:
 			return bad("the operation has no such fusion")
@@ -238,7 +238,7 @@ func validate(co *Code, specialized bool, npool int) error {
 		// the count is explicit in C.
 		var runStart, count int32 = -1, 0
 		switch in.Op {
-		case OpCall, OpCallKw, OpCallPySimple, OpCallLen, OpCallNative:
+		case OpCall, OpCallKw:
 			runStart, count = in.B, in.C+2
 		case OpBuildTuple, OpBuildList, OpBuildSet, OpBuildString, OpBuildSlice:
 			runStart, count = in.B, in.C
@@ -294,7 +294,7 @@ func validate(co *Code, specialized bool, npool int) error {
 // specialization pass makes the specific forms after validation.
 func validateGeneric(co *Code) error {
 	for pc, in := range co.Instrs {
-		if _, ok := ConstFormBase(in.Op); ok || in.Op == OpCallPySimple || in.Op == OpCallLen || in.Op == OpCallNative {
+		if _, ok := ConstFormBase(in.Op); ok {
 			return fmt.Errorf("bytecode: instruction %d (%s): specific operation in generic code", pc, in.Op)
 		}
 		bad := uint8(0)

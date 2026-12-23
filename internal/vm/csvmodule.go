@@ -717,6 +717,9 @@ func parse_grow_buff(ts *ThreadState, self *ReaderObj) int {
 		PyErr_NoMemory(ts)
 		return 0
 	}
+	if largeRefused(ts, 4*field_size_new) {
+		return 0
+	}
 	field_new := make([]uint32, field_size_new)
 	copy(field_new, self.field)
 	self.field = field_new
@@ -1310,6 +1313,13 @@ func join_check_rec_size(ts *ThreadState, self *WriterObj, rec_len int) int {
 		// header)
 		if rec_size_new > math.MaxInt/4 {
 			PyErr_NoMemory(ts)
+			return 0
+		}
+		// orochi: C's realloc rarely copies, so C takes one step at a time;
+		// here each step copies the record, which grows by half at least.
+		if more := uint(self.rec_size/2*3+MEM_INCR) / MEM_INCR * MEM_INCR; more > rec_size_new && self.rec_size > MEM_INCR && !allocTooLarge(4*int(more)) {
+			rec_size_new = more
+		} else if largeRefused(ts, 4*int(rec_size_new)) {
 			return 0
 		}
 		rec_new := make([]uint32, rec_size_new)

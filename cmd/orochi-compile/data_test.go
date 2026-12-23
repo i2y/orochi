@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
@@ -445,7 +445,7 @@ func TestData(t *testing.T) {
 	}
 	for _, exe := range []string{app, link} {
 		out, err := func() ([]byte, error) {
-			cmd := exec.Command(exe)
+			cmd := cpytest.Child(t, exe)
 			cmd.Dir, cmd.Env = root, childEnv()
 			return cmd.CombinedOutput()
 		}()

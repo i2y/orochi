@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 type rawToken struct {
@@ -232,7 +233,7 @@ func TestDecodeUTF8ReplaceSameAsCPython(t *testing.T) {
 	for _, b := range inputs {
 		fmt.Fprintf(&in, "%x\n", b)
 	}
-	cmd := exec.Command(py, "-I", "-B", "-c", `
+	cmd := cpytest.Child(t, py, "-I", "-B", "-c", `
 import sys
 for line in sys.stdin:
     print(bytes.fromhex(line.strip()).decode("utf-8", "replace").encode("utf-8").hex())

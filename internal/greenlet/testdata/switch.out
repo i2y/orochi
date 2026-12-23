@@ -1,0 +1,190 @@
+first () {} -> ((), {})
+again () {} -> (('resumed', ()), {})
+to itself () {} -> ()
+dead () {} -> ()
+first (1,) {} -> ((1,), {})
+again (1,) {} -> (('resumed', 1), {})
+to itself (1,) {} -> 1
+dead (1,) {} -> 1
+first (None,) {} -> ((None,), {})
+again (None,) {} -> (('resumed', None), {})
+to itself (None,) {} -> None
+dead (None,) {} -> None
+first (1, 2) {} -> ((1, 2), {})
+again (1, 2) {} -> (('resumed', (1, 2)), {})
+to itself (1, 2) {} -> (1, 2)
+dead (1, 2) {} -> (1, 2)
+first () {'x': 1} -> ((), {'x': 1})
+again () {'x': 1} -> (('resumed', {'x': 1}), {})
+to itself () {'x': 1} -> {'x': 1}
+dead () {'x': 1} -> {'x': 1}
+first (1,) {'x': 1} -> ((1,), {'x': 1})
+again (1,) {'x': 1} -> (('resumed', ((1,), {'x': 1})), {})
+to itself (1,) {'x': 1} -> ((1,), {'x': 1})
+dead (1,) {'x': 1} -> ((1,), {'x': 1})
+first ((1, 2),) {} -> (((1, 2),), {})
+again ((1, 2),) {} -> (('resumed', (1, 2)), {})
+to itself ((1, 2),) {} -> (1, 2)
+dead ((1, 2),) {} -> (1, 2)
+first ((),) {} -> (((),), {})
+again ((),) {} -> (('resumed', ()), {})
+to itself ((),) {} -> ()
+dead ((),) {} -> ()
+first (1, 2) {'y': 3} -> ((1, 2), {'y': 3})
+again (1, 2) {'y': 3} -> (('resumed', ((1, 2), {'y': 3})), {})
+to itself (1, 2) {'y': 3} -> ((1, 2), {'y': 3})
+dead (1, 2) {'y': 3} -> ((1, 2), {'y': 3})
+result -> (1, 2)
+no result -> None
+result () -> ()
+result tuple -> (1,)
+exception raises ZeroDivisionError division by zero
+GreenletExit -> GreenletExit()
+GreenletExit(1) -> GreenletExit(1)
+GreenletExit(1, 2) -> GreenletExit(1, 2)
+SystemExit raises SystemExit 3
+KeyboardInterrupt raises KeyboardInterrupt k
+  Custom (3,)
+throw ()
+  waits caught GreenletExit () True
+  waits ends
+ suspended -> GreenletExit()
+ dead True False
+ dead -> GreenletExit()
+ not started -> GreenletExit()
+throw (<class 'greenlet.GreenletExit'>,)
+  waits caught GreenletExit () True
+  waits ends
+ suspended -> GreenletExit()
+ dead True False
+ dead -> GreenletExit()
+ not started -> GreenletExit()
+throw (<class 'greenlet.GreenletExit'>, 5)
+  waits caught GreenletExit (5,) True
+  waits ends
+ suspended -> GreenletExit(5)
+ dead True False
+ dead -> GreenletExit(5)
+ not started -> GreenletExit(5)
+throw (GreenletExit(7),)
+  waits caught GreenletExit (7,) True
+  waits ends
+ suspended -> GreenletExit(7)
+ dead True False
+ dead -> GreenletExit(7)
+ not started -> GreenletExit(7)
+throw (<class 'ValueError'>,)
+  waits caught ValueError () True
+  waits ends
+ suspended raises ValueError 
+ dead True False
+ dead raises ValueError 
+ not started raises ValueError 
+throw (<class 'ValueError'>, 'v')
+  waits caught ValueError ('v',) True
+  waits ends
+ suspended raises ValueError v
+ dead True False
+ dead raises ValueError v
+ not started raises ValueError v
+throw (<class 'ValueError'>, ('v', 'w'))
+  waits caught ValueError ('v', 'w') True
+  waits ends
+ suspended raises ValueError ('v', 'w')
+ dead True False
+ dead raises ValueError ('v', 'w')
+ not started raises ValueError ('v', 'w')
+throw (ValueError('made'),)
+  waits caught ValueError ('made',) True
+  waits ends
+ suspended raises ValueError made
+ dead True False
+ dead raises ValueError made
+ not started raises ValueError made
+throw (<class '__main__.Custom'>,)
+  Custom ()
+  waits caught Custom () True
+  waits ends
+ suspended raises Custom 
+ dead True False
+  Custom ()
+ dead raises Custom 
+  Custom ()
+ not started raises Custom 
+throw (<class '__main__.Custom'>, (1, 2))
+  Custom (1, 2)
+  waits caught Custom (1, 2) True
+  waits ends
+ suspended raises Custom (1, 2)
+ dead True False
+  Custom (1, 2)
+ dead raises Custom (1, 2)
+  Custom (1, 2)
+ not started raises Custom (1, 2)
+throw (<class '__main__.Custom'>, Custom(3))
+  waits caught Custom (3,) True
+  waits ends
+ suspended raises Custom 3
+ dead True False
+ dead raises Custom 3
+ not started raises Custom 3
+throw (<class 'ValueError'>, None, None)
+  waits caught ValueError () True
+  waits ends
+ suspended raises ValueError 
+ dead True False
+ dead raises ValueError 
+ not started raises ValueError 
+throw (ValueError('made'), None)
+  waits caught ValueError ('made',) True
+  waits ends
+ suspended raises ValueError made
+ dead True False
+ dead raises ValueError made
+ not started raises ValueError made
+bad throw int 1 raises TypeError exceptions must be classes, or instances, not int
+ dead False
+  waits caught GreenletExit () True
+  waits ends
+bad throw str 1 raises TypeError exceptions must be classes, or instances, not str
+ dead False
+  waits caught GreenletExit () True
+  waits ends
+bad throw ValueError 2 raises TypeError instance exception may not have a separate value
+ dead False
+  waits caught GreenletExit () True
+  waits ends
+bad throw type 3 raises TypeError throw() third argument must be a traceback object
+ dead False
+  waits caught GreenletExit () True
+  waits ends
+bad throw NoneType 1 raises TypeError exceptions must be classes, or instances, not NoneType
+ dead False
+  waits caught GreenletExit () True
+  waits ends
+bad throw type 1 raises TypeError exceptions must be classes, or instances, not type
+ dead False
+  waits caught GreenletExit () True
+  waits ends
+bad throw object 1 raises TypeError exceptions must be classes, or instances, not object
+ dead False
+  waits caught GreenletExit () True
+  waits ends
+throw of too many raises TypeError throw() takes at most 3 arguments (4 given)
+throw of a keyword raises TypeError greenlet.throw() takes no keyword arguments
+  waits caught KeyError ('again',) True
+  waits ends
+traceback ['<module>', 'waits', '<module>', 'deep']
+throw to main raises ValueError self
+throw to main, no arguments raises GreenletExit 
+middle caught from inner
+middle raises RuntimeError from middle
+True True
+the end of other -> 'ended'
+s dead False other dead True
+starts_other got value
+s goes on -> None
+('began with', ('a result',), {})
+('began with', (), {})
+('began with', (), {})
+KeyError('k')

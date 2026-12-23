@@ -1,0 +1,61 @@
+gr_frame of a new one None
+inside ['leaf', 'leaf', 'leaf', 'top'] None calls
+suspended
+['leaf', 'leaf', 'leaf', 'top'] 4 {'local': 5}
+leaf None None
+getframe raises ValueError call stack is not deep enough
+current frames ['<module>']
+gen 0 ['gen', 'drive']
+from gen 0
+a generator that runs elsewhere raises ValueError generator already executing
+['gen', 'drive'] True
+gen 1 ['gen', 'drive']
+from gen 1
+gen 2 ['gen', 'drive']
+from gen 2
+['0', '1', '2']
+handled in the new one None None
+in the handler
+handled in main OSError('main')
+handled after the switch KeyError('child')
+context KeyError('child')
+handled after the handler None
+raise raises RuntimeError No active exception to reraise
+handled in main OSError('main')
+context across greenlets None
+gen2 waits
+OSError('outer')
+TypeError('gen')
+OSError('outer')
+gr_context None
+context of the new one default True
+Context
+main has main child 1
+after the switch child
+dead child
+context of the new one main False
+Context
+main has main child
+after the switch default
+the next read -> None
+bad context raises TypeError greenlet context must be a contextvars.Context or None
+del context raises AttributeError can't delete context attribute
+main
+in ctx2 main
+back in inside
+x main
+entered
+a context that another greenlet entered raises RuntimeError cannot enter context: <_contextvars.Context object
+entered again
+the context again -> None
+True
+None default
+a new greenlet has less False
+deeper True
+main has its own True
+and the other its own True True
+bottom
+a chain that is too long raises RecursionError maximum recursion depth exceeded
+True
+a higher limit True
+a lower limit True True

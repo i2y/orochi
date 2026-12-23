@@ -4,7 +4,6 @@ package vm
 
 import (
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -15,6 +14,8 @@ import (
 	"golang.org/x/sys/unix"
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // endedRun starts a goroutine that runs f with a new thread state of the run
@@ -279,7 +280,7 @@ func TestRunEndFaultAddress(t *testing.T) {
 // though the program recovers panics.
 func TestRunEndFaultElsewhere(t *testing.T) {
 	if os.Getenv("OROCHI_TEST_FAULT") == "" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestRunEndFaultElsewhere$")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRunEndFaultElsewhere$")
 		cmd.Env = append(os.Environ(), "OROCHI_TEST_FAULT=1")
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "unexpected fault address") || !strings.Contains(string(out), "wildRead") {

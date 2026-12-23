@@ -582,9 +582,7 @@ func (env *aotEnv) isInstance(ts *ThreadState, tp *TypeObject, g *AOTGlobal) uin
 	if PyType_IsSubtype(tp, asType(cls)) {
 		return 1
 	}
-	// object_isinstance asks obj.__class__ next, which is the type unless
-	// the class has one of its own.
-	if isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && descriptorIsClass(ts, _PyType_Lookup(ts, tp, _Py_ID.__class__), _Py_ID.__class__) {
+	if aotClassIsType(ts, tp) {
 		return 0
 	}
 	return aotNoIndex
@@ -764,10 +762,21 @@ func AOTLoadMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj Value) 
 		}
 	}
 	tp := Py_TYPE(obj)
-	if !_PyType_IsReady(tp) || !aotPlainNames(ts, tp) {
-		return NULL, false
-	}
 	name := aotMemberName(ts, s, k)
+	if entry := &ts.interp.typeCache.hashtable[MCACHE_HASH_METHOD(tp, name)]; entry.version != tp.TpVersionTag || entry.name != name {
+		if !_PyType_IsReady(tp) || !aotPlainNames(ts, tp) {
+			return NULL, false
+		}
+	}
+	if tp.TpFlags&Py_TPFLAGS_TUPLE_SUBCLASS != 0 && isFunc(tp.TpGetattro, PyObject_GenericGetAttr) {
+		if field := _PyType_Lookup(ts, tp, name); !field.IsNULL() && Py_IS_TYPE(field, &tuplegetter_type) {
+			// The field of a named tuple is an item of the tuple.
+			if items, i := asTuple(obj).ObItem, tuplegetterobject_CAST(field).index; valid_index(i, len(items)) {
+				return items[i], true
+			}
+			return NULL, false
+		}
+	}
 	switch plan := planInstanceAttrCache(ts, obj, name, false); plan.kind {
 	case cacheAttrInstance:
 		x = instExtOf(obj, tp.layout).shapeValues[plan.index]

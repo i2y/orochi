@@ -88,7 +88,8 @@ func makeLoops(c *candidate) []*Loop {
 	whole := newAnalysis(mi, c)
 	whole.setCode(code, len(names))
 	whole.quiet = true
-	whole.graph = newGraph(code)
+	flow := whole.newCodeFlow()
+	whole.start(flow)
 	whole.names = make([]aval, len(names))
 	for i := range names {
 		name := co.Names[names[i].index]
@@ -110,6 +111,7 @@ func makeLoops(c *candidate) []*Loop {
 			before[pc] = slices.Clone(in)
 		}
 	})
+	whole.release()
 	slices.Sort(headers)
 	var loops []*Loop
 	for _, h := range headers {
@@ -126,7 +128,7 @@ func makeLoops(c *candidate) []*Loop {
 				state[r] = state[r].join(v)
 			}
 		}
-		if l := makeLoop(whole, h, back, state, names); l != nil {
+		if l := makeLoop(whole, flow, h, back, state, names); l != nil {
 			loops = append(loops, l)
 		}
 	}
@@ -144,8 +146,10 @@ func (a *analysis) setCode(code *bytecode.Code, n int) {
 // nameRegisters returns the code of c with the names in registers: a load of
 // a variable of the module is a Move from its register, which is past those
 // of the frame, a store is a Move to it, and a load of another name in the
-// code of the module is a LoadGlobal, as in a function. The instructions keep
-// their indexes.
+// code of the module is a LoadGlobal, as in a function. So is that of a
+// variable that a function only reads and of whose value nothing is known: a Go
+// variable would take it again after every call. The instructions keep their
+// indexes.
 func nameRegisters(mi *moduleInfo, c *candidate) (*bytecode.Code, []nameReg) {
 	co := c.code
 	module := co == mi.code
@@ -156,6 +160,12 @@ func nameRegisters(mi *moduleInfo, c *candidate) (*bytecode.Code, []nameReg) {
 	first := int32(len(co.LocalsPlusNames) + co.NRegs)
 	var names []nameReg
 	regs := map[int32]int32{}
+	stored := map[int32]bool{}
+	for _, in := range co.Instrs {
+		if in.Op == bytecode.OpStoreName || in.Op == bytecode.OpStoreGlobal {
+			stored[in.B] = true
+		}
+	}
 	// register returns the register of the name, or false for one that is no
 	// variable.
 	register := func(pc int, index int32) (int32, bool) {
@@ -164,7 +174,8 @@ func nameRegisters(mi *moduleInfo, c *candidate) (*bytecode.Code, []nameReg) {
 		}
 		name := co.Names[index]
 		regs[index] = -1
-		if mi.variable(name) == nil || mi.scope != nil && mi.scope.classes[name] != nil {
+		v := mi.variable(name)
+		if v == nil || mi.scope != nil && mi.scope.classes[name] != nil || !module && !stored[index] && v.typ.Kind.IsAny() {
 			return -1, false
 		}
 		if _, _, err := mi.resolve(quiet, pc, name); err == nil {
@@ -217,7 +228,7 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 			typed = false // the generic form goes on in the loop, whatever the operands are
 		}
 	}
-	if !callsAll(f.needs(), func(c *candidate) bool { return c.fn != nil }) {
+	if !callsAll(f.needs(), func(c *candidate) bool { return c.fn != nil }) || in != nil && (ins.Op == bytecode.OpGetIter || ins.Op == bytecode.OpForIter) && overUnknown(ins, in[ins.B].typ) {
 		typed = false
 	}
 	if ins.Op == bytecode.OpLoadSuperAttr || ins.Op == bytecode.OpLoadDeref && slices.ContainsFunc(f.Writes, func(w regType) bool { return w.Type.Kind == KindClass }) {
@@ -267,7 +278,7 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 // makeLoop returns the loop of the code of whole with the given header and
 // jumps back to it, or nil when it is not worth its Go. state is what is known
 // at these jumps.
-func makeLoop(whole *analysis, header int, back []int, state []aval, names []nameReg) *Loop {
+func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []aval, names []nameReg) *Loop {
 	code := whole.co
 	inside, size := loopBody(code, header, back)
 	if size > maxLoopInstrs || size*whole.nregs > maxSlots {
@@ -284,6 +295,7 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 		return flowOf(code, pc)
 	}, func(int) bool { return false })
 	entry := make([]aval, whole.nregs)
+	var temps []int32
 	for r := range entry {
 		if t := state[r].typ; reads[r] {
 			switch t.Kind {
@@ -295,17 +307,24 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 				t = iterOf(KindIter, "zip", *t.Elem)
 			}
 			entry[r] = avalOf(t.bare())
+			if !whole.isLocal(int32(r)) {
+				temps = append(temps, int32(r))
+			}
 		}
 	}
 	a := newAnalysis(whole.mod, whole.cand)
 	a.setCode(code, len(names))
 	a.loop = &loopScope{inside: inside}
 	a.quiet = true
-	a.graph = newGraph(code)
+	// Where the loop is left for good, nothing reads its iterator any more, but
+	// the Go writes how far it has come into the object, which other code can
+	// find: it has to know it there.
+	a.start(flow.keeping(temps))
 	a.solveFrom(header, entry)
 	a.solved = true
 	a.quiet = false
 	res := a.check()
+	a.release()
 
 	c := whole.cand
 	f := &Function{
@@ -322,7 +341,7 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 		func(pc int) bool { return f.Instrs[pc].info.Class == opGeneric && !f.quick(pc) })
 	used := make([]bool, len(names))
 	for pc := range f.Instrs {
-		if ti := &f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {
+		if ti := f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {
 			r, w := bytecode.RegEffects(code, code.Instrs[pc])
 			for _, r := range append(r, w...) {
 				if i := int(r) - a.firstName; i >= 0 {
@@ -391,7 +410,7 @@ func (l *Loop) checkForms() error {
 		for _, s := range f.successors(pc) {
 			for r, to := range f.Instrs[s].In {
 				from := f.slotAfter(pc, s, r)
-				if _, ok := l.convert(s, r, from, to); !ok {
+				if _, ok := l.convert(s, r, from, *to); !ok {
 					return fmt.Errorf("instruction %d: r%d is %s and becomes %s", pc, r, from.Type, to.Type)
 				}
 			}
@@ -425,7 +444,7 @@ func (l *Loop) temporary(r int) bool {
 // way to s.
 func (f *Function) slotAfter(pc, s, r int) Slot {
 	info := &f.Instrs[pc].info
-	slot := f.Instrs[pc].In[r]
+	slot := *f.Instrs[pc].In[r]
 	lists := [][]regType{info.Writes}
 	if s == pc+1 {
 		lists = append(lists, info.Next, info.NextIs)

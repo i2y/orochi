@@ -42,7 +42,7 @@ func emitCheckFast(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	// A kind that a newer picker resolves is an error, not wrong code.
-	ti := &fg.fn.Instrs[pc]
+	ti := fg.fn.Instrs[pc]
 	switch g := ti.Global; {
 	case g == nil:
 		return fmt.Errorf("a global with no resolution")
@@ -518,16 +518,8 @@ func emitCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			fop = cop.reflected
 		}
 		xb := fg.scratch("xb")
-		if !fg.framed() {
-			// There is room for the recursion (stopIf).
-			fg.line("if aotrt.Small48(%s) || !aotrt.Finite(%s) {\n%s = %s\n} else {\n%s, _ = aotrt.CompareFloatInt(ts, %s, %s, aotrt.%s)\n}",
-				i, x, xb, e, xb, x, i, compareOps[fop].cmp)
-			fg.assign(A, KindBool, "xb")
-			return nil
-		}
-		fg.line("if aotrt.Small48(%s) || !aotrt.Finite(%s) {\n%s = %s\n} else if %s, %s = aotrt.CompareFloatInt(ts, %s, %s, aotrt.%s); !ok {\n%s\n}",
-			i, x, xb, e, xb, fg.scratch("ok"), x, i, compareOps[fop].cmp, fg.gotoStop(StopCRecursion, pc, fmt.Sprintf("s%d", pc)))
-		fg.stops[pc] = true
+		fg.line("if aotrt.Small48(%s) || !aotrt.Finite(%s) {\n%s = %s\n} else {\n%s = aotrt.CompareFloatInt(ts, %s, %s, aotrt.%s)\n}",
+			i, x, xb, e, xb, x, i, compareOps[fop].cmp)
 		fg.assign(A, KindBool, "xb")
 	}
 	return nil
@@ -721,9 +713,11 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 		fg.builtinCall(pc, in, name, func() {
 			// min_max: the second argument when it compares less (greater)
 			// than the first, through PyObject_RichCompareBool, which counts
-			// the C recursion.
-			fg.compareRoom(pc)
+			// the C recursion for other values than two ints.
 			k := fg.kind(pc, args[0])
+			if k != KindInt {
+				fg.compareRoom(pc)
+			}
 			a, b := fg.data(pc, args[0]), fg.data(pc, args[1])
 			ca, cb := a, b
 			if k == KindBool {

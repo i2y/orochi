@@ -3,13 +3,14 @@ package main
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // reportsProgram drops 300 objects of which each makes a message with its number
@@ -101,7 +102,7 @@ func TestReportsOfDroppedObjects(t *testing.T) {
 		t.Run(c.kind+" "+c.where, func(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "log")
-			cmd := exec.Command(os.Args[0], "-c", reportsProgram, c.kind, c.where, path)
+			cmd := cpytest.Child(t, os.Args[0], "-c", reportsProgram, c.kind, c.where, path)
 			cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
 			r, w, err := os.Pipe()
 			if err != nil {

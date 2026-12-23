@@ -64,9 +64,9 @@ func fdlimitSoftLimits(t *testing.T) []uint64 {
 
 // fdlimitCommand runs argv under /bin/sh with a soft RLIMIT_NOFILE of
 // soft.
-func fdlimitCommand(soft uint64, argv ...string) *exec.Cmd {
+func fdlimitCommand(t testing.TB, soft uint64, argv ...string) *exec.Cmd {
 	script := fmt.Sprintf(`ulimit -S -n %d && exec "$@"`, soft)
-	return exec.Command("/bin/sh", append([]string{"-c", script, "sh"}, argv...)...)
+	return cpytest.Child(t, "/bin/sh", append([]string{"-c", script, "sh"}, argv...)...)
 }
 
 // TestFileLimitCommand compares the limits of the orochi command and its
@@ -80,10 +80,10 @@ func TestFileLimitCommand(t *testing.T) {
 		for _, set := range []bool{false, true} {
 			t.Run(fmt.Sprintf("soft=%d/set=%v", soft, set), func(t *testing.T) {
 				src := fdlimitProgram(set)
-				cmd := fdlimitCommand(soft, python, "-P", "-s", "-B", "-c", src)
+				cmd := fdlimitCommand(t, soft, python, "-P", "-s", "-B", "-c", src)
 				cmd.Env = cpytest.Env()
 				wantOut, wantErr, wantEnd := signalRun(t, cmd)
-				cmd = fdlimitCommand(soft, orochi, "-P", "-s", "-B", "-c", src)
+				cmd = fdlimitCommand(t, soft, orochi, "-P", "-s", "-B", "-c", src)
 				cmd.Env = cpytest.Env()
 				gotOut, gotErr, gotEnd := signalRun(t, cmd)
 				if gotEnd != wantEnd {
@@ -149,7 +149,7 @@ func TestFileLimitEmbedded(t *testing.T) {
 	soft := limits[0]
 	run := func(t *testing.T, mode string, set bool) map[string]string {
 		t.Helper()
-		cmd := fdlimitCommand(soft, os.Args[0], "-test.run=^TestFileLimitEmbedded$")
+		cmd := fdlimitCommand(t, soft, os.Args[0], "-test.run=^TestFileLimitEmbedded$")
 		cmd.Env = append(cpytest.Env(), signalModeEnv+"="+mode, signalProgramEnv+"="+fdlimitProgram(set))
 		out, errOut, end := signalRun(t, cmd)
 		if end != "exit 0" || errOut != "" {

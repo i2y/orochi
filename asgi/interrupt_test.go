@@ -7,7 +7,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/web/webtest"
 )
 
@@ -43,7 +43,7 @@ func TestInterrupt(t *testing.T) {
 		{"handler that raises", "interrupt:raising", 1, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cmd := exec.Command(os.Args[0], "-test.run=^TestInterrupt$")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestInterrupt$")
 			cmd.Env = append(os.Environ(), interruptApp+"="+c.app, "INTERPRETERS="+strconv.Itoa(c.interpreters), "CACHE="+cacheDir)
 			answer, output := webtest.RunInterrupted(t, cmd, "/slow")
 			output = strings.TrimSuffix(output, "PASS\n")
@@ -115,7 +115,7 @@ func TestSigintAfterShutdown(t *testing.T) {
 	name := os.Getenv(interruptApp)
 	if name == "" {
 		for _, name := range []string{"interrupt:own", "interrupt:raising", "interrupt:ignoring", "interrupt:default"} {
-			cmd := exec.Command(os.Args[0], "-test.run=^TestSigintAfterShutdown$", "-test.timeout=60s")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestSigintAfterShutdown$", "-test.timeout=60s")
 			cmd.Env = append(os.Environ(), interruptApp+"="+name, "CACHE="+cacheDir)
 			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "it came twice") {
 				t.Errorf("%s: %v\n%s", name, err, out)

@@ -176,7 +176,7 @@ func cpython(t testing.TB) string {
 func runCPython(t testing.TB, src string) string {
 	t.Helper()
 	// Not -I: isolated mode implies -E, which ignores PYTHONHASHSEED.
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-c", src)
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-c", src)
 	cmd.Env = cpytest.Env()
 	out, err := cmd.Output()
 	if err != nil {
@@ -237,7 +237,7 @@ const orochiProcessArgs = "OROCHI_TEST_PROCESS_ARGS"
 // environment env, and returns what it prints to both streams.
 func runOrochiProcess(t testing.TB, env []string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(os.Args[0])
+	cmd := cpytest.Child(t, os.Args[0])
 	cmd.Env = append(append([]string{}, env...), orochiProcessArgs+"="+strings.Join(append([]string{"orochi"}, args...), "\x1f"))
 	out, err := cmd.CombinedOutput()
 	if exitErr := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exitErr) {
@@ -249,7 +249,7 @@ func runOrochiProcess(t testing.TB, env []string, args ...string) string {
 // runCPythonProcess runs the reference as runOrochiProcess runs orochi.
 func runCPythonProcess(t testing.TB, env []string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(cpython(t), args...)
+	cmd := cpytest.Child(t, cpython(t), args...)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if exitErr := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exitErr) {

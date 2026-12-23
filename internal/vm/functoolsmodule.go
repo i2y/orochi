@@ -45,9 +45,8 @@
 //     and that call takes the general path.
 //   - _PyObject_IsUniquelyReferenced is never true without reference
 //     counts: partial_new copies the dict of keyword arguments that CPython
-//     takes over when nothing else refers to it, and reduce makes a new
-//     argument tuple for each call where CPython reuses the previous one
-//     when nothing else refers to it.
+//     takes over when nothing else refers to it, and reduce calls without
+//     the argument tuple that CPython reuses when nothing else refers to it.
 //   - The links of _lru_cache_wrapper's list are Go pointers; the root of
 //     the list is the root field at the start of lru_cache_object, as in C.
 //   - Reference counting, GC traversal and clearing (placeholder_traverse,
@@ -1061,7 +1060,6 @@ calculates ((((1 + 2) + 3) + 4) + 5).
 [clinic start generated code]*/
 
 func _functools_reduce_impl(ts *ThreadState, module, func_, seq, result Value) Value {
-	var args *TupleObject
 	var it Value
 
 	it = PyObject_GetIter(ts, seq)
@@ -1073,19 +1071,14 @@ func _functools_reduce_impl(ts *ThreadState, module, func_, seq, result Value) V
 		return NULL
 	}
 
-	args = PyTuple_New(2)
-
+	// orochi: C calls with a tuple that it uses again when nothing else refers
+	// to it. The arguments need none here.
 	for {
 		var op2 Value
 
 		if _Py_CheckVisit(ts) {
 			return NULL
 		}
-
-		// orochi: _PyObject_IsUniquelyReferenced(args) is never true (see
-		// the header): each call gets a new tuple, as CPython makes one
-		// when something still refers to the previous one.
-		args = PyTuple_New(2)
 
 		op2 = PyIter_Next(ts, it)
 		if op2.IsNULL() {
@@ -1098,16 +1091,9 @@ func _functools_reduce_impl(ts *ThreadState, module, func_, seq, result Value) V
 		if result.IsNULL() {
 			result = op2
 		} else {
-			/* Update the args tuple in-place */
-			args.ObItem[0] = result // Py_XSETREF(_PyTuple_ITEMS(args)[0], result)
-			args.ObItem[1] = op2    // Py_XSETREF(_PyTuple_ITEMS(args)[1], op2)
-			if result = PyObject_Call(ts, func_, args, nil); result.IsNULL() {
+			if result = vectorcallStack(ts, func_, []Value{result, op2}, nil); result.IsNULL() {
 				goto Fail
 			}
-			// bpo-42536: The GC may have untracked this args tuple. Since we're
-			// recycling it, make sure it's tracked again:
-			// orochi: _PyTuple_Recycle(args) only does that, which Go's
-			// collector does not need.
 		}
 	}
 
@@ -1684,7 +1670,35 @@ func lru_cache_call(ts *ThreadState, op Value, args *TupleObject, kwds *DictObje
 // with a tuple and a dict, as _PyObject_MakeTpCall calls it (orochi: see
 // the header).
 func lru_cache_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if len(args) == 1 && kwnames == nil {
+		if res := lru_cache_hit(ts, lru_cache_object_CAST(callable), args[0]); !res.IsNULL() {
+			return res
+		}
+	}
 	return callTupleDict(ts, lru_cache_call, callable, args, kwnames)
+}
+
+// lru_cache_hit returns the cached result of a call with the argument arg alone
+// when that is the key of the cache itself (lru_cache_make_key), or NULL when the
+// call has to go the general way. orochi: it needs no tuple of the arguments. The
+// comparison of such a key with another key runs no Python code, so a second
+// search is not seen.
+func lru_cache_hit(ts *ThreadState, self *lru_cache_object, arg Value) Value {
+	if self.typed != 0 || !PyUnicode_CheckExact(arg) && !PyLong_CheckExact(arg) {
+		return NULL
+	}
+	var result Value
+	if _PyDict_GetItemRef_KnownHash(ts, asDict(self.cache), arg, setHashFast(ts, arg), &result) <= 0 {
+		return NULL
+	}
+	if self.maxsize > 0 {
+		link := lru_list_elem_CAST(result)
+		lru_cache_extract_link(link)
+		lru_cache_append_link(self, link)
+		result = link.result
+	}
+	self.hits++
+	return result
 }
 
 // lru_cache_descr_get is _lru_cache_wrapper.__get__: the wrapper bound to

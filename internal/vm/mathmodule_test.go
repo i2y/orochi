@@ -7,7 +7,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -884,7 +883,7 @@ func (e *mathEnv) call(name string, args ...float64) (uint64, string) {
 // input and returns its standard output.
 func runCPythonInput(t *testing.T, src, input string) string {
 	t.Helper()
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-c", src)
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-c", src)
 	cmd.Env = cpytest.Env()
 	cmd.Stdin = strings.NewReader(input)
 	var stderr bytes.Buffer

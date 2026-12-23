@@ -415,7 +415,7 @@ func OptionalOf(t Type) Type {
 
 // cut returns t with every type below the depth n made any object.
 func (t Type) cut(n int) Type {
-	if t.Elem == nil && t.Key == nil {
+	if t.within(n) {
 		return t
 	}
 	if n <= 1 {
@@ -437,6 +437,22 @@ func (t Type) cut(n int) Type {
 		t.Items = items
 	}
 	return t
+}
+
+// within reports whether cut(n) is t itself, as it nearly always is.
+func (t *Type) within(n int) bool {
+	if t.Elem == nil && t.Key == nil {
+		return true
+	}
+	if n <= 1 || t.Elem != nil && !t.Elem.within(n-1) || t.Key != nil && !t.Key.within(n-1) {
+		return false
+	}
+	for i := range t.Items {
+		if !t.Items[i].within(n - 1) {
+			return false
+		}
+	}
+	return true
 }
 
 // Equal reports whether t and u are one type.
@@ -770,9 +786,8 @@ const (
 	// operations:
 	//   - comparisons with a bool or None operand (Lt to Ne), which go
 	//     through PyObject_RichCompare;
-	//   - comparisons of an int and a float, where float_richcompare
-	//     compares two ints for operands of one exponent;
-	//   - min and max (min_max's PyObject_RichCompareBool);
+	//   - min and max of other values than two ints (min_max's
+	//     PyObject_RichCompareBool);
 	//   - math.floor and math.ceil of an int or a bool (the call of
 	//     int.__floor__ or int.__ceil__);
 	//   - the functions that make the text of a value (aotrt.StrRoom).
@@ -1311,7 +1326,7 @@ type Instr struct {
 	// with one static type, except the local of a CheckFast, which may be
 	// MaybeSet (the CheckFast stops when it is unbound) or Unset (unbound on
 	// every path: the CheckFast always stops and has no successor).
-	In []Slot
+	In []*Slot
 	// Result is the type of the value the instruction writes into its
 	// register A, KindNever when it writes none. ForIter writes it only
 	// when the iterator gives a value; LoadMethod also writes KindNull
@@ -1374,7 +1389,7 @@ type Function struct {
 	// Locals[r]. A local never bound on the compiled path has KindNever.
 	Locals []Type
 	// Instrs has one entry per instruction of Code.Instrs.
-	Instrs []Instr
+	Instrs []*Instr
 	// Globals are the names the function reads with LoadGlobal, sorted.
 	Globals []Global
 	// Callees are the references of the accepted functions it calls,
@@ -1394,7 +1409,7 @@ type Function struct {
 // Stops returns the conditions that the compiled code of f tests at the
 // instruction pc.
 func (f *Function) Stops(pc int) []StopKind {
-	ti := &f.Instrs[pc]
+	ti := f.Instrs[pc]
 	if !f.Frameless {
 		return ti.Stops
 	}
@@ -1452,7 +1467,7 @@ func (f *Function) Dump() string {
 	fmt.Fprintf(&b, "%s %s\n", f.QualName, f.Signature())
 	co := f.Code
 	for pc, in := range co.Instrs {
-		ti := &f.Instrs[pc]
+		ti := f.Instrs[pc]
 		line := int32(0)
 		if pc < len(co.Positions) {
 			line = co.Positions[pc].Line

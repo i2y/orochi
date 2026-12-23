@@ -35,20 +35,46 @@ func newStrPiece(data string, ascii bool) *StrObject {
 	var all uint64 // the bits of all characters
 	if n >= 8 {
 		all = wordAt(p, 0)
-		s.inlineData[0] = all
+		putWord(to, 0, all)
 		if n > 16 {
 			w := wordAt(p, 8)
-			s.inlineData[1] = w
+			putWord(to, 8, w)
 			all |= w
 		}
 		w := wordAt(p, n-8)
-		*(*uint64)(unsafe.Add(to, n-8)) = w
+		putWord(to, n-8, w)
 		all |= w
 	} else {
 		all = shortWord(p, n)
-		s.inlineData[0] = all
+		putWord(to, 0, all)
 	}
 	s.ascii = all&wordHighs == 0
+	return s
+}
+
+// asciiPiece returns the str of the n characters from start on of the ASCII str
+// self, a copy: n is from 1 to strInlineSize, and self has them.
+func asciiPiece(self *StrObject, start, n int) *StrObject {
+	p := unsafe.Add(unsafe.Pointer(unsafe.StringData(self.data)), start)
+	if n == 1 {
+		return latin1[*(*uint8)(p)]
+	}
+	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true}
+	to := unsafe.Pointer(&s.inlineData[0])
+	s.data = unsafe.String((*byte)(to), n)
+	switch {
+	case n > 8:
+		if n > 16 {
+			putWord(to, 8, wordAt(p, 8))
+		}
+		w := wordAt(p, n-8)
+		putWord(to, 0, wordAt(p, 0))
+		putWord(to, n-8, w)
+	case start+8 <= len(self.data):
+		putWord(to, 0, wordAt(p, 0)&(^uint64(0)>>(uint(8-n)*8&63)))
+	default:
+		putWord(to, 0, shortWord(p, n))
+	}
 	return s
 }
 
@@ -63,6 +89,9 @@ type strPieces struct {
 
 // add appends the str of data[left:right].
 func (l *strPieces) add(left, right int) bool {
+	if right-left >= memLargeAlloc && largeRefused(l.ts, right-left) {
+		return false
+	}
 	piece := newStrPiece(l.data[left:right], l.ascii).value()
 	if l.count < len(l.list.ObItem) && l.count < MAX_PREALLOC {
 		l.list.ObItem[l.count] = piece
@@ -183,15 +212,20 @@ func strSplit(ts *ThreadState, self *StrObject, sep string, maxcount int) Value 
 			}
 		}
 	} else {
-		for ; maxcount > 0; maxcount-- {
-			k := indexStr(s[i:], sep)
-			if k < 0 {
+		var places [16]int
+		m := newStrMatches(s, sep, 0)
+		for maxcount > 0 {
+			n := m.fill(places[:min(len(places), maxcount)])
+			for _, k := range places[:n] {
+				if !l.add(i, k) {
+					return NULL
+				}
+				i = k + len(sep)
+			}
+			if n < len(places) {
 				break
 			}
-			if !l.add(i, i+k) {
-				return NULL
-			}
-			i += k + len(sep)
+			maxcount -= n
 		}
 	}
 	if l.count == 0 && self.ObType == &PyUnicode_Type {
@@ -268,6 +302,8 @@ func strSplitlines(ts *ThreadState, self *StrObject, keepends bool) Value {
 		var line *StrObject
 		if j == 0 && eol == len(s) && self.ObType == &PyUnicode_Type {
 			line = self
+		} else if eol-j >= memLargeAlloc && largeRefused(ts, eol-j) {
+			return NULL
 		} else {
 			line = newStrPiece(s[j:eol], self.ascii)
 		}
@@ -289,12 +325,12 @@ func putStr(to unsafe.Pointer, at int, s string) int {
 		copy(unsafe.Slice((*byte)(unsafe.Add(to, at)), n), s)
 	case n >= 8:
 		w := wordAt(from, n-8)
-		*(*uint64)(unsafe.Add(to, at)) = wordAt(from, 0)
-		*(*uint64)(unsafe.Add(to, at+n-8)) = w
+		putWord(to, at, wordAt(from, 0))
+		putWord(to, at+n-8, w)
 	case n >= 4:
-		w := *(*uint32)(unsafe.Add(from, n-4))
-		*(*uint32)(unsafe.Add(to, at)) = *(*uint32)(from)
-		*(*uint32)(unsafe.Add(to, at+n-4)) = w
+		w := halfAt(from, n-4)
+		putHalf(to, at, uint32(halfAt(from, 0)))
+		putHalf(to, at+n-4, uint32(w))
 	default:
 		for i := range n {
 			*(*byte)(unsafe.Add(to, at+i)) = s[i]
@@ -376,11 +412,11 @@ func widenUnits[To, From ucs](to []To, from []From) {
 }
 
 // strReplace is replace of one-byte characters: self with up to maxcount (more
-// than 0) old, which is not empty, replaced by new. done is false when there
-// are too many matches to keep their places on the stack: replace goes on.
-func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *StrObject, done bool) {
+// than 0) old, which is not empty, replaced by new. i is the index of the first
+// old in self, or below 0. done is false when the result would be too long:
+// replace goes on.
+func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount, i int) (res *StrObject, done bool) {
 	s, from, to := self.data, old.data, new.data
-	i := indexStr(s, from)
 	if i < 0 {
 		return asStr(unicode_result_unchanged(self.value())), true
 	}
@@ -393,25 +429,32 @@ func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *
 		}
 		replaceChar(unsafe.Pointer(unsafe.StringData(res.data)), s, from[0], to[0])
 	} else {
+		// When there are more places than room for them, the second pass
+		// finds them again.
 		var places [16]int
-		n := 0
-		for at := 0; ; {
-			if n == len(places) {
-				return nil, false
-			}
-			at += i
-			places[n] = at
-			n++
-			at += len(from)
-			if n == maxcount || at > len(s)-len(from) {
-				break
-			}
-			if i = indexStr(s[at:], from); i < 0 {
-				break
+		places[0] = i
+		n := 1
+		if len(s) <= 64 {
+			// Few matches: a strMatches is not worth its beginning.
+			for i += len(from); n < min(len(places), maxcount); n++ {
+				k := indexStr(s[i:], from)
+				if k < 0 {
+					break
+				}
+				places[n] = i + k
+				i += k + len(from)
 			}
 		}
-		if len(to) > maxSsize/64 {
-			return nil, false // the checks for the size
+		if n < maxcount && (n == len(places) || len(s) > 64) {
+			m := newStrMatches(s, from, places[n-1]+len(from))
+			n += m.fill(places[n:min(len(places), maxcount)])
+			var others [16]int
+			for more := n; more == len(places) && n < maxcount; n += more {
+				more = m.fill(others[:min(len(others), maxcount-n)])
+			}
+		}
+		if len(to) > len(from) && len(to)-len(from) > (maxSsize-len(s))/n {
+			return nil, false // the general way raises the error
 		}
 		size := len(s) + n*(len(to)-len(from))
 		if size == 0 {
@@ -421,14 +464,22 @@ func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *
 			return nil, true
 		}
 		data, at, start := unsafe.Pointer(unsafe.StringData(res.data)), 0, 0
-		for _, i := range places[:n] {
-			if i > start {
-				at = putStr(data, at, s[start:i])
+		for {
+			for _, i := range places[:min(n, len(places))] {
+				if i > start {
+					at = putStr(data, at, s[start:i])
+				}
+				if to != "" {
+					at = putStr(data, at, to)
+				}
+				start = i + len(from)
 			}
-			if to != "" {
-				at = putStr(data, at, to)
+			if n -= len(places); n <= 0 {
+				break
 			}
-			start = i + len(from)
+			// start is where the search went on.
+			m := newStrMatches(s, from, start)
+			m.fill(places[:min(n, len(places))])
 		}
 		if start < len(s) {
 			putStr(data, at, s[start:])
@@ -449,12 +500,33 @@ func replaceChar(out unsafe.Pointer, s string, from, to byte) {
 		// Both kinds of objects have room for a word.
 		w := shortWord(in, len(s))
 		hits := wordZerosExact(w^pattern) & (1<<(uint(len(s))*8&63) - 1)
-		*(*uint64)(out) = w ^ (hits>>7*0xff)&change
+		putWord(out, 0, w^(hits>>7*0xff)&change)
 		return
 	}
 	for i := 0; i < len(s); i += 8 {
 		i = min(i, len(s)-8) // the last eight, some of them again
 		w := wordAt(in, i)
-		*(*uint64)(unsafe.Add(out, i)) = w ^ (wordZerosExact(w^pattern)>>7*0xff)&change
+		putWord(out, i, w^(wordZerosExact(w^pattern)>>7*0xff)&change)
 	}
+}
+
+// strChars writes the characters of s to items, which is as long. It returns
+// how many it wrote: fewer than all with SystemError set, when the next one is
+// no character (see unicode_char).
+func strChars(ts *ThreadState, s *StrObject, items []Value) int {
+	if s.kind == PyUnicode_1BYTE_KIND {
+		data := s.data[:len(items)]
+		for i := range items {
+			items[i] = latin1[data[i]].value()
+		}
+		return len(items)
+	}
+	for i := range items {
+		char := unicode_char(ts, PyUnicode_READ_CHAR(s, i))
+		if char == nil {
+			return i
+		}
+		items[i] = char.value()
+	}
+	return len(items)
 }

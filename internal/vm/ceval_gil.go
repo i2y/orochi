@@ -1192,6 +1192,11 @@ Py_MakePendingCalls() is a simple wrapper for the sake
 	of backward-compatibility.
 */
 func Py_MakePendingCalls(tstate *ThreadState) int {
+	// orochi: as PyErr_CheckSignals.
+	if tstate.unwinds {
+		greenlet_unwind(tstate)
+		return -1
+	}
 	// orochi: the cancellation of the Run of tstate (cancel.go), which
 	// interrupts its waits as a signal interrupts the waits of the main
 	// thread.
@@ -1211,6 +1216,10 @@ func Py_MakePendingCalls(tstate *ThreadState) int {
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
 		_Py_RunGC(tstate)
+		if tstate.unwinds { // out of a finalizer
+			greenlet_unwind(tstate)
+			return -1
+		}
 		// The handler of a signal that came meanwhile runs before the wait
 		// goes on.
 		if signalHandlersPending(tstate) {
@@ -1316,6 +1325,11 @@ func check_periodics_after_native(ts *ThreadState) int {
 func _Py_HandlePending(tstate *ThreadState) int {
 	breaker := uint32(tstate.evalBreakerBits.Load())
 
+	// orochi: no Python code runs (greenletobject.go).
+	if (breaker & _PY_UNWIND_BIT) != 0 {
+		return handle_unwinding(tstate)
+	}
+
 	/* Stop-the-world */
 	if (breaker & _PY_EVAL_PLEASE_STOP_BIT) != 0 {
 		_Py_unset_eval_breaker_bit(tstate, _PY_EVAL_PLEASE_STOP_BIT)
@@ -1356,6 +1370,11 @@ func _Py_HandlePending(tstate *ThreadState) int {
 	// orochi: _PY_EVAL_JIT_INVALIDATE_COLD_BIT: no JIT (see the top of the
 	// file).
 
+	// orochi: the greenlet waited in what ran above, and is unwound now.
+	if tstate.unwinds {
+		return handle_unwinding(tstate)
+	}
+
 	/* GIL drop request */
 	if (breaker & (_PY_GIL_DROP_REQUEST_BIT | _PY_GIL_YIELD_BIT)) != 0 {
 		/* Give another thread a chance */
@@ -1378,8 +1397,14 @@ func _Py_HandlePending(tstate *ThreadState) int {
 
 	// orochi: the memory limit of the process (memlimit.go), if the memory
 	// is still over it.
-	if (breaker&_PY_MEMORY_BIT) != 0 && _PyMem_HandleBitAtSafePoint(tstate) != 0 {
-		return -1
+	if (breaker & _PY_MEMORY_BIT) != 0 {
+		if _PyMem_HandleBitAtSafePoint(tstate) != 0 {
+			import_release(tstate)
+			return -1
+		}
+		if tstate.unwinds { // as above
+			return handle_unwinding(tstate)
+		}
 	}
 
 	// orochi: _PY_STEPS_BIT, the step budget of the Run of tstate, which
@@ -1390,11 +1415,19 @@ func _Py_HandlePending(tstate *ThreadState) int {
 	// stays set while it lasts.
 	if (breaker & _PY_CANCEL_BIT) != 0 {
 		if _PyThreadState_CheckCancel(tstate) != 0 {
+			import_release(tstate)
 			return -1
 		}
 	}
 
 	return 0
+}
+
+// handle_unwinding ends the current frame of a greenlet that is unwound.
+func handle_unwinding(tstate *ThreadState) int {
+	import_release(tstate)
+	greenlet_unwind(tstate)
+	return -1
 }
 
 // _PyErr_SetNoneValue is CPython's _PyErr_SetNone(tstate, exception) for an

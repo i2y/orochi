@@ -259,6 +259,27 @@ func allocTooLarge(nbytes int) bool {
 	return nbytes >= memLargeAlloc && memLimit.Load() != noMemoryLimit && !mem_reserve(int64(nbytes))
 }
 
+// largeRefused is allocTooLarge for code that makes many small blocks and
+// rarely a large one: it raises MemoryError when it reports true.
+func largeRefused(ts *ThreadState, nbytes int) bool {
+	if nbytes < memLargeAlloc || !allocTooLarge(nbytes) {
+		return false
+	}
+	PyErr_NoMemory(ts)
+	return true
+}
+
+// roomFor asks for the memory of a buffer of bytes that append makes larger and
+// that is to hold n of them. It returns the size up to which there is no need to
+// ask again, or 0 when the buffer may not grow. Up to memLargeAlloc nobody has
+// to ask.
+func roomFor(n int) int {
+	if n > maxSsize/2 || allocTooLarge(2*n) {
+		return 0
+	}
+	return 2 * n
+}
+
 // mem_reserve reports whether a large block of n bytes fits within the
 // limit, and counts it if it does. When it does not fit beside the memory
 // in use after the last collection and the blocks allocated since, a
@@ -333,7 +354,7 @@ func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
 	fs := &ts.interp.fin
 	for round := 1; ; round++ {
 		fs.unwindSweep(ts)
-		if !memOver.Load() && (round > 1 || !fs.armedExcept(nil)) {
+		if !memOver.Load() && (round > 1 || !fs.armedExcept(nil) && !greenletsWait(ts.interp)) {
 			// The next collection, which the allocation runs, frees the rest.
 			return 0
 		}

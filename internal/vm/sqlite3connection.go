@@ -176,7 +176,7 @@ func sqliteCheckThread(ts *ThreadState, self *sqliteConnection) bool {
 			return false
 		}
 	}
-	return true
+	return ts.greenlets == nil || sqliteCheckGreenlet(ts, self) // orochi: sqlite3guard.go
 }
 
 func sqliteCheckConnection(ts *ThreadState, con *sqliteConnection) bool {

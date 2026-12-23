@@ -197,12 +197,12 @@ func bitsets(n, regs int) [][]uint64 {
 // `return await f(n - 1) + await f(n - 2)` 20 temporaries where 4 do,
 // which every coroutine of it carried.
 //
-// With observer, a PushExcInfo has no edge into the handler that protects it.
-// It is the first instruction of a handler and cannot raise, so the register
-// that it writes, and that the next handler restores the exception from, has
-// no value that anything reads before it; the edge would make it live in the
-// whole try body, where its memory can have a value of an earlier call. The
-// compactor keeps the edge.
+// With observer, the register that a PushExcInfo writes is not live before it
+// because the handler that protects it reads the register. The instruction
+// does not raise, and when a callback raises in its place, the vm writes the
+// register all the same (monitoringNotRun of internal/vm), so nothing reads what
+// it had before; it would be live in the whole try body, where its memory can
+// have a value of an earlier call. The compactor takes it as live.
 //
 // The bit of the register r is r - first.
 func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
@@ -214,6 +214,7 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 	out = bitsets(n, total-first)
 	keepTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
 	set := func(bs []uint64, r int32) { setBit(bs, r-int32(first)) }
+	cells := HasCellVars(co.LocalsPlusKinds)
 	for pc, ins := range co.Instrs {
 		ef := regEffectsOf(co, ins)
 		for _, r := range ef.read {
@@ -226,25 +227,34 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 				set(defs[pc], r)
 			}
 		}
+		if cells && MovesCells(ins.Op) {
+			CellMoves(co.Instrs, co.LocalsPlusKinds, pc, func(_, from int32) {
+				if keepTemp(from) {
+					set(uses[pc], from)
+				}
+			})
+		}
 	}
-	handlerDefs := bitsets(n, total-first)
-	for _, h := range co.Handlers {
+	handlerDefs := bitsets(len(co.Handlers), total-first)
+	for i, h := range co.Handlers {
 		// The exception value (and lasti when present) is written on the
 		// edge into the handler, so they are not live on the edge's input:
 		// the handler reads the exception just written there, not the
 		// temporary the protected body held in the register. The compactor
 		// keeps these registers apart from what is live at the handler's
-		// target (CompactRegisters), which the edge must not clobber.
+		// target (CompactRegisters), which the edge must not clobber. Another
+		// handler with the same target can write another register.
 		if keepTemp(h.Reg) {
-			set(handlerDefs[int(h.Target)], h.Reg)
+			set(handlerDefs[i], h.Reg)
 		}
 		if h.Lasti && keepTemp(h.Reg+1) {
-			set(handlerDefs[int(h.Target)], h.Reg+1)
+			set(handlerDefs[i], h.Reg+1)
 		}
 	}
 
 	succ := make([][]int, n)
 	hsucc := make([][]int, n) // the handlers' targets, apart from succ
+	hs := make([][]int, n)    // the handlers of each instruction
 	for pc := range co.Instrs {
 		ins := &co.Instrs[pc]
 		add := func(x int) {
@@ -253,7 +263,7 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 			}
 		}
 		fall := true
-		switch ins.Op {
+		switch ins.Op.Base() {
 		case OpJump, OpJumpBackward:
 			add(int(ins.A))
 			fall = false
@@ -269,11 +279,9 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 		if fall {
 			add(pc + 1)
 		}
-		if observer && ins.Op == OpPushExcInfo {
-			continue
-		}
-		for _, h := range co.Handlers {
+		for i, h := range co.Handlers {
 			if int(h.Start) <= pc && pc < int(h.End) {
+				hs[pc] = append(hs[pc], i)
 				hsucc[pc] = append(hsucc[pc], int(h.Target))
 			}
 		}
@@ -290,14 +298,14 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 	// the frame.
 	bodies := loopBodies{co: co, succ: succ, hsucc: hsucc}
 	for pc, ins := range co.Instrs {
-		if (ins.Op == OpForIter || ins.Op == OpGetANext) && keepTemp(ins.B) {
+		if (ins.Op.Base() == OpForIter || ins.Op == OpGetANext) && keepTemp(ins.B) {
 			bodies.each(pc, func(q int) { set(uses[q], ins.B) })
 		}
 	}
 
-	unionHandler := func(dst []uint64, target int) {
-		for i, x := range in[target] {
-			dst[i] |= x &^ handlerDefs[target][i]
+	unionHandler := func(dst []uint64, h int) {
+		for i, x := range in[co.Handlers[h].Target] {
+			dst[i] |= x &^ handlerDefs[h][i]
 		}
 	}
 	nextIn := bitset(total - first)
@@ -315,9 +323,18 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 			for i, u := range uses[pc] {
 				nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
 			}
-			for _, q := range hsucc[pc] {
-				unionHandler(out[pc], q)
-				unionHandler(nextIn, q)
+			// An iterator that is exhausted writes no item.
+			if ins := &co.Instrs[pc]; ins.Op == OpForIter && ins.C >= 0 && int(ins.C) < n {
+				unionInto(nextIn, in[ins.C])
+			}
+			for _, h := range hs[pc] {
+				unionHandler(out[pc], h)
+				unionHandler(nextIn, h)
+			}
+			if observer && co.Instrs[pc].Op == OpPushExcInfo {
+				for i, u := range uses[pc] {
+					nextIn[i] = u | nextIn[i]&^defs[pc][i]
+				}
 			}
 			if !bitsEqual(nextIn, in[pc]) {
 				copy(in[pc], nextIn)

@@ -6,7 +6,7 @@ hide:
 
 # orochi
 
-**Python 3.15 in pure Go, with what CPython does not have: a sandbox for code that you do not trust, a compiler that turns programs into executables, and a Go package that runs Python inside your Go program.** It runs ordinary Python programs, and needs no cgo and no installed Python: the standard library is inside.
+**Python 3.15 in pure Go, with a sandbox for code that you do not trust, a compiler that turns programs into executables, and a Go package that runs Python inside your Go program.** It runs ordinary Python programs, and needs no cgo and no installed Python: the standard library is inside.
 
 === "Sandbox"
 
@@ -52,15 +52,15 @@ hide:
     ```console
     $ go install github.com/i2y/orochi/cmd/orochi@latest
     $ orochi -c 'import sys; print(sys.version)'
-    3.15.3 (orochi v0.12.0) [Go go1.27.5]
+    3.15.3 (orochi v0.12.1) [Go go1.27.5]
     $ orochi
-    Python 3.15.3 (orochi v0.12.0) [Go go1.27.5] on darwin
+    Python 3.15.3 (orochi v0.12.1) [Go go1.27.5] on darwin
     Type "help", "copyright", "credits" or "license" for more information.
     >>> 6 * 7
     42
     ```
 
-## What sets it apart
+## Main features
 
 <div class="grid cards" markdown>
 
@@ -128,17 +128,6 @@ hide:
 
 </div>
 
-## How it compares with CPython
-
-| | orochi | CPython |
-|---|---|---|
-| Code that you do not trust | a sandbox and limits in the interpreter | nothing built in; a container or a virtual machine around it |
-| A program as one executable | `orochi-compile` | tools of others, such as PyInstaller |
-| Compiled functions | `orochi-compile`, without changes of the program | tools of others, such as Cython, mypyc and Nuitka |
-| Inside a Go program | a Go package | cgo, and a Python library for each platform |
-| C extensions, such as NumPy | no | yes |
-| Speed | [0.68 of CPython's time](benchmarks.md) on small CPU-bound programs, 1.31 on pyperformance, [0.19](benchmarks.md#compiled-programs) on 27 others when compiled | 1 |
-
 ## Is it for you?
 
 **A good fit:**
@@ -150,8 +139,14 @@ hide:
 
 **Not a fit (yet):**
 
-- Packages with C extensions: NumPy, pandas, lxml and the like. orochi runs pure Python only, and `import numpy` fails with `ModuleNotFoundError`. Pydantic is the exception: its core is built in. A Go translation of NumPy is on the [roadmap](project/roadmap.md).
+- Packages with C extensions: NumPy, pandas, lxml and the like. orochi runs pure Python only, and `import numpy` fails with `ModuleNotFoundError`. Pydantic, asyncpg, greenlet and a part of cryptography are the exceptions: orochi has [their compiled parts built in](guide/packages.md#compiled-packages-that-work). A Go translation of NumPy is on the [roadmap](project/roadmap.md).
 - A drop-in replacement for CPython everywhere. orochi follows CPython 3.15.3 closely, and CPython's own test suites mostly pass, but not everything works yet. See [Compatibility](reference/compatibility.md).
 
 !!! note "Status"
     orochi is young. The Go API may still change between versions. macOS on Apple silicon and Linux are the tested platforms.
+
+## Built on CPython
+
+orochi builds on the work of the people who make [CPython](https://www.python.org/), the reference implementation of Python. It follows CPython 3.15.3, much of its Go code is a translation of CPython's C code, the standard library inside is CPython's own, and CPython's test suites check the result.
+
+[:lucide-arrow-right: How it works](project/how-it-works.md) · [:lucide-arrow-right: Compatibility](reference/compatibility.md) · [:lucide-arrow-right: Performance](benchmarks.md)

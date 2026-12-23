@@ -1,0 +1,8 @@
+# A count is refused when the bytes that are left cannot hold it, before there
+# is room for it.
+-decode path 00000000023ff00000000000004000000000000000 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 0'
++decode path 00000000023ff00000000000004000000000000000 !! AssertionError: 'insufficient data in buffer: 2 items announced, remaining 16'
+-decode path 00000003e8 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 0'
++decode path 00000003e8 !! AssertionError: 'insufficient data in buffer: 1000 items announced, remaining 0'
+-decode txid_snapshot 00000002000000000000000100000000000000020000000000000003 !! AssertionError: 'insufficient data in buffer: requested 8 remaining 0'
++decode txid_snapshot 00000002000000000000000100000000000000020000000000000003 !! AssertionError: 'insufficient data in buffer: 2 items announced, remaining 8'

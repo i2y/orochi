@@ -7,12 +7,12 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/web/webtest"
 )
 
@@ -43,7 +43,7 @@ func TestInterrupt(t *testing.T) {
 		{"handler that raises and threads", "interrupt:raising", 1, 2, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cmd := exec.Command(os.Args[0], "-test.run=^TestInterrupt$")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestInterrupt$")
 			cmd.Env = append(os.Environ(), interruptApp+"="+c.app, "INTERPRETERS="+strconv.Itoa(c.interpreters), "THREADS="+strconv.Itoa(c.threads), "CACHE="+cacheDir)
 			answer, output := webtest.RunInterrupted(t, cmd, "/slow")
 			output = strings.TrimSuffix(output, "PASS\n")

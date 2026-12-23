@@ -756,7 +756,7 @@ func frame_locals_get_impl(ts *ThreadState, self *PyFrameObject) Value {
 			// We found cases when f_locals is NULL for non-optimized code.
 			// We fill the f_locals with an empty dict to avoid crash until
 			// we find the root cause.
-			self.fFrame.fLocals = PyDict_New()
+			self.fFrame.setLocals(PyDict_New())
 		}
 		return self.fFrame.fLocals
 	}
@@ -882,7 +882,7 @@ Return the code object being executed in this frame.
 [clinic start generated code]*/
 
 func frame_code_get_impl(ts *ThreadState, self *PyFrameObject) Value {
-	if PySys_Audit(ts, "object.__getattr__", valueOf(self), "f_code") < 0 {
+	if audits(ts) && PySys_Audit(ts, "object.__getattr__", valueOf(self), "f_code") < 0 {
 		return NULL
 	}
 	return PyFrame_GetCode(self).value()
@@ -1043,9 +1043,10 @@ func jumpLiveInRegisters(code *PyCodeObject, handlers []bytecode.Handler) [][]ui
 		return everyRegisterLive(code)
 	}
 	return bytecode.LiveInRegisters(&bytecode.Code{
-		Instrs:   monitoringBaseInstructions(code),
-		NRegs:    code.coFramesize - code.coNlocalsplus,
-		Handlers: handlers,
+		Instrs:          monitoringBaseInstructions(code),
+		NRegs:           code.coFramesize - code.coNlocalsplus,
+		Handlers:        handlers,
+		LocalsPlusKinds: code.coLocalspluskinds,
 	}, code.coNlocalsplus)
 }
 
@@ -1795,6 +1796,9 @@ frame.f_lineno as frame_lineno
 [clinic start generated code]*/
 
 func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
+	if ts.heldFrame != nil {
+		settleHeldTraceback(ts)
+	}
 	code := _PyFrame_GetCode(self.fFrame)
 	/* f_lineno must be an integer. */
 	if !PyLong_CheckExact(value) {
@@ -1812,13 +1816,13 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	 * In addition, jumps are forbidden when not tracing,
 	 * as this is a debugging feature.
 	 */
-	whatEvent := ts.whatEvent
-	if whatEvent < 0 {
+	whatEvent, reported := reportedEvent(ts, self.fFrame)
+	if !reported && ts.whatEvent < 0 {
 		PyErr_Format(ts, PyExc_ValueError,
 			"f_lineno can only be set in a trace function")
 		return -1
 	}
-	if self.fFrame != ts.whatFrame {
+	if !reported {
 		PyErr_Format(ts, PyExc_ValueError,
 			"f_lineno can only be set in the frame of the trace event")
 		return -1
@@ -1879,7 +1883,10 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	/* PyCode_NewWithPosOnlyArgs limits co_code to be under INT_MAX so this
 	 * should never overflow. */
 	length := len(code.code)
-	instrs := monitoringBaseInstructions(code)
+	instrs := slices.Clone(monitoringBaseInstructions(code))
+	for i := range instrs {
+		instrs[i].Op = instrs[i].Op.Base()
+	}
 	lines, endFors := marklines(code, instrs, length)
 
 	newLineno = first_line_not_before(lines, length, newLineno)
@@ -1896,6 +1903,17 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		return -1
 	}
 	stacks := mark_stacks(code, instrs)
+	proof := newJumpProof(ts, code)
+	for i := 0; i < length; i++ {
+		for _, head := range endFors[i] {
+			if int(code.positions()[head].Line) == newLineno {
+				proof.addTarget(int(instrs[head].C))
+			}
+		}
+		if lines[i] == newLineno {
+			proof.addTarget(i)
+		}
+	}
 
 	bestStack := int64(jumpOverflowed)
 	bestAddr, bestDepth := -1, 0
@@ -1914,14 +1932,18 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		if marked {
 			targetStack = jumpModel(target)
 		}
+		unproven := false
 		if compatible_stack(startStack, targetStack) {
 			if moves, ok := stacks.moves(self.fFrame, startSlots, target, addr); ok {
-				err = 0
-				if targetStack > bestStack {
-					bestStack = targetStack
-					bestAddr, bestDepth, bestMoves = addr, len(target), moves
+				if proof.registers(self.fFrame, moves, addr) != nil {
+					err = 0
+					if targetStack > bestStack {
+						bestStack = targetStack
+						bestAddr, bestDepth, bestMoves = addr, len(target), moves
+					}
+					return
 				}
-				return
+				unproven = true
 			}
 		}
 		if err < 0 {
@@ -1929,6 +1951,9 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 				msg = "stack to deep to analyze"
 			} else if startStack == jumpUninitialized {
 				msg = "can't jump from unreachable code"
+			} else if unproven {
+				msg = jumpUnprovenMessage
+				err = 1
 			} else {
 				msg = explain_incompatible_stack(targetStack)
 				err = 1
@@ -1983,11 +2008,13 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 			// too. C goes on with the stack of the line before that jump.
 			return frame_lineno_set_impl(ts, self, value)
 		}
-		for i := 0; i < localsLimit; i++ {
-			if self.fFrame.localsplus[i].IsNULL() {
-				self.fFrame.localsplus[i] = Py_None
-			}
-		}
+	}
+	// The registers for the target, None for the unbound locals included. The
+	// code that showed the warning may have changed the locals.
+	regs := proof.registers(self.fFrame, bestMoves, bestAddr)
+	if regs == nil {
+		PyErr_SetString(ts, PyExc_ValueError, jumpUnprovenMessage)
+		return -1
 	}
 	if isSuspended && len(startSlots) > 0 {
 		/* Account for value popped by yield */
@@ -2005,15 +2032,15 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		}
 		startSlots = startSlots[:len(startSlots)-1]
 	}
-	for _, move := range bestMoves {
-		self.fFrame.localsplus[move.reg] = move.val
+	for r, v := range regs {
+		self.fFrame.localsplus[r] = v
 	}
 	self.fFrame.instrPtr = bestAddr
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source
 	// nor the target line repeat for the jump itself.
 	self.fFrame.monLine = int32(newLineno)
-	self.fFrame.monPending = 0
+	self.fFrame.monPending = monPendingRedirect
 	self.fLineno = newLineno
 	return 0
 }
@@ -2296,11 +2323,34 @@ func init_frame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObjec
 	_PyFrame_Initialize(ts, frame, fn, locals, code, nil)
 }
 
+// frameObjectRoom is a frame object with room for a few locals.
+type frameObjectRoom[T any] struct {
+	PyFrameObject
+	room T
+}
+
 // _PyFrame_New_NoTrack returns a new frame object for a frame that runs
-// code. orochi: C allocates the frame object with room for the frame data
-// it may own (the slots of code); see PyFrameObject.
+// code. As in C, the frame object is allocated with room for the frame that
+// it may own: for the locals of code, without its temporaries.
 func _PyFrame_New_NoTrack(code *PyCodeObject) *PyFrameObject {
-	f := &PyFrameObject{Object: Object{ObType: &PyFrame_Type}}
+	var f *PyFrameObject
+	switch n := code.coNlocalsplus; {
+	case n == 0:
+		f = new(PyFrameObject)
+	case n <= 2:
+		o := new(frameObjectRoom[[2]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	case n <= 4:
+		o := new(frameObjectRoom[[4]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	case n <= 8:
+		o := new(frameObjectRoom[[8]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	default:
+		f = new(PyFrameObject)
+		f.data.localsplus = make([]Value, n)
+	}
+	f.ObType = &PyFrame_Type
 	f.fBack = nil
 	f.fTrace = NULL
 	f.fTraceLines = true
@@ -2333,8 +2383,7 @@ func PyFrame_New(ts *ThreadState, code *PyCodeObject, globals *DictObject, local
 		return nil
 	}
 	f := _PyFrame_New_NoTrack(code)
-	// orochi: the frame data the frame object owns (C's _f_frame_data).
-	frame := &_PyInterpreterFrame{localsplus: make([]Value, _PyFrame_NumSlotsForCodeObject(code))}
+	frame := &f.data
 	init_frame(ts, frame, fn, locals)
 	f.fFrame = frame
 	f.fFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
@@ -2432,7 +2481,7 @@ func _PyFrame_GetLocals(ts *ThreadState, frame *_PyInterpreterFrame) Value {
 			// We found cases when f_locals is NULL for non-optimized code.
 			// We fill the f_locals with an empty dict to avoid crash until
 			// we find the root cause.
-			frame.fLocals = PyDict_New()
+			frame.setLocals(PyDict_New())
 		}
 		return frame.fLocals
 	}
@@ -2502,10 +2551,10 @@ func PyFrame_LocalsToFast(f *PyFrameObject, clear int) {
 // with the frame of frame (from Go), which runs. orochi: C checks that the
 // frame before it is an entry frame (owned by FRAME_OWNED_BY_INTERPRETER),
 // which links the frame while it runs; orochi marks the entered frame
-// (isEntry) until a generator's frame is suspended.
+// (frameEntry) until a generator's frame is suspended.
 func _PyFrame_IsEntryFrame(frame *PyFrameObject) int {
 	f := frame.fFrame
-	if !f.isEntry {
+	if !f.isEntry() {
 		return 0
 	}
 	return b2i(f.owner == FRAME_OWNED_BY_GENERATOR || f.owner == FRAME_OWNED_BY_THREAD)

@@ -457,3 +457,141 @@ func TestRunCancelImportLockGrace(t *testing.T) {
 	}
 	closeTestInterpreter(t, it)
 }
+
+// TestRunCancelModuleLock checks that a module can be imported after a Run that
+// was interrupted in its import and whose handlers did not end within the grace.
+func TestRunCancelModuleLock(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 100 * time.Millisecond })
+	defer closeTestInterpreter(t, it)
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	module := "import os\n" +
+		"if not os.path.exists('" + started + "'):\n" +
+		"    os.close(os.open('" + started + "', os.O_WRONLY | os.O_CREAT, 0o600))\n" +
+		"    try:\n        while True: pass\n" +
+		"    finally:\n        while True: pass\n"
+	if err := os.WriteFile(filepath.Join(dir, "slow_module.py"), []byte(module), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src := "import sys\nsys.path.insert(0, '" + dir + "')\nimport slow_module\n"
+	err, _ := runInterruptedWhen(t, it, src, func() bool {
+		_, err := os.Stat(started)
+		return err == nil
+	})
+	checkInterrupted(t, err, context.Canceled)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := it.Exec(ctx, "import slow_module"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRunCancelImportlib checks that a program does not outlive the end of its Run
+// in the code with which importlib releases the lock of a module, which it can call
+// for objects of its own.
+func TestRunCancelImportlib(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 100 * time.Millisecond })
+	for _, test := range []struct{ name, src string }{
+		{"wait", `
+class Lock:
+    release = B._ModuleLock.release
+lock = Lock()
+lock.lock = threading.Lock()
+lock.lock.acquire()
+`},
+		{"module lock", `
+lock = B._ModuleLock("mine")
+held, done = threading.Event(), threading.Event()
+def holds():
+    with lock.lock:
+        held.set()
+        done.wait()
+thread = threading.Thread(target=holds)
+thread.start()
+held.wait()
+`},
+		{"calls", `
+class Count:
+    pop = staticmethod(int)
+    __len__ = staticmethod(functools.partial(int, 1))
+class Lock:
+    release = B._ModuleLock.release
+    owner, count = threading.get_ident(), Count()
+def calls_twice(lock):
+    manager = B._ModuleLockManager("mine")
+    manager._lock = lock
+    outer = Lock()
+    outer.lock = type("Guard", (), {"__enter__": staticmethod(lock.release),
+        "__exit__": staticmethod(functools.partial(B._ModuleLockManager.__exit__, manager))})()
+    return outer
+lock = Lock()
+lock.lock = threading.RLock()
+for i in range(60):
+    lock = calls_twice(lock)
+`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			begins := filepath.Join(t.TempDir(), "begins")
+			src := "import functools, importlib._bootstrap as B, threading\n" + test.src +
+				"open('" + filepath.ToSlash(begins) + "', 'x').close()\n" +
+				"try:\n    while True: pass\nfinally:\n    lock.release()\n"
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				err, _ := runInterruptedWhen(t, it, src, func() bool {
+					_, err := os.Stat(begins)
+					return err == nil
+				})
+				checkInterrupted(t, err, context.Canceled)
+			}()
+			select {
+			case <-ended:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the Run goes on after its end")
+			}
+		})
+		if t.Failed() {
+			return // the interpreter cannot be closed
+		}
+	}
+	if err := it.Exec(context.Background(), "done.set()\nthread.join()\n"); err != nil {
+		t.Error(err)
+	}
+	closeTestInterpreter(t, it)
+}
+
+// TestRunCancelFinder checks that the import lock, with which importlib calls the
+// finders, is free after a Run that ended in one that outlasted the grace.
+func TestRunCancelFinder(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 100 * time.Millisecond })
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import _imp, sys, threading
+class Finder:
+    def find_spec(self, name, path=None, target=None):
+        while loops and name == "nowhere":
+            try:
+                while True: pass
+            except BaseException: pass
+sys.meta_path.insert(0, Finder())
+def imports():
+    try:
+        import nowhere
+    except ImportError: # not the interrupt
+        found.append(None)
+found = []
+`); err != nil {
+		t.Fatal(err)
+	}
+	err, _ := runInterrupted(t, it, "loops = True\nimports()", 100*time.Millisecond)
+	checkInterrupted(t, err, context.Canceled)
+	if err := it.Exec(context.Background(), `
+loops = False
+thread = threading.Thread(target=imports, daemon=True)
+thread.start()
+thread.join(20)
+assert found == [None] and not _imp.lock_held(), (found, _imp.lock_held())
+`); err != nil {
+		t.Fatal(err)
+	}
+}

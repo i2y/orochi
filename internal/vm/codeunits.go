@@ -25,6 +25,7 @@ import (
 	"errors"
 	"hash/crc32"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -52,6 +53,14 @@ type codeUnits struct {
 type codeLazy struct {
 	live  codeLiveIn
 	units atomic.Pointer[codeUnits]
+
+	// quietHandlers has for each entry of coExceptiontable whether its handler
+	// shows the exception to anybody (heldtraceback.go), and is made by the
+	// first exception.
+	quietHandlers atomic.Pointer[[]atomic.Uint32]
+
+	// yieldLiveMu is held while coYieldLiveness is made.
+	yieldLiveMu sync.Mutex
 }
 
 // lazy returns the lazy part of co, which it makes at its first use.
@@ -345,11 +354,11 @@ func frameOffset(ts *ThreadState, frame *_PyInterpreterFrame) int {
 	case frame.ofGenerator() && _PyGen_GetGeneratorFromFrame(frame).giFrameState != FRAME_EXECUTING:
 		return suspendedOffset(co, pc)
 	}
-	if frame == ts.whatFrame {
+	if event, ok := reportedEvent(ts, frame); ok {
 		// While an event for the resumption is reported, CPython's instruction
 		// pointer is at the RESUME after the YIELD_VALUE; so it is for the
 		// events of an exception that throw() raised there.
-		switch ts.whatEvent {
+		switch event {
 		case PY_MONITORING_EVENT_PY_RESUME, PY_MONITORING_EVENT_PY_THROW, PY_MONITORING_EVENT_RAISE,
 			PY_MONITORING_EVENT_RERAISE, PY_MONITORING_EVENT_PY_UNWIND:
 			return suspendedOffset(co, pc)
