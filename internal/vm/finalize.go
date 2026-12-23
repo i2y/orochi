@@ -215,6 +215,10 @@ type finalizerState struct {
 	// another thread. Only a thread that needs a finalizer done
 	// (collectDropped) takes objects of the batch then.
 	running bool
+	// pass is the number of the last pass over the queue, the one of the thread
+	// while running is set. A greenlet that switches away while a finalizer runs
+	// ends its pass (endPass).
+	pass uint64
 	// nqueued is the length of queue and batch, which a thread that takes
 	// the GIL reads.
 	nqueued atomic.Int32
@@ -706,20 +710,36 @@ func runPendingFinalizers(ts *ThreadState) int { return runFinalizerQueue(ts, fa
 // (_Py_RunGC): the objects that are left stay queued.
 func runFinalizerQueue(ts *ThreadState, yield bool) int {
 	fs := &ts.interp.fin
+	if th := ts.greenlets; th != nil && len(th.dropped) != 0 {
+		th.endDropped(ts)
+	}
 	fs.mu.Lock()
 	if fs.running || len(fs.queue)+len(fs.batch) == 0 {
 		fs.mu.Unlock()
 		return 0
 	}
 	fs.running = true
+	fs.pass++
+	ts.finalizerPass = fs.pass
 	fs.mu.Unlock()
 	fs.passTables()
-	defer func() {
-		fs.mu.Lock()
-		fs.running = false
-		fs.mu.Unlock()
-	}()
+	defer fs.endPass(ts)
 	return fs.runQueue(ts, yield)
+}
+
+// endPass ends the pass of ts over the queue: at its end, or when a finalizer
+// switches to another greenlet, whose code may need the queue. Such a pass does
+// not go on when the finalizer has returned.
+func (fs *finalizerState) endPass(ts *ThreadState) {
+	if ts.finalizerPass == 0 {
+		return
+	}
+	fs.mu.Lock()
+	if fs.running && fs.pass == ts.finalizerPass {
+		fs.running = false
+	}
+	fs.mu.Unlock()
+	ts.finalizerPass = 0
 }
 
 // sortBySeq puts the oldest object first.
@@ -769,6 +789,12 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 			continue // see dropInterrupted
 		}
 		waited := q.run(ts)
+		if ts.finalizerPass == 0 { // endPass
+			if fs.finalizerQueueLen() != 0 {
+				_Py_ScheduleGC(ts)
+			}
+			return n + 1
+		}
 		if waited && yield {
 			// Other threads, a signal and the end of a Run have their turn
 			// before what the collection queued.
