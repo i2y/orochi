@@ -28,3 +28,6 @@ KeyError('handled')
 KeyError('handled') None
 dropped by another thread ['dropped by another thread ends in its thread: True']
 in a cycle []
+in __del__
+['meanwhile'] True
+goes on

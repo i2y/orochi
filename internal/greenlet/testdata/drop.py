@@ -4,6 +4,7 @@ import contextvars
 import gc
 import sys
 import threading
+import warnings
 import weakref
 import greenlet
 from greenlet import getcurrent, GreenletExit
@@ -311,3 +312,26 @@ g.switch()
 del g
 gc.collect()
 collect("in a cycle")
+
+
+# A finalizer that switches to another greenlet: what that one warns about is a
+# warning of its own code, and makes the registry in its module.
+class Switches:
+    def __del__(self):
+        main.switch("in __del__")
+
+
+def drops_and_goes_on():
+    Switches()
+    gc.collect()
+    return "goes on"
+
+
+g = G(drops_and_goes_on)
+print(g.switch())
+module = {"__name__": "m", "warnings": warnings}
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("default")
+    exec("warnings.warn('meanwhile')", module)
+print([str(w.message) for w in caught], "__warningregistry__" in module)
+print(g.switch())

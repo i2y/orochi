@@ -178,6 +178,7 @@ type greenletRegs struct {
 	// pass over their queue that it makes.
 	finalizers     int
 	finalizing     *finalizerCall
+	lateFrame      *_PyInterpreterFrame
 	stepsCollector int
 	finalizerPass  uint64
 
@@ -242,6 +243,7 @@ func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 	}
 	if ts.finalizers != 0 || ts.stepsCollector != 0 || ts.finalizerPass != 0 {
 		r.finalizers, r.finalizing, r.finalizerPass = ts.finalizers, ts.finalizing, ts.finalizerPass
+		r.lateFrame = ts.lateFrame
 		r.stepsCollector = ts.stepsCollector
 		if r.stepsCollector != 0 {
 			steps_swap(ts) // the steps of the other greenlet are the Run's
@@ -273,6 +275,7 @@ func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 	ts.aotRec, ts.aotRefused = r.aotRec, r.aotRefused
 	ts.heldDepth = r.heldDepth
 	ts.finalizers, ts.finalizing, ts.finalizerPass = r.finalizers, r.finalizing, r.finalizerPass
+	ts.lateFrame = r.lateFrame
 	if r.finalizers != 0 && _PyThreadState_IsAttached(ts) {
 		ts.interp.fin.active += r.finalizers
 	}

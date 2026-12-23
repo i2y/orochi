@@ -656,6 +656,10 @@ type ThreadState struct {
 	// its FileIO (dropped.go).
 	finalizers int
 	finalizing *finalizerCall
+	// lateFrame is the frame that the innermost finalizer or callback of a
+	// weak reference that the thread runs has interrupted, or nil
+	// (lateWarning).
+	lateFrame *_PyInterpreterFrame
 	// finalizerPass is the number of the pass over the queue that the thread
 	// makes, or 0 (finalizerState.pass).
 	finalizerPass uint64
