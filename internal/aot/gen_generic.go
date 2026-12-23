@@ -228,15 +228,8 @@ func (fg *funcGen) emitWhole(pc int) error {
 		fg.line("aotrt.SetValue(f, %d, %s)", in.A, x)
 		fg.genericAgain(pc, pc+1, "g")
 		return fg.takeResults(pc, info.Next)
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
-		x := fg.use("truth", "int")
-		fg.line("%s = aotrt.Truth(ts, f, %d, aotrt.Local(f, %d))", x, pc, in.A)
-		fg.line("if %s < 0 {\n%s\n}", x, raised)
-		op := "=="
-		if in.Op == bytecode.OpJumpIfTrue {
-			op = "!="
-		}
-		fg.line("if %s %s 0 {", x, op)
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		fg.line("if %s {", fg.genericTest(pc, fmt.Sprintf("aotrt.Local(f, %d)", in.A), raised))
 		fg.genericAgain(pc, int(in.B), "e")
 		fg.line("%s\n}", fg.goTo(pc, int(in.B)))
 		fg.genericAgain(pc, pc+1, "g")
