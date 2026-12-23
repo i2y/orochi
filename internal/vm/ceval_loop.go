@@ -1008,7 +1008,7 @@ resume:
 				}
 
 			case bytecode.OpLoadSuperAttr: // LOAD_SUPER_ATTR
-				if !loadSuperAttr(ts, code, regs, in) {
+				if !loadSuperAttr(ts, code, regs, in, pc) {
 					goto fail
 				}
 

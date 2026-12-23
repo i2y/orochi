@@ -269,3 +269,92 @@ for b in bases:
         print(err(setattr, x, "s", 5), err(getattr, x, "s"))
 `)
 }
+
+// TestSuperAttrAfterChanges runs the same super() expressions for objects of
+// many classes, which change all the time.
+func TestSuperAttrAfterChanges(t *testing.T) {
+	checkSameAsCPython(t, `
+import random
+r = random.Random(5)
+class Desc:
+    def __init__(self, v): self.v = v
+    def __get__(self, o, c=None): return ('get', self.v, o is None, getattr(c, '__name__', None))
+class Meta(type):
+    def m(cls): return ('meta', cls.__name__)
+    def viameta(cls): return super().mro()[0].__name__
+    def __call__(cls, *a): return super().__call__(*a)
+def value(i):
+    k = r.randrange(8)
+    if k < 3: return lambda self, *a: ('f', i, type(self).__name__, a)
+    if k == 3: return classmethod(lambda cls, *a: ('c', i, cls.__name__, a))
+    if k == 4: return staticmethod(lambda *a: ('s', i, len(a)))
+    if k == 5: return property(lambda self: ('p', i))
+    if k == 6: return Desc(i)
+    return i
+class Root(metaclass=Meta):
+    def __new__(cls, *a): return super().__new__(cls)
+    def __init__(self, *a): super().__init__(); self.a = a
+    def base(self): return 'root'
+def body():
+    def m(self, *a): return super().m(*a)
+    def attr(self): return super().m
+    def base(self): return super().base()
+    def two(self, other): return super(type(self), other).m
+    @classmethod
+    def k(cls): return super().m
+    def text(self): return super().__repr__()[:3]
+    return m, attr, base, two, k, text
+classes = [Root]
+log = []
+def show(f, *a):
+    try: x = f(*a)
+    except BaseException as e: return type(e).__name__, str(e)
+    if callable(x) and not isinstance(x, type):
+        try: x = 'called', x()
+        except BaseException as e: x = type(e).__name__, str(e)
+    return x
+ns = {}
+src = '''
+class {n}({b}):
+    def viasuper(self, *a): return super().m(*a)
+    def attr(self): return super().m
+    def base(self): return super().base()
+    @classmethod
+    def k(cls): return super().m
+    @staticmethod
+    def st(c, o): return super(c, o).m
+    def text(self): return super().__repr__()[:3]
+'''
+ns['Root'] = Root
+for i in range(24):
+    bases = r.sample(classes, min(len(classes), r.randrange(1, 3)))
+    try: exec(src.format(n=f'C{i}', b=', '.join(b.__name__ for b in bases)), ns)
+    except TypeError as e: continue
+    classes.append(ns[f'C{i}'])
+print(len(classes))
+def generic(c, o): return super(c, o).m
+objs = [c() for c in classes[1:]]
+for step in range(1500):
+    k = r.randrange(12); c = r.choice(classes)
+    if k == 0: c.m = value(step)
+    elif k == 1 and 'm' in c.__dict__: del c.m
+    elif k == 2 and c is not Root:
+        try: c.__bases__ = tuple(r.sample(classes, r.randrange(1, 3)))
+        except (TypeError, SystemError) as e: pass
+    elif k == 3:
+        o = r.choice(objs)
+        try: o.__class__ = r.choice(classes[1:])
+        except TypeError as e: log.append(str(e))
+    for o in r.sample(objs, 4):
+        log.append((show(o.viasuper, 1), show(o.attr), show(o.base), show(type(o).k), show(o.text)))
+        d = r.choice(classes)
+        log.append((show(generic, d, o), show(generic, d, type(o)), show(type(o).st, d, o), show(type(o).viameta)))
+    if step % 50 == 0: print(step, log[-6:])
+import hashlib
+print(len(log), hashlib.sha256(repr(log).encode()).hexdigest())
+class P:
+    @property
+    def __class__(self): return classes[1]
+print(show(generic, Root, P()), show(generic, classes[1], P()), show(generic, 5, P()))
+`)
+}

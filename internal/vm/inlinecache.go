@@ -325,6 +325,13 @@ const (
 	// the list that was made just before (loopFillsList).
 	cacheIterPlain
 	cacheIterFillsList
+
+	// What _super_lookup_descr found for the class in entry and the object
+	// type in owner, whose version guards it: for an instance of the type, or
+	// for the type itself, as in a classmethod.
+	// index is 1 for an instance when the value is a Python function.
+	cacheSuperInstance
+	cacheSuperType
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
