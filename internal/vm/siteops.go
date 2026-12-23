@@ -67,6 +67,17 @@ func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 			return bytecode.OpLoadMethodLazyDict
 		}
 
+	case bytecode.OpStoreAttr:
+		switch {
+		case c.version == 0:
+		case c.kind == cacheStoreShape:
+			return bytecode.OpStoreAttrInstance
+		case c.kind == cacheStoreAdd:
+			return bytecode.OpStoreAttrAdd
+		case c.kind == cacheStoreSlot:
+			return bytecode.OpStoreAttrSlot
+		}
+
 	case bytecode.OpLoadGlobal:
 		switch c.kind {
 		case cacheGlobal:
@@ -127,7 +138,11 @@ func (p *attrPolyCache) sync(c *inlineCache) {
 
 // hasSiteOp reports whether siteOp gives op a form.
 func hasSiteOp(op bytecode.Op) bool {
-	return op == bytecode.OpLoadAttr || op == bytecode.OpLoadMethod || op == bytecode.OpLoadGlobal || op == bytecode.OpForIter
+	switch op {
+	case bytecode.OpLoadAttr, bytecode.OpLoadMethod, bytecode.OpStoreAttr, bytecode.OpLoadGlobal, bytecode.OpForIter:
+		return true
+	}
+	return false
 }
 
 // noteForIter gives the FOR_ITER of co at pc, which steps iter now, the form

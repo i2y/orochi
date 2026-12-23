@@ -282,7 +282,7 @@ func AOTLoadMethod(ts *ThreadState, frame *AOTFrame, pc int, obj Value) (meth, s
 func AOTStoreAttr(ts *ThreadState, frame *AOTFrame, pc int, obj, v Value) bool {
 	code := asCode(frame.fExecutable)
 	ts.cRecursionRemaining--
-	err := storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[code.code[pc].B]), v, &code.coCaches[pc])
+	err := storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[code.code[pc].B]), v, code, pc)
 	ts.cRecursionRemaining++
 	return err == 0
 }

@@ -958,7 +958,7 @@ resume:
 					}
 				}
 
-			case bytecode.OpStoreAttr: // STORE_ATTR
+			case bytecode.OpStoreAttr, bytecode.OpStoreAttrInstance, bytecode.OpStoreAttrAdd, bytecode.OpStoreAttrSlot: // STORE_ATTR
 				obj := regs[in.A]
 				value := regs[in.C]
 				c := &code.coCaches[pc]
@@ -998,7 +998,7 @@ resume:
 						}
 					}
 				}
-				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, c) != 0 {
+				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, code, pc) != 0 {
 					goto fail
 				}
 

@@ -2521,6 +2521,52 @@ eval:
 				}
 			}
 
+		case bytecode.OpStoreAttrInstance:
+			// STORE_ATTR_INSTANCE_VALUE. The version proves that the type has
+			// object's __setattr__ and no data descriptor of the name.
+			obj := regLoad(regs, in.A).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
+				if ext.shape == cacheShape(c) {
+					if i := uint(c.index); i < uint(len(ext.shapeValues)) {
+						ext.shapeValues[i] = regLoad(regs, in.C)
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpStoreAttrAdd:
+			// The attributes that a constructor sets, while there is room for
+			// them: appendShapeValue, written out as in OpStoreAttr.
+			obj := regLoad(regs, in.A).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext, next := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion))), cacheShape(c)
+				if n := len(ext.shapeValues); ext.shape != nil && next.parent == ext.shape && next.index == n && n < cap(ext.shapeValues) {
+					values := ext.shapeValues[:n+1]
+					values[n] = regLoad(regs, in.C)
+					ext.shapeValues = values
+					ext.shape = next
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpStoreAttrSlot:
+			// STORE_ATTR_SLOT
+			obj := regLoad(regs, in.A).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
+				if i := uint(c.index); i < uint(len(ext.slots)) {
+					ext.slots[i] = regLoad(regs, in.C)
+					pc++
+					continue
+				}
+			}
+
 		case bytecode.OpStoreAttr:
 			obj := regs[in.A]
 			value := regs[in.C]

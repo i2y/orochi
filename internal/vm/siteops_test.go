@@ -135,6 +135,16 @@ def LoadMethodLazyDict(o):
 
 s, l = S(), io.BytesIO()
 
+def StoreAttrInstance(o):
+    o.x = 1
+
+def StoreAttrAdd(o):
+    n = object.__new__(C)
+    n.first = n.second = n.third = o
+
+def StoreAttrSlot(o):
+    s.x = 3
+
 def two_types(o):
     return o.x
 
@@ -168,6 +178,9 @@ def warm():
         LoadMethodLazyDict(o)
         LoadAttrInstances(other)
         LoadMethods(other)
+        StoreAttrInstance(o)
+        StoreAttrAdd(o)
+        StoreAttrSlot(o)
         two_types(o)
         two_types(other)
         two_kinds(o)

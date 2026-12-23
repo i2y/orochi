@@ -64,7 +64,6 @@ LOAD_LOOP = "def f(o):\n    r = []\n    for _ in range(3):\n        r.append(o.x
 LOAD_GEN = "def g(o):\n    for _ in range(3):\n        yield o.x\ndef f(o):\n    return list(g(o))\n"
 METHOD = "def f(o):\n    return o.x()\n"
 STORE = "def f(o, v=7):\n    o.x = v\n    return sorted(vars(o).items()) if hasattr(o, '__dict__') else o.x\n"
-STORE_NEW = "def f(make):\n    o = make()\n    o.x = 1\n    o.y = 2\n    return o.x, o.y, list(vars(o))\n"
 
 
 def case(title, source, make, *changes):
@@ -470,6 +469,75 @@ case("dict made later", TELL, make, set_attr(a=1), del_attr("a"), another(make),
 case("dict made later, others", TELL, make, another(lambda: io.StringIO("a")), another(make), another(lambda: 5), another(instance(tell=function("own"))))
 case_many("dict made later, two types", TELL, [make, io.StringIO], set_attr(tell=function("own")), del_attr("tell"), touch_dict)
 
+print("-- a store")
+STORE_LOOP = "def f(o):\n    for i in range(3):\n        o.x = i, type(o.x).__name__ if hasattr(o, 'x') else None\n    return o.x\n"
+STORE_TWICE = "def f(o):\n    o.x = 1\n    o.y = o.x = 2\n    return o.x, o.y\n"
+
+
+class Records:
+    def __get__(self, obj, tp=None):
+        return vars(obj).get("stored") if obj else self
+
+    def __set__(self, obj, value):
+        vars(obj).setdefault("stored", []).append(value)
+
+
+def setattr_hook(o):
+    type(o).__setattr__ = lambda self, name, value: object.__setattr__(self, name, ("hook", value))
+
+
+def no_attribute(o):
+    def refuse(self, name, value):
+        raise AttributeError("no " + name)
+    type(o).__setattr__ = refuse
+
+
+for name, source in ("once", STORE), ("loop", STORE_LOOP), ("twice", STORE_TWICE):
+    make = instance(a=1, x=2, y=3)
+    case(name + ": replaced", source, make, set_attr(b=1), del_attr("x"), del_attr("a"), del_attr("y"))
+    case(name + ": class", source, make, set_class(x=Records()), del_class("x"), set_class(x="class"), set_class(x=property(lambda self: 5)))
+    case(name + ": hooks", source, make, setattr_hook, no_attribute)
+    case(name + ": dict", source, make, touch_dict, set_dict({"x": 0, "y": 0}), set_dict({}))
+    case(name + ": others", source, make, another(instance(x=1, y=1)), another(slots("x", "y", y=1)), another(lambda: 5), another(lambda: None), another(make),
+         another(lambda: types.SimpleNamespace(y=0)), another(make), other_class())
+    make = slots("a", "x", "y", a=1, x=2, y=3)
+    case(name + ": slot", source, make, del_attr("x"), set_class(x="read-only"), set_class(x=Data()))
+    case(name + ": slot, others", source, make, sub_slots, another(slots("y", "x", y=1)), another(slots("y", y=1)), another(instance(y=1)), setattr_hook)
+    makes = [instance(x=1, y=1), instance(y=1, x=1), slots("x", "y", x=1, y=1), with_base(x=1, y=1)]
+    for n in 2, 3, 4:
+        case_many(f"{name}: {n} types", source, makes[:n], del_attr("x"), touch_dict, setattr_hook)
+    case_many(name + ": two shapes", source, two_shapes("axy", "xya"), del_attr("x"), set_class(x=Records()))
+
+
+def constructor(title, init, *changes):
+    """Changes of the class of a constructor that has made objects."""
+    out = []
+    for way in WAYS:
+        ns = {"__name__": "site", "Base": type("Base", (), {})}
+        exec("class C(Base):\n    def __init__(self, n):\n" + "".join(f"        {line}\n" for line in init.splitlines()) + "def f(n):\n    return list(vars(C(n)).items())\n", ns)
+        f, cls = ns["f"], ns["C"]
+        line = [plain(f, n) for n in (0, 1, 2) * WARM][-3:]
+        for change in changes:
+            change(cls)
+            line += [way(f, n) for n in (0, 1, 2)] + [plain(f, n) for n in (0, 1, 2)]
+        out.append(line)
+    assert out[0] == out[1] == out[2], (title, out)
+    print(title, *out[0], sep=" | ")
+
+
+INITS = {
+    "straight": "self.a = n\nself.b = self.a, 1\nself.c = self.d = None",
+    "many": "\n".join(f"self.a{i} = n + {i}" for i in range(40)),
+    "branches": "if n:\n    self.a = 1\nself.b = 2\nif n > 1:\n    self.c = 3\nself.a = 4",
+    "deletes": "self.a = self.b = 1\nif n:\n    del self.a\nself.c = 2\nself.a = 3",
+    "looks": "self.a = 1\nif n:\n    vars(self)\nself.b = 2\nif n > 1:\n    vars(self)['c'] = 5\nself.c = 3",
+}
+for name, init in INITS.items():
+    constructor(name, init, lambda c: None)
+    constructor(name + ": data descriptor", init, lambda c: setattr(c, "b", Records()), lambda c: delattr(c, "b"))
+    constructor(name + ": of the base", init, lambda c: setattr(c.__bases__[0], "a", Records()), lambda c: setattr(c.__bases__[0], "a", 1))
+    constructor(name + ": __setattr__", init, lambda c: setattr(c, "__setattr__", lambda self, k, v: object.__setattr__(self, k + k, v)), lambda c: delattr(c, "__setattr__"))
+
 print("-- a name of the globals or of the builtins")
 GLOBAL = "x = 1\nlast = 0\ndef f(o=None):\n    return x\n"
 GLOBAL_CALL = "def x():\n    return 1\nlast = 0\ndef f(o=None):\n    return x()\n"
@@ -613,6 +681,32 @@ def property_changes_class(way):
     return r
 
 
+def store_changes_site(way):
+    # The __set__ and the __setattr__ of other types store at the same site.
+    f = fresh("def f(o, v):\n    o.x = v\n    return o.x\n")
+    a, b = instance(x=1)(), instance(b=0, x=2)()
+
+    class S:
+        def __init__(self):
+            self.log = []
+
+        @property
+        def x(self):
+            return self.log
+
+        @x.setter
+        def x(self, v):
+            self.log.append((v, f(a, v), f(b, v)))
+
+    class H:
+        def __setattr__(self, name, v):
+            object.__setattr__(self, name, (f(a, v), v))
+    r = []
+    for n, o in enumerate([a, a, a, S(), a, b, H(), H(), S(), a, b]):
+        r.append(way(f, o, n))
+    return r
+
+
 def collected(way):
     # The collector drops caches while the instruction runs.
     f = fresh(LOAD)
@@ -625,7 +719,7 @@ def collected(way):
     return [way(f, o) for o in (a, a, a, G(), a, a, G(), a)]
 
 
-for f in reenter, property_changes_class, collected:
+for f in reenter, property_changes_class, store_changes_site, collected:
     out = [f(way) for way in WAYS]
     assert out[0] == out[1] == out[2], out
     print(f.__name__, out[0])

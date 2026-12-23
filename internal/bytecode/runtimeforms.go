@@ -51,6 +51,13 @@ const (
 	OpLoadAttrInstances
 	OpLoadMethods
 
+	// The store of an attribute: one that the instance has in its shape storage
+	// (STORE_ATTR_INSTANCE_VALUE), a new one that takes the instance to the
+	// next shape, and a slot (STORE_ATTR_SLOT).
+	OpStoreAttrInstance
+	OpStoreAttrAdd
+	OpStoreAttrSlot
+
 	// The load of a name that the globals hold (LOAD_GLOBAL_MODULE), and of one
 	// that they do not and the builtins do (LOAD_GLOBAL_BUILTIN).
 	OpLoadGlobalModule
@@ -101,6 +108,10 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 	math.MaxUint8 - OpLoadAttrModule:        {OpLoadAttr, "LoadAttrModule"},
 	math.MaxUint8 - OpLoadAttrInstances:     {OpLoadAttr, "LoadAttrInstances"},
 	math.MaxUint8 - OpLoadMethods:           {OpLoadMethod, "LoadMethods"},
+
+	math.MaxUint8 - OpStoreAttrInstance: {OpStoreAttr, "StoreAttrInstance"},
+	math.MaxUint8 - OpStoreAttrAdd:      {OpStoreAttr, "StoreAttrAdd"},
+	math.MaxUint8 - OpStoreAttrSlot:     {OpStoreAttr, "StoreAttrSlot"},
 
 	math.MaxUint8 - OpLoadGlobalModule:  {OpLoadGlobal, "LoadGlobalModule"},
 	math.MaxUint8 - OpLoadGlobalBuiltin: {OpLoadGlobal, "LoadGlobalBuiltin"},

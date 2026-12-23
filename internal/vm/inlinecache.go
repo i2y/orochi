@@ -1483,7 +1483,8 @@ func storeAttrCacheHit(obj Value, value Value, c *inlineCache, name *StrObject) 
 
 // storeAttrWithCache is PyObject_SetAttr guarded by the instruction cache.
 // Deletions always take the full protocol (they materialize shape storage).
-func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value, c *inlineCache) int {
+func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value, ownerCode *PyCodeObject, pc int) int {
+	c := &ownerCode.coCaches[pc]
 	if storeAttrCacheHitPolymorphic(obj, value, c, name) {
 		return 0
 	}
@@ -1537,6 +1538,7 @@ func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value
 			plan.value = descr
 			fillAttrCachePolymorphic(c, tp, plan)
 			noteAttrCacheFill(c)
+			syncSiteOp(ownerCode, pc)
 		}
 	}
 	if c.kind == cacheEmpty {
