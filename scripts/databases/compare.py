@@ -10,7 +10,7 @@ formencode and pydispatch) and sqlalchemy (without its compiled modules, so that
 BINARY is orochi. The programs are the other files of this directory; no database server is needed. With --save and --python, orochi's output is written.
 
 With --mysql URL and --postgresql URL (mysql://user@host:port/, postgresql://user@host:port/database) the programs that can use a real server run with it:
-mysql_real, pg_real, objects and alchemy_servers. --mysql-password and --postgresql-password name files that hold the password; it is never an argument.
+mysql_real, pg_real, objects and alchemy_servers; alchemy_async (MySQL) and alchemy_asyncpg (PostgreSQL), which need greenlet, only when they are named. --mysql-password and --postgresql-password name files that hold the password; it is never an argument.
 Each program makes a database with a name of its own and drops it at the end, so the user needs the right to do so.
 """
 import argparse
