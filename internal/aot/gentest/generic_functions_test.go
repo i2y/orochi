@@ -680,6 +680,151 @@ def inside(x: int, n: int):
 print(around(5, 40), around_raises(4, 40), around_own(2, 40), around_written(1, 40), around_deleted(40), inside(9, 40))
 print(around(2.5, 40), around_raises(1.5, 40), around_own(2.5, 40), inside(1.5, 40))
 `,
+	// The same, where the code stops while the register has the variable of
+	// the comprehension, or other code reads or writes it there, and where only
+	// one of the paths that meet has the comprehension.
+	"captured_stops": `
+import sys
+def poke(name, value):
+    sys._getframe(1).f_locals[name] = value
+def peek(name):
+    return sys._getframe(1).f_locals.get(name, "none")
+def overflow(x: int, big: int):
+    g = lambda: x
+    return [x * big for x in (1, 2, 3)], {x: x * big for x in (2, 3)}, x, g()
+def nested(x: int, big: int):
+    g = lambda: x
+    return [[x * big for x in range(x)] + [x] for x in (1, 3)], x, g()
+def two(x: int, y: int, big: int):
+    g = lambda: (x, y)
+    return [x * y * big for x in (1, 2) for y in (3, 4)], x, y, g()
+def of_a_star(*x, big: int):
+    g = lambda: x
+    return [x * big for x in (1, 2)], x, g()
+def deleted(x: int, big: int):
+    g = lambda: x
+    del x
+    r = [x * big for x in (1, 2)]
+    try:
+        return r, x
+    except NameError as e:
+        return r, str(e)
+def small(x: int, big: int) -> int:
+    g = lambda: x
+    r = [x * big for x in (1, 2)]
+    return g() + x + r[1]
+def calls(n: int, big: int):
+    total = 0
+    for i in range(n):
+        total += small(i, big)
+    return total
+def finally_(x: int, zero: int):
+    g = lambda: x
+    try:
+        try:
+            return [1 // x for x in (1, zero)]
+        finally:
+            y = x, g()
+    except ZeroDivisionError as e:
+        return str(e), y, x, g()
+def unbound(x: int):
+    g = lambda: x
+    try:
+        return [y for y in (1, 2) if x for x in (3, 4)], g()
+    except UnboundLocalError as e:
+        return str(e), x, g()
+class Left:
+    def __init__(self, v):
+        self.v = v
+    def __add__(self, other):
+        return self.v, other
+    def __mul__(self, other):
+        return self.v, other * 2
+def operand(x: int, left: object, n: int):
+    g = lambda: x
+    total = 0
+    for i in range(n):
+        total += i * i
+    return [left + x for x in (1, 2)], [left * x for x in (3, 4)], total, x, g()
+def inside_locals(x: int):
+    g = lambda: x
+    return [locals()["x"] for x in (1, 2)], locals()["x"], g()
+def peeked(x: int):
+    g = lambda: x
+    return [(peek("x"), x) for x in (1, 2)], [peek("x") for y in (1, 2) for x in range(y)], peek("x"), g()
+def poked(x: int):
+    g = lambda: x
+    r = [(poke("x", x + 10), x)[1] for x in (1, 2)], x, g()
+    poke("x", 50)
+    return r, x, g()
+def closure_after(x: int, c: bool):
+    g = lambda: x
+    r = None
+    if c:
+        r = [x for x in (1, 2)]
+    h = lambda: x
+    return r, h(), g()
+def stop_after(x: int, c: bool, big: int):
+    g = lambda: x
+    r = None
+    if c:
+        r = [x for x in (1, 2)]
+    t = big * big
+    return r, t, x, g(), [x + 1 for x in (3, 4)], big * big * 2, x, g()
+def in_a_loop(x: int, n: int, big: int):
+    g = lambda: x
+    r = []
+    total = 0
+    for i in range(n):
+        if i % 2:
+            r = [x + i for x in (1, 2)]
+        h = lambda: x
+        total += h() + big * i
+    return r, total, x, g()
+class Base:
+    def name(self):
+        return "Base", self.k
+class Middle(Base):
+    k = 3
+    def attribute(self, others, big: int):
+        g = lambda: self
+        return [self.k * big for self in others], self.k, g() is self
+    def supers(self, others):
+        g = lambda: self
+        return [super().name() for self in others], super().name(), g() is self
+class Last(Middle):
+    k = 5
+big = 1 << 62
+last = Last()
+others = [Middle(), Last()]
+def show(f, *args, **kwargs):
+    try:
+        r = f(*args, **kwargs)
+    except Exception as e:
+        r = repr(e)
+    print(f.__name__, r)
+for i in range(3):
+    show(overflow, i, big)
+    show(nested, i, big)
+    show(two, i, 7, big)
+    show(of_a_star, i, 2, big=big)
+    show(deleted, i, big)
+    show(calls, i + 2, big)
+    show(finally_, i, 0)
+    show(unbound, i + 1)
+    show(operand, i, Left(9), 20)
+    show(inside_locals, i)
+    show(peeked, i)
+    show(poked, i)
+    show(last.attribute, others, big)
+    show(last.supers, others)
+    for c in True, False:
+        show(closure_after, i, c)
+        show(stop_after, i, c, big)
+        show(stop_after, i, c, 3)
+    show(in_a_loop, i, 6, 2)
+    show(in_a_loop, i, 6, big)
+`,
 }
 
 // TestGenericPrograms runs genericPrograms with every function compiled, and
