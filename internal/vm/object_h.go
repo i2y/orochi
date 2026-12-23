@@ -177,6 +177,13 @@ type TypeObject struct {
 	TpFinalize     destructor
 	TpVersionTag   uint32
 	tpVersionsUsed uint16
+
+	// plainClassVersion is the version of a class at which the __class__ of its
+	// instances was found to be that of object, and plainCheckVersion the one of
+	// a metaclass at which the __instancecheck__ of its classes was that of
+	// type. Only heap types have them.
+	plainClassVersion uint32
+	plainCheckVersion uint32
 	// aotWatch is set for a heap type that compiled code depends on.
 	aotWatch *aotEnv
 	// fastIter tags the built-in iterator types whose next step FOR_ITER

@@ -1544,12 +1544,22 @@ func object_isinstance(ts *ThreadState, inst, cls Value) int {
 // find the __class__ of object, a data descriptor. False means not known.
 func classIsType(ts *ThreadState, inst Value) bool {
 	tp := Py_TYPE(inst)
+	if v := tp.TpVersionTag; v != 0 && v == tp.plainClassVersion {
+		return true
+	}
 	if !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && !isFunc(tp.TpGetattro, type_getattro) || !_PyType_IsReady(tp) {
 		return false
 	}
 	descr := _PyType_Lookup(ts, tp, _Py_ID.__class__)
-	return !descr.IsNULL() && Py_TYPE(descr) == &PyGetSetDescr_Type &&
-		isFunc(cast[PyGetSetDescrObject](descr.O).dGetset.Get, object_get_class)
+	if descr.IsNULL() || Py_TYPE(descr) != &PyGetSetDescr_Type ||
+		!isFunc(cast[PyGetSetDescrObject](descr.O).dGetset.Get, object_get_class) {
+		return false
+	}
+	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		// The static types belong to all interpreters.
+		tp.plainClassVersion = tp.TpVersionTag
+	}
+	return true
 }
 
 // object_recursive_isinstance is isinstance(inst, cls).
@@ -1560,6 +1570,10 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 	}
 	// We know what type's __instancecheck__ does.
 	if PyType_CheckExact(cls) {
+		return object_isinstance(ts, inst, cls)
+	}
+	meta := Py_TYPE(cls)
+	if v := meta.TpVersionTag; v != 0 && v == meta.plainCheckVersion {
 		return object_isinstance(ts, inst, cls)
 	}
 	if _PyUnion_Check(cls) {
@@ -1604,6 +1618,9 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 	switch _PyObject_LookupSpecialMethod(ts, _Py_ID.__instancecheck__, cls, &checker, &self) {
 	case 1:
 		if isMethodOfType(checker, "__instancecheck__") && PyType_Check(cls) && !self.IsNULL() {
+			if meta.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+				meta.plainCheckVersion = meta.TpVersionTag
+			}
 			return object_isinstance(ts, inst, cls)
 		}
 		if _Py_EnterRecursiveCallTstate(ts, " in __instancecheck__") != 0 {
