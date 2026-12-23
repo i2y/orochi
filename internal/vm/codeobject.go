@@ -61,28 +61,15 @@ const (
 type PyCodeObject struct {
 	Object
 
-	coConsts *TupleObject
-	// consts are the constants that the specialized instructions load by
-	// their index: those of coConsts, followed by the small ints and the
-	// common constants that combined forms of the instructions read
-	// (bytecode.PoolConst). They are set when co is quickened.
-	consts           []Value
-	coNames          *TupleObject
-	coExceptiontable []bytecode.Handler
-	coFlags          int
+	// What a call, the instructions of the frame and the return to it read
+	// comes first, so that it is on one or two lines of the data cache.
 
-	coArgcount        int
-	coPosonlyargcount int
-	coKwonlyargcount  int
-	coStacksize       int // the temporary registers after the localsplus
-	coFirstlineno     int
-
-	coNlocalsplus int
-	coFramesize   int
-	coNlocals     int
-	coNcellvars   int
-	coNfreevars   int
-	coVersion     uint32
+	// code holds the instructions. coInline is the first of the coInlineCount
+	// inline caches of those that have one (Instr.Cache; DESIGN.md).
+	// It is nil until a frame first runs the code (codeReady), which
+	// specializes the instructions then, and after the caches were dropped
+	// (codecaches.go).
+	code []bytecode.Instr
 	// coExactArgs is the number of arguments of a positional call that has
 	// nothing to do but to bind each of them to a parameter of its own, in the
 	// interpreter: coArgcount for a coSimpleCall, and -1 for other code and
@@ -91,21 +78,45 @@ type PyCodeObject struct {
 	// writes it (setExactArgs), as it writes the instructions: no two
 	// interpreters share a code object.
 	coExactArgs int32
+	// coEntry is the index of the instruction that a call of a function that
+	// makes no generator goes on at when no work is pending: the one after the
+	// NOP that has the position of RESUME, which does nothing.
+	coEntry uint8
 	// coSimpleCall is whether a positional call can bind its arguments
 	// directly: not a generator or variadic function, keyword-only-free,
 	// optimized, and without cell or free variables. The properties are
 	// immutable, so the eval loop need not re-test each one per call.
 	coSimpleCall bool
-	// coFirsttraceable is the index of the instruction that a frame of the
-	// code starts at (_co_firsttraceable, bytecode.FirstTraceable).
-	coFirsttraceable uint8
-	// coEntry is the index of the instruction that a call of a function that
-	// makes no generator goes on at when no work is pending: the one after the
-	// NOP that has the position of RESUME, which does nothing.
-	coEntry uint8
 	// coAOTEntry says whether calls of the code use the entry of its compiled
 	// function: aotEntryOn, aotEntryTimed or aotEntryOff (aot_use.go).
 	coAOTEntry uint8
+	// coFirsttraceable is the index of the instruction that a frame of the
+	// code starts at (_co_firsttraceable, bytecode.FirstTraceable).
+	coFirsttraceable uint8
+	coFramesize      int
+	coNlocalsplus    int
+	coInline         *inlineCache
+	// consts are the constants that the specialized instructions load by
+	// their index: those of coConsts, followed by the small ints and the
+	// common constants that combined forms of the instructions read
+	// (bytecode.PoolConst). They are set when co is quickened.
+	consts           []Value
+	coNames          *TupleObject
+	coArgcount       int
+	coKwonlyargcount int
+	coNfreevars      int
+	coFlags          int
+
+	// The rest is not read by an ordinary call.
+
+	coConsts          *TupleObject
+	coExceptiontable  []bytecode.Handler
+	coPosonlyargcount int
+	coStacksize       int // the temporary registers after the localsplus
+	coFirstlineno     int
+	coNlocals         int
+	coNcellvars       int
+	coVersion         uint32
 	// coRawLinetable is whether coLinetable holds, in CPython's format, the
 	// line table that code() or code.replace() was given, which coPositions
 	// alone would not give back (linetable.go).
@@ -118,6 +129,8 @@ type PyCodeObject struct {
 	coQuickened  bool
 	coRunning    bool
 	coCacheDrops uint8
+
+	coInlineCount int32
 
 	// coGenFinalize says whether closing a generator of this code, when
 	// it is collected suspended, can do anything but free it: 0 is not
@@ -142,20 +155,11 @@ type PyCodeObject struct {
 	coPositions   atomic.Pointer[[]bytecode.Position]
 	coLinetable   string
 	coWeakreflist *weakrefList // to support weakrefs to code objects
-
-	// code holds the instructions. coCaches is their per-instruction
-	// inline-cache side array (DESIGN.md); keeping it out of Instr leaves
-	// the bytecode format unchanged. It is nil until a frame first runs
-	// the code (codeReady), which specializes the instructions then, and
-	// after the caches were dropped (codecaches.go).
-	//
 	// coInstrs is the encoding of the instructions (marshal_code.go), of
 	// which the code object that marshal read from the executable or from a
 	// file of bytecode decodes them when a frame first runs it: code is nil
 	// until then. Most of what an import loads never runs. It is empty for
 	// other code objects, and does not change.
-	code     []bytecode.Instr
-	coCaches []inlineCache
 	coInstrs string
 
 	// orochi: coLazy is what the code object computes of itself when it is
@@ -997,7 +1001,7 @@ const codeFirstInstrs = 3
 // codeReady makes co ready to run, the first time a frame is set up to
 // run it: codeQuicken.
 func codeReady(ts *ThreadState, co *PyCodeObject) {
-	if co.coCaches == nil {
+	if co.coInline == nil {
 		codeQuicken(ts, co)
 	}
 }
@@ -1035,6 +1039,7 @@ func codeQuicken(ts *ThreadState, co *PyCodeObject) {
 		}
 		co.consts = consts
 	}
+	co.coInlineCount = numberCaches(co.code)
 	co.makeCaches(ts)
 	if co.coAOT != nil {
 		aotInstall(co)
@@ -1082,7 +1087,11 @@ func codeConstantPool(co *PyCodeObject) []bytecode.PoolConst {
 // units, marshal and code comparison are made from, without its specializations and
 // instrumentation.
 func genericInstructions(co *PyCodeObject) []bytecode.Instr {
-	return bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem), codeConstantPool(co))
+	instrs := bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem), codeConstantPool(co))
+	for i := range instrs {
+		instrs[i].Cache = 0
+	}
+	return instrs
 }
 
 // commonConstantValues returns the values of the common constants from

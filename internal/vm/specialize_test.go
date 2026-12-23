@@ -497,13 +497,13 @@ def quickened_later(x):
 		t.Fatal("no function quickened_later in __main__")
 	}
 	co := asFunction(fn).funcCode
-	if co.coCaches != nil || !slices.Equal(co.code, bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))) {
+	if co.coInline != nil || !slices.Equal(co.code, bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))) {
 		t.Fatal("the code of a function that has not run has inline caches or specialized instructions")
 	}
 	if res := PyObject_Vectorcall(ts, fn, []Value{MakeInt(3)}, nil); res.IsNULL() {
 		t.Fatalf("call: %s", formatExceptionForPanic(ts))
 	}
-	if len(co.coCaches) != len(co.code) || slices.Equal(co.code, bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))) {
+	if co.coInline == nil || slices.Equal(co.code, bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))) {
 		t.Fatal("the first call did not specialize the code and make its inline caches")
 	}
 }
@@ -577,9 +577,9 @@ for i in range(8):
 	if encoded[found].Op != bytecode.OpCall {
 		t.Errorf("marshal view at %d is %s, want Call", found, encoded[found].Op)
 	}
-	cache := &callerCode.coCaches[found]
+	cache := cacheAt(callerCode, found)
 	warmAdaptiveCallCache(t, ts, callerValue, []Value{PyLong_FromLong(0)}, func() bool { return cache.kind == cacheCallPySimple })
-	if cache.kind != cacheCallPySimple || !cache.value.isNULL() || cache.entry != 0 || cache.keep != nil && *cache.keep != (cacheKeep{}) {
+	if cache.kind != cacheCallPySimple || !cache.value.isNULL() || cache.entry != 0 || cache.keep() != nil && *cache.keep() != (cacheKeep{}) {
 		t.Errorf("the cache of a simple call has to hold its kind and no function: %+v", cache)
 	}
 	// So a sweep has nothing to drop there.
@@ -606,8 +606,8 @@ func TestAdaptiveSimplePythonCallOfSeveral(t *testing.T) {
 			evalSpecializeTestModule(t, ts, "def drive(f):\n    return f(10)\nfor i in range(8):\n    for f in "+tt.callees+":\n        drive(f)\n")
 			code := asFunction(PyObject_GetAttrString(ts, PyImport_AddModule(ts, "__main__"), "drive")).funcCode
 			for pc, in := range code.code {
-				if in.Op.Base() == bytecode.OpCall && (in.Op != bytecode.OpCallPySimple || code.coCaches[pc].kind != tt.kind) {
-					t.Errorf("instruction %d is %v with a cache of kind %d, want kind %d", pc, in.Op, code.coCaches[pc].kind, tt.kind)
+				if in.Op.Base() == bytecode.OpCall && (in.Op != bytecode.OpCallPySimple || cacheAt(code, pc).kind != tt.kind) {
+					t.Errorf("instruction %d is %v with a cache of kind %d, want kind %d", pc, in.Op, cacheAt(code, pc).kind, tt.kind)
 				}
 			}
 		})
@@ -643,7 +643,7 @@ for i in range(8):
 		if in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallPyGeneral {
 			t.Errorf("instruction %d is still specialized", pc)
 		}
-		if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic {
+		if in.Op == bytecode.OpCall && cacheAt(code, pc).kind == cacheCallPySimpleMegamorphic {
 			return
 		}
 	}
@@ -681,7 +681,7 @@ for i in range(8):
 	// last call of the script. Re-enter until the cache is filled: a sweep can
 	// also occur during the first re-entrant call itself, so one extra call is
 	// not always enough.
-	cache := &code.coCaches[found]
+	cache := cacheAt(code, found)
 	warmAdaptiveCallCache(t, ts, measure, []Value{PyList_New(0).value()}, func() bool {
 		return cache.kind == cacheCallLen && !cache.value.isNULL()
 	})
@@ -793,7 +793,7 @@ out.append(measure([1, 2, 3]))
 	measure := PyObject_GetAttrString(ts, main, "measure")
 	code := asFunction(measure).funcCode
 	for pc, in := range code.code {
-		if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic {
+		if in.Op == bytecode.OpCall && cacheAt(code, pc).kind == cacheCallPySimpleMegamorphic {
 			return
 		}
 	}

@@ -25,12 +25,14 @@ func checkSiteOps(t *testing.T, when string, co *PyCodeObject, forms map[bytecod
 			continue
 		}
 		want := base
-		if co.coCaches != nil {
-			c := &co.coCaches[pc]
-			if c.poly != nil {
-				again := *c.poly
+		if base == bytecode.OpForIter {
+			want = forIterOp(iterKind(&co.code[pc]))
+		} else if co.coInline != nil {
+			c := cacheAt(co, pc)
+			if c.polymorphic {
+				again := *c.poly()
 				again.sync(c)
-				if again.kind != c.poly.kind || again.kind != cacheEmpty && again.sites != c.poly.sites {
+				if again.kind != c.poly().kind || again.kind != cacheEmpty && again.sites != c.poly().sites {
 					t.Errorf("%s: %s, instruction %d: the sites of the cache are not those of its entries", when, PyUnicode_AsUTF8(co.coQualname), pc)
 				}
 			}
@@ -277,7 +279,7 @@ func TestSiteOpFollowsCache(t *testing.T) {
 	}
 	for range maxCacheDrops {
 		dropYoungCaches(ts.interp)
-		if function("LoadAttrInstance").coCaches != nil {
+		if function("LoadAttrInstance").coInline != nil {
 			t.Fatal("dropYoungCaches has kept the caches of a function that no frame runs")
 		}
 		check("without caches", false)
@@ -325,8 +327,8 @@ for i in range(9):
 			if in.Op.Base() != base {
 				continue
 			}
-			c := &f.coCaches[pc]
-			if c.poly == nil {
+			c := cacheAt(f, pc)
+			if !c.polymorphic {
 				t.Errorf("%s has one entry", name)
 				continue
 			}
@@ -335,8 +337,8 @@ for i in range(9):
 				shape *instanceShape
 			}
 			met := map[entry]bool{{c.kind, cacheShape(c)}: true}
-			for i := range c.poly.entries {
-				if e := &c.poly.entries[i]; e.kind != cacheEmpty {
+			for i := range c.poly().entries {
+				if e := &c.poly().entries[i]; e.kind != cacheEmpty {
 					if k := (entry{e.kind, cacheShape(e)}); met[k] {
 						t.Errorf("%s has two entries of the kind %d for one shape", name, e.kind)
 					} else {

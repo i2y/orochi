@@ -395,7 +395,9 @@ func restoreCodeInstructions(co *PyCodeObject, md *pyCodeMonitoring) {
 		if md.wrappers[pc] == 0 {
 			md.specialized[pc].Op = co.code[pc].Op
 		}
+		learnt := co.code[pc].Cache
 		co.code[pc] = md.generic[pc]
+		co.code[pc].Cache = learnt
 	}
 	bytecode.Specialize(co.code, co.coExceptiontable, co.coNlocalsplus, len(co.coConsts.ObItem))
 	for pc := range co.code {
