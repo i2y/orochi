@@ -402,11 +402,11 @@ func widenUnits[To, From ucs](to []To, from []From) {
 }
 
 // strReplace is replace of one-byte characters: self with up to maxcount (more
-// than 0) old, which is not empty, replaced by new. done is false when there
-// are too many matches to keep their places on the stack: replace goes on.
-func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount int) (res *StrObject, done bool) {
+// than 0) old, which is not empty, replaced by new. i is the index of the first
+// old in self, or below 0. done is false when there are too many matches to keep
+// their places on the stack: replace goes on.
+func strReplace(ts *ThreadState, self, old, new *StrObject, maxcount, i int) (res *StrObject, done bool) {
 	s, from, to := self.data, old.data, new.data
-	i := indexStr(s, from)
 	if i < 0 {
 		return asStr(unicode_result_unchanged(self.value())), true
 	}
