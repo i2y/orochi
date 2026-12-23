@@ -582,6 +582,11 @@ This section follows Ekuma's approach where Go and Python allow it.
   - A form that misses leaves to the driver, where it is another name of the base operation:
     the driver tries every entry of the site and fills the cache. A site with several types or
     shapes has a form too if all its entries are of one kind (`attrPolyCache.sites`).
+  - The comparisons with their jump (`OpLtIntJump` and the others of `Op.RunsNext`) are the
+    only forms that the loader gives, not a cache: every comparison with a fused jump, also one
+    with a constant int, starts as the form for two ints of one word, which runs the jump as
+    well. The first operands of other types change it to its base operation for good. An
+    instrumented code object has none of them, as the jump may have an event of its own.
   - A handler in either loop reads what it needs of the instruction before its first call that
     can run Python code or write a cache: that code can run the same instruction, or drop the
     caches, and change the operation in place.
