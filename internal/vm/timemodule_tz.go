@@ -56,6 +56,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
@@ -244,7 +245,8 @@ type libc_time struct {
 	lcl_rwlock sync.Mutex
 	lcl_TZname string
 	lcl_is_set int
-	lclmem     tzstate
+	lclmem     *tzstate // orochi: nil before the first tzset
+	lcl_shared bool     // lclmem is the state of tzwall_last, never written
 
 	tzname   [2]tzname_ptr
 	timezone int64
@@ -313,7 +315,7 @@ func detzcode64(codep []byte) time_t {
 //
 // orochi: Apple's version (see the header).
 func settzname(lt *libc_time) {
-	sp := &lt.lclmem
+	sp := lt.lclmem
 	var i, need int
 	var types []uint8
 	const (
@@ -1319,11 +1321,49 @@ func tzload_open(sb *Sandbox, s string, doaccess bool) (*os.File, error) {
 	return os.NewFile(uintptr(fd), s), nil
 }
 
-// tzwall_load loads /etc/localtime into *sp, or GMT when there is none.
-func tzwall_load(sp *tzstate) {
-	if tzload(nil, cstring{}, sp, true) != 0 {
-		gmtload(sp)
+// own_state returns lt.lclmem for a change. orochi: a shared state is copied
+// first, as a change may leave a part of the last state.
+func (lt *libc_time) own_state() *tzstate {
+	if lt.lclmem == nil || lt.lcl_shared {
+		own := new(tzstate)
+		if lt.lclmem != nil {
+			*own = *lt.lclmem
+		}
+		lt.lclmem, lt.lcl_shared = own, false
 	}
+	return lt.lclmem
+}
+
+// tzwall is the state that was loaded from the file /etc/localtime that info
+// describes. Nothing changes it.
+type tzwall struct {
+	state *tzstate
+	info  os.FileInfo
+}
+
+// tzwall_last is the tzwall that was loaded last. The interpreters share it
+// for as long as the file is the same: each has the copy of 25 KB no more, nor
+// reads the file.
+var tzwall_last atomic.Pointer[tzwall]
+
+// tzwall_state returns the state of /etc/localtime, or of GMT when there is
+// no such file, for reading only.
+func tzwall_state() *tzstate {
+	info, err := os.Stat(TZDEFAULT)
+	if last := tzwall_last.Load(); err == nil && last != nil && os.SameFile(info, last.info) &&
+		info.Size() == last.info.Size() && info.ModTime().Equal(last.info.ModTime()) {
+		return last.state
+	}
+	// settzname scrubs the abbreviations, before anything shares them.
+	lt := &libc_time{lclmem: new(tzstate)}
+	if tzload(nil, cstring{}, lt.lclmem, true) != 0 {
+		gmtload(lt.lclmem)
+	}
+	settzname(lt)
+	if err == nil {
+		tzwall_last.Store(&tzwall{state: lt.lclmem, info: info})
+	}
+	return lt.lclmem
 }
 
 // tzsetwall_basic sets the local state from /etc/localtime, once.
@@ -1333,7 +1373,7 @@ func tzsetwall_basic(lt *libc_time) {
 	}
 	lt.lcl_is_set = -1
 
-	tzwall_load(&lt.lclmem)
+	lt.lclmem, lt.lcl_shared = tzwall_state(), true
 	settzname(lt)
 }
 
@@ -1359,7 +1399,7 @@ func tzset_basic(ts *ThreadState, lt *libc_time) {
 		lt.lcl_TZname = name
 	}
 
-	lclptr := &lt.lclmem
+	lclptr := lt.own_state()
 	if name == "" {
 		/*
 		** User wants it fast rather than right.
@@ -1402,7 +1442,7 @@ func localsub(ts *ThreadState, lt *libc_time, timep time_t, offset int64, tmp *t
 	var result *tm
 	t := timep
 
-	sp = &lt.lclmem
+	sp = lt.lclmem
 	if (sp.goback && t < sp.ats[0]) ||
 		(sp.goahead && t > sp.ats_at(sp.timecnt-1)) {
 		newt := t
@@ -1877,7 +1917,7 @@ func time2sub(ts *ThreadState, lt *libc_time, tmp *tm, offset int64, okayp *bool
 			}
 			continue
 		}
-		sp = &lt.lclmem
+		sp = lt.lclmem
 		// orochi: Apple's mktime (unix03, __DARWIN_UNIX03), as CPython on
 		// macOS shows: in a zone of one type, a positive tm_isdst asks for
 		// no other time.
@@ -1984,7 +2024,7 @@ func time1(ts *ThreadState, lt *libc_time, tmp *tm, offset int64) time_t {
 	** We try to divine the type they started from and adjust to the
 	** type they need.
 	 */
-	sp = &lt.lclmem
+	sp = lt.lclmem
 	for i = 0; i < sp.typecnt; i++ {
 		seen[i] = false
 	}
