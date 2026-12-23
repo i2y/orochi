@@ -269,4 +269,32 @@ func TestABCChecksKnown(t *testing.T) {
 			t.Errorf("%s is %s", name, got)
 		}
 	}
+	// A program that looks at the code gets another code object, but the
+	// functions of the class have the first one.
+	if unmarshal_frozen_code(ts, ts.interp, &info).IsNULL() {
+		t.Fatal("no code")
+	}
+	if importsOf(ts.interp).frozenFuncs != f {
+		t.Error("the functions are those of the second code object")
+	}
+}
+
+// TestFrozenCodeObjects: each call gives a new code object of a frozen module,
+// which the interpreter does not keep.
+func TestFrozenCodeObjects(t *testing.T) {
+	checkSameAsCPython(t, `
+import _imp
+a = _imp.get_frozen_object('zipimport')
+b = _imp.get_frozen_object('zipimport')
+print(type(a), a is b, a == b)
+_imp._fix_co_filename(a, 'elsewhere')
+print(a.co_filename, b.co_filename, _imp.get_frozen_object('zipimport').co_filename)
+`)
+	g := newGILTest(t)
+	if _, ok := embeddedMarshaledFrozenCode("zipimport"); !ok {
+		t.Skip("the generated code of the frozen modules is out of date")
+	}
+	if n := len(importsOf(g.ts.interp).frozenCode); n != 0 {
+		t.Errorf("the interpreter keeps %d code objects of frozen modules", n)
+	}
 }

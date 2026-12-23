@@ -17,9 +17,11 @@ type frozenFunctions struct {
 	abcInstancecheck *PyCodeObject // abc.ABCMeta.__instancecheck__
 }
 
-// note finds the functions in co, the code object of the frozen module id.
+// note finds the functions in co, the code object of the frozen module id. The
+// first one counts, that of the import: a later one is of a program that looks
+// at the code.
 func (f *frozenFunctions) note(id string, co Value) {
-	if id == "abc" {
+	if id == "abc" && f.abcSubclasscheck == nil {
 		f.abcSubclasscheck = nestedCode(co, "ABCMeta", "__subclasscheck__")
 		f.abcInstancecheck = nestedCode(co, "ABCMeta", "__instancecheck__")
 	}
