@@ -58,7 +58,9 @@ print("not there, with room", tries(kq.control, [delete], 4, 0), tries(kq.contro
 b.close()
 print("end of file", show(kq.control([kevent(a, KQ_FILTER_READ, KQ_EV_ADD)], 4, 0)))
 kq.control([delete], 0)
-print("a timer", show(kq.control([kevent(1, KQ_FILTER_TIMER, KQ_EV_ADD | KQ_EV_ONESHOT, 0, 5, 9)], 4)), kq.control(None, 4, 0))
+e, = kq.control([kevent(1, KQ_FILTER_TIMER, KQ_EV_ADD | KQ_EV_ONESHOT, 0, 5, 9)], 4)
+# The data are how many times 5 ms had passed when the event was read, more than one on a busy machine.
+print("a timer", e.ident, e.filter, e.flags, e.fflags, e.data >= 1, e.udata, kq.control(None, 4, 0))
 r, w = os.pipe()
 pid = os.posix_spawn("/bin/sh", ["sh", "-c", "read x; exit 3"], {}, file_actions=[(os.POSIX_SPAWN_DUP2, r, 0), (os.POSIX_SPAWN_CLOSE, w)])
 names[pid] = "child"
