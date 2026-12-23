@@ -1617,6 +1617,24 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   use (`internal/vm/static_shared.go`), and the objects that interpreters share have their
   hashes and other caches filled in before the first interpreter starts. docs/go-api.md lists
   the state that is the process's.
+- `NewWithContext` starts an interpreter in two steps. The first (`Config.InitMain` 0) runs no
+  code of the program. The second (`Py_InitializeMain`: the encodings, the `.pth` files,
+  `sitecustomize`) runs as the code of a `Run` does, under the cancellation of the context
+  (`internal/vm/cancel.go`), which ends with the start. A start that fails, or whose context
+  ends, does not run the finalization, which is the program's code again: the run ends as after a
+  memory fault (`PyRuntime_Abandon`, `internal/vm/runtime_end.go`), so that its threads end and
+  its descriptors are closed. What the code had written to a buffered stream is lost.
+- `CloseContext` runs the finalization under the cancellation of its context. Once that is
+  due, what would only raise the interrupt is left out: the exit functions, the finalizers and
+  the callbacks in Python code, the wait for threads. File objects are still flushed. The thread
+  that finalizes gets the GIL before the threads that compute (`gil_goes_first`), as it would
+  otherwise wait for a switch interval of each of them. An interpreter that another thread is
+  making or ending is not waited for: the run then ends as after a memory fault. What remains in
+  proportion to the program is work in Go: the objects to look at, the files to flush, the
+  frames of a deep recursion to unwind.
+- A thread that ends with the interpreter while it is in a call of a socket or a file leaves
+  that open, as the call still uses the descriptor. The last such thread closes them
+  (`leftOpen`).
 - `Run` takes the calling goroutine's turn on the GIL. `Thread.check` is on every operation, so it
   reads three flags and nothing else (the Run or host call has not returned, the interpreter is
   not closed, the thread state is attached): Go has no cheap goroutine identity, so use from
