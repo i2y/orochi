@@ -372,7 +372,8 @@ const (
 	// What _super_lookup_descr found for the class in entry and the object
 	// type in owner, whose version guards it: for an instance of the type, or
 	// for the type itself, as in a classmethod.
-	// index is 1 for an instance when the value is a Python function.
+	// index is 1 for an instance when a call takes the value and the instance: the
+	// value is a function, or another method that need not be bound.
 	cacheSuperInstance
 	cacheSuperType
 

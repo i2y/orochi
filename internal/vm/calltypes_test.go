@@ -368,6 +368,105 @@ print(show(generic, Root, P()), show(generic, classes[1], P()), show(generic, 5,
 `)
 }
 
+// TestSuperOfBuiltinMethods calls methods of builtin classes and slot wrappers
+// through super() in warm code: while the class gets and loses a __getattr__ or a
+// __getattribute__, for a method that is for objects of another type, and with a
+// method of a base that a class gets later.
+func TestSuperOfBuiltinMethods(t *testing.T) {
+	checkSameAsCPython(t, `
+import itertools, random
+def show(f, *a, **k):
+    try: return f(*a, **k)
+    except BaseException as e: return type(e).__name__, str(e)
+class D(dict):
+    def __init__(self, *a, **k): super().__init__(*a, **k)
+    def __setitem__(self, k, v): super().__setitem__(k, v)
+    def __delitem__(self, k): super().__delitem__(k)
+    def __getitem__(self, k): return super().__getitem__(k)
+    def __len__(self): return super().__len__()
+    def __contains__(self, k): return super().__contains__(k)
+    def __iter__(self): return super().__iter__()
+    def __repr__(self): return 'D' + super().__repr__()
+    def get(self, *a): return super().get(*a)
+    def items(self): return super().items()
+    def pop(self, *a): return super().pop(*a)
+class L(list):
+    def append(self, x): super().append(x)
+    def count(self, x): return super().count(x)
+    def sort(self, **k): super().sort(**k)
+class E(Exception):
+    def __init__(self, x, y): super().__init__(x); self.y = y
+    def with_traceback(self, t): return super().with_traceback(t)
+class S(str):
+    def __eq__(self, o): return super().__eq__(o)
+    def __hash__(self): return super().__hash__()
+    def upper(self): return super().upper()
+class I(int):
+    def __add__(self, o): return I(super().__add__(o))
+    def __radd__(self, o): return super().__radd__(o)
+    def __bool__(self): return super().__bool__()
+class N(enumerate):
+    def __next__(self): return super().__next__()
+class O:
+    def __setattr__(self, n, v): super().__setattr__(n, v)
+    def __delattr__(self, n): super().__delattr__(n)
+    def __getattribute__(self, n): return super().__getattribute__(n)
+    def __init__(self, *a): super().__init__(*a)
+class D2(D): pass
+class L2(L): pass
+def use(D, L, k):
+    d = D(a=1); d[k] = k; del d['a']; l = L(); l.append(k); l.append(k); l.sort(key=str)
+    e = E(k, 2); o = O(); o.x = k; x = o.x; del o.x; n = N([7]); i = I(k)
+    return (d, len(d), k in d, d[k], list(d), d.get(k), d.get(9), list(d.items()), d.pop(k), show(d.pop, k), show(d.__delitem__, 5), show(d.__getitem__, 5),
+        l.count(k), l, e.args, e.y, e.with_traceback(None) is e, S('a') == 'a', S('a') == 5, hash(S('a')) == hash('a'), S('a').upper(), i + 1, 1 + i, bool(i),
+        next(n), show(next, n), x, show(getattr, o, 'x'), show(O, 1), show(E, 1))
+for k in range(30): r = use(D, L, k), use(D2, L2, k)
+print(r)
+# Other numbers and kinds of arguments, from the same instructions.
+class A(dict):
+    def f(self, *a, **k): return super().__setitem__(*a, **k)
+    def g(self, a): return super().__setitem__(a)
+    def h(self, a): return super().__len__(a)
+    def i(self): return super().__init__(x=1)
+for k in range(100): r = [show(A().f, 1, 2), show(A().f, 1), show(A().f, 1, x=2), show(A().g, 1), show(A().h, 1), show(A().i), show(A().f, [], 1)]
+print(r)
+# The class gets and loses its own ways to an attribute.
+log = []
+class B(list):
+    def app(self, x): super().append(x)
+    def ln(self): return super().__len__()
+    def rep(self): return super().__repr__()
+b = B()
+def turn(n):
+    for i in range(n): b.app(i)
+    log.append((b.ln(), b.rep()[:9]))
+turn(20)
+B.__getattr__ = lambda self, n: log.append(n); turn(20); b.none
+B.__getattribute__ = lambda self, n: list.__getattribute__(self, n); turn(20)
+del B.__getattr__; turn(20)
+del B.__getattribute__; turn(20); print(show(getattr, b, 'none'))
+# A method for objects of another type, found and called for each object.
+class Base: pass
+class W(Base):
+    def t(self): return super().__reversed__()
+    def u(self): return super().upper()
+    def v(self): return super().__len__()
+w = W()
+for k in range(100): r = show(w.t), show(w.u), show(w.v)
+print(r)
+Base.__reversed__ = dict.__reversed__; Base.upper = str.upper; Base.__len__ = list.__len__
+for k in range(100): r = show(w.t), show(w.u), show(w.v)
+print(r)
+W.__getattr__ = lambda self, n: 'attr'
+for k in range(100): r = show(w.t), show(w.u), show(w.v)
+print(r)
+Base.__reversed__ = lambda self: 'python'; Base.upper = classmethod(lambda c: c.__name__); Base.__len__ = staticmethod(lambda: 'st')
+for k in range(100): r = show(w.t), show(w.u), show(w.v)
+print(r, log)
+print("end")
+`)
+}
+
 // TestWithAfterChanges runs the same with statements over objects of classes
 // whose methods change.
 func TestWithAfterChanges(t *testing.T) {
