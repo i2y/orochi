@@ -102,13 +102,13 @@ hide:
 
     [:lucide-arrow-right: Code from AI agents](guide/agents.md) · [:lucide-arrow-right: From MCP clients](guide/mcp.md)
 
--   :lucide-globe: **Serve FastAPI**
+-   :lucide-globe: **Serve FastAPI, with a database**
 
     ---
 
-    Mount a FastAPI, Django or other web application into your Go server as an `http.Handler`, or start it with one command. It can be one executable too.
+    Mount a FastAPI, Django or other web application into your Go server as an `http.Handler`, or start it with one command. SQLAlchemy reaches PostgreSQL, MySQL and SQLite, with asyncio too. All of it can be one executable.
 
-    [:lucide-arrow-right: Web applications](guide/web.md)
+    [:lucide-arrow-right: Web applications](guide/web.md) · [:lucide-arrow-right: Databases](guide/databases.md)
 
 -   :lucide-terminal: **Run Python anywhere**
 

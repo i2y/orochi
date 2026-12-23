@@ -24,9 +24,14 @@ messages, much of its source is a direct translation of CPython's C files into
 Go, and the standard library is CPython's own. The interpreter has a register
 bytecode of its own and no JIT. The Go API is unstable. See [Status](#status).
 
+Web applications with FastAPI or Django run on it, and SQLAlchemy and SQLObject
+with PostgreSQL, MySQL and SQLite: the compiled parts of Pydantic, asyncpg,
+greenlet and, as far as they need it, cryptography are built in, and
+pure-Python packages install with pip.
+
 The documentation is at https://i2y.github.io/orochi/: how to install, embed
-and compile, guides to running untrusted code, code from AI agents and web
-applications, and the reference of the Go API. For AI agents,
+and compile, guides to running untrusted code, code from AI agents, web
+applications and databases, and the reference of the Go API. For AI agents,
 [orochi-codemode](https://github.com/i2y/orochi-codemode) gives code mode to
 Eino, ADK Go, Genkit Go and four more: the model writes one Python program that
 calls the tools of the agent, and orochi runs it in the sandbox.
@@ -244,8 +249,8 @@ about 2 MB is the web server `orochi.serve`, about 1 MB is the PostgreSQL
 driver asyncpg, and about 4 MB is TLS, which
 `_ssl` and the web server use. `-ldflags='-s -w'` leaves out the symbol table
 (about 56 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
-`orochi_nopydantic`, `orochi_noasyncpg` and `orochi_noserve` leave the parts
-out.
+`orochi_nopydantic`, `orochi_noserve`, `orochi_noasyncpg`, `orochi_nogreenlet`
+and `orochi_nocryptography` leave the parts out.
 
 The command takes the options of CPython's `python3` command, and
 `orochi --help` prints them:
