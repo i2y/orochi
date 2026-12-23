@@ -756,7 +756,7 @@ func frame_locals_get_impl(ts *ThreadState, self *PyFrameObject) Value {
 			// We found cases when f_locals is NULL for non-optimized code.
 			// We fill the f_locals with an empty dict to avoid crash until
 			// we find the root cause.
-			self.fFrame.fLocals = PyDict_New()
+			self.fFrame.setLocals(PyDict_New())
 		}
 		return self.fFrame.fLocals
 	}
@@ -2435,7 +2435,7 @@ func _PyFrame_GetLocals(ts *ThreadState, frame *_PyInterpreterFrame) Value {
 			// We found cases when f_locals is NULL for non-optimized code.
 			// We fill the f_locals with an empty dict to avoid crash until
 			// we find the root cause.
-			frame.fLocals = PyDict_New()
+			frame.setLocals(PyDict_New())
 		}
 		return frame.fLocals
 	}
@@ -2505,10 +2505,10 @@ func PyFrame_LocalsToFast(f *PyFrameObject, clear int) {
 // with the frame of frame (from Go), which runs. orochi: C checks that the
 // frame before it is an entry frame (owned by FRAME_OWNED_BY_INTERPRETER),
 // which links the frame while it runs; orochi marks the entered frame
-// (isEntry) until a generator's frame is suspended.
+// (frameEntry) until a generator's frame is suspended.
 func _PyFrame_IsEntryFrame(frame *PyFrameObject) int {
 	f := frame.fFrame
-	if !f.isEntry {
+	if !f.isEntry() {
 		return 0
 	}
 	return b2i(f.owner == FRAME_OWNED_BY_GENERATOR || f.owner == FRAME_OWNED_BY_THREAD)

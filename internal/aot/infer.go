@@ -289,7 +289,7 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 		bytecode.OpDeleteName, bytecode.OpLoadLocals, bytecode.OpSetupAnnotations, bytecode.OpLoadFromDictOrGlobals)
 	add(ReasonUnsupportedOp, "a specialized instruction, not the compiler's", bytecode.OpAddConst, bytecode.OpSubtractConst,
 		bytecode.OpMultiplyConst, bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst, bytecode.OpNeConst,
-		bytecode.OpGtConst, bytecode.OpGeConst, bytecode.OpCallPySimple, bytecode.OpCallLen, bytecode.OpCallNative)
+		bytecode.OpGtConst, bytecode.OpGeConst, bytecode.OpCallPySimple, bytecode.OpCallPyGeneral, bytecode.OpCallLen, bytecode.OpCallNative)
 	return m
 }()
 

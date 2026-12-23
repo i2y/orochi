@@ -207,3 +207,67 @@ func TestSiteOpGenericViews(t *testing.T) {
 		}
 	}
 }
+
+// TestToolBeginsInsideCall turns the events of a tool, or a trace function, on
+// and off in a function that a site has learned to call: the frames that run
+// then report what they do from there on.
+func TestToolBeginsInsideCall(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def result(f, *args):
+    return repr(f(*args))
+
+def fresh(source):
+    ns = {}
+    exec(source, ns)
+    return ns["site"]
+
+ONE = "def site(f, a):\n    return f(a)\n"
+
+def leaf(a):
+    return a
+
+MON = sys.monitoring
+
+
+def events(on, seen):
+    if on:
+        MON.use_tool_id(3, "calls")
+        MON.register_callback(3, MON.events.PY_START, lambda code, at: seen.append(code.co_name))
+        MON.register_callback(3, MON.events.PY_RETURN, lambda code, at, v: seen.append(v))
+        MON.set_events(3, MON.events.PY_START | MON.events.PY_RETURN)
+    else:
+        MON.set_events(3, 0)
+        MON.free_tool_id(3)
+
+
+def switches(a):
+    on, seen = a
+    events(on, seen)
+    return leaf("switched")
+
+
+site = fresh(ONE)
+seen = []
+for _ in range(3):
+    print([result(site, leaf, 1), result(site, switches, (True, seen)), result(site, leaf, 2), result(site, switches, (False, seen)), result(site, leaf, 3)])
+print([x for x in seen if x != seen])
+
+
+def tracer(frame, event, arg):
+    lines.append((frame.f_code.co_name, event))
+    return tracer
+
+
+def traces(a):
+    sys.settrace(tracer if a else None)
+    return leaf(a)
+
+
+lines = []
+site = fresh(ONE)
+print([result(site, f, a) for f, a in [(leaf, 1), (leaf, 2), (traces, 1), (leaf, 3), (traces, 0), (leaf, 4)] * 2])
+print(lines)
+`)
+}

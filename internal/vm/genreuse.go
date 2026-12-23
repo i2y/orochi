@@ -122,7 +122,7 @@ func coroMarkAwaited(ts *ThreadState, code *PyCodeObject, pc int, callable, res 
 func coroReturn(ts *ThreadState, frame *_PyInterpreterFrame, retval Value) *_PyInterpreterFrame {
 	gen, parent := frame.gen, frame.previous
 	frame.owner = FRAME_OWNED_BY_GENERATOR
-	if gen == nil || frame.isEntry || frame.frameObj != nil || ts.monitoringActive ||
+	if gen == nil || frame.isEntry() || frame.frameObj != nil || ts.monitoringActive ||
 		gen.giDetached || gen.giWeakreflist != nil || parent == nil {
 		return nil
 	}

@@ -219,43 +219,7 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 		return nil
 	}
-	var newFrame *_PyInterpreterFrame
-	if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
-		if fchunk := ts.framestack; fchunk != nil {
-			if fchunk.top == frameChunkLen && fchunk.next != nil {
-				fchunk = fchunk.next
-				ts.framestack = fchunk
-			}
-			if fchunk.top < frameChunkLen {
-				newFrame = &fchunk.frames[fchunk.top]
-				fchunk.top++
-				if fchunk.top > fchunk.dirty {
-					fchunk.dirty = fchunk.top
-				}
-				newFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
-				chunk.top += callcode.coFramesize
-				if chunk.top > chunk.dirty {
-					chunk.dirty = chunk.top
-				}
-			}
-		}
-	}
-	if newFrame == nil {
-		return nil
-	}
-	codeReady(ts, callcode)
-	newFrame.fExecutable = callcode.value()
-	newFrame.previous = frame
-	newFrame.fFuncobj = valueOf(fn)
-	newFrame.fGlobals = fn.funcGlobals
-	newFrame.fBuiltins = fn.funcBuiltins
-	newFrame.fLocals = NULL
-	newFrame.frameObj = nil
-	newFrame.instrPtr = 0
-	newFrame.owner = FRAME_OWNED_BY_THREAD
-	newFrame.isEntry = false
-	newFrame.gen = nil
-	newFrame.initObj = NULL
+	newFrame := pushCallFrame(ts, fn, frame)
 	localsplus := newFrame.localsplus
 	firstUnbound := callcode.coArgcount + callcode.coKwonlyargcount
 	endUnbound := callcode.coNlocalsplus - callcode.coNfreevars

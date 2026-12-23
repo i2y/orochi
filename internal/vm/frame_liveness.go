@@ -237,14 +237,9 @@ func python_sweep_thread_frames(ts *ThreadState) {
 	}
 	dead := framestressDeadValue()
 	for chunk := ts.frameChunks; chunk != nil; chunk = chunk.next {
-		limit := chunk.dirty
-		if chunk.top > limit {
-			limit = chunk.top
-		}
-		for i := chunk.top; i < limit; i++ {
+		for i, end := chunk.top, chunk.usedAbove(); i < end; i++ {
 			chunk.frames[i] = _PyInterpreterFrame{}
 		}
-		chunk.dirty = chunk.top
 	}
 	clearData := func(chunk *datastackChunk) {
 		limit := chunk.dirty

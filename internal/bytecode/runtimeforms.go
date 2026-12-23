@@ -23,9 +23,11 @@ const (
 	// CALL_LIST_APPEND and the like).
 	OpCallNative Op = math.MaxUint8 - iota
 
-	// An adaptive positional call of one exact Python function whose code
-	// binds its arguments directly.
+	// An adaptive positional call of Python functions with one code, which
+	// binds its arguments directly (CALL_PY_EXACT_ARGS), and of one Python
+	// function that needs more (CALL_PY_GENERAL).
 	OpCallPySimple
+	OpCallPyGeneral
 
 	// An adaptive positional call of the exact len builtin.
 	OpCallLen
@@ -56,9 +58,10 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 	base Op
 	name string
 }{
-	math.MaxUint8 - OpCallNative:   {OpCall, "CallNative"},
-	math.MaxUint8 - OpCallPySimple: {OpCall, "CallPySimple"},
-	math.MaxUint8 - OpCallLen:      {OpCall, "CallLen"},
+	math.MaxUint8 - OpCallNative:    {OpCall, "CallNative"},
+	math.MaxUint8 - OpCallPySimple:  {OpCall, "CallPySimple"},
+	math.MaxUint8 - OpCallPyGeneral: {OpCall, "CallPyGeneral"},
+	math.MaxUint8 - OpCallLen:       {OpCall, "CallLen"},
 
 	math.MaxUint8 - OpLoadAttrInstance: {OpLoadAttr, "LoadAttrInstance"},
 

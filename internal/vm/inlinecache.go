@@ -1807,7 +1807,7 @@ func fillGeneralCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, call
 		}
 		interp.simpleCallCaches[key] = struct{}{}
 	}
-	ownerCode.code[pc].Op = bytecode.OpCallPySimple
+	ownerCode.code[pc].Op = bytecode.OpCallPyGeneral
 }
 
 // fillKwCallCache publishes the guard of a CALL_KW site that calls the
@@ -1900,9 +1900,9 @@ func fillLenCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable
 // pushPythonInlineFrame pushes the frame of fn, one exact simple Python
 // function of one or two positional parameters, for the instruction that
 // frame.instrPtr names (CPython's _PUSH_FRAME of LOAD_ATTR_PROPERTY and
-// BINARY_OP_SUBSCR_GETITEM). It is OpCallPySimple's push. When the call
-// needs the generic protocol's calls (a full stack chunk, pending work,
-// recursion, or the events of a tool of sys.monitoring) it has no effect and
+// BINARY_OP_SUBSCR_GETITEM). When the call needs the generic protocol's calls
+// (pending work, recursion, or the events of a tool of sys.monitoring) it has no
+// effect and
 // returns false; otherwise ts.currentFrame is the new frame.
 //
 // The slow loop makes this push, not evalFast: a call or an inlined push in
@@ -1917,43 +1917,7 @@ func pushPythonInlineFrame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFu
 	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 		return false
 	}
-	var simpleFrame *_PyInterpreterFrame
-	if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
-		if fchunk := ts.framestack; fchunk != nil {
-			if fchunk.top == frameChunkLen && fchunk.next != nil {
-				fchunk = fchunk.next
-				ts.framestack = fchunk
-			}
-			if fchunk.top < frameChunkLen {
-				simpleFrame = &fchunk.frames[fchunk.top]
-				fchunk.top++
-				if fchunk.top > fchunk.dirty {
-					fchunk.dirty = fchunk.top
-				}
-				simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
-				chunk.top += callcode.coFramesize
-				if chunk.top > chunk.dirty {
-					chunk.dirty = chunk.top
-				}
-			}
-		}
-	}
-	if simpleFrame == nil {
-		return false
-	}
-	codeReady(ts, callcode)
-	simpleFrame.fExecutable = callcode.value()
-	simpleFrame.previous = frame
-	simpleFrame.fFuncobj = valueOf(fn)
-	simpleFrame.fGlobals = fn.funcGlobals
-	simpleFrame.fBuiltins = fn.funcBuiltins
-	simpleFrame.fLocals = NULL
-	simpleFrame.frameObj = nil
-	simpleFrame.instrPtr = 0
-	simpleFrame.owner = FRAME_OWNED_BY_THREAD
-	simpleFrame.isEntry = false
-	simpleFrame.gen = nil
-	simpleFrame.initObj = NULL
+	simpleFrame := pushCallFrame(ts, fn, frame)
 	simpleFrame.localsplus[0] = arg0
 	if positional == 2 {
 		simpleFrame.localsplus[1] = arg1

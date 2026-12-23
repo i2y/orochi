@@ -498,7 +498,7 @@ func coroutineDiscarded(frame *_PyInterpreterFrame, in *bytecode.Instr, fn *PyFu
 func callResultUnused(code *PyCodeObject, pc int) bool {
 	in := &code.code[pc]
 	switch in.Op {
-	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallKw, bytecode.OpCallEx:
+	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallPyGeneral, bytecode.OpCallKw, bytecode.OpCallEx:
 		return registerUnused(code, pc+1, in.A)
 	}
 	return false
@@ -623,8 +623,7 @@ func (r *coroReport) standIn(ts *ThreadState) Value {
 	frame.fGlobals = asDict(PyDict_New())
 	frame.fBuiltins = ts.interp.builtins
 	frame.instrPtr = r.instrPtr
-	frame.owner = FRAME_OWNED_BY_GENERATOR
-	frame.gen = gen
+	frame.setGenerator(gen)
 	gen.giFrameState = FRAME_EXECUTING
 	return valueOf(gen)
 }
