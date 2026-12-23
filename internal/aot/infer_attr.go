@@ -251,6 +251,8 @@ func (p *picker) unknownFields(table *classTable) bool {
 				continue
 			case t.Kind == KindNever:
 				c.attr(name).any = true
+			case c.attr(name).stored.Kind == KindObject:
+				continue // declared to be None: see refine
 			default:
 				c.attr(name).stored = TypeObject
 			}
