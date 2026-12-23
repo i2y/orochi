@@ -91,7 +91,7 @@ class select.kqueue "kqueue_queue_Object *" "_selectstate_by_type(type)->kqueue_
 type pylist struct {
 	obj      Value /* owned reference */
 	fd       int   // SOCKET
-	sentinel int   /* -1 == sentinel */
+	sentinel int   /* -1 == sentinel */ // orochi: 1 for a descriptor that is not held (select_fds_done)
 }
 
 // reap_obj drops the objects of fd2obj and empties it.
@@ -153,12 +153,17 @@ func seq2set(ts *ThreadState, seq Value, set *fd_set, fd2obj *[FD_SETSIZE + 1]py
 		}
 		// orochi: a descriptor of the code, held until select returns
 		// (sandbox_fds.go, select_fds_done).
-		if !sandboxFdUse(ts, v) {
+		held, ok := sandboxFdWatch(ts, v)
+		if !ok {
+			PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 			goto finally
 		}
 		fd2obj[index].obj = o
 		fd2obj[index].fd = v
 		fd2obj[index].sentinel = 0
+		if !held {
+			fd2obj[index].sentinel = 1
+		}
 		index++
 		fd2obj[index].sentinel = -1
 	}
@@ -387,7 +392,9 @@ func select_fds_done(ts *ThreadState, fd2obj *[FD_SETSIZE + 1]pylist) {
 		return
 	}
 	for i := 0; i < FD_SETSIZE+1 && fd2obj[i].sentinel >= 0; i++ {
-		sandboxFdDone(ts, fd2obj[i].fd)
+		if fd2obj[i].sentinel == 0 {
+			sandboxFdDone(ts, fd2obj[i].fd)
+		}
 	}
 }
 
@@ -1027,7 +1034,7 @@ func sandbox_poll(ts *ThreadState, e eintr, fds []unix.PollFd, timeout PyTime_t)
 		}
 		if sb.fds.use(int(fds[i].Fd)) {
 			held = append(held, int(fds[i].Fd))
-		} else {
+		} else if !host_port_fd(ts, int(fds[i].Fd)) {
 			bad = append(bad, i)
 			fds[i].Fd = -1
 		}

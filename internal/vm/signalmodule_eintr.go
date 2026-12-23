@@ -506,7 +506,7 @@ func (e eintr) intr_fd() int {
 	}
 	if p.fd[0] < 0 {
 		var fds [2]int
-		if !intr_pipe(&fds) {
+		if intr_pipe(&fds) != nil {
 			return -1
 		}
 		for i := range fds {
@@ -522,8 +522,8 @@ func (e eintr) intr_fd() int {
 			p.id[i] = id
 		}
 		p.fd = fds
-		own_fds_add(own_fd_entry{fds[0], p.id[0], p})
-		own_fds_add(own_fd_entry{fds[1], p.id[1], p})
+		own_fds_add(own_fd_entry{fd: fds[0], id: p.id[0], pipe: p})
+		own_fds_add(own_fd_entry{fd: fds[1], id: p.id[1], pipe: p})
 	} else if p.drained != n {
 		intr_drain(p.fd[0])
 	}
@@ -657,7 +657,7 @@ func intr_fd_yield(fd int) bool {
 			p.forget()
 			return true
 		}
-		own_fds_add(own_fd_entry{high, p.id[i], p})
+		own_fds_add(own_fd_entry{fd: high, id: p.id[i], pipe: p})
 		own_fds_remove(fd, p)
 		p.fd[i] = high
 		p.write_byte() // a wait that watches the old number goes on with the new one

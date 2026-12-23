@@ -1637,6 +1637,16 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   `KeyError` pays nothing for it.
 - Host functions are `builtin_function_or_method` objects whose `MlMeth` calls the Go function
   with the call's own `ThreadState`; host modules are entries of `PyImport_Inittab`.
+- Asynchronous host functions (`AsyncFunc`, `internal/vm/hostasync.go`) are functions that
+  `async def` made, in the frozen module `orochi._async`, so that asyncio, `inspect` and
+  tracebacks need to know nothing about them. The work of a call runs on a goroutine without the
+  GIL and touches no Python object: it puts itself on a list of the *port* of its event loop and
+  rings the loop, once for all works that end before the loop looks. The bell is a pipe that the
+  loop watches with `add_reader`; the owner of a loop that waits in Go can give one of its own. The
+  loop then sets the futures of the calls in its own thread, with no
+  `loop.call_soon_threadsafe` and no second thread. The half of the port that the goroutines use
+  has no reference to the interpreter's memory, and the interpreter knows loops and ports by weak
+  pointers only, so a work that never returns keeps neither a loop nor an interpreter.
 
 ### The sandbox
 

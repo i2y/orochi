@@ -262,8 +262,11 @@ func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 // called that code, and not one of an internal package. r is what it has
 // recovered: a panic that comes from a greenlet knows it itself.
 func run_host_panicked(r any) bool {
-	if p, ok := r.(*GreenletPanic); ok {
+	switch p := r.(type) {
+	case *GreenletPanic:
 		return p.host
+	case *HostPanic: // of the work of a coroutine function (hostasync.go)
+		return true
 	}
 	module := strings.TrimSuffix(reflect.TypeFor[runExit]().PkgPath(), "/internal/vm")
 	var pcs [64]uintptr
@@ -508,6 +511,7 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 		// what follows reads objects that the last of them may still use.
 		t.closesEnded = true
 		_PyThreadState_Attach(t)
+		hostasync_fini(interp)
 		idle_end(t)
 		run_release_objects(t)
 		dbm_fini(t)

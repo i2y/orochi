@@ -2018,7 +2018,8 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 
 	runPendingWeakrefCallbacks(tstate) // orochi: those that waited (weakrefwait.go)
 	make_pre_finalization_calls(tstate, true /*subinterpreters*/)
-	idle_stop(tstate) // orochi: idlegc.go
+	hostasync_fini(tstate.interp) // orochi: hostasync.go
+	idle_stop(tstate)             // orochi: idlegc.go
 
 	// orochi: the copies of show_ref_count, dump_refs, dump_refs_file and
 	// malloc_stats: see the top of the file.
@@ -2586,7 +2587,8 @@ func Py_EndInterpreter(tstate *ThreadState) {
 
 	runPendingWeakrefCallbacks(tstate) // orochi: as in _Py_Finalize
 	make_pre_finalization_calls(tstate, false /*subinterpreters*/)
-	idle_stop(tstate) // orochi: idlegc.go
+	hostasync_fini(interp) // orochi: hostasync.go
+	idle_stop(tstate)      // orochi: idlegc.go
 
 	// orochi: _PyEval_StopTheWorldAll, and _PyEval_StartTheWorldAll
 	// below, do nothing with the GIL: they stop the world of the

@@ -1216,10 +1216,10 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 		deadline = _PyDeadline_Init(timeout)
 	}
 
-	if sb := ts.interp.sandbox; sb != nil {
+	if ts.interp.sandbox != nil {
 		// orochi: the queue and the descriptors of the changes are the
 		// code's, held until kevent returns (sandbox_fds.go).
-		release, err := sandbox_kevent_hold(sb, self.kqfd, chl[:nchanges])
+		release, err := sandbox_kevent_hold(ts, self.kqfd, chl[:nchanges])
 		if err != nil {
 			sandboxRaise(ts, err, NULL)
 			goto error
@@ -1520,7 +1520,8 @@ const (
 // of a timer, of a user event and of a signal; the others (a process, a
 // Mach port, the file systems, the memory) and unknown flags are refused
 // (sandbox_kevent_check). It returns the function that ends the holds.
-func sandbox_kevent_hold(sb *Sandbox, kq int, chl []struct_kevent) (func(), error) {
+func sandbox_kevent_hold(ts *ThreadState, kq int, chl []struct_kevent) (func(), error) {
+	sb := ts.interp.sandbox
 	var held []int
 	release := func() {
 		for _, fd := range held {
@@ -1544,7 +1545,8 @@ func sandbox_kevent_hold(sb *Sandbox, kq int, chl []struct_kevent) (func(), erro
 		}
 		switch chl[i].filter {
 		case EVFILT_READ, EVFILT_WRITE, EVFILT_VNODE, EVFILT_EXCEPT:
-			if chl[i].ident > math.MaxInt32 || !hold(int(chl[i].ident)) {
+			if chl[i].ident > math.MaxInt32 ||
+				!(chl[i].filter == EVFILT_READ && host_port_fd(ts, int(chl[i].ident))) && !hold(int(chl[i].ident)) {
 				release()
 				return nil, errSandboxBadFd
 			}

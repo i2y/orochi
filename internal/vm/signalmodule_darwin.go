@@ -304,7 +304,7 @@ func sig_discarded_when_blocked(sig int, disp PyOS_sighandler_t) bool {
 // intr_marked. darwin has no pipe2: the ends are marked close-on-exec under
 // syscall.ForkLock, as Go's os.Pipe does, so that no child started
 // meanwhile inherits them.
-func intr_pipe(p *[2]int) bool {
+func intr_pipe(p *[2]int) error {
 	syscall.ForkLock.RLock()
 	err := unix.Pipe(p[:])
 	if err == nil {
@@ -313,15 +313,15 @@ func intr_pipe(p *[2]int) bool {
 	}
 	syscall.ForkLock.RUnlock()
 	if err != nil {
-		return false
+		return err
 	}
 	if unix.SetNonblock(p[0], true) != nil || unix.SetNonblock(p[1], true) != nil ||
 		!intr_mark(p[0]) || !intr_mark(p[1]) {
 		unix.Close(p[0])
 		unix.Close(p[1])
-		return false
+		return unix.EBADF
 	}
-	return true
+	return nil
 }
 
 // intr_mark marks fd, an end of a run's interrupt fd, with F_SETNOSIGPIPE,
