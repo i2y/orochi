@@ -186,11 +186,14 @@ def bench_chart(t, data, runs):
         out.append(text(xv, y1 + 16, fmt_tick(v), 12, t["ink2"], "middle",
                         extra=' style="font-variant-numeric: tabular-nums"'))
     out.append(text(x(1) + 8, y1 + 36, "1 = CPython's time", 12, t["ink2"], "start"))
-    labels = []
+    labels, xg = [], x(gm)
     for i, n in enumerate(names):
         v = data[n]
         yc = top + row_h * i + row_h / 2
         color = t["faster"] if v < 1 else t["slower"]
+        if v < 1 and x(v) - 36 < xg < x(v) - 2:  # the line of the mean has a gap where a value stands
+            labels.append(f'<rect x="{x(v) - 34:.1f}" y="{yc - row_h / 2:.1f}" width="31" height="{row_h}" '
+                          f'fill="{t["surface"]}"/>')
         out.append(text(left - 12, yc + 4, n, 12, t["ink"], "end"))
         out.append(f'<path d="{bar_path(x(1), x(v), yc, bar_h)}" fill="{color}"/>')
         if v < 1:
@@ -199,7 +202,6 @@ def bench_chart(t, data, runs):
         else:
             labels.append(text(x(v) + 6, yc + 4, f"{v:.2f}", 11.5, t["ink2"], "start", extra=' style="font-variant-numeric: tabular-nums"',
                                halo=t["surface"]))
-    xg = x(gm)
     out.append(f'<line x1="{xg:.1f}" y1="{y0}" x2="{xg:.1f}" y2="{y1 + 24}" stroke="{t["ink2"]}" '
                f'stroke-width="1.5" stroke-dasharray="6 4"/>')
     out.append(text(xg, y1 + 36, f"geometric mean {gm:.2f}", 12, t["ink2"], "middle"))
@@ -212,13 +214,13 @@ def pyperf_chart(t, data):
     W, left, right = 760, 252, 36
     top, lane_h = 100, 46
     plot_w = W - left - right
-    lo, hi = 0.25, 8.0
+    lo, hi = 0.25, 4.0 if max(v for v, _ in data.values()) < 3.6 else 8.0
     H = top + lane_h * len(GROUPS) + 60
 
     def x(v):
         return left + (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo)) * plot_w
     out = svg_open(W, H, "pyperformance: orochi time relative to CPython 3.15.3, by kind of program",
-                   "One dot per pyperformance benchmark, in six groups, on a log scale from 0.25 to 8, "
+                   f"One dot per pyperformance benchmark, in six groups, on a log scale from 0.25 to {hi:.0f}, "
                    "with each group's geometric mean marked. The README lists every value.", t)
     out.append(text(24, 32, "pyperformance 1.14.0: orochi's time ÷ CPython 3.15.3's time", 15, t["ink"],
                     weight=600))
@@ -228,7 +230,7 @@ def pyperf_chart(t, data):
                    ("dot", t["muted"], "different code on the two sides"),
                    ("tick", t["ink"], "group's geometric mean")], 24, 78, t)
     y0, y1 = top - 4, top + lane_h * len(GROUPS)
-    for v in (0.25, 0.5, 1, 2, 4, 8):
+    for v in (0.25, 0.5, 1, 2, 4, 8)[:5 if hi == 4 else 6]:
         xv = x(v)
         color = t["base"] if v == 1 else t["grid"]
         out.append(f'<line x1="{xv:.1f}" y1="{y0}" x2="{xv:.1f}" y2="{y1}" stroke="{color}" stroke-width="1"/>')
@@ -253,10 +255,13 @@ def pyperf_chart(t, data):
             color = t["muted"] if g == "E" else t["faster"] if v < 1 else t["slower"]
             out.append(f'<circle cx="{x(v):.1f}" cy="{yc + offsets[i % len(offsets)]:.1f}" r="4" '
                        f'fill="{color}" stroke="{t["surface"]}" stroke-width="2"/>')
-    # The two extremes, named.
+    # The two extremes, named: the least below its dot, the greatest beside it when there is room.
     lo_r = min(data, key=lambda r: data[r][0])
     hi_r = max(data, key=lambda r: data[r][0])
-    for r, anchor, dx, dy in ((lo_r, "middle", 0, 17), (hi_r, "end", -9, -9)):
+    v, g = data[hi_r]
+    beside = offsets[(sum(d[1] == g for d in data.values()) - 1) % len(offsets)] + 4
+    room = x(v) + 9 + 6.5 * len(f"{hi_r} {v:.2f}") < W - 8
+    for r, anchor, dx, dy in ((lo_r, "end", 14, 17), (hi_r, "start", 9, beside) if room else (hi_r, "end", -9, -9)):
         v, g = data[r]
         gi = [k for k, _ in GROUPS].index(g)
         yc = top + lane_h * gi + lane_h / 2
