@@ -684,17 +684,18 @@ func wrapperdescr_call(ts *ThreadState, _descr Value, args *TupleObject, kwds *D
 // wrapperArgsCall is callTupleDict of wrapperdescr_raw_call for positional
 // arguments. orochi: the wrappers of the slots that classes of Python code hand
 // on most often, through super() or the name of the base, are called without a
-// tuple of the arguments when their number is right.
-func wrapperArgsCall(ts *ThreadState, callable Value, descr *PyWrapperDescrObject, self Value, args []Value) Value {
+// tuple of the arguments when their number is right. The caller checks the
+// result (_Py_CheckFunctionResult).
+func wrapperArgsCall(ts *ThreadState, descr *PyWrapperDescrObject, self Value, args []Value) Value {
 	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
-		return _Py_CheckFunctionResult(ts, callable, NULL, "")
+		return NULL
 	}
 	result, called := wrapSlotDirect(ts, descr.dBase, self, args, descr.dWrapped)
 	if !called {
 		result = wrapperdescr_raw_call(ts, descr, self, _PyTuple_FromArray(args), nil)
 	}
 	_Py_LeaveRecursiveCallTstate(ts)
-	return _Py_CheckFunctionResult(ts, callable, result, "")
+	return result
 }
 
 // wrapperdescr_tp_call is the TpCall of wrapper_descriptor. orochi: TpCall
@@ -704,7 +705,7 @@ func wrapperdescr_tp_call(ts *ThreadState, callable Value, args []Value, kwnames
 	if len(args) != 0 && (kwnames == nil || len(kwnames.ObItem) == 0) {
 		descr := cast[PyWrapperDescrObject](callable.O)
 		if _PyObject_RealIsSubclass(ts, typeValue(Py_TYPE(args[0])), typeValue(descr.dType)) != 0 {
-			return wrapperArgsCall(ts, callable, descr, args[0], args[1:])
+			return _Py_CheckFunctionResult(ts, callable, wrapperArgsCall(ts, descr, args[0], args[1:]), "")
 		}
 	}
 	return callTupleDict(ts, wrapperdescr_call, callable, args, kwnames)
@@ -1396,7 +1397,7 @@ func wrapper_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 func wrapper_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
 	if kwnames == nil || len(kwnames.ObItem) == 0 {
 		wp := cast[wrapperobject](callable.O)
-		return wrapperArgsCall(ts, callable, wp.descr, wp.self, args)
+		return _Py_CheckFunctionResult(ts, callable, wrapperArgsCall(ts, wp.descr, wp.self, args), "")
 	}
 	return callTupleDict(ts, wrapper_call, callable, args, kwnames)
 }

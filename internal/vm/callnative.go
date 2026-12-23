@@ -247,6 +247,14 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 			}
 			return nativeCallHit
 		}
+		if exec && Py_IS_TYPE(callable, &_PyMethodWrapper_Type) {
+			// Its TpCall without the checks of the result, which follow here.
+			frame.instrPtr = pc
+			framestressBeforeCall(ts)
+			wp := cast[wrapperobject](callable.O)
+			res = wrapperArgsCall(ts, wp.descr, wp.self, regs[args0:args0+total:args0+total])
+			break
+		}
 		if !nativeOtherCallable(callable) {
 			return nativeCallMiss
 		}
