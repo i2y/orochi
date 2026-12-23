@@ -128,6 +128,10 @@ type eintr struct {
 	stage  uint32
 	pre    bool
 
+	// unwound is set when a greenlet waited in a finalizer that the wait ran, and is
+	// unwound now (greenletobject.go): it interrupts the wait.
+	unwound bool
+
 	// end is closed when a memory fault ends the run (runtime_end.go): the
 	// parking lot (lock.go) waits on it too.
 	end <-chan struct{}
@@ -247,6 +251,7 @@ func (e *eintr) finalize(ts *ThreadState) bool {
 	errno := ts.errno
 	PyEval_RestoreThread(ts) // Py_BLOCK_THREADS
 	_Py_RunGC(ts)
+	e.unwound = ts.unwinds
 	PyEval_SaveThread(ts) // Py_UNBLOCK_THREADS
 	ts.errno = errno
 	return true
@@ -261,9 +266,10 @@ func (e eintr) signaled() bool {
 	return e.cancelled()
 }
 
-// cancelled reports whether the cancellation interrupts the wait of e.
+// cancelled reports whether the cancellation interrupts the wait of e, or the end of
+// its greenlet.
 func (e eintr) cancelled() bool {
-	return e.cancel != nil && (e.pre || cancel_moved(e.cancel, e.stage))
+	return e.unwound || e.cancel != nil && (e.pre || cancel_moved(e.cancel, e.stage))
 }
 
 // block is cancel_block for a call that the cancellation of e ends.

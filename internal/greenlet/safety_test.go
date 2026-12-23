@@ -2,6 +2,7 @@ package greenlet
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -736,5 +737,69 @@ waits here
 [0, 1, 2, 3, 4] 5
 10 10 1 ['GreenletExit']
 `)
+	waitGoroutines(t, before)
+}
+
+// TestUnwindFromBreaker: a greenlet waits in a finalizer that the check of the eval
+// breaker runs, or a wait. When it is unwound the function that made the check ends
+// too, and the wait does not begin again.
+func TestUnwindFromBreaker(t *testing.T) {
+	const program = collectsPrelude + `
+class Waits:
+    def __del__(self):
+        waiting.append(1)
+        while True:
+            try:
+                main.switch("waits in __del__")
+            except BaseException as e:
+                refusals.append(type(e).__name__)
+
+def small():
+    if waiting:
+        marks.append("runs on")
+        marks.append("and on")
+
+def uses_memory():
+    Waits()
+    while True:
+        bytearray(8 << 20)
+        if waiting: marks.append("runs on")
+        small()
+
+def acquires():
+    Waits()
+    while True:
+        bytearray(8 << 20)
+        lock.acquire(timeout=0.001)
+
+def selects():
+    Waits()
+    while True:
+        bytearray(8 << 20)
+        select.select([r], [], [], 0.001)
+
+import os, select
+main = getcurrent()
+lock = threading.Lock()
+lock.acquire()
+r, w = os.pipe()
+waiting, marks = [], []
+for f in uses_memory, acquires, selects:
+    for i in range(2):
+        waiting.clear(), refusals.clear(), marks.clear()
+        g = greenlet(f)
+        print(g.switch())
+        marks.clear()
+        del g
+        churn(lambda: refusals)
+        for j in range(3):
+            gc.collect()
+        print(refusals, marks)
+os.close(r), os.close(w)
+`
+	want := strings.Repeat("waits in __del__\n['GreenletExit'] []\n", 6)
+	checkOutput(t, program, want)
+	before := runtime.NumGoroutine() // with that of os/signal, which a wait starts and which stays
+	checkOutput(t, program, want)
 	waitGoroutines(t, before)
 }
