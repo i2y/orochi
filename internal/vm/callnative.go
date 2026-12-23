@@ -220,6 +220,17 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		framestressBeforeCall(ts)
 		res = callNewWrapper(ts, cast[PyCFunctionObject](callable.O).mSelf, regs[args0:args0+total:args0+total])
 
+	case cacheCallNativeOther:
+		if !nativeOtherCallable(callable) {
+			return nativeCallMiss
+		}
+		if !exec {
+			return nativeCallHit
+		}
+		frame.instrPtr = pc
+		framestressBeforeCall(ts)
+		res = Py_TYPE(callable).TpCall(ts, callable, regs[args0:args0+total:args0+total], nil)
+
 	case cacheCallPyAOT:
 		// orochi: CALL_PY_AOT, a call of compiled code (aot.go). Its result
 		// is a Python function's: it has neither the checks nor the
@@ -471,7 +482,29 @@ func classifyNativeCall(callable Value, args []Value) uint8 {
 			return cacheCallNativeClass
 		}
 	}
+	if nativeOtherCallable(callable) {
+		return cacheCallNativeOther
+	}
 	return cacheEmpty
+}
+
+// nativeOtherCallable reports whether callable is of a builtin type that has no
+// instruction of its own in CPython, and its call can be made where those of C
+// functions are: the functions and methods that take a tuple or their class
+// (re.Pattern.match), slot wrappers, weak references and the callables of
+// operator and functools.
+func nativeOtherCallable(callable Value) bool {
+	switch Py_TYPE(callable) {
+	case &PyMethodDescr_Type:
+		return cast[PyMethodDescrObject](callable.O).dMethod.MlFlags&(METH_METHOD|METH_VARARGS) != 0
+	case &PyCFunction_Type:
+		return cast[PyCFunctionObject](callable.O).mMl.MlFlags&(METH_METHOD|METH_VARARGS) != 0
+	case &_PyMethodWrapper_Type, &PyWrapperDescr_Type, &itemgetter_type, &attrgetter_type, &methodcaller_type, &partial_type, &lru_cache_type:
+		return true
+	}
+	// Weak references, those of weakref.WeakValueDictionary too, which are of
+	// a subclass.
+	return slotIs(&Py_TYPE(callable).TpCall, weakref_vectorcall)
 }
 
 // builtinIsinstanceCallable reports whether callable is the builtin

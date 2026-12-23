@@ -300,6 +300,7 @@ const (
 
 	cacheCallNativeClass // CALL_BUILTIN_CLASS
 	cacheCallNativeNew   // orochi: T.__new__(cls, ...) of a T that Go code makes
+	cacheCallNativeOther // orochi: what nativeOtherCallable names, by its TpCall
 
 	// orochi: CALL_PY_AOT, a positional call of one exact Python function
 	// object whose code is compiled to Go (aot.go). The cache is that of
