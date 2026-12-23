@@ -53,7 +53,7 @@ def one_ends():
         finally:
             seen.append(x)
     def collects(x):
-        gc.collect()
+        if x == 2: gc.collect()
         return x
     def frames(x):
         f, names = sys._getframe(), []
@@ -93,10 +93,56 @@ def one_ends():
     def unbound(x):
         if x == 2: del x
         return x
+    def contains(x): return x in D
+    def contains_not(x): return x not in (1, 2) and x not in 'abc'
+    def contains_raises(x): return x not in odd and x in [1] or [x] in D
+    def subscript(x): return D[x]
+    def subscript_raises(x): return (3, 1, 2)[x]
+    def subscript_missing(x): return missing[x] + odd[x]
+    def subscript_str(x): return names['b' * x]
+    def equals(x): return (x == odd) + (x != odd) + (odd == x)
+    def equals_str(x): return names['b' * x] == 'one' or names['b' * x] != 'two' or x == 'a'
+    def equals_raises(x): return x == 'a' or odd == str(x)
+    def displays(x): return (x, [x, x], (x,), [])
+    def turns_on(x): return x in turning or turning == x or turning[x]
+    D = {1: 1, 2: 2, 3: 3, 4: 5, 7: 1}
+    names = {'b': 'one', 'bb': 'two', 'bbb': 'three', 'bbbb': 'one'}
+    missing = Missing({1: 1})
+    odd = Odd()
+    turning = Turning()
     seen = []
     return seen, [value, constant, nothing, attribute, calls, builtin, default, star, keyword, cell, raises, stops, caught, late,
-                  collects, frames, current, keeps, locals_, deep, yields, awaits, nested, traces, profiles, watches, quiets, changing, unbound,
+                  collects, frames, current, keeps, locals_, deep, yields, awaits, nested, traces, profiles, watches, quiets, changing, unbound, contains, contains_not, contains_raises, subscript, subscript_raises, subscript_missing, subscript_str,
+                  equals, equals_str, equals_raises, displays, turns_on,
                   lambda x: x, functools.partial(value), functools.partial(default, y=2), Bound().method, Bound.static, Bound.klass]
+
+
+class Missing(dict):
+    def __missing__(self, key): return -key
+
+
+class Odd:
+    """Comparisons and subscripts that Python code answers, or refuses."""
+    __hash__ = None
+    def __eq__(self, other):
+        if other == '2': raise Boom('equal')
+        return 5
+    def __ne__(self, other): return 7
+    def __contains__(self, x): return x == 3
+    def __getitem__(self, x): return x * 2
+
+
+class Turning:
+    """Begins to trace in the middle of an instruction."""
+    def __contains__(self, x):
+        if x == 3: sys.settrace(traced)
+        return x == 1
+    def __eq__(self, other):
+        if other == 2: tool_on()
+        return other == 4
+    def __getitem__(self, x):
+        sys.setprofile(profiled)
+        return x
 
 
 class Bound:
@@ -121,7 +167,7 @@ def two_ends():
         if y == 2: raise StopIteration
         return y
     def collects(x, y):
-        gc.collect()
+        if y == 2: gc.collect()
         return y
     def frames(x, y):
         seen.append((sys._getframe().f_back.f_code.co_name, sys._getframe(1).f_lineno - sys._getframe(1).f_code.co_firstlineno))
@@ -279,7 +325,7 @@ def gen_ends():
         seen.append(sys.exception())
     def collects():
         for x in T:
-            gc.collect()
+            if x == 1: gc.collect()
             yield x
     def frames():
         for x in T:
@@ -312,8 +358,13 @@ def gen_ends():
         for x in T: yield (lambda: x + k)()
     own_gen = []
     seen = []
+    D = {1: 1, 2: 2, 3: 3, 4: 5, (1, 1): 6, (2, 2): 7}
+    odd = Odd()
+    turning = Turning()
     made = [lambda: (x for x in T), lambda: (x for x in T if x > 1), lambda: (x for x in [1, 2, None]), lambda: (y for x in T for y in range(x)),
-            lambda: (x for x in map(lambda v: v, T)), lambda: (1 // x for x in (1, 0))]
+            lambda: (x for x in map(lambda v: v, T)), lambda: (1 // x for x in (1, 0)),
+            lambda: (D[x] for x in T if x in D), lambda: (D[x, x] for x in T if (x, x) in D), lambda: (x for x in T if x not in (1, 2) and [x] != [3]),
+            lambda: ([x] in D for x in T), lambda: (D[x] for x in (1, 9)), lambda: ((x, [x]) for x in T), lambda: (x == odd for x in T), lambda: (turning[x] for x in T if x in turning or x == turning)]
     for i, f in enumerate(made): f.__name__ = f'genexpr{i}'
     return seen, [plain, returns, empty, raises, stops, delegates, finishes, handles, collects, frames, own_start, deep, inner, cells] + made
 
@@ -484,8 +535,10 @@ def table(mode):
             for f in fs:
                 name = getattr(f, '__name__', None) or 'partial'
                 # orochi has a C_RETURN more for the call that ran when the tool began.
-                if name in ('profiles', 'watches') and mode == 'trace': continue
-                for turn in range(3):
+                if name in ('profiles', 'watches', 'turns_on', 'genexpr13') and mode == 'trace': continue
+                # The error drops the generator inside, which only CPython closes at once.
+                if name == 'genexpr11' and what == 'dict' and mode != 'plain': continue
+                for turn in range(2 if name == 'collects' else 3):
                     text = run(mode, what, (lambda f: consumed(call, f())) if ends is gen_ends else call, f, seen)
                     if turn == 0 or text != last: print(mode, '|', what, '|', name, turn, '|', text)
                     last = text

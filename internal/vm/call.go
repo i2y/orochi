@@ -25,8 +25,16 @@ const _PY_FASTCALL_SMALL_STACK = 5
 func vectorcallStack(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
 	switch Py_TYPE(callable) {
 	case &PyFunction_Type:
-		if funcPtr(asFunction(callable).vectorcall) == funcPtr[vectorcallfunc](_PyFunction_Vectorcall) {
-			res := _PyFunction_Vectorcall(ts, callable, args, kwnames)
+		if f := asFunction(callable); funcPtr(f.vectorcall) == funcPtr[vectorcallfunc](_PyFunction_Vectorcall) {
+			if kwnames == nil {
+				if res, ok := callExact(ts, f, args); ok {
+					if !res.IsNULL() && PyErr_Occurred(ts) == nil {
+						return res
+					}
+					return _Py_CheckFunctionResult(ts, callable, res, "")
+				}
+			}
+			res := function_vectorcall_general(ts, f, args, kwnames)
 			return _Py_CheckFunctionResult(ts, callable, res, "")
 		}
 	case &PyMethod_Type:
@@ -444,6 +452,16 @@ func _PyStack_UnpackDict(ts *ThreadState, args []Value, kwargs *DictObject) ([]V
 // _PyFunction_Vectorcall calls the Python function fn.
 func _PyFunction_Vectorcall(ts *ThreadState, fn Value, stack []Value, kwnames *TupleObject) Value {
 	f := asFunction(fn)
+	if kwnames == nil {
+		if res, ok := callExact(ts, f, stack); ok {
+			return res
+		}
+	}
+	return function_vectorcall_general(ts, f, stack, kwnames)
+}
+
+// function_vectorcall_general is _PyFunction_Vectorcall for every call.
+func function_vectorcall_general(ts *ThreadState, f *PyFunctionObject, stack []Value, kwnames *TupleObject) Value {
 	// orochi: the compiled code of the function (aot.go), when its entry
 	// guards hold.
 	if code := f.funcCode; aotHasEntry(code) {
