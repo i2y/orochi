@@ -1989,6 +1989,49 @@ func unicode_index_impl(ts *ThreadState, str, substr *StrObject, start, end int)
 	return result
 }
 
+// latin1Tests has, for each character below U+0100, the tests of str (the
+// AOTIs constants) that it passes as a str of its own, and latin1XIDContinue
+// when it can stand in an identifier past the first place. orochi: the
+// methods below look at this table for strings of one-byte characters, where C
+// asks the Unicode database for each.
+var latin1Tests [256]uint16
+
+const latin1XIDContinue = 1 << 15
+
+func init() {
+	for c := range latin1Tests {
+		ch := rune(c)
+		pass := func(test uint16, is bool) {
+			if is {
+				latin1Tests[c] |= test
+			}
+		}
+		pass(AOTIsAlpha, Py_UNICODE_ISALPHA(ch))
+		pass(AOTIsAlnum, Py_UNICODE_ISALNUM(ch))
+		pass(AOTIsDigit, Py_UNICODE_ISDIGIT(ch))
+		pass(AOTIsDecimal, Py_UNICODE_ISDECIMAL(ch))
+		pass(AOTIsNumeric, Py_UNICODE_ISNUMERIC(ch))
+		pass(AOTIsSpace, Py_UNICODE_ISSPACE(ch))
+		pass(AOTIsUpper, Py_UNICODE_ISUPPER(ch))
+		pass(AOTIsLower, Py_UNICODE_ISLOWER(ch))
+		pass(AOTIsTitle, Py_UNICODE_ISTITLE(ch) || Py_UNICODE_ISUPPER(ch))
+		pass(AOTIsPrintable, Py_UNICODE_ISPRINTABLE(ch))
+		pass(AOTIsIdentifier, _PyUnicode_IsXidStart(ch) || ch == '_')
+		pass(AOTIsASCII, ch < 128)
+		pass(latin1XIDContinue, _PyUnicode_IsXidContinue(ch))
+	}
+}
+
+// latin1All reports whether s has one-byte characters that all pass test.
+func latin1All(s string, test uint16) bool {
+	for i := 0; i < len(s); i++ {
+		if latin1Tests[s[i]]&test == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // unicode_isascii_impl is str.isascii().
 func unicode_isascii_impl(ts *ThreadState, self Value) Value {
 	return PyBool_FromLong(PyUnicode_IS_ASCII(asStr(self)))
@@ -2015,6 +2058,16 @@ func unicode_islower_impl(ts *ThreadState, self Value) Value {
 	// Special case for empty strings
 	if length == 0 {
 		return Py_False
+	}
+
+	if kind == PyUnicode_1BYTE_KIND { // none is titlecase
+		var all uint16
+		for i = 0; i < len(data); i++ {
+			if all |= latin1Tests[data[i]]; all&AOTIsUpper != 0 {
+				return Py_False
+			}
+		}
+		return PyBool_FromLong(all&AOTIsLower != 0)
 	}
 
 	cased = false
@@ -2051,6 +2104,16 @@ func unicode_isupper_impl(ts *ThreadState, self Value) Value {
 	// Special case for empty strings
 	if length == 0 {
 		return Py_False
+	}
+
+	if kind == PyUnicode_1BYTE_KIND { // none is titlecase
+		var all uint16
+		for i = 0; i < len(data); i++ {
+			if all |= latin1Tests[data[i]]; all&AOTIsLower != 0 {
+				return Py_False
+			}
+		}
+		return PyBool_FromLong(all&AOTIsUpper != 0)
 	}
 
 	cased = false
@@ -2095,7 +2158,10 @@ func unicode_istitle_impl(ts *ThreadState, self Value) Value {
 	for i = 0; i < length; i++ {
 		ch := PyUnicode_READ(kind, data, i)
 
-		if Py_UNICODE_ISUPPER(ch) || Py_UNICODE_ISTITLE(ch) {
+		// orochi: most characters are below U+0100.
+		if ch < 256 && latin1Tests[ch]&(AOTIsUpper|AOTIsLower) == 0 {
+			previous_is_cased = false
+		} else if Py_UNICODE_ISUPPER(ch) || Py_UNICODE_ISTITLE(ch) {
 			if previous_is_cased {
 				return Py_False
 			}
@@ -2116,16 +2182,21 @@ func unicode_istitle_impl(ts *ThreadState, self Value) Value {
 
 // unicode_isspace_impl is str.isspace().
 func unicode_isspace_impl(ts *ThreadState, self Value) Value {
-	return unicode_is_all(asStr(self), Py_UNICODE_ISSPACE)
+	return unicode_is_all(asStr(self), AOTIsSpace, Py_UNICODE_ISSPACE)
 }
 
 // unicode_is_all is the body that str.isspace, isalpha, isalnum,
 // isdecimal, isdigit and isnumeric share (orochi: C repeats it in each):
-// whether the string is not empty and pred holds for every code point.
-func unicode_is_all(s *StrObject, pred func(rune) bool) Value {
+// whether the string is not empty and pred holds for every code point; test
+// is pred in latin1Tests.
+func unicode_is_all(s *StrObject, test uint16, pred func(rune) bool) Value {
 	var i, length int
 	var kind int
 	var data string
+
+	if s.kind == PyUnicode_1BYTE_KIND {
+		return PyBool_FromLong(len(s.data) != 0 && latin1All(s.data, test))
+	}
 
 	length = PyUnicode_GET_LENGTH(s)
 	kind = PyUnicode_KIND(s)
@@ -2153,27 +2224,27 @@ func unicode_is_all(s *StrObject, pred func(rune) bool) Value {
 
 // unicode_isalpha_impl is str.isalpha().
 func unicode_isalpha_impl(ts *ThreadState, self Value) Value {
-	return unicode_is_all(asStr(self), Py_UNICODE_ISALPHA)
+	return unicode_is_all(asStr(self), AOTIsAlpha, Py_UNICODE_ISALPHA)
 }
 
 // unicode_isalnum_impl is str.isalnum().
 func unicode_isalnum_impl(ts *ThreadState, self Value) Value {
-	return unicode_is_all(asStr(self), Py_UNICODE_ISALNUM)
+	return unicode_is_all(asStr(self), AOTIsAlnum, Py_UNICODE_ISALNUM)
 }
 
 // unicode_isdecimal_impl is str.isdecimal().
 func unicode_isdecimal_impl(ts *ThreadState, self Value) Value {
-	return unicode_is_all(asStr(self), Py_UNICODE_ISDECIMAL)
+	return unicode_is_all(asStr(self), AOTIsDecimal, Py_UNICODE_ISDECIMAL)
 }
 
 // unicode_isdigit_impl is str.isdigit().
 func unicode_isdigit_impl(ts *ThreadState, self Value) Value {
-	return unicode_is_all(asStr(self), Py_UNICODE_ISDIGIT)
+	return unicode_is_all(asStr(self), AOTIsDigit, Py_UNICODE_ISDIGIT)
 }
 
 // unicode_isnumeric_impl is str.isnumeric().
 func unicode_isnumeric_impl(ts *ThreadState, self Value) Value {
-	return unicode_is_all(asStr(self), Py_UNICODE_ISNUMERIC)
+	return unicode_is_all(asStr(self), AOTIsNumeric, Py_UNICODE_ISNUMERIC)
 }
 
 // _PyUnicode_ScanIdentifier returns the length of the identifier that
@@ -2188,6 +2259,14 @@ func _PyUnicode_ScanIdentifier(self *StrObject) int {
 
 	kind := PyUnicode_KIND(self)
 	data := self.data
+	if kind == PyUnicode_1BYTE_KIND { // orochi
+		if latin1Tests[data[0]]&AOTIsIdentifier == 0 {
+			return 0
+		}
+		for i = 1; i < len && latin1Tests[data[i]]&latin1XIDContinue != 0; i++ {
+		}
+		return i
+	}
 	ch := PyUnicode_READ(kind, data, 0)
 	// PEP 3131 says that the first character must be in
 	// XID_Start and subsequent characters in XID_Continue,
@@ -2233,6 +2312,10 @@ func unicode_isprintable_impl(ts *ThreadState, self Value) Value {
 	length = PyUnicode_GET_LENGTH(s)
 	kind = PyUnicode_KIND(s)
 	data = s.data
+
+	if kind == PyUnicode_1BYTE_KIND { // orochi
+		return PyBool_FromLong(latin1All(data, AOTIsPrintable))
+	}
 
 	// Shortcut for single character strings
 	if length == 1 {
@@ -2334,6 +2417,27 @@ func _PyUnicode_XStrip(self *StrObject, striptype int, sepobj *StrObject) Value 
 	data = self.data
 	len = PyUnicode_GET_LENGTH(self)
 	seplen = PyUnicode_GET_LENGTH(sepobj)
+	if kind == PyUnicode_1BYTE_KIND {
+		// orochi: a set of the characters needs no search for each.
+		var set [4]uint64
+		for i = 0; i < seplen; i++ {
+			if ch := PyUnicode_READ_CHAR(sepobj, i); ch < 256 {
+				set[ch>>6] |= 1 << (ch & 63)
+			}
+		}
+		i, j = 0, len
+		if striptype != RIGHTSTRIP {
+			for i < j && set[data[i]>>6]>>(data[i]&63)&1 != 0 {
+				i++
+			}
+		}
+		if striptype != LEFTSTRIP {
+			for i < j && set[data[j-1]>>6]>>(data[j-1]&63)&1 != 0 {
+				j--
+			}
+		}
+		return PyUnicode_Substring(self, i, j).value()
+	}
 	sepmask = make_bloom_mask(PyUnicode_KIND(sepobj),
 		sepobj.data,
 		seplen)
@@ -2493,7 +2597,7 @@ func do_strip(self Value, striptype int) Value {
 	len = PyUnicode_GET_LENGTH(s)
 
 	if PyUnicode_IS_ASCII(s) {
-		data := PyUnicode_1BYTE_DATA(s)
+		data := s.data
 
 		i = 0
 		if striptype != RIGHTSTRIP {
@@ -2584,16 +2688,25 @@ func unicode_strip_args(ts *ThreadState, self Value, args []Value, striptype int
 
 // unicode_strip is str.strip(chars=None, /).
 func unicode_strip(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) == 0 {
+		return do_strip(self, BOTHSTRIP)
+	}
 	return unicode_strip_args(ts, self, args, BOTHSTRIP) // unicode_strip_impl
 }
 
 // unicode_lstrip is str.lstrip(chars=None, /).
 func unicode_lstrip(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) == 0 {
+		return do_strip(self, LEFTSTRIP)
+	}
 	return unicode_strip_args(ts, self, args, LEFTSTRIP) // unicode_lstrip_impl
 }
 
 // unicode_rstrip is str.rstrip(chars=None, /).
 func unicode_rstrip(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) == 0 {
+		return do_strip(self, RIGHTSTRIP)
+	}
 	return unicode_strip_args(ts, self, args, RIGHTSTRIP) // unicode_rstrip_impl
 }
 

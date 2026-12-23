@@ -68,3 +68,24 @@ for m in 'find startswith count'.split():
         except TypeError as e: print(e)
 `)
 }
+
+// TestStrPredicatesRandom compares the methods that test the characters of a
+// str, and strip, with CPython's, for each character below U+0400 too.
+func TestStrPredicatesRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+tests = 'isalpha isalnum isdigit isdecimal isnumeric isspace isupper islower istitle isprintable isidentifier isascii'.split()
+for m in tests:
+    for i in range(0x400): show(m, getattr(chr(i), m)); show(m, getattr('a' + chr(i), m)); show(m, getattr(chr(i) + 'A1', m))
+words = ['Ab', 'ab', 'AB', 'A', 'a', '1', ' ', '_', '\xaa', '\xdf', '\xc4', '\u01c5', '\u3042', '']
+for _ in range(6000):
+    s = text(); w = ''.join([r.choice(words) for _ in range(r.randrange(5))])
+    for m in tests: show(m, getattr(s, m)); show(m, getattr(w, m))
+    p = r.choice((piece(s), text(5), None, r.choice(s) if s else 'a', s[:1] + s[-1:]))
+    for m in 'strip lstrip rstrip'.split(): show(m, getattr(s, m), p); show(m, getattr(s, m)); show(m, getattr(' ' + s + ' \t', m))
+for x in (1, b'a', []):
+    for m in 'strip lstrip rstrip'.split(): show(m, getattr('abc', m), x)
+for a in ((1, 2), ('a', None, 3)):
+    try: 'abc'.strip(*a)
+    except TypeError as e: print(e)
+`)
+}

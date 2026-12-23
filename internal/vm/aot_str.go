@@ -736,26 +736,10 @@ var aotTests = [...]func(ts *ThreadState, v Value) Value{
 	unicode_isupper_impl, unicode_islower_impl, unicode_istitle_impl, unicode_isprintable_impl, unicode_isidentifier_impl, unicode_isascii_impl,
 }
 
-// aotLatin1Tests has, for each character below U+0100, the tests that it
-// passes as a str of its own.
-var aotLatin1Tests [256]uint16
-
-func init() {
-	for c := range aotLatin1Tests {
-		// The shared strs of these characters are made later than this runs.
-		v := newStrData(string([]byte{byte(c)}), PyUnicode_1BYTE_KIND, c < 128).value()
-		for i, test := range aotTests {
-			if Is(test(nil, v), Py_True) {
-				aotLatin1Tests[c] |= 1 << i
-			}
-		}
-	}
-}
-
 // AOTStrTest reports whether v passes the test, one of the constants above.
 func AOTStrTest(ts *ThreadState, v Value, test uint16) bool {
 	if s := asStr(v); len(s.data) == 1 {
-		return aotLatin1Tests[s.data[0]]&test != 0
+		return latin1Tests[s.data[0]]&test != 0
 	}
 	return aotStrTest(ts, v, test)
 }
