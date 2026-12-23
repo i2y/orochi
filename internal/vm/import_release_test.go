@@ -5,14 +5,16 @@ import (
 	"testing"
 )
 
-// TestImportRelease checks that a module's lock is released when the interrupt of a
-// cancelled Run ends the code of importlib that releases it, at whatever check of
-// the eval breaker.
+// TestImportRelease checks that no lock of importlib stays taken when the interrupt of
+// a cancelled Run ends the code of importlib that takes or releases it, at whatever
+// check of the eval breaker.
 func TestImportRelease(t *testing.T) {
 	a := newAttrTest(t)
 	ts := a.ts
 	a.run(`
-import importlib._bootstrap as B, _thread
+import importlib._bootstrap as B, _imp, _thread
+names = iter(range(1 << 30))
+# Each of these returns the function that looks for the lock, and the one to end.
 def held(times, waits, manager):
     lock = B._ModuleLock("m")
     for i in range(times):
@@ -21,12 +23,24 @@ def held(times, waits, manager):
         lock.wakeup.acquire()
         lock.waiters.append(None)
     if not manager:
-        return lock, lock.release
+        return lambda: lock, lock.release
     m = B._ModuleLockManager("m")
     m._lock = lock
-    return lock, lambda: m.__exit__(None, None, None)
-def state(lock):
-    return lock.owner == _thread.get_ident(), len(lock.count), len(lock.waiters), lock.wakeup.locked(), lock.lock.locked()
+    return lambda: lock, lambda: m.__exit__(None, None, None)
+def enters():
+    m = B._ModuleLockManager("m%d" % next(names))
+    return lambda: B._module_locks.get(m._name, int)(), lambda: m.__enter__()
+def imports(takes):
+    context = B._ImportLockContext()
+    if takes:
+        return int, lambda: context.__enter__()
+    context.__enter__()
+    return int, lambda: context.__exit__(None, None, None)
+def state(find):
+    lock = find()
+    if not lock:
+        return False, 0, 0, False, False, _imp.lock_held()
+    return lock.owner == _thread.get_ident(), len(lock.count), len(lock.waiters), lock.wakeup.locked(), lock.lock.locked(), _imp.lock_held()
 def ended(exc):
     # The function that the exception ended. The next interrupt is the same object.
     tb = exc.__traceback__
@@ -34,8 +48,13 @@ def ended(exc):
     while tb.tb_next:
         tb = tb.tb_next
     return tb.tb_frame.f_code.co_name
+def cleans():
+    while _imp.lock_held():
+        _imp.release_lock()
 for i in range(100): # the instructions take the forms for the operands that they meet
     held(1, i % 2, i % 3)[1]()
+    enters()[1](), imports(True)[1](), imports(False)[1]()
+    cleans()
 `)
 	// A pending call runs at each check, and the next check sees what it did. One that
 	// adds itself again runs a hundred times at a check.
@@ -58,18 +77,25 @@ for i in range(100): # the instructions take the forms for the operands that the
 		_PyEval_AddPendingCall(ts.interp, each, nil, 0)
 		return 0
 	}
-	for _, c := range []struct{ call, want string }{
-		{"held(1, False, False)", "(False, 0, 0, False, False)"},
-		{"held(1, True, False)", "(False, 0, 0, False, False)"},
-		{"held(2, True, False)", "(True, 1, 1, True, False)"},
-		{"held(1, True, True)", "(False, 0, 0, False, False)"},
+	const free = "(False, 0, 0, False, False, False)"
+	for _, c := range []struct {
+		call, inside, after string // the states after an interrupt in importlib, and after the call
+		ends                []string
+	}{
+		{"held(1, False, False)", free, free, []string{"release"}},
+		{"held(1, True, False)", free, free, []string{"release"}},
+		{"held(2, True, False)", "(True, 1, 1, True, False, False)", "(True, 1, 1, True, False, False)", []string{"release"}},
+		{"held(1, True, True)", free, free, []string{"release", "__exit__"}},
+		{"enters()", free, "(True, 1, 0, False, False, False)", []string{"acquire", "__enter__", "__exit__", "_get_module_lock"}},
+		{"imports(True)", free, "(False, 0, 0, False, False, True)", []string{"__enter__"}},
+		{"imports(False)", free, free, []string{"__exit__"}},
 	} {
-		inside := map[string]int{}
+		ends := map[string]int{}
 		for stop = 1; ; stop++ {
-			a.run("lock, release = " + c.call + "\nbefore = str(state(lock))")
+			a.run("find, call = " + c.call + "\nbefore = str(state(find))")
 			checks, frame, on = 0, nil, true
 			_PyEval_AddPendingCall(ts.interp, each, nil, 0)
-			res := PyRun_StringFlags(ts, []byte("release()"), Py_file_input, a.globals, a.globals, nil)
+			res := PyRun_StringFlags(ts, []byte("call()"), Py_file_input, a.globals, a.globals, nil)
 			on = false
 			ts.cancel = nil
 			_Py_unset_eval_breaker_bit(ts, _PY_CANCEL_BIT)
@@ -77,18 +103,32 @@ for i in range(100): # the instructions take the forms for the operands that the
 			if res.IsNULL() {
 				PyDict_SetItemString(ts, a.globals, "exc", PyErr_GetRaisedException(ts))
 				where = asStr(a.eval("ended(exc)")).goString()
-				inside[where]++
+				ends[where]++
 			}
-			got := asStr(a.eval("str(state(lock))")).goString()
-			if before := asStr(a.eval("before")).goString(); got != c.want && (got != before || where == "release" || where == "__exit__" || where == "") {
-				t.Errorf("%s, check %d, ended in %q: %s, want %s", c.call, stop, where, got, c.want)
+			got, before := asStr(a.eval("str(state(find))")).goString(), asStr(a.eval("before")).goString()
+			switch where {
+			case "":
+				if got != c.after {
+					t.Errorf("%s: %s, want %s", c.call, got, c.after)
+				}
+			case "<module>", "<lambda>": // before the call or after it
+				if got != c.after && got != before {
+					t.Errorf("%s, check %d, ended in %s: %s, want %s or %s", c.call, stop, where, got, before, c.after)
+				}
+			default:
+				if got != c.inside {
+					t.Errorf("%s, check %d, ended in %s: %s, want %s", c.call, stop, where, got, c.inside)
+				}
 			}
+			a.run("cleans()")
 			if checks < stop {
 				break
 			}
 		}
-		if inside["release"] < 4 || c.call == "held(1, True, True)" && inside["__exit__"] == 0 {
-			t.Errorf("%s: interrupts in %v", c.call, inside)
+		for _, where := range c.ends {
+			if ends[where] == 0 {
+				t.Errorf("%s: no interrupt in %s: %v", c.call, where, ends)
+			}
 		}
 	}
 }

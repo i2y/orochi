@@ -553,3 +553,39 @@ for i in range(60):
 	}
 	closeTestInterpreter(t, it)
 }
+
+// TestRunCancelFinder checks that the import lock, with which importlib calls the
+// finders, is free after a Run that ended in one that outlasted the grace.
+func TestRunCancelFinder(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 100 * time.Millisecond })
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import _imp, sys, threading
+class Finder:
+    def find_spec(self, name, path=None, target=None):
+        while loops and name == "nowhere":
+            try:
+                while True: pass
+            except BaseException: pass
+sys.meta_path.insert(0, Finder())
+def imports():
+    try:
+        import nowhere
+    except ImportError: # not the interrupt
+        found.append(None)
+found = []
+`); err != nil {
+		t.Fatal(err)
+	}
+	err, _ := runInterrupted(t, it, "loops = True\nimports()", 100*time.Millisecond)
+	checkInterrupted(t, err, context.Canceled)
+	if err := it.Exec(context.Background(), `
+loops = False
+thread = threading.Thread(target=imports, daemon=True)
+thread.start()
+thread.join(20)
+assert found == [None] and not _imp.lock_held(), (found, _imp.lock_held())
+`); err != nil {
+		t.Fatal(err)
+	}
+}

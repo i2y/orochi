@@ -803,3 +803,49 @@ os.close(r), os.close(w)
 	checkOutput(t, program, want)
 	waitGoroutines(t, before)
 }
+
+// TestUnwindReleasesImportLock: importlib calls the finders with the import lock. A
+// greenlet that waits in one, and is unwound, leaves it free, and the lock of the
+// module too: another thread can import.
+func TestUnwindReleasesImportLock(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, collectsPrelude+`
+import _imp
+main = getcurrent()
+
+class Finder:
+    def find_spec(self, name, path=None, target=None):
+        if name != "nowhere":
+            return None
+        while waits and getcurrent() is not main:
+            try:
+                main.switch("waits in a finder")
+            except BaseException as e:
+                refusals.append(type(e).__name__)
+
+def imports():
+    try:
+        import nowhere
+    except ImportError as e:
+        print(e)
+
+sys.meta_path.insert(0, Finder())
+waits = True
+g = greenlet(imports)
+print(g.switch())
+del g
+churn(lambda: refusals)
+churn(lambda: not _imp.lock_held())
+print(refusals)
+waits = False
+thread = threading.Thread(target=imports)
+thread.start()
+thread.join()
+imports()
+`, `waits in a finder
+['GreenletExit']
+No module named 'nowhere'
+No module named 'nowhere'
+`)
+	waitGoroutines(t, before)
+}

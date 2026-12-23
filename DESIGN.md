@@ -1158,9 +1158,9 @@ loop or in a call looks at.
   fails, and `ThreadState.unwinds` makes each Python function end there, without its handlers, and each one that is
   called meanwhile end where it begins. The Go code between the frames sees a call that failed and releases what it
   holds: the lock of a buffered file, the mutex of a connection of SQLite, the lock of a module that is imported. For
-  the last the handlers of importlib are looked up (`import_undoes`), but the call of the release ends too, and
-  `import_release` does in Go what is left of it, as it does after the grace of a cancelled Run: no code of importlib is
-  let run beyond a limit, since a program can call it with objects of its own. `runtime.Goexit`, which releases only
+  the last, and for the import lock, the handlers of importlib are looked up (`import_undoes`), but the calls that take
+  and release a lock end too, and `import_release` then releases it in Go, as it does after the grace of a cancelled Run:
+  no code of importlib is let run beyond a limit, since a program can call it with objects of its own. `runtime.Goexit`, which releases only
   what a deferred call does, is left for a thread that cannot have the GIL any more. A thread always ends its own
   greenlets, because all this uses the thread state.
 - The greenlet that ends another one waits meanwhile as any other does (`greenletThread.unwound`), and the walks over the

@@ -22,10 +22,16 @@ type importlibFunctions struct {
 	handleFromlist *PyCodeObject
 	locations      Value // the str "submodule_search_locations"
 
-	// moduleLock is _ModuleLock, and lockManager _ModuleLockManager. lockRelease and
-	// managerExit are their methods release and __exit__ (import_release).
-	moduleLock, lockManager  *TypeObject
-	lockRelease, managerExit *PyCodeObject
+	// moduleLock is _ModuleLock, and lockManager _ModuleLockManager. The others are
+	// methods of them, of _ImportLockContext and of _BlockingOnManager
+	// (import_release).
+	moduleLock, lockManager   *TypeObject
+	lockAcquire, lockRelease  *PyCodeObject
+	managerEnter, managerExit *PyCodeObject
+	contextEnter, contextExit *PyCodeObject
+	blockingExit              *PyCodeObject
+	// lockGetters are _get_module_lock and the callback that it makes.
+	lockGetters []*PyCodeObject
 	// undoes are the functions whose handlers release a lock, or take back an
 	// import that failed.
 	undoes []*PyCodeObject
@@ -44,19 +50,32 @@ func recordImportlibFunctions(ts *ThreadState) {
 		}
 	}
 	fns.handleFromlist = functionCode(PyDict_GetItemString(ts, d, "_handle_fromlist"))
-	class := func(name, method string) (*TypeObject, *PyCodeObject) {
+	class := func(name, acquire, release string) (t *TypeObject, a, r *PyCodeObject) {
 		c := PyDict_GetItemString(ts, d, name)
 		if c.IsNULL() || !PyType_Check(c) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return asType(c), functionCode(PyDict_GetItemString(ts, asType(c).TpDict.value(), method))
+		dict := asType(c).TpDict.value()
+		return asType(c), functionCode(PyDict_GetItemString(ts, dict, acquire)), functionCode(PyDict_GetItemString(ts, dict, release))
 	}
-	fns.moduleLock, fns.lockRelease = class("_ModuleLock", "release")
-	fns.lockManager, fns.managerExit = class("_ModuleLockManager", "__exit__")
-	fns.undoes = []*PyCodeObject{fns.lockRelease}
-	for _, name := range []string{"_find_and_load", "_load_unlocked", "_load", "_exec", "_get_module_lock"} {
+	fns.moduleLock, fns.lockAcquire, fns.lockRelease = class("_ModuleLock", "acquire", "release")
+	fns.lockManager, fns.managerEnter, fns.managerExit = class("_ModuleLockManager", "__enter__", "__exit__")
+	_, _, fns.blockingExit = class("_BlockingOnManager", "__enter__", "__exit__")
+	_, fns.contextEnter, fns.contextExit = class("_ImportLockContext", "__enter__", "__exit__")
+	fns.undoes = []*PyCodeObject{fns.lockAcquire, fns.lockRelease}
+	for _, name := range []string{"_find_and_load", "_load_unlocked", "_load", "_exec", "_find_spec"} {
 		fns.undoes = append(fns.undoes, functionCode(PyDict_GetItemString(ts, d, name)))
 	}
+	fns.lockGetters = nil
+	if code := functionCode(PyDict_GetItemString(ts, d, "_get_module_lock")); code != nil {
+		fns.lockGetters = []*PyCodeObject{code}
+		for _, c := range code.coConsts.ObItem {
+			if PyCode_Check(c) {
+				fns.lockGetters = append(fns.lockGetters, asCode(c))
+			}
+		}
+	}
+	fns.undoes = append(fns.undoes, fns.lockGetters...)
 }
 
 // import_undoes reports whether the handlers of code run when a greenlet is
@@ -65,47 +84,64 @@ func import_undoes(ts *ThreadState, code *PyCodeObject) bool {
 	return slices.Contains(ts.interp.importlibFns.undoes, code)
 }
 
-// import_release does what is left of the release of a module's lock when ts is in
-// the code of importlib that releases it, and a check of the eval breaker there
-// raises an interrupt of orochi's: that of a cancelled Run, of a limit, or of a
-// greenlet that is unwound. Later imports of the module would wait for ever.
+// import_release releases the lock that ts has in the code with which importlib takes
+// or releases the lock of a module, or the import lock, when a check of the eval
+// breaker there raises an interrupt of orochi's: that of a cancelled Run, of a limit,
+// or of a greenlet that is unwound. Later imports would wait for ever.
 //
 // It runs no Python code and waits for nothing. That code itself cannot be let run:
 // a program can call it, with objects of its own, for as long as it likes.
 func import_release(ts *ThreadState) {
+	fns := &ts.interp.importlibFns
 	frame := ts.currentFrame
+	if frame != nil && !_PyFrame_IsIncomplete(frame) && frame.previous != nil && fns.blockingExit != nil &&
+		asCode(frame.fExecutable) == fns.blockingExit {
+		frame = frame.previous // _ModuleLock.acquire, which has the lock already
+	}
 	if frame == nil || _PyFrame_IsIncomplete(frame) || len(frame.localsplus) == 0 {
 		return
 	}
-	fns := &ts.interp.importlibFns
 	code, self := asCode(frame.fExecutable), frame.localsplus[0]
 	if code == nil || self.IsNULL() {
 		return
 	}
-	// called counts the calls of a method that ts has made, of those in the code.
-	called := func(method string) (made, all int) {
-		for i := range code.code {
-			in := &code.code[i]
-			if instrBaseOp(code, in, i) == bytecode.OpLoadMethod &&
-				_PyUnicode_EqualToASCIIString(asStr(PyTuple_GET_ITEM(code.coNames, int(in.C))), method) {
-				all++
-				if frame.instrPtr > i {
-					made++
-				}
+	loads := func(i int, method string) bool {
+		return i >= 0 && i < len(code.code) && instrBaseOp(code, &code.code[i], i) == bytecode.OpLoadMethod &&
+			_PyUnicode_EqualToASCIIString(asStr(PyTuple_GET_ITEM(code.coNames, int(code.code[i].C))), method)
+	}
+	// called counts the calls of a method that ts has made in the code.
+	called := func(method string) (n int) {
+		for i := range frame.instrPtr {
+			if loads(i, method) {
+				n++
 			}
 		}
-		return made, all
+		return n
 	}
-	switch released, releases := called("release"); {
-	case releases != 1 || released != 0:
-	case code == fns.managerExit && Py_TYPE(self) == fns.lockManager:
-		if ext, ok := instanceShapeStorage(self); ok {
-			lock, _ := shapeLookup(ext, PyUnicode_InternFromString(ts, "_lock"))
-			fns.release(ts, lock, 0)
+	// The call before this check has taken the import lock, and no handler of the
+	// code releases it yet.
+	taken := loads(frame.instrPtr-1, "acquire_lock") && (code == fns.contextEnter || slices.Contains(fns.lockGetters, code))
+	if interp := ts.interp; (taken || code == fns.contextExit && called("release_lock") == 0) &&
+		_PyRecursiveMutex_IsLockedByCurrentThread(ts, &interp.importLock) {
+		_PyImport_ReleaseLock(ts, interp)
+		return
+	}
+	switch code {
+	case fns.managerEnter, fns.managerExit:
+		if Py_TYPE(self) == fns.lockManager && (called("acquire") == 1 || code == fns.managerExit && called("release") == 0) {
+			if ext, ok := instanceShapeStorage(self); ok {
+				lock, _ := shapeLookup(ext, PyUnicode_InternFromString(ts, "_lock"))
+				fns.release(ts, lock, 0)
+			}
 		}
-	case code == fns.lockRelease:
-		if popped, pops := called("pop"); pops == 2 {
-			fns.release(ts, self, popped)
+	case fns.lockAcquire:
+		// It has the lock after count.append(), and returns before has_deadlock().
+		if called("append") == 1 && called("has_deadlock") == 0 {
+			fns.release(ts, self, 0)
+		}
+	case fns.lockRelease:
+		if called("release") == 0 {
+			fns.release(ts, self, called("pop"))
 		}
 	}
 }
