@@ -324,3 +324,28 @@ func TestShortSpec(t *testing.T) {
 		}
 	}
 }
+
+// TestStrIntRandom compares int of a str and str of an int with CPython's.
+func TestStrIntRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+for n in range(140):
+    for d in (-1, 0, 1):
+        for v in (2**n + d, 10**(n // 3) + d): show('edges', str, v); show('edges', str, -v); show('edges', int, str(v)); show('edges', int, str(-v))
+def digits(base):
+    return ''.join([r.choice('0123456789abcdefghijklmnopqrstuvwxyz'[:base]) for _ in range(r.choice((0, 1, 2, 3, 5, 8, 14, 15, 16, 17, 18, 19, 20, 24, 37, 38, 39, 60)))])
+for _ in range(30000):
+    b = r.choice((10, 10, 10, 16, 16, 8, 2, 0, 0, 7, 36, 17, 1, 37, -1)); s = digits(b if 2 <= b <= 36 else r.choice((10, 16)))
+    if r.random() < .3: s = s.upper()
+    s = r.choice(('',) * 8 + ('0x', '0X', '0b', '0o', '0', '00', '_', '0x_')) + s
+    s = r.choice(('',) * 6 + ('-', '+', '-', '--', '- ')) + s
+    s = r.choice(('',) * 6 + (' ', '\n', '\t', '\x1c', '\xa0')) + s + r.choice(('',) * 6 + (' ', '\n', '  ', '\r\n', '\x00', '_', ' 1', '\u3000', 'g', '.'))
+    if r.random() < .1 and s: i = r.randrange(len(s)); s = s[:i] + r.choice(('_', '\u0663', '\uff15', ' ', '-', '\u3042')) + s[i:]
+    if r.random() < .04: s = S(s)
+    show('int', int, s, b); show('int10', int, s)
+    try: v = int(s, b)
+    except ValueError: continue
+    show('str', str, v); show('str', '%d'.__mod__, v); show('str', '{}|{:x}|{:,}'.format, v, v, v); show('str', lambda: f'{v}{v!r}')
+    show('hash', lambda: (hash(v), v.bit_length(), v == int(str(v)), v + 1, -v, sys.getsizeof(v)))
+print([h.hexdigest() for h in block.values()])
+`)
+}
