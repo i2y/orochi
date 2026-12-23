@@ -83,8 +83,10 @@ type greenletState struct {
 	prev, next *greenletState
 	// linked is set while the state is on the list.
 	linked bool
-	// ends is set when the goroutine is told to end.
-	ends bool
+	// ends is set when the goroutine is told to end, and ended then gets its panic,
+	// or nil. The goroutine can tell another one to end meanwhile.
+	ends  bool
+	ended chan any
 	// refused is set when GreenletExit did not end the dropped greenlet.
 	refused bool
 	// finalized is set when its __del__ has been called.
@@ -117,8 +119,6 @@ type greenletThread struct {
 	// cleared is set when another thread clears ts, at the finalization
 	// (greenletsLocked).
 	cleared bool
-	// ended gets the panic, or nil, of a goroutine that was told to end.
-	ended chan any
 	// spareTLSs are the TLSs of SQLite of greenlets that have ended.
 	spareTLSs []unsafe.Pointer
 }
@@ -361,7 +361,7 @@ func castGreenlet(v Value) *PyGreenlet { return cast[PyGreenlet](v.O) }
 func greenletsOf(ts *ThreadState) *greenletThread {
 	th := ts.greenlets
 	if th == nil {
-		th = &greenletThread{ts: ts, ended: make(chan any)}
+		th = &greenletThread{ts: ts}
 		st := greenletModuleStateOf(ts)
 		g := castGreenlet(PyType_GenericAlloc(ts, st.greenletType, 0))
 		g.s = &greenletState{strand: newGreenletStrand(), thread: th, main: true, started: true, active: true}
@@ -384,17 +384,22 @@ func greenletCurrent(ts *ThreadState) *greenletThread {
 }
 
 // endDropped ends the greenlets of dropped. One that has ended itself cannot do
-// it, as nothing can switch back to it.
+// it, as nothing can switch back to it, nor one that is unwound (end).
 func (th *greenletThread) endDropped(ts *ThreadState) {
-	if !th.current.s.active {
+	if !th.current.s.active || ts.unwinds {
 		return
 	}
 	dropped := th.dropped
 	th.dropped = nil
 	steps_enter_collector(ts) // as finQueued.run
 	defer steps_leave_collector(ts)
-	for _, g := range dropped {
+	for i, g := range dropped {
 		greenletDropped(ts, g)
+		if ts.unwinds { // the current one waited in it: the next one ends the rest
+			th.dropped = append(dropped[i+1:], th.dropped...)
+			_Py_ScheduleGC(ts)
+			return
+		}
 	}
 }
 
@@ -830,7 +835,7 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 		if r != nil {
 			r = greenlet_panicked(ts, r)
 		}
-		th.ended <- r
+		s.ended <- r
 		return
 	}
 	sig := greenletSignal{why: greenletExits}
@@ -884,7 +889,7 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		s.regs.load(ts, cleared)
 		th.unwound = s
 	})
-	s.ends = true
+	s.ends, s.ended = true, make(chan any)
 	sig := greenletSignal{why: greenletMustEnd}
 	if attached && !run_has_ended(ts) {
 		sig.why = greenletUnwinds
@@ -893,7 +898,7 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		cancel_unwind(ts)
 	}
 	s.strand.resume(sig)
-	r := <-th.ended
+	r := <-s.ended
 	if ts.unwinds = unwinds; !unwinds {
 		_Py_unset_eval_breaker_bit(ts, _PY_UNWIND_BIT)
 	}
@@ -1000,7 +1005,9 @@ func greenletDropped(ts *ThreadState, g *PyGreenlet) {
 	switch {
 	case s.refused:
 		greenletDidNotEnd(ts, g)
-		th.end(ts, s)
+		if s.linked && g != th.current { // it was not used again meanwhile
+			th.end(ts, s)
+		}
 	case greenletMayRun(ts):
 		greenletKill(ts, g, "Killing the greenlet because all references have vanished.")
 	case greenletMayHandle(ts):

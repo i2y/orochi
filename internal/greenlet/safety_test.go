@@ -558,3 +558,103 @@ print(work(), refusals)
 `)
 	waitGoroutines(t, before)
 }
+
+// TestUnwindInUnwind: gc.collect(), which goes on in a greenlet that is unwound,
+// finds another one that has to be unwound. Each gets GreenletExit first, as the thread
+// ends.
+func TestUnwindInUnwind(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, collectsPrelude+`
+def refuses(main):
+    while True:
+        try:
+            main.switch("waits")
+        except BaseException as e:
+            refusals.append(type(e).__name__)
+
+def work():
+    a = greenlet(refuses)
+    print(a.switch(getcurrent()))
+    del a
+    churn(lambda: refusals)
+    b = greenlet(collects)
+    print(b.switch(getcurrent()))
+    kept.append(b)
+    return "work returns"
+
+kept = []
+for i in range(3):
+    thread = threading.Thread(target=lambda: print(work()))
+    thread.start()
+    thread.join()
+    gc.callbacks.clear()
+    print(refusals, kept.pop().dead)
+    refusals.clear()
+`, `waits
+waits in a callback
+work returns
+['GreenletExit', 'GreenletExit', 'GreenletExit'] True
+waits
+waits in a callback
+work returns
+['GreenletExit', 'GreenletExit', 'GreenletExit'] True
+waits
+waits in a callback
+work returns
+['GreenletExit', 'GreenletExit', 'GreenletExit'] True
+`)
+	waitGoroutines(t, before)
+}
+
+// TestUnwindWhileEnding: a greenlet ends those that another thread has found dropped,
+// and waits in the second one as its thread ends. When it is unwound there, the third
+// one, which has to be unwound too, is left for the next greenlet of the thread.
+func TestUnwindWhileEnding(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, collectsPrelude+`
+kept, ending = [], []
+dropped, found = threading.Event(), threading.Event()
+
+def work():
+    main = getcurrent()
+    def refuses(name):
+        while getcurrent() is not main:
+            try:
+                main.switch(name)
+            except BaseException:
+                refusals.append(name)
+                if name == "third" and not kept[2:]:
+                    kept.append(getcurrent()) # it is used again
+    def ends():
+        kept.clear()
+        dropped.set()
+        found.wait()
+        for i in range(10):
+            getcurrent()
+        print("reached")
+    for name in "first", "second", "third":
+        g = greenlet(refuses)
+        print(g.switch(name))
+        if name != "third":
+            kept.append(g)
+    del g
+    churn(lambda: refusals)
+    ending.append(greenlet(ends))
+    print(refusals, len(kept), ending[0].switch())
+
+thread = threading.Thread(target=work)
+thread.start()
+dropped.wait()
+for i in range(3):
+    gc.collect()
+found.set()
+thread.join()
+print(sorted(set(refusals)), ending[0].dead)
+`, `first
+second
+third
+['third', 'first'] 3 first
+['first', 'second', 'third'] True
+`)
+	waitGoroutines(t, before)
+}
