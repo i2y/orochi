@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/stdlib"
@@ -232,4 +233,65 @@ func ExampleOptions_maxSteps() {
 	// true
 	// true
 	// 1001
+}
+
+// catalog is a Go value whose method Python code awaits.
+type catalog struct {
+	mu     sync.Mutex
+	titles map[int64]string
+}
+
+// The works of an asynchronous method run at the same time, each on a goroutine
+// of its own, so the value that they use has a lock.
+func ExampleAsyncMethod() {
+	catalogClass := orochi.NewClass(orochi.ClassDef[*catalog]{
+		Name: "Catalog",
+		AsyncMethods: map[string]orochi.AsyncMethod[*catalog]{
+			"title": func(t *orochi.Thread, c *catalog, args orochi.Args) (orochi.AsyncWork, error) {
+				var id int64
+				if err := args.Unpack("title", &id); err != nil {
+					return nil, err
+				}
+				return func(ctx context.Context) (any, error) {
+					c.mu.Lock()
+					defer c.mu.Unlock()
+					title, ok := c.titles[id]
+					if !ok {
+						return nil, fmt.Errorf("no book %d", id)
+					}
+					return title, nil
+				}, nil
+			},
+		},
+	})
+	interp := exampleInterpreter(nil)
+	defer closeExample(interp)
+
+	err := interp.Run(context.Background(), func(t *orochi.Thread) error {
+		books, err := catalogClass.Bind(t, &catalog{titles: map[int64]string{1: "Kokoro", 2: "Botchan"}})
+		if err != nil {
+			return err
+		}
+		if err := t.SetAttr(t.Main(), "books", books); err != nil {
+			return err
+		}
+		return t.Exec(`import asyncio
+
+async def main():
+    print(await asyncio.gather(books.title(1), books.title(2)))
+    try:
+        await books.title(3)
+    except RuntimeError as e:
+        print(e)
+
+asyncio.run(main())
+`)
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	// Output:
+	// ['Kokoro', 'Botchan']
+	// no book 3
 }

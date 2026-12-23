@@ -93,6 +93,10 @@ type HostTypeSpec struct {
 	// methods, in the order of the type's dict.
 	Getset  []PyGetSetDef
 	Methods []PyMethodDef
+	// Attrs are other attributes of the type, in the order of its dict,
+	// after Methods and Getset: the coroutine functions that are its asynchronous
+	// methods (PyHostFunction_New).
+	Attrs []HostTypeAttr
 
 	// Mapping, when it is not nil, makes the instances mappings.
 	Mapping *HostMapping
@@ -102,6 +106,12 @@ type HostTypeSpec struct {
 	// New is tp_new. When it is nil, Python code cannot make instances
 	// (Py_TPFLAGS_DISALLOW_INSTANTIATION).
 	New NewFunc
+}
+
+// HostTypeAttr is an attribute of a host type.
+type HostTypeAttr struct {
+	Name  string
+	Value Value
 }
 
 // HostMapping is the mapping protocol of a host type: the functions that
@@ -145,8 +155,8 @@ var (
 // (Py_TPFLAGS_IMMUTABLETYPE, which also refuses __class__ assignment), and
 // without New Python code cannot make instances
 // (Py_TPFLAGS_DISALLOW_INSTANTIATION). Its dict holds the descriptors of
-// Getset and Methods, __module__ and __doc__, __new__ with New, and
-// __repr__ with Repr.
+// Getset and Methods, the values of Attrs, __module__ and __doc__, __new__
+// with New, and __repr__ with Repr.
 //
 // With a Mapping, the type has mp_subscript, mp_length, sq_contains,
 // tp_iter and, when Set or Delete is set, mp_ass_subscript, with their slot
@@ -232,6 +242,14 @@ func PyType_FromHostSpec(ts *ThreadState, spec *HostTypeSpec) *TypeObject {
 	dict := lookup_tp_dict(ts, typ)
 	if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), PyUnicode_FromString(module)) < 0 {
 		return nil
+	}
+	for _, a := range spec.Attrs {
+		if PyDict_SetItem(ts, dict.value(), PyUnicode_InternFromString(ts, a.Name).value(), a.Value) < 0 {
+			return nil
+		}
+	}
+	if len(spec.Attrs) != 0 {
+		PyType_Modified(ts, typ)
 	}
 	if m != nil && hostMappingMixin(ts, typ, m.Set != nil && m.Delete != nil) < 0 {
 		return nil
