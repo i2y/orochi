@@ -322,7 +322,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 				g.dropLoop(gf) // the interpreter runs it
 				continue
 			}
-			return nil, fmt.Errorf("aot: %s.%s: %v", gf.mod.Name, gf.countName(), err)
+			return nil, &NotGenerated{gf.mod.Path, FuncKey{gf.fn.QualName, gf.fn.FirstLineNo}, fmt.Errorf("aot: %s.%s: %w", gf.mod.Name, gf.countName(), err)}
 		}
 		fgs[i] = fg
 		for site := range fg.sites {
@@ -357,6 +357,19 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	}
 	return out, nil
 }
+
+// NotGenerated is the error of Generate about an accepted function for which it
+// has no code: a fault of this package, not of the program. The code of others
+// can refer to the function, so that the program has to be picked again without
+// it (ProgramOptions.Refused).
+type NotGenerated struct {
+	Path string // of the module
+	Key  FuncKey
+	Err  error
+}
+
+func (e *NotGenerated) Error() string { return e.Err.Error() }
+func (e *NotGenerated) Unwrap() error { return e.Err }
 
 // numbered returns src with line numbers, for the error of code that does
 // not parse.
@@ -485,6 +498,16 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 			b.WriteString("\t\"sync/atomic\"\n")
 		}
 		b.WriteString("\n\t\"github.com/i2y/orochi/aotrt\"\n)\n\n")
+		// Go refuses an import that nothing uses, as math is when only a loop
+		// needs it that dropLoop leaves out.
+		b.WriteString("var _ aotrt.Value\n")
+		if g.useMath {
+			b.WriteString("var _ = math.Pi\n")
+		}
+		if g.opts.Counters || g.opts.ForceStops {
+			b.WriteString("var _ atomic.Bool\n")
+		}
+		b.WriteString("\n")
 	}
 	if len(g.funcs)+len(g.codes) > 0 {
 		b.WriteString("// The compiled functions, which init registers.\nvar (\n")

@@ -118,6 +118,92 @@ for i in range(1000):
 	}
 }
 
+// TestImportsUsed checks that the generated code uses each package that it
+// imports, also where the only code that needs one is that of a loop left out.
+func TestImportsUsed(t *testing.T) {
+	m := genModule(t, "m", "m.py", `
+def f(n: int) -> int:
+    return n + 1
+
+
+rest = 1.5
+for i in range(1000):
+    rest = abs(rest - i)
+`)
+	if len(m.Report.Loops) != 1 {
+		t.Fatalf("%d loops, want 1", len(m.Report.Loops))
+	}
+	l := m.Report.Loops[0]
+	m.Hashes[l.Key] = sha256.Sum256([]byte("m.py"))
+	for _, dropped := range []bool{false, true} {
+		if dropped {
+			l.Func.Instrs[l.Back[0]].rule = nil
+		}
+		for _, opts := range []GenOptions{{Package: "gen"}, {Package: "gen", Counters: true}, {Package: "gen", ForceStops: true}} {
+			src, err := Generate([]GenModule{m}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Contains(string(src), "Header:"); n == dropped {
+				t.Fatalf("the loop has code: %t, dropped: %t", n, dropped)
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), "gen.go", src, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, imp := range file.Imports {
+				name := strings.Trim(imp.Path.Value, `"`)
+				name = name[strings.LastIndex(name, "/")+1:]
+				used := false
+				ast.Inspect(file, func(n ast.Node) bool {
+					if sel, ok := n.(*ast.SelectorExpr); ok {
+						x, ok := sel.X.(*ast.Ident)
+						used = used || ok && x.Name == name
+					}
+					return true
+				})
+				if !used {
+					t.Errorf("%+v, loop dropped %t: nothing uses the import %s", opts, dropped, imp.Path.Value)
+				}
+			}
+		}
+	}
+}
+
+// TestNotGenerated takes the rule of an instruction away, as a fault of the
+// generator would: Generate says which function it is, and the program without
+// that one compiles, also those that call it.
+func TestNotGenerated(t *testing.T) {
+	prog, gen := genProgram(t, genProgramFiles)
+	for _, m := range prog.Modules {
+		if m.Path == "m.py" {
+			for pc := range m.Report.Verdict("f").Func.Instrs {
+				m.Report.Verdict("f").Func.Instrs[pc].rule = nil
+			}
+		}
+	}
+	_, err := Generate(gen, GenOptions{Package: "gen"})
+	var fault *NotGenerated
+	if !errors.As(err, &fault) || fault.Path != "m.py" || fault.Key != (FuncKey{"f", 1}) {
+		t.Fatalf("Generate returned %v, want the error about m.f", err)
+	}
+	prog, gen = genProgram(t, genProgramFiles, fault)
+	src, err := Generate(gen, GenOptions{Package: "gen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), "aotFunc_m_Sf") || !strings.Contains(string(src), "aotFunc_n_Sf") {
+		t.Errorf("the code has m.f or lacks n.f:\n%s", src)
+	}
+	for _, m := range prog.Modules {
+		if v := m.Report.Verdict("f"); m.Path == "m.py" && (v.Accepted || v.Reason != ReasonNotGenerated || v.Message != fault.Error()) {
+			t.Errorf("the verdict on m.f is %+v", v)
+		} else if m.Path == "n.py" && !v.Accepted {
+			t.Errorf("the verdict on n.f is %+v", v)
+		}
+	}
+}
+
 // TestUnreadResults generates code for operations whose results nothing reads.
 // Go takes no variable that is only assigned.
 func TestUnreadResults(t *testing.T) {
@@ -464,7 +550,7 @@ func TestGenerateFloatLiterals(t *testing.T) {
 // genProgram writes the files of a program to a directory, picks it from
 // the entry main.py and returns it and the input of Generate, with
 // made-up hashes.
-func genProgram(t *testing.T, files map[string]string) (*Program, []GenModule) {
+func genProgram(t *testing.T, files map[string]string, refused ...*NotGenerated) (*Program, []GenModule) {
 	t.Helper()
 	root := t.TempDir()
 	for name, src := range files {
@@ -476,7 +562,7 @@ func genProgram(t *testing.T, files map[string]string) (*Program, []GenModule) {
 			t.Fatal(err)
 		}
 	}
-	prog, err := PickProgram(filepath.Join(root, "main.py"), ProgramOptions{BuiltinModules: []string{"math", "sys"}})
+	prog, err := PickProgram(filepath.Join(root, "main.py"), ProgramOptions{BuiltinModules: []string{"math", "sys"}, Refused: refused})
 	if err != nil {
 		t.Fatal(err)
 	}
