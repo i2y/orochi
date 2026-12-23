@@ -25,13 +25,18 @@ async def outer(n):
     s = 0
     for i in range(n): s += await coro(i)
     return s
+def genexp(n):
+    s = 0
+    for i in range(n): s += sum(x for x in (1, 2, i))
+    return s
+assert genexp(10) == 75
 x = outer(10)
 try: x.send(None)
 except StopIteration as e: assert e.value == 45
 `); err != "" {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"lam", "outer"} {
+	for _, name := range []string{"lam", "outer", "genexp"} {
 		code := asFunction(g.get(name)).funcCode
 		found := false
 		for pc := range code.code {
@@ -91,6 +96,44 @@ for i in range(6):
     g, c = closure(i)
     print(run(g(1)), run(c(1)), run(o.g(i)), run(o.c(i)), run(C.k(i)), run(o(i)), run(C.g(o, i)))
 print([run(x for x in range(i)) for i in range(5)])
+
+# generator expressions, whose first iterable can run anything
+class Iterable:
+    def __init__(self, n, do=None): self.n, self.do = n, do
+    def __iter__(self):
+        f = sys._getframe(1)
+        seen_by.append((f.f_code.co_name, f.f_lineno - f.f_code.co_firstlineno))
+        if self.do: self.do()
+        return iter(range(self.n))
+seen_by = []
+def fails_iter(): raise KeyError('iter')
+def genexps(items):
+    out = []
+    for it in items:
+        try: out.append([(x, y) for x, y in ((a, len(out)) for a in it)])
+        except Exception as e:
+            tb, lines = e.__traceback__, []
+            while tb: lines.append((tb.tb_frame.f_code.co_name, tb.tb_lineno - tb.tb_frame.f_code.co_firstlineno)); tb = tb.tb_next
+            out.append((type(e).__name__, str(e), lines))
+    return out
+print(genexps([[1, 2], (3,), 5, range(2), Iterable(2), None, Iterable(1, fails_iter), {4: 5}, Iterable(1, gc.collect), 'ab']), seen_by)
+seen_by.clear()
+in_iter = []
+def tracing(frame, event, arg):
+    in_iter.append((frame.f_code.co_name, event, frame.f_lineno - frame.f_code.co_firstlineno)); return tracing
+print(genexps([[1], Iterable(1, lambda: sys.settrace(tracing)), [2], Iterable(1, lambda: sys.settrace(None)), [3]]), in_iter)
+sys.settrace(None); in_iter.clear()
+def exceeds(n): return exceeds(n + 1) if n < 10**6 else 0
+print(genexps([[1], Iterable(1, lambda: exceeds(0)), [2]])[1][:2])
+async def agenexp(n): return [x async for x in (y async for y in agen(n))], [x for x in (await coro(i) for i in ()) ] if n else 0
+try: print(run(agenexp(0)))
+except TypeError as e: print(e)
+def noasync(x): return (y async for y in x)
+for x in ([1], None, 5):
+    for i in range(3):
+        try: noasync(x)
+        except TypeError as e: r = str(e)
+    print(r)
 
 # await
 async def inner(i):

@@ -65,7 +65,10 @@ type PyGenObject struct {
 	// stays set; that of an async generator is cleared when it leaves the
 	// list.
 	giTracked bool
-	giIframe  _PyInterpreterFrame
+	// giSize is 1 and the index of the generator's size (genSizeOf), 0 for one
+	// with an array of its own for the registers.
+	giSize   uint8
+	giIframe _PyInterpreterFrame
 }
 
 // iframe returns the frame of gen.
@@ -977,58 +980,75 @@ type pyGenObjectSlots65 struct {
 // make_gen returns a generator, coroutine or async generator of type t for
 // a call of func, with a cleared frame.
 func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
-	framesize := fn.funcCode.coFramesize
+	gen := genAlloc(fn.funcCode.coFramesize)
+	gen.init(t, fn)
+	return gen
+}
+
+// genAlloc returns a generator with room for framesize registers, all of it
+// zero.
+func genAlloc(framesize int) *PyGenObject {
 	var gen *PyGenObject
 	switch {
 	case framesize <= 3:
 		x := &pyGenObjectSlots3{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 1
 	case framesize <= 5:
 		x := &pyGenObjectSlots5{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 2
 	case framesize <= 7:
 		x := &pyGenObjectSlots7{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 3
 	case framesize <= 9:
 		x := &pyGenObjectSlots9{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 4
 	case framesize <= 13:
 		x := &pyGenObjectSlots13{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 5
 	case framesize <= 17:
 		x := &pyGenObjectSlots17{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 6
 	case framesize <= 21:
 		x := &pyGenObjectSlots21{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 7
 	case framesize <= 25:
 		x := &pyGenObjectSlots25{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 8
 	case framesize <= 33:
 		x := &pyGenObjectSlots33{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 9
 	case framesize <= 45:
 		x := &pyGenObjectSlots45{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 10
 	case framesize <= 65:
 		x := &pyGenObjectSlots65{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+		gen.giSize = 11
 	default:
 		gen = &PyGenObject{}
 		gen.giIframe.localsplus = make([]Value, framesize)
 	}
-	gen.init(t, fn)
 	return gen
 }
 
