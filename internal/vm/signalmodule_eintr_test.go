@@ -605,6 +605,50 @@ os.rmdir(d)
 `)
 }
 
+// TestSignalBeforeConnect checks the connects of a blocking socket while
+// signals come all the time: one that comes just before the system call
+// prevents it, and the socket connects after the handler has run. It is not
+// taken for a connect that a signal interrupted, which goes on by itself.
+func TestSignalBeforeConnect(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import os, socket, tempfile, threading
+d = tempfile.mkdtemp()
+os.chdir(d)
+srv = socket.socket(socket.AF_UNIX)
+srv.bind('s')
+srv.listen(8)
+def serve():
+    for _ in range(3000):
+        c, _ = srv.accept()
+        c.sendall(c.recv(1))
+        c.close()
+t = threading.Thread(target=serve)
+t.start()
+count = 0
+def handler(n, f):
+    global count
+    count += 1
+signal.signal(signal.SIGALRM, handler)
+got = {}
+signal.setitimer(signal.ITIMER_REAL, 0.0001, 0.0001)
+for i in range(3000):
+    with socket.socket(socket.AF_UNIX) as s:
+        if i % 2:
+            s.connect('s')
+        else:
+            assert s.connect_ex('s') == 0
+        s.sendall(b'x')
+        r = s.recv(1)
+    got[r] = got.get(r, 0) + 1
+signal.setitimer(signal.ITIMER_REAL, 0)
+t.join()
+print(got, count > 5)
+os.unlink('s')
+os.rmdir(d)
+`)
+}
+
 // TestSignalInterruptsSockets checks the calls of the blocking sockets
 // (socketmodule_eintr.go) and the waits of the sockets with a timeout. A
 // signal whose action has SA_RESTART (siginterrupt False) does not
