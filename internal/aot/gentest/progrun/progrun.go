@@ -323,7 +323,8 @@ func goBuild(opts Options, work, binary, pkgDir string, overlay map[string]strin
 		return nil, err
 	}
 	start := time.Now()
-	args := append([]string{"build", "-overlay", name, "-o", binary}, buildFlags()...)
+	// Debug information would take time and memory, and nothing reads it.
+	args := append([]string{"build", "-overlay", name, "-o", binary, "-gcflags=github.com/i2y/orochi/" + pkgDir + "/...=-dwarf=false", "-ldflags=-w"}, buildFlags()...)
 	cmd := exec.Command("go", append(args, "./"+pkgDir+"/main")...)
 	cmd.Dir = opts.Root
 	out, err := cmd.CombinedOutput()
