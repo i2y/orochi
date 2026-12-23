@@ -249,7 +249,7 @@ func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 	if !rt.end.ended.Load() {
 		return false, other
 	}
-	if other != nil && !ts.thread.hostPanic && !run_host_panicked() {
+	if other != nil && !ts.thread.hostPanic && !run_host_panicked(other) {
 		other = nil
 	}
 	run_thread_gone(ts)
@@ -259,8 +259,12 @@ func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 // run_host_panicked reports whether the panic that the caller, or its caller,
 // has recovered began in Go code of the host: the innermost function of
 // orochi on its stack is then one of the package that the host uses, which
-// called that code, and not one of an internal package.
-func run_host_panicked() bool {
+// called that code, and not one of an internal package. r is what it has
+// recovered: a panic that comes from a greenlet knows it itself.
+func run_host_panicked(r any) bool {
+	if p, ok := r.(*GreenletPanic); ok {
+		return p.host
+	}
 	module := strings.TrimSuffix(reflect.TypeFor[runExit]().PkgPath(), "/internal/vm")
 	var pcs [64]uintptr
 	panicked := false
@@ -315,6 +319,7 @@ func run_thread(ts *ThreadState, f func()) {
 // run_thread_gone ends the thread of ts, which its goroutine no longer runs,
 // in a run that has ended: it drops the GIL that the thread holds.
 func run_thread_gone(ts *ThreadState) {
+	PyThreadState_EndGreenlets(ts)
 	thread := ts.thread
 	if t := thread.attached; t != nil {
 		thread.attached = nil
@@ -484,6 +489,7 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 		return
 	}
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+	PyThreadState_EndGreenlets(ts)
 	var interps []*Interpreter
 	HEAD_LOCK(rt)
 	for interp := rt.interpreters.head; interp != nil; interp = interp.next {

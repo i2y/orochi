@@ -391,6 +391,9 @@ func _enter_session(ts *ThreadState, session *_PyXI_session, interp *Interpreter
 
 func _exit_session(session *_PyXI_session) {
 	tstate := session.init_tstate
+	if session.prev_tstate != tstate {
+		PyThreadState_FinishGreenlets(tstate) // orochi: greenletobject.go
+	}
 
 	// Release any of the entered interpreters resources.
 	session.main_ns = NULL

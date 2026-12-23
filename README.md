@@ -89,17 +89,17 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
-  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.37 for 07_dict_iter to 1.13 for 03_fib; geometric mean 0.68. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
+  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.36 for 07_dict_iter to 1.13 for 03_fib; geometric mean 0.68. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/pyperformance-dark.svg">
-  <img alt="Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.12, asyncio 1.19, Python applications and libraries 1.60, work in C modules 1.50, start-up 1.78, different code on the two sides 1.77. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
+  <img alt="Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.16, Python applications and libraries 1.56, work in C modules 1.41, start-up 1.55, different code on the two sides 1.76. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compiled-dark.svg">
-  <img alt="Dot plot of the 27 programs of bench/compiled/plain on a log scale: the time in orochi's interpreter and the time compiled with orochi-compile, each divided by CPython's. Compiled, from 0.025 for loop arithmetic to 1.1 for dataclasses; in the interpreter, from 0.38 to 1.5. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
+  <img alt="Dot plot of the 27 programs of bench/compiled/plain on a log scale: the time in orochi's interpreter and the time compiled with orochi-compile, each divided by CPython's. Compiled, from 0.024 for loop arithmetic to 1.1 for dataclasses; in the interpreter, from 0.37 to 1.5. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
 </picture>
 
 Each value is orochi's time divided by CPython 3.15.3's on the same machine.
@@ -108,12 +108,12 @@ Lower is faster: below 1, orochi is faster than CPython.
 - **`bench/`**, 21 small CPU-bound programs: geometric mean 0.68, and orochi
   is faster on 16 of them. They are the kind of program the interpreter loop
   was tuned on, so they show orochi at its best.
-- **pyperformance 1.14.0**: small Python programs run at 1.12 of CPython's
-  time, asyncio programs at 1.19, Python applications and libraries at 1.60,
+- **pyperformance 1.14.0**: small Python programs run at 1.10 of CPython's
+  time, asyncio programs at 1.16, Python applications and libraries at 1.56,
   and programs whose work is in CPython's C modules (Go translations in
-  orochi) at 1.50. Over the 89 benchmarks that run the same code on both, the
-  geometric mean is 1.35. CPython 3.15 raised the bar: since the comparison of
-  v0.10.1 with CPython 3.14.6, orochi's own times fell by 8% and CPython's by
+  orochi) at 1.41. Over the 89 benchmarks that run the same code on both, the
+  geometric mean is 1.31. CPython 3.15 raised the bar: since the comparison of
+  v0.10.1 with CPython 3.14.6, orochi's own times fell by 11% and CPython's by
   14%.
 - **Compiled programs**: compiled with `orochi-compile`, 27 small programs
   without annotations take 0.19 of CPython's time and 0.21 of the
@@ -123,26 +123,26 @@ Lower is faster: below 1, orochi is faster than CPython.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/parallel-dark.svg">
-  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.93 with two, 3.57 with four, 7.16 with eight. Separate processes, one interpreter each: 1.96, 3.71 and 7.28. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
+  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.93 with two, 3.71 with four, 7.43 with eight. Separate processes, one interpreter each: 1.97, 3.86 and 7.59. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
 </picture>
 
 - **Interpreters in parallel**: interpreters that one Go program opens with
   `orochi.New`, each running a CPU-bound loop on its own goroutine, do 1.93
-  times the work of one with two, 3.57 times with four and 7.16 times with
-  eight. Separate processes do 1.96, 3.71 and 7.28 times, so sharing a
+  times the work of one with two, 3.71 times with four and 7.43 times with
+  eight. Separate processes do 1.97, 3.86 and 7.59 times, so sharing a
   process costs eight interpreters about 2%.
-- **Start-up and memory**: `orochi -I -S -c pass` takes 12.6 ms, against
-  8.0 ms, and an empty process about 36 MB of memory, against 14 MB. The
+- **Start-up and memory**: `orochi -I -S -c pass` takes 11.2 ms, against
+  8.1 ms, and an empty process about 35 MB of memory, against 14 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
   it.
-- **Slowest operations**: calls with `**kwargs` (2.9x), comprehensions of a few
-  elements (2.3x for lists and dicts, 2.7x for sets), class methods and
-  properties (2.1x), creating tuples and small instances (2.0x), `str.split`
-  and `str.strip` (2.0x), and loads and stores of instance attributes (1.8x).
+- **Slowest operations**: calls with `**kwargs` (3.2x), comprehensions of a few
+  elements (2.3x for lists and dicts, 2.9x for sets), class methods and
+  properties (2.1x), creating tuples and named tuples (2.2x), `str.split` and
+  `str.strip` (2.1x), and loads and stores of instance attributes (1.8x).
   Allocation in Go costs more than CPython's free lists. The `coverage`
   benchmark, which uses `sys.monitoring`, takes 8x.
 
-Measured on 2026-12-22: Apple M4 Max, macOS 27.0.1, orochi v0.11.0 built by
+Measured on 2026-12-23: Apple M4 Max, macOS 27.0.1, orochi v0.12.0 built by
 go1.27.0 with the command's PGO profile, against CPython 3.15.3 built from its
 source with PGO and LTO. See [docs/benchmarks.md](docs/benchmarks.md) for
 the method, the environment and every result.

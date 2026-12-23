@@ -234,8 +234,19 @@ func python_sweep_thread_frames(ts *ThreadState) {
 			}
 		}
 	}
+	python_sweep_stack(&greenletRegs{
+		currentFrame: ts.currentFrame, datastack: ts.datastack, spareChunk: ts.spareChunk, frameChunks: ts.frameChunks,
+	})
+	for r := range ts.waitingGreenlets {
+		python_sweep_stack(r)
+	}
+}
+
+// python_sweep_stack is python_sweep_thread_frames for the frames of a thread
+// state, or of a greenlet that waits.
+func python_sweep_stack(r *greenletRegs) {
 	dead := framestressDeadValue()
-	for chunk := ts.frameChunks; chunk != nil; chunk = chunk.next {
+	for chunk := r.frameChunks; chunk != nil; chunk = chunk.next {
 		limit := chunk.dirty
 		if chunk.top > limit {
 			limit = chunk.top
@@ -260,13 +271,13 @@ func python_sweep_thread_frames(ts *ThreadState) {
 		}
 		chunk.dirty = chunk.top
 	}
-	for chunk := ts.datastack; chunk != nil; chunk = chunk.previous {
+	for chunk := r.datastack; chunk != nil; chunk = chunk.previous {
 		clearData(chunk)
 	}
-	if spare := ts.spareChunk; spare != nil {
+	if spare := r.spareChunk; spare != nil {
 		clearData(spare)
 	}
-	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
+	for frame := r.currentFrame; frame != nil; frame = frame.previous {
 		python_clear_dead_frame_registers(frame)
 	}
 }

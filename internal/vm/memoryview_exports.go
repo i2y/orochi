@@ -974,14 +974,16 @@ func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
 	return false
 }
 
-// thread scans frame's chain, innermost to outermost.
+// thread scans the chains of frames of ts, innermost to outermost.
 func (s *memoryview_scan) thread(ts *ThreadState, near bool) bool {
-	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
-		if s.frame(frame, near) {
-			return true
-		}
-		if near && (s.budget <= 0 || s.nseen == len(s.seen)) {
-			return false
+	for top := range ts.frameChains {
+		for frame := top; frame != nil; frame = frame.previous {
+			if s.frame(frame, near) {
+				return true
+			}
+			if near && (s.budget <= 0 || s.nseen == len(s.seen)) {
+				return false
+			}
 		}
 	}
 	return false

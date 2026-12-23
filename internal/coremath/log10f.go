@@ -20,7 +20,7 @@ func log10f_as_special(x float32) float32 {
 	ax := ux << 1
 	if ax == 0 { // x = +/-0.0
 		// feraiseexcept(FE_DIVBYZERO): the division of 1 by 0
-		fenvSink = float64(1 / volatile32(0))
+		raise32(1 / volatile32(0))
 		return math.Float32frombits(0x1ff << 23)
 	}
 	if ux == 0x7f800000 {
@@ -31,7 +31,7 @@ func log10f_as_special(x float32) float32 {
 	}
 	// feraiseexcept(FE_INVALID): the division 0 / 0
 	z := volatile32(0)
-	fenvSink = float64(z / z)
+	raise32(z / z)
 	return math.Float32frombits(0x1ff8 << 19) // x<0
 }
 

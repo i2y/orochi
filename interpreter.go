@@ -282,6 +282,7 @@ func (i *Interpreter) callAuditHook(ts *vm.ThreadState, event string, args vm.Va
 	thread := &Thread{interp: i, ts: ts}
 	thread.active.Store(true)
 	defer thread.active.Store(false)
+	i.enterGreenlet(vm.PyThreadState_GreenletHost(ts), thread)
 	n := vm.PyTuple_Size(ts, args)
 	if n < 0 {
 		return -1
@@ -496,6 +497,7 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		thread.active.Store(true)
 		err := fn(thread)
 		vm.PyThreadState_HostReturn(ts)
+		vm.PyThreadState_FinishGreenlets(ts)
 		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
 			if cause := cancel.Interrupted(); cause != nil {
 				err = &interruptedError{cause: cause, err: err}
@@ -614,6 +616,7 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
 			if cause := cancel.Interrupted(); cause != nil {
 				err = &interruptedError{cause: cause, err: err}
+				vm.PyThreadState_EndGreenlets(ts)
 			}
 		}
 		returned = true
@@ -630,6 +633,9 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 		// its next call.
 		if !keep || !returned {
 			vm.PyThreadState_EndHostScope(ts)
+		}
+		if !returned {
+			vm.PyThreadState_EndGreenlets(ts)
 		}
 		vm.PyEval_SaveThread(ts)
 	})
@@ -683,6 +689,24 @@ func (i *Interpreter) enterRun(gid uint64, thread *Thread) error {
 	i.active[gid] = thread
 	i.runs++
 	return nil
+}
+
+// enterGreenlet registers the goroutine of the greenlet that calls a function of
+// the host with thread, unless it is the goroutine of the Run: a Run that the
+// function begins must find that the goroutine has one (enterRun).
+func (i *Interpreter) enterGreenlet(host *vm.GreenletHost, thread *Thread) {
+	if host == nil || host.Ended != nil {
+		return
+	}
+	gid := goroutineID()
+	i.stateMu.Lock()
+	i.active[gid] = &Thread{interp: i, ts: thread.ts}
+	i.stateMu.Unlock()
+	host.Ended = func() {
+		i.stateMu.Lock()
+		delete(i.active, gid)
+		i.stateMu.Unlock()
+	}
 }
 
 func (i *Interpreter) leaveRun(gid uint64, thread *Thread) {

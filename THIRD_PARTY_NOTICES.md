@@ -21,7 +21,7 @@ Which parts apply to which distribution:
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
 3. Other libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd,
-   pydantic-core with the Rust crates that it uses, asyncpg
+   pydantic-core with the Rust crates that it uses, greenlet, asyncpg
 4. Notices that the embedded standard library carries, packaging and pip
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
@@ -1620,9 +1620,52 @@ above.
 - base64: Copyright (c) 2025 Alice Maz, Marshall Pierce
 - hex: Copyright (c) 2013-2014 The Rust Project Developers, Copyright (c) 2015-2020 The rust-hex Developers
 
+### 3.12 greenlet 3.5.6 (internal/greenlet, internal/vm/greenletobject.go and greenletmodule.go)
+
+Go translation of greenlet's class and module, which are written in C++: the header of each Go file names the files
+that it translates. Its Python file and its metadata (internal/greenlet/python) are embedded as they are in the
+release. The release is under two licenses (SPDX: MIT AND PSF-2.0). What orochi takes is under the first (SPDX: MIT).
+The second is for the C files that switch stacks, slp_platformselect.h and those of platform/, which are derived from
+Stackless Python: orochi contains and translates nothing of them (its switch is internal/vm/greenlet_switch.go), and
+leaves out their license text, LICENSE.PSF. Source: LICENSE of the wheel, also in
+internal/greenlet/python/greenlet-3.5.6.dist-info/licenses.
+
+```text
+The following files are derived from Stackless Python and are subject to the
+same license as Stackless Python:
+
+	src/greenlet/slp_platformselect.h
+	files in src/greenlet/platform/ directory
+
+See LICENSE.PSF and http://www.stackless.com/ for details.
+
+Unless otherwise noted, the files in greenlet have been released under the
+following MIT license:
+
+Copyright (c) Armin Rigo, Christian Tismer and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
 ---
 
-### 3.12 asyncpg 0.32.0 (internal/asyncpg)
+### 3.13 asyncpg 0.32.0 (internal/asyncpg)
 
 Go translation of the compiled modules of asyncpg 0.32.0, a PostgreSQL driver: asyncpg.protocol.protocol, record and
 pgproto, which are written in Cython and C. They are changed from the originals: the header of each Go file names the

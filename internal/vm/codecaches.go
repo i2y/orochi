@@ -47,9 +47,11 @@ func dropYoungCaches(interp *Interpreter) {
 	}
 	mark := func(running bool) {
 		for ts := interp.threads.head; ts != nil; ts = ts.next {
-			for frame := ts.currentFrame; frame != nil; frame = frame.previous {
-				if !frame.fExecutable.IsNULL() && PyCode_Check(frame.fExecutable) {
-					asCode(frame.fExecutable).coRunning = running
+			for top := range ts.frameChains {
+				for frame := top; frame != nil; frame = frame.previous {
+					if !frame.fExecutable.IsNULL() && PyCode_Check(frame.fExecutable) {
+						asCode(frame.fExecutable).coRunning = running
+					}
 				}
 			}
 		}
