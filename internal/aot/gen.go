@@ -485,6 +485,16 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 			b.WriteString("\t\"sync/atomic\"\n")
 		}
 		b.WriteString("\n\t\"github.com/i2y/orochi/aotrt\"\n)\n\n")
+		// Go refuses an import that nothing uses, as math is when only a loop
+		// needs it that dropLoop leaves out.
+		b.WriteString("var _ aotrt.Value\n")
+		if g.useMath {
+			b.WriteString("var _ = math.Pi\n")
+		}
+		if g.opts.Counters || g.opts.ForceStops {
+			b.WriteString("var _ atomic.Bool\n")
+		}
+		b.WriteString("\n")
 	}
 	if len(g.funcs)+len(g.codes) > 0 {
 		b.WriteString("// The compiled functions, which init registers.\nvar (\n")

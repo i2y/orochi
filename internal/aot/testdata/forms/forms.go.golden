@@ -6,6 +6,8 @@ import (
 	"github.com/i2y/orochi/aotrt"
 )
 
+var _ aotrt.Value
+
 // The compiled functions, which init registers.
 var (
 	aotFunc_forms_SPoint_0____init____             aotrt.Func // forms.Point.__init__

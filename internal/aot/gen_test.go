@@ -118,6 +118,58 @@ for i in range(1000):
 	}
 }
 
+// TestImportsUsed checks that the generated code uses each package that it
+// imports, also where the only code that needs one is that of a loop left out.
+func TestImportsUsed(t *testing.T) {
+	m := genModule(t, "m", "m.py", `
+def f(n: int) -> int:
+    return n + 1
+
+
+rest = 1.5
+for i in range(1000):
+    rest = abs(rest - i)
+`)
+	if len(m.Report.Loops) != 1 {
+		t.Fatalf("%d loops, want 1", len(m.Report.Loops))
+	}
+	l := m.Report.Loops[0]
+	m.Hashes[l.Key] = sha256.Sum256([]byte("m.py"))
+	for _, dropped := range []bool{false, true} {
+		if dropped {
+			l.Func.Instrs[l.Back[0]].rule = nil
+		}
+		for _, opts := range []GenOptions{{Package: "gen"}, {Package: "gen", Counters: true}, {Package: "gen", ForceStops: true}} {
+			src, err := Generate([]GenModule{m}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Contains(string(src), "Header:"); n == dropped {
+				t.Fatalf("the loop has code: %t, dropped: %t", n, dropped)
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), "gen.go", src, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, imp := range file.Imports {
+				name := strings.Trim(imp.Path.Value, `"`)
+				name = name[strings.LastIndex(name, "/")+1:]
+				used := false
+				ast.Inspect(file, func(n ast.Node) bool {
+					if sel, ok := n.(*ast.SelectorExpr); ok {
+						x, ok := sel.X.(*ast.Ident)
+						used = used || ok && x.Name == name
+					}
+					return true
+				})
+				if !used {
+					t.Errorf("%+v, loop dropped %t: nothing uses the import %s", opts, dropped, imp.Path.Value)
+				}
+			}
+		}
+	}
+}
+
 // TestUnreadResults generates code for operations whose results nothing reads.
 // Go takes no variable that is only assigned.
 func TestUnreadResults(t *testing.T) {
