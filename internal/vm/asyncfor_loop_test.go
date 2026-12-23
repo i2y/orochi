@@ -424,3 +424,50 @@ for on, off in (trace_on, trace_off), (mon_on, mon_off):
         print(e)
 `)
 }
+
+// TestAsyncForJump: a jump by f_lineno out of an async for that waits gives its
+// awaitable to the expression that it goes into, and that is an asend() object.
+func TestAsyncForJump(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, sys, types
+@types.coroutine
+def switch(v): return (yield v)
+async def numbers(n):
+    for i in range(n):
+        await switch(("waits", i))
+        yield i
+got = []
+async def loop(it):
+    async for x in it:
+        t = ("k".upper(),
+             "l".upper())
+        if type(t[0]) is not str: got.append(t[0]); return
+line = loop.__code__.co_firstlineno + 3
+def jump():
+    got.clear()
+    it = numbers(3); c = loop(it); c.send(None)
+    done = []
+    def trace(frame, event, arg):
+        if frame.f_code is loop.__code__ and event == "call" and not done:
+            done.append(1); frame.f_lineno = line; sys.settrace(None)
+    sys.settrace(trace)
+    try: c.send(None)
+    except StopIteration: pass
+    finally: sys.settrace(None)
+    return it, got[0]
+async def awaits(o): return await o
+async def loops(o): return [x async for x in o]
+def drive(c):
+    out = []
+    try:
+        for i in range(20): out.append(c.send(None))
+    except StopIteration as e: return out, e.value
+    except BaseException as e: return out, type(e).__name__, str(e)
+    finally: c.close()
+it, o = jump(); print(type(o).__name__, o is it, o == it, len({o, it}), [type(r).__name__ for r in gc.get_referents(o)])
+it, o = jump(); print(drive(awaits(o)))
+it, o = jump(); print(drive(loops(o)))
+it, o = jump(); print(drive(loops(it)))
+it, o = jump(); print(o.send(None)); print(o.close())
+`)
+}
