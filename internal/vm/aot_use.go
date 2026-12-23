@@ -398,7 +398,7 @@ func aotNoteRefused(ts *ThreadState, co *PyCodeObject) {
 	} else if u.add(-aotRefuseCost) {
 		aotSwitchOff(ts, co, u, aotWayEntry)
 	} else if !u.timing {
-		co.coAOTEntry = aotEntryOn
+		co.setAOTEntry(aotEntryOn)
 	}
 }
 
@@ -407,7 +407,7 @@ func aotCountEntry(co *PyCodeObject, u *aotUse, cost time.Duration) {
 		return
 	}
 	if u.count++; u.count >= u.limit && u.look(cost) {
-		co.coAOTEntry = aotEntryTimed
+		co.setAOTEntry(aotEntryTimed)
 	}
 }
 
@@ -481,7 +481,7 @@ func aotEntryTiming(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
 	if u.add(aotSaved(spent, lost)) {
 		aotSwitchOff(ts, co, u, aotWayEntry)
 	} else if !u.timing {
-		co.coAOTEntry = aotEntryOn
+		co.setAOTEntry(aotEntryOn)
 	}
 	return res
 }
@@ -513,7 +513,7 @@ func aotSwitchOff(ts *ThreadState, co *PyCodeObject, u *aotUse, way int) {
 	env := aotEnvOf(ts)
 	switch way {
 	case aotWayEntry:
-		co.coAOTEntry = aotEntryOff
+		co.setAOTEntry(aotEntryOff)
 	case aotWayStart:
 		if co.code[0].Op == opStartAOT {
 			co.code[0].Op = bytecode.OpNop
@@ -547,7 +547,7 @@ func (env *aotEnv) retry() {
 		u.time()
 		switch md := co.coMonitoring; {
 		case o.way == aotWayEntry:
-			co.coAOTEntry = aotEntryTimed
+			co.setAOTEntry(aotEntryTimed)
 		case o.way == aotWayDirect:
 			env.timeDirect(u)
 			env.changed()

@@ -85,6 +85,35 @@ assert next(it) == 7 and list(it) == []
 	}
 }
 
+// TestStartCachesDropped: the functions that the start ran have no caches
+// afterwards, and are not nearer to keeping them.
+func TestStartCachesDropped(t *testing.T) {
+	g := newGILTest(t)
+	started := append([]*PyCodeObject(nil), g.ts.interp.youngCaches...)
+	drops := make([]uint8, len(started))
+	for i, co := range started {
+		drops[i] = co.coCacheDrops
+	}
+	if len(started) == 0 {
+		t.Fatal("the start ran no functions")
+	}
+	PyInterpreterState_DropStartCaches(g.ts)
+	for i, co := range started {
+		if co.coCaches != nil {
+			t.Errorf("%s has its caches after the start", PyUnicode_AsUTF8(co.coName))
+		}
+		if co.coCacheDrops != drops[i] {
+			t.Errorf("%s: %d drops, want %d", PyUnicode_AsUTF8(co.coName), co.coCacheDrops, drops[i])
+		}
+	}
+	if n := g.ts.interp.youngCacheInstrs; n != 0 {
+		t.Errorf("the caches of %d instructions wait", n)
+	}
+	if err := g.run(g.ts, "import colorsys, bisect\nassert bisect.bisect([1, 2, 3], 2) == 2"); err != "" {
+		t.Error(err)
+	}
+}
+
 // TestCachesDroppedInKeywords: the caches of a function are dropped while its
 // frame is set up, by what the comparison of a keyword runs.
 func TestCachesDroppedInKeywords(t *testing.T) {
@@ -148,4 +177,130 @@ func TestCachesDroppedWithEmptyFrame(t *testing.T) {
 	if codeCachesOf(g, "work") && !framestressBuild {
 		t.Error("work has its caches after they were dropped")
 	}
+}
+
+// TestBodyCaches: the body of a module or a class gives its caches back when
+// its run ends, unless it runs elsewhere, and has its own when it runs again.
+func TestBodyCaches(t *testing.T) {
+	g := newGILTest(t)
+	code := func(name string) *PyCodeObject { return asCode(g.get(name)) }
+	if err := g.run(g.ts, `
+import types
+co = compile("""
+n += 1
+class C(Base):
+    len('ab')
+    if n < depth:
+        exec(co, globals())
+    x = n + len('abc')
+seen.append((n, C.x))
+""", "body", "exec")
+C = next(c for c in co.co_consts if isinstance(c, types.CodeType))
+class Base: pass
+def ns(depth):
+    return {'n': 0, 'depth': depth, 'seen': [], 'co': co, 'Base': Base}
+d = ns(1)
+exec(co, d)
+assert d['seen'] == [(1, 4)], d['seen']
+`); err != "" {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"co", "C"} {
+		if code(name).coCaches != nil || code(name).coCacheDrops != bodyRun {
+			t.Errorf("%s has its caches after its run", name)
+		}
+	}
+	for i := range g.ts.interp.bodyCaches {
+		if a, _ := g.ts.interp.bodyCaches[i].Get().(*[]inlineCache); a != nil {
+			for _, c := range (*a)[:cap(*a)] {
+				if c != (inlineCache{}) {
+					t.Fatal("caches that wait are not empty")
+				}
+			}
+		}
+	}
+	if err := g.run(g.ts, `
+for i in range(3):
+    d = ns(3)
+    exec(co, d)
+    assert d['seen'] == [(3, 6), (3, 6), (3, 6)], d['seen']
+`); err != "" {
+		t.Fatal(err)
+	}
+	if code("co").coCaches == nil || code("C").coCaches == nil {
+		t.Error("a body that ran again has no caches of its own")
+	}
+
+	// A first run that runs itself, in this thread and in another one.
+	if err := g.run(g.ts, `
+import threading
+co = compile("""
+n += 1
+if n < 4:
+    exec(co, globals())
+    if n == 4:
+        n += 1
+        t = threading.Thread(target=exec, args=(co, globals()))
+        t.start()
+        t.join()
+total = sum(len(s) for s in ('a', 'bc')) + n
+""", "body2", "exec")
+d = {'n': 0, 'co': co, 'threading': threading}
+exec(co, d)
+assert d['total'] == 9 and d['n'] == 6, d
+`); err != "" {
+		t.Fatal(err)
+	}
+	if code("co").coCaches == nil {
+		t.Error("a body lost its caches while it ran")
+	}
+}
+
+// TestBodyFormsDropped: a body that gave its caches back has no instruction of
+// a form that depends on them, and runs again with other objects.
+func TestBodyFormsDropped(t *testing.T) {
+	g := newGILTest(t)
+	check := func(src string) {
+		t.Helper()
+		if err := g.run(g.ts, src); err != "" {
+			t.Fatal(err)
+		}
+	}
+	check(`
+class A:
+    def __init__(self): self.x = 1
+    def m(self): return self.x
+class B:
+    __slots__ = ("x",)
+    def __init__(self): self.x = 2
+    def m(self): return self.x * 10
+code = compile("""
+total = 0
+for i in items:
+    o = make()
+    total += o.x + o.m() + i
+    o.x = total
+for i, j in pairs():
+    total += i * j
+""", "body", "exec")
+ns = {"items": range(4), "make": A, "pairs": lambda: enumerate([1, 2, 3])}
+exec(code, ns)
+assert ns["total"] == 4 * 2 + 6 + 8, ns["total"]
+`)
+	co := asCode(g.get("code"))
+	if co.coCaches != nil {
+		t.Error("the body has its caches after it ran")
+	}
+	for pc, in := range co.code {
+		// The forms of calls check the cache of the instruction themselves.
+		if in.Op != in.Op.Base() && hasSiteOp(in.Op.Base()) {
+			t.Errorf("instruction %d has the form %d of %d without a cache", pc, in.Op, in.Op.Base())
+		}
+	}
+	check(`
+for make, x in (B, 2 + 20), (A, 2), (B, 2 + 20):
+    ns = {"items": [0, 1, 2, 3], "make": make, "pairs": lambda: zip([1, 2], (3, 4))}
+    exec(code, ns)
+    assert ns["total"] == 4 * x + 6 + 11, (make, ns["total"])
+`)
 }

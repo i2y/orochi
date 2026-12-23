@@ -801,7 +801,8 @@ resume:
 					}
 				}
 
-			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance: // LOAD_ATTR
+			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance, bytecode.OpLoadAttrSlot, bytecode.OpLoadAttrNondescriptor,
+				bytecode.OpLoadAttrClass, bytecode.OpLoadAttrModule, bytecode.OpLoadAttrInstances: // LOAD_ATTR
 				obj := regs[in.B]
 				c := &code.coCaches[pc]
 				var attr Value
@@ -853,6 +854,17 @@ resume:
 					}
 				}
 				if !hit {
+					if c.kind == cacheAttrProperty && c.backoff != 0 {
+						if fn := missedProperty(ts, tp, asStr(code.coNames.ObItem[in.C])); fn != nil && pushPythonInlineFrame(ts, frame, fn, obj, NULL) {
+							c.backoff--
+							frame = ts.currentFrame
+							code = fn.funcCode
+							instrs = code.code
+							regs = frame.localsplus
+							pc = int(code.coEntry) // skipInitialNop
+							continue resume
+						}
+					}
 					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
 					if attr.IsNULL() {
 						goto fail
@@ -860,7 +872,8 @@ resume:
 				}
 				regs[in.A] = attr
 
-			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule: // LOAD_ATTR with the method flag
+			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule,
+				bytecode.OpLoadMethodLazyDict, bytecode.OpLoadMethods: // LOAD_ATTR with the method flag
 				owner := regs[in.B]
 				c := &code.coCaches[pc]
 				var meth Value
@@ -956,7 +969,7 @@ resume:
 					}
 				}
 
-			case bytecode.OpStoreAttr: // STORE_ATTR
+			case bytecode.OpStoreAttr, bytecode.OpStoreAttrInstance, bytecode.OpStoreAttrAdd, bytecode.OpStoreAttrSlot: // STORE_ATTR
 				obj := regs[in.A]
 				value := regs[in.C]
 				c := &code.coCaches[pc]
@@ -996,7 +1009,7 @@ resume:
 						}
 					}
 				}
-				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, c) != 0 {
+				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, code, pc) != 0 {
 					goto fail
 				}
 
@@ -1006,7 +1019,7 @@ resume:
 				}
 
 			case bytecode.OpLoadSuperAttr: // LOAD_SUPER_ATTR
-				if !loadSuperAttr(ts, code, regs, in) {
+				if !loadSuperAttr(ts, code, regs, in, pc) {
 					goto fail
 				}
 
@@ -1014,6 +1027,10 @@ resume:
 				owner := regs[in.B]
 				special := &_Py_SpecialMethods[in.C]
 				var meth, self Value
+				tp, version := Py_TYPE(owner), uint32(0)
+				if c := &code.coCaches[pc]; attrCacheMayFill(c) && assign_version_tag(ts, tp) {
+					version = tp.TpVersionTag
+				}
 				err := _PyObject_LookupSpecialMethod(ts, _Py_SpecialMethodName(int(in.C)), owner, &meth, &self)
 				if err <= 0 {
 					if err == 0 {
@@ -1024,6 +1041,14 @@ resume:
 						PyErr_Format(ts, PyExc_TypeError, errfmt, owner)
 					}
 					goto fail
+				}
+				if version != 0 && version == tp.TpVersionTag && !self.IsNULL() {
+					// orochi: evalFast takes it from there the next time.
+					c := &code.coCaches[pc]
+					noteAttrCacheFill(c)
+					c.publishBorrowed(unsafe.Pointer(tp), nil, meth)
+					c.version = uint64(version)
+					c.kind = cacheSpecial
 				}
 				regs[in.A] = meth
 				regs[in.A+1] = self
@@ -1097,9 +1122,9 @@ resume:
 
 			case bytecode.OpBinarySlice: // BINARY_SLICE
 				// container[start:stop]: _BINARY_SLICE builds the slice and
-				// calls PyObject_GetItem. An exact list with inline integer
-				// bounds is sliced without making the slice object, as
-				// list_subscript would.
+				// calls PyObject_GetItem. An exact list, str, tuple or bytes
+				// with inline integer bounds is sliced without making the
+				// slice object, as the subscript of its type would.
 				container, start, stop := regs[in.B], regs[in.C], regs[in.C+1]
 				var res Value
 				if Py_TYPE(container) == &PyList_Type {
@@ -1109,6 +1134,8 @@ resume:
 							goto fail
 						}
 					}
+				} else if si, so, ok := smallSliceBounds(start, stop); ok {
+					res = binarySlice(container, si, so)
 				}
 				if res.IsNULL() {
 					slice := PySlice_New(start, stop, NULL)
@@ -1705,15 +1732,19 @@ resume:
 						goto fail
 					}
 				}
+				if iterFillsList(code, pc) {
+					listMakeRoom(regs[code.code[pc-1].A], iter)
+				}
 				regs[in.A] = iter
 
-			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple: // FOR_ITER
+			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple,
+				bytecode.OpForIterEnumerate, bytecode.OpForIterZip: // FOR_ITER
 				iter := regs[in.B]
 				if code.coCaches[pc].kind != cacheForOther && !runsGeneric(code, instrs) {
 					noteForIter(code, pc, iter)
 				}
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
-					if took, ended := forIterUnpack(ts, iter, instrAt(instrs, pc+1), regs); took {
+					if took, ended := forIterUnpack(ts, iter, in, instrAt(instrs, pc+1), regs); took {
 						if !ended {
 							// The items are in the unpacking's registers.
 							pc += 2
@@ -1930,14 +1961,12 @@ resume:
 				generalHit := false
 				var fn *PyFunctionObject
 				var callcode *PyCodeObject
-				if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) {
+				if in.Op == bytecode.OpCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) {
 					fn = asFunction(callable)
 					callcode = fn.funcCode
-					if c.entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount {
-						hit = true
-					}
+					hit = callcode.coExactArgs == int32(positional)
 				}
-				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) {
 					generalFn := asFunction(callable)
 					generalAux := (*pythonCallGeneralCache)(c.owner.pointer())
 					generalHit = c.entry.is(unsafe.Pointer(generalFn.funcCode)) && positional == int(c.index) && pythonCallGeneralStateCurrent(generalFn, generalAux)
@@ -2131,9 +2160,9 @@ resume:
 						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
-							code := fn.funcCode
-							if positional == code.coArgcount && code.coSimpleCall {
-								if aotHasEntry(code) {
+							callcode := fn.funcCode
+							if positional == callcode.coArgcount && callcode.coSimpleCall {
+								if aotHasEntry(callcode) {
 									if res, entered := aotEnterGeneric(ts, frame, pc, fn, args); entered {
 										if res.IsNULL() {
 											goto fail
@@ -2142,6 +2171,12 @@ resume:
 										pc++
 										continue
 									}
+								}
+								// A site that was given up gets the form that needs no
+								// cache, for the exact functions among those that it
+								// calls.
+								if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic && callcode.coExactArgs >= 0 && !runsGeneric(code, instrs) {
+									code.code[pc].Op = bytecode.OpCallPySimple
 								}
 								newFrame = pushExactCall(ts, fn, args[:positional], frame)
 							} else if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
@@ -3083,6 +3118,9 @@ resume:
 
 			case bytecode.OpReraise: // RERAISE
 				exc := regs[in.A]
+				if ts.heldFrame != nil {
+					settleHeldTraceback(ts)
+				}
 				if in.B >= 0 {
 					lasti, _ := longValue(regs[in.B])
 					frame.instrPtr = int(lasti)
@@ -3093,6 +3131,9 @@ resume:
 				goto handle
 
 			case bytecode.OpPushExcInfo: // PUSH_EXC_INFO
+				if ts.heldFrame != nil {
+					settleHeldTraceback(ts)
+				}
 				excInfo := ts.excInfo
 				if !excInfo.excValue.IsNULL() {
 					regs[in.A] = excInfo.excValue
@@ -3102,6 +3143,9 @@ resume:
 				excInfo.excValue = regs[in.B]
 
 			case bytecode.OpPopExcept: // POP_EXCEPT
+				if ts.heldFrame == frame {
+					ts.heldFrame = nil
+				}
 				handled := ts.excInfo.excValue
 				excValue := regs[in.A]
 				if Is(excValue, Py_None) {
@@ -3253,6 +3297,13 @@ handle:
 			if PyErr_Occurred(ts) == nil {
 				PyErr_SetString(ts, PyExc_SystemError, "error return without exception set")
 			}
+			if ts.excFresh {
+				ts.excFresh = false
+				if next := holdTraceback(ts, frame, asCode(frame.fExecutable), regs, pc); next >= 0 {
+					pc = next
+					goto resume
+				}
+			}
 			// Log traceback info.
 			if !_PyFrame_IsIncomplete(frame) {
 				frame.instrPtr = pc
@@ -3292,6 +3343,9 @@ handle:
 					// exception for the POP_EXCEPT of the handler's
 					// clean-up, which may run next.
 					if in := &monitoringBaseInstructions(asCode(frame.fExecutable))[pc]; in.Op == bytecode.OpPushExcInfo {
+						if ts.heldFrame != nil {
+							settleHeldTraceback(ts)
+						}
 						regs[in.A] = Py_None
 						if handled := ts.excInfo.excValue; !handled.IsNULL() {
 							regs[in.A] = handled
@@ -3307,6 +3361,11 @@ handle:
 			goto resume
 
 		case loopExitUnwind:
+			if ts.heldFrame == frame {
+				// A trace function has raised where no handler covers the
+				// end of a handler.
+				settleHeldTraceback(ts)
+			}
 			_Py_LeaveRecursiveCallPy(ts)
 			// GH-99729: We need to unlink the frame *before* clearing it:
 			dying := frame

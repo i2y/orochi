@@ -4,7 +4,11 @@
 
 package vm
 
-import "unsafe"
+import (
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // The singletons.
 var (
@@ -140,6 +144,11 @@ func PyObject_RichCompare(ts *ThreadState, v, w Value, op int) Value {
 // PyObject_RichCompareBool compares v and w and returns the truth of the
 // result, or -1 on error. Identity implies equality.
 func PyObject_RichCompareBool(ts *ThreadState, v, w Value, op int) int {
+	// orochi: two ints held in values and, for ==, two exact strs are compared
+	// here: list.index, min, sorted and the like end here for each item.
+	if v.O == smallIntObject && w.O == smallIntObject {
+		return b2i(compareTruth(bytecode.Op(op), intOrder(v.smallInt(), w.smallInt())))
+	}
 	// Quick result when objects are the same. Guarantees that identity
 	// implies equality.
 	if Is(v, w) {
@@ -148,7 +157,14 @@ func PyObject_RichCompareBool(ts *ThreadState, v, w Value, op int) int {
 		} else if op == Py_NE {
 			return 0
 		}
+	} else if op == Py_EQ && v.O.ObType == &PyUnicode_Type && w.O.ObType == &PyUnicode_Type {
+		return b2i(unicode_eq(asStr(v), asStr(w)))
 	}
+	return richCompareTruth(ts, v, w, op)
+}
+
+// richCompareTruth is PyObject_RichCompareBool without its short ways.
+func richCompareTruth(ts *ThreadState, v, w Value, op int) int {
 	res := PyObject_RichCompare(ts, v, w, op)
 	if res.IsNULL() {
 		return -1
@@ -354,6 +370,11 @@ func PyObject_GetOptionalAttr(ts *ThreadState, v Value, name Value, result *Valu
 			return -1
 		}
 		return 0
+	} else if isFunc(tp.TpGetattro, super_getattro) {
+		*result = super_getattro_impl(ts, v, n, true)
+		if result.IsNULL() && PyErr_Occurred(ts) == nil {
+			return 0
+		}
 	} else if tp.TpGetattro != nil {
 		*result = tp.TpGetattro(ts, v, n)
 	} else {
@@ -453,6 +474,7 @@ func _PyObject_SetAttributeErrorContext(ts *ThreadState, v Value, name *StrObjec
 	}
 	// Intercept AttributeError exceptions and augment them to offer
 	// suggestions later.
+	fresh := ts.excFresh
 	exc := PyErr_GetRaisedException(ts)
 	if !PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_AttributeError)) {
 		goto restore
@@ -464,6 +486,10 @@ func _PyObject_SetAttributeErrorContext(ts *ThreadState, v Value, name *StrObjec
 			goto restore
 		}
 		// Augment the exception with the name and object.
+		if Py_TYPE(exc) == PyExc_AttributeError {
+			theExc.name, theExc.obj = name.value(), v
+			goto restore
+		}
 		if PyObject_SetAttr(ts, exc, _Py_ID.name.value(), name.value()) < 0 ||
 			PyObject_SetAttr(ts, exc, _Py_ID.obj.value(), v) < 0 {
 			return 1
@@ -471,6 +497,7 @@ func _PyObject_SetAttributeErrorContext(ts *ThreadState, v Value, name *StrObjec
 	}
 restore:
 	PyErr_SetRaisedException(ts, exc)
+	ts.excFresh = fresh
 	return 0
 }
 
@@ -498,6 +525,17 @@ func _PyObject_GenericGetAttrWithDict(ts *ThreadState, obj Value, name *StrObjec
 	if !descr.IsNULL() {
 		f = Py_TYPE(descr).TpDescrGet
 		if f != nil && PyDescr_IsData(descr) {
+			if suppress && Py_TYPE(descr) == &PyMemberDescr_Type {
+				// orochi: an unset slot is absent without an exception that
+				// is made to be dropped.
+				if i, ok := pythonObjectSlot(descr, obj, false); ok {
+					res := instExtOf(obj, tp.layout).slots[i]
+					if res.IsNULL() {
+						PyErr_Clear(ts)
+					}
+					return res
+				}
+			}
 			res := f(ts, descr, obj, typeValue(Py_TYPE(obj)))
 			if res.IsNULL() && suppress && PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
 				PyErr_Clear(ts)

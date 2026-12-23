@@ -118,6 +118,59 @@ for a in objects:
         f = fresh("def site(o):\n    return o.f(1)\n")
         print([result(f, o) for o in [a] * WARM + [b, b, a, b, a, a]][WARM - 1:])
 
+print("-- functions that each call makes again")
+
+
+def outer(n, text):
+    def plain(a):
+        return a
+
+    def closed(a):
+        return a, n
+
+    def two_free(a, b=2):
+        return a, b, n, text
+
+    def keyword(a, *, k=3):
+        return a, k, n
+
+    def own_default(a, b=[n]):
+        return a, b, text
+
+    def own_kwdefault(a, *, k=[n]):
+        return a, k, text
+
+    def cell(a):
+        def inner():
+            return a, n
+        a += 1
+        return inner
+
+    def writes():
+        nonlocal n
+        n += 1
+        return n
+    return [plain(1), closed(2), two_free(3), two_free(4, 5), two_free(6, b=7), two_free(b=8, a=9), keyword(10), keyword(11, k=12), own_default(13),
+            own_default(14, 15), own_kwdefault(16), own_kwdefault(17, k=18), cell(19)(), writes(), writes(), n]
+
+
+for i in range(8):
+    print(outer(i, str(i)))
+
+
+def decorated(f):
+    def wrapper(a, b=0):
+        return "wrapped", f(a, b)
+    return wrapper
+
+
+site = fresh("def site(f, a):\n    return f(a), f(a, 1), f(a, b=2)\n")
+wrappers = [decorated(lambda a, b, i=i: (i, a, b)) for i in range(4)]
+print([result(site, w, "x") for w in wrappers * 2])
+for w, defaults in zip(wrappers, [(5,), None, (6, 7), (0,)]):
+    w.__defaults__ = defaults
+    print([result(site, w, "y"), result(site, wrappers[3], "z"), result(site, w, "y")])
+
 print("-- the code of a function changes")
 
 

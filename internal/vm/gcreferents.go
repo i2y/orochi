@@ -86,13 +86,14 @@ func gcTraverseObject(s *gcReferentScanner, obj Value) {
 		s.visit(typeValue(tp))
 		return
 	}
-	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && tp.layout.extOffset != 0 {
+	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && (tp.layout.extOffset != 0 || tp.layout.bare) {
 		// subtype_traverse: the slots first, then the instance dict, the
 		// heap type and the referents of the solid built-in base.
-		l := tp.layout
-		ext := instExtOf(obj, l)
-		for i := 0; i < l.nslots && i < len(ext.slots); i++ {
-			s.visit(ext.slots[i])
+		if l := tp.layout; l.extOffset != 0 {
+			ext := instExtOf(obj, l)
+			for i := 0; i < l.nslots && i < len(ext.slots); i++ {
+				s.visit(ext.slots[i])
+			}
 		}
 		base := gcSolidBase(tp)
 		if base.TpDictoffset == 0 {

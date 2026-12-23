@@ -34,6 +34,10 @@ type wrapperbase struct {
 	doc        string
 	flags      int
 	nameStrobj *StrObject
+	// direct is what wrapSlotDirect does in place of wrapper.
+	direct uint8
+	// nameBit is the bit of name in a slotNameSet.
+	nameBit uint8
 }
 
 // slotAt returns the function in the slot at off of t, as a pointer (nil
@@ -163,6 +167,78 @@ func check_pow_args(ts *ThreadState, args *TupleObject) int {
 }
 
 // Generic wrappers for overloadable 'operators' such as __getitem__.
+
+// The wrappers that wrapSlotDirect stands for (wrapperbase.direct).
+const (
+	directNone = iota
+	directUnary
+	directBinary
+	directContains
+	directGetattr
+	directSetitem
+	directSetattr
+	directDescrGet
+	directCompare // directCompare + op
+)
+
+// directKind returns the kind of wrapper for wrapSlotDirect.
+func directKind(wrapper wrapperfunc) uint8 {
+	for _, w := range []struct {
+		wrapper wrapperfunc
+		kind    uint8
+	}{
+		{wrap_unaryfunc, directUnary}, {wrap_binaryfunc, directBinary}, {wrap_binaryfunc_l, directBinary},
+		{wrap_objobjproc, directContains}, {wrap_getattro, directGetattr}, {wrap_objobjargproc, directSetitem},
+		{wrap_setattr, directSetattr}, {wrap_descr_get, directDescrGet}, {richcmp_lt, directCompare + Py_LT}, {richcmp_le, directCompare + Py_LE},
+		{richcmp_eq, directCompare + Py_EQ}, {richcmp_ne, directCompare + Py_NE}, {richcmp_gt, directCompare + Py_GT},
+		{richcmp_ge, directCompare + Py_GE},
+	} {
+		if isFunc(wrapper, w.wrapper) {
+			return w.kind
+		}
+	}
+	return directNone
+}
+
+// wrapSlotDirect calls the slot wrapped as the wrapper of base does, without a
+// tuple of args. It reports false, and does nothing, for another wrapper and
+// another number of arguments.
+func wrapSlotDirect(ts *ThreadState, base *wrapperbase, self Value, args []Value, wrapped unsafe.Pointer) (Value, bool) {
+	kind := base.direct
+	switch len(args) {
+	case 0:
+		if kind == directUnary {
+			return asFunc[unaryfunc](wrapped)(ts, self), true
+		}
+	case 1:
+		switch {
+		case kind == directBinary:
+			return asFunc[binaryfunc](wrapped)(ts, self, args[0]), true
+		case kind == directContains:
+			return wrap_objobjproc_args(ts, self, args[0], wrapped), true
+		case kind == directGetattr && PyUnicode_Check(args[0]):
+			return asFunc[getattrofunc](wrapped)(ts, self, asStr(args[0])), true
+		case kind == directDescrGet:
+			return wrap_descr_get_args(ts, self, args[0], NULL, wrapped), true
+		case kind >= directCompare:
+			return asFunc[richcmpfunc](wrapped)(ts, self, args[0], int(kind-directCompare)), true
+		}
+	case 2:
+		switch {
+		case kind == directSetitem:
+			return wrap_objobjargproc_args(ts, self, args[0], args[1], wrapped), true
+		case kind == directDescrGet:
+			return wrap_descr_get_args(ts, self, args[0], args[1], wrapped), true
+		case kind == directSetattr && PyUnicode_Check(args[0]):
+			fn := asFunc[setattrofunc](wrapped)
+			if !hackcheck(ts, self, fn, "__setattr__") || fn(ts, self, asStr(args[0]), args[1]) < 0 {
+				return NULL, true
+			}
+			return Py_None, true
+		}
+	}
+	return NULL, false
+}
 
 func wrap_lenfunc(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer) Value {
 	if !check_num_args(ts, args, 0) {
@@ -319,7 +395,11 @@ func wrap_objobjproc(ts *ThreadState, self Value, args *TupleObject, wrapped uns
 	if !check_num_args(ts, args, 1) {
 		return NULL
 	}
-	res := asFunc[objobjproc](wrapped)(ts, self, args.ObItem[0])
+	return wrap_objobjproc_args(ts, self, args.ObItem[0], wrapped)
+}
+
+func wrap_objobjproc_args(ts *ThreadState, self, value Value, wrapped unsafe.Pointer) Value {
+	res := asFunc[objobjproc](wrapped)(ts, self, value)
 	if res == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
@@ -331,6 +411,10 @@ func wrap_objobjargproc(ts *ThreadState, self Value, args *TupleObject, wrapped 
 	if !PyArg_UnpackTuple(ts, args, "__setitem__", 2, 2, &key, &value) {
 		return NULL
 	}
+	return wrap_objobjargproc_args(ts, self, key, value, wrapped)
+}
+
+func wrap_objobjargproc_args(ts *ThreadState, self, key, value Value, wrapped unsafe.Pointer) Value {
 	res := asFunc[objobjargproc](wrapped)(ts, self, key, value)
 	if res == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
@@ -543,6 +627,12 @@ func wrap_descr_get(ts *ThreadState, self Value, args *TupleObject, wrapped unsa
 	if !PyArg_UnpackTuple(ts, args, "__get__", 1, 2, &obj, &typ) {
 		return NULL
 	}
+	return wrap_descr_get_args(ts, self, obj, typ, wrapped)
+}
+
+// wrap_descr_get_args is wrap_descr_get for the arguments obj and typ, which is
+// NULL when it is not given.
+func wrap_descr_get_args(ts *ThreadState, self, obj, typ Value, wrapped unsafe.Pointer) Value {
 	if Is(obj, Py_None) {
 		obj = NULL
 	}
@@ -1001,20 +1091,12 @@ func slot_tp_call(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 	}
 	var res Value
 	if unbound != 0 {
-		res = PyObject_Vectorcall(ts, meth, prepend(self, args), kwnames)
+		res = _PyObject_VectorcallPrepend(ts, meth, self, args, kwnames)
 	} else {
 		res = PyObject_Vectorcall(ts, meth, args, kwnames)
 	}
 	_Py_LeaveRecursiveCallTstate(ts)
 	return res
-}
-
-// prepend returns self followed by args.
-func prepend(self Value, args []Value) []Value {
-	stack := make([]Value, len(args)+1)
-	stack[0] = self
-	copy(stack[1:], args)
-	return stack
 }
 
 // _Py_slot_tp_getattro is the tp_getattro of classes that override
@@ -1648,13 +1730,64 @@ func init() {
 	slotdefsByName = make(map[string][]*wrapperbase)
 	for i := range slotdefs {
 		p := &slotdefs[i]
+		p.direct = directKind(p.wrapper)
 		slotdefsByName[p.name] = append(slotdefsByName[p.name], p)
+		p.nameBit = uint8(i)
+		if first := slotdefsByName[p.name][0]; first != p {
+			p.nameBit = first.nameBit
+		}
 	}
 }
 
-// slotNameStr returns the interned str of the name of p.
-func slotNameStr(ts *ThreadState, p *wrapperbase) *StrObject {
-	return internedStr(ts, p.name)
+// slotNameStrs returns the interned strs of the names of slotdefs.
+func slotNameStrs(ts *ThreadState) []*StrObject {
+	if names := ts.interp.slotNames; names != nil {
+		return names
+	}
+	names := make([]*StrObject, len(slotdefs))
+	for i := range slotdefs {
+		names[i] = internedStr(ts, slotdefs[i].name)
+	}
+	ts.interp.slotNames = names
+	return names
+}
+
+// slotNameSet is a set of names of slotdefs, by nameBit.
+type slotNameSet [4]uint64
+
+func (s *slotNameSet) has(p *wrapperbase) bool {
+	return s[p.nameBit/64]&(1<<(p.nameBit%64)) != 0
+}
+
+// slotNamesOf returns the names of slotdefs that a dict of the MRO of t has, or
+// all of them when it cannot tell. orochi: a class has few of them, and C looks
+// for each one in each dict.
+func slotNamesOf(ts *ThreadState, t *TypeObject) slotNameSet {
+	all := slotNameSet{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)}
+	var set slotNameSet
+	if t.TpMro == nil {
+		return all
+	}
+	for _, base := range t.TpMro.ObItem {
+		dict := lookup_tp_dict(ts, asType(base))
+		if dict == nil || !DK_IS_UNICODE(dict.maKeys) {
+			return all
+		}
+		for i := range dict.maKeys.dkEntries[:dict.maKeys.dkNentries] {
+			e := &dict.maKeys.dkEntries[i]
+			if e.meValue.IsNULL() || e.meKey.IsNULL() {
+				continue
+			}
+			key := asStr(e.meKey)
+			if !key.ascii || len(key.data) < 6 || key.data[:2] != "__" {
+				continue
+			}
+			if defs := slotdefsByName[key.data]; defs != nil {
+				set[defs[0].nameBit/64] |= 1 << (defs[0].nameBit % 64)
+			}
+		}
+	}
+	return set
 }
 
 // resolve_slotdups returns the offset of the one slot of type that is
@@ -1679,8 +1812,9 @@ func resolve_slotdups(t *TypeObject, name string) uintptr {
 // update_one_slot sets the slot of the slotdefs starting at index i from
 // the special methods of type (see CPython's long comment): the function
 // of a slot wrapper of the right class, else the generic slot_* function.
-// It returns the index of the next slotdef with a different offset.
-func update_one_slot(ts *ThreadState, t *TypeObject, i int) int {
+// It returns the index of the next slotdef with a different offset. names,
+// when not nil, is slotNamesOf(ts, t).
+func update_one_slot(ts *ThreadState, t *TypeObject, i int, names *slotNameSet) int {
 	// The correct specialized C function, like "tp_repr of str" in the
 	// example above
 	var specific unsafe.Pointer
@@ -1689,10 +1823,14 @@ func update_one_slot(ts *ThreadState, t *TypeObject, i int) int {
 	// Set to 1 if the generic wrapper is necessary
 	useGeneric := false
 	offset := slotdefs[i].offset
+	strs := slotNameStrs(ts)
 	for ; i < len(slotdefs) && slotdefs[i].offset == offset; i++ {
 		p := &slotdefs[i]
 		var descr Value
-		res := find_name_in_mro(ts, t, slotNameStr(ts, p), &descr)
+		res := 0
+		if names == nil || names.has(p) {
+			res = find_name_in_mro(ts, t, strs[i], &descr)
+		}
 		if res <= 0 {
 			if offset == offTpIternext {
 				specific = funcPtr(_PyObject_NextNotImplemented)
@@ -1788,7 +1926,7 @@ func methodDefFuncPtr(ml *PyMethodDef) unsafe.Pointer {
 // the indices pp.
 func update_slots_callback(ts *ThreadState, t *TypeObject, pp []int) int {
 	for _, i := range pp {
-		update_one_slot(ts, t, i)
+		update_one_slot(ts, t, i, nil)
 	}
 	return 0
 }
@@ -1877,8 +2015,9 @@ func recurse_down_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject
 // dispatches at class (type) definition time, based upon which operations
 // the class overrides in its dict.
 func fixup_slot_dispatchers(ts *ThreadState, t *TypeObject) {
+	names := slotNamesOf(ts, t)
 	for i := 0; i < len(slotdefs); {
-		i = update_one_slot(ts, t, i)
+		i = update_one_slot(ts, t, i, &names)
 	}
 }
 
@@ -1918,6 +2057,12 @@ func slot_inherited(t *TypeObject, slotdef *wrapperbase, slot unsafe.Pointer) bo
 // dict (the opposite of fixup_slot_dispatchers).
 func add_operators(ts *ThreadState, t *TypeObject) int {
 	dict := t.TpDict.value()
+	strs := slotNameStrs(ts)
+	static := t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0
+	// orochi: the slots are found first, so that the dict of a static type
+	// gets the size that it needs, with what type_ready_fill_dict adds. own
+	// has their indexes in slotdefs.
+	own := make([]int, 0, 128)
 	for i := range slotdefs {
 		p := &slotdefs[i]
 		if p.wrapper == nil && p.wrapperKw == nil {
@@ -1928,12 +2073,20 @@ func add_operators(ts *ThreadState, t *TypeObject) int {
 			continue
 		}
 		// Also ignore when the type slot has been inherited.
-		if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 && !t.specSlots &&
+		if static && !t.specSlots &&
 			t.TpBase != nil &&
 			slot_inherited(t, p, ptr) {
 			continue
 		}
-		name := slotNameStr(ts, p).value()
+		own = append(own, i)
+	}
+	if static {
+		reserveStaticDict(ts, t.TpDict, len(own)+len(t.TpMethods)+len(t.TpMembers)+len(t.TpGetset)+1)
+	}
+	for _, i := range own {
+		p := &slotdefs[i]
+		ptr := slotAt(t, p.offset)
+		name := strs[i].value()
 		r := PyDict_Contains(ts, dict, name)
 		if r > 0 {
 			continue

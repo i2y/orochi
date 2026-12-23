@@ -176,6 +176,9 @@ func embeddedStat(ts *ThreadState, fsys fs.FS, args []Value) Value {
 		return NULL
 	}
 	name, _ := PyUnicode_AsGoString(args[0])
+	if k, ok := fsys.(interface{ EmbeddedKind(name string) int }); ok {
+		return PyLong_FromLong(int64(k.EmbeddedKind(name)))
+	}
 	st, err := fs.Stat(fsys, name)
 	if err != nil {
 		return PyLong_FromLong(0)

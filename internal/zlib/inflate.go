@@ -1162,8 +1162,10 @@ func (strm *Stream) inflate(flush int) int {
 	*/
 infLeave:
 	restore()
+	/* orochi: zlib makes the window also when the stream has ended, and nothing
+	   reads it then. */
 	if state.wsize != 0 || (out != strm.availOut() && state.mode < modeBad &&
-		(state.mode < modeCheck || flush != Finish)) {
+		(state.mode < modeCheck || flush != Finish) && state.mode != modeDone) {
 		if updateWindow(strm, strm.Out[:strm.outOff], uint(out-strm.availOut())) != 0 {
 			state.mode = modeMem
 			return MemError

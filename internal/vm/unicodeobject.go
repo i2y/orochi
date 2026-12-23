@@ -86,6 +86,7 @@ type StrObject struct {
 	// inlineData backs short strings. One allocation then makes both the
 	// object and its code units; Go's allocator otherwise makes every small
 	// str as two allocations. uint64 keeps the data aligned for all kinds.
+	// Objects with more room (newStrRoom) go on after it.
 	inlineData [3]uint64
 }
 
@@ -230,6 +231,12 @@ func ucsSlice[T ucs](data string) []T {
 	}
 	var t T
 	return unsafe.Slice((*T)(unsafe.Pointer(unsafe.StringData(data))), len(data)/int(unsafe.Sizeof(t)))
+}
+
+// ucsString returns the memory of the code units s as a string that shares it.
+func ucsString[T ucs](s []T) string {
+	var t T
+	return unsafe.String((*byte)(unsafe.Pointer(unsafe.SliceData(s))), len(s)*int(unsafe.Sizeof(t)))
 }
 
 // PyUnicode_1BYTE_DATA, PyUnicode_2BYTE_DATA and PyUnicode_4BYTE_DATA return
@@ -522,15 +529,75 @@ func unicodeAlloc(size int, kind int) string {
 }
 
 // newStrAlloc returns a new str object with uninitialized zeroed data of
-// size code units, using the object's inline storage when the data fits.
+// size code units, in the object's own memory when they fit there.
 func newStrAlloc(size int, kind int, ascii bool) *StrObject {
-	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: uint8(kind), ascii: ascii}
 	n := size * kind
-	if n <= len(s.inlineData)*8 {
+	if n > strInlineSize {
+		return newStrAllocLong(size, kind, ascii)
+	}
+	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: uint8(kind), ascii: ascii}
+	s.data = unsafe.String((*byte)(unsafe.Pointer(&s.inlineData[0])), n)
+	return s
+}
+
+// A strWith is a str object with more room after inlineData, so that strings of
+// medium length are one allocation too: of the size classes of Go's allocator
+// from 80 to 256 bytes. The array has no other use than its size.
+type strWith[T any] struct {
+	StrObject
+	_ T
+}
+
+// strInlineMost is the most bytes of data that a str object has room for.
+const strInlineMost = 256 - strHeader
+
+// strHeader is the size of a str object without inlineData.
+const strHeader = int(unsafe.Offsetof(StrObject{}.inlineData))
+
+// strRoom returns how many bytes of data the object that newStrRoom(n) makes
+// has room for: up to the next size class.
+func strRoom(n int) int {
+	if n += strHeader; n <= 128 {
+		return (n+15)&^15 - strHeader
+	}
+	return (n+31)&^31 - strHeader
+}
+
+// newStrRoom returns a zeroed object with room for n bytes of data after its
+// header, more than strInlineSize and at most strInlineMost.
+func newStrRoom(n int) *StrObject {
+	switch strRoom(n) + strHeader {
+	case 80:
+		return &new(strWith[[2]uint64]).StrObject
+	case 96:
+		return &new(strWith[[4]uint64]).StrObject
+	case 112:
+		return &new(strWith[[6]uint64]).StrObject
+	case 128:
+		return &new(strWith[[8]uint64]).StrObject
+	case 160:
+		return &new(strWith[[12]uint64]).StrObject
+	case 192:
+		return &new(strWith[[16]uint64]).StrObject
+	case 224:
+		return &new(strWith[[20]uint64]).StrObject
+	}
+	return &new(strWith[[24]uint64]).StrObject
+}
+
+// newStrAllocLong is newStrAlloc of more than strInlineSize bytes.
+func newStrAllocLong(size int, kind int, ascii bool) *StrObject {
+	var s *StrObject
+	if n := size * kind; n <= strInlineMost {
+		s = newStrRoom(n)
 		s.data = unsafe.String((*byte)(unsafe.Pointer(&s.inlineData[0])), n)
 	} else {
-		s.data = unicodeAlloc(size, kind)
+		s = &StrObject{data: unicodeAlloc(size, kind)}
 	}
+	s.ObType = &PyUnicode_Type
+	s.hash = -1
+	s.kind = uint8(kind)
+	s.ascii = ascii
 	return s
 }
 
@@ -644,8 +711,20 @@ func _copy_characters(to *StrObject, to_start int, from *StrObject, from_start, 
 		return 0
 	}
 	if !check_maxchar || from_kind < to_kind {
-		// orochi: C converts with _PyUnicode_CONVERT_BYTES for each pair of
-		// kinds; this is the same loop over code points.
+		// _PyUnicode_CONVERT_BYTES for each pair of kinds
+		switch {
+		case from_kind == PyUnicode_1BYTE_KIND && to_kind == PyUnicode_2BYTE_KIND:
+			widenUnits(ucsSlice[uint16](to.data)[to_start:], ucsSlice[uint8](from_data)[from_start:from_start+how_many])
+			return 0
+		case from_kind == PyUnicode_1BYTE_KIND && to_kind == PyUnicode_4BYTE_KIND:
+			widenUnits(ucsSlice[uint32](to.data)[to_start:], ucsSlice[uint8](from_data)[from_start:from_start+how_many])
+			return 0
+		case from_kind == PyUnicode_2BYTE_KIND && to_kind == PyUnicode_4BYTE_KIND:
+			widenUnits(ucsSlice[uint32](to.data)[to_start:], ucsSlice[uint16](from_data)[from_start:from_start+how_many])
+			return 0
+		}
+		// orochi: a narrower kind that holds the characters, as when a
+		// str is made smaller.
 		for i := 0; i < how_many; i++ {
 			PyUnicode_WRITE(to_kind, to_data, to_start+i, PyUnicode_READ(from_kind, from_data, from_start+i))
 		}
@@ -744,24 +823,8 @@ func unicode_askind(skind int, data string, len int, kind int) string {
 
 // ucs1lib_find_max_char returns 255 when s has a non-ASCII byte, else 127.
 func ucs1lib_find_max_char(s []uint8) rune {
-	// orochi: a word at a time, as CPython does with UCS1_ASCII_CHAR_MASK
-	// in stringlib/find_max_char.h.
-	n := len(s)
-	i := 0
-	if n > 0 {
-		p := unsafe.Pointer(unsafe.SliceData(s))
-		for i+8 <= n {
-			w := *(*uint64)(unsafe.Add(p, i))
-			if w&0x8080808080808080 != 0 {
-				return 255
-			}
-			i += 8
-		}
-	}
-	for ; i < n; i++ {
-		if s[i]&0x80 != 0 {
-			return 255
-		}
+	if find_first_nonascii(ucsString(s)) != len(s) {
+		return 255
 	}
 	return 127
 }
@@ -842,17 +905,7 @@ func _PyUnicode_FromASCII(buffer string) *StrObject {
 
 // _PyUnicode_FromUCS1 returns the str of the Latin-1 code units u.
 func _PyUnicode_FromUCS1(u []uint8) *StrObject {
-	size := len(u)
-	if size == 0 {
-		return unicode_empty
-	}
-	if size == 1 {
-		return latin1[u[0]]
-	}
-	max_char := ucs1lib_find_max_char(u)
-	res := newStrAlloc(size, PyUnicode_1BYTE_KIND, max_char < 128)
-	copy(PyUnicode_1BYTE_DATA(res), u)
-	return res
+	return newStrPiece(ucsString(u), false)
 }
 
 // _PyUnicode_FromUCS2 returns the str of the UCS-2 code units u.
@@ -944,9 +997,11 @@ func PyUnicode_FromKindAndData(ts *ThreadState, kind int, buffer any) Value {
 // _PyUnicode_FromASCII makes the same str of ASCII data as ucs1lib's
 // _PyUnicode_FromUCS1, which the uint8 instantiation uses.
 func STRINGLIB_NEW[T ucs](data []T) *StrObject {
+	var t T
+	if unsafe.Sizeof(t) == 1 {
+		return newStrPiece(ucsString(data), false)
+	}
 	switch d := any(data).(type) {
-	case []uint8:
-		return _PyUnicode_FromUCS1(d)
 	case []uint16:
 		return _PyUnicode_FromUCS2(d)
 	case []uint32:
@@ -1040,14 +1095,24 @@ var latin1 [256]*StrObject
 
 func init() {
 	unicode_empty.ObType = &PyUnicode_Type
-	for i := range latin1 {
-		var b [1]byte
-		b[0] = byte(i)
-		latin1[i] = newStrData(string(b[:]), PyUnicode_1BYTE_KIND, i < 128)
+	var b [256]byte
+	for i := range b {
+		b[i] = byte(i)
 	}
-	// The strings of _Py_ID and _Py_STR, which C allocates statically.
-	for _, g := range globalStrings {
-		*g.field = unicodeFromString(g.s)
+	data := string(b[:])
+	strs := make([]StrObject, len(latin1)+len(globalStrings))
+	for i := range latin1 {
+		s := &strs[i]
+		s.ObType, s.data, s.hash, s.kind, s.ascii = &PyUnicode_Type, data[i:i+1], -1, PyUnicode_1BYTE_KIND, i < 128
+		latin1[i] = s
+	}
+	// The strings of _Py_ID and _Py_STR, which C allocates statically: they
+	// are ASCII and have more than one character.
+	for i := range globalStrings {
+		g := &globalStrings[i]
+		s := &strs[len(latin1)+i]
+		s.ObType, s.data, s.hash, s.kind, s.ascii = &PyUnicode_Type, g.s, -1, PyUnicode_1BYTE_KIND, true
+		*g.field = s
 	}
 }
 
@@ -1301,6 +1366,15 @@ func PyUnicode_InternMortal(ts *ThreadState, s *StrObject) *StrObject {
 	return internStr(ts.interp, s)
 }
 
+// internedLookup returns the interned string whose generalized UTF-8 is key, or
+// nil when there is none or it is one of the old ones (internedAge).
+func internedLookup(interp *Interpreter, key string) *StrObject {
+	if t, ok := staticInterned[key]; ok {
+		return t
+	}
+	return interp.interned[key]
+}
+
 // internStr returns the string of interp's table equal to s.
 func internStr(interp *Interpreter, s *StrObject) *StrObject {
 	// The key is the generalized UTF-8, which is one-to-one.
@@ -1368,6 +1442,9 @@ func PyUnicode_InternFromString(ts *ThreadState, s string) *StrObject {
 	}
 	if t, ok := ts.interp.interned[s]; ok {
 		return t
+	}
+	if staticInterned == nil {
+		return internStr(ts.interp, staticStr(s))
 	}
 	return internStr(ts.interp, unicodeFromString(s))
 }

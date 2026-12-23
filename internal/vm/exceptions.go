@@ -916,11 +916,17 @@ func AttributeError_init(ts *ThreadState, op Value, args *TupleObject, kwds *Dic
 	if BaseException_init(ts, op, args, nil) == -1 {
 		return -1
 	}
+	self := cast[PyAttributeErrorObject](op.O)
+	if kwds == nil {
+		// orochi: without the parser, whose results are allocated.
+		self.name = NULL
+		self.obj = NULL
+		return 0
+	}
 	var name, obj Value
 	if !PyArg_ParseTupleAndKeywords(ts, emptyTuple, kwds, "|$OO:AttributeError", []string{"name", "obj"}, &name, &obj) {
 		return -1
 	}
-	self := cast[PyAttributeErrorObject](op.O)
 	self.name = name
 	self.obj = obj
 	return 0

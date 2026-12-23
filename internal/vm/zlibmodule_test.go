@@ -3,7 +3,12 @@ package vm
 // Tests of zlibmodule.go: Python programs that use the zlib module run
 // with orochi and with CPython 3.15, whose outputs must be the same.
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+	"weak"
+)
 
 // checkZlibProgram runs src, which imports zlib,
 // with orochi and with CPython 3.15 (checkSameAsCPython).
@@ -934,4 +939,166 @@ tail = c.flush()
 print(len(outputs), sum(len(o) for o in outputs), len(tail))
 print(sorted((len(o), zlib.crc32(o)) for o in outputs))
 `)
+}
+
+// TestZlibKeptBlock compares outputs and tails at the sizes where the module
+// changes between its kept block, blocks of its own, copies and shared memory.
+// The results of all calls are looked at again after the last one: none may
+// change when the block is used again.
+func TestZlibKeptBlock(t *testing.T) {
+	checkZlibProgram(t, zlibPrelude+`
+kept = []
+def keep(label, *values):
+    kept.append((label, values))
+    print(label, [digest(v) if isinstance(v, bytes) else v for v in values])
+SOURCE = TEXT * 6
+SIZES = (0, 1, 2, 200, 16383, 16384, 16385, 32767, 32768, 32769, 98303, 98304, 98305)
+for n in SIZES:
+    data = SOURCE[:n]
+    z = zlib.compress(data)
+    raw = lcg(n, 3)
+    keep('compress', z, zlib.compress(raw), zlib.decompress(zlib.compress(raw)) == raw)
+    keep('decompress', zlib.decompress(z))
+    for bufsize in (1, 16384, 32768, 32769):
+        keep('bufsize', zlib.decompress(z, bufsize=bufsize))
+    for rest in (0, 1, 2, 300, 4095, 4096, 5000, 70000, 262144):
+        for kind in (bytes, bytearray, memoryview, type('B', (bytes,), {})):
+            d = zlib.decompressobj()
+            out = d.decompress(kind(z + RAND * (rest // 4096) + RAND[:rest % 4096]))
+            keep('rest', out, d.unused_data, d.unconsumed_tail, d.eof, type(d.unused_data) is bytes)
+        again = d.decompress(b'more')
+        keep('again', again, d.unused_data, d.copy().unused_data, d.flush(), d.unused_data)
+    for most in (1, 1000, 32767, 32768, 32769, 98304):
+        d = zlib.decompressobj()
+        parts = [d.decompress(z + RAND, most)]
+        tails = [d.unconsumed_tail]
+        while d.unconsumed_tail and not d.eof and len(parts) < 40:
+            parts.append(d.decompress(d.unconsumed_tail, most))
+            tails.append(d.unconsumed_tail)
+        keep('most', len(parts), *parts[-3:], *tails[-3:], d.unused_data, d.flush(), d.unused_data)
+    c = zlib.compressobj()
+    keep('compressobj', c.compress(raw), c.compress(raw), c.flush(zlib.Z_FULL_FLUSH), c.copy().flush(), c.compress(data), c.flush())
+    # a stream in pieces: the window is needed until the end
+    d = zlib.decompressobj()
+    keep('pieces', *[d.decompress(z[i:i + 50 + n // 20]) for i in range(0, len(z), 50 + n // 20)], d.eof, d.unused_data)
+# many streams in one block
+members = [zlib.compress(SOURCE[i * 100:i * 5000]) for i in range(40)]
+data = b''.join(members)
+while data:
+    d = zlib.decompressobj()
+    keep('member', d.decompress(data), d.unused_data)
+    data = d.unused_data
+for bad in (b'x', z[:-1] + b'?', z[:100] + b'?????' + z[105:]):
+    show('bad', lambda: zlib.decompress(bad))
+    show('bad', lambda: zlib.decompressobj().decompress(bad))
+keep('after', zlib.decompress(z))
+for label, values in kept:
+    print(label, [digest(v) if isinstance(v, bytes) else v for v in values])
+`)
+}
+
+// TestZlibChunks compares what the streams consume when the input comes in
+// chunks, with and without a limit of the output.
+func TestZlibChunks(t *testing.T) {
+	checkZlibProgram(t, zlibPrelude+`
+import sys, pickle, copy
+SOURCE = TEXT * 2 + RAND * 2
+def make(n, wbits):
+    c = zlib.compressobj(6, zlib.DEFLATED, wbits)
+    return c.compress(SOURCE[:n]) + c.flush()
+for wbits in (-15, 15, 31, -9, 9, 25):
+    for n in (0, 1, 700, 50000):
+        z = make(n, wbits)
+        for size in (1, 7, 4096, 65536):
+            for most in (0, 1, 500, 40000):
+                if size * max(most, 1) < 7 and n > 700:
+                    continue
+                d = zlib.decompressobj(wbits)
+                data = z + RAND * 3
+                seen = 0
+                total = 0
+                for i in range(0, len(z) + 3 * size, size):
+                    chunk = data[i:i + size]
+                    while True:
+                        out = d.decompress(chunk, most)
+                        total += len(out)
+                        seen = zlib.crc32(repr((digest(out), d.eof, digest(d.unused_data), digest(d.unconsumed_tail))).encode(), seen)
+                        if i == size * 2 and total % 3 == 0:
+                            e = d.copy()
+                            seen = zlib.crc32(repr((digest(e.flush()), e.eof, digest(e.unused_data), digest(e.unconsumed_tail))).encode(), seen)
+                        chunk = d.unconsumed_tail
+                        if not chunk or d.eof:
+                            break
+                e = copy.copy(d)
+                print(wbits, n, size, most, total, seen, d.eof, digest(d.unused_data), digest(d.unconsumed_tail))
+                print(digest(e.flush()), digest(e.decompress(b'') if e.eof == False else b''), digest(e.unused_data), digest(d.flush()), digest(d.unused_data), d.eof)
+                show('late', lambda: e.copy().unused_data == e.unused_data)
+                show('later', lambda: d.decompress(b'xyz', most))
+z = make(50000, 15) + RAND * 15
+d = zlib.decompressobj()
+d.decompress(z)
+u = d.unused_data
+print(u is d.unused_data, d.unconsumed_tail is b'', len(u), sys.getsizeof(u) - sys.getsizeof(b''), pickle.loads(pickle.dumps(u)) == u, u == RAND * 15)
+print(hash(u) == hash(RAND * 15), {u: 1}[RAND * 15], u[:4] + u[-4:], bytes(u) is u, bytearray(u) == u, u.find(RAND[4000:]), u + b'x' == RAND * 15 + b'x')
+m = bytearray(z)
+for kind in (lambda: m, lambda: memoryview(m), lambda: memoryview(m)[:]):
+    d = zlib.decompressobj()
+    d.decompress(kind())
+    u = d.unused_data
+    m[-5:] = b'12345'
+    print(digest(u), digest(d.unused_data))
+    m[-5:] = z[-5:]
+d = zlib.decompressobj()
+print(d.decompress(z, 100)[-20:], len(d.unconsumed_tail), sys.getsizeof(d.unconsumed_tail) - sys.getsizeof(b''), d.unused_data is b'')
+`)
+}
+
+// TestZlibFirstBlock: the kept block is given back, a second call at the same
+// time makes its own, and a collection drops it.
+func TestZlibFirstBlock(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	var slot weak.Pointer[firstBlock]
+	var out, other []byte
+	a, b := _BlocksOutputBuffer{scratch: &slot}, _BlocksOutputBuffer{scratch: &slot}
+	_BlocksOutputBuffer_InitAndGrow(ts, &a, -1, &out)
+	_BlocksOutputBuffer_InitWithSize(ts, &b, 100, &other)
+	if len(out) != 32<<10 || len(other) != 100 || &out[0] == &other[0] || slot.Value() != nil {
+		t.Fatal("two calls share a block")
+	}
+	copy(out, "abc")
+	res := _BlocksOutputBuffer_Finish(ts, &a, len(out)-3)
+	if slot.Value() == nil || &slot.Value()[0] != &out[0] {
+		t.Error("the block was not kept")
+	}
+	copy(out, "xyz")
+	if s := PyBytes_AS_STRING(res); s != "abc" {
+		t.Errorf("the result is %q", s)
+	}
+	_BlocksOutputBuffer_OnError(&b)
+	if slot.Value() == nil || &slot.Value()[0] != &other[0] {
+		t.Error("the last block was not kept")
+	}
+	out, other = nil, nil
+	runtime.GC()
+	if slot.Value() != nil {
+		t.Error("a collection keeps the block")
+	}
+}
+
+// TestZlibTail: what shares the memory of the input and what does not.
+func TestZlibTail(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for _, c := range []struct {
+		size, n int
+		shared  bool
+	}{{65536, 65000, true}, {65536, 32768, true}, {65536, 32767, false}, {262144, 262000, true}, {262145, 262000, false}, {4096, 4095, false}, {4097, 4096, true}} {
+		b := bytesFromSlice(make([]byte, c.size))
+		var view Py_buffer
+		getSimpleBuffer(ts, b, &view)
+		tail := zlibTail(&view, c.n)
+		s, whole := PyBytes_AS_STRING(tail), PyBytes_AS_STRING(b)
+		if shared := unsafe.StringData(s) == unsafe.StringData(whole[c.size-c.n:]); len(s) != c.n || shared != c.shared {
+			t.Errorf("the last %d of %d bytes: length %d, shared %v", c.n, c.size, len(s), shared)
+		}
+	}
 }

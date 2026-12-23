@@ -83,6 +83,14 @@ type PyCodeObject struct {
 	coNcellvars   int
 	coNfreevars   int
 	coVersion     uint32
+	// coExactArgs is the number of arguments of a positional call that has
+	// nothing to do but to bind each of them to a parameter of its own, in the
+	// interpreter: coArgcount for a coSimpleCall, and -1 for other code and
+	// while calls enter the compiled function of the code (aotHasEntry). It is
+	// all that OpCallPySimple asks of a callee. The thread that holds the GIL
+	// writes it (setExactArgs), as it writes the instructions: no two
+	// interpreters share a code object.
+	coExactArgs int32
 	// coSimpleCall is whether a positional call can bind its arguments
 	// directly: not a generator or variadic function, keyword-only-free,
 	// optimized, and without cell or free variables. The properties are
@@ -104,7 +112,8 @@ type PyCodeObject struct {
 	coRawLinetable bool
 
 	// coQuickened is whether the instructions are specialized, which they stay
-	// when the caches are dropped, coCacheDrops counts that, and coRunning
+	// when the caches are dropped, coCacheDrops counts that (for the body of a
+	// module or a class it is bodyNotRun, bodyLent or bodyRun), and coRunning
 	// marks the code of the running frames meanwhile (codecaches.go).
 	coQuickened  bool
 	coRunning    bool
@@ -166,7 +175,6 @@ type PyCodeObject struct {
 	// coYieldLiveness is the atomically published suspended-Yield register
 	// liveness table (frame_liveness.go).
 	coYieldLiveness atomic.Pointer[pythonYieldLiveness]
-	coYieldLiveMu   sync.Mutex
 
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.
@@ -1014,7 +1022,7 @@ func codeQuicken(ts *ThreadState, co *PyCodeObject) {
 	co.coQuickened = true
 	co.code = co.instructions()
 	co.consts = co.coConsts.ObItem
-	if pool := bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)); len(pool) != 0 {
+	if pool := bytecode.Specialize(co.code, co.coExceptiontable, co.coNlocalsplus, len(co.consts)); len(pool) != 0 {
 		consts := make([]Value, len(co.consts), len(co.consts)+len(pool))
 		copy(consts, co.consts)
 		common := commonConstantValues()
@@ -1383,6 +1391,7 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 		co.coKwonlyargcount == 0 &&
 		co.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) == CO_OPTIMIZED &&
 		ncellvars == 0 && nfreevars == 0
+	co.setExactArgs()
 	co.coVersion = ts.interp.nextCodeVersion()
 
 	if con.codeEnc != "" {

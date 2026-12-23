@@ -1763,6 +1763,17 @@ type dequeiterobject struct {
 // dequeiterobject_CAST returns the deque iterator that op refers to.
 func dequeiterobject_CAST(op Value) *dequeiterobject { return cast[dequeiterobject](op.O) }
 
+// exactDeque returns the deque v, or nil when v is something else or of a
+// subclass of deque.
+func exactDeque(v Value) *dequeobject {
+	// Of the types that iterate as deque does, deque is the one made from
+	// object.
+	if tp := Py_TYPE(v); tp.TpBase == &PyBaseObject_Type && isFunc(tp.TpIter, deque_iter) {
+		return dequeobject_CAST(v)
+	}
+	return nil
+}
+
 // deque_iter is iter(deque).
 func deque_iter(ts *ThreadState, self Value) Value {
 	var it *dequeiterobject

@@ -193,8 +193,9 @@ func _PyFrame_NumSlotsForCodeObject(code *PyCodeObject) int {
 }
 
 // _PyFrame_Copy copies the frame src into dest, which takes over its
-// contents. orochi: dest gets a localsplus of its own, a copy of every
-// register of src (C copies the values below the stack pointer).
+// contents. orochi: dest has a localsplus of its own, which gets a copy of the
+// fast locals, cells and free variables of src (C copies the values below the
+// stack pointer).
 func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.fExecutable = src.fExecutable
 	// Don't leave a dangling pointer to the old frame when creating generators
@@ -209,17 +210,9 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.instrPtr = src.instrPtr
 	dest.initObj = src.initObj
 	dest.monLine = src.monLine
-	dest.localsplus = make([]Value, len(src.localsplus))
 	// A frame object exposes only fast locals, cells and free variables;
 	// execution never resumes in the copy, so its temporaries are dead.
-	nlocals := len(src.localsplus)
-	if src.fExecutable.O != nil && src.fExecutable.O.ObType == &PyCode_Type {
-		nlocals = asCode(src.fExecutable).coNlocalsplus
-		if nlocals > len(src.localsplus) {
-			nlocals = len(src.localsplus)
-		}
-	}
-	copy(dest.localsplus[:nlocals], src.localsplus[:nlocals])
+	copy(dest.localsplus, src.localsplus)
 }
 
 // _PyFrame_Initialize sets up frame to run code as the function fn with
@@ -496,9 +489,7 @@ func _PyThreadState_PopFrame(ts *ThreadState, frame *_PyInterpreterFrame) {
 //
 // orochi: C's f_overwritten_fast_locals is left out: it keeps the values
 // that f_locals overwrites alive for the borrowed references to them on
-// the value stacks of the frames above, which Go's collector does. C's
-// _f_frame_data, the frame data that the frame object owns, is a frame of
-// its own here, which take_ownership and PyFrame_New allocate.
+// the value stacks of the frames above, which Go's collector does.
 type PyFrameObject struct {
 	Object
 	fBack         *PyFrameObject       // previous frame, or NULL
@@ -520,6 +511,10 @@ type PyFrameObject struct {
 	// orochi: a frame object does not own the generator whose frame it shows;
 	// in C it points into the generator without a reference.
 	fGenerator weak.Pointer[PyGenObject]
+	// data is the frame that the frame object owns once the frame that it is
+	// of has ended (C's _f_frame_data). Its localsplus are the slots that
+	// _PyFrame_New_NoTrack allocates with the frame object.
+	data _PyInterpreterFrame
 }
 
 // PyFrame_Check reports whether op is a frame object.
@@ -554,9 +549,7 @@ func _PyFrame_MakeAndSetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
 // take_ownership hands the contents of frame, which ends, over to its
 // frame object f, which outlives it.
 func take_ownership(ts *ThreadState, f *PyFrameObject, frame *_PyInterpreterFrame) {
-	// orochi: C copies the frame into the frame object's _f_frame_data; the
-	// frame object gets a frame of its own here.
-	newFrame := new(_PyInterpreterFrame)
+	newFrame := &f.data
 	_PyFrame_Copy(frame, newFrame)
 	f.fFrame = newFrame
 	newFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT

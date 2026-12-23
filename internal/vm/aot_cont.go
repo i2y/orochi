@@ -574,13 +574,13 @@ func AOTSeqIndex(ts *ThreadState, seq, x Value) (index int64, ok bool) {
 
 // aotFind returns the index of the first of items that is x, or -1.
 func aotFind(ts *ThreadState, items []Value, x Value) (index int, ok bool) {
-	// The comparison of each item counts in the recursion.
-	if !AOTCompareRoom(ts) {
-		return 0, false
-	}
-	for i, v := range items {
+	for i := 0; i < len(items); i++ {
+		if i += skipUnequal(items[i:], x); i == len(items) {
+			break
+		}
+		v := items[i]
 		eq, ok := AOTSame(ts, v, x)
-		if !ok {
+		if !ok || !aotEqualRoom(ts, v, x) {
 			return 0, false
 		}
 		if eq {
@@ -592,12 +592,14 @@ func aotFind(ts *ThreadState, items []Value, x Value) (index int, ok bool) {
 
 // AOTSeqCount is seq.count(x) of an exact list or tuple.
 func AOTSeqCount(ts *ThreadState, seq, x Value) (n int64, ok bool) {
-	if !AOTCompareRoom(ts) {
-		return 0, false
-	}
-	for _, v := range aotItems(seq) {
+	items := aotItems(seq)
+	for i := 0; i < len(items); i++ {
+		if i += skipUnequal(items[i:], x); i == len(items) {
+			break
+		}
+		v := items[i]
 		eq, ok := AOTSame(ts, v, x)
-		if !ok {
+		if !ok || !aotEqualRoom(ts, v, x) {
 			return 0, false
 		}
 		if eq {

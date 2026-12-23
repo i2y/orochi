@@ -26,7 +26,15 @@ func checkSiteOps(t *testing.T, when string, co *PyCodeObject, forms map[bytecod
 		}
 		want := base
 		if co.coCaches != nil {
-			want = siteOp(base, &co.coCaches[pc])
+			c := &co.coCaches[pc]
+			if c.poly != nil {
+				again := *c.poly
+				again.sync(c)
+				if again.kind != c.poly.kind || again.kind != cacheEmpty && again.sites != c.poly.sites {
+					t.Errorf("%s: %s, instruction %d: the sites of the cache are not those of its entries", when, PyUnicode_AsUTF8(co.coQualname), pc)
+				}
+			}
+			want = siteOp(base, c)
 		}
 		if in.Op != want {
 			t.Errorf("%s: %s, instruction %d is %s, but its cache calls for %s", when, PyUnicode_AsUTF8(co.coQualname), pc, in.Op, want)
@@ -45,9 +53,11 @@ func checkSiteOps(t *testing.T, when string, co *PyCodeObject, forms map[bytecod
 // siteOpsSource has one function for each run-time form that siteOp gives,
 // named after it, which has met nothing but what the form is for.
 const siteOpsSource = `
-import gc, sys
+import gc, io, sys
 
 class C:
+    k = "class"
+
     def __init__(self):
         self.x = 1
         self.y = 2
@@ -88,7 +98,57 @@ def ForIterTuple(o):
     for i in (o, o):
         pass
 
+def ForIterEnumerate(o):
+    for i, x in enumerate([o, o]):
+        pass
+
+def ForIterZip(o):
+    for x, y, z in zip([1, 2], (o, o), range(5)):
+        pass
+
+class S:
+    __slots__ = "x"
+
+    def __init__(self):
+        self.x = 1
+
+def LoadAttrSlot(o):
+    return s.x
+
+def LoadAttrNondescriptor(o):
+    return o.k
+
+def LoadAttrClass(o):
+    return C.k
+
+def LoadAttrModule(o):
+    return sys.maxsize
+
+def LoadAttrInstances(o):
+    return o.x
+
+def LoadMethods(o):
+    return o.m()
+
+def LoadMethodLazyDict(o):
+    return l.tell()
+
+s, l = S(), io.BytesIO()
+
+def StoreAttrInstance(o):
+    o.x = 1
+
+def StoreAttrAdd(o):
+    n = object.__new__(C)
+    n.first = n.second = n.third = o
+
+def StoreAttrSlot(o):
+    s.x = 3
+
 def two_types(o):
+    return o.x
+
+def two_kinds(o):
     return o.x
 
 def never(o):
@@ -107,8 +167,24 @@ def warm():
         ForIterRange(o)
         ForIterList(o)
         ForIterTuple(o)
+        ForIterEnumerate(o)
+        ForIterZip(o)
+        LoadAttrSlot(o)
+        LoadAttrNondescriptor(o)
+        LoadAttrClass(o)
+        LoadAttrModule(o)
+        LoadAttrInstances(o)
+        LoadMethods(o)
+        LoadMethodLazyDict(o)
+        LoadAttrInstances(other)
+        LoadMethods(other)
+        StoreAttrInstance(o)
+        StoreAttrAdd(o)
+        StoreAttrSlot(o)
         two_types(o)
         two_types(other)
+        two_kinds(o)
+        two_kinds(s)
 
 warm()
 `
@@ -153,7 +229,7 @@ func TestSiteOpFollowsCache(t *testing.T) {
 				t.Errorf("%s: %s has no such instruction: %v", when, op, own)
 			}
 		}
-		for _, name := range []string{"two_types", "never"} {
+		for _, name := range []string{"two_kinds", "never"} {
 			own := map[bytecode.Op]int{}
 			checkSiteOps(t, when, function(name), own)
 			if len(own) != 0 {
@@ -170,14 +246,31 @@ func TestSiteOpFollowsCache(t *testing.T) {
 	exec("warm()\n")
 	check("warm again", true)
 
+	// flags returns the flags of the instructions, which say what the loader has
+	// combined.
+	flags := func() (all []uint8) {
+		for op := bytecode.Op(255); op.IsRuntimeForm(); op-- {
+			if hasSiteOp(op.Base()) {
+				for _, in := range function(op.String()).code {
+					all = append(all, in.Flags)
+				}
+			}
+		}
+		return all
+	}
+	before := flags()
+
 	const tool = "m = sys.monitoring\nm.use_tool_id(3, 'site')\nm.register_callback(3, m.events.INSTRUCTION, lambda code, at: None)\n" +
 		"m.set_events(3, m.events.INSTRUCTION)\n"
 	exec(tool + "warm()\n")
 	check("instrumented", true)
-	exec("two_types(o)\nLoadAttrInstance(other)\ngc.collect()\n")
+	exec("two_types(o)\ntwo_kinds(o)\nLoadAttrInstance(other)\ngc.collect()\n")
 	check("instrumented, after a second type", false)
 	exec("m.set_events(3, 0)\nm.free_tool_id(3)\nwarm()\n")
 	check("after the instrumentation", false)
+	if after := flags(); !slices.Equal(after, before) {
+		t.Errorf("the instructions have the flags %v after the instrumentation, not %v", after, before)
+	}
 
 	if framestressBuild {
 		return // it has dropped them as often as it may
@@ -190,6 +283,114 @@ func TestSiteOpFollowsCache(t *testing.T) {
 		check("without caches", false)
 		exec("warm()\n")
 		check("with new caches", true)
+	}
+}
+
+// TestTwoShapesOfOneType checks that a site which meets instances of one class
+// that have their attributes in two orders keeps an entry for each.
+func TestTwoShapesOfOneType(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, `
+class C:
+    def m(self):
+        return self.x
+
+def make(*names):
+    o = C()
+    for n in names:
+        setattr(o, n, n)
+    return o
+
+def load(o):
+    return o.x
+
+def method(o):
+    return o.m()
+
+def store(o):
+    o.x = 1
+
+a, b = make("x", "y"), make("y", "x")
+for i in range(9):
+    for o in a, b, make():
+        store(o), load(o), method(o)
+`, "<shapes>")
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	if PyEval_EvalCode(ts, co.value(), asDict(globals), globals).IsNULL() {
+		t.Fatalf("run: %s", formatExceptionForPanic(ts))
+	}
+	for name, base := range map[string]bytecode.Op{"load": bytecode.OpLoadAttr, "method": bytecode.OpLoadMethod, "store": bytecode.OpStoreAttr} {
+		f := asFunction(PyDict_GetItemString(ts, globals, name)).funcCode
+		for pc, in := range f.code {
+			if in.Op.Base() != base {
+				continue
+			}
+			c := &f.coCaches[pc]
+			if c.poly == nil {
+				t.Errorf("%s has one entry", name)
+				continue
+			}
+			type entry struct {
+				kind  uint8
+				shape *instanceShape
+			}
+			met := map[entry]bool{{c.kind, cacheShape(c)}: true}
+			for i := range c.poly.entries {
+				if e := &c.poly.entries[i]; e.kind != cacheEmpty {
+					if k := (entry{e.kind, cacheShape(e)}); met[k] {
+						t.Errorf("%s has two entries of the kind %d for one shape", name, e.kind)
+					} else {
+						met[k] = true
+					}
+				}
+			}
+			// The shapes of a, of b, and of an instance that has only x; the
+			// store makes that one of an instance without attributes.
+			if len(met) != 3 {
+				t.Errorf("%s has %d entries, not 3", name, len(met))
+			}
+		}
+	}
+}
+
+// TestUnpackFormsThatStep loops over enumerate and zip objects of several kinds:
+// only those whose steps evalFast takes may give FOR_ITER a form, since each step
+// of another would pay for the attempt.
+func TestUnpackFormsThatStep(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for _, c := range []struct {
+		iter string
+		want bytecode.Op
+	}{
+		{"enumerate([1, 2])", bytecode.OpForIterEnumerate},
+		{"enumerate(range(3), 5)", bytecode.OpForIterEnumerate},
+		{"enumerate('ab')", bytecode.OpForIter},
+		{"enumerate({1: 2}.items())", bytecode.OpForIter},
+		{"enumerate(i for i in range(3))", bytecode.OpForIter},
+		{"zip([1, 2], (3, 4))", bytecode.OpForIterZip},
+		{"zip([1, 2], 'ab')", bytecode.OpForIter},
+		{"zip([1, 2], (3, 4), strict=True)", bytecode.OpForIterZip},
+		{"zip(*[iter([1, 2, 3, 4])] * 2)", bytecode.OpForIterZip},
+		{"zip(*[iter([1, 2, 3, 4])] * 2, strict=True)", bytecode.OpForIter},
+		{"zip((x for x in 'ab'), [1, 2], strict=True)", bytecode.OpForIter},
+	} {
+		co := marshalTestCompile(t, ts, "def f():\n    for a, b in "+c.iter+":\n        pass\nfor _ in range(3):\n    f()\n", "<unpack>")
+		globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+		if PyEval_EvalCode(ts, co.value(), asDict(globals), globals).IsNULL() {
+			t.Fatalf("%s: %s", c.iter, formatExceptionForPanic(ts))
+		}
+		found := false
+		for _, in := range asFunction(PyDict_GetItemString(ts, globals, "f")).funcCode.code {
+			if in.Op.Base() == bytecode.OpForIter {
+				found = true
+				if in.Op != c.want {
+					t.Errorf("%s: the loop has %s, want %s", c.iter, in.Op, c.want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no loop", c.iter)
+		}
 	}
 }
 

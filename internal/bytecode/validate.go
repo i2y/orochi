@@ -144,8 +144,8 @@ func validateFusionFlags(co *Code) error {
 				return bad("an iteration has only the unpacking fusion")
 			}
 			next, ok := nextFusible()
-			if !ok || next.Op != OpUnpackSequence || next.B != in.A || in.A < next.A || in.A >= next.A+next.C {
-				return bad("next is not an unpacking of the iterated value over its register")
+			if !ok || !forIterUnpacks(&in, next, len(co.LocalsPlusNames)) {
+				return bad("next is not an unpacking of the iterated value, over its register or out of a temporary")
 			}
 		default:
 			return bad("the operation has no such fusion")

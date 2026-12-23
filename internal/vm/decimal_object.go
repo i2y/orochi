@@ -24,13 +24,10 @@ func newDecimalObject(ts *ThreadState, typ *TypeObject) Value {
 // PyDec_FromMpd returns an exact Decimal holding x. It does not apply a
 // context; callers apply conversion or arithmetic status themselves.
 func PyDec_FromMpd(ts *ThreadState, x mpdec.Mpd, ctx *mpdec.Context) Value {
-	v := newDecimalObject(ts, &PyDec_Type)
-	if v.IsNULL() {
-		return v
-	}
-	asDecimal(v).dec = x
 	_ = ctx
-	return v
+	// PyType_GenericAlloc of a type without a finalizer.
+	d := &PyDecObject{Object: Object{ObType: &PyDec_Type}, hash: -1, dec: x}
+	return Value{O: &d.Object}
 }
 
 func PyDec_FromMpdType(ts *ThreadState, typ *TypeObject, x mpdec.Mpd) Value {

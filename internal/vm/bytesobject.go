@@ -129,6 +129,49 @@ func newBytesObject(s string) *PyBytesObject {
 	return &PyBytesObject{Object: Object{ObType: &PyBytes_Type}, obShash: -1, obSval: s}
 }
 
+// A bytesWith is a bytes object with room for its bytes, so that up to
+// bytesInlineMost of them are one allocation with it: of the size classes of
+// Go's allocator from 48 to 256 bytes.
+type bytesWith[T any] struct {
+	PyBytesObject
+	_ T
+}
+
+const (
+	bytesHeader     = int(unsafe.Sizeof(PyBytesObject{}))
+	bytesInlineMost = 256 - bytesHeader
+)
+
+// newBytesAlloc returns a new bytes object of size bytes, all 0, for the
+// caller to fill in.
+func newBytesAlloc(size int) *PyBytesObject {
+	var op *PyBytesObject
+	switch n := size + bytesHeader; {
+	case n <= 48:
+		op = &new(bytesWith[[2]uint64]).PyBytesObject
+	case n <= 64:
+		op = &new(bytesWith[[4]uint64]).PyBytesObject
+	case n <= 80:
+		op = &new(bytesWith[[6]uint64]).PyBytesObject
+	case n <= 96:
+		op = &new(bytesWith[[8]uint64]).PyBytesObject
+	case n <= 128:
+		op = &new(bytesWith[[12]uint64]).PyBytesObject
+	case n <= 160:
+		op = &new(bytesWith[[16]uint64]).PyBytesObject
+	case n <= 192:
+		op = &new(bytesWith[[20]uint64]).PyBytesObject
+	case n <= 256:
+		op = &new(bytesWith[[28]uint64]).PyBytesObject
+	default:
+		return newBytesObject(unsafe.String(unsafe.SliceData(make([]byte, size)), size))
+	}
+	op.ObType = &PyBytes_Type
+	op.obShash = -1
+	op.obSval = unsafe.String((*byte)(unsafe.Add(unsafe.Pointer(op), bytesHeader)), size)
+	return op
+}
+
 /*
    For PyBytes_FromString(), the parameter 'str' points to a null-terminated
    string containing exactly 'size' bytes.
@@ -173,10 +216,7 @@ func _PyBytes_FromSize(ts *ThreadState, size int, use_calloc int) Value {
 	if allocTooLarge(PyBytesObject_SIZE + size) {
 		return PyErr_NoMemory(ts)
 	}
-	b := make([]byte, size)
-	op := newBytesObject(unsafe.String(unsafe.SliceData(b), size))
-	set_ob_shash(op, -1)
-	return valueOf(op)
+	return valueOf(newBytesAlloc(size))
 }
 
 // PyBytes_FromStringAndSizeNULL is C's PyBytes_FromStringAndSize(NULL,
@@ -218,6 +258,37 @@ func PyBytes_FromString(s string) Value {
 	return PyBytes_FromStringAndSize(s)
 }
 
+// A bytesArg is the memory of a bytes-like argument of a method (orochi's own):
+// that of an exact bytes object itself, which needs no view, as nothing changes
+// it, or that of a view.
+type bytesArg struct {
+	data []byte
+	obj  Value // the object that has the memory
+	view *Py_buffer
+}
+
+// get sets a to the memory of v. It returns false with an exception set when v
+// is not bytes-like.
+func (a *bytesArg) get(ts *ThreadState, v Value) bool {
+	if PyBytes_CheckExact(v) {
+		a.data, a.obj = ucsSlice[uint8](PyBytes_AS_STRING(v)), v
+		return true
+	}
+	view := new(Py_buffer)
+	if PyObject_GetBuffer(ts, v, view, PyBUF_SIMPLE) != 0 {
+		return false
+	}
+	a.data, a.obj, a.view = view.Buf[:view.Len], view.Obj, view
+	return true
+}
+
+// release ends the use of the memory.
+func (a *bytesArg) release(ts *ThreadState) {
+	if a.view != nil {
+		PyBuffer_Release(ts, a.view)
+	}
+}
+
 // bytesCopy is PyBytes_FromStringAndSize(str, size) where str points into
 // the memory of another object (a string or a []byte): it copies the
 // bytes, as C does.
@@ -229,9 +300,9 @@ func bytesCopy[S ~string | ~[]byte](s S) Value {
 	if size == 0 {
 		return bytes_get_empty()
 	}
-	b := make([]byte, size)
-	copy(b, s)
-	return valueOf(newBytesObject(unsafe.String(unsafe.SliceData(b), size)))
+	op := newBytesAlloc(size)
+	copy(unsafe.Slice(unsafe.StringData(op.obSval), size), s)
+	return valueOf(op)
 }
 
 // bytesCopyNew is PyBytes_FromStringAndSize(NULL, len(s)) followed by a
@@ -1736,7 +1807,15 @@ func bytes_concat(ts *ThreadState, a, b Value) Value {
 		if len(as) > maxSsize-len(bs) {
 			return PyErr_NoMemory(ts)
 		}
-		return PyBytes_FromStringAndSize(as + bs)
+		size := len(as) + len(bs)
+		if allocTooLarge(PyBytesObject_SIZE + size) {
+			return PyErr_NoMemory(ts)
+		}
+		op := newBytesAlloc(size)
+		out := unsafe.Slice(unsafe.StringData(op.obSval), size)
+		copy(out, as)
+		copy(out[len(as):], bs)
+		return valueOf(op)
 	}
 	// Only the exact types: a subclass of either may define __buffer__
 	// (PEP 688), whose buffer the full protocol below uses in place of
@@ -1949,6 +2028,17 @@ func bytes_hash(ts *ThreadState, self Value) Py_hash_t {
 	return hash
 }
 
+// bytes_slice returns the n bytes of op from start on, which are in range.
+func bytes_slice(op Value, start, n int) Value {
+	if n <= 0 {
+		return bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
+	}
+	if n == PyBytes_GET_SIZE(op) && PyBytes_CheckExact(op) {
+		return op
+	}
+	return bytesCopy(PyBytes_AS_STRING(op)[start : start+n])
+}
+
 func bytes_subscript(ts *ThreadState, op Value, item Value) Value {
 	self := asBytes(op)
 	if _PyIndex_Check(item) {
@@ -1978,15 +2068,8 @@ func bytes_subscript(ts *ThreadState, op Value, item Value) Value {
 		slicelength = PySlice_AdjustIndices(PyBytes_GET_SIZE(op), &start,
 			&stop, step)
 
-		if slicelength <= 0 {
-			return bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
-		} else if start == 0 && step == 1 &&
-			slicelength == PyBytes_GET_SIZE(op) &&
-			PyBytes_CheckExact(op) {
-			return op
-		} else if step == 1 {
-			return bytesCopy(
-				PyBytes_AS_STRING(op)[start : start+slicelength])
+		if slicelength <= 0 || step == 1 {
+			return bytes_slice(op, start, slicelength)
 		} else {
 			source_buf = PyBytes_AS_STRING(op)
 			result = PyBytes_FromStringAndSizeNULL(ts, slicelength)
@@ -2139,28 +2222,20 @@ const bytes_partition__doc__ = "partition($self, sep, /)\n" +
 	"original bytes object and two empty bytes objects."
 
 func bytes_partition(ts *ThreadState, self Value, arg Value) Value {
-	var return_value Value
-	var sep Py_buffer
-
-	if PyObject_GetBuffer(ts, arg, &sep, PyBUF_SIMPLE) != 0 {
-		goto exit
+	var sep bytesArg
+	if !sep.get(ts, arg) {
+		return NULL
 	}
-	return_value = bytes_partition_impl(ts, self, &sep)
-
-exit:
-	/* Cleanup for sep */
-	if !sep.Obj.IsNULL() {
-		PyBuffer_Release(ts, &sep)
-	}
-
+	return_value := bytes_partition_impl(ts, self, &sep)
+	sep.release(ts)
 	return return_value
 }
 
-func bytes_partition_impl(ts *ThreadState, self Value, sep *Py_buffer) Value {
+func bytes_partition_impl(ts *ThreadState, self Value, sep *bytesArg) Value {
 	return stringlib_partition[bytesStringlib](ts,
 		self,
 		ucsSlice[uint8](PyBytes_AS_STRING(self)),
-		sep.Obj, sep.Buf[:sep.Len],
+		sep.obj, sep.data,
 	)
 }
 
@@ -2178,28 +2253,20 @@ const bytes_rpartition__doc__ = "rpartition($self, sep, /)\n" +
 	"empty bytes objects and the original bytes object."
 
 func bytes_rpartition(ts *ThreadState, self Value, arg Value) Value {
-	var return_value Value
-	var sep Py_buffer
-
-	if PyObject_GetBuffer(ts, arg, &sep, PyBUF_SIMPLE) != 0 {
-		goto exit
+	var sep bytesArg
+	if !sep.get(ts, arg) {
+		return NULL
 	}
-	return_value = bytes_rpartition_impl(ts, self, &sep)
-
-exit:
-	/* Cleanup for sep */
-	if !sep.Obj.IsNULL() {
-		PyBuffer_Release(ts, &sep)
-	}
-
+	return_value := bytes_rpartition_impl(ts, self, &sep)
+	sep.release(ts)
 	return return_value
 }
 
-func bytes_rpartition_impl(ts *ThreadState, self Value, sep *Py_buffer) Value {
+func bytes_rpartition_impl(ts *ThreadState, self Value, sep *bytesArg) Value {
 	return stringlib_rpartition[bytesStringlib](ts,
 		self,
 		ucsSlice[uint8](PyBytes_AS_STRING(self)),
-		sep.Obj, sep.Buf[:sep.Len],
+		sep.obj, sep.data,
 	)
 }
 
@@ -2409,16 +2476,16 @@ func bytes_rindex_impl(ts *ThreadState, self Value, sub Value, start int,
 }
 
 func bytes_do_xstrip(ts *ThreadState, self Value, striptype int, sepobj Value) Value {
-	var vsep Py_buffer
+	var vsep bytesArg
 	s := PyBytes_AS_STRING(self)
 	length := PyBytes_GET_SIZE(self)
 	var sep []byte
 	var i, j int
 
-	if PyObject_GetBuffer(ts, sepobj, &vsep, PyBUF_SIMPLE) != 0 {
+	if !vsep.get(ts, sepobj) {
 		return NULL
 	}
-	sep = vsep.Buf[:vsep.Len]
+	sep = vsep.data
 
 	i = 0
 	if striptype != RIGHTSTRIP {
@@ -2438,7 +2505,7 @@ func bytes_do_xstrip(ts *ThreadState, self Value, striptype int, sepobj Value) V
 		j++
 	}
 
-	PyBuffer_Release(ts, &vsep)
+	vsep.release(ts)
 
 	if i == 0 && j == length && PyBytes_CheckExact(self) {
 		return self
@@ -2820,7 +2887,7 @@ var bytes_replace_parser = _PyArg_Parser{keywords: []string{"", "", "count"}, fn
 
 func bytes_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	var return_value Value
-	var old, new Py_buffer
+	var old, new bytesArg
 	count := -1
 	nargs := len(args)
 	if kwnames != nil {
@@ -2835,10 +2902,10 @@ func bytes_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObje
 		2, 3, 0, &argsbuf[0], &argsbuf[1], &argsbuf[2]) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, argsbuf[0], &old, PyBUF_SIMPLE) != 0 {
+	if !old.get(ts, argsbuf[0]) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, argsbuf[1], &new, PyBUF_SIMPLE) != 0 {
+	if !new.get(ts, argsbuf[1]) {
 		goto exit
 	}
 	if noptargs != 0 {
@@ -2855,23 +2922,17 @@ func bytes_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObje
 	return_value = bytes_replace_impl(ts, self, &old, &new, count)
 
 exit:
-	/* Cleanup for old */
-	if !old.Obj.IsNULL() {
-		PyBuffer_Release(ts, &old)
-	}
-	/* Cleanup for new */
-	if !new.Obj.IsNULL() {
-		PyBuffer_Release(ts, &new)
-	}
+	old.release(ts)
+	new.release(ts)
 
 	return return_value
 }
 
-func bytes_replace_impl(ts *ThreadState, self Value, old *Py_buffer, new *Py_buffer,
+func bytes_replace_impl(ts *ThreadState, self Value, old, new *bytesArg,
 	count int) Value {
 	return stringlib_replace[bytesStringlib](ts, self,
-		old.Buf[:old.Len],
-		new.Buf[:new.Len], count)
+		old.data,
+		new.data, count)
 }
 
 /** End DALKE **/
@@ -2886,28 +2947,20 @@ const bytes_removeprefix__doc__ = "removeprefix($self, prefix, /)\n" +
 	"bytes."
 
 func bytes_removeprefix(ts *ThreadState, self Value, arg Value) Value {
-	var return_value Value
-	var prefix Py_buffer
-
-	if PyObject_GetBuffer(ts, arg, &prefix, PyBUF_SIMPLE) != 0 {
-		goto exit
+	var prefix bytesArg
+	if !prefix.get(ts, arg) {
+		return NULL
 	}
-	return_value = bytes_removeprefix_impl(ts, self, &prefix)
-
-exit:
-	/* Cleanup for prefix */
-	if !prefix.Obj.IsNULL() {
-		PyBuffer_Release(ts, &prefix)
-	}
-
+	return_value := bytes_removeprefix_impl(ts, self, &prefix)
+	prefix.release(ts)
 	return return_value
 }
 
-func bytes_removeprefix_impl(ts *ThreadState, self Value, prefix *Py_buffer) Value {
+func bytes_removeprefix_impl(ts *ThreadState, self Value, prefix *bytesArg) Value {
 	self_start := PyBytes_AS_STRING(self)
 	self_len := PyBytes_GET_SIZE(self)
-	prefix_start := prefix.Buf
-	prefix_len := prefix.Len
+	prefix_start := prefix.data
+	prefix_len := len(prefix.data)
 
 	if self_len >= prefix_len &&
 		prefix_len > 0 &&
@@ -2932,28 +2985,20 @@ const bytes_removesuffix__doc__ = "removesuffix($self, suffix, /)\n" +
 	"original bytes."
 
 func bytes_removesuffix(ts *ThreadState, self Value, arg Value) Value {
-	var return_value Value
-	var suffix Py_buffer
-
-	if PyObject_GetBuffer(ts, arg, &suffix, PyBUF_SIMPLE) != 0 {
-		goto exit
+	var suffix bytesArg
+	if !suffix.get(ts, arg) {
+		return NULL
 	}
-	return_value = bytes_removesuffix_impl(ts, self, &suffix)
-
-exit:
-	/* Cleanup for suffix */
-	if !suffix.Obj.IsNULL() {
-		PyBuffer_Release(ts, &suffix)
-	}
-
+	return_value := bytes_removesuffix_impl(ts, self, &suffix)
+	suffix.release(ts)
 	return return_value
 }
 
-func bytes_removesuffix_impl(ts *ThreadState, self Value, suffix *Py_buffer) Value {
+func bytes_removesuffix_impl(ts *ThreadState, self Value, suffix *bytesArg) Value {
 	self_start := PyBytes_AS_STRING(self)
 	self_len := PyBytes_GET_SIZE(self)
-	suffix_start := suffix.Buf
-	suffix_len := suffix.Len
+	suffix_start := suffix.data
+	suffix_len := len(suffix.data)
 
 	if self_len >= suffix_len &&
 		suffix_len > 0 &&
@@ -3042,10 +3087,12 @@ func bytes_decode(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 	if kwnames == nil && len(args) == 0 {
 		return bytes_decode_impl(ts, self, encoding, errors)
 	}
-	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &bytes_decode_parser,
-		/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
-	if args == nil {
-		goto exit
+	if kwnames != nil || nargs > 2 { // orochi: the usual calls need no parser
+		args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &bytes_decode_parser,
+			/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+		if args == nil {
+			goto exit
+		}
 	}
 	if noptargs == 0 {
 		goto skip_optional_pos

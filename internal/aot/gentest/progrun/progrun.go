@@ -51,6 +51,11 @@ type Options struct {
 	Processes int               // that run programs at the same time
 	Every     bool              // compile every function that can be (aot.ProgramOptions.Every)
 	Log       io.Writer         // progress, or nil
+
+	// Interpreters are the programs of Pythons that run the programs in place
+	// of all that is above but Work, Modules, Timeout and Processes: nothing is
+	// compiled, and each has to print what the first one prints.
+	Interpreters []string
 }
 
 // The kinds of failures of a program.
@@ -75,6 +80,7 @@ type Result struct {
 	Entries   int64  // how often compiled code was entered
 	Stops     int64  // how often it stopped
 	Disturbed string // what disturbed the second run, and how often
+	Differ    string // the Options.Interpreters that print something else than the first
 }
 
 // childResult is what the binary prints for a program: a line before each of
@@ -129,6 +135,9 @@ type Built struct {
 
 // Run runs the programs and returns a result for each, in their order.
 func Run(programs []Program, opts Options) ([]Result, error) {
+	if len(opts.Interpreters) != 0 {
+		return interpret(programs, opts)
+	}
 	b, err := Build(programs, opts)
 	if err != nil {
 		return nil, err
@@ -323,7 +332,8 @@ func goBuild(opts Options, work, binary, pkgDir string, overlay map[string]strin
 		return nil, err
 	}
 	start := time.Now()
-	args := append([]string{"build", "-overlay", name, "-o", binary}, buildFlags()...)
+	// Debug information would take time and memory, and nothing reads it.
+	args := append([]string{"build", "-overlay", name, "-o", binary, "-gcflags=github.com/i2y/orochi/" + pkgDir + "/...=-dwarf=false", "-ldflags=-w"}, buildFlags()...)
 	cmd := exec.Command("go", append(args, "./"+pkgDir+"/main")...)
 	cmd.Dir = opts.Root
 	out, err := cmd.CombinedOutput()
@@ -560,7 +570,17 @@ func Diff(got, want string) string {
 		if i > 0 && shown == 0 {
 			fmt.Fprintf(&b, "line %d: %.300s\n", i, w[min(i, len(w))-1])
 		}
-		fmt.Fprintf(&b, "line %d:\n  got:  %.300s\n  want: %.300s\n", i+1, gl, wl)
+		at := 0 // where a long line is shown from: shortly before the difference
+		for at < min(len(gl), len(wl)) && gl[at] == wl[at] {
+			at++
+		}
+		column := at + 1
+		if at = max(0, at-150); at != 0 {
+			fmt.Fprintf(&b, "line %d, from column %d, differs at %d:\n", i+1, at+1, column)
+		} else {
+			fmt.Fprintf(&b, "line %d:\n", i+1)
+		}
+		fmt.Fprintf(&b, "  got:  %.300s\n  want: %.300s\n", gl[at:], wl[at:])
 		if shown++; shown == 12 {
 			b.WriteString("...\n")
 			break

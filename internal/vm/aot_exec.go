@@ -223,7 +223,7 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 
 	default:
 		ts.cRecursionRemaining--
-		ok := aotExecRare(ts, frame, code, in, regs)
+		ok := aotExecRare(ts, frame, code, pc, in, regs)
 		ts.cRecursionRemaining++
 		return ok
 	}
@@ -236,7 +236,7 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 
 // aotExecRare is AOTExec for the instructions that hot code seldom has. Its
 // count of the C recursion is the interpreter's.
-func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, in *bytecode.Instr, regs []Value) bool {
+func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, in *bytecode.Instr, regs []Value) bool {
 	var res Value
 	switch in.Op {
 	case bytecode.OpDeleteName:
@@ -299,7 +299,7 @@ func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, in *bytec
 		return !res.IsNULL() || PyObject_SetItem(ts, frame.fLocals, _Py_ID.__annotations__.value(), PyDict_New()) == 0
 
 	case bytecode.OpLoadSuperAttr:
-		return loadSuperAttr(ts, code, regs, in)
+		return loadSuperAttr(ts, code, regs, in, pc)
 
 	case bytecode.OpLoadSpecial:
 		owner := regs[in.B]

@@ -391,8 +391,10 @@ Performance choices of the codec and stringlib paths:
 - The ASCII scans of the decoders (`find_first_nonascii`) and of max-char detection
   (`ucs1lib_find_max_char`) read a word at a time with the 0x8080.. mask, as CPython's
   ASCII_CHAR_MASK loops of unicodeobject.c and stringlib/find_max_char.h do; Go has no
-  unaligned size_t, so the reads are explicit unsafe loads whose bytes are rescanned
-  where the position matters, which keeps them endian-independent.
+  unaligned size_t, so the reads are explicit unsafe loads. The searches, copies and case
+  mappings of one-byte strs work on such words too. All of them load and store through
+  `wordAt`, `halfAt`, `putWord` and `putHalf` (`strsearch.go`), which put the first byte in the
+  lowest bits on every machine, which keeps them endian-independent.
 - `_PyUnicode_FromUCS1` copies into the object's inline storage (`newStrAlloc` + copy):
   `string(u)` + `newStrData` costs a separate data allocation per piece, so a
   whitespace split paid two allocations per word instead of one.
@@ -557,26 +559,60 @@ This section follows Ekuma's approach where Go and Python allow it.
   to the driver with the iterator unchanged.
 - A for loop that unpacks each item into names (`for k, v in d.items()`, `enumerate`, `zip`)
   never makes the item's tuple, where CPython reuses one. Its `FOR_ITER` gets
-  `InstrFlagForIterUnpack` when the code is specialized if the `UNPACK_SEQUENCE` of the
-  iterated value comes next and its registers include the value's own register. The step writes
-  the items into those registers and skips the unpacking, which leaves the same registers
-  behind as the tuple and the unpacking would. Dict items take this step in `evalFast`. An
-  exact `enumerate` and an exact `zip` that is not strict take it in the driver
-  (`forIterUnpack`), because their inner iterators may run Python code. Any other iterator, or
-  an unpacking of the wrong length, takes `tp_iternext` and the unpacking, which raise what
-  they raise.
+  `InstrFlagForIterUnpack` when the code is specialized if the `UNPACK_SEQUENCE` of the iterated
+  value comes next. The step writes the items into the registers of the unpacking and skips it.
+  In most loops the unpacking writes over the value's own register, and the step leaves the same
+  registers behind. In one of ten (302 of 2,863 in CPython's `Lib`) the value is in a temporary
+  register beside them, which the step sets to None: no code of the compiler reads it after the
+  unpacking (`TestSpecializeRoundTripLibCorpus` checks that with the liveness of the registers),
+  and code from marshal that does finds a value there. No step writes a register before it has
+  all its items: when the loop ends or an iterator raises, the registers are as they were, which
+  the loader's check of the code relies on. Dict items take this step in `evalFast`,
+  and so do an `enumerate` and a `zip` of up to three lists, tuples and ranges, by a form of
+  their own (below) that such a site gets only if the form can take the steps (`unpackForm`). A
+  strict `zip` has the form for two different iterators, and leaves its end to the driver. Over other
+  iterators, which may run Python code, an exact `enumerate` and an exact `zip` take the step in
+  the driver (`forIterUnpack`). Any other iterator, or an unpacking of the wrong length, takes
+  `tp_iternext` and the unpacking, which raise what they raise.
+- An instruction whose inline cache is filled takes a form that says what the cache holds, as
+  CPython's `specialize.c` rewrites `LOAD_ATTR` to `LOAD_ATTR_INSTANCE_VALUE`: loads and stores
+  of attributes, loads of methods and of global names, and `FOR_ITER`
+  (`internal/bytecode/runtimeforms.go`). The rules are:
+  - The operation of a site is a function of its base operation and its cache entry (`siteOp`),
+    and one function writes it (`syncSiteOp`), after every change of an entry's kind. So a form
+    proves the kind of the entry and that its type version is not 0, and its case in `evalFast`
+    tests only what can change while the entry stays. The forms of `CALL` are older, and their
+    cases test the kind.
+  - `Op.Base` is the only table from forms to operations. Whatever analyses instructions uses
+    it (the liveness of registers does), and marshal, code comparison and the events of
+    `sys.monitoring` see base operations only. Marshal data that holds a form is refused.
+  - A form that misses leaves to the driver, where it is another name of the base operation:
+    the driver tries every entry of the site and fills the cache. A site with several types or
+    shapes has a form too if all its entries are of one kind (`attrPolyCache.sites`).
+  - A handler in either loop reads what it needs of the instruction before its first call that
+    can run Python code or write a cache: that code can run the same instruction, or drop the
+    caches, and change the operation in place.
+  - An instruction of `evalFast` that changes the frame, the code, the instructions or the
+    registers ends with `goto frames`, not with `continue`: in the loop these are constants,
+    which amd64 would otherwise store at each dispatch.
 - Specialization happens when a frame first runs a code object (`codeReady`), where CPython
   quickens a code object when it makes it: most of the code that the start-up unmarshals never
   runs. pyc files hold generic instructions, and `bytecode.Specialize`
   (`internal/bytecode/specialize.go`) rewrites them in place, without
   moving any index, through a table of rules that each have an inverse (constant-operand
   forms, fusion flags, move chains). The code units, marshal and code comparison see the generic
-  instructions (`bytecode.Generalize`). Call sites adapt as they run: a `CALL` of the same exact
-  Python function (or a bound method of it, whose `self` is unpacked into the argument window)
-  becomes `OpCallPySimple`, which binds any number of positional arguments and, for a callee
-  that has defaults, keyword-only defaults or free variables, fills them from the function
-  object once its `__defaults__`, `__kwdefaults__` and closure still match what the cache saw
-  (CPython's `CALL_PY_EXACT_ARGS` and `CALL_PY_GENERAL`). One of `len` becomes `OpCallLen`.
+  instructions (`bytecode.Generalize`). Call sites adapt as they run: a `CALL` of a Python
+  function (or a bound method of one, whose `self` is unpacked into the argument window) that
+  binds each positional argument to a parameter of its own, with nothing else to bind, becomes
+  `OpCallPySimple` (CPython's `CALL_PY_EXACT_ARGS`). Whether a call is one is a number in the code
+  of the callee (`coExactArgs`), and what else its frame needs is taken from the function of the
+  call, so the instruction has no cache and serves all such functions that a site calls, where
+  CPython's compares the version of the one function that it has seen. The number is -1 while
+  calls enter the compiled code of the function. A callee that has defaults, keyword-only defaults
+  or free variables makes the site an `OpCallPyGeneral`, which fills them from the function object
+  once its `__defaults__`, `__kwdefaults__` and closure still match what the cache saw
+  (`CALL_PY_GENERAL`). A site that was given up for several kinds of callees still gets
+  `OpCallPySimple` with the first exact function that it calls. One of `len` becomes `OpCallLen`.
   A `CALL_KW` of the same exact Python function is cached as CPython's `CALL_KW_PY` and stays
   `CALL_KW` (a `CALL` has no register of keyword names). CPython binds the arguments of each
   hit with `initialize_locals`; the cache instead holds the binding that `initialize_locals`

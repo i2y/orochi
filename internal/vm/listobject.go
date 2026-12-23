@@ -37,8 +37,10 @@ type ListObject struct {
 	// ObItem holds the items: C's ob_item[0:ob_size]. list.sort() and
 	// list.pop() rely on its length being ob_size.
 	ObItem []Value
-	// allocated is how many items the array of ObItem has room for (its
-	// capacity is at least that), as C's allocated:
+	// allocated is how many items the array of ObItem has room for, as C's
+	// allocated and as sys.getsizeof shows it. The capacity of ObItem is at
+	// least that, and more when list_resize gave the array more (listRoom);
+	// the array belongs to the list alone.
 	//
 	//     0 <= ob_size <= allocated
 	//     len(list) == ob_size
@@ -165,12 +167,27 @@ func list_resize(ts *ThreadState, self *ListObject, newsize int) int {
 		new_allocated = 0
 	}
 
+	// orochi: C's realloc mostly grows the array where it is; Go has none, so
+	// the array of a list that is not short may have more room than allocated
+	// says (listRoom).
+	grows := new_allocated > listRoomMin && newsize > allocated
+	if n := len(self.ObItem); grows && new_allocated <= uint(cap(self.ObItem)) {
+		self.ObItem = self.ObItem[:newsize]
+		clear(self.ObItem[n:])
+		self.allocated = int(new_allocated)
+		return 0
+	}
+
 	var items []Value
 	// orochi: an allocation past allocTooLarge's bound is C's failed
 	// realloc.
 	if new_allocated <= uint(maxSsize)/uint(sizeofValue) && !allocTooLarge(int(new_allocated)*sizeofValue) {
 		// PyMem_Realloc(self->ob_item, target_bytes)
-		items = make([]Value, newsize, new_allocated)
+		room := int(new_allocated)
+		if grows {
+			room = listRoom(room)
+		}
+		items = make([]Value, newsize, room)
 		copy(items, self.ObItem)
 	} else {
 		// integer overflow
@@ -183,6 +200,36 @@ func list_resize(ts *ThreadState, self *ListObject, newsize int) int {
 	self.ObItem = items
 	self.allocated = int(new_allocated)
 	return 0
+}
+
+// listRoomMin is the allocated size up to which the array of a list has no
+// more room than that.
+const listRoomMin = 32
+
+// listRoom returns the number of items that the array of a growing list gets
+// room for when C's allocated becomes allocated, over listRoomMin. C grows a
+// list by an eighth and relies on realloc, which mostly has nothing to copy.
+// An array of Go is allocated and copied at each step, which made an append
+// to a long list cost nearly three times what it costs in CPython. So the
+// array gets a third more, over 64 Ki items a ninth more, and what Go's
+// allocator rounds that up to. Short lists, which are many, get no more than
+// C's, nor does a large array when the memory has a limit, which counts such
+// arrays.
+func listRoom(allocated int) int {
+	n := allocated + allocated/3
+	if allocated > 64<<10 {
+		n = allocated + allocated/9
+	}
+	size := n * sizeofValue
+	if size >= memLargeAlloc && memLimit.Load() != noMemoryLimit {
+		return allocated
+	}
+	// Go keeps a header of 8 bytes in a small block of more than 512 bytes
+	// that holds pointers.
+	if size <= memLargeAlloc-8 {
+		return (byteAllocCapacity(size+8) - 8) / sizeofValue
+	}
+	return byteAllocCapacity(size) / sizeofValue
 }
 
 // list_preallocate_exact gives the list self, whose ob_item is NULL, room
@@ -232,7 +279,9 @@ func listFromSlice(items []Value) *ListObject {
 	if len(items) == 0 {
 		return PyList_New(0)
 	}
-	return &ListObject{Object: Object{ObType: &PyList_Type}, ObItem: items, allocated: len(items)}
+	// The room behind items may belong to another slice of its array, and a
+	// list grows into the room that it has.
+	return &ListObject{Object: Object{ObType: &PyList_Type}, ObItem: items[:len(items):len(items)], allocated: len(items)}
 }
 
 // list_new_prealloc returns a new empty list with room for size items
@@ -482,6 +531,9 @@ func list_length(ts *ThreadState, a Value) int {
 // list_contains is el in list.
 func list_contains(ts *ThreadState, aa, el Value) int {
 	for i := 0; ; i++ {
+		if a := asList(aa); i < len(a.ObItem) {
+			i += skipUnequal(a.ObItem[i:], el)
+		}
 		item := list_get_item_ref(asList(aa), i)
 		if item.IsNULL() {
 			// out-of-bounds
@@ -502,6 +554,18 @@ func list_item(ts *ThreadState, aa Value, i int) Value {
 		return NULL
 	}
 	return a.ObItem[i]
+}
+
+// copyItems copies src to the start of dest. The loop is cheaper than the call
+// that copy is, as long as there are few items.
+func copyItems(dest, src []Value) {
+	if len(src) > 8 {
+		copy(dest, src)
+		return
+	}
+	for i, v := range src {
+		dest[i] = v
+	}
 }
 
 // list_slice_lock_held returns a[ilow:ihigh], for 0 <= ilow <= ihigh <=
@@ -553,18 +617,9 @@ func list_concat_lock_held(ts *ThreadState, a, b *ListObject) Value {
 	if np == nil {
 		return NULL
 	}
-	src := a.ObItem
 	dest := np.ObItem[:size]
-	for i := 0; i < len(a.ObItem); i++ {
-		v := src[i]
-		dest[i] = v
-	}
-	src = b.ObItem
-	dest = np.ObItem[len(a.ObItem):size]
-	for i := 0; i < len(b.ObItem); i++ {
-		v := src[i]
-		dest[i] = v
-	}
+	copyItems(dest, a.ObItem)
+	copyItems(dest[len(a.ObItem):], b.ObItem)
 	np.ObItem = np.ObItem[:size] // Py_SET_SIZE(np, size)
 	return np.value()
 }
@@ -924,11 +979,7 @@ func list_extend_fast(ts *ThreadState, self *ListObject, iterable Value) int {
 	//
 	// populate the end of self with iterable's items.
 	src := PySequence_Fast_ITEMS(iterable)
-	dest := self.ObItem[m:]
-	for i := 0; i < n; i++ {
-		o := src[i]
-		dest[i] = o
-	}
+	copyItems(self.ObItem[m:], src[:n])
 	return 0
 }
 
@@ -1018,6 +1069,44 @@ func list_extend_lock_held(ts *ThreadState, self *ListObject, iterable Value) in
 
 	res := list_extend_fast(ts, self, seq)
 	return res
+}
+
+// list_extend_str appends the characters of s, which is not empty (orochi: as
+// list_extend_iter_lock_held does with an iterator of s).
+func list_extend_str(ts *ThreadState, self *ListObject, s *StrObject) int {
+	m, n := len(self.ObItem), PyUnicode_GET_LENGTH(s)
+	if self.ObItem == nil {
+		if list_preallocate_exact(ts, self, n) < 0 {
+			return -1
+		}
+		self.ObItem = self.ObItem[:n]
+	} else if list_resize(ts, self, m+n) < 0 {
+		return -1
+	}
+	if done := strChars(ts, s, self.ObItem[m:]); done < n {
+		self.ObItem = self.ObItem[:m+done]
+		return -1
+	}
+	return 0
+}
+
+// list_extend_deque appends the items of deque, which is not empty (orochi: as
+// list_extend_iter_lock_held does with an iterator of it, a block at once).
+func list_extend_deque(ts *ThreadState, self *ListObject, deque *dequeobject) int {
+	m, n := len(self.ObItem), deque.obSize
+	if self.ObItem == nil {
+		if list_preallocate_exact(ts, self, n) < 0 {
+			return -1
+		}
+		self.ObItem = self.ObItem[:n]
+	} else if list_resize(ts, self, m+n) < 0 {
+		return -1
+	}
+	to := self.ObItem[m:]
+	for b, i := deque.leftblock, deque.leftindex; len(to) != 0; b, i = b.rightlink, 0 {
+		to = to[copy(to, b.data[i:]):]
+	}
+	return 0
 }
 
 // list_extend_set appends the items of the set or frozenset other.
@@ -1119,6 +1208,8 @@ func _list_extend(ts *ThreadState, self *ListObject, iterable Value) int {
 		res = list_extend_lock_held(ts, self, iterable)
 	} else if container_check_growth(ts, len(self.ObItem)) != 0 {
 		return -1
+	} else if PyUnicode_CheckExact(iterable) && asStr(iterable).data != "" {
+		res = list_extend_str(ts, self, asStr(iterable))
 	} else if PyAnySet_CheckExact(iterable) {
 		res = list_extend_set(ts, self, iterable)
 	} else if PyDict_CheckExact(iterable) {
@@ -1132,6 +1223,8 @@ func _list_extend(ts *ThreadState, self *ListObject, iterable Value) int {
 	} else if Py_IS_TYPE(iterable, &PyDictItems_Type) {
 		dict := cast[_PyDictViewObject](iterable.O).dvDict
 		res = list_extend_dictitems(ts, self, dict)
+	} else if deque := exactDeque(iterable); deque != nil && deque.obSize != 0 {
+		res = list_extend_deque(ts, self, deque)
 	} else {
 		res = list_extend_iter_lock_held(ts, self, iterable)
 	}
@@ -2928,6 +3021,11 @@ func list_index_impl(ts *ThreadState, self *ListObject, value Value, start, stop
 		}
 	}
 	for i := start; i < stop; i++ {
+		if i < len(self.ObItem) {
+			if i += skipUnequal(self.ObItem[i:], value); i >= stop {
+				break
+			}
+		}
 		obj := list_get_item_ref(self, i)
 		if obj.IsNULL() {
 			// out-of-bounds
@@ -2956,6 +3054,9 @@ Return number of occurrences of value.
 func list_count_impl(ts *ThreadState, self *ListObject, value Value) Value {
 	count := 0
 	for i := 0; ; i++ {
+		if i < len(self.ObItem) {
+			i += skipUnequal(self.ObItem[i:], value)
+		}
 		obj := list_get_item_ref(self, i)
 		if obj.IsNULL() {
 			// out-of-bounds
@@ -2991,6 +3092,9 @@ func list_remove_impl(ts *ThreadState, self *ListObject, value Value) Value {
 	var i int
 
 	for i = 0; i < len(self.ObItem); i++ {
+		if i += skipUnequal(self.ObItem[i:], value); i >= len(self.ObItem) {
+			break
+		}
 		obj := self.ObItem[i]
 		cmp := PyObject_RichCompareBool(ts, obj, value, Py_EQ)
 		if cmp > 0 {

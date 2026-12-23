@@ -607,6 +607,23 @@ func weakref___new__(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs
 	return NULL
 }
 
+// weakref_type_vectorcall is ref(object[, callback]) without a tuple of the
+// arguments, for ref itself. orochi: CPython has none.
+func weakref_type_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	if kwnames != nil && len(kwnames.ObItem) != 0 || len(args) < 1 || len(args) > 2 {
+		return callTupleDict(ts, type_call, typ, args, kwnames)
+	}
+	callback := NULL
+	if len(args) == 2 {
+		callback = args[1]
+	}
+	wr := get_or_create_weakref(ts, asType(typ), args[0], callback)
+	if wr == nil {
+		return NULL
+	}
+	return wr.value()
+}
+
 // weakref___init__ is ref.__init__(object[, callback]), which only checks
 // its arguments.
 func weakref___init__(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) int {
@@ -975,6 +992,7 @@ func init() {
 		TpMembers:     weakref_members,
 		TpInit:        weakref___init__,
 		TpNew:         weakref___new__,
+		TpVectorcall:  weakref_type_vectorcall,
 		layout:        layoutOf[PyWeakReference](0),
 	}
 

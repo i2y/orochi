@@ -91,11 +91,19 @@ func (e *embedded) run(ctx context.Context, name string) (string, error) {
 	e.stderr.Reset()
 	e.lines = 0
 	err := e.it.RunFile(ctx, filepath.Join(e.dir, name+".py"))
-	return e.stdout.String(), err
+	return address.ReplaceAllString(e.stdout.String(), " at 0x"), err
 }
 
+// An interrupted program may leave what watches it.
 const clear = `
 import sys
+sys.settrace(None)
+sys.setprofile(None)
+for tool in range(6):
+    if sys.monitoring.get_tool(tool) is not None:
+        sys.monitoring.free_tool_id(tool)
+sys.setswitchinterval(0.005)
+sys.unraisablehook = sys.__unraisablehook__
 sys.modules.pop("rt", None)
 for name in list(globals()):
     if not name.startswith("__"):
@@ -107,7 +115,7 @@ del gc
 `
 
 func (e *embedded) text(out string, err error) string {
-	return strings.ReplaceAll(out+"-- error\n"+traceback(err), e.dir, "<dir>")
+	return address.ReplaceAllString(strings.ReplaceAll(out+"-- error\n"+traceback(err), e.dir, "<dir>"), " at 0x")
 }
 
 func traceback(err error) string {

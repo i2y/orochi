@@ -770,9 +770,8 @@ const (
 	// operations:
 	//   - comparisons with a bool or None operand (Lt to Ne), which go
 	//     through PyObject_RichCompare;
-	//   - comparisons of an int and a float, where float_richcompare
-	//     compares two ints for operands of one exponent;
-	//   - min and max (min_max's PyObject_RichCompareBool);
+	//   - min and max of other values than two ints (min_max's
+	//     PyObject_RichCompareBool);
 	//   - math.floor and math.ceil of an int or a bool (the call of
 	//     int.__floor__ or int.__ceil__);
 	//   - the functions that make the text of a value (aotrt.StrRoom).
