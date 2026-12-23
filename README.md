@@ -11,11 +11,17 @@ It needs no cgo and no installed Python: the standard library is embedded in
 the binary. orochi is both a `python3`-style command and a library that Go
 programs embed. The Go API is unstable. See [Status](#status).
 
+This is the branch of the CPython 3.14 line. Its versions, v0.10.x, fix
+crashes, wrong results and security problems. The
+[main branch](https://github.com/i2y/orochi) follows CPython 3.15, and has the
+new features. `@v0.10` in a `go` command selects the newest version of this
+line, `@latest` one of the main branch.
+
 The documentation is at https://i2y.github.io/orochi/: how to install and
 embed orochi, guides to running untrusted code and code from AI agents, and
 the reference of the Go API.
 
-    go install github.com/i2y/orochi/cmd/orochi@latest
+    go install github.com/i2y/orochi/cmd/orochi@v0.10
     orochi -c 'import sys; print(sys.version)'
 
 From Go, this program defines a module of Go functions, runs Python that calls
@@ -212,7 +218,7 @@ Python threads run meanwhile.
 
 ## Command
 
-`go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
+`go install github.com/i2y/orochi/cmd/orochi@v0.10` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
 needs no files outside itself. On darwin/arm64, v0.10.0 is about 60 MB, of which
 about 16.9 MB is the embedded standard library (the sources compressed, the
@@ -366,7 +372,7 @@ What it does not do:
 `orochi-compile` compiles the numeric functions of a program to Go ahead of
 time, and builds one binary of the program:
 
-    go install github.com/i2y/orochi/cmd/orochi-compile@latest
+    go install github.com/i2y/orochi/cmd/orochi-compile@v0.10
     orochi-compile -report app.py   # which functions compile, and why the others do not
     orochi-compile -o app app.py    # the binary
     ./app arg1 arg2

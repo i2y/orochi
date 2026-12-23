@@ -7,7 +7,7 @@ This tutorial takes you from an empty directory to a Go program that runs Python
 ```console
 $ mkdir hello-orochi && cd hello-orochi
 $ go mod init example.com/hello
-$ go get github.com/i2y/orochi@latest
+$ go get github.com/i2y/orochi@v0.10
 ```
 
 ## 2. Run some Python

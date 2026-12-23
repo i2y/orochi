@@ -32,7 +32,7 @@ print(mandelbrot(200, 200, 100))
 ```
 
 ```
-go install github.com/i2y/orochi/cmd/orochi-compile@latest
+go install github.com/i2y/orochi/cmd/orochi-compile@v0.10
 orochi-compile -o mandelbrot mandelbrot.py
 ./mandelbrot
 ```

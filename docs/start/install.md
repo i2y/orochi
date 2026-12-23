@@ -5,7 +5,7 @@
 You need [Go](https://go.dev/dl/) 1.27 or later. That is all: orochi brings its own copy of Python's standard library.
 
 ```console
-$ go install github.com/i2y/orochi/cmd/orochi@latest
+$ go install github.com/i2y/orochi/cmd/orochi@v0.10
 ```
 
 This puts the `orochi` command in Go's `bin` directory, `$(go env GOPATH)/bin`, which is usually `~/go/bin`. Make sure that directory is on your `PATH`, then check:
@@ -19,7 +19,7 @@ Python 3.14.6
 
 ```console
 $ orochi -VV
-Python 3.14.6 (orochi v0.10.5) [Go go1.27.5]
+Python 3.14.6 (orochi v0.10.6) [Go go1.27.5]
 ```
 
 !!! tip "One file, no dependencies"
@@ -44,7 +44,7 @@ You can check which Python you are talking to:
 ```pycon
 >>> import sys
 >>> sys.version
-'3.14.6 (orochi v0.10.5) [Go go1.27.5]'
+'3.14.6 (orochi v0.10.6) [Go go1.27.5]'
 >>> sys.implementation.name
 'orochi'
 ```
