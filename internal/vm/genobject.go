@@ -1565,6 +1565,9 @@ func async_gen_unwrap_value(ts *ThreadState, gen *PyAsyncGenObject, result Value
 		}
 
 		gen.giRunningAsync = false
+		if FRAME_STATE_FINISHED(gen.giFrameState) {
+			asyncgenFinished(gen)
+		}
 		return NULL
 	}
 
@@ -1821,6 +1824,9 @@ yield_close:
 check_error:
 	o.agtGen.giRunningAsync = false
 	o.agtState = AWAITABLE_STATE_CLOSED
+	if FRAME_STATE_FINISHED(gen.giFrameState) {
+		asyncgenFinished(gen)
+	}
 	if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
 		PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
 		if o.agtTyp.IsNULL() {
@@ -1877,6 +1883,9 @@ func async_gen_athrow_throw(ts *ThreadState, self Value, args []Value) Value {
 	if retval.IsNULL() {
 		o.agtGen.giRunningAsync = false
 		o.agtState = AWAITABLE_STATE_CLOSED
+		if FRAME_STATE_FINISHED(o.agtGen.giFrameState) {
+			asyncgenFinished(o.agtGen)
+		}
 	}
 	if PyErr_ExceptionMatches(ts, PyExc_StopAsyncIteration) ||
 		PyErr_ExceptionMatches(ts, PyExc_GeneratorExit) {
