@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/hostapi"
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -59,6 +61,19 @@ func tryStartTestInterpreter(configure func(*Options)) (*testInterpreter, error)
 	}
 	it.Interpreter = interp
 	return it, nil
+}
+
+// execMain runs src in the main thread of it, as asgi and wsgi run an
+// application.
+func execMain(it *testInterpreter, src string) error {
+	return hostapi.RunMain(it.Interpreter, context.Background(), 0, func(ts *vm.ThreadState) error {
+		globals := vm.PyModule_GetDict(ts, vm.PyImport_AddModule(ts, "__main__"))
+		if vm.PyRun_StringFlags(ts, []byte(src), vm.Py_file_input, globals, globals, nil).IsNULL() {
+			vm.PyErr_Print(ts)
+			return errors.New(it.stderr.String())
+		}
+		return nil
+	})
 }
 
 func closeTestInterpreter(t testing.TB, it *testInterpreter) {
