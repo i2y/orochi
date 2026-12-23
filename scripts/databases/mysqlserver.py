@@ -211,6 +211,8 @@ def translate(query, backslashes=True):
         return f'\0{len(kept) - 1}\0'
 
     query = (LITERAL if backslashes else LITERAL_PLAIN).sub(literal, query)
+    if m := re.search(r'\s+AS (\w+) ON DUPLICATE KEY UPDATE\b', query, re.I):
+        query = query[:m.start()] + ' ON DUPLICATE KEY UPDATE' + re.sub(rf'\b{m[1]}\.', 'excluded.', query[m.end():])
     for pattern, new in CONVERSIONS:
         query = re.sub(pattern, new, query, flags=re.I | re.S)
     return re.sub('\0(\\d+)\0', lambda m: kept[int(m.group(1))], query)

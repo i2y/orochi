@@ -8,6 +8,7 @@ simple and extended queries, COPY, notices, notifications, errors, the states of
 server.log. A thread serves each connection; the server listens on 127.0.0.1 only, on a port that the system chooses.
 """
 import hashlib
+import itertools
 import re
 import socket
 import sqlite3
@@ -96,6 +97,8 @@ def translate(query):
 
     query = TOKEN.sub(keep, query)
     query = re.sub(r'(\0\d+\0|\b[\w.]+(?:\([^()]*\))?|\([^()]*\))::' + TYPE + r'(?:\[\])*', cast, query)
+    # SQLite has no names of columns after the name of a table expression.
+    query = re.sub(r'\(VALUES (.*?)\) AS (\w+)\s?\(([\w, ]+)\)', lambda m: '(SELECT ' + ', '.join(f'NULL AS {n.strip()}' for n in m[3].split(',')) + f' WHERE 0 UNION ALL VALUES {m[1]}) AS {m[2]}', query, flags=re.S)
     for pattern, new in CONVERSIONS:
         query = re.sub(pattern, new, query, flags=re.I | re.S)
     return re.sub('\0(\\d+)\0', lambda m: kept[int(m.group(1))], query)
@@ -137,7 +140,7 @@ class Session:
         self.db = None
         self.failed = False
         self.skipping = False
-        self.statements, self.portals = {}, {}
+        self.statements, self.portals, self.cursors = {}, {}, {}
 
     # Messages.
     def exactly(self, n):
@@ -421,8 +424,23 @@ class Session:
             return answer
         if m := re.fullmatch(r'\s*SHOW\s+(\w+)\s*', query, re.I):
             return Rows([(m[1].lower(), TEXT)], [[self.server.settings.get(m[1].lower(), 'on')]], 'SHOW')
+        if re.fullmatch(r'\s*SHOW\s+TRANSACTION\s+ISOLATION\s+LEVEL\s*', query, re.I):
+            return Rows([('transaction_isolation', TEXT)], [['read committed']], 'SHOW')
         if word in ('SET', 'RESET', 'LISTEN', 'UNLISTEN', 'DISCARD', 'DEALLOCATE', 'LOCK') or re.match(r'\s*(CREATE|DROP) (TYPE|EXTENSION|SEQUENCE|SCHEMA)\b|\s*COMMENT ON\b', query, re.I):
             return Done(word)
+        if m := re.fullmatch(r'\s*DECLARE (\S+) .*?\bCURSOR\b.*?\bFOR\s+(.*)', query, re.S | re.I):
+            result = self.answer(m[2], values)
+            self.cursors[m[1]] = result.columns, iter(result.rows)
+            return Done('DECLARE CURSOR')
+        if m := re.fullmatch(r'\s*FETCH (?:FORWARD )?(\d+|ALL) FROM (\S+?)\s*', query, re.I):
+            if m[2] not in self.cursors:
+                raise Error('34000', f'cursor {m[2]} does not exist')
+            columns, rows = self.cursors[m[2]]
+            rows = list(itertools.islice(rows, None if m[1].upper() == 'ALL' else int(m[1])))
+            return Rows(columns, rows, f'FETCH {len(rows)}')
+        if word == 'CLOSE':
+            self.cursors.pop(query.split()[1], None)
+            return Done('CLOSE CURSOR')
         self.open()
         if word in ('BEGIN', 'START'):
             if self.db.in_transaction:
@@ -479,8 +497,11 @@ class Session:
             return answer.columns
         self.open()
         word = re.match(r'\s*\(?\s*(\w*)', query).group(1).upper()
+        if word == 'FETCH':
+            return self.cursors.get(query.split()[-1], (None,))[0]
         if word in ('SELECT', 'WITH', 'VALUES'):
-            cursor = self.db.execute(translate(query), dict(self.numbered([None] * count)))
+            # A number, because LIMIT NULL is an error of SQLite.
+            cursor = self.db.execute(translate(query), dict(self.numbered(['0'] * count)))
             return self.typed(query, [d[0] for d in cursor.description], cursor.fetchmany(1))
         if m := re.search(r'\bRETURNING\s+(.*)$', query, re.S | re.I):
             names = [re.split(r'\s+AS\s+|\.', part.strip())[-1].strip('"') for part in m[1].split(',')]
