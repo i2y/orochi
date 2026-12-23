@@ -227,8 +227,12 @@ func (t *tailBuffer) since(mark int64) []byte {
 	return append([]byte(nil), t.buf[len(t.buf)-n:]...)
 }
 
-// start runs a child process and waits for it to be ready.
-func (c *childConfig) start() (*childSession, error) {
+// start runs a child process and waits for it to be ready. When ctx is done
+// first, it kills the child, and the error wraps ctx.Err().
+func (c *childConfig) start(ctx context.Context) (*childSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, startInterrupted(err, nil)
+	}
 	argv := append(append([]string(nil), c.wrap...), c.command...)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = c.env
@@ -289,6 +293,9 @@ func (c *childConfig) start() (*childSession, error) {
 		if tail != "" {
 			failure = fmt.Errorf("%w; it wrote to its standard error:\n%s", failure, tail)
 		}
+	case <-ctx.Done():
+		s.shutdown()
+		return nil, startInterrupted(ctx.Err(), errors.New("the child process was not ready"))
 	case <-timer.C:
 		failure = fmt.Errorf("the child process was not ready within %v", childStartTimeout)
 	}
@@ -606,10 +613,11 @@ func requestTimes(ctx context.Context) (deadline *int64, cancelled bool) {
 	return deadline, ctx.Err() == context.Canceled
 }
 
-// ensureChild returns the session's child, starting a new one after a loss.
-func (e *Executor) ensureChild() (*childSession, error) {
+// ensureChild returns the session's child, starting a new one after a loss,
+// unless ctx is done before that is ready.
+func (e *Executor) ensureChild(ctx context.Context) (*childSession, error) {
 	if e.child == nil {
-		s, err := e.cfg.start()
+		s, err := e.cfg.start(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -669,7 +677,7 @@ func cutTail(text string, n int) string {
 
 // executeChild runs code in the child, which RunCode (once) ends after it.
 func (e *Executor) executeChild(ctx context.Context, code string, once bool) (*Result, error) {
-	s, err := e.ensureChild()
+	s, err := e.ensureChild(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -804,7 +812,7 @@ func (e *Executor) closeChild() error {
 
 // modulesChild is Modules of the ChildProcess backend.
 func (e *Executor) modulesChild(ctx context.Context) ([]string, error) {
-	s, err := e.ensureChild()
+	s, err := e.ensureChild(ctx)
 	if err != nil {
 		return nil, err
 	}

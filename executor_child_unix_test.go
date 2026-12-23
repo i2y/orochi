@@ -887,7 +887,7 @@ func TestChildClose(t *testing.T) {
 // TestChildParentGone checks that a child exits when the host closes its
 // input, even when its code is stuck.
 func TestChildParentGone(t *testing.T) {
-	s, err := newChildConfigForTest(t, ExecOptions{CancelGrace: 200 * time.Millisecond}).start()
+	s, err := newChildConfigForTest(t, ExecOptions{CancelGrace: 200 * time.Millisecond}).start(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
