@@ -64,7 +64,7 @@ orochi-compile -o server -path .venv/lib/python3.15/site-packages -data template
 
 The program finds them where it finds them without the executable: `import jinja2` works, and so does `open(Path(__file__).parent / "templates" / "index.html")`. The files can be read, not written. Another process, or `sqlite3`, cannot open them, because they exist only inside the executable; [`importlib.resources.as_file`](https://docs.python.org/3/library/importlib.resources.html#importlib.resources.as_file) gives such code a real file.
 
-All packages of the folder go in, whether the program imports them or not. Extension modules (`.so`) are left out, since orochi cannot load them, and `orochi-compile` names them. `pydantic_core` is the exception: orochi has it built in ([Pydantic and FastAPI](packages.md#pydantic-and-fastapi)).
+All packages of the folder go in, whether the program imports them or not. Extension modules (`.so`) are left out, since orochi cannot load them, and `orochi-compile` names them. `pydantic_core` and `cryptography` are the exceptions: orochi has them built in ([Packages and tools](packages.md#pydantic-and-fastapi)), and takes only the version that it has from the folder.
 
 The packages run in the interpreter; only the program's own functions are compiled.
 

@@ -84,8 +84,8 @@
 // which orochi-compile names, what is for type checkers (.pyi, py.typed), the
 // commands in bin, and pip. A .pth file is not followed: a package that is
 // installed in place (editable) needs a -path of its own. A program that
-// imports pydantic_core gets the one that is written in Go in orochi, not that
-// of the folder, which must have the same version. A virtual environment under
+// imports pydantic_core or cryptography gets the one that is written in Go in
+// orochi, not that of the folder, which must have the same version. A virtual environment under
 // the root is not part of the program; its packages come with -path only.
 //
 // orochi-compile builds the binary with the go command, which must be on
