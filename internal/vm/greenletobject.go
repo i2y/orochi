@@ -194,30 +194,36 @@ type greenletRegs struct {
 	stackUsed uintptr
 }
 
-// save moves the greenlet's part of ts to r. cleared is that of greenletsLocked.
+// save moves the greenlet's part of ts to r, which is zero. cleared is that of
+// greenletsLocked. The fields are set one by one to keep the frame small: a new
+// goroutine that needs a larger stack for it takes twice as long to start.
 func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
-	*r = greenletRegs{
-		currentFrame: ts.currentFrame,
-		datastack:    ts.datastack, spareChunk: ts.spareChunk,
-		frameChunks: ts.frameChunks, framestack: ts.framestack,
-		excInfo:              ts.excInfo,
-		pyRecursionRemaining: ts.pyRecursionRemaining, cRecursionRemaining: ts.cRecursionRemaining,
-		recursionHeadroom: ts.recursionHeadroom,
-		aotRec:            ts.aotRec, aotRefused: ts.aotRefused,
-		heldDepth:   ts.heldDepth,
-		sqliteTLS:   ts.sqliteTLS,
-		sandboxPins: ts.sandboxPins,
-		blocked:     cancel_takeBlocked(ts),
-		sqliteCalls: ts.sqliteCalls, sqliteCompiles: ts.sqliteCompiles,
-		whatFrame: ts.whatFrame, whatEvent: ts.whatEvent,
-		stackUsed: goroutine_stack_used(),
+	r.currentFrame = ts.currentFrame
+	r.datastack, r.spareChunk = ts.datastack, ts.spareChunk
+	r.frameChunks, r.framestack = ts.frameChunks, ts.framestack
+	if ts.excInfo != &ts.excState {
+		r.excInfo = ts.excInfo
 	}
-	ts.sqliteTLS, ts.sandboxPins, ts.sqliteCalls, ts.sqliteCompiles = nil, nil, nil, nil
 	if !cleared {
-		r.excState, r.context = ts.excState, ts.contextState.context
+		r.excState = ts.excState
+		r.context = ts.contextState.context
 	}
-	if ts.excInfo == &ts.excState {
-		r.excInfo = nil
+	r.pyRecursionRemaining, r.cRecursionRemaining = ts.pyRecursionRemaining, ts.cRecursionRemaining
+	r.recursionHeadroom = ts.recursionHeadroom
+	r.aotRec, r.aotRefused = ts.aotRec, ts.aotRefused
+	r.heldDepth = ts.heldDepth
+	r.whatFrame, r.whatEvent = ts.whatFrame, ts.whatEvent
+	r.stackUsed = goroutine_stack_used()
+	if ts.sqliteTLS != nil {
+		r.sqliteTLS, r.sqliteCalls, r.sqliteCompiles = ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles
+		ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles = nil, nil, nil
+	}
+	if ts.sandboxPins != nil {
+		r.sandboxPins = ts.sandboxPins
+		ts.sandboxPins = nil
+	}
+	if c := ts.cancel; c != nil && c.blocked != nil { // only the thread changes it
+		r.blocked = cancel_takeBlocked(ts)
 	}
 	if ts.finalizers != 0 || ts.stepsCollector != 0 || ts.finalizerPass != 0 {
 		r.finalizers, r.finalizing, r.finalizerPass = ts.finalizers, ts.finalizing, ts.finalizerPass
@@ -258,8 +264,12 @@ func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 	if r.stepsCollector != 0 {
 		steps_swap(ts)
 	}
-	ts.sqliteTLS, ts.sandboxPins = r.sqliteTLS, r.sandboxPins
-	ts.sqliteCalls, ts.sqliteCompiles = r.sqliteCalls, r.sqliteCompiles
+	if r.sqliteTLS != nil {
+		ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles = r.sqliteTLS, r.sqliteCalls, r.sqliteCompiles
+	}
+	if r.sandboxPins != nil {
+		ts.sandboxPins = r.sandboxPins
+	}
 	ts.whatFrame, ts.whatEvent = r.whatFrame, r.whatEvent
 	if r.blocked != nil {
 		cancel_giveBlocked(ts, r.blocked)

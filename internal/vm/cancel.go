@@ -970,9 +970,6 @@ func (b *cancelBlocked) end() bool {
 // Executor go on in a later one.
 func cancel_takeBlocked(ts *ThreadState) *cancelBlocked {
 	c := ts.cancel
-	if c == nil || c.blocked == nil { // only the thread changes it
-		return nil
-	}
 	c.blockMu.Lock()
 	defer c.blockMu.Unlock()
 	b := c.blocked

@@ -69,6 +69,11 @@ func (s greenletStrand) resume(sig greenletSignal) { s.wake <- sig }
 // them (guardRun, thread_run) are on this goroutine.
 func (s greenletStrand) wait() (unwinds bool) {
 	sig := <-s.wake
+	return sig.why != greenletSwitches && sig.stops() // small enough to be inlined
+}
+
+// stops is the rest of wait, for all but a switch.
+func (sig greenletSignal) stops() (unwinds bool) {
 	switch sig.why {
 	case greenletMustEnd, greenletExits:
 		runtime.Goexit()
