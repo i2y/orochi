@@ -12,22 +12,32 @@ import (
 // withAttr returns the classes of the program whose objects have the attribute
 // name, without those that derive from another one of them.
 func (t *classTable) withAttr(name string) []*class {
-	return t.roots(func(c *class) bool { return c.attrs[name] != nil })
+	if t == nil {
+		return nil
+	}
+	cs, ok := t.withAttrs[name]
+	if !ok {
+		cs = t.roots(func(c *class) bool { return c.attrs[name] != nil })
+		t.withAttrs[name] = cs
+	}
+	return cs
 }
 
 // withMethod is withAttr for the method name. It is nil when a builtin type has
 // such a method too, so that the name says little.
 func (t *classTable) withMethod(name string) []*class {
-	if builtinMethods[name] || strings.HasPrefix(name, "__") {
+	if t == nil || builtinMethods[name] || strings.HasPrefix(name, "__") {
 		return nil
 	}
-	return t.roots(func(c *class) bool { return c.defs[name] != nil })
+	cs, ok := t.withMethods[name]
+	if !ok {
+		cs = t.roots(func(c *class) bool { return c.defs[name] != nil })
+		t.withMethods[name] = cs
+	}
+	return cs
 }
 
 func (t *classTable) roots(has func(c *class) bool) []*class {
-	if t == nil {
-		return nil
-	}
 	var cs []*class
 	for _, c := range t.order {
 		if has(c) && !slices.ContainsFunc(c.mro, func(k *class) bool { return k != c && has(k) }) {
