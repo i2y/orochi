@@ -553,6 +553,15 @@ This section follows Ekuma's approach where Go and Python allow it.
   in the wrong place makes Go store it before every dispatch; see the calls of C functions
   below). `frame.instrPtr` is written at calls
   and before each slow instruction, not for each fast one.
+- Go code that calls Python code (the key of `sorted()`, the function of `map()`, `__hash__` of a
+  key, a generator that `sum()` reads) enters the loop through small functions of
+  `internal/vm/evalentry.go` and not through the driver, whose Go frame has 1.6 KB: they enter
+  `evalFast` and make the RETURN_VALUE or YIELD_VALUE that ends the evaluation. `callExact` pushes
+  the frame of a positional call as `OpCallPySimple` does, and `gen_iternext` resumes a generator.
+  A few instructions that are one call of Go code (`in`, a subscript, `==`, displays) run there
+  too (`entryInstr`). Whatever else `evalFast` leaves goes to the driver, which starts from what
+  `evalFast` returned. Pending work, a budget of steps, a trace function and a tool take the
+  driver from the start.
 - FOR_ITER takes in `evalFast` the step of each built-in iterator whose `tp_iternext` needs no
   Go call: list, range, tuple, dict keys and values, str (Latin-1 characters), bytes,
   bytearray, set and reversed list. A one-byte tag on these types (`fastIterKind` in

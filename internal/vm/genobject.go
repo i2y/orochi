@@ -734,9 +734,9 @@ func gen_throw(ts *ThreadState, op Value, args []Value) Value {
 	return _gen_throw(ts, gen, true, typ, val, tb)
 }
 
-// gen_iternext is the generator's __next__().
-func gen_iternext(ts *ThreadState, self Value) Value {
-	gen := _PyGen_CAST(self)
+// gen_iternext_general is gen_iternext (evalentry.go) for a generator in any
+// state.
+func gen_iternext_general(ts *ThreadState, gen *PyGenObject) Value {
 	var result Value
 	if gen_send_ex(ts, gen, NULL, &result) == PYGEN_RETURN {
 		if !Is(result, Py_None) {
