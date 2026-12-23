@@ -419,7 +419,7 @@ func runCPythonDevMode(t *testing.T, src string) (string, string, int) {
 }
 
 // TestMemoryviewExportScanMovedGeneratorFrame holds a view in a generator
-// whose frame has left it (detachGenFrame).
+// whose frame has a frame object.
 func TestMemoryviewExportScanMovedGeneratorFrame(t *testing.T) {
 	checkSameAsCPython(t, `def gen(b):
     v = memoryview(b)

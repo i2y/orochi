@@ -593,7 +593,7 @@ async def stores():
 		}
 		listed := false
 		for _, y := range g.ts.interp.fin.young {
-			listed = listed || asStr(y.gen.giName).goString() == "f"
+			listed = listed || y.gen.giName.goString() == "f"
 		}
 		if listed != c.listed {
 			t.Errorf("%s: listed %t, want %t", c.src, listed, c.listed)
@@ -695,8 +695,8 @@ loop.close()
 }
 
 // TestDroppedAsyncObjectsWithFrameObjectSameAsCPython: the reports about
-// tasks and coroutines whose frames have been looked at, which orochi moves
-// out of the coroutine at the next suspension (detachGenFrame).
+// tasks and coroutines whose frames have been looked at, and whose frame
+// objects refer to them weakly (genframe.go).
 func TestDroppedAsyncObjectsWithFrameObjectSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, showWarnings+`
 import asyncio, inspect

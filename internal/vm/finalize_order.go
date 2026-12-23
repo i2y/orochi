@@ -55,7 +55,8 @@ func (o *exitOrder) referents(v Value, visit func(Value)) {
 		return
 	case &PyGen_Type, &PyCoro_Type, &PyAsyncGen_Type:
 		if gen := _PyGen_CAST(v); !FRAME_STATE_FINISHED(gen.giFrameState) {
-			o.frameReferents(&gen.giIframe, visit)
+			gen.showSelf()
+			o.frameReferents(gen.iframe(), visit)
 		}
 		return
 	}

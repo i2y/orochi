@@ -18,8 +18,7 @@ import (
 
 // asyncgenFinished takes gen, an async generator that has finished, out of the
 // set of the event loop whose finalizer hook it has, and out of the list of
-// young generators when it is the last, so that the coroutine before it can be
-// (coroReturn), or takes its Go finalizer off.
+// young generators when it is the last, or takes its Go finalizer off.
 func asyncgenFinished(ts *ThreadState, gen *PyAsyncGenObject) {
 	asyncgenLeaveLoop(gen)
 	if gen.giHooksInited && !gen.giTracked {
@@ -77,7 +76,7 @@ func asyncgenNotYoung(gen *PyGenObject) {
 // the set of the event loop whose finalizer hook it has. It runs no Python
 // code and leaves the exception that is set alone.
 func asyncgenLeaveLoop(gen *PyAsyncGenObject) {
-	hook := gen.giOriginOrFinalizer
+	hook := Value{O: gen.giOriginOrFinalizer}
 	if gen.giWeakreflist == nil || hook.IsNULL() || !Py_IS_TYPE(hook, &PyMethod_Type) {
 		return
 	}

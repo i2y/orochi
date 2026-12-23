@@ -212,12 +212,14 @@ func liveHeap() uint64 {
 // that is iterated for the first time.
 func (fs *finalizerState) trackYoung(ts *ThreadState, gen *PyGenObject) {
 	n := len(fs.young)
-	if n > 0 && fs.young[n-1].gen.giFrameState == FRAME_CLEARED {
-		// The one before it has finished, as in a loop that runs one after
-		// the other: gen takes its place.
+	for n > 0 && fs.young[n-1].gen.giFrameState == FRAME_CLEARED {
+		// The ones before it have finished, as in a loop that runs one after
+		// the other: gen takes their place.
 		n--
 		asyncgenNotYoung(fs.young[n].gen)
-	} else if n == cap(fs.young) {
+		fs.young[n] = youngGen{}
+	}
+	if n == cap(fs.young) {
 		fs.growYoung(ts)
 		n = len(fs.young)
 	}
@@ -303,7 +305,7 @@ func (fs *finalizerState) recordCoroutine(gen *PyGenObject, seq uint64) {
 	if fs.coros == nil {
 		fs.coros = make(map[weak.Pointer[Object]]*coroRecord)
 	}
-	r := &coroRecord{seq: seq, origin: gen.giOriginOrFinalizer, addr: uintptr(unsafe.Pointer(gen))}
+	r := &coroRecord{seq: seq, origin: Value{O: gen.giOriginOrFinalizer}, addr: uintptr(unsafe.Pointer(gen))}
 	r.coro.take(valueOf(gen))
 	r.coro.finished = true
 	fs.coros[weak.Make(valueOf(gen).O)] = r
@@ -337,6 +339,7 @@ func (fs *finalizerState) coroutineStarts(ts *ThreadState, gen *PyGenObject) {
 // finalizer. giHooksInited says that it has one (settleCoroutines); its type
 // has no hooks.
 func (fs *finalizerState) registerGenerator(ts *ThreadState, gen *PyGenObject, seq uint64) {
+	gen.hideSelf()
 	fs.register(ts, valueOf(gen), finOther, true, seq)
 	gen.giHooksInited = true
 }
@@ -345,18 +348,19 @@ func (fs *finalizerState) registerGenerator(ts *ThreadState, gen *PyGenObject, s
 func (r *coroRecord) report(ts *ThreadState) {
 	exc := PyErr_GetRaisedException(ts)
 	coro := r.coro.standIn(ts)
-	_PyGen_CAST(coro).giOriginOrFinalizer = r.origin
-	_PyGen_CAST(coro).giIframe.instrPtr = ^int(r.addr)
+	_PyGen_CAST(coro).giOriginOrFinalizer = r.origin.O
+	_PyGen_CAST(coro).giFrame = &genFrame{_PyInterpreterFrame: _PyInterpreterFrame{instrPtr: ^int(r.addr)}}
 	_PyErr_WarnUnawaitedCoroutine(ts, coro)
 	PyErr_SetRaisedException(ts, exc)
 }
 
 // standInAddress returns the address of the coroutine that gen stands in for
 // in a warning (coroRecord.report), or 0 when gen is no such stand-in. The
-// complement of the address is where a frame that is gone had its position.
+// complement of the address is the position of a frame, which no other
+// generator that has finished has.
 func (gen *PyGenObject) standInAddress() uintptr {
-	if gen.giFrameState == FRAME_CLEARED && gen.giIframe.instrPtr < 0 {
-		return uintptr(^gen.giIframe.instrPtr)
+	if gen.giFrameState == FRAME_CLEARED && gen.giFrame != nil {
+		return uintptr(^gen.giFrame.instrPtr)
 	}
 	return 0
 }
@@ -594,7 +598,7 @@ type taskReport struct {
 // it is neither a coroutine nor a generator.
 type coroReport struct {
 	typ            *TypeObject
-	name, qualname Value
+	name, qualname *StrObject
 	code           *PyCodeObject
 	instrPtr       int
 	finished       bool
@@ -607,7 +611,10 @@ func (r *coroReport) take(coro Value) {
 	}
 	gen := _PyGen_CAST(coro)
 	*r = coroReport{typ: Py_TYPE(coro), name: gen.giName, qualname: gen.giQualname, code: _PyGen_GetCode(gen),
-		instrPtr: gen.iframe().instrPtr, finished: FRAME_STATE_FINISHED(gen.giFrameState)}
+		finished: FRAME_STATE_FINISHED(gen.giFrameState)}
+	if !r.finished {
+		r.instrPtr = gen.iframe().instrPtr
+	}
 }
 
 // standIn returns a coroutine that shows what r has. Its state is that of a
@@ -616,18 +623,20 @@ func (r *coroReport) standIn(ts *ThreadState) Value {
 	if r.typ == nil {
 		return NULL
 	}
-	gen := &PyGenObject{Object: Object{ObType: r.typ}, giName: r.name, giQualname: r.qualname}
-	frame := &gen.giIframe
-	frame.fExecutable = r.code.value()
+	gen := &PyGenObject{Object: Object{ObType: r.typ}, giName: r.name, giQualname: r.qualname, giCode: r.code}
 	if r.finished {
 		gen.giFrameState = FRAME_CLEARED
 		return valueOf(gen)
 	}
-	frame.localsplus = make([]Value, _PyFrame_NumSlotsForCodeObject(r.code))
+	gen.giFrame = allocGenFrame(_PyFrame_NumSlotsForCodeObject(r.code))
+	frame := gen.iframe()
+	frame.fExecutable = r.code.value()
 	frame.fGlobals = asDict(PyDict_New())
 	frame.fBuiltins = ts.interp.builtins
 	frame.instrPtr = r.instrPtr
-	frame.setGenerator(gen)
+	frame.special = frameRare
+	frame.owner = FRAME_OWNED_BY_GENERATOR
+	frame.gen = gen
 	gen.giFrameState = FRAME_EXECUTING
 	return valueOf(gen)
 }
@@ -722,7 +731,7 @@ func suspendedNeedsFinalizer(gen *PyGenObject) bool {
 	switch gen.giFrameState {
 	case FRAME_CREATED:
 		return false // a generator or coroutine that the lists have
-	case FRAME_SUSPENDED, FRAME_SUSPENDED_YIELD_FROM:
+	case FRAME_SUSPENDED, FRAME_SUSPENDED_YIELD_FROM, FRAME_SUSPENDED_SELF, FRAME_SUSPENDED_YIELD_FROM_SELF:
 		code := _PyGen_GetCode(gen)
 		return !isAsyncioWait(code) && yieldHandlerObservable(code, gen.iframe().instrPtr)
 	}

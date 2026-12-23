@@ -107,8 +107,7 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 	}
 	genFrame.instrPtr++
 	gen.giFrameState = FRAME_EXECUTING
-	gen.giExcState.previous = ts.excInfo
-	ts.excInfo = &gen.giExcState
+	gen.running(ts)
 	genFrame.previous = frame
 	genFrame.special &^= frameEntry
 	ts.currentFrame = genFrame
@@ -2432,9 +2431,6 @@ resume:
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
 				}
-				if Py_IS_TYPE(res, &PyCoro_Type) {
-					coroMarkAwaited(ts, code, pc, callable, res)
-				}
 				regs[in.A] = res
 				// _CHECK_PERIODIC, the end of CALL, which a call C inlines
 				// leaves out: C inlines the call of any Python function
@@ -2565,9 +2561,6 @@ resume:
 				}
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
-				}
-				if Py_IS_TYPE(res, &PyCoro_Type) {
-					coroMarkAwaited(ts, code, pc, fn, res)
 				}
 				regs[in.A] = res
 				// _CHECK_PERIODIC
@@ -2830,14 +2823,6 @@ resume:
 
 			case bytecode.OpReturn: // RETURN_VALUE
 				retval := regs[in.A]
-				if frame.owner == FRAME_OWNED_BY_AWAIT {
-					if parent := coroReturn(ts, frame, retval); parent != nil {
-						frame = parent
-						code, instrs, regs, pc = loadFrame(frame)
-						pc = int(instrAt(instrs, pc).C)
-						continue
-					}
-				}
 				// A constructor frame (CALL_ALLOC_AND_ENTER_INIT) returns the
 				// new object in place of None. CPython's _Py_InitCleanup shim
 				// frame checks the value in EXIT_INIT_CHECK once __init__ has
@@ -2856,7 +2841,7 @@ resume:
 				dying := frame
 				frame = dying.previous
 				ts.currentFrame = frame
-				wasEntry := dying.isEntry()
+				wasEntry, ofGenerator := dying.isEntry(), dying.ofGenerator()
 				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
 					// Its registers are not cleared here. The next push
 					// initializes every frame field but the rare ones
@@ -2885,7 +2870,7 @@ resume:
 					PyErr_Format(ts, PyExc_TypeError, "__init__() should return None, not '%.200s'", badInit)
 					goto fail
 				}
-				if dying.owner == FRAME_OWNED_BY_GENERATOR {
+				if ofGenerator {
 					// A generator that SEND or FOR_ITER pushed inline completes:
 					// SEND continues at its target with the return value, and a
 					// return in FOR_ITER ends the loop. Neither makes a
@@ -2926,7 +2911,7 @@ resume:
 				// NOTE: It's important that YIELD_VALUE never raises an
 				// exception! The compiler treats any exception raised here
 				// as a failed close() or throw() call.
-				gen := runningGen(ts)
+				gen := frame.gen
 				gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
 				retval := regs[in.B]
 				// A suspended generator frame is no longer in the thread's
@@ -2942,17 +2927,15 @@ resume:
 				for _, r := range yl.dead[pc] {
 					regs[r].O = dead.O
 				}
-				ts.excInfo = gen.giExcState.previous
-				gen.giExcState.previous = nil
+				excState := &gen.giFrame.excState
+				ts.excInfo = excState.previous
+				excState.previous = nil
 				_Py_LeaveRecursiveCallPy(ts)
 				genFrame := frame
 				frame = genFrame.previous
 				ts.currentFrame = frame
 				genFrame.previous = nil
-				if genFrame.gen == nil {
-					detachGenFrame(gen)
-					genFrame = gen.iframe()
-				}
+				gen.stopped()
 				if genFrame.isEntry() {
 					// A generator entered from Go (gen_send_ex2) returns the
 					// yielded value to its caller.
@@ -3681,15 +3664,13 @@ func clear_thread_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
 	_PyThreadState_PopFrame(ts, frame)
 }
 
-// clear_gen_frame clears frame, the frame of a generator that finished.
+// clear_gen_frame clears frame, the frame of a generator that finished. Another
+// generator can have it afterwards.
 func clear_gen_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
-	gen := _PyGen_GetGeneratorFromFrame(frame)
+	gen := frame.gen
 	gen.giFrameState = FRAME_CLEARED
-	ts.excInfo = gen.giExcState.previous
-	gen.giExcState.previous = nil
-	frame.previous = nil
-	_PyFrame_ClearExceptCode(ts, frame)
-	gen.giExcState.excValue = NULL
+	ts.excInfo = gen.giFrame.excState.previous
+	gen_clear_frame(ts, gen)
 }
 
 // _PyEval_FrameClearAndPop clears frame and gives it back.

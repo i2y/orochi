@@ -840,13 +840,13 @@ func (s *memoryview_scan) near(v Value, depth int) bool {
 	}
 	if isGenerator {
 		gen := _PyGen_CAST(v)
-		if gen.giFrameState == FRAME_CLEARED || gen.giIframe.fExecutable.IsNULL() {
+		if gen.giFrameState == FRAME_CLEARED {
 			return false
 		}
 		// Its variables: the temporaries of a suspended generator are not
 		// looked at.
 		vars := gen.iframe().localsplus
-		return s.items(vars[:min(len(vars), _PyFrame_GetCode(&gen.giIframe).coNlocalsplus)], depth)
+		return s.items(vars[:min(len(vars), gen.giCode.coNlocalsplus)], depth)
 	}
 	if isInstance {
 		ext := instExtOf(v, tp.layout)

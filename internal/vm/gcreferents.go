@@ -173,7 +173,6 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 			}
 			if !v.IsNULL() {
 				v = virtualIterable(v)
-				genShown(v)
 			}
 		}
 		s.visit(v)
@@ -396,16 +395,20 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		// gen_traverse; async_gen_traverse first visits the finalizer.
 		gen := _PyGen_CAST(obj)
 		if typ == &PyAsyncGen_Type {
-			s.visit(gen.giOriginOrFinalizer)
+			s.visit(Value{O: gen.giOriginOrFinalizer})
 		}
-		s.visit(gen.giName)
-		s.visit(gen.giQualname)
+		s.visit(gen.giName.value())
+		s.visit(gen.giQualname.value())
 		if gen.giFrameState != FRAME_CLEARED {
+			gen.showSelf()
 			gcTraverseInterpreterFrame(s, gen.iframe())
+			if gen.giFrame.special&frameSelf != 0 {
+				gen.hideSelf()
+			}
+			s.visit(gen.giFrame.excState.excValue)
 		} else {
-			s.visit(gen.giIframe.fExecutable)
+			s.visit(gen.giCode.value())
 		}
-		s.visit(gen.giExcState.excValue)
 	case typ == &_PyCoroWrapper_Type:
 		visitPointer(s, cast[PyCoroWrapper](obj.O).cwCoroutine)
 	case typ == &PyTraceBack_Type:

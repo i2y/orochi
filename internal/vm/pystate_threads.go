@@ -663,6 +663,7 @@ func clear_datastack(tstate *ThreadState) {
 	tstate.spareChunk = nil
 	tstate.frameChunks = nil
 	tstate.framestack = nil
+	tstate.genFree = [genSizes]genFreeList{}
 }
 
 // PyThreadState_Clear clears the state of tstate, which runs no Python code

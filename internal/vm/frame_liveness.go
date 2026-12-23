@@ -235,6 +235,8 @@ func python_sweep_thread_frames(ts *ThreadState) {
 			}
 		}
 	}
+	// The frames that wait for a generator hold nothing, but they are memory.
+	ts.genFree = [genSizes]genFreeList{}
 	dead := framestressDeadValue()
 	for chunk := ts.frameChunks; chunk != nil; chunk = chunk.next {
 		for i, end := chunk.top, chunk.usedAbove(); i < end; i++ {

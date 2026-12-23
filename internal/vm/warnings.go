@@ -1640,7 +1640,7 @@ func _PyErr_WarnUnawaitedAgenMethod(ts *ThreadState, agen *PyAsyncGenObject, met
 	exc := PyErr_GetRaisedException(ts)
 	if _PyErr_WarnFormat(ts, valueOf(agen), PyExc_RuntimeWarning, 1,
 		"coroutine method %R of %R was never awaited",
-		method, agen.giQualname) < 0 {
+		method, agen.giQualname.value()) < 0 {
 		PyErr_FormatUnraisable(ts, "Exception ignored while "+
 			"finalizing async generator %R", valueOf(agen))
 	}
@@ -1687,7 +1687,7 @@ func _PyErr_WarnUnawaitedCoroutine(ts *ThreadState, coro Value) {
 	if !warned {
 		if _PyErr_WarnFormat(ts, coro, PyExc_RuntimeWarning, 1,
 			"coroutine '%S' was never awaited",
-			_PyGen_CAST(coro).giQualname) < 0 {
+			_PyGen_CAST(coro).giQualname.value()) < 0 {
 			PyErr_FormatUnraisable(ts, "Exception ignored while "+
 				"finalizing coroutine %R", coro)
 		}

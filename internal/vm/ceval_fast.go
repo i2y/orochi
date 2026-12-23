@@ -1326,10 +1326,7 @@ eval:
 				// takes the step.
 				gen := _PyGen_CAST(iter)
 				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
-					genFrame := &gen.giIframe
-					if gen.giDetached {
-						genFrame = genFrame.previous
-					}
+					genFrame := gen.iframe()
 					genCode := asCode(genFrame.fExecutable)
 					genInstrs := genCode.code
 					genPC := genFrame.instrPtr + 1
@@ -1355,10 +1352,12 @@ eval:
 						}
 						genFrame.instrPtr = genPC
 						gen.giFrameState = FRAME_EXECUTING
-						gen.giExcState.previous = ts.excInfo
-						ts.excInfo = &gen.giExcState
 						frame.instrPtr = pc
+						excState := &gen.giFrame.excState
+						genFrame.gen = gen
 						genFrame.previous = frame
+						excState.previous = ts.excInfo
+						ts.excInfo = excState
 						frame = genFrame
 						ts.currentFrame = frame
 						ts.pyRecursionRemaining--
@@ -1420,7 +1419,7 @@ eval:
 			// a yield from or an await, whose YIELD_VALUE follows it and only
 			// passes the value on, so does this, to the first frame that does
 			// more: a round of the loop for each generator on the way.
-			if frame.gen != nil && !frame.isEntry() {
+			if frame.gen != nil && frame.special&frameSlowYield == 0 {
 				retval := regs[in.B]
 				dead := framestressDeadValue()
 				exc := ts.excInfo
@@ -1437,13 +1436,14 @@ eval:
 					if to.Op != bytecode.OpSend && to.Op != bytecode.OpForIter {
 						break
 					}
-					gen := genOfExcState(exc)
-					exc = gen.giExcState.previous
-					gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
+					frame.gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
+					excState := &asGenFrame(frame).excState
+					exc = excState.previous
 					frame.instrPtr = pc
 					// Next to each other, with one test of the write barrier.
-					gen.giExcState.previous = nil
+					excState.previous = nil
 					frame.previous = nil
+					frame.gen = nil
 					for _, r := range yl.dead[pc] {
 						registerOf(frame.localsplus, r).O = dead.O
 					}
@@ -1459,7 +1459,7 @@ eval:
 						}
 						break
 					}
-					if framestressBuild || in.Op != bytecode.OpYield || in.B != a || parent.gen == nil || parent.isEntry() {
+					if framestressBuild || in.Op != bytecode.OpYield || in.B != a || parent.gen == nil || parent.special&frameSlowYield != 0 {
 						break
 					}
 				}
@@ -1492,10 +1492,7 @@ eval:
 					if gen.giFrameState >= FRAME_EXECUTING || remaining <= 0 {
 						break
 					}
-					genFrame := &gen.giIframe
-					if gen.giDetached {
-						genFrame = genFrame.previous
-					}
+					genFrame := gen.iframe()
 					genCode := asCode(genFrame.fExecutable)
 					genPC := genFrame.instrPtr
 					at := instrAt(genCode.code, genPC)
@@ -1510,9 +1507,11 @@ eval:
 					}
 					frame.instrPtr = pc
 					gen.giFrameState = FRAME_EXECUTING
+					excState := &gen.giFrame.excState
 					genFrame.previous = frame
-					gen.giExcState.previous = exc
-					exc = &gen.giExcState
+					genFrame.gen = gen
+					excState.previous = exc
+					exc = excState
 					remaining--
 					frame, code = genFrame, genCode
 					pc = genPC + 1
@@ -2003,49 +2002,43 @@ eval:
 					// returns to that instruction (see the OpYield case).
 					if gen := frame.gen; gen != nil && !frame.isEntry() && frame.frameObj == nil {
 						parent := frame.previous
-						if parent != nil && (frame.owner == FRAME_OWNED_BY_GENERATOR || !ts.monitoringActive && !gen.giDetached && !gen.giTracked &&
-							gen.giWeakreflist == nil && gen.giSize-1 < genSizes && ts.genFree[gen.giSize-1].n < genFreeMax) {
+						if parent != nil && frame.genSize-1 < genSizes {
 							parentCode := asCode(parent.fExecutable)
 							parentInstrs := parentCode.code
 							parentPC := parent.instrPtr
 							parentInstr := instrAt(parentInstrs, parentPC)
 							if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
-								gen := runningGen(ts)
+								// clear_gen_frame. The pointers one after the
+								// other, for one test of the write barrier.
+								excState := &gen.giFrame.excState
 								ts.pyRecursionRemaining++
 								gen.giFrameState = FRAME_CLEARED
-								// The pointers one after the other, for one test
-								// of the write barrier.
-								ts.excInfo = gen.giExcState.previous
-								gen.giExcState.previous = nil
-								gen.giExcState.excValue.O = nil
+								free := &ts.genFree[frame.genSize-1]
+								waits := free.n < genFreeMax
+								frame.owner = FRAME_OWNED_BY_THREAD
+								frame.special = 0
+								frame.monPending = 0
+								frame.monLine = 0
+								ts.excInfo = excState.previous
+								ts.currentFrame = parent
+								excState.previous = nil
+								excState.excValue.O = nil
+								if waits {
+									free.frames[free.n] = gen.giFrame
+								}
+								gen.giFrame = nil
+								frame.gen = nil
 								frame.previous = nil
 								frame.fLocals.O = nil
 								frame.fFuncobj.O = nil
-								ts.currentFrame = parent
+								frame.fExecutable.O = nil
+								frame.fGlobals = nil
+								frame.fBuiltins = nil
+								if waits {
+									free.n++
+								}
 								for i := range frame.localsplus {
 									frame.localsplus[i].O = nil
-								}
-								if frame.owner == FRAME_OWNED_BY_AWAIT {
-									// coroReturn: the coroutine is one that make_gen
-									// can use again, and all of it that init and
-									// _PyFrame_Initialize do not fill is zero.
-									free := &ts.genFree[gen.giSize-1]
-									free.gens[free.n] = gen
-									free.n++
-									registerOf(parent.localsplus, parentInstr.B).O = nil
-									gen.giName.O = nil
-									gen.giQualname.O = nil
-									gen.giOriginOrFinalizer.O = nil
-									frame.fExecutable.O = nil
-									frame.fGlobals = nil
-									frame.fBuiltins = nil
-									frame.gen = nil
-									gen.giClosed = false
-									gen.giRunningAsync = false
-									gen.giHooksInited = false
-									frame.special = 0
-									frame.monPending = 0
-									frame.monLine = 0
 								}
 								frame = parent
 								if parentInstr.Op == bytecode.OpSend {

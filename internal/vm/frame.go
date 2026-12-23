@@ -16,7 +16,10 @@
 
 package vm
 
-import "unsafe"
+import (
+	"unsafe"
+	"weak"
+)
 
 // The owners of a frame.
 const (
@@ -24,10 +27,6 @@ const (
 	FRAME_OWNED_BY_GENERATOR    = 1
 	FRAME_OWNED_BY_FRAME_OBJECT = 2
 	FRAME_OWNED_BY_INTERPRETER  = 3
-	// FRAME_OWNED_BY_AWAIT is FRAME_OWNED_BY_GENERATOR for a coroutine or
-	// generator that only the frame that awaits it or loops over it refers to
-	// (genreuse.go). A frame with a frame object never has it.
-	FRAME_OWNED_BY_AWAIT = -1
 )
 
 // _PyInterpreterFrame is the state of a running Python function: its code,
@@ -57,9 +56,10 @@ type _PyInterpreterFrame struct {
 	// test.
 	special uint8
 
-	// detached is set on the frame of a generator that is in an allocation
-	// of its own (detachedGenFrame).
-	detached bool
+	// genSize is 1 and the index of the size of a generator's frame
+	// (genSizeOf), and 0 for one with an array of its own for the registers and
+	// for all other frames.
+	genSize uint8
 
 	// monPending is the event that the next instruction fires for the one that
 	// runs now (monPendingJump, monPendingInstruction in monitoring.go).
@@ -76,12 +76,9 @@ type _PyInterpreterFrame struct {
 	monLine int32
 
 	// gen is the generator that owns the frame, when owner is
-	// FRAME_OWNED_BY_GENERATOR. orochi: CPython finds the generator from the
-	// frame's address. It is nil from the time that the frame of a generator
-	// with a finalizer gets a frame object, which evalFast leaves to the
-	// driver, until the next yield detaches the frame (detachGenFrame), and
-	// &detachedGen after it. _PyGen_GetGeneratorFromFrame finds the generator
-	// in each case.
+	// FRAME_OWNED_BY_GENERATOR, while it runs; it is nil while the generator
+	// is suspended (genframe.go). orochi: CPython finds the generator from the
+	// frame's address.
 	gen *PyGenObject
 
 	// initObj is the object a constructor frame initializes. RETURN_VALUE
@@ -125,12 +122,25 @@ const (
 	frameFirst
 
 	// frameRare is set with the first write of one of the rare fields: owner,
-	// fLocals, frameObj, gen, initObj and detached. A frame without it has the
+	// fLocals, frameObj, gen and initObj. A frame without it has the
 	// zero value in all of them. The frames above the top of a chunk are such
 	// frames, for the pop of a special frame clears it (popFrameStruct): a push
 	// writes no rare field, and a frame that gets one keeps the bit until its
 	// end. A generator's frame, which is in no chunk, always has it.
 	frameRare
+
+	// frameShown is set on the frame of a running generator that gets a frame
+	// object, until the generator stops and the frame object gets a weak
+	// pointer to it (PyGenObject.stopped).
+	frameShown
+
+	// frameSelf is set on the frame of a generator that may have itself in a
+	// register (PyGenObject.hideSelf).
+	frameSelf
+
+	// frameSlowYield are the bits of a generator's frame whose next yield is
+	// not for evalFast.
+	frameSlowYield = frameEntry | frameShown | frameSelf
 )
 
 // isEntry reports whether the interpreter loop was entered with frame.
@@ -148,13 +158,6 @@ func (frame *_PyInterpreterFrame) setInitObj(obj Value) {
 	frame.initObj = obj
 }
 
-// setGenerator makes frame that of gen.
-func (frame *_PyInterpreterFrame) setGenerator(gen *PyGenObject) {
-	frame.special |= frameRare
-	frame.owner = FRAME_OWNED_BY_GENERATOR
-	frame.gen = gen
-}
-
 // clearSpecial makes frame, which is popped, one without rare fields.
 func (frame *_PyInterpreterFrame) clearSpecial() {
 	frame.fLocals = NULL
@@ -162,7 +165,6 @@ func (frame *_PyInterpreterFrame) clearSpecial() {
 	frame.gen = nil
 	frame.initObj = NULL
 	frame.owner = FRAME_OWNED_BY_THREAD
-	frame.detached = false
 	frame.special = 0
 }
 
@@ -174,7 +176,7 @@ func _PyInterpreterFrame_LASTI(frame *_PyInterpreterFrame) int { return frame.in
 // ofGenerator reports whether frame is that of a generator that has not
 // finished.
 func (frame *_PyInterpreterFrame) ofGenerator() bool {
-	return frame.owner == FRAME_OWNED_BY_GENERATOR || frame.owner == FRAME_OWNED_BY_AWAIT
+	return frame.owner == FRAME_OWNED_BY_GENERATOR
 }
 
 // _PyFrame_GetCode returns the code object that frame runs.
@@ -514,6 +516,10 @@ type PyFrameObject struct {
 	// PyEval_GetLocals requires a borrowed reference so the actual reference
 	// is stored here
 	fLocalsCache Value
+	// fGenerator is the generator of the frame while that is suspended.
+	// orochi: a frame object does not own the generator whose frame it shows;
+	// in C it points into the generator without a reference.
+	fGenerator weak.Pointer[PyGenObject]
 }
 
 // PyFrame_Check reports whether op is a frame object.
@@ -539,11 +545,8 @@ func _PyFrame_MakeAndSetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
 	f.fFrame = frame
 	frame.special |= frameRare
 	frame.frameObj = f
-	if frame.owner == FRAME_OWNED_BY_AWAIT {
-		frame.owner = FRAME_OWNED_BY_GENERATOR
-	}
-	if frame.owner == FRAME_OWNED_BY_GENERATOR && !frame.detached && codeGenFinalizable(_PyFrame_GetCode(frame)) {
-		frame.gen = nil // see the field
+	if frame.gen != nil {
+		frame.special |= frameShown
 	}
 	return f
 }
@@ -579,8 +582,9 @@ func _PyFrame_ClearLocals(frame *_PyInterpreterFrame) {
 	frame.fLocals = NULL
 }
 
-// _PyFrame_ClearExceptCode clears frame, handing its contents over to its
-// frame object when it has one.
+// _PyFrame_ClearExceptCode clears frame, a frame of the thread, handing its
+// contents over to its frame object when it has one. gen_clear_frame does it
+// for the frame of a generator.
 func _PyFrame_ClearExceptCode(ts *ThreadState, frame *_PyInterpreterFrame) {
 	/* It is the responsibility of the owning generator/coroutine
 	 * to have cleared the enclosing generator, if any. */

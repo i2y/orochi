@@ -3,12 +3,13 @@ package vm
 import (
 	"reflect"
 	"testing"
+	"unsafe"
 )
 
-// TestFinishedCoroutineIsZero: a finished coroutine that waits for the next
-// call keeps nothing that a program can miss, and has nothing in it that the
-// next one does not expect.
-func TestFinishedCoroutineIsZero(t *testing.T) {
+// TestGenFramesWaitEmpty: a frame that waits for the next generator keeps
+// nothing that a program can miss, and has nothing in it that the generator does
+// not expect. A collection drops all of them.
+func TestGenFramesWaitEmpty(t *testing.T) {
 	g := newGILTest(t)
 	if err := g.run(g.ts, `
 import sys
@@ -50,34 +51,39 @@ loops()
 	found := 0
 	for size := range g.ts.genFree {
 		free := &g.ts.genFree[size]
-		for i, gen := range free.gens {
+		for i, f := range free.frames {
 			if i >= free.n {
-				if gen != nil {
+				if f != nil {
 					t.Errorf("size %d: an entry behind the last", size)
 				}
 				continue
 			}
 			found++
-			frame := &gen.giIframe
-			for r, v := range frame.localsplus[:cap(frame.localsplus)] {
+			for r, v := range f.localsplus[:cap(f.localsplus)] {
 				if !v.IsNULL() {
 					t.Errorf("size %d: register %d is not NULL", size, r)
 				}
 			}
-			if int(genSizeOf[cap(frame.localsplus)]) != size || int(gen.giSize) != size+1 {
-				t.Errorf("size %d: %d registers, giSize %d", size, cap(frame.localsplus), gen.giSize)
+			if int(genSizeOf[cap(f.localsplus)]) != size || int(f.genSize) != size+1 {
+				t.Errorf("size %d: %d registers, genSize %d", size, cap(f.localsplus), f.genSize)
 			}
-			// What init, setGenerator and _PyFrame_Initialize fill, but for
-			// references.
-			want := PyGenObject{Object: gen.Object, giSize: gen.giSize, giFrameState: gen.giFrameState}
-			want.giIframe.localsplus, want.giIframe.instrPtr, want.giIframe.owner = frame.localsplus, frame.instrPtr, frame.owner
-			if !reflect.DeepEqual(*gen, want) {
-				t.Errorf("size %d: %+v", size, *gen)
+			want := genFrame{}
+			want.localsplus, want.genSize, want.instrPtr = f.localsplus, f.genSize, f.instrPtr
+			if !reflect.DeepEqual(*f, want) {
+				t.Errorf("size %d: %+v", size, *f)
 			}
 		}
 	}
 	if found < 10 {
-		t.Errorf("%d finished coroutines wait", found)
+		t.Errorf("%d frames wait", found)
+	}
+	if err := g.run(g.ts, "import gc; gc.collect()"); err != "" {
+		t.Fatal(err)
+	}
+	for size := range g.ts.genFree {
+		if n := g.ts.genFree[size].n; n != 0 {
+			t.Errorf("size %d: %d frames wait after a collection", size, n)
+		}
 	}
 }
 
@@ -487,19 +493,235 @@ print(many() == first)
 `)
 }
 
-// TestGenSizes: genSizeOf agrees with what genAlloc makes.
+// TestGenSizes: genSizeOf agrees with what allocGenFrame makes, and each size
+// fills one of Go's size classes, whose larger ones have a header of 8 bytes.
 func TestGenSizes(t *testing.T) {
 	for n := range 80 {
-		gen := genAlloc(n)
-		regs := gen.giIframe.localsplus
-		if len(regs) != n || (n < len(genSizeOf)) != (gen.giSize != 0) || gen.giSize > genSizes {
-			t.Fatalf("%d registers: %d of %d, giSize %d", n, len(regs), cap(regs), gen.giSize)
+		f := allocGenFrame(n)
+		regs := f.localsplus
+		if len(regs) != n || (n < len(genSizeOf)) != (f.genSize != 0) || f.genSize > genSizes {
+			t.Fatalf("%d registers: %d of %d, genSize %d", n, len(regs), cap(regs), f.genSize)
 		}
-		if gen.giSize == 0 {
+		if f.genSize == 0 {
 			continue
 		}
-		if genSizeOf[n] != gen.giSize-1 || genSizeOf[cap(regs)] != gen.giSize-1 {
-			t.Errorf("%d registers: the index %d, giSize %d, %d registers", n, genSizeOf[n], gen.giSize, cap(regs))
+		if genSizeOf[n] != f.genSize-1 || genSizeOf[cap(regs)] != f.genSize-1 {
+			t.Errorf("%d registers: the index %d, genSize %d, %d registers", n, genSizeOf[n], f.genSize, cap(regs))
+		}
+		size := int(unsafe.Sizeof(genFrame{})) + cap(regs)*int(unsafe.Sizeof(Value{}))
+		if class := cap(append([]byte(nil), make([]byte, size)...)); class != size+8 {
+			t.Errorf("%d registers: %d bytes in a class of %d", cap(regs), size, class)
 		}
 	}
+	if size := unsafe.Sizeof(PyGenObject{}); size != 64 {
+		t.Errorf("a generator has %d bytes", size)
+	}
+}
+
+// TestGenFrameHolders: what holds a generator or its frame across the end of the
+// generator sees a finished one, or the frame as it was, whatever runs next.
+func TestGenFrameHolders(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, inspect, sys, traceback, types, weakref
+
+async def quick(n): return n
+def count(n):
+    for i in range(n): yield i
+async def many():
+    total = 0
+    for i in range(40):
+        total += await quick(i) + sum(count(i % 5)) + sum(x for x in range(i % 3))
+    return total
+def drive(c, value=None):
+    try:
+        while True: c.send(value)
+    except StopIteration as e: return e.value
+def show(g):
+    kind = "cr" if inspect.iscoroutine(g) else "gi"
+    print(g.__name__, getattr(g, kind + "_code").co_name, getattr(g, kind + "_frame") is None, getattr(g, kind + "_running"))
+    try: print("  ", g.send(None))
+    except (RuntimeError, StopIteration) as e: print("  ", type(e), e)
+print(drive(many()))
+
+# a jump that carries the coroutine on the stack to another await
+held = []
+async def jumps():
+    a = 1
+    held.append(await quick(a))
+    held.append(await quick(a + 1))
+    return a
+def tracer(line):
+    def trace(frame, event, arg):
+        if event == "line" and frame.f_lineno == frame.f_code.co_firstlineno + line and not done:
+            done.append(1)
+            try: frame.f_lineno = frame.f_code.co_firstlineno + 1
+            except ValueError as e: print(e)
+        return trace
+    return trace
+for line in range(2, 5):
+    done = []
+    c = jumps(); sys.settrace(tracer(line))
+    try: r = drive(c)
+    finally: sys.settrace(None)
+    print(line, r, held); drive(many())
+
+# binding runs Python code, which makes and ends generators, and then fails
+class Key(str):
+    __hash__ = str.__hash__
+    def __eq__(self, other):
+        drive(many()); return str.__eq__(self, other)
+async def takes(*, alpha, beta=2): return alpha, beta
+def gives(*, alpha, beta=2): yield alpha, beta
+async def binds():
+    out = [await takes(**{Key("alpha"): 1}), await takes(**{Key("beta"): 1, Key("alpha"): 2})]
+    for bad in ({Key("gamma"): 1}, {"alpha": 1, Key("gamma"): 3}, {Key("beta"): 1}):
+        for f in takes, gives:
+            try: await f(**bad)
+            except TypeError as e: out.append(str(e))
+    out += [list(gives(**{Key("alpha"): i})) for i in range(3)]
+    return out
+print(drive(binds())); print(drive(many()))
+class Iter:
+    def __iter__(self): drive(many()); raise KeyError("iter")
+for i in range(3):
+    try: (x for x in Iter())
+    except KeyError as e: print(e, [f.name for f in traceback.extract_tb(e.__traceback__)])
+print(drive(many()))
+
+# frames that outlive the generator: tracebacks, sys._getframe(), f_generator
+frames = []
+def raises(n):
+    x = [n]
+    yield x
+    raise ValueError(n)
+async def araises(n):
+    y = {n: n}
+    await quick(n)
+    raise ValueError(n)
+for f in raises, araises:
+    for i in range(3):
+        try:
+            g = f(i)
+            while True: g.send(None)
+        except ValueError as e:
+            frames.append((e.__traceback__.tb_next.tb_frame, g))
+        except StopIteration: pass
+drive(many())
+for f, g in frames: print(f.f_code.co_name, f.f_locals, f.f_lineno - f.f_code.co_firstlineno, f.f_back, f.f_generator); show(g)
+
+def looks():
+    f = sys._getframe(); yield f
+    v = 1; yield f.f_generator
+    v = 2; yield f.f_locals["v"], f.f_lineno - f.f_code.co_firstlineno
+g = looks(); f = next(g)
+print(f.f_generator is g, f.f_back, f.f_locals.keys(), next(g) is g, next(g), f.f_generator is g)
+try: f.clear()
+except RuntimeError as e: print(e)
+g.close(); print(f.f_generator, f.f_locals.keys(), g.gi_frame); f.clear(); print(f.f_locals); drive(many())
+g = looks(); f = next(g); w = weakref.ref(g); del g; gc.collect(); print(w(), f.f_generator, f.f_locals.keys())
+del f; gc.collect(); drive(many())
+
+# a generator whose frame object is made before it starts, or while it waits
+g = count(3); f = g.gi_frame; print(f.f_generator is g, f.f_lineno - f.f_code.co_firstlineno, f.f_locals, next(g), f.f_locals, f.f_generator is g)
+g2 = count(3); next(g2); f2 = g2.gi_frame; print(f2.f_generator is g2, f2 is g2.gi_frame, list(g2), g2.gi_frame, f2.f_generator, f2.f_locals)
+print(list(g), f.f_generator, f.f_locals); drive(many()); print(f.f_locals, f2.f_locals)
+
+# close() and throw() through a delegation, with frames that look at the outer ones
+class Sub:
+    def __init__(self, name): self.name = name
+    def __iter__(self): return self
+    def __next__(self): return self.name
+    def look(self):
+        f = sys._getframe(2); out = []
+        while f: out.append((f.f_code.co_name, f.f_lineno - f.f_code.co_firstlineno, f.f_lasti >= 0, f.f_generator is not None)); f = f.f_back
+        drive(many()); print(self.name, out[:3])
+    def throw(self, *a): self.look(); raise a[0]
+    def close(self): self.look()
+def inner(s):
+    try: yield from s
+    except KeyError: yield "caught"
+    finally: drive(many())
+def outer(s): r = yield from inner(s); return r
+g = outer(Sub("throw")); print(next(g), g.throw(KeyError()), g.gi_yieldfrom.__name__); held = g.gi_yieldfrom; print(list(g)); show(held); show(g)
+g = outer(Sub("close")); print(next(g)); held = g.gi_yieldfrom; g.close(); show(held); show(g); drive(many())
+class Closes:
+    def __iter__(self): return self
+    def __next__(self): return 1
+    def throw(self, *a):
+        for f in g.close, lambda: next(g), lambda: held.close():
+            try: f()
+            except ValueError as e: print(e)
+        raise a[0]
+g = outer(Closes()); next(g); held = g.gi_yieldfrom
+try: print(g.throw(KeyError(1)))
+except KeyError as e: print("KeyError", e)
+show(held); g.close(); show(g); print(drive(many()))
+`)
+}
+
+// TestGeneratorThatHoldsItself: a generator that was sent to itself, or finds
+// itself in a variable, is finalized when the program drops it, and nothing that
+// shows its variables shows anything else than itself.
+func TestGeneratorThatHoldsItself(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, inspect, sys, types
+log = []
+def holds(tag):
+    me = yield "first"
+    try:
+        while True:
+            got = yield me is None or (me.__name__, inspect.getgeneratorstate(me))
+            if got: me = got
+    except KeyError: yield "caught", me.__name__
+    finally: log.append((tag, me and me.__name__))
+@types.coroutine
+def pause(v): return (yield v)
+async def coro(tag):
+    me = await pause("first")
+    try:
+        while True: await pause(me.__qualname__)
+    finally: log.append((tag, inspect.getcoroutinestate(me)))
+def sub(tag):
+    try: r = yield from holds(tag)
+    finally: log.append(tag + " outer")
+def shown():
+    global log
+    gc.collect(); print(log); log = []
+
+# dropped after it was sent to itself
+def drop(make, tag, *use):
+    g = make(tag); next(g) if hasattr(g, "__next__") else g.send(None); g.send(g)
+    for f in use: print(tag, f(g))
+for make in holds, coro: drop(make, make.__name__)
+shown()
+drop(holds, "goes on", next, lambda g: g.send(None), lambda g: g.send(g), lambda g: next(iter(g)))
+drop(holds, "state", inspect.getgeneratorstate, lambda g: g.gi_suspended, lambda g: g.gi_running, lambda g: g.gi_yieldfrom)
+drop(holds, "referents", lambda g: sum(r is g for r in gc.get_referents(g)), next)
+drop(holds, "loop", lambda g: [x for x, _ in zip(g, range(3))])
+drop(coro, "coroutine", inspect.getcoroutinestate, lambda g: g.send(None), lambda g: g.cr_await.__name__)
+shown()
+drop(sub, "delegates", lambda g: g.send(None), lambda g: g.send(g.gi_yieldfrom), lambda g: g.gi_yieldfrom.gi_yieldfrom)
+shown()
+
+# closed, or run to its end
+g = holds("closed"); next(g); g.send(g); g.close(); print(g.gi_frame); shown()
+g = holds("caught"); next(g); g.send(g); print(g.throw(KeyError()), inspect.getgeneratorstate(g), list(g)); shown()
+g = holds("thrown"); next(g); g.send(g)
+try: g.throw(OSError())
+except OSError as e: print("OSError")
+print(inspect.getgeneratorstate(g)); del g; shown()
+
+# collections in between
+def later():
+    g = holds("later"); next(g); gc.collect(); g.send(g); gc.collect(); print(next(g)); gc.collect(); print(g.send(g))
+later(); shown()
+def found():
+    me = current
+    try: yield me.__name__
+    finally: log.append(("found", me.__name__))
+current = found(); print(next(current)); current = None; shown()
+
+# its frame shows it
+g = holds("frame"); next(g); g.send(g); print(g.gi_frame.f_locals["me"] is g, next(g), g.gi_frame.f_locals["me"] is g); g.close(); shown()
+`)
 }

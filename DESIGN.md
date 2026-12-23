@@ -463,8 +463,14 @@ This section follows Ekuma's approach where Go and Python allow it.
   frame entries; past the budget, the Run is cancelled (internal/vm/steps.go). A Run without a
   budget pays nothing for it.
 - Generators and coroutines are shallow in Python, as in JavaScript: a suspended generator
-  keeps its registers and pc on the heap, as Ekuma's generator does. The generator object and
-  the registers of its frame are one allocation for frames of up to 33 registers.
+  keeps its registers and pc on the heap, as Ekuma's generator does. The generator object has
+  64 bytes, and its frame with the registers (up to 69) and the exception state is an allocation
+  of its own (`genframe.go`). When the generator finishes, the frame leaves it and serves the
+  next generator of the thread, as CPython's allocator gives the memory of a freed one to the
+  next, where Go's collector would have to find it: a request of a web framework awaits dozens
+  of coroutines. The object is never used again, so nothing depends on who refers to it. A frame
+  with a frame object stays with that. A thread keeps at most 16 frames of each of 11 sizes
+  (94 KB), cleared, until the next collection.
 - A call of a generator, coroutine or async generator function makes the object from the flags
   of the code (`makeGenerator`), without entering the loop. CPython's `RETURN_GENERATOR` is a
   NOP in the code, marked by a flag: a frame that has not started waits at it, starts at the
@@ -973,11 +979,12 @@ How this differs from CPython:
   peaks at 368 MB, growing with the count. orochi registers the generators' finalizers anyway,
   for the common case without a cycle (a `for x in gen(): break` closes the `with` inside the
   generator).
-  A frame object makes no such cycle: a generator that has a finalizer and whose frame has a
-  frame object (it caught an exception, whose traceback has the frame) moves the frame at its
-  next yield to an allocation of its own that refers to the generator weakly (`detachGenFrame`
-  in `genobject.go`), as a frame object of CPython does not own its generator. A generator
-  dropped at a `yield` in an `except` block is so closed and freed.
+  A frame object makes no such cycle: a suspended frame does not refer to its generator, and
+  its frame object (that of a traceback, when the generator caught an exception) refers to it
+  weakly (`genframe.go`), as a frame object of CPython does not own its generator. A generator
+  dropped at a `yield` in an `except` block is so closed and freed. A generator that has itself
+  in a variable, after `gen.send(gen)`, makes none either (`hideSelf`), unless its frame has a
+  frame object.
 - A finalizer runs when a thread next reaches a safe point after Go found the object, not when
   the last reference goes, and in the thread that gets there first. The objects that one
   collection found are finalized oldest first, where CPython finalizes in the order the program
