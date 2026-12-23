@@ -49,6 +49,11 @@ func (a *analysis) isCell(r int) bool {
 	return a.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0
 }
 
+// cellVar returns the variable whose cell the register r holds, or nil. The
+// variables belong to the code object of the function, of which the analysis of
+// a loop has a copy (nameRegisters).
+func (a *analysis) cellVar(r int32) *cellVar { return a.mod.cellVar(a.cand.code, r) }
+
 // cellVar returns the variable whose cell the register r of the code object co
 // holds, or nil.
 func (mi *moduleInfo) cellVar(co *bytecode.Code, r int32) *cellVar {
@@ -126,7 +131,7 @@ func (p *picker) settleCells() bool {
 
 // cell returns the variable whose cell the register r holds.
 func (st *state) cell(r int32) (*cellVar, bool) {
-	v := st.a.mod.cellVar(st.a.co, r)
+	v := st.a.cellVar(r)
 	if v == nil {
 		st.refuse(ReasonClosure, "the variable of %s is not known", st.a.regName(r))
 		return nil, false

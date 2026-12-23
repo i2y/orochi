@@ -94,6 +94,54 @@ def after_loop(items: list, other: object, many: int):
 	}
 }
 
+// TestLoopsWithCells compiles the loops of functions with variables that a
+// function inside them has too, and those of the inner function, with the types
+// of what the code gives the variables.
+func TestLoopsWithCells(t *testing.T) {
+	rep := mustPick(t, `
+def reads(items, limit: int):
+    n = 0
+    for x in items:
+        if limit > 3:
+            n += limit * 2
+    exec("pass")
+    return n, lambda: limit
+def writes(count: int):
+    total = 0
+    for i in range(count):
+        total += i * i
+    exec("pass")
+    return lambda: total
+def outer(count: int):
+    total = 0
+    def inner():
+        nonlocal total
+        for i in range(count):
+            total += i * i
+        exec("pass")
+    inner()
+    return total
+reads([1], 2), writes(3), outer(4)
+`)
+	want := map[string]int{"reads": 1, "writes": 1, "outer.<locals>.inner": 1}
+	for _, l := range rep.Loops {
+		if !l.Worth {
+			t.Errorf("the loop of %s in line %d is not worth its Go", l.Key.QualName, l.Line)
+		}
+		for pc, ti := range l.Func.Instrs {
+			if op := l.Func.Code.Instrs[pc].Op; ti.Reachable && op == bytecode.OpLoadDeref && len(ti.info.Writes) > 0 && ti.info.Writes[0].Type.Kind != KindInt {
+				t.Errorf("%s: a variable in a cell is %s", l.Key.QualName, ti.info.Writes[0].Type)
+			}
+		}
+		want[l.Key.QualName]--
+	}
+	for name, n := range want {
+		if n != 0 {
+			t.Errorf("%s: %d loops too few", name, n)
+		}
+	}
+}
+
 // TestGenericCallees has a function that calls one with generic instructions
 // call its compiled code, and one that calls one without compiled code have the
 // interpreter's code make the call, with the type of its result.

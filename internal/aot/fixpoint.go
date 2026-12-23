@@ -283,7 +283,7 @@ func (a *analysis) gifts(pc int, in []aval, f *form, give func(g gift)) {
 	case giftVariable:
 		give(gift{kind: giftVariable, v: a.mod.variable(a.co.Names[ins.B]), typ: dataType(in[ins.A].typ).seen().bare()})
 	case giftCell:
-		if v := a.mod.cellVar(a.co, ins.B); v != nil {
+		if v := a.cellVar(ins.B); v != nil {
 			give(gift{kind: giftCell, cell: v, typ: dataType(in[ins.A].typ).seen().bare()})
 		}
 	case giftAttr:
@@ -328,7 +328,7 @@ func (p *picker) takeAll(a *analysis, found *[giftKinds][]gift) {
 		if kind == giftCell {
 			for i, t := range c.params {
 				if a.isCell(i) {
-					p.give(a.mod.cellVar(a.co, int32(i)), t)
+					p.give(a.cellVar(int32(i)), t)
 				}
 			}
 		}

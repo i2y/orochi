@@ -18,10 +18,12 @@ import (
 )
 
 // counts are the counters of the packages of the programs, by index.
-var counts = map[int]func() (entries, stops int64){}
+var counts = map[int]func() (entries, stops int64, runs map[string]int64){}
 
 // Register is called by the main package that Run writes.
-func Register(program int, f func() (entries, stops int64)) { counts[program] = f }
+func Register(program int, f func() (entries, stops int64, runs map[string]int64)) {
+	counts[program] = f
+}
 
 // Child is the main function of the binary that Run builds. Its arguments are
 // the manifest, the index of the program to start with and the step to the
@@ -76,7 +78,7 @@ func Child() {
 			os.Unsetenv(name)
 		}
 		if f := counts[i]; f != nil {
-			c.Entries, c.Stops = f()
+			c.Entries, c.Stops, c.Runs = f()
 		}
 		c.Phase = "done"
 		out.Encode(c)

@@ -50,6 +50,7 @@ type Options struct {
 	Timeout   time.Duration     // of one program; 0: 20 seconds, or 200 in a build with tags or the race detector
 	Processes int               // that run programs at the same time
 	Every     bool              // compile every function that can be (aot.ProgramOptions.Every)
+	OnlyLoops bool              // the interpreter runs all code but the loops (aot.GenOptions.OnlyLoops)
 	Log       io.Writer         // progress, or nil
 }
 
@@ -75,6 +76,9 @@ type Result struct {
 	Entries   int64  // how often compiled code was entered
 	Stops     int64  // how often it stopped
 	Disturbed string // what disturbed the second run, and how often
+	// Runs says how often the code of each function and loop that has one was
+	// entered, by the names of its counters.
+	Runs map[string]int64
 }
 
 // childResult is what the binary prints for a program: a line before each of
@@ -85,6 +89,7 @@ type childResult struct {
 	Want, Got string
 	Entries   int64
 	Stops     int64
+	Runs      map[string]int64
 }
 
 type manifest struct {
@@ -110,12 +115,14 @@ func main() {
 // countsSource is the access to the counters of a generated package.
 const countsSource = `package %s
 
-func Counts() (entries, stops int64) {
+func Counts() (entries, stops int64, runs map[string]int64) {
+	runs = map[string]int64{}
 	for i := range aotCounts {
 		entries += aotCounts[i][0].Load()
 		stops += aotCounts[i][1].Load()
+		runs[aotCountNames[i]] += aotCounts[i][0].Load()
 	}
-	return entries, stops
+	return entries, stops, runs
 }
 `
 
@@ -306,7 +313,7 @@ func generate(opts Options, work string, i int, r *Result) (src []byte, err erro
 	for i := range gen {
 		gen[i].Path = "aotc/" + gen[i].Path
 	}
-	return aot.Generate(gen, aot.GenOptions{Package: fmt.Sprintf("p%d", i), Counters: true, AllLoops: true})
+	return aot.Generate(gen, aot.GenOptions{Package: fmt.Sprintf("p%d", i), Counters: true, AllLoops: true, OnlyLoops: opts.OnlyLoops})
 }
 
 var buildFailure = regexp.MustCompile(`(?m)^# github\.com/i2y/orochi/internal/aot/gentest/progrun/zz/p(\d+)$`)
@@ -419,7 +426,7 @@ read:
 				continue
 			}
 			r := &results[c.Index]
-			r.Want, r.Entries, r.Stops = c.Want, c.Entries, c.Stops
+			r.Want, r.Entries, r.Stops, r.Runs = c.Want, c.Entries, c.Stops, c.Runs
 			if m := disturbedLine.FindStringSubmatch(c.Got); m != nil {
 				r.Disturbed = m[1]
 				c.Got = strings.Replace(c.Got, m[0], "", 1)

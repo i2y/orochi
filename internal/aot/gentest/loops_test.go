@@ -278,6 +278,133 @@ try:
 except StopIteration as e:
     print(e.value)
 `,
+	// Variables that a function inside has too: the loop reads and writes them,
+	// and so does the inner function that it calls, with values of other types,
+	// and del takes them away.
+	"captured": `
+def own(n):
+    total = 0
+    limit = n * 2
+    for i in range(n):
+        if i < limit:
+            total += i * limit
+    return total, (lambda: (total, limit))()
+print(own(20))
+def shared(n):
+    total = 0
+    seen = []
+    def add(x):
+        nonlocal total
+        total += x
+        seen.append(total)
+        return total % 3
+    s = 0
+    for i in range(n):
+        s += add(i)
+        total += 1
+        s += len(seen)
+    return s, total, seen[-3:]
+print(shared(25))
+def turns(n):
+    v = 1
+    def change(i):
+        nonlocal v
+        v = "text" if i == 7 else None if i == 11 else 2.5 if i == 13 else i
+    out = []
+    for i in range(n):
+        change(i)
+        if v is None:
+            out.append("none")
+        elif isinstance(v, str):
+            out.append(v + "!")
+        else:
+            out.append(v * 2)
+    return out
+print(turns(16))
+def gone(n):
+    v = 5
+    def drop():
+        nonlocal v
+        del v
+    s = 0
+    try:
+        for i in range(n):
+            s += v
+            if i == 6:
+                drop()
+    except NameError as e:
+        return s, i, str(e)
+    return s, (lambda: v)()
+print(gone(5), gone(9))
+def last(n):
+    fs = []
+    for i in range(n):
+        k = i * i
+        if i % 4 == 0:
+            fs.append(lambda: i + k)
+    return [f() for f in fs]
+print(last(10))
+def some(rows, most):
+    n = 0
+    for row in rows:
+        if any(x > most for x in row):
+            n += len(row)
+        most += 1
+    return n, most
+print(some([[1, 2, 3], [9, 9], [4], [0]], 3))
+def early(n):
+    s = 0
+    for i in range(n):
+        if i > 2:
+            s += late
+        elif i == 2:
+            late = 10
+    return s, lambda: late
+print(early(6)[0])
+def unset(n):
+    s = 0
+    try:
+        for i in range(n):
+            s += i
+            if i == 4:
+                s += late
+    except NameError as e:
+        return s, str(e)
+    late = 1
+    return s, lambda: late
+print(unset(3)[0], unset(8))
+class Base:
+    def step(self, i):
+        return i
+class Derived(Base):
+    def step(self, i):
+        return super().step(i) + 1
+    def run(self, n):
+        s = 0
+        for i in range(n):
+            s += super().step(i) * self.step(i)
+        return s, __class__.__name__
+print(Derived().run(12))
+def deep(n):
+    a = 1
+    def mid(m):
+        b = 2
+        def low(k):
+            nonlocal a, b
+            for i in range(k):
+                a += b
+                b += i
+            return a
+        t = 0
+        for i in range(m):
+            t += low(i) + b
+        return t, b
+    r = 0
+    for i in range(n):
+        r += mid(i)[0] + a
+    return r, a
+print(deep(6))
+`,
 	// Other code reads and writes the locals of the loop's frame.
 	"frames": `
 import sys
