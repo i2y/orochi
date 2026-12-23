@@ -160,12 +160,11 @@ func epoll_wait(ts *ThreadState, epfd int, events []unix.EpollEvent, maxevents i
 	return n
 }
 
-// epoll_wait_intr is epoll_wait for a wait that e interrupts
-// (signalmodule_eintr.go). A wait that can block (a timeout that is not
-// zero) waits until epfd is readable or a signal trips (poll_intr) and
-// takes the events with an epoll_wait that does not wait, while it has
-// none, with the time that remains. timeout is in milliseconds, negative
-// for none.
+// epoll_wait_intr is epoll_wait for a wait that e interrupts: one system call,
+// as in C, that a signal ends (intr_call in signalmodule_eintr.go). It fails
+// with EINTR when a signal came and there are no events. When it is made
+// again, since a signal of Go's runtime ended it, it waits for the time that
+// remains. timeout is in milliseconds, negative for none.
 func epoll_wait_intr(ts *ThreadState, e eintr, epfd int, events []unix.EpollEvent, maxevents int, timeout int) int {
 	// orochi: a descriptor of the code, held during the wait
 	// (sandbox_fds.go).
@@ -180,25 +179,25 @@ func epoll_wait_intr(ts *ThreadState, e eintr, epfd int, events []unix.EpollEven
 	if timeout > 0 {
 		deadline = _PyDeadline_Init(PyTime_t(timeout) * 1000000)
 	}
-	fds := []unix.PollFd{{Fd: int32(epfd), Events: unix.POLLIN}}
-	for {
-		n := poll_intr(ts, e, fds, timeout)
-		if n < 0 {
-			return -1
+	again := false
+	return intr_call(ts, e, intr_wait, func() int {
+		wait := timeout
+		if again && timeout > 0 {
+			wait = int(_PyTime_AsMilliseconds(max(_PyDeadline_Get(deadline), 0), _PyTime_ROUND_CEILING))
 		}
-		if n > 0 {
-			if n = epoll_wait(ts, epfd, events, maxevents, 0); n != 0 {
-				return n
-			}
+		interrupted := e.interrupted()
+		if interrupted {
+			wait = 0
 		}
-		if timeout > 0 {
-			left := _PyDeadline_Get(deadline)
-			if left <= 0 {
-				return 0
-			}
-			timeout = int(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING))
+		ts.errno = 0
+		n := epoll_wait(ts, epfd, events, maxevents, wait)
+		if n == 0 && interrupted {
+			ts.errno = EINTR
+			n = -1
 		}
-	}
+		again = true
+		return n
+	})
 }
 
 /* --- Modules/selectmodule.c ------------------------------------------- */

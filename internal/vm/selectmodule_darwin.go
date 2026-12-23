@@ -191,57 +191,45 @@ func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set
 	return int(int32(r1))
 }
 
-// kevent_intr is kevent for a wait that e interrupts
-// (signalmodule_eintr.go). A wait that can block (events asked for, and a
-// timeout that is not zero) makes the changes with a kevent that does not
-// wait, so that their errors are reported as kevent reports them; while it
-// has no events, it waits until kq is readable or a signal trips
-// (poll_intr: poll waits on a kqueue on darwin) and takes the events with
-// a kevent that does not wait, with the time that remains.
+// kevent_intr is kevent for a wait that e interrupts: one system call, as in
+// C, that a signal ends (intr_call in signalmodule_eintr.go). It fails with
+// EINTR when a signal came and there are no events. When it is made again,
+// since a signal of Go's runtime ended it, it waits for the time that remains
+// and makes no changes: a kevent that a signal interrupts has made them.
 func kevent_intr(ts *ThreadState, e eintr, kq int, changelist []struct_kevent, nchanges int,
 	eventlist []struct_kevent, nevents int, timeout *timespec) int {
 	if e.none() || nevents == 0 || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_nsec == 0) {
 		return kevent(ts, kq, changelist, nchanges, eventlist, nevents, timeout)
 	}
-	if timeout != nil && timeout.tv_sec > 1000000000 {
-		// The kernel refuses a very long timeout (EINVAL) before it makes
-		// the changes. A call that asks for no events does not wait.
-		if n := kevent(ts, kq, nil, 0, nil, 0, timeout); n < 0 {
-			return n
-		}
-	}
-	var zero timespec
-	n := kevent(ts, kq, changelist, nchanges, eventlist, nevents, &zero)
-	if n != 0 {
-		return n
-	}
 	var deadline PyTime_t
-	ms := -1
 	if timeout != nil {
 		var t PyTime_t
 		_ = pytime_fromtimespec(ts, &t, timeout, false)
 		deadline = _PyDeadline_Init(t)
-		ms = int(min(_PyTime_AsMilliseconds(t, _PyTime_ROUND_CEILING), INT_MAX))
 	}
-	fds := []unix.PollFd{{Fd: int32(kq), Events: unix.POLLIN}}
-	for {
-		n = poll_intr(ts, e, fds, ms)
-		if n < 0 {
-			return -1
+	again := false
+	return intr_call(ts, e, intr_wait, func() int {
+		wait, zero := timeout, timespec{}
+		if again && timeout != nil {
+			var left timespec
+			_ = _PyTime_AsTimespec(ts, max(_PyDeadline_Get(deadline), 0), &left)
+			wait = &left
 		}
-		if n > 0 {
-			if n = kevent(ts, kq, nil, 0, eventlist, nevents, &zero); n != 0 {
-				return n
-			}
+		interrupted := e.interrupted()
+		if interrupted {
+			wait = &zero
 		}
-		if timeout != nil {
-			left := _PyDeadline_Get(deadline)
-			if left <= 0 {
-				return 0
-			}
-			ms = int(min(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING), INT_MAX))
+		ts.errno = 0
+		n := kevent(ts, kq, changelist, nchanges, eventlist, nevents, wait)
+		if n == 0 && interrupted {
+			ts.errno = EINTR
+			n = -1
 		}
-	}
+		if again = n < 0 && ts.errno == EINTR; again {
+			changelist, nchanges = nil, 0
+		}
+		return n
+	})
 }
 
 // kevent is the C library's kevent: the number of events placed in
