@@ -7,6 +7,7 @@ package vm
 import (
 	"math/bits"
 	"slices"
+	"strings"
 	"unsafe"
 )
 
@@ -23,8 +24,17 @@ func newStrPiece(data string, ascii bool) *StrObject {
 	}
 	if n > strInlineSize {
 		ascii = ascii || ucs1lib_find_max_char(ucsSlice[uint8](data)) < 128
-		s := newStrAlloc(n, PyUnicode_1BYTE_KIND, ascii)
-		copy(PyUnicode_1BYTE_DATA(s), data)
+		if n > strInlineMost {
+			return newStrData(strings.Clone(data), PyUnicode_1BYTE_KIND, ascii)
+		}
+		s := newStrRoom(n)
+		s.ObType = &PyUnicode_Type
+		s.hash = -1
+		s.kind = PyUnicode_1BYTE_KIND
+		s.ascii = ascii
+		to := (*byte)(unsafe.Pointer(&s.inlineData[0]))
+		s.data = unsafe.String(to, n)
+		copy(unsafe.Slice(to, n), data)
 		return s
 	}
 	// Up to three words, the last of which can overlap the one before.
@@ -75,6 +85,65 @@ func asciiPiece(self *StrObject, start, n int) *StrObject {
 	default:
 		putWord(to, 0, shortWord(p, n))
 	}
+	return s
+}
+
+// dataInside reports whether the characters of s are in its object. Only then
+// inlineData holds characters.
+func (s *StrObject) dataInside() bool {
+	return unsafe.Pointer(unsafe.StringData(s.data)) == unsafe.Pointer(&s.inlineData[0])
+}
+
+// strMemory returns the size in bytes of the memory that s keeps for its
+// characters: more than they are when s is a part of another str
+// (newStrPart), or has room for a concatenation.
+func strMemory(s *StrObject) int {
+	if s.cat == catShared {
+		return int(catBufOf(s).capBytes)
+	}
+	if s.isPart() {
+		return int(s.inlineData[0])
+	}
+	return len(s.data)
+}
+
+// isPart reports whether s has the note of the memory that it keeps.
+func (s *StrObject) isPart() bool {
+	if s.dataInside() || s.inlineData[0] == 0 {
+		return false
+	}
+	framestressCheckPart(s)
+	return true
+}
+
+// noteMemory makes the note in s, a new str whose characters are in memory
+// bytes that another object made.
+func (s *StrObject) noteMemory(memory int) {
+	if memory != len(s.data) && !s.dataInside() {
+		s.inlineData[0] = uint64(memory)
+		framestressCheckPart(s)
+	}
+}
+
+// copyFits reports whether a copy of n bytes, made to free larger memory, is
+// within the memory limit.
+func copyFits(n int) bool { return n < memLargeAlloc || !allocTooLarge(n) }
+
+// newStrPart returns the str of the n characters from start on of the ASCII str
+// self, more than strInlineSize. It shares the memory of self when it needs at
+// least half of what self keeps, and is a copy otherwise: a small part of a
+// large text does not keep the text. As the size of the memory goes with each
+// part, the parts of parts do not keep more either, and a loop of s = s[1:]
+// copies only each time that s has half of the length.
+// A copy that the memory limit does not allow is not made: the str shares then.
+func newStrPart(self *StrObject, start, n int) *StrObject {
+	data := self.data[start : start+n]
+	memory := strMemory(self)
+	if n < memory/2 && copyFits(n) {
+		return newStrPiece(data, true)
+	}
+	s := newStrData(data, PyUnicode_1BYTE_KIND, true)
+	s.noteMemory(memory)
 	return s
 }
 

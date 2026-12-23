@@ -2613,13 +2613,12 @@ func PyUnicode_Substring(self *StrObject, start, end int) *StrObject {
 
 	length = end - start
 	if PyUnicode_IS_ASCII(self) {
-		data = self.data
 		if length <= strInlineSize {
 			// orochi: the object has room for a copy, which does not
 			// keep self's memory alive.
 			return asciiPiece(self, start, length)
 		}
-		return _PyUnicode_FromASCII(data[start : start+length])
+		return newStrPart(self, start, length)
 	} else {
 		kind = PyUnicode_KIND(self)
 		data = self.data
@@ -4432,6 +4431,7 @@ func unicode_subtype_new(ts *ThreadState, t *TypeObject, unicode Value) Value {
 	// orochi: the code units of a str never change once it is made, so
 	// the instance shares those of unicode (C's PyMem_Malloc and memcpy).
 	s.data = u.data
+	s.noteMemory(strMemory(u))
 
 	return self
 }

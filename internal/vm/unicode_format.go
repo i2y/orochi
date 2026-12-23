@@ -280,6 +280,7 @@ func writerResize(ts *ThreadState, writer *PyUnicodeWriter, newlen int) *StrObje
 	data := unicodeAlloc(capacity, kind)
 	copy(unsafe.Slice(unsafe.StringData(data), len(data)), buffer.data[:writer.pos*kind])
 	buffer.data = data[:newlen*kind]
+	buffer.inlineData[0] = 0 // no characters any more (see strMemory)
 	writer.capacity = capacity
 	return buffer
 }
@@ -531,12 +532,19 @@ func _PyUnicodeWriter_Finish(ts *ThreadState, writer *PyUnicodeWriter) Value {
 	str := writer.buffer
 	readonly := writer.readonly
 	pos := writer.pos
+	memory := writer.capacity * writer.kind
 	*writer = PyUnicodeWriter{}
 
 	if readonly {
 		return str.value()
 	}
 
+	if n := pos * int(str.kind); memory > strInlineMost && n < memory/2 && copyFits(n) {
+		// orochi: C's realloc gives the rest of the memory back.
+		piece := newStrAlloc(pos, int(str.kind), str.ascii)
+		copy(PyUnicode_DATA(piece), str.data[:n])
+		return unicode_result(piece).value()
+	}
 	if PyUnicode_GET_LENGTH(str) != pos {
 		str = resize_compact(ts, str, pos)
 		if str == nil {
@@ -1200,7 +1208,9 @@ func _PyUnicode_Copy(unicode *StrObject) *StrObject {
 	}
 	// orochi: the code units of a str never change once it is made, so
 	// the copy shares them (C's PyUnicode_New and memcpy).
-	return newStrData(unicode.data, unicode.kind, unicode.ascii)
+	s := newStrData(unicode.data, unicode.kind, unicode.ascii)
+	s.noteMemory(strMemory(unicode))
+	return s
 }
 
 // PyUnicode_EqualToUTF8 reports whether the str v equals the UTF-8 string
