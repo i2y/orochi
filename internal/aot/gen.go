@@ -322,7 +322,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 				g.dropLoop(gf) // the interpreter runs it
 				continue
 			}
-			return nil, fmt.Errorf("aot: %s.%s: %v", gf.mod.Name, gf.countName(), err)
+			return nil, &NotGenerated{gf.mod.Path, FuncKey{gf.fn.QualName, gf.fn.FirstLineNo}, fmt.Errorf("aot: %s.%s: %w", gf.mod.Name, gf.countName(), err)}
 		}
 		fgs[i] = fg
 		for site := range fg.sites {
@@ -357,6 +357,19 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	}
 	return out, nil
 }
+
+// NotGenerated is the error of Generate about an accepted function for which it
+// has no code: a fault of this package, not of the program. The code of others
+// can refer to the function, so that the program has to be picked again without
+// it (ProgramOptions.Refused).
+type NotGenerated struct {
+	Path string // of the module
+	Key  FuncKey
+	Err  error
+}
+
+func (e *NotGenerated) Error() string { return e.Err.Error() }
+func (e *NotGenerated) Unwrap() error { return e.Err }
 
 // numbered returns src with line numbers, for the error of code that does
 // not parse.

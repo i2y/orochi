@@ -170,6 +170,40 @@ for i in range(1000):
 	}
 }
 
+// TestNotGenerated takes the rule of an instruction away, as a fault of the
+// generator would: Generate says which function it is, and the program without
+// that one compiles, also those that call it.
+func TestNotGenerated(t *testing.T) {
+	prog, gen := genProgram(t, genProgramFiles)
+	for _, m := range prog.Modules {
+		if m.Path == "m.py" {
+			for pc := range m.Report.Verdict("f").Func.Instrs {
+				m.Report.Verdict("f").Func.Instrs[pc].rule = nil
+			}
+		}
+	}
+	_, err := Generate(gen, GenOptions{Package: "gen"})
+	var fault *NotGenerated
+	if !errors.As(err, &fault) || fault.Path != "m.py" || fault.Key != (FuncKey{"f", 1}) {
+		t.Fatalf("Generate returned %v, want the error about m.f", err)
+	}
+	prog, gen = genProgram(t, genProgramFiles, fault)
+	src, err := Generate(gen, GenOptions{Package: "gen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), "aotFunc_m_Sf") || !strings.Contains(string(src), "aotFunc_n_Sf") {
+		t.Errorf("the code has m.f or lacks n.f:\n%s", src)
+	}
+	for _, m := range prog.Modules {
+		if v := m.Report.Verdict("f"); m.Path == "m.py" && (v.Accepted || v.Reason != ReasonNotGenerated || v.Message != fault.Error()) {
+			t.Errorf("the verdict on m.f is %+v", v)
+		} else if m.Path == "n.py" && !v.Accepted {
+			t.Errorf("the verdict on n.f is %+v", v)
+		}
+	}
+}
+
 // TestUnreadResults generates code for operations whose results nothing reads.
 // Go takes no variable that is only assigned.
 func TestUnreadResults(t *testing.T) {
@@ -516,7 +550,7 @@ func TestGenerateFloatLiterals(t *testing.T) {
 // genProgram writes the files of a program to a directory, picks it from
 // the entry main.py and returns it and the input of Generate, with
 // made-up hashes.
-func genProgram(t *testing.T, files map[string]string) (*Program, []GenModule) {
+func genProgram(t *testing.T, files map[string]string, refused ...*NotGenerated) (*Program, []GenModule) {
 	t.Helper()
 	root := t.TempDir()
 	for name, src := range files {
@@ -528,7 +562,7 @@ func genProgram(t *testing.T, files map[string]string) (*Program, []GenModule) {
 			t.Fatal(err)
 		}
 	}
-	prog, err := PickProgram(filepath.Join(root, "main.py"), ProgramOptions{BuiltinModules: []string{"math", "sys"}})
+	prog, err := PickProgram(filepath.Join(root, "main.py"), ProgramOptions{BuiltinModules: []string{"math", "sys"}, Refused: refused})
 	if err != nil {
 		t.Fatal(err)
 	}
