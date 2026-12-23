@@ -200,3 +200,17 @@ print(greenlet.enable_optional_cleanup(True), type(greenlet.get_clocks_used_doin
 print(greenlet.enable_optional_cleanup(False), greenlet.get_clocks_used_doing_optional_cleanup())
 print(greenlet._greenlet.set_thread_local("k", 1))
 show("set_thread_local", greenlet._greenlet.set_thread_local, "k")
+
+print("- the module is made again")
+import importlib, sys, greenlet as package
+first = sys.modules["greenlet._greenlet"]
+print(importlib.reload(first).greenlet is package.greenlet)
+del sys.modules["greenlet._greenlet"]
+second = importlib.import_module("greenlet._greenlet")
+print([getattr(second, n) is getattr(package, n) for n in ("greenlet", "GreenletExit", "error", "getcurrent")])
+print(second.UnswitchableGreenlet is first.UnswitchableGreenlet, second._C_API is first._C_API)
+print(second.greenlet(lambda: 5, package.greenlet(lambda x: x * 2)).switch())
+print(repr(package.greenlet(lambda: 1).throw(second.GreenletExit("x"))), second.get_total_main_greenlets())
+del sys.modules["greenlet._greenlet"], sys.modules["greenlet"]
+import greenlet as again
+print(again is package, again.greenlet is package.greenlet, again.getcurrent() is package.getcurrent())
