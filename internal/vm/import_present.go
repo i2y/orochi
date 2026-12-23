@@ -8,6 +8,8 @@
 
 package vm
 
+import "slices"
+
 // importlibFunctions are objects of importlib._bootstrap, to know whether a
 // program has replaced them.
 type importlibFunctions struct {
@@ -15,6 +17,11 @@ type importlibFunctions struct {
 	specParent     *PyCodeObject // of the getter of ModuleSpec.parent
 	handleFromlist *PyCodeObject
 	locations      Value // the str "submodule_search_locations"
+
+	// unlocks are _ModuleLock.release and _ModuleLockManager.__exit__, and
+	// undoes the functions whose handlers call them, or take back an import that
+	// failed.
+	unlocks, undoes [2]*PyCodeObject
 }
 
 // recordImportlibFunctions sets interp.importlibFns.
@@ -30,6 +37,33 @@ func recordImportlibFunctions(ts *ThreadState) {
 		}
 	}
 	fns.handleFromlist = functionCode(PyDict_GetItemString(ts, d, "_handle_fromlist"))
+	method := func(class, name string) *PyCodeObject {
+		c := PyDict_GetItemString(ts, d, class)
+		if c.IsNULL() || !PyType_Check(c) {
+			return nil
+		}
+		return functionCode(PyDict_GetItemString(ts, asType(c).TpDict.value(), name))
+	}
+	fns.unlocks = [2]*PyCodeObject{method("_ModuleLock", "release"), method("_ModuleLockManager", "__exit__")}
+	fns.undoes = [2]*PyCodeObject{functionCode(PyDict_GetItemString(ts, d, "_find_and_load")),
+		functionCode(PyDict_GetItemString(ts, d, "_load_unlocked"))}
+}
+
+// import_unlocks reports whether ts is in the code with which importlib releases
+// the lock of a module. It is short, and runs also where no other Python code
+// does, after the grace of a cancelled Run (cancel.go) and as a greenlet is
+// unwound (greenletobject.go): later imports of the module would wait for ever.
+func import_unlocks(ts *ThreadState) bool {
+	frame := ts.currentFrame
+	return frame != nil && !_PyFrame_IsIncomplete(frame) &&
+		slices.Contains(ts.interp.importlibFns.unlocks[:], asCode(frame.fExecutable))
+}
+
+// import_undoes reports whether the handlers of code run when a greenlet is
+// unwound.
+func import_undoes(ts *ThreadState, code *PyCodeObject) bool {
+	fns := &ts.interp.importlibFns
+	return slices.Contains(fns.undoes[:], code) || slices.Contains(fns.unlocks[:], code)
 }
 
 // functionCode returns the code of fn, or nil if it is no function.

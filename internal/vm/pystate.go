@@ -388,6 +388,14 @@ type ThreadState struct {
 	sqliteTLS unsafe.Pointer
 	// sqliteID is the number of its TLSs: each greenlet has one of its own.
 	sqliteID int32
+	// sqliteCalls are the calls of SQLite that a greenlet is in and that no
+	// cancellation ends, the innermost last, to end them when it is unwound.
+	// sqliteCompiles are the connections that compile a statement and called
+	// Python code meanwhile. (greenletobject.go)
+	sqliteCalls    []cancelUnblocker
+	sqliteCompiles []uintptr
+	// unwinds is set while a greenlet is unwound (greenletThread.end).
+	unwinds bool
 
 	// whence says what made the thread state (_PyThreadState_WHENCE_*).
 	whence int

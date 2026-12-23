@@ -456,3 +456,31 @@ func TestRunCancelImportLockGrace(t *testing.T) {
 	}
 	closeTestInterpreter(t, it)
 }
+
+// TestRunCancelModuleLock checks that a module can be imported after a Run that
+// was interrupted in its import and whose handlers did not end within the grace.
+func TestRunCancelModuleLock(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 100 * time.Millisecond })
+	defer closeTestInterpreter(t, it)
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	module := "import os\n" +
+		"if not os.path.exists('" + started + "'):\n" +
+		"    os.close(os.open('" + started + "', os.O_WRONLY | os.O_CREAT, 0o600))\n" +
+		"    try:\n        while True: pass\n" +
+		"    finally:\n        while True: pass\n"
+	if err := os.WriteFile(filepath.Join(dir, "slow_module.py"), []byte(module), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src := "import sys\nsys.path.insert(0, '" + dir + "')\nimport slow_module\n"
+	err, _ := runInterruptedWhen(t, it, src, func() bool {
+		_, err := os.Stat(started)
+		return err == nil
+	})
+	checkInterrupted(t, err, context.Canceled)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := it.Exec(ctx, "import slow_module"); err != nil {
+		t.Fatal(err)
+	}
+}
