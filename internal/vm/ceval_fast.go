@@ -767,50 +767,60 @@ eval:
 			pc = int(in.A)
 			continue
 
-		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
-			cond := regs[in.A]
-			truth := false
-			switch {
-			case cond.O == &_Py_TrueStruct.Object:
-				truth = true
-			case cond.O == &_Py_FalseStruct.Object, cond.O == &_Py_NoneStruct:
-				truth = false
-			case cond.isSmallInt():
-				truth = cond.smallInt() != 0
-			case cond.O == floatObject:
-				truth = cond.inlineFloat() != 0
-			case Py_TYPE(cond) == &PyUnicode_Type:
-				truth = PyUnicode_GET_LENGTH(asStr(cond)) != 0
-			case Py_TYPE(cond) == &PyList_Type:
-				truth = PyList_GET_SIZE(asList(cond)) != 0
-			case Py_TYPE(cond) == &PyTuple_Type:
-				truth = PyTuple_GET_SIZE(asTuple(cond)) != 0
-			case Py_TYPE(cond) == &PyDict_Type, Py_TYPE(cond) == &PyFrozenDict_Type:
-				truth = asDict(cond).maUsed != 0
-			default:
-				return frame, pc + 1, regs
-			}
-			if truth == (in.Op == bytecode.OpJumpIfTrue) {
+		case bytecode.OpJumpIfTrue:
+			cond := registerOf(regs, in.A)
+			if cond.O == &_Py_TrueStruct.Object {
 				pc = int(in.B)
-			} else {
-				pc++
+				continue
 			}
+			if cond.O == &_Py_FalseStruct.Object || cond.O == &_Py_NoneStruct {
+				pc++
+				continue
+			}
+			if cond.O != smallIntObject {
+				goto jumpOnValue
+			}
+			if cond.N != 0 {
+				pc = int(in.B)
+				continue
+			}
+			pc++
+			continue
+
+		case bytecode.OpJumpIfFalse:
+			cond := registerOf(regs, in.A)
+			if cond.O == &_Py_TrueStruct.Object {
+				pc++
+				continue
+			}
+			if cond.O == &_Py_FalseStruct.Object || cond.O == &_Py_NoneStruct {
+				pc = int(in.B)
+				continue
+			}
+			if cond.O != smallIntObject {
+				goto jumpOnValue
+			}
+			if cond.N != 0 {
+				pc++
+				continue
+			}
+			pc = int(in.B)
 			continue
 
 		case bytecode.OpJumpIfNone:
-			if Is(regs[in.A], Py_None) {
+			if registerOf(regs, in.A).O == &_Py_NoneStruct {
 				pc = int(in.B)
-			} else {
-				pc++
+				continue
 			}
+			pc++
 			continue
 
 		case bytecode.OpJumpIfNotNone:
-			if !Is(regs[in.A], Py_None) {
-				pc = int(in.B)
-			} else {
+			if registerOf(regs, in.A).O == &_Py_NoneStruct {
 				pc++
+				continue
 			}
+			pc = int(in.B)
 			continue
 
 		case bytecode.OpGetItem:
@@ -3184,6 +3194,62 @@ eval:
 			// proves that every operation is in the jump table.
 		}
 		return frame, pc + 1, regs
+
+	jumpOnValue:
+		// in is a JumpIfTrue or JumpIfFalse on a value that is no bool, no small
+		// int and not None. Each kind of value goes to one of the two ends
+		// itself: where they meet, Go would load the addresses of all types.
+		{
+			cond := registerOf(regs, in.A)
+			switch tp := cond.O.ObType; {
+			case tp == &PyUnicode_Type:
+				if len((*StrObject)(unsafe.Pointer(cond.O)).data) != 0 {
+					goto jumpOnTrue
+				}
+				goto jumpOnFalse
+			case tp == &PyList_Type:
+				if len((*ListObject)(unsafe.Pointer(cond.O)).ObItem) != 0 {
+					goto jumpOnTrue
+				}
+				goto jumpOnFalse
+			case tp == &PyTuple_Type:
+				if len((*TupleObject)(unsafe.Pointer(cond.O)).ObItem) != 0 {
+					goto jumpOnTrue
+				}
+				goto jumpOnFalse
+			case tp == &PyDict_Type, tp == &PyFrozenDict_Type:
+				if (*DictObject)(unsafe.Pointer(cond.O)).maUsed != 0 {
+					goto jumpOnTrue
+				}
+				goto jumpOnFalse
+			case cond.O == floatObject:
+				if cond.inlineFloat() != 0 {
+					goto jumpOnTrue
+				}
+				goto jumpOnFalse
+			case tp.NbBool != nil || tp.MpLength != nil || tp.SqLength != nil:
+				return frame, pc + 1, regs
+			}
+			// PyObject_IsTrue: an object is true when its type has nothing to
+			// say.
+			goto jumpOnTrue
+		}
+
+	jumpOnTrue:
+		if in.Op == bytecode.OpJumpIfTrue {
+			pc = int(in.B)
+			continue
+		}
+		pc++
+		continue
+
+	jumpOnFalse:
+		if in.Op == bytecode.OpJumpIfFalse {
+			pc = int(in.B)
+			continue
+		}
+		pc++
+		continue
 
 		// The ends of the comparisons of ints with their jump: in is one that was
 		// true, or false. The number of a constant is in its register already.
