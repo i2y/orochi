@@ -62,6 +62,8 @@ for n in range(4000):
     a = set(make(size))
     for _ in range(R.randrange(size // 2 + 1)): a.discard(key() if R.random() < .5 or not a else a.pop())
     b = R.choice([set, frozenset, frozenset])(R.sample(list(a), R.randrange(len(a) + 1)) + make(R.choice([0, 0, 1, 40])))
+    action = None
+    L, D = [list(a), list(b)], [dict.fromkeys(a), dict.fromkeys(b)]
     out = []
     mode = R.randrange(8)
     if mode == 0:
@@ -81,7 +83,8 @@ for n in range(4000):
         if R.random() < .6:
             op = R.choice(OPS)
             x, y = (a, b) if R.random() < .7 else (b, a)
-            if hasattr(x, op): out.append(op + run(getattr(x, op), R.choice([y, y, y, list(y), dict.fromkeys(y)]) if op[0] != '_' else y))
+            if op[0] != '_': y = R.choice([y, y, y, L[x is a], D[x is a]])
+            if hasattr(x, op): out.append(op + run(getattr(x, op), y))
         else:
             op = R.choice(one)
             out.append(op + run(getattr(a, op), key()))
