@@ -31,6 +31,7 @@ package vm
 
 import (
 	"bytes"
+	"encoding/binary"
 	"math"
 	"strconv"
 	"strings"
@@ -2808,15 +2809,16 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 		// the input need no check of the indexes, and 8 bytes are read and
 		// written at once.
 		tbl := (*[256]byte)(table_chars)
-		src, dst := input, output
-		for len(src) >= 8 && len(dst) >= 8 {
-			w := *(*[8]byte)(unsafe.Pointer(unsafe.StringData(src)))
-			*(*[8]byte)(dst) = [8]byte{tbl[w[0]], tbl[w[1]], tbl[w[2]], tbl[w[3]],
-				tbl[w[4]], tbl[w[5]], tbl[w[6]], tbl[w[7]]}
-			src, dst = src[8:], dst[8:]
+		src, i := ucsSlice[uint8](input), 0
+		for ; i <= len(src)-8 && i <= len(output)-8; i += 8 {
+			w := binary.LittleEndian.Uint64(src[i:])
+			binary.LittleEndian.PutUint64(output[i:], uint64(tbl[byte(w)])|uint64(tbl[byte(w>>8)])<<8|
+				uint64(tbl[byte(w>>16)])<<16|uint64(tbl[byte(w>>24)])<<24|
+				uint64(tbl[byte(w>>32)])<<32|uint64(tbl[byte(w>>40)])<<40|
+				uint64(tbl[byte(w>>48)])<<48|uint64(tbl[w>>56])<<56)
 		}
-		for i := 0; i < len(src); i++ {
-			dst[i] = tbl[src[i]]
+		for ; i < len(src); i++ {
+			output[i] = tbl[src[i]]
 		}
 		/* Check if anything changed (for returning original object) */
 		/* We save this check until the end so that the compiler will */
