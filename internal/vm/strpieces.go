@@ -277,3 +277,100 @@ func strSplitlines(ts *ThreadState, self *StrObject, keepends bool) Value {
 	}
 	return list.value()
 }
+
+// putStr copies s, which is not empty, to offset at of the memory at to, and
+// returns the offset after it. Most pieces are short: two words that can
+// overlap are less work than a call of memmove.
+func putStr(to unsafe.Pointer, at int, s string) int {
+	n := len(s)
+	from := unsafe.Pointer(unsafe.StringData(s))
+	switch {
+	case n > 16:
+		copy(unsafe.Slice((*byte)(unsafe.Add(to, at)), n), s)
+	case n >= 8:
+		w := wordAt(from, n-8)
+		*(*uint64)(unsafe.Add(to, at)) = wordAt(from, 0)
+		*(*uint64)(unsafe.Add(to, at+n-8)) = w
+	case n >= 4:
+		w := *(*uint32)(unsafe.Add(from, n-4))
+		*(*uint32)(unsafe.Add(to, at)) = *(*uint32)(from)
+		*(*uint32)(unsafe.Add(to, at+n-4)) = w
+	default:
+		for i := range n {
+			*(*byte)(unsafe.Add(to, at+i)) = s[i]
+		}
+	}
+	return at + n
+}
+
+// strJoin is the join of items, two or more or one of a subclass, with sep (nil
+// for one item), when all are strs and the result is not large. It returns nil
+// for everything else and all errors: _PyUnicode_JoinArray goes on.
+func strJoin(sep *StrObject, items []Value) *StrObject {
+	between, kind, ascii, mixed := "", uint8(PyUnicode_1BYTE_KIND), true, false
+	n := 0 // characters
+	if len(items) > 1 && len(sep.data) != 0 {
+		between, kind, ascii = sep.data, sep.kind, sep.ascii
+		n = PyUnicode_GET_LENGTH(sep) * (len(items) - 1)
+	}
+	for i := range items {
+		if !PyUnicode_Check(items[i]) {
+			return nil
+		}
+		s := asStr(items[i])
+		if s.kind != kind {
+			mixed = true
+			kind = max(kind, s.kind)
+		}
+		ascii = ascii && s.ascii
+		if n += PyUnicode_GET_LENGTH(s); n >= memLargeAlloc/4 {
+			return nil // the checks of PyUnicode_New
+		}
+	}
+	if n == 0 || n >= memLargeAlloc/4 {
+		return nil
+	}
+	res := newStrAlloc(n, int(kind), ascii)
+	to, at := unsafe.Pointer(unsafe.StringData(res.data)), 0
+	if mixed {
+		for i := range items {
+			if i > 0 && between != "" {
+				at = putStrWide(res, at, sep)
+			}
+			at = putStrWide(res, at, asStr(items[i]))
+		}
+		return res
+	}
+	for i := range items {
+		if i > 0 && between != "" {
+			at = putStr(to, at, between)
+		}
+		if s := asStr(items[i]).data; s != "" {
+			at = putStr(to, at, s)
+		}
+	}
+	return res
+}
+
+// putStrWide copies the characters of s to offset at of the characters of res,
+// whose kind is that of s or wider, and returns the offset after them.
+func putStrWide(res *StrObject, at int, s *StrObject) int {
+	n := PyUnicode_GET_LENGTH(s)
+	if n == 0 {
+		return at
+	}
+	if s.kind == res.kind {
+		putStr(unsafe.Pointer(unsafe.StringData(res.data)), at*int(s.kind), s.data)
+	} else {
+		_PyUnicode_FastCopyCharacters(res, at, s, 0, n)
+	}
+	return at + n
+}
+
+// widenUnits copies the code units from to to, which has as many.
+func widenUnits[To, From ucs](to []To, from []From) {
+	to = to[:len(from)]
+	for i, c := range from {
+		to[i] = To(c)
+	}
+}

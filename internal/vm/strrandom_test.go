@@ -35,7 +35,7 @@ def show(name, f, *args, **kw):
     if isinstance(x, (list, tuple)): y.append([(type(e).__name__, sys.getsizeof(e)) for e in x])
     if isinstance(x, str): y.append((hash(x) == hash(str(x)[:1] + str(x)[1:]), len(x) == 1 and x < '\u0100' and x is chr(ord(x))))
     if (name, n // 100) == WANT: print(name, n, ascii(args), kw, y)
-    h = block.setdefault(name, hashlib.md5()); h.update(repr((args, kw, y)).encode('utf-8', 'surrogatepass'))
+    h = block.setdefault(name, hashlib.md5()); h.update(repr(([a for a in args if not callable(a)], kw, y)).encode('utf-8', 'surrogatepass'))
     if n % 100 == 0: print(name, n // 100 - 1, h.hexdigest())
 WANT = None
 `
@@ -116,5 +116,28 @@ for a, k in (((1,), {}), ((None, 'a'), {}), ((), {'sep': ' ', 'maxsplit': 1}), (
     for m in 'split rsplit'.split():
         try: print(getattr('a b c', m)(*a, **k))
         except Exception as e: print(type(e), e)
+`)
+}
+
+// TestStrJoinRandom compares join, f-strings, the repetition and the
+// concatenation of strs of all kinds with CPython's.
+func TestStrJoinRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+class L(list): pass
+for _ in range(8000):
+    a = r.choice(ALPHABETS) if r.random() < .5 else None
+    l = [text(r.choice((3, 14, 14, 40)), a) for _ in range(r.randrange(7))]
+    if r.random() < .03: l.insert(r.randrange(len(l) + 1), r.choice((1, b'a', None)))
+    s = r.choice(('', '', ', ', '-', text(3), text(30)))
+    show('join', s.join, l); show('join', s.join, tuple(l)); show('join', lambda: s.join(iter(l))); show('join', s.join, L(l))
+    x, y, z = (text(20, a) for _ in range(3))
+    show('fstring', lambda: f'{x}{y}'); show('fstring', lambda: f'<{x}:{y}>{z}'); show('fstring', lambda: f'\u3042{x}{y}')
+    show('concat', x.__add__, y); show('concat', lambda: x + y + z)
+    show('repeat', x.__mul__, r.choice((0, 1, 2, 3, 7, 30, -1)))
+    x += y; x += z; show('concat', lambda: x)
+for l in (1, 'abc', {'a': 1}, [1], ['a', 2], [S('a')], [S('')], [''], [], ['a'], ['', ''], (c for c in 'ab')):
+    for s in ('', ',', S('--')):
+        try: x = s.join(l); print(x, type(x), len(x) == 1 and x is chr(ord(x)))
+        except TypeError as e: print(e)
 `)
 }

@@ -711,8 +711,20 @@ func _copy_characters(to *StrObject, to_start int, from *StrObject, from_start, 
 		return 0
 	}
 	if !check_maxchar || from_kind < to_kind {
-		// orochi: C converts with _PyUnicode_CONVERT_BYTES for each pair of
-		// kinds; this is the same loop over code points.
+		// _PyUnicode_CONVERT_BYTES for each pair of kinds
+		switch {
+		case from_kind == PyUnicode_1BYTE_KIND && to_kind == PyUnicode_2BYTE_KIND:
+			widenUnits(ucsSlice[uint16](to.data)[to_start:], ucsSlice[uint8](from_data)[from_start:from_start+how_many])
+			return 0
+		case from_kind == PyUnicode_1BYTE_KIND && to_kind == PyUnicode_4BYTE_KIND:
+			widenUnits(ucsSlice[uint32](to.data)[to_start:], ucsSlice[uint8](from_data)[from_start:from_start+how_many])
+			return 0
+		case from_kind == PyUnicode_2BYTE_KIND && to_kind == PyUnicode_4BYTE_KIND:
+			widenUnits(ucsSlice[uint32](to.data)[to_start:], ucsSlice[uint16](from_data)[from_start:from_start+how_many])
+			return 0
+		}
+		// orochi: a narrower kind that holds the characters, as when a
+		// str is made smaller.
 		for i := 0; i < how_many; i++ {
 			PyUnicode_WRITE(to_kind, to_data, to_start+i, PyUnicode_READ(from_kind, from_data, from_start+i))
 		}

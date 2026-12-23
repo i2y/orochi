@@ -558,6 +558,10 @@ func _PyUnicode_JoinArray(ts *ThreadState, separator Value, items []Value) Value
 		last_obj = sep
 	}
 
+	if res = strJoin(sep, items); res != nil {
+		return res.value()
+	}
+
 	// There are at least two things to join, or else we have a subclass
 	// of str in the sequence.
 	// Do a pre-pass to figure out the total amount of space we'll
