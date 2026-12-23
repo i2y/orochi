@@ -725,3 +725,22 @@ current = found(); print(next(current)); current = None; shown()
 g = holds("frame"); next(g); g.send(g); print(g.gi_frame.f_locals["me"] is g, next(g), g.gi_frame.f_locals["me"] is g); g.close(); shown()
 `)
 }
+
+// TestClearedCoroutineRepr: the coroutine that frame.clear() warns of shows its
+// own address, and no frame any more.
+func TestClearedCoroutineRepr(t *testing.T) {
+	checkSameAsCPython(t, `
+import warnings
+async def c(): pass
+seen = []
+def show(m):
+    s = m.source
+    seen.append((s is x, repr(s) == want, s.cr_frame, s.cr_running, s.cr_suspended))
+warnings._showwarnmsg_impl = show
+warnings.simplefilter("always")
+for i in range(2):
+    x = c(); want = repr(x); f = x.cr_frame
+    f.clear()
+    print(seen, repr(x) == want, x.cr_frame, x.cr_running, x.cr_suspended)
+`)
+}

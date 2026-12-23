@@ -356,10 +356,11 @@ func (r *coroRecord) report(ts *ThreadState) {
 
 // standInAddress returns the address of the coroutine that gen stands in for
 // in a warning (coroRecord.report), or 0 when gen is no such stand-in. The
-// complement of the address is the position of a frame, which no other
-// generator that has finished has.
+// complement of the address is the position of its frame, which is negative in
+// no other: frame.clear() warns while the coroutine, already FRAME_CLEARED, has
+// its own frame yet (_PyGen_ClearFrame).
 func (gen *PyGenObject) standInAddress() uintptr {
-	if gen.giFrameState == FRAME_CLEARED && gen.giFrame != nil {
+	if gen.giFrameState == FRAME_CLEARED && gen.giFrame != nil && gen.giFrame.instrPtr < 0 {
 		return uintptr(^gen.giFrame.instrPtr)
 	}
 	return 0
