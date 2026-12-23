@@ -42,7 +42,7 @@ func emitCheckFast(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	// A kind that a newer picker resolves is an error, not wrong code.
-	ti := &fg.fn.Instrs[pc]
+	ti := fg.fn.Instrs[pc]
 	switch g := ti.Global; {
 	case g == nil:
 		return fmt.Errorf("a global with no resolution")

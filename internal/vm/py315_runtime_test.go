@@ -2,7 +2,6 @@ package vm
 
 import (
 	"bytes"
-	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -239,7 +238,7 @@ try:
 except ImportError as e:
     print(type(e).__name__)
 `
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-X", "importtime=2", "-c", src)
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-X", "importtime=2", "-c", src)
 	cmd.Env = cpytest.Env()
 	var wantErr, wantOut bytes.Buffer
 	cmd.Stderr = &wantErr

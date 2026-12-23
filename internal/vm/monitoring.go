@@ -127,6 +127,13 @@ const (
 	// monPendingInstruction: a call runs that is before an instruction with
 	// monWrapAfterCall.
 	monPendingInstruction = 1 << 1
+	// monPendingRedirect: a callback has assigned f_lineno, so the frame goes on
+	// at its instrPtr, with the registers of that instruction.
+	monPendingRedirect = 1 << 2
+	// monKeepRegisters: a callback runs while the instrPtr of the frame is not
+	// the instruction that the frame goes on from, so the registers that are
+	// dead at instrPtr stay (python_clear_dead_frame_registers).
+	monKeepRegisters = 1 << 3
 )
 
 // monLineThrown is the monLine of a frame that throw() or close() has resumed
@@ -595,7 +602,7 @@ func instrumentExecutingCode(interp *Interpreter) {
 						// The RESUME, in the callback of PY_START, hides no line.
 						frame.monLine = -1
 					}
-					frame.monPending = 0
+					frame.monPending &= monPendingRedirect | monKeepRegisters
 				}
 			}
 		}
@@ -605,6 +612,10 @@ func instrumentExecutingCode(interp *Interpreter) {
 			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
 				co := asCode(frame.fExecutable)
 				updateCodeInstrumentation(interp, co)
+				// The event after a call is only for a call that runs now: one
+				// that has ended while the tool was off has none left, and the
+				// frame may come to the instruction after it on another way.
+				frame.monPending &^= monPendingInstruction
 				if md := co.coMonitoring; md != nil {
 					frame.monPending |= md.pendingInstruction(frame.instrPtr)
 				}
@@ -910,22 +921,46 @@ func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, des
 	if ts.tracing != 0 {
 		return dest
 	}
+	co := asCode(frame.fExecutable)
 	before := frame.instrPtr
-	if monitoringFire(ts, frame, event, src, MakeInt(int64(dest))) != 0 {
+	failed := monitoringFire(ts, frame, event, src, MakeInt(int64(dest))) != 0
+	redirected := monitoringRedirected(frame)
+	if redirected && !failed && frame.instrPtr == before && (dest == before || isPlainJump(monitoringBaseOp(co, before))) {
+		// The callback has jumped to the instruction that jumps: it goes where
+		// that one goes. (A conditional jump and the like run again: the
+		// registers are what they were before it.)
+		return dest
+	}
+	if redirected {
+		dest = frame.instrPtr
+	}
+	if failed {
 		if f := _PyFrame_GetFrameObject(frame); f != nil {
 			PyTraceBack_Here(ts, f)
 		}
 		monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, dest)
+		monitoringNotRun(co, frame.localsplus, dest)
 		return ^dest
 	}
-	if frame.instrPtr != before {
-		dest, failed := monitoringRedirect(ts, frame)
-		if failed {
-			return ^dest
-		}
+	if !redirected {
 		return dest
 	}
+	dest, failed = monitoringRedirect(ts, frame)
+	if failed {
+		return ^dest
+	}
 	return dest
+}
+
+// isPlainJump reports whether op is a jump that depends on nothing.
+func isPlainJump(op bytecode.Op) bool { return op == bytecode.OpJump || op == bytecode.OpJumpBackward }
+
+// monitoringRedirected reports whether a callback has assigned f_lineno in the
+// event that has just ended, and forgets it.
+func monitoringRedirected(frame *_PyInterpreterFrame) bool {
+	redirected := frame.monPending&monPendingRedirect != 0
+	frame.monPending &^= monPendingRedirect
+	return redirected
 }
 
 // monitoringRedirect returns the pc where a frame goes on after a callback has
@@ -995,11 +1030,13 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 	// the frame reports the yield's line (f_lineno) while the event runs, and
 	// the event's offset is the one of the yield.
 	frame.instrPtr = at
-	if monitoringFire(ts, frame, event, at) != 0 {
-		return at, true
+	failed := monitoringFire(ts, frame, event, at) != 0
+	redirected := monitoringRedirected(frame)
+	if failed {
+		monitoringNotRun(co, frame.localsplus, frame.instrPtr)
 	}
-	if frame.instrPtr != at {
-		return frame.instrPtr, false
+	if failed || redirected {
+		return frame.instrPtr, failed
 	}
 	frame.instrPtr = oldInstr
 	return pc, false
@@ -1553,7 +1590,9 @@ const (
 // instruction and returns its uninstrumented generic instruction. The order
 // is CPython's nesting order: LINE, INSTRUCTION, then the operation's own
 // event. redirect reports that a callback assigned f_lineno; newpc is then
-// the instruction to execute next. failed reports a pending exception.
+// the instruction to execute next. failed reports a pending exception, raised at
+// the returned pc: the one that the callback has jumped to before it raised, if
+// it has, as the registers are the ones for it.
 func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (int, int) {
 	co := asCode(frame.fExecutable)
 	regs := frame.localsplus
@@ -1568,7 +1607,9 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		frame.monPending = 0
 		if pending&monPendingInstruction != 0 && kinds&monWrapAfterCall != 0 {
 			frame.instrPtr = pc - 1
-			if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1, Py_None) != 0 {
+			failed := monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1, Py_None) != 0
+			frame.monPending = 0
+			if failed {
 				return pc - 1, monStepFailed
 			}
 			if pc < len(md.wrappers) {
@@ -1598,8 +1639,9 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		frame.monLine = line
 		if kinds&monWrapLine != 0 && line != prevLine {
 			if monitoringFire(ts, frame, PY_MONITORING_EVENT_LINE, pc, MakeInt(int64(line))) != 0 {
-				return pc, monStepFailed
+				return frame.instrPtr, monStepFailed
 			}
+			frame.monPending &^= monPendingRedirect
 			if frame.instrPtr != pc {
 				// The f_lineno setter has already made the landing line
 				// current, so that its line event does not fire a second time
@@ -1622,7 +1664,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	}
 	if kinds&monWrapInstruction != 0 {
 		if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
-			return pc, monStepFailed
+			return frame.instrPtr, monStepFailed
 		}
 		frame.monPending |= md.pendingInstruction(pc)
 	}
@@ -1633,19 +1675,19 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 			switch event {
 			case PY_MONITORING_EVENT_PY_RETURN:
 				if monitoringFire(ts, frame, event, pc, regs[generic.A]) != 0 {
-					return pc, monStepFailed
+					return frame.instrPtr, monStepFailed
 				}
 			case PY_MONITORING_EVENT_PY_YIELD:
 				if monitoringFire(ts, frame, event, pc, regs[generic.B]) != 0 {
-					return pc, monStepFailed
+					return frame.instrPtr, monStepFailed
 				}
 			case PY_MONITORING_EVENT_CALL:
 				if generic.Op == bytecode.OpCallEx && !monitoringMakeCallArgsTuple(ts, regs, generic) {
-					return pc, monStepFailed
+					return frame.instrPtr, monStepFailed
 				}
 				callable, arg0 := monitoringCallArguments(ts, regs, generic)
 				if monitoringFire(ts, frame, event, pc, callable, arg0) != 0 {
-					return pc, monStepFailed
+					return frame.instrPtr, monStepFailed
 				}
 			case PY_MONITORING_EVENT_BRANCH_RIGHT:
 				if generic.Op == bytecode.OpEndAsyncFor {
@@ -1663,6 +1705,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 			frame.monPending |= monPendingJump
 		}
 	}
+	frame.monPending &^= monPendingRedirect
 	if frame.instrPtr != pc {
 		return frame.instrPtr, monStepRedirect
 	}
@@ -1670,15 +1713,23 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 }
 
 // monitoringNotRun is called when a callback of the events before the
-// instruction at pc has raised, so that the instruction does not run. A
+// instruction at pc, of the jump to it or of the handler that starts with it has
+// raised, so that the instruction does not run and the frame looks for the handler
+// of pc. (Pending work and throw() raise before the first instruction of a frame
+// too, where no temporary register is written, so it is none of the ones here.) A
 // PUSH_EXC_INFO that does not run saves no exception for the POP_EXCEPT of the
 // handler's clean-up, which runs next: that one finds the exception which the
-// handler was to handle, as it does on CPython's stack.
+// handler was to handle, as it does on CPython's stack. Where the instruction is
+// one of those that put cells away for a comprehension or back, the registers get
+// their cells back (bytecode.CellMoves).
 func monitoringNotRun(co *PyCodeObject, regs []Value, pc int) {
-	if md := co.coMonitoring; md != nil && pc < len(md.generic) {
-		if in := &md.generic[pc]; in.Op == bytecode.OpPushExcInfo {
-			regs[in.A] = regs[in.B]
-		}
+	switch op := monitoringBaseOp(co, pc); {
+	case op == bytecode.OpPushExcInfo:
+		in := &monitoringBaseInstructions(co)[pc]
+		regs[in.A] = regs[in.B]
+	case bytecode.MovesCells(op):
+		instrs := monitoringBaseInstructions(co)
+		bytecode.CellMoves(instrs, co.coLocalspluskinds, pc, func(to, from int32) { regs[to] = regs[from] })
 	}
 }
 

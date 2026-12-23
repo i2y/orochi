@@ -394,7 +394,11 @@ func super_init_without_args(ts *ThreadState, cframe *_PyInterpreterFrame, typeP
 		return -1
 	}
 	// The first argument might be a cell.
-	if _PyLocals_GetKind(co.coLocalspluskinds, 0)&CO_FAST_CELL != 0 && _PyInterpreterFrame_LASTI(cframe) >= 0 {
+	// orochi: a comprehension with a variable of the same name has the value of
+	// that variable in the slot, which C takes for a cell. It is the first
+	// argument then, as it is when no closure captures the argument, but for a
+	// cell object, of which this takes the content, as C does.
+	if _PyLocals_GetKind(co.coLocalspluskinds, 0)&CO_FAST_CELL != 0 && _PyInterpreterFrame_LASTI(cframe) >= 0 && PyCell_Check(firstarg) {
 		// orochi: CPython's frame keeps the argument in its slot until
 		// MAKE_CELL turns it into a cell; orochi's frames make the cells
 		// before the first instruction, so the slot holds the cell.

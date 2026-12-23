@@ -76,13 +76,13 @@ func pow_set_flag(flag pow_FLAG_T) {
 
 // pow_raise_divbyzero is feraiseexcept(FE_DIVBYZERO): a division of 1 by 0.
 func pow_raise_divbyzero() {
-	fenvSink = 1 / volatile64(0)
+	raise64(1 / volatile64(0))
 }
 
 // pow_raise_invalid is feraiseexcept(FE_INVALID): the division 0 / 0.
 func pow_raise_invalid() {
 	z := volatile64(0)
-	fenvSink = z / z
+	raise64(z / z)
 }
 
 // polynomial approximations of exp(z)

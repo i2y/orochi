@@ -41,7 +41,7 @@ func (fg *funcGen) closureChecked(pc int) bool {
 // (genFunc.statics). Where a register has not one name, its use says so.
 func (g *generator) staticsOf(gf *genFunc) []map[int32]static {
 	in, _ := gf.fn.statics(func(pc int, out map[int32]static) {
-		switch ti := &gf.fn.Instrs[pc]; {
+		switch ti := gf.fn.Instrs[pc]; {
 		case gf.fast:
 		case g.runsPython(ti):
 			clear(out)
@@ -64,7 +64,7 @@ func (fg *funcGen) keepNames() {
 		fg.kept[r] = r < fg.nloc || fg.loop != nil
 	}
 	for pc := range fg.fn.Instrs {
-		ti := &fg.fn.Instrs[pc]
+		ti := fg.fn.Instrs[pc]
 		if !ti.Reachable {
 			continue
 		}
@@ -175,7 +175,7 @@ func (fg *funcGen) object(pc, r int, k Kind) string {
 // instruction pc and hold what a name holds to the frame, before Python code
 // runs outside the way of the compiled code, which could change that.
 func (fg *funcGen) writeHeld(w *bytes.Buffer, pc int) {
-	ti := &fg.fn.Instrs[pc]
+	ti := fg.fn.Instrs[pc]
 	for _, regs := range [][]int32{ti.LiveAfter, ti.LiveRaised} {
 		for _, r := range regs {
 			if fg.held(pc, int(r)) != "" {
@@ -194,7 +194,7 @@ func (fg *funcGen) setRegAfter(w *bytes.Buffer, pc, r int) {
 	switch {
 	case !t.Kind.isStatic():
 		fg.setTemp(w, pc, r)
-	case fg.held(pc, r) == "" || fg.g.runsPython(&fg.fn.Instrs[pc]):
+	case fg.held(pc, r) == "" || fg.g.runsPython(fg.fn.Instrs[pc]):
 		fmt.Fprintf(w, "%s, %d, %s)\n", layouts[t.Kind].set, r, fg.regVar(r, t.Kind))
 	}
 }

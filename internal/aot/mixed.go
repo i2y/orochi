@@ -139,8 +139,6 @@ func returns(code *bytecode.Code) bool {
 // mixedForm is the typed form of a function that has generic instructions.
 type mixedForm struct {
 	res *result
-	// calls are the functions that its typed instructions need.
-	calls []*candidate
 	// generic is the number of the instructions that the interpreter's code
 	// does, or from which on the interpreter does all, and why says why the
 	// function has no other form.
@@ -163,21 +161,28 @@ func acceptMixed(units []*pickUnit, all bool) {
 		}
 	}
 	list := slices.Clone(work)
+	// Each is taken to compile until it is seen that it does not: then those
+	// whose analysis asked for it (callers) are looked at again. That is more
+	// than those whose code calls it: a call that is taken not to return can
+	// make the code around it one that only raises, which has no calls.
+	callers := map[*candidate][]*candidate{}
+	var caller *candidate // the one that is analyzed
 	compiles := func(c *candidate) bool {
 		if _, ok := mixed[c]; ok {
+			if !slices.Contains(callers[c], caller) {
+				callers[c] = append(callers[c], caller)
+			}
 			return true
 		}
 		return c.def.node != nil && c.refused == nil && c.def.verdict.Reason == ""
 	}
-	// Each is taken to compile until it is seen that it does not: then those
-	// that call it are looked at again.
-	callers := map[*candidate][]*candidate{}
 	for len(work) > 0 {
 		c := work[0]
 		work = work[1:]
 		if _, ok := mixed[c]; !ok {
 			continue
 		}
+		caller = c
 		form := c.analyzeMixed(compiles, all)
 		if form == nil {
 			delete(mixed, c)
@@ -188,14 +193,10 @@ func acceptMixed(units []*pickUnit, all bool) {
 		// large program holds: here none are kept.
 		form.res = nil
 		mixed[c] = form
-		for _, callee := range form.calls {
-			if !slices.Contains(callers[callee], c) {
-				callers[callee] = append(callers[callee], c)
-			}
-		}
 	}
 	for _, c := range list {
 		if mixed[c] != nil {
+			caller = c
 			form, v := c.analyzeMixed(compiles, all), c.def.verdict // as the last time
 			form.why = *v
 			c.res, c.mixed = form.res, form
@@ -217,24 +218,22 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 		a.quiet = true
 		a.run()
 		res = a.check()
-		again = s.plainSuper != plain
+		if again = s.plainSuper != plain; again {
+			a.release()
+		}
 	}
+	defer a.release()
 	if res.err != nil {
 		return nil
 	}
 	form, rare := &mixedForm{res: res}, a.rareInstrs()
 	for pc := range res.instrs {
-		ti := &res.instrs[pc]
+		ti := res.instrs[pc]
 		if !ti.Reachable {
 			continue
 		}
 		if ti.rule == nil && (ti.info.Class == opGeneric || ti.info.Class == opLeave && !rare[pc]) {
 			form.generic++
-		}
-		for _, ref := range neededBy(&ti.info) {
-			if ref != nil && ref.cand != nil {
-				form.calls = append(form.calls, ref.cand)
-			}
 		}
 	}
 	if form.generic > 0 && !all {
@@ -397,6 +396,8 @@ func (ti *Instr) gain(in bytecode.Instr) int {
 			return gainBuiltin
 		}
 		return gainCall
+	case in.Op == bytecode.OpLoadMethod && len(ti.info.Writes) == 0:
+		return gainLeave // of None
 	case in.Op == bytecode.OpLoadMethod && ti.info.Writes[0].Type.Kind == KindMethod:
 		return 0 // the call has it
 	case ti.ofAny():
@@ -457,20 +458,15 @@ func (fg *funcGen) emitMixed(pc int) error {
 		fg.line("aotrt.SetValue(f, %d, %s)", in.A, x)
 		fg.afterMixed(pc, pc+1, "g", info.Next)
 		return fg.takeMixed(pc, info.Next)
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
-		v, truth := fg.objectAt(pc, int(in.A)), fg.use("truth", "int")
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		v := fg.objectAt(pc, int(in.A))
 		fg.line("aotrt.SetPC(f, %d)", pc)
-		fg.line("%s = aotrt.Truth(ts, f, %d, %s)", truth, pc, v)
-		fg.line("if %s < 0 {\n%s\n}", truth, fg.raised(pc))
+		cond := fg.genericTest(pc, v, fg.raised(pc))
 		if int(in.B) == pc+1 {
 			fg.afterMixed(pc, pc+1, "g", nil)
 			return nil
 		}
-		op := "=="
-		if in.Op == bytecode.OpJumpIfTrue {
-			op = "!="
-		}
-		fg.line("if %s %s 0 {", truth, op)
+		fg.line("if %s {", cond)
 		fg.afterMixed(pc, int(in.B), "e", nil)
 		fg.line("%s\n}", fg.goTo(pc, int(in.B)))
 		fg.afterMixed(pc, pc+1, "g", nil)
@@ -489,6 +485,26 @@ func (fg *funcGen) emitMixed(pc int) error {
 	fg.line("if !aotrt.Exec(ts, f, %d) {\n%s\n}", pc, fg.raised(pc))
 	fg.afterMixed(pc, pc+1, "g", info.Writes)
 	return fg.takeMixed(pc, info.Writes)
+}
+
+// genericTest writes what the conditional jump pc in its generic form does with
+// the object v, and returns the Go condition that it jumps. The test for None
+// runs no code and raises nothing; raised is what the code does when the test
+// of the truth raises.
+func (fg *funcGen) genericTest(pc int, v, raised string) string {
+	switch fg.co.Instrs[pc].Op {
+	case bytecode.OpJumpIfNone:
+		return fmt.Sprintf("aotrt.IsNone(%s)", v)
+	case bytecode.OpJumpIfNotNone:
+		return fmt.Sprintf("!aotrt.IsNone(%s)", v)
+	}
+	truth := fg.use("truth", "int")
+	fg.line("%s = aotrt.Truth(ts, f, %d, %s)", truth, pc, v)
+	fg.line("if %s < 0 {\n%s\n}", truth, raised)
+	if fg.co.Instrs[pc].Op == bytecode.OpJumpIfTrue {
+		return truth + " != 0"
+	}
+	return truth + " == 0"
 }
 
 // objectAt returns the Go of the object in register r before the generic

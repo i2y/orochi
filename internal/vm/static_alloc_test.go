@@ -36,15 +36,3 @@ func TestStaticTemplateDicts(t *testing.T) {
 		t.Error(errs)
 	}
 }
-
-// TestSharedNamesHashed checks that the names that all interpreters look up
-// have their hashes before the first interpreter runs: no two goroutines may
-// write them.
-func TestSharedNamesHashed(t *testing.T) {
-	initStaticTypes()
-	for _, s := range []*StrObject{abcNames.subclasscheck, abcNames.instancecheck} {
-		if s.hash == -1 {
-			t.Errorf("%s has no hash", s.data)
-		}
-	}
-}

@@ -525,8 +525,10 @@ for name in names:
         for k in kwsets:
             if name in ('dump_c_stack',):
                 continue
-            if name == 'register' and len(a) and a[0] in (signal.SIGUSR1,) and not k:
-                pass
+            if a and a[0] == signal.SIGUSR1 and name not in ('register', 'unregister'):
+                # A file for these: 10 on Linux, which may be a descriptor of
+                # this process, such as an eventfd, where the dump waits.
+                continue
             try:
                 r = fn(*a, **k)
                 out = 'ok ' + type(r).__name__

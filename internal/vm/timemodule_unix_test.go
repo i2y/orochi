@@ -4,8 +4,9 @@ package vm
 
 import (
 	"bytes"
-	"os/exec"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // timeOsShim is the os module of the orochi run of TestTimeTzsetChanges:
@@ -64,7 +65,7 @@ for tz in ['America/New_York', '', 'UTC', 'Asia/Tokyo', 'EST5EDT', '',
     show_tz()
 `
 	env := timeEnv("Europe/Moscow")
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-c", src)
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-c", src)
 	cmd.Env = env
 	var wantOut, wantErr bytes.Buffer
 	cmd.Stdout = &wantOut

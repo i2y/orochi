@@ -82,7 +82,7 @@ func runPymainOrochi(args []string, stdin string, env []string) pymainResult {
 // the environment env, with its program name replaced by "orochi".
 func runPymainCPython(t *testing.T, python, progname string, args []string, stdin string, env []string) pymainResult {
 	t.Helper()
-	cmd := exec.Command(python, args...)
+	cmd := cpytest.Child(t, python, args...)
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
@@ -112,7 +112,7 @@ func cpythonExecutable(t *testing.T, python string) string {
 	if executable, ok := cpythonExecutables.Load(python); ok {
 		return executable.(string)
 	}
-	out, err := exec.Command(python, "-c", "import sys; print(sys.executable)").Output()
+	out, err := cpytest.Child(t, python, "-c", "import sys; print(sys.executable)").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +450,7 @@ var finalizationLine = regexp.MustCompile(`^# (clear |restore |cleanup\[[23]\] (
 // (sys.orig_argv[0]), and skips the test when there is no CPython 3.15.
 func pymainCPython(t *testing.T) (python, progname string) {
 	python = cpython(t)
-	out, err := exec.Command(python, "-c", "import sys; print(sys.orig_argv[0])").Output()
+	out, err := cpytest.Child(t, python, "-c", "import sys; print(sys.orig_argv[0])").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -680,7 +680,7 @@ func TestPreInitializeLocale(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			env := append(withoutLocale(cpytest.Env()), vars...)
-			cmd := exec.Command(python, "-c", "import locale, os; print(os.environ.get('LC_CTYPE'), locale.setlocale(locale.LC_CTYPE))")
+			cmd := cpytest.Child(t, python, "-c", "import locale, os; print(os.environ.get('LC_CTYPE'), locale.setlocale(locale.LC_CTYPE))")
 			cmd.Env = env
 			out, err := cmd.Output()
 			if err != nil {
@@ -755,7 +755,7 @@ for cps in json.loads(sys.argv[1]):
         free(p)
 print(json.dumps(out))
 `
-	cmd := exec.Command(python, "-c", src, string(arg))
+	cmd := cpytest.Child(t, python, "-c", src, string(arg))
 	cmd.Env = cpytest.Env()
 	out, err := cmd.Output()
 	if err != nil {
@@ -798,7 +798,7 @@ func compilePycForTest(t *testing.T, python string, orochi bool, source, cfile s
 		}
 		return
 	}
-	cmd := exec.Command(python, "-c", code, source, cfile)
+	cmd := cpytest.Child(t, python, "-c", code, source, cfile)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -927,7 +927,7 @@ func TestPymainStdinDirectory(t *testing.T) {
 		return f
 	}
 
-	cmd := exec.Command(python, "-c", "pass")
+	cmd := cpytest.Child(t, python, "-c", "pass")
 	cmd.Env = cpytest.Env()
 	cmd.Stdin = open()
 	var cout, cerr bytes.Buffer
@@ -970,7 +970,7 @@ func TestPymainClosedStreams(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cmd := exec.Command("/bin/sh", "-c", `exec "$0" -c "$1" `+c.redirect, python, c.code)
+			cmd := cpytest.Child(t, "/bin/sh", "-c", `exec "$0" -c "$1" `+c.redirect, python, c.code)
 			cmd.Env = cpytest.Env()
 			var cout, cerr bytes.Buffer
 			if c.stdin {

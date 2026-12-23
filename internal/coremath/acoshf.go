@@ -28,7 +28,7 @@ func acoshf_as_special(x float32) float32 {
 	// not know (the C's comment on why it is not written that way does not
 	// apply).
 	z := volatile64(0)
-	fenvSink = z / z
+	raise64(z / z)
 	return math.Float32frombits(0x7fc00001) // __builtin_nanf("<1")
 }
 

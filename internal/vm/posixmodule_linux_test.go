@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -14,6 +13,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // TestPosixDescriptorsLinux compares memfd_create, eventfd, the timerfd
@@ -509,7 +510,7 @@ func TestPosixChmodNoFollowFiltered(t *testing.T) {
 	os.WriteFile(dir+"/file", nil, 0o644)
 	os.Symlink("file", dir+"/link")
 	t.Setenv("OROCHI_CHMOD_DIR", dir)
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd := cpytest.Child(t, os.Args[0], "-test.run=^"+t.Name()+"$")
 	cmd.Env = append(os.Environ(), signalModeEnv+"=fchmodat2")
 	out, err := cmd.CombinedOutput()
 	if strings.HasPrefix(string(out), "skip:") {

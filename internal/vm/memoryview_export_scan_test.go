@@ -416,7 +416,7 @@ func runOrochiDevMode(src string) (string, string, int) {
 
 func runCPythonDevMode(t *testing.T, src string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-X", "dev", "-c", src)
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-X", "dev", "-c", src)
 	cmd.Env = cpytest.Env()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

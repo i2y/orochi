@@ -5,7 +5,7 @@ returned. The program prints what the operations give, once for all ways, and
 what differs in one of them, which nothing does.
 
 TestToolsInMethods of package gentest puts the expressions into loops, which are
-then compiled."""
+then compiled, and changes FRESH and STARTS."""
 
 import sys
 import types
@@ -63,8 +63,22 @@ def on_and_off():
     off()
 
 
+def at(start, hook):
+    """hook at the call with the number start, or at each."""
+
+    def count():
+        nonlocal start
+        start -= 1
+        if start == 0:
+            hook()
+
+    return count if start else hook
+
+
 # Whether each way begins with code that has not run yet.
 FRESH = True
+# The calls of a method at which a tool begins or ends; 0 is each.
+STARTS = (0,)
 OPERATION = [nothing]
 # What turns on or off before the operation, and in its method.
 WAYS = {
@@ -859,13 +873,14 @@ def main():
                     if warm:
                         for _ in range(12):
                             result(f, nothing, value)
-                    before()
-                    got = result(f, hook, value)
-                    off()
-                    if hook is WAYS["local events"][1]:
-                        M.set_local_events(TOOL, f.__code__, 0)
-                    if show(got) != want:
-                        print(f"  {way}, {'warm' if warm else 'cold'}: {show(got)}")
+                    for start in STARTS:
+                        before()
+                        got = result(f, at(start, hook), value)
+                        off()
+                        if way == "local events":
+                            M.set_local_events(TOOL, f.__code__, 0)
+                        if show(got) != want:
+                            print(f"  {way}, {'warm' if warm else 'cold'}, start {start}: {show(got)}")
 
 
 main()

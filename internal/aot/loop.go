@@ -88,7 +88,8 @@ func makeLoops(c *candidate) []*Loop {
 	whole := newAnalysis(mi, c)
 	whole.setCode(code, len(names))
 	whole.quiet = true
-	whole.graph = newGraph(code)
+	flow := whole.newCodeFlow()
+	whole.start(flow)
 	whole.names = make([]aval, len(names))
 	for i := range names {
 		name := co.Names[names[i].index]
@@ -110,6 +111,7 @@ func makeLoops(c *candidate) []*Loop {
 			before[pc] = slices.Clone(in)
 		}
 	})
+	whole.release()
 	slices.Sort(headers)
 	var loops []*Loop
 	for _, h := range headers {
@@ -126,7 +128,7 @@ func makeLoops(c *candidate) []*Loop {
 				state[r] = state[r].join(v)
 			}
 		}
-		if l := makeLoop(whole, h, back, state, names); l != nil {
+		if l := makeLoop(whole, flow, h, back, state, names); l != nil {
 			loops = append(loops, l)
 		}
 	}
@@ -267,7 +269,7 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 // makeLoop returns the loop of the code of whole with the given header and
 // jumps back to it, or nil when it is not worth its Go. state is what is known
 // at these jumps.
-func makeLoop(whole *analysis, header int, back []int, state []aval, names []nameReg) *Loop {
+func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []aval, names []nameReg) *Loop {
 	code := whole.co
 	inside, size := loopBody(code, header, back)
 	if size > maxLoopInstrs || size*whole.nregs > maxSlots {
@@ -284,6 +286,7 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 		return flowOf(code, pc)
 	}, func(int) bool { return false })
 	entry := make([]aval, whole.nregs)
+	var temps []int32
 	for r := range entry {
 		if t := state[r].typ; reads[r] {
 			switch t.Kind {
@@ -295,17 +298,24 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 				t = iterOf(KindIter, "zip", *t.Elem)
 			}
 			entry[r] = avalOf(t.bare())
+			if !whole.isLocal(int32(r)) {
+				temps = append(temps, int32(r))
+			}
 		}
 	}
 	a := newAnalysis(whole.mod, whole.cand)
 	a.setCode(code, len(names))
 	a.loop = &loopScope{inside: inside}
 	a.quiet = true
-	a.graph = newGraph(code)
+	// Where the loop is left for good, nothing reads its iterator any more, but
+	// the Go writes how far it has come into the object, which other code can
+	// find: it has to know it there.
+	a.start(flow.keeping(temps))
 	a.solveFrom(header, entry)
 	a.solved = true
 	a.quiet = false
 	res := a.check()
+	a.release()
 
 	c := whole.cand
 	f := &Function{
@@ -322,7 +332,7 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 		func(pc int) bool { return f.Instrs[pc].info.Class == opGeneric && !f.quick(pc) })
 	used := make([]bool, len(names))
 	for pc := range f.Instrs {
-		if ti := &f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {
+		if ti := f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {
 			r, w := bytecode.RegEffects(code, code.Instrs[pc])
 			for _, r := range append(r, w...) {
 				if i := int(r) - a.firstName; i >= 0 {
@@ -391,7 +401,7 @@ func (l *Loop) checkForms() error {
 		for _, s := range f.successors(pc) {
 			for r, to := range f.Instrs[s].In {
 				from := f.slotAfter(pc, s, r)
-				if _, ok := l.convert(s, r, from, to); !ok {
+				if _, ok := l.convert(s, r, from, *to); !ok {
 					return fmt.Errorf("instruction %d: r%d is %s and becomes %s", pc, r, from.Type, to.Type)
 				}
 			}
@@ -425,7 +435,7 @@ func (l *Loop) temporary(r int) bool {
 // way to s.
 func (f *Function) slotAfter(pc, s, r int) Slot {
 	info := &f.Instrs[pc].info
-	slot := f.Instrs[pc].In[r]
+	slot := *f.Instrs[pc].In[r]
 	lists := [][]regType{info.Writes}
 	if s == pc+1 {
 		lists = append(lists, info.Next, info.NextIs)

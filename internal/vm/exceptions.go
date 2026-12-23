@@ -2921,6 +2921,15 @@ func _PyExc_PrepReraiseStar(ts *ThreadState, orig, excs Value) Value {
 		return Py_None
 	}
 
+	// orochi: C only asserts what the items are, and checks them in
+	// PyUnstable_Exc_PrepReraiseStar. A jump by frame.f_lineno can put another
+	// list here.
+	for i, e := range asList(excs).ObItem {
+		if e.IsNULL() || !PyExceptionInstance_Check(e) && !Is(e, Py_None) {
+			return PyErr_Format(ts, PyExc_TypeError, "item %zd of excs is not an exception", i)
+		}
+	}
+
 	if !_PyBaseExceptionGroup_Check(orig) {
 		/* a naked exception was caught and wrapped. Only one except* clause
 		 * could have executed,so there is at most one exception to raise.

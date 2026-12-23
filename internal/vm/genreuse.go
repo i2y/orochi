@@ -85,10 +85,16 @@ func genTake(ts *ThreadState, n int) *PyGenObject {
 	return gen
 }
 
+// reuseCoroutines is whether finished coroutines are used again. It is off: a
+// program can get at such a coroutine by ways that do not take the mark off,
+// as the jump of a trace function, which copies the registers of an await. So
+// no coroutine gets the mark, and all are left to the garbage collector.
+const reuseCoroutines = false
+
 // coroMarkAwaited marks res, the result of the call of callable at pc of code,
 // if it is a coroutine that only the instruction after the call gets.
 func coroMarkAwaited(ts *ThreadState, code *PyCodeObject, pc int, callable, res Value) {
-	if pc+1 >= len(code.code) {
+	if !reuseCoroutines || pc+1 >= len(code.code) {
 		return
 	}
 	if next := &code.code[pc+1]; next.Op != bytecode.OpGetAwaitable || next.B != code.code[pc].A {

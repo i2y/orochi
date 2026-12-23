@@ -23,6 +23,9 @@ import (
 // value's life on the path that leaves it normally, so that a loop around a
 // try statement does not keep the last iteration's temporaries.
 func python_clear_dead_frame_registers(frame *_PyInterpreterFrame) {
+	if frame.monPending&monKeepRegisters != 0 {
+		return
+	}
 	python_clear_dead_frame_registers_at(frame, frame.instrPtr, -1)
 }
 
@@ -59,7 +62,7 @@ func python_clear_dead_frame_registers_at(frame *_PyInterpreterFrame, pc int, pr
 // yieldPC+1 after writing the sent value to the Yield's output, so that
 // output is not live while the generator is suspended. close() and throw()
 // instead raise at the Yield itself, so the registers live into a handler
-// covering the Yield stay live too. preserve is the yield-from iterator
+// covering the Yield stay live too, the output among them. preserve is the yield-from iterator
 // register, which close() and throw() can use even when ordinary dataflow
 // no longer reads it. liveIn is bytecode.LiveInRegisters of the code: no Go
 // code holds a slice of the registers of a suspended frame, so the outputs
@@ -71,6 +74,12 @@ func python_compute_suspended_yield_live_registers(code *PyCodeObject, liveIn []
 	}
 	normal := liveIn[pc]
 	live := append([]uint64(nil), normal...)
+	if base := monitoringBaseInstructions(code); yieldPC >= 0 && yieldPC < len(base) {
+		out := base[yieldPC].A
+		if out >= 0 && out != preserve && int(out) < code.coFramesize {
+			live[uint(out)/64] &^= uint64(1) << (uint(out) % 64)
+		}
+	}
 	for _, h := range code.coExceptiontable {
 		if int(h.Start) <= yieldPC && yieldPC < int(h.End) && int(h.Target) < len(liveIn) {
 			// The edge into the handler writes the exception (and lasti)
@@ -91,12 +100,6 @@ func python_compute_suspended_yield_live_registers(code *PyCodeObject, liveIn []
 				live[i] |= x
 			}
 			break
-		}
-	}
-	if base := monitoringBaseInstructions(code); yieldPC >= 0 && yieldPC < len(base) {
-		out := base[yieldPC].A
-		if out >= 0 && out != preserve && int(out) < code.coFramesize {
-			live[uint(out)/64] &^= uint64(1) << (uint(out) % 64)
 		}
 	}
 	if preserve >= 0 && int(preserve) < code.coFramesize {
@@ -138,9 +141,10 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 		return y
 	}
 	liveIn := bytecode.LiveInRegisters(&bytecode.Code{
-		Instrs:   base,
-		Handlers: code.coExceptiontable,
-		NRegs:    code.coStacksize,
+		Instrs:          base,
+		Handlers:        code.coExceptiontable,
+		NRegs:           code.coStacksize,
+		LocalsPlusKinds: code.coLocalspluskinds,
 	}, code.coNlocalsplus)
 	for pc, in := range base {
 		if in.Op != bytecode.OpYield {
@@ -347,9 +351,10 @@ func (code *PyCodeObject) liveness() *codeLiveIn {
 			return
 		}
 		l.regs, l.stale = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
-			Instrs:   monitoringBaseInstructions(code),
-			Handlers: code.coExceptiontable,
-			NRegs:    code.coStacksize,
+			Instrs:          monitoringBaseInstructions(code),
+			Handlers:        code.coExceptiontable,
+			NRegs:           code.coStacksize,
+			LocalsPlusKinds: code.coLocalspluskinds,
 		}, code.coNlocalsplus)
 	})
 	return l

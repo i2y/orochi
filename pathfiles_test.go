@@ -4,12 +4,12 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -59,7 +59,7 @@ print('got', len(sys.path), 'site' in sys.modules, sys.flags.no_site, sys.prefix
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command(exe, "-test.run=^TestPathFilesNextToTheProgram$")
+	cmd := cpytest.Child(t, exe, "-test.run=^TestPathFilesNextToTheProgram$")
 	cmd.Env = append(os.Environ(), pathFilesChildVar+"=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
