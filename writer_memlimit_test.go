@@ -76,6 +76,7 @@ var writerPrograms = []struct{ name, setup, src string }{
 	{"json of a str with escapes", "import json; a = '\\n' * (50 << 20)", "json.dumps(a)"},
 	{"str of json with escapes", "import json; a = '\"' + 'xxxxxxxx\\\\n' * (10 << 20) + '\"'", "json.loads(a)"},
 	{"long number of json", "import json; a = '[\"\\u3042\", 1.' + '1' * (50 << 20) + ']'", "json.loads(a)"},
+	{"row of csv", "import csv; a = ['x' * 90] * 10**6; w = csv.writer(type('W', (), {'write': lambda self, s: None})())", "w.writerow(a)"},
 	{"field of csv", "import csv; csv.field_size_limit(1 << 40); a = ['x' * (50 << 20)]", "list(csv.reader(a))"},
 	{"pickle of ints", "import pickle; a = [2**60] * (10 << 20)", "pickle.dumps(a)"},
 	{"incremental decoder", "import codecs; a = b'\\xb0\\xa1' * (40 << 20); d = codecs.getincrementaldecoder('euc_kr')()", "d.decode(a)"},
