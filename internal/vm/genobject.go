@@ -89,8 +89,11 @@ var detachedGen PyGenObject
 
 // runningGen returns the generator that ts runs: its exception state is the
 // top one.
-func runningGen(ts *ThreadState) *PyGenObject {
-	return (*PyGenObject)(unsafe.Add(unsafe.Pointer(ts.excInfo), -int(unsafe.Offsetof(PyGenObject{}.giExcState))))
+func runningGen(ts *ThreadState) *PyGenObject { return genOfExcState(ts.excInfo) }
+
+// genOfExcState returns the generator whose exception state is exc.
+func genOfExcState(exc *errStackItem) *PyGenObject {
+	return (*PyGenObject)(unsafe.Add(unsafe.Pointer(exc), -int(unsafe.Offsetof(PyGenObject{}.giExcState))))
 }
 
 // detachGenFrame moves the frame of gen, which is suspended and has a frame
