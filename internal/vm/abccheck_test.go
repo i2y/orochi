@@ -191,7 +191,7 @@ for i in range(3):
         show(f)
 del pk.two
 show(sub)
-del sys.modules['pk.two'], pk.two
+del sys.modules['pk.two']  # an import of a module that is there sets no attribute
 show(sub)
 show(sub)
 
@@ -243,6 +243,7 @@ b._handle_fromlist = lambda m, f, i: print('handle', f) or m
 show(sub)
 b._handle_fromlist = h
 show(sub)
+print('end')
 `)
 }
 

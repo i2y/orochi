@@ -258,8 +258,10 @@ for b in bases:
     class B3(B1): __slots__ = ()
     class D(B1): pass
     class D2(B3): pass
-    class S(B1):
-        if b not in (int, bytes): __slots__ = ("s", "__weakref__") if b not in (Exception, types.ModuleType, type) else ("s",)
+    for slots in (("s", "__weakref__"), ("s",), ()):
+        # Not each base takes them all.
+        try: S = type("S", (B1,), {"__slots__": slots}); break
+        except TypeError as e: print(b.__name__, e)
     a = args.get(b, ())
     for c in (B1, B2, B3, D, D2, S):
         x = c(*a)
@@ -275,6 +277,7 @@ for b in bases:
         print(c.__name__, o.__name__, err(setattr, c, "__bases__", (o,)), c.__bases__[0].__name__)
         x = c(*a)
         print(err(setattr, x, "s", 5), err(getattr, x, "s"))
+print("end")
 `)
 }
 
@@ -725,7 +728,8 @@ class E(Element):
 class N(Element): pass
 class D(dict):
     def keys(self): print("keys"); return super().keys()
-def show(f, *a, **k):
+def show(f, *a, **k): return call(f, a, k)
+def call(f, a, k):
     try: r = f(*a, **k)
     except Exception as e: print(type(e).__name__, e); return
     print(type(r).__name__, r.tag, r.attrib, r.text, r.tail, len(r))
@@ -735,16 +739,17 @@ root = Element("root")
 for cls in (Element, E, N):
     for a in ((), ("a",), ("a", at), ("a", {}), ("a", D(x=2)), ("a", 3), ("a", None), (5,), (None, at), ("a", at, 1)):
         for k in ({}, {"y": "2"}, {"attrib": {"z": "3"}}, {"attrib": 4}, {"tag": "t"}, {1: 2}):
-            r = show(cls, *a, **k)
+            r = call(cls, a, k)
             if r is not None and len(a) == 2 and r.attrib is a[1]: print("shared")
-            show(SubElement, root, *a, **k)
-            show(SubElement, *a, **k)
+            call(SubElement, (root, *a), k)
+            call(SubElement, a, k)
 show(Element, "a"); show(Element, "a", at); show(Element, "a", attrib=at); show(Element, "a", y="1"); show(Element); show(Element, "a", 3); show(Element, tag="a")
 show(SubElement, root, "a"); show(SubElement, root, "a", at); show(SubElement, root, "a", y="1"); show(SubElement, root); show(SubElement, "a", root)
 e = Element.__new__(Element); print(e.tag, e.attrib)
 e = Element("b", at); e.__init__("c"); print(e.tag, e.attrib); e.__init__("d", {"q": "r"}); print(e.tag, e.attrib, at)
 e.append(e); del e; gc.collect()
 print(len(root), ET.tostring(Element("a", {"k": "v"})))
+print("end")
 `)
 }
 

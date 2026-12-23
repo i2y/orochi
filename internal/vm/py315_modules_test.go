@@ -890,7 +890,7 @@ print('member', scan.array_hook)
 print('member-readonly-type', type(type(scan).__dict__['array_hook']).__name__)
 try:
     scan.array_hook = list
-except TypeError as e:
+except (TypeError, AttributeError) as e:
     print('member-set', describe(e))
 show(loads, '[1, [2]]')
 class Ctx:
@@ -910,6 +910,7 @@ except Exception as e:
 c.array_hook = None
 sc = _json.make_scanner(c)
 print('scanner-made', type(sc).__name__, sc.array_hook)
+print('end')
 `)
 }
 
@@ -1708,7 +1709,7 @@ for a in vals:
     print('tuple', a, da.as_tuple())
     print('eng', a, da.to_eng_string())
     for proto in range(6):
-        print('pickle', a, proto, pickle.loads(pickle.dumps(da, proto)) == da)
+        print('pickle', a, proto, repr(pickle.loads(pickle.dumps(da, proto))) == repr(da))
 for prec in (1, 28):
     for rounding in ('ROUND_UP','ROUND_DOWN','ROUND_HALF_EVEN','ROUND_05UP'):
         cc = Context(prec=prec, rounding=rounding)
@@ -1718,6 +1719,9 @@ d = Decimal('1.5')
 e = Decimal('2.25')
 print('kw-results', d.max(e, context=None), d.quantize(exp=e), d.fma(other=e, third=e))
 c = Context()
-print('ctx-kw-power', c.power(d, 2, modulo=7))
+try: print('ctx-kw-power', c.power(d, 2, modulo=7))
+except Exception as e: print(type(e).__name__, e)
+print('ctx-kw-power', c.power(Decimal(3), 2, modulo=7))
+print('end')
 `)
 }
