@@ -16,65 +16,28 @@ import (
 // again, which tests what it relies on. Code that only handlers lead to has
 // states of its own (block.rare).
 
-// reads reports whether the code reads register r after it entered b, before
-// it writes it.
-func (a *analysis) reads(b *block, r int) bool {
-	if a.live == nil {
-		a.findLive()
-	}
-	return a.live[a.graph.at[b.start]][r/64]&(1<<(uint(r)%64)) != 0
-}
-
-// findLive finds the registers, locals too, that are read from each block on
-// (analysis.live). What a handler reads is read in all of its block.
-func (a *analysis) findLive() {
-	blocks, words := a.graph.blocks, (a.nregs+63)/64
-	a.live = make([][]uint64, len(blocks))
-	for i := range a.live {
-		a.live[i] = make([]uint64, words)
-	}
-	cur := make([]uint64, words)
-	for changed := true; changed; {
-		changed = false
-		for i := len(blocks) - 1; i >= 0; i-- {
-			b := &blocks[i]
-			clear(cur)
-			from := func(pc int) {
-				if pc >= 0 && pc < len(a.graph.at) {
-					for w, x := range a.live[a.graph.at[pc]] {
-						cur[w] |= x
-					}
-				}
-			}
-			target, fall := bytecode.ControlFlow(&a.co.Instrs[b.end-1])
-			from(target)
-			if fall {
-				from(b.end)
-			}
-			for pc := b.end - 1; pc >= b.start; pc-- {
-				reads, writes := bytecode.RegEffects(a.co, a.co.Instrs[pc])
-				for _, r := range writes {
-					if r >= 0 && int(r) < a.nregs {
-						cur[r/64] &^= 1 << (uint(r) % 64)
-					}
-				}
-				for _, r := range reads {
-					if r >= 0 && int(r) < a.nregs {
-						cur[r/64] |= 1 << (uint(r) % 64)
-					}
-				}
-			}
-			if b.handler != nil {
-				from(int(b.handler.Target))
-			}
-			for w, x := range cur {
-				if x&^a.live[i][w] != 0 {
-					a.live[i][w] |= x
-					changed = true
-				}
-			}
-		}
-	}
+// codeFlow is what the control flow of a code object says for each of its
+// analyses. It is made once for all of them.
+type codeFlow struct {
+	blocks []block // by the indexes of their instructions, without states
+	at     []int32 // the block of each instruction
+	// live are the registers, locals too, that are read from each block on.
+	// What a handler reads is read in all of its block.
+	live [][]uint64
+	// temps are the temporaries, by their indexes, that a frame has to hold
+	// before each instruction (bytecode.LiveInFrame): those of the instruction
+	// pc are temps[tempsAt[pc]:tempsAt[pc+1]].
+	temps   []int32
+	tempsAt []int32
+	// targets are the instructions where a jump or a handler lands.
+	targets []bool
+	// unsupported are the instructions that checkOp rejects, and gives says of
+	// each kind of gift whether an instruction can give one.
+	unsupported []bool
+	gives       [giftKinds]bool
+	// returns says that control can come to a return without an exception,
+	// whatever the values.
+	returns bool
 }
 
 // block is a run of instructions that control enters at its first and leaves
@@ -84,23 +47,34 @@ type block struct {
 	// handler is the entry of Code.Handlers that covers the instructions, or
 	// nil. One entry covers all of them, or none.
 	handler *bytecode.Handler
-	// in is the state before the first instruction: nil where no path leads
-	// to it.
+	// regs are the registers whose state before the block says something, in
+	// order: the locals, and the temporaries that are read later. The others
+	// have no value there, whatever a path has left in them. used are the
+	// others that the instructions of the block read or write.
+	regs, used []int32
+	// in is the state of regs before the first instruction: nil where no path
+	// leads to it.
 	in []aval
 	// rare is set for a block that only exception handlers lead to.
 	rare   bool
 	queued bool
 }
 
-// graph is the control-flow graph of a code object.
-type graph struct {
-	blocks []block // by the indexes of their instructions
-	at     []int32 // the block of each instruction
+// index returns the index in regs, and in, of the register r, or -1.
+func (b *block) index(r int32) int {
+	if int(r) < len(b.regs) && b.regs[r] == r {
+		return int(r) // a local
+	}
+	if i, ok := slices.BinarySearch(b.regs, r); ok {
+		return i
+	}
+	return -1
 }
 
-func newGraph(co *bytecode.Code) *graph {
-	n := len(co.Instrs)
-	leader := make([]bool, n+1)
+// newCodeFlow makes the codeFlow of the code of a.
+func (a *analysis) newCodeFlow() *codeFlow {
+	co, n := a.co, len(a.co.Instrs)
+	leader, targets := make([]bool, n+1), make([]bool, n+1)
 	mark := func(pc int) {
 		if pc >= 0 && pc < n {
 			leader[pc] = true
@@ -108,17 +82,22 @@ func newGraph(co *bytecode.Code) *graph {
 	}
 	mark(0)
 	for pc := range co.Instrs {
-		if target, fall := bytecode.ControlFlow(&co.Instrs[pc]); target >= 0 || !fall {
+		target, fall := bytecode.ControlFlow(&co.Instrs[pc])
+		if target >= 0 || !fall {
 			mark(target)
 			mark(pc + 1)
+		}
+		if target >= 0 {
+			targets[target] = true
 		}
 	}
 	for _, h := range co.Handlers {
 		mark(int(h.Start))
 		mark(int(h.End))
 		mark(int(h.Target))
+		targets[h.Target] = true
 	}
-	g := &graph{at: make([]int32, n)}
+	g := &codeFlow{at: make([]int32, n), targets: targets, unsupported: make([]bool, n)}
 	for pc := range n {
 		if leader[pc] {
 			g.blocks = append(g.blocks, block{start: pc})
@@ -134,12 +113,165 @@ func newGraph(co *bytecode.Code) *graph {
 			pc = b.end
 		}
 	}
+	quiet := a.quiet
+	a.quiet = true
+	for pc := range n {
+		g.unsupported[pc] = a.checkOp(pc) != nil
+		if kind := a.giftOf(co.Instrs[pc]); kind < giftKinds {
+			g.gives[kind] = true
+		}
+	}
+	a.quiet = quiet
+	if n > 0 {
+		g.findTemps(co, a.nlocal, a.nregs)
+		g.findLive(co, a.nregs)
+		g.findRegs(a)
+		g.returns = g.canReturn(co)
+	}
 	return g
 }
 
-// returns reports whether control can come to a return without an exception,
-// whatever the values.
-func (g *graph) returns(co *bytecode.Code) bool {
+// findTemps finds temps.
+func (g *codeFlow) findTemps(co *bytecode.Code, nlocal, nregs int) {
+	g.tempsAt = make([]int32, len(co.Instrs)+1)
+	for pc, live := range bytecode.LiveInFrame(co, nlocal) {
+		for r := nlocal; r < nregs; r++ {
+			switch word := live[r/64] >> (uint(r) % 64); {
+			case word == 0:
+				r |= 63
+			case word&1 != 0:
+				g.temps = append(g.temps, int32(r))
+			}
+		}
+		g.tempsAt[pc+1] = int32(len(g.temps))
+	}
+	g.temps = slices.Clip(g.temps)
+}
+
+// liveTemps returns the temporaries that a frame has to hold before the
+// instruction pc. The slice must not be changed.
+func (g *codeFlow) liveTemps(pc int) []int32 {
+	if pc < 0 || pc+1 >= len(g.tempsAt) || g.tempsAt[pc] == g.tempsAt[pc+1] {
+		return nil
+	}
+	return g.temps[g.tempsAt[pc]:g.tempsAt[pc+1]:g.tempsAt[pc+1]]
+}
+
+// findLive finds live.
+func (g *codeFlow) findLive(co *bytecode.Code, nregs int) {
+	blocks, words := g.blocks, (nregs+63)/64
+	// What a block reads before it writes it, and what it writes.
+	all := make([]uint64, (3*len(blocks)+1)*words)
+	set := func(i int) []uint64 { return all[i*words : (i+1)*words : (i+1)*words] }
+	g.live = make([][]uint64, len(blocks))
+	var reads, writes []int32
+	for i := range blocks {
+		g.live[i] = slices.Clone(set(0))
+		use, def := set(1+2*i), set(2+2*i)
+		for pc := blocks[i].end - 1; pc >= blocks[i].start; pc-- {
+			reads, writes = bytecode.AppendRegEffects(reads[:0], writes[:0], co.Instrs[pc])
+			for _, r := range writes {
+				if r >= 0 && int(r) < nregs {
+					def[r/64] |= 1 << (uint(r) % 64)
+					use[r/64] &^= 1 << (uint(r) % 64)
+				}
+			}
+			for _, r := range reads {
+				if r >= 0 && int(r) < nregs {
+					use[r/64] |= 1 << (uint(r) % 64)
+				}
+			}
+		}
+	}
+	cur := set(0)
+	for changed := true; changed; {
+		changed = false
+		for i := len(blocks) - 1; i >= 0; i-- {
+			b := &blocks[i]
+			clear(cur)
+			from := func(pc int) {
+				if pc >= 0 && pc < len(g.at) {
+					for w, x := range g.live[g.at[pc]] {
+						cur[w] |= x
+					}
+				}
+			}
+			target, fall := bytecode.ControlFlow(&co.Instrs[b.end-1])
+			from(target)
+			if fall {
+				from(b.end)
+			}
+			use, def := set(1+2*i), set(2+2*i)
+			for w := range cur {
+				cur[w] = cur[w]&^def[w] | use[w]
+			}
+			if b.handler != nil {
+				from(int(b.handler.Target))
+			}
+			for w, x := range cur {
+				if x&^g.live[i][w] != 0 {
+					g.live[i][w] |= x
+					changed = true
+				}
+			}
+		}
+	}
+}
+
+// findRegs finds the registers of the blocks.
+func (g *codeFlow) findRegs(a *analysis) {
+	in, used := make([]bool, a.nregs), make([]bool, a.nregs)
+	var reads, writes []int32
+	for i := range g.blocks {
+		b := &g.blocks[i]
+		clear(in)
+		clear(used)
+		for r := range in {
+			in[r] = a.isLocal(int32(r)) || g.live[i][r/64]&(1<<(uint(r)%64)) != 0
+		}
+		for _, r := range g.liveTemps(b.start) {
+			in[r] = true
+		}
+		for pc := b.start; pc < b.end; pc++ {
+			reads, writes = bytecode.AppendRegEffects(reads[:0], writes[:0], a.co.Instrs[pc])
+			for _, rs := range [][]int32{reads, writes} {
+				for _, r := range rs {
+					if r >= 0 && int(r) < a.nregs {
+						used[r] = true
+					}
+				}
+			}
+		}
+		for r := range in {
+			switch {
+			case in[r]:
+				b.regs = append(b.regs, int32(r))
+			case used[r]:
+				b.used = append(b.used, int32(r))
+			}
+		}
+		b.regs, b.used = slices.Clip(b.regs), slices.Clip(b.used)
+	}
+}
+
+// keeping returns g for an analysis in which the temporaries temps, in order,
+// say something before every block.
+func (g *codeFlow) keeping(temps []int32) *codeFlow {
+	flow := *g
+	flow.blocks = slices.Clone(g.blocks)
+	for i := range flow.blocks {
+		b := &flow.blocks[i]
+		for _, r := range temps {
+			if j, ok := slices.BinarySearch(b.regs, r); !ok {
+				b.regs = slices.Insert(slices.Clip(b.regs), j, r)
+			}
+		}
+	}
+	return &flow
+}
+
+// canReturn finds returns.
+func (g *codeFlow) canReturn(co *bytecode.Code) bool {
 	seen := make([]bool, len(g.blocks))
 	work := []int32{0}
 	seen[0] = true
@@ -164,6 +296,84 @@ func (g *graph) returns(co *bytecode.Code) bool {
 	return false
 }
 
+// graph is the control-flow graph of an analysis: that of its code, with the
+// states that the analysis finds.
+type graph struct {
+	*codeFlow
+	blocks []block
+}
+
+// start makes the graph of the analysis, without states. flow is the codeFlow
+// of its code.
+func (a *analysis) start(flow *codeFlow) {
+	a.space = a.mod.newSpace()
+	a.graph = &graph{flow, append(a.space.blocks[:0], flow.blocks...)}
+	a.space.blocks = a.graph.blocks
+	if len(a.space.cur) < a.nregs {
+		a.space.cur = make([]aval, a.nregs)
+	}
+	a.cur = a.space.cur[:a.nregs]
+}
+
+// space is the memory of the states of an analysis, which the next one uses
+// again.
+type space struct {
+	blocks []block
+	// cur is the state before the instruction that walk has come to. It has no
+	// values between two walks.
+	cur []aval
+	// avals is where the states of the blocks are.
+	avals []aval
+	// form is that of the instruction that walk has come to, and rule what its
+	// rules ask, expect with what they expect (inferExpected).
+	form         form
+	rule, expect state
+}
+
+// newSpace returns memory for an analysis.
+func (mi *moduleInfo) newSpace() *space {
+	if t := mi.classes; t != nil && len(t.spaces) > 0 {
+		s := t.spaces[len(t.spaces)-1]
+		t.spaces = t.spaces[:len(t.spaces)-1]
+		return s
+	}
+	return &space{}
+}
+
+// release gives the memory of the states back. The analysis has none then.
+func (a *analysis) release() {
+	if s, t := a.space, a.mod.classes; s != nil && t != nil {
+		s.avals = s.avals[:0]
+		t.spaces = append(t.spaces, s)
+	}
+	a.space, a.graph, a.cur, a.normal, a.ends = nil, nil, nil, nil, nil
+}
+
+// take returns memory for n avals, which is not nil for none either.
+func (s *space) take(n int) []aval {
+	i := len(s.avals)
+	if s.avals == nil || i+n > cap(s.avals) {
+		s.avals, i = make([]aval, 0, max(2*cap(s.avals), n, 256)), 0
+	}
+	s.avals = s.avals[:i+n]
+	return s.avals[i : i+n : i+n]
+}
+
+// keep returns the state of the registers regs in state.
+func (s *space) keep(state []aval, regs []int32) []aval {
+	in := s.take(len(regs))
+	for i, r := range regs {
+		in[i] = state[r]
+	}
+	return in
+}
+
+// reads reports whether the code reads register r after it entered b, before
+// it writes it.
+func (a *analysis) reads(b *block, r int32) bool {
+	return a.graph.live[a.graph.at[b.start]][r/64]&(1<<(uint(r)%64)) != 0
+}
+
 // solver finds the states before the blocks of the code of an analysis.
 type solver struct {
 	a     *analysis
@@ -172,15 +382,13 @@ type solver struct {
 	// are found. Those of the other blocks change then only where that code
 	// stores an item into a container that they know (sites.go).
 	rare bool
-	// cur and next are the memory of the states in step.
-	cur, next []aval
 	// written are the registers that the instruction before wrote.
 	written []int32
 }
 
 // solve finds the states.
 func (a *analysis) solve() {
-	s := &solver{a: a, cur: make([]aval, a.nregs), next: make([]aval, a.nregs)}
+	s := &solver{a: a}
 	s.enter()
 	s.run()
 	if len(a.co.Handlers) == 0 {
@@ -211,7 +419,7 @@ func (s *solver) enter() {
 // handlers.
 func (a *analysis) solveFrom(start int, entry []aval) {
 	a.from, a.in = start, entry
-	s := &solver{a: a, cur: make([]aval, a.nregs), next: make([]aval, a.nregs)}
+	s := &solver{a: a}
 	s.enter()
 	s.run()
 }
@@ -252,12 +460,17 @@ func (s *solver) lookAgain(pcs []int) {
 	}
 }
 
-// unite says that a value of register r in b can be the one that v has there
-// as well: two containers have one site then, unless nothing reads r.
-func (s *solver) unite(b *block, r int, v aval) {
-	if t := b.in[r].typ; t.Elem != nil && v.typ.Elem != nil && s.a.reads(b, r) {
-		s.lookAgain(s.a.items.unite(t, v.typ, nil))
+// join joins v into the state in of the register r before b, and reports
+// whether that changes it. A value of r can be the one of v from now on: two
+// containers have one site then, unless nothing reads r.
+func (s *solver) join(b *block, r int32, in, v *aval) bool {
+	if in.same(v) {
+		return false
 	}
+	if in.typ.Elem != nil && v.typ.Elem != nil && s.a.reads(b, r) {
+		s.lookAgain(s.a.items.unite(in.typ, v.typ, nil))
+	}
+	return in.add(v)
 }
 
 // flow joins state into the one before the instruction pc, the first of a
@@ -273,14 +486,13 @@ func (s *solver) flow(pc int, state []aval, rare bool) {
 	case rare && b.in != nil && !b.rare:
 		return
 	case b.in == nil:
-		b.in, b.rare = slices.Clone(state), rare
+		b.in, b.rare = s.a.space.keep(state, b.regs), rare
 	default:
 		changed := b.rare && !rare
 		b.rare = rare
-		for r, v := range state {
-			s.unite(b, r, v)
-			if j := b.in[r].join(v); !j.equal(b.in[r]) {
-				b.in[r], changed = j, true
+		for i, r := range b.regs {
+			if s.join(b, r, &b.in[i], &state[r]) {
+				changed = true
 			}
 		}
 		if !changed {
@@ -296,31 +508,54 @@ func (s *solver) flow(pc int, state []aval, rare bool) {
 // step goes through the instructions of b and joins the states after it into
 // the blocks that follow.
 func (s *solver) step(b *block) {
-	s.a.walk(b, s.cur, func(pc int, in []aval, f *form) {
+	s.a.walk(b, func(pc int, in []aval, f *form) {
 		s.lookAgain(s.a.items.learn(f.Learns))
 		if s.rare && b.handler != nil {
 			s.raise(b, pc, in, f)
 		}
 		if pc == b.end-1 {
-			s.a.after(pc, in, f, s.next, func(to int, state []aval) { s.flow(to, state, b.rare) })
+			s.a.after(pc, in, f, func(to int, state []aval) { s.flow(to, state, b.rare) })
 		}
 	})
 }
 
 // after calls visit for the instructions to which control goes from pc, the
 // last of its block, which has the form f and before which the state is in,
-// with the state after it. next is memory for that.
-func (a *analysis) after(pc int, in []aval, f *form, next []aval, visit func(to int, state []aval)) {
+// with the state after it. That is in itself, changed until visit returns.
+func (a *analysis) after(pc int, in []aval, f *form, visit func(to int, state []aval)) {
 	target, fall := bytecode.ControlFlow(&a.co.Instrs[pc])
 	if target >= 0 && !f.NoJump {
-		copy(next, in)
-		write(next, f, f.Taken, f.TakenIs)
-		visit(target, next)
+		a.with(in, f, f.Taken, f.TakenIs, func() { visit(target, in) })
 	}
 	if fall && !f.NoNext {
-		copy(next, in)
-		write(next, f, f.Next, f.NextIs)
-		visit(pc+1, next)
+		a.with(in, f, f.Next, f.NextIs, func() { visit(pc+1, in) })
+	}
+}
+
+// with calls visit while state has what an instruction of the form f writes,
+// and what is in more and is.
+func (a *analysis) with(state []aval, f *form, more, is []regType, visit func()) {
+	var memory [8]aval
+	var saved []aval
+	all := [3][]regType{f.Writes, more, is}
+	if n := len(f.Writes) + len(more) + len(is); n <= len(memory) {
+		saved = memory[:0]
+	} else {
+		saved = make([]aval, 0, n)
+	}
+	for _, ws := range all {
+		for _, w := range ws {
+			saved = append(saved, state[w.Reg])
+		}
+	}
+	write(state, f, more, is)
+	visit()
+	// A register can be there twice: the first one has what it was.
+	for i := len(all) - 1; i >= 0; i-- {
+		for j := len(all[i]) - 1; j >= 0; j-- {
+			state[all[i][j].Reg] = saved[len(saved)-1]
+			saved = saved[:len(saved)-1]
+		}
 	}
 }
 
@@ -329,12 +564,11 @@ func (a *analysis) after(pc int, in []aval, f *form, next []aval, visit func(to 
 func (s *solver) raise(b *block, pc int, in []aval, f *form) {
 	h := b.handler
 	if pc == b.start {
-		copy(s.next, in)
-		s.next[h.Reg] = avalOf(TypeObject)
+		exc := form{opInfo: opInfo{Writes: []regType{{h.Reg, TypeObject}}}}
 		if h.Lasti {
-			s.next[h.Reg+1] = avalOf(TypeObject)
+			exc.Writes = append(exc.Writes, regType{h.Reg + 1, TypeObject})
 		}
-		s.flow(int(h.Target), s.next, true)
+		s.a.with(in, &exc, nil, nil, func() { s.flow(int(h.Target), in, true) })
 	} else if t := &s.a.graph.blocks[s.a.graph.at[h.Target]]; t.rare {
 		// Only the registers that the instruction before wrote are others than
 		// at the start of the block.
@@ -343,9 +577,8 @@ func (s *solver) raise(b *block, pc int, in []aval, f *form) {
 			if r == h.Reg || h.Lasti && r == h.Reg+1 {
 				continue
 			}
-			s.unite(t, int(r), in[r])
-			if j := t.in[r].join(in[r]); !j.equal(t.in[r]) {
-				t.in[r], changed = j, true
+			if i := t.index(r); i >= 0 && s.join(t, r, &t.in[i], &in[r]) {
+				changed = true
 			}
 		}
 		if changed && !t.queued {
@@ -378,17 +611,38 @@ func write(state []aval, f *form, more ...[]regType) {
 }
 
 // walk calls visit for each instruction of b that is reached, with the state
-// before it and its form. Both are visit's only until it returns. cur is
-// memory for the state.
-func (a *analysis) walk(b *block, cur []aval, visit func(pc int, in []aval, f *form)) {
-	copy(cur, b.in)
+// before it and its form. Both are visit's only until it returns. A temporary
+// that nothing reads after it entered the block has no value in the state,
+// unless the block gives it one.
+func (a *analysis) walk(b *block, visit func(pc int, in []aval, f *form)) {
+	cur := a.enter(b, b.in)
 	for pc := b.start; pc < b.end; pc++ {
-		f := a.apply(pc, cur)
-		visit(pc, cur, &f)
+		f := &a.space.form
+		*f = a.apply(pc, cur)
+		visit(pc, cur, f)
 		if f.NoNext {
-			return
+			break
 		}
-		write(cur, &f, f.Next, f.NextIs)
+		write(cur, f, f.Next, f.NextIs)
+	}
+	a.leave(b)
+}
+
+// enter returns the state of all registers before b where those of b.regs have
+// the state in, until leave.
+func (a *analysis) enter(b *block, in []aval) []aval {
+	for i, r := range b.regs {
+		a.cur[r] = in[i]
+	}
+	return a.cur
+}
+
+func (a *analysis) leave(b *block) {
+	for _, r := range b.regs {
+		a.cur[r] = aval{}
+	}
+	for _, r := range b.used {
+		a.cur[r] = aval{}
 	}
 }
 
@@ -396,10 +650,9 @@ func (a *analysis) walk(b *block, cur []aval, visit func(pc int, in []aval, f *f
 // their indexes, with the state before it and its form, after run. Both are
 // visit's only until it returns.
 func (a *analysis) each(visit func(pc int, in []aval, f *form)) {
-	cur := make([]aval, a.nregs)
 	for i := range a.graph.blocks {
 		if b := &a.graph.blocks[i]; b.in != nil {
-			a.walk(b, cur, visit)
+			a.walk(b, visit)
 		}
 	}
 }
@@ -416,26 +669,35 @@ func (a *analysis) each(visit func(pc int, in []aval, f *form)) {
 // these leave them. Where the code does neither, all of it that is reached
 // without an exception is its normal path.
 func (a *analysis) normalPath() (normal []bool, ends map[int32][]aval) {
+	if a.normal == nil {
+		a.normal, a.ends = a.findNormal()
+	}
+	return a.normal, a.ends
+}
+
+func (a *analysis) findNormal() (normal []bool, ends map[int32][]aval) {
 	quiet := a.quiet
 	a.quiet = true // most of what it goes through is judged by others, or never
 	defer func() { a.quiet = quiet }()
 	g := a.graph
 	normal = make([]bool, len(g.blocks))
 	from := make([][]int32, len(g.blocks)) // the blocks that lead to each
-	cur, next := make([]aval, a.nregs), make([]aval, a.nregs)
 	// ways calls visit for the blocks that control goes to from the block i,
-	// with the states before them.
-	ways := func(i int, visit func(to int32, state []aval)) {
-		b := &g.blocks[i]
-		a.walk(b, cur, func(pc int, in []aval, f *form) {
+	// with the states before them, and reports whether it comes to the last
+	// instruction of i.
+	ways := func(i int, visit func(to int32, state []aval)) bool {
+		b, last := &g.blocks[i], false
+		a.walk(b, func(pc int, in []aval, f *form) {
 			if pc == b.end-1 {
-				a.after(pc, in, f, next, func(to int, state []aval) {
+				last = true
+				a.after(pc, in, f, func(to int, state []aval) {
 					if to < len(g.at) {
 						visit(g.at[to], state)
 					}
 				})
 			}
 		})
+		return last
 	}
 	var work []int32
 	for i := range g.blocks {
@@ -443,11 +705,11 @@ func (a *analysis) normalPath() (normal []bool, ends map[int32][]aval) {
 		if b.in == nil || b.rare {
 			continue
 		}
-		if op := a.co.Instrs[b.end-1].Op; (op == bytecode.OpReturn || op == bytecode.OpJumpBackward) && a.reaches(b, cur) {
+		last := ways(i, func(to int32, _ []aval) { from[to] = append(from[to], int32(i)) })
+		if op := a.co.Instrs[b.end-1].Op; (op == bytecode.OpReturn || op == bytecode.OpJumpBackward) && last {
 			normal[i] = true
 			work = append(work, int32(i))
 		}
-		ways(i, func(to int32, _ []aval) { from[to] = append(from[to], int32(i)) })
 	}
 	for len(work) > 0 {
 		i := work[len(work)-1]
@@ -480,24 +742,17 @@ func (a *analysis) normalPath() (normal []bool, ends map[int32][]aval) {
 			if normal[to] {
 				return
 			}
-			if ends[to] == nil {
-				ends[to] = append([]aval(nil), state...)
+			end, regs := ends[to], g.blocks[to].regs
+			if end == nil {
+				ends[to] = a.space.keep(state, regs)
 				return
 			}
-			for r, v := range state {
-				ends[to][r] = ends[to][r].join(v)
+			for i, r := range regs {
+				end[i] = end[i].join(state[r])
 			}
 		})
 	}
 	return normal, ends
-}
-
-// reaches reports whether control comes to the last instruction of b, whose
-// states run has found.
-func (a *analysis) reaches(b *block, cur []aval) bool {
-	last := false
-	a.walk(b, cur, func(pc int, _ []aval, _ *form) { last = pc == b.end-1 })
-	return last
 }
 
 // raises is the form of the first instruction of a path that leads to an

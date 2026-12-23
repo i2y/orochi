@@ -58,6 +58,28 @@ func (v aval) equal(w aval) bool {
 	return v.unbound == w.unbound && v.typ.Equal(w.typ) && v.typ.none == w.typ.none && slices.EqualFunc(v.alts, w.alts, Type.Equal)
 }
 
+// same reports whether v and w have the same fields: joining one into the other
+// changes nothing.
+func (v *aval) same(w *aval) bool {
+	t, u := &v.typ, &w.typ
+	return t.Kind == u.Kind && v.unbound == w.unbound && t.Elem == u.Elem && t.Key == u.Key && t.site == u.site && t.class == u.class &&
+		t.none == u.none && t.num == u.num && t.Name == u.Name && sameSlice(t.Items, u.Items) && sameSlice(v.alts, w.alts)
+}
+
+func sameSlice(x, y []Type) bool {
+	return len(x) == len(y) && (x == nil) == (y == nil) && (len(x) == 0 || &x[0] == &y[0])
+}
+
+// add joins w into v, and reports whether v is another one then.
+func (v *aval) add(w *aval) bool {
+	j := v.join(*w)
+	if j.equal(*v) {
+		return false
+	}
+	*v = j
+	return true
+}
+
 func (v aval) join(w aval) aval {
 	r := aval{typ: Join(v.typ, w.typ), unbound: v.unbound || w.unbound, alts: v.alts}
 	switch {
@@ -167,9 +189,12 @@ type analysis struct {
 	names []aval
 	from  int
 	in    []aval
-	live  [][]uint64 // the registers that the code reads from each block on
-
-	targets []bool // the instructions where a jump or a handler lands
+	// space is the memory of the states, cur the one before the instruction that
+	// walk has come to, and normal and ends are what normalPath has found.
+	space  *space
+	cur    []aval
+	normal []bool
+	ends   map[int32][]aval
 
 	// loop is set in the analysis of a loop. In it and in the one that it
 	// starts from, the registers from firstName on are those of names (loop.go).
@@ -187,16 +212,15 @@ type result struct {
 	// whatever the types.
 	err       *rejection
 	construct bool
-	instrs    []Instr
+	instrs    []*Instr
 	locals    []Type
 	globals   []Global
 	callees   []string
 }
 
 // maxSlots is the largest number of the instructions of a function times its
-// registers: check makes a state of all registers, of 100 bytes each, before
-// each instruction. Code that a program has written can have thousands of
-// locals.
+// registers: check makes a state of all registers before each instruction. Code
+// that a program has written can have thousands of locals.
 const maxSlots = 2_000_000
 
 func newAnalysis(mi *moduleInfo, c *candidate) *analysis {
@@ -238,20 +262,7 @@ func (a *analysis) isLocal(r int32) bool {
 }
 
 // target reports whether a jump of the code, or a handler, lands at pc.
-func (a *analysis) target(pc int) bool {
-	if a.targets == nil {
-		a.targets = make([]bool, len(a.co.Instrs)+1)
-		for i := range a.co.Instrs {
-			if t, _ := bytecode.ControlFlow(&a.co.Instrs[i]); t >= 0 {
-				a.targets[t] = true
-			}
-		}
-		for _, h := range a.co.Handlers {
-			a.targets[h.Target] = true
-		}
-	}
-	return a.targets[pc]
-}
+func (a *analysis) target(pc int) bool { return a.graph.targets[pc] }
 
 // opRejection is the reason and the construct of each operation outside
 // the supported set, for the report.
@@ -430,8 +441,14 @@ func constText(c bytecode.Const) string {
 }
 
 // run finds the states before the instructions, and ret.
-func (a *analysis) run() {
-	a.graph = newGraph(a.co)
+func (a *analysis) run() { a.runAnd(func(int, []aval, *form) {}) }
+
+// runAnd is run, which calls visit as each does.
+func (a *analysis) runAnd(visit func(pc int, in []aval, f *form)) {
+	if a.cand.flow == nil {
+		a.cand.flow = a.newCodeFlow()
+	}
+	a.start(a.cand.flow)
 	if len(a.co.Instrs) == 0 {
 		return
 	}
@@ -446,11 +463,12 @@ func (a *analysis) run() {
 			}
 			*ret = Join(*ret, dataType(in[ins.A].typ))
 		}
+		visit(pc, in, f)
 	})
 	// What the code returns after an exception is of no interest where it can
 	// return without one: the interpreter returns it, and compiled code tests
 	// what comes from there.
-	if a.cand.retHandled || !a.graph.returns(a.co) {
+	if a.cand.retHandled || !a.graph.returns {
 		a.ret = Join(a.ret, a.handled)
 	}
 	a.quiet = false
@@ -496,7 +514,10 @@ func dataType(t Type) Type {
 func (a *analysis) check() *result {
 	co := a.co
 	n := len(co.Instrs)
-	res := &result{instrs: make([]Instr, n)}
+	res := &result{instrs: make([]*Instr, n)}
+	for pc := range res.instrs {
+		res.instrs[pc] = &unreached
+	}
 	reject := func(err *rejection) {
 		if res.err == nil {
 			res.err = err
@@ -526,19 +547,7 @@ func (a *analysis) check() *result {
 	if a.loop == nil && n*a.nregs > maxSlots {
 		reject(a.reject(-1, ReasonUnsupportedOp, "the function has %d instructions and %d registers", n, a.nregs))
 	}
-	live := bytecode.LiveInFrame(co, a.nlocal)
-	liveRegs := func(pc int) []int32 {
-		var out []int32
-		if pc < 0 || pc >= len(live) {
-			return nil
-		}
-		for r := a.nlocal; r < a.nregs; r++ {
-			if live[pc][r/64]&(1<<(uint(r)%64)) != 0 {
-				out = append(out, int32(r))
-			}
-		}
-		return out
-	}
+	liveRegs := a.graph.liveTemps
 	var rets aval
 	// The types of each local.
 	localKinds := make([]aval, a.nregs)
@@ -558,15 +567,20 @@ func (a *analysis) check() *result {
 	mathAttrs := map[string]bool{}
 	moduleAttrs := map[string]map[string]*funcRef{}
 	// The states of a large program are most of what its analysis holds: the
-	// instructions before which the registers are the same share one, and those
-	// of a rejected function have none.
-	slots, state := make([]Slot, a.nregs), []Slot(nil)
+	// instructions before which the registers are the same share one, two states
+	// share the registers that are the same in both, and those of a rejected
+	// function have none.
+	state := make([]*Slot, a.nregs)
+	for r := range state {
+		state[r] = &noSlot
+	}
+	shared := true // an instruction has state
 	visit := func(pc int, in []aval, f *form) {
 		reject(f.why)
 		info := &f.opInfo
 		ins := co.Instrs[pc]
-		ti := &res.instrs[pc]
-		ti.Reachable = true
+		ti := &Instr{Reachable: true}
+		res.instrs[pc] = ti
 		ti.info, ti.rule = *info, f.rule
 		for _, ws := range [][]regType{info.Writes, info.Next} {
 			if len(ws) > 0 && ws[0].Reg == ins.A && ti.Result.Kind == KindNever {
@@ -659,28 +673,42 @@ func (a *analysis) check() *result {
 			return
 		}
 		for r, v := range in {
-			slots[r] = slotOf(v)
+			s := slotOf(v)
 			if a.loop != nil && v.typ.Kind != KindNever {
-				slots[r] = Slot{Type: v.typ, Binding: Set}
+				s = Slot{Type: v.typ, Binding: Set}
+			}
+			if s.Equal(*state[r]) {
+				continue
+			}
+			if shared {
+				state, shared = slices.Clone(state), false
+			}
+			state[r] = &noSlot
+			if !s.Equal(noSlot) {
+				state[r] = new(Slot)
+				*state[r] = s
 			}
 		}
-		if !slices.EqualFunc(slots, state, Slot.Equal) {
-			state = slices.Clone(slots)
-		}
-		ti.In = state
+		ti.In, shared = state, true
 	}
-	cur := make([]aval, a.nregs)
 	for i := range a.graph.blocks {
 		b := &a.graph.blocks[i]
 		if normal[i] {
-			a.walk(b, cur, visit)
+			a.walk(b, visit)
 		} else if in := ends[int32(i)]; in != nil {
-			visit(b.start, in, &raises)
+			visit(b.start, a.enter(b, in), &raises)
+			a.leave(b)
 		}
 	}
 	if res.err != nil && a.loop == nil { // a loop leaves what it has no Go for to the interpreter
 		for pc := range res.instrs {
-			res.instrs[pc].In = nil
+			// Whom it calls before the reason is all that is asked of it
+			// (rejectedCallee).
+			if ti := res.instrs[pc]; pc < res.err.pc && (ti.Global != nil || ti.Call != nil || ti.info.Data != nil) {
+				ti.In = nil
+			} else {
+				res.instrs[pc] = &unreached
+			}
 		}
 	}
 	res.locals = make([]Type, a.nlocal)
@@ -723,6 +751,13 @@ func (a *analysis) check() *result {
 	sort.Strings(res.callees)
 	return res
 }
+
+// unreached is the form of an instruction that no code comes to, and noSlot the
+// state of a register that holds nothing.
+var (
+	unreached Instr
+	noSlot    Slot
+)
 
 // slotOf converts an abstract value to the typed form's Slot.
 func slotOf(v aval) Slot {

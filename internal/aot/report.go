@@ -199,7 +199,7 @@ func (r *Report) Format(w io.Writer) {
 func (l *Loop) format(w io.Writer, file string) {
 	typed, generic := 0, 0
 	for pc := range l.Func.Instrs {
-		switch ti := &l.Func.Instrs[pc]; {
+		switch ti := l.Func.Instrs[pc]; {
 		case !ti.Reachable || ti.info.Class == opLeave:
 		case ti.info.Class == opGeneric && ti.rule == nil:
 			generic++

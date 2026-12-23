@@ -218,14 +218,17 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 		a.quiet = true
 		a.run()
 		res = a.check()
-		again = s.plainSuper != plain
+		if again = s.plainSuper != plain; again {
+			a.release()
+		}
 	}
+	defer a.release()
 	if res.err != nil {
 		return nil
 	}
 	form, rare := &mixedForm{res: res}, a.rareInstrs()
 	for pc := range res.instrs {
-		ti := &res.instrs[pc]
+		ti := res.instrs[pc]
 		if !ti.Reachable {
 			continue
 		}

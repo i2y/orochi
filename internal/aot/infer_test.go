@@ -216,7 +216,7 @@ func TestFixedPoint(t *testing.T) {
 				if ret := Join(c.ret, a.ret); !ret.Equal(c.ret) {
 					t.Errorf("%s returns %s, and %s before", c.code.QualName, a.ret, c.ret)
 				}
-				s := &solver{a: a, cur: make([]aval, a.nregs), next: make([]aval, a.nregs)}
+				s := &solver{a: a}
 				for _, rare := range []bool{false, true} {
 					s.rare = rare
 					for i := range a.graph.blocks {
@@ -229,8 +229,9 @@ func TestFixedPoint(t *testing.T) {
 					t.Errorf("%s: the states before %d blocks change", c.code.QualName, len(s.queue))
 				}
 				p := unit.mi.picker
-				p.stores(a)
-				p.attrStores(a)
+				a.each(func(pc int, in []aval, f *form) {
+					a.gifts(pc, in, f, func(g gift) { p.take(unit.mi.classes, &g) })
+				})
 				if len(p.queue) != 0 {
 					t.Errorf("%s: the type of a variable or of an attribute changes", c.code.QualName)
 				}

@@ -101,26 +101,6 @@ func (v *cellVar) learn(p *picker, t Type) {
 
 func (v *cellVar) assume(p *picker, t Type) { v.learn(p, t) }
 
-// cellStores joins the types that the analyzed code gives the variables in
-// cells into theirs: those of the parameters, and those of what it stores.
-func (p *picker) cellStores(a *analysis) {
-	for i, t := range a.cand.params {
-		if a.isCell(i) {
-			p.give(a.mod.cellVar(a.co, int32(i)), t)
-		}
-	}
-	if !slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool { return in.Op == bytecode.OpStoreDeref }) {
-		return
-	}
-	a.quiet = true
-	a.each(func(pc int, in []aval, f *form) {
-		if ins := a.co.Instrs[pc]; ins.Op == bytecode.OpStoreDeref {
-			p.give(a.mod.cellVar(a.co, ins.B), in[ins.A].typ)
-		}
-	})
-	a.quiet = false
-}
-
 // settleCells gives the variables in cells that no code gives a value the type
 // of any object: the value comes from elsewhere, as that of __class__. It
 // reports whether there are any.

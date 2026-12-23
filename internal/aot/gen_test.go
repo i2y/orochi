@@ -118,6 +118,42 @@ for i in range(1000):
 	}
 }
 
+// TestLeftLoop looks at a loop that is left while its iterator has items: nothing
+// reads the iterator after that, but the Go writes how far it has come into the
+// object where it leaves, so the typed form says there what it is.
+func TestLeftLoop(t *testing.T) {
+	m := genModule(t, "m", "m.py", `
+def f(n: int) -> int:
+    return n + 1
+
+
+items = [1, 2, 3]
+total = 0
+for i in items:
+    total += i * 3
+    if total > 10:
+        break
+print(total)
+`)
+	if len(m.Report.Loops) != 1 {
+		t.Fatalf("%d loops, want 1", len(m.Report.Loops))
+	}
+	l := m.Report.Loops[0]
+	iter := l.Func.Code.Instrs[l.Header].B
+	left := 0
+	for pc, ti := range l.Func.Instrs {
+		if ti.Reachable && ti.info.Class == opLeave {
+			left++
+		}
+		if ti.Reachable && !ti.In[iter].Type.Kind.isIter() {
+			t.Errorf("instruction %d: the iterator of the loop, r%d, is %s", pc, iter, ti.In[iter])
+		}
+	}
+	if left == 0 {
+		t.Error("the loop is left nowhere")
+	}
+}
+
 // TestImportsUsed checks that the generated code uses each package that it
 // imports, also where the only code that needs one is that of a loop left out.
 func TestImportsUsed(t *testing.T) {
@@ -481,7 +517,7 @@ func TestGenerateCalleeByFunction(t *testing.T) {
 	g := b.Report.Verdict("g").Func
 	n := 0
 	for pc := range g.Instrs {
-		in := &g.Instrs[pc]
+		in := g.Instrs[pc]
 		if in.Call != nil && in.Call.Kind == CallFunc {
 			in.Call.Func = af
 			n++
@@ -673,7 +709,7 @@ func TestGenerateProgram(t *testing.T) {
 	for _, m := range gen {
 		for _, fn := range m.Report.Accepted() {
 			for pc := range fn.Instrs {
-				in := &fn.Instrs[pc]
+				in := fn.Instrs[pc]
 				if in.Result.Kind == KindFunc {
 					in.Result.Name = "renamed"
 				}
