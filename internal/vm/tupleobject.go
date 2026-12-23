@@ -765,8 +765,8 @@ func tuple_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleOb
 // for every type here (orochi has no tp_alloc slot); the items are a new
 // array of NULLs, which this fills in.
 func tuple_subtype_new(ts *ThreadState, typ *TypeObject, iterable Value) Value {
-	var tmp, newobj, item Value
-	var i, n int
+	var tmp, newobj Value
+	var n int
 
 	if typ.structseq != nil {
 		// orochi: a __new__ that Python code gave the type hides its own from
@@ -779,15 +779,20 @@ func tuple_subtype_new(ts *ThreadState, typ *TypeObject, iterable Value) Value {
 	}
 	/* This may allocate an empty tuple that is not the global one. */
 	n = PyTuple_GET_SIZE(asTuple(tmp))
+	if typ.layout.bare && typ.TpFinalize == nil {
+		// orochi: a named tuple and the like: one allocation with its items, as
+		// a tuple is.
+		t := newTupleObject(n)
+		t.Object.ObType = typ
+		copy(t.ObItem, asTuple(tmp).ObItem)
+		return t.value()
+	}
 	newobj = PyType_GenericAlloc(ts, typ, n)
 	if newobj.IsNULL() {
 		return NULL
 	}
 	asTuple(newobj).ObItem = make([]Value, n)
-	for i = 0; i < n; i++ {
-		item = PyTuple_GET_ITEM(asTuple(tmp), i)
-		PyTuple_SET_ITEM(asTuple(newobj), i, item)
-	}
+	copy(asTuple(newobj).ObItem, asTuple(tmp).ObItem)
 
 	_PyTuple_RESET_HASH_CACHE(asTuple(newobj))
 
