@@ -269,3 +269,56 @@ out = repr(out)
 		t.Errorf("got %s", got)
 	}
 }
+
+// Every register that an instruction reads or writes is one of the frame,
+// whatever its operands and flags are: the ones that it implies, as the arguments
+// of a call after the function, too.
+func TestMarshalCodeRejectsRegistersPastTheEnd(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	const nregs, last = 5, 5
+	accepted := 0
+	for op := range bytecode.Op(bytecode.OpCount) {
+		for _, flags := range []uint8{0, 1, 2, 3, 4, 31} {
+			for i := range 2 * 2 * 7 {
+				in := bytecode.Instr{Op: op, Flags: flags, A: int32(i%2) * last, B: int32(i/2%2) * last, C: int32(i/4) - 1}
+				h := &handMade{args: 1, nregs: nregs, flags: CO_GENERATOR, consts: []Value{Py_None}, names: []string{"x"}}
+				for r := int32(1); r <= nregs; r++ {
+					h.instrs = append(h.instrs, bytecode.Instr{Op: bytecode.OpLoadNone, A: r})
+				}
+				h.instrs = append(h.instrs, in, bytecode.Instr{Op: bytecode.OpReturn, A: 0})
+				if co, _ := h.load(ts); co.IsNULL() {
+					continue
+				}
+				accepted++
+				reads, writes := bytecode.RegEffects(nil, in)
+				for _, r := range append(reads, writes...) {
+					if r < 0 || r > last {
+						t.Errorf("%s with the flags %d and the operands %d, %d, %d is loaded, and uses the register r%d of r0 to r%d",
+							op, flags, in.A, in.B, in.C, r, last)
+						break
+					}
+				}
+			}
+		}
+	}
+	if accepted < 200 {
+		t.Errorf("only %d instructions are loaded", accepted)
+	}
+
+	// Both forms of super() that the compiler makes.
+	stdout, stderr, status := runOrochi(`
+import marshal
+class A:
+    def m(self): return 'A.m'
+    p = property(lambda self: 'A.p')
+class B(A):
+    def bare(self): return super().m(), super().p
+    def full(self): return super(B, self).m(), super(B, self).p
+for f in B.bare, B.full:
+    f.__code__ = marshal.loads(marshal.dumps(f.__code__))
+    print(f(B()))
+`)
+	if want := "('A.m', 'A.p')\n('A.m', 'A.p')\n"; stdout != want || status != 0 {
+		t.Errorf("status %d, stderr %s\ngot %s", status, stderr, stdout)
+	}
+}
