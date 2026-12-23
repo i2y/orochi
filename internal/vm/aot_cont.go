@@ -3,6 +3,7 @@ package vm
 import (
 	"math"
 	"strings"
+	"unsafe"
 )
 
 // The operations of compiled code on exact lists and tuples, and the
@@ -121,6 +122,9 @@ func AOTCompareSafe(ts *ThreadState, op int, a, b Value) (r, ok bool) {
 // aotCompare is AOTCompareSafe for values that are items of depth containers
 // in one another.
 func aotCompare(ts *ThreadState, op int, a, b Value, depth int) (r, ok bool) {
+	if (op == Py_EQ || op == Py_NE) && a.O != nil && b.O != nil && a.O.ObType == &PyUnicode_Type && b.O.ObType == &PyUnicode_Type {
+		return unicode_eq(asStr(a), asStr(b)) == (op == Py_EQ), true
+	}
 	ca, cb := aotClassOf(a), aotClassOf(b)
 	if ca == aotOther || cb == aotOther {
 		return false, false
@@ -240,8 +244,17 @@ func aotCompareItems(ts *ThreadState, op int, a, b Value, depth int) (r, ok bool
 	return aotOrdered(op, int64(len(x)), int64(len(y))), true
 }
 
-// aotHash is hash(key). ok is false when it can run Python code or raise.
+// aotHash is hash(key). ok is false when it can run Python code or raise. Most
+// keys are strs whose hash is cached: Go inlines the test for these.
 func aotHash(ts *ThreadState, key Value) (hash Py_hash_t, ok bool) {
+	if key.O != nil && key.O.ObType == &PyUnicode_Type && (*StrObject)(unsafe.Pointer(key.O)).hash != -1 {
+		return (*StrObject)(unsafe.Pointer(key.O)).hash, true
+	}
+	return aotHashSlow(ts, key)
+}
+
+// aotHashSlow is aotHash past a str whose hash is cached.
+func aotHashSlow(ts *ThreadState, key Value) (hash Py_hash_t, ok bool) {
 	switch aotClassOf(key) {
 	case aotNumber, aotNone, aotStr, aotBytes, aotFrozenset, aotPlain:
 	case aotTuple:
