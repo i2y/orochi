@@ -32,10 +32,13 @@ func TestUnicodeInvalidCharacter(t *testing.T) {
 		check("s[1]", PySequence_GetItem(ts, s, 1))
 		check("list(s)", PySequence_List(ts, s))
 		check("tuple(s)", PySequence_Tuple(ts, s))
-		xs := PyList_New(0)
-		check("list.extend(s)", _PyList_Extend(ts, xs, s))
-		if n := PyList_GET_SIZE(xs); n != 1 {
-			t.Errorf("list.extend(s) appended %d characters before it failed", n)
+		list := PyList_New(0).value()
+		if !_PyList_Extend(ts, asList(list), s).IsNULL() {
+			t.Error("list.extend(s) did not fail")
+		}
+		PyErr_Clear(ts)
+		if got := asStr(PyObject_Repr(ts, list)).goString(); got != "['a']" {
+			t.Errorf("after list.extend(s) the list is %s", got)
 		}
 		if n := PyUnicode_GET_LENGTH(PyUnicode_Substring(asStr(s), 1, 2)); n != 1 {
 			t.Errorf("s[1:2] has %d characters", n)

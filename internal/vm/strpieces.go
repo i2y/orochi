@@ -485,9 +485,9 @@ func replaceChar(out unsafe.Pointer, s string, from, to byte) {
 	}
 }
 
-// strChars writes the characters of s to items, which is as long, and returns
-// how many it wrote: all, unless one is no character (unicode_char), with an
-// exception set then.
+// strChars writes the characters of s to items, which is as long. It returns
+// how many it wrote: fewer than all with SystemError set, when the next one is
+// no character (see unicode_char).
 func strChars(ts *ThreadState, s *StrObject, items []Value) int {
 	if s.kind == PyUnicode_1BYTE_KIND {
 		data := s.data[:len(items)]
@@ -497,11 +497,11 @@ func strChars(ts *ThreadState, s *StrObject, items []Value) int {
 		return len(items)
 	}
 	for i := range items {
-		c := unicode_char(ts, PyUnicode_READ_CHAR(s, i))
-		if c == nil {
+		char := unicode_char(ts, PyUnicode_READ_CHAR(s, i))
+		if char == nil {
 			return i
 		}
-		items[i] = c.value()
+		items[i] = char.value()
 	}
 	return len(items)
 }

@@ -627,11 +627,142 @@ const (
 // string for %V, a Value for %S, %R, %A and %T, a Value or *TypeObject for
 // %N, and an int for a width or precision of '*'.
 func PyUnicode_FromFormat(ts *ThreadState, format string, args ...any) Value {
+	// orochi: most results are short and ASCII. Their pieces are put together
+	// here, and the result is one allocation of its size; what this cannot
+	// do is left to a writer.
+	var room [120]byte
+	var piece *StrObject
+	va := argsCursor{ptrs: args}
+	out, f := room[:0], 0
+	if find_first_nonascii(format) == len(format) {
+		if out, f, piece = unicode_fromformat_short(ts, out, format, &va); f == len(format) && piece == nil {
+			return newStrPiece(unsafe.String(unsafe.SliceData(out), len(out)), true).value()
+		} else if f < 0 {
+			return NULL
+		}
+	}
 	var w PyUnicodeWriter
-	if unicode_from_format(ts, &w, format, args) < 0 {
+	w.min_length = len(out) + len(format) - f + 32
+	w.overallocate = true
+	if len(out) != 0 {
+		if _PyUnicodeWriter_Prepare(ts, &w, len(out), 127) < 0 {
+			return NULL
+		}
+		w.pos = copy(w.data, out)
+	}
+	if piece != nil && w.WriteStr(ts, piece) < 0 {
+		return NULL
+	}
+	if unicode_from_format(ts, &w, format[f:], args[va.i:]) < 0 {
 		return NULL
 	}
 	return w.Finish(ts)
+}
+
+// unicode_fromformat_short appends to out, within its capacity, what the
+// ASCII string format makes of the arguments, up to the first conversion
+// that it does not know (one with flags or a width, or with an argument that
+// is not ASCII). It returns out and the position in format that it reached,
+// or -1 with an exception set. The str returned, if any, is the text of the
+// last conversion before that position, which out does not have.
+func unicode_fromformat_short(ts *ThreadState, out []byte, format string, va *argsCursor) ([]byte, int, *StrObject) {
+	for f := 0; f < len(format); {
+		if format[f] != '%' {
+			n := strings.IndexByte(format[f:], '%')
+			if n < 0 {
+				n = len(format) - f
+			}
+			if n > cap(out)-len(out) {
+				return out, f, nil
+			}
+			out = append(out, format[f:f+n]...)
+			f += n
+			continue
+		}
+		p := f + 1
+		precision := math.MaxInt
+		if formatAt(format, p) == '.' && '0' <= formatAt(format, p+1) && formatAt(format, p+1) <= '9' {
+			precision = 0
+			for p++; p < len(format) && '0' <= format[p] && format[p] <= '9' && precision < 1<<20; p++ {
+				precision = precision*10 + int(format[p]-'0')
+			}
+		}
+		var str Value
+		switch conv := formatAt(format, p); conv {
+		case 's':
+			s, ok := va.ptrs[va.i].(string)
+			if !ok || len(s) > min(precision, cap(out)-len(out)) || find_first_nonascii(s) != len(s) || strings.IndexByte(s, 0) >= 0 {
+				return out, f, nil
+			}
+			va.i++
+			out = append(out, s...)
+			f = p + 1
+			continue
+		case 'd', 'z':
+			sizemod := 0
+			if conv == 'z' {
+				p++
+				sizemod = F_SIZE
+			}
+			if precision != math.MaxInt || formatAt(format, p) != 'd' || cap(out)-len(out) < 20 {
+				return out, f, nil
+			}
+			if n, ok := va.ptrs[va.i].(int); ok && sizemod != 0 {
+				out = strconv.AppendInt(out, int64(n), 10)
+			} else {
+				out = append(out, formatInt(va.ptrs[va.i], 'd', sizemod)...)
+			}
+			va.i++
+			f = p + 1
+			continue
+		case 'c':
+			c := toInt(va.ptrs[va.i])
+			if precision != math.MaxInt || c < 0 || c > 127 || len(out) == cap(out) {
+				return out, f, nil
+			}
+			va.i++
+			out = append(out, byte(c))
+			f = p + 1
+			continue
+		case 'U':
+			str = strArg(va.ptrs[va.i]).value()
+		case 'S', 'R', 'T', 'N':
+			if precision != math.MaxInt {
+				return out, f, nil
+			}
+			arg := va.ptrs[va.i]
+			t, isType := arg.(*TypeObject)
+			v, isValue := arg.(Value)
+			switch {
+			case conv == 'S' && isValue:
+				str = PyObject_Str(ts, v)
+			case conv == 'R' && isValue:
+				str = PyObject_Repr(ts, v)
+			case conv == 'T' && isValue:
+				str = _PyType_GetFullyQualifiedName(ts, Py_TYPE(v), '.')
+			case conv == 'N' && isType:
+				str = _PyType_GetFullyQualifiedName(ts, t, '.')
+			default:
+				return out, f, nil
+			}
+			if str.IsNULL() {
+				return out, -1, nil
+			}
+		default:
+			return out, f, nil
+		}
+		o := asStr(str)
+		if PyUnicode_GET_LENGTH(o) > precision {
+			return out, f, nil
+		}
+		va.i++
+		f = p + 1
+		if !o.ascii || len(o.data) > cap(out)-len(out) {
+			return out, f, o
+		}
+		out = append(out, o.data...)
+	}
+	return out, len(format), nil
 }
 
 // unicode_from_format writes what format makes of args to w.
@@ -697,6 +828,9 @@ func unicode_fromformat_write_utf8(ts *ThreadState, w *PyUnicodeWriter, str stri
 	length := len(str)
 	if i := strings.IndexByte(str, 0); i >= 0 {
 		length = i // C stops at the NUL
+	}
+	if (precision == -1 || precision > length) && width <= length && find_first_nonascii(str[:length]) == length {
+		return w.WriteASCII(ts, str[:length]) // orochi: without a str of it
 	}
 	var consumed *int
 	if precision != -1 && precision <= length {

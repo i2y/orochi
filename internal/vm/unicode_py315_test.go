@@ -11,6 +11,7 @@ package vm
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -135,5 +136,80 @@ for s in ['e38182e38184', '61ff62e282', 'eda08078', 'f09f9880f09f98', 'f4908080'
 	}
 	if got := out.String(); got != want {
 		t.Errorf("PyUnicode_FromFormat:\n%s", lineDiff(got, want))
+	}
+}
+
+// TestUnicodeFromFormatRandom compares the results of
+// PyUnicode_FromFormat, their size in memory included, for formats of
+// random pieces: %s, %U, %T and %zd with small widths and precisions, over
+// strings of every kind, with a NUL and with bytes that are not UTF-8. The
+// CPython side calls it through ctypes.
+func TestUnicodeFromFormatRandom(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 15))
+	strs := []string{"", "a", "name", "attribute", strings.Repeat("long ", 40), "caf\u00e9", "\u65e5\u672c", "x\U0001f600", "a\x00b", "a\xffb", "\u00e9\u00e9\u00e9\u00e9", "\xe3\x81"}
+	texts := []string{"", "'", "' object has no attribute '", " ", strings.Repeat("text ", 30), "%%"}
+	ts := newInitializedThreadState(t)
+	var src, out strings.Builder
+	src.WriteString(`
+import ctypes, sys
+f = ctypes.pythonapi.PyUnicode_FromFormat
+f.argtypes = [ctypes.c_char_p]
+f.restype = ctypes.py_object
+s, U, z = lambda h: ctypes.c_char_p(bytes.fromhex(h)), lambda h: ctypes.py_object(bytes.fromhex(h).decode()), ctypes.c_ssize_t
+for format, *args in [
+`)
+	for range 1500 {
+		var format strings.Builder
+		var args []any
+		var pyArgs strings.Builder
+		for range 1 + r.IntN(4) {
+			format.WriteString(texts[r.IntN(len(texts))])
+			format.WriteByte('%')
+			if r.IntN(4) == 0 {
+				format.WriteByte('-')
+			}
+			if r.IntN(3) == 0 {
+				fmt.Fprintf(&format, "%d", 1+r.IntN(30))
+			}
+			if r.IntN(3) == 0 {
+				fmt.Fprintf(&format, ".%d", r.IntN(12))
+			}
+			s := strs[r.IntN(len(strs))]
+			switch r.IntN(4) {
+			case 0:
+				format.WriteByte('s')
+				args = append(args, s)
+				fmt.Fprintf(&pyArgs, ", s('%x')", s)
+			case 1:
+				s = strings.ToValidUTF8(s, "?")
+				format.WriteByte('U')
+				args = append(args, PyUnicode_FromString(s))
+				fmt.Fprintf(&pyArgs, ", U('%x')", s)
+			case 2:
+				format.WriteByte('T')
+				args = append(args, PyUnicode_FromString(s))
+				pyArgs.WriteString(", ctypes.py_object('')")
+			default:
+				n := r.IntN(1<<40) >> r.IntN(40) * (1 - 2*r.IntN(2))
+				format.WriteString("zd")
+				args = append(args, n)
+				fmt.Fprintf(&pyArgs, ", z(%d)", n)
+			}
+		}
+		if r.IntN(3) == 0 {
+			c := []int{0, 'x', 127, 128, 0xe9, 0x65e5, 0x1f600}[r.IntN(7)]
+			format.WriteString("%c")
+			args = append(args, c)
+			fmt.Fprintf(&pyArgs, ", %d", c)
+		}
+		format.WriteString(texts[r.IntN(len(texts))])
+		fmt.Fprintf(&src, "    (b%q%s),\n", format.String(), pyArgs.String())
+		v := mustOK(t, ts, PyUnicode_FromFormat(ts, format.String(), args...))
+		size := mustOK(t, ts, unicode_sizeof_impl(ts, v))
+		fmt.Fprintf(&out, "%s %s %s\n", format.String(), asStr(mustOK(t, ts, PyObject_ASCII(ts, v))).goString(), asStr(mustOK(t, ts, PyObject_Repr(ts, size))).goString())
+	}
+	src.WriteString("]:\n    v = f(format, *args)\n    print(format.decode(), ascii(v), v.__sizeof__())\n")
+	if want := runCPython(t, src.String()); out.String() != want {
+		t.Errorf("PyUnicode_FromFormat:\n%s", lineDiff(out.String(), want))
 	}
 }
