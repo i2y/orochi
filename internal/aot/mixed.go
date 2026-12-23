@@ -458,20 +458,15 @@ func (fg *funcGen) emitMixed(pc int) error {
 		fg.line("aotrt.SetValue(f, %d, %s)", in.A, x)
 		fg.afterMixed(pc, pc+1, "g", info.Next)
 		return fg.takeMixed(pc, info.Next)
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
-		v, truth := fg.objectAt(pc, int(in.A)), fg.use("truth", "int")
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		v := fg.objectAt(pc, int(in.A))
 		fg.line("aotrt.SetPC(f, %d)", pc)
-		fg.line("%s = aotrt.Truth(ts, f, %d, %s)", truth, pc, v)
-		fg.line("if %s < 0 {\n%s\n}", truth, fg.raised(pc))
+		cond := fg.genericTest(pc, v, fg.raised(pc))
 		if int(in.B) == pc+1 {
 			fg.afterMixed(pc, pc+1, "g", nil)
 			return nil
 		}
-		op := "=="
-		if in.Op == bytecode.OpJumpIfTrue {
-			op = "!="
-		}
-		fg.line("if %s %s 0 {", truth, op)
+		fg.line("if %s {", cond)
 		fg.afterMixed(pc, int(in.B), "e", nil)
 		fg.line("%s\n}", fg.goTo(pc, int(in.B)))
 		fg.afterMixed(pc, pc+1, "g", nil)
@@ -490,6 +485,26 @@ func (fg *funcGen) emitMixed(pc int) error {
 	fg.line("if !aotrt.Exec(ts, f, %d) {\n%s\n}", pc, fg.raised(pc))
 	fg.afterMixed(pc, pc+1, "g", info.Writes)
 	return fg.takeMixed(pc, info.Writes)
+}
+
+// genericTest writes what the conditional jump pc in its generic form does with
+// the object v, and returns the Go condition that it jumps. The test for None
+// runs no code and raises nothing; raised is what the code does when the test
+// of the truth raises.
+func (fg *funcGen) genericTest(pc int, v, raised string) string {
+	switch fg.co.Instrs[pc].Op {
+	case bytecode.OpJumpIfNone:
+		return fmt.Sprintf("aotrt.IsNone(%s)", v)
+	case bytecode.OpJumpIfNotNone:
+		return fmt.Sprintf("!aotrt.IsNone(%s)", v)
+	}
+	truth := fg.use("truth", "int")
+	fg.line("%s = aotrt.Truth(ts, f, %d, %s)", truth, pc, v)
+	fg.line("if %s < 0 {\n%s\n}", truth, raised)
+	if fg.co.Instrs[pc].Op == bytecode.OpJumpIfTrue {
+		return truth + " != 0"
+	}
+	return truth + " == 0"
 }
 
 // objectAt returns the Go of the object in register r before the generic

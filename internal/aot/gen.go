@@ -147,7 +147,6 @@ package aot
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -322,7 +321,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 				g.dropLoop(gf) // the interpreter runs it
 				continue
 			}
-			return nil, fmt.Errorf("aot: %s.%s: %v", gf.mod.Name, gf.countName(), err)
+			return nil, &NotGenerated{gf.mod.Path, FuncKey{gf.fn.QualName, gf.fn.FirstLineNo}, fmt.Errorf("aot: %s.%s: %w", gf.mod.Name, gf.countName(), err)}
 		}
 		fgs[i] = fg
 		for site := range fg.sites {
@@ -359,6 +358,19 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	}
 	return out, nil
 }
+
+// NotGenerated is the error of Generate about an accepted function for which it
+// has no code: a fault of this package, not of the program. The code of others
+// can refer to the function, so that the program has to be picked again without
+// it (ProgramOptions.Refused).
+type NotGenerated struct {
+	Path string // of the module
+	Key  FuncKey
+	Err  error
+}
+
+func (e *NotGenerated) Error() string { return e.Err.Error() }
+func (e *NotGenerated) Unwrap() error { return e.Err }
 
 // numbered returns src with line numbers, for the error of code that does
 // not parse.
@@ -487,6 +499,16 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 			b.WriteString("\t\"sync/atomic\"\n")
 		}
 		b.WriteString("\n\t\"github.com/i2y/orochi/aotrt\"\n)\n\n")
+		// Go refuses an import that nothing uses, as math is when only a loop
+		// needs it that dropLoop leaves out.
+		b.WriteString("var _ aotrt.Value\n")
+		if g.useMath {
+			b.WriteString("var _ = math.Pi\n")
+		}
+		if g.opts.Counters || g.opts.ForceStops {
+			b.WriteString("var _ atomic.Bool\n")
+		}
+		b.WriteString("\n")
 	}
 	if len(g.funcs)+len(g.codes) > 0 {
 		b.WriteString("// The compiled functions, which init registers.\nvar (\n")
@@ -675,7 +697,6 @@ type funcGen struct {
 	objects objectViews // what the code knows of the objects in the registers
 
 	vars   map[string]string // declared variables: their Go types
-	read   map[string]bool   // variables the code reads
 	params map[string]bool
 	ntemps map[string]int  // the temps of the instruction, by Go type
 	stops  map[int]bool    // the states whose stop blocks are used
@@ -692,7 +713,6 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 		nreg:   nloc + co.NRegs,
 		labels: make(map[int]bool),
 		vars:   make(map[string]string),
-		read:   make(map[string]bool),
 		params: make(map[string]bool),
 		ntemps: make(map[string]int),
 		stops:  make(map[int]bool),
@@ -779,12 +799,8 @@ func (fg *funcGen) declare(name, typ string) string {
 	return name
 }
 
-// use returns the name of the variable, which the code reads.
-func (fg *funcGen) use(name, typ string) string {
-	fg.declare(name, typ)
-	fg.read[name] = true
-	return name
-}
+// use is declare for code that reads the variable.
+func (fg *funcGen) use(name, typ string) string { return fg.declare(name, typ) }
 
 // temp returns a variable of Go type typ for the values that the code of the
 // instruction computes: another one at each call. The next instruction uses
@@ -799,25 +815,8 @@ func (fg *funcGen) temp(typ string) string {
 	return fg.declare(fmt.Sprintf("x%d%s", n, letter), typ)
 }
 
-var tempNames = regexp.MustCompile(`\bx[0-9]+[ifbvc]\b`)
-
-// readTemps marks the variables of temp that the code reads: nothing reads the
-// value of an instruction whose result no other needs.
-func (fg *funcGen) readTemps() {
-	for _, text := range [][]byte{fg.head.Bytes(), fg.body.Bytes(), fg.tail.Bytes()} {
-		for line := range bytes.Lines(text) {
-			if left, right, ok := bytes.Cut(line, []byte(" = ")); ok && !bytes.ContainsAny(left, "([{;") && !bytes.HasPrefix(bytes.TrimSpace(left), []byte("if ")) {
-				line = right
-			}
-			for _, name := range tempNames.FindAll(line, -1) {
-				fg.read[string(name)] = true
-			}
-		}
-	}
-}
-
-// scratch returns one of the scratch variables that all instructions share,
-// read: ok, a bool; v and r, Values; xi, xf, xb and xl, an int64, a float64, a
+// scratch returns one of the scratch variables that all instructions share:
+// ok, a bool; v and r, Values; xi, xf, xb and xl, an int64, a float64, a
 // bool and a Value; callee, a function; st, the status of a call of frameless
 // code, room, the calls that may run inside the frame, and checked, that the
 // closure held (gen_fast.go).
@@ -1686,19 +1685,16 @@ func (fg *funcGen) writeCode(w *bytes.Buffer) {
 		names = append(names, name)
 	}
 	sort.Slice(names, func(i, j int) bool { return varOrder(names[i]) < varOrder(names[j]) })
-	fg.readTemps()
 	if len(names) > 0 {
 		w.WriteString("var (\n")
 		for _, name := range names {
 			fmt.Fprintf(w, "%s %s\n", name, fg.vars[name])
 		}
 		w.WriteString(")\n")
+		// Go refuses a variable that is only assigned, and the code that was to
+		// read one can have been left out, or find its value in the frame.
 		for _, name := range names {
-			// The instructions of a loop that read a variable can be left out
-			// after it was declared.
-			if !fg.read[name] || fg.loop != nil {
-				fmt.Fprintf(w, "_ = %s\n", name)
-			}
+			fmt.Fprintf(w, "_ = %s\n", name)
 		}
 	}
 	fg.viewsLine(w)

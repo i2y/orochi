@@ -60,6 +60,8 @@ const (
 	ReasonBuiltinCall    Reason = "builtin-call"
 	ReasonNew            Reason = "new"        // a call of a class that does more than to make an object and to call a compiled __init__
 	ReasonCallShape      Reason = "call-shape" // a call whose callable or self slot is not of an accepted kind
+
+	ReasonNotGenerated Reason = "not-generated" // the generator has no Go for it (NotGenerated)
 )
 
 // Verdict is the picker's judgement of one def of the module.
