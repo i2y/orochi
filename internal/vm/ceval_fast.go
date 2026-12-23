@@ -3428,6 +3428,18 @@ eval:
 				}
 				goto jumpOnFalse
 			case tp.NbBool != nil || tp.MpLength != nil || tp.SqLength != nil:
+				if tp == &PyBytes_Type {
+					if len((*PyBytesObject)(unsafe.Pointer(cond.O)).obSval) != 0 {
+						goto jumpOnTrue
+					}
+					goto jumpOnFalse
+				}
+				if tp == &PySet_Type || tp == &PyFrozenSet_Type {
+					if (*PySetObject)(unsafe.Pointer(cond.O)).used != 0 {
+						goto jumpOnTrue
+					}
+					goto jumpOnFalse
+				}
 				return frame, pc + 1, regs
 			}
 			// PyObject_IsTrue: an object is true when its type has nothing to
