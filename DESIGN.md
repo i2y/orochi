@@ -609,12 +609,12 @@ This section follows Ekuma's approach where Go and Python allow it.
   budget, with the stores listed with their source lines, and when any call that can return
   (not a panic, the stack check or the write barrier) is made from outside the `OpCallNative`
   case, whose lines it finds in `ceval_fast.go`. The budget is 0 on arm64, where the second
-  call site of a cold path in `OpCallLen` brings eight stores; on amd64 it is 9: with fewer
-  registers, `evalFast` spills nine loop values at the dispatch with no call site at all (a build of
-  `evalFast` that made no calls has the same nine; many cases reload them, 23 to 87
-  loads of each slot, so the spill goes to the one block that dominates every reload, the
-  dispatch), so there the call-site check is what
-  guards the single call site, and the budget only keeps the nine from growing. The test
+  call site of a cold path in `OpCallLen` brings eight stores, and 2 on amd64, which has fewer
+  registers: the pc and its byte offset, which every instruction changes. The frame, its
+  registers, the code and the instructions change with a call and a return only. An instruction
+  that changes them does not `continue` but goes back to the label `frames` before the loop, so
+  in the loop they are constants, and amd64 stores them once at the label (seven values) and not
+  at each dispatch, as it did when they were variables of the loop. The test
   skips on other architectures, in race, coverage, msan, asan and framestress builds and when
   inlining is off, where the code differs, and without the go tool. `OROCHI_EVALFAST_BINARY`
   and `OROCHI_EVALFAST_GOARCH` point it at the test binary of another architecture

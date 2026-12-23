@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,7 +37,8 @@ import (
 //   - the dispatch: for each indirect jump that evalFast reaches from its
 //     entry (the jump table of the opcode switch), the instructions on the
 //     paths that lead into it from the loop (not the function's entry, which
-//     runs once) hold no store to the stack;
+//     runs once, nor the label frames, where the instructions that change the
+//     frame come back) hold no store to the stack;
 //   - the calls: every call that can return (not a panic, the stack check or
 //     the write barrier, which spill nothing) is made from the OpCallNative
 //     case of ceval_fast.go, the one allowed region.
@@ -56,17 +58,23 @@ import (
 //
 // arm64 has registers for the whole loop state, so the dispatch holds none,
 // and the eight stores that a second call site brings (a cold path of
-// OpCallLen made them) are all there is to see. amd64 has fewer registers
-// and spills nine loop-carried values at the dispatch with no call site
-// at all (evalFast of ea7f2d6 had none and had the same nine: the pc and its
-// byte offset, the frame, the three words of regs, code, and the pointer and
-// length of the instruction slice), because many cases
-// reload them (23 to 87 loads of each slot) and the spill goes to the one
-// block that dominates all the reloads. So on amd64 the budget is what the code
-// does today, and what this test catches is more of them; the calls check
-// is what protects the single call site there. Fewer is better: the test
-// reports it, and the budget should then be lowered.
-var evalFastDispatchStoreBudget = map[string]int{"arm64": 0, "amd64": 9}
+// OpCallLen made them) are all there is to see. amd64 has fewer registers, and
+// many cases reload what they need (23 to 87 loads of each slot): it stores the
+// pc and its byte offset, the only values that every instruction changes. The
+// frame, the three words of regs, code, and the pointer and length of the
+// instruction slice were stored there too until the instructions that change
+// them got a way back of their own (the label frames of evalFast). Fewer is
+// better: the test reports it, and the budget should then be lowered.
+var evalFastDispatchStoreBudget = map[string]int{"arm64": 0, "amd64": 2}
+
+// evalFastFrameStoreBudget is the number of stack stores between the label
+// frames and the loop, by architecture.
+var evalFastFrameStoreBudget = map[string]int{"arm64": 1, "amd64": 7}
+
+// evalFastFrameEdges is the largest number of jumps from the cases that may lead
+// to a block for it to be the label frames, and not the way back of the other
+// instructions.
+const evalFastFrameEdges = 24
 
 // evalFastCallRegion is the source of the only case of evalFast that may
 // make calls: the first line of it, as ceval_fast.go spells it.
@@ -368,6 +376,9 @@ type dispatchJump struct {
 	jump   *asmInsn
 	path   int // instructions on the paths from the loop into the jump
 	stores []*asmInsn
+	// frameStores are the stores that only the instructions that change the
+	// frame run on their way into the jump.
+	frameStores []*asmInsn
 }
 
 type callSite struct {
@@ -401,6 +412,7 @@ func analyzeEvalFast(insns []asmInsn, goarch string, inRegion func(file string, 
 	// which is a case's `continue` or `goto`. What the function's entry
 	// runs once is not reachable from them.
 	var loopEntries []int
+	edges := map[int]int{} // the jumps from outside R, by entry
 	for b := range blocks {
 		// The first block is not one: the code after the stack check's
 		// call to morestack jumps back to it, and nothing else does.
@@ -409,26 +421,42 @@ func analyzeEvalFast(insns []asmInsn, goarch string, inRegion func(file string, 
 		}
 		for _, p := range blocks[b].pred {
 			if !inR[p] {
-				loopEntries = append(loopEntries, b)
-				break
+				edges[b]++
 			}
 		}
+		if edges[b] != 0 {
+			loopEntries = append(loopEntries, b)
+		}
 	}
-	fromLoop := make([]bool, len(blocks))
-	stack = append(stack[:0], loopEntries...)
+	// reach returns the blocks of R that the entries lead to.
+	reach := func(entries ...int) []bool {
+		seen := make([]bool, len(blocks))
+		stack := slices.Clone(entries)
+		for _, b := range entries {
+			seen[b] = true
+		}
+		for len(stack) > 0 {
+			b := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for _, s := range blocks[b].succ {
+				if inR[s] && !seen[s] {
+					seen[s] = true
+					stack = append(stack, s)
+				}
+			}
+		}
+		return seen
+	}
+	// An entry that leads to another one is where the instructions come back
+	// that change the frame, unless too many do.
+	var last []int
 	for _, b := range loopEntries {
-		fromLoop[b] = true
-	}
-	for len(stack) > 0 {
-		b := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for _, s := range blocks[b].succ {
-			if inR[s] && !fromLoop[s] {
-				fromLoop[s] = true
-				stack = append(stack, s)
-			}
+		seen := reach(b)
+		if edges[b] > evalFastFrameEdges || !slices.ContainsFunc(loopEntries, func(x int) bool { return x != b && seen[x] }) {
+			last = append(last, b)
 		}
 	}
+	fromLoop, fromFrames := reach(last...), reach(loopEntries...)
 	for b := range blocks {
 		if !inR[b] {
 			continue
@@ -453,13 +481,19 @@ func analyzeEvalFast(insns []asmInsn, goarch string, inRegion func(file string, 
 		}
 		d := dispatchJump{jump: last}
 		for c := range blocks {
-			if !(inR[c] && toJump[c] && fromLoop[c]) {
+			if !(inR[c] && toJump[c] && fromFrames[c]) {
 				continue
 			}
 			for i := blocks[c].first; i < blocks[c].end; i++ {
-				d.path++
+				if fromLoop[c] {
+					d.path++
+				}
 				if isStackStore(&insns[i], goarch) {
-					d.stores = append(d.stores, &insns[i])
+					if fromLoop[c] {
+						d.stores = append(d.stores, &insns[i])
+					} else {
+						d.frameStores = append(d.frameStores, &insns[i])
+					}
 				}
 			}
 		}
@@ -623,7 +657,11 @@ func TestEvalFastMachineCode(t *testing.T) {
 	}
 	budget := evalFastDispatchStoreBudget[goarch]
 	for _, d := range rep.dispatch {
-		t.Logf("dispatch jump %s: %d instructions on the way in from the loop, %d stack stores (budget %d)", d.jump, d.path, len(d.stores), budget)
+		t.Logf("dispatch jump %s: %d instructions on the way in from the loop, %d stack stores (budget %d), and %d more after a change of the frame",
+			d.jump, d.path, len(d.stores), budget, len(d.frameStores))
+		if most := evalFastFrameStoreBudget[goarch]; len(d.frameStores) > most {
+			t.Errorf("%d stack stores (budget %d) after a change of the frame: %v", len(d.frameStores), most, d.frameStores)
+		}
 		if len(d.stores) < budget {
 			t.Logf("fewer stack stores than the budget of %d: lower evalFastDispatchStoreBudget[%q] to %d", budget, goarch, len(d.stores))
 		}
@@ -695,9 +733,10 @@ func toyDump(goarch string, lines []toyLine) string {
 // toyEvalFast is a made-up evalFast: an entry, a loop head with a jump table,
 // a case that only continues, a case with a call and a store of its own, a
 // nested jump table in a case, and the stack check. head and entry add
-// instructions to the loop head and the entry, call is the callee of the
+// instructions to the loop head and the entry, frames to the place where a case
+// that changes the frame comes back, call is the callee of the
 // call in the call case, and callLine its source line.
-func toyEvalFast(goarch string, entry, head []string, callee string, callLine int) string {
+func toyEvalFast(goarch string, entry, frames, head []string, callee string, callLine int) string {
 	sp, store, load, jmp, ind, cond, call, ret := "RSP", "MOVD R3, %s", "MOVD %s, R4", "JMP", "JMP (R27)", "BHI", "CALL", "RET"
 	if goarch == "amd64" {
 		sp, store, load, ind, cond = "SP", "MOVQ AX, %s", "MOVQ %s, CX", "JMP 0(R11)(R9*8)", "JA"
@@ -716,6 +755,10 @@ func toyEvalFast(goarch string, entry, head []string, callee string, callLine in
 	for _, e := range entry {
 		add("", "ceval_fast.go", 30, e, "")
 	}
+	add("frames", "ceval_fast.go", 31, "ADD $1, R3, R3", "")
+	for _, f := range frames {
+		add("", "ceval_fast.go", 31, f, "")
+	}
 	add("head", "ceval_fast.go", 36, "MOVQ (R12), R9", "")
 	add("", "ceval_fast.go", 37, "CMP $145, R9", "")
 	add("", "ceval_fast.go", 37, cond, "default")
@@ -725,6 +768,8 @@ func toyEvalFast(goarch string, entry, head []string, callee string, callLine in
 	add("", "ceval_fast.go", 37, ind, "")
 	add("nop", "ceval_fast.go", 40, "ADD $1, R2, R2", "")
 	add("", "ceval_fast.go", 41, jmp, "head")
+	add("return", "ceval_fast.go", 50, "ADD $1, R2, R2", "")
+	add("", "ceval_fast.go", 51, jmp, "frames")
 	add("callcase", "ceval_fast.go", 1543, fmt.Sprintf(store, slot(7)), "")
 	add("", "ceval_fast.go", callLine, call+" "+callee+"(SB)", "")
 	add("", "ceval_fast.go", 1590, fmt.Sprintf(load, slot(7)), "")
@@ -751,23 +796,24 @@ func TestEvalFastAsmAnalysis(t *testing.T) {
 		}
 		st := func(off int) string { return fmt.Sprintf(store, off) }
 		cases := []struct {
-			name        string
-			entry, head []string
-			callee      string
-			callLine    int
-			stores      int
-			badCalls    int
-			okCalls     int
+			name                string
+			entry, frames, head []string
+			callee              string
+			callLine            int
+			stores, frameStores int
+			badCalls            int
+			okCalls             int
 		}{
-			{"clean", nil, nil, "vm.callNativeRun", 1585, 0, 0, 1},
-			{"stores at the entry run once", []string{st(0x10), st(0x18)}, nil, "vm.callNativeRun", 1585, 0, 0, 1},
-			{"stores in the dispatch", nil, []string{st(0x20), st(0x28), st(0x30)}, "vm.callNativeRun", 1585, 3, 0, 1},
-			{"a call outside the region", nil, nil, "vm.helper", 1528, 0, 1, 0},
-			{"entry and dispatch", []string{st(0x10)}, []string{st(0x20)}, "vm.callNativeRun", 1590, 1, 0, 1},
+			{"clean", nil, nil, nil, "vm.callNativeRun", 1585, 0, 0, 0, 1},
+			{"stores at the entry run once", []string{st(0x10), st(0x18)}, nil, nil, "vm.callNativeRun", 1585, 0, 0, 0, 1},
+			{"stores after a change of the frame", nil, []string{st(0x10), st(0x18)}, nil, "vm.callNativeRun", 1585, 0, 2, 0, 1},
+			{"stores in the dispatch", nil, nil, []string{st(0x20), st(0x28), st(0x30)}, "vm.callNativeRun", 1585, 3, 0, 0, 1},
+			{"a call outside the region", nil, nil, nil, "vm.helper", 1528, 0, 0, 1, 0},
+			{"entry, frames and dispatch", []string{st(0x10)}, []string{st(0x18)}, []string{st(0x20)}, "vm.callNativeRun", 1590, 1, 1, 0, 1},
 		}
 		for _, c := range cases {
 			t.Run(goarch+"/"+c.name, func(t *testing.T) {
-				dump := toyEvalFast(goarch, c.entry, c.head, c.callee, c.callLine)
+				dump := toyEvalFast(goarch, c.entry, c.frames, c.head, c.callee, c.callLine)
 				insns, err := parseObjdump(dump, goarch)
 				if err != nil {
 					t.Fatal(err)
@@ -778,6 +824,9 @@ func TestEvalFastAsmAnalysis(t *testing.T) {
 				}
 				if got := len(rep.dispatch[0].stores); got != c.stores {
 					t.Errorf("%d stack stores on the way into the dispatch, want %d: %v", got, c.stores, rep.dispatch[0].stores)
+				}
+				if got := len(rep.dispatch[0].frameStores); got != c.frameStores {
+					t.Errorf("%d stack stores after a change of the frame, want %d: %v", got, c.frameStores, rep.dispatch[0].frameStores)
 				}
 				bad, ok := 0, 0
 				for _, cs := range rep.calls {

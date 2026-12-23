@@ -27,6 +27,11 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 	}
 	code := asCode(frame.fExecutable)
 	instrs := code.code
+frames:
+	// ts, frame, code, instrs and regs are what they are here for the whole loop
+	// that follows: an instruction that changes one of them comes back to this
+	// label. So only pc is a value that the loop carries, and on amd64, which has
+	// not enough registers, the others are stored here and not at each dispatch.
 eval:
 	for {
 		in := instrAt(instrs, pc)
@@ -1364,7 +1369,7 @@ eval:
 						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
 							pc++
 						}
-						continue
+						goto frames
 					}
 				}
 				fast = false
@@ -1432,7 +1437,7 @@ eval:
 							instrs = parentInstrs
 							regs = frame.localsplus
 							pc = parentPC + 1
-							continue
+							goto frames
 						}
 					}
 				}
@@ -1490,7 +1495,7 @@ eval:
 						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
 							pc++
 						}
-						continue
+						goto frames
 					}
 				}
 			}
@@ -1698,7 +1703,7 @@ eval:
 					instrs = callcode.code
 					regs = next.localsplus
 					pc = int(callcode.coEntry) // skipInitialNop(next.instrPtr), which is 0
-					continue
+					goto frames
 				}
 			} else if callable.ObType == &PyMethod_Type && regLoad(regs, in.B+1).O == nil {
 				// _INIT_CALL_BOUND_METHOD_EXACT_ARGS: see below.
@@ -1803,7 +1808,7 @@ eval:
 					regs = frame.localsplus
 					ts.pyRecursionRemaining--
 					pc = int(code.coEntry) // skipInitialNop(newFrame.instrPtr), which is 0
-					continue
+					goto frames
 				}
 			}
 
@@ -1920,7 +1925,7 @@ eval:
 			switch res {
 			case nativeCallHit:
 				pc++
-				continue
+				goto frames
 			case nativeCallFail:
 				// The exception is set and frame.instrPtr is this
 				// instruction: the driver unwinds from it.
@@ -1969,7 +1974,7 @@ eval:
 								instrs = parentInstrs
 								regs = frame.localsplus
 								pc = int(parentInstr.C)
-								continue
+								goto frames
 							}
 						}
 					}
@@ -1992,7 +1997,7 @@ eval:
 			pc = parent.instrPtr
 			regStore(regs, instrAt(instrs, pc).A, retval)
 			pc++
-			continue
+			goto frames
 
 		case bytecode.OpLoadAttr:
 			obj := regs[in.B]
