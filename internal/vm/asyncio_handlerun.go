@@ -31,10 +31,11 @@ const handleRunHash = "cc8e7f9d8b92035f6721d8ede83774476c20feb232f35becaebe6ddf8
 // the handles, which are Handle and TimerHandle.
 type handleRunCache struct {
 	// code is the code of Handle._run, and call the index of its call of
-	// Context.run, whose result goes to the register result.
-	code   *PyCodeObject
-	call   int
-	result int32
+	// Context.run, which has its operands in the registers from base and puts
+	// its result into the register result.
+	code         *PyCodeObject
+	call         int
+	base, result int32
 
 	// types are classes by their version tags, with the indexes of the slots.
 	types [2]struct {
@@ -79,7 +80,7 @@ func handleRunSite(ts *ThreadState, code *PyCodeObject) bool {
 	codeReady(ts, code) // code that has not run has no instructions yet
 	for pc := range code.code {
 		if in := &code.code[pc]; in.Op.Base() == bytecode.OpCallEx {
-			h.code, h.call, h.result = code, pc, in.A
+			h.code, h.call, h.base, h.result = code, pc, in.B, in.A
 			return true
 		}
 	}
@@ -176,8 +177,12 @@ func callHandle(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr,
 		return nativeCallEntered
 	}
 
-	// context_run
+	// context_run. The operands of the call count as live while it runs
+	// (frame_liveness.go), so they are not what another frame left there.
 	next.instrPtr = h.call
+	for i := h.base; i < h.base+4; i++ {
+		next.localsplus[i].O = nil
+	}
 	framestressBeforeCall(ts)
 	if _PyContext_Enter(ts, ctx) != 0 {
 		return nativeCallInside

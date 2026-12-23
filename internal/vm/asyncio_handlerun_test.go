@@ -268,6 +268,46 @@ loop.close()
 `)
 }
 
+// TestHandleRunRegisters: while a callback runs, the frame of _run holds
+// nothing that an earlier frame has left in its registers.
+func TestHandleRunRegisters(t *testing.T) {
+	g := newGILTest(t)
+	ran := 0
+	callback := PyCFunction_NewEx(&PyMethodDef{MlName: "callback", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+		ran++
+		frame := ts.currentFrame
+		code := asCode(frame.fExecutable)
+		if code.coQualname.goString() != "Handle._run" || code.code[frame.instrPtr].Op.Base() != bytecode.OpCallEx {
+			t.Errorf("the callback runs in %s at %d", code.coQualname.goString(), frame.instrPtr)
+			return Py_None
+		}
+		liveness := code.liveness()
+		for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
+			if v := frame.localsplus[r]; liveness.frameRegisterHeld(frame.instrPtr, r) && Is(v, g.get("stale")) {
+				t.Errorf("register %d is live and holds what was there before", r)
+			}
+		}
+		return Py_None
+	})}, NULL, NULL)
+	if PyDict_SetItemString(g.ts, g.globals, "callback", callback) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	if err := g.run(g.ts, handleRunPrelude+"warm()\nstale = []\nh = new(callback)\n"); err != "" {
+		t.Fatal(err)
+	}
+	chunk := g.ts.datastack
+	for i := chunk.top; i < min(chunk.top+200, len(chunk.data)); i++ {
+		chunk.data[i] = g.get("stale")
+		chunk.dirty = max(chunk.dirty, i+1)
+	}
+	if PyObject_Vectorcall(g.ts, g.get("site"), []Value{g.get("h")}, nil).IsNULL() {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	if ran != 1 {
+		t.Errorf("the callback ran %d times", ran)
+	}
+}
+
 // TestHandleRunCancelled: the end of the context in a callback raises at the
 // frame of _run, and leaves the frames and the recursion count as they were.
 func TestHandleRunCancelled(t *testing.T) {
