@@ -117,6 +117,35 @@ def only(n: int):
 	}
 }
 
+// TestGenericCalleeThatNeverReturns has a function call, on the way to an
+// exception, a method that is taken never to return until it is seen that it does
+// not compile: the function is analyzed again then, though its code had no call.
+func TestGenericCalleeThatNeverReturns(t *testing.T) {
+	const src = `
+class Parser(Holder, Container):
+
+    def parse(self, args=None, namespace=None):
+        if argv:
+            if self.exit_on_error:
+                self.error(msg)
+            else:
+                raise Failure(None, msg)
+
+    def exit(self, status=0, message=None):
+        system.exit(status)
+
+    def error(self, message):
+        fmt = translate('%(prog)s: error: %(message)s\n')
+        self.exit(2, fmt % args)
+`
+	rep := mustPick(t, src)
+	for _, name := range []string{"Parser.parse", "Parser.exit", "Parser.error"} {
+		if v := rep.Verdict(name); v == nil {
+			t.Errorf("no verdict on %s", name)
+		}
+	}
+}
+
 // overrides has two methods in several classes: those of area compile, but
 // for one that only raises, and one of those of name does not.
 const overrides = `
