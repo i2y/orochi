@@ -1838,10 +1838,12 @@ eval:
 				chunk, fchunk := ts.datastack, ts.framestack
 				// A full chunk, pending work, recursion and a callee whose
 				// code has not run yet (codeReady) all need the slow
-				// instruction's calls. Reject them before any effect.
+				// instruction's calls. Reject them before any effect. A frame that
+				// would fill the chunk goes there too: no pointer to its registers
+				// may be one past the end of the chunk, whatever its size.
 				if cacheAt(code, pc).entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount &&
 					ts.pyRecursionRemaining > 0 && ts.evalBreakerBits.Load() == 0 && callcode.coCaches != nil &&
-					chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) &&
+					chunk != nil && chunk.top+callcode.coFramesize < len(chunk.data) &&
 					fchunk != nil && uint(fchunk.top) < frameChunkLen {
 					if framestressBuild {
 						// A stress sweep needs the liveness of the call.
@@ -1871,20 +1873,24 @@ eval:
 					next.fBuiltins = builtins
 					*(*registerSlice)(unsafe.Pointer(&next.localsplus)) = registerSlice{locals, size, size}
 					ts.currentFrame = next
-					args := unsafe.Add(unsafe.Pointer(unsafe.SliceData(regs)), args0*unsafe.Sizeof(Value{}))
+					// A call without arguments has no pointer to them: it would be one
+					// past the end of regs where the call has the last of them.
 					switch positional {
 					case 0:
 					case 1:
-						*registerAt(locals, 0) = *registerAt(args, 0)
+						*registerAt(locals, 0) = *registerAt(unsafe.Pointer(unsafe.SliceData(regs)), args0)
 					case 2:
+						args := unsafe.Pointer(registerAt(unsafe.Pointer(unsafe.SliceData(regs)), args0))
 						a, b := *registerAt(args, 0), *registerAt(args, 1)
 						*registerAt(locals, 0), *registerAt(locals, 1) = a, b
 					case 3:
+						args := unsafe.Pointer(registerAt(unsafe.Pointer(unsafe.SliceData(regs)), args0))
 						a, b, c := *registerAt(args, 0), *registerAt(args, 1), *registerAt(args, 2)
 						*registerAt(locals, 0), *registerAt(locals, 1), *registerAt(locals, 2) = a, b, c
 					default:
 						// A loop, not copy: a call would force evalFast to
 						// spill its loop state around every instruction.
+						args := unsafe.Pointer(registerAt(unsafe.Pointer(unsafe.SliceData(regs)), args0))
 						for i := range uintptr(positional) {
 							*registerAt(locals, i) = *registerAt(args, i)
 						}
@@ -1950,7 +1956,7 @@ eval:
 						return frame, pc + 1, regs
 					}
 					chunk, fchunk := ts.datastack, ts.framestack
-					if chunk == nil || chunk.top+callcode.coFramesize > len(chunk.data) || fchunk == nil || uint(fchunk.top) >= frameChunkLen {
+					if chunk == nil || chunk.top+callcode.coFramesize >= len(chunk.data) || fchunk == nil || uint(fchunk.top) >= frameChunkLen {
 						return frame, pc + 1, regs
 					}
 					newFrame := &fchunk.frames[fchunk.top]
