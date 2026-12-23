@@ -113,6 +113,13 @@ func checkInterrupted(t *testing.T, err error, cause error) {
 func TestRunCancelInterrupts(t *testing.T) {
 	it := startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
+	// Imported before anything is interrupted: on a slow machine the cancel
+	// can come during the import of asyncio, which cannot be imported again
+	// then, in CPython neither: the submodules that it had imported stay in
+	// sys.modules, and the new package does not get them as attributes.
+	if err := it.Exec(context.Background(), "import asyncio, sqlite3, tempfile"); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name, src string
 		wait      bool
