@@ -1005,7 +1005,6 @@ type setiterobject struct {
 	siUsed int
 	siPos  int
 	len    int
-	loop   bool // loopiter.go
 }
 
 // setiter_len is the iterator's __length_hint__().

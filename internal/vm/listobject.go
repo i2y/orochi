@@ -531,6 +531,9 @@ func list_length(ts *ThreadState, a Value) int {
 // list_contains is el in list.
 func list_contains(ts *ThreadState, aa, el Value) int {
 	for i := 0; ; i++ {
+		if a := asList(aa); i < len(a.ObItem) {
+			i += skipUnequal(a.ObItem[i:], el)
+		}
 		item := list_get_item_ref(asList(aa), i)
 		if item.IsNULL() {
 			// out-of-bounds
@@ -551,6 +554,18 @@ func list_item(ts *ThreadState, aa Value, i int) Value {
 		return NULL
 	}
 	return a.ObItem[i]
+}
+
+// copyItems copies src to the start of dest. The loop is cheaper than the call
+// that copy is, as long as there are few items.
+func copyItems(dest, src []Value) {
+	if len(src) > 8 {
+		copy(dest, src)
+		return
+	}
+	for i, v := range src {
+		dest[i] = v
+	}
 }
 
 // list_slice_lock_held returns a[ilow:ihigh], for 0 <= ilow <= ihigh <=
@@ -602,18 +617,9 @@ func list_concat_lock_held(ts *ThreadState, a, b *ListObject) Value {
 	if np == nil {
 		return NULL
 	}
-	src := a.ObItem
 	dest := np.ObItem[:size]
-	for i := 0; i < len(a.ObItem); i++ {
-		v := src[i]
-		dest[i] = v
-	}
-	src = b.ObItem
-	dest = np.ObItem[len(a.ObItem):size]
-	for i := 0; i < len(b.ObItem); i++ {
-		v := src[i]
-		dest[i] = v
-	}
+	copyItems(dest, a.ObItem)
+	copyItems(dest[len(a.ObItem):], b.ObItem)
 	np.ObItem = np.ObItem[:size] // Py_SET_SIZE(np, size)
 	return np.value()
 }
@@ -973,11 +979,7 @@ func list_extend_fast(ts *ThreadState, self *ListObject, iterable Value) int {
 	//
 	// populate the end of self with iterable's items.
 	src := PySequence_Fast_ITEMS(iterable)
-	dest := self.ObItem[m:]
-	for i := 0; i < n; i++ {
-		o := src[i]
-		dest[i] = o
-	}
+	copyItems(self.ObItem[m:], src[:n])
 	return 0
 }
 
@@ -3019,6 +3021,11 @@ func list_index_impl(ts *ThreadState, self *ListObject, value Value, start, stop
 		}
 	}
 	for i := start; i < stop; i++ {
+		if i < len(self.ObItem) {
+			if i += skipUnequal(self.ObItem[i:], value); i >= stop {
+				break
+			}
+		}
 		obj := list_get_item_ref(self, i)
 		if obj.IsNULL() {
 			// out-of-bounds
@@ -3047,6 +3054,9 @@ Return number of occurrences of value.
 func list_count_impl(ts *ThreadState, self *ListObject, value Value) Value {
 	count := 0
 	for i := 0; ; i++ {
+		if i < len(self.ObItem) {
+			i += skipUnequal(self.ObItem[i:], value)
+		}
 		obj := list_get_item_ref(self, i)
 		if obj.IsNULL() {
 			// out-of-bounds
@@ -3082,6 +3092,9 @@ func list_remove_impl(ts *ThreadState, self *ListObject, value Value) Value {
 	var i int
 
 	for i = 0; i < len(self.ObItem); i++ {
+		if i += skipUnequal(self.ObItem[i:], value); i >= len(self.ObItem) {
+			break
+		}
 		obj := self.ObItem[i]
 		cmp := PyObject_RichCompareBool(ts, obj, value, Py_EQ)
 		if cmp > 0 {
@@ -3457,7 +3470,6 @@ type _PyListIterObject struct {
 	Object
 	itIndex int
 	itSeq   *ListObject /* Set to NULL when iterator is exhausted */
-	loop    bool        // loopiter.go
 }
 
 // PyListIter_Type is list_iterator.

@@ -300,6 +300,7 @@ const (
 
 	cacheCallNativeClass // CALL_BUILTIN_CLASS
 	cacheCallNativeNew   // orochi: T.__new__(cls, ...) of a T that Go code makes
+	cacheCallNativeOther // orochi: what nativeOtherCallable names, by its TpCall
 
 	// orochi: CALL_PY_AOT, a positional call of one exact Python function
 	// object whose code is compiled to Go (aot.go), in an OpCallNative. value is
@@ -322,12 +323,10 @@ const (
 	cacheForZip       // with the unpacking of its items
 	cacheForOther     // another one, or more than one
 
-	// The caches of GET_ITER say whether only the FOR_ITER after it reads the
-	// iterator (loopKind), and whether the loop fills the list that was made
+	// The caches of GET_ITER say whether the loop fills the list that was made
 	// just before (loopFillsList).
-	cacheIterShared
-	cacheIterPlain
 	cacheIterFillsList
+	cacheIterOther
 
 	// What _super_lookup_descr found for the class in entry and the object
 	// type in owner, whose version guards it: for an instance of the type, or

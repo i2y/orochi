@@ -1726,18 +1726,12 @@ resume:
 				}
 
 			case bytecode.OpGetIter: // GET_ITER
-				var iter Value
-				switch loopKind(code, pc) {
-				case cacheIterPlain:
-					iter = loopIter(ts, regs[in.B])
-				case cacheIterFillsList:
-					iter = loopIter(ts, regs[in.B])
-					listMakeRoom(regs[code.code[pc-1].A], iter)
-				default:
-					iter = PyObject_GetIter(ts, regs[in.B])
-				}
+				iter := PyObject_GetIter(ts, regs[in.B])
 				if iter.IsNULL() {
 					goto fail
+				}
+				if iterFillsList(code, pc) {
+					listMakeRoom(regs[code.code[pc-1].A], iter)
 				}
 				regs[in.A] = iter
 
@@ -3336,6 +3330,11 @@ handle:
 			goto resume
 
 		case loopExitUnwind:
+			if ts.heldFrame == frame {
+				// A trace function has raised where no handler covers the
+				// end of a handler.
+				settleHeldTraceback(ts)
+			}
 			_Py_LeaveRecursiveCallPy(ts)
 			// GH-99729: We need to unlink the frame *before* clearing it:
 			dying := frame
