@@ -238,6 +238,11 @@ def same():
     return zip(it, it)
 
 
+def same_three(*more):
+    it = iter(range(1, 8))
+    return zip(it, it, *more or (it,))
+
+
 def state(at):
     it = iter([1, 2, 3])
     it.__setstate__(at)
@@ -273,7 +278,8 @@ unpacked = {
     "zip strict short": lambda: zip([1, 2], (3,), strict=True), "zip strict long": lambda: zip([1], (3, 4), strict=True), "zip str": lambda: zip("ab", [1, 2]),
     "zip strict ranges": lambda: zip(range(4), range(4), strict=True), "zip strict same": lambda: same_strict(3), "zip strict same even": lambda: same_strict(4), "zip strict tuple list": lambda: zip((1, 2, 3), [4, 5], strict=True),
     "zip strict empty": lambda: zip([], (), strict=True), "zip strict three": lambda: zip([1], (2,), range(1), strict=True), "zip strict str": lambda: zip("ab", [1, 2], strict=True), "zip strict one": lambda: zip([1, 2], strict=True),
-    "zip raises": lambda: zip([1, 2, 3], Raises(1)), "zip raises first": lambda: zip(Raises(1), [1, 2, 3]), "zip three": lambda: zip([1, 2], (3, 4), range(5)), "zip nine": lambda: zip(*[[i, i] for i in range(9)]),
+    "zip raises": lambda: zip([1, 2, 3], Raises(1)), "zip raises first": lambda: zip(Raises(1), [1, 2, 3]), "zip three": lambda: zip([1, 2], (3, 4), range(5)), "zip three str": lambda: zip(range(3), (3, 4), "ab"), "zip three same": same_three, "zip two same str": lambda: same_three("abcd"),
+    "zip range str": lambda: zip(range(9, 0, -4), "ab"), "zip tuple dict": lambda: zip((1, 2), {3: 4, 5: 6, 7: 8}), "zip four": lambda: zip([1, 2], (3, 4), range(5), [6]), "zip nine": lambda: zip(*[[i, i] for i in range(9)]),
     "zip of pairs": lambda: zip([(1, 2)], ["ab"]), "zip state": lambda: zip(state(1), state(-5)), "items": lambda: iter({1: 2, 3: 4}.items()), "pairs": lambda: iter([(1, 2), "ab", [3, 4]]),
 }
 for name, source in ("pairs", PAIRS), ("beside", BESIDE), ("triples", TRIPLES), ("globals", TO_GLOBAL), ("nested", NESTED):

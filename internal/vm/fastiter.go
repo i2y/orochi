@@ -37,6 +37,11 @@ const (
 // of more iterables takes tp_iternext and the unpacking.
 const maxForIterUnpack = 8
 
+// maxForIterZip is the most items of a zip that OpForIterZip takes. It holds
+// them in variables until all are in hand, and an array would grow the stack
+// frame of evalFast.
+const maxForIterZip = 3
+
 // forIterUnpack is the driver's step of a FOR_ITER that carries
 // InstrFlagForIterUnpack, for the iterators whose tp_iternext makes a tuple
 // of items: an exact enumerate, and an exact zip that is not strict. It

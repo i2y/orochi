@@ -161,7 +161,7 @@ func unpackForm(iter Value, n int) uint8 {
 	}
 	lz := cast[zipobject](iter.O)
 	its := asTuple(lz.ittuple).ObItem
-	if len(its) != n || n == 0 || lz.strict != 0 && (n != 2 || Is(its[0], its[1])) {
+	if len(its) != n || n == 0 || n > maxForIterZip || lz.strict != 0 && (n != 2 || Is(its[0], its[1])) {
 		return cacheForOther
 	}
 	for _, inner := range its {
@@ -184,10 +184,7 @@ func noteForIter(co *PyCodeObject, pc int, iter Value) {
 	case &PyTupleIter_Type:
 		kind = cacheForTuple
 	case &PyEnum_Type, &PyZip_Type:
-		// A step that finds one of the inner iterators at its end has written
-		// the items before it: only registers that no code can see may get
-		// them.
-		if co.code[pc].Flags&bytecode.InstrFlagForIterUnpack != 0 && int(co.code[pc+1].A) >= co.coNlocalsplus {
+		if co.code[pc].Flags&bytecode.InstrFlagForIterUnpack != 0 {
 			kind = unpackForm(iter, int(co.code[pc+1].C))
 		}
 	}

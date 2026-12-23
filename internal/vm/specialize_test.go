@@ -2,6 +2,7 @@ package vm
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -219,6 +220,150 @@ func TestForIterUnpackItemFromMarshal(t *testing.T) {
 		}
 		if got := asStr(PyDict_GetItemString(ts, globals, "r")).goString(); got != c.want {
 			t.Errorf("%s: the register of the item has %s, want %s", c.iter, got, c.want)
+		}
+	}
+}
+
+// unpackEnds is a loop whose registers TestForIterUnpackEndFromMarshal moves: the
+// five variables become the registers of the items and of the item before the
+// unpacking. The call gives the function the registers.
+const unpackEnds = `
+def ends(it, v, acc, call=None):
+    if v is None:
+        call(v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v)
+    r0 = v
+    r1 = v
+    r2 = v
+    r3 = v
+    r4 = v
+    try:
+        for TARGETS in it:
+            acc.append(v)
+    except ValueError:
+        pass
+    return r0, r1, r2, r3, r4
+`
+
+// TestForIterUnpackEndFromMarshal runs code that the compiler does not make: what
+// follows the loop, and the handler of an exception from its iterator, read the
+// registers that a step writes. The step that ends the loop or raises must have
+// written none of them, as the loader's check of the code says: it takes them for
+// what they were before.
+func TestForIterUnpackEndFromMarshal(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	run := func(src string) {
+		t.Helper()
+		if PyEval_EvalCode(ts, marshalTestCompile(t, ts, src, "<run>").value(), asDict(globals), globals).IsNULL() {
+			t.Fatalf("%s: %s", src, formatExceptionForPanic(ts))
+		}
+	}
+	run(`
+def bad(*items):
+    yield from items
+    raise ValueError
+`)
+	targets := []string{"a,", "a, b", "a, b, c", "a, b, c, d"}
+	for _, c := range []struct {
+		n          int
+		iter, want string // want: the items that the loop leaves
+	}{
+		{1, "zip([1, 2])", "2"},
+		{1, "zip([])", "-"},
+		{2, "zip([1, 2], (3,))", "1 3"},
+		{2, "zip([1, 2], [3])", "1 3"},
+		{2, "zip((1, 2), range(1))", "1 0"},
+		{2, "zip(range(5, 9), (3, 4))", "6 4"},
+		{2, "zip([1], ())", "- -"},
+		{2, "zip([], (1,))", "- -"},
+		{2, "zip(*[iter([1, 2, 3])] * 2)", "1 2"},
+		{2, "zip(*[iter([1])] * 2)", "- -"},
+		{2, "zip([1, 2], (3, 4), strict=True)", "2 4"},
+		{2, "zip([1, 2], (3,), strict=True)", "1 3"},
+		{2, "zip([1], (), strict=True)", "- -"},
+		{2, "zip([1, 2], bad(3))", "1 3"},
+		{2, "zip([1, 2], bad())", "- -"},
+		{3, "zip([1, 2], (3, 4), range(1))", "1 3 0"},
+		{3, "zip([1, 2], (3,), range(2))", "1 3 0"},
+		{3, "zip([1], (3,), ())", "- - -"},
+		{3, "zip([1], (3,), [], strict=True)", "- - -"},
+		{4, "zip([1, 2], (3, 4), range(2), [5])", "1 3 0 5"},
+		{4, "zip([1], (3,), range(2), [])", "- - - -"},
+		{2, "enumerate([5, 6])", "1 6"},
+		{2, "enumerate((5, 6))", "1 6"},
+		{2, "enumerate(range(5, 7))", "1 6"},
+		{2, "enumerate([])", "- -"},
+		{2, "enumerate(())", "- -"},
+		{2, "enumerate(range(0))", "- -"},
+		{2, "enumerate(bad(5))", "0 5"},
+		{2, "enumerate(bad())", "- -"},
+		{2, "{1: 2, 3: 4}.items()", "3 4"},
+		{2, "{}.items()", "- -"},
+	} {
+		// The item before the unpacking is in the register of the first or of the
+		// last item, or beside them.
+		for _, item := range []int{0, c.n - 1, 4} {
+			module := marshalTestCompile(t, ts, strings.Replace(unpackEnds, "TARGETS", targets[c.n-1], 1), "<ends>")
+			walkTestCodeObjects(module, func(co *PyCodeObject) {
+				if co.coQualname.goString() != "ends" {
+					return
+				}
+				co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+				top := int32(0)
+				for _, in := range co.code {
+					if in.Op == bytecode.OpMove {
+						top = max(top, in.A)
+					}
+				}
+				const variables = 4 // before r0: the parameters
+				base := top - 4
+				pc, _ := unpackLoop(t, co)
+				old := co.code[pc+1].A
+				co.code[pc].A = base + int32(item)
+				co.code[pc+1].A, co.code[pc+1].B = base, base+int32(item)
+				moved := 0
+				for i := range co.code {
+					in := &co.code[i]
+					if in.Op != bytecode.OpMove {
+						continue
+					}
+					switch {
+					case in.A >= variables && in.A < variables+5:
+						in.A += base - variables
+						moved++
+					case in.B >= variables && in.B < variables+5:
+						in.B += base - variables
+						moved++
+					case i > pc && i < pc+2+c.n && in.B >= old && in.B < old+int32(c.n):
+						in.B += base - old
+						moved++
+					}
+				}
+				if moved != 10+c.n {
+					t.Fatalf("%s: moved %d registers, want %d", c.iter, moved, 10+c.n)
+				}
+			})
+			loaded, msg := marshalTestLoad(ts, marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION))
+			if loaded.IsNULL() {
+				t.Fatalf("%s: the changed code does not load: %s", c.iter, msg)
+			}
+			if PyEval_EvalCode(ts, loaded, asDict(globals), globals).IsNULL() {
+				t.Fatalf("module: %s", formatExceptionForPanic(ts))
+			}
+			// The item of a step that made a tuple is that tuple, of the others None.
+			run(fmt.Sprintf(`
+n, item, got = %d, %d, set()
+for _ in range(5):
+    acc = []
+    r = ends(%s, "-", acc)
+    got.add(" ".join(map(str, r[:n])))
+    if item == 4 and (r[4] == "-") != (not acc) or not acc and set(r) != {"-"}:
+        got.add("the item is %%r after %%d steps" %% (r[4], len(acc)))
+got = "; ".join(sorted(got))
+`, c.n, item, c.iter))
+			if got := asStr(PyDict_GetItemString(ts, globals, "got")).goString(); got != c.want {
+				t.Errorf("%s with the item in register %d: %s, want %s", c.iter, item, got, c.want)
+			}
 		}
 	}
 }

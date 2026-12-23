@@ -83,7 +83,7 @@ const (
 	OpForIterTuple
 
 	// The step of a loop that unpacks the items of an enumerate, or of a zip
-	// (InstrFlagForIterUnpack), into temporary registers.
+	// (InstrFlagForIterUnpack).
 	OpForIterEnumerate
 	OpForIterZip
 

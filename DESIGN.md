@@ -553,10 +553,12 @@ This section follows Ekuma's approach where Go and Python allow it.
   registers behind. In one of ten (302 of 2,863 in CPython's `Lib`) the value is in a temporary
   register beside them, which the step sets to None: no code of the compiler reads it after the
   unpacking (`TestSpecializeRoundTripLibCorpus` checks that with the liveness of the registers),
-  and code from marshal that does finds a value there. Dict items take this step in `evalFast`,
-  and so do an `enumerate` and a `zip` over lists, tuples and ranges, by a form of their own
-  (below) that such a site gets only if the form can take the steps (`unpackForm`). A strict
-  `zip` has the form for two different iterators, and leaves its end to the driver. Over other
+  and code from marshal that does finds a value there. No step writes a register before it has
+  all its items: when the loop ends or an iterator raises, the registers are as they were, which
+  the loader's check of the code relies on. Dict items take this step in `evalFast`,
+  and so do an `enumerate` and a `zip` of up to three lists, tuples and ranges, by a form of
+  their own (below) that such a site gets only if the form can take the steps (`unpackForm`). A
+  strict `zip` has the form for two different iterators, and leaves its end to the driver. Over other
   iterators, which may run Python code, an exact `enumerate` and an exact `zip` take the step in
   the driver (`forIterUnpack`). Any other iterator, or an unpacking of the wrong length, takes
   `tp_iternext` and the unpacking, which raise what they raise.
