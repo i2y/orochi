@@ -149,9 +149,16 @@ func TestAOTFastGoAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := it.Exec(context.Background(), "import aotfast\nfrom aotfast import *\n"); err != nil {
-			t.Fatalf("%v\n%s", err, out.String())
+		// The callbacks of importlib for the locks of the imported modules run
+		// when a collection finds these: here, and not in the calls below,
+		// where an interrupt could come in one of them.
+		collect := func(src string) {
+			t.Helper()
+			if err := it.Exec(context.Background(), src+"import gc\ngc.collect()\n"); err != nil {
+				t.Fatalf("%s: %v\n%s", src, err, out.String())
+			}
 		}
+		collect("import aotfast\nfrom aotfast import *\n")
 		check := func(err, cause error, steps int64) {
 			t.Helper()
 			var exc *orochi.Exception
@@ -163,6 +170,7 @@ func TestAOTFastGoAPI(t *testing.T) {
 				t.Fatalf("%v\n%s", err, out.String())
 			}
 			results = append(results, result{strings.ReplaceAll(exc.Traceback, dir, "<dir>"), out.String(), steps})
+			collect("") // the text of the exception imported modules
 		}
 		for _, tt := range []struct {
 			fn, src  string

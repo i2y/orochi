@@ -610,7 +610,7 @@ func TestImportTime(t *testing.T) {
 // -X importtime=2 and a program that imports sys.
 func runCPythonImportTime(t *testing.T) string {
 	t.Helper()
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-X", "importtime=2", "-c", "import sys")
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-X", "importtime=2", "-c", "import sys")
 	cmd.Env = cpytest.Env()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

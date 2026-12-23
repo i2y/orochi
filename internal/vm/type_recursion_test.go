@@ -6,9 +6,10 @@ package vm
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 var selfReferencePrograms = []struct{ name, src, want string }{
@@ -112,7 +113,7 @@ def t(f, *a):
 	}
 	for _, p := range selfReferencePrograms {
 		t.Run(p.name, func(t *testing.T) {
-			cmd := exec.Command(os.Args[0], "-test.run=^TestSelfReference$")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestSelfReference$")
 			cmd.Env = append(os.Environ(), env+"="+p.name)
 			out, err := cmd.CombinedOutput()
 			if got := string(out); err != nil || got != p.want {

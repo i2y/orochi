@@ -94,7 +94,7 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/pyperformance-dark.svg">
-  <img alt="Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.10, asyncio 1.16, Python applications and libraries 1.56, work in C modules 1.41, start-up 1.55, different code on the two sides 1.76. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
+  <img alt="Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.12, asyncio 1.16, Python applications and libraries 1.56, work in C modules 1.41, start-up 1.55, different code on the two sides 1.76. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
 <picture>
@@ -108,13 +108,13 @@ Lower is faster: below 1, orochi is faster than CPython.
 - **`bench/`**, 21 small CPU-bound programs: geometric mean 0.68, and orochi
   is faster on 16 of them. They are the kind of program the interpreter loop
   was tuned on, so they show orochi at its best.
-- **pyperformance 1.14.0**: small Python programs run at 1.10 of CPython's
+- **pyperformance 1.14.0**: small Python programs run at 1.12 of CPython's
   time, asyncio programs at 1.16, Python applications and libraries at 1.56,
   and programs whose work is in CPython's C modules (Go translations in
   orochi) at 1.41. Over the 89 benchmarks that run the same code on both, the
-  geometric mean is 1.31. CPython 3.15 raised the bar: since the comparison of
-  v0.10.1 with CPython 3.14.6, orochi's own times fell by 11% and CPython's by
-  14%.
+  geometric mean is 1.32. CPython 3.15 raised the bar: since the comparison of
+  v0.10.1 with CPython 3.14.6, orochi's own times fell by 10% and CPython's by
+  13%.
 - **Compiled programs**: compiled with `orochi-compile`, 27 small programs
   without annotations take 0.19 of CPython's time and 0.21 of the
   interpreter's. Loops of arithmetic run 11 to 40 times as fast as in CPython,

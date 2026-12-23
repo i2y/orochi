@@ -124,7 +124,11 @@ func os_sendfile_impl(ts *ThreadState, module Value, out_fd int, in_fd int, offs
 	}
 	defer sandboxFdDone(ts, out_fd)
 
-	for {
+	for size := sbytes; ; {
+		// orochi: the call that a signal interrupted before it sent anything
+		// left 0 in sbytes, which means all that is left of the file; C
+		// calls it again with that.
+		sbytes = size
 		e := eintr_start_restartable(ts)
 		_save := PyEval_SaveThread(ts)
 		if fd_wait_intr(ts, e, out_fd, unix.POLLOUT) < 0 {

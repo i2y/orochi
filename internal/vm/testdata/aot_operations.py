@@ -141,9 +141,13 @@ def attempt(f, *args):
 
 
 def left_out(op, a, b):
-    """The operations that would take all memory or all time, and the
-    identity of two equal floats, which orochi has no objects for."""
-    return op in ("**", "<<") and "1 << 70" in b and a not in ("0", "1") or op in ("is", "{a, b}") and a == b and "float" in a
+    """The operations that would take all memory or all time, the identity
+    of two equal floats, which orochi has no objects for, and the powers of
+    2j and an infinity where the C library sets errno for the cosine of an
+    infinity (not on macOS): CPython takes the EDOM for a zero raised to a
+    negative power, and orochi returns nan+nanj on every platform."""
+    return (op in ("**", "<<") and "1 << 70" in b and a not in ("0", "1") or op in ("is", "{a, b}") and a == b and "float" in a
+            or op == "**" and sys.platform != "darwin" and sorted((a, b)) == ["2j", "float('inf')"])
 
 
 PAIRS = {

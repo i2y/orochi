@@ -56,7 +56,7 @@ func runPy315PTYCPython(t *testing.T, python string, args []string, input string
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command(python, args...)
+	cmd := cpytest.Child(t, python, args...)
 	cmd.Env = env
 	cmd.Stdin = slave
 	var stdout, stderr bytes.Buffer

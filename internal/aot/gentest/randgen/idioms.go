@@ -437,6 +437,216 @@ func (g *programGen) sharedCell() bool {
 	return true
 }
 
+// The comprehensions of hiddenCell: X and Z are names that functions inside the
+// function capture, W is a name of its own, S is something to go over.
+var (
+	hiding = []string{
+		"[1 // X for X in S]", "[1 // X for X in S]", "[X for X in S]", "[X + i for X in S]", "[6 // X + s for X in S]", "[X * 0.5 for X in S]", "{1 // X for X in S}", "{X: 6 // X for X in S}", "{X: X for X in S}", "{i: X for X in S}",
+		"[X for X in S if 1 // X]", "[X for X in S if X > 0]", "[i for X in S if X]", "[1 // X for X in S if X != 5 if i >= 0]", "{X for X in S if other(X)}",
+		"[1 // X for X in S for W in (1, 2)]", "[1 // X for W in (1, 2) for X in (W, W - 1)]", "[W // X for X in S for W in range(X)]", "[X // Z for X in S for Z in (1, 0)]", "[X + Z for X in S for Z in (X, 1)]", "[(X, Z) for Z, X in ((1, 2), (3, 4))]", "[1 // X for W, X in ((1, 1), (2, 0))]",
+		"[[1 // X for X in (W, W - 1)] for W in S]", "[[X // W for W in (1, 2)] for X in S]", "[[1 // X for X in (X, X - 1)] for X in S]", "[{X: 1 // Z for Z in (2, X)} for X in S]", "[[X for X in (1, 2)] + [X] for X in S]", "[sum([X for X in (1, W)]) for W in S]",
+		"[(lambda: X) for X in S]", "[(lambda: 1 // X)() for X in S]", "[(lambda W: X + W)(1) for X in S]", "[(lambda: X + Z)() for X in S]", "[(lambda X=X: 1 // X)() for X in S]", "[(X, lambda: X)[0] for X in S if (lambda: X)()]",
+		"[(W := 1 // X) for X in S]", "[(W := X) for X in S if X]", "[(Z := X) for X in S]", "[(Z := 1 // X) + Z for X in S]", "[(X := W) for W in S]", "[(X := 1 // W) for W in S if W != 7]",
+		"[other(X) for X in S]", "[other(1 // X) for X in S]", "[look(X) for X in S]", "[(X, look(1)) for X in S]", "[change('X', X) for X in S]", "[(change('X', 8), X) for X in S]", "[(change('Z', X), Z) for X in S]", "[(X, get()) for X in S]", "[get() for X in S]", "[1 // X + get() for X in S]", "[(put(X), X)[1] for X in S]",
+		"list(1 // X for X in S)", "sum(1 // X for X in S)", "sum([1 // X for X in S])", "[X for X in S][-1]", "max([X for X in S] + [0])", "[*[X for X in S], X]", "[X] + [1 // X for X in S] + [X]", "([1 // X for X in S], X, get())", "[X for X in S] if X else [1 // X for X in S]",
+	}
+	overs = []string{"(1, 0)", "(1, 0)", "(2, 1)", "[3, 2, 1]", "[1, 2, 0]", "range(1, 4)", "range(3)", "range(2, -1, -1)", "()", "(1, 'a')", "(1.5, 2)", "(2, None)", "(X, X - 1)", "range(X % 9)", "[X, Z]", "it", "it", "it", "(other(1), 0)", "[X for X in it]", "{1: 2, 0: 3}"}
+	// Statements around the comprehension.
+	around = []string{"out.append(X)", "out.append((X, Z))", "out.append(get())", "X += 1", "X = X + i", "X = i", "Z = X", "X, Z = Z, X", "s += X", "s = s + i * 2", "put(i + 3)", "put(X + 1)", "out.append(other(X))", "other(X)", "look(0)", "change('X', 9)", "change('Z', i)",
+		"for X in (4, 5): s += X", "X = 0.5", "X = 3", "if X == 2: X = 6", "del X; X = 7"}
+)
+
+// hiddenCell writes a function with comprehensions whose variables have the
+// names of variables that functions inside it capture: such a name has a cell
+// in the function, and another variable in the comprehension. It calls the
+// function with arguments of some types.
+func (g *programGen) hiddenCell() {
+	r := g.r
+	f, x, z, w := g.fresh("hidden"), g.fresh("x"), g.fresh("z"), g.fresh("w")
+	over := func() string { return overs[r.intn(len(overs))] }
+	pick := func(of []string) string {
+		for {
+			s := of[r.intn(len(of))]
+			if g.has(Frames) || !strings.Contains(s, "look(") && !strings.Contains(s, "change(") {
+				return s
+			}
+		}
+	}
+	write := func(s string) {
+		var b strings.Builder
+		for i := 0; i < len(s); i++ {
+			// Single capitals that no other letter follows or comes before.
+			letter := func(j int) bool {
+				return j >= 0 && j < len(s) && (s[j] == '_' || s[j]|32 >= 'a' && s[j]|32 <= 'z')
+			}
+			if letter(i-1) || letter(i+1) {
+				b.WriteByte(s[i])
+				continue
+			}
+			switch s[i] {
+			case 'X':
+				b.WriteString(x)
+			case 'Z':
+				b.WriteString(z)
+			case 'W':
+				b.WriteString(w)
+			default:
+				b.WriteByte(s[i])
+			}
+		}
+		g.line("%s", b.String())
+	}
+	comprehension := func() string {
+		return strings.ReplaceAll(pick(hiding), "in S", "in "+over())
+	}
+	hint := func(t string) string {
+		if r.chance(50) {
+			return ": " + t
+		}
+		return ""
+	}
+	// Where the captured names come from: parameters, variables of the
+	// function, or a function around it.
+	kind := r.intn(4)
+	call := f
+	switch kind {
+	case 0, 1:
+		write(fmt.Sprintf("def %s(X%s, n%s, it):", f, hint("int"), hint("int")))
+		g.ind++
+		write("Z = 1")
+	case 2:
+		write(fmt.Sprintf("def %s(a%s, n%s, it):", f, hint("int"), hint("int")))
+		g.ind++
+		write("X = a")
+		write("Z = a + 1")
+	case 3:
+		write(fmt.Sprintf("def %s(X, Z=1):", f))
+		g.ind++
+		write("def inner(n, it):")
+		g.ind++
+		write("nonlocal X, Z")
+	}
+	switch r.intn(3) {
+	case 0:
+		write("get = lambda: X")
+	case 1:
+		write("get = lambda: (X, Z)[0]")
+	case 2:
+		write("def get():")
+		write("    return X")
+	}
+	if r.chance(70) {
+		write("def put(v):")
+		write("    nonlocal X")
+		write("    X = v")
+	} else {
+		write("put = lambda v: Z")
+	}
+	write("out = []")
+	write("s = 0")
+	write("i = 0")
+	some := func(most int) {
+		for range r.intn(most + 1) {
+			write(pick(around))
+		}
+	}
+	some(2)
+	loops := 0
+	switch r.intn(5) {
+	case 0:
+	case 1, 2:
+		write("for i in range(n):")
+		g.ind++
+		loops++
+	case 3:
+		write("while i < n:")
+		g.ind++
+		write("i += 1")
+		loops++
+	case 4:
+		write("for i in range(n):")
+		g.ind++
+		write("for j in (1, 2):")
+		g.ind++
+		loops += 2
+	}
+	some(2)
+	statement := func() {
+		c := comprehension()
+		switch r.intn(6) {
+		case 0:
+			write("y = " + c)
+			write("out.append(y)")
+		case 1:
+			write("y = " + c + ", get()")
+			write("out.append(y)")
+		case 2:
+			write("for y in [" + c + "]:")
+			write("    out.append((y, X))")
+		case 3:
+			write("if " + c + ":")
+			write("    s += 1")
+		default:
+			write("out.append(" + c + ")")
+		}
+	}
+	for range 1 + r.intn(2) {
+		if r.chance(75) {
+			write("try:")
+			g.ind++
+			statement()
+			g.ind--
+			write([]string{"except Exception as e:", "except ZeroDivisionError as e:", "except (ZeroDivisionError, TypeError) as e:"}[r.intn(3)])
+			write("    out.append((type(e).__name__, X, get()))")
+			if r.chance(20) {
+				write("finally:")
+				write("    s += 1")
+			}
+		} else {
+			statement()
+		}
+		some(2)
+	}
+	g.ind -= loops
+	some(1)
+	write("return [y() if callable(y) else y for y in out], X, Z, get(), s")
+	if kind == 3 {
+		g.ind--
+		write("return inner, lambda: (X, Z)")
+	}
+	g.ind--
+	for range 2 + r.intn(3) {
+		x := []string{"1", "2", "5", "0", "2.5", "True", "3"}[r.intn(7)]
+		n := []string{"3", "8", "8", "40"}[r.intn(4)]
+		it := []string{"(1, 0)", "[2, 1]", "(3, 2, 1)", "[1, 0.5]", "range(1, 3)", "()", "(1, 'b')"}[r.intn(7)]
+		g.guarded(func() {
+			if kind == 3 {
+				g.line("call, get = %s(%s)", call, x)
+				g.line("emit(*call(%s, %s))", n, it)
+				g.line("emit(*call(%s, %s), get())", n, it)
+				return
+			}
+			g.line("emit(*%s(%s, %s, %s))", call, x, n, it)
+		})
+	}
+}
+
+// hiddenHelpers writes what the functions of hiddenCell call.
+func (g *programGen) hiddenHelpers() {
+	g.b.WriteString(`import sys
+def other(v):
+    return v if v != 4 else "four"
+def look(v):
+    # What the caller has in its variables now.
+    return [(k, y) for k, y in sorted(sys._getframe(1).f_locals.items()) if type(y) in (int, float, bool, str)]
+def change(name, value):
+    names = sys._getframe(1).f_locals
+    if name in names:
+        names[name] = value
+    return value
+`)
+}
+
 // finallyLoop writes a loop whose body leaves a try statement in every way.
 func (g *programGen) finallyLoop(depth int) bool {
 	if !g.has(Exceptions) || depth >= 2 {

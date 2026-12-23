@@ -63,6 +63,37 @@ func TestGenericInstructions(t *testing.T) {
 	}
 }
 
+// TestLoopAfterBranches has loops over what is a list on the short way to the loop
+// and any object on the long one. The analysis comes to the loop when it has seen
+// both, so that the iterator is that of any object: with the list alone it would
+// be that of a list first, and the register would have one or the other.
+func TestLoopAfterBranches(t *testing.T) {
+	rep := mustPick(t, `
+def after_if(items: list, other: object, many: bool):
+    chosen = list(items)
+    if many:
+        chosen = other
+    n = 0
+    for v in chosen:
+        n += 1
+    return n
+def after_loop(items: list, other: object, many: int):
+    chosen = list(items)
+    for i in range(many):
+        if i > 3:
+            chosen = other
+    n = 0
+    for v in chosen:
+        n += 1
+    return n
+`)
+	for _, name := range []string{"after_if", "after_loop"} {
+		if v := rep.Verdict(name); !v.Accepted || v.Interpreted != 0 {
+			t.Errorf("%s: accepted %t with %d generic instructions, [%s] line %d: %s", name, v.Accepted, v.Interpreted, v.Reason, v.At, v.Message)
+		}
+	}
+}
+
 // TestGenericCallees has a function that calls one with generic instructions
 // call its compiled code, and one that calls one without compiled code have the
 // interpreter's code make the call, with the type of its result.
@@ -114,6 +145,54 @@ def only(n: int):
 	want := "t.py:2: slow: accepted (n: int) -> int; reads exec; stops: "
 	if s := every.String(); !strings.Contains(s, want) || !strings.Contains(s, "; interpreted: 1, [global] line 3: ") {
 		t.Errorf("the report of slow is not %s...:\n%s", want, s)
+	}
+}
+
+// TestGenericCalleeThatNeverReturns has a function call, on the way to an
+// exception, a method that is taken never to return until it is seen that it does
+// not compile: the function is analyzed again then, though its code had no call.
+func TestGenericCalleeThatNeverReturns(t *testing.T) {
+	const src = `
+class Parser(Holder, Container):
+
+    def parse(self, args=None, namespace=None):
+        if argv:
+            if self.exit_on_error:
+                self.error(msg)
+            else:
+                raise Failure(None, msg)
+
+    def exit(self, status=0, message=None):
+        system.exit(status)
+
+    def error(self, message):
+        fmt = translate('%(prog)s: error: %(message)s\n')
+        self.exit(2, fmt % args)
+`
+	rep := mustPick(t, src)
+	for _, name := range []string{"Parser.parse", "Parser.exit", "Parser.error"} {
+		if v := rep.Verdict(name); v == nil {
+			t.Errorf("no verdict on %s", name)
+		}
+	}
+}
+
+// TestGenericMethodOfNone has a function that calls a method of what another
+// method of the program returns, which is None as far as the program goes.
+func TestGenericMethodOfNone(t *testing.T) {
+	const src = `
+class Case:
+    def fetch(self, path):
+        self.path = path
+
+    def check(self, x):
+        y = x @ x
+        response = self.fetch(y)
+        response.rethrow()
+        return y
+`
+	if v := mustPick(t, src).Verdict("Case.check"); v == nil {
+		t.Error("no verdict on Case.check")
 	}
 }
 

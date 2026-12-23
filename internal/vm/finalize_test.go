@@ -22,7 +22,7 @@ func finRun(t *testing.T, flags []string, src string) (orochi, cpython [3]any) {
 	status := Py_BytesMain(args, strings.NewReader(""), &stdout, &stderr)
 	orochi = [3]any{stdout.String(), stderr.String(), processExitStatus(status)}
 
-	cmd := exec.Command(cpython_(t), append(append([]string{"-P", "-s", "-B"}, flags...), "-c", src)...)
+	cmd := cpytest.Child(t, cpython_(t), append(append([]string{"-P", "-s", "-B"}, flags...), "-c", src)...)
 	cmd.Env = cpytest.Env()
 	var out, errOut strings.Builder
 	cmd.Stdout = &out
@@ -83,7 +83,7 @@ func fileAfter(t *testing.T, orochi bool, flags []string, src, path string) (out
 		st := Py_BytesMain(args, strings.NewReader(""), &stdout, &stderr)
 		out, errOut, status = stdout.String(), stderr.String(), processExitStatus(st)
 	} else {
-		cmd := exec.Command(cpython(t), append(append([]string{"-P", "-s", "-B"}, flags...), "-c", src)...)
+		cmd := cpytest.Child(t, cpython(t), append(append([]string{"-P", "-s", "-B"}, flags...), "-c", src)...)
 		cmd.Env = cpytest.Env()
 		var o, e strings.Builder
 		cmd.Stdout = &o

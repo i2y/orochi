@@ -9,9 +9,9 @@ import (
 
 // refMemory is the memory of the reference analysis.
 type refMemory struct {
-	in, scratch                            []uint64
-	reached                                []bool
-	cover, entryNext, queue, reads, writes []int32
+	in, scratch                 []uint64
+	reached                     []bool
+	cover, queue, reads, writes []int32
 }
 
 // validateDefiniteAssignmentRef is the analysis of validateDefiniteAssignment
@@ -32,40 +32,59 @@ func validateDefiniteAssignmentRef(co *Code) error {
 	scratch := resize(m.scratch, words)
 	m.in, m.reached, m.scratch = in, reached, scratch
 	// The handler that covers each instruction (validate checked that the
-	// ranges do not overlap), and the handlers whose target each instruction
-	// is, chained through entryNext.
-	cover := resize(m.cover, 2*n)
+	// ranges do not overlap).
+	cover := resize(m.cover, n)
 	m.cover = cover
-	entry := cover[n:]
-	cover = cover[:n]
 	for i := range cover {
-		cover[i], entry[i] = -1, -1
+		cover[i] = -1
 	}
-	entryNext := resize(m.entryNext, len(co.Handlers))
-	m.entryNext = entryNext
 	for i, h := range co.Handlers {
 		for pc := h.Start; pc < h.End; pc++ {
 			cover[pc] = int32(i)
 		}
-		entryNext[i] = entry[h.Target]
-		entry[h.Target] = int32(i)
 	}
 	isTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
 	reads, writes := m.reads[:0], m.writes[:0]
 	reached[0] = true
 	queue := append(m.queue[:0], 0)
 	defer func() { m.queue, m.reads, m.writes = queue, reads, writes }()
+	flow := func(q int, state []uint64) {
+		qin := in[q*words : (q+1)*words]
+		if !reached[q] {
+			reached[q] = true
+			copy(qin, state)
+			queue = append(queue, int32(q))
+		} else if intersectInto(qin, state) {
+			// If the intersection lost bits, successors need the narrower input.
+			queue = append(queue, int32(q))
+		}
+	}
+	// The path to handler h, on which the vm writes the exception and optionally
+	// lasti.
+	raise := func(h int32, state []uint64, written ...int32) {
+		if h < 0 {
+			return
+		}
+		to := &co.Handlers[h]
+		state = append([]uint64(nil), state...)
+		setBit(state, to.Reg)
+		if to.Lasti {
+			setBit(state, to.Reg+1)
+		}
+		for _, r := range written {
+			setBit(state, r)
+		}
+		flow(int(to.Target), state)
+	}
 	for head := 0; head < len(queue); head++ {
 		pc := int(queue[head])
 		state := scratch
 		copy(state, in[pc*words:(pc+1)*words])
-		// At a handler target the vm first writes the exception and optionally lasti.
-		for i := entry[pc]; i >= 0; i = entryNext[i] {
-			h := &co.Handlers[i]
-			setBit(state, h.Reg)
-			if h.Lasti {
-				setBit(state, h.Reg+1)
-			}
+		// An exception can come before every instruction.
+		if ins := &co.Instrs[pc]; ins.Op == OpPushExcInfo {
+			raise(cover[pc], state, ins.A)
+		} else {
+			raise(cover[pc], state)
 		}
 		reads, writes = appendRegEffects(reads[:0], writes[:0], co, co.Instrs[pc])
 		for _, r := range reads {
@@ -79,10 +98,7 @@ func validateDefiniteAssignmentRef(co *Code) error {
 			}
 		}
 		ins := &co.Instrs[pc]
-		// The successors: a jump's target, the next instruction, and the
-		// handler.
-		var succ [3]int
-		k := 0
+		// The other successors: a jump's target and the next instruction.
 		target := -1
 		fall := true
 		switch ins.Op {
@@ -99,29 +115,10 @@ func validateDefiniteAssignmentRef(co *Code) error {
 			fall = false
 		}
 		if target >= 0 && target < n {
-			succ[k], k = target, k+1
+			flow(target, state)
 		}
 		if fall && pc+1 < n {
-			succ[k], k = pc+1, k+1
-		}
-		// An exception at any covered instruction may enter its handler. This
-		// conservative edge is exactly the path validate must account for.
-		if h := cover[pc]; h >= 0 {
-			succ[k], k = int(co.Handlers[h].Target), k+1
-		}
-		for _, q := range succ[:k] {
-			if q >= n {
-				continue
-			}
-			qin := in[q*words : (q+1)*words]
-			if !reached[q] {
-				reached[q] = true
-				copy(qin, state)
-				queue = append(queue, int32(q))
-			} else if intersectInto(qin, state) {
-				// If the intersection lost bits, successors need the narrower input.
-				queue = append(queue, int32(q))
-			}
+			flow(pc+1, state)
 		}
 	}
 	return nil
@@ -138,7 +135,7 @@ func randomFlowCode(rng *rand.Rand, n, nregs int) *Code {
 	// others fail on few paths.
 	for pc := 0; pc < n; pc++ {
 		var in Instr
-		switch r := rng.Intn(16); {
+		switch r := rng.Intn(17); {
 		case r < 6:
 			in = Instr{Op: OpLoadConst, A: reg()}
 		case r < 8:
@@ -155,6 +152,8 @@ func randomFlowCode(rng *rand.Rand, n, nregs int) *Code {
 			in = Instr{Op: OpReturn, A: reg()}
 		case r < 15:
 			in = Instr{Op: OpRaise, A: reg()}
+		case r < 16:
+			in = Instr{Op: OpPushExcInfo, A: reg(), B: reg()}
 		default:
 			in = Instr{Op: OpNop}
 		}

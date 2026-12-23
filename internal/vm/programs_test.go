@@ -1023,7 +1023,7 @@ asyncio.run(main())
 // output, standard error and exit status.
 func runProgramCPython(t *testing.T, python, file string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command(python, "-P", "-s", "-B", file)
+	cmd := cpytest.Child(t, python, "-P", "-s", "-B", file)
 	cmd.Env = cpytest.Env()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -1071,7 +1071,7 @@ func runOrochi(src string) (string, string, int) {
 // and exit status.
 func runCPythonFull(t testing.TB, src string) (string, string, int) {
 	t.Helper()
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-c", src)
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-c", src)
 	cmd.Env = cpytest.Env()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

@@ -11,7 +11,10 @@ import (
 // too. Such a variable is in a cell. The register that the variable has in
 // the function, and in each one that uses it, holds the cell (KindCell) from
 // the start of the code to its end, and LoadDeref, StoreDeref and DeleteDeref
-// read and write what is in the cell.
+// read and write what is in the cell. A function with a comprehension that
+// uses the register for a variable of the same name is not compiled
+// (cellWrite), but its loops are: the Go of a loop takes the cells at its
+// entry, and leaves before an instruction that makes another one.
 //
 // The type of the variable is the join of the types that all the code that
 // names it gives it (cellVar). It is a guess, which each read tests: other
@@ -97,26 +100,6 @@ func (v *cellVar) learn(p *picker, t Type) {
 }
 
 func (v *cellVar) assume(p *picker, t Type) { v.learn(p, t) }
-
-// cellStores joins the types that the analyzed code gives the variables in
-// cells into theirs: those of the parameters, and those of what it stores.
-func (p *picker) cellStores(a *analysis) {
-	for i, t := range a.cand.params {
-		if a.isCell(i) {
-			p.give(a.mod.cellVar(a.co, int32(i)), t)
-		}
-	}
-	if !slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool { return in.Op == bytecode.OpStoreDeref }) {
-		return
-	}
-	a.quiet = true
-	a.each(func(pc int, in []aval, f *form) {
-		if ins := a.co.Instrs[pc]; ins.Op == bytecode.OpStoreDeref {
-			p.give(a.mod.cellVar(a.co, ins.B), in[ins.A].typ)
-		}
-	})
-	a.quiet = false
-}
 
 // settleCells gives the variables in cells that no code gives a value the type
 // of any object: the value comes from elsewhere, as that of __class__. It
