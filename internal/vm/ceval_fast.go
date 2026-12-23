@@ -1624,7 +1624,8 @@ eval:
 			// passes the value on, so does this, to the first frame that does
 			// more: a round of the loop for each generator on the way.
 			// The driver unwraps the value of an async generator.
-			if frame.gen != nil && frame.special&frameSlowYield == 0 && !Py_IS_TYPE(regs[in.B], &_PyAsyncGenWrappedValue_Type) {
+			if frame.gen != nil && (frame.special&(frameSlowYield|frameAsyncGen) == 0 ||
+				frame.special&frameSlowYield == 0 && !Py_IS_TYPE(regs[in.B], &_PyAsyncGenWrappedValue_Type)) {
 				retval := regs[in.B]
 				dead := framestressDeadValue()
 				exc := ts.excInfo
@@ -2227,7 +2228,7 @@ eval:
 				} else {
 					// A generator frame that SEND or FOR_ITER entered here
 					// returns to that instruction (see the OpYield case).
-					if gen := frame.gen; gen != nil && !frame.isEntry() && frame.frameObj == nil && gen.ObType != &PyAsyncGen_Type {
+					if gen := frame.gen; gen != nil && frame.special&(frameEntry|frameAsyncGen) == 0 && frame.frameObj == nil {
 						parent := frame.previous
 						if parent != nil && frame.genSize-1 < genSizes {
 							parentCode := asCode(parent.fExecutable)

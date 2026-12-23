@@ -76,9 +76,9 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 
 	// makeGenerator, with no more to bind than the positional arguments.
 	codeReady(ts, code)
-	t := &PyGen_Type
+	t, special := &PyGen_Type, uint8(frameRare)
 	if kind == CO_ASYNC_GENERATOR {
-		t = &PyAsyncGen_Type
+		t, special = &PyAsyncGen_Type, frameRare|frameAsyncGen
 	} else if kind != CO_GENERATOR {
 		t = &PyCoro_Type
 	}
@@ -99,7 +99,7 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	genFrame.fGlobals = fn.funcGlobals
 	genFrame.fBuiltins = fn.funcBuiltins
 	genFrame.instrPtr = int(code.coFirsttraceable) - 1
-	genFrame.special = frameRare
+	genFrame.special = special
 	genFrame.owner = FRAME_OWNED_BY_GENERATOR
 	for i := int32(0); i < total; i++ {
 		regStore(locals, i, regLoad(regs, args0+i))

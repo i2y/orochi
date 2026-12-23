@@ -51,7 +51,7 @@ type _PyInterpreterFrame struct {
 	instrPtr int // Instruction currently executing (or about to begin)
 	owner    int8
 
-	// special holds the frameEntry, frameFirst and frameRare bits. It is 0 in
+	// special holds the bits below. It is 0 in
 	// the frame of an ordinary call, whose return then has nothing else to
 	// test.
 	special uint8
@@ -137,6 +137,9 @@ const (
 	// frameSelf is set on the frame of a generator that may have itself in a
 	// register (PyGenObject.hideSelf).
 	frameSelf
+
+	// frameAsyncGen is set on the frame of an async generator, for its end.
+	frameAsyncGen
 
 	// frameSlowYield are the bits of a generator's frame whose next yield is
 	// not for evalFast.

@@ -992,6 +992,9 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 		return NULL
 	}
 	gen := _PyGen_CAST(genv)
+	if gen.ObType == &PyAsyncGen_Type {
+		frame.special |= frameAsyncGen
+	}
 	// orochi: tracked for finalization (finalize_asyncio.go), an async
 	// generator when its hooks are initialized
 	// (async_gen_init_hooks).
