@@ -451,6 +451,9 @@ type ThreadState struct {
 	heldItem  *errStackItem
 	heldPc    int
 
+	// loopIters are the iterators that finished for loops gave back.
+	loopIters loopIters
+
 	// excInfo is the exception being handled, which sys.exception() returns:
 	// the top of CPython's exc_info stack.
 	excInfo *errStackItem

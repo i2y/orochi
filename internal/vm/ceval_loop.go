@@ -1703,7 +1703,12 @@ resume:
 				}
 
 			case bytecode.OpGetIter: // GET_ITER
-				iter := PyObject_GetIter(ts, regs[in.B])
+				var iter Value
+				if next := instrAt(instrs, pc+1); next.Op.Base() == bytecode.OpForIter && next.B == in.A {
+					iter = loopIter(ts, regs[in.B])
+				} else {
+					iter = PyObject_GetIter(ts, regs[in.B])
+				}
 				if iter.IsNULL() {
 					goto fail
 				}

@@ -1,0 +1,166 @@
+package vm
+
+import "testing"
+
+// TestLoopIterators runs random nests of loops over every kind of iterable, which
+// end in every way, in functions and generators.
+func TestLoopIterators(t *testing.T) {
+	checkSameAsCPython(t, `
+import random, gc
+r = random.Random(11)
+data = {"L": [1, 2, 3], "E": [], "T": (4, 5), "R": range(3), "R0": range(0), "R2": range(9, 2, -3), "D": {1: 2, 3: 4}, "S": {7}, "FS": frozenset([8]), "ST": "ab", "B": b"xy", "BIG": range(2**70, 2**70 + 2)}
+srcs = list(data) + ["D.items()", "D.keys()", "D.values()", "iter(L)", "iter(T)", "iter(R)", "iter(D)", "iter(S)", "reversed(L)", "enumerate(L)", "zip(L, T)", "(q for q in L)", "[q for q in T]", "it", "it"]
+def block(depth, ind, names, gen):
+    out = []
+    for _ in range(r.randrange(1, 4)):
+        k = r.random(); p = " " * ind
+        if k < .55 and depth < 4:
+            v = f"v{depth}"; s = r.choice(srcs)
+            out.append(f"{p}for {v} in {s}:")
+            out.append(f"{p} n += 1")
+            if r.random() < .2: out.append(f"{p} if n % {r.randrange(2, 5)} == 0: {r.choice(['break', 'continue'])}")
+            out += block(depth + 1, ind + 1, names + [v], gen)
+            if r.random() < .15: out += [f"{p} break"]
+            if r.random() < .3: out += [f"{p}else: out.append('else')"]
+        elif k < .7: out.append(f"{p}out.append(({', '.join(names)},))")
+        elif k < .76: out.append(f"{p}if n > {r.randrange(5, 60)}: return n")
+        elif k < .82: out += [f"{p}try:", f"{p} for w in L: {{}}[w]", f"{p}except KeyError: n += 1"]
+        elif k < .9: out.append(f"{p}out.append([(a, b) for a in {r.choice(srcs)} for b in {r.choice(srcs)}])")
+        elif gen: out.append(f"{p}yield n")
+        else: out.append(f"{p}it = iter({r.choice(['L', 'T', 'R', 'D', 'S'])})")
+        if r.random() < .02: out.append(f"{p}if n > 9: raise ValueError(n)")
+    return out
+def limit(x): return x[:40] if len(x) > 40 else x
+total = 0
+for i in range(250):
+    gen = r.random() < .4
+    src = "def f(out):\n n = 0; it = iter(L)\n" + "\n".join(block(0, 1, ["n"], gen))
+    ns = dict(data)
+    exec(src, ns); f = ns["f"]
+    for rep in range(3):
+        out = []
+        try:
+            if gen and "yield" in src:
+                a, b = f(out), f(out); res = []
+                for z in range(60):
+                    g = a if r.random() < .5 else b
+                    try: res.append(next(g))
+                    except StopIteration as e: res.append(e.value)
+            else: res = f(out)
+        except ValueError as e: res = repr(e)
+        text = repr((res, [str(o).split(" at ")[0] for o in limit(out)], len(out)))
+        total += len(out)
+        if rep == 0 and i % 5 == 0: print(i, text[:300])
+        assert rep == 0 or text == last or gen, (src, last, text)
+        last = text
+print(total)
+`)
+}
+
+// TestLoopIteratorsEscape gets hold of the iterators of loops that run.
+func TestLoopIteratorsEscape(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, weakref
+class L(list): pass
+class O: pass
+def g(x):
+    for a in x: yield a
+    for a in x: yield a
+    yield 'end'
+def held():
+    x = [1, 2, 3]
+    i = g(x); next(i)
+    its = [o for o in gc.get_referents(i) if type(o).__name__ == "list_iterator"]
+    rest = list(i)
+    for a in x:
+        for b in [7, 8]:
+            for o in its: assert list(o) == []
+            rest.append(b)
+    return rest
+print(held())
+def user():
+    out = []
+    it = iter([1, 2])
+    for a in it: out.append(a)
+    for a in [5, 6]: out.append((a, list(it)))
+    for a in it: out.append(a)
+    d = iter({1: 2}); r = iter(range(2)); t = iter((1, 2)); s = iter({3})
+    for x in d, r, t, s:
+        for a in x: out.append(a)
+    for a in {1: 2}:
+        for b in range(2):
+            for c in (1, 2):
+                for e in {3}: out.append([list(x) for x in (d, r, t, s)])
+    return out
+print(user())
+def freed():
+    o = O(); w = weakref.ref(o)
+    for a in [o]: break
+    for b in [1]: pass
+    del o, a
+    return w
+w = freed()
+for i in range(3): [0 for q in [1, 2]]
+gc.collect()
+print(w() is None)
+def grow():
+    x = [1, 2]; out = []
+    for a in x:
+        if len(x) < 6: x.append(a + 2)
+        out.append(a)
+    for a in x: x.clear(); out.append(a)
+    d = {1: 1}
+    try:
+        for k in d: d[k + 1] = 1
+    except RuntimeError as e: out.append(str(e))
+    try:
+        for k, v in d.items(): d[k + 9] = 1
+    except RuntimeError as e: out.append(str(e))
+    s = {1}
+    try:
+        for k in s: s.add(5)
+    except RuntimeError as e: out.append(str(e))
+    for k in {4: 5}: out.append(k)
+    for k in {6}: out.append(k)
+    return out
+print(grow(), grow())
+`)
+}
+
+// TestLoopIteratorsJump sets f_lineno from one loop into another.
+func TestLoopIteratorsJump(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def f(out, l):
+    for a in l:
+        out.append(('a', a))
+    for b in (5, 6):
+        out.append(('b', b))
+        out.append('after b')
+    for c in range(2):
+        for d in {7: 8}.items():
+            out.append(('d', d))
+        out.append(('c', c))
+    else:
+        out.append('else')
+    return out
+first = f.__code__.co_firstlineno
+def run(at, to, times=1):
+    left = [times]
+    def tr(frame, event, arg):
+        if frame.f_code is not f.__code__: return None
+        if event == 'line' and frame.f_lineno == first + at and left[0]:
+            left[0] -= 1
+            frame.f_lineno = first + to
+        return tr
+    out = []
+    sys.settrace(tr)
+    try: f(out, [1, 2, 3])
+    except BaseException as e: out.append((type(e).__name__, str(e)))
+    finally: sys.settrace(None)
+    return out
+for at in range(1, 13):
+    for to in range(1, 13):
+        print(at, to, run(at, to), len(f([], [1, 2])))
+`)
+}
