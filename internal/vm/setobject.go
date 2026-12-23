@@ -2043,11 +2043,13 @@ func set_issubset_impl(ts *ThreadState, so *PySetObject, other Value) Value {
 	}
 
 	// orochi: most searches end at the first entry, which this loop looks at
-	// itself. The tables are read again after a comparison that can have run
-	// Python code.
+	// itself. As set_compare_frozenset, it takes the same object in a frozenset
+	// whatever hash the object had when it was put in, and in a set only with the
+	// hash that it has in so. The tables are read again after a comparison that
+	// can have run Python code.
 	for pos := 0; ; pos++ {
 		table, in := so.table, asSet(other)
-		inTable := in.table
+		inTable, frozen := in.table, in.ObType == &PyFrozenSet_Type
 		for ; pos < len(table); pos++ {
 			entry := &table[pos]
 			o := entry.key.O
@@ -2058,7 +2060,7 @@ func set_issubset_impl(ts *ThreadState, so *PySetObject, other Value) Value {
 				continue
 			}
 			first := &inTable[uint64(entry.key.hash())&uint64(len(inTable)-1)]
-			if first.key.O == o && first.key.N == entry.key.N {
+			if first.key.O == o && (first.key.N == entry.key.N || frozen && first.key.is(entry.key.value())) {
 				continue
 			}
 			if first.key.O == nil {
