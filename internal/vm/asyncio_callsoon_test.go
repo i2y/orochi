@@ -1,8 +1,10 @@
 package vm
 
 import (
+	"context"
 	"encoding/hex"
 	"testing"
+	"time"
 )
 
 // TestCallSoonStockHashes compares callSoonFuncs with the standard library,
@@ -268,11 +270,11 @@ for ns in {}, {'__slots__': ()}, {'__slots__': ('more',)}:
     events.Handle = type('Handle', (Stock,), ns); done(loop)
     h = loop._ready[-1]; print(type(h) is events.Handle, hasattr(h, '__dict__'), hasattr(type(h), 'more')); events.Handle = Stock; show('Handle', loop)
 
-# the profiler counts the calls
+# the profiler counts the calls; a loop that was not closed can go at any time
 import cProfile, pstats
 pr = cProfile.Profile(); pr.enable(); done(loop); done(loop); pr.disable(); turn(loop); log.clear()
 stats = pstats.Stats(pr).stats
-print(sorted((k[2], v[0]) for k, v in stats.items() if k[0].endswith('events.py')))
+print(sorted((k[2], v[0]) for k, v in stats.items() if k[0].endswith('events.py') and k[2] not in ('__del__', 'is_closed')))
 
 # a class of loops goes away
 class Gone(asyncio.SelectorEventLoop): pass
@@ -284,4 +286,124 @@ events.Handle.__new__ = lambda cls, *args: (log.append('new'), object.__new__(cl
 del events.Handle.__new__; show('new again', loop)
 loop.close()
 `)
+}
+
+// TestCallSoonStockErrors: what a callback raises goes from the handles that
+// _asyncio makes to the loop's exception handler, or through the loop, and near
+// the recursion limit the methods raise.
+func TestCallSoonStockErrors(t *testing.T) {
+	checkSameAsCPython(t, `
+import asyncio, contextvars, io, logging, sys, traceback
+var = contextvars.ContextVar('var', default=0)
+stream = io.StringIO()
+logging.basicConfig(stream=stream, format='%(name)s %(levelname)s %(message)s')
+loop = asyncio.new_event_loop()
+def bad(f): raise ValueError('bad', var.get())
+def leaves(f): raise SystemExit(3)
+def stops(f): raise KeyboardInterrupt('stop')
+def good(f): print('good', f.result())
+def done(*callbacks, value=1):
+    f = loop.create_future()
+    for cb in callbacks: f.add_done_callback(cb)
+    f.set_result(value)
+    return f
+def turn():
+    try: loop.call_soon(loop.stop); loop.run_forever()
+    except BaseException as e: print(type(e).__name__, e, len(loop._ready)); loop._ready.clear(); loop._stopping = False
+seen = []
+def handler(loop, context):
+    h = context.pop('handle'); e = context.pop('exception')
+    seen.append(h)
+    print(sorted(context), type(h).__name__, h._args[0].result(), h.get_context()[var], repr(e), h._source_traceback)
+    print([f.name for f in traceback.extract_tb(e.__traceback__)])
+loop.set_exception_handler(handler)
+var.set(7)
+done(bad, good, bad, good); turn(); print(len(seen), seen[0] is seen[1])
+done(leaves, good); turn()
+done(good, stops, good); turn()
+loop.set_exception_handler(lambda loop, context: 1 / 0)
+done(bad, good); turn()
+loop.set_exception_handler(None)
+done(bad, good); turn()
+print([line.split(' at 0x')[0] for line in stream.getvalue().splitlines() if not line.startswith((' ', 'Traceback'))])
+
+# a task that fails, one that is cancelled, and one that a callback of it cancels
+async def fails(): await asyncio.sleep(0); raise LookupError('task')
+async def waits(): await asyncio.sleep(100)
+async def main():
+    t = asyncio.create_task(fails()); t.add_done_callback(lambda t: print('done', repr(t.exception())))
+    u = asyncio.create_task(waits()); u.add_done_callback(lambda t: print('cancelled', t.cancelled()))
+    await asyncio.sleep(0); u.cancel('why')
+    print(await asyncio.gather(t, u, return_exceptions=True))
+    h = asyncio.get_running_loop().call_soon(print, 'never'); h.cancel()
+    f = asyncio.get_running_loop().create_future()
+    f.add_done_callback(lambda f: print('taken off')); g = lambda f: print('not called')
+    f.add_done_callback(g); print(f.remove_done_callback(g)); f.set_result(1)
+    await asyncio.sleep(0)
+loop.run_until_complete(main())
+
+# near the recursion limit
+def deep(n, f):
+    if n: return deep(n - 1, f)
+    return f.set_result(1)
+sys.setrecursionlimit(200)
+def fits(n):
+    f = loop.create_future(); f.add_done_callback(good)
+    try: deep(n, f)
+    except RecursionError: return False
+    return True
+for i in range(50): done(good)
+first = [fits(n) for n in range(170, 200)]
+loop.call_soon = loop.call_soon # the methods run
+print(first == [fits(n) for n in range(170, 200)], True in first, False in first); sys.setrecursionlimit(1000)
+loop._ready.clear(); loop.close()
+`)
+}
+
+// TestCallSoonStockSteps: with a step budget the methods run, so the Run takes
+// the steps that it takes without callSoonStock.
+func TestCallSoonStockSteps(t *testing.T) {
+	g := newGILTest(t)
+	PyThreadState_WatchContext(g.ts, context.Background(), time.Second)
+	defer func() { PyThreadState_Cancellation(g.ts).Release() }()
+	if err := g.run(g.ts, `
+import asyncio, _asyncio
+async def steps(n):
+    for i in range(n): await asyncio.sleep(0)
+async def main():
+    await asyncio.gather(*[steps(i) for i in range(10)])
+    async with asyncio.TaskGroup() as tg:
+        for i in range(5): tg.create_task(steps(i))
+loop = asyncio.new_event_loop()
+loop.run_until_complete(main())
+module = _asyncio
+`); err != "" {
+		t.Fatal(err)
+	}
+	c := &get_asyncio_state(g.ts, g.get("module")).callSoon
+	run := func(budget int64) int64 {
+		t.Helper()
+		if !PyThreadState_SetMaxSteps(g.ts, budget, nil) {
+			t.Fatal("no budget")
+		}
+		before := PyThreadState_Steps(g.ts)
+		if err := g.run(g.ts, "loop.run_until_complete(main())"); err != "" {
+			t.Fatal(err)
+		}
+		return PyThreadState_Steps(g.ts) - before
+	}
+	if c.loopTag == 0 {
+		t.Fatal("callSoonStock did not take the loop")
+	}
+	with := run(1 << 40)
+	c.loopTag, c.fills = 0, callSoonFills // from now on it refuses
+	if without := run(1 << 40); with != without || with < 100 {
+		t.Errorf("%d steps, and %d without callSoonStock", with, without)
+	}
+	if c.loopTag != 0 {
+		t.Error("callSoonStock took the loop")
+	}
+	if err := g.run(g.ts, "loop.close()"); err != "" {
+		t.Fatal(err)
+	}
 }

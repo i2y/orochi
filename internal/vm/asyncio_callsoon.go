@@ -16,7 +16,9 @@
 //     has another module `events`;
 //   - the loop is closed or in debug mode, where the checks and the
 //     tracebacks of the handles are the methods' work;
-//   - the queue is not a deque, or has a limit.
+//   - the queue is not a deque, or has a limit;
+//   - the thread is so near its recursion limit that the methods could raise
+//     RecursionError.
 //
 // The defaults of the functions do not matter: they get all of their arguments.
 //
@@ -85,6 +87,9 @@ type callSoonCache struct {
 
 const callSoonFills = 1000
 
+// callSoonDepth is more than the frames that the methods need one in another.
+const callSoonDepth = 8
+
 // dictEntryHint is the entry of a name in the dict of a module.
 type dictEntryHint struct {
 	dict  *DictObject
@@ -119,7 +124,8 @@ func (h *dictEntryHint) holds(name *StrObject) bool {
 // when that is NULL. It returns false, and has done nothing, when the method is
 // to be called.
 func callSoonStock(ts *ThreadState, state *asyncio_state, loop, function, arg, ctx Value) bool {
-	if ts.entryBreaker() || !ts.traceObj.IsNULL() || !ts.profileObj.IsNULL() || ctx.IsNULL() || Is(ctx, Py_None) {
+	if ts.entryBreaker() || !ts.traceObj.IsNULL() || !ts.profileObj.IsNULL() || ctx.IsNULL() || Is(ctx, Py_None) ||
+		ts.pyRecursionRemaining < callSoonDepth {
 		return false
 	}
 	c := &state.callSoon
