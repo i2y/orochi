@@ -1753,7 +1753,19 @@ func r_read_ascii(ts *ThreadState, n int, is_interned int, flag int, p *RFILE) V
 		return NULL
 	}
 	var v Value
-	if p.static && n > strInlineSize && ucs1lib_find_max_char(ucsSlice[uint8](ptr)) < 128 {
+	ascii := ucs1lib_find_max_char(ucsSlice[uint8](ptr)) < 128
+	if is_interned != 0 && ascii {
+		// orochi: most names are interned already, and C makes a str only to
+		// find that. The key of an ASCII str is its data.
+		if s := internedLookup(ts.interp, ptr); s != nil {
+			v = s.value()
+			if flag != 0 {
+				v = r_ref(ts, v, flag, p)
+			}
+			return v
+		}
+	}
+	if p.static && n > strInlineSize && ascii {
 		v = (&StrObject{Object: Object{ObType: &PyUnicode_Type}, data: ptr, hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true}).value()
 	} else {
 		v = PyUnicode_FromKindAndData(ts, PyUnicode_1BYTE_KIND, ucsSlice[uint8](ptr))

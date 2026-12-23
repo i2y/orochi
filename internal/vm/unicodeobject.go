@@ -1366,6 +1366,15 @@ func PyUnicode_InternMortal(ts *ThreadState, s *StrObject) *StrObject {
 	return internStr(ts.interp, s)
 }
 
+// internedLookup returns the interned string whose generalized UTF-8 is key, or
+// nil when there is none or it is one of the old ones (internedAge).
+func internedLookup(interp *Interpreter, key string) *StrObject {
+	if t, ok := staticInterned[key]; ok {
+		return t
+	}
+	return interp.interned[key]
+}
+
 // internStr returns the string of interp's table equal to s.
 func internStr(interp *Interpreter, s *StrObject) *StrObject {
 	// The key is the generalized UTF-8, which is one-to-one.
