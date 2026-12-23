@@ -34,7 +34,8 @@ const (
 	nativeCallFail           // the call raised: an exception is set
 	nativeCallAwaited        // orochi: as nativeCallHit, and the GET_AWAITABLE that follows is done too (callGenerator)
 	nativeCallRefused        // orochi: CALL_PY_AOT's guard held, its entry guards did not: the interpreter makes the call
-	nativeCallEntered        // orochi: the frame of a Python function is pushed (callInit, callVariadic)
+	nativeCallEntered        // orochi: the frame of the callee is pushed (callInit, callVariadic, callHandle)
+	nativeCallInside         // orochi: as nativeCallEntered, and the frame is behind its instrPtr, or raised there (callHandle)
 )
 
 // nativeCallArgs returns the register of the first argument of the
@@ -391,6 +392,9 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		if c.kind == cacheCallPyVariadic {
 			return callVariadic(ts, frame, in.B, pc, regs, args0, total), ts
 		}
+		if c.kind == cacheCallHandle {
+			return callHandle(ts, frame, in, pc, regs, args0, total), ts
+		}
 		return callNativeFast(ts, frame, in, c, pc, regs, args0, total, true), ts
 	}
 	// The result of a C function, as at the end of callNativeFast (a call
@@ -645,6 +649,11 @@ func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeOb
 		if c.kind == cacheCallPyVariadic {
 			// evalFast makes the calls that need nothing of the driver.
 			if variadicCallee(callable) {
+				return callSiteGeneric
+			}
+		} else if c.kind == cacheCallHandle {
+			// The driver makes the call of any Python function.
+			if Py_IS_TYPE(callable, &PyFunction_Type) && int(asFunction(callable).funcCode.coExactArgs) == positional {
 				return callSiteGeneric
 			}
 		} else if c.kind != cacheCallInit {

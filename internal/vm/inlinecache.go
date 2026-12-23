@@ -365,6 +365,11 @@ const (
 	// the cache holds nothing.
 	cacheCallInit
 
+	// orochi: a call of asyncio.events.Handle._run, or of another function with
+	// as many parameters as arguments at the same site, in an OpCallNative
+	// (callHandle). The cache holds nothing.
+	cacheCallHandle
+
 	// What a FOR_ITER has met, which is in the instruction (iterKind), not in
 	// a cache: noteForIter.
 	cacheForRange
@@ -1899,9 +1904,10 @@ func registerPythonFunctionCache(ts *ThreadState, ownerCode *PyCodeObject, pc in
 }
 
 // fillSimpleCallCache makes the CALL at pc of ownerCode, which calls fn with a
-// positional argument for each parameter, an OpCallPySimple, or a call of
-// compiled code. The cache of the second holds the function, which the frame
-// sweep drops before Go's collector can keep it alive through the cache.
+// positional argument for each parameter, an OpCallPySimple, a call that runs a
+// handle of asyncio (callHandle), or a call of compiled code. The cache of the
+// last holds the function, which the frame sweep drops before Go's collector can
+// keep it alive through the cache.
 func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable Value, fn *PyFunctionObject, positional int) {
 	c := cacheAt(ownerCode, pc)
 	c.dropObjects()
@@ -1911,6 +1917,11 @@ func fillSimpleCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, calla
 	c.index = int32(positional)
 	c.kind = cacheCallPySimple
 	c.backoffShift = 0
+	if positional == 1 && handleRunSite(ts, fn.funcCode) {
+		c.kind = cacheCallHandle
+		ownerCode.code[pc].Op = bytecode.OpCallNative
+		return
+	}
 	ownerCode.code[pc].Op = bytecode.OpCallPySimple
 	if fn.funcCode.coAOT == nil {
 		return

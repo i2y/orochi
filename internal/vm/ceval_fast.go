@@ -2485,6 +2485,16 @@ eval:
 				regs = frame.localsplus
 				pc = int(code.coEntry)
 				goto frames
+			case nativeCallInside:
+				frame = ts.currentFrame
+				regs = frame.localsplus
+				if !ts.currentException.IsNULL() {
+					return frame, evalFastFailed, regs
+				}
+				code = asCode(frame.fExecutable)
+				instrs = code.code
+				pc = frame.instrPtr + 1
+				goto frames
 			case nativeCallFail:
 				// The exception is set and frame.instrPtr is this
 				// instruction: the driver unwinds from it.

@@ -221,6 +221,10 @@ type Interpreter struct {
 	// typeobject.go).
 	typeCache typeCache
 
+	// handleRun is what callHandle knows about asyncio's handles (orochi's;
+	// asyncio_handlerun.go), or nil.
+	handleRun *handleRunCache
+
 	// staticDicts are the interpreter's dicts of the static types, by their
 	// staticIndex, made when first looked up (CPython's
 	// interp->types.builtins[i].tp_dict; static_shared.go).
