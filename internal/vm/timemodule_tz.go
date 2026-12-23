@@ -446,6 +446,19 @@ func (sp *tzstate) ats_at(i int) time_t {
 const tzload_bufsize = 2*sizeof_tzhead + 2*(24+8*TZ_MAX_TIMES+TZ_MAX_TIMES+24*TZ_MAX_TYPES+
 	tzstate_chars_size+16*TZ_MAX_LEAPS) + 4*TZ_MAX_TIMES
 
+// tzload_space holds the large local variables of tzload.
+type tzload_space struct {
+	u  [tzload_bufsize]byte
+	ts tzstate
+}
+
+// new_tzload_space returns a tzload_space in the heap. orochi: on the stack,
+// it would make the goroutine's stack grow to several times the size of the
+// space, as tzparse calls tzload again, and the stack keeps its size.
+//
+//go:noinline
+func new_tzload_space() *tzload_space { return new(tzload_space) }
+
 // tzload loads the zone file name (TZDEFAULT for NULL) into *sp, and, when
 // doextend is set, the transitions of the POSIX TZ string at its end.
 // It returns 0, or -1 on failure. orochi: sb is the sandbox of the
@@ -455,7 +468,8 @@ func tzload(sb *Sandbox, name cstring, sp *tzstate, doextend bool) int {
 	var i int
 	var stored int
 	var nread int
-	u := make([]byte, tzload_bufsize) // union { struct tzhead tzhead; char buf[...]; } u
+	space := new_tzload_space()
+	u := space.u[:] // union { struct tzhead tzhead; char buf[...]; } u
 
 	sp.goback = false
 	sp.goahead = false
@@ -640,11 +654,11 @@ func tzload(sb *Sandbox, name cstring, sp *tzstate, doextend bool) int {
 	if doextend && nread > 2 &&
 		u[0] == '\n' && u[nread-1] == '\n' &&
 		sp.typecnt+2 <= TZ_MAX_TYPES {
-		var ts tzstate
+		ts := &space.ts
 		var result int
 
 		u[nread-1] = 0
-		result = tzparse(tz_cstring(u, 1), &ts, false)
+		result = tzparse(tz_cstring(u, 1), ts, false)
 		if result == 0 && ts.typecnt == 2 &&
 			sp.charcnt+ts.charcnt <= TZ_MAX_CHARS {
 			for i = 0; i < 2; i++ {
@@ -1305,6 +1319,13 @@ func tzload_open(sb *Sandbox, s string, doaccess bool) (*os.File, error) {
 	return os.NewFile(uintptr(fd), s), nil
 }
 
+// tzwall_load loads /etc/localtime into *sp, or GMT when there is none.
+func tzwall_load(sp *tzstate) {
+	if tzload(nil, cstring{}, sp, true) != 0 {
+		gmtload(sp)
+	}
+}
+
 // tzsetwall_basic sets the local state from /etc/localtime, once.
 func tzsetwall_basic(lt *libc_time) {
 	if lt.lcl_is_set < 0 {
@@ -1312,9 +1333,7 @@ func tzsetwall_basic(lt *libc_time) {
 	}
 	lt.lcl_is_set = -1
 
-	if tzload(nil, cstring{}, &lt.lclmem, true) != 0 {
-		gmtload(&lt.lclmem)
-	}
+	tzwall_load(&lt.lclmem)
 	settzname(lt)
 }
 
