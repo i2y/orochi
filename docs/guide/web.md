@@ -331,10 +331,10 @@ These gave the same output on orochi as on CPython 3.14.6 with the original pyda
 - **Django** 3.2.4 over WSGI and ASGI: forms, sessions, uploads, translations, the admin site and the commands of `manage.py`. This version is older than Python 3.12 and needs a small compatibility module there, with CPython too. `manage.py test` also needs a stand-in for `ctypes`. Newer versions were not tried.
 - **Tornado** 6.5.2 on its own server.
 
-Packages that need a compiled extension do not work, except Pydantic. For web applications this means:
+Packages that need a compiled extension do not work, except Pydantic and asyncpg. For web applications this means:
 
 - **Install `fastapi`, not `fastapi[standard]`.** The second also asks for uvloop, httptools and watchfiles, which are such extensions. Add what you use by name, such as `uvicorn`, `jinja2` or `python-multipart`. FastAPI's `ORJSONResponse` and `UJSONResponse` need extensions too.
-- **Databases.** SQLite works, through `sqlite3`. For other databases you need a driver that is pure Python (psycopg, asyncpg and mysqlclient are not), or a Go function of your program. SQLAlchemy's asyncio engine needs greenlet, which is an extension.
+- **Databases.** SQLite works, through `sqlite3`. PostgreSQL works through [asyncpg](packages.md#asyncpg). For other databases you need a driver that is pure Python (psycopg and mysqlclient are not), or a Go function of your program. SQLAlchemy's asyncio engine needs greenlet, which is an extension.
 
 ## What is different from uvicorn
 

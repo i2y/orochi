@@ -50,6 +50,27 @@ It is pydantic-core 2.50.5, the version that Pydantic 2.14.4 needs. The option `
 
 [Web applications](web.md) shows how to serve FastAPI applications.
 
+## asyncpg
+
+The PostgreSQL driver [asyncpg](https://magicstack.github.io/asyncpg/) is partly compiled code, too. orochi has asyncpg 0.32.0 as a part of the executable, with the compiled part translated to Go, so `import asyncpg` works without an installation, and pip sees it as installed:
+
+```python
+import asyncio
+import asyncpg
+
+async def main():
+    con = await asyncpg.connect("postgresql://me@localhost/db")
+    print(await con.fetch("SELECT name, price FROM items WHERE price > $1", 100))
+    await con.close()
+
+asyncio.run(main())
+```
+
+- Queries, prepared statements, cursors, `COPY`, listeners, pools, type codecs and `asyncpg.Record` work as in the original.
+- Kerberos (`gsslib`) needs the package `gssapi`, which is an extension, so it does not work.
+- In a Go program, the import `_ "github.com/i2y/orochi/asyncpg"` adds the package to the interpreters.
+- [orochi-compile](compile.md) puts it into a binary when a file of the program imports it, or when a folder of `-path` has asyncpg 0.32.0. A program that only names it in the URL of a database (`postgresql+asyncpg://`) and has no such folder needs an `import asyncpg`.
+
 ## Lock files with uv
 
 uv cannot install packages for orochi yet: `uv pip install`, `uv sync` and `uv add` stop with `Unknown implementation: orochi`. uv can still *lock* a project, running on CPython, and orochi installs the lock:
