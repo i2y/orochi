@@ -157,6 +157,7 @@ const (
 	BuiltinSorted     = vm.AOTBuiltinSorted
 	BuiltinSum        = vm.AOTBuiltinSum
 	BuiltinIsinstance = vm.AOTBuiltinIsinstance
+	BuiltinId         = vm.AOTBuiltinID
 	BuiltinSuper      = vm.AOTBuiltinSuper
 
 	BuiltinDict      = vm.AOTBuiltinDict

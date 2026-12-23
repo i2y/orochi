@@ -30,7 +30,7 @@ func TestGenericInstructions(t *testing.T) {
 		{"print", "def f(n: int):\n" + work + "    print(s)\n    return s\n", 1, ReasonGlobal, 5},
 		{"print-in-the-loop", "def f(n: int):\n    s = 0\n    for i in range(n):\n        s += i\n        print(s)\n    return s\n", 1, ReasonGlobal, 5},
 		{"nothing-else", "def f(n: int):\n    print(n)\n", -1, ReasonGlobal, 2},
-		{"builtins", "def f(a, b, n: int):\n    c = id(a) + hash(b)\n    d = next(iter(b), c)\n    print(callable(a), n * 2)\n    return d, hex(n)\n", -1, ReasonGlobal, 2},
+		{"builtins", "def f(a, b, n: int):\n    c = id(a) + hash(b)\n    d = next(iter(b), c)\n    print(callable(a), n * 2)\n    return d, hex(n)\n", -1, ReasonBuiltinCall, 2},
 		{"builtins-in-a-loop", "def f(a, n: int):\n    out = []\n    for x in a:\n        out.append(repr(x))\n        n += 1\n    return out, n\n", -1, ReasonBuiltinCall, 4},
 		{"calls-in-a-loop", "def f(a, n: int):\n    for x in a:\n        print(x)\n        x.go(n)\n    return n\n", -1, ReasonGlobal, 3},
 		{"call", "def g(n):\n    yield n\ndef f(n: int):\n" + work + "    return g(s)\n", 1, ReasonCalleeRejected, 7},

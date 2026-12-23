@@ -485,6 +485,154 @@ class Derived(Base):
         return t + super().value(n), (lambda: __class__.__name__)(), super(Derived, self).value(1)
 print(Derived().value(4))
 `,
+	// Attributes, methods and builtins of objects of which nothing is known: one
+	// instruction sees objects of several classes, whose caches it has then.
+	"unknown-objects": `
+import types
+class Plain:
+    kind = "class value"
+    def __init__(self, a):
+        self.a = a
+    def m(self, x=1):
+        return "m", self.a, x
+    @property
+    def p(self):
+        print("p of", self.a)
+        return self.a
+class Slots:
+    __slots__ = "a", "kind"
+    def m(self, x=1):
+        return "slots", x
+class Getattr:
+    def __getattr__(self, name):
+        if name == "boom":
+            raise ValueError(name)
+        if name in ("p", "__call__"):
+            raise AttributeError("no " + name)
+        return lambda *args: ("dynamic", name, args)
+class Dict(dict):
+    def m(self, x=1):
+        return "dict", len(self), x
+class Meta(type):
+    q = 5
+    def __instancecheck__(cls, obj):
+        print("asked", type(obj).__name__)
+        return obj == 1
+class WithMeta(metaclass=Meta):
+    a = "of the class"
+    kind = 2
+    def m(x=1):
+        return "function", x
+class Lies:
+    a = None
+    @property
+    def __class__(self):
+        return Plain
+class Raises:
+    @property
+    def a(self):
+        raise AttributeError("a of Raises")
+    @property
+    def boom(self):
+        raise KeyError("boom")
+def attr(o, n):
+    k = n * 2 + 1
+    v = o.a
+    return k, v
+def kind(o, n):
+    k = n * 2 + 1
+    return k, o.kind, o.a
+def meth(o, n):
+    k = n * 2 + 1
+    return k, o.m(k)
+def bound(o, n):
+    k = n * 2 + 1
+    f = o.m
+    return k, f(k), o.m()
+def lists(n):
+    items = []
+    add = items.append
+    for i in range(n):
+        add(i * n)
+    get = items.__getitem__
+    return items, get(0), add.__self__ is items
+def show(f, *args):
+    try:
+        r = f(*args)
+        print(f.__name__, r if "0x" not in repr(r) else "an address")
+    except Exception as e:
+        print(f.__name__, type(e).__name__, e)
+slots, module, shadowed, filled, asdict = Slots(), types.ModuleType("mod"), Plain(3), Dict(x=1), Plain(4)
+slots.a = "slot"
+module.a, module.m, module.kind = "of the module", (lambda x=0: ("module", x)), 1
+shadowed.m = lambda x=0: ("shadowed", x)
+filled.a = "in the dict"
+vars(asdict)["b"] = 1
+objects = [Plain(1), slots, Getattr(), module, WithMeta, filled, Dict(), shadowed, asdict, Lies(), Raises(), 5, "s", None, Plain, [1]]
+for turn in range(3):
+    for o in objects:
+        for f in attr, kind, meth, bound:
+            show(f, o, turn)
+            show(f, o, turn)
+        for f in attr, kind, meth, bound:
+            show(f, objects[turn], turn)
+print(lists(3), lists(1))
+def builtins1(o, n):
+    k = n * 2 + 1
+    return k, type(o).__name__, type(o) is Plain, id(o) == id(o), callable(o)
+def builtins2(o, name, n):
+    k = n * 2 + 1
+    return k, hasattr(o, name), getattr(o, name, None), getattr(o, name, k)
+def get(o, name, n):
+    k = n * 2 + 1
+    return k, getattr(o, name)
+def classes(o, n):
+    k = n * 2 + 1
+    return k, isinstance(o, Plain), isinstance(o, (int, str, Plain)), isinstance(o, types.ModuleType), isinstance(o, (int, (str, Dict))), isinstance(o, int | str)
+def check(o, c, n):
+    k = n * 2 + 1
+    return k, isinstance(o, c)
+def subclasses(o, c, n):
+    k = n * 2 + 1
+    return k, issubclass(type(o), Plain), issubclass(o, c)
+for turn in range(2):
+    for o in objects + [WithMeta(), len, 1 << 70, 2.5, True]:
+        show(builtins1, o, turn)
+        show(classes, o, turn)
+        for name in "a", "p", "boom", "m", "missing", 5:
+            show(builtins2, o, name, turn)
+            show(get, o, name, turn)
+        for c in Plain, WithMeta, (int, WithMeta), int, 5, (int, 5), object:
+            show(check, o, c, turn)
+            show(subclasses, o, c, turn)
+# The caches do not outlive what they hold.
+o = Plain(7)
+for change in (lambda: None, lambda: setattr(Plain, "m", lambda self, x=1: ("new", x)), lambda: setattr(Plain, "a", property(lambda self: "property")),
+               lambda: delattr(Plain, "a"), lambda: setattr(o, "m", lambda x=1: ("own", x)), lambda: delattr(o, "m"), lambda: delattr(o, "a"), lambda: delattr(Plain, "m")):
+    change()
+    for f in attr, meth, bound:
+        show(f, o, 1)
+        show(f, o, 2)
+module.a = "changed"
+show(attr, module, 1)
+del module.a
+show(attr, module, 1)
+# Another object takes the name of a builtin.
+def named(o, n):
+    k = n * 2 + 1
+    return k, type(o), id(o) if k > 100 else 0, isinstance(o, int), getattr(o, "real", None)
+import builtins
+real = builtins.getattr
+show(named, 5, 1)
+builtins.getattr = lambda *args: "a getattr of its own"
+show(named, 5, 1)
+builtins.getattr = real
+show(named, 5, 1)
+globals()["type"] = lambda o: "a type of its own"
+show(named, 5, 1)
+del globals()["type"]
+show(named, 5, 1)
+`,
 	// Names that a star import binds, or may bind.
 	"star-import": `
 import math, sys, types

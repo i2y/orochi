@@ -235,14 +235,15 @@ var mathFuncs = func() map[string]*MathFunc {
 //	divmod(a, b), pow(a, b), pow(a, b, m), round(x), round(x, n)  numbers
 //	isinstance(x, t)  t one of bool, float, int, str -> bool
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
+//	isinstance(x, y), id(x)  of any objects, in a generic call (quickCall)
 //	super()      without arguments, only for super().method(...)
 //	list(x), tuple(x), set(x), dict(x)  nothing, or an iterable: a list, a
 //	             tuple, a dict, a set, a str, a range, d.keys(), d.values(),
 //	             d.items(), or one of the next three; of pairs for a dict
 //	enumerate(x, i), zip(x, y, ...)  of iterables, for an iteration
 //	reversed(x)  a list or a range, for an iteration
-var Builtins = []string{"abs", "all", "any", "ascii", "bool", "bytearray", "bytes", "chr", "dict", "divmod", "enumerate", "float", "format", "int", "isinstance", "len", "list", "max",
-	"min", "ord", "pow", "range", "repr", "reversed", "round", "set", "sorted", "str", "sum", "super", "tuple", "zip"}
+var Builtins = []string{"abs", "all", "any", "ascii", "bool", "bytearray", "bytes", "chr", "dict", "divmod", "enumerate", "float", "format", "id", "int", "isinstance", "len", "list",
+	"max", "min", "ord", "pow", "range", "repr", "reversed", "round", "set", "sorted", "str", "sum", "super", "tuple", "zip"}
 
 var builtinNames = func() map[string]bool {
 	m := make(map[string]bool, len(Builtins))

@@ -290,6 +290,7 @@ const (
 	gainAny      = 1   // an operation on what can be any object (rules_any.go)
 	gainCall     = 12  // a call of a compiled function
 	gainBuiltin  = 8   // a call of a builtin or of a method of a builtin type
+	gainQuick    = 0   // a call of isinstance or id of anything (quickCall)
 	gainGeneric  = -3  // an instruction that the interpreter's code does
 	gainStep     = -6  // the step of an iterator in it: the interpreter has ways of its own for those of enumerate, zip and dicts
 	gainAnyCall  = -6  // a call in it
@@ -307,7 +308,11 @@ func (f *Function) gain(rare []bool, own map[int]bool) float64 {
 	sum := float64(gainEntry)
 	for pc, times := range f.times(rare, own) {
 		if times > 0 { // reachable, too
-			sum += float64(f.Instrs[pc].gain(f.Code.Instrs[pc])) * times
+			gain := gainQuick
+			if f.quickCall(pc) == "" {
+				gain = f.Instrs[pc].gain(f.Code.Instrs[pc])
+			}
+			sum += float64(gain) * times
 		}
 	}
 	return sum
@@ -438,11 +443,67 @@ func (c *candidate) explain() {
 	}
 }
 
-// emitMixed writes the instruction pc of a function in its generic form. The
+// quickCall returns the function of aotrt that makes the generic call pc of a
+// function without the frame where no Python code can run in it, or "".
+func (f *Function) quickCall(pc int) string {
+	in, ti := f.Code.Instrs[pc], &f.Instrs[pc]
+	if f.loop != nil || in.Op != bytecode.OpCall || ti.info.Class != opGeneric || ti.rule != nil {
+		return ""
+	}
+	callee := ti.In[in.B].Type
+	if callee.Kind != KindBuiltin || ti.In[in.B+1].Type.Kind != KindNull {
+		return ""
+	}
+	for i := range in.C {
+		if k := ti.In[in.B+2+i].Type.Kind; k == KindNever || layouts[k].box == "" && !k.isStatic() {
+			return ""
+		}
+	}
+	switch {
+	case callee.Name == "isinstance" && in.C == 2:
+		return "IsInstanceOf"
+	case callee.Name == "id" && in.C == 1:
+		return "ID"
+	}
+	return ""
+}
+
+// emitMixed writes the generic instruction pc of a function. Where aotrt does
+// not make a quick call, the code goes on at u<pc> with the whole instruction,
+// and comes back at v<pc>.
+func (fg *funcGen) emitMixed(pc int) error {
+	quick := fg.fn.quickCall(pc)
+	if quick == "" {
+		return fg.emitWholeMixed(pc)
+	}
+	in, w := fg.co.Instrs[pc], fg.fn.Instrs[pc].info.Writes[0]
+	args := "ts"
+	for i := range in.C {
+		if r := int(in.B + 2 + i); fg.kind(pc, r).isStatic() {
+			args += ", " + fg.object(pc, r, fg.kind(pc, r))
+		} else {
+			args += ", " + fg.box(pc, r)
+		}
+	}
+	x, ok := fg.scratch(resultScratch(w.Type.Kind)), fg.scratch("ok")
+	fg.line("%s, %s = aotrt.%s(%s)\nif !%s {\ngoto u%d\n}", x, ok, quick, args, ok, pc)
+	if int(w.Reg) < fg.nloc || containsReg(fg.fn.Instrs[pc+1].Live, w.Reg) {
+		fg.assign(int(w.Reg), w.Type.Kind, x)
+	}
+	fg.line("v%d:", pc)
+	body := fg.body
+	fg.body = bytes.Buffer{}
+	err := fg.emitWholeMixed(pc)
+	fg.body, body = body, fg.body
+	fmt.Fprintf(&fg.tail, "u%d:\n%sgoto v%d\n", pc, body.Bytes(), pc)
+	return err
+}
+
+// emitWholeMixed writes the instruction pc of a function in its generic form. The
 // frame gets the locals, which the Python code that runs can see, and what the
 // instruction reads. The other temporaries are written where the frame goes on
 // in the interpreter, as at a call (callCompiled).
-func (fg *funcGen) emitMixed(pc int) error {
+func (fg *funcGen) emitWholeMixed(pc int) error {
 	in, info := fg.co.Instrs[pc], &fg.fn.Instrs[pc].info
 	fg.writeLocals(&fg.body, pc, fg.dirty[pc])
 	switch in.Op {

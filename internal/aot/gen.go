@@ -1577,13 +1577,14 @@ func (fg *funcGen) isJump(pc int) bool {
 func (fg *funcGen) dirtyOut(pc, s int) []bool {
 	info := &fg.fn.Instrs[pc].info
 	out := append([]bool(nil), fg.dirty[pc]...)
-	if info.Flushes && !fg.g.callsFast(fg.fn.Instrs[pc].Call) {
+	quick := fg.fn.quickCall(pc) != ""
+	if info.Flushes && !fg.g.callsFast(fg.fn.Instrs[pc].Call) && !quick {
 		// The locals are written before the instruction, and the frame's
 		// are the truth after it. (Before a call of a frameless function
 		// they are written only when it stops.)
 		clear(out)
 	}
-	if info.Class == opGeneric && fg.fn.Instrs[pc].rule == nil {
+	if info.Class == opGeneric && fg.fn.Instrs[pc].rule == nil && !quick {
 		return out // the frame has the results (emitMixed)
 	}
 	written := [][]regType{info.Writes}

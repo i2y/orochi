@@ -95,6 +95,9 @@ func (a *analysis) resultType(st *state, in bytecode.Instr) Type {
 		}
 		return TupleOfItems(items...)
 	case bytecode.OpCall, bytecode.OpCallKw:
+		if callee := st.typ(in.B); callee.Kind == KindBuiltin && callee.Name == "isinstance" && st.typ(in.B+1).Kind == KindNull {
+			return TypeBool
+		}
 		// A type that is only expected needs no test. Before the analysis has
 		// seen the callee return, nothing goes on after the call.
 		if t := a.expectedResult(st, in); t.Kind.IsAny() || t.Kind == KindNever {

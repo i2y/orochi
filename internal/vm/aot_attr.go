@@ -582,9 +582,7 @@ func (env *aotEnv) isInstance(ts *ThreadState, tp *TypeObject, g *AOTGlobal) uin
 	if PyType_IsSubtype(tp, asType(cls)) {
 		return 1
 	}
-	// object_isinstance asks obj.__class__ next, which is the type unless
-	// the class has one of its own.
-	if isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && descriptorIsClass(ts, _PyType_Lookup(ts, tp, _Py_ID.__class__), _Py_ID.__class__) {
+	if aotClassIsType(ts, tp) {
 		return 0
 	}
 	return aotNoIndex
