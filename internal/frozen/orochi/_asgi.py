@@ -91,6 +91,7 @@ class _Loop(asyncio.SelectorEventLoop):
         self._worker = worker
         self._write_to_self = worker.wake
         super().__init__(selector(worker))
+        worker.attach(self)
 
     def _make_self_pipe(self):
         pass

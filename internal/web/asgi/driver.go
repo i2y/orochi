@@ -8,6 +8,7 @@ import (
 // workerMethods are the methods with which the driver (orochi._asgi) reaches
 // the worker.
 var workerMethods = []vm.PyMethodDef{
+	{MlName: "attach", MlMeth: vm.MethO(workerAttach), MlFlags: vm.METH_O},
 	{MlName: "start", MlMeth: vm.MethFastcall(workerStart), MlFlags: vm.METH_FASTCALL},
 	{MlName: "fail", MlMeth: vm.MethO(workerFail), MlFlags: vm.METH_O},
 	{MlName: "log", MlMeth: vm.MethO(workerLog), MlFlags: vm.METH_O},
@@ -20,6 +21,17 @@ var workerMethods = []vm.PyMethodDef{
 }
 
 func workerOf(self vm.Value) *worker { return vm.ObjectOf[worker](self) }
+
+// workerAttach is attach(loop), at the end of the __init__ of the loop.
+func workerAttach(ts *vm.ThreadState, self, loop vm.Value) vm.Value {
+	w := workerOf(self)
+	if w.port != nil || ts != w.ts {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "attach() is the driver's, which calls it once")
+		return vm.NULL
+	}
+	w.port = vm.PyHostPort_New(ts, loop, func() { w.post(evWorks, nil) })
+	return vm.Py_None
+}
 
 // workerStart is start(loop, application, state, run, stopped, log_error,
 // ClientDisconnected): the application has started, and requests can come.

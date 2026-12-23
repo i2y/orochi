@@ -22,6 +22,10 @@ type worker struct {
 	// wake delivers when the loop sleeps and there is news.
 	wake chan struct{}
 
+	// port tells the loop that the works of coroutine functions of the host
+	// have returned (attach).
+	port *vm.HostPort
+
 	names names
 	// The driver gave these to start.
 	loop        vm.Value
@@ -90,6 +94,8 @@ const (
 	evForce
 	// evSockets: CloseWebSockets.
 	evSockets
+	// evWorks: works of coroutine functions of the host have returned.
+	evWorks
 )
 
 // event is news for the loop from another goroutine.
@@ -191,6 +197,9 @@ func (w *worker) serve(ts *vm.ThreadState) error {
 
 // close ends what w has outside Python.
 func (w *worker) close() {
+	if w.port != nil {
+		w.port.Close()
+	}
 	if w.watcher != nil {
 		w.watcher.Close()
 	}
@@ -329,6 +338,8 @@ func (w *worker) handle(ts *vm.ThreadState, events []event) bool {
 			ok = w.stop(ts, e.kind == evForce)
 		case evSockets:
 			w.goingAway(true)
+		case evWorks:
+			ok = w.port.Drain(ts)
 		}
 		if !ok {
 			return false
