@@ -39,6 +39,16 @@ type loopGen struct {
 	// variables on every path to it. A register that has not, and that is
 	// dirty, has a flag.
 	held [][]bool
+	// uses is what nameUses says, without the variables that a function which
+	// the Go calls stores.
+	uses [][]bool
+}
+
+// looksUp reports whether the variable in register r has to be looked up again
+// when other code has run in the instruction pc.
+func (l *loopGen) looksUp(r, pc int) bool {
+	uses := l.uses[r-l.firstName]
+	return l.usedAfter(uses, pc) || uses[pc]
 }
 
 // loopName is the name of the Go function of the loop.
@@ -97,6 +107,17 @@ func (fg *funcGen) analyzeLoop() error {
 	fg.flags = make([]bool, fg.nreg)
 	l.held = make([][]bool, n)
 	l.iters = map[int]Type{}
+	l.uses = l.nameUses()
+	for _, ti := range fn.Instrs {
+		if ti.Reachable && fg.g.callsFast(ti.Call) {
+			_, stored := fg.namesOf(ti.Call)
+			for i := range l.uses {
+				if stored[l.firstName+i] {
+					l.uses[i] = nil
+				}
+			}
+		}
+	}
 	entry := make([]bool, fg.nreg)
 	for _, h := range l.hold {
 		entry[h.reg] = true
@@ -427,6 +448,9 @@ func (fg *funcGen) sameNamesBut(stored []bool, pc int, held []bool, slot func(r 
 	l := fg.loop
 	var w bytes.Buffer
 	for _, r := range l.goodNames() {
+		if !l.looksUp(r, pc) {
+			continue
+		}
 		n := fg.use(l.refName(r), "*aotrt.Value")
 		cond := n + " == nil"
 		if t := slot(r).Type; t.Kind != KindNever && (held[r] || fg.flags[r]) && (stored == nil || !stored[r]) {
@@ -459,6 +483,9 @@ func (fg *funcGen) namesAfter(refused string) string {
 	}
 	fg.line("%s = %s", fg.scratch("ok"), refused)
 	for _, r := range fg.loop.goodNames() {
+		if fg.loop.uses[r-fg.loop.firstName] != nil {
+			continue // its place is for the look that finds it only
+		}
 		fg.line("%s = aotrt.NameRef(ts, f, %d)", fg.use(fg.loop.refName(r), "*aotrt.Value"), fg.loop.nameOfReg(r).pc)
 	}
 	return "ok"
@@ -868,13 +895,17 @@ func without(a, b []bool) (rest, both []bool) {
 
 // loopAgain writes the code after other code ran at the instruction pc, for
 // which the frame was written: the values of the names and the iterators are
-// taken again. Where one is not of its type, or a local was written, the loop
+// taken again, but for those that no instruction reads before other code runs
+// again. Where one is not of its type, or a local was written, the loop
 // goes on in the interpreter after the instruction (the block stop).
 func (fg *funcGen) loopAgain(pc int, stop string) {
 	l := fg.loop
 	fg.line("if !aotrt.GoOn(ts, f) {\n%s\n}", fg.gotoStop(StopCallLocals, pc, stop))
 	changed := fg.gotoStop(StopCallLocals, pc, stop)
 	for _, r := range l.goodNames() {
+		if !l.usedAfter(l.uses[r-l.firstName], pc) {
+			continue
+		}
 		n := fg.use(l.refName(r), "*aotrt.Value")
 		fg.line("if %s = aotrt.NameRef(ts, f, %d); %s == nil {\n%s\n}", n, l.nameOfReg(r).pc, n, changed)
 		fg.takeName(pc, r, changed)

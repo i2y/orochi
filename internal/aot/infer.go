@@ -200,6 +200,9 @@ type analysis struct {
 	// starts from, the registers from firstName on are those of names (loop.go).
 	loop      *loopScope
 	firstName int
+	// ofLoops is set in both of them: where the types say too little, the
+	// interpreter's code can do an instruction, and the loop goes on.
+	ofLoops bool
 	// mixed is set in the analysis of a function in which the interpreter's code
 	// does some of the instructions (mixed.go).
 	mixed *mixedScope

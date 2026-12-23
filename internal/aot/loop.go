@@ -87,7 +87,7 @@ func makeLoops(c *candidate) []*Loop {
 	// The types in the whole code object, with the names in registers.
 	whole := newAnalysis(mi, c)
 	whole.setCode(code, len(names))
-	whole.quiet = true
+	whole.quiet, whole.ofLoops = true, true
 	flow := whole.newCodeFlow()
 	whole.start(flow)
 	whole.names = make([]aval, len(names))
@@ -284,6 +284,13 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 	if size > maxLoopInstrs || size*whole.nregs > maxSlots {
 		return nil
 	}
+	// The Go takes the cells of the variables at the entry, and never writes
+	// their registers to the frame: a comprehension that puts something else
+	// into one is left to the interpreter (cellWrite), as are the loops inside
+	// it, below.
+	if pc, _ := cellWrite(code, inside); pc >= 0 {
+		return nil
+	}
 	// The registers that the loop reads before it writes them have to hold
 	// their types at the entry, and the Go does not know the others. A container
 	// there is none that the loop makes (sites.go): with its site, the analysis
@@ -298,6 +305,9 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 	var temps []int32
 	for r := range entry {
 		if t := state[r].typ; reads[r] {
+			if r < whole.nlocal && whole.isCell(r) && t.Kind != KindCell {
+				return nil
+			}
 			switch t.Kind {
 			case KindNever:
 				t = TypeObject
@@ -314,7 +324,7 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 	}
 	a := newAnalysis(whole.mod, whole.cand)
 	a.setCode(code, len(names))
-	a.loop = &loopScope{inside: inside}
+	a.loop, a.ofLoops = &loopScope{inside: inside}, true
 	a.quiet = true
 	// Where the loop is left for good, nothing reads its iterator any more, but
 	// the Go writes how far it has come into the object, which other code can

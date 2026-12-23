@@ -921,6 +921,7 @@ all_of_them()
 	// group has both a Node, whose hash is its address, and two objects of one hash
 	// that are not equal: the order of these in a set would depend on addresses.
 	"identity": `
+loud = True
 class Node:
     def __init__(self, name):
         self.name = name
@@ -928,10 +929,12 @@ class Node:
         return self.name
 class Same(Node):
     def __eq__(self, other):
-        print("==", self, other)
+        if loud:
+            print("==", self, other)
         return isinstance(other, Node) and self.name == other.name
     def __hash__(self):
-        print("hash", self)
+        if loud:
+            print("hash", self)
         return 7
 class Unhashable(Node):
     __hash__ = None
@@ -978,12 +981,20 @@ def drop(keys: list[object], n: int):
     d = {k: n for k in keys}
     e = dict(d)
     e.update(d)
-    s = set(d) | set(e)
     for k in keys:
         if k in d:
             del d[k]
-            s.discard(k)
+    quiet(True)
+    s = set(e) | set(e)
+    for k in keys:
+        s.discard(k)
+    quiet(False)
     return len(d), len(e), len(s)
+# The order of a set, and with it that of the comparisons, comes from the
+# addresses of the objects, which differ from run to run.
+def quiet(on: bool):
+    global loud
+    loud = not on
 def truths(items: list[object]):
     return any(items), all(items)
 def show(f, *args):

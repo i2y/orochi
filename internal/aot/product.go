@@ -269,6 +269,65 @@ const (
 	loopTurns    = 10  // the turns that a loop is taken to have
 )
 
+// nameUses returns, for each variable of the module that the loop has in a
+// register and never writes, before which instructions its value is needed:
+// where the code can come to a read of it before an instruction in its generic
+// form, after which it is looked up again. The others are nil.
+func (l *Loop) nameUses() [][]bool {
+	uses := make([][]bool, len(l.names))
+	if !slices.ContainsFunc(l.names, func(n nameReg) bool { return n.index >= 0 }) {
+		return uses
+	}
+	f := l.Func
+	before := make([][]int, len(f.Instrs))
+	reads, written := make([][]int, len(l.names)), make([]bool, len(l.names))
+	for pc, ti := range f.Instrs {
+		if !ti.Reachable || ti.info.Class == opLeave {
+			continue
+		}
+		for _, s := range f.successors(pc) {
+			before[s] = append(before[s], pc)
+		}
+		r, w := bytecode.RegEffects(f.Code, f.Code.Instrs[pc])
+		for _, r := range r {
+			if i := int(r) - l.firstName; i >= 0 {
+				reads[i] = append(reads[i], pc)
+			}
+		}
+		for _, r := range w {
+			if i := int(r) - l.firstName; i >= 0 {
+				written[i] = true
+			}
+		}
+	}
+	for i, name := range l.names {
+		if name.index < 0 || written[i] {
+			continue
+		}
+		uses[i] = make([]bool, len(f.Instrs))
+		for work := reads[i]; len(work) > 0; {
+			pc := work[len(work)-1]
+			work = work[:len(work)-1]
+			if uses[i][pc] {
+				continue
+			}
+			uses[i][pc] = true
+			for _, p := range before[pc] {
+				if ti := f.Instrs[p]; ti.info.Class != opGeneric || ti.rule != nil || f.quick(p) {
+					work = append(work, p)
+				}
+			}
+		}
+	}
+	return uses
+}
+
+// usedAfter reports whether a variable is needed after the instruction pc, of
+// which uses is what nameUses says.
+func (l *Loop) usedAfter(uses []bool, pc int) bool {
+	return uses == nil || slices.ContainsFunc(l.Func.successors(pc), func(s int) bool { return uses[s] })
+}
+
 // saves returns what a turn of the loop saves against the interpreter. Each
 // loop inside it counts with loopTurns of its own turns.
 func (l *Loop) saves() int {
