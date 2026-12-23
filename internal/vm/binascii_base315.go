@@ -3,7 +3,10 @@
 
 package vm
 
-import "encoding/binary"
+import (
+	"bytes"
+	"encoding/binary"
+)
 
 const table_b2a_base85 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~"
 const table_b2a_base85_a85 = "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstu"
@@ -36,6 +39,18 @@ func reverseAlphabetTable(alphabet string, padchar int) [256]byte {
 var table_a2b_base85 = reverseAlphabetTable(table_b2a_base85, -1)
 var table_a2b_base85_a85 = reverseAlphabetTable(table_b2a_base85_a85, -1)
 var table_a2b_base32 = reverseAlphabetTable(table_b2a_base32, BASE32_PAD)
+
+// A base85Digits is an alphabet of 85 characters in an array that the
+// encoder indexes with a 7-bit value, without a bounds check.
+type base85Digits [128]byte
+
+func makeBase85Digits(alphabet string) (t base85Digits) {
+	copy(t[:], alphabet)
+	return t
+}
+
+var table_b2a_base85_digits = makeBase85Digits(table_b2a_base85)
+var table_b2a_base85_a85_digits = makeBase85Digits(table_b2a_base85_a85)
 
 // table_b2a_base32_bytes is table_b2a_base32 as the array that the
 // encoder indexes with a masked 5-bit value, without a bounds check.
@@ -86,17 +101,14 @@ func get_reverse_table(ts *ThreadState, module Value, alphabet Value, size int, 
 type ignorecache_t [32]byte
 
 // ignorechar reports whether c is in ignorechars, with ignorecache_t's
-// bit-cache of binascii.c.
-func ignorechar(c byte, ignorechars *Py_buffer, ignorecache *ignorecache_t) bool {
-	if ignorechars == nil {
-		return false
-	}
+// bit-cache of binascii.c. No characters are C's NULL.
+func ignorechar(c byte, ignorechars []byte, ignorecache *ignorecache_t) bool {
 	bit := byte(1 << (c & 7))
 	if ignorecache[c>>3]&bit != 0 {
 		return true
 	}
-	for i := 0; i < ignorechars.Len; i++ {
-		if ignorechars.Buf[i] == c {
+	for _, ch := range ignorechars {
+		if ch == c {
 			ignorecache[c>>3] |= bit
 			return true
 		}
@@ -130,42 +142,26 @@ func wraplines(data []byte, size int, width uint) int {
 	return size
 }
 
-// binasciiWriter is the fixed-up output buffer of one of these encoders or
-// decoders: CPython 3.15's PyBytesWriter, in orochi's positions-in-a-slice
-// representation. The caller keeps it as a local value (var out
-// binasciiWriter) and calls init, so that a call makes no heap object for
-// it: its small buffer is part of the value, as C's is on the stack.
-type binasciiWriter struct {
-	writer _PyBytesWriter
-	pos    int
-}
-
-// init is PyBytesWriter_Create(size) and PyBytesWriter_GetData: it makes
-// the buffer of w for size bytes. It reports false with an exception set
-// when it cannot.
-func (w *binasciiWriter) init(ts *ThreadState, size int) bool {
-	_PyBytesWriter_Init(&w.writer)
-	pos := _PyBytesWriter_Alloc(ts, &w.writer, size)
-	if pos < 0 {
-		return false
+// binasciiFinish is PyBytesWriter_FinishWithPointer for these encoders and
+// decoders. orochi: they write right into a new bytes object with room for the
+// largest result (PyBytes_FromStringAndSizeNULL), and size is what they wrote.
+// The object keeps its memory when little of it is left over.
+func binasciiFinish(ts *ThreadState, result Value, size int) Value {
+	room := PyBytes_GET_SIZE(result)
+	switch {
+	case size == 1:
+		return valueOf(CHARACTER(bytesData(result)[0]))
+	case size == room:
+		return result
+	case size != 0 && (room < 64 || room-size <= room/8):
+		op := asBytes(result)
+		op.obSval = op.obSval[:size]
+		return result
 	}
-	w.pos = pos
-	return true
-}
-
-// data is PyBytesWriter_GetData: the memory of the buffer, which the
-// caller keeps in a local slice (a slice of the writer kept in the writer
-// would make the writer escape to the heap).
-func (w *binasciiWriter) data() []byte {
-	return _PyBytesWriter_AsString(&w.writer)
-}
-
-func (w *binasciiWriter) finish(ts *ThreadState) Value {
-	return _PyBytesWriter_Finish(ts, &w.writer, w.pos)
-}
-
-func (w *binasciiWriter) discard() {
-	_PyBytesWriter_Dealloc(&w.writer)
+	if _PyBytes_Resize(ts, &result, size) != 0 {
+		return NULL
+	}
+	return result
 }
 
 /*
@@ -180,70 +176,74 @@ func (w *binasciiWriter) discard() {
 // orochi: base64_encode_trio and base64_decode_quad, static inline functions
 // that Go does not inline, are written out in the loops.
 func base64_encode_fast(in []byte, out []byte, table *[64]byte) int {
-	n := len(in)
+	i, j := 0, 0
 	// orochi: 6 bytes, the upper ones of a word, and their 8 characters at once.
-	for len(in) >= 8 && len(out) >= 8 {
-		v := binary.BigEndian.Uint64(in)
-		binary.LittleEndian.PutUint64(out, uint64(table[v>>58])|uint64(table[v>>52&0x3f])<<8|
+	for i <= len(in)-8 && j <= len(out)-8 {
+		v := binary.BigEndian.Uint64(in[i:])
+		binary.LittleEndian.PutUint64(out[j:], uint64(table[v>>58])|uint64(table[v>>52&0x3f])<<8|
 			uint64(table[v>>46&0x3f])<<16|uint64(table[v>>40&0x3f])<<24|
 			uint64(table[v>>34&0x3f])<<32|uint64(table[v>>28&0x3f])<<40|
 			uint64(table[v>>22&0x3f])<<48|uint64(table[v>>16&0x3f])<<56)
-		in, out = in[6:], out[8:]
+		i += 6
+		j += 8
 	}
-	for len(in) >= 3 && len(out) >= 4 {
+	for i <= len(in)-3 && j <= len(out)-4 {
 		// base64_encode_trio encodes 3 bytes into 4 base64 characters.
-		trio, chars := (*[3]byte)(in), (*[4]byte)(out)
+		trio, chars := (*[3]byte)(in[i:]), (*[4]byte)(out[j:])
 		combined := uint32(trio[0])<<16 | uint32(trio[1])<<8 | uint32(trio[2])
 		chars[0] = table[(combined>>18)&0x3f]
 		chars[1] = table[(combined>>12)&0x3f]
 		chars[2] = table[(combined>>6)&0x3f]
 		chars[3] = table[combined&0x3f]
-		in, out = in[3:], out[4:]
+		i += 3
+		j += 4
 	}
-	return n - len(in)
+	return i
 }
 
 // base64_decode_fast decodes multiple complete 4-character groups (no
 // padding allowed). It returns the number of input characters processed.
 // It stops at the first invalid character, padding, or incomplete group.
 func base64_decode_fast(in []byte, out []byte, table *[256]byte) int {
-	n := len(in)
+	i, j := 0, 0
 	// orochi: 8 characters and their 6 bytes, the upper ones of a word, at once.
 	// The two bytes behind them are written again by what follows, or are not
 	// part of the result.
-	for len(in) >= 8 && len(out) >= 8 {
-		c := binary.LittleEndian.Uint64(in)
+	for i <= len(in)-8 && j <= len(out)-8 {
+		c := binary.LittleEndian.Uint64(in[i:])
 		v0, v1, v2, v3 := table[byte(c)], table[byte(c>>8)], table[byte(c>>16)], table[byte(c>>24)]
 		v4, v5, v6, v7 := table[byte(c>>32)], table[byte(c>>40)], table[byte(c>>48)], table[byte(c>>56)]
 		if (v0|v1|v2|v3|v4|v5|v6|v7)&0xc0 != 0 {
 			break
 		}
-		binary.BigEndian.PutUint64(out, uint64(v0)<<58|uint64(v1)<<52|uint64(v2)<<46|uint64(v3)<<40|
+		binary.BigEndian.PutUint64(out[j:], uint64(v0)<<58|uint64(v1)<<52|uint64(v2)<<46|uint64(v3)<<40|
 			uint64(v4)<<34|uint64(v5)<<28|uint64(v6)<<22|uint64(v7)<<16)
-		in, out = in[8:], out[6:]
+		i += 8
+		j += 6
 	}
-	for len(in) >= 4 && len(out) >= 3 {
+	for i <= len(in)-4 && j <= len(out)-3 {
 		// base64_decode_quad decodes 4 base64 characters into 3 bytes.
-		quad, bytes := (*[4]byte)(in), (*[3]byte)(out)
+		quad, trio := (*[4]byte)(in[i:]), (*[3]byte)(out[j:])
 		v0, v1, v2, v3 := table[quad[0]], table[quad[1]], table[quad[2]], table[quad[3]]
 		if (v0|v1|v2|v3)&0xc0 != 0 {
 			break
 		}
-		bytes[0] = (v0 << 2) | (v1 >> 4)
-		bytes[1] = (v1 << 4) | (v2 >> 2)
-		bytes[2] = (v2 << 6) | v3
-		in, out = in[4:], out[3:]
+		trio[0] = (v0 << 2) | (v1 >> 4)
+		trio[1] = (v1 << 4) | (v2 >> 2)
+		trio[2] = (v2 << 6) | v3
+		i += 4
+		j += 3
 	}
-	return n - len(in)
+	return i
 }
 
 // binascii_a2b_base64_impl decodes a line of base64 data.
 func binascii_a2b_base64_impl(ts *ThreadState, module Value, data *Py_buffer, strict_mode int,
-	padded int, alphabet Value, ignorechars *Py_buffer, canonical int) Value {
+	padded int, alphabet Value, ignorechars []byte, canonical int) Value {
 	ascii := data.Buf[:data.Len] // C's ascii_data and ascii_len
 	var state *binascii_state
 	table_a2b := &table_a2b_base64_bytes
-	var out binasciiWriter
+	var result Value
 	var bin_data int // C's pointer into the buffer, as a position
 	var bin_data_start int
 	var quad_pos int
@@ -252,13 +252,13 @@ func binascii_a2b_base64_impl(ts *ThreadState, module Value, data *Py_buffer, st
 	var this_ch, v byte
 
 	if strict_mode == -1 {
-		if ignorechars.Len != 0 || ignorechars.Buf != nil {
+		if ignorechars != nil {
 			strict_mode = 1
 		} else {
 			strict_mode = 0
 		}
 	}
-	if strict_mode == 0 || ignorechars.Len == 0 {
+	if strict_mode == 0 {
 		ignorechars = nil
 	}
 	var ignorecache ignorecache_t
@@ -274,12 +274,10 @@ func binascii_a2b_base64_impl(ts *ThreadState, module Value, data *Py_buffer, st
 
 	/* Allocate the buffer */
 	bin_len := (len(ascii) + 3) / 4 * 3 /* Upper bound, corrected later */
-	if !out.init(ts, bin_len) {
+	if result = PyBytes_FromStringAndSizeNULL(ts, bin_len); result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	bin_data = out.pos
-	bin_data_start = out.pos
+	buf := bytesData(result)
 
 fastpath:
 	/* Fast path: use optimized decoder for complete quads.
@@ -422,27 +420,25 @@ fastpath:
 		goto error_end
 	}
 
-	out.pos = bin_data
-	return out.finish(ts)
+	return binasciiFinish(ts, result, bin_data)
 
 error_end:
-	out.discard()
 	return NULL
 }
 
 // binascii_b2a_base64_impl base64-codes a line of data.
 func binascii_b2a_base64_impl(ts *ThreadState, module Value, data *Py_buffer, padded int,
-	wrapcol uint, newline int, alphabet *Py_buffer) Value {
+	wrapcol uint, newline int, alphabet []byte) Value {
 	table_b2a := &table_b2a_base64_bytes
 	bin_data := data.Buf[:data.Len]
 	bin_len := len(bin_data)
 
-	if alphabet.Len != 0 || alphabet.Buf != nil {
-		if alphabet.Len != 64 {
+	if alphabet != nil {
+		if len(alphabet) != 64 {
 			PyErr_SetString(ts, PyExc_ValueError, "alphabet must have length 64")
 			return NULL
 		}
-		table_b2a = (*[64]byte)(alphabet.Buf[:64])
+		table_b2a = (*[64]byte)(alphabet)
 	}
 	/* Each group of 3 bytes (rounded up) gets encoded as 4 characters,
 	 * not counting newlines.
@@ -476,12 +472,12 @@ func binascii_b2a_base64_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 		PyErr_SetString(ts, asType(state.Error), "Too much data for base64")
 		return NULL
 	}
-	var out binasciiWriter
-	if !out.init(ts, int(out_len)) {
+	result := PyBytes_FromStringAndSizeNULL(ts, int(out_len))
+	if result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	ascii_data := out.pos
+	buf := bytesData(result)
+	ascii_data := 0
 
 	/* Use the optimized fast path for complete 3-byte groups */
 	fast_bytes := base64_encode_fast(bin_data, buf[ascii_data:], table_b2a)
@@ -513,16 +509,14 @@ func binascii_b2a_base64_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 	}
 
 	if wrapcol != 0 {
-		start := out.pos
-		ascii_data = start + wraplines(buf[start:], ascii_data-start, wrapcol)
+		ascii_data = wraplines(buf, ascii_data, wrapcol)
 	}
 	if newline != 0 {
 		buf[ascii_data] = '\n' /* Append a courtesy newline */
 		ascii_data++
 	}
 
-	out.pos = ascii_data
-	return out.finish(ts)
+	return binasciiFinish(ts, result, ascii_data)
 }
 
 /*
@@ -531,90 +525,141 @@ func binascii_b2a_base64_impl(ts *ThreadState, module Value, data *Py_buffer, pa
  * Analogous to the helpers for base64.
  */
 
-// base32_encode_quint encodes 5 bytes into 8 base32 characters.
-func base32_encode_quint(in []byte, out []byte, table *[32]byte) {
-	_ = in[4]
-	_ = out[7]
-	combined := uint64(in[0])<<32 |
-		uint64(in[1])<<24 |
-		uint64(in[2])<<16 |
-		uint64(in[3])<<8 |
-		uint64(in[4])
-	out[0] = table[(combined>>35)&0x1f]
-	out[1] = table[(combined>>30)&0x1f]
-	out[2] = table[(combined>>25)&0x1f]
-	out[3] = table[(combined>>20)&0x1f]
-	out[4] = table[(combined>>15)&0x1f]
-	out[5] = table[(combined>>10)&0x1f]
-	out[6] = table[(combined>>5)&0x1f]
-	out[7] = table[combined&0x1f]
-}
-
 // base32_encode_fast encodes multiple complete 5-byte groups. It returns
 // the number of input bytes processed (always a multiple of 5).
+//
+// orochi: base32_encode_quint and base32_decode_octa are written out in the
+// loops, as in those of base64.
 func base32_encode_fast(in []byte, out []byte, table *[32]byte) int {
-	n_quints := len(in) / 5
-	in_end := n_quints * 5
-
-	in_pos, out_pos := 0, 0
-	for in_pos < in_end {
-		base32_encode_quint(in[in_pos:], out[out_pos:], table)
-		in_pos += 5
-		out_pos += 8
+	i, j := 0, 0
+	// orochi: 5 bytes, the upper ones of a word, and their 8 characters at once.
+	for i <= len(in)-5 && j <= len(out)-8 {
+		var v uint64
+		if i <= len(in)-8 {
+			v = binary.BigEndian.Uint64(in[i:])
+		} else {
+			quint := (*[5]byte)(in[i:])
+			v = uint64(binary.BigEndian.Uint32(quint[:4]))<<32 | uint64(quint[4])<<24
+		}
+		binary.LittleEndian.PutUint64(out[j:], uint64(table[v>>59])|uint64(table[v>>54&0x1f])<<8|
+			uint64(table[v>>49&0x1f])<<16|uint64(table[v>>44&0x1f])<<24|
+			uint64(table[v>>39&0x1f])<<32|uint64(table[v>>34&0x1f])<<40|
+			uint64(table[v>>29&0x1f])<<48|uint64(table[v>>24&0x1f])<<56)
+		i += 5
+		j += 8
 	}
-
-	return n_quints * 5
-}
-
-// base32_decode_octa decodes 8 base32 characters into 5 bytes. It returns
-// true on success, false if any character is invalid.
-func base32_decode_octa(in []byte, out []byte, table *[256]byte) bool {
-	_ = in[7]
-	_ = out[4]
-	v0 := table[in[0]]
-	v1 := table[in[1]]
-	v2 := table[in[2]]
-	v3 := table[in[3]]
-	v4 := table[in[4]]
-	v5 := table[in[5]]
-	v6 := table[in[6]]
-	v7 := table[in[7]]
-
-	if (v0|v1|v2|v3|v4|v5|v6|v7)&0xe0 != 0 {
-		return false
-	}
-
-	out[0] = (v0 << 3) | (v1 >> 2)
-	out[1] = (v1 << 6) | (v2 << 1) | (v3 >> 4)
-	out[2] = (v3 << 4) | (v4 >> 1)
-	out[3] = (v4 << 7) | (v5 << 2) | (v6 >> 3)
-	out[4] = (v6 << 5) | v7
-	return true
+	return i
 }
 
 // base32_decode_fast decodes multiple complete 8-character groups (no
 // padding allowed). It returns the number of input characters processed.
 // It stops at the first invalid character, padding, or incomplete group.
 func base32_decode_fast(in []byte, out []byte, table *[256]byte) int {
-	n_quints := len(in) / 8
-	var i int
-
-	for i = 0; i < n_quints; i++ {
-		if !base32_decode_octa(in[i*8:], out[i*5:], table) {
+	i, j := 0, 0
+	for i <= len(in)-8 && j <= len(out)-5 {
+		c := binary.LittleEndian.Uint64(in[i:])
+		v0, v1, v2, v3 := table[byte(c)], table[byte(c>>8)], table[byte(c>>16)], table[byte(c>>24)]
+		v4, v5, v6, v7 := table[byte(c>>32)], table[byte(c>>40)], table[byte(c>>48)], table[byte(c>>56)]
+		if (v0|v1|v2|v3|v4|v5|v6|v7)&0xe0 != 0 {
 			break
 		}
+		v := uint64(v0)<<59 | uint64(v1)<<54 | uint64(v2)<<49 | uint64(v3)<<44 |
+			uint64(v4)<<39 | uint64(v5)<<34 | uint64(v6)<<29 | uint64(v7)<<24
+		if j <= len(out)-8 {
+			// The three bytes behind the 5 are written again by what follows,
+			// or are not part of the result.
+			binary.BigEndian.PutUint64(out[j:], v)
+		} else {
+			quint := (*[5]byte)(out[j:])
+			binary.BigEndian.PutUint32(quint[:4], uint32(v>>32))
+			quint[4] = byte(v >> 24)
+		}
+		i += 8
+		j += 5
 	}
+	return i
+}
 
-	return i * 8
+/*
+ * Fast base85 encoding/decoding helpers.
+ *
+ * orochi: C has none. Each loop does only complete groups that need no other
+ * look, and leaves the others to the loops that are C's.
+ */
+
+// base85_encode_fast encodes all complete 4-byte groups. It returns the
+// number of input bytes processed and of characters written. ascii85 says that
+// a group of zeros is 'z', and foldspaces that one of spaces is 'y'.
+func base85_encode_fast(in []byte, out []byte, table *base85Digits, ascii85, foldspaces bool) (int, int) {
+	i, j := 0, 0
+	for i <= len(in)-4 && j <= len(out)-5 {
+		leftchar := binary.BigEndian.Uint32(in[i:])
+		i += 4
+		if leftchar == BASE85_A85_Z && ascii85 {
+			out[j] = 'z'
+			j++
+			continue
+		}
+		if leftchar == BASE85_A85_Y && foldspaces {
+			out[j] = 'y'
+			j++
+			continue
+		}
+		// Two divisions by 85*85 give one digit and two pairs of digits, which
+		// are divided independently of each other.
+		upper := leftchar / 7225
+		low := leftchar - upper*7225
+		first := upper / 7225
+		mid := upper - first*7225
+		// x*12337>>20 is x/85 for all x below 15197.
+		second, fourth := mid*12337>>20, low*12337>>20
+		chars := (*[5]byte)(out[j:])
+		chars[0] = table[first&0x7f]
+		chars[1] = table[second&0x7f]
+		chars[2] = table[(mid-second*85)&0x7f]
+		chars[3] = table[fourth&0x7f]
+		chars[4] = table[(low-fourth*85)&0x7f]
+		j += 5
+	}
+	return i, j
+}
+
+// base85_decode_fast decodes multiple complete 5-character groups, and with
+// ascii85 the groups that are a 'z'. It returns the number of input characters
+// processed and of bytes written. It stops at the start of the first group with
+// another character or above 32 bits, and with canonical at one that is zero.
+func base85_decode_fast(in []byte, out []byte, table *[256]byte, ascii85, canonical bool) (int, int) {
+	i, j := 0, 0
+	for i <= len(in)-5 && j <= len(out)-4 {
+		c := (*[5]byte)(in[i:])
+		v0, v1, v2, v3, v4 := table[c[0]], table[c[1]], table[c[2]], table[c[3]], table[c[4]]
+		v := (uint64(v0)*85+uint64(v1))*614125 + (uint64(v2)*85+uint64(v3))*85 + uint64(v4)
+		if (v0|v1|v2|v3|v4)&0x80 != 0 || v>>32 != 0 {
+			if c[0] != 'z' || !ascii85 {
+				break
+			}
+			binary.BigEndian.PutUint32(out[j:], BASE85_A85_Z)
+			i++
+			j += 4
+			continue
+		}
+		if v == 0 && canonical {
+			break
+		}
+		binary.BigEndian.PutUint32(out[j:], uint32(v))
+		i += 5
+		j += 4
+	}
+	return i, j
 }
 
 // binascii_a2b_base32_impl decodes a line of base32 data.
 func binascii_a2b_base32_impl(ts *ThreadState, module Value, data *Py_buffer, padded int,
-	alphabet Value, ignorechars *Py_buffer, canonical int) Value {
+	alphabet Value, ignorechars []byte, canonical int) Value {
 	ascii := data.Buf[:data.Len] // C's ascii_data and ascii_len
 	var state *binascii_state
 	table_a2b := &table_a2b_base32
-	var out binasciiWriter
+	var result Value
 	var bin_data int // C's pointer into the buffer, as a position
 	var bin_data_start int
 	var leftchar byte
@@ -631,19 +676,14 @@ func binascii_a2b_base32_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 		table_a2b = (*[256]byte)(bytesData(table_obj))
 	}
 
-	if ignorechars.Len == 0 {
-		ignorechars = nil
-	}
 	var ignorecache ignorecache_t
 
 	/* Allocate output buffer. */
 	bin_len := (len(ascii) + 7) / 8 * 5
-	if !out.init(ts, bin_len) {
+	if result = PyBytes_FromStringAndSizeNULL(ts, bin_len); result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	bin_data = out.pos
-	bin_data_start = out.pos
+	buf := bytesData(result)
 
 fastpath:
 	/*
@@ -796,28 +836,26 @@ fastpath:
 		goto error
 	}
 
-	out.pos = bin_data
-	return out.finish(ts)
+	return binasciiFinish(ts, result, bin_data)
 
 error:
-	out.discard()
 	return NULL
 }
 
 // binascii_b2a_base32_impl base32-codes a line of data.
 func binascii_b2a_base32_impl(ts *ThreadState, module Value, data *Py_buffer, padded int,
-	wrapcol uint, alphabet *Py_buffer) Value {
+	wrapcol uint, alphabet []byte) Value {
 	table_b2a := &table_b2a_base32_bytes
 	bin_data := data.Buf[:data.Len]
 	bin_len := len(bin_data)
 	var state *binascii_state
 
-	if alphabet.Len != 0 || alphabet.Buf != nil {
-		if alphabet.Len != 32 {
+	if alphabet != nil {
+		if len(alphabet) != 32 {
 			PyErr_SetString(ts, PyExc_ValueError, "alphabet must have length 32")
 			return NULL
 		}
-		table_b2a = (*[32]byte)(alphabet.Buf[:32])
+		table_b2a = (*[32]byte)(alphabet)
 	}
 
 	/*
@@ -846,12 +884,12 @@ func binascii_b2a_base32_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 		}
 		return NULL
 	}
-	var out binasciiWriter
-	if !out.init(ts, int(ascii_len)) {
+	result := PyBytes_FromStringAndSizeNULL(ts, int(ascii_len))
+	if result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	ascii_data := out.pos
+	buf := bytesData(result)
+	ascii_data := 0
 
 	/* Use the optimized fast path for complete 5-byte groups. */
 	fast_bytes := base32_encode_fast(bin_data, buf[ascii_data:], table_b2a)
@@ -920,17 +958,15 @@ func binascii_b2a_base32_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 	}
 
 	if wrapcol != 0 && ascii_len != 0 {
-		start := out.pos
-		ascii_data = start + wraplines(buf[start:], ascii_data-start, wrapcol)
+		ascii_data = wraplines(buf, ascii_data, wrapcol)
 	}
 
-	out.pos = ascii_data
-	return out.finish(ts)
+	return binasciiFinish(ts, result, ascii_data)
 }
 
 // binascii_a2b_ascii85_impl decodes Ascii85 data.
 func binascii_a2b_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, foldspaces int,
-	adobe int, ignorechars *Py_buffer, canonical int) Value {
+	adobe int, ignorechars []byte, canonical int) Value {
 	ascii := data.Buf[:data.Len]
 	asciiPos := 0
 	asciiLen := len(ascii)
@@ -951,13 +987,8 @@ func binascii_a2b_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 	}
 	var ignorecache ignorecache_t
 
-	countYZ := 0
-	for i := 0; i < asciiLen; i++ {
-		ch := ascii[asciiPos+i]
-		if ch == 'y' || ch == 'z' {
-			countYZ++
-		}
-	}
+	digits := ascii[asciiPos : asciiPos+asciiLen]
+	countYZ := bytes.Count(digits, []byte{'y'}) + bytes.Count(digits, []byte{'z'})
 	binLen64 := (uint64(asciiLen-countYZ) + 4) / 5 * 4
 	if uint64(countYZ) > (uint64(maxSsize)-binLen64)/4 {
 		if state := get_binascii_state(ts, module); state != nil {
@@ -966,17 +997,25 @@ func binascii_a2b_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 		return NULL
 	}
 	binLen64 += uint64(countYZ) * 4
-	var out binasciiWriter
-	if !out.init(ts, int(binLen64)) {
+	result := PyBytes_FromStringAndSizeNULL(ts, int(binLen64))
+	if result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	binPos := out.pos
+	buf := bytesData(result)
+	binPos := 0
 
 	var leftchar uint32
 	groupPos := 0
 	fromZ := 0
 	failed := false
+fastpath:
+	if asciiLen >= 5 {
+		chars, size := base85_decode_fast(ascii[asciiPos:asciiPos+asciiLen], buf[binPos:],
+			&table_a2b_base85_a85, true, canonical != 0)
+		asciiPos += chars
+		asciiLen -= chars
+		binPos += size
+	}
 	for asciiLen > 0 || groupPos != 0 {
 		var thisCh byte
 		var thisDigit byte
@@ -1070,14 +1109,13 @@ func binascii_a2b_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 		leftchar = 0
 		asciiPos++
 		asciiLen--
+		goto fastpath
 	}
 
 	if failed {
-		out.discard()
 		return NULL
 	}
-	out.pos = binPos
-	return out.finish(ts)
+	return binasciiFinish(ts, result, binPos)
 }
 
 // binascii_b2a_ascii85_impl Ascii85-encodes data.
@@ -1105,12 +1143,12 @@ func binascii_b2a_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 		}
 		return NULL
 	}
-	var out binasciiWriter
-	if !out.init(ts, int(outLen64)) {
+	result := PyBytes_FromStringAndSizeNULL(ts, int(outLen64))
+	if result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	pos := out.pos
+	buf := bytesData(result)
+	pos := 0
 
 	if adobe != 0 {
 		buf[pos] = BASE85_A85_PREFIX
@@ -1118,23 +1156,10 @@ func binascii_b2a_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 		pos += 2
 	}
 
-	for len(input) >= 4 {
-		leftchar := uint32(input[0])<<24 | uint32(input[1])<<16 | uint32(input[2])<<8 | uint32(input[3])
-		if leftchar == BASE85_A85_Z {
-			buf[pos] = 'z'
-			pos++
-		} else if foldspaces != 0 && leftchar == BASE85_A85_Y {
-			buf[pos] = 'y'
-			pos++
-		} else {
-			for i := 4; i >= 0; i-- {
-				buf[pos+i] = table_b2a_base85_a85[leftchar%85]
-				leftchar /= 85
-			}
-			pos += 5
-		}
-		input = input[4:]
-	}
+	/* Encode all full-length chunks. */
+	size, chars := base85_encode_fast(input, buf[pos:], &table_b2a_base85_a85_digits, true, foldspaces != 0)
+	input = input[size:]
+	pos += chars
 
 	if len(input) > 0 {
 		var leftchar uint32
@@ -1154,7 +1179,7 @@ func binascii_b2a_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 			}
 			for i := 4; i >= 0; i-- {
 				if i < groupLen {
-					buf[pos+i] = table_b2a_base85_a85[leftchar%85]
+					buf[pos+i] = table_b2a_base85_a85_digits[leftchar%85]
 				}
 				leftchar /= 85
 			}
@@ -1174,38 +1199,42 @@ func binascii_b2a_ascii85_impl(ts *ThreadState, module Value, data *Py_buffer, f
 			buf[pos-2] = BASE85_A85_AFFIX
 		}
 	}
-	out.pos = pos
-	return out.finish(ts)
+	return binasciiFinish(ts, result, pos)
 }
 
 // binascii_a2b_base85_impl decodes a line of Base85 data.
 func binascii_a2b_base85_impl(ts *ThreadState, module Value, data *Py_buffer,
-	alphabet Value, ignorechars *Py_buffer, canonical int) Value {
+	alphabet Value, ignorechars []byte, canonical int) Value {
 	ascii := data.Buf[:data.Len]
 	asciiLen := len(ascii)
 	asciiPos := 0
-	tableA2B := table_a2b_base85[:]
+	tableA2B := &table_a2b_base85
 	if !alphabet.IsNULL() {
 		tableObj := get_reverse_table(ts, module, alphabet, 85, -1)
 		if tableObj.IsNULL() {
 			return NULL
 		}
-		tableA2B = []byte(PyBytes_AS_STRING(tableObj))
-	}
-	if ignorechars.Len == 0 {
-		ignorechars = nil
+		// get_reverse_table makes the table 256 bytes, or fails.
+		tableA2B = (*[256]byte)(bytesData(tableObj))
 	}
 	var ignorecache ignorecache_t
 
-	var out binasciiWriter
-	if !out.init(ts, (asciiLen+4)/5*4) {
+	result := PyBytes_FromStringAndSizeNULL(ts, (asciiLen+4)/5*4)
+	if result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	binPos := out.pos
+	buf := bytesData(result)
+	binPos := 0
 	var leftchar uint32
 	groupPos := 0
 	failed := false
+fastpath:
+	if asciiLen >= 5 {
+		chars, size := base85_decode_fast(ascii[asciiPos:], buf[binPos:], tableA2B, false, false)
+		asciiPos += chars
+		asciiLen -= chars
+		binPos += size
+	}
 	for asciiLen > 0 || groupPos != 0 {
 		var thisCh byte
 		var thisDigit byte
@@ -1272,28 +1301,29 @@ func binascii_a2b_base85_impl(ts *ThreadState, module Value, data *Py_buffer,
 		leftchar = 0
 		asciiPos++
 		asciiLen--
+		goto fastpath
 	}
 
 	if failed {
-		out.discard()
 		return NULL
 	}
-	out.pos = binPos
-	return out.finish(ts)
+	return binasciiFinish(ts, result, binPos)
 }
 
 // binascii_b2a_base85_impl Base85-codes a line of data.
 func binascii_b2a_base85_impl(ts *ThreadState, module Value, data *Py_buffer, pad int,
-	wrapcol uint, alphabet *Py_buffer) Value {
+	wrapcol uint, alphabet []byte) Value {
 	input := data.Buf[:data.Len]
 	binLen := len(input)
-	tableB2a := table_b2a_base85
-	if alphabet.Len != 0 || alphabet.Buf != nil {
-		if alphabet.Len != 85 {
+	tableB2a := &table_b2a_base85_digits
+	if alphabet != nil {
+		if len(alphabet) != 85 {
 			PyErr_SetString(ts, PyExc_ValueError, "alphabet must have length 85")
 			return NULL
 		}
-		tableB2a = string(alphabet.Buf[:alphabet.Len])
+		var digits base85Digits
+		copy(digits[:], alphabet)
+		tableB2a = &digits
 	}
 
 	outLen64 := (uint64(binLen) + 3) / 4 * 5
@@ -1314,22 +1344,18 @@ func binascii_b2a_base85_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 		}
 		return NULL
 	}
-	var out binasciiWriter
-	if !out.init(ts, int(outLen64)) {
+	result := PyBytes_FromStringAndSizeNULL(ts, int(outLen64))
+	if result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	pos := out.pos
+	buf := bytesData(result)
+	pos := 0
 
-	for len(input) >= 4 {
-		leftchar := uint32(input[0])<<24 | uint32(input[1])<<16 | uint32(input[2])<<8 | uint32(input[3])
-		for i := 4; i >= 0; i-- {
-			buf[pos+i] = tableB2a[leftchar%85]
-			leftchar /= 85
-		}
-		pos += 5
-		input = input[4:]
-	}
+	/* Encode all full-length chunks. */
+	size, chars := base85_encode_fast(input, buf[pos:], tableB2a, false, false)
+	input = input[size:]
+	pos += chars
+
 	if len(input) > 0 {
 		var leftchar uint32
 		for i := 0; i < 4; i++ {
@@ -1353,27 +1379,23 @@ func binascii_b2a_base85_impl(ts *ThreadState, module Value, data *Py_buffer, pa
 	if wrapcol != 0 && outLen64 != 0 {
 		pos = wraplines(buf, pos, wrapcol)
 	}
-	out.pos = pos
-	return out.finish(ts)
+	return binasciiFinish(ts, result, pos)
 }
 
 // binascii_a2b_hex_impl is the binary data of the hexadecimal
 // representation hexstr.
-func binascii_a2b_hex_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ignorechars *Py_buffer) Value {
+func binascii_a2b_hex_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ignorechars []byte) Value {
 	ascii := hexstr.Buf[:hexstr.Len]
-	if ignorechars.Len == 0 {
-		ignorechars = nil
-	}
-	if ignorechars == nil && len(ascii)%2 == 0 && len(ascii) >= 4 {
+	if len(ignorechars) == 0 && len(ascii)%2 == 0 && len(ascii) >= 4 {
 		return binascii_a2b_hex_pairs(ts, module, ascii)
 	}
 	var ignorecache ignorecache_t
-	var out binasciiWriter
-	if !out.init(ts, len(ascii)/2) {
+	result := PyBytes_FromStringAndSizeNULL(ts, len(ascii)/2)
+	if result.IsNULL() {
 		return NULL
 	}
-	buf := out.data()
-	binPos := out.pos
+	buf := bytesData(result)
+	binPos := 0
 	pairPos := 0
 	var leftchar byte
 	failed := false
@@ -1405,17 +1427,14 @@ func binascii_a2b_hex_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ign
 		failed = true
 	}
 	if failed {
-		out.discard()
 		return NULL
 	}
-	out.pos = binPos
-	return out.finish(ts)
+	return binasciiFinish(ts, result, binPos)
 }
 
 // binascii_a2b_hex_pairs is binascii_a2b_hex_impl for an even number of
 // characters, all of which must be digits. orochi: the length of the result
-// is known, so the digits go in pairs right into the bytes object, with no
-// writer.
+// is known, so the digits go in pairs right into the bytes object.
 func binascii_a2b_hex_pairs(ts *ThreadState, module Value, ascii []byte) Value {
 	result := PyBytes_FromStringAndSizeNULL(ts, len(ascii)/2)
 	if result.IsNULL() {
@@ -1441,22 +1460,23 @@ func binascii_a2b_hex_pairs(ts *ThreadState, module Value, ascii []byte) Value {
 
 // binascii_unhexlify_impl is the binary data of the hexadecimal
 // representation hexstr.
-func binascii_unhexlify_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ignorechars *Py_buffer) Value {
+func binascii_unhexlify_impl(ts *ThreadState, module Value, hexstr *Py_buffer, ignorechars []byte) Value {
 	return binascii_a2b_hex_impl(ts, module, hexstr, ignorechars)
 }
 
 /* Modules/clinic/binascii.c.h, in the form CPython 3.15.3 generates it. */
 
-// binasciiNoBuffer is the {NULL, NULL} of an optional buffer argument that
-// is not given; nothing writes to it. orochi: a Py_buffer that an object
-// fills is allocated on the heap, so only an argument that is given has one
-// of its own.
-var binasciiNoBuffer Py_buffer
-
-func binasciiNonNullBuffer(buf *Py_buffer) {
-	if buf.Buf == nil {
-		buf.Buf = []byte{}
+// binasciiOption gets the memory of an optional buffer argument, which is not
+// nil then, as C's pointer is not NULL. It returns false with an exception set
+// when v is not bytes-like.
+func binasciiOption(ts *ThreadState, v Value, a *bytesArg) bool {
+	if !a.get(ts, v) {
+		return false
 	}
+	if a.data == nil {
+		a.data = []byte{}
+	}
+	return true
 }
 
 const binascii_a2b_base64__doc__ = "a2b_base64($module, data, /, *, strict_mode=<unrepresentable>,\n" +
@@ -1491,7 +1511,7 @@ func binascii_a2b_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 	strict_mode := -1
 	padded := 1
 	alphabet := NULL
-	ignorechars := &binasciiNoBuffer
+	var ignorechars bytesArg // {NULL, NULL}
 	canonical := 0
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_base64_parser,
@@ -1537,11 +1557,9 @@ func binascii_a2b_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	if !args[4].IsNULL() {
-		ignorechars = new(Py_buffer)
-		if getSimpleBuffer(ts, args[4], ignorechars) != 0 {
+		if !binasciiOption(ts, args[4], &ignorechars) {
 			goto exit
 		}
-		binasciiNonNullBuffer(ignorechars)
 		noptargs--
 		if noptargs == 0 {
 			goto skip_optional_kwonly
@@ -1552,15 +1570,13 @@ func binascii_a2b_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = binascii_a2b_base64_impl(ts, module, &data, strict_mode, padded, alphabet, ignorechars, canonical)
+	return_value = binascii_a2b_base64_impl(ts, module, &data, strict_mode, padded, alphabet, ignorechars.data, canonical)
 
 exit:
 	if !data.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &data)
 	}
-	if !ignorechars.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, ignorechars)
-	}
+	ignorechars.release(ts)
 	return return_value
 }
 
@@ -1586,7 +1602,7 @@ func binascii_b2a_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 	padded := 1
 	var wrapcol uint
 	newline := 1
-	alphabet := &binasciiNoBuffer
+	var alphabet bytesArg // {NULL, NULL}
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_b2a_base64_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -1628,21 +1644,17 @@ func binascii_b2a_base64(ts *ThreadState, module Value, args []Value, kwnames *T
 			goto skip_optional_kwonly
 		}
 	}
-	alphabet = new(Py_buffer)
-	if getSimpleBuffer(ts, args[4], alphabet) != 0 {
+	if !binasciiOption(ts, args[4], &alphabet) {
 		goto exit
 	}
-	binasciiNonNullBuffer(alphabet)
 skip_optional_kwonly:
-	return_value = binascii_b2a_base64_impl(ts, module, &data, padded, wrapcol, newline, alphabet)
+	return_value = binascii_b2a_base64_impl(ts, module, &data, padded, wrapcol, newline, alphabet.data)
 
 exit:
 	if !data.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &data)
 	}
-	if !alphabet.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, alphabet)
-	}
+	alphabet.release(ts)
 	return return_value
 }
 
@@ -1667,7 +1679,7 @@ func binascii_a2b_hex(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 	var argsbuf [2]Value
 	noptargs := len(args) - 1
 	var hexstr Py_buffer
-	ignorechars := &binasciiNoBuffer
+	var ignorechars bytesArg // {NULL, NULL}
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_hex_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -1677,25 +1689,20 @@ func binascii_a2b_hex(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 	if ascii_buffer_converter(ts, args[0], &hexstr) == 0 {
 		goto exit
 	}
-	if noptargs == 0 || (PyBytes_CheckExact(args[1]) && PyBytes_GET_SIZE(args[1]) == 0) {
-		// orochi: b'' is the default, and needs no buffer.
+	if noptargs == 0 {
 		goto skip_optional_kwonly
 	}
-	ignorechars = new(Py_buffer)
-	if getSimpleBuffer(ts, args[1], ignorechars) != 0 {
+	if !binasciiOption(ts, args[1], &ignorechars) {
 		goto exit
 	}
-	binasciiNonNullBuffer(ignorechars)
 skip_optional_kwonly:
-	return_value = binascii_a2b_hex_impl(ts, module, &hexstr, ignorechars)
+	return_value = binascii_a2b_hex_impl(ts, module, &hexstr, ignorechars.data)
 
 exit:
 	if !hexstr.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &hexstr)
 	}
-	if !ignorechars.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, ignorechars)
-	}
+	ignorechars.release(ts)
 	return return_value
 }
 
@@ -1719,7 +1726,7 @@ func binascii_unhexlify(ts *ThreadState, module Value, args []Value, kwnames *Tu
 	var argsbuf [2]Value
 	noptargs := len(args) - 1
 	var hexstr Py_buffer
-	ignorechars := &binasciiNoBuffer
+	var ignorechars bytesArg // {NULL, NULL}
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_unhexlify_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -1729,25 +1736,20 @@ func binascii_unhexlify(ts *ThreadState, module Value, args []Value, kwnames *Tu
 	if ascii_buffer_converter(ts, args[0], &hexstr) == 0 {
 		goto exit
 	}
-	if noptargs == 0 || (PyBytes_CheckExact(args[1]) && PyBytes_GET_SIZE(args[1]) == 0) {
-		// orochi: b'' is the default, and needs no buffer.
+	if noptargs == 0 {
 		goto skip_optional_kwonly
 	}
-	ignorechars = new(Py_buffer)
-	if getSimpleBuffer(ts, args[1], ignorechars) != 0 {
+	if !binasciiOption(ts, args[1], &ignorechars) {
 		goto exit
 	}
-	binasciiNonNullBuffer(ignorechars)
 skip_optional_kwonly:
-	return_value = binascii_unhexlify_impl(ts, module, &hexstr, ignorechars)
+	return_value = binascii_unhexlify_impl(ts, module, &hexstr, ignorechars.data)
 
 exit:
 	if !hexstr.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &hexstr)
 	}
-	if !ignorechars.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, ignorechars)
-	}
+	ignorechars.release(ts)
 	return return_value
 }
 
@@ -1779,7 +1781,7 @@ func binascii_a2b_ascii85(ts *ThreadState, module Value, args []Value, kwnames *
 	var data Py_buffer
 	foldspaces := 0
 	adobe := 0
-	ignorechars := &binasciiNoBuffer
+	var ignorechars bytesArg // {NULL, NULL}
 	canonical := 0
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_ascii85_parser,
@@ -1814,11 +1816,9 @@ func binascii_a2b_ascii85(ts *ThreadState, module Value, args []Value, kwnames *
 		}
 	}
 	if !args[3].IsNULL() {
-		ignorechars = new(Py_buffer)
-		if getSimpleBuffer(ts, args[3], ignorechars) != 0 {
+		if !binasciiOption(ts, args[3], &ignorechars) {
 			goto exit
 		}
-		binasciiNonNullBuffer(ignorechars)
 		noptargs--
 		if noptargs == 0 {
 			goto skip_optional_kwonly
@@ -1829,15 +1829,13 @@ func binascii_a2b_ascii85(ts *ThreadState, module Value, args []Value, kwnames *
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = binascii_a2b_ascii85_impl(ts, module, &data, foldspaces, adobe, ignorechars, canonical)
+	return_value = binascii_a2b_ascii85_impl(ts, module, &data, foldspaces, adobe, ignorechars.data, canonical)
 
 exit:
 	if !data.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &data)
 	}
-	if !ignorechars.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, ignorechars)
-	}
+	ignorechars.release(ts)
 	return return_value
 }
 
@@ -1947,7 +1945,7 @@ func binascii_a2b_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 	noptargs := len(args) - 1
 	var data Py_buffer
 	alphabet := NULL
-	ignorechars := &binasciiNoBuffer
+	var ignorechars bytesArg // {NULL, NULL}
 	canonical := 0
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_base85_parser,
@@ -1973,11 +1971,9 @@ func binascii_a2b_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	if !args[2].IsNULL() {
-		ignorechars = new(Py_buffer)
-		if getSimpleBuffer(ts, args[2], ignorechars) != 0 {
+		if !binasciiOption(ts, args[2], &ignorechars) {
 			goto exit
 		}
-		binasciiNonNullBuffer(ignorechars)
 		noptargs--
 		if noptargs == 0 {
 			goto skip_optional_kwonly
@@ -1988,15 +1984,13 @@ func binascii_a2b_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = binascii_a2b_base85_impl(ts, module, &data, alphabet, ignorechars, canonical)
+	return_value = binascii_a2b_base85_impl(ts, module, &data, alphabet, ignorechars.data, canonical)
 
 exit:
 	if !data.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &data)
 	}
-	if !ignorechars.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, ignorechars)
-	}
+	ignorechars.release(ts)
 	return return_value
 }
 
@@ -2021,7 +2015,7 @@ func binascii_b2a_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 	var data Py_buffer
 	pad := 0
 	var wrapcol uint
-	alphabet := &binasciiNoBuffer
+	var alphabet bytesArg // {NULL, NULL}
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_b2a_base85_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -2053,21 +2047,17 @@ func binascii_b2a_base85(ts *ThreadState, module Value, args []Value, kwnames *T
 			goto skip_optional_kwonly
 		}
 	}
-	alphabet = new(Py_buffer)
-	if getSimpleBuffer(ts, args[3], alphabet) != 0 {
+	if !binasciiOption(ts, args[3], &alphabet) {
 		goto exit
 	}
-	binasciiNonNullBuffer(alphabet)
 skip_optional_kwonly:
-	return_value = binascii_b2a_base85_impl(ts, module, &data, pad, wrapcol, alphabet)
+	return_value = binascii_b2a_base85_impl(ts, module, &data, pad, wrapcol, alphabet.data)
 
 exit:
 	if !data.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &data)
 	}
-	if !alphabet.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, alphabet)
-	}
+	alphabet.release(ts)
 	return return_value
 }
 
@@ -2096,7 +2086,7 @@ func binascii_a2b_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 	var data Py_buffer
 	padded := 1
 	alphabet := NULL
-	ignorechars := &binasciiNoBuffer
+	var ignorechars bytesArg // {NULL, NULL}
 	canonical := 0
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_a2b_base32_parser,
@@ -2132,11 +2122,9 @@ func binascii_a2b_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 		}
 	}
 	if !args[3].IsNULL() {
-		ignorechars = new(Py_buffer)
-		if getSimpleBuffer(ts, args[3], ignorechars) != 0 {
+		if !binasciiOption(ts, args[3], &ignorechars) {
 			goto exit
 		}
-		binasciiNonNullBuffer(ignorechars)
 		noptargs--
 		if noptargs == 0 {
 			goto skip_optional_kwonly
@@ -2147,15 +2135,13 @@ func binascii_a2b_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = binascii_a2b_base32_impl(ts, module, &data, padded, alphabet, ignorechars, canonical)
+	return_value = binascii_a2b_base32_impl(ts, module, &data, padded, alphabet, ignorechars.data, canonical)
 
 exit:
 	if !data.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &data)
 	}
-	if !ignorechars.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, ignorechars)
-	}
+	ignorechars.release(ts)
 	return return_value
 }
 
@@ -2180,7 +2166,7 @@ func binascii_b2a_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 	var data Py_buffer
 	padded := 1
 	var wrapcol uint
-	alphabet := &binasciiNoBuffer
+	var alphabet bytesArg // {NULL, NULL}
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &binascii_b2a_base32_parser,
 		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -2212,20 +2198,16 @@ func binascii_b2a_base32(ts *ThreadState, module Value, args []Value, kwnames *T
 			goto skip_optional_kwonly
 		}
 	}
-	alphabet = new(Py_buffer)
-	if getSimpleBuffer(ts, args[3], alphabet) != 0 {
+	if !binasciiOption(ts, args[3], &alphabet) {
 		goto exit
 	}
-	binasciiNonNullBuffer(alphabet)
 skip_optional_kwonly:
-	return_value = binascii_b2a_base32_impl(ts, module, &data, padded, wrapcol, alphabet)
+	return_value = binascii_b2a_base32_impl(ts, module, &data, padded, wrapcol, alphabet.data)
 
 exit:
 	if !data.Obj.IsNULL() {
 		releaseSimpleBuffer(ts, &data)
 	}
-	if !alphabet.Obj.IsNULL() {
-		releaseSimpleBuffer(ts, alphabet)
-	}
+	alphabet.release(ts)
 	return return_value
 }
