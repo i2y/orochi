@@ -2304,6 +2304,18 @@ func save_long(ts *ThreadState, self *PicklerObject, obj Value) int {
 	}
 	// assert(!PyErr_Occurred())
 
+	if obj.O == smallIntObject && self.proto >= 2 && pickleHasRoom(self, 11) {
+		// orochi: LONG1 for an int of 5 to 9 bytes, in place, as the code below
+		// writes it: the fewest bytes that keep the sign.
+		out := (*[11]byte)(self.outputBuffer[self.outputLen:])
+		v := int64(obj.N)
+		nbytes := bits.Len64(uint64(v^v>>63))>>3 + 1
+		out[0], out[1] = opLONG1, byte(nbytes)
+		binary.LittleEndian.PutUint64(out[2:], uint64(v))
+		self.outputLen += 2 + nbytes
+		return 0
+	}
+
 	if self.proto >= 2 {
 		/* Linear-time pickling. */
 		var sign int
@@ -4920,7 +4932,16 @@ func load_counted_long(ts *ThreadState, st *PickleState, self *UnpicklerObject, 
 		if n < 0 {
 			return -1
 		}
-		value = _PyLong_FromByteArray(ts, pdata, true, true)
+		if size <= 8 {
+			// orochi: the int that a value holds.
+			x := uint64(int64(int8(pdata[size-1])))
+			for i := size - 2; i >= 0; i-- {
+				x = x<<8 | uint64(pdata[i])
+			}
+			value = MakeInt(int64(x))
+		} else {
+			value = _PyLong_FromByteArray(ts, pdata, true, true)
+		}
 	}
 	if value.IsNULL() {
 		return -1
@@ -5219,6 +5240,31 @@ func load_counted_binunicode(ts *ThreadState, st *PickleState, self *UnpicklerOb
 	data, n2 := _Unpickler_Read(ts, self, st, size)
 	if n2 < 0 {
 		return -1
+	}
+
+	if size > 1 && size <= strInlineSize {
+		// orochi: most strs of data are short and ASCII. One pass over them,
+		// eight bytes at a time, checks and copies them.
+		s := newStrAlloc(size, PyUnicode_1BYTE_KIND, true)
+		var all uint64
+		i := 0
+		for ; i+8 <= len(data); i += 8 {
+			w := binary.LittleEndian.Uint64(data[i:])
+			all |= w
+			s.inlineData[i>>3] = w
+		}
+		if rest := data[i:]; len(rest) != 0 {
+			var w uint64
+			for k := len(rest) - 1; k >= 0; k-- {
+				w = w<<8 | uint64(rest[k])
+			}
+			all |= w
+			s.inlineData[i>>3] = w
+		}
+		if all&0x8080808080808080 == 0 {
+			Pdata_push(self.stack, s.value())
+			return 0
+		}
 	}
 
 	str := PyUnicode_DecodeUTF8Bytes(ts, data, cstr("surrogatepass"))
@@ -6048,10 +6094,14 @@ func do_setitems(ts *ThreadState, st *PickleState, self *UnpicklerObject, x int)
 	/* Here, dict does not actually need to be a PyDict; it could be anything
 	   that supports the __setitem__ attribute. */
 	dict := self.stack.data[x-1]
+	exact := PyDict_CheckExact(dict)
 
 	for i := x + 1; i < length; i += 2 {
 		key := self.stack.data[i-1]
 		value := self.stack.data[i]
+		if exact && dictSetFast(asDict(dict), key, value) {
+			continue
+		}
 		if PyObject_SetItem(ts, dict, key, value) < 0 {
 			status = -1
 			break

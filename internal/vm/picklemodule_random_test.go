@@ -98,3 +98,42 @@ for size in (1, 2, 3, 1001):
     except RuntimeError as e: print(e)
 `)
 }
+
+// TestPickleSmallOperandsSameAsCPython writes and reads ints around every
+// power of two and strs of every short length, with a character that is not
+// ASCII at each place.
+func TestPickleSmallOperandsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import pickle
+for k in range(68):
+    for d in (-2, -1, 0, 1, 2):
+        for v in (2**k + d, -2**k + d):
+            for proto in range(6):
+                s = pickle.dumps([v, v], proto)
+                if proto in (0, 1, 2): print(s.hex())
+                assert pickle.loads(s) == [v, v]
+for n in range(12):
+    for b in (bytes(n), bytes([255]) * n, bytes(range(0x7b, 0x7b + n)), bytes(range(0x88 - n, 0x88))):
+        print(n, pickle.loads(b'\x80\x02\x8a' + bytes([n]) + b + b'.'), pickle.loads(b'\x80\x02\x8b' + n.to_bytes(4, 'little') + b + b'.'))
+for n in range(28):
+    s = ('abcdefghijklmnopqrstuvwxyz0123')[:n]
+    for proto in range(6):
+        assert pickle.loads(pickle.dumps(s, proto)) == s
+    x = pickle.loads(b'\x80\x04\x8c' + bytes([n]) + s.encode() + b'.')
+    print(x, len(x), hash(x) == hash(s), x == s, x.isascii(), x.upper(), {s: 1}[x])
+    for i in range(n):
+        for c in ('\x80', 'é', '\u20ac', '\U0001f600', '\udc80'):
+            y = s[:i] + c + s[i + 1:]
+            assert pickle.loads(pickle.dumps(y)) == y
+        for c in (b'\x80', b'\xff', b'\xc3'):
+            b = s.encode()[:i] + c + s.encode()[i + 1:]
+            try: print(ascii(pickle.loads(b'\x80\x04\x8c' + bytes([n]) + b + b'.')))
+            except UnicodeDecodeError as e: print(e)
+class D(dict):
+    def __setitem__(self, k, v): super().__setitem__(k, (v, 'set'))
+print(pickle.loads(pickle.dumps(D(a=1))))
+s = b'\x80\x04}(]K\x01u.'
+try: pickle.loads(s)
+except TypeError as e: print(e)
+`)
+}
