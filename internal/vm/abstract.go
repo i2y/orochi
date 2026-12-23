@@ -1848,9 +1848,33 @@ func PyIter_NextItem(ts *ThreadState, iter Value, item *Value) int {
 // PyErr_Occurred() will be false. Else return the next object.
 // PyErr_Occurred() will be false.
 func PyIter_Next(ts *ThreadState, iter Value) Value {
+	// orochi: the next item of the most usual iterators.
+	if rest, index := iterRest(iter); len(rest) != 0 {
+		*index++
+		return rest[0]
+	}
 	var item Value
 	iternext(ts, iter, &item)
 	return item
+}
+
+// iterRest returns the items that the iterator of an exact list or tuple still
+// has, now that nothing else runs, and where it counts those that it has given.
+// It returns none for another iterator.
+func iterRest(iter Value) (rest []Value, index *int) {
+	switch Py_TYPE(iter) {
+	case &PyListIter_Type:
+		it := cast[_PyListIterObject](iter.O)
+		if it.itSeq != nil && uint(it.itIndex) < uint(len(it.itSeq.ObItem)) {
+			return it.itSeq.ObItem[it.itIndex:], &it.itIndex
+		}
+	case &PyTupleIter_Type:
+		it := cast[_PyTupleIterObject](iter.O)
+		if it.itSeq != nil && uint(it.itIndex) < uint(len(it.itSeq.ObItem)) {
+			return it.itSeq.ObItem[it.itIndex:], &it.itIndex
+		}
+	}
+	return nil, nil
 }
 
 // PyIter_Send sends arg into iter.

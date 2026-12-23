@@ -270,3 +270,43 @@ for o in [1, 2], (1, 2), {1: 2}, {1: 2}.items(), range(3), 'ab', 5, {1}, None:
     print(show(reversed, o), show(lambda: list(reversed(o))), show(operator.length_hint, iter(o) if hasattr(o, '__iter__') else o))
 `)
 }
+
+// TestItemsOfBuiltins gives sum, min, max, reduce and others lists, tuples and
+// their iterators, some of which change on the way.
+func TestItemsOfBuiltins(t *testing.T) {
+	checkSameAsCPython(t, `
+import functools, operator, random
+r = random.Random(3)
+pool = [0, 1, -1, 7, 2**31, 2**60, -2**60, 2**62, -2**62, 2**63 - 1, -2**63, 2**64, True, False, 1.5, -0.0, 1e300, 2j]
+def show(f, *a, **k):
+    try: return f(*a, **k)
+    except Exception as e: return type(e).__name__, str(e)
+for i in range(600):
+    l = [r.choice(pool[:r.randrange(3, len(pool) + 1)]) for _ in range(r.randrange(8))]
+    t = tuple(l); it = iter(l); jt = iter(t)
+    for _ in range(r.randrange(3)): next(it, None); next(jt, None)
+    print(show(sum, l), show(sum, t), show(sum, it), next(it, 'end'), show(sum, jt), next(jt, 'end'), show(sum, l, r.choice(pool)), show(sum, l, start=0.0), show(max, l), show(min, t))
+    print(show(functools.reduce, operator.add, l), show(functools.reduce, lambda a, b: (a, b), t, 'x'), show(functools.reduce, max, l), any(l), all(t), set(map(type, l)) == set(type(x) for x in t))
+for n in range(40): print(tuple(i * i for i in range(n)), tuple(iter(range(n))) == tuple(range(n)), len(tuple({i for i in range(n)})))
+def stops(n):
+    yield from range(n)
+    raise KeyError(n)
+print([show(tuple, stops(n)) for n in (0, 1, 15, 16, 17, 40)], tuple(x for x in ()) is ())
+def grow(l, n):
+    def key(x):
+        if len(l) < n: l.append(x + 1)
+        elif len(l) > 12: l.clear()
+        return -x
+    return key
+for n in (3, 9, 14):
+    l = [3, 1, 2]; print(show(max, l, key=grow(l, n)), l)
+    l = [3, 1, 2]; print(show(min, l, key=grow(l, n)), l)
+    l = [3, 1, 2]; k = grow(l, n); print(show(functools.reduce, lambda a, b: a + k(b), l), l)
+class I(int):
+    def __radd__(self, o): return ('radd', int(self))
+    def __add__(self, o): return ('add', int(self))
+print(show(sum, [1, 2, I(3)]), show(sum, [I(3), 1]), show(sum, (1, I(2))), show(sum, [1, 'a']), show(sum, []), show(sum, ()))
+for f in (len, 5, None, lambda a: a, int, functools.partial(pow, 2), operator.methodcaller('x'), dict.get):
+    print(show(functools.reduce, f, [1, 2, 3]), show(functools.reduce, f, []), show(functools.reduce, f, [1]))
+`)
+}
