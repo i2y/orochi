@@ -171,12 +171,20 @@ for i in range(4):
         try: g()
         except Exception as e: print(type(e).__name__, e)
 
-objs = [3, "s", (1, 2), [1], {1: 2}, 2.5, None, F(), D(), int, b"b", {1}, 2 ** 80]
+def call_me(*a): return len(a)
+for g in (property(call_me), staticmethod(4), classmethod(call_me), call_me, int.real, int.to_bytes, F.__dict__["__dict__"]):
+    for a in ((3,), (3, int), (None, int), (None, None), (3, None), (None,), (), (3, int, 1), (F, type), ("s", str)):
+        for i in range(3):
+            try: r = g.__get__(*a)
+            except Exception as e: r = type(e).__name__, str(e)
+        print(a, type(r).__name__, r if type(r) in (int, tuple, str) else "", [getattr(r, "__self__", "")] == [*a[:1]])
+objs = [3, "s", (1, 2), [1], {1: 2}, 2.5, None, F(), D(), int, b"b", {1}, 2 ** 80, property(call_me), staticmethod(3), int.real, dict.get, call_me]
 wrappers = [object.__eq__, object.__setattr__, object.__getattribute__, object.__repr__, object.__hash__, object.__init__, object.__str__,
     dict.__setitem__, dict.__getitem__, dict.__contains__, dict.__eq__, dict.__len__, dict.__delitem__, dict.__or__, dict.__iter__,
     list.__setitem__, list.__getitem__, list.__add__, list.__mul__, list.__contains__, list.__init__, list.__iadd__, list.__lt__,
     int.__add__, int.__radd__, int.__neg__, float.__pow__, int.__bool__, int.__eq__, int.__float__, str.__add__, str.__contains__, str.__mod__,
-    tuple.__getitem__, tuple.__contains__, tuple.__add__, set.__or__, set.__contains__, type.__setattr__, type.__getattribute__, type.__repr__, float.__mul__]
+    tuple.__getitem__, tuple.__contains__, tuple.__add__, set.__or__, set.__contains__, type.__setattr__, type.__getattribute__, type.__repr__, float.__mul__,
+    property.__get__, staticmethod.__get__, type(int.real).__get__, type(dict.get).__get__, type(call_me).__get__]
 def call(f, *a):
     try: r = f(*a)
     except Exception as e: r = type(e).__name__, str(e)
@@ -579,5 +587,29 @@ print(len(made))
 for x in log: print(x)
 class E(enum.IntFlag): A = 1; B = 2
 print(len(E), E.A | E.B, E(3) == 3, hash(E.A) == hash(1))
+`)
+}
+
+// TestCachedCallsWithStar calls cached functions with a tuple, which they get
+// as it is: what they keep of it and what their function gets.
+func TestCachedCallsWithStar(t *testing.T) {
+	checkSameAsCPython(t, `
+import functools, sys
+class T(tuple): pass
+log = []
+def f(*a, **k): log.append((a, k)); return len(log)
+for deco in (functools.cache, functools.lru_cache(2), functools.lru_cache(0), functools.lru_cache(8, typed=True)):
+    del log[:]
+    g = deco(f)
+    out = []
+    for a in ((), (1,), (1, 2), (1.0, 2), T((1, 2)), ("a", "b", "c"), (True, 2), (1, 2), (), [1, 2], range(2), ("x",), T(("x",))):
+        for k in ({}, {"z": 1}, {}):
+            out.append(g(*a, **k))
+    try: g(*([], 1))
+    except TypeError as e: out.append(str(e))
+    print(out, g.cache_info(), log[-3:], [type(a) is tuple for a, k in log].count(False))
+@functools.cache
+def deep(n, m): return 0 if n == 0 else deep(*(n - 1, m)) + 1
+print(deep(*(100, 1)), deep.cache_info())
 `)
 }

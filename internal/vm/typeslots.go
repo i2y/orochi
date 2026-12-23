@@ -177,6 +177,7 @@ const (
 	directGetattr
 	directSetitem
 	directSetattr
+	directDescrGet
 	directCompare // directCompare + op
 )
 
@@ -188,7 +189,7 @@ func directKind(wrapper wrapperfunc) uint8 {
 	}{
 		{wrap_unaryfunc, directUnary}, {wrap_binaryfunc, directBinary}, {wrap_binaryfunc_l, directBinary},
 		{wrap_objobjproc, directContains}, {wrap_getattro, directGetattr}, {wrap_objobjargproc, directSetitem},
-		{wrap_setattr, directSetattr}, {richcmp_lt, directCompare + Py_LT}, {richcmp_le, directCompare + Py_LE},
+		{wrap_setattr, directSetattr}, {wrap_descr_get, directDescrGet}, {richcmp_lt, directCompare + Py_LT}, {richcmp_le, directCompare + Py_LE},
 		{richcmp_eq, directCompare + Py_EQ}, {richcmp_ne, directCompare + Py_NE}, {richcmp_gt, directCompare + Py_GT},
 		{richcmp_ge, directCompare + Py_GE},
 	} {
@@ -217,6 +218,8 @@ func wrapSlotDirect(ts *ThreadState, base *wrapperbase, self Value, args []Value
 			return wrap_objobjproc_args(ts, self, args[0], wrapped), true
 		case kind == directGetattr && PyUnicode_Check(args[0]):
 			return asFunc[getattrofunc](wrapped)(ts, self, asStr(args[0])), true
+		case kind == directDescrGet:
+			return wrap_descr_get_args(ts, self, args[0], NULL, wrapped), true
 		case kind >= directCompare:
 			return asFunc[richcmpfunc](wrapped)(ts, self, args[0], int(kind-directCompare)), true
 		}
@@ -224,6 +227,8 @@ func wrapSlotDirect(ts *ThreadState, base *wrapperbase, self Value, args []Value
 		switch {
 		case kind == directSetitem:
 			return wrap_objobjargproc_args(ts, self, args[0], args[1], wrapped), true
+		case kind == directDescrGet:
+			return wrap_descr_get_args(ts, self, args[0], args[1], wrapped), true
 		case kind == directSetattr && PyUnicode_Check(args[0]):
 			fn := asFunc[setattrofunc](wrapped)
 			if !hackcheck(ts, self, fn, "__setattr__") || fn(ts, self, asStr(args[0]), args[1]) < 0 {
@@ -622,6 +627,12 @@ func wrap_descr_get(ts *ThreadState, self Value, args *TupleObject, wrapped unsa
 	if !PyArg_UnpackTuple(ts, args, "__get__", 1, 2, &obj, &typ) {
 		return NULL
 	}
+	return wrap_descr_get_args(ts, self, obj, typ, wrapped)
+}
+
+// wrap_descr_get_args is wrap_descr_get for the arguments obj and typ, which is
+// NULL when it is not given.
+func wrap_descr_get_args(ts *ThreadState, self, obj, typ Value, wrapped unsafe.Pointer) Value {
 	if Is(obj, Py_None) {
 		obj = NULL
 	}
