@@ -1020,8 +1020,8 @@ func missedProperty(ts *ThreadState, tp *TypeObject, name *StrObject) *PyFunctio
 func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMethod bool) attrCachePlan {
 	var plan attrCachePlan
 	tp := Py_TYPE(obj)
-	if !_PyType_IsReady(tp) || !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) ||
-		!PyUnicode_CheckExact(name.value()) {
+	if !_PyType_IsReady(tp) || !PyUnicode_CheckExact(name.value()) ||
+		!isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && !(isFunc(tp.TpGetattro, contextGetAttr) && !contextOwnAttr(name)) {
 		return plan
 	}
 	if !assign_version_tag(ts, tp) {
