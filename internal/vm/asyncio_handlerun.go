@@ -76,6 +76,7 @@ func handleRunSite(ts *ThreadState, code *PyCodeObject) bool {
 	if !ok || hex.EncodeToString(sum[:]) != handleRunHash {
 		return false
 	}
+	codeReady(ts, code) // code that has not run has no instructions yet
 	for pc := range code.code {
 		if in := &code.code[pc]; in.Op.Base() == bytecode.OpCallEx {
 			h.code, h.call, h.result = code, pc, in.A
