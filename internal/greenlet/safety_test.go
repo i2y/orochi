@@ -849,3 +849,73 @@ No module named 'nowhere'
 `)
 	waitGoroutines(t, before)
 }
+
+// TestUnwindInSwitch: a greenlet that is unwound in the Python code which a switch runs
+// first does not switch any more, also when a C function has dropped the exception.
+func TestUnwindInSwitch(t *testing.T) {
+	before := runtime.NumGoroutine()
+	// The end of a greenlet whose parent has not started. A finalizer switches to main
+	// in the lookup of the run of the parent.
+	checkOutput(t, collectsPrelude+`
+main = getcurrent()
+box = []
+
+class Waits:
+    def __del__(self):
+        refusals.append(getcurrent() is main)
+        main.switch("from __del__")
+
+class Parent(greenlet):
+    run = property(gc.collect)
+    def __index__(self): # the generation to collect
+        box.clear()
+        return 2
+
+for i in range(5):
+    box.append(Waits())
+    parent = Parent(main)
+    print(greenlet(lambda: "ends", parent).switch(), refusals, parent.dead, getcurrent() is main)
+    refusals.clear()
+`, strings.Repeat("from __del__ [False] False True\n", 5))
+
+	// A switch that ends a dropped greenlet first, which switches to main.
+	checkOutput(t, collectsPrelude+`
+import _thread, operator
+marks, kept, box = [], [], []
+dropped, found = _thread.allocate_lock(), _thread.allocate_lock()
+
+def work():
+    main = getcurrent()
+    def refuses(name):
+        while getcurrent() is not main:
+            try:
+                main.switch(name)
+            except BaseException:
+                refusals.append(name)
+    def switches():
+        try:
+            main.switch("third")
+        except BaseException:
+            # Without a check of the eval breaker, at which the first would end.
+            list(map(operator.call, [box.clear, dropped.release, found.acquire, kept[0].switch, lambda: marks.append("reached")]))
+    box.append(greenlet(refuses))
+    kept.append(greenlet(refuses))
+    print(box[0].switch("first"), kept[0].switch("second"))
+    kept.append(greenlet(switches))
+    print(kept[1].switch())
+
+with dropped, found:
+    thread = threading.Thread(target=work)
+    thread.start()
+    dropped.acquire()
+    for i in range(3):
+        gc.collect()
+    found.release()
+    thread.join()
+print(sorted(set(refusals)), marks, [g.dead for g in kept])
+`, `first second
+third
+['first', 'second'] [] [True, True]
+`)
+	waitGoroutines(t, before)
+}

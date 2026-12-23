@@ -519,6 +519,10 @@ func (g *PyGreenlet) g_switch(ts *ThreadState, args Value, kwargs *DictObject, l
 		return NULL, false
 	}
 	greenletCurrent(ts) // it runs Python code, so args is not in g yet
+	if ts.unwinds {     // the greenlet waited in that code
+		greenlet_unwind(ts)
+		return NULL, false
+	}
 	if !g.check_switch_allowed(ts) {
 		return NULL, false
 	}
@@ -594,6 +598,10 @@ func (g *PyGreenlet) g_initialstub(ts *ThreadState) (run Value, ok bool) {
 	   This could run arbitrary python code and switch greenlets!
 	*/
 	run = PyObject_GetAttrString(ts, valueOf(g), "run")
+	if ts.unwinds { // the greenlet waited in that code, which can drop the exception
+		greenlet_unwind(ts)
+		return NULL, false
+	}
 	if run.IsNULL() {
 		return NULL, false
 	}
@@ -796,7 +804,7 @@ func greenlet_goroutine(ts *ThreadState, th *greenletThread, s *greenletState, r
 		switches = false
 	}
 	var result Value
-	if switches {
+	if switches && !s.ends {
 		if !PyTuple_Check(args) {
 			// The GreenletExit that ended the greenlet of which this is the parent.
 			// C passes it as if it were a tuple, which it finds empty.
