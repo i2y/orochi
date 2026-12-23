@@ -616,7 +616,9 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
 			if cause := cancel.Interrupted(); cause != nil {
 				err = &interruptedError{cause: cause, err: err}
-				vm.PyThreadState_EndGreenlets(ts)
+				if !thread.keepGreenlets {
+					vm.PyThreadState_EndGreenlets(ts)
+				}
 			}
 		}
 		returned = true

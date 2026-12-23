@@ -343,7 +343,7 @@ unraisable ZeroDivisionError('division by zero')
 
 // TestFinalizationRunsNoGreenlets: the greenlets that wait when the interpreter
 // is finalized, in its main thread or in a daemon thread, end without running
-// their code.
+// their code, and what they hold in a daemon thread is not finalized.
 func TestFinalizationRunsNoGreenlets(t *testing.T) {
 	before := runtime.NumGoroutine()
 	checkOutput(t, `
@@ -358,7 +358,12 @@ def waits():
 gs = [greenlet.greenlet(waits) for i in range(3)]
 print([g.switch() for g in gs])
 
+class Held:
+    def __del__(self):
+        print("the thread still holds it")
+
 def daemon():
+    held = Held()
     mine = [greenlet.greenlet(waits) for i in range(3)]
     for g in mine:
         g.switch()
