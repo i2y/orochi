@@ -375,7 +375,10 @@ func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
 	}
 	if c.kind == cacheEmpty || c.kind == cacheGlobal {
 		dictWatchLazy(mp)
-		c.publishStrong(unsafe.Pointer(mp), unsafe.Pointer(entry), NULL)
+		// With the name, as loadGlobalWithCache has it: the interpreter takes
+		// the entry where its key is this one, and that of a deleted variable
+		// is NULL.
+		c.publishStrong(unsafe.Pointer(mp), unsafe.Pointer(entry), name)
 		c.shapeOrBuiltins = unsafe.Pointer(mp.maKeys)
 		c.version = 0
 		c.auxVersion = cacheGlobalStores
