@@ -130,6 +130,8 @@ func TestUnreadResults(t *testing.T) {
 		"z = l[n]", "z = m[n]", "z = l[i]", "p, q = l", "p, q = u", "z = d[s]", "z = d.get(s)", "z = s[n]", "z = l.pop()", "z = m.pop()", "z = m.index(n)",
 		"z = s.find(s)", "for z in l:\n        pass", "for z in m:\n        pass", "for z in d:\n        pass", "for z in s:\n        pass",
 		"z = c.x", "z = c.y", "z = o.x", "z = o.y", "z = o.y + n", "z = c.x + n", "z = C(n, n)", "z = f0(a, b, n, x, i, f, t, l, m, u, d, s, c, o)",
+		// Held as another type after the test, and from then on only in the frame.
+		"k = 0\n    for v in range(n):\n        for w in range(n):\n            k += v * w\n    z = t\n    d.update(q=1)\n    if z:\n        print(sep=s)\n        return dict(k=k)",
 	}
 	for i, statement := range statements {
 		src += fmt.Sprintf("def f%d(%s):\n    %s\n", i, params, statement)
