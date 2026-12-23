@@ -2372,6 +2372,116 @@ eval:
 				continue
 			}
 
+		case bytecode.OpLoadAttrInstances:
+			obj := regLoad(regs, in.B).O
+			if version := uint64(obj.ObType.TpVersionTag); version != 0 {
+				sites := &cacheAt(code, pc).poly.sites
+				for i := range sites {
+					site := &sites[i]
+					if site.version != version {
+						continue
+					}
+					ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(site.offset)))
+					if ext.shape != site.shape {
+						continue // a further entry can have another shape of the type
+					}
+					if i := uint(site.index); i < uint(len(ext.shapeValues)) {
+						regStore(regs, in.A, ext.shapeValues[i])
+						pc++
+						continue eval
+					}
+					break
+				}
+			}
+
+		case bytecode.OpLoadAttrSlot:
+			// LOAD_ATTR_SLOT. An unset slot is the full protocol's to report.
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version {
+				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
+				if i := uint(c.index); i < uint(len(ext.slots)) {
+					if v := ext.slots[i]; v.O != nil {
+						regStore(regs, in.A, v)
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpLoadAttrNondescriptor:
+			// LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES, whose shape proves that the
+			// instance has no attribute of the name, and
+			// LOAD_ATTR_NONDESCRIPTOR_NO_DICT.
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if uint64(obj.ObType.TpVersionTag) == c.version &&
+				(cacheShape(c) == nil || (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion))).shape == cacheShape(c)) {
+				regStore(regs, in.A, c.value.get())
+				pc++
+				continue
+			}
+
+		case bytecode.OpLoadAttrClass:
+			// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK; see the
+			// general case for the order of the guards.
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if tp := obj.ObType; cacheOwnerIs(c, tp) && (c.auxVersion == 0 || uint64(tp.TpVersionTag) == c.auxVersion) &&
+				uint64((*TypeObject)(unsafe.Pointer(obj)).TpVersionTag) == c.version {
+				if v := c.value.get(); c.entry == 0 || c.entry.is(unsafe.Pointer(v.O.ObType)) && v.O.ObType.TpVersionTag == uint32(c.index) {
+					regStore(regs, in.A, v)
+					pc++
+					continue
+				}
+			}
+
+		case bytecode.OpLoadAttrModule:
+			// LOAD_ATTR_MODULE
+			obj := regLoad(regs, in.B).O
+			c := cacheAt(code, pc)
+			if c.owner.is(unsafe.Pointer(obj)) && obj.ObType == &PyModule_Type {
+				if mp := (*PyModuleObject)(unsafe.Pointer(obj)).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+						regStore(regs, in.A, entry.meValue)
+						pc++
+						continue
+					}
+				}
+			}
+
+		case bytecode.OpLoadMethods:
+			owner := regLoad(regs, in.B)
+			if version := uint64(owner.O.ObType.TpVersionTag); version != 0 {
+				sites := &cacheAt(code, pc).poly.sites
+				for i := range sites {
+					site := &sites[i]
+					if site.version != version {
+						continue
+					}
+					if site.shape != nil && (*instExt)(unsafe.Add(unsafe.Pointer(owner.O), uintptr(site.offset))).shape != site.shape {
+						continue
+					}
+					regStore(regs, in.A, Value{O: (*Object)(site.value.pointer())})
+					regStore(regs, in.A+1, owner)
+					pc++
+					continue eval
+				}
+			}
+
+		case bytecode.OpLoadMethodLazyDict:
+			// LOAD_ATTR_METHOD_LAZY_DICT: lazyDictAbsent, written out.
+			owner := regLoad(regs, in.B)
+			c := cacheAt(code, pc)
+			if tp := owner.O.ObType; uint64(tp.TpVersionTag) == c.version {
+				if *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), tp.layout.dictOffset)) == nil {
+					regStore(regs, in.A, c.value.get())
+					regStore(regs, in.A+1, owner)
+					pc++
+					continue
+				}
+			}
+
 		case bytecode.OpLoadMethodWithValues:
 			// LOAD_ATTR_METHOD_WITH_VALUES. The shape proves that owner has
 			// no attribute of the name.

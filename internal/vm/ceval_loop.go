@@ -801,7 +801,8 @@ resume:
 					}
 				}
 
-			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance: // LOAD_ATTR
+			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance, bytecode.OpLoadAttrSlot, bytecode.OpLoadAttrNondescriptor,
+				bytecode.OpLoadAttrClass, bytecode.OpLoadAttrModule, bytecode.OpLoadAttrInstances: // LOAD_ATTR
 				obj := regs[in.B]
 				c := &code.coCaches[pc]
 				var attr Value
@@ -860,7 +861,8 @@ resume:
 				}
 				regs[in.A] = attr
 
-			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule: // LOAD_ATTR with the method flag
+			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule,
+				bytecode.OpLoadMethodLazyDict, bytecode.OpLoadMethods: // LOAD_ATTR with the method flag
 				owner := regs[in.B]
 				c := &code.coCaches[pc]
 				var meth Value

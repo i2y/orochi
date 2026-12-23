@@ -37,7 +37,8 @@ import (
 // assignment) can still use a shape whose type has died.
 //
 // auxVersion is a second version for the kinds with two guards. An attribute
-// entry with a shape has the offset of the instExt in its instances there.
+// entry with a shape, or for a slot, has the offset of the instExt in its
+// instances there.
 //
 // The kind of an entry decides the operation of its instruction (siteOp): call
 // syncSiteOp after a change of it.
@@ -145,6 +146,13 @@ func (c *inlineCache) dropObjects() {
 // and backoff through the first entry.
 type attrPolyCache struct {
 	entries [3]inlineCache
+
+	// sites holds the first entry of the cache and these three for the forms
+	// OpLoadAttrInstances (kind is cacheAttrInstance) and OpLoadMethods
+	// (cacheAttrMethod). kind is cacheEmpty where the entries have no form.
+	// See sync.
+	kind  uint8
+	sites [4]polySite
 }
 
 // pythonCallSimpleCacheKey identifies one filled simple-call cache without
@@ -1103,7 +1111,7 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 		c.version = uint64(plan.version)
 	}
 	c.auxVersion = uint64(plan.auxVersion)
-	if plan.shape != nil {
+	if plan.shape != nil || plan.kind == cacheAttrSlot || plan.kind == cacheStoreSlot {
 		// The version guards the type, and so its layout, which it was made
 		// with.
 		c.auxVersion = uint64(tp.layout.extOffset)

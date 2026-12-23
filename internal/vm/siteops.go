@@ -20,7 +20,8 @@ import (
 //
 // A form that misses leaves evalFast, and the driver, for which it is a further
 // name of the base operation, tries every entry and fills the cache. A second
-// type makes the cache polymorphic, whose form is the base operation.
+// type makes the cache polymorphic: it has a form where all its entries are of
+// one kind that attrPolyCache.sites can hold.
 //
 // The forms of calls are older and do not follow this rule: their cases test
 // the kind of the cache.
@@ -29,12 +30,28 @@ import (
 // entry c.
 func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 	if c.poly != nil {
+		switch {
+		case base == bytecode.OpLoadAttr && c.poly.kind == cacheAttrInstance:
+			return bytecode.OpLoadAttrInstances
+		case base == bytecode.OpLoadMethod && c.poly.kind == cacheAttrMethod:
+			return bytecode.OpLoadMethods
+		}
 		return base
 	}
 	switch base {
 	case bytecode.OpLoadAttr:
-		if c.kind == cacheAttrInstance && c.version != 0 {
+		switch {
+		case c.kind == cacheModuleAttr:
+			return bytecode.OpLoadAttrModule
+		case c.version == 0:
+		case c.kind == cacheAttrInstance:
 			return bytecode.OpLoadAttrInstance
+		case c.kind == cacheAttrSlot:
+			return bytecode.OpLoadAttrSlot
+		case c.kind == cacheAttrClass:
+			return bytecode.OpLoadAttrNondescriptor
+		case c.kind == cacheAttrClassObject:
+			return bytecode.OpLoadAttrClass
 		}
 
 	case bytecode.OpLoadMethod:
@@ -46,6 +63,8 @@ func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 				return bytecode.OpLoadMethodNoDict
 			}
 			return bytecode.OpLoadMethodWithValues
+		case c.kind == cacheAttrMethodLazyDict && c.version != 0:
+			return bytecode.OpLoadMethodLazyDict
 		}
 
 	case bytecode.OpLoadGlobal:
@@ -71,6 +90,39 @@ func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 		}
 	}
 	return base
+}
+
+// polySite is an entry of a polymorphic cache as a form reads it: what decides
+// a hit, and what the hit loads. The version is unique among all types and
+// never reused, so it stands for the type, and it proves that value is alive.
+type polySite struct {
+	version uint64 // 0: no entry
+	shape   *instanceShape
+	offset  uint32 // of the instExt in the instance; for an entry with a shape
+	index   int32
+	value   cacheRef
+}
+
+// sync fills sites from the entries of c, whose poly is p, when they are all of
+// one kind, a load of an attribute of instances or of a method, and clears kind
+// otherwise.
+func (p *attrPolyCache) sync(c *inlineCache) {
+	p.kind = cacheEmpty
+	if c.kind != cacheAttrInstance && c.kind != cacheAttrMethod {
+		return
+	}
+	entries := [...]*inlineCache{c, &p.entries[0], &p.entries[1], &p.entries[2]}
+	for i, e := range entries {
+		if e.kind == cacheEmpty {
+			p.sites[i] = polySite{}
+			continue
+		}
+		if e.kind != c.kind || e.version == 0 {
+			return
+		}
+		p.sites[i] = polySite{version: e.version, shape: cacheShape(e), offset: uint32(e.auxVersion), index: e.index, value: e.value.o}
+	}
+	p.kind = c.kind
 }
 
 // hasSiteOp reports whether siteOp gives op a form.
@@ -125,7 +177,11 @@ func syncSiteOp(co *PyCodeObject, pc int) {
 	}
 	next := base
 	if co.coCaches != nil {
-		next = siteOp(base, &co.coCaches[pc])
+		c := &co.coCaches[pc]
+		if c.poly != nil {
+			c.poly.sync(c)
+		}
+		next = siteOp(base, c)
 	}
 	if next != *op {
 		*op = next

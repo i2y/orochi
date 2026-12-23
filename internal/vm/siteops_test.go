@@ -26,7 +26,15 @@ func checkSiteOps(t *testing.T, when string, co *PyCodeObject, forms map[bytecod
 		}
 		want := base
 		if co.coCaches != nil {
-			want = siteOp(base, &co.coCaches[pc])
+			c := &co.coCaches[pc]
+			if c.poly != nil {
+				again := *c.poly
+				again.sync(c)
+				if again.kind != c.poly.kind || again.kind != cacheEmpty && again.sites != c.poly.sites {
+					t.Errorf("%s: %s, instruction %d: the sites of the cache are not those of its entries", when, PyUnicode_AsUTF8(co.coQualname), pc)
+				}
+			}
+			want = siteOp(base, c)
 		}
 		if in.Op != want {
 			t.Errorf("%s: %s, instruction %d is %s, but its cache calls for %s", when, PyUnicode_AsUTF8(co.coQualname), pc, in.Op, want)
@@ -45,9 +53,11 @@ func checkSiteOps(t *testing.T, when string, co *PyCodeObject, forms map[bytecod
 // siteOpsSource has one function for each run-time form that siteOp gives,
 // named after it, which has met nothing but what the form is for.
 const siteOpsSource = `
-import gc, sys
+import gc, io, sys
 
 class C:
+    k = "class"
+
     def __init__(self):
         self.x = 1
         self.y = 2
@@ -96,7 +106,39 @@ def ForIterZip(o):
     for x, y, z in zip([1, 2], (o, o), range(5)):
         pass
 
+class S:
+    __slots__ = "x"
+
+    def __init__(self):
+        self.x = 1
+
+def LoadAttrSlot(o):
+    return s.x
+
+def LoadAttrNondescriptor(o):
+    return o.k
+
+def LoadAttrClass(o):
+    return C.k
+
+def LoadAttrModule(o):
+    return sys.maxsize
+
+def LoadAttrInstances(o):
+    return o.x
+
+def LoadMethods(o):
+    return o.m()
+
+def LoadMethodLazyDict(o):
+    return l.tell()
+
+s, l = S(), io.BytesIO()
+
 def two_types(o):
+    return o.x
+
+def two_kinds(o):
     return o.x
 
 def never(o):
@@ -117,8 +159,19 @@ def warm():
         ForIterTuple(o)
         ForIterEnumerate(o)
         ForIterZip(o)
+        LoadAttrSlot(o)
+        LoadAttrNondescriptor(o)
+        LoadAttrClass(o)
+        LoadAttrModule(o)
+        LoadAttrInstances(o)
+        LoadMethods(o)
+        LoadMethodLazyDict(o)
+        LoadAttrInstances(other)
+        LoadMethods(other)
         two_types(o)
         two_types(other)
+        two_kinds(o)
+        two_kinds(s)
 
 warm()
 `
@@ -163,7 +216,7 @@ func TestSiteOpFollowsCache(t *testing.T) {
 				t.Errorf("%s: %s has no such instruction: %v", when, op, own)
 			}
 		}
-		for _, name := range []string{"two_types", "never"} {
+		for _, name := range []string{"two_kinds", "never"} {
 			own := map[bytecode.Op]int{}
 			checkSiteOps(t, when, function(name), own)
 			if len(own) != 0 {
@@ -198,7 +251,7 @@ func TestSiteOpFollowsCache(t *testing.T) {
 		"m.set_events(3, m.events.INSTRUCTION)\n"
 	exec(tool + "warm()\n")
 	check("instrumented", true)
-	exec("two_types(o)\nLoadAttrInstance(other)\ngc.collect()\n")
+	exec("two_types(o)\ntwo_kinds(o)\nLoadAttrInstance(other)\ngc.collect()\n")
 	check("instrumented, after a second type", false)
 	exec("m.set_events(3, 0)\nm.free_tool_id(3)\nwarm()\n")
 	check("after the instrumentation", false)

@@ -3,6 +3,7 @@
 # code (a fresh site), warms it, changes something and runs it again: as it is,
 # under a trace function, under sys.monitoring, and in a generator.
 import gc
+import io
 import sys
 import types
 
@@ -81,6 +82,26 @@ def case(title, source, make, *changes):
             if changed is not None:
                 o = changed
             line += [way(f, o), plain(f, o), plain(f, o)]
+        out.append(line)
+    assert out[0] == out[1] == out[2], (title, out)
+    print(title, *out[0], sep=" | ")
+
+
+def case_many(title, source, makes, *changes):
+    """As case, for a site that several kinds of objects reach in turn. A change
+    applies to the first object."""
+    out = []
+    for way in WAYS:
+        f = fresh(source)
+        objects = [make() for make in makes]
+        for _ in range(WARM):
+            line = [plain(f, o) for o in objects]
+        line += [way(f, o) for o in objects]
+        for change in changes:
+            changed = change(objects[0])
+            if changed is not None:
+                objects[0] = changed
+            line += [way(f, o) for o in objects] + [plain(f, o) for o in objects]
         out.append(line)
     assert out[0] == out[1] == out[2], (title, out)
     print(title, *out[0], sep=" | ")
@@ -332,6 +353,122 @@ for name, source in ("once", METHOD), ("loop", METHOD_LOOP), ("args", METHOD_ARG
 for source in "def f(o):\n    return o.upper()\n", "def f(o):\n    return o.count('a')\n", "def f(o):\n    return o.append(1), o\n", "def f(o):\n    return o.bit_length()\n":
     for first in "'abca'", "[1]", "5", "b'abca'", "[]", "2**70", "True":
         case(first, source, lambda: eval(first), *(another(lambda x=x: eval(x)) for x in ("'xa'", "[2]", "6", "1.5", "(1, 'a')", "None", "bytearray(b'a')")))
+
+print("-- a slot, a value of the class, a class, a module")
+
+
+def with_class_value(**attrs):
+    def make():
+        o = new_class("C", (), x="value of the class")()
+        for k, v in attrs.items():
+            setattr(o, k, v)
+        return o
+    return make
+
+
+def slots_and_value():
+    return new_class("S", (), __slots__=("a",), x="value beside slots")()
+
+
+def a_class(meta=type, **attrs):
+    return lambda: meta("C", (), {"x": "attribute of a class", **attrs})
+
+
+def meta_class(**attrs):
+    return type("Meta", (type,), attrs)
+
+
+def set_meta(**attrs):
+    def change(o):
+        for k, v in attrs.items():
+            setattr(type(o), k, v)
+    return change
+
+
+def sub_class(o):
+    return type("Sub", (o,), {})
+
+
+def sub_slots(o):
+    n = type("Sub", (type(o),), {"__slots__": ("b",)})()
+    n.x = "slot of a subclass"
+    return n
+
+
+for name, source in ("once", LOAD), ("twice", LOAD_TWICE), ("loop", LOAD_LOOP), ("generator", LOAD_GEN):
+    make = slots("a", "x", "b", a=1, x=2)
+    case(name + ": slot", source, make, set_attr(x=3), del_attr("x"), set_attr(x=4), set_attr(b=5))
+    case(name + ": slot of a changed class", source, make, set_class(x="class"), del_class("x"), set_class(x=Data()))
+    case(name + ": slot, other kinds", source, make, sub_slots, another(slots("x", x=1)), another(instance(x=2)), another(make), another(lambda: 5))
+    case(name + ": slot, hooks", source, make, getattr_hook, del_attr("x"), getattribute)
+    make = with_class_value(a=1)
+    case(name + ": value of the class", source, make, set_class(x="new"), set_attr(x="own"), del_attr("x"), del_class("x"))
+    case(name + ": value of the class, descriptors", source, make, set_class(x=NonData()), set_class(x=Data()), set_class(x=property(lambda self: "property")))
+    case(name + ": value of the class, dict", source, make, touch_dict, dict_write(x="in the dict"), set_dict({}))
+    case(name + ": value of the class, others", source, make, set_attr(b=2), another(with_class_value()), another(slots_and_value), another(instance(x=3)))
+    case(name + ": value beside slots", source, slots_and_value, set_class(x="new"), set_attr(a=1), set_class(x=NonData()), getattribute)
+    make = a_class()
+    case(name + ": class", source, make, set_attr(x="new"), sub_class, set_attr(x=NonData()), set_attr(x=Data()), del_attr("x"))
+    case(name + ": class, others", source, make, another(a_class(meta_class())), another(make), another(lambda: 5), another(instance(x=1)))
+    make = lambda: a_class(meta_class())()
+    case(name + ": metaclass", source, make, set_attr(x="new"), set_meta(x="of the metaclass"), set_meta(x=Data()), del_class("x"), del_attr("x"))
+    case(name + ": metaclass, hooks", source, make, getattribute)
+    case(name + ": metaclass, __getattr__", source, make, getattr_hook, del_attr("x"))
+    make = module("m")
+    case(name + ": module", source.replace("o.x", "o.a"), make, set_attr(a=2), grow_module, del_attr("a"), set_attr(__getattr__=lambda name: "hook " + name))
+    case(name + ": module, others", source.replace("o.x", "o.a"), make, another(module("n")), another(instance(a=3)), another(make), to_class(Module))
+
+print("-- a site with several types and shapes")
+FOUR = [instance(x=1), instance(a=0, x=2), instance(b=0, c=0, x=3), with_base(x=4)]
+
+
+def module_with_x():
+    m = types.ModuleType("m")
+    m.x = "module"
+    return m
+
+
+def two_shapes(first, second):
+    # Instances of one class, whose attributes came in another order.
+    def make_first():
+        nonlocal cls
+        cls = new_class()
+        return filled(first)
+
+    def filled(names):
+        o = cls()
+        for n in names:
+            setattr(o, n, n.upper())
+        return o
+    cls = None
+    return [make_first, lambda: filled(second)]
+
+
+for name, source in ("once", LOAD), ("twice", LOAD_TWICE), ("loop", LOAD_LOOP), ("generator", LOAD_GEN):
+    for n in 2, 3, 4:
+        makes = FOUR[:n]
+        case_many(f"{name}: {n} types", source, makes, set_attr(x=5), del_attr("x"), set_attr(x=6), set_class(x=Data()), del_class("x"))
+        case_many(f"{name}: {n} types, others", source, makes, another(slots("x", x=7)), another(lambda: 5), another(FOUR[0]), touch_dict, set_dict({"x": 8}))
+    case_many(name + ": five types", source, FOUR + [instance(d=1, e=1, x=5)], set_attr(x=6), getattribute)
+    case_many(name + ": mixed kinds", source, [instance(x=1), slots("x", x=2), with_class_value(), a_class(), module_with_x], set_attr(x=6), del_attr("x"))
+    case_many(name + ": two shapes", source, two_shapes("ax", "xa"), set_attr(x=1), set_attr(b=1), del_attr("a"), del_attr("x"), set_class(x=Data()))
+    case_many(name + ": two shapes, value of the class", source, two_shapes("abx", "ab"), set_class(x="class"), set_class(x="again"), del_class("x"))
+
+METHODS = [with_method(), with_method(a=1), no_dict, with_method(b=1, c=2)]
+for name, source in ("once", METHOD), ("loop", METHOD_LOOP), ("args", METHOD_ARGS):
+    for n in 2, 3, 4:
+        makes = METHODS[:n]
+        case_many(f"{name}: methods of {n} types", source, makes, set_class(x=function("new")), set_attr(x=function("own")), del_attr("x"), touch_dict)
+        case_many(f"{name}: methods of {n} types, others", source, makes, another(Sub), another(HasX), another(METHODS[0]), getattribute)
+    case_many(name + ": mixed methods", source, [Sub, no_dict, with_method(), module("m"), lambda: HasX])
+    case(name + ": lazy dict", source, Sub, set_attr(a=1), del_attr("a"), another(Sub), set_attr(x=function("own")), del_attr("x"))
+    case(name + ": lazy dict, class", source, lambda: type("Sub2", (Sub,), {})(), set_class(x=function("new")), set_class(x=Data()), del_class("x"), to_class(Sub))
+
+TELL = "def f(o):\n    return o.tell(), o.tell()\n"
+make = lambda: io.BytesIO(b"abc")
+case("dict made later", TELL, make, set_attr(a=1), del_attr("a"), another(make), set_attr(tell=function("own")), del_attr("tell"))
+case("dict made later, others", TELL, make, another(lambda: io.StringIO("a")), another(make), another(lambda: 5), another(instance(tell=function("own"))))
+case_many("dict made later, two types", TELL, [make, io.StringIO], set_attr(tell=function("own")), del_attr("tell"), touch_dict)
 
 print("-- a name of the globals or of the builtins")
 GLOBAL = "x = 1\nlast = 0\ndef f(o=None):\n    return x\n"

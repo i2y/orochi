@@ -36,6 +36,21 @@ const (
 	// shape storage (LOAD_ATTR_INSTANCE_VALUE).
 	OpLoadAttrInstance
 
+	// The other loads of an attribute that depend on one type: from a slot of
+	// the instance (LOAD_ATTR_SLOT), of a plain value of the class by an
+	// instance that has no attribute of the name
+	// (LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES, LOAD_ATTR_NONDESCRIPTOR_NO_DICT),
+	// from a class (LOAD_ATTR_CLASS) and from a module (LOAD_ATTR_MODULE).
+	OpLoadAttrSlot
+	OpLoadAttrNondescriptor
+	OpLoadAttrClass
+	OpLoadAttrModule
+
+	// LoadAttrInstance, and the load of a method, at a site that has met up to
+	// four types, or shapes of a type.
+	OpLoadAttrInstances
+	OpLoadMethods
+
 	// The load of a name that the globals hold (LOAD_GLOBAL_MODULE), and of one
 	// that they do not and the builtins do (LOAD_GLOBAL_BUILTIN).
 	OpLoadGlobalModule
@@ -48,6 +63,10 @@ const (
 	OpLoadMethodWithValues
 	OpLoadMethodNoDict
 	OpLoadMethodModule
+
+	// The load of a method of a class whose instances can have a dict and have
+	// none (LOAD_ATTR_METHOD_LAZY_DICT).
+	OpLoadMethodLazyDict
 
 	// The step of a loop over a range of ints that fit a machine word
 	// (FOR_ITER_RANGE), over a list (FOR_ITER_LIST) and over a tuple
@@ -75,7 +94,13 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 	math.MaxUint8 - OpCallPyGeneral: {OpCall, "CallPyGeneral"},
 	math.MaxUint8 - OpCallLen:       {OpCall, "CallLen"},
 
-	math.MaxUint8 - OpLoadAttrInstance: {OpLoadAttr, "LoadAttrInstance"},
+	math.MaxUint8 - OpLoadAttrInstance:      {OpLoadAttr, "LoadAttrInstance"},
+	math.MaxUint8 - OpLoadAttrSlot:          {OpLoadAttr, "LoadAttrSlot"},
+	math.MaxUint8 - OpLoadAttrNondescriptor: {OpLoadAttr, "LoadAttrNondescriptor"},
+	math.MaxUint8 - OpLoadAttrClass:         {OpLoadAttr, "LoadAttrClass"},
+	math.MaxUint8 - OpLoadAttrModule:        {OpLoadAttr, "LoadAttrModule"},
+	math.MaxUint8 - OpLoadAttrInstances:     {OpLoadAttr, "LoadAttrInstances"},
+	math.MaxUint8 - OpLoadMethods:           {OpLoadMethod, "LoadMethods"},
 
 	math.MaxUint8 - OpLoadGlobalModule:  {OpLoadGlobal, "LoadGlobalModule"},
 	math.MaxUint8 - OpLoadGlobalBuiltin: {OpLoadGlobal, "LoadGlobalBuiltin"},
@@ -83,6 +108,7 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 	math.MaxUint8 - OpLoadMethodWithValues: {OpLoadMethod, "LoadMethodWithValues"},
 	math.MaxUint8 - OpLoadMethodNoDict:     {OpLoadMethod, "LoadMethodNoDict"},
 	math.MaxUint8 - OpLoadMethodModule:     {OpLoadMethod, "LoadMethodModule"},
+	math.MaxUint8 - OpLoadMethodLazyDict:   {OpLoadMethod, "LoadMethodLazyDict"},
 
 	math.MaxUint8 - OpForIterRange: {OpForIter, "ForIterRange"},
 	math.MaxUint8 - OpForIterList:  {OpForIter, "ForIterList"},
