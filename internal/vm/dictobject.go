@@ -1672,7 +1672,9 @@ func _PyDict_FromItems(ts *ThreadState, keys []Value, keys_offset int,
 	}
 
 	var dict Value
-	if length > 0 && length <= dictSmallRoom {
+	if length > 0 && length <= dictSmallRoom && (unicode || !PyUnicode_CheckExact(keys[0])) {
+		// Not when a str comes first and another key later: as in C, the table
+		// is one of str keys until a key comes that is not in it.
 		dict = new_dict(new_keys_room(length, unicode), 0)
 	} else {
 		dict = dict_new_presized(length, unicode)

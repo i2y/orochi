@@ -50,6 +50,15 @@ for i, make in enumerate(MAKE):
 d = attrs()
 for i in range(9): d[str(i)] = i; print(list(d.items()))
 
+# keys of several types in a display: the first one gives the kind of the table
+class S(str): pass
+one, a, b, sa, sb, f = 1, 'a', 'b', S('a'), S('b'), 1.0
+for d in ({a: 0, b: 1, sa: 2}, {a: 0, sa: 1}, {a: 0, sb: 1}, {sa: 0, a: 1}, {sa: 0, b: 1}, {sa: 0, a: 1, b: 2}, {a: 0, sa: 1, b: 2}, {a: 0, sa: 1, one: 2}, {a: 0, one: 1}, {a: 0, b: 1, one: 2},
+          {a: 0, one: 1, b: 2}, {one: 0, a: 1}, {one: 0, a: 1, b: 2}, {one: 0, f: 1, a: 2}, {one: 0, f: 1}, {a: 0, a: 1, sa: 2}, {sa: 0, sb: 1, a: 2}, {None: 0, a: 1}, {a: 0, None: 1}):
+    print(show(d), [type(k).__name__ for k in d], end=' ')
+    for i in range(6): d[str(i)] = i; print(sys.getsizeof(d), end=' ')
+    print()
+
 # __eq__ of a key of the same hash that adds items while the key is looked up
 class K:
     def __init__(self, h, act): self.h, self.act = h, act
