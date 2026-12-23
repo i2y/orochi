@@ -190,9 +190,13 @@ func (gen *PyGenObject) running(ts *ThreadState) {
 func (gen *PyGenObject) stopped() {
 	f := gen.giFrame
 	f.gen = nil
-	if f.special&(frameShown|frameSelf) == 0 {
-		return
+	if f.special&(frameShown|frameSelf) != 0 {
+		gen.stoppedSlow()
 	}
+}
+
+func (gen *PyGenObject) stoppedSlow() {
+	f := gen.giFrame
 	if f.special&frameShown != 0 {
 		f.special &^= frameShown
 		f.frameObj.setGenerator(gen)
