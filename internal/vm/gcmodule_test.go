@@ -314,3 +314,26 @@ func TestGCFromGo(t *testing.T) {
 		}
 	}
 }
+
+// TestReferentsOfClasses shows what gc.get_referents gives for classes, those of
+// a metaclass of Python code with and without __slots__ and a __dict__ among them.
+func TestReferentsOfClasses(t *testing.T) {
+	checkSameAsCPython(t, `
+import abc, enum, gc, types
+class M(types.ModuleType): pass
+class T(type): pass
+class T0(type): __slots__ = ()
+class T1(T): pass
+class V(int): pass
+ns = lambda: {"a": 1}
+objs = [M("m"), T("K", (), ns()), T0("K", (), ns()), T1("K", (V,), ns()), types.ModuleType("n"), type("J", (), ns()), abc.ABCMeta("A", (), ns()), T("K", (dict,), ns())]
+objs[1].x = objs
+for x in objs:
+    r = gc.get_referents(x)
+    print(type(x).__name__, type(x) in r, [y.__name__ if isinstance(y, type) else type(y).__name__ for y in r])
+print(T in gc.get_referents(objs[3]), T1 in gc.get_referents(objs[3]), int in gc.get_referents(5), gc.get_referents(int))
+class E(enum.Enum): A = 1
+print(enum.EnumMeta in gc.get_referents(E))
+print("end")
+`)
+}

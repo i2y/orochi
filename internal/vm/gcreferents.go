@@ -73,12 +73,17 @@ func gcTraverse(ts *ThreadState, obj, result Value) int {
 
 // gcTraverseObject visits the direct referents of obj with s.
 func gcTraverseObject(s *gcReferentScanner, obj Value) {
+	tp := Py_TYPE(obj)
 	if PyType_Check(obj) {
+		if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+			// subtype_traverse, for a metaclass of Python code.
+			gcVisitSlots(s, obj, tp.layout)
+			s.visit(typeValue(tp))
+		}
 		gcTypeTraverse(s, asType(obj))
 		return
 	}
 
-	tp := Py_TYPE(obj)
 	if tp.layout != nil && tp.layout.host != nil {
 		// A host instance (hosttype.go) visits its type alone: the rest of
 		// it is the host's, the Go value that it refers to among it, which
@@ -89,12 +94,7 @@ func gcTraverseObject(s *gcReferentScanner, obj Value) {
 	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && (tp.layout.extOffset != 0 || tp.layout.bare) {
 		// subtype_traverse: the slots first, then the instance dict, the
 		// heap type and the referents of the solid built-in base.
-		if l := tp.layout; l.extOffset != 0 {
-			ext := instExtOf(obj, l)
-			for i := 0; i < l.nslots && i < len(ext.slots); i++ {
-				s.visit(ext.slots[i])
-			}
-		}
+		gcVisitSlots(s, obj, tp.layout)
 		base := gcSolidBase(tp)
 		if base.TpDictoffset == 0 {
 			if dictptr := _PyObject_ComputedDictPointer(obj); dictptr != nil && *dictptr != nil {
@@ -112,6 +112,18 @@ func gcTraverseObject(s *gcReferentScanner, obj Value) {
 		return
 	}
 	gcTraverseBuiltin(s, obj, tp)
+}
+
+// gcVisitSlots visits what the __slots__ of obj hold (traverse_slots). l is the
+// layout of its type, or nil.
+func gcVisitSlots(s *gcReferentScanner, obj Value, l *layout) {
+	if l == nil || l.extOffset == 0 {
+		return
+	}
+	ext := instExtOf(obj, l)
+	for i := 0; i < l.nslots && i < len(ext.slots); i++ {
+		s.visit(ext.slots[i])
+	}
 }
 
 // gcSolidBase returns the nearest base of tp that is not a heap type: the
