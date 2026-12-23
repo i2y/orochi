@@ -532,9 +532,59 @@ func set_table_resize(ts *ThreadState, so *PySetObject, minused int) int {
 	return 0
 }
 
+// The results of setFind that are not an index.
+const (
+	setAbsent  = -1
+	setUnknown = -2
+)
+
+// setFind is set_lookkey as far as no comparison can call Python code: it
+// returns the index of the entry of key, setAbsent, or setUnknown when an entry
+// has the same hash and is neither the same object nor an equal exact str.
+// orochi: the callers then call set_lookkey, which begins again.
+func setFind(so *PySetObject, key Value, hash Py_hash_t) int {
+	table, mask := so.table, uint64(so.mask)
+	perturb := uint64(hash)
+	i := perturb & mask
+	for {
+		last := i
+		if i+LINEAR_PROBES <= mask {
+			last += LINEAR_PROBES
+		}
+		for j := i; j <= last; j++ {
+			entry := &table[j]
+			if entry.hash == hash {
+				k := entry.key
+				if Is(k, key) {
+					return int(j)
+				}
+				if k.IsNULL() {
+					return setAbsent
+				}
+				if k.O.ObType == &PyUnicode_Type && key.O.ObType == &PyUnicode_Type &&
+					unicode_eq(asStr(k), asStr(key)) {
+					return int(j)
+				}
+				return setUnknown
+			}
+			if entry.hash == 0 && entry.key.IsNULL() {
+				return setAbsent
+			}
+		}
+		perturb >>= PERTURB_SHIFT
+		i = (i*5 + 1 + perturb) & mask
+	}
+}
+
 // set_contains_entry reports whether key, whose hash is hash, is in so: 1,
 // 0, or -1 when a comparison raised.
 func set_contains_entry(ts *ThreadState, so *PySetObject, key Value, hash Py_hash_t) int {
+	switch i := setFind(so, key, hash); {
+	case i >= 0:
+		return 1
+	case i == setAbsent:
+		return 0
+	}
 	entry := set_lookkey(ts, so, key, hash)
 	if entry != nil {
 		return b2i(!entry.key.IsNULL())
@@ -578,12 +628,20 @@ const (
 // set_discard_entry removes key, whose hash is hash, from so:
 // DISCARD_FOUND, DISCARD_NOTFOUND, or -1 when a comparison raised.
 func set_discard_entry(ts *ThreadState, so *PySetObject, key Value, hash Py_hash_t) int {
-	entry := set_lookkey(ts, so, key, hash)
-	if entry == nil {
-		return -1
-	}
-	if entry.key.IsNULL() {
+	var entry *setentry
+	switch i := setFind(so, key, hash); {
+	case i >= 0:
+		entry = &so.table[i]
+	case i == setAbsent:
 		return DISCARD_NOTFOUND
+	default:
+		entry = set_lookkey(ts, so, key, hash)
+		if entry == nil {
+			return -1
+		}
+		if entry.key.IsNULL() {
+			return DISCARD_NOTFOUND
+		}
 	}
 	entry.key = dummy
 	entry.hash = -1
@@ -663,6 +721,18 @@ func set_clear_internal(self Value) int {
 	return 0
 }
 
+// setNextEntry is set_next in a form that Go's compiler keeps in registers: it
+// returns the first element at or after pos and the position behind it, or nil.
+func setNextEntry(so *PySetObject, pos int) (*setentry, int) {
+	table := so.table
+	for ; pos < len(table); pos++ {
+		if o := table[pos].key.O; o != nil && o != &_dummy_struct {
+			return &table[pos], pos + 1
+		}
+	}
+	return nil, pos
+}
+
 // set_next iterates over a set table. Use like so:
 //
 //	pos := 0 // important!  pos should not otherwise be changed by you
@@ -693,8 +763,7 @@ func set_next(so *PySetObject, posPtr *int, entryPtr **setentry) bool {
 func set_repr_lock_held(ts *ThreadState, so *PySetObject) Value {
 	var result, listrepr, tmp Value
 	var keys *ListObject
-	var pos, idx int
-	var entry *setentry
+	var idx int
 	status := Py_ReprEnter(ts, so.value())
 
 	if status != 0 {
@@ -715,7 +784,7 @@ func set_repr_lock_held(ts *ThreadState, so *PySetObject) Value {
 	// us.
 	keys = PyList_New(so.used)
 
-	for set_next(so, &pos, &entry) {
+	for entry, pos := setNextEntry(so, 0); entry != nil; entry, pos = setNextEntry(so, pos) {
 		keys.ObItem[idx] = entry.key
 		idx++
 	}
@@ -881,7 +950,7 @@ func frozenset_hash_impl(self Value) Py_hash_t {
 	// vectorized by the compiler and it saves the unpredictable
 	// branches that would arise when trying to exclude null and dummy
 	// entries on every iteration.
-	for i := 0; i <= so.mask; i++ {
+	for i := range so.table {
 		hash ^= _shuffle_bits(uint64(so.table[i].hash))
 	}
 
@@ -1182,9 +1251,7 @@ func frozensetIsTracked(so *PySetObject) bool {
 	if so.gcTracking != setMaybeUntracked {
 		return so.gcTracking == setIsTracked
 	}
-	pos := 0
-	var entry *setentry
-	for set_next(so, &pos, &entry) {
+	for entry, pos := setNextEntry(so, 0); entry != nil; entry, pos = setNextEntry(so, pos) {
 		if _PyObject_GC_MAY_BE_TRACKED(entry.key) {
 			return true
 		}
@@ -1428,8 +1495,6 @@ func set_intersection(ts *ThreadState, so *PySetObject, other Value) Value {
 	result = asSet(resultv)
 
 	if PyAnySet_Check(other) {
-		pos := 0
-		var entry *setentry
 
 		if PySet_GET_SIZE(other) > PySet_GET_SIZE(so.value()) {
 			tmp = so.value()
@@ -1437,7 +1502,7 @@ func set_intersection(ts *ThreadState, so *PySetObject, other Value) Value {
 			other = tmp
 		}
 
-		for set_next(asSet(other), &pos, &entry) {
+		for entry, pos := setNextEntry(asSet(other), 0); entry != nil; entry, pos = setNextEntry(asSet(other), pos) {
 			key = entry.key
 			hash = entry.hash
 			rv = set_contains_entry(ts, so, key, hash)
@@ -1584,15 +1649,13 @@ func set_isdisjoint_impl(ts *ThreadState, so *PySetObject, other Value) Value {
 	}
 
 	if PyAnySet_CheckExact(other) {
-		pos := 0
-		var entry *setentry
 
 		if PySet_GET_SIZE(other) > PySet_GET_SIZE(so.value()) {
 			tmp = so.value()
 			so = asSet(other)
 			other = tmp
 		}
-		for set_next(asSet(other), &pos, &entry) {
+		for entry, pos := setNextEntry(asSet(other), 0); entry != nil; entry, pos = setNextEntry(asSet(other), pos) {
 			key := entry.key
 			rv = set_contains_entry(ts, so, key, entry.hash)
 			if rv < 0 {
@@ -1632,8 +1695,6 @@ func set_difference_update_internal(ts *ThreadState, so *PySetObject, other Valu
 	}
 
 	if PyAnySet_Check(other) {
-		var entry *setentry
-		pos := 0
 
 		// Optimization:  When the other set is more than 8 times
 		// larger than the base set, replace the other set with
@@ -1645,7 +1706,7 @@ func set_difference_update_internal(ts *ThreadState, so *PySetObject, other Valu
 			}
 		}
 
-		for set_next(asSet(other), &pos, &entry) {
+		for entry, pos := setNextEntry(asSet(other), 0); entry != nil; entry, pos = setNextEntry(asSet(other), pos) {
 			key := entry.key
 			if set_discard_entry(ts, so, key, entry.hash) < 0 {
 				return -1
@@ -1716,8 +1777,7 @@ func set_difference(ts *ThreadState, so *PySetObject, other Value) Value {
 	var result Value
 	var key Value
 	var hash Py_hash_t
-	var entry *setentry
-	var pos, otherSize int
+	var otherSize int
 	var rv int
 
 	if PyAnySet_Check(other) {
@@ -1740,7 +1800,7 @@ func set_difference(ts *ThreadState, so *PySetObject, other Value) Value {
 	}
 
 	if PyAnyDict_CheckExact(other) {
-		for set_next(so, &pos, &entry) {
+		for entry, pos := setNextEntry(so, 0); entry != nil; entry, pos = setNextEntry(so, pos) {
 			key = entry.key
 			hash = entry.hash
 			// orochi: _PyDict_Contains_KnownHash is
@@ -1760,7 +1820,7 @@ func set_difference(ts *ThreadState, so *PySetObject, other Value) Value {
 	}
 
 	// Iterate over so, checking for common elements in other.
-	for set_next(so, &pos, &entry) {
+	for entry, pos := setNextEntry(so, 0); entry != nil; entry, pos = setNextEntry(so, pos) {
 		key = entry.key
 		hash = entry.hash
 		rv = set_contains_entry(ts, asSet(other), key, hash)
@@ -1855,9 +1915,7 @@ func set_symmetric_difference_update_dict(ts *ThreadState, so *PySetObject, othe
 // set_symmetric_difference_update_set adds to so the elements of the set
 // other that it does not have and removes those it has.
 func set_symmetric_difference_update_set(ts *ThreadState, so, other *PySetObject) int {
-	pos := 0
-	var entry *setentry
-	for set_next(other, &pos, &entry) {
+	for entry, pos := setNextEntry(other, 0); entry != nil; entry, pos = setNextEntry(other, pos) {
 		key := entry.key
 		hash := entry.hash
 		rv := set_discard_entry(ts, so, key, hash)
@@ -1962,8 +2020,6 @@ func set_issubset(ts *ThreadState, so, other Value) Value {
 
 // set_issubset_impl reports whether another set contains this set.
 func set_issubset_impl(ts *ThreadState, so *PySetObject, other Value) Value {
-	var entry *setentry
-	pos := 0
 	var rv int
 
 	if !PyAnySet_Check(other) {
@@ -1978,7 +2034,7 @@ func set_issubset_impl(ts *ThreadState, so *PySetObject, other Value) Value {
 		return Py_False
 	}
 
-	for set_next(so, &pos, &entry) {
+	for entry, pos := setNextEntry(so, 0); entry != nil; entry, pos = setNextEntry(so, pos) {
 		key := entry.key
 		rv = set_contains_entry(ts, asSet(other), key, entry.hash)
 		if rv < 0 {
