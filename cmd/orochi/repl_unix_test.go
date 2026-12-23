@@ -257,7 +257,7 @@ func TestREPLSameAsCPython(t *testing.T) {
 		var out strings.Builder
 		for _, s := range sessions {
 			args := append([]string{"-I", driver, exe, home, s.json()}, extra...)
-			b, err := exec.Command(python, args...).CombinedOutput()
+			b, err := cpytest.Child(t, python, args...).CombinedOutput()
 			if err != nil {
 				t.Fatalf("the driver of %s: %v\n%s", exe, err, b)
 			}

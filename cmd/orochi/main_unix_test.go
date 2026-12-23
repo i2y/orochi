@@ -96,7 +96,7 @@ print(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), flush=True)
 signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR1, signal.SIGUSR2])
 print(subprocess.run(args, start_new_session=True).returncode, flush=True)
 `
-	cmd := exec.Command(os.Args[0], "-I", "-c", src, child)
+	cmd := cpytest.Child(t, os.Args[0], "-I", "-c", src, child)
 	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
 	out, err := cmd.CombinedOutput()
 	if want := fmt.Sprintf("-%d\n-%[1]d\n", int(syscall.SIGUSR2)); err != nil || string(out) != want {
@@ -148,7 +148,7 @@ for i in range(3):
 print('done')
 `
 	for _, mode := range []string{"closerange", "close", "listing", "dup2"} {
-		cmd := exec.Command(os.Args[0], "-I", "-c", src, mode)
+		cmd := cpytest.Child(t, os.Args[0], "-I", "-c", src, mode)
 		cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
 		if out, err := cmd.CombinedOutput(); err != nil || string(out) != "done\n" {
 			t.Errorf("%s: %v, output:\n%.2000s", mode, err, out)
@@ -209,7 +209,7 @@ print(use())
 	if err != nil {
 		t.Fatalf("CPython: %v\n%s", err, want)
 	}
-	cmd := exec.Command(os.Args[0], "-P", "-s", "-B", "-c", src)
+	cmd := cpytest.Child(t, os.Args[0], "-P", "-s", "-B", "-c", src)
 	cmd.Env = append(cpytest.Env(), "OROCHI_TEST_MAIN=1")
 	got, err := cmd.CombinedOutput()
 	if err != nil || string(got) != string(want) {
@@ -271,7 +271,7 @@ print([fd for fd in new[:-8] if not os.path.sameopenfile(null, fd)])
 		if err != nil {
 			t.Fatalf("limit %s: CPython: %v\n%s", limit, err, want)
 		}
-		cmd := exec.Command("/bin/sh", append(args, os.Args[0], "-P", "-s", "-B", "-c", src, limit)...)
+		cmd := cpytest.Child(t, "/bin/sh", append(args, os.Args[0], "-P", "-s", "-B", "-c", src, limit)...)
 		cmd.Env = append(cpytest.Env(), "OROCHI_TEST_MAIN=1")
 		got, err := cmd.CombinedOutput()
 		if err != nil || string(got) != string(want) {
@@ -318,7 +318,7 @@ os.execv(sys.argv[1], sys.argv[1:])
 			return string(out)
 		}
 		want := run(cpytest.Command(t, "-c", src, how))
-		cmd := exec.Command(os.Args[0], "-P", "-s", "-B", "-c", src, how)
+		cmd := cpytest.Child(t, os.Args[0], "-P", "-s", "-B", "-c", src, how)
 		cmd.Env = append(cpytest.Env(), "OROCHI_TEST_MAIN=1")
 		if got := run(cmd); got != want {
 			t.Errorf("%s: got\n%s\nwant\n%s", how, got, want)
@@ -338,7 +338,7 @@ func TestVenvInstallsPip(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "env")
 	run := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command(os.Args[0], args...)
+		cmd := cpytest.Child(t, os.Args[0], args...)
 		cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -350,7 +350,7 @@ func TestVenvInstallsPip(t *testing.T) {
 	python := filepath.Join(dir, "bin", "python")
 	runPython := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command(python, args...)
+		cmd := cpytest.Child(t, python, args...)
 		cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
 		out, err := cmd.Output()
 		if err != nil {

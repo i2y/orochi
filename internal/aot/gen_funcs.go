@@ -12,7 +12,7 @@ import (
 // callsDef reports whether the instruction pc calls the value of a variable
 // that is expected to be a function of the program.
 func (f *Function) callsDef(pc int) bool {
-	ti, in := &f.Instrs[pc], &f.Code.Instrs[pc]
+	ti, in := f.Instrs[pc], &f.Code.Instrs[pc]
 	return ti.Reachable && ti.Call != nil && ti.Call.Kind == CallFunc && ti.In[in.B].Type.Kind == KindDef
 }
 
@@ -28,7 +28,7 @@ func (g *generator) setTakesFunc(all []*genFunc) {
 			gf.takesFunc = true
 		}
 		for pc := range gf.fn.Instrs {
-			ti := &gf.fn.Instrs[pc]
+			ti := gf.fn.Instrs[pc]
 			if !ti.Reachable {
 				continue
 			}

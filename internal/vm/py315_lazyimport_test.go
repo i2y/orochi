@@ -490,7 +490,7 @@ func runCPythonArgs(t testing.TB, args []string, src string, env ...string) (str
 	t.Helper()
 	argv := append([]string{cpython(t)}, args...)
 	argv = append(argv, "-c", src)
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := cppytest.Child(t, argv[0], argv[1:]...)
 	cmd.Env = append(cppytest.Env(), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

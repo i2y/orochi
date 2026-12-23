@@ -5,13 +5,14 @@ package orochi
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // TestRunCancelSubprocess checks that the clean-up of subprocess.run runs
@@ -109,7 +110,7 @@ func TestRunCancelSystem(t *testing.T) {
 func TestRunCancelHandlerWaits(t *testing.T) {
 	const env = "OROCHI_TEST_HANDLER_WAITS"
 	if os.Getenv(env) == "" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestRunCancelHandlerWaits$", "-test.timeout=60s", "-test.v")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRunCancelHandlerWaits$", "-test.timeout=60s", "-test.v")
 		cmd.Env = append(os.Environ(), env+"=1")
 		cmd.WaitDelay = 5 * time.Second
 		out, err := cmd.CombinedOutput()

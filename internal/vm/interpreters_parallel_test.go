@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // The tests of this file check that interpreters share nothing that one of
@@ -241,7 +242,7 @@ func TestStaticStateUnchanged(t *testing.T) {
 		staticStateChild(t)
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestStaticStateUnchanged$", "-test.v")
+	cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestStaticStateUnchanged$", "-test.v")
 	cmd.Env = append(os.Environ(), "OROCHI_STATIC_STATE_CHILD=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestStaticStateUnchanged") {
@@ -426,7 +427,7 @@ func TestTypeDictRawWritesShareNothing(t *testing.T) {
 		}
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestTypeDictRawWritesShareNothing$", "-test.v")
+	cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestTypeDictRawWritesShareNothing$", "-test.v")
 	cmd.Env = append(os.Environ(), "OROCHI_RAW_TYPE_DICT_CHILD=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestTypeDictRawWritesShareNothing") {

@@ -374,7 +374,7 @@ func (f *Function) link() {
 		}
 	}
 	for pc := range f.Instrs {
-		ti := &f.Instrs[pc]
+		ti := f.Instrs[pc]
 		if ti.Global != nil {
 			for i := range f.Globals {
 				if f.Globals[i].Name == ti.Global.Name {
@@ -427,7 +427,7 @@ func (c *candidate) rejectedCallee() *rejection {
 		if c.res.err != nil && pc >= c.res.err.pc {
 			break
 		}
-		ti := &c.res.instrs[pc]
+		ti := c.res.instrs[pc]
 		var refs []*funcRef // the instruction needs one of them
 		switch load := ti.info.Data.(type) {
 		case *attrLoad:

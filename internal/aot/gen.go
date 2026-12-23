@@ -147,7 +147,6 @@ package aot
 import (
 	"bytes"
 	"fmt"
-	"go/format"
 	"slices"
 	"sort"
 	"strconv"
@@ -295,7 +294,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		if fn := gf.fn; len(fn.Instrs) == len(fn.Code.Instrs) {
 			// Where a register has not one name, its use says so.
 			gf.statics, _ = fn.statics(func(pc int, out map[int32]static) {
-				switch ti := &fn.Instrs[pc]; {
+				switch ti := fn.Instrs[pc]; {
 				case gf.fast:
 				case g.runsPython(ti):
 					clear(out)
@@ -322,7 +321,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 				g.dropLoop(gf) // the interpreter runs it
 				continue
 			}
-			return nil, fmt.Errorf("aot: %s.%s: %v", gf.mod.Name, gf.countName(), err)
+			return nil, &NotGenerated{gf.mod.Path, FuncKey{gf.fn.QualName, gf.fn.FirstLineNo}, fmt.Errorf("aot: %s.%s: %w", gf.mod.Name, gf.countName(), err)}
 		}
 		fgs[i] = fg
 		for site := range fg.sites {
@@ -334,10 +333,11 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		})
 	}
 	var bodies bytes.Buffer
-	for _, fg := range fgs {
+	for i, fg := range fgs {
 		if fg == nil {
 			continue // a dropped loop
 		}
+		fgs[i] = nil
 		switch {
 		case fg.loop != nil:
 			fg.assembleLoop()
@@ -351,12 +351,26 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	g.writeSites()
 	g.writeNews()
 	src := g.file(bodies.Bytes(), mods)
-	out, err := format.Source(src)
+	bodies = bytes.Buffer{}
+	out, err := formatGo(src)
 	if err != nil {
 		return nil, fmt.Errorf("aot: the generated code does not parse: %v\n%s", err, numbered(src))
 	}
 	return out, nil
 }
+
+// NotGenerated is the error of Generate about an accepted function for which it
+// has no code: a fault of this package, not of the program. The code of others
+// can refer to the function, so that the program has to be picked again without
+// it (ProgramOptions.Refused).
+type NotGenerated struct {
+	Path string // of the module
+	Key  FuncKey
+	Err  error
+}
+
+func (e *NotGenerated) Error() string { return e.Err.Error() }
+func (e *NotGenerated) Unwrap() error { return e.Err }
 
 // numbered returns src with line numbers, for the error of code that does
 // not parse.
@@ -485,6 +499,16 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 			b.WriteString("\t\"sync/atomic\"\n")
 		}
 		b.WriteString("\n\t\"github.com/i2y/orochi/aotrt\"\n)\n\n")
+		// Go refuses an import that nothing uses, as math is when only a loop
+		// needs it that dropLoop leaves out.
+		b.WriteString("var _ aotrt.Value\n")
+		if g.useMath {
+			b.WriteString("var _ = math.Pi\n")
+		}
+		if g.opts.Counters || g.opts.ForceStops {
+			b.WriteString("var _ atomic.Bool\n")
+		}
+		b.WriteString("\n")
 	}
 	if len(g.funcs)+len(g.codes) > 0 {
 		b.WriteString("// The compiled functions, which init registers.\nvar (\n")
@@ -700,7 +724,7 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 		fg.loop = &loopGen{Loop: gf.loop}
 	}
 	for pc := range gf.fn.Instrs {
-		ti := &gf.fn.Instrs[pc]
+		ti := gf.fn.Instrs[pc]
 		if gf.fast || !ti.Reachable {
 			continue
 		}
@@ -920,7 +944,7 @@ func (fg *funcGen) slot(pc, r int) Slot {
 	if x, ok := fg.expects[r]; ok && pc == fg.expectsAt {
 		return Slot{Type: x.typ, Binding: Set}
 	}
-	return fg.fn.Instrs[pc].In[r]
+	return *fg.fn.Instrs[pc].In[r]
 }
 
 // kind returns the kind of register r before instruction pc.
@@ -1359,7 +1383,7 @@ func (fg *funcGen) generate() error {
 		}
 		clear(fg.ntemps)
 		fg.asked = false
-		ti := &fn.Instrs[pc]
+		ti := fn.Instrs[pc]
 		if fg.loop != nil && ti.info.Class == opLeave {
 			fg.emitLeave(pc)
 			fg.dropViews()

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -84,7 +83,7 @@ func runOracleWithPython(t *testing.T, python string, cacheName string, cases []
 	// PYTHONHASHSEED. The order of CPython's sets is observable in the raw
 	// symbol tables, so the oracle must run non-isolated with the seed that
 	// symtable.go's translated set implementation uses.
-	cmd := exec.Command(python, "-B", script)
+	cmd := cpytest.Child(t, python, "-B", script)
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "PYTHONHASHSEED=") {

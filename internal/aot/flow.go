@@ -1,6 +1,7 @@
 package aot
 
 import (
+	"math/bits"
 	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -31,8 +32,13 @@ type codeFlow struct {
 	tempsAt []int32
 	// targets are the instructions where a jump or a handler lands.
 	targets []bool
-	// unsupported are the instructions that checkOp rejects.
+	// unsupported are the instructions that checkOp rejects, and gives says of
+	// each kind of gift whether an instruction can give one.
 	unsupported []bool
+	gives       [giftKinds]bool
+	// order are the blocks in reverse postorder: each comes after those that
+	// lead to it, but for the jumps back of loops. place is where each is.
+	order, place []int32
 	// returns says that control can come to a return without an exception,
 	// whatever the values.
 	returns bool
@@ -54,8 +60,7 @@ type block struct {
 	// leads to it.
 	in []aval
 	// rare is set for a block that only exception handlers lead to.
-	rare   bool
-	queued bool
+	rare bool
 }
 
 // index returns the index in regs, and in, of the register r, or -1.
@@ -115,12 +120,16 @@ func (a *analysis) newCodeFlow() *codeFlow {
 	a.quiet = true
 	for pc := range n {
 		g.unsupported[pc] = a.checkOp(pc) != nil
+		if kind := a.giftOf(co.Instrs[pc]); kind < giftKinds {
+			g.gives[kind] = true
+		}
 	}
 	a.quiet = quiet
 	if n > 0 {
 		g.findTemps(co, a.nlocal, a.nregs)
 		g.findLive(co, a.nregs)
 		g.findRegs(a)
+		g.findOrder(co)
 		g.returns = g.canReturn(co)
 	}
 	return g
@@ -265,6 +274,51 @@ func (g *codeFlow) keeping(temps []int32) *codeFlow {
 	return &flow
 }
 
+// findOrder finds order and place.
+func (g *codeFlow) findOrder(co *bytecode.Code) {
+	n := len(g.blocks)
+	g.order, g.place = make([]int32, 0, n), make([]int32, n)
+	seen := make([]bool, n)
+	type visit struct {
+		block int32
+		next  int // of the ways out of the block
+	}
+	var path []visit
+	for i := range g.blocks { // the first block leads to most of the others
+		if !seen[i] {
+			seen[i] = true
+			path = append(path, visit{block: int32(i)})
+		}
+		for len(path) > 0 {
+			v := &path[len(path)-1]
+			b := &g.blocks[v.block]
+			target, fall := bytecode.ControlFlow(&co.Instrs[b.end-1])
+			ways := [3]int{-1, target, -1}
+			if b.handler != nil {
+				ways[0] = int(b.handler.Target)
+			}
+			if fall {
+				ways[2] = b.end
+			}
+			if v.next == len(ways) {
+				g.order = append(g.order, v.block)
+				path = path[:len(path)-1]
+				continue
+			}
+			pc := ways[v.next]
+			v.next++
+			if pc >= 0 && pc < len(g.at) && !seen[g.at[pc]] {
+				seen[g.at[pc]] = true
+				path = append(path, visit{block: g.at[pc]})
+			}
+		}
+	}
+	slices.Reverse(g.order)
+	for i, b := range g.order {
+		g.place[b] = int32(i)
+	}
+}
+
 // canReturn finds returns.
 func (g *codeFlow) canReturn(co *bytecode.Code) bool {
 	seen := make([]bool, len(g.blocks))
@@ -319,6 +373,10 @@ type space struct {
 	cur []aval
 	// avals is where the states of the blocks are.
 	avals []aval
+	// form is that of the instruction that walk has come to, and rule what its
+	// rules ask, expect with what they expect (inferExpected).
+	form         form
+	rule, expect state
 }
 
 // newSpace returns memory for an analysis.
@@ -367,8 +425,11 @@ func (a *analysis) reads(b *block, r int32) bool {
 
 // solver finds the states before the blocks of the code of an analysis.
 type solver struct {
-	a     *analysis
-	queue []int32
+	a *analysis
+	// queue are the blocks to go through, by their places in codeFlow.order.
+	// The first of them is next, so that a loop comes to rest before what
+	// follows it is looked at.
+	queue []uint64
 	// rare is set while the states of the code that only handlers lead to
 	// are found. Those of the other blocks change then only where that code
 	// stores an item into a container that they know (sites.go).
@@ -377,9 +438,30 @@ type solver struct {
 	written []int32
 }
 
+func newSolver(a *analysis) *solver {
+	return &solver{a: a, queue: make([]uint64, (len(a.graph.blocks)+63)/64)}
+}
+
+// push puts the block i into the queue.
+func (s *solver) push(i int32) {
+	at := s.a.graph.place[i]
+	s.queue[at/64] |= 1 << (at % 64)
+}
+
+// pop takes the next block out of the queue: nil when there is none.
+func (s *solver) pop() *block {
+	for i, word := range s.queue {
+		if word != 0 {
+			s.queue[i] = word & (word - 1)
+			return &s.a.graph.blocks[s.a.graph.order[i*64+bits.TrailingZeros64(word)]]
+		}
+	}
+	return nil
+}
+
 // solve finds the states.
 func (a *analysis) solve() {
-	s := &solver{a: a}
+	s := newSolver(a)
 	s.enter()
 	s.run()
 	if len(a.co.Handlers) == 0 {
@@ -410,7 +492,7 @@ func (s *solver) enter() {
 // handlers.
 func (a *analysis) solveFrom(start int, entry []aval) {
 	a.from, a.in = start, entry
-	s := &solver{a: a}
+	s := newSolver(a)
 	s.enter()
 	s.run()
 }
@@ -423,18 +505,14 @@ func (s *solver) again(pc int) {
 		return
 	}
 	i := s.a.graph.at[pc]
-	if b := &s.a.graph.blocks[i]; b.in != nil && !b.queued {
-		b.queued = true
-		s.queue = append(s.queue, i)
+	if s.a.graph.blocks[i].in != nil {
+		s.push(i)
 	}
 }
 
 func (s *solver) run() {
 	for {
-		for len(s.queue) > 0 {
-			b := &s.a.graph.blocks[s.queue[0]]
-			s.queue = s.queue[1:]
-			b.queued = false
+		for b := s.pop(); b != nil; b = s.pop() {
 			s.step(b)
 		}
 		pcs := s.a.items.settle(s.a.growing())
@@ -490,10 +568,7 @@ func (s *solver) flow(pc int, state []aval, rare bool) {
 			return
 		}
 	}
-	if !b.queued {
-		b.queued = true
-		s.queue = append(s.queue, i)
-	}
+	s.push(i)
 }
 
 // step goes through the instructions of b and joins the states after it into
@@ -572,9 +647,8 @@ func (s *solver) raise(b *block, pc int, in []aval, f *form) {
 				changed = true
 			}
 		}
-		if changed && !t.queued {
-			t.queued = true
-			s.queue = append(s.queue, s.a.graph.at[h.Target])
+		if changed {
+			s.push(s.a.graph.at[h.Target])
 		}
 	}
 	s.written = s.written[:0]
@@ -608,12 +682,13 @@ func write(state []aval, f *form, more ...[]regType) {
 func (a *analysis) walk(b *block, visit func(pc int, in []aval, f *form)) {
 	cur := a.enter(b, b.in)
 	for pc := b.start; pc < b.end; pc++ {
-		f := a.apply(pc, cur)
-		visit(pc, cur, &f)
+		f := &a.space.form
+		*f = a.apply(pc, cur)
+		visit(pc, cur, f)
 		if f.NoNext {
 			break
 		}
-		write(cur, &f, f.Next, f.NextIs)
+		write(cur, f, f.Next, f.NextIs)
 	}
 	a.leave(b)
 }

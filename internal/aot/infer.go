@@ -212,16 +212,15 @@ type result struct {
 	// whatever the types.
 	err       *rejection
 	construct bool
-	instrs    []Instr
+	instrs    []*Instr
 	locals    []Type
 	globals   []Global
 	callees   []string
 }
 
 // maxSlots is the largest number of the instructions of a function times its
-// registers: check makes a state of all registers, of 100 bytes each, before
-// each instruction. Code that a program has written can have thousands of
-// locals.
+// registers: check makes a state of all registers before each instruction. Code
+// that a program has written can have thousands of locals.
 const maxSlots = 2_000_000
 
 func newAnalysis(mi *moduleInfo, c *candidate) *analysis {
@@ -442,7 +441,10 @@ func constText(c bytecode.Const) string {
 }
 
 // run finds the states before the instructions, and ret.
-func (a *analysis) run() {
+func (a *analysis) run() { a.runAnd(func(int, []aval, *form) {}) }
+
+// runAnd is run, which calls visit as each does.
+func (a *analysis) runAnd(visit func(pc int, in []aval, f *form)) {
 	if a.cand.flow == nil {
 		a.cand.flow = a.newCodeFlow()
 	}
@@ -461,6 +463,7 @@ func (a *analysis) run() {
 			}
 			*ret = Join(*ret, dataType(in[ins.A].typ))
 		}
+		visit(pc, in, f)
 	})
 	// What the code returns after an exception is of no interest where it can
 	// return without one: the interpreter returns it, and compiled code tests
@@ -511,7 +514,10 @@ func dataType(t Type) Type {
 func (a *analysis) check() *result {
 	co := a.co
 	n := len(co.Instrs)
-	res := &result{instrs: make([]Instr, n)}
+	res := &result{instrs: make([]*Instr, n)}
+	for pc := range res.instrs {
+		res.instrs[pc] = &unreached
+	}
 	reject := func(err *rejection) {
 		if res.err == nil {
 			res.err = err
@@ -561,15 +567,20 @@ func (a *analysis) check() *result {
 	mathAttrs := map[string]bool{}
 	moduleAttrs := map[string]map[string]*funcRef{}
 	// The states of a large program are most of what its analysis holds: the
-	// instructions before which the registers are the same share one, and those
-	// of a rejected function have none.
-	slots, state := make([]Slot, a.nregs), []Slot(nil)
+	// instructions before which the registers are the same share one, two states
+	// share the registers that are the same in both, and those of a rejected
+	// function have none.
+	state := make([]*Slot, a.nregs)
+	for r := range state {
+		state[r] = &noSlot
+	}
+	shared := true // an instruction has state
 	visit := func(pc int, in []aval, f *form) {
 		reject(f.why)
 		info := &f.opInfo
 		ins := co.Instrs[pc]
-		ti := &res.instrs[pc]
-		ti.Reachable = true
+		ti := &Instr{Reachable: true}
+		res.instrs[pc] = ti
 		ti.info, ti.rule = *info, f.rule
 		for _, ws := range [][]regType{info.Writes, info.Next} {
 			if len(ws) > 0 && ws[0].Reg == ins.A && ti.Result.Kind == KindNever {
@@ -662,15 +673,23 @@ func (a *analysis) check() *result {
 			return
 		}
 		for r, v := range in {
-			slots[r] = slotOf(v)
+			s := slotOf(v)
 			if a.loop != nil && v.typ.Kind != KindNever {
-				slots[r] = Slot{Type: v.typ, Binding: Set}
+				s = Slot{Type: v.typ, Binding: Set}
+			}
+			if s.Equal(*state[r]) {
+				continue
+			}
+			if shared {
+				state, shared = slices.Clone(state), false
+			}
+			state[r] = &noSlot
+			if !s.Equal(noSlot) {
+				state[r] = new(Slot)
+				*state[r] = s
 			}
 		}
-		if !slices.EqualFunc(slots, state, Slot.Equal) {
-			state = slices.Clone(slots)
-		}
-		ti.In = state
+		ti.In, shared = state, true
 	}
 	for i := range a.graph.blocks {
 		b := &a.graph.blocks[i]
@@ -683,7 +702,13 @@ func (a *analysis) check() *result {
 	}
 	if res.err != nil && a.loop == nil { // a loop leaves what it has no Go for to the interpreter
 		for pc := range res.instrs {
-			res.instrs[pc].In = nil
+			// Whom it calls before the reason is all that is asked of it
+			// (rejectedCallee).
+			if ti := res.instrs[pc]; pc < res.err.pc && (ti.Global != nil || ti.Call != nil || ti.info.Data != nil) {
+				ti.In = nil
+			} else {
+				res.instrs[pc] = &unreached
+			}
 		}
 	}
 	res.locals = make([]Type, a.nlocal)
@@ -726,6 +751,13 @@ func (a *analysis) check() *result {
 	sort.Strings(res.callees)
 	return res
 }
+
+// unreached is the form of an instruction that no code comes to, and noSlot the
+// state of a register that holds nothing.
+var (
+	unreached Instr
+	noSlot    Slot
+)
 
 // slotOf converts an abstract value to the typed form's Slot.
 func slotOf(v aval) Slot {

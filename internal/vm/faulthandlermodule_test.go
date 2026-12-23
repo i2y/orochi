@@ -425,8 +425,8 @@ func TestFaulthandlerCrash(t *testing.T) {
 				}
 				return stderr.String(), exitErr.ProcessState
 			}
-			wantErr, wantState := run(exec.Command(python, "-P", "-s", "-B", "-c", c.src))
-			cmd := exec.Command(os.Args[0], "-test.run=^TestFaulthandlerCrashChild$")
+			wantErr, wantState := run(cpytest.Child(t, python, "-P", "-s", "-B", "-c", c.src))
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestFaulthandlerCrashChild$")
 			cmd.Env = append(os.Environ(), "OROCHI_FAULTHANDLER_CHILD="+c.src)
 			gotErr, gotState := run(cmd)
 

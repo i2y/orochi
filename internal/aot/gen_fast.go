@@ -46,7 +46,7 @@ func (g *generator) compares(gf *genFunc) bool {
 			return false
 		}
 		seen[f] = true
-		return slices.ContainsFunc(f.Instrs, func(ti Instr) bool {
+		return slices.ContainsFunc(f.Instrs, func(ti *Instr) bool {
 			return ti.Reachable && (slices.Contains(ti.Stops, StopCRecursion) || slices.ContainsFunc(ti.Call.Callees(), compares))
 		})
 	}
@@ -218,7 +218,7 @@ func (fg *funcGen) callInFast(pc, A int, callee calledFunc, args []string) {
 	left := fg.gotoStop(StopCallLeft, pc, callee.at("c", pc))
 	fmt.Fprintf(&fg.tail, "%s:\n", callee.at("c", pc))
 	// The interpreter goes on after the call, or in its handler.
-	ti := &fg.fn.Instrs[pc]
+	ti := fg.fn.Instrs[pc]
 	temps := slices.Clone(ti.LiveAfter)
 	for _, r := range ti.LiveRaised {
 		if !slices.Contains(temps, r) {
@@ -288,7 +288,7 @@ func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) 
 	// What ran can have written the locals of the frame, when a frame object
 	// gives access to them, or turned monitoring or a step budget on, or
 	// changed what a name holds.
-	hold := fg.namesHold(pc, fg.fn.Instrs[pc].LiveAfter, !fg.g.runsPython(&fg.fn.Instrs[pc]), fg.gotoStop(StopCallee, pc, c))
+	hold := fg.namesHold(pc, fg.fn.Instrs[pc].LiveAfter, !fg.g.runsPython(fg.fn.Instrs[pc]), fg.gotoStop(StopCallee, pc, c))
 	if fg.loop != nil {
 		fmt.Fprintf(w, "%s%sgoto %s\n", hold, fg.loopSame(pc, stored, c), n)
 	} else {

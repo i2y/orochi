@@ -249,8 +249,8 @@ func newOrochiExecutable(t *testing.T) orochiExecutable {
 
 // run runs the Python program file as a process and returns its standard
 // output, standard error and exit status.
-func (e orochiExecutable) run(file string) (string, string, int) {
-	cmd := exec.Command(e.bin, "-P", "-s", "-B", file)
+func (e orochiExecutable) run(t testing.TB, file string) (string, string, int) {
+	cmd := cpytest.Child(t, e.bin, "-P", "-s", "-B", file)
 	cmd.Env = append(cpytest.Env(), "PYTHONHOME="+e.home)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -288,7 +288,7 @@ func checkProgramSameAsCPython(t *testing.T, e orochiExecutable, src string, tim
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out, errOut, status := e.run(program)
+			out, errOut, status := e.run(t, program)
 			results[i] = result{out, errOut, status}
 		}()
 	}

@@ -214,7 +214,7 @@ func checkTyped(t *testing.T, f *Function) {
 		}
 	}
 	for pc, in := range co.Instrs {
-		ti := &f.Instrs[pc]
+		ti := f.Instrs[pc]
 		if !ti.Reachable {
 			continue
 		}

@@ -25,6 +25,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // serveApp has an ASGI application, a WSGI application and a factory, and is
@@ -117,7 +119,7 @@ func startServe(t *testing.T, dir string, args ...string) *served {
 
 func startServeWith(t *testing.T, exe, dir string, args ...string) *served {
 	t.Helper()
-	s := &served{t: t, cmd: exec.Command(exe, args...)}
+	s := &served{t: t, cmd: cpytest.Child(t, exe, args...)}
 	s.cmd.Dir = dir
 	s.cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1")
 	s.cmd.Stdout = &s.out
@@ -425,7 +427,7 @@ func TestServeErrors(t *testing.T) {
 		{[]string{"main:app", "--root-path", "a"}, 1, "root_path must begin with a slash"},
 		{[]string{"main:app", "--forwarded-allow-ips", "x y"}, 1, `no address and no network: "x y"`},
 	} {
-		cmd := exec.Command(os.Args[0], append([]string{"-m", "orochi.serve"}, c.args...)...)
+		cmd := cpytest.Child(t, os.Args[0], append([]string{"-m", "orochi.serve"}, c.args...)...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1")
 		out, _ := cmd.CombinedOutput()
@@ -439,7 +441,7 @@ func TestServeErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "noguard.py"), []byte(program), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(os.Args[0], "noguard.py")
+	cmd := cpytest.Child(t, os.Args[0], "noguard.py")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1")
 	out, _ := cmd.CombinedOutput()

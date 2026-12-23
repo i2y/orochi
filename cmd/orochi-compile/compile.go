@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +33,31 @@ func compile(cfg *config) error {
 			return err
 		}
 	}
-	prog, gen, err := pickProgram(cfg.entry, types, cfg.report)
+	return withoutRefused(cfg.stderr, func(refused []*aot.NotGenerated) error {
+		return compileProgram(cfg, types, refused)
+	})
+}
+
+// withoutRefused calls compile, and while that fails because the generator has
+// no code for a function, again with this one refused too: a fault of the
+// generator costs the speed of one function and not the program.
+func withoutRefused(stderr io.Writer, compile func(refused []*aot.NotGenerated) error) error {
+	var refused []*aot.NotGenerated
+	for {
+		err := compile(refused)
+		var fault *aot.NotGenerated
+		if !errors.As(err, &fault) || slices.ContainsFunc(refused, func(r *aot.NotGenerated) bool { return r.Path == fault.Path && r.Key == fault.Key }) {
+			return err
+		}
+		fmt.Fprintf(stderr, "orochi-compile: %s:%d: %s is left to the interpreter, by a fault of orochi-compile: %v\n", fault.Path, fault.Key.FirstLineNo, fault.Key.QualName, fault)
+		refused = append(refused, fault)
+	}
+}
+
+// compileProgram does what cfg asks for, with the functions refused left to the
+// interpreter.
+func compileProgram(cfg *config, types *aotprofile.Profile, refused []*aot.NotGenerated) error {
+	prog, gen, err := pickProgram(cfg.entry, types, refused, cfg.report)
 	if err != nil {
 		return err
 	}
@@ -54,8 +79,8 @@ func compile(cfg *config) error {
 // objects of each module, compiled by orochi's compiler as the binary
 // compiles them. The interpreter that lists the names and compiles the
 // code runs none of the program's code. types is the profile of -types, or
-// nil.
-func pickProgram(entry string, types *aotprofile.Profile, reportOnly bool) (*aot.Program, []aot.GenModule, error) {
+// nil, and refused are the functions that do not compile.
+func pickProgram(entry string, types *aotprofile.Profile, refused []*aot.NotGenerated, reportOnly bool) (*aot.Program, []aot.GenModule, error) {
 	ts, out, err := newThreadState()
 	if err != nil {
 		return nil, nil, err
@@ -65,7 +90,7 @@ func pickProgram(entry string, types *aotprofile.Profile, reportOnly bool) (*aot
 	if err != nil {
 		return nil, nil, fmt.Errorf("%v\n%s", err, out.String())
 	}
-	opts.Types = types
+	opts.Types, opts.Refused = types, refused
 	opts.CodeHashes = func(path string, src []byte) (map[aot.FuncKey][]string, error) {
 		hashes, err := vm.AOTProfileHashes(ts, src, path)
 		if err != nil {
@@ -419,6 +444,9 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 			return err
 		}
 	}
+	// The analysis of a large program leaves a heap of a gigabyte, of which
+	// nothing is needed any more. Go's compiler has a use for the memory.
+	debug.FreeOSMemory()
 	if checkout != "" {
 		if err := linkCheckout(work, checkout, goMod); err != nil {
 			return err

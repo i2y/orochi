@@ -228,7 +228,7 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 	}
 	form, rare := &mixedForm{res: res}, a.rareInstrs()
 	for pc := range res.instrs {
-		ti := &res.instrs[pc]
+		ti := res.instrs[pc]
 		if !ti.Reachable {
 			continue
 		}
@@ -446,7 +446,7 @@ func (c *candidate) explain() {
 // quickCall returns the function of aotrt that makes the generic call pc of a
 // function without the frame where no Python code can run in it, or "".
 func (f *Function) quickCall(pc int) string {
-	in, ti := f.Code.Instrs[pc], &f.Instrs[pc]
+	in, ti := f.Code.Instrs[pc], f.Instrs[pc]
 	if f.loop != nil || in.Op != bytecode.OpCall || ti.info.Class != opGeneric || ti.rule != nil {
 		return ""
 	}

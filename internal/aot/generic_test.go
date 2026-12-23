@@ -63,6 +63,37 @@ func TestGenericInstructions(t *testing.T) {
 	}
 }
 
+// TestLoopAfterBranches has loops over what is a list on the short way to the loop
+// and any object on the long one. The analysis comes to the loop when it has seen
+// both, so that the iterator is that of any object: with the list alone it would
+// be that of a list first, and the register would have one or the other.
+func TestLoopAfterBranches(t *testing.T) {
+	rep := mustPick(t, `
+def after_if(items: list, other: object, many: bool):
+    chosen = list(items)
+    if many:
+        chosen = other
+    n = 0
+    for v in chosen:
+        n += 1
+    return n
+def after_loop(items: list, other: object, many: int):
+    chosen = list(items)
+    for i in range(many):
+        if i > 3:
+            chosen = other
+    n = 0
+    for v in chosen:
+        n += 1
+    return n
+`)
+	for _, name := range []string{"after_if", "after_loop"} {
+		if v := rep.Verdict(name); !v.Accepted || v.Interpreted != 0 {
+			t.Errorf("%s: accepted %t with %d generic instructions, [%s] line %d: %s", name, v.Accepted, v.Interpreted, v.Reason, v.At, v.Message)
+		}
+	}
+}
+
 // TestGenericCallees has a function that calls one with generic instructions
 // call its compiled code, and one that calls one without compiled code have the
 // interpreter's code make the call, with the type of its result.
