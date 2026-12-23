@@ -596,6 +596,15 @@ func gil_request_yield(ts, holder *ThreadState) {
 	}
 }
 
+// gil_goes_first reports whether ts, which waits for the GIL, gets it before the
+// other threads that wait: a thread that finalizes its interpreter, or whose
+// grace is over. It would otherwise wait for a switch interval of each of the
+// threads that compute, however many the program has started, each time that it
+// has released the GIL.
+func gil_goes_first(ts *ThreadState) bool {
+	return ts.insistsOnGIL || ts.cancel != nil && ts.cancel.stage.Load() == cancelHard
+}
+
 // _PyThreadState_HandleGILRequest gives the GIL up once when a thread asked ts
 // for it (gil_request_yield). The code that runs long calls it where Python
 // code could run too: before an iterator reads its state, before the visit of

@@ -53,6 +53,7 @@ package vm
 
 import (
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -71,6 +72,8 @@ type PyMUTEX_T = sync.Mutex
 type PyCOND_T struct {
 	mu      sync.Mutex
 	waiters []*condWaiter
+	// first puts the next waiter before the others (take_gil).
+	first bool
 }
 
 // condWaiter is a thread waiting on a PyCOND_T.
@@ -82,7 +85,12 @@ type condWaiter struct {
 func (cond *PyCOND_T) enqueue() *condWaiter {
 	w := &condWaiter{ch: make(chan struct{}, 1)}
 	cond.mu.Lock()
-	cond.waiters = append(cond.waiters, w)
+	if cond.first {
+		cond.first = false
+		cond.waiters = slices.Insert(cond.waiters, 0, w)
+	} else {
+		cond.waiters = append(cond.waiters, w)
+	}
 	cond.mu.Unlock()
 	return w
 }
@@ -611,6 +619,7 @@ func take_gil(tstate *ThreadState) {
 		if tstate.cancel != nil {
 			timeout = min(interval, cancelGILWait)
 		}
+		gil.cond.first = gil_goes_first(tstate)
 		timed_out := COND_TIMED_WAIT(&gil.cond, &gil.mutex, timeout)
 		if timeout < interval && timed_out != 0 && gil.switchNumber == saved_switchnum {
 			waited += timeout
