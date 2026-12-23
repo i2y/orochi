@@ -455,3 +455,61 @@ E.__new__ = lambda cls, *a: 'other'
 print(type(E('x')).__name__); del E.__new__; print(type(E('y')).__name__)
 `)
 }
+
+// TestPropertiesOfManyTypes loads a property from one place for more types than
+// the instruction remembers, while the types change.
+func TestPropertiesOfManyTypes(t *testing.T) {
+	checkSameAsCPython(t, `
+import random, sys
+r = random.Random(4)
+def kind(i):
+    k = r.randrange(9)
+    if k < 4: return property(lambda self: ('p', i, self.v))
+    if k == 4: return property(lambda self, x=1: ('default', i, x))
+    if k == 5: return property(lambda self: self.missing)
+    if k == 6: return property(lambda self: [self.v for _ in range(2)])
+    if k == 7: return i
+    return property(None)
+class Base:
+    v = 0
+    def __init__(self, v): self.v = v
+types = [type('T%d' % i, (Base,), {'x': kind(i)}) for i in range(12)]
+class G(Base):
+    x = property(lambda self: self.nothing)
+    def __getattr__(self, n): return ('getattr', n)
+class S(Base):
+    __slots__ = ()
+    x = property(lambda self: ('slots', self.v))
+types += [G, S]
+objs = [t(i) for i, t in enumerate(types)]
+log = []
+def load(o): return o.x
+def show(o):
+    try: return load(o)
+    except Exception as e: return type(e).__name__, str(e), e.__traceback__.tb_lineno - load.__code__.co_firstlineno > 0
+for step in range(3000):
+    k = r.randrange(12)
+    if k == 0: r.choice(types).x = kind(step)
+    elif k == 1:
+        o = r.choice(objs)
+        try: o.x = step
+        except AttributeError as e: log.append(str(e))
+    elif k == 2: r.choice(objs).__dict__['x'] = 'dict'
+    elif k == 3: r.choice(objs).__dict__.pop('x', None)
+    log.append(show(r.choice(objs)))
+    if step % 100 == 0: print(step, log[-5:])
+import hashlib
+print(len(log), hashlib.sha256(repr(log).encode()).hexdigest())
+class R(Base):
+    x = property(lambda self: load(self))
+R2 = type('R2', (R,), {}); types += [R, R2]
+try: load(R(1))
+except RecursionError as e: print('recursion')
+seen = []
+def tr(f, e, a): seen.append((f.f_code.co_name, e)); return tr
+sys.settrace(tr)
+for o in objs[:6]: show(o)
+sys.settrace(None)
+print(seen)
+`)
+}

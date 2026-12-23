@@ -996,6 +996,24 @@ func planAttrCache(ts *ThreadState, obj Value, name *StrObject, forMethod bool) 
 	return plan
 }
 
+// missedProperty returns the function of the property name of tp when a frame of
+// it can be run as for cacheAttrProperty, or nil. An instruction that met
+// properties and now meets many types asks for it, which has only one entry.
+func missedProperty(ts *ThreadState, tp *TypeObject, name *StrObject) *PyFunctionObject {
+	if !_PyType_IsReady(tp) || !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) || !PyUnicode_CheckExact(name.value()) {
+		return nil
+	}
+	descr := _PyType_Lookup(ts, tp, name)
+	if descr.IsNULL() {
+		return nil
+	}
+	fget, _, ok := cacheablePropertyFget(descr)
+	if !ok {
+		return nil
+	}
+	return asFunction(fget)
+}
+
 // planInstanceAttrCache is planAttrCache for an object that is not a class.
 func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMethod bool) attrCachePlan {
 	var plan attrCachePlan

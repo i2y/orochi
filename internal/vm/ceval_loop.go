@@ -854,6 +854,17 @@ resume:
 					}
 				}
 				if !hit {
+					if c.kind == cacheAttrProperty && c.backoff != 0 {
+						if fn := missedProperty(ts, tp, asStr(code.coNames.ObItem[in.C])); fn != nil && pushPythonInlineFrame(ts, frame, fn, obj, NULL) {
+							c.backoff--
+							frame = ts.currentFrame
+							code = fn.funcCode
+							instrs = code.code
+							regs = frame.localsplus
+							pc = int(code.coEntry) // skipInitialNop
+							continue resume
+						}
+					}
 					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
 					if attr.IsNULL() {
 						goto fail
