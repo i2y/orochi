@@ -68,37 +68,6 @@ func runPythonEnv(src string, environ []string) (output string, err error) {
 	return "", nil
 }
 
-// knownDifference is text in the output of the original that orochi writes in
-// another way, although pydantic_core does the same.
-type knownDifference struct{ original, orochi string }
-
-// knownDifferences are the differences of the programs. The .out files stay
-// what the original wrote; each difference must be in them.
-var knownDifferences = map[string][]knownDifference{
-	// The module is a file for CPython, whose loader is an instance. It is built
-	// into orochi, and the loader of such modules is a class, which the program
-	// lists with the classes of the module.
-	"oracle_module": {{
-		"\nfrom_json pydantic_core._pydantic_core (",
-		"\n__loader__ _frozen_importlib BuiltinImporter () can be a base\n" +
-			"   ['_ORIGIN', 'create_module', 'exec_module', 'find_spec', 'get_code', 'get_source', 'is_package']" +
-			"\nfrom_json pydantic_core._pydantic_core (",
-	}},
-}
-
-// expectedOutput is the content of the .out file of the program name, with the
-// known differences.
-func expectedOutput(t *testing.T, name, original string) string {
-	t.Helper()
-	for _, d := range knownDifferences[name] {
-		if !strings.Contains(original, d.original) {
-			t.Errorf("%s.out does not have %q", name, d.original)
-		}
-		original = strings.ReplaceAll(original, d.original, d.orochi)
-	}
-	return original
-}
-
 // runPrograms runs the programs of testdata that match one of the patterns,
 // such as "err_*", and compares the output of each with name.out, which the
 // original pydantic_core 2.50.5 wrote on CPython. A program finds
@@ -139,7 +108,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 				if err != nil {
 					t.Errorf("%v", err)
 				}
-				compareLines(t, expectedOutput(t, name, string(want)), got)
+				compareLines(t, string(want), got)
 			})
 		}
 	}

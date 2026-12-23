@@ -51,7 +51,7 @@ func init() {
 		}
 		// The modules import Python modules that import them.
 		def.MExecLate = true
-		vm.PyImport_AppendInittab(def.MName, func(ts *TS) Value { return vm.PyModule_FromDef(ts, def) })
+		vm.AppendEmbeddedExtension(def.MName, func(ts *TS) Value { return vm.PyModule_FromDef(ts, def) })
 	}
 }
 

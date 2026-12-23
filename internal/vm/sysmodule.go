@@ -2368,10 +2368,15 @@ func list_builtin_module_names(ts *ThreadState) Value {
 	// orochi: the body of _PyImport_GetBuiltinModuleNames of
 	// Python/import.c, over the run's table (INITTAB); sys and builtins,
 	// which the interpreter makes at its start-up, are added when the
-	// table does not have them.
+	// table does not have them. The extension modules of embedded packages
+	// are left out: as those of a wheel, they are no built-in modules, and
+	// programs such as pydoc import every name of the list.
 	list := PyList_New(0).value()
 	haveSys, haveBuiltins := false, false
 	for _, inittab := range INITTAB(ts) {
+		if inittab.embedded {
+			continue
+		}
 		name := PyUnicode_FromString(inittab.name)
 		if PyList_Append(ts, list, name) < 0 {
 			return NULL

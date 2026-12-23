@@ -86,6 +86,10 @@ import (
 type _inittab struct {
 	name     string
 	initfunc func(ts *ThreadState) Value
+	// embedded says that the module is an extension module of a package that
+	// is part of the executable (AppendEmbeddedExtension): it is no built-in
+	// module for Python code, and embeddedExtensionImporter finds it.
+	embedded bool
 }
 
 /* This table is defined in config.c: */
@@ -97,8 +101,8 @@ type _inittab struct {
 // impmodule.go's.
 var _PyImport_Inittab = []_inittab{
 	/* These entries are here for sys.builtin_module_names */
-	{"builtins", nil},
-	{"sys", nil},
+	{name: "builtins"},
+	{name: "sys"},
 }
 
 // PyImport_Inittab is the table of built-in modules. This is not used
@@ -1186,11 +1190,12 @@ finally:
 /* Helper to test for built-in module */
 
 // is_builtin returns 1 when name is a built-in module, -1 when it is one
-// that cannot be made again (sys and builtins), and 0 otherwise.
+// that cannot be made again (sys and builtins), and 0 otherwise. orochi: also
+// 0 for the extension modules of embedded packages.
 func is_builtin(ts *ThreadState, name Value) int {
 	inittab := INITTAB(ts)
 	for i := range inittab {
-		if _PyUnicode_EqualToASCIIString(asStr(name), inittab[i].name) {
+		if !inittab[i].embedded && _PyUnicode_EqualToASCIIString(asStr(name), inittab[i].name) {
 			if inittab[i].initfunc == nil {
 				return -1
 			} else {
@@ -1323,11 +1328,14 @@ func init_builtin_modules_table(runtime *_PyRuntimeState, config *PyConfig) int 
 }
 
 // _PyImport_GetBuiltinModuleNames returns the list of the names of the
-// built-in modules.
+// built-in modules. orochi: without the extension modules of embedded packages.
 func _PyImport_GetBuiltinModuleNames(ts *ThreadState) Value {
 	list := PyList_New(0).value()
 	inittab := INITTAB(ts)
 	for i := range inittab {
+		if inittab[i].embedded {
+			continue
+		}
 		name := PyUnicode_FromString(inittab[i].name)
 		if PyList_Append(ts, list, name) < 0 {
 			return NULL

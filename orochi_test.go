@@ -694,6 +694,27 @@ func TestWrappedRunErrorHasTraceback(t *testing.T) {
 	}
 }
 
+// TestDottedHostModule checks that a module of the host with a dotted name is a
+// built-in module, and that an interpreter of a program without the packages
+// that are part of the executable has only importlib's finders.
+func TestDottedHostModule(t *testing.T) {
+	mod := NewModule("app.tools", Members{"answer": 42})
+	it := startTestInterpreter(t, func(o *Options) { o.Modules = []*Module{mod} })
+	defer closeTestInterpreter(t, it)
+	err := it.Exec(context.Background(), `
+import sys, types
+sys.modules['app'] = types.ModuleType('app')
+sys.modules['app'].__path__ = []
+import app.tools
+assert app.tools.answer == 42 and 'app.tools' in sys.builtin_module_names, sys.builtin_module_names
+assert app.tools.__spec__.origin == 'built-in', app.tools.__spec__
+assert [f.__name__ for f in sys.meta_path] == ['BuiltinImporter', 'FrozenImporter', 'PathFinder'], sys.meta_path
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHostModuleAndFunctions(t *testing.T) {
 	add := Func("add", func(th *Thread, args Args) (Object, error) {
 		var a, b int64

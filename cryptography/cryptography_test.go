@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -73,6 +74,40 @@ with c.ThreadPoolExecutor(4) as pool:
 		})
 	}
 	wg.Wait()
+}
+
+// TestWheelFiles checks an interpreter whose path has the files of the wheel
+// for CPython: its Python files run, and the extension module, beside which the
+// wheel has a folder of stubs with the same name, is the one in Go.
+func TestWheelFiles(t *testing.T) {
+	site := t.TempDir()
+	if err := os.CopyFS(site, os.DirFS(filepath.Join("..", "internal", "cryptography", "python"))); err != nil {
+		t.Fatal(err)
+	}
+	bindings := filepath.Join(site, "cryptography", "hazmat", "bindings")
+	if err := os.WriteFile(filepath.Join(bindings, "_rust.abi3.so"), []byte("machine code"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(bindings, "_rust")); err != nil || !info.IsDir() {
+		t.Fatalf("no folder of stubs: %v", err)
+	}
+	var out bytes.Buffer
+	it, err := orochi.New(orochi.Options{Stdlib: stdlib.FS, StdlibCacheDir: cacheDir, Path: []string{site}, Stdout: &out, Stderr: &out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer it.Close()
+	if err := it.Exec(context.Background(), roundTrip+`
+import cryptography, sys
+from cryptography.hazmat.bindings import _rust
+check()
+print(cryptography.__file__.startswith(sys.path[0]) or cryptography.__file__, _rust, flush=True)
+`); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if got, want := out.String(), "True <module 'cryptography.hazmat.bindings._rust' (embedded)>\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
 
 // TestStop ends the context in the middle of calls that take long: the Run

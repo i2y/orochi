@@ -44,7 +44,7 @@ const (
 )
 
 func init() {
-	vm.PyImport_AppendInittab(moduleName, func(ts *TS) Value {
+	vm.AppendEmbeddedExtension(moduleName, func(ts *TS) Value {
 		return vm.PyModule_FromDef(ts, &moduleDef)
 	})
 }

@@ -21,7 +21,7 @@ import (
 var pythonFiles embed.FS
 
 func init() {
-	vm.PyImport_AppendInittab("greenlet._greenlet", vm.PyInit__greenlet)
+	vm.AppendEmbeddedExtension("greenlet._greenlet", vm.PyInit__greenlet)
 	files, err := fs.Sub(pythonFiles, "python")
 	if err != nil {
 		panic("greenlet: " + err.Error())
