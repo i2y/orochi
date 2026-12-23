@@ -19,7 +19,10 @@
 
 package vm
 
-import "bytes"
+import (
+	"bytes"
+	"unsafe"
+)
 
 // --- Objects/bytes_methods.c ------------------------------------------------
 
@@ -268,10 +271,7 @@ const _Py_lower__doc__ = "B.lower() -> copy of B\n" +
 
 // _Py_bytes_lower writes the bytes cptr converted to lowercase to result.
 func _Py_bytes_lower(result []byte, cptr []byte) {
-	len := len(cptr)
-	var i int
-
-	for i = 0; i < len; i++ {
+	for i := asciiCaseWords(result, cptr, 'A'); i < len(cptr); i++ {
 		result[i] = Py_TOLOWER(cptr[i])
 	}
 }
@@ -282,12 +282,23 @@ const _Py_upper__doc__ = "B.upper() -> copy of B\n" +
 
 // _Py_bytes_upper writes the bytes cptr converted to uppercase to result.
 func _Py_bytes_upper(result []byte, cptr []byte) {
-	len := len(cptr)
-	var i int
-
-	for i = 0; i < len; i++ {
+	for i := asciiCaseWords(result, cptr, 'a'); i < len(cptr); i++ {
 		result[i] = Py_TOUPPER(cptr[i])
 	}
+}
+
+// asciiCaseWords writes the bytes of s to result, which is as long, with the
+// case of the 26 letters from first on changed, eight at a time, and returns
+// how many it has written (orochi's own).
+func asciiCaseWords(result, s []byte, first uint64) int {
+	n := min(len(s), len(result)) &^ 7
+	in, out := unsafe.Pointer(unsafe.SliceData(s)), unsafe.Pointer(unsafe.SliceData(result))
+	for i := 0; i < n; i += 8 {
+		w := wordAt(in, i)
+		letters := asciiLetters(w&^wordHighs, first*wordOnes) &^ w
+		*(*uint64)(unsafe.Add(out, i)) = w ^ letters>>2
+	}
+	return n
 }
 
 const _Py_title__doc__ = "B.title() -> copy of B\n" +
@@ -664,6 +675,9 @@ func _Py_bytes_count(ts *ThreadState, str []byte, sub_obj Value,
 // _Py_bytes_contains is arg in B for the bytes str: 1, 0, or -1 with an
 // exception set.
 func _Py_bytes_contains(ts *ThreadState, str []byte, arg Value) int {
+	if PyBytes_CheckExact(arg) { // orochi: no index, and no buffer to export
+		return b2i(ucslib_find(str, ucsSlice[uint8](PyBytes_AS_STRING(arg)), 0) >= 0)
+	}
 	ival := PyNumber_AsSsize_t(ts, arg, nil)
 	if ival == -1 && PyErr_Occurred(ts) != nil {
 		var varg Py_buffer
@@ -2011,7 +2025,7 @@ func stringlib_zfill_impl[L stringlibBytes](ts *ThreadState, self Value, width i
 // index of the first c there, or -1 (C's NULL). orochi: renamed, as str
 // has a findchar of its own in unicodeobject.go.
 func stringlib_findchar(target []byte, start, end int, c byte) int {
-	i := bytes.IndexByte(target[start:end], c) // memchr
+	i := indexChar(ucsString(target[start:end]), c) // memchr
 	if i < 0 {
 		return -1
 	}
@@ -2021,6 +2035,9 @@ func stringlib_findchar(target []byte, start, end int, c byte) int {
 // countchar returns the number of c in target, up to maxcount.
 func countchar(target []byte, c byte,
 	maxcount int) int {
+	if maxcount >= len(target) {
+		return countChar(ucsString(target), c)
+	}
 	count := 0
 	start := 0
 	end := len(target)
@@ -2238,6 +2255,11 @@ func stringlib_replace_single_character_in_place[L stringlibBytes](ts *ThreadSta
 		return NULL
 	}
 	result_s = lib.STR(result)
+	if !lib.MUTABLE() && maxcount >= self_len {
+		// orochi: a bytes object has room for a word (newBytesAlloc).
+		replaceChar(unsafe.Pointer(unsafe.SliceData(result_s)), ucsString(self_s), from_c, to_c)
+		return result
+	}
 	copy(result_s[:self_len], self_s[:self_len])
 
 	/* change everything in-place, starting with this one */
