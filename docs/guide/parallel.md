@@ -41,20 +41,20 @@ wg.Wait()
 
 Each interpreter here runs a CPU-bound loop on its own goroutine, and the work done is counted against one interpreter:
 
-![Throughput against the number of interpreters: 1.94 with two, 3.51 with four, 7.00 with eight; separate processes 1.97, 3.67 and 7.23](../images/parallel-light.svg#only-light)
-![Throughput against the number of interpreters: 1.94 with two, 3.51 with four, 7.00 with eight; separate processes 1.97, 3.67 and 7.23](../images/parallel-dark.svg#only-dark)
+![Throughput against the number of interpreters: 1.89 with two, 3.65 with four, 7.21 with eight; separate processes 1.94, 3.78 and 7.40](../images/parallel-light.svg#only-light)
+![Throughput against the number of interpreters: 1.89 with two, 3.65 with four, 7.21 with eight; separate processes 1.94, 3.78 and 7.40](../images/parallel-dark.svg#only-dark)
 
 | Interpreters | In one process | In separate processes |
 |---:|---:|---:|
-| 2 | 1.94× | 1.97× |
-| 4 | 3.51× | 3.67× |
-| 8 | 7.00× | 7.23× |
+| 2 | 1.89× | 1.94× |
+| 4 | 3.65× | 3.78× |
+| 8 | 7.21× | 7.40× |
 
-Sharing one process costs eight interpreters about 4% against eight separate processes. You keep the convenience of one process: shared Go data and no inter-process communication.
+Sharing one process costs eight interpreters about 3% against eight separate processes. You keep the convenience of one process: shared Go data and no inter-process communication.
 
 ## Tips
 
-- **Reuse interpreters.** Making one and closing it takes about 10 ms. For many short jobs, keep a pool of interpreters and give each job to a free one. Open a new interpreter when a job must not see what the previous ones left behind.
+- **Reuse interpreters.** Making one and closing it takes about 2.3 ms. For many short jobs, keep a pool of interpreters and give each job to a free one. Open a new interpreter when a job must not see what the previous ones left behind.
 - **One goroutine per interpreter at a time.** Calls on one interpreter take turns on its lock. Parallelism comes from having several interpreters.
 - **Threads inside one interpreter** work as in CPython. `threading` works, and the threads take turns on that interpreter's lock. They help with waiting (network, disk), not with computing.
 - **Release the lock while Go waits.** A host function that blocks should call [`t.Detach`](go-python.md#go-code-that-blocks), so that the interpreter's other threads can run.

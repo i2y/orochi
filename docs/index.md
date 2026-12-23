@@ -52,9 +52,9 @@ hide:
     ```console
     $ go install github.com/i2y/orochi/cmd/orochi@latest
     $ orochi -c 'import sys; print(sys.version)'
-    3.15.3 (orochi v0.12.1) [Go go1.27.5]
+    3.15.3 (orochi v0.13.0) [Go go1.27.5]
     $ orochi
-    Python 3.15.3 (orochi v0.12.1) [Go go1.27.5] on darwin
+    Python 3.15.3 (orochi v0.13.0) [Go go1.27.5] on darwin
     Type "help", "copyright", "credits" or "license" for more information.
     >>> 6 * 7
     42
@@ -68,7 +68,7 @@ hide:
 
     ---
 
-    Code gets no file, no network host and no process unless you allow it. It stops after the time, the steps or the memory that you give it, and you can watch every sensitive operation. This takes no container: a fresh interpreter is ready in about 10 ms, inside your process.
+    Code gets no file, no network host and no process unless you allow it. It stops after the time, the steps or the memory that you give it, and you can watch every sensitive operation. This takes no container: a fresh interpreter is ready in about 4 ms, inside your process.
 
     [:lucide-arrow-right: Running untrusted code](guide/safety.md)
 

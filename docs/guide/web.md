@@ -192,7 +192,7 @@ They live in one process. Each has its own lock, its own event loop and its own 
 
 This is what other servers do with worker processes, and the same rule follows: **a global variable of the application exists once per interpreter**. If `main.py` keeps its items in a `dict`, an item that a `POST` adds is in the interpreter that got the request, and the next `GET` may ask another one. Before you raise the number, move shared state into a database, or into your Go program, as the next section shows.
 
-Each further interpreter with FastAPI takes about 65 to 80 MB of memory when it starts, as a further worker of uvicorn does, and about 155 MB under full load, twice as much as such a worker, because Go lets the heap grow before it collects. The interpreters start at the same time: a small application gives its first answer after 0.18 s with one of them, and after 0.24 s with four.
+Each further interpreter with FastAPI takes about 65 to 80 MB of memory when it starts, as a further worker of uvicorn does, and about 140 MB under full load, where such a worker takes 80, because Go lets the heap grow before it collects. The interpreters start at the same time: a small application gives its first answer after 0.18 s with one of them, and after 0.24 s with four.
 
 ## Give the application Go functions
 
@@ -350,27 +350,29 @@ In a Go program there is one more rule for websockets: `http.Server.Shutdown` do
 
 ## Speed
 
-FastAPI on orochi is about as fast as on CPython with the fastest setup of uvicorn, and takes more memory. These are requests per second on an Apple M4 Max, from a client on the same machine that keeps 64 connections busy (medians of three rounds):
+FastAPI answers 5 to 43% more requests on orochi than on CPython with the fastest setup of uvicorn, and takes more memory. These are requests per second on an Apple M4 Max, from a client on the same machine that keeps 64 connections busy (medians of three rounds):
 
 | | orochi.serve, 1 interpreter | uvicorn, 1 worker | orochi.serve, 4 interpreters | uvicorn, 4 workers |
 |---|---:|---:|---:|---:|
-| FastAPI, `async def` | 22,800 | 18,600 | 81,800 | 72,100 |
-| FastAPI, `def` | 10,200 | 10,900 | 30,000 | 29,500 |
-| FastAPI, `POST` of a model | 21,500 | 17,600 | 67,200 | 67,200 |
-| ASGI without a framework | 114,000 | 63,700 | 116,000 | 98,800 |
-| Memory after the load | 241 MB | 64 MB | 709 MB | 310 MB |
+| FastAPI, `async def` | 26,200 | 19,000 | 99,300 | 72,800 |
+| FastAPI, `def` | 11,600 | 11,000 | 35,100 | 29,800 |
+| FastAPI, `POST` of a model | 25,700 | 17,900 | 95,100 | 67,300 |
+| ASGI without a framework | 119,000 | 65,800 | 120,000 | 101,000 |
+| Memory after the load | 216 MB | 65 MB | 639 MB | 308 MB |
 
-uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 115,000 requests per second, the client is the limit.
+uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 120,000 requests per second, the client is the limit.
 
-`orochi.serve` gains where Go does the work: it reads the request and writes the answer beside the interpreter. FastAPI's and Pydantic's own Python code takes longer in orochi than in CPython, so an endpoint that computes much in Python can be faster with uvicorn on CPython. A `def` endpoint runs in a thread, and handing it over costs more in orochi.
+`orochi.serve` gains where Go does the work: it reads the request and writes the answer beside the interpreter. Python code of large libraries takes longer in orochi than in CPython (see [Performance](../benchmarks.md)), so an endpoint that spends its time there can be faster with uvicorn on CPython.
+
+An endpoint that is written with `def` runs in a thread, on every server. That takes about as long as the rest of a small request, so write `async def` where nothing blocks.
 
 For WSGI, a view of Django 3.2.4 that returns JSON:
 
 | | orochi.serve | uvicorn, WSGI mode | gunicorn |
 |---|---:|---:|---:|
-| 1 interpreter or worker | 12,100 | 13,700 | 3,100 |
-| 4 interpreters or workers | 39,600 | 34,400 | 7,400 |
-| Memory after the load, 1 and 4 | 190 and 503 MB | 57 and 277 MB | 78 and 163 MB |
+| 1 interpreter or worker | 14,700 | 14,200 | 3,100 |
+| 4 interpreters or workers | 50,900 | 34,800 | 7,500 |
+| Memory after the load, 1 and 4 | 177 and 461 MB | 57 and 277 MB | 78 and 163 MB |
 
 gunicorn 27.0.1 ran with its default worker, which closes the connection after each answer. With threads, which keep the connections, it answered about as many.
 

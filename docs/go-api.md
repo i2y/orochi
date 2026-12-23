@@ -31,8 +31,9 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   as their first argument. The public package is a layer over them.
 - **Interpreters share a process.** Interpreters may be open at once, each with its own GIL, and
   their code runs in parallel. Some state is the process's (see "Process-wide state").
-- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 11.2 ms, and
-  CPython's 8.1 ms (medians of 60 interleaved runs, 2026-12-23). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 11.5 ms, and
+  CPython's 8.5 ms (medians of 60 interleaved runs, 2026-12-23). In a Go program that has one interpreter, a further one takes about
+  2.3 ms to make and close, and 1.4 MiB while it waits. DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
 - **Execution is bounded in time, steps and memory.** The `ctx` of `Run` cancels running code,
   `Options.MaxSteps` bounds the steps of each Run, and `SetMemoryLimit` limits the memory of the
   process. DESIGN.md's budget for stack depth is not implemented, and memory has no budget for
@@ -129,9 +130,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
     under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.12.1`, a pseudo-version for a commit
+  program's build information: a release such as `v0.13.0`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.15.3 (orochi v0.12.1) [Go go1.27.5]`.
+  `3.15.3 (orochi v0.13.0) [Go go1.27.5]`.
 
 ### Thread
 
