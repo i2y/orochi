@@ -716,11 +716,14 @@ func (s *gcReferentScanner) reflectScan(v reflect.Value) {
 			s.reflectScan(v.Elem())
 		}
 	case reflect.Slice, reflect.Array:
-		if v.Kind() == reflect.Slice && v.IsNil() {
-			return
-		}
-		for i := 0; i < v.Len(); i++ {
-			s.reflectScan(v.Index(i))
+		// The bytes of a buffer hold no object: they are not walked, and the
+		// slice is not read, which a thread that has left the GIL (a TLS
+		// write) may be about to change.
+		switch t.Elem().Kind() {
+		case reflect.Struct, reflect.Interface, reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+			for i := 0; i < v.Len(); i++ {
+				s.reflectScan(v.Index(i))
+			}
 		}
 	}
 }

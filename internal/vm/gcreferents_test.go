@@ -3,6 +3,8 @@ package vm
 import (
 	"reflect"
 	"testing"
+	"time"
+	"unsafe"
 )
 
 // gcWalkPrelude defines walk, which returns the objects that
@@ -159,6 +161,32 @@ print(sorted(kinds - {'C', 'NoneType', 'TypeError', 'cell', 'code', 'dict', 'enu
 `)
 	if want := "[] True\n"; stdout != want || stderr != "" {
 		t.Errorf("got:\n%s%s", stdout, stderr)
+	}
+}
+
+// TestReflectScanLeavesBytes checks that the scan of an object's Go fields does
+// not walk memory without references, such as the bytes of a buffer: that took
+// long at the end of a program with a large one, and read a slice that a
+// thread without the GIL could be changing. The slice here is never read, and
+// too long to be walked in the time.
+func TestReflectScanLeavesBytes(t *testing.T) {
+	header := struct {
+		data     *byte
+		len, cap int
+	}{new(byte), 1 << 40, 1 << 40}
+	v := reflect.ValueOf(struct {
+		data  []byte
+		sizes [][4]int
+	}{*(*[]byte)(unsafe.Pointer(&header)), make([][4]int, 3)})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&gcReferentScanner{}).reflectScan(v)
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the scan walks the bytes of a slice")
 	}
 }
 
