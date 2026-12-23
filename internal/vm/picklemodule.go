@@ -42,6 +42,7 @@
 package vm
 
 import (
+	"encoding/binary"
 	"math"
 	"math/bits"
 	"strconv"
@@ -484,10 +485,12 @@ func Pdata_pop(ts *ThreadState, st *PickleState, self *Pdata) Value {
 
 // Pdata_push pushes obj on self, growing it if needed.
 func Pdata_push(self *Pdata, obj Value) {
-	if len(self.data) == self.allocated {
+	n := len(self.data)
+	if n >= self.allocated {
 		Pdata_grow(self)
 	}
-	self.data = append(self.data[:len(self.data):self.allocated], obj)
+	self.data = self.data[:n+1] // there is room for allocated items
+	self.data[n] = obj
 }
 
 // Pdata_poptuple returns a tuple of the items of self from start on,
@@ -1429,10 +1432,9 @@ func _Unpickler_ReadImpl(ts *ThreadState, self *UnpicklerObject, st *PickleState
 // bytes, which share the memory of the input, and n, or nil and -1 with
 // an exception set.
 func _Unpickler_Read(ts *ThreadState, self *UnpicklerObject, st *PickleState, n int) ([]byte, int) {
-	if n <= self.inputLen-self.nextReadIdx {
-		s := self.inputBuffer[self.nextReadIdx:]
-		self.nextReadIdx += n
-		return s[:n], n
+	if i := self.nextReadIdx; n <= self.inputLen-i {
+		self.nextReadIdx = i + n
+		return self.inputBuffer[i : i+n], n
 	}
 	return _Unpickler_ReadImpl(ts, self, st, n)
 }
@@ -3387,7 +3389,6 @@ func batch_dict(ts *ThreadState, st *PickleState, self *PicklerObject, iter, ori
 // (C's batch_dict_exact_impl and the critical section of its
 // batch_dict_exact, which orochi does not need).
 func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) int {
-	var key, value Value
 	var i int
 	var ppos int
 
@@ -3401,7 +3402,8 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 	total := 0
 	for {
 		if dictSize-total == 1 {
-			if !PyDict_Next(obj, &ppos, &key, &value) {
+			key, value, next := dictNextItem(asDict(obj), ppos)
+			if next < 0 {
 				// orochi: C does not look whether the dict has an item left
 				// (see below), and crashes.
 				PyErr_Format(ts,
@@ -3426,7 +3428,12 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 		if pickleWriteOp(ts, self, opMARK) < 0 {
 			return -1
 		}
-		for PyDict_Next(obj, &ppos, &key, &value) {
+		for {
+			key, value, next := dictNextItem(asDict(obj), ppos)
+			if next < 0 {
+				break
+			}
+			ppos = next
 			if save(ts, st, self, key, false) < 0 {
 				return -1
 			}
@@ -5890,6 +5897,12 @@ func load_memoize(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 	}
 	value := self.stack.data[len(self.stack.data)-1]
 
+	if i := self.memoLen; i < self.memoSize && i < len(self.memo) && self.memo[i].IsNULL() {
+		// orochi: _Unpickler_MemoPut for the next entry of the array.
+		self.memo[i] = value
+		self.memoLen = i + 1
+		return 0
+	}
 	return _Unpickler_MemoPut(ts, self, int(self.memoLen), value)
 }
 
@@ -6297,29 +6310,52 @@ func load(ts *ThreadState, st *PickleState, self *UnpicklerObject) Value {
 
 mainloop:
 	for {
-		s, n := _Unpickler_Read(ts, self, st, 1)
-		if n < 0 {
-			if PyErr_ExceptionMatches(ts, st.UnpicklingError) {
-				PyErr_Format(ts, PyExc_EOFError, "Ran out of input")
+		// orochi: C's compiler puts _Unpickler_Read into this loop, here and
+		// for the operands of the opcodes. Go calls it, so the opcode and the
+		// operands of small ints, which are most of the opcodes of data, are
+		// read in place while the input has them.
+		var op byte
+		i := self.nextReadIdx
+		input := self.inputBuffer[:self.inputLen]
+		if uint(i) < uint(len(input)) {
+			op = input[i]
+			self.nextReadIdx = i + 1
+			input = input[i+1:]
+		} else {
+			s, n := _Unpickler_Read(ts, self, st, 1)
+			if n < 0 {
+				if PyErr_ExceptionMatches(ts, st.UnpicklingError) {
+					PyErr_Format(ts, PyExc_EOFError, "Ran out of input")
+				}
+				break mainloop
 			}
-			break mainloop
+			op, input = s[0], nil
 		}
 
-		switch s[0] {
+		switch op {
 		case opNONE:
 			if load_none(ts, st, self) < 0 {
 				break mainloop
 			}
 		case opBININT:
-			if load_binint(ts, st, self) < 0 {
+			if len(input) >= 4 {
+				self.nextReadIdx = i + 5
+				Pdata_push(self.stack, MakeInt(int64(int32(binary.LittleEndian.Uint32(input)))))
+			} else if load_binint(ts, st, self) < 0 {
 				break mainloop
 			}
 		case opBININT1:
-			if load_binint1(ts, st, self) < 0 {
+			if len(input) >= 1 {
+				self.nextReadIdx = i + 2
+				Pdata_push(self.stack, MakeInt(int64(input[0])))
+			} else if load_binint1(ts, st, self) < 0 {
 				break mainloop
 			}
 		case opBININT2:
-			if load_binint2(ts, st, self) < 0 {
+			if len(input) >= 2 {
+				self.nextReadIdx = i + 3
+				Pdata_push(self.stack, MakeInt(int64(binary.LittleEndian.Uint16(input))))
+			} else if load_binint2(ts, st, self) < 0 {
 				break mainloop
 			}
 		case opINT:
@@ -6578,7 +6614,7 @@ mainloop:
 			break mainloop
 
 		default:
-			c := s[0]
+			c := op
 			if 0x20 <= c && c <= 0x7e && c != '\'' && c != '\\' {
 				PyErr_Format(ts, st.UnpicklingError,
 					"invalid load key, '%c'.", c)
