@@ -489,3 +489,72 @@ print(g.switch())
 `, "waits\n")
 	waitGoroutines(t, before)
 }
+
+// collectsPrelude makes the main greenlet unwind others: starts(collects) is a
+// greenlet that waits in a callback of gc.collect(), and that does not end when
+// GreenletExit is raised in it. gc.collect() does nothing meanwhile, so churn uses
+// memory until Go's collector has done what until asks for.
+const collectsPrelude = `
+import gc, sys, threading, time, weakref
+from greenlet import greenlet, getcurrent
+sys.stderr = None
+refusals = []
+
+def churn(until):
+    for i in range(400):
+        bytearray(8 << 20)
+        time.sleep(0.001)
+        if until():
+            return
+    print("nothing after", i)
+
+def collects(main):
+    def callback(phase, info):
+        while getcurrent() is not main:
+            try:
+                main.switch("waits in a callback")
+            except BaseException as e:
+                refusals.append(type(e).__name__)
+    gc.callbacks.append(callback)
+    gc.collect()
+    print("reached")
+`
+
+// TestUnwindSeesFrames: the functions that are called first while a greenlet is
+// unwound need inline caches, and take those of functions that no frame runs. Those
+// of the greenlet that unwinds it run.
+func TestUnwindSeesFrames(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, collectsPrelude+`
+class Object: pass
+names = {}
+for i in range(60):
+    exec(f"def f{i}(r):\n" + "    a = r.x; b = a + 1; r.y = b\n" * 60, names)
+
+def add(x):
+    return x + 1
+
+def work():
+    g = greenlet(collects)
+    print(g.switch(getcurrent()))
+    del g
+    churn(lambda: refusals)
+    gc.callbacks.clear()
+    refs = []
+    for i in range(60):
+        # The functions start while the greenlet is unwound, or after it.
+        o = Object()
+        o.self = o
+        refs.append(weakref.ref(o, names[f"f{i}"]))
+        del o
+    churn(lambda: all(r() is None for r in refs))
+    total = 0
+    for i in range(10):
+        total += add(i) + len(refs)
+    return total
+print(work(), refusals)
+`, `waits in a callback
+655 ['GreenletExit']
+`)
+	waitGoroutines(t, before)
+}

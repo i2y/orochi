@@ -111,6 +111,9 @@ type greenletThread struct {
 	// left are the greenlets that have ended, but whose goroutine switched away
 	// before it did. The next one ends them.
 	left []*greenletState
+	// unwound is the greenlet whose goroutine runs in the place of the current one's,
+	// while it is told to end (end), or nil.
+	unwound *greenletState
 	// cleared is set when another thread clears ts, at the finalization
 	// (greenletsLocked).
 	cleared bool
@@ -130,10 +133,19 @@ type GreenletHost struct {
 // ts, or nil if that is a main greenlet, which runs on the goroutine of its
 // thread.
 func PyThreadState_GreenletHost(ts *ThreadState) *GreenletHost {
-	if th := ts.greenlets; th != nil && th.current != th.main {
-		return &th.current.s.host
+	if th := ts.greenlets; th != nil && th.running() != th.main.s {
+		return &th.running().host
 	}
 	return nil
+}
+
+// running returns the greenlet that has the thread state: the current one, or the
+// one that it ends.
+func (th *greenletThread) running() *greenletState {
+	if th.unwound != nil {
+		return th.unwound
+	}
+	return th.current.s
 }
 
 // greenletRegs is the part of the thread state that each greenlet has for
@@ -278,19 +290,24 @@ func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 }
 
 // waitingGreenlets yields the parts of the thread state of the greenlets of ts
-// that wait. The walks over the frames of the threads see them too.
+// that wait. The walks over the frames of the threads see them too. While the
+// current greenlet ends another one, it is one of those that wait.
 func (ts *ThreadState) waitingGreenlets(yield func(*greenletRegs) bool) {
 	th := ts.greenlets
 	if th == nil {
 		return
 	}
-	if th.current != th.main && !yield(&th.main.s.regs) {
+	running := th.running()
+	if running != th.main.s && !yield(&th.main.s.regs) {
 		return
 	}
 	for s := th.first; s != nil; s = s.next {
-		if s != th.current.s && !yield(&s.regs) {
+		if s != running && !yield(&s.regs) {
 			return
 		}
+	}
+	if s := th.current.s; s != running && s != th.main.s && !s.linked {
+		yield(&s.regs) // it has ended, and is about to switch to its parent
 	}
 }
 
@@ -855,16 +872,17 @@ func greenletsLocked(ts *ThreadState, f func(cleared bool)) {
 // the GIL can only end the goroutine, whose deferred calls find ts as it was when
 // the greenlet switched away.
 func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
-	var regs greenletRegs
 	var exc Value
 	attached := _PyThreadState_IsAttached(ts)
+	from, outer := th.running(), th.unwound
 	tracing, rawFile, repr, unwinds := ts.tracing, ts.rawFile, len(ts.reprStack), ts.unwinds
 	greenletsLocked(ts, func(cleared bool) {
 		if !cleared {
 			exc = PyErr_GetRaisedException(ts)
 		}
-		regs.save(ts, cleared)
+		from.regs.save(ts, cleared)
 		s.regs.load(ts, cleared)
+		th.unwound = s
 	})
 	s.ends = true
 	sig := greenletSignal{why: greenletMustEnd}
@@ -884,7 +902,8 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		th.dropRegs(s)
 		s.active = false
 		th.unlink(s)
-		regs.load(ts, cleared)
+		th.unwound = outer
+		from.regs.load(ts, cleared)
 		if !cleared {
 			PyErr_SetRaisedException(ts, exc)
 		}
