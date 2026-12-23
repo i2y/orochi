@@ -1706,6 +1706,12 @@ eval:
 							periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
 						}
 						enter = !periodic
+						if periodic && ts.evalBreakerBits.Load() == _PY_STEPS_BIT && ts.steps < ts.stepsLimit {
+							// Only the budget of the Run is pending: its step
+							// (countEntry).
+							ts.steps++
+							enter = true
+						}
 					}
 					if enter {
 						if !created {
@@ -1925,7 +1931,13 @@ eval:
 					// a tool's events on, the driver fires PY_RESUME after every
 					// yield. (With none, the instructions are the plain ones.)
 					if ts.entryBreaker() && (ts.monitoringActive || created || at.Op != bytecode.OpYield || at.Flags&1 == 0) {
-						break
+						if ts.evalBreakerBits.Load() != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit || !created && at.Op != bytecode.OpYield ||
+							receiver.N == anextInit && gen.giRunningAsync {
+							break
+						}
+						// Only the budget of the Run is pending: its step
+						// (countEntry).
+						ts.steps++
 					}
 					if receiver.N != 0 {
 						// The async generator of an async for.

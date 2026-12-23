@@ -217,7 +217,7 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 		frame.instrPtr = pc
 	}
 	framestressBeforeCall(ts)
-	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() && !ts.countEntry() {
 		return nil
 	}
 	newFrame := pushCallFrame(ts, fn, frame)

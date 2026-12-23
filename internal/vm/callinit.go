@@ -66,9 +66,16 @@ func callInit(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, p
 	callcode := fn.funcCode
 	chunk, fchunk := ts.datastack, ts.framestack
 	if callcode.coExactArgs != total+1 ||
-		ts.pyRecursionRemaining <= 0 || ts.evalBreakerBits.Load() != 0 || callcode.coInline == nil ||
+		ts.pyRecursionRemaining <= 0 || callcode.coInline == nil ||
 		chunk == nil || chunk.top+callcode.coFramesize >= len(chunk.data) ||
-		fchunk == nil || uint(fchunk.top) >= frameChunkLen {
+		fchunk == nil {
+		return nativeCallRefused
+	}
+	ftop := uint(fchunk.top)
+	if ftop >= frameChunkLen {
+		return nativeCallRefused
+	}
+	if ts.entryBreaker() && !ts.countEntry() {
 		return nativeCallRefused
 	}
 	frame.instrPtr = pc
@@ -76,8 +83,8 @@ func callInit(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, p
 	// It has no way to fail: Go ends the process when there is no memory.
 	obj := PyType_GenericAlloc(ts, t, 0)
 	// The push of OpCallPySimple, with the object as the first argument.
-	next := &fchunk.frames[fchunk.top]
-	fchunk.top++
+	next := &fchunk.frames[ftop]
+	fchunk.top = int(ftop) + 1
 	framestressCheckFree(next)
 	top := chunk.top + callcode.coFramesize
 	locals := chunk.data[chunk.top:top:top]

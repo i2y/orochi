@@ -54,9 +54,11 @@
 //
 // While the Run has a budget, the bit _PY_STEPS_BIT of its thread is set,
 // so that the checks take the slow way. evalFast counts the step of a
-// backward jump when the bit is all that is set and the budget has room
-// for the step; it leaves the other backward jumps, and the frames that it
-// enters itself without a budget, to the driver, whose checks count them
+// backward jump and of the resumption of a generator or coroutine when the
+// bit is all that is set and the budget has room for the step, as callInit
+// and the driver's own pushes do for the frame of an __init__, a property and
+// the like (countEntry). It leaves the others, and the calls that it makes
+// itself without a budget, to the driver, whose checks count them
 // (_Py_HandlePendingStep). The checks that are not steps, CALL's
 // _CHECK_PERIODIC after a call of a builtin, pass over the bit alone
 // (pendingBreaker). Counting the frame entries in evalFast as well made
@@ -206,6 +208,18 @@ func _PyThreadState_HandleSteps(ts *ThreadState, n int64) int {
 		return 0
 	}
 	return steps_run_out(ts)
+}
+
+// countEntry reports whether a frame may be entered without the check of RESUME
+// (_Py_HandlePendingStep) although the breaker word is set: when only the step
+// budget of the Run is pending and has room for the step. It takes the step, so it
+// is the last thing that is asked before a frame is pushed.
+func (ts *ThreadState) countEntry() bool {
+	if ts.evalBreakerBits.Load() != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit {
+		return false
+	}
+	ts.steps++
+	return true
 }
 
 // steps_run_out starts the cancellation of the Run of ts, whose budget has

@@ -2043,7 +2043,7 @@ func pushPythonInlineFrame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFu
 	if framestressBuild {
 		framestressBeforeCall(ts)
 	}
-	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
+	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() && !ts.countEntry() {
 		return false
 	}
 	simpleFrame := pushCallFrame(ts, fn, frame)
