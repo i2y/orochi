@@ -84,6 +84,7 @@ func holdTraceback(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObje
 	item.excValue = exc
 	ts.heldFrame, ts.heldItem, ts.heldPc = frame, item, pc
 	frame.instrPtr = int(h.Target) + 1
+	frame.monPending = 0
 	return frame.instrPtr
 }
 
