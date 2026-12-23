@@ -728,29 +728,30 @@ This section follows Ekuma's approach where Go and Python allow it.
 - Exact containers are probed without a call in `evalFast`: `d[k]`, `k in d`, `d[k] = v` and the
   `MAP_ADD` of a comprehension for an exact dict (keys that are small non-negative ints, or
   exact strs of a unicode-keys table of up to 128 slots, compared by identity or by hash, length
-  and a bounded byte loop), `x in s` for an exact set or frozenset of int keys, `s[i]` for a
-  Latin-1 str, `LIST_APPEND` on an exact list with room (`allocated > len`), and `SET_ADD` of an
-  int or a str. A new key goes in only while the table has a free entry (one made by
-  `new_keys_room` may have none though `dkUsable` is not 0) and holds no deleted one, whose
-  place `find_empty_slot` and `set_add_entry` would give to the new key: the order of the
-  entries of one hash, which a later lookup compares one by one, stays CPython's. The insertion
-  into a dict is one block (`insertKey`) that reads the operands again, so that the probes keep
-  few values: more than the registers hold are stored for every change of the frame. Anything
-  else (a miss that needs a resize, a key of another type, an entry of equal hash that is not an
-  int) returns to the driver with no effect. A dict subclass gets the same probes when its slot
-  for the operation is dict's (`mp_subscript` is `dict_subscript`, `sq_contains` is
-  `PyDict_Contains`, `mp_ass_subscript` is `dict_ass_sub`): lookups in `defaultdict`,
-  `OrderedDict`, `Counter` and a subclass that does not define `__getitem__`, membership in
-  `defaultdict` and `OrderedDict`, and stores to `defaultdict` and a subclass that defines
-  neither `__setitem__` nor `__delitem__`. A hit gives what the slot would, and a miss, which
-  calls `__missing__`, is the driver's. CPython specializes these instructions for an exact dict
-  only, and a subclass goes through the generic instruction to the same slot, which costs
-  CPython little; the round trip to the driver made orochi's lookups in a `defaultdict` or an
-  `OrderedDict` 2 to 3 times as slow as CPython's. `internal/vm/dictfast.go` has the same probes
-  as ordinary Go functions for the driver and the C-level lookups: `dictProbe` (a generic over
-  the four index widths), `dictSetFast` (insert or replace an int or exact-str key when no
-  resize is needed) and `setAddFast`. A string-compare loop in the set probe made `evalFast`
-  spill (its frame 64 to 80 bytes, `range_loop10` +7%), so the set probe handles ints only.
+  and a bounded byte loop), `x in s` for an exact set or frozenset (keys as for a dict, and
+  those that hash and compare by identity: types, functions, instances of a class without
+  `__eq__`), `s[i]` for a Latin-1 str, `LIST_APPEND` on an exact list with room (`allocated >
+  len`), and `SET_ADD` of an int or a str. A new key goes in only while the table has a free
+  entry (one made by `new_keys_room` may have none though `dkUsable` is not 0) and holds no
+  deleted one, whose place `find_empty_slot` and `set_add_entry` would give to the new key: the
+  order of the entries of one hash, which a later lookup compares one by one, stays CPython's.
+  The insertion into a dict is one block (`insertKey`) that reads the operands again, so that
+  the probes keep few values: more than the registers hold are stored for every change of the
+  frame. Anything else (a miss that needs a resize, a key of another type, an entry of equal
+  hash that is not an int) returns to the driver with no effect. A dict subclass gets the same
+  probes when its slot for the operation is dict's (`mp_subscript` is `dict_subscript`,
+  `sq_contains` is `PyDict_Contains`, `mp_ass_subscript` is `dict_ass_sub`): lookups in
+  `defaultdict`, `OrderedDict`, `Counter` and a subclass that does not define `__getitem__`,
+  membership in `defaultdict` and `OrderedDict`, and stores to `defaultdict` and a subclass that
+  defines neither `__setitem__` nor `__delitem__`. A hit gives what the slot would, and a miss,
+  which calls `__missing__`, is the driver's. CPython specializes these instructions for an
+  exact dict only, and a subclass goes through the generic instruction to the same slot, which
+  costs CPython little; the round trip to the driver made orochi's lookups in a `defaultdict` or
+  an `OrderedDict` 2 to 3 times as slow as CPython's. `internal/vm/dictfast.go` has the same
+  probes as ordinary Go functions for the driver and the C-level lookups: `dictProbe` (a generic
+  over the four index widths), `dictSetFast` (insert or replace an int or exact-str key when no
+  resize is needed) and `setAddFast`. The probe of a set has two loops, one for ints and one for
+  the other keys: a string comparison in the loop for ints made the ints' probe longer.
 - An `array.array` of numbers is indexed in `evalFast` too: the read of an item of every type
   code but `Q`, `L`, `e`, `u`, `w` and the complex ones, and the store of a float in a `d` array
   or of an int that fits in a `q`, `l`, `i` or `B` array. So is the store in a `bytearray` that

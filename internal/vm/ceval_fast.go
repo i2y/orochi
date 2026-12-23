@@ -1379,6 +1379,66 @@ eval:
 						i = (i*5 + 1 + perturb) & mask
 					}
 				}
+				if ktp := key.O.ObType; ktp == &PyUnicode_Type {
+					hash = uint64(asStr(key).hash)
+				} else if slotIs(&ktp.TpHash, PyObject_GenericHash) && slotIs(&ktp.TpRichcompare, object_richcompare) {
+					// _Py_HashPointer
+					hash = bits.RotateLeft64(uint64(uintptr(unsafe.Pointer(key.O))), -4)
+				} else {
+					break
+				}
+				if hash == math.MaxUint64 {
+					break
+				}
+				// Such a key is equal to no int and no float, whose hashes may
+				// not be at hand, and comparing them runs no Python code. The
+				// loop keeps few values: more of them than the registers hold
+				// would be stored for every change of the frame.
+				table, mask := unsafe.Pointer(unsafe.SliceData(so.table)), uint64(so.mask)
+				i, perturb := hash&mask, hash
+				for {
+					j, last := i, i
+					if i+LINEAR_PROBES <= mask {
+						last = i + LINEAR_PROBES
+					}
+					for ; j <= last; j++ {
+						e := (*setentry)(unsafe.Add(table, j*uint64(unsafe.Sizeof(setentry{}))))
+						if e.key.O == key.O {
+							regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
+							pc++
+							continue eval
+						}
+						if e.key.O == nil {
+							regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpNotIn)
+							pc++
+							continue eval
+						}
+						if e.key.N == hash {
+							if key.O.ObType != &PyUnicode_Type || e.key.O.ObType != &PyUnicode_Type {
+								break dispatch
+							}
+							// unicode_eq, as for a dict
+							if ks, es := asStr(key), e.key.str(); es.kind == ks.kind && len(es.data) == len(ks.data) {
+								n := len(ks.data)
+								if n > 32 {
+									break dispatch
+								}
+								a, b := unsafe.Pointer(unsafe.StringData(ks.data)), unsafe.Pointer(unsafe.StringData(es.data))
+								k := 0
+								for k < n && *(*byte)(unsafe.Add(a, k)) == *(*byte)(unsafe.Add(b, k)) {
+									k++
+								}
+								if k == n {
+									regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
+									pc++
+									continue eval
+								}
+							}
+						}
+					}
+					perturb >>= PERTURB_SHIFT
+					i = (i*5 + 1 + perturb) & mask
+				}
 			} else if tp == &PyList_Type || tp == &PyTuple_Type {
 				// list_contains and tuple_contains for a few items whose
 				// comparison with the key runs no Python code and needs no
