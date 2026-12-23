@@ -73,6 +73,8 @@
 
 package expat
 
+import "bytes"
+
 func contentProcessor(p *Parser, data []byte, start, end int) (int, XMLError) {
 	startTagLevel := 0
 	if p.parentParser != nil {
@@ -104,7 +106,14 @@ func storeRawNames(p *Parser) bool {
 	return true
 }
 
+// newline is what the handler of character data gets for the end of a line.
+var newline = []byte{0x0a}
+
 func convertUTF8All(enc *encoding, data []byte, start, end int) []byte {
+	if enc.kind == encKindUTF8 {
+		src := data[start:end]
+		return bytes.Clone(src[:trimToCompleteUTF8Characters(src, len(src))])
+	}
 	out := make([]byte, 0, end-start)
 	buf := make([]byte, 256)
 	for start < end {
@@ -151,7 +160,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			}
 			p.setEventEndPtr(enc, end)
 			if p.characterDataHandler != nil {
-				p.reportCharacterData([]byte{0x0a})
+				p.reportCharacterData(newline)
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, end)
 			}
@@ -413,7 +422,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			return next, XML_ERROR_MISPLACED_XML_PI
 		case XML_TOK_DATA_NEWLINE:
 			if p.characterDataHandler != nil {
-				p.reportCharacterData([]byte{0x0a})
+				p.reportCharacterData(newline)
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
@@ -575,7 +584,7 @@ func doCdataSection(p *Parser, enc *encoding, data []byte, s, end int, haveMore 
 			return next, true, next, XML_ERROR_NONE
 		case XML_TOK_DATA_NEWLINE:
 			if p.characterDataHandler != nil {
-				p.reportCharacterData([]byte{0x0a})
+				p.reportCharacterData(newline)
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}

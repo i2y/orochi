@@ -297,49 +297,108 @@ func unicodeByteType(hi, lo byte) byteType {
 	return BT_NONASCII
 }
 
+// oneByte reports whether the characters that matter to the scanner are one
+// byte each: every encoding but UTF-16. orochi: C has a copy of the scanner for
+// each encoding, whose macros read the type of a byte in place. Here the
+// functions below do so for these encodings, small enough that Go's compiler
+// puts them in place, and call another one for UTF-16.
+func (e *encoding) oneByte() bool { return e.kind-encKindUTF16LE > 1 }
+
 func (e *encoding) byteTypeAt(p []byte, pos int) byteType {
-	switch e.kind {
-	case encKindUTF16LE:
-		if p[pos+1] == 0 {
-			return byteType(e.types[p[pos]])
-		}
-		return unicodeByteType(p[pos+1], p[pos])
-	case encKindUTF16BE:
-		if p[pos] == 0 {
-			return byteType(e.types[p[pos+1]])
-		}
-		return unicodeByteType(p[pos], p[pos+1])
-	default:
-		return byteType(e.types[p[pos]])
+	if e.oneByte() {
+		return e.types[p[pos]]
 	}
+	return e.byteTypeAt16(p, pos)
+}
+
+//go:noinline
+func (e *encoding) byteTypeAt16(p []byte, pos int) byteType {
+	hi, lo := e.unit16(p, pos)
+	if hi == 0 {
+		return e.types[lo]
+	}
+	return unicodeByteType(hi, lo)
+}
+
+// unit16 returns the high and the low byte of the UTF-16 unit at pos.
+func (e *encoding) unit16(p []byte, pos int) (hi, lo byte) {
+	if e.kind == encKindUTF16LE {
+		return p[pos+1], p[pos]
+	}
+	return p[pos], p[pos+1]
 }
 
 func (e *encoding) byteToASCII(p []byte, pos int) int {
-	switch e.kind {
-	case encKindUTF16LE:
-		if p[pos+1] == 0 {
-			return int(p[pos])
-		}
-		return -1
-	case encKindUTF16BE:
-		if p[pos] == 0 {
-			return int(p[pos+1])
-		}
-		return -1
-	default:
+	if e.oneByte() {
 		return int(p[pos])
 	}
+	return e.byteToASCII16(p, pos)
+}
+
+//go:noinline
+func (e *encoding) byteToASCII16(p []byte, pos int) int {
+	if hi, lo := e.unit16(p, pos); hi == 0 {
+		return int(lo)
+	}
+	return -1
 }
 
 func (e *encoding) charMatches(p []byte, pos int, c byte) bool {
-	switch e.kind {
-	case encKindUTF16LE:
-		return p[pos+1] == 0 && p[pos] == c
-	case encKindUTF16BE:
-		return p[pos] == 0 && p[pos+1] == c
-	default:
+	if e.oneByte() {
 		return p[pos] == c
 	}
+	return e.charMatches16(p, pos, c)
+}
+
+//go:noinline
+func (e *encoding) charMatches16(p []byte, pos int, c byte) bool {
+	hi, lo := e.unit16(p, pos)
+	return hi == 0 && lo == c
+}
+
+// byteTypeSet is a set of byte types.
+type byteTypeSet [256]bool
+
+func makeByteTypeSet(types ...byteType) *byteTypeSet {
+	var s byteTypeSet
+	for _, t := range types {
+		s[t] = true
+	}
+	return &s
+}
+
+// but returns the set of the types that are not in s.
+func (s *byteTypeSet) but() *byteTypeSet {
+	var r byteTypeSet
+	for i := range r {
+		r[i] = !s[i]
+	}
+	return &r
+}
+
+var (
+	// nameTypes are the types of the one-byte characters of a name
+	// (checkNameCases).
+	nameTypes = makeByteTypeSet(BT_NMSTRT, BT_HEX, BT_DIGIT, BT_NAME, BT_MINUS)
+	// plainTypes are those that character data contain without any meaning
+	// (contentTok), and plainValueTypes those that attribute values do
+	// (scanAtts, getAtts).
+	plainTypes = makeByteTypeSet(BT_NONXML, BT_MALFORM, BT_TRAIL, BT_LEAD2, BT_LEAD3, BT_LEAD4,
+		BT_CR, BT_LF, BT_LT, BT_AMP, BT_RSQB).but()
+	plainValueTypes = makeByteTypeSet(BT_NONXML, BT_MALFORM, BT_TRAIL, BT_LEAD2, BT_LEAD3, BT_LEAD4,
+		BT_CR, BT_LF, BT_S, BT_LT, BT_AMP, BT_QUOT, BT_APOS).but()
+)
+
+// skip returns the position of the first byte at or after pos whose type is not
+// in set, or end. It skips nothing in UTF-16. The loops over names and text
+// call it before they look at a character.
+func (e *encoding) skip(p []byte, pos, end int, set *byteTypeSet) int {
+	if e.oneByte() {
+		for pos < end && set[e.types[p[pos]]] {
+			pos++
+		}
+	}
+	return pos
 }
 
 func (e *encoding) isNameCharMinBPC(p []byte, pos int) bool {
