@@ -320,6 +320,45 @@ func controlFlow(ins *Instr) (target int, fall bool) {
 	return -1, true
 }
 
+// UnsetForHandler returns the register that has no value of its own when an
+// exception goes from the instruction at pc to its handler, or -1.
+//
+// The interpreter passes a value through a chain of generators in one go. When
+// it goes down, each of them is at its SEND, and only the last one gets the value
+// in A: an exception from there comes to the others with A as their yield has left
+// it. When it comes up, none of those on the way gets it in A of its SEND, which
+// the YIELD_VALUE after that would yield, so throw() at that YIELD_VALUE does not
+// find it either. The value of an async for goes from INTRINSIC_ASYNC_GEN_WRAP
+// past the YIELD_VALUE after it in the same way (YieldsWrapped). What the compiler
+// makes reads none of them in a handler.
+func UnsetForHandler(instrs []Instr, pc int) int32 {
+	switch in := &instrs[pc]; in.Op {
+	case OpSend:
+		return in.A
+	case OpYield:
+		if YieldsWrapped(instrs, pc) || pc > 0 && instrs[pc-1].Op == OpSend && instrs[pc-1].A == in.B {
+			return in.B
+		}
+	}
+	return -1
+}
+
+// IntrinsicAsyncGenWrap is the C of an OpIntrinsic1 that wraps the value that an
+// async generator yields (INTRINSIC_ASYNC_GEN_WRAP).
+const IntrinsicAsyncGenWrap = 4
+
+// YieldsWrapped reports whether the instruction at pc is the YIELD_VALUE of an
+// async generator with the INTRINSIC_ASYNC_GEN_WRAP before it. As the
+// interpreter runs both as one, the register B that is between them has no value
+// of its own afterwards, unless it is A too.
+func YieldsWrapped(instrs []Instr, pc int) bool {
+	if pc == 0 || instrs[pc].Op != OpYield {
+		return false
+	}
+	wrap := &instrs[pc-1]
+	return wrap.Op == OpIntrinsic1 && wrap.C == IntrinsicAsyncGenWrap && wrap.A == instrs[pc].B
+}
+
 // validateDefiniteAssignment checks that every temporary register read on a
 // normal or exceptional path was written earlier on that path. Localsplus are
 // deliberately exempt: Python locals may be unbound and OpCheckFast/OpLoadDeref
@@ -459,7 +498,17 @@ func validateDefiniteAssignment(co *Code) error {
 				flow(target, state)
 			}
 			if h := cover[pc]; h >= 0 {
-				flow(int(co.Handlers[h].Target), state)
+				to := int(co.Handlers[h].Target)
+				if r := UnsetForHandler(co.Instrs, pc); r >= 0 && int(r) < total {
+					clearBit(state, r)
+					flow(to, state)
+					setBit(state, r)
+				} else {
+					flow(to, state)
+				}
+			}
+			if YieldsWrapped(co.Instrs, pc) && ins.A != ins.B && int(ins.B) < total {
+				clearBit(state, ins.B)
 			}
 			if !fall || pc+1 >= n {
 				break

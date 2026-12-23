@@ -14,13 +14,15 @@
 
 package vm
 
+import "github.com/i2y/orochi/internal/bytecode"
+
 // The numbers of the intrinsics of CALL_INTRINSIC_1.
 const (
 	INTRINSIC_1_INVALID           = 0
 	INTRINSIC_PRINT               = 1
 	INTRINSIC_IMPORT_STAR         = 2
 	INTRINSIC_STOPITERATION_ERROR = 3
-	INTRINSIC_ASYNC_GEN_WRAP      = 4
+	INTRINSIC_ASYNC_GEN_WRAP      = bytecode.IntrinsicAsyncGenWrap // 4
 	INTRINSIC_UNARY_POSITIVE      = 5
 	INTRINSIC_LIST_TO_TUPLE       = 6
 	INTRINSIC_TYPEVAR             = 7

@@ -79,6 +79,9 @@ func validateDefiniteAssignmentRef(co *Code) error {
 			}
 		}
 		ins := &co.Instrs[pc]
+		if YieldsWrapped(co.Instrs, pc) && ins.A != ins.B {
+			clearBit(state, ins.B)
+		}
 		// The successors: a jump's target, the next instruction, and the
 		// handler.
 		var succ [3]int
@@ -109,9 +112,12 @@ func validateDefiniteAssignmentRef(co *Code) error {
 		if h := cover[pc]; h >= 0 {
 			succ[k], k = int(co.Handlers[h].Target), k+1
 		}
-		for _, q := range succ[:k] {
+		for i, q := range succ[:k] {
 			if q >= n {
 				continue
+			}
+			if r := UnsetForHandler(co.Instrs, pc); r >= 0 && i == k-1 && cover[pc] >= 0 {
+				clearBit(state, r)
 			}
 			qin := in[q*words : (q+1)*words]
 			if !reached[q] {
@@ -138,7 +144,7 @@ func randomFlowCode(rng *rand.Rand, n, nregs int) *Code {
 	// others fail on few paths.
 	for pc := 0; pc < n; pc++ {
 		var in Instr
-		switch r := rng.Intn(16); {
+		switch r := rng.Intn(20); {
 		case r < 6:
 			in = Instr{Op: OpLoadConst, A: reg()}
 		case r < 8:
@@ -155,8 +161,17 @@ func randomFlowCode(rng *rand.Rand, n, nregs int) *Code {
 			in = Instr{Op: OpReturn, A: reg()}
 		case r < 15:
 			in = Instr{Op: OpRaise, A: reg()}
-		default:
+		case r < 16:
 			in = Instr{Op: OpNop}
+		case r < 17:
+			in = Instr{Op: OpSend, A: reg(), B: reg(), C: int32(rng.Intn(n))}
+		case r < 18:
+			in = Instr{Op: OpIntrinsic1, A: reg(), B: reg(), C: IntrinsicAsyncGenWrap}
+		default:
+			in = Instr{Op: OpYield, A: reg(), B: reg(), C: -1}
+			if pc > 0 && rng.Intn(2) == 0 {
+				in.B = co.Instrs[pc-1].A
+			}
 		}
 		co.Instrs = append(co.Instrs, in)
 		co.Positions = append(co.Positions, Position{Line: 1})
@@ -227,5 +242,42 @@ func TestDefiniteAssignmentMemoryDoesNotGrowWithInstructionsTimesRegisters(t *te
 	// A state for every instruction would be 200000 * 47 words, 75 MB.
 	if got := after.TotalAlloc - before.TotalAlloc; got > 8<<20 {
 		t.Fatalf("validateDefiniteAssignment allocated %d bytes for %d instructions over %d registers", got, n, nregs)
+	}
+}
+
+// TestDefiniteAssignmentOfDelegation: what a chain of generators, or the yield of
+// an async generator, leaves out of a register is not read (UnsetForHandler).
+func TestDefiniteAssignmentOfDelegation(t *testing.T) {
+	// r0 has an object, r1 is what is sent or yielded, r2 the exception.
+	code := func(read int32, instrs ...Instr) *Code {
+		co := &Code{NRegs: 4, LocalsPlusNames: []string{}, LocalsPlusKinds: []byte{}}
+		co.Instrs = append([]Instr{{Op: OpLoadNone, A: 0}, {Op: OpLoadNone, A: 1}}, instrs...)
+		n := int32(len(co.Instrs))
+		co.Instrs = append(co.Instrs, Instr{Op: OpReturn, A: 0}, Instr{Op: OpReturn, A: read})
+		co.Handlers = []Handler{{Start: n - 1, End: n, Target: n + 1, Reg: 2}}
+		return co
+	}
+	send, yield := Instr{Op: OpSend, A: 1, B: 0, C: 4}, Instr{Op: OpYield, Flags: 1, A: 1, B: 1, C: 0}
+	wrap := Instr{Op: OpIntrinsic1, A: 1, B: 0, C: IntrinsicAsyncGenWrap}
+	for i, c := range []struct {
+		co *Code
+		ok bool
+	}{
+		{code(1, send), false},
+		{code(0, send), true},
+		{code(1, send, yield), false},
+		{code(0, send, yield), true},
+		{code(1, yield), true},
+		{code(1, wrap, Instr{Op: OpYield, A: 1, B: 1, C: -1}), false},
+		{code(1, wrap, Instr{Op: OpYield, A: 3, B: 1, C: -1}), false},
+		{code(0, wrap, Instr{Op: OpYield, A: 3, B: 1, C: -1}), true},
+	} {
+		if err := validateDefiniteAssignment(c.co); (err == nil) != c.ok {
+			t.Errorf("case %d: %v", i, err)
+		}
+	}
+	after := code(0, wrap, Instr{Op: OpYield, A: 3, B: 1, C: -1}, Instr{Op: OpMove, A: 3, B: 1})
+	if validateDefiniteAssignment(after) == nil {
+		t.Error("the wrapped value is read after the yield")
 	}
 }

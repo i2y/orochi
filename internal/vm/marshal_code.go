@@ -928,6 +928,7 @@ const (
 	mkFunc                      // a function
 	mkLasti                     // an int that is the index of an instruction of the code
 	mkOther                     // any other object
+	mkAnext                     // what GET_ANEXT gives, which only the SEND and its YIELD read (anextInit)
 
 	mkObj = mkCell | mkStr | mkNone | mkExc | mkTuple | mkList | mkDict | mkInterp | mkFunc | mkLasti | mkOther
 )
@@ -1130,10 +1131,11 @@ func (v *marshalVerifier) val(r int32) aval {
 
 // How an instruction reads a register.
 const (
-	rdNull = 1 << iota // it may be NULL
-	rdCopy             // its value is copied (a list in it does not escape)
-	rdPeek             // the value is only tested (a list in it does not escape)
-	rdList             // the list is appended to, extended or its items read
+	rdNull  = 1 << iota // it may be NULL
+	rdCopy              // its value is copied (a list in it does not escape)
+	rdPeek              // the value is only tested (a list in it does not escape)
+	rdList              // the list is appended to, extended or its items read
+	rdAnext             // it may be the awaitable of an async for
 )
 
 // rd reads the register r for the instruction: need are the kinds of value
@@ -1151,6 +1153,9 @@ func (v *marshalVerifier) rd(r int32, need uint16, flags int) aval {
 	a := v.val(r)
 	if flags&rdNull == 0 && a.k&mkNull != 0 {
 		v.fail("register r%d may be NULL", r)
+	}
+	if flags&rdAnext == 0 && a.k&mkAnext != 0 {
+		v.fail("register r%d may hold the awaitable of an async for", r)
 	}
 	if need != 0 && a.k&^(need|mkNull) != 0 {
 		v.fail("register r%d may hold another object than the instruction reads", r)
@@ -1180,6 +1185,9 @@ func (v *marshalVerifier) wr(r int32, a aval) {
 		}
 		if r == 0 && v.cellArg0 && a.k&^mkCell != 0 {
 			v.fail("may write another object than a cell to the cell argument r0")
+		}
+		if a.k&mkAnext != 0 {
+			v.fail("writes the awaitable of an async for to the variable r%d", r)
 		}
 		if a.k&mkList != 0 {
 			v.escape(a.site)
@@ -1301,6 +1309,32 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 	if changed {
 		v.dirty[b] = true
 	}
+}
+
+// raisesUnset is raises for the SEND or YIELD_VALUE at pc, whose register A may
+// have no value on the way to the handler (bytecode.UnsetForHandler).
+func (v *marshalVerifier) raisesUnset(pc int) {
+	r := bytecode.UnsetForHandler(v.instrs, pc)
+	if r < 0 || v.mode != vmFlow {
+		v.raises()
+		return
+	}
+	a := v.get(r)
+	unset := a
+	v.join(&unset, avNull)
+	v.set(r, unset)
+	v.raises()
+	v.set(r, a)
+}
+
+// used is the value of the register of an awaitable after the SEND that ended
+// it: nothing may send to that of an async for again, which has no state of its
+// own.
+func used(a aval) aval {
+	if a.k&mkAnext != 0 {
+		a.k = a.k&^mkAnext | mkNull
+	}
+	return a
 }
 
 // tuple checks that a, a value that rd returned of the register r, is a
@@ -1431,6 +1465,9 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 			v.rd(in.C, 0, 0)
 		}
 		v.raises()
+		if in.Op == bytecode.OpGetANext {
+			obj = avOf(mkAnext)
+		}
 		v.wr(in.A, obj)
 
 	case bytecode.OpLoadMethod, bytecode.OpLoadSpecial:
@@ -1765,19 +1802,27 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.rd(in.B, 0, 0)
 		if in.Flags&1 != 0 {
 			// The subiterator, which _PyGen_yf reads.
-			v.rd(in.C, 0, 0)
+			v.rd(in.C, 0, rdAnext)
 		}
 		// throw() and close() raise at the OpYield.
-		v.raises()
+		v.raisesUnset(pc)
+		if bytecode.YieldsWrapped(v.instrs, pc) {
+			v.wr(in.B, avObjOrNull)
+		}
 		// The value sent in on resumption.
 		v.wr(in.A, obj)
 
 	case bytecode.OpSend:
 		v.rd(in.A, 0, 0)
-		v.rd(in.B, 0, 0)
-		v.raises()
+		v.rd(in.B, 0, rdAnext)
+		if v.mode == vmFlow {
+			a := v.get(in.B)
+			v.set(in.B, used(a))
+			v.raisesUnset(pc)
+			v.set(in.B, a)
+		}
 		v.wr(in.A, obj)
-		v.flowTo(int(in.C), -1, nil)
+		v.flowTo(int(in.C), in.B, used)
 
 	case bytecode.OpCleanupThrow:
 		v.rd(in.B, mkExc, 0)
@@ -2009,6 +2054,22 @@ func (v *marshalVerifier) precheck() error {
 			ok = nf == 0 || run(c, nf)
 		case bytecode.OpIntrinsic1:
 			ok = c >= 0 && c <= MAX_INTRINSIC_1
+			if c == bytecode.IntrinsicAsyncGenWrap {
+				// evalFast runs it and the YIELD_VALUE after it as one, and
+				// writes no register but that of the SEND outside.
+				ok = pc+1 < n && v.instrs[pc+1].Op == bytecode.OpYield && v.instrs[pc+1].Flags == 0 && v.instrs[pc+1].B == in.A
+			}
+		case bytecode.OpSend:
+			// evalFast goes up and down a chain of generators without a write
+			// of A in those on the way (bytecode.UnsetForHandler). So B is
+			// another register, and a YIELD_VALUE that passes the value on
+			// writes the sent one to the same, and has it in no other place.
+			ok = a != b
+			if pc+1 < n {
+				if next := v.instrs[pc+1]; next.Op == bytecode.OpYield && next.B == in.A {
+					ok = ok && next.A == in.A && next.C != in.A
+				}
+			}
 		case bytecode.OpIntrinsic2:
 			ok = c >= 0 && c <= MAX_INTRINSIC_2 && reg(b+1)
 		case bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildString:
