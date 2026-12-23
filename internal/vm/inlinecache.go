@@ -300,7 +300,9 @@ const (
 	cacheForRange
 	cacheForList
 	cacheForTuple
-	cacheForOther // another one, or more than one
+	cacheForEnumerate // with the unpacking of its items
+	cacheForZip       // with the unpacking of its items
+	cacheForOther     // another one, or more than one
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic

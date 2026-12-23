@@ -1129,6 +1129,119 @@ eval:
 				continue
 			}
 
+		case bytecode.OpForIterEnumerate:
+			// enum_next over a list, a tuple or a range, without the tuple of
+			// its result: forIterUnpack.
+			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
+			if iter.ObType == &PyEnum_Type && un.C == 2 {
+				en := (*enumobject)(unsafe.Pointer(iter))
+				if index := en.en_index; index != math.MaxInt {
+					inner := en.en_sit.O
+					var item Value
+					switch inner.ObType {
+					case &PyListIter_Type:
+						it := (*_PyListIterObject)(unsafe.Pointer(inner))
+						if seq, i := it.itSeq, it.itIndex; seq != nil {
+							if uint(i) < uint(len(seq.ObItem)) {
+								item = seq.ObItem[i]
+								it.itIndex = i + 1
+							} else {
+								it.itIndex = -1
+								it.itSeq = nil
+							}
+						}
+					case &PyTupleIter_Type:
+						it := (*_PyTupleIterObject)(unsafe.Pointer(inner))
+						if seq, i := it.itSeq, it.itIndex; seq != nil {
+							if uint(i) < uint(len(seq.ObItem)) {
+								item = seq.ObItem[i]
+								it.itIndex = i + 1
+							} else {
+								it.itSeq = nil
+							}
+						}
+					case &PyRangeIter_Type:
+						it := (*_PyRangeIterObject)(unsafe.Pointer(inner))
+						if it.len > 0 {
+							item = MakeInt(it.start)
+							it.start += it.step
+							it.len--
+						}
+					default:
+						return frame, pc + 1, regs
+					}
+					if item.O == nil {
+						pc = int(in.C)
+						continue
+					}
+					en.en_index = index + 1
+					first, second := registerOf(regs, un.A), registerOf(regs, un.A+1)
+					first.N, second.N = uint64(index), item.N
+					first.O, second.O = smallIntObject, item.O
+					pc += 2
+					continue
+				}
+			}
+
+		case bytecode.OpForIterZip:
+			// zip_next over lists, tuples and ranges, without the tuple of its
+			// result: forIterUnpack.
+			iter, un := regLoad(regs, in.B).O, instrAt(instrs, pc+1)
+			if iter.ObType == &PyZip_Type {
+				lz := (*zipobject)(unsafe.Pointer(iter))
+				if its := (*TupleObject)(unsafe.Pointer(lz.ittuple.O)).ObItem; lz.strict == 0 && len(its) == int(un.C) && len(its) != 0 {
+					// No iterator takes a step before all are known.
+					for i := range its {
+						if tp := its[i].O.ObType; tp != &PyListIter_Type && tp != &PyTupleIter_Type && tp != &PyRangeIter_Type {
+							return frame, pc + 1, regs
+						}
+					}
+					for k := range its {
+						inner := its[k].O
+						var item Value
+						switch inner.ObType {
+						case &PyListIter_Type:
+							it := (*_PyListIterObject)(unsafe.Pointer(inner))
+							if seq, i := it.itSeq, it.itIndex; seq != nil {
+								if uint(i) < uint(len(seq.ObItem)) {
+									item = seq.ObItem[i]
+									it.itIndex = i + 1
+								} else {
+									it.itIndex = -1
+									it.itSeq = nil
+								}
+							}
+						case &PyTupleIter_Type:
+							it := (*_PyTupleIterObject)(unsafe.Pointer(inner))
+							if seq, i := it.itSeq, it.itIndex; seq != nil {
+								if uint(i) < uint(len(seq.ObItem)) {
+									item = seq.ObItem[i]
+									it.itIndex = i + 1
+								} else {
+									it.itSeq = nil
+								}
+							}
+						case &PyRangeIter_Type:
+							it := (*_PyRangeIterObject)(unsafe.Pointer(inner))
+							if it.len > 0 {
+								item = MakeInt(it.start)
+								it.start += it.step
+								it.len--
+							}
+						default:
+							return frame, pc + 1, regs
+						}
+						if item.O == nil {
+							pc = int(in.C)
+							continue eval
+						}
+						regStore(regs, un.A+int32(k), item)
+					}
+					pc += 2
+					continue
+				}
+			}
+
 		case bytecode.OpForIter:
 			// The driver takes the first step over a list, a range or a tuple,
 			// which gives the instruction its form (noteForIter).

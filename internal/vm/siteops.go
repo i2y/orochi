@@ -64,6 +64,10 @@ func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 			return bytecode.OpForIterList
 		case cacheForTuple:
 			return bytecode.OpForIterTuple
+		case cacheForEnumerate:
+			return bytecode.OpForIterEnumerate
+		case cacheForZip:
+			return bytecode.OpForIterZip
 		}
 	}
 	return base
@@ -85,6 +89,16 @@ func noteForIter(co *PyCodeObject, pc int, iter Value) {
 		kind = cacheForList
 	case &PyTupleIter_Type:
 		kind = cacheForTuple
+	case &PyEnum_Type, &PyZip_Type:
+		// A step that finds one of the inner iterators at its end has written
+		// the items before it: only registers that no code can see may get
+		// them.
+		if co.code[pc].Flags&bytecode.InstrFlagForIterUnpack != 0 && int(co.code[pc+1].A) >= co.coNlocalsplus {
+			kind = cacheForEnumerate
+			if Py_TYPE(iter) == &PyZip_Type {
+				kind = cacheForZip
+			}
+		}
 	}
 	if c.kind == kind {
 		return

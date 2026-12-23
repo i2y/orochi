@@ -56,6 +56,11 @@ const (
 	OpForIterList
 	OpForIterTuple
 
+	// The step of a loop that unpacks the items of an enumerate, or of a zip
+	// (InstrFlagForIterUnpack), into temporary registers.
+	OpForIterEnumerate
+	OpForIterZip
+
 	runtimeFormsEnd
 )
 
@@ -82,6 +87,9 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 	math.MaxUint8 - OpForIterRange: {OpForIter, "ForIterRange"},
 	math.MaxUint8 - OpForIterList:  {OpForIter, "ForIterList"},
 	math.MaxUint8 - OpForIterTuple: {OpForIter, "ForIterTuple"},
+
+	math.MaxUint8 - OpForIterEnumerate: {OpForIter, "ForIterEnumerate"},
+	math.MaxUint8 - OpForIterZip:       {OpForIter, "ForIterZip"},
 }
 
 // IsRuntimeForm reports whether op is a run-time form.

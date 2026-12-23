@@ -1705,7 +1705,8 @@ resume:
 				}
 				regs[in.A] = iter
 
-			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple: // FOR_ITER
+			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple,
+				bytecode.OpForIterEnumerate, bytecode.OpForIterZip: // FOR_ITER
 				iter := regs[in.B]
 				if code.coCaches[pc].kind != cacheForOther && !runsGeneric(code, instrs) {
 					noteForIter(code, pc, iter)

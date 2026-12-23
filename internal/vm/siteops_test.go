@@ -88,6 +88,14 @@ def ForIterTuple(o):
     for i in (o, o):
         pass
 
+def ForIterEnumerate(o):
+    for i, x in enumerate([o, o]):
+        pass
+
+def ForIterZip(o):
+    for x, y, z in zip([1, 2], (o, o), range(5)):
+        pass
+
 def two_types(o):
     return o.x
 
@@ -107,6 +115,8 @@ def warm():
         ForIterRange(o)
         ForIterList(o)
         ForIterTuple(o)
+        ForIterEnumerate(o)
+        ForIterZip(o)
         two_types(o)
         two_types(other)
 
@@ -170,6 +180,20 @@ func TestSiteOpFollowsCache(t *testing.T) {
 	exec("warm()\n")
 	check("warm again", true)
 
+	// flags returns the flags of the instructions, which say what the loader has
+	// combined.
+	flags := func() (all []uint8) {
+		for op := bytecode.Op(255); op.IsRuntimeForm(); op-- {
+			if hasSiteOp(op.Base()) {
+				for _, in := range function(op.String()).code {
+					all = append(all, in.Flags)
+				}
+			}
+		}
+		return all
+	}
+	before := flags()
+
 	const tool = "m = sys.monitoring\nm.use_tool_id(3, 'site')\nm.register_callback(3, m.events.INSTRUCTION, lambda code, at: None)\n" +
 		"m.set_events(3, m.events.INSTRUCTION)\n"
 	exec(tool + "warm()\n")
@@ -178,6 +202,9 @@ func TestSiteOpFollowsCache(t *testing.T) {
 	check("instrumented, after a second type", false)
 	exec("m.set_events(3, 0)\nm.free_tool_id(3)\nwarm()\n")
 	check("after the instrumentation", false)
+	if after := flags(); !slices.Equal(after, before) {
+		t.Errorf("the instructions have the flags %v after the instrumentation, not %v", after, before)
+	}
 
 	if framestressBuild {
 		return // it has dropped them as often as it may

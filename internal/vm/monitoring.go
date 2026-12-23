@@ -376,25 +376,26 @@ func isComparisonOp(op bytecode.Op) bool {
 }
 
 // restoreCodeInstructions returns co.code to the form it has with no
-// instrumentation: the generic instructions, in the run-time forms
-// that they have taken, and then the loader's pass over them (the fusions that
-// instrumentation takes out, so that no instruction runs the one after it).
+// instrumentation: the generic instructions, the loader's pass over them (the
+// fusions that instrumentation takes out, so that no instruction runs the one
+// after it), and then the run-time forms that they have taken, which that pass
+// does not know.
 func restoreCodeInstructions(co *PyCodeObject, md *pyCodeMonitoring) {
 	if !md.inPlace {
 		return
 	}
 	for pc := range co.code {
-		in := md.generic[pc]
-		op := co.code[pc].Op
-		if md.wrappers[pc] != 0 {
-			op = md.specialized[pc].Op
+		if md.wrappers[pc] == 0 {
+			md.specialized[pc].Op = co.code[pc].Op
 		}
-		if op.IsRuntimeForm() {
-			in.Op = op
-		}
-		co.code[pc] = in
+		co.code[pc] = md.generic[pc]
 	}
 	bytecode.Specialize(co.code, co.coExceptiontable, len(co.coConsts.ObItem))
+	for pc := range co.code {
+		if op := md.specialized[pc].Op; op.IsRuntimeForm() && op.Base() == co.code[pc].Op {
+			co.code[pc].Op = op
+		}
+	}
 	md.inPlace = false
 	md.wrappers = nil
 	md.specialized = nil

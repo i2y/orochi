@@ -98,7 +98,7 @@ def tracer_of(lines):
 
 print("-- one kind of iterator after another")
 for name, source in SOURCES.items():
-    for first in "range", "list", "tuple", "list of pairs", "items", "generator":
+    for first in "range", "list", "tuple", "list of pairs", "items", "generator", "enumerate", "zip":
         f = fresh(source, _=Hold())
         row = [[result(f, makers[first]()) for _ in range(WARM)][-1]]
         for second in makers:
@@ -207,9 +207,120 @@ for _ in range(3):
     print([set_state(k, at) for k in ("list", "tuple", "range") for at in (-5, -1, 0, 1, 3, 99)])
     print(loop_variable(), [frame_sees(k) for k in ("list", "tuple", "range")])
 
+print("-- items that the loop unpacks")
+PAIRS = "def f(make):\n    r = []\n    a = b = None\n    it = make()\n    for a, b in it:\n        r.append((a, b))\n    return r, a, b, next(it, 'end')\n"
+TRIPLES = "def f(make):\n    r = []\n    for a, b, c in make():\n        r += [c, b, a]\n    return r\n"
+TO_GLOBAL = "def f(make):\n    global a\n    r = []\n    for a, r in make():\n        pass\n    return a, r\n"
+NESTED = "def f(make):\n    return [(i, a, b) for i, (a, b) in enumerate(make())]\n"
+kept = []
+
+
+def left(make):
+    # What the iterators have left when the zip has ended.
+    def with_left():
+        x, y = iter([1, 2, 3, 4]), iter((5, 6))
+        kept[:] = [x, y]
+        return make(x, y)
+    return with_left
+
+
+def growing():
+    a = [1, 2]
+    kept[:] = [a]
+    return zip(a, range(5))
+
+
+def same():
+    it = iter(range(7))
+    return zip(it, it)
+
+
+def state(at):
+    it = iter([1, 2, 3])
+    it.__setstate__(at)
+    return it
+
+
+class Raises:
+    def __init__(self, n):
+        self.n = n
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.n -= 1
+        if self.n < 0:
+            raise ValueError("in __next__")
+        return self.n
+
+
+unpacked = {
+    "enumerate list": lambda: enumerate(["a", "b"]), "enumerate tuple": lambda: enumerate(("a", None, 2.5)), "enumerate range": lambda: enumerate(range(3, 9, 2)),
+    "enumerate start": lambda: enumerate([1, 2, 3], 2**63 - 3), "enumerate far": lambda: enumerate([1, 2, 3], 2**63 - 2), "enumerate big": lambda: enumerate((1, 2), 2**70),
+    "enumerate negative": lambda: enumerate((1, 2), -1), "enumerate empty": lambda: enumerate([]), "enumerate str": lambda: enumerate("ab"), "enumerate raises": lambda: enumerate(Raises(2)),
+    "enumerate state": lambda: enumerate(state(1)), "enumerate ended": lambda: enumerate(state(9)),
+    "zip lists": lambda: zip([1, 2], [3, 4]), "zip short": lambda: zip((1, 2, 3), [4]), "zip long": lambda: zip([1], (2, 3)), "zip empty": lambda: zip([], [1]), "zip none": lambda: zip(),
+    "zip one": lambda: zip([1, 2]), "zip ranges": lambda: zip(range(3), range(0, -9, -3)), "zip same": same, "zip strict": lambda: zip([1, 2], (3, 4), strict=True),
+    "zip strict short": lambda: zip([1, 2], (3,), strict=True), "zip strict long": lambda: zip([1], (3, 4), strict=True), "zip str": lambda: zip("ab", [1, 2]),
+    "zip raises": lambda: zip([1, 2, 3], Raises(1)), "zip raises first": lambda: zip(Raises(1), [1, 2, 3]), "zip three": lambda: zip([1, 2], (3, 4), range(5)), "zip nine": lambda: zip(*[[i, i] for i in range(9)]),
+    "zip of pairs": lambda: zip([(1, 2)], ["ab"]), "zip state": lambda: zip(state(1), state(-5)), "items": lambda: iter({1: 2, 3: 4}.items()), "pairs": lambda: iter([(1, 2), "ab", [3, 4]]),
+}
+for name, source in ("pairs", PAIRS), ("triples", TRIPLES), ("globals", TO_GLOBAL), ("nested", NESTED):
+    for first in "enumerate list", "zip lists", "zip three", "items":
+        row = []
+        for second in unpacked:
+            f = fresh(source)
+            row += [result(f, unpacked[k]) for k in (first,) * WARM + (second, second, first)][WARM - 1:]
+        print(name, first, *row, sep=" | ")
+
+
+def changed(n):
+    r = []
+    for a, b in growing():
+        r.append((a, b))
+        if len(kept[0]) < n:
+            kept[0].append(b)
+        if b == 3:
+            kept[0].clear()
+    return r
+
+
+def enumerated(n):
+    a, r = [1, 2, 3], []
+    for i, x in enumerate(a):
+        r.append((i, x))
+        if len(a) < n:
+            a.append(i)
+        else:
+            del a[-1]
+    return r
+
+
+def ends(make):
+    r = []
+    for a, b in left(make)():
+        r.append((a, b))
+    return r, [list(x) for x in kept]
+
+
+def pair_seen():
+    r = []
+    for a, b in zip([1, 2], "xy"):
+        gc.collect()
+        r.append(dict(sys._getframe().f_locals, r=None))
+    for a, b in enumerate((3, 4)):
+        gc.collect()
+        r.append(dict(sys._getframe().f_locals, r=None))
+    return r
+
+
+for _ in range(4):
+    print([changed(n) for n in (0, 3, 9)], [enumerated(n) for n in (0, 4, 6)], ends(lambda x, y: zip(x, y)), ends(lambda x, y: zip(y, x)), ends(lambda x, y: enumerate(x)), pair_seen())
+
 print("-- lines, and a tool that begins in the loop")
 for name, source in SOURCES.items():
-    for first in "range", "list", "tuple":
+    for first in "range", "list", "tuple", "enumerate", "zip":
         f, lines = fresh(source, _=Hold()), []
         for _ in range(WARM):
             result(f, makers[first]())
@@ -222,6 +333,8 @@ for name, source in SOURCES.items():
 def with_events(kind):
     seen = []
     source = "def f(it, at):\n    r = []\n    for x in it:\n        at(x)\n        r.append(x)\n    return r\n"
+    if kind in ("enumerate", "zip"):
+        source = source.replace("for x in it", "for _, x in it()")
     f = fresh(source)
     names = {E: n for n, E in vars(MON.events).items() if n in ("LINE", "JUMP", "BRANCH_LEFT", "BRANCH_RIGHT")}
 
@@ -234,7 +347,7 @@ def with_events(kind):
         if x == 3:
             MON.set_events(3, 0)
             MON.free_tool_id(3)
-    items = {"list": [0, 1, 2, 3, 4], "tuple": (0, 1, 2, 3, 4), "range": range(5)}[kind]
+    items = {"list": [0, 1, 2, 3, 4], "tuple": (0, 1, 2, 3, 4), "range": range(5), "enumerate": lambda: enumerate(range(5)), "zip": lambda: zip("abcde", range(5))}[kind]
     for _ in range(WARM):
         f(items, lambda x: None)
     r = f(items, at)
@@ -242,5 +355,5 @@ def with_events(kind):
 
 
 for _ in range(2):
-    for kind in "list", "tuple", "range":
+    for kind in "list", "tuple", "range", "enumerate", "zip":
         print(kind, with_events(kind))
