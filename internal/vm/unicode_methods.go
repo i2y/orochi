@@ -705,8 +705,7 @@ func PyUnicode_Splitlines(ts *ThreadState, string Value, keepends bool) Value {
 	switch PyUnicode_KIND(s) {
 	case PyUnicode_1BYTE_KIND:
 		// asciilib_splitlines or ucs1lib_splitlines
-		list = ucslib_splitlines(ts,
-			string, PyUnicode_1BYTE_DATA(s), keepends)
+		list = strSplitlines(ts, s, keepends)
 	case PyUnicode_2BYTE_KIND:
 		list = ucslib_splitlines(ts,
 			string, PyUnicode_2BYTE_DATA(s), keepends)
@@ -738,10 +737,7 @@ func split(ts *ThreadState, self Value, substring Value, maxcount int) Value {
 		switch kind1 {
 		case PyUnicode_1BYTE_KIND:
 			// asciilib_split_whitespace or ucs1lib_split_whitespace
-			return ucslib_split_whitespace(ts,
-				self, PyUnicode_1BYTE_DATA(s),
-				maxcount,
-			)
+			return strSplitWhitespace(ts, s, maxcount)
 		case PyUnicode_2BYTE_KIND:
 			return ucslib_split_whitespace(ts,
 				self, PyUnicode_2BYTE_DATA(s),
@@ -785,8 +781,11 @@ func split(ts *ThreadState, self Value, substring Value, maxcount int) Value {
 	switch kind1 {
 	case PyUnicode_1BYTE_KIND:
 		// asciilib_split or ucs1lib_split
-		out = ucslib_split(ts,
-			self, ucsSlice[uint8](buf1), ucsSlice[uint8](buf2), maxcount)
+		if len2 == 0 {
+			PyErr_SetString(ts, PyExc_ValueError, "empty separator")
+			return NULL
+		}
+		out = strSplit(ts, s, buf2, maxcount)
 	case PyUnicode_2BYTE_KIND:
 		out = ucslib_split(ts,
 			self, ucsSlice[uint16](buf1), ucsSlice[uint16](buf2), maxcount)
@@ -818,10 +817,7 @@ func rsplit(ts *ThreadState, self Value, substring Value, maxcount int) Value {
 		switch kind1 {
 		case PyUnicode_1BYTE_KIND:
 			// asciilib_rsplit_whitespace or ucs1lib_rsplit_whitespace
-			return ucslib_rsplit_whitespace(ts,
-				self, PyUnicode_1BYTE_DATA(s),
-				maxcount,
-			)
+			return strRSplitWhitespace(ts, s, maxcount)
 		case PyUnicode_2BYTE_KIND:
 			return ucslib_rsplit_whitespace(ts,
 				self, PyUnicode_2BYTE_DATA(s),
@@ -865,8 +861,11 @@ func rsplit(ts *ThreadState, self Value, substring Value, maxcount int) Value {
 	switch kind1 {
 	case PyUnicode_1BYTE_KIND:
 		// asciilib_rsplit or ucs1lib_rsplit
-		out = ucslib_rsplit(ts,
-			self, ucsSlice[uint8](buf1), ucsSlice[uint8](buf2), maxcount)
+		if len2 == 0 {
+			PyErr_SetString(ts, PyExc_ValueError, "empty separator")
+			return NULL
+		}
+		out = strRSplit(ts, s, buf2, maxcount)
 	case PyUnicode_2BYTE_KIND:
 		out = ucslib_rsplit(ts,
 			self, ucsSlice[uint16](buf1), ucsSlice[uint16](buf2), maxcount)
@@ -3035,6 +3034,14 @@ func unicode_split_args(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	sep := Py_None
 	maxsplit := -1
 	var argsbuf [2]Value
+
+	if kwnames == nil && nargs <= 1 {
+		// orochi: the usual calls, without the parser.
+		if nargs == 1 {
+			sep = args[0]
+		}
+		return impl(ts, self, sep, maxsplit)
+	}
 
 	if !_PyArg_UnpackKeywordsTo(ts, parser, args, nargs, nil, kwnames,
 		0, 2, 0, &argsbuf[0], &argsbuf[1]) {

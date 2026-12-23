@@ -848,17 +848,7 @@ func _PyUnicode_FromASCII(buffer string) *StrObject {
 
 // _PyUnicode_FromUCS1 returns the str of the Latin-1 code units u.
 func _PyUnicode_FromUCS1(u []uint8) *StrObject {
-	size := len(u)
-	if size == 0 {
-		return unicode_empty
-	}
-	if size == 1 {
-		return latin1[u[0]]
-	}
-	max_char := ucs1lib_find_max_char(u)
-	res := newStrAlloc(size, PyUnicode_1BYTE_KIND, max_char < 128)
-	copy(PyUnicode_1BYTE_DATA(res), u)
-	return res
+	return newStrPiece(ucsString(u), false)
 }
 
 // _PyUnicode_FromUCS2 returns the str of the UCS-2 code units u.
@@ -950,9 +940,11 @@ func PyUnicode_FromKindAndData(ts *ThreadState, kind int, buffer any) Value {
 // _PyUnicode_FromASCII makes the same str of ASCII data as ucs1lib's
 // _PyUnicode_FromUCS1, which the uint8 instantiation uses.
 func STRINGLIB_NEW[T ucs](data []T) *StrObject {
+	var t T
+	if unsafe.Sizeof(t) == 1 {
+		return newStrPiece(ucsString(data), false)
+	}
 	switch d := any(data).(type) {
-	case []uint8:
-		return _PyUnicode_FromUCS1(d)
 	case []uint16:
 		return _PyUnicode_FromUCS2(d)
 	case []uint32:

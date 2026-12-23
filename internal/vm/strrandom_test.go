@@ -89,3 +89,32 @@ for a in ((1, 2), ('a', None, 3)):
     except TypeError as e: print(e)
 `)
 }
+
+// TestStrSplitRandom compares the splits and partitions of str and bytes with
+// CPython's, the sizes of the lists and of their items included.
+func TestStrSplitRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+for _ in range(8000):
+    s = text(r.choice((14, 14, 14, 100))); p = piece(s)
+    most = r.choice(((), (), (1,), (0,), (2,), (-1,), (5,), (index(),)))
+    for m in 'split rsplit'.split(): show(m, getattr(s, m), p, *most); show(m, getattr(s, m), *(None,) + most if most else ())
+    for m in 'partition rpartition'.split(): show(m, getattr(s, m), p)
+    show('splitlines', s.splitlines); show('splitlines', s.splitlines, True); show('splitlines', s.splitlines, keepends=False)
+    b = s.encode('latin-1', 'replace'); q = piece(s).encode('latin-1', 'replace')
+    if r.random() < .3: b = bytearray(b)
+    if r.random() < .2: q = bytearray(q)
+    for m in 'split rsplit'.split(): show('b.' + m, getattr(b, m), q, *most); show('b.' + m, getattr(b, m), *(None,) + most if most else ())
+    for m in 'partition rpartition'.split(): show('b.' + m, getattr(b, m), q)
+    show('b.splitlines', b.splitlines, r.random() < .5)
+s = 'a b' * 20
+x = s.split(); x.append('c'); print(len(x), sys.getsizeof(x)); x = s.split(None, 3); x.append('c'); print(x, sys.getsizeof(x))
+x = 'a,b'.split(','); x += 'cd'; print(x, sys.getsizeof(x))
+whole = 'one' + str(len(s))
+for f in (whole.split, whole.rsplit, whole.splitlines, lambda: whole.split(','), lambda: whole.rsplit('::')): print(f()[0] is whole)
+w = S(whole); print(type(w.split()[0]), type(w.split(',')[0]), type(w.splitlines()[0]), type(w.rsplit('::')[0]))
+for a, k in (((1,), {}), ((None, 'a'), {}), ((), {'sep': ' ', 'maxsplit': 1}), (('b',), {'maxsplit': 1}), (('b', 1, 2), {}), ((), {'x': 1}), ((b'a',), {}), ((' ', 1.5), {})):
+    for m in 'split rsplit'.split():
+        try: print(getattr('a b c', m)(*a, **k))
+        except Exception as e: print(type(e), e)
+`)
+}
