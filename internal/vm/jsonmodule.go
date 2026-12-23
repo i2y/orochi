@@ -1397,22 +1397,31 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 		}
 		rval = PyObject_CallOneArg(ts, custom_func, numstr)
 	} else {
-		var i, n int
-		var buf []byte
 		/* Straight conversion to ASCII, to avoid costly conversion of
 		   decimal unicode digits (which cannot appear here) */
-		n = idx - start
-		// orochi: numstr = PyBytes_FromStringAndSize(NULL, n), whose
-		// buffer buf is filled in before the bytes object is made.
-		buf = make([]byte, n)
-		for i = 0; i < n; i++ {
-			buf[i] = byte(PyUnicode_READ(kind, str, i+start))
-		}
-		numstr = PyBytes_FromStringAndSize(string(buf))
-		if is_float != 0 {
-			rval = PyFloat_FromString(ts, numstr)
+		// orochi: the parsers take a Go string, which a str of 1-byte
+		// characters holds as it is; C makes a bytes object.
+		var digits string
+		if kind == PyUnicode_1BYTE_KIND {
+			digits = str[start:idx]
 		} else {
-			rval, _ = PyLong_FromString(ts, PyBytes_AS_STRING(numstr), 10)
+			buf := make([]byte, idx-start)
+			for i := range buf {
+				buf[i] = byte(PyUnicode_READ(kind, str, i+start))
+			}
+			digits = string(buf)
+		}
+		if is_float != 0 {
+			// PyFloat_FromString of digits, which are a float: the
+			// scan above checked them.
+			var end int
+			x := PyOS_string_to_double(ts, digits, &end, nil)
+			if x == -1.0 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+			rval = PyFloat_FromDouble(x)
+		} else {
+			rval, _ = PyLong_FromString(ts, digits, 10)
 		}
 	}
 	*next_idx_ptr = idx
@@ -1641,11 +1650,19 @@ var PyScannerType_spec = PyType_Spec{
 	layout: layoutOf[PyScannerObject](0),
 }
 
+// encoder_new_args parses the arguments of encoder_new. orochi: a function of
+// its own, as the variables that the parser fills in are allocated.
+func encoder_new_args(ts *ThreadState, args *TupleObject, kwds *DictObject) (objects [6]Value, flags [3]int, ok bool) {
+	kwlist := []string{"markers", "default", "encoder", "indent", "key_separator", "item_separator", "sort_keys", "skipkeys", "allow_nan"}
+	o, f := new([6]Value), new([3]int)
+	ok = PyArg_ParseTupleAndKeywords(ts, args, kwds, "OOOOUUppp:make_encoder", kwlist,
+		&o[0], &o[1], &o[2], &o[3], &o[4], &o[5], &f[0], &f[1], &f[2])
+	return *o, *f, ok
+}
+
 // encoder_new is make_encoder(markers, default, encoder, indent,
 // key_separator, item_separator, sort_keys, skipkeys, allow_nan).
 func encoder_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"markers", "default", "encoder", "indent", "key_separator", "item_separator", "sort_keys", "skipkeys", "allow_nan"}
-
 	var s *PyEncoderObject
 	var markers, defaultfn, encoder, indent, key_separator Value
 	var item_separator Value
@@ -1664,11 +1681,14 @@ func encoder_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Di
 			return 0
 		}
 		sort_keys, skipkeys, allow_nan = flag(items[6]), flag(items[7]), flag(items[8])
-	} else if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "OOOOUUppp:make_encoder", kwlist,
-		&markers, &defaultfn, &encoder, &indent,
-		&key_separator, &item_separator,
-		&sort_keys, &skipkeys, &allow_nan) {
-		return NULL
+	} else {
+		objects, flags, ok := encoder_new_args(ts, args, kwds)
+		if !ok {
+			return NULL
+		}
+		markers, defaultfn, encoder, indent = objects[0], objects[1], objects[2], objects[3]
+		key_separator, item_separator = objects[4], objects[5]
+		sort_keys, skipkeys, allow_nan = flags[0], flags[1], flags[2]
 	}
 
 	if !Is(markers, Py_None) && !PyDict_Check(markers) {

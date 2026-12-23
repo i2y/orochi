@@ -1021,7 +1021,12 @@ func BB_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 func BB_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x uint8 // unsigned char
 	/* 'B' == unsigned char, maps to PyArg_Parse's 'b' formatter */
-	if !PyArg_Parse(ts, v, "b;array item must be integer", &x) {
+	if v.isSmallInt() && uint64(v.smallInt()) <= math.MaxUint8 {
+		// orochi: without the parser, whose result is allocated.
+		x = uint8(v.smallInt())
+	} else if y := new(uint8); PyArg_Parse(ts, v, "b;array item must be integer", y) {
+		x = *y
+	} else {
 		return -1
 	}
 
