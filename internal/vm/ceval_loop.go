@@ -241,6 +241,7 @@ resume:
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
 					pc = newpc
+					frame.monPending = 0
 					monitoringNotRun(code, regs, pc)
 					goto fail
 				}
@@ -3158,12 +3159,14 @@ resume:
 
 			case bytecode.OpReraise: // RERAISE
 				exc := regs[in.A]
+				PyErr_SetRaisedException(ts, exc)
 				if in.B >= 0 {
 					lasti, _ := longValue(regs[in.B])
 					frame.instrPtr = int(lasti)
+					frame.monPending = monKeepRegisters
 				}
-				PyErr_SetRaisedException(ts, exc)
 				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
+				frame.monPending = 0
 				mode = loopUnwind
 				goto handle
 
@@ -3377,6 +3380,7 @@ handle:
 				}
 			} else {
 				frame.instrPtr = pc
+				frame.monPending = 0
 			}
 			// Resume normal execution
 			goto resume
