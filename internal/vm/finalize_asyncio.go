@@ -112,9 +112,9 @@ const youngSpareMax = 4096
 // asyncReports is the state of an interpreter's tracked objects (interp.fin
 // embeds it). The GIL guards it.
 type asyncReports struct {
-	// young holds the generators and coroutines, and awaitables the
-	// awaitables of async generators; youngSpare is the memory of young
-	// while it is empty.
+	// young holds the generators, coroutines and async generators, and
+	// awaitables the awaitables of async generators; youngSpare is the memory
+	// of young while it is empty.
 	young      []youngGen
 	youngSpare []youngGen
 	awaitables []youngAwaitable
@@ -208,13 +208,15 @@ func liveHeap() uint64 {
 
 /* ----- generators, coroutines and the awaitables of async generators */
 
-// trackYoung lists gen, a new generator or coroutine.
+// trackYoung lists gen, a new generator or coroutine, or an async generator
+// that is iterated for the first time.
 func (fs *finalizerState) trackYoung(ts *ThreadState, gen *PyGenObject) {
 	n := len(fs.young)
 	if n > 0 && fs.young[n-1].gen.giFrameState == FRAME_CLEARED {
 		// The one before it has finished, as in a loop that runs one after
 		// the other: gen takes its place.
 		n--
+		asyncgenNotYoung(fs.young[n].gen)
 	} else if n == cap(fs.young) {
 		fs.growYoung(ts)
 		n = len(fs.young)
@@ -241,6 +243,8 @@ func (fs *finalizerState) growYoung(ts *ThreadState) {
 	for _, y := range fs.young {
 		if genNeedsFinalizer(y.gen) {
 			live = append(live, y)
+		} else {
+			asyncgenNotYoung(y.gen)
 		}
 	}
 	clear(fs.young[len(live):])
@@ -498,7 +502,7 @@ func coroutineDiscarded(frame *_PyInterpreterFrame, in *bytecode.Instr, fn *PyFu
 func callResultUnused(code *PyCodeObject, pc int) bool {
 	in := &code.code[pc]
 	switch in.Op {
-	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallKw, bytecode.OpCallEx:
+	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallPyGeneral, bytecode.OpCallNative, bytecode.OpCallKw, bytecode.OpCallEx:
 		return registerUnused(code, pc+1, in.A)
 	}
 	return false
@@ -526,7 +530,7 @@ func registerUnused(code *PyCodeObject, pc int, reg int32) bool {
 			paths = append(paths, int(in.A))
 			continue
 		}
-		if int(in.Op) >= bytecode.OpCount {
+		if int(in.Op.Base()) >= bytecode.OpCount {
 			return false // an instrumented instruction (monitoring.go)
 		}
 		read, write := bytecode.AppendRegEffects(readBuf[:0], writeBuf[:0], *in)
@@ -623,8 +627,7 @@ func (r *coroReport) standIn(ts *ThreadState) Value {
 	frame.fGlobals = asDict(PyDict_New())
 	frame.fBuiltins = ts.interp.builtins
 	frame.instrPtr = r.instrPtr
-	frame.owner = FRAME_OWNED_BY_GENERATOR
-	frame.gen = gen
+	frame.setGenerator(gen)
 	gen.giFrameState = FRAME_EXECUTING
 	return valueOf(gen)
 }
@@ -1211,6 +1214,7 @@ func (fs *finalizerState) demote(ts *ThreadState) {
 // itself.
 func (fs *finalizerState) registerYoung(ts *ThreadState, atExit bool) {
 	for _, y := range fs.young {
+		asyncgenNotYoung(y.gen)
 		switch {
 		case !genNeedsFinalizer(y.gen):
 		case atExit:

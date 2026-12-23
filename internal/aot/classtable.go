@@ -48,6 +48,17 @@ type attribute struct {
 	// any is set when the program reads the attribute and nothing says that
 	// it is there.
 	any bool
+	// property is set when the class statement makes the attribute by a call of
+	// property: neither the object nor the class has its value then.
+	property bool
+}
+
+// special reports whether an attribute of the instances of the class is no
+// value of the object, as far as its class statement tells: a function, a
+// property.
+func (c *class) special(name string) bool {
+	x := c.attrs[name]
+	return c.defs[name] != nil || x != nil && x.property
 }
 
 // plainOutside are the names of the bases outside the program that add no
@@ -201,6 +212,11 @@ func (c *class) collect(body []ast.StmtTy, defs map[ast.StmtTy]*defInfo) {
 			name := c.mangle(n.Id)
 			x := c.attr(name)
 			x.value = Join(x.value, c.scope.valueType(value))
+			x.property = false
+			if call, ok := value.(*ast.Call); ok {
+				f, _ := c.scope.symbol(call.Func)
+				x.property = f.name == "builtins.property"
+			}
 			delete(c.defs, name)
 		}
 	}
@@ -420,7 +436,7 @@ func (c *class) field(name string) (t Type, ok bool) {
 	var declared, seen Type
 	known := false
 	for _, k := range c.family {
-		if k.defs[name] != nil || k.defs["__getattr__"] != nil || k.defs["__getattribute__"] != nil {
+		if k.special(name) || k.defs["__getattr__"] != nil || k.defs["__getattribute__"] != nil {
 			return TypeObject, false
 		}
 		x := k.attrs[name]

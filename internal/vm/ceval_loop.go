@@ -110,7 +110,7 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 	gen.giExcState.previous = ts.excInfo
 	ts.excInfo = &gen.giExcState
 	genFrame.previous = frame
-	genFrame.isEntry = false
+	genFrame.special &^= frameEntry
 	ts.currentFrame = genFrame
 	return genFrame
 }
@@ -149,7 +149,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		return NULL
 	}
 	// Push frame
-	frame.isEntry = true
+	frame.special |= frameEntry
 	frame.previous = ts.currentFrame
 	ts.currentFrame = frame
 
@@ -241,6 +241,7 @@ resume:
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
 					pc = newpc
+					frame.monPending = 0
 					monitoringNotRun(code, regs, pc)
 					goto fail
 				}
@@ -638,7 +639,7 @@ resume:
 					// _PyEval_LoadName. The hit tests are the same ones LOAD_GLOBAL
 					// runs in line; the wrapper remains for misses and revalidation.
 					name := code.coNames.ObItem[in.B]
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					hit := false
 					if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 						if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
@@ -648,13 +649,13 @@ resume:
 						}
 					} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 						cacheBuiltins(c) == frame.fBuiltins &&
-						frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+						frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 							v, hit = entry.meValue, true
 						}
 					}
 					if !hit {
-						v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
+						v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c, code, pc)
 					}
 				} else {
 					v = _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[in.B]))
@@ -678,7 +679,7 @@ resume:
 				// namespace would keep the namespace, and through its
 				// __classdictcell__ the class, alive.
 				if PyDict_CheckExact(ns) && Is(ns, frame.fGlobals.value()) {
-					mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
+					mp, c, value := asDict(ns), cacheOf(code, in), regs[in.A]
 					stored := false
 					// A lazy import object takes the generic store: the hit
 					// writes the entry without invalidating the dict's caches.
@@ -710,9 +711,9 @@ resume:
 					goto fail
 				}
 
-			case bytecode.OpLoadGlobal: // LOAD_GLOBAL
+			case bytecode.OpLoadGlobal, bytecode.OpLoadGlobalModule, bytecode.OpLoadGlobalBuiltin: // LOAD_GLOBAL
 				name := code.coNames.ObItem[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var v Value
 				hit := false
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
@@ -723,13 +724,13 @@ resume:
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
-					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+					frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
 				}
 				if !hit {
-					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c)
+					v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c, code, pc)
 					if v.IsNULL() {
 						goto fail
 					}
@@ -742,7 +743,7 @@ resume:
 				}
 
 			case bytecode.OpStoreGlobal: // STORE_GLOBAL
-				if storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[in.B], regs[in.A], &code.coCaches[pc]) != 0 {
+				if storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[in.B], regs[in.A], cacheOf(code, in)) != 0 {
 					goto fail
 				}
 
@@ -801,24 +802,25 @@ resume:
 					}
 				}
 
-			case bytecode.OpLoadAttr: // LOAD_ATTR
+			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance, bytecode.OpLoadAttrSlot, bytecode.OpLoadAttrNondescriptor,
+				bytecode.OpLoadAttrClass, bytecode.OpLoadAttrModule, bytecode.OpLoadAttrInstances: // LOAD_ATTR
 				obj := regs[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var attr Value
 				hit := false
 				tp := Py_TYPE(obj)
 				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 					ce := c
 					if entryIndex >= 0 {
-						if c.poly == nil {
+						if !c.polymorphic {
 							break
 						}
-						ce = &c.poly.entries[entryIndex]
+						ce = &c.poly().entries[entryIndex]
 						if ce.kind == cacheEmpty {
 							break
 						}
 					}
-					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 						continue
 					}
 					shapeOK := cacheShape(ce) == nil
@@ -853,6 +855,17 @@ resume:
 					}
 				}
 				if !hit {
+					if c.kind == cacheAttrProperty && c.backoff != 0 {
+						if fn := missedProperty(ts, tp, asStr(code.coNames.ObItem[in.C])); fn != nil && pushPythonInlineFrame(ts, frame, fn, obj, NULL) {
+							c.backoff--
+							frame = ts.currentFrame
+							code = fn.funcCode
+							instrs = code.code
+							regs = frame.localsplus
+							pc = int(code.coEntry) // skipInitialNop
+							continue resume
+						}
+					}
 					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
 					if attr.IsNULL() {
 						goto fail
@@ -860,9 +873,10 @@ resume:
 				}
 				regs[in.A] = attr
 
-			case bytecode.OpLoadMethod: // LOAD_ATTR with the method flag
+			case bytecode.OpLoadMethod, bytecode.OpLoadMethodWithValues, bytecode.OpLoadMethodNoDict, bytecode.OpLoadMethodModule,
+				bytecode.OpLoadMethodLazyDict, bytecode.OpLoadMethods: // LOAD_ATTR with the method flag
 				owner := regs[in.B]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				var meth Value
 				isMeth := 0
 				hit := false
@@ -878,15 +892,15 @@ resume:
 					for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 						ce := c
 						if entryIndex >= 0 {
-							if c.poly == nil {
+							if !c.polymorphic {
 								break
 							}
-							ce = &c.poly.entries[entryIndex]
+							ce = &c.poly().entries[entryIndex]
 							if ce.kind == cacheEmpty {
 								break
 							}
 						}
-						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrMethodLazyDict) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrMethodLazyDict) {
 							continue
 						}
 						if ce.kind == cacheAttrMethodLazyDict {
@@ -956,25 +970,25 @@ resume:
 					}
 				}
 
-			case bytecode.OpStoreAttr: // STORE_ATTR
+			case bytecode.OpStoreAttr, bytecode.OpStoreAttrInstance, bytecode.OpStoreAttrAdd, bytecode.OpStoreAttrSlot: // STORE_ATTR
 				obj := regs[in.A]
 				value := regs[in.C]
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				tp := Py_TYPE(obj)
 				stored := false
 				if isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
 					for entryIndex := -1; !stored && entryIndex < 3; entryIndex++ {
 						ce := c
 						if entryIndex >= 0 {
-							if c.poly == nil {
+							if !c.polymorphic {
 								break
 							}
-							ce = &c.poly.entries[entryIndex]
+							ce = &c.poly().entries[entryIndex]
 							if ce.kind == cacheEmpty {
 								break
 							}
 						}
-						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 							continue
 						}
 						ext, active := instanceShapeStorage(obj)
@@ -996,7 +1010,7 @@ resume:
 						}
 					}
 				}
-				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, c) != 0 {
+				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, code, pc) != 0 {
 					goto fail
 				}
 
@@ -1006,7 +1020,7 @@ resume:
 				}
 
 			case bytecode.OpLoadSuperAttr: // LOAD_SUPER_ATTR
-				if !loadSuperAttr(ts, code, regs, in) {
+				if !loadSuperAttr(ts, code, regs, in, pc) {
 					goto fail
 				}
 
@@ -1014,6 +1028,10 @@ resume:
 				owner := regs[in.B]
 				special := &_Py_SpecialMethods[in.C]
 				var meth, self Value
+				tp, version := Py_TYPE(owner), uint32(0)
+				if c := cacheOf(code, in); attrCacheMayFill(c) && assign_version_tag(ts, tp) {
+					version = tp.TpVersionTag
+				}
 				err := _PyObject_LookupSpecialMethod(ts, _Py_SpecialMethodName(int(in.C)), owner, &meth, &self)
 				if err <= 0 {
 					if err == 0 {
@@ -1025,13 +1043,21 @@ resume:
 					}
 					goto fail
 				}
+				if version != 0 && version == tp.TpVersionTag && !self.IsNULL() {
+					// orochi: evalFast takes it from there the next time.
+					c := cacheOf(code, in)
+					noteAttrCacheFill(c)
+					c.publishBorrowed(unsafe.Pointer(tp), nil, meth)
+					c.version = version
+					c.kind = cacheSpecial
+				}
 				regs[in.A] = meth
 				regs[in.A+1] = self
 
 			case bytecode.OpGetItem: // BINARY_OP NB_SUBSCR
 				container, key := regs[in.B], regs[in.C]
 				if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
 						// BINARY_OP_SUBSCR_GETITEM: run the frame of __getitem__ as
 						// a call of it.
@@ -1097,9 +1123,9 @@ resume:
 
 			case bytecode.OpBinarySlice: // BINARY_SLICE
 				// container[start:stop]: _BINARY_SLICE builds the slice and
-				// calls PyObject_GetItem. An exact list with inline integer
-				// bounds is sliced without making the slice object, as
-				// list_subscript would.
+				// calls PyObject_GetItem. An exact list, str, tuple or bytes
+				// with inline integer bounds is sliced without making the
+				// slice object, as the subscript of its type would.
 				container, start, stop := regs[in.B], regs[in.C], regs[in.C+1]
 				var res Value
 				if Py_TYPE(container) == &PyList_Type {
@@ -1109,6 +1135,8 @@ resume:
 							goto fail
 						}
 					}
+				} else if si, so, ok := smallSliceBounds(start, stop); ok {
+					res = binarySlice(container, si, so)
 				}
 				if res.IsNULL() {
 					slice := PySlice_New(start, stop, NULL)
@@ -1703,12 +1731,19 @@ resume:
 				if iter.IsNULL() {
 					goto fail
 				}
+				if iterFillsList(code, pc) {
+					listMakeRoom(regs[code.code[pc-1].A], iter)
+				}
 				regs[in.A] = iter
 
-			case bytecode.OpForIter: // FOR_ITER
+			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple,
+				bytecode.OpForIterEnumerate, bytecode.OpForIterZip: // FOR_ITER
 				iter := regs[in.B]
+				if iterKind(in) != cacheForOther && !runsGeneric(code, instrs) {
+					noteForIter(code, pc, iter)
+				}
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
-					if took, ended := forIterUnpack(ts, iter, instrAt(instrs, pc+1), regs); took {
+					if took, ended := forIterUnpack(ts, iter, in, instrAt(instrs, pc+1), regs); took {
 						if !ended {
 							// The items are in the unpacking's registers.
 							pc += 2
@@ -1888,11 +1923,11 @@ resume:
 					goto handle
 				}
 
-			case bytecode.OpCallPySimple: // adaptive CALL_PY_EXACT_ARGS
+			case bytecode.OpCallPySimple, bytecode.OpCallPyGeneral: // adaptive CALL_PY_EXACT_ARGS, CALL_PY_GENERAL
 				base := int(in.B)
 				callable := regs[base]
 				nargs := int(in.C)
-				c := &code.coCaches[pc]
+				c := cacheOf(code, in)
 				args0 := base + 2
 				positional := nargs
 				if !regs[base+1].IsNULL() {
@@ -1911,21 +1946,19 @@ resume:
 				generalHit := false
 				var fn *PyFunctionObject
 				var callcode *PyCodeObject
-				if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+				if in.Op == bytecode.OpCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) {
 					fn = asFunction(callable)
 					callcode = fn.funcCode
-					if c.entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount {
-						hit = true
-					}
+					hit = callcode.coExactArgs == int32(positional)
 				}
-				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) {
 					generalFn := asFunction(callable)
 					generalAux := (*pythonCallGeneralCache)(c.owner.pointer())
 					generalHit = c.entry.is(unsafe.Pointer(generalFn.funcCode)) && positional == int(c.index) && pythonCallGeneralStateCurrent(generalFn, generalAux)
 					if generalHit {
 						// CALL_PY_GENERAL. A refused push (pending work, the
-						// recursion limit, a full stack) is no guard failure:
-						// the generic call below owns those cases.
+						// recursion limit) is no guard failure: the generic
+						// call below owns those cases.
 						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, args0, positional, nil); newFrame != nil {
 							frame = newFrame
 							code = asCode(frame.fExecutable)
@@ -1938,79 +1971,27 @@ resume:
 				}
 				if hit {
 					framestressBeforeCall(ts)
-					var simpleFrame *_PyInterpreterFrame
-					if chunk := ts.datastack; chunk != nil && chunk.top+callcode.coFramesize <= len(chunk.data) {
-						if fchunk := ts.framestack; fchunk != nil {
-							if fchunk.top == frameChunkLen && fchunk.next != nil {
-								fchunk = fchunk.next
-								ts.framestack = fchunk
-							}
-							if fchunk.top < frameChunkLen {
-								simpleFrame = &fchunk.frames[fchunk.top]
-								fchunk.top++
-								if fchunk.top > fchunk.dirty {
-									fchunk.dirty = fchunk.top
-								}
-								simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+callcode.coFramesize : chunk.top+callcode.coFramesize]
-								chunk.top += callcode.coFramesize
-								if chunk.top > chunk.dirty {
-									chunk.dirty = chunk.top
-								}
-							}
-						}
+					frame = pushExactCall(ts, fn, regs[args0:args0+positional], frame)
+					ts.currentFrame = frame
+					code = callcode
+					instrs = code.code
+					regs = frame.localsplus
+					pc = frame.instrPtr
+					ts.pyRecursionRemaining--
+					if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
+						mode = loopExitUnwind
+						goto handle
 					}
-					if simpleFrame != nil {
-						codeReady(ts, callcode)
-						simpleFrame.fExecutable = callcode.value()
-						simpleFrame.previous = frame
-						simpleFrame.fFuncobj = valueOf(fn)
-						simpleFrame.fGlobals = fn.funcGlobals
-						simpleFrame.fBuiltins = fn.funcBuiltins
-						simpleFrame.fLocals = NULL
-						simpleFrame.frameObj = nil
-						simpleFrame.instrPtr = 0
-						simpleFrame.owner = FRAME_OWNED_BY_THREAD
-						simpleFrame.isEntry = false
-						simpleFrame.gen = nil
-						simpleFrame.initObj = NULL
-						switch positional {
-						case 1:
-							simpleFrame.localsplus[0] = regs[args0]
-						case 2:
-							simpleFrame.localsplus[0], simpleFrame.localsplus[1] = regs[args0], regs[args0+1]
-						default:
-							if positional > 2 {
-								copy(simpleFrame.localsplus[:positional], regs[args0:args0+positional])
-							}
-						}
-						for i := positional; i < callcode.coNlocalsplus; i++ {
-							simpleFrame.localsplus[i].O = nil
-						}
-						framestressPoisonFrame(simpleFrame)
-						frame = simpleFrame
-						ts.currentFrame = frame
-						code = callcode
+					if ts.entryBreaker() {
+						var entryFailed bool
+						pc, entryFailed = resumeWork(ts, frame, pc)
 						instrs = code.code
-						regs = frame.localsplus
-						pc = frame.instrPtr
-						ts.pyRecursionRemaining--
-						if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
-							mode = loopExitUnwind
-							goto handle
+						if entryFailed {
+							goto fail
 						}
-						if ts.entryBreaker() {
-							var entryFailed bool
-							pc, entryFailed = resumeWork(ts, frame, pc)
-							instrs = code.code
-							if entryFailed {
-								goto fail
-							}
-						}
-						pc = skipInitialNop(instrAt(instrs, pc), pc)
-						continue
 					}
-					// A full data or frame stack is not a guard failure: the
-					// generic entry below grows or moves the stacks as before.
+					pc = skipInitialNop(instrAt(instrs, pc), pc)
+					continue
 				} else if !generalHit {
 					if callPySimpleMiss(ts, frame, code, pc, regs, callable, args0, positional) {
 						continue
@@ -2037,7 +2018,7 @@ resume:
 					base := int(in.B)
 					callable := regs[base]
 					nargs := int(in.C)
-					c := &code.coCaches[pc]
+					c := cacheOf(code, in)
 					args0 := base + 2
 					positional := nargs
 					if !regs[base+1].IsNULL() {
@@ -2059,6 +2040,19 @@ resume:
 							n = asDict(arg).maUsed
 						default:
 							fastLen = false
+						}
+						if tp := Py_TYPE(arg); !fastLen && tp.SqLength != nil && tp.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+							// What builtin_len does for it. The __len__ of
+							// the referent of a proxy can change this
+							// instruction: it is read before.
+							a := in.A
+							framestressBeforeCall(ts)
+							if n = tp.SqLength(ts, arg); n < 0 {
+								goto fail
+							}
+							regs[a] = MakeInt(int64(n))
+							pc++
+							continue
 						}
 						if fastLen {
 							framestressBeforeCall(ts)
@@ -2092,7 +2086,7 @@ resume:
 				// of a callee without cells), in a case of its own so that
 				// the generic call below keeps its registers. The cases above
 				// fall through here into the generic call.
-				if in.Op == bytecode.OpCallKw && code.coCaches[pc].kind != cacheCallPySimpleMegamorphic && !runsGeneric(code, instrs) {
+				if in.Op == bytecode.OpCallKw && cacheOf(code, in).kind != cacheCallPySimpleMegamorphic && !runsGeneric(code, instrs) {
 					if newFrame := callKwSite(ts, frame, code, pc, in, regs); newFrame != nil {
 						frame = newFrame
 						code = asCode(frame.fExecutable)
@@ -2113,7 +2107,7 @@ resume:
 				// generic path keeps CALL's periodic check, but for a hit of
 				// CALL_LEN, which has none (bytecodes.c), of an argument whose
 				// length the case of OpCallLen does not take itself.
-				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallNative ||
+				plainCall := in.Op == bytecode.OpCall || in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallPyGeneral || in.Op == bytecode.OpCallNative ||
 					in.Op == bytecode.OpCallLen && !callLenHit(code, pc, in, regs)
 				framestressBeforeCall(ts)
 				base := int(in.B)
@@ -2138,12 +2132,12 @@ resume:
 				if kwnames != nil {
 					positional -= len(kwnames.ObItem)
 				}
-				if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheEmpty && !runsGeneric(code, instrs) {
+				if in.Op == bytecode.OpCall && cacheOf(code, in).kind == cacheEmpty && !runsGeneric(code, instrs) {
 					fillEmptyCallSite(ts, frame, code, pc, regs, callable, args, positional)
 					// orochi: a site that calls compiled code now
 					// (CALL_PY_AOT, aot.go) runs again, so that its first
 					// call is compiled too.
-					if code.coCaches[pc].kind == cacheCallPyAOT {
+					if cacheOf(code, in).kind == cacheCallPyAOT {
 						continue
 					}
 				}
@@ -2164,9 +2158,9 @@ resume:
 						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
-							code := fn.funcCode
-							if positional == code.coArgcount && code.coSimpleCall {
-								if aotHasEntry(code) {
+							callcode := fn.funcCode
+							if positional == callcode.coArgcount && callcode.coSimpleCall {
+								if aotHasEntry(callcode) {
 									if res, entered := aotEnterGeneric(ts, frame, pc, fn, args); entered {
 										if res.IsNULL() {
 											goto fail
@@ -2176,62 +2170,15 @@ resume:
 										continue
 									}
 								}
-								var simpleFrame *_PyInterpreterFrame
-								if chunk := ts.datastack; chunk != nil && chunk.top+code.coFramesize <= len(chunk.data) {
-									if fchunk := ts.framestack; fchunk != nil {
-										if fchunk.top == frameChunkLen && fchunk.next != nil {
-											fchunk = fchunk.next
-											ts.framestack = fchunk
-										}
-										if fchunk.top < frameChunkLen {
-											simpleFrame = &fchunk.frames[fchunk.top]
-											fchunk.top++
-											if fchunk.top > fchunk.dirty {
-												fchunk.dirty = fchunk.top
-											}
-											simpleFrame.localsplus = chunk.data[chunk.top : chunk.top+code.coFramesize : chunk.top+code.coFramesize]
-											chunk.top += code.coFramesize
-											if chunk.top > chunk.dirty {
-												chunk.dirty = chunk.top
-											}
-										}
-									}
+								// A site that was given up gets the form that needs no
+								// cache, for the exact functions among those that it
+								// calls.
+								if in.Op == bytecode.OpCall && cacheOf(code, in).kind == cacheCallPySimpleMegamorphic && callcode.coExactArgs >= 0 && !runsGeneric(code, instrs) {
+									code.code[pc].Op = bytecode.OpCallPySimple
 								}
-								if simpleFrame != nil {
-									codeReady(ts, code)
-									simpleFrame.fExecutable = code.value()
-									simpleFrame.previous = frame
-									simpleFrame.fFuncobj = valueOf(fn)
-									simpleFrame.fGlobals = fn.funcGlobals
-									simpleFrame.fBuiltins = fn.funcBuiltins
-									simpleFrame.fLocals = NULL
-									simpleFrame.frameObj = nil
-									simpleFrame.instrPtr = 0
-									simpleFrame.owner = FRAME_OWNED_BY_THREAD
-									simpleFrame.isEntry = false
-									simpleFrame.gen = nil
-									simpleFrame.initObj = NULL
-									switch positional {
-									case 1:
-										simpleFrame.localsplus[0] = args[0]
-									case 2:
-										simpleFrame.localsplus[0], simpleFrame.localsplus[1] = args[0], args[1]
-									default:
-										if positional > 2 {
-											copy(simpleFrame.localsplus[:positional], args[:positional])
-										}
-									}
-									for i := positional; i < code.coNlocalsplus; i++ {
-										simpleFrame.localsplus[i].O = nil
-									}
-									framestressPoisonFrame(simpleFrame)
-									newFrame = simpleFrame
-								}
-							}
-							if newFrame == nil {
-								if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
-									newFrame = simpleFrame
-								}
+								newFrame = pushExactCall(ts, fn, args[:positional], frame)
+							} else if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
+								newFrame = simpleFrame
 							}
 						}
 						if newFrame == nil {
@@ -2287,12 +2234,12 @@ resume:
 					t := asType(callable)
 					if isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
 						t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
-						callCache := &code.coCaches[pc]
+						callCache := cacheOf(code, in)
 						meth := NULL
 						mayFill := false
 						cacheHit := callCache.kind == cacheCallInit &&
 							callCache.owner.is(unsafe.Pointer(callable.O)) &&
-							t.TpVersionTag != 0 && uint64(t.TpVersionTag) == callCache.version &&
+							t.TpVersionTag != 0 && t.TpVersionTag == callCache.version &&
 							Py_IS_TYPE(callCache.value.get(), &PyFunction_Type)
 						if cacheHit {
 							meth = callCache.value.get()
@@ -2317,7 +2264,7 @@ resume:
 									// there.
 									callCache.publishBorrowed(unsafe.Pointer(callable.O), nil, meth)
 									callCache.shapeOrBuiltins = nil
-									callCache.version = uint64(t.TpVersionTag)
+									callCache.version = t.TpVersionTag
 									callCache.auxVersion = 0
 									callCache.index = 0
 									callCache.kind = cacheCallInit
@@ -2359,7 +2306,7 @@ resume:
 										goto fail
 									}
 								}
-								newFrame.initObj = obj
+								newFrame.setInitObj(obj)
 								frame = newFrame
 								ts.currentFrame = frame
 								code, instrs, regs, pc = loadFrame(frame)
@@ -2954,23 +2901,19 @@ resume:
 				dying := frame
 				frame = dying.previous
 				ts.currentFrame = frame
-				wasEntry := dying.isEntry
+				wasEntry := dying.isEntry()
 				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
-					// Neither the frame nor its registers are cleared here.
-					// The next push initializes every frame field and every
-					// fast local it does not bind; temporaries are written
-					// before they are read. The GC sweep drops the stale
-					// references left behind.
+					// Its registers are not cleared here. The next push
+					// initializes every frame field but the rare ones
+					// (frameRare) and every fast local it does not bind;
+					// temporaries are written before they are read. The GC
+					// sweep drops the stale references left behind.
 					chunk := ts.datastack
 					if chunk == nil || chunk.previous != nil && chunk.top == len(dying.localsplus) {
 						_PyThreadState_PopFrame(ts, dying)
 					} else {
 						chunk.top -= len(dying.localsplus)
-						fchunk := ts.framestack
-						fchunk.top--
-						if fchunk.top == 0 && fchunk.previous != nil {
-							ts.framestack = fchunk.previous
-						}
+						popFrameStruct(ts, dying)
 					}
 				} else {
 					_PyEval_FrameClearAndPop(ts, dying)
@@ -3055,10 +2998,10 @@ resume:
 					detachGenFrame(gen)
 					genFrame = gen.iframe()
 				}
-				if genFrame.isEntry {
+				if genFrame.isEntry() {
 					// A generator entered from Go (gen_send_ex2) returns the
 					// yielded value to its caller.
-					genFrame.isEntry = false
+					genFrame.special &^= frameEntry
 					_Py_LeaveRecursiveCallTstate(ts)
 					return retval
 				}
@@ -3133,7 +3076,10 @@ resume:
 			case bytecode.OpCleanupThrow: // CLEANUP_THROW
 				excValue := regs[in.B]
 				if PyErr_GivenExceptionMatches(ts, excValue, typeValue(PyExc_StopIteration)) {
-					regs[in.A] = cast[PyStopIterationObject](excValue.O).value
+					// orochi: None for a StopIteration that was made without its
+					// __init__, as where SEND ends (_PyGen_FetchStopIterationValue).
+					// C has NULL there.
+					regs[in.A] = orNone(cast[PyStopIterationObject](excValue.O).value)
 				} else {
 					PyErr_SetRaisedException(ts, excValue)
 					monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
@@ -3158,16 +3104,24 @@ resume:
 
 			case bytecode.OpReraise: // RERAISE
 				exc := regs[in.A]
+				if ts.heldFrame != nil {
+					settleHeldTraceback(ts)
+				}
+				PyErr_SetRaisedException(ts, exc)
 				if in.B >= 0 {
 					lasti, _ := longValue(regs[in.B])
 					frame.instrPtr = int(lasti)
+					frame.monPending = monKeepRegisters
 				}
-				PyErr_SetRaisedException(ts, exc)
 				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
+				frame.monPending = 0
 				mode = loopUnwind
 				goto handle
 
 			case bytecode.OpPushExcInfo: // PUSH_EXC_INFO
+				if ts.heldFrame != nil {
+					settleHeldTraceback(ts)
+				}
 				excInfo := ts.excInfo
 				if !excInfo.excValue.IsNULL() {
 					regs[in.A] = excInfo.excValue
@@ -3177,6 +3131,9 @@ resume:
 				excInfo.excValue = regs[in.B]
 
 			case bytecode.OpPopExcept: // POP_EXCEPT
+				if ts.heldFrame == frame {
+					ts.heldFrame = nil
+				}
 				handled := ts.excInfo.excValue
 				excValue := regs[in.A]
 				if Is(excValue, Py_None) {
@@ -3328,6 +3285,13 @@ handle:
 			if PyErr_Occurred(ts) == nil {
 				PyErr_SetString(ts, PyExc_SystemError, "error return without exception set")
 			}
+			if ts.excFresh {
+				ts.excFresh = false
+				if next := holdTraceback(ts, frame, asCode(frame.fExecutable), regs, pc); next >= 0 {
+					pc = next
+					goto resume
+				}
+			}
 			// Log traceback info.
 			if !_PyFrame_IsIncomplete(frame) {
 				frame.instrPtr = pc
@@ -3366,7 +3330,11 @@ handle:
 					// its PUSH_EXC_INFO does not save the handled
 					// exception for the POP_EXCEPT of the handler's
 					// clean-up, which may run next.
-					if in := &monitoringBaseInstructions(asCode(frame.fExecutable))[pc]; in.Op == bytecode.OpPushExcInfo {
+					monitoringNotRun(hcode, regs, pc)
+					if in := &monitoringBaseInstructions(hcode)[pc]; in.Op == bytecode.OpPushExcInfo {
+						if ts.heldFrame != nil {
+							settleHeldTraceback(ts)
+						}
 						regs[in.A] = Py_None
 						if handled := ts.excInfo.excValue; !handled.IsNULL() {
 							regs[in.A] = handled
@@ -3377,17 +3345,23 @@ handle:
 				}
 			} else {
 				frame.instrPtr = pc
+				frame.monPending = 0
 			}
 			// Resume normal execution
 			goto resume
 
 		case loopExitUnwind:
+			if ts.heldFrame == frame {
+				// A trace function has raised where no handler covers the
+				// end of a handler.
+				settleHeldTraceback(ts)
+			}
 			_Py_LeaveRecursiveCallPy(ts)
 			// GH-99729: We need to unlink the frame *before* clearing it:
 			dying := frame
 			frame = dying.previous
 			ts.currentFrame = frame
-			wasEntry := dying.isEntry
+			wasEntry := dying.isEntry()
 			_PyEval_FrameClearAndPop(ts, dying)
 			if wasEntry {
 				// Restore previous frame and exit
@@ -3717,26 +3691,19 @@ func _PyEvalFramePushAndInitSimple(ts *ThreadState, fn *PyFunctionObject, args [
 		code.coNcellvars != 0 || code.coNfreevars != 0 {
 		return nil, false
 	}
-	frame, fastFrame := _PyThreadState_PushFrameFast(ts, code.coFramesize)
-	if !fastFrame {
-		frame = _PyThreadState_PushFrame(ts, code.coFramesize)
-	}
-	_PyFrame_Initialize(ts, frame, fn, NULL, code, previous)
-	switch argcount {
-	case 1:
-		frame.localsplus[0] = args[0]
-	case 2:
-		frame.localsplus[0], frame.localsplus[1] = args[0], args[1]
-	default:
-		if argcount > 2 {
-			copy(frame.localsplus[:argcount], args[:argcount])
-		}
-	}
-	for i := argcount; i < code.coNlocalsplus; i++ {
+	return pushExactCall(ts, fn, args[:argcount], previous), true
+}
+
+// pushExactCall pushes the frame of a call of fn from the frame previous that
+// binds each of args to its own parameter, where nothing else is to be bound
+// (coSimpleCall).
+func pushExactCall(ts *ThreadState, fn *PyFunctionObject, args []Value, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
+	frame := pushCallFrame(ts, fn, previous)
+	for i := copy(frame.localsplus, args); i < fn.funcCode.coNlocalsplus; i++ {
 		frame.localsplus[i].O = nil
 	}
 	framestressPoisonFrame(frame)
-	return frame, true
+	return frame
 }
 
 // _PyEvalFramePushAndInit pushes a frame that calls fn with the arguments

@@ -2,6 +2,8 @@
 
 package vm
 
+import "github.com/i2y/orochi/internal/bytecode"
+
 // The two bools, ints of the type bool.
 var (
 	_Py_FalseStruct LongObject
@@ -25,6 +27,50 @@ func PyBool_FromLong(ok bool) Value {
 		return Py_True
 	}
 	return Py_False
+}
+
+// boolObject returns the object of True or False. The address of each is a
+// constant of the program, where Py_True and Py_False are loaded.
+func boolObject(ok bool) *Object {
+	if ok {
+		return &_Py_TrueStruct.Object
+	}
+	return &_Py_FalseStruct.Object
+}
+
+// The order of two numbers, for compareTruth.
+const (
+	orderLess = iota
+	orderEqual
+	orderGreater
+	orderNone // one is a NaN
+)
+
+// comparisonTruths has four bits for each of <, <=, ==, !=, > and >=, in the
+// order of the instructions from bytecode.OpLt on: bit n says whether the
+// comparison is true of two numbers whose order is n.
+const comparisonTruths = 1<<orderLess |
+	(1<<orderLess|1<<orderEqual)<<4 |
+	(1<<orderEqual)<<8 |
+	(1<<orderLess|1<<orderGreater|1<<orderNone)<<12 |
+	(1<<orderGreater)<<16 |
+	(1<<orderGreater|1<<orderEqual)<<20
+
+// compareTruth reports whether the comparison bytecode.OpLt + comparison is
+// true of two numbers of the given order.
+func compareTruth(comparison bytecode.Op, order uint) bool {
+	return uint32(comparisonTruths)>>((uint(comparison)*4+order)&31)&1 != 0
+}
+
+// intOrder returns the order of a and b.
+func intOrder(a, b int64) uint {
+	if a < b {
+		return orderLess
+	}
+	if a == b {
+		return orderEqual
+	}
+	return orderGreater
 }
 
 // bool_repr is repr(bool).

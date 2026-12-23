@@ -28,7 +28,10 @@
 
 package vm
 
-import "unsafe"
+import (
+	"sync/atomic"
+	"unsafe"
+)
 
 // Py_buffer is a view of the memory of an object (Include/pybuffer.h).
 type Py_buffer struct {
@@ -133,6 +136,33 @@ func PyObject_GetBuffer(ts *ThreadState, obj Value, view *Py_buffer, flags int) 
 		return -1
 	}
 	res := pb.BfGetbuffer(ts, obj, view, flags)
+	return res
+}
+
+// getSimpleBuffer is PyObject_GetBuffer for PyBUF_SIMPLE. orochi: Go cannot
+// see that the function of a slot does not keep view, so a Py_buffer passed to
+// PyObject_GetBuffer is allocated, and one passed to this function is not. It
+// fills in the views of bytes and bytearray as their bf_getbuffer does.
+// Another type fills in a copy, which is the same: such a view has no shape,
+// and so no pointer to its own fields (PyBuffer_FillInfo).
+func getSimpleBuffer(ts *ThreadState, obj Value, view *Py_buffer) int {
+	switch Py_TYPE(obj) {
+	case &PyBytes_Type:
+		s := asBytes(obj).obSval
+		*view = Py_buffer{Buf: unsafe.Slice(unsafe.StringData(s), len(s)), Obj: obj, Len: len(s), Itemsize: 1, Readonly: 1, Ndim: 1}
+		return 0
+	case &PyByteArray_Type:
+		o := _PyByteArray_CAST(obj)
+		*view = Py_buffer{Buf: PyByteArray_AS_STRING(obj)[:o.ob_size], Obj: obj, Len: o.ob_size, Itemsize: 1, Ndim: 1}
+		atomic.AddInt64(&o.ob_exports, 1)
+		return 0
+	case &PyMemoryView_Type:
+		return memory_getbuf(ts, obj, view, PyBUF_SIMPLE)
+	}
+	other := new(Py_buffer)
+	*other = *view
+	res := PyObject_GetBuffer(ts, obj, other, PyBUF_SIMPLE)
+	*view = *other
 	return res
 }
 
@@ -489,6 +519,30 @@ func PyBuffer_Release(ts *ThreadState, view *Py_buffer) {
 	pb := Py_TYPE(obj)
 	if pb.BfReleasebuffer != nil {
 		pb.BfReleasebuffer(ts, obj, view)
+	}
+	view.Obj = NULL
+}
+
+// releaseSimpleBuffer is PyBuffer_Release for a view of getSimpleBuffer. The
+// bf_releasebuffer of a type that is not built in here gets a copy, as its
+// bf_getbuffer does. This is not for other views: that of a Python class
+// clears the shape of the view it gets before it looks for memoryviews that
+// are not used any more (bufferwrapper_releasebuf).
+func releaseSimpleBuffer(ts *ThreadState, view *Py_buffer) {
+	obj := view.Obj
+	if obj.IsNULL() {
+		return
+	}
+	switch pb := Py_TYPE(obj); {
+	case pb.BfReleasebuffer == nil:
+	case pb == &PyByteArray_Type:
+		bytearray_releasebuffer(ts, obj, view)
+	case pb == &PyMemoryView_Type:
+		memory_releasebuf(ts, obj, view)
+	default:
+		other := new(Py_buffer)
+		*other = *view
+		pb.BfReleasebuffer(ts, obj, other)
 	}
 	view.Obj = NULL
 }

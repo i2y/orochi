@@ -5,7 +5,11 @@
 
 package vm
 
-import "github.com/i2y/orochi/internal/pyunicode"
+import (
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/pyunicode"
+)
 
 /************************************************************************/
 /***********   Global data structures and forward declarations  *********/
@@ -495,6 +499,19 @@ func render_field(ts *ThreadState, fieldobj Value, format_spec *SubString, write
 		formatter = _PyComplex_FormatAdvancedWriter
 	}
 
+	if s := format_spec.str; formatter != nil && s != nil && s.ascii && format_spec.start < format_spec.end {
+		// orochi: the usual specifications.
+		var p shortSpec
+		if p.parse(s.data[format_spec.start:format_spec.end]) {
+			var buf [128]byte
+			if PyUnicode_CheckExact(fieldobj) && p.whole(asStr(fieldobj)) {
+				return b2i(_PyUnicodeWriter_WriteStr(ts, writer, asStr(fieldobj)) == 0)
+			} else if out, ok := p.append(buf[:0], fieldobj); ok {
+				return b2i(writer.WriteASCII(ts, unsafe.String(unsafe.SliceData(out), len(out))) == 0)
+			}
+		}
+	}
+
 	if formatter != nil {
 		// we know exactly which formatter will be called when __format__
 		// is looked up, so call it directly, instead.
@@ -949,6 +966,9 @@ func fastSimpleFormatASCII(ts *ThreadState, self, args Value) (res Value, hit bo
 		return NULL, false
 	}
 
+	if n := fields * int(unsafe.Sizeof(0)); n >= memLargeAlloc && allocTooLarge(n) {
+		return NULL, false // the full parser raises
+	}
 	argvals := asTuple(args).ObItem
 	total := literalBytes
 	intDigits := make([]int, fields)
@@ -979,6 +999,9 @@ func fastSimpleFormatASCII(ts *ThreadState, self, args Value) (res Value, hit bo
 		}
 	}
 
+	if total >= memLargeAlloc && allocTooLarge(total) {
+		return NULL, false
+	}
 	out := newStrAlloc(total, PyUnicode_1BYTE_KIND, true)
 	buf := PyUnicode_DATA(out)
 	pos := 0

@@ -681,10 +681,32 @@ func wrapperdescr_call(ts *ThreadState, _descr Value, args *TupleObject, kwds *D
 	return result
 }
 
+// wrapperArgsCall is callTupleDict of wrapperdescr_raw_call for positional
+// arguments. orochi: the wrappers of the slots that classes of Python code hand
+// on most often, through super() or the name of the base, are called without a
+// tuple of the arguments when their number is right.
+func wrapperArgsCall(ts *ThreadState, callable Value, descr *PyWrapperDescrObject, self Value, args []Value) Value {
+	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+		return _Py_CheckFunctionResult(ts, callable, NULL, "")
+	}
+	result, called := wrapSlotDirect(ts, descr.dBase, self, args, descr.dWrapped)
+	if !called {
+		result = wrapperdescr_raw_call(ts, descr, self, _PyTuple_FromArray(args), nil)
+	}
+	_Py_LeaveRecursiveCallTstate(ts)
+	return _Py_CheckFunctionResult(ts, callable, result, "")
+}
+
 // wrapperdescr_tp_call is the TpCall of wrapper_descriptor. orochi: TpCall
 // takes the vectorcall convention (see call.go); CPython calls
 // wrapperdescr_call through _PyObject_MakeTpCall, as callTupleDict does.
 func wrapperdescr_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if len(args) != 0 && (kwnames == nil || len(kwnames.ObItem) == 0) {
+		descr := cast[PyWrapperDescrObject](callable.O)
+		if _PyObject_RealIsSubclass(ts, typeValue(Py_TYPE(args[0])), typeValue(descr.dType)) != 0 {
+			return wrapperArgsCall(ts, callable, descr, args[0], args[1:])
+		}
+	}
 	return callTupleDict(ts, wrapperdescr_call, callable, args, kwnames)
 }
 
@@ -910,7 +932,12 @@ func init() {
 // descr_new returns a new descriptor of the type descrtype for the
 // attribute name of typ.
 func descr_new(ts *ThreadState, descrtype, typ *TypeObject, name string) *PyDescrObject {
-	descr := asDescr(PyType_GenericAlloc(ts, descrtype, 0))
+	var descr *PyDescrObject
+	if staticTypesReady {
+		descr = asDescr(PyType_GenericAlloc(ts, descrtype, 0))
+	} else {
+		descr = staticDescr(ts, descrtype)
+	}
 	descr.dType = typ
 	descr.dName = PyUnicode_InternFromString(ts, name)
 	descr.dQualname = nil
@@ -1367,6 +1394,10 @@ func wrapper_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 // the vectorcall convention (see call.go); CPython calls wrapper_call
 // through _PyObject_MakeTpCall, as callTupleDict does.
 func wrapper_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	if kwnames == nil || len(kwnames.ObItem) == 0 {
+		wp := cast[wrapperobject](callable.O)
+		return wrapperArgsCall(ts, callable, wp.descr, wp.self, args)
+	}
 	return callTupleDict(ts, wrapper_call, callable, args, kwnames)
 }
 

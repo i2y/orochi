@@ -47,7 +47,7 @@ var FS fs.FS = newFS()
 // newFS returns lib.zip's files, with those of lib-pyc.zip over them when
 // the package has it.
 func newFS() fs.FS {
-	sources, err := openZip(strings.NewReader(libZip), int64(len(libZip)), libZip)
+	sources, err := openZip(strings.NewReader(libZip), int64(len(libZip)), libZip, true)
 	if err != nil {
 		panic("stdlib: lib.zip: " + err.Error())
 	}
@@ -62,7 +62,7 @@ func newFS() fs.FS {
 	if err != nil {
 		panic("stdlib: " + err.Error())
 	}
-	pycs, err := openZip(f.(io.ReaderAt), info.Size(), embeddedData(f, info.Size()))
+	pycs, err := openZip(f.(io.ReaderAt), info.Size(), embeddedData(f, info.Size()), true)
 	if err != nil {
 		panic("stdlib: bytecode/lib-pyc.zip: " + err.Error())
 	}

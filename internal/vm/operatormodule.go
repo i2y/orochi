@@ -1514,25 +1514,25 @@ func _operator__compare_digest_impl(ts *ThreadState, module, a, b Value) Value {
 			return NULL
 		}
 
-		if PyObject_GetBuffer(ts, a, &view_a, PyBUF_SIMPLE) == -1 {
+		if getSimpleBuffer(ts, a, &view_a) == -1 {
 			return NULL
 		}
 		if view_a.Ndim > 1 {
 			PyErr_SetString(ts, PyExc_BufferError,
 				"Buffer must be single dimension")
-			PyBuffer_Release(ts, &view_a)
+			releaseSimpleBuffer(ts, &view_a)
 			return NULL
 		}
 
-		if PyObject_GetBuffer(ts, b, &view_b, PyBUF_SIMPLE) == -1 {
-			PyBuffer_Release(ts, &view_a)
+		if getSimpleBuffer(ts, b, &view_b) == -1 {
+			releaseSimpleBuffer(ts, &view_a)
 			return NULL
 		}
 		if view_b.Ndim > 1 {
 			PyErr_SetString(ts, PyExc_BufferError,
 				"Buffer must be single dimension")
-			PyBuffer_Release(ts, &view_a)
-			PyBuffer_Release(ts, &view_b)
+			releaseSimpleBuffer(ts, &view_a)
+			releaseSimpleBuffer(ts, &view_b)
 			return NULL
 		}
 
@@ -1541,8 +1541,8 @@ func _operator__compare_digest_impl(ts *ThreadState, module, a, b Value) Value {
 			view_a.Len,
 			view_b.Len)
 
-		PyBuffer_Release(ts, &view_a)
-		PyBuffer_Release(ts, &view_b)
+		releaseSimpleBuffer(ts, &view_a)
+		releaseSimpleBuffer(ts, &view_b)
 	}
 
 	return PyBool_FromLong(rc != 0)

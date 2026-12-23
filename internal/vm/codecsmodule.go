@@ -431,7 +431,7 @@ func _codecs_escape_decode(ts *ThreadState, module Value, args []Value) Value {
 			goto exit
 		}
 	} else { /* any bytes-like object */
-		if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, args[0], &data) != 0 {
 			goto exit
 		}
 	}
@@ -460,7 +460,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -619,7 +619,7 @@ func _codecs_utf_7_decode(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "utf_7_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -654,7 +654,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -696,7 +696,7 @@ func _codecs_utf_8_decode(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "utf_8_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -731,7 +731,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -773,7 +773,7 @@ func _codecs_utf_16_decode(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "utf_16_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -808,7 +808,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -852,7 +852,7 @@ func _codecs_utf_16_le_decode(ts *ThreadState, module Value, args []Value) Value
 	if !_PyArg_CheckPositional(ts, "utf_16_le_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -887,7 +887,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -931,7 +931,7 @@ func _codecs_utf_16_be_decode(ts *ThreadState, module Value, args []Value) Value
 	if !_PyArg_CheckPositional(ts, "utf_16_be_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -966,7 +966,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1012,7 +1012,7 @@ func _codecs_utf_16_ex_decode(ts *ThreadState, module Value, args []Value) Value
 	if !_PyArg_CheckPositional(ts, "utf_16_ex_decode", nargs, 1, 4) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1054,7 +1054,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1110,7 +1110,7 @@ func _codecs_utf_32_decode(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "utf_32_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1145,7 +1145,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1189,7 +1189,7 @@ func _codecs_utf_32_le_decode(ts *ThreadState, module Value, args []Value) Value
 	if !_PyArg_CheckPositional(ts, "utf_32_le_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1224,7 +1224,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1268,7 +1268,7 @@ func _codecs_utf_32_be_decode(ts *ThreadState, module Value, args []Value) Value
 	if !_PyArg_CheckPositional(ts, "utf_32_be_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1303,7 +1303,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1349,7 +1349,7 @@ func _codecs_utf_32_ex_decode(ts *ThreadState, module Value, args []Value) Value
 	if !_PyArg_CheckPositional(ts, "utf_32_ex_decode", nargs, 1, 4) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1391,7 +1391,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1456,7 +1456,7 @@ func _codecs_unicode_escape_decode(ts *ThreadState, module Value, args []Value) 
 			goto exit
 		}
 	} else { /* any bytes-like object */
-		if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, args[0], &data) != 0 {
 			goto exit
 		}
 	}
@@ -1492,7 +1492,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1545,7 +1545,7 @@ func _codecs_raw_unicode_escape_decode(ts *ThreadState, module Value, args []Val
 			goto exit
 		}
 	} else { /* any bytes-like object */
-		if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, args[0], &data) != 0 {
 			goto exit
 		}
 	}
@@ -1581,7 +1581,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1622,7 +1622,7 @@ func _codecs_latin_1_decode(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "latin_1_decode", nargs, 1, 2) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1650,7 +1650,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1687,7 +1687,7 @@ func _codecs_ascii_decode(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "ascii_decode", nargs, 1, 2) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1715,7 +1715,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1753,7 +1753,7 @@ func _codecs_charmap_decode(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "charmap_decode", nargs, 1, 3) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1785,7 +1785,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1844,7 +1844,7 @@ func _codecs_readbuffer_encode(ts *ThreadState, module Value, args []Value) Valu
 			goto exit
 		}
 	} else { /* any bytes-like object */
-		if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+		if getSimpleBuffer(ts, args[0], &data) != 0 {
 			goto exit
 		}
 	}
@@ -1873,7 +1873,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value

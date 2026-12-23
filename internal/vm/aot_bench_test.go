@@ -213,9 +213,10 @@ func BenchmarkAOTEntry(b *testing.B) {
 }
 
 // genericLoop is compiled code for the last loop of a function, "for i in
-// range(n)", whose body has no jumps. It counts the turns itself and runs each instruction
-// of the body as a generic operation. It adds the turns to *turns.
-func genericLoop(b *testing.B, co *PyCodeObject, turns *int64) []AOTLoop {
+// range(n)", whose body has no jumps. It counts the turns itself and runs each
+// instruction of the body as a generic operation, but with quick the calls of id
+// and isinstance without the frame. It adds the turns to *turns.
+func genericLoop(b *testing.B, co *PyCodeObject, turns *int64, quick bool) []AOTLoop {
 	back := len(co.code) - 1
 	for co.code[back].Op != bytecode.OpJumpBackward {
 		back--
@@ -225,6 +226,7 @@ func genericLoop(b *testing.B, co *PyCodeObject, turns *int64) []AOTLoop {
 	if next.Op != bytecode.OpForIter {
 		b.Fatalf("the loop begins with %v", next.Op)
 	}
+	calls := make([]AOTBuiltin, back-header)
 	return []AOTLoop{{Header: header, Back: []int{back}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
 		regs := frame.localsplus
 		i, step, n, ok := AOTRangeIterFields(regs[next.B])
@@ -236,6 +238,9 @@ func genericLoop(b *testing.B, co *PyCodeObject, turns *int64) []AOTLoop {
 			regs[next.A] = MakeInt(i)
 			i += step
 			for pc := header + 1; pc < back; pc++ {
+				if quick && quickCall(ts, regs, &co.code[pc], &calls[pc-header]) {
+					continue
+				}
 				frame.instrPtr = pc
 				switch co.code[pc].Op {
 				case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallLen, bytecode.OpCallNative:
@@ -257,6 +262,37 @@ func genericLoop(b *testing.B, co *PyCodeObject, turns *int64) []AOTLoop {
 	}}}
 }
 
+// quickCall makes the call in as compiled code does without the frame, if in is
+// one of id or isinstance for which it can. *callee is what the first turn finds
+// that it calls, as compiled code knows it from its guards.
+func quickCall(ts *ThreadState, regs []Value, in *bytecode.Instr, callee *AOTBuiltin) (ok bool) {
+	if in.Op != bytecode.OpCall && in.Op != bytecode.OpCallNative {
+		return false
+	}
+	if *callee == 0 {
+		*callee = AOTBuiltinLen // for all others
+		for _, f := range []AOTBuiltin{AOTBuiltinID, AOTBuiltinIsinstance} {
+			if AOTIsBuiltin(regs[in.B], f) {
+				*callee = f
+			}
+		}
+	}
+	args := regs[in.B+2:]
+	switch *callee {
+	case AOTBuiltinID:
+		var v Value
+		if v, ok = AOTID(ts, args[0]); ok {
+			regs[in.A] = v
+		}
+	case AOTBuiltinIsinstance:
+		var r bool
+		if r, ok = AOTIsInstanceOf(ts, args[0], args[1]); ok {
+			regs[in.A] = PyBool_FromLong(r)
+		}
+	}
+	return ok
+}
+
 // BenchmarkAOTGeneric measures statements in a loop of the interpreter and as
 // generic operations of a compiled loop, which must not take longer: most of a
 // program whose types nobody knows are such operations.
@@ -268,6 +304,7 @@ func BenchmarkAOTGeneric(b *testing.B) {
 		{"len", "x = len(li)"}, {"builtin", "x = abs(k)"}, {"append", "li.append(i)"}, {"str-method", "x = st.upper()"},
 		{"function", "x = g(i)"}, {"default", "x = g2(i)"}, {"method", "x = ob.m(i)"}, {"class", "x = C(i)"},
 		{"list", "x = [i]"}, {"tuple", "x = (i, k)"}, {"format", "x = f'{i}'"},
+		{"id", "x = id(ob)"}, {"isinstance", "x = isinstance(i, C)"}, {"isinstance-tuple", "x = isinstance(ob, (int, str, C))"},
 	} {
 		src := `
 def g(x): return x
@@ -282,12 +319,13 @@ def loop(n):
     a, b, k, ob, li, di, st = 1.5, 2.5, 3, C(1), list(range(100)), {i: i for i in range(100)}, 'abc'
     for i in range(n):
         ` + v.stmt + "\n"
-		for _, compiled := range []bool{false, true} {
-			name := v.name + "/interpreted"
-			if compiled {
-				name = v.name + "/generic"
-			}
-			b.Run(name, func(b *testing.B) {
+		hows := []string{"interpreted", "generic"}
+		if v.name == "id" || strings.HasPrefix(v.name, "isinstance") {
+			hows = append(hows, "quick")
+		}
+		for _, how := range hows {
+			compiled := how != "interpreted"
+			b.Run(v.name+"/"+how, func(b *testing.B) {
 				a := newAttrTest(b)
 				var turns int64
 				before := aotTestCode
@@ -297,7 +335,7 @@ def loop(n):
 					if !compiled || co.coQualname.goString() != "loop" {
 						return nil
 					}
-					return &AOTFunc{Path: "x", Qualname: "loop", Loops: genericLoop(b, co, &turns)}
+					return &AOTFunc{Path: "x", Qualname: "loop", Loops: genericLoop(b, co, &turns, how == "quick")}
 				}
 				a.run(src)
 				a.eval("loop(1000)")

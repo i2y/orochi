@@ -151,6 +151,11 @@ type weakrefList struct {
 
 	// counted is set when the list counts in callbackLists.
 	counted atomic.Bool
+
+	// waits is set while the referent is a young async generator and has no
+	// cleanup for the callbacks in the list yet (cleanupWaits). The GIL guards
+	// it.
+	waits bool
 }
 
 // next returns the weak reference of l at index i or after it that Go has
@@ -602,6 +607,23 @@ func weakref___new__(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs
 	return NULL
 }
 
+// weakref_type_vectorcall is ref(object[, callback]) without a tuple of the
+// arguments, for ref itself. orochi: CPython has none.
+func weakref_type_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	if kwnames != nil && len(kwnames.ObItem) != 0 || len(args) < 1 || len(args) > 2 {
+		return callTupleDict(ts, type_call, typ, args, kwnames)
+	}
+	callback := NULL
+	if len(args) == 2 {
+		callback = args[1]
+	}
+	wr := get_or_create_weakref(ts, asType(typ), args[0], callback)
+	if wr == nil {
+		return NULL
+	}
+	return wr.value()
+}
+
 // weakref___init__ is ref.__init__(object[, callback]), which only checks
 // its arguments.
 func weakref___init__(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) int {
@@ -970,6 +992,7 @@ func init() {
 		TpMembers:     weakref_members,
 		TpInit:        weakref___init__,
 		TpNew:         weakref___new__,
+		TpVectorcall:  weakref_type_vectorcall,
 		layout:        layoutOf[PyWeakReference](0),
 	}
 
@@ -1280,10 +1303,22 @@ func (l *weakrefList) setHasCallbacks(ts *ThreadState, obj, callback Value) {
 			interp.gc.callbackLists.Add(1)
 		}
 	}
-	if !l.hasCallbacks.Load() && l.hasCallbacks.CompareAndSwap(false, true) {
-		runtime.AddCleanup(obj.O, weakrefListCleanup, l)
+	if !l.hasCallbacks.Load() {
+		if asyncgenYoung(obj) && !l.counted.Load() {
+			l.waits = true
+			return
+		}
+		l.addCleanup(obj.O)
 	}
 	runtime.KeepAlive(obj.O)
+}
+
+// addCleanup gives obj, the referent of l, the cleanup that queues l.
+func (l *weakrefList) addCleanup(obj *Object) {
+	l.waits = false
+	if l.hasCallbacks.CompareAndSwap(false, true) {
+		runtime.AddCleanup(obj, weakrefListCleanup, l)
+	}
 }
 
 // interpreterWeakPointer returns a weak pointer to interp, made once.

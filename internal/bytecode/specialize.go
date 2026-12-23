@@ -15,8 +15,9 @@ type specializationRule struct {
 }
 
 type specializationState struct {
-	instrs []Instr
-	entry  []bool
+	instrs  []Instr
+	entry   []bool
+	nlocals int
 }
 
 func (s *specializationState) nonentry(pc int) bool {
@@ -169,17 +170,14 @@ var specializationRules = []specializationRule{
 	{
 		// for a, b in ...: an iterator that makes a tuple of the items
 		// (dict items, enumerate, zip) can write them into the unpacking's
-		// registers instead. The unpacking writes over the iterated
-		// value's register too, so skipping the tuple leaves the same
-		// registers behind.
+		// registers instead (forIterUnpacks).
 		name: "for-iter unpacking fusion",
 		match: func(s *specializationState, pc int) bool {
 			in := &s.instrs[pc]
 			if in.Op != OpForIter || in.Flags != 0 || !s.nonentry(pc+1) {
 				return false
 			}
-			next := &s.instrs[pc+1]
-			return next.Op == OpUnpackSequence && next.B == in.A && next.A <= in.A && in.A < next.A+next.C
+			return forIterUnpacks(in, &s.instrs[pc+1], s.nlocals)
 		},
 		rewrite: func(s *specializationState, pc int) {
 			s.instrs[pc].Flags |= InstrFlagForIterUnpack
@@ -192,21 +190,37 @@ var specializationRules = []specializationRule{
 	},
 }
 
+// forIterUnpacks reports whether next, the instruction after the FOR_ITER in, is
+// an unpacking whose registers a step of in can fill, so that no tuple of the
+// items is made, in code with nlocals registers of variables. Such a step
+// writes None to the register of the iterated value before the items. So that
+// register is one of the unpacking's, which leaves the same registers behind as
+// the unpacking does, or it is a temporary: code of the compiler does not read
+// it after the unpacking, and code from marshal finds a value there. The
+// register of a variable would show the None.
+func forIterUnpacks(in, next *Instr, nlocals int) bool {
+	if next.Op != OpUnpackSequence || next.B != in.A {
+		return false
+	}
+	return next.A <= in.A && in.A < next.A+next.C || int(in.A) >= nlocals
+}
+
 // Specialize rewrites the generic instructions of a code object into their
 // specific forms, in place and without changing their indices. entry marks
 // the instructions at which control may enter other than by falling
-// through; pass the code object's exception handlers. nconsts is the
+// through; pass the code object's exception handlers. nlocals is the number of
+// registers of variables, which come before the temporaries. nconsts is the
 // length of the code object's constants: the rules of constants apply to
 // an OpLoadInt and to an OpLoadCommonConstant of a value as to the
 // OpLoadConst of an index from nconsts on, and Specialize returns the
 // constants of those indices that a combined form loads, which the
 // interpreter then keeps after the constants. A load that no rule combines
 // stays as it is.
-func Specialize(instrs []Instr, handlers []Handler, nconsts int) (pool []PoolConst) {
+func Specialize(instrs []Instr, handlers []Handler, nlocals, nconsts int) (pool []PoolConst) {
 	if len(instrs) == 0 {
 		return nil
 	}
-	s := &specializationState{instrs: instrs, entry: fusionEntries(instrs, handlers)}
+	s := &specializationState{instrs: instrs, entry: fusionEntries(instrs, handlers), nlocals: nlocals}
 	for pc := range instrs {
 		// The rules look at the instructions from pc on, and those of
 		// constants match at the load: it is rewritten first.
@@ -242,9 +256,7 @@ func Specialize(instrs []Instr, handlers []Handler, nconsts int) (pool []PoolCon
 func GeneralizeInPlace(instrs []Instr, nconsts int, pool []PoolConst) {
 	for pc := range instrs {
 		in := &instrs[pc]
-		if in.Op == OpCallPySimple || in.Op == OpCallLen || in.Op == OpCallNative {
-			in.Op = OpCall
-		}
+		in.Op = in.Op.Base()
 		for i := range specializationRules {
 			specializationRules[i].inverse(in)
 		}

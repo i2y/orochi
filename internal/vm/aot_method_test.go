@@ -37,7 +37,7 @@ func (m *methodTest) compiled(path string, names []*AOTGlobal, fn string) *AOTFu
 		f.Closure = &AOTClosure{Path: path, Globals: names}
 		AOTRegisterClosure(f.Closure)
 	}
-	asFunction(m.eval(fn)).funcCode.coAOT = f
+	asFunction(m.eval(fn)).funcCode.setAOT(f)
 	return f
 }
 

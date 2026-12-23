@@ -326,6 +326,12 @@ func (a Mpd) checkRound(ctx *Context, status *uint32) Mpd {
 
 // Qfinalize is mpd_qfinalize().
 func Qfinalize(a Mpd, ctx *Context, status *uint32) Mpd {
+	// orochi: a result that fits stays as it is, and is not copied through the
+	// two checks.
+	if adjexp := a.Exp + a.Digits - 1; a.Flags&MPD_SPECIAL == 0 && a.Digits <= ctx.Prec && ctx.Clamp == 0 &&
+		ctx.Emin <= adjexp && adjexp <= ctx.Emax {
+		return a
+	}
 	if a.isspecial() {
 		if a.isnan() {
 			return a.fixNan(ctx)

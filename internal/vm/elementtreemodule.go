@@ -337,6 +337,21 @@ class _elementtree.TreeBuilder "TreeBuilderObject *" "clinic_state()->TreeBuilde
 class _elementtree.XMLParser "XMLParserObject *" "clinic_state()->XMLParser_Type"
 [clinic start generated code]*/
 
+// elementVectorcall is Element(tag) and Element(tag, attrib) without a tuple of
+// the arguments. orochi: C has no vectorcall here.
+func elementVectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	if kwnames != nil || typ.O != &ElementType.Object || len(args) != 1 && (len(args) != 2 || !PyAnyDict_Check(args[1])) {
+		return callTupleDict(ts, type_call, typ, args, kwnames)
+	}
+	attrib := NULL
+	if len(args) == 2 {
+		if attrib = _PyDict_CopyAsDict(ts, args[1]); attrib.IsNULL() {
+			return NULL
+		}
+	}
+	return create_new_element(ts, args[0], attrib)
+}
+
 func element_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
 	var tag Value
 	attrib := NULL
@@ -510,7 +525,9 @@ func subelement(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject
 	var parent Value
 	var tag Value
 	attrib := NULL
-	if !PyArg_ParseTuple(ts, args, "O!O|O!:SubElement",
+	if len(args.ObItem) == 2 && PyObject_TypeCheck(args.ObItem[0], &ElementType) {
+		parent, tag = args.ObItem[0], args.ObItem[1]
+	} else if !PyArg_ParseTuple(ts, args, "O!O|O!:SubElement",
 		&ElementType, &parent, &tag,
 		&PyDict_Type, &attrib) {
 		return NULL
@@ -4127,6 +4144,7 @@ func init() {
 		TpGetset:         element_getsetlist,
 		TpInit:           element_init,
 		TpNew:            element_new,
+		TpVectorcall:     elementVectorcall,
 		TpWeaklistoffset: 48, // offsetof(ElementObject, weakreflist): element_members
 		PySequenceMethods: PySequenceMethods{
 			SqLength:  element_length,

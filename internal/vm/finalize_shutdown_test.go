@@ -350,10 +350,11 @@ func TestShutdownCollectionReleases(t *testing.T) {
 	}
 }
 
-// TestAsyncGenRegisteredWhenHooksInited: an async generator is registered
-// for finalization when its hooks are initialized, at its first __anext__,
-// asend, athrow or aclose; before, it has not started and has no finalizer
-// hook, and finalizing it would do nothing.
+// TestAsyncGenRegisteredWhenHooksInited: an async generator is tracked for
+// finalization when its hooks are initialized, at its first __anext__, asend,
+// athrow or aclose, and registered by the next collection unless it has
+// finished; before, it has not started and has no finalizer hook, and
+// finalizing it would do nothing.
 func TestAsyncGenRegisteredWhenHooksInited(t *testing.T) {
 	g := newGILTest(t)
 	if err := g.run(g.ts, `
@@ -372,16 +373,35 @@ ag = agen()
 		}
 		return false
 	}
+	fs := &g.ts.interp.fin
+	fs.demote(g.ts)
 	if registered() {
 		t.Error("an async generator that was never iterated is registered")
 	}
 	if err := g.run(g.ts, "nx = ag.__anext__()"); err != "" {
 		t.Fatal(err)
 	}
+	if n := len(fs.young); n == 0 || valueOf(fs.young[n-1].gen).O != ag.O {
+		t.Error("an async generator is not tracked after its first __anext__()")
+	}
+	fs.demote(g.ts)
 	if !registered() {
-		t.Error("an async generator is not registered after its first __anext__()")
+		t.Error("a collection does not register an async generator that waits")
 	}
 	if !entryArmed(t, g.ts, ag) {
 		t.Error("an async generator whose hooks are initialized is not armed")
+	}
+	if err := g.run(g.ts, `
+ag = agen()
+for i in range(2):
+    try: ag.__anext__().send(None)
+    except (StopIteration, StopAsyncIteration): pass
+`); err != "" {
+		t.Fatal(err)
+	}
+	ag = g.get("ag")
+	fs.demote(g.ts)
+	if registered() {
+		t.Error("an async generator that has finished is registered")
 	}
 }

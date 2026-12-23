@@ -190,7 +190,9 @@ func builtin___build_class__(ts *ThreadState, self Value, args []Value, kwnames 
 			metaname, Py_TYPE(ns).TpName)
 		return NULL
 	}
+	body := asFunction(fn).funcCode
 	cell = _PyEval_Vector(ts, asFunction(fn), ns, nil, 0, nil)
+	bodyEnded(ts, body)
 	if !cell.IsNULL() {
 		if !Is(bases, orig_bases) {
 			if PyMapping_SetItemString(ts, ns, "__orig_bases__", orig_bases) < 0 {
@@ -1682,7 +1684,7 @@ This is guaranteed to be unique among simultaneously existing objects.
 func builtin_id_impl(ts *ThreadState, self, v Value) Value {
 	id := builtin_id_of(v) // PyLong_FromVoidPtr(v)
 
-	if !id.IsNULL() && PySys_Audit(ts, "builtins.id", id) < 0 {
+	if !id.IsNULL() && audits(ts) && PySys_Audit(ts, "builtins.id", id) < 0 {
 		return NULL
 	}
 
@@ -3252,6 +3254,20 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 		/* If this already overflowed, don't even enter the loop. */
 		if overflow == 0 {
 			result = NULL
+			// orochi: the small ints at the start of a list or tuple.
+			rest, index := iterRest(iter)
+			for _, v := range rest {
+				if !v.isSmallInt() {
+					break
+				}
+				b := int(v.smallInt())
+				sum := i_result + b
+				if (i_result^sum)&(b^sum) < 0 {
+					break
+				}
+				i_result = sum
+				*index++
+			}
 		}
 		for result.IsNULL() {
 			item = PyIter_Next(ts, iter)
@@ -3539,8 +3555,6 @@ func _zipobject_CAST(op Value) *zipobject { return cast[zipobject](op.O) }
 
 // zip_new is zip.__new__.
 func zip_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
-	var i int
-	var tuplesize int
 	strict := 0
 
 	if kwds != nil {
@@ -3553,12 +3567,27 @@ func zip_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObje
 	}
 
 	/* args must be a tuple */
-	tuplesize = PyTuple_GET_SIZE(args)
+	return zip_of(ts, typ, args.ObItem, strict)
+}
+
+// zip_vectorcall is zip(*iterables) without a tuple of the arguments. orochi:
+// CPython has none.
+func zip_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObject) Value {
+	if kwnames != nil && len(kwnames.ObItem) != 0 {
+		return callTupleDict(ts, type_call, typ, args, kwnames)
+	}
+	return zip_of(ts, asType(typ), args, 0)
+}
+
+// zip_of makes the zip object of the iterables args.
+func zip_of(ts *ThreadState, typ *TypeObject, args []Value, strict int) Value {
+	var i int
+	tuplesize := len(args)
 
 	/* obtain iterators */
 	ittuple := PyTuple_New(tuplesize)
 	for i = 0; i < tuplesize; i++ {
-		item := PyTuple_GET_ITEM(args, i)
+		item := args[i]
 		it := PyObject_GetIter(ts, item)
 		if it.IsNULL() {
 			return NULL
@@ -3739,8 +3768,9 @@ func init() {
 			{MlName: "__reduce__", MlMeth: methNoargs(zip_reduce), MlFlags: METH_NOARGS, MlDoc: reduce_doc},
 			{MlName: "__setstate__", MlMeth: methO(zip_setstate), MlFlags: METH_O, MlDoc: setstate_doc},
 		},
-		TpNew:  zip_new,
-		layout: layoutOf[zipobject](0),
+		TpNew:        zip_new,
+		TpVectorcall: zip_vectorcall,
+		layout:       layoutOf[zipobject](0),
 	}
 	registerStaticType(&PyFilter_Type)
 	registerStaticType(&PyMap_Type)

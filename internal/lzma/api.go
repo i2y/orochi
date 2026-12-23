@@ -102,8 +102,6 @@ func CheckSize(check Check) uint32 {
 	}[check])
 }
 
-var crc64Table = crc64.MakeTable(crc64.ECMA)
-
 // CRC32 is lzma_crc32.
 func CRC32(buf []byte, crc uint32) uint32 {
 	return crc32.Update(crc, crc32.IEEETable, buf)
@@ -111,7 +109,8 @@ func CRC32(buf []byte, crc uint32) uint32 {
 
 // CRC64 is lzma_crc64.
 func CRC64(buf []byte, crc uint64) uint64 {
-	return crc64.Update(crc, crc64Table, buf)
+	// MakeTable makes the tables of ECMA at its first call.
+	return crc64.Update(crc, crc64.MakeTable(crc64.ECMA), buf)
 }
 
 // checkState is lzma_check_state. The small integer checks keep their

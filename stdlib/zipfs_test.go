@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -282,13 +283,13 @@ func compareZip(t *testing.T, data []byte, whole, mustIndex bool) fs.FS {
 	if whole {
 		w = string(data)
 	}
-	f, err := openZip(bytes.NewReader(data), int64(len(data)), w)
+	f, err := openZip(bytes.NewReader(data), int64(len(data)), w, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, indexed := f.(*zipFS)
 	if indexed != mustIndex {
-		_, err := newZipFS(bytes.NewReader(data), int64(len(data)), w)
+		_, err := newZipFS(bytes.NewReader(data), int64(len(data)), w, false)
 		t.Fatalf("indexed %v, want %v (%v)", indexed, mustIndex, err)
 	}
 	compareFS(t, f, r)
@@ -350,7 +351,7 @@ func TestZipFSChecksum(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := openZip(bytes.NewReader(data), int64(len(data)), "")
+		f, err := openZip(bytes.NewReader(data), int64(len(data)), "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -447,7 +448,7 @@ func TestZipFSLibrary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := openZip(readerAt, size, whole)
+		f, err := openZip(readerAt, size, whole, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -484,4 +485,53 @@ func TestZipFSLibrary(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestEmbeddedZipsTrusted checks the zips that FS opens without the checks of
+// newZipFS: they pass them, and the index is the same.
+func TestEmbeddedZipsTrusted(t *testing.T) {
+	zips := map[string]string{"lib.zip": libZip}
+	if data, err := bytecode.ReadFile("bytecode/lib-pyc.zip"); err == nil {
+		zips["lib-pyc.zip"] = string(data)
+	}
+	for name, data := range zips {
+		checked, err := newZipFS(strings.NewReader(data), int64(len(data)), data, false)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		trusted, err := newZipFS(strings.NewReader(data), int64(len(data)), data, true)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if trusted.cd != checked.cd || !slices.Equal(trusted.offs, checked.offs) {
+			t.Errorf("%s: the index made without the checks differs", name)
+		}
+	}
+}
+
+// TestEmbeddedKind checks EmbeddedKind against Stat, for every name of FS and
+// names that it does not have.
+func TestEmbeddedKind(t *testing.T) {
+	kinds, ok := FS.(interface{ EmbeddedKind(string) int })
+	if !ok {
+		t.Fatalf("%T has no EmbeddedKind", FS)
+	}
+	names := []string{"", ".", "/", "/os.py", "os.py/", "os.pyc", "json/", "json//decoder.py", "../os.py", "nothing", "json/nothing.py", "os.py/x", "a\x00b"}
+	if err := fs.WalkDir(FS, ".", func(name string, d fs.DirEntry, err error) error {
+		names = append(names, name, name+"x", strings.TrimSuffix(name, "y"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		want := 0
+		if info, err := fs.Stat(FS, name); err == nil && info.IsDir() {
+			want = 2
+		} else if err == nil {
+			want = 1
+		}
+		if got := kinds.EmbeddedKind(name); got != want {
+			t.Errorf("EmbeddedKind(%q) = %d, want %d", name, got, want)
+		}
+	}
 }

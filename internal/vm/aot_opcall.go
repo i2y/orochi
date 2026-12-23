@@ -18,10 +18,10 @@ func AOTCall(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	if in.Op == bytecode.OpCallNative {
 		out := in.A
 		ts.cRecursionRemaining--
-		r, _ := callNativeRun(ts, frame, pc, in, &code.coCaches[pc])
+		r, _ := callNativeRun(ts, frame, pc, in, cacheOf(code, in))
 		ts.cRecursionRemaining++
 		switch r {
-		case nativeCallHit:
+		case nativeCallHit, nativeCallAwaited:
 			return regLoad(frame.localsplus, out)
 		case nativeCallFail:
 			return NULL
@@ -54,7 +54,7 @@ func AOTCallKw(ts *ThreadState, frame *AOTFrame, pc int) Value {
 // aotCallAdaptive is the CALL or CALL_KW at pc, but for the hits of AOTCall.
 func aotCallAdaptive(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int) Value {
 	regs := frame.localsplus
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	for {
 		in := &code.code[pc]
 		out, base, nargs := in.A, int(in.B), int(in.C)
@@ -89,20 +89,20 @@ func aotCallAdaptive(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc in
 				return NULL
 			}
 
-		case bytecode.OpCallPySimple:
+		case bytecode.OpCallPySimple, bytecode.OpCallPyGeneral:
 			hit := false
-			if Py_IS_TYPE(callable, &PyFunction_Type) && c.value.is(callable) {
+			if Py_IS_TYPE(callable, &PyFunction_Type) {
 				fn := asFunction(callable)
-				switch c.kind {
-				case cacheCallPySimple:
-					if hit = c.entry.is(unsafe.Pointer(fn.funcCode)) && len(args) == fn.funcCode.coArgcount; hit {
+				switch {
+				case in.Op == bytecode.OpCallPySimple:
+					if hit = fn.funcCode.coExactArgs == int32(len(args)); hit {
 						framestressBeforeCall(ts)
 						return aotCallResult(frame, out, aotInterpret(ts, frame, fn, args, len(args), nil))
 					}
-				case cacheCallPyGeneral, cacheCallPyGeneralCells:
+				case c.kind == cacheCallPyGeneral, c.kind == cacheCallPyGeneralCells:
 					if hit = generalCallGuard(c, callable, len(args), nil); hit {
 						// A push that is refused (pending work, the recursion
-						// limit, a full stack) is no miss.
+						// limit) is no miss.
 						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, base+2+nargs-len(args), len(args), nil); newFrame != nil {
 							return aotCallResult(frame, out, aotEval(ts, newFrame))
 						}
@@ -263,9 +263,9 @@ func aotCallClass(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, 
 	if !isFunc(t.TpNew, object_new) || !isFunc(t.TpInit, slot_tp_init) || t.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 || !regs[base+1].IsNULL() {
 		return NULL, false
 	}
-	c := &code.coCaches[pc]
+	c := cacheAt(code, pc)
 	hit := c.kind == cacheCallInit && c.owner.is(unsafe.Pointer(t)) && t.TpVersionTag != 0 &&
-		uint64(t.TpVersionTag) == c.version && Py_IS_TYPE(c.value.get(), &PyFunction_Type)
+		t.TpVersionTag == c.version && Py_IS_TYPE(c.value.get(), &PyFunction_Type)
 	var init Value
 	if hit {
 		init = c.value.get()
@@ -282,7 +282,7 @@ func aotCallClass(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, 
 	if !hit && (c.kind == cacheEmpty || attrCacheMayFill(c)) && t.TpVersionTag != 0 {
 		c.publishBorrowed(unsafe.Pointer(t), nil, init)
 		c.shapeOrBuiltins = nil
-		c.version = uint64(t.TpVersionTag)
+		c.version = t.TpVersionTag
 		c.auxVersion = 0
 		c.index = 0
 		c.kind = cacheCallInit

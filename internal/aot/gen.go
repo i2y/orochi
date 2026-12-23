@@ -696,12 +696,14 @@ type funcGen struct {
 
 	objects objectViews // what the code knows of the objects in the registers
 
-	vars   map[string]string // declared variables: their Go types
-	params map[string]bool
-	ntemps map[string]int  // the temps of the instruction, by Go type
-	stops  map[int]bool    // the states whose stop blocks are used
-	sites  map[[2]int]bool // the stops by instruction and kind
-	tail   bytes.Buffer    // the blocks after the code: stops, after-call and pending
+	vars     map[string]string // declared variables: their Go types
+	params   map[string]bool
+	ntemps   map[string]int  // the temps of the instruction, by Go type
+	stops    map[int]bool    // the states whose stop blocks are used
+	reloads  []*reloadBlock  // the blocks that take the locals again (reload)
+	nreloads int             // the instructions that use them
+	sites    map[[2]int]bool // the stops by instruction and kind
+	tail     bytes.Buffer    // the blocks after the code: stops, after-call and pending
 }
 
 func newFuncGen(g *generator, gf *genFunc) *funcGen {
@@ -1430,6 +1432,7 @@ func (fg *funcGen) generate() error {
 			fg.loopMoves(pc)
 		}
 	}
+	fg.writeReloads()
 	// The stop blocks.
 	states := make([]int, 0, len(fg.stops))
 	for q := range fg.stops {
@@ -1598,13 +1601,14 @@ func (fg *funcGen) isJump(pc int) bool {
 func (fg *funcGen) dirtyOut(pc, s int) []bool {
 	info := &fg.fn.Instrs[pc].info
 	out := append([]bool(nil), fg.dirty[pc]...)
-	if info.Flushes && !fg.g.callsFast(fg.fn.Instrs[pc].Call) {
+	quick := fg.fn.quickMixed(pc)
+	if info.Flushes && !fg.g.callsFast(fg.fn.Instrs[pc].Call) && !quick {
 		// The locals are written before the instruction, and the frame's
 		// are the truth after it. (Before a call of a frameless function
 		// they are written only when it stops.)
 		clear(out)
 	}
-	if info.Class == opGeneric && fg.fn.Instrs[pc].rule == nil {
+	if info.Class == opGeneric && fg.fn.Instrs[pc].rule == nil && !quick {
 		return out // the frame has the results (emitMixed)
 	}
 	written := [][]regType{info.Writes}
@@ -1834,6 +1838,65 @@ func (fg *funcGen) liveTemps(pc int) []int {
 		}
 	}
 	return out
+}
+
+// reloadBlock is code in the tail that takes the locals from the frame again. The
+// instructions for which it is the same share it: a large function has as many
+// locals as instructions after which other code can have written them.
+type reloadBlock struct {
+	code  string // with reloadStop for the label where a local that does not fit goes
+	backs []int  // the numbers of the labels h where the instructions go on
+	stops []string
+}
+
+const reloadStop = "RELOAD"
+
+// reload writes the code that takes the locals again after the instruction pc,
+// except the registers skip, which it writes itself, where the frame has an
+// object through which other code can have written them. It goes to the label
+// stop when a local does not fit.
+func (fg *funcGen) reload(pc int, skip []int, stop string) {
+	code := fg.reloadLocals(pc, skip, reloadStop)
+	if code == "" {
+		return
+	}
+	i := slices.IndexFunc(fg.reloads, func(b *reloadBlock) bool { return b.code == code })
+	if i < 0 {
+		i = len(fg.reloads)
+		fg.reloads = append(fg.reloads, &reloadBlock{code: code})
+	}
+	b := fg.reloads[i]
+	b.backs, b.stops = append(b.backs, fg.nreloads), append(b.stops, stop)
+	fg.line("if aotrt.HasFrameObject(f) {\n%s = %d\ngoto f%d\n}\nh%d:", fg.use("at", "int"), len(b.backs)-1, i, fg.nreloads)
+	fg.nreloads++
+}
+
+// writeReloads writes the blocks of reload to the tail.
+func (fg *funcGen) writeReloads() {
+	w := &fg.tail
+	// to writes the jump to the label of the instruction in at.
+	to := func(label func(i int) string, n int) {
+		fmt.Fprintf(w, "switch at {\n")
+		for i := range n - 1 {
+			fmt.Fprintf(w, "case %d:\ngoto %s\n", i, label(i))
+		}
+		fmt.Fprintf(w, "}\ngoto %s\n", label(n-1))
+	}
+	for i, b := range fg.reloads {
+		stop := func(i int) string { return b.stops[i] }
+		code := b.code
+		if len(b.stops) == 1 {
+			code = strings.ReplaceAll(code, reloadStop, stop(0))
+		} else {
+			code = strings.ReplaceAll(code, reloadStop, fmt.Sprintf("f%ds", i))
+		}
+		fmt.Fprintf(w, "f%d:\n%s", i, code)
+		to(func(i int) string { return fmt.Sprintf("h%d", b.backs[i]) }, len(b.backs))
+		if len(b.stops) > 1 {
+			fmt.Fprintf(w, "f%ds:\n", i)
+			to(stop, len(b.stops))
+		}
+	}
 }
 
 // reloadLocals returns the code that reloads from the frame the locals of

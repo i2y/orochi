@@ -214,6 +214,7 @@ var picklebuf_methods = []PyMethodDef{
 func init() {
 	// PyPickleBuffer_Type of picklebufobject.c.
 	PyPickleBuffer_Type = TypeObject{
+		holdsExport: true,
 		TpName:      "pickle.PickleBuffer",
 		TpDoc:       "Wrapper for potentially out-of-band buffers",
 		TpBasicsize: 104, // sizeof(PyPickleBufferObject) of a 64-bit build

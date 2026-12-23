@@ -160,6 +160,10 @@ func (p *stringPool) appendString(s xmlString) bool {
 }
 
 func (p *stringPool) append(enc *encoding, data []byte, ptr, end int) bool {
+	if enc.kind == encKindUTF8 && ptr < end {
+		src := data[ptr:end]
+		return p.appendBytes(src[:trimToCompleteUTF8Characters(src, len(src))])
+	}
 	for ptr < end {
 		// Convert through a temporary buffer; expat converts directly into the
 		// pool, but only the resulting bytes are observable.

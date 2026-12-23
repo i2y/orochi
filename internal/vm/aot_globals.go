@@ -10,7 +10,7 @@ func AOTSetGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int, v Value) 
 	if globals == nil || !PyAnyDict_CheckExact(globals.value()) || !DK_IS_UNICODE(globals.maKeys) {
 		return false
 	}
-	if storeDictWithCache(ts, globals, code.coNames.ObItem[nameIndex], v, &code.coCaches[pc]) != 0 {
+	if storeDictWithCache(ts, globals, code.coNames.ObItem[nameIndex], v, cacheAt(code, pc)) != 0 {
 		PyErr_Clear(ts)
 		return false
 	}

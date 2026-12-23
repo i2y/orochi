@@ -889,7 +889,13 @@ for x in range(500_000):
 show_recursion(dumps, l)
 show_recursion(dumps, d)
 show_recursion(dumps, l, check_circular=False)
-show_recursion(dumps, d, indent=1)
+# The strings of the indentations of n levels take n*n/2 bytes, which are 7 GB
+# at the end of the stack of CPython's main thread.
+import threading
+threading.stack_size(512 * 1024)
+th = threading.Thread(target=show_recursion, args=(dumps, d), kwargs={'indent': 1})
+th.start()
+th.join()
 
 # test_endless_recursion: the error comes from the encoder or from the
 # call of default, so only its type is compared.

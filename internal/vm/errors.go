@@ -15,12 +15,14 @@ import (
 // _PyErr_Restore makes exc the current exception (CPython's takes type,
 // value and traceback; since 3.12 only the value is kept).
 func _PyErr_Restore(ts *ThreadState, exc Value) {
+	ts.excFresh = false
 	ts.currentException = exc
 }
 
 // PyErr_SetRaisedException makes exc, an exception instance or NULL, the
 // current exception.
 func PyErr_SetRaisedException(ts *ThreadState, exc Value) {
+	ts.excFresh = false
 	ts.currentException = exc
 }
 
@@ -34,7 +36,22 @@ func PyErr_GetRaisedException(ts *ThreadState) Value {
 // _PyErr_CreateException calls exceptionType with value as its arguments.
 func _PyErr_CreateException(ts *ThreadState, exceptionType Value, value Value) Value {
 	var exc Value
-	if value.IsNULL() || Is(value, Py_None) {
+	none := value.IsNULL() || Is(value, Py_None)
+	t := asType(exceptionType)
+	if (t == PyExc_AttributeError || t.TpVectorcall != nil && isFunc(t.TpVectorcall, BaseException_vectorcall)) && (none || !PyTuple_Check(value)) {
+		// orochi: what the calls below come to for most built-in exceptions.
+		// AttributeError has an __init__ only for its keywords.
+		if none {
+			return BaseException_vectorcall(ts, exceptionType, nil, nil)
+		}
+		return BaseException_vectorcall(ts, exceptionType, []Value{value}, nil)
+	}
+	if none && t == PyExc_StopIteration {
+		exc = BaseException_vectorcall(ts, exceptionType, nil, nil)
+		cast[PyStopIterationObject](exc.O).value = Py_None
+		return exc
+	}
+	if none {
 		exc = _PyObject_CallNoArgs(ts, exceptionType)
 	} else if PyTuple_Check(value) {
 		exc = PyObject_Call(ts, exceptionType, asTuple(value), nil)
@@ -61,7 +78,7 @@ func _PyErr_SetObject(ts *ThreadState, exception *TypeObject, value Value) {
 		return
 	}
 	// Normalize the exception.
-	isSubclass := 0
+	isSubclass, fresh := 0, false
 	if !value.IsNULL() && PyExceptionInstance_Check(value) {
 		isSubclass = PyObject_IsSubclass(ts, typeValue(Py_TYPE(value)), exceptionValue)
 		if isSubclass < 0 {
@@ -85,6 +102,7 @@ func _PyErr_SetObject(ts *ThreadState, exception *TypeObject, value Value) {
 			return
 		}
 		value = fixedValue
+		fresh = Py_TYPE(value).TpFlags&Py_TPFLAGS_HEAPTYPE == 0
 	}
 
 	excValue := _PyErr_GetTopmostException(ts)
@@ -120,6 +138,7 @@ func _PyErr_SetObject(ts *ThreadState, exception *TypeObject, value Value) {
 		}
 	}
 	_PyErr_Restore(ts, value)
+	ts.excFresh = fresh
 }
 
 // getNormalizationFailureNote returns the note CPython adds when making an
@@ -138,6 +157,9 @@ func getNormalizationFailureNote(ts *ThreadState, exception, value Value) Value 
 // orochi: CPython returns the stack item, whose exc_value its callers
 // read; here the value itself.
 func _PyErr_GetTopmostException(ts *ThreadState) Value {
+	if ts.heldFrame != nil {
+		settleHeldTraceback(ts)
+	}
 	excInfo := ts.excInfo
 
 	for excInfo.excValue.IsNULL() && excInfo.previous != nil {
@@ -277,12 +299,13 @@ func _PyErr_SetKeyError(ts *ThreadState, arg Value) {
 	// a result with an exception set.
 	PyErr_Clear(ts)
 
-	exc := PyObject_CallOneArg(ts, typeValue(PyExc_KeyError), arg)
+	exc := BaseException_vectorcall(ts, typeValue(PyExc_KeyError), []Value{arg}, nil)
 	if exc.IsNULL() {
 		// caller will expect error to be set anyway
 		return
 	}
 	_PyErr_SetObject(ts, PyExc_KeyError, exc)
+	ts.excFresh = true
 }
 
 // _PyErr_FormatFromCauseTstate raises an exception of type exception with
@@ -370,6 +393,9 @@ func PyErr_GetHandledException(ts *ThreadState) Value { return _PyErr_GetHandled
 func _PyErr_SetHandledException(ts *ThreadState, exc Value) {
 	if Is(exc, Py_None) {
 		exc = NULL
+	}
+	if ts.heldFrame != nil {
+		settleHeldTraceback(ts)
 	}
 	ts.excInfo.excValue = exc
 }

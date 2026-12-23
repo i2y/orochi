@@ -38,15 +38,22 @@ func aotPool(t *testing.T, ts *ThreadState) []Value {
 			listFromSlice([]Value{v}).value(), listFromSlice([]Value{MakeInt(1), v}).value())
 	}
 	vs = append(vs, PyList_New(0).value(), PyTuple_Pack(PyList_New(0).value()), PyDict_New())
+	// Objects that are equal to themselves only, and frozensets.
+	object := func() Value { return PyObject_CallNoArgs(ts, typeValue(&PyBaseObject_Type)) }
+	frozen := func(items ...Value) Value { return PyFrozenSet_New(ts, listFromSlice(items).value()) }
+	plain, set := object(), frozen(str("a"), MakeInt(1))
+	vs = append(vs, plain, object(), typeValue(&PyLong_Type), typeValue(&PyBaseObject_Type), PyTuple_Pack(MakeInt(1), plain), PyTuple_Pack(MakeInt(1), object()),
+		listFromSlice([]Value{plain}).value(), set, frozen(str("a"), MakeInt(2)), frozen(MakeInt(2)), PyTuple_Pack(set, Py_True))
 	return append(vs, listTestKeyReady(t, ts)(3, 4))
 }
 
 // aotKnown reports whether v is a value whose comparisons run no Python code,
-// or a container of such values.
+// or a container of such values. Those of a frozenset are the comparisons of its
+// items.
 func aotKnown(v Value) bool {
 	switch aotClassOf(v) {
 	case aotOther:
-		return false
+		return aotClassOfRest(v) == aotPlain
 	case aotTuple, aotList:
 		for _, x := range aotItems(v) {
 			if !aotKnown(x) {
@@ -105,6 +112,23 @@ func TestAOTCompareSafe(t *testing.T) {
 	}
 	if covered < len(pool)*len(pool) {
 		t.Errorf("only %d comparisons are covered", covered)
+	}
+}
+
+// Whether two frozensets are equal, their items say, whose comparison can run
+// Python code: only those of different lengths, and a frozenset and itself, are
+// compared.
+func TestAOTCompareFrozensets(t *testing.T) {
+	ts := listThreadState(t)
+	frozen := func(items ...int64) Value { return PyFrozenSet_New(ts, listFromSlice(setInts(items...)).value()) }
+	set := frozen(1, 2)
+	for _, tt := range []struct {
+		other    Value
+		same, ok bool
+	}{{set, true, true}, {frozen(1), false, true}, {frozen(1, 2), false, false}, {frozen(1, 3), false, false}, {MakeInt(1), false, true}} {
+		if same, ok := AOTSame(ts, set, tt.other); same != tt.same || ok != tt.ok {
+			t.Errorf("%s and %s: %t, %t", reprOf(t, ts, set), reprOf(t, ts, tt.other), same, ok)
+		}
 	}
 }
 

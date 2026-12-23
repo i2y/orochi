@@ -910,6 +910,9 @@ func sock_recv(ts *ThreadState, self Value, args *TupleObject) Value {
 			"negative buffersize in recv")
 		return NULL
 	}
+	if recvlen > sock_scratch_min && recvlen <= sock_scratch_size {
+		return sock_recv_scratch(ts, s, recvlen, flags)
+	}
 
 	/* Allocate a new string. */
 	buf = PyBytes_FromStringAndSizeNULL(ts, recvlen)
@@ -925,6 +928,40 @@ func sock_recv(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 	return sock_finish_bytes(ts, buf, outlen)
+}
+
+// sock_scratch_size is the size of the memory that sock_recv_scratch receives
+// into, that of a read of asyncio's transports, and sock_scratch_min the most
+// that sock_recv receives into the memory of the result.
+const (
+	sock_scratch_size = 256 * 1024
+	sock_scratch_min  = 1024
+)
+
+// sock_recv_scratch is sock_recv for a buffer that is larger than most of what
+// arrives.
+//
+// orochi: C allocates recvlen bytes, which it does not clear, and gives back
+// what recv did not fill. Go clears the memory, and what is left of it stays
+// allocated until a collection: an event loop would clear 256 KiB for each
+// request of 200 bytes, and collect garbage all the time. So the bytes go to
+// memory that the calls of the interpreter share, one after the other, and the
+// result gets a copy of those that recv has put there, and of nothing else.
+func sock_recv_scratch(ts *ThreadState, s *PySocketSockObject, recvlen, flags int) Value {
+	pool := &ts.interp.sockScratch
+	scratch, _ := pool.Get().(*[sock_scratch_size]byte)
+	if scratch == nil {
+		scratch = new([sock_scratch_size]byte)
+	}
+	buf := NULL
+	switch outlen := sock_recv_guts(ts, s, scratch[:recvlen], recvlen, flags); {
+	case outlen > recvlen:
+		PyErr_SetString(ts, PyExc_ValueError, "size larger than allocated size")
+	case outlen >= 0:
+		buf = bytesCopyNew(scratch[:outlen])
+	}
+	pool.Put(scratch)
+	return buf
 }
 
 //doc:recv_doc

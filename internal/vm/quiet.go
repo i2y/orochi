@@ -8,6 +8,7 @@ package vm
 
 import (
 	"math"
+	"unsafe"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -44,6 +45,9 @@ func quietBinaryOp(ts *ThreadState, op bytecode.Op, lhs, rhs Value) (res Value, 
 		base = op - (bytecode.OpInplaceAdd - bytecode.OpAdd)
 	}
 
+	if tp := Py_TYPE(lhs); tp != &PyLong_Type && tp != &PyFloat_Type {
+		return quietSequenceOp(ts, base, op, lhs, rhs)
+	}
 	lhsInt := PyLong_CheckExact(lhs)
 	rhsInt := PyLong_CheckExact(rhs)
 	if lhsInt && rhsInt {
@@ -121,6 +125,12 @@ func quietBinaryOp(ts *ThreadState, op bytecode.Op, lhs, rhs Value) (res Value, 
 		return NULL, false
 	}
 
+	return NULL, false
+}
+
+// quietSequenceOp is quietBinaryOp for a left operand that is neither an int
+// nor a float: base is the operation op without its being in place.
+func quietSequenceOp(ts *ThreadState, base, op bytecode.Op, lhs, rhs Value) (res Value, handled bool) {
 	switch base {
 	case bytecode.OpAdd:
 		if PyUnicode_CheckExact(lhs) && PyUnicode_CheckExact(rhs) {
@@ -134,6 +144,24 @@ func quietBinaryOp(ts *ThreadState, op bytecode.Op, lhs, rhs Value) (res Value, 
 		}
 		if PyTuple_CheckExact(lhs) && PyTuple_CheckExact(rhs) {
 			return tuple_concat(ts, lhs, rhs), true
+		}
+		if PyBytes_CheckExact(lhs) && PyBytes_CheckExact(rhs) {
+			return bytes_concat(ts, lhs, rhs), true
+		}
+	case bytecode.OpMultiply:
+		// int's nb_multiply comes first in the protocol and returns
+		// NotImplemented.
+		if n := int(rhs.N); rhs.isSmallInt() {
+			switch Py_TYPE(lhs) {
+			case &PyUnicode_Type:
+				return unicode_repeat(ts, lhs, n), true
+			case &PyBytes_Type:
+				return bytes_repeat(ts, lhs, n), true
+			case &PyList_Type:
+				if op == base {
+					return list_repeat(ts, lhs, n), true
+				}
+			}
 		}
 	case bytecode.OpRemainder:
 		// binary_op1 calls the slot of the right operand first when its type
@@ -151,24 +179,26 @@ func quietBinaryOp(ts *ThreadState, op bytecode.Op, lhs, rhs Value) (res Value, 
 
 // quietRichCompare performs a comparison of exact built-in operand types.
 func quietRichCompare(ts *ThreadState, lhs, rhs Value, op int) (res Value, handled bool) {
-	if PyLong_CheckExact(lhs) && PyLong_CheckExact(rhs) {
-		return long_richcompare(ts, lhs, rhs, op), true
-	}
-	if PyFloat_CheckExact(lhs) {
-		if PyFloat_CheckExact(rhs) || PyLong_CheckExact(rhs) {
+	switch tp := Py_TYPE(lhs); {
+	case tp == Py_TYPE(rhs):
+		switch tp {
+		case &PyUnicode_Type:
+			return PyUnicode_RichCompare(ts, lhs, rhs, op), true
+		case &PyBytes_Type:
+			return bytes_richcompare(ts, lhs, rhs, op), true
+		case &PyTuple_Type:
+			return tuple_richcompare(ts, lhs, rhs, op), true
+		case &PyList_Type:
+			return list_richcompare(ts, lhs, rhs, op), true
+		case &PyLong_Type:
+			return long_richcompare(ts, lhs, rhs, op), true
+		case &PyFloat_Type:
 			return float_richcompare(ts, lhs, rhs, op), true
 		}
-	} else if PyLong_CheckExact(lhs) && PyFloat_CheckExact(rhs) {
+	case tp == &PyFloat_Type && PyLong_CheckExact(rhs):
+		return float_richcompare(ts, lhs, rhs, op), true
+	case tp == &PyLong_Type && PyFloat_CheckExact(rhs):
 		return float_richcompare(ts, rhs, lhs, reversedRichCompareOp(op)), true
-	}
-	if PyUnicode_CheckExact(lhs) && PyUnicode_CheckExact(rhs) {
-		return PyUnicode_RichCompare(ts, lhs, rhs, op), true
-	}
-	if PyList_CheckExact(lhs) && PyList_CheckExact(rhs) {
-		return list_richcompare(ts, lhs, rhs, op), true
-	}
-	if PyTuple_CheckExact(lhs) && PyTuple_CheckExact(rhs) {
-		return tuple_richcompare(ts, lhs, rhs, op), true
 	}
 	if PyAnyDict_CheckExact(lhs) && PyAnyDict_CheckExact(rhs) && (op == Py_EQ || op == Py_NE) {
 		return dict_richcompare(ts, lhs, rhs, op), true
@@ -239,7 +269,17 @@ func smallSliceKey(key Value) (start, stop, step int, ok bool) {
 
 // quietGetItem performs container[key] for an exact built-in container.
 func quietGetItem(ts *ThreadState, container, key Value) (res Value, handled bool) {
-	switch Py_TYPE(container) {
+	tp := Py_TYPE(container)
+	if (tp == &PyUnicode_Type || tp == &PyBytes_Type || tp == &PyTuple_Type) && Py_TYPE(key) == &PySlice_Type {
+		// A slice of constants without a step.
+		slice := cast[PySliceObject](key.O)
+		if Is(slice.step, Py_None) {
+			if start, stop, ok := smallSliceBounds(slice.start, slice.stop); ok {
+				return binarySlice(container, start, stop), true
+			}
+		}
+	}
+	switch tp {
 	case &PyList_Type:
 		lst := asList(container)
 		if key.isSmallInt() {
@@ -268,6 +308,10 @@ func quietGetItem(ts *ThreadState, container, key Value) (res Value, handled boo
 		return tuple_subscript(ts, container, key), true
 	case &PyUnicode_Type:
 		return unicode_subscript(ts, container, key), true
+	case &PyBytes_Type:
+		return bytes_subscript(ts, container, key), true
+	case &PyByteArray_Type:
+		return bytearray_subscript(ts, container, key), true
 	case &PyDict_Type, &PyFrozenDict_Type:
 		return dict_subscript(ts, container, key), true
 	}
@@ -307,10 +351,141 @@ func quietSetItem(ts *ThreadState, container, key, value Value) (res int, handle
 			}
 		}
 		return list_ass_subscript(ts, container, key, value), true
+	case &PyByteArray_Type:
+		return bytearray_ass_subscript(ts, container, key, value), true
 	case &PyDict_Type:
 		return dict_ass_sub(ts, container, key, value), true
 	}
 	return 0, false
+}
+
+// quietKeyBudget is how many items of tuples quietEqual compares for two keys:
+// enough for records that are keys, and too few to be felt where nothing
+// looks at the eval breaker.
+const quietKeyBudget = 64
+
+// quietEqual is PyObject_RichCompareBool(a, b, Py_EQ) as far as it runs no
+// Python code and cannot fail. The result is 0 when they differ and negative
+// when only the full comparison can tell. When they are equal it is what is
+// left of budget, which must be positive: each item of a tuple takes one.
+func quietEqual(a, b Value, budget int) int {
+	if a.O == b.O {
+		if a.N == b.N {
+			return budget
+		}
+		if a.O == floatObject && a.inlineFloat() == b.inlineFloat() {
+			return budget // 0.0 and -0.0
+		}
+		return 0
+	}
+	at, bt := a.O.ObType, b.O.ObType
+	if at == &PyUnicode_Type && bt == &PyUnicode_Type {
+		if unicode_eq((*StrObject)(unsafe.Pointer(a.O)), (*StrObject)(unsafe.Pointer(b.O))) {
+			return budget
+		}
+		return 0
+	}
+	if slotIs(&at.TpRichcompare, tuple_richcompare) && slotIs(&bt.TpRichcompare, tuple_richcompare) {
+		return quietTupleEqual(asTuple(a), asTuple(b), budget)
+	}
+	if quietDistinct(at) && quietComparable(bt) || quietDistinct(bt) && quietComparable(at) || at == &PyBool_Type && bt == &PyBool_Type {
+		return 0
+	}
+	return -1
+}
+
+// skipUnequal returns how many items at the start of items are certain to be
+// unequal to v, when v is an int held in a value, an exact str, or an object that
+// equals only itself. The item after them is equal, or one that only the full
+// comparison can tell.
+func skipUnequal(items []Value, v Value) int {
+	if v.O == smallIntObject || PyUnicode_CheckExact(v) {
+		return skipUnequalQuick(items, v)
+	}
+	if !comparesIdentity(v.O.ObType) {
+		return 0
+	}
+	var known *TypeObject
+	for i := range items {
+		o := items[i].O
+		if o == v.O {
+			return i
+		}
+		if t := o.ObType; t != known {
+			if !comparesIdentity(t) && !quietComparable(t) {
+				return i
+			}
+			known = t
+		}
+	}
+	return len(items)
+}
+
+// comparesIdentity reports whether an object of type t equals only itself, as
+// long as the other object does not say something else.
+func comparesIdentity(t *TypeObject) bool {
+	return slotIs(&t.TpRichcompare, object_richcompare)
+}
+
+func skipUnequalQuick(items []Value, v Value) int {
+	if v.O == smallIntObject {
+		for i := range items {
+			o := items[i].O
+			if o == smallIntObject && items[i].N != v.N || o.ObType == &PyUnicode_Type {
+				continue
+			}
+			return i
+		}
+		return len(items)
+	}
+	s := (*StrObject)(unsafe.Pointer(v.O))
+	n := len(s.data)
+	for i := range items {
+		o := items[i].O
+		if o == smallIntObject {
+			continue
+		}
+		if o.ObType != &PyUnicode_Type {
+			return i
+		}
+		// The last characters tell more names apart than the first.
+		t := (*StrObject)(unsafe.Pointer(o))
+		if t == s || len(t.data) == n && t.kind == s.kind && (n == 0 || t.data[n-1] == s.data[n-1] && t.data == s.data) {
+			return i
+		}
+	}
+	return len(items)
+}
+
+// quietTupleEqual is quietEqual for two tuples: tuple_richcompare compares the
+// items first and the lengths after them.
+func quietTupleEqual(v, w *TupleObject, budget int) int {
+	a, b := v.ObItem, w.ObItem
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if budget--; budget <= 0 {
+			return -1
+		}
+		if Is(a[i], b[i]) {
+			continue
+		}
+		if budget = quietEqual(a[i], b[i], budget); budget <= 0 {
+			return budget
+		}
+	}
+	if len(a) != len(b) {
+		return 0
+	}
+	return budget
+}
+
+// quietDistinct reports whether an object of the exact type t equals no object
+// of another type that quietComparable takes.
+func quietDistinct(t *TypeObject) bool { return t == &PyUnicode_Type || t == &_PyNone_Type }
+
+// quietComparable reports whether t is a type whose == runs no Python code with
+// a str or None.
+func quietComparable(t *TypeObject) bool {
+	return t == &PyUnicode_Type || t == &_PyNone_Type || t == &PyLong_Type || t == &PyFloat_Type || t == &PyBool_Type || t == &PyTuple_Type
 }
 
 // quietContains performs item in container for an exact built-in container.
@@ -326,6 +501,8 @@ func quietContains(ts *ThreadState, item, container Value) (res int, handled boo
 		return PyDict_Contains(ts, container, item), true
 	case &PySet_Type, &PyFrozenSet_Type:
 		return _PySet_Contains(ts, asSet(container), item), true
+	case &PyBytes_Type:
+		return bytes_contains(ts, container, item), true
 	}
 	return 0, false
 }

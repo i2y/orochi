@@ -98,9 +98,10 @@ type Interpreter struct {
 	aotEnv *aotEnv
 
 	// youngCaches are the functions whose inline caches may be dropped, and
-	// youngCacheInstrs is the number of their instructions (codecaches.go).
-	youngCaches      []*PyCodeObject
-	youngCacheInstrs int
+	// youngCacheCount is the number of their caches (codecaches.go).
+	youngCaches     []*PyCodeObject
+	youngCacheCount int
+	bodyCaches      bodyCaches // the caches that module and class bodies borrow
 
 	// importlib is the importlib._bootstrap module once the import system
 	// is set up (CPython's interp->imports.importlib), else NULL.
@@ -224,6 +225,9 @@ type Interpreter struct {
 	// staticIndex, made when first looked up (CPython's
 	// interp->types.builtins[i].tp_dict; static_shared.go).
 	staticDicts []*DictObject
+
+	// slotNames are the interned strs of the names of slotdefs.
+	slotNames []*StrObject
 	// objreduce is object.__dict__['__reduce__'] in the interpreter
 	// (_Py_INTERP_CACHED_OBJECT(interp, objreduce)).
 	objreduce Value
@@ -304,6 +308,10 @@ type Interpreter struct {
 	threadsGrace time.Duration
 	// endingPipe is the interrupt fd of its threads (cancel_at_end).
 	endingPipe endingPipe
+
+	// sockScratch holds memory that recv fills (sock_recv_scratch). Go drops
+	// what is not used between two collections.
+	sockScratch sync.Pool
 
 	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
 	dbm dbm_interp_state
@@ -437,6 +445,15 @@ type ThreadState struct {
 	// currentException is the exception being raised (NULL when none):
 	// CPython's current_exception.
 	currentException Value
+
+	// excFresh is whether currentException was made by the interpreter just now,
+	// so that nothing else refers to it, and heldFrame and heldPc are the frame
+	// and the instruction that raised the exception of heldItem, when its
+	// traceback entry is held back (heldtraceback.go).
+	excFresh  bool
+	heldFrame *_PyInterpreterFrame
+	heldItem  *errStackItem
+	heldPc    int
 
 	// excInfo is the exception being handled, which sys.exception() returns:
 	// the top of CPython's exc_info stack.

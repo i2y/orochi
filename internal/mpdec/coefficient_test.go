@@ -3,6 +3,7 @@ package mpdec
 import (
 	"math/big"
 	"math/rand"
+	"strconv"
 	"testing"
 )
 
@@ -399,6 +400,24 @@ func TestDivisionLargeBoundaries(t *testing.T) {
 		q, rr := quoRemCoeff(u, v)
 		if q.cmp(qq) != 0 || rr.cmp(rem) != 0 {
 			t.Fatalf("boundary division nv=%d nq=%d iter %d", nv, nq, iter)
+		}
+	}
+}
+
+func TestSmallDigits(t *testing.T) {
+	check := func(x uint64) {
+		if got, want := smallDigits(x), int64(len(strconv.FormatUint(x, 10))); got != want {
+			t.Errorf("smallDigits(%d) = %d, want %d", x, got, want)
+		}
+	}
+	for n := range 64 {
+		for d := range uint64(5) {
+			check(1<<n + d - 2)
+		}
+	}
+	for _, p := range mpdPow10 {
+		for d := range uint64(5) {
+			check(p + d - 2)
 		}
 	}
 }

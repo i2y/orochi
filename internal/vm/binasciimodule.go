@@ -206,7 +206,7 @@ class ascii_buffer_converter(CConverter):
 
     def cleanup(self):
         name = self.name
-        return "".join(["if (", name, ".obj)\n   PyBuffer_Release(&", name, ");\n"])
+        return "".join(["if (", name, ".obj)\n   releaseSimpleBuffer(&", name, ");\n"])
 
 [python start generated code]*/
 
@@ -216,7 +216,7 @@ class ascii_buffer_converter(CConverter):
 // set. A NULL arg releases buf.
 func ascii_buffer_converter(ts *ThreadState, arg Value, buf *Py_buffer) int {
 	if arg.IsNULL() {
-		PyBuffer_Release(ts, buf)
+		releaseSimpleBuffer(ts, buf)
 		return 1
 	}
 	if PyUnicode_Check(arg) {
@@ -230,7 +230,7 @@ func ascii_buffer_converter(ts *ThreadState, arg Value, buf *Py_buffer) int {
 		buf.Obj = NULL
 		return 1
 	}
-	if PyObject_GetBuffer(ts, arg, buf, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, arg, buf) != 0 {
 		PyErr_Format(ts, PyExc_TypeError,
 			"argument should be bytes, buffer or ASCII string, "+
 				"not '%.100s'", Py_TYPE(arg).TpName)
@@ -958,7 +958,7 @@ func binascii_a2b_uu(ts *ThreadState, module Value, arg Value) Value {
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -986,7 +986,7 @@ func binascii_b2a_uu(ts *ThreadState, module Value, args []Value, kwnames *Tuple
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -1002,7 +1002,7 @@ skip_optional_kwonly:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1024,7 +1024,7 @@ func binascii_crc_hqx(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "crc_hqx", nargs, 2, 2) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	{
@@ -1049,7 +1049,7 @@ func binascii_crc_hqx(ts *ThreadState, module Value, args []Value) Value {
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1072,7 +1072,7 @@ func binascii_crc32(ts *ThreadState, module Value, args []Value) Value {
 	if !_PyArg_CheckPositional(ts, "crc32", nargs, 1, 2) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if nargs < 2 {
@@ -1105,7 +1105,7 @@ skip_optional:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1151,7 +1151,7 @@ func binascii_b2a_hex(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -1181,7 +1181,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1219,7 +1219,7 @@ func binascii_hexlify(ts *ThreadState, module Value, args []Value, kwnames *Tupl
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -1249,7 +1249,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1293,7 +1293,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value
@@ -1327,7 +1327,7 @@ func binascii_b2a_qp(ts *ThreadState, module Value, args []Value, kwnames *Tuple
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &data, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &data) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -1363,7 +1363,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for data */
 	if !data.Obj.IsNULL() {
-		PyBuffer_Release(ts, &data)
+		releaseSimpleBuffer(ts, &data)
 	}
 
 	return return_value

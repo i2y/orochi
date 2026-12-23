@@ -360,6 +360,8 @@ func (l *Loop) saves() int {
 		switch op := f.Code.Instrs[pc].Op; {
 		case ti.info.Class == opLeave:
 			saved = savedLeave
+		case op == bytecode.OpForIter && f.quick(pc):
+			saved = savedIter
 		case f.quick(pc):
 			saved = savedQuick
 			if op != bytecode.OpLoadAttr && op != bytecode.OpLoadMethod && op != bytecode.OpJumpIfTrue && op != bytecode.OpJumpIfFalse && op != bytecode.OpNot {

@@ -518,7 +518,7 @@ plain = Plain()
 		codeReady(nil, code)
 		for pc, in := range code.code {
 			if in.Op == op {
-				return &code.coCaches[pc]
+				return cacheAt(code, pc)
 			}
 		}
 		t.Fatalf("%s has no %s", fn, op)

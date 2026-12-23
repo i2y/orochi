@@ -230,13 +230,16 @@ func TestImpFrozenCode(t *testing.T) {
 	}
 	compareWithCPython(t, ts, impSetup, cases)
 
-	// orochi: the code object of a frozen module is compiled once per
-	// interpreter (see unmarshal_frozen_code), where CPython unmarshals a
-	// new one each time.
+	// As in CPython, each call unmarshals a new code object. orochi: but the
+	// source is compiled once per interpreter when there is no marshaled code
+	// (see unmarshal_frozen_code).
 	a := mustOK(t, ts, impCall(ts, imp, "get_frozen_object", []Value{ustr("__hello__")}))
 	b := mustOK(t, ts, impCall(ts, imp, "get_frozen_object", []Value{ustr("__hello_alias__")}))
-	if !Is(a, b) {
-		t.Errorf("the code of __hello__ and __hello_alias__ (one frozen id) are different objects")
+	if _, marshaled := embeddedMarshaledFrozenCode("__hello__"); Is(a, b) == marshaled {
+		t.Errorf("the code of __hello__ and __hello_alias__ (one frozen id): one object is %t, with marshaled code: %t", Is(a, b), marshaled)
+	}
+	if eq := PyObject_RichCompareBool(ts, a, b, Py_EQ); eq != 1 {
+		t.Errorf("the code of __hello__ and __hello_alias__ compares %d", eq)
 	}
 }
 

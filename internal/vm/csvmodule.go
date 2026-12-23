@@ -717,6 +717,9 @@ func parse_grow_buff(ts *ThreadState, self *ReaderObj) int {
 		PyErr_NoMemory(ts)
 		return 0
 	}
+	if largeRefused(ts, 4*field_size_new) {
+		return 0
+	}
 	field_new := make([]uint32, field_size_new)
 	copy(field_new, self.field)
 	self.field = field_new
@@ -937,6 +940,38 @@ func parse_reset(self *ReaderObj) int {
 	return 0
 }
 
+// parse_add_run adds the characters at the start of data that parse_process_char
+// would only add to the field, and returns their number. It stops before the
+// buffer has to grow and before the limit of a field, which parse_add_char
+// handles. orochi: the reader is in the state IN_FIELD or IN_QUOTED_FIELD.
+func parse_add_run(self *ReaderObj, module_state *_csvstate, data string) int {
+	dialect := self.dialect
+	field := self.field[self.field_len:self.field_size]
+	if room := module_state.field_limit - self.field_len; room < len(field) {
+		field = field[:max(room, 0)]
+	}
+	// The characters with a meaning. A character of the dialect that is not
+	// set is negative.
+	escape, a, b, d := dialect.escapechar, rune('\n'), rune('\r'), dialect.delimiter
+	if self.state == IN_QUOTED_FIELD {
+		a, b, d = escape, escape, escape
+		if dialect.quoting != QUOTE_NONE {
+			d = dialect.quotechar
+		}
+	}
+	n := 0
+	for n < len(data) && n < len(field) {
+		c := rune(data[n])
+		if c == escape || c == a || c == b || c == d {
+			break
+		}
+		field[n] = uint32(c)
+		n++
+	}
+	self.field_len += n
+	return n
+}
+
 func Reader_iternext_lock_held(ts *ThreadState, op Value) Value {
 	self := _ReaderObj_CAST(op)
 
@@ -999,6 +1034,13 @@ func Reader_iternext_lock_held(ts *ThreadState, op Value) Value {
 		pos = 0
 		linelen = PyUnicode_GET_LENGTH(asStr(lineobj))
 		for linelen != 0 { // while (linelen--)
+			if kind == PyUnicode_1BYTE_KIND && (self.state == IN_FIELD || self.state == IN_QUOTED_FIELD) {
+				if n := parse_add_run(self, module_state, data[pos:]); n != 0 {
+					pos += n
+					linelen -= n
+					continue
+				}
+			}
 			linelen--
 			c = PyUnicode_READ(kind, data, pos)
 			if parse_process_char(ts, self, module_state, c) < 0 {
@@ -1101,6 +1143,51 @@ func join_reset(self *WriterObj) {
 
 const MEM_INCR = 32768
 
+// join_is_plain reports whether join_append_data copies all the characters of
+// data as they are and none of them asks for quotes.
+func join_is_plain(dialect *DialectObj, data string) bool {
+	if t := asStr(dialect.lineterminator).data; t != "\r\n" && t != "\n" {
+		return false
+	}
+	delimiter, escape, quote := dialect.delimiter, dialect.escapechar, dialect.quotechar
+	for i := 0; i < len(data); i++ {
+		if c := rune(data[i]); c == delimiter || c == escape || c == quote || c == '\n' || c == '\r' {
+			return false
+		}
+	}
+	return true
+}
+
+// join_append_plain is join_append_data for a field that join_is_plain accepts:
+// it returns the new length of the record.
+func join_append_plain(self *WriterObj, data string, quoted, copy_phase bool) int {
+	n := self.rec_len
+	size := n + len(data)
+	if self.num_fields > 0 {
+		size++
+	}
+	if quoted {
+		size += 2
+	}
+	if !copy_phase {
+		return size
+	}
+	rec := self.rec[n:size]
+	if self.num_fields > 0 {
+		rec[0] = uint32(self.dialect.delimiter)
+		rec = rec[1:]
+	}
+	if quoted {
+		rec[0] = uint32(self.dialect.quotechar)
+		rec[len(rec)-1] = uint32(self.dialect.quotechar)
+		rec = rec[1 : len(rec)-1]
+	}
+	for i := range rec {
+		rec[i] = uint32(data[i])
+	}
+	return size
+}
+
 /* Calculate new record length or append field to record.  Return new
  * record length.
  */
@@ -1128,6 +1215,9 @@ func join_append_data(ts *ThreadState, self *WriterObj, field_kind int, field_da
 	}
 
 	rec_len = self.rec_len
+	if field_kind == PyUnicode_1BYTE_KIND && rec_len < math.MaxInt/2 && join_is_plain(dialect, field_data[:field_len]) {
+		return join_append_plain(self, field_data[:field_len], *quoted != 0, copy_phase != 0)
+	}
 
 	/* If this is not the first field we need a field separator */
 	if self.num_fields > 0 {
@@ -1223,6 +1313,13 @@ func join_check_rec_size(ts *ThreadState, self *WriterObj, rec_len int) int {
 		// header)
 		if rec_size_new > math.MaxInt/4 {
 			PyErr_NoMemory(ts)
+			return 0
+		}
+		// orochi: C's realloc rarely copies, so C takes one step at a time;
+		// here each step copies the record, which grows by half at least.
+		if more := uint(self.rec_size/2*3+MEM_INCR) / MEM_INCR * MEM_INCR; more > rec_size_new && self.rec_size > MEM_INCR && !allocTooLarge(4*int(more)) {
+			rec_size_new = more
+		} else if largeRefused(ts, 4*int(rec_size_new)) {
 			return 0
 		}
 		rec_new := make([]uint32, rec_size_new)

@@ -267,13 +267,14 @@ Return a reverse iterator over the values of the given sequence.
 [clinic start generated code]*/
 
 func reversed_new_impl(ts *ThreadState, typ *TypeObject, seq Value) Value {
-	reversed_meth := _PyObject_LookupSpecial(ts, seq, _Py_ID.__reversed__)
-	if Is(reversed_meth, Py_None) {
+	var reversed_meth, self Value
+	found := lookupSpecialUnbound(ts, _Py_ID.__reversed__, seq, &reversed_meth, &self)
+	if found > 0 && Is(reversed_meth, Py_None) {
 		PyErr_Format(ts, PyExc_TypeError, "'%.200s' object is not reversible", Py_TYPE(seq).TpName)
 		return NULL
 	}
-	if !reversed_meth.IsNULL() {
-		return _PyObject_CallNoArgs(ts, reversed_meth)
+	if found > 0 {
+		return callSpecialMethod(ts, reversed_meth, self, NULL)
 	} else if PyErr_Occurred(ts) != nil {
 		return NULL
 	}

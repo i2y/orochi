@@ -211,6 +211,7 @@ func init() {
 		layout: layoutOf[seqiterobject](0),
 	}
 	PyCallIter_Type = TypeObject{
+		holdsExport: true,
 		TpName:      "callable_iterator",
 		TpBasicsize: 32,
 		TpGetattro:  PyObject_GenericGetAttr,

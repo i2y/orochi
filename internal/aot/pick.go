@@ -849,9 +849,6 @@ func (pp *programPick) functionExport(file *programFile, attr string, visiting m
 	defer delete(visiting, key)
 
 	mi := file.unit.mi
-	if mi.starImport {
-		return nil, exportAmbiguous
-	}
 	writes := mi.writes[attr]
 	if defs := mi.topDefs[attr]; len(defs) != 0 {
 		if len(defs) == 1 && len(writes) == 1 && !mi.otherWrites[attr] {
@@ -946,9 +943,6 @@ func (mi *moduleInfo) resolveImportBinding(local string, b *importBinding) (Type
 // resolve returns what the global name read by the LoadGlobal at pc
 // resolves to.
 func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, *rejection) {
-	if mi.starImport {
-		return Type{}, nil, a.reject(pc, ReasonStarImport, "the module has a star import, which may bind %s", name)
-	}
 	writes := mi.writes[name]
 	if defs := mi.topDefs[name]; len(defs) > 0 {
 		if len(writes) != 1 || mi.otherWrites[name] {
@@ -1022,6 +1016,9 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 	}
 	if len(writes) > 0 || mi.otherWrites[name] {
 		return Type{}, nil, a.reject(pc, ReasonGlobal, "the global %s is a variable of the module, not an accepted function", name)
+	}
+	if mi.starImport {
+		return Type{}, nil, a.reject(pc, ReasonStarImport, "the module has a star import, which may bind %s", name)
 	}
 	return Type{}, nil, a.reject(pc, ReasonGlobal, "the global %s is not an accepted function, math or a supported builtin", name)
 }

@@ -134,12 +134,12 @@ func decimalCurrentContext(ts *ThreadState) Value {
 	if state == nil {
 		return NULL
 	}
-	var context Value
-	if PyContextVar_Get(ts, state.currentContextVar, NULL, &context) < 0 {
+	context := contextVarCached(ts, state.currentContextVar)
+	if context.IsNULL() && PyContextVar_Get(ts, state.currentContextVar, NULL, &context) < 0 {
 		return NULL
 	}
 	if !context.IsNULL() {
-		if !PyDecContext_Check(context) {
+		if !Py_IS_TYPE(context, &PyDecContext_Type) && !PyDecContext_Check(context) {
 			// current_context() of 3.15.
 			PyErr_Format(ts, PyExc_TypeError, "current decimal context must be a Context instance, got %T", context)
 			return NULL

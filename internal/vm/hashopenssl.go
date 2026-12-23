@@ -637,7 +637,7 @@ func EVP_update_impl(ts *ThreadState, self *EVPobject, obj Value) Value {
 		EVP_hash(self, view.Buf[:view.Len])
 	}
 
-	PyBuffer_Release(ts, &view)
+	releaseSimpleBuffer(ts, &view)
 	return Py_None
 }
 
@@ -959,7 +959,7 @@ func _hashlib_HASH(ts *ThreadState, module Value, digestname string, data_obj Va
 
 exit:
 	if !data_obj.IsNULL() {
-		PyBuffer_Release(ts, &view)
+		releaseSimpleBuffer(ts, &view)
 	}
 
 	if self == nil {
@@ -1248,10 +1248,10 @@ func pbkdf2_hmac(ts *ThreadState, module Value, args []Value, kwnames *TupleObje
 			goto exit
 		}
 	}
-	if PyObject_GetBuffer(ts, args[1], &password, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[1], &password) != 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[2], &salt, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[2], &salt) != 0 {
 		goto exit
 	}
 	iterations = PyLong_AsLong(ts, args[3])
@@ -1268,11 +1268,11 @@ skip_optional_pos:
 exit:
 	/* Cleanup for password */
 	if !password.Obj.IsNULL() {
-		PyBuffer_Release(ts, &password)
+		releaseSimpleBuffer(ts, &password)
 	}
 	/* Cleanup for salt */
 	if !salt.Obj.IsNULL() {
-		PyBuffer_Release(ts, &salt)
+		releaseSimpleBuffer(ts, &salt)
 	}
 
 	return return_value
@@ -1413,10 +1413,10 @@ func _hashlib_scrypt(ts *ThreadState, module Value, args []Value, kwnames *Tuple
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &password, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &password) != 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[1], &salt, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[1], &salt) != 0 {
 		goto exit
 	}
 	if _PyLong_UnsignedLong_Converter(ts, args[2], &n) == 0 {
@@ -1451,11 +1451,11 @@ skip_optional_kwonly:
 exit:
 	/* Cleanup for password */
 	if !password.Obj.IsNULL() {
-		PyBuffer_Release(ts, &password)
+		releaseSimpleBuffer(ts, &password)
 	}
 	/* Cleanup for salt */
 	if !salt.Obj.IsNULL() {
-		PyBuffer_Release(ts, &salt)
+		releaseSimpleBuffer(ts, &salt)
 	}
 
 	return return_value
@@ -1573,10 +1573,10 @@ func _hashlib_hmac_singleshot(ts *ThreadState, module Value, args []Value, kwnam
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &key, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &key) != 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[1], &msg, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[1], &msg) != 0 {
 		goto exit
 	}
 	digest = args[2]
@@ -1585,11 +1585,11 @@ func _hashlib_hmac_singleshot(ts *ThreadState, module Value, args []Value, kwnam
 exit:
 	/* Cleanup for key */
 	if !key.Obj.IsNULL() {
-		PyBuffer_Release(ts, &key)
+		releaseSimpleBuffer(ts, &key)
 	}
 	/* Cleanup for msg */
 	if !msg.Obj.IsNULL() {
-		PyBuffer_Release(ts, &msg)
+		releaseSimpleBuffer(ts, &msg)
 	}
 
 	return return_value
@@ -1670,7 +1670,7 @@ func _hashlib_hmac_new(ts *ThreadState, module Value, args []Value, kwnames *Tup
 	if args == nil {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &key, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &key) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -1690,7 +1690,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for key */
 	if !key.Obj.IsNULL() {
-		PyBuffer_Release(ts, &key)
+		releaseSimpleBuffer(ts, &key)
 	}
 
 	return return_value
@@ -1765,7 +1765,7 @@ func _hmac_update(ts *ThreadState, self *HMACobject, obj Value) bool {
 		self.h.Write(view.Buf[:view.Len])
 	}
 
-	PyBuffer_Release(ts, &view)
+	releaseSimpleBuffer(ts, &view)
 	return true
 }
 
@@ -2141,32 +2141,32 @@ func _hashlib_compare_digest_impl(ts *ThreadState, module, a, b Value) Value {
 			return NULL
 		}
 
-		if PyObject_GetBuffer(ts, a, &view_a, PyBUF_SIMPLE) == -1 {
+		if getSimpleBuffer(ts, a, &view_a) == -1 {
 			return NULL
 		}
 		if view_a.Ndim > 1 {
 			PyErr_SetString(ts, PyExc_BufferError,
 				"Buffer must be single dimension")
-			PyBuffer_Release(ts, &view_a)
+			releaseSimpleBuffer(ts, &view_a)
 			return NULL
 		}
 
-		if PyObject_GetBuffer(ts, b, &view_b, PyBUF_SIMPLE) == -1 {
-			PyBuffer_Release(ts, &view_a)
+		if getSimpleBuffer(ts, b, &view_b) == -1 {
+			releaseSimpleBuffer(ts, &view_a)
 			return NULL
 		}
 		if view_b.Ndim > 1 {
 			PyErr_SetString(ts, PyExc_BufferError,
 				"Buffer must be single dimension")
-			PyBuffer_Release(ts, &view_a)
-			PyBuffer_Release(ts, &view_b)
+			releaseSimpleBuffer(ts, &view_a)
+			releaseSimpleBuffer(ts, &view_b)
 			return NULL
 		}
 
 		rc = hashopenssl_tscmp(view_a.Buf, view_b.Buf, view_a.Len, view_b.Len)
 
-		PyBuffer_Release(ts, &view_a)
-		PyBuffer_Release(ts, &view_b)
+		releaseSimpleBuffer(ts, &view_a)
+		releaseSimpleBuffer(ts, &view_b)
 	}
 
 	return PyBool_FromLong(rc != 0)
