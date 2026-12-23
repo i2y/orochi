@@ -6,7 +6,7 @@
 
 [project]
 site_name = "orochi"
-site_description = "Python 3.15 in pure Go: a python3 command and an interpreter that Go programs embed."
+site_description = "Python 3.15 in pure Go: a sandbox for code that you do not trust, a compiler that turns Python programs into executables, and an interpreter that Go programs embed."
 site_url = "https://i2y.github.io/orochi/"
 repo_url = "https://github.com/i2y/orochi"
 repo_name = "i2y/orochi"
@@ -18,6 +18,7 @@ nav = [
   { "Get started" = [
     { "Install and run" = "start/install.md" },
     { "Embed in Go" = "start/embed.md" },
+    { "Compile a program" = "guide/compile.md" },
   ] },
   { "Guides" = [
     { "The orochi command" = "guide/command.md" },
@@ -26,9 +27,10 @@ nav = [
     { "Running untrusted code" = "guide/safety.md" },
     { "Running code from AI agents" = "guide/agents.md" },
     { "Agent frameworks" = "guide/frameworks.md" },
+    { "Code mode for agents: orochi-codemode" = "https://i2y.github.io/orochi-codemode/" },
     { "Use from MCP clients" = "guide/mcp.md" },
+    { "Web applications" = "guide/web.md" },
     { "Interpreters in parallel" = "guide/parallel.md" },
-    { "Compiled functions" = "guide/compile.md" },
     { "Packages and tools" = "guide/packages.md" },
     { "The standard library" = "guide/stdlib.md" },
   ] },

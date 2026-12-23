@@ -12,9 +12,13 @@ import "github.com/i2y/orochi/internal/bytecode"
 func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
+	// Read once: the operation in the code changes when the Python code that
+	// the instruction calls turns tracing or monitoring on or off. The
+	// registers stay.
+	op := in.Op.Base()
 	regs := frame.localsplus
 	var res Value // for register A; NULL when the instruction raised
-	switch in.Op.Base() {
+	switch op {
 	case bytecode.OpNop:
 		return true
 
@@ -49,7 +53,7 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 			_PyEval_FormatExcCheckArg(ts, PyExc_UnboundLocalError, UNBOUNDLOCAL_ERROR_MSG, code.coLocalsplusnames.ObItem[in.A])
 			return false
 		}
-		if in.Op == bytecode.OpDeleteFast {
+		if op == bytecode.OpDeleteFast {
 			regs[in.A] = NULL
 		}
 		return true
@@ -120,14 +124,14 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 		return AOTStoreSlice(ts, frame, pc, regs[in.A], regs[in.B], regs[in.B+1], regs[in.C])
 
 	case bytecode.OpNegative, bytecode.OpPositive, bytecode.OpInvert:
-		res = AOTUnaryOp(ts, frame, pc, in.Op, regs[in.B])
+		res = AOTUnaryOp(ts, frame, pc, op, regs[in.B])
 
 	case bytecode.OpNot, bytecode.OpToBool:
 		truth := AOTTruth(ts, frame, pc, regs[in.B])
 		if truth < 0 {
 			return false
 		}
-		res = PyBool_FromLong((truth != 0) == (in.Op == bytecode.OpToBool))
+		res = PyBool_FromLong((truth != 0) == (op == bytecode.OpToBool))
 
 	case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpTrueDivide, bytecode.OpFloorDivide,
 		bytecode.OpRemainder, bytecode.OpPower, bytecode.OpLshift, bytecode.OpRshift,
@@ -138,8 +142,8 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 		bytecode.OpInplaceRshift, bytecode.OpInplaceAnd, bytecode.OpInplaceOr,
 		bytecode.OpInplaceXor, bytecode.OpInplaceMatrixMultiply:
 		var ok bool
-		if res, ok = AOTQuickBinary(in.Op, regs[in.B], regs[in.C]); !ok {
-			res = AOTBinaryOp(ts, frame, pc, in.Op, regs[in.B], regs[in.C])
+		if res, ok = AOTQuickBinary(op, regs[in.B], regs[in.C]); !ok {
+			res = AOTBinaryOp(ts, frame, pc, op, regs[in.B], regs[in.C])
 		}
 
 	case bytecode.OpLt:
@@ -156,14 +160,14 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 		res = AOTCompare(ts, frame, pc, Py_GE, regs[in.B], regs[in.C])
 
 	case bytecode.OpIs, bytecode.OpIsNot:
-		res = PyBool_FromLong(Is(regs[in.B], regs[in.C]) == (in.Op == bytecode.OpIs))
+		res = PyBool_FromLong(Is(regs[in.B], regs[in.C]) == (op == bytecode.OpIs))
 
 	case bytecode.OpIn, bytecode.OpNotIn:
 		found := AOTContains(ts, frame, pc, regs[in.B], regs[in.C])
 		if found < 0 {
 			return false
 		}
-		res = PyBool_FromLong((found != 0) == (in.Op == bytecode.OpIn))
+		res = PyBool_FromLong((found != 0) == (op == bytecode.OpIn))
 
 	case bytecode.OpGetIter:
 		res = AOTGetIter(ts, frame, pc, regs[in.B])

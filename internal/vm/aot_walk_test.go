@@ -270,6 +270,15 @@ func TestAOTWalk(t *testing.T) {
 	for _, name := range []string{"aot_operations", "aot_frames", "aot_init", "aot_signals"} {
 		walk(name, filepath.Join("testdata", name+".py"))
 	}
+	// Tools that begin and end in the methods that the operations call: each
+	// time that one begins, a walker leaves.
+	contains := aotWalkOps[bytecode.OpIn].Load()
+	walk("aot_tools", filepath.Join("testdata", "aot_tools.py"))
+	if n := aotWalkOps[bytecode.OpIn].Load() - contains; all && n < 5000 {
+		t.Errorf("aot_tools: walkers performed only %d tests of a container", n)
+	} else {
+		t.Logf("aot_tools: walkers performed %d tests of a container", n)
+	}
 	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "programs", "*.py"))
 	if err != nil || len(files) == 0 {
 		t.Fatal("no programs in testdata/programs", err)

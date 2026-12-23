@@ -1,104 +1,171 @@
-# Compiled functions
+# Compile a program
 
-`orochi-compile` translates the numeric functions of a Python program to Go ahead of time, and builds one binary of the program. The compiled functions give the interpreter's results, exceptions and tracebacks. The rest of the program runs in the interpreter as before. A function compiles when its parameters are annotated `int`, `float` or `bool`, or lists and tuples of them, and its body does arithmetic, comparisons, loops, reads and stores of items, and calls of other such functions or of `math`.
+`orochi-compile` translates the functions of a Python program to Go ahead of time and builds one executable of the program. The compiled functions give the interpreter's results, exceptions and tracebacks. What does not compile runs in the interpreter, in the same program, so every program can be built, and none has to be changed for it.
 
-On loops of float and int arithmetic, compiled functions run 10 to 20 times as fast as in the interpreter, and 14 to 44 times as fast as in CPython 3.15. Code that is mostly calls gains less ([Speed](#speed)).
+Compiled code is fastest where a program computes. On [27 small programs](../benchmarks.md#compiled-programs) without annotations it runs five times as fast as CPython 3.15 on average: up to 40 times for loops of arithmetic, and about 2 to 7 times for programs that work with objects, lists, dicts and strings. A program that mostly calls the standard library, or waits, gains little.
 
-## Build a binary
+## Build an executable
 
-```python
-# mandelbrot.py
-def mandel_point(cr: float, ci: float, limit: int) -> int:
-    zr = 0.0
-    zi = 0.0
-    for k in range(limit):
-        tr = zr * zr - zi * zi + cr
-        zi = 2.0 * zr * zi + ci
-        zr = tr
-        if zr * zr + zi * zi > 4.0:
-            return k
-    return limit
+This program lets 100 balls bounce. It has no annotations:
 
+```python title="balls.py"
+class Ball:
+    def __init__(self, height):
+        self.height = height
+        self.speed = 0.0
 
-def mandelbrot(w: int, h: int, limit: int) -> int:
-    total = 0
-    for y in range(h):
-        for x in range(w):
-            total += mandel_point(2.0 * x / w - 1.5, 2.0 * y / h - 1.0, limit)
-    return total
+    def step(self, dt):
+        self.speed -= 9.81 * dt
+        self.height += self.speed * dt
+        if self.height < 0:
+            self.height = -self.height
+            self.speed *= -0.999
 
 
-print(mandelbrot(200, 200, 100))
+def simulate(balls, steps, dt):
+    for _ in range(steps):
+        for ball in balls:
+            ball.step(dt)
+
+
+balls = [Ball(1 + i / 10) for i in range(100)]
+simulate(balls, steps=300_000, dt=0.001)
+for ball in balls[::25]:
+    print(f"{ball.height:.3f} m")
 ```
 
-```
-go install github.com/i2y/orochi/cmd/orochi-compile@latest
-orochi-compile -o mandelbrot mandelbrot.py
-./mandelbrot
-```
-
-`orochi-compile -version` prints its version, which is the version of orochi that `-o` builds the binary with.
-
-Building needs the `go` command on `PATH`: `orochi-compile` writes a Go module with the generated code and runs `go build` on it. The binary needs nothing at run time. It holds orochi, the standard library and every `.py` file under the script's directory (the program's root), so it is about as large as the [orochi command](command.md).
-
-The binary runs the script as `orochi mandelbrot.py` would. Its command line is `sys.argv`, and it does not read options from it. The exit status, the signals and the tracebacks are the interpreter's. The program's files appear as the files of a zipapp do in CPython (`python app.pyz`): the root is a read-only directory at the binary's path, which is `sys.path[0]`, so the module `pkg.mod` is `<binary>/pkg/mod.py`. The root's other files, such as data files, are not in the binary, so a program that opens files next to `__file__` cannot read them.
-
-## Which functions compile
-
-A function compiles when everything in it is proven to behave as in the interpreter:
-
-- It is a function at the top level of a module of the program, not nested, not a method, and without decorators.
-- Its parameters are positional and annotated `int`, `float` or `bool`, or `list[T]` or `tuple[T, ...]` of one of them, without defaults, `*args` or `**kwargs`. The annotations choose the types that the code is compiled for. Python does not enforce them, so each call checks the arguments' real types; a call with other types, or with an instance of a subclass of `list` or `tuple`, runs in the interpreter. The code checks each item of a list or a tuple where it reads it.
-- Every local variable keeps one type, which orochi infers from the annotations. The return type is inferred as well.
-- The body uses int, float and bool constants and variables; the arithmetic, bitwise and comparison operators; `and`, `or` and `not`; `if`, `while`, `for i in range(...)`, `break`, `continue` and `return`. It can also make lists and tuples of int, float or bool with a display that has a variable or an operation in it (`[x, y]`, `(x, 0.0)`; not yet `(1, 2, 3)`), read and store their items by an int index (`xs[i]`, `xs[i] = x`), loop over them (`for x in xs`), unpack them (`a, b = t`), take their `len`, and pass and return them.
-- Its calls are of other compiled functions of the program, of most functions of the `math` module (the list is below), of `abs`, `int`, `float`, `bool` and `len`, and of `min` and `max` with two arguments. Calls between modules count: `from geom import norm`, then `norm(x, y)`, or `import geom`, then `geom.norm(x, y)`.
-
-The functions of `math` that compile, when they are called as `math.sqrt(x)` after `import math`, are `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `cbrt`, `ceil`, `copysign`, `cos`, `cosh`, `erf`, `erfc`, `exp`, `exp2`, `expm1`, `fabs`, `floor`, `fmod`, `isfinite`, `isinf`, `isnan`, `log` (with one argument), `log10`, `log1p`, `log2`, `pow`, `sin`, `sinh`, `sqrt`, `tan` and `tanh`.
-
-Everything else runs in the interpreter: dicts (`frozendict` too), strings, sets, `sentinel` objects, empty or nested lists, slices, `in`, `==` and the truth of a list or a tuple, list methods such as `append`, classes and methods, `try` and `with`, closures, generators, comprehensions (also those that unpack, `[*xs for xs in rows]`) and async code. A function that calls a function that runs in the interpreter runs there too.
-
-`-report` prints the verdict of each function and builds nothing:
-
-```
-$ orochi-compile -report mandelbrot.py
-mandelbrot.py: 2 functions, 2 accepted
-mandelbrot.py:2: mandel_point: accepted (cr: float, ci: float, limit: int) -> int; reads range; stops: range beyond the int64 iterator 1, two NaN operands 6, global changed 1, frame locals changed by pending work 3, eval breaker after pending work 3
-mandelbrot.py:14: mandelbrot: accepted (w: int, h: int, limit: int) -> int; reads mandel_point range; stops: int64 overflow 1, zero divisor 2, range beyond the int64 iterator 2, two NaN operands 2, global changed 3, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 5, eval breaker after pending work 5
+```console
+$ go install github.com/i2y/orochi/cmd/orochi-compile@latest
+$ orochi-compile -o balls balls.py
+$ ./balls
+0.203 m
+1.463 m
+3.847 m
+6.118 m
 ```
 
-A rejected function has its reason and line, such as `rejected [missing-annotation] line 2: the parameter n has no annotation`. orochi-compile finds the program's modules by following the import statements of the script and of each module it finds, without running any of the program's code. Lazy imports are followed as other imports are. It does not follow imports of the standard library, or imports whose module names are computed (`importlib.import_module(name)`). Their modules run in the interpreter. A module with a syntax error does not stop the build: `orochi-compile` names it, and the program raises the `SyntaxError` when it imports the module.
+The executable takes 0.4 s on an Apple M4 Max. The same program takes 1.6 s with `orochi balls.py`, and 1.3 s with CPython 3.15.
+
+`orochi-compile -version` prints its version, which is the version of orochi that `-o` builds the executable with.
+
+Building needs the `go` command on `PATH`: `orochi-compile` writes a Go module with the generated code and runs `go build` on it. The executable needs nothing at run time. It holds orochi, the standard library and every `.py` file under the script's directory (the program's root), so it is large: 57 MB for this program.
+
+It runs the script as `orochi app.py` would. Its command line is `sys.argv`, and it does not read options from it. The exit status, the signals and the tracebacks are the interpreter's. The program's files appear as the files of a zipapp do in CPython (`python app.pyz`): the root is a read-only directory at the executable's path, which is `sys.path[0]`, so the module `pkg.mod` is `<executable>/pkg/mod.py`.
+
+## Packages and data files
+
+`-path` puts installed packages into the executable, and `-data` the program's own files that are not Python, such as templates:
+
+```
+orochi -m venv .venv
+.venv/bin/pip install jinja2
+orochi-compile -o server -path .venv/lib/python3.15/site-packages -data templates -data 'static/*.css' main.py
+```
+
+The program finds them where it finds them without the executable: `import jinja2` works, and so does `open(Path(__file__).parent / "templates" / "index.html")`. The files can be read, not written. Another process, or `sqlite3`, cannot open them, because they exist only inside the executable; [`importlib.resources.as_file`](https://docs.python.org/3/library/importlib.resources.html#importlib.resources.as_file) gives such code a real file.
+
+All packages of the folder go in, whether the program imports them or not. Extension modules (`.so`) are left out, since orochi cannot load them, and `orochi-compile` names them. `pydantic_core` is the exception: orochi has it built in ([Pydantic and FastAPI](packages.md#pydantic-and-fastapi)).
+
+The packages run in the interpreter; only the program's own functions are compiled.
+
+## What compiles
+
+Functions, methods and the loops of a module compile, with or without annotations, as far as the types of their values are known:
+
+- **Numbers**: all operators of `int`, `float` and `bool`, `abs`, `divmod`, `round`, `pow`, `min`, `max`, `sum`, conversions such as `int(s)` and `float(n)`, and 33 functions of `math`, such as `sqrt`, `sin`, `exp` and `floor`.
+- **Strings**: all operators, indexing and slices, f-strings, `%`, `format`, `ord`, `chr`, and all methods except `format_map` and `maketrans`. Of `bytes` and `bytearray`, the operators and the methods that search, split, strip, replace, join and decode.
+- **Containers**: lists, tuples, dicts and sets with items of any type: displays, comprehensions, items, slices, unpacking without a star, `in`, `+`, `*`, comparisons of lists and of tuples, the methods, `len`, `sorted`, `any` and `all`, and loops over them, also with `enumerate`, `zip`, `reversed`, `keys()`, `values()` and `items()`. Not yet: `popitem`, comparisons of dicts and of sets, and the operators and methods that combine two sets.
+- **Classes of the program**: making instances, attributes, methods, the arithmetic and comparison operators that a class defines, `super()` and `isinstance`. Of data classes, those whose fields have at most a default value.
+- **Functions**: calls across the program's modules, defaults and keyword arguments, recursion, nested functions, lambdas, and closures that read and change the variables around them.
+- **Control flow**: `if`, `while`, `for`, `break`, `continue`, `raise`, `assert`, and `try` with `except`, `else` and `finally`.
+
+An operation that is not in this list, such as an `import`, a property or a call of a function of the standard library, runs in the interpreter, in the middle of the compiled function. Where such operations are most of a function, the whole function runs in the interpreter, because that is faster.
+
+These always run in the interpreter: generators and `async` functions, class bodies, code that `exec` or `eval` makes, and the packages that `-path` adds.
+
+## Types without annotations
+
+Compiled code is fast where the types of its values are known. `orochi-compile` finds them in this order:
+
+1. **Annotations** of parameters, of class attributes and of dataclass fields.
+2. **The program itself**: constants, the results of operations, and what all calls in the program pass to a parameter.
+3. **A recorded run**, for what the source does not show:
+
+```
+orochi-compile -record types.json app.py args...
+orochi-compile -types types.json -o app app.py
+```
+
+`-record` runs the program in the interpreter with the arguments that follow the script, and writes the types that its functions met. Run it on typical input. The file is JSON, equal for equal runs, and small enough to be kept with the program. An entry of a function that has changed since is not used.
+
+Python does not enforce annotations, and a recorded run is one run of many, so the compiled code tests each type where a value comes in. A wrong type costs speed, never a result: that call runs in the interpreter.
+
+Give a number one type everywhere. A `Vector(0, 1, 0)` in a program whose other vectors hold floats makes the coordinates ints in some places and floats in others, and the compiled code has to look at each value. With `Vector(0.0, 1.0, 0.0)`, it computes with floats.
+
+## The report
+
+`-report` prints what becomes of each function and each loop, and builds nothing. For the program above:
+
+```console
+$ orochi-compile -report balls.py
+balls.py: 3 functions, 3 accepted
+balls.py:2: Ball.__init__: accepted, frameless (self: __main__:Ball, height: float) -> None; stops: attribute for the interpreter 2
+balls.py:6: Ball.step: accepted, frameless (self: __main__:Ball, dt: float) -> None; stops: NaN 3, attribute for the interpreter 10, attribute of another type 6
+balls.py:14: simulate: accepted, frameless (balls: list[__main__:Ball], steps: int, dt: float) -> None; reads range; stops: range beyond the int64 iterator 1, method for the interpreter 1, recursion limit or pending work at a call 1, callee stopped 1, pending work at a back edge 2
+balls.py:15: simulate: loop compiled: 11 instructions typed, 0 generic
+balls.py:16: simulate: loop compiled: 6 instructions typed, 0 generic
+balls.py:20: <module>: loop compiled: 11 instructions typed, 0 generic
+balls.py:22: <module>: loop compiled: 10 instructions typed, 2 generic
+```
+
+- **The types** in parentheses are those that the compiler found. `object` means that it found none. An annotation or a recorded run can give it one.
+- **`frameless`** functions run without a frame of the interpreter, so their calls are the fastest.
+- **`stops`** counts the tests in the code that can hand over to the interpreter ([below](#the-interpreters-results-always)). They are places, not events: most of them never fail in a run.
+- **Of a loop**, `typed` instructions work on known types. `generic` ones look at each value first.
+
+Two more kinds of lines name what stands in the way:
+
+```text
+app.py:4: load: accepted (path: str) -> list[int]; reads json range; stops: ...; interpreted: 2, [global] line 6: the global json is a variable of the module, not an accepted function
+app.py:14: squares: rejected [generator] line 14: a generator (yield in the body)
+```
+
+`load` compiles, but two of its operations run in the interpreter: `json.loads(...)` in line 6, a function of the standard library. `squares` runs in the interpreter as a whole.
+
+At its end, the report names the imports that it did not follow, such as those of the standard library, and the modules of the program that raise an exception when they are imported, such as one with a syntax error.
 
 ## The interpreter's results, always
 
-Compiled code computes what the interpreter computes. When it meets a case that it does not handle, it hands its frame to the interpreter, which continues from the same instruction. Such a stop changes the speed, never the result. The report lists each function's stops by kind. These are the common ones:
+Compiled code computes what the interpreter computes. When it meets a case that it does not handle, it hands over to the interpreter, which goes on from the same instruction. Such a stop costs speed, never the result. The report lists each function's stops by kind. These are the common ones:
 
 - An int result outside 64 bits. Python's ints have no limit, so the interpreter computes it.
-- An operation that raises, such as a division by zero or `math.sqrt(-1.0)`. The interpreter raises the exception, with the same traceback.
-- A global or a callee that changed since the code was compiled. If the program assigns another function to `mandel_point`, the calls of the new one run in the interpreter.
-- An index outside a list or a tuple, an item of another type (Python does not enforce `list[int]`), or an unpacking of another length.
-- The first read of a name that `lazy import` or `lazy from` bound. The interpreter imports the module at that point, as CPython does, and runs the rest of that call. The next calls stay in compiled code. So do not read such a name for the first time in a long loop that runs only once.
-- Periodic work of the interpreter, such as a signal handler, that assigns to a local variable of the function through `frame.f_locals`, or turns on `sys.settrace` or `sys.monitoring`.
+- An operation that raises, such as a division by zero or a key that is not in the dict, and a path of the function that ends in `raise`. The interpreter raises the exception, with the same traceback, and runs the handler. So a loop that raises and catches an exception in each turn gains little.
+- A value of another type than the compiler expects.
+- A global, a method or a class that changed since the code was compiled. If the program assigns another function to a name, the calls of the new one run in the interpreter.
+- An object whose class defines `__eq__`, `__getattr__` or another special method in the way of the operation.
+- A signal handler, `sys.settrace`, `sys.monitoring` or another thread that wants to run. The interpreter does this work where it always does it, with the frame and the line that belong to it.
 
-Compiled code does the interpreter's periodic work itself, where the interpreter does it: when a function starts, at the end of each pass of a loop, and after each call of a builtin or `math` function (after a call of `len` only the first time, as in CPython). Signal handlers run there, with the frame and the line that the interpreter gives them, other threads take their turn, and the function goes on in compiled code.
+Python's rules hold in compiled code: `//` and `%` round toward negative infinity, floats keep NaN, the infinities and the sign of zero, dicts keep their order, and a recursive function raises `RecursionError` at the depth at which the interpreter raises it.
 
-The arithmetic is Python's: `//` and `%` round toward negative infinity, `/` of two ints gives a float, and floats keep NaN, the infinities and the sign of zero. A recursive function raises `RecursionError` at the depth at which the interpreter raises it.
-
-Compiled code starts at every call of the function with positional arguments, from the interpreter or from Go code, such as `map(f, xs)`. That includes `f(*args)` and a call site that calls several different functions. A call with keyword arguments runs the function in the interpreter.
+A function or a loop whose compiled form stops at nearly every call is taken out of use after some time, and runs in the interpreter from then on.
 
 ## Speed
 
-The programs of [`bench/compiled/`](https://github.com/i2y/orochi/tree/main/bench/compiled) time their own work in the interpreter, as the binary that `orochi-compile` builds of them, and in CPython 3.15.3. Each time is the median of three runs of the benchmark runner, each the best of nine, on an Apple M4 Max with Go 1.27.0. The last two columns say how many times as fast the compiled code is.
+These are some of the [27 programs](../benchmarks.md#compiled-programs) that measure compiled code, on an Apple M4 Max, in milliseconds. None has annotations.
 
-| program | interpreter (ms) | compiled (ms) | CPython (ms) | vs interpreter | vs CPython |
-|---|---:|---:|---:|---:|---:|
-| `01_fib` | 26.6 | 19.6 | 23.8 | 1.4× | 1.2× |
-| `02_loop_arithmetic` | 44.2 | 2.21 | 96.4 | 20.0× | 43.7× |
-| `03_leibniz` | 46.4 | 3.34 | 80.7 | 13.9× | 24.2× |
-| `04_mandelbrot` | 60.1 | 5.01 | 69.0 | 12.0× | 13.8× |
-| `05_integrate` | 36.9 | 15.8 | 41.1 | 2.3× | 2.6× |
-| `06_collatz` | 195.0 | 19.8 | 368.6 | 9.8× | 18.6× |
+| Program | orochi, interpreted | orochi, compiled | CPython 3.15.3 |
+|---|---:|---:|---:|
+| sums of ints in a loop | 59.9 | 2.5 | 100.8 |
+| recursive Fibonacci numbers | 28.9 | 1.7 | 25.1 |
+| matrix multiplication with lists of lists | 57.8 | 11.2 | 78.7 |
+| planets as objects of a class | 65.8 | 15.0 | 62.0 |
+| a binary heap, heapsort, shortest paths | 53.6 | 19.6 | 69.9 |
+| a ray tracer: classes, inheritance, floats | 72.4 | 27.7 | 59.4 |
+| a tokenizer, character by character | 66.0 | 26.1 | 54.9 |
+| word and letter counts of a text | 65.0 | 39.0 | 61.8 |
+| records as data classes, mostly sorted | 62.3 | 52.1 | 46.7 |
 
-Loops of arithmetic gain the most. Calls gain less: `01_fib` is almost only calls, and `05_integrate` calls `math.sin` at each step. The code that runs in the interpreter keeps its speed, because the binary is built with the profile that the orochi command is built with. A binary of `bench/21_richards.py`, in which no function compiles, takes the time of the orochi command. [Benchmarks](../benchmarks.md#compiled-functions) gives the commands that measure them.
+Compiled code does not make the interpreter's own work faster: a sort with a key function, a method of `str` or `dict` on a large object, or a call into the standard library takes the time that it takes in the interpreter. To see where a program spends its time, run it with `orochi -m profiling.tracing app.py`.
 
 ## In a Go program
 
@@ -116,23 +183,23 @@ The package registers the compiled functions with orochi when it is imported. An
 
 ## Counting what ran
 
-`-counters` makes the compiled code count, for each function, how often it ran, stopped and unwound after a callee's exception. The binary writes the counts when it exits, to the file that `OROCHI_COMPILE_COUNTS` names:
+`-counters` makes the compiled code count, for each function, how often it ran, stopped and unwound after a callee's exception. The executable writes the counts when it exits, to the file that `OROCHI_COMPILE_COUNTS` names:
 
 ```
-orochi-compile -counters -o mandelbrot mandelbrot.py
-OROCHI_COMPILE_COUNTS=counts.txt ./mandelbrot
+orochi-compile -counters -o app app.py
+OROCHI_COMPILE_COUNTS=counts.txt ./app
 cat counts.txt
 ```
 
-Each line has a function's module and qualified name, then the three counts. A function whose stops are close to its runs spends its time in the interpreter. The package of `-out` has `WriteCounts` for the same.
+Each line has a function's module and qualified name, then the three counts. A compiled loop has a line of its own, with `loop` and a number after the name. A function whose stops are close to its runs spends its time in the interpreter. With `-counters`, the package of `-out` has a function `WriteCounts` for the same.
 
 ## Limits
 
-- **`sys.executable` is the binary, not a Python interpreter.** A program that starts it runs itself again:
+- **`sys.executable` is the program, not a Python interpreter.** A program that starts it runs itself again:
     - `subprocess.run([sys.executable, __file__, "--worker"])` runs the program again with the argument `--worker`, as with `orochi app.py`.
     - `[sys.executable, "-c", code]` and `[sys.executable, "-m", module]` do not run Python code. The new process ends with a message and exit status 1.
     - A program that starts itself again and again, with the same arguments and environment, is stopped with a message (on macOS and Linux).
 - **`multiprocessing` needs the `spawn` start method.** `spawn` is the default on macOS, also for `ProcessPoolExecutor`. As in CPython, the program needs `if __name__ == "__main__":` around what only the first process does. `fork` and `forkserver`, the default on Linux, need `os.fork`, which orochi does not have: call `multiprocessing.set_start_method("spawn")`.
 - **Every `.py` file under the root goes in.** Build from the program's own directory, not from a directory such as your home directory.
-- **The binary pins its orochi version.** An `orochi-compile` installed with `go install ...@version` builds with that version. One built from a checkout of orochi needs `-orochi <dir>`, the checkout's directory.
-- **Not compiled yet:** attributes of objects, methods, and lists and tuples of other items than int, float and bool. A call that started in the interpreter cannot enter compiled code in the middle of a loop.
+- **Imports are followed in the source.** `orochi-compile` finds the program's modules by the import statements of the script and of each module it finds, without running any of the program's code. A module whose name is computed (`importlib.import_module(name)`) runs in the interpreter. A module with a syntax error does not stop the build: `orochi-compile` names it, and the program raises the `SyntaxError` when it imports the module.
+- **The executable pins its orochi version.** An `orochi-compile` installed with `go install ...@version` builds with that version. One built from a checkout of orochi needs `-orochi <dir>`, the checkout's directory.

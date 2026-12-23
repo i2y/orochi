@@ -8,6 +8,9 @@ An agent framework gives a model tools. Give it one more, `run_python`, and the 
 
 The repository has a complete example for each framework on this page, in [examples/agents](https://github.com/i2y/orochi/tree/main/examples/agents). Each example is a Go module of its own. Its tests call the tool the way the framework does, and need no API key.
 
+!!! tip "Ready-made: orochi-codemode"
+    The modules of [orochi-codemode](https://i2y.github.io/orochi-codemode/) have this code for every framework on this page, and for Charm's Fantasy: `NewTool` makes the tool of step 2. Except for the OpenAI SDK, each also has `CodeMode`, which takes the tools that your agent already has and turns them into the Python functions. Write the tool yourself, as this page shows, when you want to change what the model sees.
+
 ## What the examples share
 
 The examples answer one question, "What is the total of the open orders 1001 to 1003?". The orders are in Go, and a Go function looks them up:
