@@ -1436,16 +1436,14 @@ func parser_init(parser *_PyArg_Parser) {
 }
 
 // find_keyword returns the value of the keyword argument key, or NULL.
+// orochi: C first looks for the object key alone, as both names are interned
+// strs there. The names of a parser belong to all interpreters here and are not
+// interned, so the first loop would find nothing: one loop compares the lengths,
+// which tell most names apart, and then the text. No name is given twice.
 func find_keyword(kwnames *TupleObject, kwstack []Value, key Value) Value {
+	k := asStr(key)
 	for i, kwname := range kwnames.ObItem {
-		// kwname == key will normally find a match in since keyword keys
-		// should be interned strings; if not retry below in a new loop.
-		if Is(kwname, key) {
-			return kwstack[i]
-		}
-	}
-	for i, kwname := range kwnames.ObItem {
-		if _PyUnicode_Equal(asStr(kwname), asStr(key)) {
+		if s := asStr(kwname); len(s.data) == len(k.data) && _PyUnicode_Equal(s, k) {
 			return kwstack[i]
 		}
 	}
