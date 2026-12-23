@@ -427,3 +427,50 @@ print(out, g.dead)
 `, "main\n['del begins', 'body got from del', 'plain in the greenlet', 'back to main', 'plain in main']\n"+
 		"['to del', 'del ends', 'collected', 'plain last'] True\n")
 }
+
+// TestSubinterpreters: each interpreter has greenlets of its own, of which one
+// can call code of another interpreter. Those that wait at the end of a call
+// into an interpreter end with it. (C's greenlet has one phase of
+// initialization, so such an interpreter cannot import it.)
+func TestSubinterpreters(t *testing.T) {
+	before := runtime.NumGoroutine()
+	checkOutput(t, `
+import greenlet
+from concurrent import interpreters
+source = """
+import functools, greenlet
+print = functools.partial(print, flush=True) # each interpreter has a buffer
+def waits(name):
+    try:
+        greenlet.getcurrent().parent.switch(name)
+    finally:
+        print(name, "ends", greenlet.getcurrent().parent is main)
+main = greenlet.getcurrent()
+gs = [greenlet.greenlet(waits) for i in range(2)]
+print([g.switch(n) for g, n in zip(gs, "ab")])
+"""
+exec(source)
+def other():
+    i = interpreters.create()
+    i.exec(source)
+    main.switch("in another interpreter")
+    i.exec("print([g.dead for g in gs], greenlet.getcurrent() is main)")
+    i.close()
+    return "closed"
+g = greenlet.greenlet(other)
+print(g.switch())
+print([g.switch() for g in gs])
+print(g.switch())
+`, `['a', 'b']
+['a', 'b']
+a ends True
+b ends True
+in another interpreter
+a ends True
+b ends True
+[None, None]
+[True, True] False
+closed
+`)
+	waitGoroutines(t, before)
+}
