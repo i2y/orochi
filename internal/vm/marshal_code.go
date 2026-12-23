@@ -2267,6 +2267,11 @@ func (v *marshalVerifier) liveness() error {
 			if b+1 < nblocks {
 				end = int(v.starts[b+1])
 			}
+			if in := &v.instrs[end-1]; in.Op == bytecode.OpForIter && v.gIndex[in.A] >= 0 && v.liveAt(v.blockOf[in.C], int(v.gIndex[in.A])) {
+				// The exhausted iterator writes no item: the register has
+				// what it had before.
+				bit(next, in.A)
+			}
 			var last *bytecode.Handler
 			for pc := int(v.starts[b]); pc < end; pc++ {
 				h := v.handlerOf(pc)
