@@ -14,6 +14,9 @@
 //     with the code points of the old one (stringioRealloc), and it fails
 //     with MemoryError past the bound of orochi's allocations
 //     (allocTooLarge), as C's realloc fails: Go would end the process.
+//   - Reading takes its pieces from a str (STATE_TEXT): that of the writer,
+//     or the initial value. The first write or truncate after it copies the
+//     contents to buf, where they stay, as C does before the first read.
 //   - The macros CHECK_INITIALIZED, CHECK_CLOSED and ENSURE_REALIZED are
 //     functions that report false with the exception set. The first two
 //     are stringio_CHECK_INITIALIZED and stringio_CHECK_CLOSED, and
@@ -36,6 +39,10 @@ import "unsafe"
 const (
 	STATE_REALIZED     = 1
 	STATE_ACCUMULATING = 2
+
+	// STATE_TEXT is orochi's: the contents are the str text, which reading
+	// takes its pieces from. C copies the contents to buf before it reads.
+	STATE_TEXT = 3
 )
 
 /*[clinic input]
@@ -59,6 +66,7 @@ type stringio struct {
 	*/
 	state  int
 	writer *PyUnicodeWriter
+	text   *StrObject // orochi: an exact str; nil but in STATE_TEXT
 
 	// orochi: C's char flags are bools.
 	ok            bool /* initialized? */
@@ -173,9 +181,8 @@ overflow:
 func make_intermediate(ts *ThreadState, self *stringio) Value {
 	/* Create the new writer first: if this fails, the object keeps its
 	   contents. orochi: C also shrinks the old writer here so that its
-	   PyUnicodeWriter_Finish() cannot fail, and writes to the new one
-	   without overallocation so that it shares the string; the writer of
-	   orochi allocates in Finish and has no such state. */
+	   PyUnicodeWriter_Finish() cannot fail; the writer of orochi allocates
+	   in Finish. */
 	writer := PyUnicodeWriter_Create(ts, 0)
 	if writer == nil {
 		return NULL
@@ -188,11 +195,55 @@ func make_intermediate(ts *ThreadState, self *stringio) Value {
 		self.string_size = 0
 		return NULL
 	}
-	if PyUnicodeWriter_WriteStr(ts, writer, intermediate) != 0 {
+	/* Without overallocation the writer shares the string. */
+	writer.overallocate = false
+	res := PyUnicodeWriter_WriteStr(ts, writer, intermediate)
+	writer.overallocate = true
+	if res != 0 {
 		self.string_size = 0
 		return NULL
 	}
 	return intermediate
+}
+
+// stringioReadable leaves the contents where the reading functions find them:
+// in text or, once something was written to them there, in buf. It returns
+// false with an exception set on error.
+func stringioReadable(ts *ThreadState, self *stringio) bool {
+	if self.state != STATE_ACCUMULATING {
+		return true
+	}
+	text := PyUnicodeWriter_Finish(ts, self.writer)
+	self.writer = nil
+	if text.IsNULL() {
+		/* The contents are lost, the object is empty. */
+		self.setText(unicode_empty)
+		return false
+	}
+	self.setText(asStr(text))
+	return true
+}
+
+// setText makes text the contents.
+func (self *stringio) setText(text *StrObject) {
+	if text.ObType != &PyUnicode_Type {
+		text = _PyUnicode_Copy(text)
+	}
+	self.state = STATE_TEXT
+	self.text = text
+	self.string_size = PyUnicode_GET_LENGTH(text)
+}
+
+// piece returns a new str of the contents from start to end. The state is not
+// STATE_ACCUMULATING.
+func (self *stringio) piece(ts *ThreadState, start, end int) Value {
+	if self.state == STATE_TEXT {
+		if start == 0 && end == self.string_size && end > 1 {
+			return _PyUnicode_Copy(self.text).value()
+		}
+		return PyUnicode_Substring(self.text, start, end).value()
+	}
+	return PyUnicode_FromKindAndData(ts, PyUnicode_4BYTE_KIND, self.buf[start:end])
 }
 
 func realize(ts *ThreadState, self *stringio) int {
@@ -209,10 +260,14 @@ func realize(ts *ThreadState, self *stringio) int {
 	if stringio_resize_buffer(ts, self, uint(self.string_size)) < 0 {
 		return -1
 	}
+	if self.state == STATE_TEXT {
+		intermediate = self.text.value()
+		self.text = nil
+	} else {
+		intermediate = PyUnicodeWriter_Finish(ts, self.writer)
+		self.writer = nil
+	}
 	self.state = STATE_REALIZED
-
-	intermediate = PyUnicodeWriter_Finish(ts, self.writer)
-	self.writer = nil
 	if intermediate.IsNULL() {
 		/* The contents are lost, the internal buffer contains nothing. */
 		self.string_size = 0
@@ -229,11 +284,9 @@ func realize(ts *ThreadState, self *stringio) int {
 	return 0
 }
 
-/* Internal routine for writing a whole PyUnicode object to the buffer of a
-   StringIO object. Returns 0 on success, or -1 on error. */
-
-func write_str(ts *ThreadState, self *stringio, obj Value) int {
-	var len int
+// stringioDecode returns obj, a str, with its newlines translated as self does
+// for what is written, or NULL with an exception set.
+func stringioDecode(ts *ThreadState, self *stringio, obj Value) Value {
 	var decoded Value
 
 	if !self.decoder.IsNULL() {
@@ -247,10 +300,19 @@ func write_str(ts *ThreadState, self *stringio, obj Value) int {
 			decoded, latin1['\n'].value(), self.writenl, -1) // _Py_LATIN1_CHR('\n')
 		decoded = translated
 	}
+	return decoded
+}
+
+/* Internal routine for writing a whole PyUnicode object to the buffer of a
+   StringIO object. Returns 0 on success, or -1 on error. */
+
+func write_str(ts *ThreadState, self *stringio, obj Value) int {
+	var len int
+
+	decoded := stringioDecode(ts, self, obj)
 	if decoded.IsNULL() {
 		return -1
 	}
-
 	len = PyUnicode_GET_LENGTH(asStr(decoded))
 
 	/* This overflow check is not strictly necessary. However, it avoids us to
@@ -271,9 +333,9 @@ func write_str(ts *ThreadState, self *stringio, obj Value) int {
 			}
 			goto success
 		}
-		if realize(ts, self) != 0 {
-			return -1
-		}
+	}
+	if realize(ts, self) != 0 {
+		return -1
 	}
 
 	if self.pos+len > self.string_size {
@@ -333,7 +395,7 @@ func _io_StringIO_getvalue_impl(ts *ThreadState, self *stringio) Value {
 	if self.state == STATE_ACCUMULATING {
 		return make_intermediate(ts, self)
 	}
-	return PyUnicode_FromKindAndData(ts, PyUnicode_4BYTE_KIND, self.buf[:self.string_size])
+	return self.piece(ts, 0, self.string_size)
 }
 
 func _io_StringIO_tell(ts *ThreadState, self Value) Value {
@@ -387,7 +449,6 @@ is reached. Return an empty string at EOF.
 
 func _io_StringIO_read_impl(ts *ThreadState, self *stringio, size int) Value {
 	var n int
-	var output []uint32
 
 	if !stringio_CHECK_INITIALIZED(ts, self) {
 		return NULL
@@ -414,17 +475,16 @@ func _io_StringIO_read_impl(ts *ThreadState, self *stringio, size int) Value {
 		return result
 	}
 
-	if !ENSURE_REALIZED(ts, self) {
+	if !stringioReadable(ts, self) {
 		return NULL
 	}
 	// orochi: C's output = self->buf + self->pos may point past the
-	// buffer after a seek past the end, where size is 0: the slice is
-	// taken only when it has code points.
-	if size > 0 {
-		output = self.buf[self.pos : self.pos+size]
+	// buffer after a seek past the end, where size is 0.
+	if size == 0 {
+		return unicode_empty.value()
 	}
 	self.pos += size
-	return PyUnicode_FromKindAndData(ts, PyUnicode_4BYTE_KIND, output)
+	return self.piece(ts, self.pos-size, self.pos)
 }
 
 // stringioData returns the code points of buf as the data of a str of
@@ -457,16 +517,22 @@ func _stringio_readline(ts *ThreadState, self *stringio, limit int) Value {
 	// and restores the code point after the call; _PyIO_find_line_ending
 	// reads index end as that NUL itself (textioREAD), so the buffer is
 	// left as it is.
-	len = _PyIO_find_line_ending(
-		self.readtranslate, self.readuniversal, self.readnl,
-		PyUnicode_4BYTE_KIND, stringioData(self.buf), start, end, &consumed)
+	if self.state == STATE_TEXT {
+		len = _PyIO_find_line_ending(
+			self.readtranslate, self.readuniversal, self.readnl,
+			PyUnicode_KIND(self.text), self.text.data, start, end, &consumed)
+	} else {
+		len = _PyIO_find_line_ending(
+			self.readtranslate, self.readuniversal, self.readnl,
+			PyUnicode_4BYTE_KIND, stringioData(self.buf), start, end, &consumed)
+	}
 	/* If we haven't found any line ending, we just return everything
 	   (`consumed` is ignored). */
 	if len < 0 {
 		len = limit
 	}
 	self.pos += len
-	return PyUnicode_FromKindAndData(ts, PyUnicode_4BYTE_KIND, self.buf[start:start+len])
+	return self.piece(ts, start, start+len)
 }
 
 func _io_StringIO_readline(ts *ThreadState, self Value, args []Value) Value {
@@ -503,7 +569,7 @@ func _io_StringIO_readline_impl(ts *ThreadState, self *stringio, size int) Value
 	if !stringio_CHECK_CLOSED(ts, self) {
 		return NULL
 	}
-	if !ENSURE_REALIZED(ts, self) {
+	if !stringioReadable(ts, self) {
 		return NULL
 	}
 
@@ -520,7 +586,7 @@ func stringio_iternext(ts *ThreadState, op Value) Value {
 	if !stringio_CHECK_CLOSED(ts, self) {
 		return NULL
 	}
-	if !ENSURE_REALIZED(ts, self) {
+	if !stringioReadable(ts, self) {
 		return NULL
 	}
 
@@ -763,6 +829,7 @@ This method has no effect if the file is already closed.
 func _io_StringIO_close_impl(ts *ThreadState, self *stringio) Value {
 	self.closed = true
 	/* Free up some memory */
+	self.text = nil
 	if stringio_resize_buffer(ts, self, 0) < 0 {
 		return NULL
 	}
@@ -882,6 +949,7 @@ func _io_StringIO___init___impl(ts *ThreadState, self *stringio, value,
 
 	PyUnicodeWriter_Discard(self.writer)
 	self.writer = nil
+	self.text = nil
 	self.readnl = NULL
 	self.writenl = NULL
 	self.decoder = NULL
@@ -928,11 +996,11 @@ func _io_StringIO___init___impl(ts *ThreadState, self *stringio, value,
 		if stringio_resize_buffer(ts, self, 0) < 0 {
 			return -1
 		}
-		self.state = STATE_REALIZED
 		self.pos = 0
-		if write_str(ts, self, value) < 0 {
+		if value = stringioDecode(ts, self, value); value.IsNULL() {
 			return -1
 		}
+		self.setText(asStr(value))
 	} else {
 		/* Empty stringio object, we can start by accumulating */
 		if stringio_resize_buffer(ts, self, 0) < 0 {
@@ -1117,17 +1185,11 @@ func _io_StringIO___setstate___impl(ts *ThreadState, self *stringio, state Value
 	{
 		item := PyTuple_GET_ITEM(asTuple(state), 0)
 		if PyUnicode_Check(item) {
-			buf := PyUnicode_AsUCS4Copy(ts, item)
-			if buf == nil {
-				return NULL
+			// orochi: C copies the string to buf. An empty one leaves
+			// the object accumulating.
+			if PyUnicode_GET_LENGTH(asStr(item)) > 0 {
+				self.setText(asStr(item))
 			}
-			bufsize := PyUnicode_GET_LENGTH(asStr(item))
-
-			if stringio_resize_buffer(ts, self, uint(bufsize)) < 0 {
-				return NULL
-			}
-			copy(self.buf, buf[:bufsize]) // memcpy
-			self.string_size = bufsize
 		} else {
 			self.string_size = 0
 		}
