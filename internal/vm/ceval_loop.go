@@ -115,12 +115,6 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 	return genFrame
 }
 
-// _PyEval_EvalFrame runs frame, which the caller pushed, until it returns
-// or raises.
-func _PyEval_EvalFrame(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bool) Value {
-	return _PyEval_EvalFrameDefault(ts, frame, throwflag)
-}
-
 // The ways the loop goes on after an instruction fails: CPython's labels.
 const (
 	loopError      = iota // error: add a traceback entry, then unwind
@@ -142,8 +136,19 @@ func throwIntoFrame(ts *ThreadState, frame *_PyInterpreterFrame, aotError bool) 
 }
 
 // _PyEval_EvalFrameDefault is the interpreter loop. It runs frame, and the
-// Python frames it calls, until frame returns, yields or raises.
-func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bool) Value {
+// Python frames it calls, until frame returns, yields or raises. at is 0, or
+// what evalFast returned beside frame when _PyEval_EvalFrame has begun the
+// evaluation, which this ends.
+func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bool, at int) Value {
+	var (
+		regs []Value
+		pc   int
+		mode = -1 // the exception-handler state, used only after a failure
+	)
+	if at != 0 {
+		pc, regs = at, frame.localsplus
+		goto run
+	}
 	if _Py_EnterRecursiveCallTstate(ts, "") != 0 {
 		_PyEval_FrameClearAndPop(ts, frame)
 		return NULL
@@ -152,12 +157,6 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 	frame.special |= frameEntry
 	frame.previous = ts.currentFrame
 	ts.currentFrame = frame
-
-	var (
-		regs []Value
-		pc   int
-		mode = -1 // the exception-handler state, used only after a failure
-	)
 
 	if throwflag {
 		// support for generator.throw()
@@ -206,8 +205,9 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 	}
 
 resume:
-	for {
-		frame, pc, regs = evalFast(ts, frame, pc, regs)
+	frame, pc, regs = evalFast(ts, frame, pc, regs)
+run:
+	for ; ; frame, pc, regs = evalFast(ts, frame, pc, regs) {
 		if pc == evalFastFailed {
 			pc = frame.instrPtr
 			mode = loopError
@@ -849,7 +849,7 @@ resume:
 								instrs = code.code
 								regs = frame.localsplus
 								pc = int(code.coEntry) // skipInitialNop
-								continue resume
+								continue run
 							}
 						}
 					}
@@ -863,7 +863,7 @@ resume:
 							instrs = code.code
 							regs = frame.localsplus
 							pc = int(code.coEntry) // skipInitialNop
-							continue resume
+							continue run
 						}
 					}
 					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)

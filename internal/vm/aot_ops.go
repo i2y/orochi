@@ -33,10 +33,10 @@ func AOTGoOn(ts *ThreadState, frame *AOTFrame) bool {
 // aotEval runs newFrame, which a push has made the current frame, with its
 // recursion counted, and returns its result.
 func aotEval(ts *ThreadState, newFrame *_PyInterpreterFrame) Value {
-	// _PyEval_EvalFrameDefault links the frame and counts its recursion again.
+	// _PyEval_EvalFrame links the frame and counts its recursion again.
 	ts.currentFrame = newFrame.previous
 	_Py_LeaveRecursiveCallPy(ts)
-	return _PyEval_EvalFrameDefault(ts, newFrame, false)
+	return _PyEval_EvalFrame(ts, newFrame, false)
 }
 
 // AOTBinaryOp is A = B op C with the operands a and b.

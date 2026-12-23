@@ -653,11 +653,11 @@ func AOTContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
 // aotContinue is AOTContinue for a frame whose stop is counted or is none.
 func aotContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	frame.instrPtr = pc
-	// _PyEval_EvalFrameDefault links the frame and counts its recursion
+	// _PyEval_EvalFrame links the frame and counts its recursion
 	// again.
 	ts.currentFrame = frame.previous
 	_Py_LeaveRecursiveCallPy(ts)
-	return _PyEval_EvalFrameDefault(ts, frame, false)
+	return _PyEval_EvalFrame(ts, frame, false)
 }
 
 // AOTContinueError is AOTContinue for the call at pc, whose callee returned
@@ -671,7 +671,7 @@ func AOTContinueError(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	// The throwflag branch of _PyEval_EvalFrameDefault reads and clears
 	// the mark; the clear below is for its return before that branch.
 	ts.aotThrow = true
-	res := _PyEval_EvalFrameDefault(ts, frame, true)
+	res := _PyEval_EvalFrameDefault(ts, frame, true, 0)
 	ts.aotThrow = false
 	return res
 }

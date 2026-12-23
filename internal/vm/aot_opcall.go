@@ -234,7 +234,7 @@ func aotCallFunction(ts *ThreadState, frame *AOTFrame, pc int, fn *PyFunctionObj
 func aotInterpret(ts *ThreadState, frame *AOTFrame, fn *PyFunctionObject, args []Value, positional int, kwnames *TupleObject) Value {
 	if kwnames == nil {
 		if newFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {
-			return _PyEval_EvalFrameDefault(ts, newFrame, false)
+			return _PyEval_EvalFrame(ts, newFrame, false)
 		}
 	}
 	var locals Value
@@ -247,7 +247,7 @@ func aotInterpret(ts *ThreadState, frame *AOTFrame, fn *PyFunctionObject, args [
 	if newFrame == nil {
 		return NULL
 	}
-	return _PyEval_EvalFrameDefault(ts, newFrame, false)
+	return _PyEval_EvalFrame(ts, newFrame, false)
 }
 
 // aotCallClass is CALL_ALLOC_AND_ENTER_INIT: the call of a class whose objects
