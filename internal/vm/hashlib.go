@@ -54,13 +54,13 @@ func GET_BUFFER_VIEW_OR_ERROR(ts *ThreadState, obj Value, viewp *Py_buffer) int 
 			"object supporting the buffer API required")
 		return -1 // erraction
 	}
-	if PyObject_GetBuffer(ts, obj, viewp, PyBUF_SIMPLE) == -1 {
+	if getSimpleBuffer(ts, obj, viewp) == -1 {
 		return -1 // erraction
 	}
 	if viewp.Ndim > 1 {
 		PyErr_SetString(ts, PyExc_BufferError,
 			"Buffer must be single dimension")
-		PyBuffer_Release(ts, viewp)
+		releaseSimpleBuffer(ts, viewp)
 		return -1 // erraction
 	}
 	return 0

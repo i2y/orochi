@@ -1,6 +1,76 @@
 package vm
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
+
+// TestFinishedCoroutineIsZero: a finished coroutine that waits for the next
+// call keeps nothing that a program can miss, and has nothing in it that the
+// next one does not expect.
+func TestFinishedCoroutineIsZero(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+import sys
+sys.set_coroutine_origin_tracking_depth(2)
+class Big: pass
+async def leaf(x, *args, k=3):
+    y = [x]; z = {'a': y}
+    def f(): return y
+    return f() + [k]
+async def cleaned(x):
+    try: return await leaf(x)
+    finally: x = None
+async def handles(x):
+    try: raise KeyError(x)
+    except KeyError as e: return await leaf(e)
+async def deep(n, x):
+    if n == 0: return await leaf(x) + await cleaned(x) + await handles(x)
+    return await deep(n - 1, x)
+async def many():
+    for i in range(20): await deep(i, Big())
+def drive(c):
+    try: c.send(None)
+    except StopIteration: pass
+drive(many())
+sys.set_coroutine_origin_tracking_depth(0)
+drive(many())
+`); err != "" {
+		t.Fatal(err)
+	}
+	found := 0
+	for size := range g.ts.genFree {
+		free := &g.ts.genFree[size]
+		for i, gen := range free.gens {
+			if i >= free.n {
+				if gen != nil {
+					t.Errorf("size %d: an entry behind the last", size)
+				}
+				continue
+			}
+			found++
+			frame := &gen.giIframe
+			for r, v := range frame.localsplus[:cap(frame.localsplus)] {
+				if !v.IsNULL() {
+					t.Errorf("size %d: register %d is not NULL", size, r)
+				}
+			}
+			if genSizeOf(cap(frame.localsplus)) != size || int(gen.giSize) != size+1 {
+				t.Errorf("size %d: %d registers, giSize %d", size, cap(frame.localsplus), gen.giSize)
+			}
+			// What init, setGenerator and _PyFrame_Initialize fill, but for
+			// references.
+			want := PyGenObject{Object: gen.Object, giSize: gen.giSize, giFrameState: gen.giFrameState}
+			want.giIframe.localsplus, want.giIframe.instrPtr, want.giIframe.owner = frame.localsplus, frame.instrPtr, frame.owner
+			if !reflect.DeepEqual(*gen, want) {
+				t.Errorf("size %d: %+v", size, *gen)
+			}
+		}
+	}
+	if found < 10 {
+		t.Errorf("%d finished coroutines wait", found)
+	}
+}
 
 // TestAwaitedCoroutineReuse: a coroutine that a program got hold of while
 // another one awaited it stays what it was, whatever is awaited after it.

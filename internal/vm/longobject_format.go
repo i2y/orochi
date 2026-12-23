@@ -18,6 +18,7 @@ package vm
 import (
 	"math"
 	"math/big"
+	"math/bits"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -73,6 +74,12 @@ func long_to_decimal_string_internal(ts *ThreadState, aa Value, p_output *Value,
 			*p_output = res.value()
 		}
 		return 0
+	}
+	if _, b := longValue(aa); b.BitLen() <= 128 {
+		// At most 39 digits, far below the limit too.
+		var buf [40]byte
+		s := decimalWords(b, &buf)
+		return long_write_string(ts, unsafe.String(unsafe.SliceData(s), len(s)), p_output, writer, bytes_str)
 	}
 	size_a := _PyLong_DigitCount(aa)
 	negative := _PyLong_IsNegative(aa)
@@ -293,6 +300,11 @@ func digitsValue(ts *ThreadState, s string, base int) Value {
 		}
 		if i == len(s) {
 			return MakeInt(x)
+		}
+	}
+	if base == 10 && len(s) >= 19 && len(s) <= 38 {
+		if v, ok := parseWords(s); ok {
+			return v
 		}
 	}
 	if strings.IndexByte(s, '_') >= 0 {
@@ -684,8 +696,139 @@ func _PyLong_FromBytes(ts *ThreadState, s string, base int) Value {
 	return NULL
 }
 
+// shortInt returns int(s, base) for the usual short strings: up to 18 decimal
+// digits, or 15 in another base up to 16, with a sign, the prefix 0x and spaces
+// around them. ok is false for all others, right and wrong (orochi's own).
+func shortInt(s string, base int) (x int64, ok bool) {
+	for len(s) > 0 && (s[0] == ' ' || s[0] == '\n') {
+		s = s[1:]
+	}
+	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\n') {
+		s = s[:len(s)-1]
+	}
+	negative := false
+	if len(s) > 0 && (s[0] == '-' || s[0] == '+') {
+		negative = s[0] == '-'
+		s = s[1:]
+	}
+	if len(s) == 0 {
+		return 0, false
+	}
+	if base == 10 {
+		if len(s) > 18 {
+			return 0, false
+		}
+		for i := range len(s) {
+			d := s[i] - '0'
+			if d > 9 {
+				return 0, false
+			}
+			x = 10*x + int64(d)
+		}
+	} else {
+		if s[0] == '0' && len(s) > 2 && s[1]|0x20 == 'x' && (base == 16 || base == 0) {
+			s, base = s[2:], 16
+		} else if base == 0 && s[0] != '0' {
+			base = 10
+		}
+		if len(s) > 15 || base < 2 || base > 16 {
+			return 0, false
+		}
+		for i := range len(s) {
+			d := int64(_PyLong_DigitValue[s[i]])
+			if d >= int64(base) {
+				return 0, false
+			}
+			x = int64(base)*x + d
+		}
+	}
+	if negative {
+		x = -x
+	}
+	return x, true
+}
+
+// ten19 is the largest power of ten in a word.
+const ten19 = 10_000_000_000_000_000_000
+
+// decimalWords returns the decimal digits of x, which has at most two words,
+// with its sign, in buf (orochi's own).
+func decimalWords(x *big.Int, buf *[40]byte) []byte {
+	var hi, lo uint64
+	switch words := x.Bits(); len(words) {
+	case 2:
+		hi, lo = uint64(words[1]), uint64(words[0])
+	case 1:
+		lo = uint64(words[0])
+	}
+	i := len(buf)
+	put := func(u uint64, digits int) {
+		for ; u != 0 || digits > 0; digits-- {
+			i--
+			buf[i] = byte('0' + u%10)
+			u /= 10
+		}
+	}
+	// x = (high*10**19 + middle)*10**19 + low, where high is at most 3.
+	if hi != 0 {
+		q := hi / ten19
+		mid, low := bits.Div64(hi%ten19, lo, ten19)
+		put(low, 19)
+		if q != 0 {
+			var high uint64
+			high, mid = bits.Div64(q, mid, ten19)
+			put(mid, 19)
+			put(high, 1)
+		} else {
+			put(mid, 1)
+		}
+	} else {
+		put(lo, 1)
+	}
+	if x.Sign() < 0 {
+		i--
+		buf[i] = '-'
+	}
+	return buf[i:]
+}
+
+// parseWords returns the int of 19 to 38 decimal digits s, or false when s has
+// something else (orochi's own).
+func parseWords(s string) (Value, bool) {
+	number := func(s string) (x uint64, ok bool) {
+		for i := range len(s) {
+			d := s[i] - '0'
+			if d > 9 {
+				return 0, false
+			}
+			x = 10*x + uint64(d)
+		}
+		return x, true
+	}
+	high, ok1 := number(s[:len(s)-19])
+	low, ok2 := number(s[len(s)-19:])
+	if !ok1 || !ok2 {
+		return NULL, false
+	}
+	hi, lo := bits.Mul64(high, ten19)
+	lo, carry := bits.Add64(lo, low, 0)
+	hi += carry
+	if hi == 0 {
+		if lo <= math.MaxInt64 {
+			return MakeInt(int64(lo)), true
+		}
+		return PyLong_FromBig(new(big.Int).SetUint64(lo)), true
+	}
+	return PyLong_FromBig(new(big.Int).SetBits([]big.Word{big.Word(lo), big.Word(hi)})), true
+}
+
 // PyLong_FromUnicodeObject is int(u, base) for the str u.
 func PyLong_FromUnicodeObject(ts *ThreadState, u Value, base int) Value {
+	if s := asStr(u); s.ascii && len(s.data) <= 24 {
+		if x, ok := shortInt(s.data, base); ok {
+			return MakeInt(x)
+		}
+	}
 	asciidig := _PyUnicode_TransformDecimalAndSpaceToASCII(ts, u)
 	if asciidig.IsNULL() {
 		return NULL

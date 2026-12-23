@@ -173,65 +173,15 @@ func cmpWords(u, v []uint64) int {
 
 // smallDigits is mpd_word_digits(): the decimal digits of a word.
 func smallDigits(x uint64) int64 {
-	switch {
-	case x < 1000000000:
-		switch {
-		case x < 10000:
-			switch {
-			case x < 100:
-				if x < 10 {
-					return 1
-				}
-				return 2
-			case x < 1000:
-				return 3
-			default:
-				return 4
-			}
-		case x < 1000000:
-			if x < 100000 {
-				return 5
-			}
-			return 6
-		case x < 100000000:
-			if x < 10000000 {
-				return 7
-			}
-			return 8
-		default:
-			return 9
-		}
-	case x < 100000000000000:
-		switch {
-		case x < 100000000000:
-			if x < 10000000000 {
-				return 10
-			}
-			return 11
-		case x < 1000000000000:
-			return 12
-		case x < 10000000000000:
-			return 13
-		default:
-			return 14
-		}
-	case x < 1000000000000000000:
-		switch {
-		case x < 1000000000000000:
-			return 15
-		case x < 10000000000000000:
-			return 16
-		case x < 100000000000000000:
-			return 17
-		default:
-			return 18
-		}
-	default:
-		if x < 10000000000000000000 {
-			return 19
-		}
-		return 20
+	// An int of n bits has floor(n * log10(2)) decimal digits or one more, and
+	// 1233/4096 is close enough to log10(2) for n <= 64. x|1 makes 0 a digit,
+	// and no power of ten but the first is odd.
+	x |= 1
+	n := bits.Len64(x) * 1233 >> 12
+	if x >= mpdPow10[n] {
+		n++
 	}
+	return int64(n)
 }
 
 // coeffDigits is the number of decimal digits of c (1 for zero).

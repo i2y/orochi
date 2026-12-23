@@ -74,7 +74,7 @@
 // The reports about coroutines that were never awaited, pending tasks and
 // exceptions that nobody retrieved are in finalize_asyncio.go. Futures and
 // tasks (FutureObj_finalize, TaskObj_finalize) have no Go finalizer, and
-// generators and coroutines get theirs at the first collection they are
+// generators of all kinds get theirs at the first collection they are
 // alive at. What bounds the memory that dead objects hold until their
 // finalizers have run is in finalize_unwind.go.
 
@@ -403,7 +403,7 @@ func finalizerAllocated(ts *ThreadState, t *TypeObject, obj Value) {
 // program sees: it is suspended at a yield that an exception handler (a
 // try, a with) covers, so closing it runs the handler's code. An async
 // generator is always one, as its finalizer hook (sys.set_asyncgen_hooks)
-// is called; it is registered when its hooks are initialized, at its first
+// is called; it is tracked when its hooks are initialized, at its first
 // __anext__, asend, athrow or aclose (async_gen_init_hooks). (CPython
 // finalizes every generator, but closing one that is not inside a handler
 // only frees it. A coroutine that was never awaited is found apart from this:
@@ -486,14 +486,6 @@ func yieldHandlerObservable(code *PyCodeObject, pc int) bool {
 		}
 	}
 	return false
-}
-
-// finalizerAllocatedGen registers the generator, coroutine or async
-// generator gen of a code that codeGenFinalizable accepts: a generator or
-// coroutine when it is made, an async generator when its hooks are
-// initialized.
-func finalizerAllocatedGen(ts *ThreadState, gen Value) {
-	registerFinalizer(ts, gen, finOther, true)
 }
 
 // genFinishedForFinalizer reports whether o is a generator, coroutine or

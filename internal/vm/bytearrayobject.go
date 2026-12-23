@@ -193,6 +193,10 @@ func byteAllocGrowthCapacity(n int) int {
 	return exact
 }
 
+// bytearrayTakeMin is the least number of bytes whose memory take_bytes hands
+// on: copying fewer costs less than what else it does.
+const bytearrayTakeMin = 512
+
 func makeByteSliceGrowth(n int) []byte {
 	return make([]byte, n, byteAllocGrowthCapacity(n))
 }
@@ -2446,9 +2450,17 @@ func bytearray_take_bytes(ts *ThreadState, self Value, args []Value) Value {
 		return ret
 	}
 
-	// Copy the taken bytes to a new bytes. Allocate and then copy so we
-	// don't get a shared immortal one-character singleton!
-	result := bytesCopyNew(data[:to_take])
+	var result Value
+	if to_take >= bytearrayTakeMin && cap(obj.ob_bytes)-to_take <= to_take/8 {
+		// The taken bytes keep the memory, as in C, where a bytes object
+		// holds it. orochi: when little of it is lost; nothing refers to it
+		// but obj, which has no exports and gets other memory below.
+		result = bytesFromSlice(data[:to_take:to_take])
+	} else {
+		// Copy the taken bytes to a new bytes. Allocate and then copy so we
+		// don't get a shared immortal one-character singleton!
+		result = bytesCopyNew(data[:to_take])
+	}
 
 	// Move the remaining bytes to a fresh backing of the exact size.
 	if remaining_length == 0 {
@@ -2560,6 +2572,18 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 			}
 			if size > pyByteArraySizeMax-len(bs) {
 				return PyErr_NoMemory(ts)
+			}
+			if size == 0 && len(bs) >= bytearrayTakeMin && len(bs) >= obj.ob_alloc &&
+				atomic.LoadInt64(&obj.ob_exports) == 0 && !allocTooLarge(len(bs)+1) {
+				// orochi: the first bytes of a buffer that take_bytes empties
+				// (asyncio's StreamReader): memory of their size, which
+				// take_bytes hands on, without the room to grow that
+				// bytearray_resize_unchecked adds.
+				backing := make([]byte, len(bs)+1)
+				copy(backing, bs)
+				obj.ob_bytes, obj.ob_start = backing, 0
+				obj.ob_size, obj.ob_alloc = len(bs), len(bs)
+				return Py_None
 			}
 			if bytearray_resize_lock_held(ts, self, size+len(bs)) < 0 {
 				return NULL

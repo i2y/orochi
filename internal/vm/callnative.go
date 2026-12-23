@@ -30,6 +30,7 @@ const (
 	nativeCallHit     = iota // the call was made and its result stored (or, for a dry run, would be)
 	nativeCallMiss           // the guard failed: nothing happened
 	nativeCallFail           // the call raised: an exception is set
+	nativeCallAwaited        // orochi: as nativeCallHit, and the GET_AWAITABLE that follows is done too (callGenerator)
 	nativeCallRefused        // orochi: CALL_PY_AOT's guard held, its entry guards did not: the interpreter makes the call
 )
 
@@ -142,7 +143,7 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 			return nativeCallFail
 		}
 
-	case cacheCallNativeBuiltinO, cacheCallNativeBuiltinFast, cacheCallNativeMethodO, cacheCallNativeMethodNoargs, cacheCallNativeMethodFast:
+	case cacheCallNativeBuiltinO, cacheCallNativeBuiltinFast, cacheCallNativeMethodO, cacheCallNativeMethodNoargs, cacheCallNativeMethodFast, cacheCallPyGen:
 		if !exec {
 			return callNativeGuard(ts, c.kind, in, regs, args0, total)
 		}
@@ -300,6 +301,11 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		frame.instrPtr = pc
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcall)(ts, self, regs[args0+1:args0+total:args0+total])
+	case cacheCallPyGen:
+		if !generatorCallee(callable) {
+			return nativeCallMiss, ts
+		}
+		return callGenerator(ts, frame, in, pc, regs, args0, total), ts
 	default:
 		return callNativeFast(ts, frame, in, c, pc, regs, args0, total, true), ts
 	}
@@ -324,6 +330,10 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 func callNativeGuard(ts *ThreadState, kind uint8, in *bytecode.Instr, regs []Value, args0, total int32) int {
 	callable := regLoad(regs, in.B)
 	switch kind {
+	case cacheCallPyGen:
+		if generatorCallee(callable) {
+			return nativeCallHit
+		}
 	case cacheCallNativeBuiltinO:
 		if total == 1 && Py_IS_TYPE(callable, &PyCFunction_Type) &&
 			cast[PyCFunctionObject](callable.O).mMl.MlFlags == METH_O && ts.cRecursionRemaining > 0 {
@@ -366,6 +376,10 @@ func callNativeGuard(ts *ThreadState, kind uint8, in *bytecode.Instr, regs []Val
 func classifyNativeCall(callable Value, args []Value) uint8 {
 	total := len(args)
 	switch Py_TYPE(callable) {
+	case &PyFunction_Type:
+		if generatorCallee(callable) {
+			return cacheCallPyGen
+		}
 	case &PyCFunction_Type:
 		cf := cast[PyCFunctionObject](callable.O)
 		switch cf.mMl.MlFlags {
@@ -501,7 +515,7 @@ func driveNativeCall(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeOb
 	expired := c.kind == cacheEmpty
 	if !expired {
 		switch callNativeFast(ts, frame, in, c, pc, regs, int32(args0), int32(positional), true) {
-		case nativeCallHit:
+		case nativeCallHit, nativeCallAwaited:
 			return callSiteDone
 		case nativeCallFail:
 			return callSiteFail

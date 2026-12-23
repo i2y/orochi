@@ -882,7 +882,7 @@ Return the code object being executed in this frame.
 [clinic start generated code]*/
 
 func frame_code_get_impl(ts *ThreadState, self *PyFrameObject) Value {
-	if PySys_Audit(ts, "object.__getattr__", valueOf(self), "f_code") < 0 {
+	if audits(ts) && PySys_Audit(ts, "object.__getattr__", valueOf(self), "f_code") < 0 {
 		return NULL
 	}
 	return PyFrame_GetCode(self).value()
@@ -2299,11 +2299,34 @@ func init_frame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObjec
 	_PyFrame_Initialize(ts, frame, fn, locals, code, nil)
 }
 
+// frameObjectRoom is a frame object with room for a few locals.
+type frameObjectRoom[T any] struct {
+	PyFrameObject
+	room T
+}
+
 // _PyFrame_New_NoTrack returns a new frame object for a frame that runs
-// code. orochi: C allocates the frame object with room for the frame data
-// it may own (the slots of code); see PyFrameObject.
+// code. As in C, the frame object is allocated with room for the frame that
+// it may own: for the locals of code, without its temporaries.
 func _PyFrame_New_NoTrack(code *PyCodeObject) *PyFrameObject {
-	f := &PyFrameObject{Object: Object{ObType: &PyFrame_Type}}
+	var f *PyFrameObject
+	switch n := code.coNlocalsplus; {
+	case n == 0:
+		f = new(PyFrameObject)
+	case n <= 2:
+		o := new(frameObjectRoom[[2]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	case n <= 4:
+		o := new(frameObjectRoom[[4]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	case n <= 8:
+		o := new(frameObjectRoom[[8]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	default:
+		f = new(PyFrameObject)
+		f.data.localsplus = make([]Value, n)
+	}
+	f.ObType = &PyFrame_Type
 	f.fBack = nil
 	f.fTrace = NULL
 	f.fTraceLines = true
@@ -2336,8 +2359,7 @@ func PyFrame_New(ts *ThreadState, code *PyCodeObject, globals *DictObject, local
 		return nil
 	}
 	f := _PyFrame_New_NoTrack(code)
-	// orochi: the frame data the frame object owns (C's _f_frame_data).
-	frame := &_PyInterpreterFrame{localsplus: make([]Value, _PyFrame_NumSlotsForCodeObject(code))}
+	frame := &f.data
 	init_frame(ts, frame, fn, locals)
 	f.fFrame = frame
 	f.fFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT

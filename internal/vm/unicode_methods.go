@@ -266,7 +266,7 @@ func asciiSwapCase(ts *ThreadState, self *StrObject, first, second uint64) Value
 		// is 0 after the characters.
 		if n > 0 {
 			w := shortWord(from, n)
-			*(*uint64)(to) = w ^ (asciiLetters(w, first)|asciiLetters(w, second))>>2
+			putWord(to, 0, w^(asciiLetters(w, first)|asciiLetters(w, second))>>2)
 		}
 		return res.value()
 	}
@@ -278,7 +278,7 @@ func asciiSwapCase(ts *ThreadState, self *StrObject, first, second uint64) Value
 			i = n - 8 // the last eight, some of them again
 		}
 		w := wordAt(from, i)
-		*(*uint64)(unsafe.Add(to, i)) = w ^ (asciiLetters(w, first)|asciiLetters(w, second))>>2
+		putWord(to, i, w^(asciiLetters(w, first)|asciiLetters(w, second))>>2)
 		if i == n-8 {
 			return res.value()
 		}
@@ -2617,7 +2617,7 @@ func PyUnicode_Substring(self *StrObject, start, end int) *StrObject {
 		if length <= strInlineSize {
 			// orochi: the object has room for a copy, which does not
 			// keep self's memory alive.
-			return newStrPiece(data[start:start+length], true)
+			return asciiPiece(self, start, length)
 		}
 		return _PyUnicode_FromASCII(data[start : start+length])
 	} else {
@@ -2858,9 +2858,13 @@ func unicode_repeat(ts *ThreadState, str Value, len int) Value {
 		kind := PyUnicode_KIND(s)
 		fill_char := PyUnicode_READ(kind, s.data, 0)
 		if kind == PyUnicode_1BYTE_KIND {
-			to := PyUnicode_DATA(u)
-			for n = 0; n < len; n++ { // memset
-				to[n] = byte(fill_char)
+			to := unsafe.Pointer(unsafe.SliceData(PyUnicode_DATA(u)))
+			w := uint64(fill_char) * wordOnes
+			for n = 0; n+8 <= len; n += 8 { // memset
+				*(*uint64)(unsafe.Add(to, n)) = w
+			}
+			for ; n < len; n++ {
+				*(*byte)(unsafe.Add(to, n)) = byte(fill_char)
 			}
 		} else if kind == PyUnicode_2BYTE_KIND {
 			ucs2 := PyUnicode_2BYTE_DATA(u)
@@ -3572,16 +3576,28 @@ func unicode_translate_call_errorhandler(ts *ThreadState, errors cstring,
 	return resunicode
 }
 
+// charmapItem is PyMapping_GetOptionalItem for charmaptranslate_lookup: found is
+// false when mapping has no w, and x is NULL with an exception set on error.
+func charmapItem(ts *ThreadState, mapping, w Value) (x Value, found bool) {
+	rc := PyMapping_GetOptionalItem(ts, mapping, w, &x)
+	return x, rc != 0
+}
+
 // Lookup the character c in the mapping and put the result in result.
 // The result can be PyLong, PyUnicode, None or NULL.
 // If the result is PyLong, put its value in replace.
 // Return 0 on success, -1 on error
 func charmaptranslate_lookup(ts *ThreadState, c rune, mapping Value, result *Value, replace *rune) int {
 	w := PyLong_FromLong(int64(c))
-	var x Value
-
-	rc := PyMapping_GetOptionalItem(ts, mapping, w, &x)
-	if rc == 0 {
+	x, found := NULL, true
+	if PyDict_CheckExact(mapping) {
+		// orochi: without the address of x, which would make it an allocation.
+		x = PyDict_GetItemWithError(ts, mapping, w)
+		found = !x.IsNULL() || PyErr_Occurred(ts) != nil
+	} else {
+		x, found = charmapItem(ts, mapping, w)
+	}
+	if !found {
 		// No mapping found means: use 1:1 mapping.
 		*result = NULL
 		return 0
@@ -3718,8 +3734,8 @@ func unicode_fast_translate(ts *ThreadState, input *StrObject, mapping Value,
 
 	len = PyUnicode_GET_LENGTH(input)
 
-	for k := range ascii_table { // memset(ascii_table, 0xff, 128)
-		ascii_table[k] = 0xff
+	for k := 0; k < 128; k += 8 { // memset(ascii_table, 0xff, 128)
+		putWord(unsafe.Pointer(&ascii_table), k, ^uint64(0))
 	}
 
 	// orochi: in and out index the code units of input and of the
@@ -4189,6 +4205,9 @@ func unicode_subscript(ts *ThreadState, self, item Value) Value {
 			slicelength == PyUnicode_GET_LENGTH(s) {
 			return unicode_result_unchanged(self)
 		} else if step == 1 {
+			if s.ascii && slicelength <= strInlineSize {
+				return asciiPiece(s, start, slicelength).value()
+			}
 			return PyUnicode_Substring(s,
 				start, start+slicelength).value()
 		}

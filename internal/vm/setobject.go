@@ -726,7 +726,11 @@ func set_clear_internal(self Value) int {
 func setNextEntry(so *PySetObject, pos int) (*setentry, int) {
 	table := so.table
 	for ; pos < len(table); pos++ {
-		if o := table[pos].key.O; o != nil && o != &_dummy_struct {
+		o := table[pos].key.O
+		if o == nil {
+			continue
+		}
+		if o != &_dummy_struct {
 			return &table[pos], pos + 1
 		}
 	}
@@ -2029,9 +2033,38 @@ func set_issubset_impl(ts *ThreadState, so *PySetObject, other Value) Value {
 		return Py_False
 	}
 
-	for entry, pos := setNextEntry(so, 0); entry != nil; entry, pos = setNextEntry(so, pos) {
-		key := entry.key
-		rv = set_contains_entry(ts, asSet(other), key, entry.hash)
+	// orochi: most searches end at the first entry, which this loop looks at
+	// itself. The tables are read again after a comparison that can have run
+	// Python code.
+	for pos := 0; ; pos++ {
+		table, in := so.table, asSet(other)
+		inTable := in.table
+		for ; pos < len(table); pos++ {
+			entry := &table[pos]
+			o := entry.key.O
+			if o == nil {
+				continue
+			}
+			if o == &_dummy_struct {
+				continue
+			}
+			first := &inTable[uint64(entry.hash)&uint64(len(inTable)-1)]
+			if first.key.O == o && first.key.N == entry.key.N {
+				continue
+			}
+			if first.key.O == nil {
+				return Py_False
+			}
+			if i := setFind(in, entry.key, entry.hash); i == setAbsent {
+				return Py_False
+			} else if i == setUnknown {
+				break
+			}
+		}
+		if pos >= len(table) {
+			return Py_True
+		}
+		rv = set_contains_entry(ts, in, table[pos].key, table[pos].hash)
 		if rv < 0 {
 			return NULL
 		}
@@ -2039,7 +2072,6 @@ func set_issubset_impl(ts *ThreadState, so *PySetObject, other Value) Value {
 			return Py_False
 		}
 	}
-	return Py_True
 }
 
 // set_issuperset is set.issuperset(other), the clinic wrapper of

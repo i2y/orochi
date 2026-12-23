@@ -296,7 +296,7 @@ func asciiCaseWords(result, s []byte, first uint64) int {
 	for i := 0; i < n; i += 8 {
 		w := wordAt(in, i)
 		letters := asciiLetters(w&^wordHighs, first*wordOnes) &^ w
-		*(*uint64)(unsafe.Add(out, i)) = w ^ letters>>2
+		putWord(out, i, w^letters>>2)
 	}
 	return n
 }
