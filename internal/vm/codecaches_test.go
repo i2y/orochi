@@ -85,6 +85,35 @@ assert next(it) == 7 and list(it) == []
 	}
 }
 
+// TestStartCachesDropped: the functions that the start ran have no caches
+// afterwards, and are not nearer to keeping them.
+func TestStartCachesDropped(t *testing.T) {
+	g := newGILTest(t)
+	started := append([]*PyCodeObject(nil), g.ts.interp.youngCaches...)
+	drops := make([]uint8, len(started))
+	for i, co := range started {
+		drops[i] = co.coCacheDrops
+	}
+	if len(started) == 0 {
+		t.Fatal("the start ran no functions")
+	}
+	PyInterpreterState_DropStartCaches(g.ts)
+	for i, co := range started {
+		if co.coCaches != nil {
+			t.Errorf("%s has its caches after the start", PyUnicode_AsUTF8(co.coName))
+		}
+		if co.coCacheDrops != drops[i] {
+			t.Errorf("%s: %d drops, want %d", PyUnicode_AsUTF8(co.coName), co.coCacheDrops, drops[i])
+		}
+	}
+	if n := g.ts.interp.youngCacheInstrs; n != 0 {
+		t.Errorf("the caches of %d instructions wait", n)
+	}
+	if err := g.run(g.ts, "import colorsys, bisect\nassert bisect.bisect([1, 2, 3], 2) == 2"); err != "" {
+		t.Error(err)
+	}
+}
+
 // TestCachesDroppedInKeywords: the caches of a function are dropped while its
 // frame is set up, by what the comparison of a keyword runs.
 func TestCachesDroppedInKeywords(t *testing.T) {

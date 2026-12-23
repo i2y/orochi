@@ -72,3 +72,22 @@ func dropYoungCaches(interp *Interpreter) {
 	clear(young[len(kept):])
 	interp.youngCaches = kept
 }
+
+// PyInterpreterState_DropStartCaches drops the inline caches of the functions
+// that the start of the interpreter of ts ran, a quarter of the memory of an
+// interpreter that waits for work: most of them never run again. It does not
+// count as a drop, so they keep their caches as early as others do.
+func PyInterpreterState_DropStartCaches(ts *ThreadState) {
+	interp := ts.interp
+	started := interp.youngCaches
+	interp.youngCaches = append([]*PyCodeObject(nil), started...)
+	dropYoungCaches(interp)
+	for _, co := range started {
+		if co.coCaches == nil {
+			co.coCacheDrops--
+		}
+	}
+	if len(interp.youngCaches) == 0 {
+		interp.youngCaches = nil
+	}
+}
