@@ -297,7 +297,7 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 			for i := 0; i < n; i++ {
 				if !entries[i].meValue.IsNULL() {
 					s.visit(entries[i].meValue)
-					s.visit(entries[i].meKey)
+					s.visit(entries[i].meKey.value())
 				}
 			}
 		}
@@ -307,7 +307,7 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		pos := 0
 		var entry *setentry
 		for set_next(so, &pos, &entry) {
-			s.visit(entry.key)
+			s.visit(entry.key.value())
 		}
 	case typ == &PyCell_Type:
 		s.visit(asCell(obj).obRef)
@@ -534,14 +534,14 @@ func (s *gcReferentScanner) visitItems(v Value) {
 				s.visit(link.result)
 				continue
 			}
-			s.visit(e.meKey)
+			s.visit(e.meKey.value())
 			s.visit(e.meValue)
 		}
 	case PySet_CheckExact(v):
 		pos := 0
 		var entry *setentry
 		for set_next(asSet(v), &pos, &entry) {
-			s.visit(entry.key)
+			s.visit(entry.key.value())
 		}
 	default:
 		s.visit(v)

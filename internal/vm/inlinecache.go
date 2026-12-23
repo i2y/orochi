@@ -826,7 +826,7 @@ func dictEntryCacheHit(mp *DictObject, keys unsafe.Pointer, entry *PyDictKeyEntr
 	if entry == nil || entry.meValue.IsNULL() {
 		return NULL, false
 	}
-	if !Is(entry.meKey, key) {
+	if !entry.meKey.is(key) {
 		return NULL, false
 	}
 	return entry.meValue, true
@@ -845,7 +845,7 @@ func instanceDictHintEntry(obj Value, l *layout, index int32, name Value) *PyDic
 	}
 	if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
 		if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(index) < uint(dk.dkNentries) {
-			if ep := &dk.dkEntries[index]; Is(ep.meKey, name) && !ep.meValue.IsNULL() {
+			if ep := &dk.dkEntries[index]; ep.meKey.is(name) && !ep.meValue.IsNULL() {
 				return ep
 			}
 		}
@@ -863,7 +863,7 @@ func instanceDictHintStoreEntry(obj Value, l *layout, index int32, name Value) *
 	}
 	if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
 		if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(index) < uint(dk.dkNentries) {
-			if ep := &dk.dkEntries[index]; Is(ep.meKey, name) && !ep.meValue.IsNULL() {
+			if ep := &dk.dkEntries[index]; ep.meKey.is(name) && !ep.meValue.IsNULL() {
 				return ep
 			}
 		}
@@ -918,7 +918,7 @@ func instanceDictLacks(obj Value, l *layout, name *StrObject) bool {
 // every hit is essential: replacing an existing builtin's value does not
 // change the key-set version, while inserting or deleting a name does.
 func builtinEntryCacheHit(entry *PyDictKeyEntry, name Value) (Value, bool) {
-	if entry == nil || entry.meValue.IsNULL() || !Is(entry.meKey, name) {
+	if entry == nil || entry.meValue.IsNULL() || !entry.meKey.is(name) {
 		return NULL, false
 	}
 	return entry.meValue, true
@@ -1668,7 +1668,7 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 	if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) {
 		if unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 			entry := cacheDictEntry(c)
-			if entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+			if entry != nil && !entry.meValue.IsNULL() && entry.meKey.is(name) {
 				entry.meValue = value
 				return 0
 			}

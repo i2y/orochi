@@ -913,7 +913,7 @@ eval:
 										pc++
 										continue eval
 									}
-								} else if ep.meHash == Py_hash_t(key.N) {
+								} else if ep.meKey.N == key.N || ep.meKey.O == floatObject {
 									break
 								}
 							} else if ix == DKIX_EMPTY {
@@ -951,7 +951,7 @@ eval:
 								pc++
 								continue eval
 							}
-							if es := asStr(ep.meKey); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+							if es := ep.meKey.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
 								n := len(ks.data)
 								if n > 32 {
 									break
@@ -1025,7 +1025,7 @@ eval:
 										pc++
 										continue eval
 									}
-								} else if ep.meHash == Py_hash_t(key.N) {
+								} else if ep.meKey.N == key.N || ep.meKey.O == floatObject {
 									break
 								}
 							} else if ix == DKIX_EMPTY {
@@ -1049,7 +1049,7 @@ eval:
 									pc++
 									continue eval
 								}
-								if es := asStr(ep.meKey); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+								if es := ep.meKey.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
 									n := len(ks.data)
 									if n > 32 {
 										break
@@ -1103,7 +1103,7 @@ eval:
 										pc++
 										continue eval
 									}
-								} else if ep.meHash == Py_hash_t(key.N) {
+								} else if ep.meKey.N == key.N || ep.meKey.O == floatObject {
 									break
 								}
 							} else if ix == DKIX_EMPTY {
@@ -1129,7 +1129,7 @@ eval:
 									pc++
 									continue eval
 								}
-								if es := asStr(ep.meKey); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+								if es := ep.meKey.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
 									n := len(ks.data)
 									if n > 32 {
 										break
@@ -1172,20 +1172,21 @@ eval:
 						}
 						for {
 							e := &table[j]
-							if e.hash == 0 && e.key.IsNULL() {
+							if e.key.IsNULL() {
 								regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpNotIn)
 								pc++
 								continue eval
 							}
-							if uint64(e.hash) == hash {
-								if e.key.O == key.O && e.key.N == key.N {
+							if e.key.O == smallIntObject {
+								if e.key.N == key.N {
 									regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
 									pc++
 									continue eval
 								}
-								if e.key.O != smallIntObject {
-									break dispatch
-								}
+							} else if e.key.N == key.N || e.key.O == floatObject {
+								// Another key of the same hash, or one whose
+								// hash is not at hand (tableKey).
+								break dispatch
 							}
 							if probes == 0 {
 								break
@@ -1560,7 +1561,12 @@ eval:
 						di.diPos = i + 1
 						di.len--
 						if Py_TYPE(iter).fastIter == fastIterDictKeys {
-							next = entries[i].meKey
+							// tableKey.value, written out.
+							if k := &entries[i].meKey; k.O == smallIntObject || k.O == floatObject {
+								next = Value{N: k.N, O: k.O}
+							} else {
+								next = Value{O: k.O}
+							}
 						} else {
 							next = entries[i].meValue
 						}
@@ -1626,13 +1632,18 @@ eval:
 				} else {
 					i := si.siPos
 					table := so.table
-					for i <= so.mask && (table[i].key.IsNULL() || Is(table[i].key, dummy)) {
+					for i <= so.mask && (table[i].key.IsNULL() || table[i].key.O == &_dummy_struct) {
 						i++
 					}
 					si.siPos = i + 1
 					if i <= so.mask {
 						si.len--
-						next = table[i].key
+						// tableKey.value, written out.
+						if k := &table[i].key; k.O == smallIntObject || k.O == floatObject {
+							next = Value{N: k.N, O: k.O}
+						} else {
+							next = Value{O: k.O}
+						}
 					} else {
 						si.siSet = nil
 						next = NULL
@@ -1677,8 +1688,13 @@ eval:
 					regStore(regs, in.A, Value{O: &_Py_NoneStruct})
 				}
 				first, second := registerOf(regs, un.A), registerOf(regs, un.A+1)
-				key, value := entries[i].meKey, entries[i].meValue
-				first.N, second.N = key.N, value.N
+				key, value := &entries[i].meKey, entries[i].meValue
+				// The N of the key itself: tableKey.value.
+				n = 0
+				if key.O == smallIntObject || key.O == floatObject {
+					n = int(key.N)
+				}
+				first.N, second.N = uint64(n), value.N
 				first.O, second.O = key.O, value.O
 				pc += 2
 				continue
@@ -2801,7 +2817,7 @@ eval:
 								isMeth, hit = 1, true
 								break
 							}
-							if ix >= 0 && asStr(ents[ix].meKey).hash == name.hash {
+							if ix >= 0 && ents[ix].meKey.str().hash == name.hash {
 								break
 							}
 							perturb >>= PERTURB_SHIFT

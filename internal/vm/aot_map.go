@@ -43,8 +43,8 @@ func aotDictLookup(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t) i
 	for {
 		ix := dictkeys_get_index(dk, i)
 		if ix >= 0 {
-			if ep := &dk.dkEntries[ix]; ep.meHash == hash {
-				eq, ok := AOTSame(ts, ep.meKey, key)
+			if ep := &dk.dkEntries[ix]; ep.meKey.hashIs(hash) {
+				eq, ok := AOTSame(ts, ep.meKey.value(), key)
 				if !ok {
 					return aotNotSafe
 				}
@@ -160,7 +160,7 @@ func aotKeysSafe(ts *ThreadState, mp *DictObject) bool {
 		return true
 	}
 	for i := range dk.dkEntries[:dk.dkNentries] {
-		if key := dk.dkEntries[i].meKey; !key.IsNULL() && !aotKeySafe(ts, key) {
+		if key := dk.dkEntries[i].meKey.value(); !key.IsNULL() && !aotKeySafe(ts, key) {
 			return false
 		}
 	}
@@ -247,14 +247,14 @@ func aotSetLookup(ts *ThreadState, so *PySetObject, key Value, hash Py_hash_t) *
 		}
 		for ; probes >= 0; probes-- {
 			entry := &table[j]
-			if entry.hash == 0 && entry.key.IsNULL() {
+			if entry.key.IsNULL() {
 				return entry
 			}
-			if entry.hash == hash {
-				eq := quietEqual(entry.key, key, quietKeyBudget)
+			if entry.key.hashIs(hash) {
+				eq := quietEqual(entry.key.value(), key, quietKeyBudget)
 				if eq < 0 {
 					// This comparison counts in the recursion.
-					same, ok := AOTSame(ts, entry.key, key)
+					same, ok := AOTSame(ts, entry.key.value(), key)
 					if !ok || !AOTCompareRoom(ts) {
 						return nil
 					}
@@ -325,7 +325,7 @@ func AOTSetUpdate(ts *ThreadState, s, v Value) bool {
 // aotItemsSafe is aotKeysSafe for the items of a set.
 func aotItemsSafe(ts *ThreadState, so *PySetObject) bool {
 	for i := range so.table[:so.mask+1] {
-		if key := so.table[i].key; !key.IsNULL() && !Is(key, dummy) && !aotKeySafe(ts, key) {
+		if key := so.table[i].key; !key.IsNULL() && key.O != &_dummy_struct && !aotKeySafe(ts, key.value()) {
 			return false
 		}
 	}
@@ -351,7 +351,6 @@ func AOTSetDiscard(ts *ThreadState, s, key Value) (found, ok bool) {
 		return false, true
 	}
 	entry.key = dummy
-	entry.hash = -1
 	so.used--
 	return true, true
 }
@@ -453,7 +452,7 @@ func AOTDictNext(it Value) (k, v Value, state int) {
 	}
 	di.diPos = i + 1
 	di.len--
-	return entries[i].meKey, entries[i].meValue, AOTIterItem
+	return entries[i].meKey.value(), entries[i].meValue, AOTIterItem
 }
 
 // aotDictChanged reports whether the next step of di raises RuntimeError.
@@ -484,7 +483,7 @@ func AOTSetNext(it Value) (v Value, state int) {
 		return NULL, AOTIterStop
 	}
 	i := si.siPos
-	for i <= so.mask && (so.table[i].key.IsNULL() || Is(so.table[i].key, dummy)) {
+	for i <= so.mask && (so.table[i].key.IsNULL() || so.table[i].key.O == &_dummy_struct) {
 		i++
 	}
 	si.siPos = i + 1
@@ -493,7 +492,7 @@ func AOTSetNext(it Value) (v Value, state int) {
 		return NULL, AOTIterEnd
 	}
 	si.len--
-	return so.table[i].key, AOTIterItem
+	return so.table[i].key.value(), AOTIterItem
 }
 
 // AOTNext is the step of the iterator it of a list, tuple, range, dict, set or

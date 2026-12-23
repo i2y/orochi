@@ -87,7 +87,7 @@ func TestSetResizeClearsTables(t *testing.T) {
 		t.Helper()
 		n := 0
 		for i := range so.table {
-			if !so.table[i].key.IsNULL() && !Is(so.table[i].key, dummy) {
+			if !so.table[i].key.IsNULL() && !so.table[i].key.same(dummy) {
 				n++
 			}
 		}
@@ -96,8 +96,8 @@ func TestSetResizeClearsTables(t *testing.T) {
 		}
 		if !sameTable(so.table, so.smalltable[:]) {
 			for i := range so.smalltable {
-				if !so.smalltable[i].key.IsNULL() || so.smalltable[i].hash != 0 {
-					t.Errorf("%s: small table entry %d is %v, hash %d, while the set has a large table", step, i, so.smalltable[i].key, so.smalltable[i].hash)
+				if !so.smalltable[i].key.IsNULL() || so.smalltable[i].key.hash() != 0 {
+					t.Errorf("%s: small table entry %d is %v, hash %d, while the set has a large table", step, i, so.smalltable[i].key.value(), so.smalltable[i].key.hash())
 				}
 			}
 		}

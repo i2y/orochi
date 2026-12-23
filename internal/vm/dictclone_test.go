@@ -130,7 +130,7 @@ func TestCloneCombinedDictKeys(t *testing.T) {
 			continue
 		}
 		for i := range ok.dkEntries {
-			if a, b := keys.dkEntries[i], ok.dkEntries[i]; a.meHash != b.meHash || !Is(a.meKey, b.meKey) || !Is(a.meValue, b.meValue) {
+			if a, b := keys.dkEntries[i], ok.dkEntries[i]; !a.meKey.same(b.meKey) || !Is(a.meValue, b.meValue) {
 				t.Errorf("n=%d: entry %d differs", n, i)
 			}
 		}

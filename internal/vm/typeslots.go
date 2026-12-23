@@ -1778,7 +1778,7 @@ func slotNamesOf(ts *ThreadState, t *TypeObject) slotNameSet {
 			if e.meValue.IsNULL() || e.meKey.IsNULL() {
 				continue
 			}
-			key := asStr(e.meKey)
+			key := e.meKey.str()
 			if !key.ascii || len(key.data) < 6 || key.data[:2] != "__" {
 				continue
 			}

@@ -20,7 +20,7 @@ func aotDictStateOf(v Value) aotDictState {
 	dk := d.maKeys
 	s := aotDictState{d.maUsed, int(dk.dkLog2Size), dk.dkNentries, dk.dkUsable, dk.dkKind, nil}
 	for _, e := range dk.dkEntries[:dk.dkNentries] {
-		s.items = append(s.items, e.meKey, e.meValue)
+		s.items = append(s.items, e.meKey.value(), e.meValue)
 	}
 	return s
 }
@@ -50,7 +50,7 @@ func aotSameValue(a, b Value) bool {
 			return false
 		}
 		for i, e := range x.table {
-			if e.hash != y.table[i].hash || !aotSameValue(e.key, y.table[i].key) {
+			if e.key.hash() != y.table[i].key.hash() || !aotSameValue(e.key.value(), y.table[i].key.value()) {
 				return false
 			}
 		}

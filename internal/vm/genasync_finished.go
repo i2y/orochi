@@ -151,12 +151,11 @@ func setDiscardIdentical(so *PySetObject, key Value, hash Py_hash_t) bool {
 		}
 		for j := i; j <= i+probes; j++ {
 			entry := &so.table[j]
-			if entry.hash == 0 && entry.key.IsNULL() {
+			if entry.key.IsNULL() {
 				return false
 			}
-			if Is(entry.key, key) {
+			if entry.key.is(key) {
 				entry.key = dummy
-				entry.hash = -1
 				so.used--
 				return true
 			}

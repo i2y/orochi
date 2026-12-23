@@ -36,6 +36,7 @@
 package vm
 
 import (
+	"math"
 	"math/bits"
 	"unicode/utf8"
 	"unsafe"
@@ -327,13 +328,12 @@ func noteDictMutation(mp *DictObject) { mp.maVersion += dictVersionIncrement }
 
 // PyDictKeyEntry is an entry of a table. orochi: it is also
 // PyDictUnicodeEntry, the entry of tables of str keys, which has no me_hash:
-// those tables leave me_hash unused (the hash of an exact str is cached in
-// it), and _PyDict_KeysSize counts CPython's sizes of both.
+// those tables leave the hash of the key 0 (the hash of an exact str is cached
+// in it), and _PyDict_KeysSize counts CPython's sizes of both.
 type PyDictKeyEntry struct {
-	/* Cached hash code of me_key. */
-	meHash  Py_hash_t
-	meKey   Value
-	meValue Value /* This field is only meaningful for combined tables */
+	/* Cached hash code of me_key. */ // orochi: in the key (tableKey)
+	meKey                             tableKey
+	meValue                           Value /* This field is only meaningful for combined tables */
 }
 
 // DictKeysKind is the kind of the keys of a table.
@@ -927,13 +927,13 @@ func compare_unicode_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObje
 	ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int {
 	ep := &ep0[ix]
 
-	if unicode_get_hash(ep.meKey) == hash {
+	if ep.meKey.str().hash == hash {
 		startkey := ep.meKey
-		cmp := PyObject_RichCompareBool(ts, startkey, key, Py_EQ)
+		cmp := PyObject_RichCompareBool(ts, startkey.value(), key, Py_EQ)
 		if cmp < 0 {
 			return DKIX_ERROR
 		}
-		if dk == mp.maKeys && Is(ep.meKey, startkey) {
+		if dk == mp.maKeys && ep.meKey.same(startkey) {
 			return cmp
 		} else {
 			/* The dict was mutated, restart */
@@ -952,8 +952,8 @@ func compare_unicode_unicode(ts *ThreadState, mp *DictObject, dk *PyDictKeysObje
 	ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int {
 	ep := &ep0[ix]
 	ep_key := ep.meKey
-	if Is(ep_key, key) ||
-		(unicode_get_hash(ep_key) == hash && unicode_eq(asStr(ep_key), asStr(key))) {
+	if ep_key.O == key.O ||
+		(ep_key.str().hash == hash && unicode_eq(ep_key.str(), asStr(key))) {
 		return 1
 	}
 	return 0
@@ -972,8 +972,8 @@ func unicodekeys_lookup_unicode(dk *PyDictKeysObject, key Value, hash Py_hash_t)
 		ix := dictkeys_get_index(dk, i)
 		if ix >= 0 {
 			epKey := ep0[ix].meKey
-			if Is(epKey, key) ||
-				(unicode_get_hash(epKey) == hash && unicode_eq(asStr(epKey), asStr(key))) {
+			if epKey.O == key.O ||
+				(epKey.str().hash == hash && unicode_eq(epKey.str(), asStr(key))) {
 				return ix
 			}
 		} else if ix == DKIX_EMPTY {
@@ -995,8 +995,8 @@ func unicodekeys_lookup_unicode_from(dk *PyDictKeysObject, key Value, hash Py_ha
 	for {
 		if ix >= 0 {
 			ep := &ep0[ix]
-			if Is(ep.meKey, key) ||
-				(unicode_get_hash(ep.meKey) == hash && unicode_eq(asStr(ep.meKey), asStr(key))) {
+			if ep.meKey.O == key.O ||
+				(ep.meKey.str().hash == hash && unicode_eq(ep.meKey.str(), asStr(key))) {
 				*value_addr = ep.meValue
 				return ix
 			}
@@ -1013,16 +1013,16 @@ func unicodekeys_lookup_unicode_from(dk *PyDictKeysObject, key Value, hash Py_ha
 func compare_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,
 	ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int {
 	ep := &ep0[ix]
-	if Is(ep.meKey, key) {
+	if ep.meKey.is(key) {
 		return 1
 	}
-	if ep.meHash == hash {
+	if ep.meKey.hashIs(hash) {
 		startkey := ep.meKey
-		cmp := PyObject_RichCompareBool(ts, startkey, key, Py_EQ)
+		cmp := PyObject_RichCompareBool(ts, startkey.value(), key, Py_EQ)
 		if cmp < 0 {
 			return DKIX_ERROR
 		}
-		if dk == mp.maKeys && Is(ep.meKey, startkey) {
+		if dk == mp.maKeys && ep.meKey.same(startkey) {
 			return cmp
 		} else {
 			/* The dict was mutated, restart */
@@ -1097,11 +1097,11 @@ func _Py_dict_lookup(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t,
 			ix := dictkeys_get_index(dk, i)
 			if ix >= 0 {
 				ep := &ep0[ix]
-				if Is(ep.meKey, key) {
+				if ep.meKey.O == key.O {
 					*value_addr = ep.meValue
 					return ix
 				}
-				if unicode_get_hash(ep.meKey) == hash {
+				if ep.meKey.str().hash == hash {
 					return unicodekeys_lookup_unicode_from(dk, key, hash, i, perturb, ix, value_addr)
 				}
 			} else if ix == DKIX_EMPTY {
@@ -1252,13 +1252,12 @@ func insert_combined_dict(ts *ThreadState, mp *DictObject, hash Py_hash_t, key, 
 
 	if DK_IS_UNICODE(mp.maKeys) {
 		ep := &DK_UNICODE_ENTRIES(mp.maKeys)[mp.maKeys.dkNentries]
-		ep.meKey = key
+		ep.meKey = tableKey{O: key.O}
 		ep.meValue = value
 	} else {
 		ep := &DK_ENTRIES(mp.maKeys)[mp.maKeys.dkNentries]
-		ep.meKey = key
+		ep.meKey = newTableKey(key, hash)
 		ep.meValue = value
-		ep.meHash = hash
 	}
 	mp.maKeys.dkUsable--
 	mp.maKeys.dkNentries++
@@ -1327,12 +1326,11 @@ func insert_to_emptydict(mp *DictObject, key Value, hash Py_hash_t, value Value)
 	dictkeys_set_index(newkeys, hashpos, 0)
 	if unicode {
 		ep := &DK_UNICODE_ENTRIES(newkeys)[0]
-		ep.meKey = key
+		ep.meKey = tableKey{O: key.O}
 		ep.meValue = value
 	} else {
 		ep := &DK_ENTRIES(newkeys)[0]
-		ep.meKey = key
-		ep.meHash = hash
+		ep.meKey = newTableKey(key, hash)
 		ep.meValue = value
 	}
 	mp.maUsed++
@@ -1349,7 +1347,7 @@ Internal routine used by dictresize() to build a hashtable of entries.
 func build_indices_generic(keys *PyDictKeysObject, ep []PyDictKeyEntry, n int) {
 	mask := DK_MASK(keys)
 	for ix := 0; ix != n; ix++ {
-		hash := ep[ix].meHash
+		hash := ep[ix].meKey.hash()
 		i := uint(hash) & mask
 		for perturb := uint(hash); dictkeys_get_index(keys, i) != DKIX_EMPTY; {
 			perturb >>= PERTURB_SHIFT
@@ -1362,7 +1360,7 @@ func build_indices_generic(keys *PyDictKeysObject, ep []PyDictKeyEntry, n int) {
 func build_indices_unicode(keys *PyDictKeysObject, ep []PyDictKeyEntry, n int) {
 	mask := DK_MASK(keys)
 	for ix := 0; ix != n; ix++ {
-		hash := unicode_get_hash(ep[ix].meKey)
+		hash := ep[ix].meKey.str().hash
 		i := uint(hash) & mask
 		for perturb := uint(hash); dictkeys_get_index(keys, i) != DKIX_EMPTY; {
 			perturb >>= PERTURB_SHIFT
@@ -1454,8 +1452,8 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 				for oldentries[ep].meValue.IsNULL() {
 					ep++
 				}
-				newentries[i].meKey = oldentries[ep].meKey
-				newentries[i].meHash = unicode_get_hash(oldentries[ep].meKey)
+				key := oldentries[ep].meKey
+				newentries[i].meKey = tableKey{N: uint64(key.str().hash), O: key.O}
 				newentries[i].meValue = oldentries[ep].meValue
 				ep++
 			}
@@ -1929,7 +1927,7 @@ func _PyDict_SetItem_KnownHash(ts *ThreadState, op, key, value Value, hash Py_ha
 
 func delitem_common(mp *DictObject, hash Py_hash_t, ix int, old_value Value) {
 	if mp.maOwner != nil {
-		typeDictKeyChanged(mp, mp.maKeys.dkEntries[ix].meKey, old_value, NULL)
+		typeDictKeyChanged(mp, mp.maKeys.dkEntries[ix].meKey.value(), old_value, NULL)
 	}
 	hashpos := lookdict_index(mp.maKeys, hash, ix)
 
@@ -1938,13 +1936,12 @@ func delitem_common(mp *DictObject, hash Py_hash_t, ix int, old_value Value) {
 	dictkeys_set_index(mp.maKeys, uint(hashpos), DKIX_DUMMY)
 	if DK_IS_UNICODE(mp.maKeys) {
 		ep := &DK_UNICODE_ENTRIES(mp.maKeys)[ix]
-		ep.meKey = NULL
+		ep.meKey = tableKey{}
 		ep.meValue = NULL
 	} else {
 		ep := &DK_ENTRIES(mp.maKeys)[ix]
-		ep.meKey = NULL
+		ep.meKey = tableKey{} // and its hash
 		ep.meValue = NULL
-		ep.meHash = 0
 	}
 }
 
@@ -2122,8 +2119,8 @@ func _PyDict_Next(op Value, ppos *int, pkey, pvalue *Value, phash *Py_hash_t) bo
 		if i >= n {
 			return false
 		}
-		key = entries[i].meKey
-		hash = unicode_get_hash(entries[i].meKey)
+		key = entries[i].meKey.value()
+		hash = unicode_get_hash(key)
 		value = entries[i].meValue
 	} else {
 		entries := DK_ENTRIES(mp.maKeys)
@@ -2133,8 +2130,8 @@ func _PyDict_Next(op Value, ppos *int, pkey, pvalue *Value, phash *Py_hash_t) bo
 		if i >= n {
 			return false
 		}
-		key = entries[i].meKey
-		hash = entries[i].meHash
+		key = entries[i].meKey.value()
+		hash = entries[i].meKey.hash()
 		value = entries[i].meValue
 	}
 	*ppos = i + 1
@@ -3144,7 +3141,7 @@ func dict_equal_lock_held(ts *ThreadState, a, b *DictObject) int {
 		var hash Py_hash_t
 		if DK_IS_UNICODE(a.maKeys) {
 			ep := &DK_UNICODE_ENTRIES(a.maKeys)[i]
-			key = ep.meKey
+			key = ep.meKey.value()
 			if key.IsNULL() {
 				continue
 			}
@@ -3152,9 +3149,9 @@ func dict_equal_lock_held(ts *ThreadState, a, b *DictObject) int {
 			aval = ep.meValue
 		} else {
 			ep := &DK_ENTRIES(a.maKeys)[i]
-			key = ep.meKey
+			key = ep.meKey.value()
 			aval = ep.meValue
-			hash = ep.meHash
+			hash = ep.meKey.hash()
 		}
 		if !aval.IsNULL() {
 			var cmp int
@@ -3555,10 +3552,10 @@ func dict_popitem_impl(ts *ThreadState, self *DictObject) Value {
 			i--
 		}
 
-		key = ep0[i].meKey
+		key = ep0[i].meKey.value()
 		hash = unicode_get_hash(key)
 		value = ep0[i].meValue
-		ep0[i].meKey = NULL
+		ep0[i].meKey = tableKey{}
 		ep0[i].meValue = NULL
 	} else {
 		ep0 := DK_ENTRIES(self.maKeys)
@@ -3567,11 +3564,10 @@ func dict_popitem_impl(ts *ThreadState, self *DictObject) Value {
 			i--
 		}
 
-		key = ep0[i].meKey
-		hash = ep0[i].meHash
+		key = ep0[i].meKey.value()
+		hash = ep0[i].meKey.hash()
 		value = ep0[i].meValue
-		ep0[i].meKey = NULL
-		ep0[i].meHash = -1
+		ep0[i].meKey = tableKey{N: math.MaxUint64} // me_hash = -1
 		ep0[i].meValue = NULL
 	}
 
@@ -3932,7 +3928,7 @@ func dictiter_iternextkey_lock_held(ts *ThreadState, d *DictObject, self Value) 
 		if i >= n {
 			goto fail
 		}
-		key = entries[i].meKey
+		key = entries[i].meKey.value()
 	} else {
 		entries := DK_ENTRIES(k)
 		for i < n && entries[i].meValue.IsNULL() {
@@ -3941,7 +3937,7 @@ func dictiter_iternextkey_lock_held(ts *ThreadState, d *DictObject, self Value) 
 		if i >= n {
 			goto fail
 		}
-		key = entries[i].meKey
+		key = entries[i].meKey.value()
 	}
 	// We found an element (key), but did not expect it
 	if di.len == 0 {
@@ -4058,7 +4054,7 @@ func dictiter_iternextitem_lock_held(ts *ThreadState, d *DictObject, self Value,
 		if i >= n {
 			goto fail
 		}
-		key = entries[i].meKey
+		key = entries[i].meKey.value()
 		value = entries[i].meValue
 	} else {
 		entries := DK_ENTRIES(d.maKeys)
@@ -4068,7 +4064,7 @@ func dictiter_iternextitem_lock_held(ts *ThreadState, d *DictObject, self Value,
 		if i >= n {
 			goto fail
 		}
-		key = entries[i].meKey
+		key = entries[i].meKey.value()
 		value = entries[i].meValue
 	}
 	// We found an element, but did not expect it
@@ -4140,7 +4136,7 @@ func dictreviter_iter_lock_held(ts *ThreadState, d *DictObject, self Value) Valu
 				goto fail
 			}
 		}
-		key = entries[i].meKey
+		key = entries[i].meKey.value()
 		value = entries[i].meValue
 	} else {
 		entries := DK_ENTRIES(k)
@@ -4150,7 +4146,7 @@ func dictreviter_iter_lock_held(ts *ThreadState, d *DictObject, self Value) Valu
 				goto fail
 			}
 		}
-		key = entries[i].meKey
+		key = entries[i].meKey.value()
 		value = entries[i].meValue
 	}
 	// We found an element, but did not expect it
