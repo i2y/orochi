@@ -147,8 +147,11 @@ func appendRegEffects(r, w []int32, co *Code, in Instr) ([]int32, []int32) {
 	case OpIntrinsic2:
 		r = append(r, in.B, in.B+1)
 		w = append(w, in.A)
-	case OpBuildTuple, OpBuildList, OpBuildSet, OpBuildString, OpBuildSlice:
+	case OpBuildTuple, OpBuildList, OpBuildSet, OpBuildString:
 		r = addRun(r, in.B, in.C)
+		w = append(w, in.A)
+	case OpBuildSlice:
+		r = addRun(r, in.B, max(in.C, 2))
 		w = append(w, in.A)
 	case OpBuildMap:
 		r = addRun(r, in.B, 2*in.C)
@@ -392,7 +395,7 @@ func validateDefiniteAssignment(co *Code) error {
 	scratch := resize(m.scratch, 2*words)
 	m.in, m.reached, m.pending, m.scratch = in, reached, pending, scratch
 	scratch, raised := scratch[:words], scratch[words:]
-	isTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
+	isTemp := func(r int32) bool { return int(r) >= locals }
 	reads, writes := m.reads[:0], m.writes[:0]
 	cells := HasCellVars(co.LocalsPlusKinds)
 	reached[0], pending[0] = true, true
@@ -455,14 +458,18 @@ func validateDefiniteAssignment(co *Code) error {
 				CellMoves(co.Instrs, co.LocalsPlusKinds, pc, func(_, from int32) { reads = append(reads, from) })
 			}
 			for _, r := range reads {
+				if r < 0 || int(r) >= total {
+					return fmt.Errorf("bytecode: instruction %d (%s): register r%d out of range", pc, ins.Op, r)
+				}
 				if isTemp(r) && !hasBit(state, r) {
 					return fmt.Errorf("bytecode: instruction %d (%s): temporary register r%d read before assignment", pc, ins.Op, r)
 				}
 			}
 			for _, r := range writes {
-				if int(r) >= 0 && int(r) < total {
-					setBit(state, r)
+				if r < 0 || int(r) >= total {
+					return fmt.Errorf("bytecode: instruction %d (%s): register r%d out of range", pc, ins.Op, r)
 				}
+				setBit(state, r)
 			}
 			// The other successors: a jump's target and the next instruction.
 			target, fall := controlFlow(ins)
