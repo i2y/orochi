@@ -49,6 +49,13 @@ const (
 	OpLoadMethodNoDict
 	OpLoadMethodModule
 
+	// The step of a loop over a range of ints that fit a machine word
+	// (FOR_ITER_RANGE), over a list (FOR_ITER_LIST) and over a tuple
+	// (FOR_ITER_TUPLE).
+	OpForIterRange
+	OpForIterList
+	OpForIterTuple
+
 	runtimeFormsEnd
 )
 
@@ -71,6 +78,10 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 	math.MaxUint8 - OpLoadMethodWithValues: {OpLoadMethod, "LoadMethodWithValues"},
 	math.MaxUint8 - OpLoadMethodNoDict:     {OpLoadMethod, "LoadMethodNoDict"},
 	math.MaxUint8 - OpLoadMethodModule:     {OpLoadMethod, "LoadMethodModule"},
+
+	math.MaxUint8 - OpForIterRange: {OpForIter, "ForIterRange"},
+	math.MaxUint8 - OpForIterList:  {OpForIter, "ForIterList"},
+	math.MaxUint8 - OpForIterTuple: {OpForIter, "ForIterTuple"},
 }
 
 // IsRuntimeForm reports whether op is a run-time form.

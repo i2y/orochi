@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -75,6 +76,18 @@ def LoadGlobalModule(o):
 def LoadGlobalBuiltin(o):
     return len
 
+def ForIterRange(o):
+    for i in range(3):
+        pass
+
+def ForIterList(o):
+    for i in list("abc"):
+        pass
+
+def ForIterTuple(o):
+    for i in (o, o):
+        pass
+
 def two_types(o):
     return o.x
 
@@ -91,6 +104,9 @@ def warm():
         LoadMethodModule(o)
         LoadGlobalModule(o)
         LoadGlobalBuiltin(o)
+        ForIterRange(o)
+        ForIterList(o)
+        ForIterTuple(o)
         two_types(o)
         two_types(other)
 
@@ -204,6 +220,19 @@ func TestSiteOpGenericViews(t *testing.T) {
 			if in.Op != in.Op.Base() {
 				t.Errorf("%s: the generic instruction %d is %s", name, pc, in.Op)
 			}
+		}
+		// The sweep of the frames clears what this says is dead.
+		live := func(instrs []bytecode.Instr) ([][]uint64, []int32) {
+			return bytecode.LiveInOrWrittenRegisters(&bytecode.Code{Instrs: instrs, Handlers: f.coExceptiontable, NRegs: f.coStacksize}, f.coNlocalsplus)
+		}
+		based := slices.Clone(f.code)
+		for pc := range based {
+			based[pc].Op = based[pc].Op.Base()
+		}
+		in, stale := live(f.code)
+		wantIn, wantStale := live(based)
+		if !slices.EqualFunc(in, wantIn, slices.Equal[[]uint64]) || !slices.Equal(stale, wantStale) {
+			t.Errorf("%s: the live registers are %v, not %v", name, in, wantIn)
 		}
 	}
 }

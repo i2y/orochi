@@ -107,6 +107,12 @@ func registerAt(regs unsafe.Pointer, i uintptr) *Value {
 	return (*Value)(unsafe.Add(regs, i*unsafe.Sizeof(Value{})))
 }
 
+// registerOf returns the register i of regs, unchecked, as regLoad and regStore
+// have it.
+func registerOf(regs []Value, i int32) *Value {
+	return registerAt(unsafe.Pointer(unsafe.SliceData(regs)), uintptr(i))
+}
+
 // The bits of _PyInterpreterFrame.special.
 const (
 	// frameEntry is set on a frame that the interpreter loop was entered with

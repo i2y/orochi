@@ -55,13 +55,45 @@ func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 		case cacheBuiltin:
 			return bytecode.OpLoadGlobalBuiltin
 		}
+
+	case bytecode.OpForIter:
+		switch c.kind {
+		case cacheForRange:
+			return bytecode.OpForIterRange
+		case cacheForList:
+			return bytecode.OpForIterList
+		case cacheForTuple:
+			return bytecode.OpForIterTuple
+		}
 	}
 	return base
 }
 
 // hasSiteOp reports whether siteOp gives op a form.
 func hasSiteOp(op bytecode.Op) bool {
-	return op == bytecode.OpLoadAttr || op == bytecode.OpLoadMethod || op == bytecode.OpLoadGlobal
+	return op == bytecode.OpLoadAttr || op == bytecode.OpLoadMethod || op == bytecode.OpLoadGlobal || op == bytecode.OpForIter
+}
+
+// noteForIter gives the FOR_ITER of co at pc, which steps iter now, the form
+// for it, or none once it has met two kinds of iterators.
+func noteForIter(co *PyCodeObject, pc int, iter Value) {
+	c, kind := &co.coCaches[pc], cacheForOther
+	switch Py_TYPE(iter) {
+	case &PyRangeIter_Type:
+		kind = cacheForRange
+	case &PyListIter_Type:
+		kind = cacheForList
+	case &PyTupleIter_Type:
+		kind = cacheForTuple
+	}
+	if c.kind == kind {
+		return
+	}
+	if c.kind != cacheEmpty {
+		kind = cacheForOther
+	}
+	c.kind = kind
+	syncSiteOp(co, pc)
 }
 
 // syncSiteOp gives the instruction of co at pc the operation that its cache

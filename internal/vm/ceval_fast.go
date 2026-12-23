@@ -1040,12 +1040,101 @@ eval:
 				}
 			}
 
+		case bytecode.OpForIterRange:
+			// FOR_ITER_RANGE. The store of the loop's variable is done here
+			// too, as in OpForIter.
+			iter := regLoad(regs, in.B).O
+			if iter.ObType == &PyRangeIter_Type {
+				it := (*_PyRangeIterObject)(unsafe.Pointer(iter))
+				if it.len <= 0 {
+					pc = int(in.C)
+					continue
+				}
+				next := it.start
+				it.start = next + it.step
+				it.len--
+				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
+					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
+					item.N, variable.N = uint64(next), uint64(next)
+					item.O, variable.O = smallIntObject, smallIntObject
+					pc += 2
+					continue
+				}
+				regStore(regs, in.A, MakeInt(next))
+				pc++
+				continue
+			}
+
+		case bytecode.OpForIterList:
+			// FOR_ITER_LIST. The list may have changed since the last step.
+			iter := regLoad(regs, in.B).O
+			if iter.ObType == &PyListIter_Type {
+				it := (*_PyListIterObject)(unsafe.Pointer(iter))
+				seq, index := it.itSeq, it.itIndex
+				if seq == nil {
+					pc = int(in.C)
+					continue
+				}
+				if uint(index) >= uint(len(seq.ObItem)) {
+					it.itIndex = -1
+					it.itSeq = nil
+					pc = int(in.C)
+					continue
+				}
+				next := seq.ObItem[index]
+				it.itIndex = index + 1
+				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
+					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
+					item.N, variable.N = next.N, next.N
+					item.O, variable.O = next.O, next.O
+					pc += 2
+					continue
+				}
+				regStore(regs, in.A, next)
+				pc++
+				continue
+			}
+
+		case bytecode.OpForIterTuple:
+			// FOR_ITER_TUPLE.
+			iter := regLoad(regs, in.B).O
+			if iter.ObType == &PyTupleIter_Type {
+				it := (*_PyTupleIterObject)(unsafe.Pointer(iter))
+				seq, index := it.itSeq, it.itIndex
+				if seq == nil {
+					pc = int(in.C)
+					continue
+				}
+				if uint(index) >= uint(len(seq.ObItem)) {
+					it.itSeq = nil
+					pc = int(in.C)
+					continue
+				}
+				next := seq.ObItem[index]
+				it.itIndex = index + 1
+				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
+					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
+					item.N, variable.N = next.N, next.N
+					item.O, variable.O = next.O, next.O
+					pc += 2
+					continue
+				}
+				regStore(regs, in.A, next)
+				pc++
+				continue
+			}
+
 		case bytecode.OpForIter:
+			// The driver takes the first step over a list, a range or a tuple,
+			// which gives the instruction its form (noteForIter).
 			iter := regs[in.B]
 			var next Value
 			fast := true
 			switch Py_TYPE(iter).fastIter {
 			case fastIterList:
+				if cacheAt(code, pc).kind == cacheEmpty {
+					return frame, pc + 1, regs
+				}
 				it := cast[_PyListIterObject](iter.O)
 				index := it.itIndex
 				if index < 0 {
@@ -1059,6 +1148,9 @@ eval:
 					next = PyList_GET_ITEM(it.itSeq, index)
 				}
 			case fastIterRange:
+				if cacheAt(code, pc).kind == cacheEmpty {
+					return frame, pc + 1, regs
+				}
 				it := cast[_PyRangeIterObject](iter.O)
 				if it.len <= 0 {
 					next = NULL
@@ -1075,6 +1167,9 @@ eval:
 			// Latin-1), and leaves those to the driver with the iterator
 			// unchanged.
 			case fastIterTuple:
+				if cacheAt(code, pc).kind == cacheEmpty {
+					return frame, pc + 1, regs
+				}
 				it := cast[_PyTupleIterObject](iter.O)
 				if seq := it.itSeq; seq == nil {
 					next = NULL

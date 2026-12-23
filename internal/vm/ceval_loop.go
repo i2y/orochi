@@ -1705,8 +1705,11 @@ resume:
 				}
 				regs[in.A] = iter
 
-			case bytecode.OpForIter: // FOR_ITER
+			case bytecode.OpForIter, bytecode.OpForIterRange, bytecode.OpForIterList, bytecode.OpForIterTuple: // FOR_ITER
 				iter := regs[in.B]
+				if code.coCaches[pc].kind != cacheForOther && !runsGeneric(code, instrs) {
+					noteForIter(code, pc, iter)
+				}
 				if in.Flags&bytecode.InstrFlagForIterUnpack != 0 {
 					if took, ended := forIterUnpack(ts, iter, instrAt(instrs, pc+1), regs); took {
 						if !ended {

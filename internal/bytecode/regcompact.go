@@ -253,7 +253,7 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 			}
 		}
 		fall := true
-		switch ins.Op {
+		switch ins.Op.Base() {
 		case OpJump, OpJumpBackward:
 			add(int(ins.A))
 			fall = false
@@ -290,7 +290,7 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 	// the frame.
 	bodies := loopBodies{co: co, succ: succ, hsucc: hsucc}
 	for pc, ins := range co.Instrs {
-		if (ins.Op == OpForIter || ins.Op == OpGetANext) && keepTemp(ins.B) {
+		if (ins.Op.Base() == OpForIter || ins.Op == OpGetANext) && keepTemp(ins.B) {
 			bodies.each(pc, func(q int) { set(uses[q], ins.B) })
 		}
 	}

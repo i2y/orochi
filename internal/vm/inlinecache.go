@@ -294,6 +294,13 @@ const (
 	// object whose code is compiled to Go (aot.go). The cache is that of
 	// cacheCallPySimple, in an OpCallNative.
 	cacheCallPyAOT
+
+	// The caches of FOR_ITER say which iterator the loop has met, and hold
+	// nothing else: noteForIter.
+	cacheForRange
+	cacheForList
+	cacheForTuple
+	cacheForOther // another one, or more than one
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
