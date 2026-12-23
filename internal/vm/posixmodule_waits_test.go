@@ -88,15 +88,18 @@ import fcntl, os, signal, subprocess, sys, tempfile
 PYTHON = `+strconv.Quote(cpython(t))+`
 class Handled(Exception):
     pass
-def wait(label, call):
+def wait(label, call, restarts=True):
     for raises in (True, False):
         calls = []
+        # Each alarm is set by the one before, and none comes after the last:
+        # one from a timer with an interval could come in the finally below.
         def handler(signum, frame):
             calls.append(signum)
             if raises or len(calls) == 3:
                 raise Handled
+            signal.setitimer(signal.ITIMER_REAL, 0.05 if restarts else 20)
         signal.signal(signal.SIGALRM, handler)
-        signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
+        signal.setitimer(signal.ITIMER_REAL, 0.05)
         try:
             result = call()
         except (Handled, OSError) as e:
@@ -146,9 +149,9 @@ with tempfile.TemporaryDirectory() as d:
             wait('splice from', lambda: os.splice(r, fd, 4))
             wait('splice to', lambda: os.splice(fd, fw, 4, offset_src=0))
             event = os.eventfd(0)
-            wait('eventfd_read', lambda: os.eventfd_read(event))
+            wait('eventfd_read', lambda: os.eventfd_read(event), restarts=False)
             os.eventfd_write(event, 2**64 - 2)
-            wait('eventfd_write', lambda: os.eventfd_write(event, 1))
+            wait('eventfd_write', lambda: os.eventfd_write(event, 1), restarts=False)
             print(os.eventfd_read(event) == 2**64 - 2)
             os.write(w, b'hello')
             b = bytearray(3)
