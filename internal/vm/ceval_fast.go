@@ -569,6 +569,14 @@ eval:
 				default:
 					fast = false
 				}
+			} else if (in.Op == bytecode.OpEq || in.Op == bytecode.OpNe) &&
+				(slotIs(&lhs.O.ObType.TpRichcompare, object_richcompare) || lhs.O == &_Py_NoneStruct) &&
+				(slotIs(&rhs.O.ObType.TpRichcompare, object_richcompare) || rhs.O == &_Py_NoneStruct) {
+				// Two instances of classes without an __eq__ or __ne__ of
+				// their own, or None: object_richcompare answers
+				// NotImplemented for two different objects, in both orders,
+				// and do_richcompare then compares by identity.
+				truth = Is(lhs, rhs) == (in.Op == bytecode.OpEq)
 			} else {
 				fast = false
 			}
