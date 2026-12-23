@@ -142,6 +142,59 @@ reads([1], 2), writes(3), outer(4)
 	}
 }
 
+// TestUnknownBits has the interpreter do &, | and ^ in a loop when nothing is
+// known of both operands, which can be sets: as ints they would stop the loop in
+// each turn. Beside an int, an operand is one.
+func TestUnknownBits(t *testing.T) {
+	rep := mustPick(t, `
+def sets(pairs: list):
+    seen = pairs[0]
+    n = 0
+    for x in pairs:
+        seen |= x
+        n += len(seen & x) * 2 + len(seen ^ x)
+    exec("pass")
+    return seen, n
+def masks(items: list):
+    n = 0
+    for x in items:
+        n += (x & 255) * 2 + (1 ^ x)
+    exec("pass")
+    return n
+sets([{1}]), masks([1])
+`)
+	want := map[string]int{"sets": 3, "masks": 0}
+	seen := 0
+	for _, l := range rep.Loops {
+		name := l.Key.QualName
+		if !l.Worth {
+			t.Errorf("the loop of %s is not worth its Go\n%s", name, l.Func.Dump())
+		}
+		seen++
+		generic, bits := 0, 0
+		for pc, ti := range l.Func.Instrs {
+			switch binaryBase(l.Func.Code.Instrs[pc].Op) {
+			case bytecode.OpAnd, bytecode.OpOr, bytecode.OpXor:
+				if !ti.Reachable {
+					continue
+				}
+				bits++
+				if ti.info.Class == opGeneric {
+					generic++
+				} else if ti.Result.Kind != KindInt {
+					t.Errorf("%s: an operation on bits gives %s", name, ti.Result)
+				}
+			}
+		}
+		if generic != want[name] || bits == 0 {
+			t.Errorf("%s: %d of %d operations on bits are the interpreter's, want %d", name, generic, bits, want[name])
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d loops, want 2", seen)
+	}
+}
+
 // TestGenericCallees has a function that calls one with generic instructions
 // call its compiled code, and one that calls one without compiled code have the
 // interpreter's code make the call, with the type of its result.

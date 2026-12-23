@@ -128,6 +128,12 @@ func (st *state) expectations(in bytecode.Instr) []expectation {
 			expect(in.B+2+i, object)
 		}
 	case bytecode.OpLshift, bytecode.OpRshift, bytecode.OpAnd, bytecode.OpOr, bytecode.OpXor:
+		// Sets have &, | and ^ too. In a loop, which would stop there in each
+		// turn, two objects of which nothing is known stay that.
+		if shift := op == bytecode.OpLshift || op == bytecode.OpRshift; !shift && st.a.ofLoops &&
+			st.typ(in.B).Kind == KindObject && st.typ(in.C).Kind == KindObject {
+			return nil
+		}
 		expect(in.B, TypeInt)
 		expect(in.C, TypeInt)
 	default:

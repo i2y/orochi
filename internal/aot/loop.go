@@ -87,7 +87,7 @@ func makeLoops(c *candidate) []*Loop {
 	// The types in the whole code object, with the names in registers.
 	whole := newAnalysis(mi, c)
 	whole.setCode(code, len(names))
-	whole.quiet = true
+	whole.quiet, whole.ofLoops = true, true
 	flow := whole.newCodeFlow()
 	whole.start(flow)
 	whole.names = make([]aval, len(names))
@@ -315,7 +315,7 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 	}
 	a := newAnalysis(whole.mod, whole.cand)
 	a.setCode(code, len(names))
-	a.loop = &loopScope{inside: inside}
+	a.loop, a.ofLoops = &loopScope{inside: inside}, true
 	a.quiet = true
 	// Where the loop is left for good, nothing reads its iterator any more, but
 	// the Go writes how far it has come into the object, which other code can
