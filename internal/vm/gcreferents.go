@@ -172,7 +172,7 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 				continue
 			}
 			if !v.IsNULL() {
-				v = virtualIterable(v)
+				v = virtualIterable(anextAwaitable(&frame.localsplus[r]))
 			}
 		}
 		s.visit(v)

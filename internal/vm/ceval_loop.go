@@ -89,7 +89,8 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 		if !PyGen_CheckExact(receiver) {
 			return nil
 		}
-	} else if !PyGen_CheckExact(receiver) && !PyCoro_CheckExact(receiver) {
+	} else if !PyGen_CheckExact(receiver) && !PyCoro_CheckExact(receiver) &&
+		(receiver.N != anextIter || !PyAsyncGen_CheckExact(receiver)) {
 		return nil
 	}
 	gen := _PyGen_CAST(receiver)
@@ -1872,6 +1873,17 @@ resume:
 				regs[in.A] = iter
 
 			case bytecode.OpGetANext: // GET_ANEXT
+				if aiter := regs[in.B]; PyAsyncGen_CheckExact(aiter) {
+					if async_gen_init_hooks(ts, _PyGen_CAST(aiter)) != 0 {
+						goto fail
+					}
+					aiter.N = anextInit
+					regs[in.A] = aiter
+					if ts.monitoringActive {
+						anextAwaitable(&regs[in.A])
+					}
+					break
+				}
 				awaitable := _PyEval_GetANext(ts, regs[in.B])
 				if awaitable.IsNULL() {
 					goto fail
@@ -2842,6 +2854,7 @@ resume:
 				frame = dying.previous
 				ts.currentFrame = frame
 				wasEntry, ofGenerator := dying.isEntry(), dying.ofGenerator()
+				asyncGen := runningAsyncGen(dying)
 				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
 					// Its registers are not cleared here. The next push
 					// initializes every frame field but the rare ones
@@ -2877,6 +2890,22 @@ resume:
 					// StopIteration object.
 					parentInstr := instrAt(instrs, pc)
 					parentOp := instrBaseOp(code, parentInstr, pc)
+					if parentOp == bytecode.OpSend && asyncGen != nil {
+						// The end of an async for: StopAsyncIteration, which its
+						// END_ASYNC_FOR drops. With no events nothing sees the
+						// exception there, so there is none.
+						anextDone(regs[parentInstr.B])
+						if h := get_exception_handler(code, pc); h != nil && !ts.monitoringActive &&
+							code.code[h.Target].Op == bytecode.OpEndAsyncFor {
+							asyncGen.giClosed = true
+							asyncGen.giRunningAsync = false
+							asyncgenFinished(ts, asyncGen)
+							pc = int(h.Target) + 1
+							continue
+						}
+						async_gen_unwrap_value(ts, asyncGen, NULL)
+						goto fail
+					}
 					if parentOp == bytecode.OpSend {
 						regs[parentInstr.A] = retval
 						if ts.monitoringActive && monitorStopIteration(ts, frame, pc, retval) != 0 {
@@ -2954,6 +2983,14 @@ resume:
 					PyErr_Format(ts, PyExc_SystemError, "orochi: generator yielded to %s", parentInstr.Op.String())
 					goto fail
 				}
+				if gen.ObType == &PyAsyncGen_Type && _PyAsyncGenWrappedValue_CheckExact(retval) {
+					// The value of an async for (async_gen_asend_result).
+					gen.giRunningAsync = false
+					anextDone(regs[parentInstr.B])
+					regs[parentInstr.A] = cast[_PyAsyncGenWrappedValue](retval.O).agwVal
+					pc = int(parentInstr.C)
+					continue
+				}
 				regs[parentInstr.A] = retval
 				pc++
 				continue
@@ -2961,6 +2998,9 @@ resume:
 			case bytecode.OpSend: // SEND, END_SEND
 				receiver := regs[in.B]
 				v := regs[in.A]
+				if receiver.O.ObType == &PyAsyncGen_Type {
+					receiver = anextResume(ts, &regs[in.B])
+				}
 				if genFrame := inlineGenFrame(ts, frame, receiver, v, false); genFrame != nil {
 					frame = genFrame
 					code, instrs, regs, pc = loadFrame(frame)
@@ -3269,6 +3309,7 @@ handle:
 			frame = dying.previous
 			ts.currentFrame = frame
 			wasEntry := dying.isEntry()
+			asyncGen := runningAsyncGen(dying)
 			_PyEval_FrameClearAndPop(ts, dying)
 			if wasEntry {
 				// Restore previous frame and exit
@@ -3277,6 +3318,11 @@ handle:
 			}
 			regs = frame.localsplus
 			pc = frame.instrPtr
+			if asyncGen != nil {
+				// The async for gets the exception (async_gen_asend_result).
+				anextDone(regs[asCode(frame.fExecutable).code[pc].B])
+				async_gen_unwrap_value(ts, asyncGen, NULL)
+			}
 			mode = loopError
 		}
 	}

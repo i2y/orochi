@@ -486,9 +486,15 @@ This section follows Ekuma's approach where Go and Python allow it.
   continues at the instruction's target (`SEND` keeps the value) without a `StopIteration`.
   An exception unwinds into the caller at the `SEND` or `FOR_ITER`, as from a call. The
   resumption checks the eval breaker where CPython's `RESUME` does: at the start and after a
-  plain yield, not after the yield of a `yield from` or an `await`. Async generators,
-  subclasses and other iterators and awaitables take the full protocol (`gen_send_ex2` or
-  `tp_iternext`).
+  plain yield, not after the yield of a `yield from` or an `await`. Subclasses and other
+  iterators and awaitables take the full protocol (`gen_send_ex2` or `tp_iternext`).
+- `async for` runs an async generator in the caller's loop too. CPython makes an `asend()`
+  object for each step, which the program sees only when it asks what a coroutine awaits, and
+  wraps each value. Here the register of the awaitable has the async generator itself with a
+  mark for the state of that object, which `cr_await`, `throw`, `close` and
+  `gc.get_referents` make when they need it (`anextAwaitable`). A yield gives its value to the
+  end of the `SEND`, and the end of the generator goes to the end of the loop without a
+  `StopAsyncIteration`. With tracing or monitoring on, each step has its object and its events.
 - Exceptions unwind through per-code exception tables (CPython 3.11's zero-cost model). The
   compiler records a protected range for each of C's `SETUP_*` blocks, and the innermost range
   that covers an instruction handles it. C's `POP_BLOCK` on a path that leaves a block before

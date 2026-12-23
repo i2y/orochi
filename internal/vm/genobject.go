@@ -392,14 +392,15 @@ func _PyGen_yf(gen *PyGenObject) Value {
 	return virtualIterable(yf)
 }
 
-// genYieldFromRegister is _PyGen_yf without virtualIterable.
+// genYieldFromRegister is _PyGen_yf without virtualIterable. For an async for
+// it makes the awaitable.
 func genYieldFromRegister(gen *PyGenObject) Value {
 	gen.showSelf()
 	if gen.giFrameState == FRAME_SUSPENDED_YIELD_FROM {
 		frame := gen.iframe()
 		// orochi: the subiterator is in the register that the Yield the
 		// frame waits at names (CPython's top of the stack).
-		return frame.localsplus[gen.giCode.code[frame.instrPtr].C]
+		return anextAwaitable(&frame.localsplus[gen.giCode.code[frame.instrPtr].C])
 	}
 	return NULL
 }
@@ -413,6 +414,66 @@ func genYieldFromRegister(gen *PyGenObject) Value {
 // keeps the iterator object, and marks the value in the register, which
 // SEND, _PyGen_yf and the traversal of the frame for gc.get_referents read.
 const virtualIterator = 1
+
+// anextInit and anextIter are the N of an async generator in the register
+// that GET_ANEXT gives the awaitable of an async for: what its asend() object
+// would have as its state, AWAITABLE_STATE_INIT or AWAITABLE_STATE_ITER.
+//
+// orochi: CPython makes such an object for each step of the loop. A program
+// sees it only when it asks what a coroutine awaits, so the register has the
+// async generator itself, which SEND runs in the caller's loop like a
+// coroutine. anextAwaitable makes the object where one is needed.
+const (
+	anextInit = 2
+	anextIter = 3
+)
+
+// anextAwaitable returns the value of the register r, and puts the asend()
+// object there first if r has an async generator that stands for one.
+func anextAwaitable(r *Value) Value {
+	v := *r
+	if v.N != anextInit && v.N != anextIter || v.O == nil || v.O.ObType != &PyAsyncGen_Type {
+		return v
+	}
+	aw := async_gen_asend_new(_PyGen_CAST(v), NULL)
+	if v.N == anextIter {
+		cast[PyAsyncGenASend](aw.O).agsState = AWAITABLE_STATE_ITER
+	}
+	*r = aw
+	return aw
+}
+
+// anextResume is async_gen_asend_resume up to the gen_send, for a SEND to the
+// awaitable of an async for in the register r, which has the async generator.
+// It returns that, marked with anextIter, for inlineGenFrame. When it cannot
+// run in the caller's loop, it returns the object instead.
+func anextResume(ts *ThreadState, r *Value) Value {
+	gen := _PyGen_CAST(*r)
+	if ts.monitoringActive || gen.giFrameState >= FRAME_EXECUTING || r.N == anextInit && gen.giRunningAsync {
+		return anextAwaitable(r)
+	}
+	r.N = anextIter
+	gen.giRunningAsync = true
+	return *r
+}
+
+// anextDone ends the awaitable of an async for, which the register value v
+// has: the async generator has yielded a value or finished. Only an object
+// that anextAwaitable made has a state to set.
+func anextDone(v Value) {
+	if v.O.ObType == &_PyAsyncGenASend_Type {
+		cast[PyAsyncGenASend](v.O).agsState = AWAITABLE_STATE_CLOSED
+	}
+}
+
+// runningAsyncGen returns the async generator whose frame is frame, which
+// runs, or nil.
+func runningAsyncGen(frame *_PyInterpreterFrame) *PyAsyncGenObject {
+	if gen := frame.gen; gen != nil && gen.ObType == &PyAsyncGen_Type {
+		return gen
+	}
+	return nil
+}
 
 // virtualIterable returns the sequence that iter iterates over if iter is
 // marked as a virtual iterator, and iter if not. iter is the value of any

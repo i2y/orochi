@@ -1413,13 +1413,67 @@ eval:
 				continue
 			}
 
+		case bytecode.OpGetANext:
+			// GET_ANEXT of an async generator after its first step, which calls
+			// the hooks (_PyEval_GetANext).
+			if v := regs[in.B]; Py_IS_TYPE(v, &PyAsyncGen_Type) && _PyGen_CAST(v).giHooksInited {
+				v.N = anextInit
+				regs[in.A] = v
+				pc++
+				continue
+			}
+
+		case bytecode.OpIntrinsic1:
+			// INTRINSIC_ASYNC_GEN_WRAP and the YIELD_VALUE after it, in an async
+			// generator that the SEND of an async for entered in this loop. The
+			// value goes to the end of that SEND, and nothing sees it wrapped.
+			if gen := frame.gen; in.C == INTRINSIC_ASYNC_GEN_WRAP && gen != nil && frame.special&frameSlowYield == 0 {
+				parent := frame.previous
+				yl := code.coYieldLiveness.Load()
+				if parent != nil && yl != nil && instrAt(instrs, pc+1).Op == bytecode.OpYield {
+					parentCode := asCode(parent.fExecutable)
+					to := instrAt(parentCode.code, parent.instrPtr)
+					if to.Op != bytecode.OpSend {
+						return frame, pc + 1, regs
+					}
+					if aw := registerOf(parent.localsplus, to.B); aw.N == anextIter && aw.O == valueOf(gen).O {
+						retval := regs[in.B]
+						dead := framestressDeadValue()
+						excState := &gen.giFrame.excState
+						gen.giFrameState = FRAME_SUSPENDED
+						gen.giRunningAsync = false
+						frame.instrPtr = pc + 1
+						ts.excInfo = excState.previous
+						ts.currentFrame = parent
+						excState.previous = nil
+						frame.previous = nil
+						frame.gen = nil
+						for _, r := range yl.dead[pc+1] {
+							registerOf(regs, r).O = dead.O
+						}
+						ts.pyRecursionRemaining++
+						frame, code, pc = parent, parentCode, int(to.C)
+						instrs = code.code
+						regs = frame.localsplus
+						regStore(regs, to.A, retval)
+						// The store of the loop's variable, as in FOR_ITER.
+						if in = instrAt(instrs, pc); in.Op == bytecode.OpMove && in.B == to.A {
+							regStore(regs, in.A, retval)
+							pc++
+						}
+						goto frames
+					}
+				}
+			}
+
 		case bytecode.OpYield:
 			// YIELD_VALUE of a generator that a SEND or a FOR_ITER of this loop
 			// entered. The value goes to that instruction. When it is the SEND of
 			// a yield from or an await, whose YIELD_VALUE follows it and only
 			// passes the value on, so does this, to the first frame that does
 			// more: a round of the loop for each generator on the way.
-			if frame.gen != nil && frame.special&frameSlowYield == 0 {
+			// The driver unwraps the value of an async generator.
+			if frame.gen != nil && frame.special&frameSlowYield == 0 && !Py_IS_TYPE(regs[in.B], &_PyAsyncGenWrappedValue_Type) {
 				retval := regs[in.B]
 				dead := framestressDeadValue()
 				exc := ts.excInfo
@@ -1477,9 +1531,11 @@ eval:
 		case bytecode.OpSend:
 			// SEND to a generator or a coroutine. One that waits in a yield from
 			// or an await goes on with the SEND of that, so this does it too: a
-			// round of the loop for each generator down to the one that runs.
+			// round of the loop for each generator down to the one that runs. So
+			// is the async generator of an async for (anextInit).
 			receiver := regs[in.B]
-			if Py_IS_TYPE(receiver, &PyGen_Type) || Py_IS_TYPE(receiver, &PyCoro_Type) {
+			if Py_IS_TYPE(receiver, &PyGen_Type) || Py_IS_TYPE(receiver, &PyCoro_Type) ||
+				receiver.N != 0 && Py_IS_TYPE(receiver, &PyAsyncGen_Type) {
 				v := regs[in.A]
 				if v.IsNULL() {
 					v = Py_None
@@ -1504,6 +1560,17 @@ eval:
 					// yield. (With none, the instructions are the plain ones.)
 					if ts.entryBreaker() && (ts.monitoringActive || created || at.Op != bytecode.OpYield || at.Flags&1 == 0) {
 						break
+					}
+					if receiver.N != 0 {
+						// The async generator of an async for.
+						if receiver.N == anextInit {
+							// The first SEND, that of this frame.
+							if gen.giRunningAsync {
+								break
+							}
+							registerOf(regs, in.B).N = anextIter
+						}
+						gen.giRunningAsync = true
 					}
 					frame.instrPtr = pc
 					gen.giFrameState = FRAME_EXECUTING
@@ -1534,7 +1601,8 @@ eval:
 					}
 					receiver = *registerOf(genFrame.localsplus, send.B)
 					pc = int(next.A)
-					if !Py_IS_TYPE(receiver, &PyGen_Type) && !Py_IS_TYPE(receiver, &PyCoro_Type) {
+					if !Py_IS_TYPE(receiver, &PyGen_Type) && !Py_IS_TYPE(receiver, &PyCoro_Type) &&
+						(receiver.N != anextIter || !Py_IS_TYPE(receiver, &PyAsyncGen_Type)) {
 						break
 					}
 				}
@@ -2000,7 +2068,7 @@ eval:
 				} else {
 					// A generator frame that SEND or FOR_ITER entered here
 					// returns to that instruction (see the OpYield case).
-					if gen := frame.gen; gen != nil && !frame.isEntry() && frame.frameObj == nil {
+					if gen := frame.gen; gen != nil && !frame.isEntry() && frame.frameObj == nil && gen.ObType != &PyAsyncGen_Type {
 						parent := frame.previous
 						if parent != nil && frame.genSize-1 < genSizes {
 							parentCode := asCode(parent.fExecutable)
@@ -2587,9 +2655,9 @@ eval:
 		// stays dense enough for Go to compile it as a jump table.
 		case bytecode.OpLoadFromDictOrDeref, bytecode.OpMakeCell, bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadLocals:
 		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpLoadSuperAttr, bytecode.OpLoadSpecial, bytecode.OpDeleteItem:
-		case bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
+		case bytecode.OpGetAIter, bytecode.OpGetAwaitable:
 		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
-		case bytecode.OpIntrinsic1, bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
+		case bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
 		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpSetAdd:
 		case bytecode.OpMapAdd, bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpDictMerge, bytecode.OpConvertValue:
 		case bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpUnpackEx, bytecode.OpCleanupThrow:
