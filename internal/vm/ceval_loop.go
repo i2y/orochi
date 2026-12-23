@@ -1755,9 +1755,21 @@ run:
 							if !PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
 								goto fail
 							}
+							// The iterator may have turned a tool on.
+							if ts.monitoringActive && monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc) != 0 {
+								goto fail
+							}
 							PyErr_Clear(ts)
 						}
-						pc = int(in.C)
+						dest := int(in.C)
+						if hasMonitoring(ts, code) {
+							if dest = monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, dest); dest < 0 {
+								pc = ^dest
+								mode = loopUnwind
+								goto handle
+							}
+						}
+						pc = dest
 						continue
 					}
 				}
