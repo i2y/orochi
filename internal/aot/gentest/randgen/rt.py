@@ -183,6 +183,63 @@ def invariants(**conditions):
         disturb.invariants.update(conditions)
 
 
+TOOL = 3
+turn = 0
+local = None  # the code object with events of its own
+
+
+def tracer(frame, event, arg):
+    return tracer
+
+
+def ignored(*args):
+    pass
+
+
+def switch(on=True):
+    """Turns a trace function or the events of a tool on, and off at the next
+    call, each time in another way; off when on is false."""
+    global turn, local
+    monitoring = sys.monitoring
+    events = monitoring.events
+    if monitoring.get_tool(TOOL) is None:
+        monitoring.use_tool_id(TOOL, "rt")
+        for event in (events.LINE, events.PY_START, events.PY_RETURN, events.JUMP, events.INSTRUCTION, events.BRANCH_LEFT, events.BRANCH_RIGHT):
+            monitoring.register_callback(TOOL, event, ignored)
+    sys.settrace(None)
+    monitoring.set_events(TOOL, 0)
+    if local is not None:
+        monitoring.set_local_events(TOOL, local, 0)
+        local = None
+    if not on:
+        turn = 0
+        return
+    turn += 1
+    if turn % 2 == 0:
+        return
+    how = turn // 2 % 6
+    if how == 0:
+        monitoring.set_events(TOOL, events.LINE)
+    elif how == 1:
+        sys.settrace(tracer)
+    elif how == 2:
+        sys.settrace(tracer)
+        frame = sys._getframe(1)
+        while frame is not None:
+            frame.f_trace = tracer
+            frame = frame.f_back
+    elif how == 3:
+        monitoring.set_events(TOOL, events.PY_START | events.PY_RETURN | events.JUMP | events.BRANCH_LEFT | events.BRANCH_RIGHT)
+    elif how == 4:
+        monitoring.set_events(TOOL, events.INSTRUCTION)
+    else:
+        frame = sys._getframe(1)
+        while frame.f_back is not None and frame.f_code.co_filename == sys._getframe(1).f_code.co_filename and frame.f_code.co_name.startswith("_"):
+            frame = frame.f_back
+        local = frame.f_code
+        monitoring.set_local_events(TOOL, local, events.LINE | events.INSTRUCTION)
+
+
 disturb = None
 if os.environ.get("RT_DISTURB"):
     import disturb

@@ -35,6 +35,7 @@ const (
 	Idioms                             // statements that belong together: loops over lists of tuples, counting in a dict, closures of one variable, ...
 	HardLoops                          // loops that end in every way, whose variables change their type or are deleted, with operands of any type
 	Views                              // loops with globals that other code reads and writes: globals(), the module, exec, functions
+	Tools                              // special methods that turn a trace function or the events of a tool on and off
 	numFeatures            = iota
 
 	AllFeatures Feature = 1<<numFeatures - 1
@@ -44,7 +45,7 @@ const (
 
 var featureNames = [numFeatures]string{"calls", "recursion", "moduleloops", "unannotated", "wrongtypes", "lists", "mixeditems",
 	"nested", "exceptions", "globals", "rebinding", "classes", "dicts", "strings", "keywords", "closures", "generators",
-	"comprehensions", "frames", "limits", "emits", "floatdetails", "idioms", "hardloops", "views"}
+	"comprehensions", "frames", "limits", "emits", "floatdetails", "idioms", "hardloops", "views", "tools"}
 
 // String returns the names of the features of f, separated by commas.
 func (f Feature) String() string {
@@ -297,7 +298,7 @@ func (g *programGen) program(seed uint64) string {
 	if g.has(Classes) {
 		g.line("from dataclasses import dataclass")
 	}
-	g.line("from rt import NAN, Boom, Manager, emit, limited, oops, peek, poke, pure, replaced")
+	g.line("from rt import NAN, Boom, Manager, emit, limited, oops, peek, poke, pure, replaced, switch")
 	g.line("")
 	if g.has(Globals) {
 		for range 2 + r.intn(3) {
@@ -2036,6 +2037,12 @@ func (g *programGen) main() {
 		g.viewHelpers()
 		for range 2 + r.intn(4) {
 			g.viewLoop()
+		}
+	}
+	if g.has(ModuleLoops) && g.has(Tools) {
+		g.toolHelpers()
+		for range 3 + r.intn(6) {
+			g.toolLoop()
 		}
 	}
 	if g.has(ModuleLoops) {
