@@ -122,9 +122,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
     under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.10.8`, a pseudo-version for a commit
+  program's build information: a release such as `v0.10.9`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.14.6 (orochi v0.10.8) [Go go1.27.5]`.
+  `3.14.6 (orochi v0.10.9) [Go go1.27.5]`.
 
 ### Thread
 
