@@ -260,13 +260,16 @@ func TestPackage(t *testing.T) {
 
 	driver := writeFile(t, root, "driver.py", pkgDriver)
 	counts := filepath.Join(root, "counts.txt")
-	cmd := cpytest.Child(t, exe, compiledDir, driver, counts)
-	cmd.Env = childEnv()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%s: %v\n%s", exe, err, out)
+	compiled := func() string {
+		cmd := cpytest.Child(t, exe, compiledDir, driver, counts)
+		cmd.Env = childEnv()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", exe, err, out)
+		}
+		return strings.ReplaceAll(string(out), compiledDir, "<dir>")
 	}
-	got := strings.ReplaceAll(string(out), compiledDir, "<dir>")
+	got := compiled()
 
 	var buf bytes.Buffer
 	if err := runEmbedded(interpretedDir, driver, &buf); err != nil {
@@ -279,7 +282,7 @@ func TestPackage(t *testing.T) {
 	if !strings.Contains(want, "raises_across int 1 int 0 raises ZeroDivisionError division by zero\n") {
 		t.Errorf("the interpreted run did not print the traceback of raises_across:\n%s", want)
 	}
-	checkCounts(t, counts, pkgCompiled)
+	checkCounts(t, counts, pkgCompiled, func() { compiled() })
 }
 
 // pkgMain is the main.go of TestPackage's program: it runs main.py of the
@@ -368,8 +371,23 @@ var pkgCompiled = []string{"__main__.twice", "__main__.by_from", "__main__.raise
 	"geom.norm2", "pkg.sub.deep.depth", "pkg.impl.scale", "cyc_a.ping", "cyc_b.pong"}
 
 // checkCounts fails the test unless the compiled code of each of names ran,
-// by the counts of the file name (WriteCounts).
-func checkCounts(t *testing.T, name string, names []string) {
+// by the counts of the file name (WriteCounts). again runs the program once more:
+// work that is pending when a function is called, such as that after a garbage
+// collection, sends the call to the interpreter, and some of names are called
+// once only.
+func checkCounts(t *testing.T, name string, names []string, again func()) {
+	t.Helper()
+	for try := 1; try < 3 && len(notEntered(t, name, names)) > 0; try++ {
+		again()
+	}
+	for fn, problem := range notEntered(t, name, names) {
+		t.Errorf("%s %s", fn, problem)
+	}
+}
+
+// notEntered returns the functions of names whose compiled code did not run, by
+// the counts of the file name, with what the counts say of them.
+func notEntered(t *testing.T, name string, names []string) map[string]string {
 	t.Helper()
 	data, err := os.ReadFile(name)
 	if err != nil {
@@ -390,15 +408,17 @@ func checkCounts(t *testing.T, name string, names []string) {
 		}
 		entries[strings.Join(f[:len(f)-3], " ")] = n
 	}
+	problems := make(map[string]string)
 	for _, fn := range names {
 		n, ok := entries[fn]
 		switch {
 		case !ok:
-			t.Errorf("no compiled function %s in the counts:\n%s", fn, data)
+			problems[fn] = fmt.Sprintf("has no compiled code in the counts:\n%s", data)
 		case n == 0:
-			t.Errorf("the compiled code of %s did not run: the program's code did not bind\n%s", fn, data)
+			problems[fn] = fmt.Sprintf("has compiled code that did not run: the program's code did not bind\n%s", data)
 		}
 	}
+	return problems
 }
 
 // TestBinary builds the binary of the corpus with -o and the checkout of
@@ -473,7 +493,10 @@ func TestBinary(t *testing.T) {
 			driver := writeFile(t, root, "driver-"+c.name+".py", binaryDriver+c.end)
 			counts := filepath.Join(root, "counts-"+c.name+".txt")
 			args := []string{driver, "-I", "-X", "dev"}
-			got := runChild(t, bin, app, c.argv0, args, "OROCHI_COMPILE_COUNTS="+counts, "PATH="+bin+":/usr/bin:/bin")
+			binary := func() childRun {
+				return runChild(t, bin, app, c.argv0, args, "OROCHI_COMPILE_COUNTS="+counts, "PATH="+bin+":/usr/bin:/bin")
+			}
+			got := binary()
 			want := runChild(t, src, os.Args[0], os.Args[0], append([]string{"main.py"}, args...), asOrochi+"=1")
 			t.Logf("the binary: %s; facts %q\nstdout:\n%sstderr:\n%s", got.status, got.facts, got.stdout, got.stderr)
 
@@ -520,7 +543,7 @@ func TestBinary(t *testing.T) {
 				t.Errorf("the binary's traceback does not end with\n%s\nit is\n%s", tracebackTail, gotErr)
 			}
 			if c.counts {
-				checkCounts(t, counts, pkgCompiled)
+				checkCounts(t, counts, pkgCompiled, func() { binary() })
 			}
 		})
 	}
