@@ -86,6 +86,7 @@ type StrObject struct {
 	// inlineData backs short strings. One allocation then makes both the
 	// object and its code units; Go's allocator otherwise makes every small
 	// str as two allocations. uint64 keeps the data aligned for all kinds.
+	// Objects with more room (newStrRoom) go on after it.
 	inlineData [3]uint64
 }
 
@@ -528,15 +529,75 @@ func unicodeAlloc(size int, kind int) string {
 }
 
 // newStrAlloc returns a new str object with uninitialized zeroed data of
-// size code units, using the object's inline storage when the data fits.
+// size code units, in the object's own memory when they fit there.
 func newStrAlloc(size int, kind int, ascii bool) *StrObject {
-	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: uint8(kind), ascii: ascii}
 	n := size * kind
-	if n <= len(s.inlineData)*8 {
+	if n > strInlineSize {
+		return newStrAllocLong(size, kind, ascii)
+	}
+	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: uint8(kind), ascii: ascii}
+	s.data = unsafe.String((*byte)(unsafe.Pointer(&s.inlineData[0])), n)
+	return s
+}
+
+// A strWith is a str object with more room after inlineData, so that strings of
+// medium length are one allocation too: of the size classes of Go's allocator
+// from 80 to 256 bytes. The array has no other use than its size.
+type strWith[T any] struct {
+	StrObject
+	_ T
+}
+
+// strInlineMost is the most bytes of data that a str object has room for.
+const strInlineMost = 256 - strHeader
+
+// strHeader is the size of a str object without inlineData.
+const strHeader = int(unsafe.Offsetof(StrObject{}.inlineData))
+
+// strRoom returns how many bytes of data the object that newStrRoom(n) makes
+// has room for: up to the next size class.
+func strRoom(n int) int {
+	if n += strHeader; n <= 128 {
+		return (n+15)&^15 - strHeader
+	}
+	return (n+31)&^31 - strHeader
+}
+
+// newStrRoom returns a zeroed object with room for n bytes of data after its
+// header, more than strInlineSize and at most strInlineMost.
+func newStrRoom(n int) *StrObject {
+	switch strRoom(n) + strHeader {
+	case 80:
+		return &new(strWith[[2]uint64]).StrObject
+	case 96:
+		return &new(strWith[[4]uint64]).StrObject
+	case 112:
+		return &new(strWith[[6]uint64]).StrObject
+	case 128:
+		return &new(strWith[[8]uint64]).StrObject
+	case 160:
+		return &new(strWith[[12]uint64]).StrObject
+	case 192:
+		return &new(strWith[[16]uint64]).StrObject
+	case 224:
+		return &new(strWith[[20]uint64]).StrObject
+	}
+	return &new(strWith[[24]uint64]).StrObject
+}
+
+// newStrAllocLong is newStrAlloc of more than strInlineSize bytes.
+func newStrAllocLong(size int, kind int, ascii bool) *StrObject {
+	var s *StrObject
+	if n := size * kind; n <= strInlineMost {
+		s = newStrRoom(n)
 		s.data = unsafe.String((*byte)(unsafe.Pointer(&s.inlineData[0])), n)
 	} else {
-		s.data = unicodeAlloc(size, kind)
+		s = &StrObject{data: unicodeAlloc(size, kind)}
 	}
+	s.ObType = &PyUnicode_Type
+	s.hash = -1
+	s.kind = uint8(kind)
+	s.ascii = ascii
 	return s
 }
 

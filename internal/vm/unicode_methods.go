@@ -2501,6 +2501,11 @@ func PyUnicode_Substring(self *StrObject, start, end int) *StrObject {
 	length = end - start
 	if PyUnicode_IS_ASCII(self) {
 		data = self.data
+		if length <= strInlineSize {
+			// orochi: the object has room for a copy, which does not
+			// keep self's memory alive.
+			return newStrPiece(data[start:start+length], true)
+		}
 		return _PyUnicode_FromASCII(data[start : start+length])
 	} else {
 		kind = PyUnicode_KIND(self)

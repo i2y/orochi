@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 // TestStrSearch compares the searches of strsearch.go with a search that looks
@@ -81,6 +82,35 @@ func TestStrSearch(t *testing.T) {
 		if indexChar(s, sub[0]) != first || lastIndexChar(s, sub[0]) != last || countChar(s, sub[0]) != count {
 			t.Fatalf("the searches of %q in %q: %d %d %d, want %d %d %d", sub[:1], s,
 				indexChar(s, sub[0]), lastIndexChar(s, sub[0]), countChar(s, sub[0]), first, last, count)
+		}
+	}
+}
+
+// TestStrRoom checks that a str of each length and kind has aligned memory of
+// its own that holds all its characters, in its object up to strInlineMost.
+func TestStrRoom(t *testing.T) {
+	for _, kind := range []int{1, 2, 4} {
+		for size := 1; size*kind <= strInlineMost+16; size++ {
+			s, next := newStrAlloc(size, kind, kind == 1), newStrAlloc(size, kind, kind == 1)
+			n := size * kind
+			start := uintptr(unsafe.Pointer(unsafe.StringData(s.data)))
+			inside := start == uintptr(unsafe.Pointer(&s.inlineData[0]))
+			if len(s.data) != n || start%8 != 0 || inside != (n <= strInlineMost) {
+				t.Fatalf("a str of %d bytes: %d bytes, inside %v", n, len(s.data), inside)
+			}
+			if inside {
+				room := writerCapacity(s, size) * kind
+				if room < n || room-n >= 32 {
+					t.Fatalf("room for %d bytes for %d", room, n)
+				}
+				all := unsafe.Slice(unsafe.StringData(s.data), room)
+				for i := range all {
+					all[i] = 0xff
+				}
+			}
+			if next.ObType != &PyUnicode_Type || next.hash != -1 || strings.Trim(next.data, "\x00") != "" {
+				t.Fatalf("a str of %d bytes reaches into another object", n)
+			}
 		}
 	}
 }
