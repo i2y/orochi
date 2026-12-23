@@ -111,11 +111,11 @@ func getAttributeID(p *Parser, enc *encoding, data []byte, start, end int) *attr
 	if name == nil {
 		return nil
 	}
-	key := xkey(name)
-	if id := p.dtd.attributeIDs[key]; id != nil {
+	if id := p.dtd.attributeIDs[string(name)]; id != nil {
 		p.dtd.pool.undoFinish()
 		return id
 	}
+	key := xkey(name)
 	if !p.dtd.owner.trackAlloc(attributeIDAllocSize + mallocHeader) {
 		return nil
 	}
@@ -405,7 +405,7 @@ func newElementType(name xmlString) *elementType {
 
 func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *tagName, bindingsPtr **binding, account xmlAccount) XMLError {
 	dtd := p.dtd
-	elementType := dtd.elementTypes[xkey(tagNamePtr.str)]
+	elementType := dtd.elementTypes[string(tagNamePtr.str)]
 	if elementType == nil {
 		name := dtd.pool.copyString(tagNamePtr.str)
 		if name == nil || !dtd.owner.trackAlloc(elementTypeAllocSize+mallocHeader) {
@@ -434,6 +434,7 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 	}
 	if len(p.appAtts) < 2*(n+nDefaultAtts)+1 {
 		p.appAtts = make([]xmlString, 2*(n+nDefaultAtts)+1)
+		p.appAttIDs = make([]*attributeID, len(p.appAtts))
 	}
 	attIndex := 0
 	nPrefixes := 0
@@ -451,6 +452,7 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 		}
 		attID.specified = 1
 		p.appAtts[attIndex] = attID.name
+		p.appAttIDs[attIndex] = attID
 		attIndex++
 		if !curr.normalized {
 			isCdata := true
@@ -510,6 +512,7 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 					da.id.specified = 2
 					nPrefixes++
 					p.appAtts[attIndex] = da.id.name
+					p.appAttIDs[attIndex] = da.id
 					attIndex++
 					p.appAtts[attIndex] = da.value
 					attIndex++
@@ -517,6 +520,7 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 			} else {
 				da.id.specified = 1
 				p.appAtts[attIndex] = da.id.name
+				p.appAttIDs[attIndex] = da.id
 				attIndex++
 				p.appAtts[attIndex] = da.value
 				attIndex++
@@ -549,11 +553,9 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 		seen := make(map[uint64]xmlString, nPrefixes)
 		for ; i < attIndex; i += 2 {
 			s := p.appAtts[i]
-			id := dtd.attributeIDs[xkey(s)]
-			if id == nil || id.specified != 2 {
-				if id != nil {
-					id.specified = 0
-				}
+			id := p.appAttIDs[i]
+			if id.specified != 2 {
+				id.specified = 0
 				continue
 			}
 			id.specified = 0
@@ -597,9 +599,7 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 		}
 	}
 	for ; i < attIndex; i += 2 {
-		if id := dtd.attributeIDs[xkey(p.appAtts[i])]; id != nil {
-			id.specified = 0
-		}
+		p.appAttIDs[i].specified = 0
 	}
 	for binding := *bindingsPtr; binding != nil; binding = binding.nextTagBinding {
 		if binding.attID != nil {
