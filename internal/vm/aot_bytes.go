@@ -216,7 +216,7 @@ func AOTByteArrayNext(v Value, index int64) (i int64, ok bool) {
 	if p := b.ob_start + int(index); uint(p) < uint(len(b.ob_bytes)) {
 		return int64(b.ob_bytes[p]), true
 	}
-	return int64(b.lent[index]), true
+	return int64(b.lent.obSval[index]), true
 }
 
 // AOTBytesIter is a new iterator of the bytes or bytearray seq whose next byte

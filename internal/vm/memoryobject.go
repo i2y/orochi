@@ -354,10 +354,10 @@ func CHECK_RELEASED(ts *ThreadState, mv *PyMemoryViewObject) bool {
 	// generation from before it, where an explicitly released view's stamp
 	// is still the exporter's current one.
 	if mv.mbuf != nil && mv.mbuf.genSource != nil &&
-		mv.mbuf.genSet != mv.mbuf.genSource.gen && mv.mbuf.genSource.resizeType != "" {
+		mv.mbuf.genSet != mv.mbuf.genSource.gen && mv.mbuf.genSource.resizeType != nil {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"operation forbidden on released memoryview object "+
-				"(orochi: the "+mv.mbuf.genSource.resizeType+
+				"(orochi: the "+*mv.mbuf.genSource.resizeType+
 				" was resized while this memoryview was held outside the running code; "+
 				"CPython raises BufferError at that resize, so the resize is the line to change; "+
 				"run with -X dev for CPython's behavior)")

@@ -1918,8 +1918,8 @@ eval:
 					next = NULL
 				} else if seq := it.it_seq; index < seq.ob_size {
 					it.it_index = index + 1
-					if seq.lent != "" {
-						next = MakeInt(int64(seq.lent[index]))
+					if seq.lent != nil {
+						next = MakeInt(int64(seq.lent.obSval[index]))
 					} else {
 						next = MakeInt(int64(seq.ob_bytes[seq.ob_start+index]))
 					}

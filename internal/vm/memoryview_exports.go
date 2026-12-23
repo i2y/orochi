@@ -85,11 +85,12 @@ import (
 //     the exports back; a managed buffer made before then carries the
 //     older one, which is what CHECK_RELEASED reads as "released".
 //   - resizeType is the exporter type that the diagnostic of a view the
-//     scan release invalidated names (memoryobject.go's CHECK_RELEASED).
+//     scan release invalidated names (memoryobject.go's CHECK_RELEASED), a
+//     pointer, which keeps the exporters small.
 type memoryview_counters struct {
 	mvExports  int64
 	gen        int64
-	resizeType string
+	resizeType *string
 	// total is the exporter's own export count (bytearray's ob_exports,
 	// for one): the scan release subtracts the exports it gives back from
 	// it, where CPython's per-view releases each decremented it. Go code
@@ -1165,8 +1166,9 @@ func memoryview_settle_exports(ts *ThreadState, counters *memoryview_counters, l
 		counters.mvExports = 0
 		atomic.AddInt64(counters.total, -n)
 		counters.gen++
-		if counters.resizeType == "" {
-			counters.resizeType = typeName
+		if counters.resizeType == nil {
+			name := typeName // allocated here alone
+			counters.resizeType = &name
 		}
 	}
 	// The holders of this exporter (struct iter_unpack's iterator, _sre's

@@ -1,6 +1,9 @@
 package vm
 
-import "testing"
+import (
+	"testing"
+	"unsafe"
+)
 
 // A bytearray that extend filled from a large bytes object has the memory of
 // that object until something wants its bytes (PyByteArrayObject.lent). After
@@ -102,17 +105,20 @@ func TestByteArrayLentIsUsed(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	src := PyBytes_FromStringAndSize(string(make([]byte, bytearrayLendMin)))
 	b := PyByteArray_FromStringAndSize(ts, nil, 0)
-	if bytearray_extend(ts, b, src).IsNULL() || _PyByteArray_CAST(b).lent == "" {
+	if bytearray_extend(ts, b, src).IsNULL() || _PyByteArray_CAST(b).lent == nil {
 		t.Fatal("extend made a copy")
 	}
 	PyByteArray_AS_STRING(b)[0] = 1
-	if _PyByteArray_CAST(b).lent != "" || PyBytes_AS_STRING(src)[0] != 0 || PyByteArray_AS_STRING(b)[0] != 1 {
+	if _PyByteArray_CAST(b).lent != nil || PyBytes_AS_STRING(src)[0] != 0 || PyByteArray_AS_STRING(b)[0] != 1 {
 		t.Error("the bytearray has no memory of its own after PyByteArray_AS_STRING")
+	}
+	if n := unsafe.Sizeof(PyByteArrayObject{}); n > 120 {
+		t.Errorf("a bytearray has %d bytes, which makes each new one dearer", n)
 	}
 	prev := PyMem_SetMemoryLimit(1 << 40)
 	defer PyMem_SetMemoryLimit(prev)
 	b = PyByteArray_FromStringAndSize(ts, nil, 0)
-	if bytearray_extend(ts, b, src).IsNULL() || _PyByteArray_CAST(b).lent != "" {
+	if bytearray_extend(ts, b, src).IsNULL() || _PyByteArray_CAST(b).lent != nil {
 		t.Error("extend made no copy under a memory limit")
 	}
 }
@@ -137,7 +143,7 @@ func TestAOTByteArrayLent(t *testing.T) {
 	aotRegistry.n.Add(1)
 	b := lent()
 	aotRegistry.n.Add(-1)
-	if _PyByteArray_CAST(b).lent != "" {
+	if _PyByteArray_CAST(b).lent != nil {
 		t.Error("extend made no copy in a program with compiled functions")
 	}
 	withoutCompiledFunctions(t)
@@ -152,7 +158,7 @@ func TestAOTByteArrayLent(t *testing.T) {
 			t.Errorf("next %d: %d %v", i, x, ok)
 		}
 	}
-	if _PyByteArray_CAST(b).lent == "" {
+	if _PyByteArray_CAST(b).lent == nil {
 		t.Error("the bytearray is not lent any more")
 	}
 	PyByteArray_AS_STRING(b)

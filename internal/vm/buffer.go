@@ -153,7 +153,11 @@ func getSimpleBuffer(ts *ThreadState, obj Value, view *Py_buffer) int {
 		return 0
 	case &PyByteArray_Type:
 		o := _PyByteArray_CAST(obj)
-		*view = Py_buffer{Buf: PyByteArray_AS_STRING(obj)[:o.ob_size], Obj: obj, Len: o.ob_size, Itemsize: 1, Ndim: 1}
+		data, ok := o.own()
+		if !ok {
+			data = PyByteArray_AS_STRING(obj)
+		}
+		*view = Py_buffer{Buf: data, Obj: obj, Len: o.ob_size, Itemsize: 1, Ndim: 1}
 		atomic.AddInt64(&o.ob_exports, 1)
 		return 0
 	case &PyMemoryView_Type:

@@ -56,13 +56,13 @@ type PyByteArrayObject struct {
 	ob_bytes   []byte /* Physical backing buffer */
 	ob_start   int    /* Logical start inside ob_bytes (orochi: an offset) */
 	ob_exports int64  /* How many buffer exports (orochi: atomic for memoryview Go cleanups) */
-	// orochi: lent is the memory of a bytes object that the bytearray has
-	// until something other than take_bytes wants its bytes, which makes a
-	// copy of them (bytearray_own). ob_bytes is nil then, not an empty slice
-	// of some memory (evalFast relies on it), ob_start 0, and ob_size and
-	// ob_alloc are the length. It is a string, so that nothing can write to
+	// orochi: lent is the bytes object whose memory the bytearray has until
+	// something other than take_bytes wants its bytes, which makes a copy of
+	// them (bytearray_own). ob_bytes is nil then, not an empty slice of some
+	// memory (evalFast relies on it), ob_start 0, and ob_size and ob_alloc
+	// are the length. The memory is a string, so that nothing can write to
 	// it.
-	lent string
+	lent *PyBytesObject
 	// orochi: the memoryviews that hold exports (memoryview_exports.go).
 	views memoryview_exports
 	// orochi: scanCounts is the scan-mode bookkeeping of the exports
@@ -108,7 +108,7 @@ const pyBytesObjectSize = 33
 // empty slice of _PyByteArray_empty_string.
 func PyByteArray_AS_STRING(op Value) []byte {
 	self := _PyByteArray_CAST(op)
-	if self.lent != "" {
+	if self.lent != nil {
 		bytearray_own(self)
 	}
 	if self.ob_size != 0 {
@@ -117,15 +117,25 @@ func PyByteArray_AS_STRING(op Value) []byte {
 	return _PyByteArray_empty_string.b[:0]
 }
 
+// own returns what PyByteArray_AS_STRING returns, and false when only that can
+// tell: for an empty bytearray, and for one that is lent. Go inlines it, which
+// it does not do with PyByteArray_AS_STRING.
+func (self *PyByteArrayObject) own() ([]byte, bool) {
+	if self.ob_size == 0 || self.lent != nil {
+		return nil, false
+	}
+	return self.ob_bytes[self.ob_start : self.ob_start+self.ob_size], true
+}
+
 // bytearray_own gives self memory of its own for the bytes that it has from a
 // bytes object (lent).
 //
 //go:noinline
 func bytearray_own(self *PyByteArrayObject) {
-	lent := self.lent // a variable, for which Go makes and copies without clearing
+	lent := self.lent.obSval // a variable, for which Go makes and copies without clearing
 	backing := make([]byte, len(lent)+1)
 	copy(backing, lent)
-	self.ob_bytes, self.lent = backing, ""
+	self.ob_bytes, self.lent = backing, nil
 }
 
 // PyByteArray_GET_SIZE returns the number of bytes of the bytearray op.
@@ -418,7 +428,7 @@ func bytearray_resize_unchecked(ts *ThreadState, obj *PyByteArrayObject, request
 
 	/* Resize to 0 resets to empty bytes (see issue #153419). */
 	if requested_size == 0 {
-		obj.lent = ""
+		obj.lent = nil
 		obj.ob_bytes = nil
 		obj.ob_start = 0
 		obj.ob_size = 0
@@ -426,7 +436,7 @@ func bytearray_resize_unchecked(ts *ThreadState, obj *PyByteArrayObject, request
 		return 0
 	}
 
-	if obj.lent != "" {
+	if obj.lent != nil {
 		bytearray_own(obj)
 	}
 
@@ -542,7 +552,7 @@ func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int)
 func bytearray_resize_quick(obj *PyByteArrayObject, requested_size int) bool {
 	alloc := uint(obj.ob_alloc)
 	size := uint(requested_size)
-	if requested_size == 0 || size+uint(obj.ob_start) > alloc || size < alloc/2 || obj.lent != "" {
+	if requested_size == 0 || size+uint(obj.ob_start) > alloc || size < alloc/2 || obj.lent != nil {
 		return false
 	}
 	obj.ob_size = requested_size
@@ -739,7 +749,7 @@ func bytearray_subscript_lock_held(ts *ThreadState, op Value, index Value) Value
 		if i < 0 {
 			i += self.ob_size
 		}
-		if uint(i) < uint(self.ob_size) && self.lent == "" {
+		if uint(i) < uint(self.ob_size) && self.lent == nil {
 			return MakeInt(int64(self.ob_bytes[self.ob_start+i]))
 		}
 	}
@@ -771,8 +781,11 @@ func bytearray_subscript_lock_held(ts *ThreadState, op Value, index Value) Value
 		if slicelength <= 0 {
 			return PyByteArray_FromStringAndSize(ts, nil, 0) // ("", 0)
 		} else if step == 1 {
-			return PyByteArray_FromStringAndSize(ts,
-				PyByteArray_AS_STRING(op)[start:], slicelength)
+			data, ok := self.own()
+			if !ok {
+				data = PyByteArray_AS_STRING(op)
+			}
+			return PyByteArray_FromStringAndSize(ts, data[start:], slicelength)
 		} else {
 			source_buf := PyByteArray_AS_STRING(op)
 			var result_buf []byte
@@ -984,7 +997,7 @@ func bytearray_ass_subscript_lock_held(ts *ThreadState, op Value, index Value, v
 		if i < 0 {
 			i += self.ob_size
 		}
-		if uint(i) < uint(self.ob_size) && self.lent == "" {
+		if uint(i) < uint(self.ob_size) && self.lent == nil {
 			self.ob_bytes[self.ob_start+i] = byte(values.smallInt())
 			return 0
 		}
@@ -1444,6 +1457,9 @@ func exactBytes(v Value) (b []byte, ok bool) {
 	case &PyBytes_Type:
 		return ucsSlice[uint8](PyBytes_AS_STRING(v)), true
 	case &PyByteArray_Type:
+		if data, ok := _PyByteArray_CAST(v).own(); ok {
+			return data, true
+		}
 		return PyByteArray_AS_STRING(v), true
 	}
 	return nil, false
@@ -2533,11 +2549,11 @@ func bytearray_take_bytes(ts *ThreadState, self Value, args []Value) Value {
 	}
 
 	remaining_length := size - to_take
-	if obj.lent != "" {
+	if obj.lent != nil {
 		if remaining_length == 0 {
 			// A new bytes object of the same memory.
-			result := valueOf(newBytesObject(obj.lent))
-			obj.lent, obj.ob_size, obj.ob_alloc = "", 0, 0
+			result := valueOf(newBytesObject(obj.lent.obSval))
+			obj.lent, obj.ob_size, obj.ob_alloc = nil, 0, 0
 			return result
 		}
 		bytearray_own(obj)
@@ -2687,11 +2703,11 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 				// not see the copy, or compiled functions, whose loops over
 				// a bytearray are faster when they need not ask.
 				if len(bs) >= bytearrayLendMin && memLimit.Load() == noMemoryLimit && aotRegistry.n.Load() == 0 {
-					obj.lent, obj.ob_bytes = asBytes(iterable_of_ints).obSval, nil
+					obj.lent, obj.ob_bytes = asBytes(iterable_of_ints), nil
 				} else {
 					backing := make([]byte, len(bs)+1)
 					copy(backing, bs)
-					obj.ob_bytes, obj.lent = backing, ""
+					obj.ob_bytes, obj.lent = backing, nil
 				}
 				obj.ob_start = 0
 				obj.ob_size, obj.ob_alloc = len(bs), len(bs)
