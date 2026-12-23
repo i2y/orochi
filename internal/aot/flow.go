@@ -31,8 +31,10 @@ type codeFlow struct {
 	tempsAt []int32
 	// targets are the instructions where a jump or a handler lands.
 	targets []bool
-	// unsupported are the instructions that checkOp rejects.
+	// unsupported are the instructions that checkOp rejects, and gives says of
+	// each kind of gift whether an instruction can give one.
 	unsupported []bool
+	gives       [giftKinds]bool
 	// returns says that control can come to a return without an exception,
 	// whatever the values.
 	returns bool
@@ -115,6 +117,9 @@ func (a *analysis) newCodeFlow() *codeFlow {
 	a.quiet = true
 	for pc := range n {
 		g.unsupported[pc] = a.checkOp(pc) != nil
+		if kind := a.giftOf(co.Instrs[pc]); kind < giftKinds {
+			g.gives[kind] = true
+		}
 	}
 	a.quiet = quiet
 	if n > 0 {

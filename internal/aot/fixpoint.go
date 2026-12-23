@@ -29,6 +29,8 @@ type picker struct {
 	// has said what they hold.
 	wanted  []place
 	assumed map[place]bool
+	// found is what the code that run has come to gives (takeAll).
+	found [giftKinds][]gift
 }
 
 // uses says that the analysis read the fact what, a pointer that names it:
@@ -182,16 +184,20 @@ func (p *picker) run() {
 			continue
 		}
 		a := newAnalysis(c.unit.mi, c)
-		a.run()
+		found := &p.found
+		for i := range found {
+			found[i] = found[i][:0]
+		}
+		a.runAnd(func(pc int, in []aval, f *form) {
+			a.gifts(pc, in, f, func(g gift) { found[g.kind] = append(found[g.kind], g) })
+		})
 		p.analyses++
 		c.handled = Join(c.handled, a.handled.bare())
 		if t := Join(c.ret, a.ret.bare()); !t.Equal(c.ret) {
 			c.ret = t
 			p.changed(c)
 		}
-		p.stores(a)
-		p.cellStores(a)
-		p.attrStores(a)
+		p.takeAll(a, found)
 		a.items.tell(p)
 		a.release()
 	}
@@ -232,28 +238,117 @@ func (mi *moduleInfo) variable(name string) *variable {
 	return v
 }
 
-// stores joins the types that the analyzed code gives the module's variables
-// into theirs.
-func (p *picker) stores(a *analysis) {
-	stores := slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool {
-		return in.Op == bytecode.OpStoreGlobal || in.Op == bytecode.OpStoreName && a.co == a.mod.code
-	})
-	if !stores {
-		return
+// A gift is a value of the type typ that the code of an analysis gives a
+// variable of the module, a variable in a cell or an attribute.
+type gift struct {
+	kind giftKind
+	typ  Type
+	v    *variable
+	cell *cellVar
+	attr givenAttr
+}
+
+type giftKind uint8
+
+const (
+	giftVariable giftKind = iota
+	giftCell
+	giftAttr
+	giftKinds
+)
+
+// giftOf returns the kind of what the instruction ins of the code of a can
+// give, and giftKinds for none.
+func (a *analysis) giftOf(ins bytecode.Instr) giftKind {
+	switch ins.Op {
+	case bytecode.OpStoreGlobal:
+		return giftVariable
+	case bytecode.OpStoreName:
+		if a.co == a.mod.code {
+			return giftVariable
+		}
+	case bytecode.OpStoreDeref:
+		return giftCell
+	case bytecode.OpStoreAttr, bytecode.OpCall, bytecode.OpCallKw:
+		return giftAttr
 	}
-	a.quiet = true
-	a.each(func(pc int, in []aval, f *form) {
-		ins := a.co.Instrs[pc]
-		if ins.Op != bytecode.OpStoreGlobal && (ins.Op != bytecode.OpStoreName || a.co != a.mod.code) {
-			return
+	return giftKinds
+}
+
+// gifts calls give for what the instruction pc gives, which has the form f and
+// before which the state is in.
+func (a *analysis) gifts(pc int, in []aval, f *form, give func(g gift)) {
+	ins := a.co.Instrs[pc]
+	switch a.giftOf(ins) {
+	case giftVariable:
+		give(gift{kind: giftVariable, v: a.mod.variable(a.co.Names[ins.B]), typ: dataType(in[ins.A].typ).seen().bare()})
+	case giftCell:
+		if v := a.mod.cellVar(a.co, ins.B); v != nil {
+			give(gift{kind: giftCell, cell: v, typ: dataType(in[ins.A].typ).seen().bare()})
 		}
-		v := a.mod.variable(a.co.Names[ins.B])
-		if t := Join(v.typ, dataType(in[ins.A].typ).seen().bare()); !t.Equal(v.typ) {
-			v.typ = t
-			p.changed(v)
+	case giftAttr:
+		a.attrGifts(ins, in, f, give)
+	}
+}
+
+// take joins the type of g into that of what gets it.
+func (p *picker) take(table *classTable, g *gift) {
+	switch g.kind {
+	case giftVariable:
+		if t := Join(g.v.typ, g.typ); !t.Equal(g.v.typ) {
+			g.v.typ = t
+			p.changed(g.v)
 		}
-	})
-	a.quiet = false
+	case giftCell:
+		g.cell.learn(p, g.typ)
+	case giftAttr:
+		p.takeAttr(table, g)
+	}
+}
+
+// tells reports whether g changes what the analyses of c have read.
+func (g *gift) tells(c *candidate, table *classTable) bool {
+	switch g.kind {
+	case giftVariable:
+		return c.facts[g.v] && !Join(g.v.typ, g.typ).Equal(g.v.typ)
+	case giftCell:
+		return c.facts[g.cell] && !Join(g.cell.typ, g.typ).cut(maxTypeDepth).Equal(g.cell.typ)
+	}
+	return g.tellsAttr(c, table)
+}
+
+// takeAll joins what the code of a gives into the types of what gets it: first
+// the variables, then those in cells, which get the parameters too, then the
+// attributes. found are the gifts as a walk through the code has seen them. As
+// soon as one changes what this code reads, the rest is what the code gives with
+// that: then it is gone through again.
+func (p *picker) takeAll(a *analysis, found *[giftKinds][]gift) {
+	c, table := a.cand, a.mod.classes
+	for kind := range giftKinds {
+		if kind == giftCell {
+			for i, t := range c.params {
+				if a.isCell(i) {
+					p.give(a.mod.cellVar(a.co, int32(i)), t)
+				}
+			}
+		}
+		if !a.graph.gives[kind] {
+			continue
+		}
+		if !c.queued && !slices.ContainsFunc(found[kind], func(g gift) bool { return g.tells(c, table) }) {
+			for i := range found[kind] {
+				p.take(table, &found[kind][i])
+			}
+			continue
+		}
+		a.quiet = true
+		a.each(func(pc int, in []aval, f *form) {
+			if a.giftOf(a.co.Instrs[pc]) == kind {
+				a.gifts(pc, in, f, func(g gift) { p.take(table, &g) })
+			}
+		})
+		a.quiet = false
+	}
 }
 
 // otherCode returns the candidates of the code objects of the module that no

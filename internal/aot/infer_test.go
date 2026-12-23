@@ -229,8 +229,9 @@ func TestFixedPoint(t *testing.T) {
 					t.Errorf("%s: the states before %d blocks change", c.code.QualName, len(s.queue))
 				}
 				p := unit.mi.picker
-				p.stores(a)
-				p.attrStores(a)
+				a.each(func(pc int, in []aval, f *form) {
+					a.gifts(pc, in, f, func(g gift) { p.take(unit.mi.classes, &g) })
+				})
 				if len(p.queue) != 0 {
 					t.Errorf("%s: the type of a variable or of an attribute changes", c.code.QualName)
 				}

@@ -442,7 +442,10 @@ func constText(c bytecode.Const) string {
 }
 
 // run finds the states before the instructions, and ret.
-func (a *analysis) run() {
+func (a *analysis) run() { a.runAnd(func(int, []aval, *form) {}) }
+
+// runAnd is run, which calls visit as each does.
+func (a *analysis) runAnd(visit func(pc int, in []aval, f *form)) {
 	if a.cand.flow == nil {
 		a.cand.flow = a.newCodeFlow()
 	}
@@ -461,6 +464,7 @@ func (a *analysis) run() {
 			}
 			*ret = Join(*ret, dataType(in[ins.A].typ))
 		}
+		visit(pc, in, f)
 	})
 	// What the code returns after an exception is of no interest where it can
 	// return without one: the interpreter returns it, and compiled code tests
