@@ -684,7 +684,7 @@ func path_converter(ts *ThreadState, o Value, path *path_t) int {
 
 	if !is_index && !is_unicode && !is_bytes {
 		/* Inline PyOS_FSPath() for better error messages. */
-		if _PyObject_LookupSpecialMethod(ts, _Py_ID.__fspath__, o, &fn, &self) <= 0 || Is(fn, Py_None) {
+		if lookupSpecialUnbound(ts, _Py_ID.__fspath__, o, &fn, &self) <= 0 || Is(fn, Py_None) {
 			goto error_format
 		}
 		res = callSpecialMethod(ts, fn, self, NULL)

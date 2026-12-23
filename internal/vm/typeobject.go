@@ -3915,11 +3915,36 @@ func _PyObject_LookupSpecialMethod(ts *ThreadState, attr *StrObject, self Value,
 	return 1
 }
 
-// callSpecialMethod calls what _PyObject_LookupSpecialMethod found, with at
-// most one argument.
-//
-// orochi: C binds the method with _PyObject_LookupSpecial in some of the
-// places that use this.
+// lookupSpecialUnbound is _PyObject_LookupSpecialMethod for the places where C
+// binds the method (_PyObject_LookupSpecial). Only what binding could not refuse
+// is left unbound: the method of another builtin type raises there, in other
+// words than its call.
+func lookupSpecialUnbound(ts *ThreadState, attr *StrObject, self Value, method, selfOrNull *Value) int {
+	found := _PyObject_LookupSpecialMethod(ts, attr, self, method, selfOrNull)
+	if found <= 0 || selfOrNull.IsNULL() {
+		return found
+	}
+	switch Py_TYPE(*method) {
+	case &PyFunction_Type:
+		return found
+	case &PyMethodDescr_Type, &PyWrapperDescr_Type:
+		if PyObject_TypeCheck(self, cast[PyDescrObject](method.O).dType) {
+			return found
+		}
+	}
+	if get := Py_TYPE(*method).TpDescrGet; get != nil {
+		bound := get(ts, *method, self, typeValue(Py_TYPE(self)))
+		if bound.IsNULL() {
+			return -1
+		}
+		*method = bound
+	}
+	*selfOrNull = NULL
+	return found
+}
+
+// callSpecialMethod calls what lookupSpecialUnbound found, with at most one
+// argument.
 func callSpecialMethod(ts *ThreadState, method, selfOrNull, arg Value) Value {
 	args := []Value{selfOrNull, arg}
 	if arg.IsNULL() {

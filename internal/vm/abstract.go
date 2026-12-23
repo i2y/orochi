@@ -75,7 +75,7 @@ func PyObject_LengthHint(ts *ThreadState, o Value, defaultvalue int) int {
 		}
 	}
 	var hint, self Value
-	if found := _PyObject_LookupSpecialMethod(ts, _Py_ID.__length_hint__, o, &hint, &self); found <= 0 {
+	if found := lookupSpecialUnbound(ts, _Py_ID.__length_hint__, o, &hint, &self); found <= 0 {
 		if found < 0 || PyErr_Occurred(ts) != nil {
 			return -1
 		}
@@ -266,7 +266,7 @@ func PyObject_Format(ts *ThreadState, obj, formatSpec Value) Value {
 	}
 	// Find the (unbound!) __format__ method
 	var meth, self Value
-	if _PyObject_LookupSpecialMethod(ts, _Py_ID.__format__, obj, &meth, &self) <= 0 {
+	if lookupSpecialUnbound(ts, _Py_ID.__format__, obj, &meth, &self) <= 0 {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_Format(ts, PyExc_TypeError, "Type %.100s doesn't define __format__", Py_TYPE(obj).TpName)
 		}

@@ -1613,7 +1613,7 @@ func PyOS_FSPath(ts *ThreadState, path Value) Value {
 		return path
 	}
 
-	if _PyObject_LookupSpecialMethod(ts, _Py_ID.__fspath__, path, &fn, &self) <= 0 || Is(fn, Py_None) {
+	if lookupSpecialUnbound(ts, _Py_ID.__fspath__, path, &fn, &self) <= 0 || Is(fn, Py_None) {
 		// orochi: C's NULL here is also an error that the lookup raised,
 		// which this TypeError replaces, as in C.
 		return PyErr_Format(ts, PyExc_TypeError,

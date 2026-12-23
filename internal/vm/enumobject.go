@@ -268,7 +268,7 @@ Return a reverse iterator over the values of the given sequence.
 
 func reversed_new_impl(ts *ThreadState, typ *TypeObject, seq Value) Value {
 	var reversed_meth, self Value
-	found := _PyObject_LookupSpecialMethod(ts, _Py_ID.__reversed__, seq, &reversed_meth, &self)
+	found := lookupSpecialUnbound(ts, _Py_ID.__reversed__, seq, &reversed_meth, &self)
 	if found > 0 && Is(reversed_meth, Py_None) {
 		PyErr_Format(ts, PyExc_TypeError, "'%.200s' object is not reversible", Py_TYPE(seq).TpName)
 		return NULL
