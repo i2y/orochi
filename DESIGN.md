@@ -1092,6 +1092,10 @@ Python/legacy_tracing.c of CPython 3.14.6.
   `pdb.set_trace()` stops at the next instruction (bdb's `set_stepinstr`), which is the
   call statement's POP_TOP in CPython and the next line's first instruction in orochi, so a
   pdb session starts one line later than CPython's (most of test_pdb's doctests).
+- An exception that a trace function raises after it has assigned `f_lineno` goes to the handler
+  of the line that it jumped to. CPython takes the handler of the line before the jump, with the
+  stack of the new one. The registers have been verified for the new line only, so the old handler
+  could read one that holds something else.
 - `threading.settrace`/`setprofile` and their `_all_threads` forms walk the interpreter's
   thread states as `PyThreadState` does.
 
