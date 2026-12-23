@@ -561,7 +561,17 @@ func Diff(got, want string) string {
 		if i > 0 && shown == 0 {
 			fmt.Fprintf(&b, "line %d: %.300s\n", i, w[min(i, len(w))-1])
 		}
-		fmt.Fprintf(&b, "line %d:\n  got:  %.300s\n  want: %.300s\n", i+1, gl, wl)
+		at := 0 // where a long line is shown from: shortly before the difference
+		for at < min(len(gl), len(wl)) && gl[at] == wl[at] {
+			at++
+		}
+		column := at + 1
+		if at = max(0, at-150); at != 0 {
+			fmt.Fprintf(&b, "line %d, from column %d, differs at %d:\n", i+1, at+1, column)
+		} else {
+			fmt.Fprintf(&b, "line %d:\n", i+1)
+		}
+		fmt.Fprintf(&b, "  got:  %.300s\n  want: %.300s\n", gl[at:], wl[at:])
 		if shown++; shown == 12 {
 			b.WriteString("...\n")
 			break
