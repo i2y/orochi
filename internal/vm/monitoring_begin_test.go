@@ -152,3 +152,58 @@ for f in functions:
 print(len(functions), "functions,", wrong, "wrong results")
 `)
 }
+
+// TestToolBeginsInsideBranch gives a tool other events while an instruction that
+// branches runs Python code. CPython reports a branch from the instruction after
+// that one (the jump behind a TO_BOOL, or POP_ITER), where the tool has begun, and
+// BRANCH_LEFT of a FOR_ITER from the FOR_ITER itself, where it has not.
+func TestToolBeginsInsideBranch(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+M = sys.monitoring
+E = M.events
+M.use_tool_id(3, "test")
+log = []
+for name in "BRANCH_LEFT", "BRANCH_RIGHT", "STOP_ITERATION":
+    M.register_callback(3, getattr(E, name), lambda code, at, *to, name=name: log.append((name, code.co_name)))
+M.register_callback(3, E.LINE, lambda code, line: None)
+def begin():
+    M.set_events(3, now)
+class B:
+    def __init__(self, value):
+        self.value = value
+    def __bool__(self):
+        begin()
+        return self.value
+class I:
+    def __init__(self, n):
+        self.n = n
+    def __iter__(self):
+        return self
+    def __next__(self):
+        self.n -= 1
+        if self.n == at:
+            begin()
+        if self.n < 0:
+            raise StopIteration
+        return self.n
+def yes():
+    if B(True):
+        return 1
+def no():
+    if B(False):
+        return 1
+def loop():
+    for x in I(2):
+        pass
+BRANCHES = E.BRANCH_LEFT | E.BRANCH_RIGHT
+for before in 0, E.LINE, E.LINE | E.INSTRUCTION, E.BRANCH_LEFT, E.BRANCH_RIGHT:
+    for now in BRANCHES, E.BRANCH_RIGHT, 0:
+        for f, at in (yes, 0), (no, 0), (loop, 1), (loop, 0), (loop, -1):
+            log.clear()
+            M.set_events(3, before)
+            f()
+            M.set_events(3, 0)
+            print(before, now, f.__name__, at, [name for name, where in log if where == f.__name__])
+`)
+}
