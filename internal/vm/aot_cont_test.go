@@ -52,8 +52,8 @@ func aotPool(t *testing.T, ts *ThreadState) []Value {
 // items.
 func aotKnown(v Value) bool {
 	switch aotClassOf(v) {
-	case aotOther, aotFrozenset:
-		return false
+	case aotOther:
+		return aotClassOfRest(v) == aotPlain
 	case aotTuple, aotList:
 		for _, x := range aotItems(v) {
 			if !aotKnown(x) {
