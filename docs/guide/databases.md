@@ -187,10 +187,12 @@ pg8000.dbapi.connect(..., ssl_context=context)
 asyncpg.connect(..., ssl=context)
 create_engine("mysql+pymysql://...", connect_args={"ssl": context})
 create_engine("postgresql+pg8000://...", connect_args={"ssl_context": context})
+create_async_engine("postgresql+asyncpg://...", connect_args={"ssl": context})
 ```
 
 - With `ssl_ca="ca.pem"` alone, PyMySQL accepts the certificate of any authority. It checks only with `ssl_verify_cert=True`, and the host name only with `ssl_verify_identity=True` too.
-- pg8000 encrypts the connection when the server offers that, but without any check, also with `ssl_context=True`.
+- pg8000 and asyncpg encrypt the connection when the server offers that, but without any check. For pg8000 that holds with `ssl_context=True` too.
+- A URL for asyncpg itself takes `?sslmode=require`. In a URL for SQLAlchemy it is `?ssl=require` instead.
 
 ## In a sandbox
 
