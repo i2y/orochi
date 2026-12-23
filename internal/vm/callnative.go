@@ -221,6 +221,16 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		res = callNewWrapper(ts, cast[PyCFunctionObject](callable.O).mSelf, regs[args0:args0+total:args0+total])
 
 	case cacheCallNativeOther:
+		if total == 0 && slotIs(&Py_TYPE(callable).TpCall, weakref_vectorcall) {
+			if exec {
+				obj := _PyWeakref_GET_REF(callable)
+				if obj.IsNULL() {
+					obj = Py_None
+				}
+				regStore(regs, in.A, obj)
+			}
+			return nativeCallHit
+		}
 		if !nativeOtherCallable(callable) {
 			return nativeCallMiss
 		}
