@@ -2394,13 +2394,13 @@ func Struct_iter_unpack_impl(ts *ThreadState, self *PyStructObject, buffer Value
 	}
 	iter = unpackiterobject_CAST(op)
 
-	if PyObject_GetBuffer(ts, buffer, &iter.buf, PyBUF_SIMPLE) < 0 {
+	if getSimpleBuffer(ts, buffer, &iter.buf) < 0 {
 		return NULL
 	}
 	if self.s_size == 0 {
 		// orochi: the exporter's __buffer__ has called Struct.__init__; C
 		// divides by 0.
-		PyBuffer_Release(ts, &iter.buf)
+		releaseSimpleBuffer(ts, &iter.buf)
 		return PyErr_Format(ts, asType(state.StructError),
 			"cannot iteratively unpack with a struct of length 0")
 	}
@@ -2411,7 +2411,7 @@ func Struct_iter_unpack_impl(ts *ThreadState, self *PyStructObject, buffer Value
 			self.s_size)
 		// orochi: C's Py_DECREF(iter) releases the buffer in
 		// unpackiter_dealloc (see the header).
-		PyBuffer_Release(ts, &iter.buf)
+		releaseSimpleBuffer(ts, &iter.buf)
 		return NULL
 	}
 	iter.so = self
@@ -2426,13 +2426,13 @@ func Struct_iter_unpack_impl(ts *ThreadState, self *PyStructObject, buffer Value
 func unpackiter_release_export(ts *ThreadState, self *unpackiterobject) {
 	st := self.exportState
 	if st == nil {
-		PyBuffer_Release(ts, &self.buf)
+		releaseSimpleBuffer(ts, &self.buf)
 		return
 	}
 	self.buf.Obj = NULL
 	if memoryview_export_withdraw(st) {
 		if buf := st.releaseBuffer(); buf != nil {
-			PyBuffer_Release(ts, buf)
+			releaseSimpleBuffer(ts, buf)
 		}
 	}
 }
@@ -2644,14 +2644,14 @@ func s_pack_into(ts *ThreadState, self Value, args []Value) Value {
 func struct_pack_into_impl(ts *ThreadState, state *_structmodulestate, soself *PyStructObject,
 	buffer *Py_buffer, offset int, values []Value) Value {
 	if !ENSURE_STRUCT_IS_READY(ts, soself) {
-		PyBuffer_Release(ts, buffer)
+		releaseSimpleBuffer(ts, buffer)
 		return NULL
 	}
 	if len(values) != soself.s_len {
 		PyErr_Format(ts, asType(state.StructError),
 			"pack_into expected %zd items for packing (got %zd)",
 			soself.s_len, len(values))
-		PyBuffer_Release(ts, buffer)
+		releaseSimpleBuffer(ts, buffer)
 		return NULL
 	}
 
@@ -2663,7 +2663,7 @@ func struct_pack_into_impl(ts *ThreadState, state *_structmodulestate, soself *P
 				"no space to pack %zd bytes at offset %zd",
 				soself.s_size,
 				offset)
-			PyBuffer_Release(ts, buffer)
+			releaseSimpleBuffer(ts, buffer)
 			return NULL
 		}
 
@@ -2673,7 +2673,7 @@ func struct_pack_into_impl(ts *ThreadState, state *_structmodulestate, soself *P
 				"offset %zd out of range for %zd-byte buffer",
 				offset,
 				buffer.Len)
-			PyBuffer_Release(ts, buffer)
+			releaseSimpleBuffer(ts, buffer)
 			return NULL
 		}
 
@@ -2690,17 +2690,17 @@ func struct_pack_into_impl(ts *ThreadState, state *_structmodulestate, soself *P
 			soself.s_size,
 			offset,
 			buffer.Len)
-		PyBuffer_Release(ts, buffer)
+		releaseSimpleBuffer(ts, buffer)
 		return NULL
 	}
 
 	/* Call the guts */
 	if s_pack_internal(ts, soself, values, 0, buffer.Buf[offset:buffer.Len], state) != 0 {
-		PyBuffer_Release(ts, buffer)
+		releaseSimpleBuffer(ts, buffer)
 		return NULL
 	}
 
-	PyBuffer_Release(ts, buffer)
+	releaseSimpleBuffer(ts, buffer)
 	return Py_None
 }
 
@@ -3141,7 +3141,7 @@ func Struct_unpack(ts *ThreadState, self Value, arg Value) Value {
 	return_value := NULL
 	var buffer Py_buffer
 
-	if PyObject_GetBuffer(ts, arg, &buffer, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, arg, &buffer) != 0 {
 		goto exit
 	}
 	return_value = Struct_unpack_impl(ts, PyStructObject_CAST(self), &buffer)
@@ -3149,7 +3149,7 @@ func Struct_unpack(ts *ThreadState, self Value, arg Value) Value {
 exit:
 	/* Cleanup for buffer */
 	if !buffer.Obj.IsNULL() {
-		PyBuffer_Release(ts, &buffer)
+		releaseSimpleBuffer(ts, &buffer)
 	}
 
 	return return_value
@@ -3232,7 +3232,7 @@ func Struct_unpack_from(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 		return_value = struct_unpack_from_fast(ts, PyStructObject_CAST(self), args, noptargs)
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &buffer, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[0], &buffer) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -3255,7 +3255,7 @@ skip_optional_pos:
 exit:
 	/* Cleanup for buffer */
 	if !buffer.Obj.IsNULL() {
-		PyBuffer_Release(ts, &buffer)
+		releaseSimpleBuffer(ts, &buffer)
 	}
 
 	return return_value
@@ -3341,7 +3341,7 @@ func struct_unpack(ts *ThreadState, module Value, args []Value) Value {
 	if cache_struct_converter(ts, module, args[0], &s_object) == 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[1], &buffer, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[1], &buffer) != 0 {
 		goto exit
 	}
 	return_value = struct_unpack_impl(ts, module, s_object, &buffer)
@@ -3350,7 +3350,7 @@ exit:
 	/* Cleanup for s_object */
 	/* Cleanup for buffer */
 	if !buffer.Obj.IsNULL() {
-		PyBuffer_Release(ts, &buffer)
+		releaseSimpleBuffer(ts, &buffer)
 	}
 
 	return return_value
@@ -3392,7 +3392,7 @@ func struct_unpack_from(ts *ThreadState, module Value, args []Value, kwnames *Tu
 	if cache_struct_converter(ts, module, args[0], &s_object) == 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[1], &buffer, PyBUF_SIMPLE) != 0 {
+	if getSimpleBuffer(ts, args[1], &buffer) != 0 {
 		goto exit
 	}
 	if noptargs == 0 {
@@ -3416,7 +3416,7 @@ exit:
 	/* Cleanup for s_object */
 	/* Cleanup for buffer */
 	if !buffer.Obj.IsNULL() {
-		PyBuffer_Release(ts, &buffer)
+		releaseSimpleBuffer(ts, &buffer)
 	}
 
 	return return_value

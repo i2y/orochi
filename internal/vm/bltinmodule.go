@@ -1682,7 +1682,7 @@ This is guaranteed to be unique among simultaneously existing objects.
 func builtin_id_impl(ts *ThreadState, self, v Value) Value {
 	id := builtin_id_of(v) // PyLong_FromVoidPtr(v)
 
-	if !id.IsNULL() && PySys_Audit(ts, "builtins.id", id) < 0 {
+	if !id.IsNULL() && audits(ts) && PySys_Audit(ts, "builtins.id", id) < 0 {
 		return NULL
 	}
 

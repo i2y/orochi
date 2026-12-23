@@ -9,8 +9,6 @@
 
 package vm
 
-import "slices"
-
 // _PY_FASTCALL_SMALL_STACK is the size of the arrays on the stack that C's
 // calls use for a few arguments (pycore_call.h).
 const _PY_FASTCALL_SMALL_STACK = 5
@@ -20,7 +18,10 @@ const _PY_FASTCALL_SMALL_STACK = 5
 // that a callee reached through a function pointer does not keep args, so
 // such a call moves the caller's array to the heap. A Python function, or a
 // method of one, copies its arguments into its frame: it gets args as they
-// are, through calls that Go can follow. Any other callable gets a copy.
+// are, through calls that Go can follow. Any other callable gets a copy, on
+// the thread's data stack: there the interpreter has the registers whose
+// slices it passes to the same callables, so none of them may keep args, as
+// in C.
 func vectorcallStack(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
 	switch Py_TYPE(callable) {
 	case &PyFunction_Type:
@@ -32,7 +33,26 @@ func vectorcallStack(ts *ThreadState, callable Value, args []Value, kwnames *Tup
 		res := method_vectorcall(ts, callable, args, kwnames)
 		return _Py_CheckFunctionResult(ts, callable, res, "")
 	}
-	return PyObject_Vectorcall(ts, callable, slices.Clone(args), kwnames)
+	n := len(args)
+	chunk := ts.datastack
+	if n == 0 || chunk == nil || chunk.top+n > len(chunk.data) {
+		return PyObject_Vectorcall(ts, callable, append(make([]Value, 0, n), args...), kwnames)
+	}
+	// The frames that the call pushes are above the copy, and gone when it
+	// returns.
+	base := chunk.top
+	stack := chunk.data[base : base+n : base+n]
+	copy(stack, args)
+	chunk.top = base + n
+	chunk.dirty = max(chunk.dirty, chunk.top)
+	res := PyObject_Vectorcall(ts, callable, stack, kwnames)
+	if framestressBuild {
+		for i := range stack {
+			stack[i] = framestressDeadValue()
+		}
+	}
+	chunk.top = base
+	return res
 }
 
 // _Py_CheckFunctionResult checks that a call of callable (or of the
