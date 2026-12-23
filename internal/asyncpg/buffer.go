@@ -108,6 +108,11 @@ func (f *frBuffer) byte(ts *TS) (byte, bool) {
 // allocates before it reads the first one.
 func (f *frBuffer) holds(ts *TS, count int64, size int) bool {
 	if count >= 0 && count <= int64(len(f.b)/size) {
+		// The room for them, against the limit of the memory.
+		if !vm.X_PyMem_Fits(int(count) * 16) {
+			vm.PyErr_NoMemory(ts)
+			return false
+		}
 		return true
 	}
 	vm.PyErr_Format(ts, vm.PyExc_AssertionError, "insufficient data in buffer: %d items announced, remaining %d", count, len(f.b))

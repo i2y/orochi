@@ -131,6 +131,8 @@ func (p *coreProtocol) readServerMessages(ts *TS) bool {
 		if !ok {
 			if exc, caught := catch(ts, vm.PyExc_Exception); caught {
 				p.resultType, p.result = resultFailed, exc
+				// The next failure takes its place, so nobody may see it.
+				vm.X_PyErr_Dropped(ts, exc)
 				ok = true
 				if typ == 'Z' {
 					if ok = p.pushResult(ts); !ok {

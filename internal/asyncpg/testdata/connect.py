@@ -18,6 +18,15 @@ async def attempt(call, *args, **kw):
         return describe(e)
 
 
+async def until(condition):
+    # The machine that runs this may be busy.
+    for _ in range(1000):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError('waited in vain')
+
+
 def dump(server, title):
     case(title)
     print('--', title)
@@ -90,23 +99,24 @@ async def use(server):
     await con.reset()
     dump(server, 'listeners')
 
-    print(await attempt(con.fetch('sleep', timeout=0.05)))
+    print(await attempt(con.fetch('sleep', timeout=0.5)))
     print(await con.fetchval('count int4 -> n:int4', 1))
-    print(await attempt(con.execute('sleep', timeout=0.05)))
+    print(await attempt(con.execute('sleep', timeout=0.5)))
     print(await con.fetchval('count int4 -> n:int4', 1))
     dump(server, 'timeouts')
+    slept = server.sleeping
     task = asyncio.ensure_future(con.fetch('sleep'))
-    await asyncio.sleep(0.05)
+    await until(lambda: server.sleeping > slept)
     print(await attempt(con.fetch('count int4 -> n:int4', 1)))
     task.cancel()
     print(await attempt(task), await con.fetchval('count int4 -> n:int4', 1))
     dump(server, 'cancellation')
     await con.close()
     print(con.is_closed(), await attempt(con.fetch('SELECT')))
-    await asyncio.sleep(0.02)
+    await until(lambda: 'terminate' in server.log)
     dump(server, 'close')
 
-    con = await asyncpg.connect(host='127.0.0.1', port=server.port, user='me', database='db', statement_cache_size=0, command_timeout=0.05)
+    con = await asyncpg.connect(host='127.0.0.1', port=server.port, user='me', database='db', statement_cache_size=0, command_timeout=0.5)
     print(await con.fetch('count int4 -> n:int4', 1), await con.fetch('count int4 -> n:int4', 1), await attempt(con.fetch('sleep')))
     ended = asyncio.get_running_loop().create_future()
     con.add_termination_listener(lambda c: ended.set_result(None))
@@ -116,7 +126,6 @@ async def use(server):
     con = await asyncpg.connect('postgresql://me@127.0.0.1:%d/db' % server.port)
     con.terminate()
     print(con.is_closed())
-    await asyncio.sleep(0.02)
     server.log.clear()
 
     made = []
@@ -134,7 +143,7 @@ async def use(server):
         async with pool.acquire() as a:
             print(repr(a)[:30], await attempt(a.fetch('fail')))
         print(await attempt(a.fetch, 'SELECT'))
-        print(await attempt(pool.fetch('sleep', timeout=0.05)), await pool.fetchval('echo int4 -> n:int4', 5))
+        print(await attempt(pool.fetch('sleep', timeout=0.5)), await pool.fetchval('echo int4 -> n:int4', 5))
         holders = [await pool.acquire() for _ in range(4)]
         print(await attempt(pool.acquire(timeout=0.02)))
         for h in holders:

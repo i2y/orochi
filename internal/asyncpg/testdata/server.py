@@ -27,6 +27,7 @@ class Server:
         self.log = []
         self.sessions = {}
         self.pids = 100
+        self.sleeping = 0
 
     async def __aenter__(self):
         self.server = await asyncio.start_server(self.serve, '127.0.0.1', 0)
@@ -257,6 +258,7 @@ class Session:
 
     async def run_sleep(self, args):
         self.cancelled.clear()
+        self.server.sleeping += 1
         try:
             await asyncio.wait_for(self.cancelled.wait(), 5)
         except asyncio.TimeoutError:
