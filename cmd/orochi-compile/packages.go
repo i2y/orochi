@@ -39,6 +39,7 @@ type goPackage struct {
 
 var goPackages = []goPackage{
 	{"pydantic_core", "2.50.5", orochiModule + "/pydantic"},
+	{"asyncpg", "0.32.0", orochiModule + "/asyncpg"},
 	{"orochi.serve", "", orochiModule + "/serve"},
 }
 
@@ -65,6 +66,10 @@ type packageFolder struct {
 	files      []stdlibzip.File
 	size       int
 	extensions []string // the extension modules, which are left out
+	// goPackages are the packages of goPackages that the folder has. The
+	// binary has them even if no file imports them: SQLAlchemy imports the
+	// driver that the URL of a database names.
+	goPackages []*goPackage
 	links      []string // the .pth files, which are not followed
 }
 
@@ -122,6 +127,9 @@ func (f *packageFolder) read() error {
 		if p, version := goPackageOf(name); p != nil {
 			if version != "" && version != p.version {
 				return fmt.Errorf("%s has %s %s, and orochi has %s: install the version that goes with it", f.source, p.name, version, p.version)
+			}
+			if !slices.Contains(f.goPackages, p) {
+				f.goPackages = append(f.goPackages, p)
 			}
 			continue
 		}
@@ -260,6 +268,20 @@ func withBytecode(files []stdlibzip.File) ([]stdlibzip.File, error) {
 		}
 	}
 	return out, nil
+}
+
+// neededGoPackages returns the packages of goPackages that a file imports or
+// that one of the folders has.
+func neededGoPackages(files []stdlibzip.File, folders []*packageFolder) []*goPackage {
+	needed := importedGoPackages(files)
+	for _, f := range folders {
+		for _, p := range f.goPackages {
+			if !slices.Contains(needed, p) {
+				needed = append(needed, p)
+			}
+		}
+	}
+	return needed
 }
 
 // importedGoPackages returns the packages of goPackages that a file imports.

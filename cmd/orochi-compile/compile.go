@@ -385,7 +385,7 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	if err != nil {
 		return err
 	}
-	mainSrc, err := mainSource(cfg, prog, folders, importedGoPackages(all))
+	mainSrc, err := mainSource(cfg, prog, folders, neededGoPackages(all, folders))
 	if err != nil {
 		return err
 	}

@@ -262,6 +262,15 @@ func TestPackageFolders(t *testing.T) {
 		}
 	}
 
+	// A driver that no file imports: SQLAlchemy imports it by its name.
+	driver := filepath.Join(root, "driver")
+	writeTree(t, driver, map[string]string{"asyncpg/__init__.py": "", "asyncpg-0.32.0.dist-info/METADATA": metadata("asyncpg", "0.32.0")})
+	if folders, err := packageFolders([]string{driver}, program); err != nil {
+		t.Error(err)
+	} else if needed := neededGoPackages(nil, folders); len(folders[0].files) != 0 || len(needed) != 1 || needed[0].name != "asyncpg" {
+		t.Errorf("a folder with asyncpg: %d files, needs %v", len(folders[0].files), needed)
+	}
+
 	folders, err := packageFolders([]string{site, site}, program)
 	if err != nil {
 		t.Fatal(err)
@@ -304,6 +313,8 @@ func TestGoPackages(t *testing.T) {
 		{"import pydantic_core_extra", false},
 		{"from . import pydantic_core\nfrom .pydantic_core import x", false},
 		{"import pydantic", false},
+		{"import asyncpg.pool", true},
+		{"import asyncpg_extra", false},
 	} {
 		found := importedGoPackages([]stdlibzip.File{{Name: "a.txt", Data: []byte("import pydantic_core")}, {Name: "a.py", Data: []byte(tc.source + "\n")}})
 		if (len(found) == 1) != tc.want {
@@ -362,6 +373,11 @@ func TestGoPackageVersions(t *testing.T) {
 	for _, p := range goPackages {
 		if p.name == "pydantic_core" && !strings.Contains(string(data), "pydanticCoreVersion = \""+p.version+"\"") {
 			t.Errorf("internal/pydantic has another version of pydantic_core than %s", p.version)
+		}
+		if p.name == "asyncpg" {
+			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", "asyncpg", "python", "asyncpg-"+p.version+".dist-info")); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 }
