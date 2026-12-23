@@ -30,3 +30,5 @@ func framestressCheckReads(ts *ThreadState, code *PyCodeObject, instrs []bytecod
 func framestressBeforeCall(ts *ThreadState) {}
 
 func framestressDeadValue() Value { return NULL }
+
+func framestressCheckPart(s *StrObject) {}

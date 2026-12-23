@@ -86,7 +86,9 @@ type StrObject struct {
 	// inlineData backs short strings. One allocation then makes both the
 	// object and its code units; Go's allocator otherwise makes every small
 	// str as two allocations. uint64 keeps the data aligned for all kinds.
-	// Objects with more room (newStrRoom) go on after it.
+	// Objects with more room (newStrRoom) go on after it. In a str whose
+	// data is elsewhere it holds no characters: the first word is then the
+	// size of the memory that a part of another str keeps (strMemory), or 0.
 	inlineData [3]uint64
 }
 
@@ -1082,6 +1084,7 @@ func resize_compact(ts *ThreadState, unicode *StrObject, length int) *StrObject 
 	data := unicodeAlloc(length, char_size)
 	copy(unsafe.Slice(unsafe.StringData(data), len(data)), unicode.data)
 	unicode.data = data
+	unicode.inlineData[0] = 0 // no characters any more (see strMemory)
 	return unicode
 }
 

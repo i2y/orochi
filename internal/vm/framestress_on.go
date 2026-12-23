@@ -194,3 +194,16 @@ func framestressBeforeCall(ts *ThreadState) {
 		python_sweep_all_frames(ts)
 	}
 }
+
+// framestressCheckPart checks a str that has the note of strMemory, each time
+// that the note is made or read; old characters in its place do not pass:
+// its characters are not in its object, and the memory is not smaller than
+// they are nor much more than twice as large (a buffer of concatenations can
+// have a little more room), but for a large part that the memory limit did not
+// let copy.
+func framestressCheckPart(s *StrObject) {
+	n := len(s.data)
+	if s.dataInside() || s.cat == catShared || s.kind == 0 || n > int(s.inlineData[0]) || n < memLargeAlloc && n < int(s.inlineData[0])/3 {
+		panic("framestress: a str with a wrong note of its memory")
+	}
+}

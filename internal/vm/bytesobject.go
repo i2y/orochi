@@ -318,10 +318,11 @@ func bytesCopyNew[S ~string | ~[]byte](s S) Value {
 }
 
 // bytesFromSlice returns a bytes object that takes b, which the caller no
-// longer changes (the singletons for zero and one bytes).
+// longer changes (the singletons for zero and one bytes). It is a copy when it
+// would keep more than twice its size, unless the memory limit is against it.
 func bytesFromSlice(b []byte) Value {
-	if len(b) <= 1 {
-		return PyBytes_FromStringAndSize(string(b))
+	if len(b) <= 1 || cap(b) > 256 && len(b) < cap(b)/2 && copyFits(len(b)) {
+		return bytesCopy(b)
 	}
 	return PyBytes_FromStringAndSize(unsafe.String(unsafe.SliceData(b), len(b)))
 }

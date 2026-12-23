@@ -76,8 +76,12 @@ assert list(ns["g"](3)) == [0, 1, 2] and list(ns["h"]([1, 2])) == [2, 3]
 assert ns["C"]().method(1) == (ns["C"].attribute, 1)
 compare()
 `)
-	if co := asCode(g.get("mod")); co.code == nil || co.coInline == nil {
+	co := asCode(g.get("mod"))
+	if co.code == nil {
 		t.Error("the module's code has no instructions after it ran")
+	}
+	if co.coInline != nil || co.coCacheDrops != bodyRun {
+		t.Error("the module's code has kept the caches that it borrowed")
 	}
 }
 

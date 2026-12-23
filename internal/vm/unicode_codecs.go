@@ -205,12 +205,15 @@ func unicode_encode_utf8(ts *ThreadState, unicode Value, error_handler _Py_error
 
 	// orochi: PyUnicode_UTF8(unicode) is the data of an ASCII string, the
 	// only one that keeps its UTF-8 (see unicode_fill_utf8).
-	if PyUnicode_IS_ASCII(asStr(unicode)) {
-		return PyBytes_FromStringAndSize(asStr(unicode).data)
+	if s := asStr(unicode); PyUnicode_IS_ASCII(s) {
+		if s.isPart() && copyFits(len(s.data)) {
+			return bytesCopy(s.data) // bytes have no note of more memory
+		}
+		return PyBytes_FromStringAndSize(s.data)
 	}
 
 	if end, ok := encodeUTF8(asStr(unicode)); ok {
-		return PyBytes_FromStringAndSize(unsafe.String(unsafe.SliceData(end), len(end)))
+		return bytesFromSlice(end)
 	}
 	end, ok := utf8_encoder(ts, asStr(unicode), error_handler, errors)
 	if !ok {
