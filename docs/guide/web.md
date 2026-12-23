@@ -192,7 +192,7 @@ They live in one process. Each has its own lock, its own event loop and its own 
 
 This is what other servers do with worker processes, and the same rule follows: **a global variable of the application exists once per interpreter**. If `main.py` keeps its items in a `dict`, an item that a `POST` adds is in the interpreter that got the request, and the next `GET` may ask another one. Before you raise the number, move shared state into a database, or into your Go program, as the next section shows.
 
-Each further interpreter with FastAPI takes about 65 to 80 MB of memory when it starts, as a further worker of uvicorn does, and about 165 MB under full load, twice as much as such a worker, because Go lets the heap grow before it collects. The interpreters start at the same time: a small application gives its first answer after 0.18 s with one of them, and after 0.24 s with four.
+Each further interpreter with FastAPI takes about 65 to 80 MB of memory when it starts, as a further worker of uvicorn does, and about 155 MB under full load, twice as much as such a worker, because Go lets the heap grow before it collects. The interpreters start at the same time: a small application gives its first answer after 0.18 s with one of them, and after 0.24 s with four.
 
 ## Give the application Go functions
 
@@ -354,11 +354,11 @@ FastAPI on orochi is about as fast as on CPython with the fastest setup of uvico
 
 | | orochi.serve, 1 interpreter | uvicorn, 1 worker | orochi.serve, 4 interpreters | uvicorn, 4 workers |
 |---|---:|---:|---:|---:|
-| FastAPI, `async def` | 23,500 | 19,700 | 94,700 | 77,100 |
-| FastAPI, `def` | 10,400 | 11,300 | 31,800 | 30,300 |
-| FastAPI, `POST` of a model | 22,100 | 18,000 | 74,700 | 70,600 |
-| ASGI without a framework | 146,000 | 75,000 | 150,000 | 138,000 |
-| Memory after the load | 241 MB | 65 MB | 735 MB | 309 MB |
+| FastAPI, `async def` | 23,600 | 19,500 | 93,500 | 76,600 |
+| FastAPI, `def` | 10,500 | 11,400 | 31,500 | 30,100 |
+| FastAPI, `POST` of a model | 22,300 | 17,900 | 74,100 | 70,300 |
+| ASGI without a framework | 147,000 | 74,000 | 151,000 | 137,000 |
+| Memory after the load | 238 MB | 64 MB | 707 MB | 308 MB |
 
 uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 150,000 requests per second, the client is the limit.
 
@@ -368,9 +368,9 @@ For WSGI, a view of Django 3.2.4 that returns JSON:
 
 | | orochi.serve | uvicorn, WSGI mode | gunicorn |
 |---|---:|---:|---:|
-| 1 interpreter or worker | 12,000 | 15,000 | 3,200 |
-| 4 interpreters or workers | 39,800 | 35,200 | 7,700 |
-| Memory after the load, 1 and 4 | 189 and 500 MB | 57 and 277 MB | 76 and 157 MB |
+| 1 interpreter or worker | 12,100 | 14,900 | 3,200 |
+| 4 interpreters or workers | 39,900 | 35,200 | 7,700 |
+| Memory after the load, 1 and 4 | 189 and 501 MB | 57 and 278 MB | 78 and 163 MB |
 
 gunicorn 27.0.1 ran with its default worker, which closes the connection after each answer. With threads, which keep the connections, it answered about as many.
 

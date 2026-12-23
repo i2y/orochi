@@ -44,7 +44,7 @@ orochi is a large package, and the library is large as well. A Go program that m
 An empty `main` is 1.2 MB. A program that already uses `net/http` shares Go's network and TLS code with orochi: `net/http` alone is 5.6 MB on darwin/arm64, and with orochi and `stdlib.FS` it is 51.0 MB (53.2 MB on linux/amd64).
 
 !!! info "A release, or another commit"
-    `stdlib.FS` holds the library's sources, 4.9 MB deflated. A release (a tag such as `v0.11.0`, which `go get github.com/i2y/orochi@latest` gives you) also holds their compiled bytecode, in `stdlib/bytecode/lib-pyc.zip`: 13.2 MB, stored uncompressed so that an import reads it directly. Other commits of `main` do not have that file. A program built from one is about 13 MB smaller (36.5 MB with `stdlib.FS` on darwin/arm64), and its interpreters compile each module the first time it is imported, keeping the result in `StdlibCacheDir` if you set one.
+    `stdlib.FS` holds the library's sources, 4.9 MB deflated. A release (a tag such as `v0.12.0`, which `go get github.com/i2y/orochi@latest` gives you) also holds their compiled bytecode, in `stdlib/bytecode/lib-pyc.zip`: 13.2 MB, stored uncompressed so that an import reads it directly. Other commits of `main` do not have that file. A program built from one is about 13 MB smaller (36.5 MB with `stdlib.FS` on darwin/arm64), and its interpreters compile each module the first time it is imported, keeping the result in `StdlibCacheDir` if you set one.
 
 ## Only the modules a program needs
 
