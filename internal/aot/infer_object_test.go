@@ -100,7 +100,7 @@ var objectForms = []formTest{
 	{"isinstance", "class A: pass\ndef f(x, n: int):\n    return isinstance(x, A), isinstance(n, A)\n", "f",
 		[]string{"Call(builtin isinstance, NULL, object, class A) -> bool", "Call(builtin isinstance, NULL, int, class A) -> bool"}, "tuple[bool, bool]"},
 	{"isinstance-of-others", "class A: pass\ndef f(x):\n    return isinstance(x, (A, int)), isinstance(x, int)\n", "f",
-		[]string{"Call(builtin isinstance, NULL, object, tuple[object, object]) -> object generic", "Call(builtin isinstance, NULL, object, builtin int) -> bool"}, "tuple[object, bool]"},
+		[]string{"Call(builtin isinstance, NULL, object, tuple[object, object]) -> bool generic", "Call(builtin isinstance, NULL, object, builtin int) -> bool"}, "tuple[bool, bool]"},
 
 	// Operators call the special methods.
 	{"operator", "class V:\n    def __add__(self, other):\n        return 1\n    def __radd__(self, other):\n        return 2.5\n    def __neg__(self): return 'a'\ndef f(a: V, b: V, x):\n    return a + b, a + x, 5 + a, -a\n", "f",

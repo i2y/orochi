@@ -227,7 +227,7 @@ func (mi *moduleInfo) variable(name string) *variable {
 	if v := mi.vars[name]; v != nil {
 		return v
 	}
-	if len(mi.writes[name]) == 0 && !mi.otherWrites[name] {
+	if len(mi.writes[name]) == 0 && !mi.otherWrites[name] && (!mi.starImport || builtinNames[name]) {
 		return nil
 	}
 	v := &variable{name: name}

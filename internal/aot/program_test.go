@@ -687,7 +687,7 @@ func TestProgramGlobalStore(t *testing.T) {
 
 func TestProgramStarImport(t *testing.T) {
 	prog, _ := pickProgramCase(t, "star-import")
-	requireRejected(t, prog, "app.py", "call", aot.ReasonStarImport)
+	requireRejected(t, prog, "app.py", "call", aot.ReasonCallShape)
 }
 
 func TestProgramImportCycleCallsBothWays(t *testing.T) {

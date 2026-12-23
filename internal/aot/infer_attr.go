@@ -138,7 +138,7 @@ func inferObjectStore(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		known := false
 		if c, _, known = st.unknownField(name); known && c == nil {
 			for _, k := range st.a.mod.classes.order {
-				if k.defs[name] != nil || k.defs["__setattr__"] != nil {
+				if k.special(name) || k.defs["__setattr__"] != nil {
 					known = false
 				}
 			}
@@ -154,7 +154,7 @@ func inferObjectStore(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return st.refuseTypes(ReasonAttribute, []int32{in.A}, "an assignment to the attribute %s of %s", name, st.typ(in.A))
 	}
 	for _, k := range c.family {
-		if k.defs[name] != nil || k.defs["__setattr__"] != nil {
+		if k.special(name) || k.defs["__setattr__"] != nil {
 			return st.refuse(ReasonAttribute, "an assignment to the attribute %s of %s, which is no value of the object", name, c.key)
 		}
 	}

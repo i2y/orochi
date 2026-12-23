@@ -77,10 +77,11 @@ func aotFindTruth(ts *ThreadState, v Value, want bool) (found, ok bool) {
 	for _, x := range items {
 		truth, ok := AOTQuickTruth(x)
 		if !ok {
-			if aotClassOf(x) == aotOther {
+			switch aotClassOf(x) {
+			case aotOther, aotPlain: // which can have a __bool__ or a __len__
 				return false, false
 			}
-			// An int beyond int64, or a bytes.
+			// An int beyond int64, a bytes or a frozenset.
 			truth = PyObject_IsTrue(ts, x) > 0
 		}
 		if truth == want {
@@ -180,11 +181,50 @@ func AOTIsInstance(ts *ThreadState, v Value, t AOTBuiltin) (r, ok bool) {
 	if PyObject_TypeCheck(v, class) {
 		return true, true
 	}
-	// object_isinstance asks v.__class__ next, which is the type unless the
-	// class has one of its own.
+	return false, aotClassIsType(ts, Py_TYPE(v))
+}
+
+// AOTIsInstanceOf is isinstance(v, cls) of any object cls. ok is false, with
+// nothing done, where cls is neither a class whose metaclass is type nor a tuple
+// of such classes, and where Python code can answer for the __class__ of v.
+func AOTIsInstanceOf(ts *ThreadState, v, cls Value) (r, ok bool) {
 	tp := Py_TYPE(v)
-	return false, isFunc(tp.TpGetattro, PyObject_GenericGetAttr) &&
-		descriptorIsClass(ts, _PyType_Lookup(ts, tp, _Py_ID.__class__), _Py_ID.__class__)
+	switch {
+	case PyType_CheckExact(cls):
+		if PyType_IsSubtype(tp, asType(cls)) {
+			return true, true
+		}
+	case PyTuple_CheckExact(cls) && AOTCallRoom(ts):
+		for i, item := range asTuple(cls).ObItem {
+			if !PyType_CheckExact(item) {
+				return false, false
+			}
+			if PyType_IsSubtype(tp, asType(item)) {
+				// For each class before, v was asked for its __class__.
+				return true, i == 0 || aotClassIsType(ts, tp)
+			}
+		}
+	default:
+		return false, false
+	}
+	return false, aotClassIsType(ts, tp)
+}
+
+// aotClassIsType reports whether the __class__ of the objects of the type tp is
+// tp. object_isinstance asks it where the type is no subclass, and a class can
+// have one of its own.
+func aotClassIsType(ts *ThreadState, tp *TypeObject) bool {
+	return isFunc(tp.TpGetattro, PyObject_GenericGetAttr) &&
+		Is(_PyType_Lookup(ts, tp, _Py_ID.__class__), _PyType_Lookup(ts, &PyBaseObject_Type, _Py_ID.__class__))
+}
+
+// AOTID is id(v). ok is false, with nothing done, where an audit hook sees the
+// call, and at the recursion limit.
+func AOTID(ts *ThreadState, v Value) (r Value, ok bool) {
+	if should_audit(ts.interp) != 0 || !AOTCallRoom(ts) {
+		return NULL, false
+	}
+	return builtin_id_of(v), true
 }
 
 // aotBuiltinType returns the type that is the builtin b, or nil.

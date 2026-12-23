@@ -485,6 +485,692 @@ class Derived(Base):
         return t + super().value(n), (lambda: __class__.__name__)(), super(Derived, self).value(1)
 print(Derived().value(4))
 `,
+	// Attributes, methods and builtins of objects of which nothing is known: one
+	// instruction sees objects of several classes, whose caches it has then.
+	"unknown-objects": `
+import types
+class Plain:
+    kind = "class value"
+    def __init__(self, a):
+        self.a = a
+    def m(self, x=1):
+        return "m", self.a, x
+    @property
+    def p(self):
+        print("p of", self.a)
+        return self.a
+class Slots:
+    __slots__ = "a", "kind"
+    def m(self, x=1):
+        return "slots", x
+class Getattr:
+    def __getattr__(self, name):
+        if name == "boom":
+            raise ValueError(name)
+        if name in ("p", "__call__"):
+            raise AttributeError("no " + name)
+        return lambda *args: ("dynamic", name, args)
+class Dict(dict):
+    def m(self, x=1):
+        return "dict", len(self), x
+class Meta(type):
+    q = 5
+    def __instancecheck__(cls, obj):
+        print("asked", type(obj).__name__)
+        return obj == 1
+class WithMeta(metaclass=Meta):
+    a = "of the class"
+    kind = 2
+    def m(x=1):
+        return "function", x
+class Lies:
+    a = None
+    @property
+    def __class__(self):
+        return Plain
+class Raises:
+    @property
+    def a(self):
+        raise AttributeError("a of Raises")
+    @property
+    def boom(self):
+        raise KeyError("boom")
+def attr(o, n):
+    k = n * 2 + 1
+    v = o.a
+    return k, v
+def kind(o, n):
+    k = n * 2 + 1
+    return k, o.kind, o.a
+def meth(o, n):
+    k = n * 2 + 1
+    return k, o.m(k)
+def bound(o, n):
+    k = n * 2 + 1
+    f = o.m
+    return k, f(k), o.m()
+def lists(n):
+    items = []
+    add = items.append
+    for i in range(n):
+        add(i * n)
+    get = items.__getitem__
+    return items, get(0), add.__self__ is items
+def show(f, *args):
+    try:
+        r = f(*args)
+        print(f.__name__, r if "0x" not in repr(r) else "an address")
+    except Exception as e:
+        print(f.__name__, type(e).__name__, e)
+slots, module, shadowed, filled, asdict = Slots(), types.ModuleType("mod"), Plain(3), Dict(x=1), Plain(4)
+slots.a = "slot"
+module.a, module.m, module.kind = "of the module", (lambda x=0: ("module", x)), 1
+shadowed.m = lambda x=0: ("shadowed", x)
+filled.a = "in the dict"
+vars(asdict)["b"] = 1
+objects = [Plain(1), slots, Getattr(), module, WithMeta, filled, Dict(), shadowed, asdict, Lies(), Raises(), 5, "s", None, Plain, [1]]
+for turn in range(3):
+    for o in objects:
+        for f in attr, kind, meth, bound:
+            show(f, o, turn)
+            show(f, o, turn)
+        for f in attr, kind, meth, bound:
+            show(f, objects[turn], turn)
+print(lists(3), lists(1))
+def builtins1(o, n):
+    k = n * 2 + 1
+    return k, type(o).__name__, type(o) is Plain, id(o) == id(o), callable(o)
+def builtins2(o, name, n):
+    k = n * 2 + 1
+    return k, hasattr(o, name), getattr(o, name, None), getattr(o, name, k)
+def get(o, name, n):
+    k = n * 2 + 1
+    return k, getattr(o, name)
+def classes(o, n):
+    k = n * 2 + 1
+    return k, isinstance(o, Plain), isinstance(o, (int, str, Plain)), isinstance(o, types.ModuleType), isinstance(o, (int, (str, Dict))), isinstance(o, int | str)
+def check(o, c, n):
+    k = n * 2 + 1
+    return k, isinstance(o, c)
+def subclasses(o, c, n):
+    k = n * 2 + 1
+    return k, issubclass(type(o), Plain), issubclass(o, c)
+for turn in range(2):
+    for o in objects + [WithMeta(), len, 1 << 70, 2.5, True]:
+        show(builtins1, o, turn)
+        show(classes, o, turn)
+        for name in "a", "p", "boom", "m", "missing", 5:
+            show(builtins2, o, name, turn)
+            show(get, o, name, turn)
+        for c in Plain, WithMeta, (int, WithMeta), int, 5, (int, 5), object:
+            show(check, o, c, turn)
+            show(subclasses, o, c, turn)
+# isinstance asks the object for its __class__ after each class that its type is not.
+asked = []
+class Says:
+    def __init__(self, answer):
+        self.answer = answer
+    @property
+    def __class__(self):
+        asked.append(self.answer.__name__)
+        return self.answer
+class Derived(Says):
+    pass
+for turn in range(2):
+    for o in Says(Plain), Derived(int), Derived(Plain):
+        for c in (Says, int), (int, Says), (int, str), (str, Plain), (Plain, Says), (int, str, Says), (Derived, Says), (Says,), (int,), (), (int, 5), ((int, Says), str), Says, int, Plain:
+            show(check, o, c, turn)
+            print(asked)
+            asked.clear()
+# The caches do not outlive what they hold.
+o = Plain(7)
+for change in (lambda: None, lambda: setattr(Plain, "m", lambda self, x=1: ("new", x)), lambda: setattr(Plain, "a", property(lambda self: "property")),
+               lambda: delattr(Plain, "a"), lambda: setattr(o, "m", lambda x=1: ("own", x)), lambda: delattr(o, "m"), lambda: delattr(o, "a"), lambda: delattr(Plain, "m")):
+    change()
+    for f in attr, meth, bound:
+        show(f, o, 1)
+        show(f, o, 2)
+module.a = "changed"
+show(attr, module, 1)
+del module.a
+show(attr, module, 1)
+# Another object takes the name of a builtin.
+def named(o, n):
+    k = n * 2 + 1
+    return k, type(o), id(o) if k > 100 else 0, isinstance(o, int), getattr(o, "real", None)
+import builtins
+real = builtins.getattr
+show(named, 5, 1)
+builtins.getattr = lambda *args: "a getattr of its own"
+show(named, 5, 1)
+builtins.getattr = real
+show(named, 5, 1)
+globals()["type"] = lambda o: "a type of its own"
+show(named, 5, 1)
+del globals()["type"]
+show(named, 5, 1)
+`,
+	// Iterations over objects of which nothing is known: a list or a range runs no
+	// Python code, a generator or an object of a class with an __iter__ or a
+	// __getitem__ does, in each step.
+	"iterations": `
+import sys
+class Count:
+    def __init__(self, n): self.n = n
+    def __iter__(self): return self
+    def __next__(self):
+        if self.n == 0:
+            raise StopIteration(self.n)
+        self.n -= 1
+        return self.n
+class Items:
+    def __getitem__(self, i):
+        if i > 3:
+            raise IndexError(i)
+        return i * i
+class Fails:
+    def __iter__(self): raise ValueError("no iterator")
+class Wrong:
+    def __iter__(self): return 5
+class Stops(StopIteration): pass
+class Last:
+    def __init__(self): self.i = 0
+    def __iter__(self): return self
+    def __next__(self):
+        self.i += 1
+        if self.i > 2:
+            raise Stops("end")
+        return self.i
+def gen(n):
+    try:
+        for i in range(n):
+            yield i
+    finally:
+        print("end of gen", n)
+def raises(n):
+    yield from range(n)
+    raise KeyError(n)
+def peeks(n):
+    for i in range(n):
+        yield sys._getframe(1).f_locals["s"] % 7
+def pokes(n):
+    for i in range(n):
+        sys._getframe(1).f_locals["s"] = i * 100
+        yield i
+def grows(n):
+    items = list(range(n))
+    for x in items:
+        if len(items) < 9:
+            items.append(x)
+        yield items
+def total(a, n: int):
+    exec("pass")
+    s = n * 3 + n * 5 - n * 7
+    for x in a:
+        s = s + x
+        if s > 1000:
+            break
+    else:
+        s += 1
+    return s, x
+def nested(a, b, n: int):
+    exec("pass")
+    s = 0
+    for x in a:
+        for y in b():
+            if y == 3:
+                continue
+            s += y * n
+            if s > 60:
+                break
+        else:
+            s += x
+    return s, x, y
+def comps(a, b, n: int):
+    exec("pass")
+    k = n * 3 + n * 5 - n * 7
+    return [x * k for x in a()], {x: k for x in b() if x}, sorted({(x, y) for x in a() for y in b()}), sum(x for x in a())
+def captured(a, n: int):
+    exec("pass")
+    k = n * 3 + n * 5 - n * 7
+    fs = []
+    for x in a:
+        fs.append(lambda: x)
+        k += x
+    return k, [f() for f in fs]
+def pairs(a, b):
+    for x in a:
+        for y in b():
+            yield x * 10 + y
+def show(f, *args):
+    try:
+        print(f.__name__, f(*args))
+    except Exception as e:
+        lines, t = [], e.__traceback__.tb_next
+        while t:
+            lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
+            t = t.tb_next
+        print(f.__name__, type(e).__name__, e, lines)
+makers = [lambda: [1, 2], lambda: (1,), lambda: range(4), lambda: gen(5), lambda: Count(4), Items, lambda: {1: 2}, lambda: {1: 5}.values(), lambda: {3, 4},
+          lambda: b"ab", lambda: "ab", lambda: raises(3), lambda: None, lambda: 5, Fails, Wrong, Last, lambda: iter([1, 2]), lambda: map(int, "123"),
+          lambda: filter(None, [0, 1, 2]), lambda: zip([1], [2]), lambda: enumerate([4]), lambda: reversed([1, 2]), lambda: [], lambda: gen(0),
+          lambda: iter(iter([1, 2, 3]).__next__, 3), lambda: gen(2000), lambda: 1 << 70, lambda: 2.5]
+for turn in range(3):
+    for make in makers:
+        show(total, make(), turn + 1)
+        show(captured, make(), turn + 1)
+    for make in peeks, pokes:
+        show(total, make(4), turn + 1)
+    show(nested, gen(4), lambda: gen(5), turn + 1)
+    show(nested, [1, 2, 3], lambda: Count(6), turn + 1)
+    show(nested, Count(4), lambda: [1, 2, 3, 4], turn + 1)
+    show(nested, gen(3), lambda: raises(2), turn + 1)
+    show(nested, raises(2), lambda: [1], turn + 1)
+    show(comps, lambda: gen(3), lambda: Count(3), turn + 1)
+    show(comps, lambda: [1, 2], lambda: raises(2), turn + 1)
+    show(comps, Items, lambda: (1, 2), turn + 1)
+    print(list(pairs(gen(3), lambda: gen(2))), list(pairs([1, 2, 3], lambda: Count(3))), [len(x) for x in grows(4)])
+# The step of a generator gives the code of the loop another name to read.
+K = 1
+def helper(x: int):
+    return x + 1
+def rebinds(n):
+    global K, helper
+    kept = helper
+    for i in range(n):
+        K = i * 10
+        if i == n - 2:
+            helper = lambda x: "another"
+        yield i
+        helper = kept
+def reads(a, n: int):
+    exec("pass")
+    s, out = n * 3 + n * 5 - n * 7, []
+    for x in a:
+        s += K * n
+        out.append(helper(x))
+    return s, out
+for turn in range(3):
+    show(reads, rebinds(4), 2)
+    show(reads, [1, 2, 3], 2)
+# The loop of a parser, whose tokens a generator makes.
+def tokens(n):
+    for i in range(n):
+        yield {"type": i % 3, "data": str(i)}
+class Main:
+    def __init__(self, n):
+        self.n, self.seen = n, 0
+    def normalized(self):
+        for token in tokens(self.n):
+            yield self.check(token)
+    def check(self, token):
+        return token
+    def first(self, token):
+        return None if token["data"] > "3" else {"type": 1, "data": "x"}
+    def loop(self):
+        exec("pass")
+        out = []
+        for token in self.normalized():
+            new = token
+            while new is not None:
+                self.seen += 1
+                kind = new["type"]
+                if kind == 0:
+                    new = self.first(new)
+                elif kind == 1:
+                    out.append(new["data"])
+                    new = None
+                else:
+                    new = None
+        return out, self.seen
+print(Main(9).loop(), Main(0).loop(), Main(40).loop())
+`,
+	// Attributes that a class statement makes by a call of property, and that
+	// methods of the class or of a base class store as if they were values.
+	"properties": `
+class Node:
+    label = property(lambda self: "node " + str(self.value))
+    def __init__(self, name):
+        self.name = name
+        self.value = 1
+        self.hits = 0
+    def both(self, n: int):
+        exec("pass")
+        k = n * 3 + n * 5 - n * 7 + n * 11
+        return self.name, self.value, self.label, k
+    def rename(self, name, n: int):
+        exec("pass")
+        k = n * 3 + n * 5 - n * 7 + n * 11
+        self.name = name
+        self.value = self.value + k
+        return self.name, self.value
+class Element(Node):
+    def __init__(self, name):
+        self._name = name
+        self.value = 2
+        self.hits = 0
+    def _get(self):
+        self.hits += 1
+        return self._name.upper()
+    def _set(self, name):
+        self._name = name + "!"
+    name = property(_get, _set)
+class ReadOnly(Node):
+    def __init__(self, name):
+        self.value = 3
+    name = property(lambda self: ("read only", self.value))
+class Plain(Node):
+    pass
+class Special(Node):
+    name = property()
+    def __init__(self, name):
+        self.value = 4
+class Later(Node):
+    name = property(lambda self: "replaced")
+    name = "of the class"
+    def __init__(self, name):
+        self.value = 5
+def names(nodes: list[Node], n: int):
+    out = []
+    for node in nodes:
+        out.append((node.name, node.value * n))
+        node.value += 1
+    return out
+def sums(nodes: list[Node], n: int):
+    s = 0
+    for node in nodes:
+        for i in range(n):
+            s += node.value * i + len(node.name)
+    return s
+def show(f, *args):
+    try:
+        print(f(*args))
+    except Exception as e:
+        lines, t = [], e.__traceback__.tb_next
+        while t:
+            lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
+            t = t.tb_next
+        print(type(e).__name__, e, lines)
+nodes = [Node("a"), Element("b"), ReadOnly("c"), Plain("d"), Special("e"), Later("f")]
+def all_of_them():
+    for node in nodes:
+        for turn in range(3):
+            show(node.both, turn)
+            show(node.rename, "n" + str(turn), turn)
+    show(names, nodes[:4], 3)
+    show(names, nodes, 3)
+    show(sums, nodes[:2], 4)
+    show(sums, nodes, 4)
+    print([node.hits if hasattr(node, "hits") else None for node in nodes])
+all_of_them()
+del Element.name
+all_of_them()
+Plain.name = property(lambda self: "new")
+Later.label = 5
+all_of_them()
+`,
+	// Objects that are equal to themselves only, as items of lists and sets and as
+	// keys of dicts, next to those of classes with an == or a hash of their own.
+	"identity": `
+class Node:
+    def __init__(self, name):
+        self.name = name
+    def __repr__(self):
+        return self.name
+class Same(Node):
+    def __eq__(self, other):
+        print("==", self, other)
+        return isinstance(other, Node) and self.name == other.name
+    def __hash__(self):
+        print("hash", self)
+        return 7
+class Unhashable(Node):
+    __hash__ = None
+class Empty(Node):
+    def __bool__(self):
+        print("bool", self)
+        return False
+class Str(str): pass
+def index(items: list[Node], x):
+    n = 0
+    for i in range(len(items)):
+        if items[i] == x:
+            n += i + 1
+    return n
+def member(items: list[object], x, n: int):
+    k = n * 2 + 1
+    return k, x in items, x not in items
+def count(items: list[object], x, n: int):
+    k = n * 2 + 1
+    return k, items.count(x), items.index(x) if x in items else -1
+def seen(items: list[object], n: int):
+    s = set()
+    out = []
+    for i in range(n):
+        for x in items:
+            if x in s:
+                out.append(i)
+            else:
+                s.add(x)
+    return len(s), out
+def table(keys: list[object], n: int):
+    d = {}
+    for i in range(n):
+        for k in keys:
+            d[k] = d.get(k, 0) + i
+    return [d[k] for k in keys], len(d)
+def pairs(keys: list[object], n: int):
+    d = {}
+    for i in range(n):
+        for k in keys:
+            d[(k, i % 2)] = d.get((k, i % 2), 0) + 1
+    return sorted(d.values()), len(d)
+def drop(keys: list[object], n: int):
+    d = {k: n for k in keys}
+    e = dict(d)
+    e.update(d)
+    s = set(d) | set(e)
+    for k in keys:
+        if k in d:
+            del d[k]
+            s.discard(k)
+    return len(d), len(e), len(s)
+def truths(items: list[object]):
+    return any(items), all(items)
+def show(f, *args):
+    try:
+        print(f.__name__, f(*args))
+    except Exception as e:
+        lines, t = [], e.__traceback__.tb_next
+        while t:
+            lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
+            t = t.tb_next
+        print(f.__name__, type(e).__name__, e, lines)
+a, b, c = Node("a"), Node("b"), Node("a")
+chars = frozenset("ab")
+groups = {
+    "nodes": [a, b, c], "classes": [Node, Same, int, type], "functions": [index, len, member, "a".join],
+    "mixed": [a, 1, "a", None, 2.5, True, (a, 1), Node, b"a", chars], "frozensets": [chars, frozenset("ab"), frozenset("b"), frozenset()],
+    "same": [a, Same("a"), Same("b"), c], "unhashable": [a, Unhashable("u")], "empty": [Empty("e"), a], "strs": ["a", Str("a"), a],
+}
+def run(name):
+    print("--", name)
+    items = groups[name]
+    for x in [items[-1], items[0], Node("new"), "a", 1]:
+        show(index, items, x)
+        show(member, items, x, 1)
+        show(count, items, x, 1)
+    show(seen, items, 2)
+    show(table, items, 3)
+    show(pairs, items, 3)
+    show(drop, items, 1)
+    show(truths, items)
+for name in groups:
+    run(name)
+# A class gets an == of its own while the program runs, and loses it.
+Node.__eq__ = lambda self, other: print("new ==", self, other) or self is other
+show(member, groups["nodes"], c, 1)
+show(seen, groups["nodes"], 2)
+Node.__hash__ = lambda self: 1
+run("nodes")
+del Node.__eq__, Node.__hash__
+run("nodes")
+`,
+	// The fields of named tuples, which are items of the tuple.
+	"named-tuples": `
+import collections
+from typing import NamedTuple
+class Counter:
+    def __init__(self):
+        self.hits = 0
+    def hit(self, n: int):
+        self.hits += n
+        return self.hits
+class Point(NamedTuple):
+    x: int
+    y: float = 2.5
+    name: str = "p"
+    def total(self, n: int):
+        exec("pass")
+        k = n * 3 + n * 5 - n * 7 + n * 11
+        return self.x * k, self.y, self.name, self.double
+    @property
+    def double(self):
+        return self.x * 2
+class Outer(NamedTuple):
+    counter: Counter
+    point: Point
+class WithDict(Point):
+    pass
+class Hidden(Point):
+    __slots__ = ()
+    y = "of the class"
+    name = property(lambda self: "a property")
+class Thief:
+    x = Point.__dict__["x"]
+    y = 1
+    name = "thief"
+def fields(p: Point, n: int):
+    k = n * 3 + n * 5 - n * 7 + n * 11
+    return p.x * 2 + k, p.y, p.name, p.x
+def sums(points: list[Point], n: int):
+    s = 0
+    for p in points:
+        for i in range(n):
+            s += p.x * i + len(p.name)
+    return s
+def nested(o: Outer, n: int):
+    s = 0
+    for i in range(n):
+        o.counter.hit(i)
+        s += o.point.x + o.counter.hits
+    return s, o.counter.hits, o.point.y
+def put(p: Point, x: int):
+    k = x * 3 + x * 5 - x * 7 + x * 11
+    p.x = k
+    return k
+def unknown(o, n: int):
+    k = n * 3 + n * 5 - n * 7 + n * 11
+    return k, o.y, o.x
+def show(f, *args):
+    try:
+        print(f(*args))
+    except Exception as e:
+        lines, t = [], e.__traceback__.tb_next
+        while t:
+            lines.append((t.tb_frame.f_code.co_name, t.tb_lineno))
+            t = t.tb_next
+        print(type(e).__name__, e, lines)
+shadowed, stored = WithDict(5), WithDict(6, 7.5, "stored")
+vars(shadowed)["x"] = "in the dict"
+stored.other = 1
+Named = collections.namedtuple("Named", "y x", defaults=[8])
+points = [Point(1), Point(2, 3.5, "q"), Point("s", None, b"n"), shadowed, stored, Hidden(9), Point._make([1, 2, 3]), Point(1)._replace(x=4),
+          tuple.__new__(Point, (1,)), tuple.__new__(Point, (1, 2, 3, 4)), Named(3), Thief(), None]
+def all_of_them():
+    for p in points:
+        for turn in range(3):
+            show(fields, p, turn)
+            show(put, p, turn)
+            show(unknown, p, turn)
+            if isinstance(p, Point):
+                show(p.total, turn)
+    show(sums, points[:2], 3)
+    show(sums, points[:6], 3)
+    show(sums, points, 3)
+    for turn in range(3):
+        show(nested, Outer(Counter(), points[turn]), 3)
+        show(nested, Outer(points[turn], Counter()), 3)
+all_of_them()
+x = Point.x
+del Point.x
+all_of_them()
+Point.x = 7
+all_of_them()
+Point.x = property(lambda self: "a property")
+all_of_them()
+Point.x = Point.name
+all_of_them()
+Point.x = x
+all_of_them()
+`,
+	// Names that a star import binds, or may bind.
+	"star-import": `
+import math, sys, types
+source = types.ModuleType("source")
+source.limit, source.scale, source.Kind = 10, (lambda x: x * 3), type("Kind", (), {"value": 4})
+sys.modules["source"] = source
+other = types.ModuleType("other")
+other.helper, other.len, other.limit = (lambda x: ("helper of other", x)), (lambda x: "len of other"), 11
+sys.modules["other"] = other
+from source import *
+from math import *
+def helper(x):
+    return "helper", x
+class Local:
+    def __init__(self, n: int):
+        self.n = n
+    def get(self):
+        return self.n + limit
+def uses(n: int):
+    k = n * 2 + 1
+    return k, limit + k, scale(k), Kind.value, Kind().value, floor(k / 2), len("abc"), helper(k), Local(k).get(), max(k, 2)
+def missing(n: int):
+    k = n * 2 + 1
+    return k, nothing_has_this_name
+def root(n: int):
+    k = n * 2 + 1
+    return k, math.sqrt(k)
+print(uses(1), uses(2))
+try:
+    missing(1)
+except NameError as e:
+    print(e)
+limit = 20
+print(uses(1))
+nothing_has_this_name = 5
+print(missing(1))
+from other import *
+print(uses(1), uses(2))
+del len, helper
+try:
+    uses(1)
+except NameError as e:
+    print(e)
+helper = abs
+print(uses(1))
+third = types.ModuleType("third")
+third.Local = type("Local", (), {"__init__": lambda self, n: setattr(self, "n", -n), "get": lambda self: ("a Local of third", self.n)})
+sys.modules["third"] = third
+from third import *
+print(uses(1), uses(2))
+fourth = types.ModuleType("fourth")
+fourth.math = types.SimpleNamespace(sqrt=lambda x: ("a root of fourth", x))
+sys.modules["fourth"] = fourth
+print(root(4), root(12))
+from fourth import *
+print(root(4), root(12))
+`,
 	// Iterators and loops over anything.
 	"iterators": `
 def gen(n):

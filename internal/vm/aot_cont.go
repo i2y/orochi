@@ -3,6 +3,7 @@ package vm
 import (
 	"math"
 	"strings"
+	"unsafe"
 )
 
 // The operations of compiled code on exact lists and tuples, and the
@@ -39,8 +40,8 @@ func aotDid(ts *ThreadState, r int) bool {
 }
 
 // aotClass is what kind of value compiled code can compare and hash without
-// running Python code. The exact types alone count: a subclass can have
-// methods of its own.
+// running Python code. Of the builtin types the exact ones alone count: a
+// subclass can have methods of its own.
 type aotClass uint8
 
 const (
@@ -51,6 +52,8 @@ const (
 	aotBytes
 	aotTuple
 	aotList
+	aotFrozenset
+	aotPlain // an object of a class that leaves == and hash to object: its identity
 )
 
 func aotClassOf(v Value) aotClass {
@@ -73,6 +76,11 @@ func aotClassOf(v Value) aotClass {
 		return aotList
 	case &PyBytes_Type:
 		return aotBytes
+	case &PyFrozenSet_Type:
+		return aotFrozenset
+	}
+	if tp := v.O.ObType; slotIs(&tp.TpRichcompare, object_richcompare) && slotIs(&tp.TpHash, PyObject_GenericHash) {
+		return aotPlain
 	}
 	return aotOther
 }
@@ -105,7 +113,8 @@ func AOTSame(ts *ThreadState, a, b Value) (eq, ok bool) {
 
 // AOTCompareSafe is the comparison op (Py_LT, ...) of a and b, where ok is
 // false when it can run Python code or raise: when one of them is no exact
-// int, float, bool, None, str, bytes, or tuple or list of these.
+// int, float, bool, None, str, bytes, no object that is equal to itself only,
+// and no tuple or list of these.
 func AOTCompareSafe(ts *ThreadState, op int, a, b Value) (r, ok bool) {
 	return aotCompare(ts, op, a, b, 0)
 }
@@ -113,6 +122,9 @@ func AOTCompareSafe(ts *ThreadState, op int, a, b Value) (r, ok bool) {
 // aotCompare is AOTCompareSafe for values that are items of depth containers
 // in one another.
 func aotCompare(ts *ThreadState, op int, a, b Value, depth int) (r, ok bool) {
+	if (op == Py_EQ || op == Py_NE) && a.O != nil && b.O != nil && a.O.ObType == &PyUnicode_Type && b.O.ObType == &PyUnicode_Type {
+		return unicode_eq(asStr(a), asStr(b)) == (op == Py_EQ), true
+	}
 	ca, cb := aotClassOf(a), aotClassOf(b)
 	if ca == aotOther || cb == aotOther {
 		return false, false
@@ -138,6 +150,14 @@ func aotCompare(ts *ThreadState, op int, a, b Value, depth int) (r, ok bool) {
 		return aotOrdered(op, int64(unicode_compare(x, y)), 0), true
 	case aotBytes:
 		return aotOrdered(op, int64(strings.Compare(asBytes(a).obSval, asBytes(b).obSval)), 0), true
+	case aotPlain, aotFrozenset:
+		// Of two frozensets that can be equal the items are compared, with
+		// their methods.
+		same := Is(a, b)
+		if op != Py_EQ && op != Py_NE || ca == aotFrozenset && !same && asSet(a).used == asSet(b).used {
+			return false, false
+		}
+		return same == (op == Py_EQ), true
 	}
 	return aotCompareItems(ts, op, a, b, depth)
 }
@@ -224,10 +244,19 @@ func aotCompareItems(ts *ThreadState, op int, a, b Value, depth int) (r, ok bool
 	return aotOrdered(op, int64(len(x)), int64(len(y))), true
 }
 
-// aotHash is hash(key). ok is false when it can run Python code or raise.
+// aotHash is hash(key). ok is false when it can run Python code or raise. Most
+// keys are strs whose hash is cached: Go inlines the test for these.
 func aotHash(ts *ThreadState, key Value) (hash Py_hash_t, ok bool) {
+	if key.O != nil && key.O.ObType == &PyUnicode_Type && (*StrObject)(unsafe.Pointer(key.O)).hash != -1 {
+		return (*StrObject)(unsafe.Pointer(key.O)).hash, true
+	}
+	return aotHashSlow(ts, key)
+}
+
+// aotHashSlow is aotHash past a str whose hash is cached.
+func aotHashSlow(ts *ThreadState, key Value) (hash Py_hash_t, ok bool) {
 	switch aotClassOf(key) {
-	case aotNumber, aotNone, aotStr, aotBytes:
+	case aotNumber, aotNone, aotStr, aotBytes, aotFrozenset, aotPlain:
 	case aotTuple:
 		if asTuple(key).obHash == -1 && !aotHashable(ts, asTuple(key).ObItem, 1) {
 			return 0, false
@@ -251,7 +280,7 @@ func aotHashable(ts *ThreadState, items []Value, depth int) bool {
 	}
 	for _, v := range items {
 		switch aotClassOf(v) {
-		case aotNumber, aotNone, aotStr, aotBytes:
+		case aotNumber, aotNone, aotStr, aotBytes, aotFrozenset, aotPlain:
 		case aotTuple:
 			if asTuple(v).obHash == -1 && !aotHashable(ts, asTuple(v).ObItem, depth+1) {
 				return false
