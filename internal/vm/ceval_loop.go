@@ -2042,12 +2042,17 @@ resume:
 							fastLen = false
 						}
 						if tp := Py_TYPE(arg); !fastLen && tp.SqLength != nil && tp.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
-							// What builtin_len does for it.
+							// What builtin_len does for it. The __len__ of
+							// the referent of a proxy can change this
+							// instruction: it is read before.
+							a := in.A
 							framestressBeforeCall(ts)
 							if n = tp.SqLength(ts, arg); n < 0 {
 								goto fail
 							}
-							fastLen = true
+							regs[a] = MakeInt(int64(n))
+							pc++
+							continue
 						}
 						if fastLen {
 							framestressBeforeCall(ts)

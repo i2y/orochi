@@ -196,3 +196,76 @@ sys.settrace(None)
 print(r, seen)
 `)
 }
+
+// TestLenOfProxySite takes len() of a weakref.proxy, whose referent's __len__
+// runs the code of the same call again: with other functions than len, with
+// objects without a length, with an error, and with a trace function or the
+// events of a tool set in it.
+func TestLenOfProxySite(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, weakref
+
+class C:
+    def __init__(self, n, *todo): self.n, self.todo = n, list(todo)
+    def __len__(self):
+        if self.todo: self.todo.pop()()
+        if isinstance(self.n, BaseException): raise self.n
+        return self.n
+
+def g(x, len=len, tag='t'):
+    a = tag
+    n = len(x)
+    b = tag
+    return a, n, b
+
+def direct(x):
+    n = len(x)
+    return n, 'end'
+
+def show(f, *args):
+    try: r = f(*args)
+    except Exception as e:
+        tb = e.__traceback__; lines = []
+        while tb: lines.append((tb.tb_frame.f_code.co_name, tb.tb_lineno)); tb = tb.tb_next
+        r = type(e).__name__, str(e), lines[1:]
+    print(r)
+
+events = []
+def tracer(frame, event, arg):
+    if frame.f_code in (g.__code__, direct.__code__): events.append((event, frame.f_lineno))
+    return tracer
+def tools(on):
+    m = sys.monitoring
+    if on:
+        m.use_tool_id(3, 'x'); m.register_callback(3, m.events.CALL, lambda *a: events.append(a[0].co_name)); m.set_events(3, m.events.CALL)
+    else:
+        m.set_events(3, 0); m.free_tool_id(3)
+
+def run(f):
+    for again in (
+        lambda: show(f, [1, 2]),
+        lambda: show(f, 5),
+        lambda: show(f, C(-1)),
+        lambda: show(f, C(ValueError('no'))),
+        lambda: show(g, [1], lambda v: 'other'),
+        lambda: show(g, 'ab', int),
+        lambda: [show(g, C(4), lambda v: v.n) for _ in range(40)],
+        lambda: [show(f, x) for x in ([], '', (), {}, b'', set(), bytearray(3), range(7), memoryview(b'abcd'))],
+        lambda: show(f, weakref.proxy(keep)),
+        lambda: sys.settrace(tracer),
+        lambda: tools(True),
+    ):
+        for n in 3, ValueError('outer'), -5:
+            for warm in 0, 1, 60:
+                for _ in range(warm): f([1])
+                c = C(n, again); show(f, weakref.proxy(c))
+                sys.settrace(None)
+                if sys.monitoring.get_tool(3): tools(False)
+                c = C(n, again, again); show(f, weakref.proxy(c)); show(f, c)
+                print(len(events)); events.clear()
+
+keep = C(9)
+run(g); run(direct)
+sys.settrace(tracer); run(g); run(direct); sys.settrace(None)
+`)
+}
