@@ -973,6 +973,27 @@ func PyUnicode_Format(ts *ThreadState, format Value, args Value) Value {
 		return NULL
 	}
 
+	if s := asStr(format); s.ascii {
+		// orochi: the usual conversions of ints, floats and strs.
+		one := [1]Value{args}
+		items := one[:]
+		switch Py_TYPE(args) {
+		case &PyTuple_Type:
+			items = asTuple(args).ObItem
+		case &PyLong_Type, &PyFloat_Type, &PyUnicode_Type:
+		default:
+			items = nil
+		}
+		if len(items) == 1 && s.data == "%s" && PyUnicode_CheckExact(items[0]) {
+			return items[0]
+		}
+		if len(items) != 0 {
+			if r, ok := aotPercent(s.data, items); ok {
+				return r
+			}
+		}
+	}
+
 	ctx.fmtstr = asStr(format)
 	ctx.fmtdata = ctx.fmtstr.data
 	ctx.fmtkind = PyUnicode_KIND(ctx.fmtstr)

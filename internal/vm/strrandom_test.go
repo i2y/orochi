@@ -243,3 +243,84 @@ for f in '%.0f %g %.1g %.0g %G %1.0f %-.0f %d %i %u %x %o %.0d %.1d %1d %s %.1s 
         if len(y) == 1: print(f, x, y, y is chr(ord(y)))
 `)
 }
+
+// TestStrFormatRandom compares format, str.format and % with CPython's.
+func TestStrFormatRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+class I(int): pass
+class F(float): pass
+def number():
+    k = r.randrange(9); n = r.choice((0, 1, 7, 10, 255, 1000, 99999, 123456, 10**6, 2**31, 10**15 + 3, 2**63 - 1, 2**63, 2**64, 10**25, r.randrange(1000), r.randrange(10**9)))
+    if k < 4: return r.choice((n, -n))
+    x = r.choice((0.0, 1.0, .5, 1.5, 2.5, .125, 1e-5, 1e-4, 9.995, 99999.5, 999999.5, 1e15, 1e16, 1e17, 1e20, 1e22, 1.7e308, 5e-324, float('inf'), float('nan'), 1 / 3, r.random(), r.random() * 10**r.randrange(-9, 25), float(n)))
+    if k < 8: return r.choice((x, -x))
+    return r.choice((True, False, I(n), F(x), None, 3 + 4j))
+def spec():
+    s = r.choice(('',) * 6 + ('<', '>', '^', '=', '*<', '0>', ' ^', 'x=', '<<', '\xe9>', '\u3042^', '0<', '=='))
+    s += r.choice(('',) * 6 + ('+', '-', ' ')) + r.choice(('',) * 12 + ('z', '#', '#', '#')) + r.choice(('', '', '', '0', '00'))
+    s += r.choice(('', '', '', '1', '2', '5', '8', '12', '20', '99', '100', '130', '007')) + r.choice(('',) * 6 + (',', '_', ',_'))
+    s += r.choice(('',) * 5 + ('.0', '.1', '.2', '.2', '.3', '.6', '.10', '.17', '.20', '.21', '.40', '.', '.2,', '.3_'))
+    return s + r.choice(('', '', 'd', 'd', 'f', 'f', 'f', 'e', 'E', 'g', 'G', 'F', '%', 'x', 'X', 'o', 'b', 's', 's', 'c', 'n', 'r', 'q', 'dd'))
+for _ in range(30000):
+    v = number() if r.random() < .75 else text(); s = spec()
+    show('format', format, v, s)
+    show('method', ('{:' + s + '}').format, v); show('method', ('a{0:' + s + '}|{0:' + s + '}').format, v)
+def star(): return r.choice((0, 1, 5, 12, 100, 1500, -1, -5, -100, 2**63, 2**70, -2**70, 'a', 1.5, None, True))
+def conversion(args):
+    # The value of a * is small, or one that is refused before a str is made.
+    s = '%' + r.choice(('',) * 6 + ('-', '0', '+', ' ', '#', '-0', '0-', '#0'))
+    w = r.choice(('', '', '', '1', '5', '12', '99', '100', '007', '*')); p = r.choice(('',) * 5 + ('.0', '.1', '.2', '.3', '.17', '.20', '.21', '.', '.*'))
+    args.extend([star() for c in w + p if c == '*']); args.append(number() if r.random() < .7 else text())
+    return s + w + p + r.choice('dddiuussssrraxXofffeEgGFc%q')
+for _ in range(20000):
+    n = r.choice((1, 1, 2, 3)); a = []
+    f = ''.join([r.choice(('', '', 'a', ': ', '%%', '\xe9', '\u3042')) + conversion(a) for _ in range(n)]) + r.choice(('', '', 'z'))
+    k = r.randrange(12)
+    if k == 0: a.append(number())
+    elif k == 1: a.pop()
+    show('percent', f.__mod__, tuple(a))
+    if n == 1 and '*' not in f: show('percent1', f.__mod__, number()); show('percent1', f.__mod__, text())
+a = 'hello'; b = '\xe9'
+for f in ('%s', '%5s', '%6s', '%.5s', '%.9s', '%r'): print(f % a is a, f % (a,) is a, f % b is b)
+for s in ('', 's', '5', '6', '.5', '.4', '<5s', '^5'): print(s, format(a, s) is a, ('{:' + s + '}').format(a) is a, format(b, s) is b, ('{:' + s + '}').format(b) is b)
+for x in (7, 7.0, 'a', ''): print([y is chr(ord(y)) for f in ('%s', '%d', '%x', '%.0f', '%1s', '%1d', '%o', '%g', '%i') for y in [(f % x) if not isinstance(x, str) or 's' in f else 'a'] if len(y) == 1])
+print([y is chr(ord(y)) for y in (format(7, 'd'), format(7, 'x'), format(7.0, '.0f'), format('', '1'), format('a', '1'), '{:d}'.format(7), '{:.0f}'.format(7.0), '{}'.format(7))])
+class M(dict): pass
+for x in ({'a': 1}, M(a=2), [1], (), (1, 2), {}): 
+    for f in ('%s', '%(a)s', '%d', 'a', '%(a)5d%%', '%s%s', ''): show('mapping', f.__mod__, x)
+print(sorted(calls.items())); print([h.hexdigest() for h in block.values()])
+`)
+}
+
+// TestShortSpec compares the short way of format with the general one.
+func TestShortSpec(t *testing.T) {
+	ts := listThreadState(t)
+	general := func(v, spec Value) Value {
+		switch Py_TYPE(v) {
+		case &PyLong_Type:
+			return int___format___impl(ts, v, spec)
+		case &PyFloat_Type:
+			return float___format___impl(ts, v, spec)
+		}
+		return unicode___format___impl(ts, v, spec)
+	}
+	values := append(aotTexts(ts), aotScalars()...)
+	for _, v := range values {
+		switch Py_TYPE(v) {
+		case &PyLong_Type, &PyFloat_Type, &PyUnicode_Type:
+		default:
+			continue
+		}
+		for _, spec := range append([]string{"+.3e", "#x", "#X", "<#10x", "=+12,", ",.1f", "_d", "_x", "+g", ".0g", "=^20.3%", "0=9d", "x012d", " .1f"}, aotSpecs...) {
+			s := PyUnicode_FromString(spec)
+			if spec == "" || !asStr(s).ascii {
+				continue
+			}
+			got := formatShort(v, spec)
+			if got.IsNULL() {
+				continue
+			}
+			aotSameStr(t, ts, "format of "+reprOf(t, ts, v)+" with "+spec, got, true, general(v, s), v)
+		}
+	}
+}

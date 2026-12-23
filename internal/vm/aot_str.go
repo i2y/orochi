@@ -500,13 +500,14 @@ func AOTStrPercent(ts *ThreadState, format, args Value) (Value, bool) {
 }
 
 // aotPercent is format % args for the common conversions of an ASCII format: d,
-// i, s and f, with - or 0, a width and a precision of at most two digits. ok
+// i, s, f, e, g, x, X, o and r, with - or 0, a width and a precision of at most two digits. ok
 // is false for all others, for wrong ones, and where the result can be a str
 // that is there already.
 func aotPercent(format string, args []Value) (r Value, ok bool) {
 	if len(args) == 0 {
 		return NULL, false
 	}
+	isInt := PyLong_CheckExact(args[0])
 	var buf [128]byte
 	out, made := buf[:0], false // made: the result is not one of the strs
 	for i := 0; i < len(format); i++ {
@@ -553,7 +554,32 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 				return NULL, false
 			}
 			out, made = strconv.AppendInt(out, n, 10), true
-		case PyFloat_CheckExact(x) && p.typ == 'f' && p.precision <= 20:
+		case PyLong_CheckExact(x) && (p.typ == 'x' || p.typ == 'X' || p.typ == 'o') && p.precision < 0:
+			n, large := longValue(x)
+			if large != nil {
+				return NULL, false
+			}
+			base := 16
+			if p.typ == 'o' {
+				base = 8
+			}
+			out, made = strconv.AppendInt(out, n, base), true
+			if p.typ == 'X' {
+				for k, c := range out[from:] {
+					if c >= 'a' {
+						out[from+k] = c - ('a' - 'A')
+					}
+				}
+			}
+		case PyUnicode_CheckExact(x) && asStr(x).ascii && p.typ == 'r' && !p.zero && p.precision < 0:
+			text := asStr(x).data
+			for k := range len(text) {
+				if c := text[k]; c < ' ' || c == '\'' || c == '\\' || c == 0x7f {
+					return NULL, false
+				}
+			}
+			out, made = append(append(append(out, '\''), text...), '\''), true
+		case PyFloat_CheckExact(x) && (p.typ == 'f' || p.typ == 'e' || p.typ == 'g') && p.precision <= 20:
 			f := PyFloat_AS_DOUBLE(x)
 			if !(math.Abs(f) < 1e20) {
 				return NULL, false
@@ -561,7 +587,10 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 			if p.precision < 0 {
 				p.precision = 6
 			}
-			out, made = strconv.AppendFloat(out, f, 'f', p.precision, 64), true
+			if p.typ == 'g' {
+				p.precision = max(p.precision, 1)
+			}
+			out, made = strconv.AppendFloat(out, f, p.typ, p.precision, 64), true
 		case PyUnicode_CheckExact(x) && asStr(x).ascii && p.typ == 's' && !p.zero && p.precision < 0:
 			out = append(out, asStr(x).data...)
 			made = made || from > 0 && len(out) > from
@@ -587,12 +616,13 @@ func aotPercent(format string, args []Value) (r Value, ok bool) {
 			}
 		}
 	}
-	if len(args) != 0 || !made || len(out) < 2 {
+	if len(args) != 0 || !made || len(out) == 0 {
 		return NULL, false
 	}
-	s := newStrAlloc(len(out), PyUnicode_1BYTE_KIND, true)
-	copy(PyUnicode_1BYTE_DATA(s), out)
-	return s.value(), true
+	if len(out) == 1 && (len(format) != 2 || !isInt) {
+		return NULL, false // whether it is the shared str depends on the way it is made
+	}
+	return newStrPiece(ucsString(out), true).value(), true
 }
 
 // aotSpaces are as many spaces as the longest width of aotPercent.
