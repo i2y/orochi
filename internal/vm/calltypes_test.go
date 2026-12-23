@@ -613,3 +613,38 @@ def deep(n, m): return 0 if n == 0 else deep(*(n - 1, m)) + 1
 print(deep(*(100, 1)), deep.cache_info())
 `)
 }
+
+// TestElementCalls makes XML elements in every way that they are called.
+func TestElementCalls(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc
+import xml.etree.ElementTree as ET
+from xml.etree.ElementTree import Element, SubElement
+class E(Element):
+    def __init__(self, *a, **k):
+        super().__init__(*a[:2], **k); self.seen = a
+class N(Element): pass
+class D(dict):
+    def keys(self): print("keys"); return super().keys()
+def show(f, *a, **k):
+    try: r = f(*a, **k)
+    except Exception as e: print(type(e).__name__, e); return
+    print(type(r).__name__, r.tag, r.attrib, r.text, r.tail, len(r))
+    return r
+at = {"x": "1"}
+root = Element("root")
+for cls in (Element, E, N):
+    for a in ((), ("a",), ("a", at), ("a", {}), ("a", D(x=2)), ("a", 3), ("a", None), (5,), (None, at), ("a", at, 1)):
+        for k in ({}, {"y": "2"}, {"attrib": {"z": "3"}}, {"attrib": 4}, {"tag": "t"}, {1: 2}):
+            r = show(cls, *a, **k)
+            if r is not None and len(a) == 2 and r.attrib is a[1]: print("shared")
+            show(SubElement, root, *a, **k)
+            show(SubElement, *a, **k)
+show(Element, "a"); show(Element, "a", at); show(Element, "a", attrib=at); show(Element, "a", y="1"); show(Element); show(Element, "a", 3); show(Element, tag="a")
+show(SubElement, root, "a"); show(SubElement, root, "a", at); show(SubElement, root, "a", y="1"); show(SubElement, root); show(SubElement, "a", root)
+e = Element.__new__(Element); print(e.tag, e.attrib)
+e = Element("b", at); e.__init__("c"); print(e.tag, e.attrib); e.__init__("d", {"q": "r"}); print(e.tag, e.attrib, at)
+e.append(e); del e; gc.collect()
+print(len(root), ET.tostring(Element("a", {"k": "v"})))
+`)
+}
