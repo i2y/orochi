@@ -514,3 +514,70 @@ sys.settrace(None)
 print(seen)
 `)
 }
+
+// TestSlotsOfNewClasses makes classes with special methods here and there in
+// their bases, and changes them afterwards.
+func TestSlotsOfNewClasses(t *testing.T) {
+	checkSameAsCPython(t, `
+import random, operator as op, enum, abc, collections
+r = random.Random(11)
+names = '__len__ __bool__ __getitem__ __setitem__ __delitem__ __contains__ __iter__ __next__ __call__ __eq__ __ne__ __lt__ __hash__ __repr__ __str__ __add__ __radd__ __iadd__ __mul__ __rmul__ __neg__ __int__ __index__ __float__ __or__ __ror__ __getattr__ __getattribute__ __setattr__ __delattr__ __get__ __set__ __init__ __new__ __pow__ __del__ __await__ __aiter__'.split()
+class S(str):
+    __hash__ = str.__hash__
+def value(n, i):
+    if n == '__hash__' and r.randrange(3) == 0: return None
+    if n == '__del__': return lambda self: None
+    if n == '__new__': return lambda cls, *a: object.__new__(cls) if cls.__basicsize__ < 40 else ('new', i)
+    if n == '__init__': return lambda self, *a: None
+    if n == '__getattribute__': return lambda self, k: object.__getattribute__(self, k)
+    if n in ('__repr__', '__str__'): return lambda self: '%s of %d' % (n, i)
+    if n in ('__len__', '__int__', '__index__', '__hash__'): return lambda self: i
+    if n == '__bool__': return lambda self: i % 2 == 0
+    if n == '__float__': return lambda self: i / 4
+    if n == '__iter__': return lambda self: iter((n, i))
+    if n == '__getitem__':
+        def item(self, k):
+            if k == 2: raise IndexError(i)
+            return n, i, k
+        return item
+    return lambda self, *a: (n, i, len(a))
+def setitem(o): o[1] = 2; return 'set'
+def delitem(o): del o[1]; return 'del'
+def setattr_(o): o.zz = 2; return sorted(getattr(o, '__dict__', {}))
+def delattr_(o): del o.zz; return 'del'
+uses = [len, bool, lambda o: o[3], setitem, delitem, lambda o: 5 in o, lambda o: list(o), lambda o: next(o), lambda o: o(1, 2), lambda o: o == 3, lambda o: o != 3,
+    lambda o: o < 3, lambda o: (hash(o), 0)[1], lambda o: repr(o)[:4], lambda o: str(o)[:4], lambda o: o + 1, lambda o: 1 + o, lambda o: op.iadd(o, 1), lambda o: o * 2, lambda o: 2 * o,
+    lambda o: -o, int, op.index, float, lambda o: o | 1, lambda o: 1 | o, lambda o: o.missing, setattr_, delattr_, lambda o: o ** 2, lambda o: isinstance(hash(o), int)]
+def show(c):
+    out = []
+    try: o = c()
+    except Exception as e: return type(e).__name__, str(e)
+    for u in uses:
+        try: x = u(o)
+        except Exception as e: x = type(e).__name__, str(e)
+        if not isinstance(x, (int, str, tuple, list, float)): x = type(x).__name__
+        out.append(x)
+    return out
+pool = [object, object, list, dict, int, tuple, collections.OrderedDict, collections.UserList, abc.ABC, Exception]
+made = []
+log = []
+for i in range(400):
+    ns = {}
+    for n in r.sample(names, r.randrange(5)):
+        ns[S(n) if r.randrange(8) == 0 else n] = value(n, i)
+    if r.randrange(6) == 0: ns['__slots__'] = ()
+    try: c = type('C%d' % i, tuple(r.sample(made[-12:] + pool, r.randrange(1, 3))), ns)
+    except TypeError as e: log.append(('no', str(e).split(chr(10))[0])); continue
+    made.append(c)
+    log.append((i, [b.__name__ for b in c.__mro__], show(c)))
+    if r.randrange(3) == 0:
+        d = r.choice(made); n = r.choice(names)
+        if n in d.__dict__ and r.randrange(2): delattr(d, n)
+        elif n != '__new__': setattr(d, n, value(n, i))
+        log.append((i, d.__name__, show(d), show(c)))
+print(len(made))
+for x in log: print(x)
+class E(enum.IntFlag): A = 1; B = 2
+print(len(E), E.A | E.B, E(3) == 3, hash(E.A) == hash(1))
+`)
+}

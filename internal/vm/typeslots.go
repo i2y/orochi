@@ -36,6 +36,8 @@ type wrapperbase struct {
 	nameStrobj *StrObject
 	// direct is what wrapSlotDirect does in place of wrapper.
 	direct uint8
+	// nameBit is the bit of name in a slotNameSet.
+	nameBit uint8
 }
 
 // slotAt returns the function in the slot at off of t, as a pointer (nil
@@ -1719,12 +1721,62 @@ func init() {
 		p := &slotdefs[i]
 		p.direct = directKind(p.wrapper)
 		slotdefsByName[p.name] = append(slotdefsByName[p.name], p)
+		p.nameBit = uint8(i)
+		if first := slotdefsByName[p.name][0]; first != p {
+			p.nameBit = first.nameBit
+		}
 	}
 }
 
-// slotNameStr returns the interned str of the name of p.
-func slotNameStr(ts *ThreadState, p *wrapperbase) *StrObject {
-	return internedStr(ts, p.name)
+// slotNameStrs returns the interned strs of the names of slotdefs.
+func slotNameStrs(ts *ThreadState) []*StrObject {
+	if names := ts.interp.slotNames; names != nil {
+		return names
+	}
+	names := make([]*StrObject, len(slotdefs))
+	for i := range slotdefs {
+		names[i] = internedStr(ts, slotdefs[i].name)
+	}
+	ts.interp.slotNames = names
+	return names
+}
+
+// slotNameSet is a set of names of slotdefs, by nameBit.
+type slotNameSet [4]uint64
+
+func (s *slotNameSet) has(p *wrapperbase) bool {
+	return s[p.nameBit/64]&(1<<(p.nameBit%64)) != 0
+}
+
+// slotNamesOf returns the names of slotdefs that a dict of the MRO of t has, or
+// all of them when it cannot tell. orochi: a class has few of them, and C looks
+// for each one in each dict.
+func slotNamesOf(ts *ThreadState, t *TypeObject) slotNameSet {
+	all := slotNameSet{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)}
+	var set slotNameSet
+	if t.TpMro == nil {
+		return all
+	}
+	for _, base := range t.TpMro.ObItem {
+		dict := lookup_tp_dict(ts, asType(base))
+		if dict == nil || !DK_IS_UNICODE(dict.maKeys) {
+			return all
+		}
+		for i := range dict.maKeys.dkEntries[:dict.maKeys.dkNentries] {
+			e := &dict.maKeys.dkEntries[i]
+			if e.meValue.IsNULL() || e.meKey.IsNULL() {
+				continue
+			}
+			key := asStr(e.meKey)
+			if !key.ascii || len(key.data) < 6 || key.data[:2] != "__" {
+				continue
+			}
+			if defs := slotdefsByName[key.data]; defs != nil {
+				set[defs[0].nameBit/64] |= 1 << (defs[0].nameBit % 64)
+			}
+		}
+	}
+	return set
 }
 
 // resolve_slotdups returns the offset of the one slot of type that is
@@ -1749,8 +1801,9 @@ func resolve_slotdups(t *TypeObject, name string) uintptr {
 // update_one_slot sets the slot of the slotdefs starting at index i from
 // the special methods of type (see CPython's long comment): the function
 // of a slot wrapper of the right class, else the generic slot_* function.
-// It returns the index of the next slotdef with a different offset.
-func update_one_slot(ts *ThreadState, t *TypeObject, i int) int {
+// It returns the index of the next slotdef with a different offset. names,
+// when not nil, is slotNamesOf(ts, t).
+func update_one_slot(ts *ThreadState, t *TypeObject, i int, names *slotNameSet) int {
 	// The correct specialized C function, like "tp_repr of str" in the
 	// example above
 	var specific unsafe.Pointer
@@ -1759,10 +1812,14 @@ func update_one_slot(ts *ThreadState, t *TypeObject, i int) int {
 	// Set to 1 if the generic wrapper is necessary
 	useGeneric := false
 	offset := slotdefs[i].offset
+	strs := slotNameStrs(ts)
 	for ; i < len(slotdefs) && slotdefs[i].offset == offset; i++ {
 		p := &slotdefs[i]
 		var descr Value
-		res := find_name_in_mro(ts, t, slotNameStr(ts, p), &descr)
+		res := 0
+		if names == nil || names.has(p) {
+			res = find_name_in_mro(ts, t, strs[i], &descr)
+		}
 		if res <= 0 {
 			if offset == offTpIternext {
 				specific = funcPtr(_PyObject_NextNotImplemented)
@@ -1858,7 +1915,7 @@ func methodDefFuncPtr(ml *PyMethodDef) unsafe.Pointer {
 // the indices pp.
 func update_slots_callback(ts *ThreadState, t *TypeObject, pp []int) int {
 	for _, i := range pp {
-		update_one_slot(ts, t, i)
+		update_one_slot(ts, t, i, nil)
 	}
 	return 0
 }
@@ -1947,8 +2004,9 @@ func recurse_down_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject
 // dispatches at class (type) definition time, based upon which operations
 // the class overrides in its dict.
 func fixup_slot_dispatchers(ts *ThreadState, t *TypeObject) {
+	names := slotNamesOf(ts, t)
 	for i := 0; i < len(slotdefs); {
-		i = update_one_slot(ts, t, i)
+		i = update_one_slot(ts, t, i, &names)
 	}
 }
 
@@ -1988,6 +2046,7 @@ func slot_inherited(t *TypeObject, slotdef *wrapperbase, slot unsafe.Pointer) bo
 // dict (the opposite of fixup_slot_dispatchers).
 func add_operators(ts *ThreadState, t *TypeObject) int {
 	dict := t.TpDict.value()
+	strs := slotNameStrs(ts)
 	for i := range slotdefs {
 		p := &slotdefs[i]
 		if p.wrapper == nil && p.wrapperKw == nil {
@@ -2003,7 +2062,7 @@ func add_operators(ts *ThreadState, t *TypeObject) int {
 			slot_inherited(t, p, ptr) {
 			continue
 		}
-		name := slotNameStr(ts, p).value()
+		name := strs[i].value()
 		r := PyDict_Contains(ts, dict, name)
 		if r > 0 {
 			continue

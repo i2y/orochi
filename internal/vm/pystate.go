@@ -224,6 +224,9 @@ type Interpreter struct {
 	// staticIndex, made when first looked up (CPython's
 	// interp->types.builtins[i].tp_dict; static_shared.go).
 	staticDicts []*DictObject
+
+	// slotNames are the interned strs of the names of slotdefs.
+	slotNames []*StrObject
 	// objreduce is object.__dict__['__reduce__'] in the interpreter
 	// (_Py_INTERP_CACHED_OBJECT(interp, objreduce)).
 	objreduce Value
