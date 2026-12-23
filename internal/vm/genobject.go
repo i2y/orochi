@@ -62,7 +62,8 @@ type PyGenObject struct {
 	// giIframe.previous is then the frame. Use iframe().
 	giDetached bool
 	// giTracked is set when finalizerState.young lists the generator, and
-	// stays set.
+	// stays set; that of an async generator is cleared when it leaves the
+	// list.
 	giTracked bool
 	giIframe  _PyInterpreterFrame
 }

@@ -11,18 +11,65 @@
 
 package vm
 
-import "strings"
+import (
+	"runtime"
+	"strings"
+)
 
 // asyncgenFinished takes gen, an async generator that has finished, out of the
 // set of the event loop whose finalizer hook it has, and out of the list of
 // young generators when it is the last, so that the coroutine before it can be
-// (coroReturn).
+// (coroReturn), or takes its Go finalizer off.
 func asyncgenFinished(ts *ThreadState, gen *PyAsyncGenObject) {
 	asyncgenLeaveLoop(gen)
+	if gen.giHooksInited && !gen.giTracked {
+		// It has been through a collection, which gave it a Go finalizer
+		// (registerYoung). Nothing is left to finalize, and Go would keep the
+		// generator for one more collection, and the callbacks of its weak
+		// references with it.
+		runtime.SetFinalizer(valueOf(gen).O, nil)
+		return
+	}
 	fs := &ts.interp.fin
 	if n := len(fs.young) - 1; n >= 0 && fs.young[n].gen == gen {
 		fs.young[n] = youngGen{}
 		fs.young = fs.young[:n]
+		asyncgenNotYoung(gen)
+	}
+}
+
+// asyncgenYoung reports whether obj is an async generator that
+// finalizerState.young lists.
+//
+// orochi: the event loop's set refers weakly to each async generator, with a
+// callback, which Go calls through a cleanup of the generator. Making that
+// costs as much as the rest of the first iteration, and few need it: the young
+// list keeps the generator alive, and most have finished and left the set
+// before it lets them go. So the cleanup waits until then (weakrefList.waits),
+// for the callbacks that only take the reference out of such a set
+// (quietWeakrefCallback).
+func asyncgenYoung(obj Value) bool {
+	return Py_IS_TYPE(obj, &PyAsyncGen_Type) && _PyGen_CAST(obj).giTracked
+}
+
+// asyncgenNotYoung is called when gen leaves finalizerState.young: if it is an
+// async generator with weak references whose callbacks have no cleanup yet, it
+// gets one.
+func asyncgenNotYoung(gen *PyGenObject) {
+	if gen.ObType != &PyAsyncGen_Type {
+		return
+	}
+	gen.giTracked = false
+	list := gen.giWeakreflist
+	if list == nil || !list.waits {
+		return
+	}
+	list.waits = false
+	for wr, i := list.next(0); wr != nil; wr, i = list.next(i + 1) {
+		if !wr.wrCallback.IsNULL() {
+			list.addCleanup(valueOf(gen).O)
+			return
+		}
 	}
 }
 
@@ -48,6 +95,7 @@ func asyncgenLeaveLoop(gen *PyAsyncGenObject) {
 	}
 	for wr, i := gen.giWeakreflist.next(0); wr != nil; wr, i = gen.giWeakreflist.next(i + 1) {
 		if Is(wr.wrCallback, remove) && setDiscardIdentical(asSet(data), wr.value(), wr.hash) {
+			wr.wrCallback = NULL // nothing is left for it to do
 			return
 		}
 	}

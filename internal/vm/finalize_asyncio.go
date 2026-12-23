@@ -216,6 +216,7 @@ func (fs *finalizerState) trackYoung(ts *ThreadState, gen *PyGenObject) {
 		// The one before it has finished, as in a loop that runs one after
 		// the other: gen takes its place.
 		n--
+		asyncgenNotYoung(fs.young[n].gen)
 	} else if n == cap(fs.young) {
 		fs.growYoung(ts)
 		n = len(fs.young)
@@ -242,6 +243,8 @@ func (fs *finalizerState) growYoung(ts *ThreadState) {
 	for _, y := range fs.young {
 		if genNeedsFinalizer(y.gen) {
 			live = append(live, y)
+		} else {
+			asyncgenNotYoung(y.gen)
 		}
 	}
 	clear(fs.young[len(live):])
@@ -1212,6 +1215,7 @@ func (fs *finalizerState) demote(ts *ThreadState) {
 // itself.
 func (fs *finalizerState) registerYoung(ts *ThreadState, atExit bool) {
 	for _, y := range fs.young {
+		asyncgenNotYoung(y.gen)
 		switch {
 		case !genNeedsFinalizer(y.gen):
 		case atExit:

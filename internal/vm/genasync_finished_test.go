@@ -192,3 +192,68 @@ sys.set_asyncgen_hooks(None, None)
 drive(uses(3, 1)); gc.collect(); print(log)
 `)
 }
+
+// TestAsyncgenWeakSetWhileIterated: a WeakSet and other weak references that
+// get an async generator while it is iterated lose it when it is dropped,
+// before and after it finishes, and after a collection has seen it.
+func TestAsyncgenWeakSetWhileIterated(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, sys, weakref
+log = []
+async def gen(n):
+    for i in range(n): yield i
+def step(a):
+    try: a.__anext__().send(None)
+    except StopIteration as e: return e.value
+    except StopAsyncIteration: return "end"
+def show(what, *sets):
+    gc.collect()
+    print(what, *map(len, sets), log)
+    log.clear()
+
+alive, both, keys = weakref.WeakSet(), weakref.WeakSet(), weakref.WeakKeyDictionary()
+def one(steps, collect=False, name=None):
+    a = gen(2)
+    step(a)
+    alive.add(a); both.add(a); keys[a] = 1
+    r = weakref.ref(a, lambda r, name=name: log.append(name)) if name else None
+    if collect: gc.collect()
+    for i in range(steps): step(a)
+    assert a in alive and a in both and a in keys
+    return a, r
+for collect in (False, True):
+    for steps in (0, 1, 2, 3):
+        held = one(steps, collect)
+        print(len(alive), len(both), len(keys))
+        del held
+        show(("dropped", steps, collect), alive, both, keys)
+        held = one(steps, collect, "called")
+        r = held[1]
+        del held
+        show(("dropped with a callback", steps, collect), alive, both, keys)
+        print(r())
+
+# many at once
+held = [one(i % 4) for i in range(300)]
+show("open", alive, both, keys)
+del held[::2]
+show("half", alive, both, keys)
+for a, r in held:
+    while step(a) != "end": pass
+show("ended", alive, both, keys)
+held.clear(); del a, r
+show("gone", alive, both, keys)
+
+# the first iteration, by a hook
+sys.set_asyncgen_hooks(firstiter=alive.add)
+held = [gen(1) for i in range(200)]
+print([step(a) for a in held[:100]] == [0] * 100, len(alive))
+print({step(a) for a in held[:50]}, len(alive))
+del held[:25]
+show("some", alive)
+del held[50:]
+show("more", alive)
+held.clear()
+show("all", alive)
+`)
+}
