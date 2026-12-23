@@ -1109,9 +1109,17 @@ func sig_default_action(sig int) {
 func signal_handler_trip(state *_signals_runtime_state, sig_num int, main bool, to *ThreadState) {
 	// orochi: errno is the thread state's, which a goroutine of the hub
 	// does not touch.
-	trip_signal(state, sig_num)
+	var ends int32
+	restart := sighub.restart[sig_num]
+	switch {
+	case main && restart:
+		ends = sigEndsWait
+	case main:
+		ends = sigEndsWait | sigEndsRestartable
+	}
+	trip_signal(state, sig_num, ends)
 	if main {
-		if !sighub.restart[sig_num] {
+		if !restart {
 			state.eintrs.Add(1)
 		}
 		state.trips.Add(1)

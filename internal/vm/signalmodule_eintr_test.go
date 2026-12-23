@@ -2,7 +2,13 @@
 
 package vm
 
-import "testing"
+import (
+	"fmt"
+	"os"
+	"testing"
+
+	"golang.org/x/sys/unix"
+)
 
 // The tests of the interruption of the blocking calls of the main thread
 // by signals (signalmodule_eintr.go), as EINTR interrupts them in C. Each
@@ -603,6 +609,135 @@ for label, f, *args in (('open', by_file, open), ('open rb', by_file, open, 'rb'
 os.unlink(path)
 os.rmdir(d)
 `)
+}
+
+// TestSignalBeforeLock checks flock when the alarm comes while it does what it
+// does before it waits for the lock (flockDropped): the handler runs at once,
+// not when the lock is free. The next alarm, 2 s later, ends the wait of a call
+// that missed the first. In C too a signal can come between the last look at
+// the signals and the system call, but very seldom: one such turn is right.
+func TestSignalBeforeLock(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import fcntl, os, tempfile
+class Alarm(Exception):
+    pass
+def handler(n, f):
+    raise Alarm
+signal.signal(signal.SIGALRM, handler)
+d = tempfile.mkdtemp()
+path = os.path.join(d, 'file')
+held, fd = [os.open(path, os.O_RDWR | os.O_CREAT) for _ in range(2)]
+fcntl.flock(held, fcntl.LOCK_EX)
+missed = 0
+for i in range(60):
+    t0 = time.monotonic()
+    try:
+        signal.setitimer(signal.ITIMER_REAL, 0.00002 * (i + 1), 2)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except Alarm:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+    missed += time.monotonic() - t0 > 1
+    if missed > 2:
+        break
+print(missed < 2)
+os.unlink(path)
+os.rmdir(d)
+`)
+}
+
+func init() {
+	signalChildModes["before"] = signalBeforeWaitChild
+}
+
+// TestSignalBeforeWait checks which waits a signal interrupts that has tripped
+// before the wait starts and whose handler has not run yet: those that it
+// interrupts when it trips during the wait (signal_handler_trip), one for each
+// trip. It leaves the waits of the parking lot alone, whose callers may not look
+// at the signals, and a signal that another thread took interrupts nothing, nor
+// does interrupt_main.
+func TestSignalBeforeWait(t *testing.T) {
+	signalChildCheck()
+	out, errOut, end := signalRunChild(t, "before", "")
+	want := `nothing: [] handled 0
+SIGUSR1: [select read connect] handled 4
+SIGUSR2 with SA_RESTART: [select connect] handled 4
+both: [select read connect] handled 8
+SIGUSR1 in another thread: [] handled 4
+interrupt_main: [] handled 4
+`
+	if out != want || errOut != "" || end != "exit 0" {
+		t.Errorf("got %q, %q, %s; want %q, \"\", exit 0", out, errOut, end, want)
+	}
+}
+
+// signalBeforeWaitChild prints, for each way in which a signal trips, the waits
+// that it interrupts when it comes before them, and how often its handler runs.
+func signalBeforeWaitChild() {
+	ts := signalStart()
+	if PyRun_SimpleStringFlags(ts, []byte(`import _signal as signal
+got = []
+for s in signal.SIGUSR1, signal.SIGUSR2:
+    signal.signal(s, lambda n, f: got.append(n))
+signal.siginterrupt(signal.SIGUSR2, False)
+def handled():
+    print(' handled', len(got), flush=True)
+    del got[:]
+`), nil) != 0 {
+		os.Exit(1)
+	}
+	state := sighub_state(ts.interp)
+	trip := func(main bool, sigs ...unix.Signal) func() {
+		return func() {
+			sighub.mu.Lock()
+			defer sighub.mu.Unlock()
+			for _, sig := range sigs {
+				signal_handler_trip(state, int(sig), main, nil)
+			}
+		}
+	}
+	waits := []struct {
+		name  string
+		start func() eintr
+	}{
+		{"select", func() eintr { return eintr_start(ts) }},
+		{"read", func() eintr { return eintr_start_restartable(ts) }},
+		{"connect", func() eintr { return eintr_start_restartable(ts).every() }},
+		{"lock", func() eintr { return eintr_start_lock(ts) }},
+	}
+	for _, c := range []struct {
+		name string
+		trip func()
+	}{
+		{"nothing", func() {}},
+		{"SIGUSR1", trip(true, unix.SIGUSR1)},
+		{"SIGUSR2 with SA_RESTART", trip(true, unix.SIGUSR2)},
+		{"both", trip(true, unix.SIGUSR1, unix.SIGUSR2)},
+		{"SIGUSR1 in another thread", trip(false, unix.SIGUSR1)},
+		{"interrupt_main", func() { PyErr_SetInterruptEx(ts.interp, int(unix.SIGUSR1)) }},
+	} {
+		var ended []string
+		for _, w := range waits {
+			c.trip()
+			if w.start().interrupted() {
+				ended = append(ended, w.name)
+			}
+			if w.start().interrupted() {
+				ended = append(ended, w.name+" again")
+			}
+			if PyErr_CheckSignals(ts) < 0 {
+				os.Exit(1)
+			}
+			if w.start().interrupted() {
+				ended = append(ended, w.name+" after the handler")
+			}
+		}
+		fmt.Printf("%s: %v", c.name, ended)
+		if PyRun_SimpleStringFlags(ts, []byte("handled()\n"), nil) != 0 {
+			os.Exit(1)
+		}
+	}
+	os.Exit(0)
 }
 
 // TestSignalBeforeConnect checks the connects of a blocking socket while

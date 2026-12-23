@@ -31,6 +31,9 @@
 //     calls that C never restarts (select, poll, epoll_wait, kevent, the
 //     sleeps, pause) and the waits of the parking lot (lock.go) are
 //     interrupted by every trip.
+//   - A signal that has tripped before the wait starts, and whose handler has
+//     not run yet, interrupts it as well (late). It came after the last look
+//     at the signals, and no count tells of it any more.
 //   - An interrupted wait reports what C's call reports on EINTR: errno
 //     EINTR, or the wait's own result (Py_PARK_INTR for the semaphores of
 //     the parking lot, lock.go), so that the code above it, CPython's,
@@ -125,6 +128,9 @@ type eintr struct {
 	m     uint64
 	wakes uint64
 	wake  bool
+	// late says that a signal that came before the wait started interrupts it
+	// at once (_signals_runtime_state.late).
+	late bool
 
 	cancel *ThreadCancel
 	stage  uint32
@@ -142,9 +148,17 @@ type eintr struct {
 // eintr_start returns the interruption of a wait of ts that starts now:
 // the zero eintr unless ts is the thread that handles the signals of its
 // run, or its Run has a cancellation. Every signal that trips interrupts
-// it: the wait of a call that C never restarts (select, poll, the sleeps),
-// or one of the parking lot (eintr_start_lock).
+// it: the wait of a call that C never restarts (select, poll, the sleeps).
 func eintr_start(ts *ThreadState) eintr {
+	e := eintr_from_now(ts)
+	if e.state != nil {
+		e.late = e.state.late(e.n, sigEndsWait)
+	}
+	return e
+}
+
+// eintr_from_now is eintr_start without the signals that have tripped already.
+func eintr_from_now(ts *ThreadState) eintr {
 	var e eintr
 	if state := eintr_state(ts); state != nil {
 		n := state.trips.Load()
@@ -156,9 +170,10 @@ func eintr_start(ts *ThreadState) eintr {
 
 // eintr_start_lock is eintr_start for a wait of the parking lot, whose
 // caller may wait again without a look at the signals: when the cancellation
-// interrupts it at once, it does not so interrupt the next one (cancel.go).
+// interrupts it at once, it does not so interrupt the next one (cancel.go), and
+// a signal that has tripped already is left to a wait whose caller looks.
 func eintr_start_lock(ts *ThreadState) eintr {
-	e := eintr_start(ts)
+	e := eintr_from_now(ts)
 	if e.pre {
 		e.pre = e.cancel.take_armed()
 	}
@@ -173,8 +188,8 @@ func eintr_start_lock(ts *ThreadState) eintr {
 func eintr_start_restartable(ts *ThreadState) eintr {
 	var e eintr
 	if state := eintr_state(ts); state != nil {
-		m := state.eintrs.Load()
-		e = eintr{state: state, n: state.trips.Load(), count: &state.eintrs, m: m, wakes: state.wakes.Load()}
+		m, n := state.eintrs.Load(), state.trips.Load()
+		e = eintr{state: state, n: n, count: &state.eintrs, m: m, wakes: state.wakes.Load(), late: state.late(n, sigEndsRestartable)}
 	}
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
 	return e
@@ -213,7 +228,33 @@ func (e eintr) every() eintr {
 		return e
 	}
 	e.count, e.m = &e.state.trips, e.n
+	e.late = e.late || e.state.late(e.n, sigEndsWait)
 	return e
+}
+
+// late reports whether a signal interrupts the wait that starts now, though it
+// came before it: it has tripped, its handler has not run yet, and it interrupts
+// the calls of the kind that ends says (sigEndsWait or sigEndsRestartable). It
+// came after the last look of the thread at the signals, while the call did
+// something else before it waits, such as the collection of dropped files that
+// flock makes first (flockDropped). No count tells of it any more, and the wait
+// would go on until the next signal. trips is the count of the trips now: each
+// trip interrupts one wait in this way, as a caller that does not look at the
+// signals would not wait at all otherwise.
+//
+// C has a gap of this kind too, between the look at the signals and the system
+// call, but it is only a few instructions long.
+func (state *_signals_runtime_state) late(trips uint64, ends int32) bool {
+	if state.is_tripped.Load() == 0 || state.lateSeen == trips {
+		return false
+	}
+	for i := range state.handlers {
+		if state.handlers[i].tripped.Load()&ends != 0 {
+			state.lateSeen = trips
+			return true
+		}
+	}
+	return false
 }
 
 // interrupted reports whether a signal that interrupts the wait tripped
@@ -262,7 +303,7 @@ func (e *eintr) finalize(ts *ThreadState) bool {
 // signaled is interrupted without the finalizers, for a system call that
 // goes on when they come (intr_call).
 func (e eintr) signaled() bool {
-	if e.state != nil && e.count.Load() != e.m {
+	if e.late || e.state != nil && e.count.Load() != e.m {
 		return true
 	}
 	return e.cancelled()

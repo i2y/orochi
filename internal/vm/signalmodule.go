@@ -71,11 +71,23 @@ import (
 
 const INVALID_FD = -1
 
+// orochi: the bits of the tripped flag of a signal: it waits for its handler,
+// and it interrupts the calls of the thread that runs the handlers, those that
+// C never restarts, and those that C restarts when the action of the signal has
+// SA_RESTART (signal_handler_trip).
+const (
+	sigTripped = 1 << iota
+	sigEndsWait
+	sigEndsRestartable
+)
+
 // _signals_runtime_state is the state of the signals of a run (CPython's
 // of the process, _PyRuntime.signals).
 type _signals_runtime_state struct {
 	handlers [Py_NSIG]struct {
 		// tripped and func should be accessed using atomic ops.
+		// orochi: tripped holds sigTripped and which calls the signal
+		// interrupts.
 		tripped atomic.Int32
 		func_   atomic.Pointer[Value]
 	}
@@ -106,8 +118,11 @@ type _signals_runtime_state struct {
 	trips   atomic.Uint64
 	eintrs  atomic.Uint64
 	wakes   atomic.Uint64
-	eventMu sync.Mutex
-	event   atomic.Pointer[chan struct{}]
+	// lateSeen is the count of the trips at which a signal that had come
+	// before a wait has interrupted one last (late).
+	lateSeen uint64
+	eventMu  sync.Mutex
+	event    atomic.Pointer[chan struct{}]
 	// raised gets a token with each trip, for PyThread_WaitChan: also with one
 	// that interrupts no wait, as the thread that raised the signal took it
 	// (signal.raise_signal, _thread.interrupt_main).
@@ -267,9 +282,10 @@ func report_wakeup_write_error(ts *ThreadState, data any) int {
 	return 0
 }
 
-// trip_signal records that sig_num arrived for the run of state.
-func trip_signal(state *_signals_runtime_state, sig_num int) {
-	state.handlers[sig_num].tripped.Store(1)
+// trip_signal records that sig_num arrived for the run of state. orochi: ends
+// are the bits of the calls that it interrupts.
+func trip_signal(state *_signals_runtime_state, sig_num int, ends int32) {
+	state.handlers[sig_num].tripped.Or(sigTripped | ends)
 
 	/* Set is_tripped after setting .tripped, as it gets
 	   cleared in PyErr_CheckSignals() before .tripped. */
@@ -1353,7 +1369,7 @@ func PyErr_SetInterruptEx(interp *Interpreter, signum int) int {
 	func_ := get_handler(state, signum)
 	if !compare_handler(func_, state.ignore_handler) &&
 		!compare_handler(func_, state.default_handler) {
-		trip_signal(state, signum)
+		trip_signal(state, signum, 0)
 	}
 	return 0
 }
