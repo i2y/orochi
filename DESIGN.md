@@ -391,8 +391,10 @@ Performance choices of the codec and stringlib paths:
 - The ASCII scans of the decoders (`find_first_nonascii`) and of max-char detection
   (`ucs1lib_find_max_char`) read a word at a time with the 0x8080.. mask, as CPython's
   ASCII_CHAR_MASK loops of unicodeobject.c and stringlib/find_max_char.h do; Go has no
-  unaligned size_t, so the reads are explicit unsafe loads whose bytes are rescanned
-  where the position matters, which keeps them endian-independent.
+  unaligned size_t, so the reads are explicit unsafe loads. The searches, copies and case
+  mappings of one-byte strs work on such words too. All of them load and store through
+  `wordAt`, `halfAt`, `putWord` and `putHalf` (`strsearch.go`), which put the first byte in the
+  lowest bits on every machine, which keeps them endian-independent.
 - `_PyUnicode_FromUCS1` copies into the object's inline storage (`newStrAlloc` + copy):
   `string(u)` + `newStrData` costs a separate data allocation per piece, so a
   whitespace split paid two allocations per word instead of one.

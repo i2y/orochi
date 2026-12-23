@@ -35,20 +35,46 @@ func newStrPiece(data string, ascii bool) *StrObject {
 	var all uint64 // the bits of all characters
 	if n >= 8 {
 		all = wordAt(p, 0)
-		s.inlineData[0] = all
+		putWord(to, 0, all)
 		if n > 16 {
 			w := wordAt(p, 8)
-			s.inlineData[1] = w
+			putWord(to, 8, w)
 			all |= w
 		}
 		w := wordAt(p, n-8)
-		*(*uint64)(unsafe.Add(to, n-8)) = w
+		putWord(to, n-8, w)
 		all |= w
 	} else {
 		all = shortWord(p, n)
-		s.inlineData[0] = all
+		putWord(to, 0, all)
 	}
 	s.ascii = all&wordHighs == 0
+	return s
+}
+
+// asciiPiece returns the str of the n characters from start on of the ASCII str
+// self, a copy: n is from 1 to strInlineSize, and self has them.
+func asciiPiece(self *StrObject, start, n int) *StrObject {
+	p := unsafe.Add(unsafe.Pointer(unsafe.StringData(self.data)), start)
+	if n == 1 {
+		return latin1[*(*uint8)(p)]
+	}
+	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true}
+	to := unsafe.Pointer(&s.inlineData[0])
+	s.data = unsafe.String((*byte)(to), n)
+	switch {
+	case n > 8:
+		if n > 16 {
+			putWord(to, 8, wordAt(p, 8))
+		}
+		w := wordAt(p, n-8)
+		putWord(to, 0, wordAt(p, 0))
+		putWord(to, n-8, w)
+	case start+8 <= len(self.data):
+		putWord(to, 0, wordAt(p, 0)&(^uint64(0)>>(uint(8-n)*8&63)))
+	default:
+		putWord(to, 0, shortWord(p, n))
+	}
 	return s
 }
 
@@ -289,12 +315,12 @@ func putStr(to unsafe.Pointer, at int, s string) int {
 		copy(unsafe.Slice((*byte)(unsafe.Add(to, at)), n), s)
 	case n >= 8:
 		w := wordAt(from, n-8)
-		*(*uint64)(unsafe.Add(to, at)) = wordAt(from, 0)
-		*(*uint64)(unsafe.Add(to, at+n-8)) = w
+		putWord(to, at, wordAt(from, 0))
+		putWord(to, at+n-8, w)
 	case n >= 4:
-		w := *(*uint32)(unsafe.Add(from, n-4))
-		*(*uint32)(unsafe.Add(to, at)) = *(*uint32)(from)
-		*(*uint32)(unsafe.Add(to, at+n-4)) = w
+		w := halfAt(from, n-4)
+		putHalf(to, at, uint32(halfAt(from, 0)))
+		putHalf(to, at+n-4, uint32(w))
 	default:
 		for i := range n {
 			*(*byte)(unsafe.Add(to, at+i)) = s[i]
@@ -449,12 +475,26 @@ func replaceChar(out unsafe.Pointer, s string, from, to byte) {
 		// Both kinds of objects have room for a word.
 		w := shortWord(in, len(s))
 		hits := wordZerosExact(w^pattern) & (1<<(uint(len(s))*8&63) - 1)
-		*(*uint64)(out) = w ^ (hits>>7*0xff)&change
+		putWord(out, 0, w^(hits>>7*0xff)&change)
 		return
 	}
 	for i := 0; i < len(s); i += 8 {
 		i = min(i, len(s)-8) // the last eight, some of them again
 		w := wordAt(in, i)
-		*(*uint64)(unsafe.Add(out, i)) = w ^ (wordZerosExact(w^pattern)>>7*0xff)&change
+		putWord(out, i, w^(wordZerosExact(w^pattern)>>7*0xff)&change)
+	}
+}
+
+// strChars writes the characters of s to items, which is as long.
+func strChars(s *StrObject, items []Value) {
+	if s.kind == PyUnicode_1BYTE_KIND {
+		data := s.data[:len(items)]
+		for i := range items {
+			items[i] = latin1[data[i]].value()
+		}
+		return
+	}
+	for i := range items {
+		items[i] = unicode_char(nil, PyUnicode_READ_CHAR(s, i)).value()
 	}
 }

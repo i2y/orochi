@@ -8,6 +8,7 @@ package vm
 import (
 	"bytes"
 	"math/bits"
+	"runtime"
 	"strings"
 	"unsafe"
 )
@@ -17,12 +18,45 @@ const (
 	wordHighs = 0x8080808080808080
 )
 
+// bigEndian is whether the first byte of a word in memory is its highest one.
+// It is a constant: the swaps below are no code where they are not needed.
+const bigEndian = runtime.GOARCH == "s390x" || runtime.GOARCH == "ppc64" || runtime.GOARCH == "mips" || runtime.GOARCH == "mips64"
+
 // wordAt returns the eight bytes at offset i of the memory at p, the first of
-// them in the lowest bits (the memory of the strings is little-endian).
-func wordAt(p unsafe.Pointer, i int) uint64 { return *(*uint64)(unsafe.Add(p, i)) }
+// them in the lowest bits on every machine. All words of bytes are loaded and
+// stored by these four functions.
+func wordAt(p unsafe.Pointer, i int) uint64 {
+	w := *(*uint64)(unsafe.Add(p, i))
+	if bigEndian {
+		w = bits.ReverseBytes64(w)
+	}
+	return w
+}
+
+// putWord stores the eight bytes w at offset i of the memory at p.
+func putWord(p unsafe.Pointer, i int, w uint64) {
+	if bigEndian {
+		w = bits.ReverseBytes64(w)
+	}
+	*(*uint64)(unsafe.Add(p, i)) = w
+}
 
 // halfAt returns the four bytes at offset i of the memory at p.
-func halfAt(p unsafe.Pointer, i int) uint64 { return uint64(*(*uint32)(unsafe.Add(p, i))) }
+func halfAt(p unsafe.Pointer, i int) uint64 {
+	w := *(*uint32)(unsafe.Add(p, i))
+	if bigEndian {
+		w = bits.ReverseBytes32(w)
+	}
+	return uint64(w)
+}
+
+// putHalf stores the four bytes w at offset i of the memory at p.
+func putHalf(p unsafe.Pointer, i int, w uint32) {
+	if bigEndian {
+		w = bits.ReverseBytes32(w)
+	}
+	*(*uint32)(unsafe.Add(p, i)) = w
+}
 
 // wordZeros returns a word with the high bit of each byte of x that is 0. A
 // byte 1 above a byte 0 can have it too: only the lowest one is sure.
