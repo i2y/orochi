@@ -146,8 +146,14 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		mode = -1 // the exception-handler state, used only after a failure
 	)
 	if at != 0 {
-		pc, regs = at, frame.localsplus
-		goto run
+		// evalFast has done nothing of the instruction before at, and does
+		// nothing of it again, so the loop has no other way in than its own.
+		pc, regs = at-1, frame.localsplus
+		if at == evalFastFailed {
+			pc, mode = frame.instrPtr, loopError
+			goto handle
+		}
+		goto resume
 	}
 	if _Py_EnterRecursiveCallTstate(ts, "") != 0 {
 		_PyEval_FrameClearAndPop(ts, frame)
@@ -205,9 +211,8 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 	}
 
 resume:
-	frame, pc, regs = evalFast(ts, frame, pc, regs)
-run:
-	for ; ; frame, pc, regs = evalFast(ts, frame, pc, regs) {
+	for {
+		frame, pc, regs = evalFast(ts, frame, pc, regs)
 		if pc == evalFastFailed {
 			pc = frame.instrPtr
 			mode = loopError
@@ -849,7 +854,7 @@ run:
 								instrs = code.code
 								regs = frame.localsplus
 								pc = int(code.coEntry) // skipInitialNop
-								continue run
+								continue resume
 							}
 						}
 					}
@@ -863,7 +868,7 @@ run:
 							instrs = code.code
 							regs = frame.localsplus
 							pc = int(code.coEntry) // skipInitialNop
-							continue run
+							continue resume
 						}
 					}
 					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
