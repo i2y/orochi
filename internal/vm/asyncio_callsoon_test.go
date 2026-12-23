@@ -361,7 +361,7 @@ loop._ready.clear(); loop.close()
 }
 
 // TestCallSoonStockSteps: with a step budget the methods run, so the Run takes
-// the steps that it takes without callSoonStock.
+// the steps that it takes without callSoonStock and callHandle.
 func TestCallSoonStockSteps(t *testing.T) {
 	g := newGILTest(t)
 	PyThreadState_WatchContext(g.ts, context.Background(), time.Second)
@@ -392,13 +392,14 @@ module = _asyncio
 		}
 		return PyThreadState_Steps(g.ts) - before
 	}
-	if c.loopTag == 0 {
-		t.Fatal("callSoonStock did not take the loop")
+	if h := g.ts.interp.handleRun; c.loopTag == 0 || h == nil || h.code == nil {
+		t.Fatal("callSoonStock or callHandle did not take the loop")
 	}
 	with := run(1 << 40)
-	c.loopTag, c.fills = 0, callSoonFills // from now on it refuses
+	c.loopTag, c.fills = 0, callSoonFills // from now on they refuse
+	g.ts.interp.handleRun = &handleRunCache{fills: callSoonFills}
 	if without := run(1 << 40); with != without || with < 100 {
-		t.Errorf("%d steps, and %d without callSoonStock", with, without)
+		t.Errorf("%d steps, and %d without callSoonStock and callHandle", with, without)
 	}
 	if c.loopTag != 0 {
 		t.Error("callSoonStock took the loop")
