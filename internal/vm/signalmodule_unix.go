@@ -661,9 +661,11 @@ func sighub_unregister_locked(key weak.Pointer[_PyRuntimeState], state *_signals
 			sighub.owner[sig] = nil
 		}
 		// A handler of an earlier run may have been the last one of a signal
-		// that another run has set again.
+		// whose last setter has ended. A signal of another run that has no
+		// handler is left to that run: signal.signal sets the handler after
+		// the action.
 		if !sighub.command && sighub.set[sig] && sighub.disp[sig] != sig_chandler &&
-			(mine || sighub.disp[sig] == signal_handler) && !sighub_handled_locked(sig) {
+			(mine || sighub.owner[sig] == nil && sighub.disp[sig] == signal_handler) && !sighub_handled_locked(sig) {
 			sighub_release(sig)
 		}
 	}
