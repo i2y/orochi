@@ -1666,7 +1666,7 @@ func (s *jumpStacks) moves(frame *_PyInterpreterFrame, from, to []jumpSlot, pc i
 		f := from[i]
 		v := NULL
 		if f.reg >= 0 {
-			v = frame.localsplus[f.reg]
+			v = anextAwaitable(&frame.localsplus[f.reg])
 		}
 		switch {
 		case f.reg == t.reg && f.def == t.def:

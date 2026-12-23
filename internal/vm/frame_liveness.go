@@ -240,6 +240,8 @@ func python_sweep_thread_frames(ts *ThreadState) {
 			}
 		}
 	}
+	// The frames that wait for a generator hold nothing, but they are memory.
+	ts.genFree = [genSizes]genFreeList{}
 	python_sweep_stack(&greenletRegs{
 		currentFrame: ts.currentFrame, datastack: ts.datastack, spareChunk: ts.spareChunk, frameChunks: ts.frameChunks,
 	})

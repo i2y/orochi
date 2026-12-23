@@ -166,16 +166,19 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 		live = python_suspended_yield_live_registers(code, frame.instrPtr)
 		suspended = true
 	}
+	// A handler around the instruction can have a register in its set that
+	// nothing has written yet: that of a with statement does.
+	unwritten := framestressDeadValue()
 	for r, v := range frame.localsplus {
+		if v.IsNULL() || v.O == unwritten.O {
+			continue
+		}
 		if r >= code.coNlocalsplus {
 			if word := uint(r) / 64; suspended && (int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0) ||
 				!suspended && !liveness.frameRegisterHeld(frame.instrPtr, r) {
 				continue
 			}
-			if !v.IsNULL() {
-				v = virtualIterable(v)
-				genShown(v)
-			}
+			v = virtualIterable(anextAwaitable(&frame.localsplus[r]))
 		}
 		s.visit(v)
 	}
@@ -397,16 +400,20 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		// gen_traverse; async_gen_traverse first visits the finalizer.
 		gen := _PyGen_CAST(obj)
 		if typ == &PyAsyncGen_Type {
-			s.visit(gen.giOriginOrFinalizer)
+			s.visit(Value{O: gen.giOriginOrFinalizer})
 		}
-		s.visit(gen.giName)
-		s.visit(gen.giQualname)
+		s.visit(gen.giName.value())
+		s.visit(gen.giQualname.value())
 		if gen.giFrameState != FRAME_CLEARED {
+			gen.showSelf()
 			gcTraverseInterpreterFrame(s, gen.iframe())
+			if gen.giFrame.special&frameSelf != 0 {
+				gen.hideSelf()
+			}
+			s.visit(gen.giFrame.excState.excValue)
 		} else {
-			s.visit(gen.giIframe.fExecutable)
+			s.visit(gen.giCode.value())
 		}
-		s.visit(gen.giExcState.excValue)
 	case typ == &_PyCoroWrapper_Type:
 		visitPointer(s, cast[PyCoroWrapper](obj.O).cwCoroutine)
 	case typ == &PyTraceBack_Type:

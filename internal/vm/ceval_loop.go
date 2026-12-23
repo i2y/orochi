@@ -89,7 +89,8 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 		if !PyGen_CheckExact(receiver) {
 			return nil
 		}
-	} else if !PyGen_CheckExact(receiver) && !PyCoro_CheckExact(receiver) {
+	} else if !PyGen_CheckExact(receiver) && !PyCoro_CheckExact(receiver) &&
+		(receiver.N != anextIter || !PyAsyncGen_CheckExact(receiver)) {
 		return nil
 	}
 	gen := _PyGen_CAST(receiver)
@@ -107,8 +108,7 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 	}
 	genFrame.instrPtr++
 	gen.giFrameState = FRAME_EXECUTING
-	gen.giExcState.previous = ts.excInfo
-	ts.excInfo = &gen.giExcState
+	gen.running(ts)
 	genFrame.previous = frame
 	genFrame.special &^= frameEntry
 	ts.currentFrame = genFrame
@@ -1727,9 +1727,11 @@ resume:
 				}
 
 			case bytecode.OpGetIter: // GET_ITER
-				iter := PyObject_GetIter(ts, regs[in.B])
+				iter := iterGenerator(ts, regs[in.B:in.B+1])
 				if iter.IsNULL() {
-					goto fail
+					if iter = PyObject_GetIter(ts, regs[in.B]); iter.IsNULL() {
+						goto fail
+					}
 				}
 				if iterFillsList(code, pc) {
 					listMakeRoom(regs[code.code[pc-1].A], iter)
@@ -1882,9 +1884,11 @@ resume:
 					regs[in.A] = iterable
 				} else {
 					// `iterable` is not a generator.
-					iter := PyObject_GetIter(ts, iterable)
+					iter := iterGenerator(ts, regs[in.B:in.B+1])
 					if iter.IsNULL() {
-						goto fail
+						if iter = PyObject_GetIter(ts, iterable); iter.IsNULL() {
+							goto fail
+						}
 					}
 					switch Py_TYPE(iterable) {
 					case &PyList_Type, &PyTuple_Type, &PyUnicode_Type, &PyBytes_Type:
@@ -1901,6 +1905,17 @@ resume:
 				regs[in.A] = iter
 
 			case bytecode.OpGetANext: // GET_ANEXT
+				if aiter := regs[in.B]; PyAsyncGen_CheckExact(aiter) {
+					if async_gen_init_hooks(ts, _PyGen_CAST(aiter)) != 0 {
+						goto fail
+					}
+					aiter.N = anextInit
+					regs[in.A] = aiter
+					if ts.monitoringActive {
+						anextAwaitable(&regs[in.A])
+					}
+					break
+				}
 				awaitable := _PyEval_GetANext(ts, regs[in.B])
 				if awaitable.IsNULL() {
 					goto fail
@@ -1922,6 +1937,7 @@ resume:
 					mode = loopUnwind
 					goto handle
 				}
+				regs[in.A] = NULL
 
 			case bytecode.OpCallPySimple, bytecode.OpCallPyGeneral: // adaptive CALL_PY_EXACT_ARGS, CALL_PY_GENERAL
 				base := int(in.B)
@@ -2477,9 +2493,6 @@ resume:
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
 				}
-				if Py_IS_TYPE(res, &PyCoro_Type) {
-					coroMarkAwaited(ts, code, pc, callable, res)
-				}
 				regs[in.A] = res
 				// _CHECK_PERIODIC, the end of CALL, which a call C inlines
 				// leaves out: C inlines the call of any Python function
@@ -2610,9 +2623,6 @@ resume:
 				}
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
-				}
-				if Py_IS_TYPE(res, &PyCoro_Type) {
-					coroMarkAwaited(ts, code, pc, fn, res)
 				}
 				regs[in.A] = res
 				// _CHECK_PERIODIC
@@ -2875,14 +2885,6 @@ resume:
 
 			case bytecode.OpReturn: // RETURN_VALUE
 				retval := regs[in.A]
-				if frame.owner == FRAME_OWNED_BY_AWAIT {
-					if parent := coroReturn(ts, frame, retval); parent != nil {
-						frame = parent
-						code, instrs, regs, pc = loadFrame(frame)
-						pc = int(instrAt(instrs, pc).C)
-						continue
-					}
-				}
 				// A constructor frame (CALL_ALLOC_AND_ENTER_INIT) returns the
 				// new object in place of None. CPython's _Py_InitCleanup shim
 				// frame checks the value in EXIT_INIT_CHECK once __init__ has
@@ -2901,7 +2903,8 @@ resume:
 				dying := frame
 				frame = dying.previous
 				ts.currentFrame = frame
-				wasEntry := dying.isEntry()
+				wasEntry, ofGenerator := dying.isEntry(), dying.ofGenerator()
+				asyncGen := runningAsyncGen(dying)
 				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
 					// Its registers are not cleared here. The next push
 					// initializes every frame field but the rare ones
@@ -2930,13 +2933,32 @@ resume:
 					PyErr_Format(ts, PyExc_TypeError, "__init__() should return None, not '%.200s'", badInit)
 					goto fail
 				}
-				if dying.owner == FRAME_OWNED_BY_GENERATOR {
+				if ofGenerator {
 					// A generator that SEND or FOR_ITER pushed inline completes:
 					// SEND continues at its target with the return value, and a
 					// return in FOR_ITER ends the loop. Neither makes a
 					// StopIteration object.
 					parentInstr := instrAt(instrs, pc)
 					parentOp := instrBaseOp(code, parentInstr, pc)
+					if parentOp == bytecode.OpSend && asyncGen != nil {
+						// The end of an async for: StopAsyncIteration, which its
+						// END_ASYNC_FOR drops. With no events nothing sees the
+						// exception there, so there is none: the frame is as the
+						// handler and the END_ASYNC_FOR would leave it.
+						anextDone(regs[parentInstr.B])
+						if h := get_exception_handler(code, pc); h != nil && !h.Lasti && !ts.monitoringActive {
+							if end := &code.code[h.Target]; end.Op == bytecode.OpEndAsyncFor && end.A == h.Reg {
+								asyncGen.giClosed = true
+								asyncGen.giRunningAsync = false
+								asyncgenFinished(ts, asyncGen)
+								regs[end.A] = NULL
+								pc = int(h.Target) + 1
+								continue
+							}
+						}
+						async_gen_unwrap_value(ts, asyncGen, NULL)
+						goto fail
+					}
 					if parentOp == bytecode.OpSend {
 						regs[parentInstr.A] = retval
 						if ts.monitoringActive && monitorStopIteration(ts, frame, pc, retval) != 0 {
@@ -2971,7 +2993,7 @@ resume:
 				// NOTE: It's important that YIELD_VALUE never raises an
 				// exception! The compiler treats any exception raised here
 				// as a failed close() or throw() call.
-				gen := runningGen(ts)
+				gen := frame.gen
 				gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
 				retval := regs[in.B]
 				// A suspended generator frame is no longer in the thread's
@@ -2987,17 +3009,15 @@ resume:
 				for _, r := range yl.dead[pc] {
 					regs[r].O = dead.O
 				}
-				ts.excInfo = gen.giExcState.previous
-				gen.giExcState.previous = nil
+				excState := &gen.giFrame.excState
+				ts.excInfo = excState.previous
+				excState.previous = nil
 				_Py_LeaveRecursiveCallPy(ts)
 				genFrame := frame
 				frame = genFrame.previous
 				ts.currentFrame = frame
 				genFrame.previous = nil
-				if genFrame.gen == nil {
-					detachGenFrame(gen)
-					genFrame = gen.iframe()
-				}
+				gen.stopped()
 				if genFrame.isEntry() {
 					// A generator entered from Go (gen_send_ex2) returns the
 					// yielded value to its caller.
@@ -3016,6 +3036,14 @@ resume:
 					PyErr_Format(ts, PyExc_SystemError, "orochi: generator yielded to %s", parentInstr.Op.String())
 					goto fail
 				}
+				if gen.ObType == &PyAsyncGen_Type && _PyAsyncGenWrappedValue_CheckExact(retval) {
+					// The value of an async for (async_gen_asend_result).
+					gen.giRunningAsync = false
+					anextDone(regs[parentInstr.B])
+					regs[parentInstr.A] = cast[_PyAsyncGenWrappedValue](retval.O).agwVal
+					pc = int(parentInstr.C)
+					continue
+				}
 				regs[parentInstr.A] = retval
 				pc++
 				continue
@@ -3023,6 +3051,11 @@ resume:
 			case bytecode.OpSend: // SEND, END_SEND
 				receiver := regs[in.B]
 				v := regs[in.A]
+				if receiver.N != 0 && receiver.O.ObType == &PyAsyncGen_Type {
+					// The awaitable of an async for (anextInit, anextIter).
+					// Another async generator has no send().
+					receiver = anextResume(ts, &regs[in.B])
+				}
 				if genFrame := inlineGenFrame(ts, frame, receiver, v, false); genFrame != nil {
 					frame = genFrame
 					code, instrs, regs, pc = loadFrame(frame)
@@ -3132,7 +3165,7 @@ resume:
 
 			case bytecode.OpPopExcept: // POP_EXCEPT
 				if ts.heldFrame == frame {
-					ts.heldFrame = nil
+					ts.forgetHeldTraceback()
 				}
 				handled := ts.excInfo.excValue
 				excValue := regs[in.A]
@@ -3364,6 +3397,7 @@ handle:
 			frame = dying.previous
 			ts.currentFrame = frame
 			wasEntry := dying.isEntry()
+			asyncGen := runningAsyncGen(dying)
 			_PyEval_FrameClearAndPop(ts, dying)
 			if wasEntry {
 				// Restore previous frame and exit
@@ -3372,6 +3406,11 @@ handle:
 			}
 			regs = frame.localsplus
 			pc = frame.instrPtr
+			if asyncGen != nil {
+				// The async for gets the exception (async_gen_asend_result).
+				anextDone(regs[asCode(frame.fExecutable).code[pc].B])
+				async_gen_unwrap_value(ts, asyncGen, NULL)
+			}
 			mode = loopError
 		}
 	}
@@ -3759,15 +3798,13 @@ func clear_thread_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
 	_PyThreadState_PopFrame(ts, frame)
 }
 
-// clear_gen_frame clears frame, the frame of a generator that finished.
+// clear_gen_frame clears frame, the frame of a generator that finished. Another
+// generator can have it afterwards.
 func clear_gen_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
-	gen := _PyGen_GetGeneratorFromFrame(frame)
+	gen := frame.gen
 	gen.giFrameState = FRAME_CLEARED
-	ts.excInfo = gen.giExcState.previous
-	gen.giExcState.previous = nil
-	frame.previous = nil
-	_PyFrame_ClearExceptCode(ts, frame)
-	gen.giExcState.excValue = NULL
+	ts.excInfo = gen.giFrame.excState.previous
+	gen_clear_frame(ts, gen)
 }
 
 // _PyEval_FrameClearAndPop clears frame and gives it back.

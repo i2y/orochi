@@ -390,3 +390,81 @@ def gen():
 show(lambda: next(gen()))
 `)
 }
+
+// TestHeldTracebackGenerator: the handler of a function that a generator calls
+// works on the exception state of the generator, and nothing of it is kept once
+// the handler has ended: the dropped generator and its variables go.
+func TestHeldTracebackGenerator(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, types, weakref
+
+class Obj: pass
+
+def handled():
+    try:
+        {}["x"]
+    except KeyError:
+        pass
+
+def calls(o):
+    handled()
+    yield 1
+
+async def awaits(o):
+    handled()
+    await wait()
+
+@types.coroutine
+def wait():
+    yield
+
+def handles(o):
+    try:
+        {}["x"]
+    except KeyError:
+        pass
+    yield 1
+
+def ends(o):
+    try:
+        {}["x"]
+    except KeyError:
+        return 5
+
+async def coro(o):
+    try:
+        {}["x"]
+    except KeyError:
+        pass
+    return o
+
+def dropped(f):
+    o = Obj()
+    it = f(o)
+    try: it.send(None)
+    except StopIteration as e: print(type(e.value))
+    return weakref.ref(o), weakref.ref(it)
+
+for f in (calls, awaits, handles, ends, coro):
+    refs = dropped(f)
+    gc.collect()
+    print(f.__name__, [r() is None for r in refs])
+
+# a handler in a generator that a handler outside waits for
+def outer():
+    try:
+        {}["a"]
+    except KeyError:
+        for i in handles(1): pass
+        list(ends(1))
+        try: {}["b"]
+        except KeyError: pass
+        raise
+
+for i in range(3):
+    try: outer()
+    except KeyError as e:
+        tb = e.__traceback__
+        print(e, e.__context__, tb.tb_lineno, tb.tb_next.tb_lineno, tb.tb_next.tb_next)
+`)
+}

@@ -663,6 +663,7 @@ func clear_datastack(tstate *ThreadState) {
 	tstate.spareChunk = nil
 	tstate.frameChunks = nil
 	tstate.framestack = nil
+	tstate.genFree = [genSizes]genFreeList{}
 }
 
 // PyThreadState_Clear clears the state of tstate, which runs no Python code
@@ -758,7 +759,7 @@ func PyThreadState_Clear(tstate *ThreadState) {
 	tstate.currentException = NULL
 
 	tstate.excState.excValue = NULL
-	tstate.heldFrame = nil
+	tstate.forgetHeldTraceback()
 
 	/* The stack of exception states should contain just this thread. */
 	if verbose != 0 && tstate.excInfo != &tstate.excState {

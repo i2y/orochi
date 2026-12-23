@@ -101,7 +101,7 @@ func framestressPoisonFrame(frame *_PyInterpreterFrame) {
 // framestressCheckFree checks that frame, which a push takes, has no rare
 // field (frameRare).
 func framestressCheckFree(frame *_PyInterpreterFrame) {
-	if frame.special&^frameFirst != 0 || frame.owner != FRAME_OWNED_BY_THREAD || frame.detached ||
+	if frame.special&^frameFirst != 0 || frame.owner != FRAME_OWNED_BY_THREAD || frame.genSize != 0 ||
 		!frame.fLocals.IsNULL() || frame.frameObj != nil || frame.gen != nil || !frame.initObj.IsNULL() {
 		panic("framestress: a pushed frame has rare fields of its last use")
 	}

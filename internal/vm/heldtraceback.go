@@ -32,15 +32,20 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
+// forgetHeldTraceback ends what holdTraceback began. All three go together: the
+// item can be in the frame of a generator, which nothing here may keep.
+func (ts *ThreadState) forgetHeldTraceback() {
+	ts.heldFrame, ts.heldItem, ts.heldPc = nil, nil, 0
+}
+
 // settleHeldTraceback gives the handled exception of ts the traceback entry that
 // was held back. ts.heldFrame is not nil.
 //
 //go:noinline
 func settleHeldTraceback(ts *ThreadState) {
-	frame := ts.heldFrame
-	ts.heldFrame = nil
+	frame, pc := ts.heldFrame, ts.heldPc
 	exc := ts.heldItem.excValue
-	ts.heldItem = nil
+	ts.forgetHeldTraceback()
 	if exc.IsNULL() || !PyExceptionInstance_Check(exc) {
 		return
 	}
@@ -52,7 +57,7 @@ func settleHeldTraceback(ts *ThreadState) {
 	if tb := PyException_GetTraceback(exc); !tb.IsNULL() {
 		next = asTraceback(tb)
 	}
-	PyException_SetTraceback(ts, exc, tb_create_raw(ts, next, f, tbInstruction+ts.heldPc, -1))
+	PyException_SetTraceback(ts, exc, tb_create_raw(ts, next, f, tbInstruction+pc, -1))
 }
 
 // holdTraceback starts the handler of the exception that the instruction at pc

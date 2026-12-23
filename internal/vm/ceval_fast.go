@@ -1485,10 +1485,7 @@ eval:
 				// takes the step.
 				gen := _PyGen_CAST(iter)
 				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
-					genFrame := &gen.giIframe
-					if gen.giDetached {
-						genFrame = genFrame.previous
-					}
+					genFrame := gen.iframe()
 					genCode := asCode(genFrame.fExecutable)
 					genInstrs := genCode.code
 					genPC := genFrame.instrPtr + 1
@@ -1514,10 +1511,12 @@ eval:
 						}
 						genFrame.instrPtr = genPC
 						gen.giFrameState = FRAME_EXECUTING
-						gen.giExcState.previous = ts.excInfo
-						ts.excInfo = &gen.giExcState
 						frame.instrPtr = pc
+						excState := &gen.giFrame.excState
+						genFrame.gen = gen
 						genFrame.previous = frame
+						excState.previous = ts.excInfo
+						ts.excInfo = excState
 						frame = genFrame
 						ts.currentFrame = frame
 						ts.pyRecursionRemaining--
@@ -1576,13 +1575,68 @@ eval:
 				continue
 			}
 
+		case bytecode.OpGetANext:
+			// GET_ANEXT of an async generator after its first step, which calls
+			// the hooks (_PyEval_GetANext).
+			if v := regs[in.B]; Py_IS_TYPE(v, &PyAsyncGen_Type) && _PyGen_CAST(v).giHooksInited {
+				v.N = anextInit
+				regs[in.A] = v
+				pc++
+				continue
+			}
+
+		case bytecode.OpIntrinsic1:
+			// INTRINSIC_ASYNC_GEN_WRAP and the YIELD_VALUE after it, in an async
+			// generator that the SEND of an async for entered in this loop. The
+			// value goes to the end of that SEND, and nothing sees it wrapped.
+			if gen := frame.gen; in.C == INTRINSIC_ASYNC_GEN_WRAP && gen != nil && frame.special&frameSlowYield == 0 {
+				parent := frame.previous
+				yl := code.coYieldLiveness.Load()
+				if parent != nil && yl != nil && instrAt(instrs, pc+1).Op == bytecode.OpYield {
+					parentCode := asCode(parent.fExecutable)
+					to := instrAt(parentCode.code, parent.instrPtr)
+					if to.Op != bytecode.OpSend {
+						return frame, pc + 1, regs
+					}
+					if aw := registerOf(parent.localsplus, to.B); aw.N == anextIter && aw.O == valueOf(gen).O {
+						retval := regs[in.B]
+						dead := framestressDeadValue()
+						excState := &gen.giFrame.excState
+						gen.giFrameState = FRAME_SUSPENDED
+						gen.giRunningAsync = false
+						frame.instrPtr = pc + 1
+						ts.excInfo = excState.previous
+						ts.currentFrame = parent
+						excState.previous = nil
+						frame.previous = nil
+						frame.gen = nil
+						for _, r := range yl.dead[pc+1] {
+							registerOf(regs, r).O = dead.O
+						}
+						ts.pyRecursionRemaining++
+						frame, code, pc = parent, parentCode, int(to.C)
+						instrs = code.code
+						regs = frame.localsplus
+						regStore(regs, to.A, retval)
+						// The store of the loop's variable, as in FOR_ITER.
+						if in = instrAt(instrs, pc); in.Op == bytecode.OpMove && in.B == to.A {
+							regStore(regs, in.A, retval)
+							pc++
+						}
+						goto frames
+					}
+				}
+			}
+
 		case bytecode.OpYield:
 			// YIELD_VALUE of a generator that a SEND or a FOR_ITER of this loop
 			// entered. The value goes to that instruction. When it is the SEND of
 			// a yield from or an await, whose YIELD_VALUE follows it and only
 			// passes the value on, so does this, to the first frame that does
 			// more: a round of the loop for each generator on the way.
-			if frame.gen != nil && !frame.isEntry() {
+			// The driver unwraps the value of an async generator.
+			if frame.gen != nil && (frame.special&(frameSlowYield|frameAsyncGen) == 0 ||
+				frame.special&frameSlowYield == 0 && !Py_IS_TYPE(regs[in.B], &_PyAsyncGenWrappedValue_Type)) {
 				retval := regs[in.B]
 				dead := framestressDeadValue()
 				exc := ts.excInfo
@@ -1599,13 +1653,14 @@ eval:
 					if to.Op != bytecode.OpSend && to.Op != bytecode.OpForIter {
 						break
 					}
-					gen := genOfExcState(exc)
-					exc = gen.giExcState.previous
-					gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
+					frame.gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
+					excState := &asGenFrame(frame).excState
+					exc = excState.previous
 					frame.instrPtr = pc
 					// Next to each other, with one test of the write barrier.
-					gen.giExcState.previous = nil
+					excState.previous = nil
 					frame.previous = nil
+					frame.gen = nil
 					for _, r := range yl.dead[pc] {
 						registerOf(frame.localsplus, r).O = dead.O
 					}
@@ -1621,7 +1676,7 @@ eval:
 						}
 						break
 					}
-					if framestressBuild || in.Op != bytecode.OpYield || in.B != a || parent.gen == nil || parent.isEntry() {
+					if framestressBuild || in.Op != bytecode.OpYield || in.B != a || parent.gen == nil || parent.special&frameSlowYield != 0 {
 						break
 					}
 				}
@@ -1639,9 +1694,11 @@ eval:
 		case bytecode.OpSend:
 			// SEND to a generator or a coroutine. One that waits in a yield from
 			// or an await goes on with the SEND of that, so this does it too: a
-			// round of the loop for each generator down to the one that runs.
+			// round of the loop for each generator down to the one that runs. So
+			// is the async generator of an async for (anextInit).
 			receiver := regs[in.B]
-			if Py_IS_TYPE(receiver, &PyGen_Type) || Py_IS_TYPE(receiver, &PyCoro_Type) {
+			if Py_IS_TYPE(receiver, &PyGen_Type) || Py_IS_TYPE(receiver, &PyCoro_Type) ||
+				receiver.N != 0 && Py_IS_TYPE(receiver, &PyAsyncGen_Type) {
 				v := regs[in.A]
 				if v.IsNULL() {
 					v = Py_None
@@ -1654,10 +1711,7 @@ eval:
 					if gen.giFrameState >= FRAME_EXECUTING || remaining <= 0 {
 						break
 					}
-					genFrame := &gen.giIframe
-					if gen.giDetached {
-						genFrame = genFrame.previous
-					}
+					genFrame := gen.iframe()
 					genCode := asCode(genFrame.fExecutable)
 					genPC := genFrame.instrPtr
 					at := instrAt(genCode.code, genPC)
@@ -1670,11 +1724,24 @@ eval:
 					if ts.entryBreaker() && (ts.monitoringActive || created || at.Op != bytecode.OpYield || at.Flags&1 == 0) {
 						break
 					}
+					if receiver.N != 0 {
+						// The async generator of an async for.
+						if receiver.N == anextInit {
+							// The first SEND, that of this frame.
+							if gen.giRunningAsync {
+								break
+							}
+							registerOf(regs, in.B).N = anextIter
+						}
+						gen.giRunningAsync = true
+					}
 					frame.instrPtr = pc
 					gen.giFrameState = FRAME_EXECUTING
+					excState := &gen.giFrame.excState
 					genFrame.previous = frame
-					gen.giExcState.previous = exc
-					exc = &gen.giExcState
+					genFrame.gen = gen
+					excState.previous = exc
+					exc = excState
 					remaining--
 					frame, code = genFrame, genCode
 					pc = genPC + 1
@@ -1697,7 +1764,8 @@ eval:
 					}
 					receiver = *registerOf(genFrame.localsplus, send.B)
 					pc = int(next.A)
-					if !Py_IS_TYPE(receiver, &PyGen_Type) && !Py_IS_TYPE(receiver, &PyCoro_Type) {
+					if !Py_IS_TYPE(receiver, &PyGen_Type) && !Py_IS_TYPE(receiver, &PyCoro_Type) &&
+						(receiver.N != anextIter || !Py_IS_TYPE(receiver, &PyAsyncGen_Type)) {
 						break
 					}
 				}
@@ -2177,51 +2245,45 @@ eval:
 				} else {
 					// A generator frame that SEND or FOR_ITER entered here
 					// returns to that instruction (see the OpYield case).
-					if gen := frame.gen; gen != nil && !frame.isEntry() && frame.frameObj == nil {
+					if gen := frame.gen; gen != nil && frame.special&(frameEntry|frameAsyncGen) == 0 && frame.frameObj == nil {
 						parent := frame.previous
-						if parent != nil && (frame.owner == FRAME_OWNED_BY_GENERATOR || !ts.monitoringActive && !gen.giDetached && !gen.giTracked &&
-							gen.giWeakreflist == nil && gen.giSize-1 < genSizes && ts.genFree[gen.giSize-1].n < genFreeMax) {
+						if parent != nil && frame.genSize-1 < genSizes {
 							parentCode := asCode(parent.fExecutable)
 							parentInstrs := parentCode.code
 							parentPC := parent.instrPtr
 							parentInstr := instrAt(parentInstrs, parentPC)
 							if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
-								gen := runningGen(ts)
+								// clear_gen_frame. The pointers one after the
+								// other, for one test of the write barrier.
+								excState := &gen.giFrame.excState
 								ts.pyRecursionRemaining++
 								gen.giFrameState = FRAME_CLEARED
-								// The pointers one after the other, for one test
-								// of the write barrier.
-								ts.excInfo = gen.giExcState.previous
-								gen.giExcState.previous = nil
-								gen.giExcState.excValue.O = nil
+								free := &ts.genFree[frame.genSize-1]
+								waits := free.n < genFreeMax
+								frame.owner = FRAME_OWNED_BY_THREAD
+								frame.special = 0
+								frame.monPending = 0
+								frame.monLine = 0
+								ts.excInfo = excState.previous
+								ts.currentFrame = parent
+								excState.previous = nil
+								excState.excValue.O = nil
+								if waits {
+									free.frames[free.n] = gen.giFrame
+								}
+								gen.giFrame = nil
+								frame.gen = nil
 								frame.previous = nil
 								frame.fLocals.O = nil
 								frame.fFuncobj.O = nil
-								ts.currentFrame = parent
+								frame.fExecutable.O = nil
+								frame.fGlobals = nil
+								frame.fBuiltins = nil
+								if waits {
+									free.n++
+								}
 								for i := range frame.localsplus {
 									frame.localsplus[i].O = nil
-								}
-								if frame.owner == FRAME_OWNED_BY_AWAIT {
-									// coroReturn: the coroutine is one that make_gen
-									// can use again, and all of it that init and
-									// _PyFrame_Initialize do not fill is zero.
-									free := &ts.genFree[gen.giSize-1]
-									free.gens[free.n] = gen
-									free.n++
-									registerOf(parent.localsplus, parentInstr.B).O = nil
-									gen.giName.O = nil
-									gen.giQualname.O = nil
-									gen.giOriginOrFinalizer.O = nil
-									frame.fExecutable.O = nil
-									frame.fGlobals = nil
-									frame.fBuiltins = nil
-									frame.gen = nil
-									gen.giClosed = false
-									gen.giRunningAsync = false
-									gen.giHooksInited = false
-									frame.special = 0
-									frame.monPending = 0
-									frame.monLine = 0
 								}
 								frame = parent
 								if parentInstr.Op == bytecode.OpSend {
@@ -2953,9 +3015,9 @@ eval:
 			}
 
 		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpDeleteItem:
-		case bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
+		case bytecode.OpGetAIter, bytecode.OpGetAwaitable:
 		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
-		case bytecode.OpIntrinsic1, bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
+		case bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
 		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpSetAdd:
 		case bytecode.OpMapAdd, bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate, bytecode.OpDictMerge, bytecode.OpConvertValue:
 		case bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpUnpackEx, bytecode.OpCleanupThrow:

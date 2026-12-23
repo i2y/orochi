@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // marshalCorpusFiles returns the .py files under root, in path order.
@@ -49,6 +51,15 @@ func marshalCorpusFailures(t *testing.T, ts *ThreadState, co *PyCodeObject) []st
 	}
 	if len(failures) != 0 {
 		return failures
+	}
+	// The evaluator ends an async for without its exception when END_ASYNC_FOR
+	// reads the register that the handler has for it, and only that one. The
+	// compiler makes no other.
+	for _, h := range co.coExceptiontable {
+		if in := &co.code[h.Target]; in.Op == bytecode.OpEndAsyncFor && (in.A != h.Reg || h.Lasti) {
+			return []string{fmt.Sprintf("function %s (defined at line %d): the END_ASYNC_FOR at %d reads r%d, the handler is %+v",
+				co.coQualname.goString(), co.coFirstlineno, h.Target, in.A, h)}
+		}
 	}
 	data := PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION)
 	if data.IsNULL() {

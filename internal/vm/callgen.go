@@ -25,10 +25,10 @@ func generatorCallee(callable Value) bool {
 // callGenerator makes the call of the OpCallNative in at pc, whose
 // callable passes generatorCallee and gets args.
 //
-// When the next instruction awaits the coroutine (GET_AWAITABLE), it has
-// nothing left to do for one that is new, and callGenerator does it too:
-// nativeCallAwaited says so. Nothing but that instruction refers to the
-// coroutine then, as coroMarkAwaited notes.
+// When the next instruction awaits the coroutine (GET_AWAITABLE), or makes an
+// iterator of the generator (GET_ITER, GET_YIELD_FROM_ITER), it has nothing
+// left to do for one that is new, and callGenerator does it too:
+// nativeCallAwaited says so.
 //
 // Like C's call of a Python function, it does not end in a _CHECK_PERIODIC.
 func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, pc int, regs []Value, args0, total int32) int {
@@ -36,11 +36,21 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	code := fn.funcCode
 	flags := code.coFlags
 	a := in.A
-	// The register that gets the coroutine when the next instruction awaits it.
+	kind := flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR)
+	// The register that gets the generator from the next instruction.
 	awaits := int32(-1)
-	if instrs := asCode(frame.fExecutable).code; flags&CO_COROUTINE != 0 && pc+1 < len(instrs) {
-		if next := &instrs[pc+1]; next.Op == bytecode.OpGetAwaitable && next.B == a {
-			awaits = next.A
+	if instrs := asCode(frame.fExecutable).code; pc+1 < len(instrs) {
+		if next := &instrs[pc+1]; next.B == a {
+			switch next.Op {
+			case bytecode.OpGetAwaitable:
+				if flags&CO_COROUTINE != 0 {
+					awaits = next.A
+				}
+			case bytecode.OpGetIter, bytecode.OpGetYieldFromIter:
+				if kind == CO_GENERATOR {
+					awaits = next.A
+				}
+			}
 		}
 	}
 	frame.instrPtr = pc
@@ -60,42 +70,37 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 		if awaits < 0 {
 			return nativeCallHit
 		}
-		_PyGen_CAST(res).giIframe.owner = FRAME_OWNED_BY_AWAIT
 		regStore(regs, awaits, res)
 		return nativeCallAwaited
 	}
 
 	// makeGenerator, with no more to bind than the positional arguments.
 	codeReady(ts, code)
-	t := &PyGen_Type
-	var gen *PyGenObject
-	if kind := flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR); kind == CO_ASYNC_GENERATOR {
-		t = &PyAsyncGen_Type
+	t, special := &PyGen_Type, uint8(frameRare)
+	if kind == CO_ASYNC_GENERATOR {
+		t, special = &PyAsyncGen_Type, frameRare|frameAsyncGen
 	} else if kind != CO_GENERATOR {
 		t = &PyCoro_Type
-		gen = genTake(ts, code.coFramesize)
 	}
-	if gen == nil {
-		gen = genAlloc(code.coFramesize)
+	genFrame := newGenFrame(ts, code.coFramesize)
+	gen := &PyGenObject{
+		Object:       Object{ObType: t},
+		giFrame:      genFrame,
+		giCode:       code,
+		giName:       asStr(fn.funcName),
+		giQualname:   asStr(fn.funcQualname),
+		giFrameState: FRAME_CREATED,
 	}
-	// All of gen is zero but for its registers, of which there are enough. The
-	// pointers are stored one after the other, for one test of the write
-	// barrier.
-	genFrame := &gen.giIframe
+	// All of the frame is zero but for the slice of its registers. The pointers
+	// are stored one after the other, for one test of the write barrier.
 	locals := genFrame.localsplus
-	gen.giName.N, gen.giQualname.N = fn.funcName.N, fn.funcQualname.N
-	gen.ObType = t
-	gen.giName.O = fn.funcName.O
-	gen.giQualname.O = fn.funcQualname.O
 	genFrame.fExecutable.O = code.value().O
 	genFrame.fFuncobj.O = valueOf(fn).O
 	genFrame.fGlobals = fn.funcGlobals
 	genFrame.fBuiltins = fn.funcBuiltins
-	genFrame.gen = gen
 	genFrame.instrPtr = int(code.coFirsttraceable) - 1
-	genFrame.special = frameRare
+	genFrame.special = special
 	genFrame.owner = FRAME_OWNED_BY_GENERATOR
-	gen.giFrameState = FRAME_CREATED
 	for i := int32(0); i < total; i++ {
 		regStore(locals, i, regLoad(regs, args0+i))
 	}
@@ -104,7 +109,7 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 		copy(locals[total:code.coArgcount], defaults[len(defaults)-missing:])
 	}
 	if code.coNcellvars|code.coNfreevars != 0 {
-		_PyFrame_MakeCellsAndFreeVars(genFrame, code, fn)
+		_PyFrame_MakeCellsAndFreeVars(&genFrame._PyInterpreterFrame, code, fn)
 	}
 	// Tracked for finalization, as makeGenerator has it.
 	if finalizable := codeGenFinalizable(code); flags&CO_COROUTINE != 0 {
@@ -118,7 +123,27 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	if awaits < 0 {
 		return nativeCallHit
 	}
-	genFrame.owner = FRAME_OWNED_BY_AWAIT
 	regStore(regs, awaits, valueOf(gen))
 	return nativeCallAwaited
+}
+
+// iterGenerator is PyObject_GetIter of self[0] for a GET_ITER or a
+// GET_YIELD_FROM_ITER when the class has an __iter__ in Python that is a
+// generator function: slot_tp_iter without the calls in between. It returns
+// NULL, with no exception and nothing done, for all other objects.
+func iterGenerator(ts *ThreadState, self []Value) Value {
+	tp := Py_TYPE(self[0])
+	if !isFunc(tp.TpIter, slot_tp_iter) {
+		return NULL
+	}
+	fn := _PyType_Lookup(ts, tp, _Py_ID.__iter__)
+	if fn.IsNULL() || !generatorCallee(fn) {
+		return NULL
+	}
+	code := asFunction(fn).funcCode
+	if code.coArgcount != 1 || code.coKwonlyargcount != 0 || code.coFirsttraceable > 1 ||
+		code.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR|CO_VARARGS|CO_VARKEYWORDS) != CO_GENERATOR {
+		return NULL
+	}
+	return makeGenerator(ts, asFunction(fn), NULL, self, 1, nil)
 }

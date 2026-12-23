@@ -865,7 +865,7 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 			th.current.unwatch()
 		}
 		th.unlink(s)
-		ts.heldFrame, ts.heldItem = nil, nil // its frames are gone
+		ts.forgetHeldTraceback() // its frames are gone
 		s.regs.save(ts, cleared)
 		th.dropRegs(s)
 		th.give(ts, th.main, cleared)
@@ -905,7 +905,7 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		if attached {
 			settleHeldTraceback(ts) // the handler of the current greenlet goes on
 		} else {
-			ts.heldFrame, ts.heldItem = nil, nil
+			ts.forgetHeldTraceback()
 		}
 	}
 	greenletsLocked(ts, func(cleared bool) {
@@ -930,7 +930,7 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		_Py_unset_eval_breaker_bit(ts, _PY_UNWIND_BIT)
 	}
 	greenletsLocked(ts, func(cleared bool) {
-		ts.heldFrame, ts.heldItem = nil, nil // the frames of s are gone
+		ts.forgetHeldTraceback() // the frames of s are gone
 		s.regs.save(ts, cleared)
 		th.dropRegs(s)
 		s.active = false
