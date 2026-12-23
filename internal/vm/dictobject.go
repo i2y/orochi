@@ -299,6 +299,7 @@ func heapTypeModified(t *TypeObject) {
 		}
 	}
 	t.TpVersionTag = 0 // 0 is not a valid version tag
+	t.init = nil
 }
 
 // FrozenDictObject is PyFrozenDictObject: the frozendict object, a dict

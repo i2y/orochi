@@ -390,6 +390,7 @@ func type_modified_unlocked(ts *ThreadState, t *TypeObject) {
 		type_modified_unlocked(ts, s)
 	}
 	t.TpVersionTag = 0 // 0 is not a valid version tag
+	t.init = nil
 }
 
 // PyType_Modified invalidates the version tags of t and its subclasses.
@@ -562,6 +563,7 @@ func type_mro_modified(ts *ThreadState, t *TypeObject, bases *TupleObject) {
 	return
 clear:
 	t.TpVersionTag = 0 // 0 is not a valid version tag
+	t.init = nil
 	t.tpVersionsUsed = _Py_ATTR_CACHE_UNUSED
 }
 

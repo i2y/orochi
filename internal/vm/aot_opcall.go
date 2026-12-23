@@ -1,10 +1,6 @@
 package vm
 
-import (
-	"unsafe"
-
-	"github.com/i2y/orochi/internal/bytecode"
-)
+import "github.com/i2y/orochi/internal/bytecode"
 
 // The generic calls of framed compiled code (see aot_ops.go): the calls of the
 // interpreter, whose callable, self and arguments are in the registers of the
@@ -15,7 +11,7 @@ import (
 func AOTCall(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	code := asCode(frame.fExecutable)
 	in := &code.code[pc]
-	if in.Op == bytecode.OpCallNative {
+	if in.Op == bytecode.OpCallNative && cacheOf(code, in).kind != cacheCallInit {
 		out := in.A
 		ts.cRecursionRemaining--
 		r, _ := callNativeRun(ts, frame, pc, in, cacheOf(code, in))
@@ -260,33 +256,12 @@ func aotInterpret(ts *ThreadState, frame *AOTFrame, fn *PyFunctionObject, args [
 func aotCallClass(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, t *TypeObject, args []Value, kwnames *TupleObject) (res Value, ok bool) {
 	base := int(code.code[pc].B)
 	regs := frame.localsplus
-	if !isFunc(t.TpNew, object_new) || !isFunc(t.TpInit, slot_tp_init) || t.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 || !regs[base+1].IsNULL() {
+	if !regs[base+1].IsNULL() {
 		return NULL, false
 	}
-	c := cacheAt(code, pc)
-	hit := c.kind == cacheCallInit && c.owner.is(unsafe.Pointer(t)) && t.TpVersionTag != 0 &&
-		t.TpVersionTag == c.version && Py_IS_TYPE(c.value.get(), &PyFunction_Type)
-	var init Value
-	if hit {
-		init = c.value.get()
-	} else {
-		init = _PyType_Lookup(ts, t, _Py_ID.__init__)
-	}
-	if init.IsNULL() || !Py_IS_TYPE(init, &PyFunction_Type) {
+	fn := initOfClass(ts, t)
+	if fn == nil || fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 {
 		return NULL, false
-	}
-	fn := asFunction(init)
-	if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 {
-		return NULL, false
-	}
-	if !hit && (c.kind == cacheEmpty || attrCacheMayFill(c)) && t.TpVersionTag != 0 {
-		c.publishBorrowed(unsafe.Pointer(t), nil, init)
-		c.shapeOrBuiltins = nil
-		c.version = t.TpVersionTag
-		c.auxVersion = 0
-		c.index = 0
-		c.kind = cacheCallInit
-		noteAttrCacheFill(c)
 	}
 	obj := PyType_GenericAlloc(ts, t, 0)
 	if obj.IsNULL() {

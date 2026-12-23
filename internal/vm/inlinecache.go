@@ -241,10 +241,6 @@ const (
 	cacheGlobal  // found in globals, as a direct entry cache
 	cacheBuiltin // absent from globals, found in builtins
 
-	// A constructor call that enters a Python __init__. owner is the class
-	// object, version its type version, and value the resolved function.
-	cacheCallInit
-
 	// A positional call of any Python function that binds each argument to a
 	// parameter of its own (OpCallPySimple). The guard is a number in the code
 	// of the callee (coExactArgs), and the cache holds nothing.
@@ -354,6 +350,11 @@ const (
 	// RETURN_GENERATOR of the callee), in an OpCallNative (callGenerator). The
 	// cache holds nothing.
 	cacheCallPyGen
+
+	// A call of a class that makes the object and enters a Python __init__, in an
+	// OpCallNative (callInit). The guard is in the class (TypeObject.init), and
+	// the cache holds nothing.
+	cacheCallInit
 
 	// What a FOR_ITER has met, which is in the instruction (iterKind), not in
 	// a cache: noteForIter.

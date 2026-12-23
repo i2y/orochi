@@ -353,8 +353,7 @@ func callPySimpleMiss(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeO
 		}
 	default:
 		// The site was given up, and has OpCallPySimple for the exact
-		// functions among those that it calls. The generic call of a class
-		// may have made a cache since (cacheCallInit).
+		// functions among those that it calls.
 		return false
 	}
 	if Py_IS_TYPE(callable, &PyFunction_Type) {

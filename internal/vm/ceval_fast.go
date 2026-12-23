@@ -2151,12 +2151,20 @@ eval:
 			res, ts = callNativeRun(ts, frame, pc, in, c)
 			regs = frame.localsplus
 			code = asCode(frame.fExecutable)
-			switch res {
-			case nativeCallHit:
+			if res == nativeCallHit {
 				pc++
 				goto frames
+			}
+			switch res {
 			case nativeCallAwaited:
 				pc += 2
+				goto frames
+			case nativeCallEntered:
+				frame = ts.currentFrame
+				code = asCode(frame.fExecutable)
+				instrs = code.code
+				regs = frame.localsplus
+				pc = int(code.coEntry)
 				goto frames
 			case nativeCallFail:
 				// The exception is set and frame.instrPtr is this
