@@ -214,15 +214,15 @@ func (md *pyCodeMonitoring) lineWatched(pc int) bool {
 	return pc >= 0 && pc < len(md.wrappers) && md.wrappers[pc]&monWrapLine != 0
 }
 
-// lineInstrumented reports whether C has INSTRUMENTED_LINE at the FOR_ITER pc: also
+// lineInstrumented reports whether C has INSTRUMENTED_LINE at the instruction pc: also
 // where no frame gets an event there, but not behind an EXTENDED_ARG, which the jump
 // back of a long loop leads to and which is the start of the line then.
 func (md *pyCodeMonitoring) lineInstrumented(co *PyCodeObject, pc int) bool {
 	return md.eventTools(PY_MONITORING_EVENT_LINE, pc) != 0 && md.lines[pc]&lineStart != 0 && !behindExtendedArg(co, pc)
 }
 
-// behindExtendedArg reports whether C has an EXTENDED_ARG before the FOR_ITER pc, for
-// a jump of 256 units or more. orochi's code units can be some more than C's: near
+// behindExtendedArg reports whether C has an EXTENDED_ARG before the instruction pc: for
+// a FOR_ITER, a jump of 256 units or more. orochi's code units can be some more than C's: near
 // that number, and for those of simpleProgram, it is not known, and taken as no.
 func behindExtendedArg(co *PyCodeObject, pc int) bool {
 	const sure = 0x100 + 8

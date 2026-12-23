@@ -437,7 +437,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	md.raises = raises
 	now := md.active
 	md.active = was
-	general := md.generalForIters(co)
+	general := md.generalOnce(co)
 	md.active = now
 	if len(md.disabled) != 0 {
 		if interp.monitoring.restartVersion > md.version {
@@ -457,7 +457,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 }
 
 // instrumentCode makes co's executable array for the event sets md.active. general
-// has the FOR_ITERs of generalForIters.
+// has the instructions of generalOnce.
 func instrumentCode(co *PyCodeObject, md *pyCodeMonitoring, general []int) {
 	md.made = md.active
 	md.localChanged = false
@@ -553,7 +553,7 @@ func updateWaitingCode(interp *Interpreter, co *PyCodeObject) {
 		if made == ([_PY_MONITORING_LOCAL_EVENTS]uint8{}) {
 			return
 		}
-		general := md.generalForIters(co)
+		general := md.generalOnce(co)
 		md.active = made
 		instrumentCode(co, md, general)
 		monitoringRegisterCode(interp, co, md)
@@ -705,16 +705,23 @@ func (md *pyCodeMonitoring) unwrap(co *PyCodeObject, pc int) {
 	*now = in
 }
 
-// generalForIters returns the FOR_ITERs that C has not specialized when they run the
-// next time: those that have an event for which it instruments them (BRANCH_RIGHT
-// and STOP_ITERATION are those of POP_ITER and END_FOR) and may lose it now, and those
-// that have not run since they lost it.
-func (md *pyCodeMonitoring) generalForIters(co *PyCodeObject) (pcs []int) {
+// generalOnce returns the instructions that C has not specialized when they run the
+// next time: those that have an event for which it instruments them and may lose it
+// now, and those that have not run since they lost it. Events show that of a FOR_ITER
+// (BRANCH_RIGHT and STOP_ITERATION are those of POP_ITER and END_FOR) and of a
+// LOAD_SUPER_ATTR.
+func (md *pyCodeMonitoring) generalOnce(co *PyCodeObject) (pcs []int) {
 	for pc := range md.generic {
-		if md.generic[pc].Op == bytecode.OpForIter &&
-			(pc < len(md.wrappers) && md.wrappers[pc]&monWrapWarmup != 0 ||
-				md.eventTools(PY_MONITORING_EVENT_BRANCH_LEFT, pc)|md.eventTools(PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 ||
-				md.lineInstrumented(co, pc)) {
+		event := PY_MONITORING_EVENT_BRANCH_LEFT
+		switch md.generic[pc].Op {
+		case bytecode.OpForIter:
+		case bytecode.OpLoadSuperAttr:
+			event = PY_MONITORING_EVENT_CALL
+		default:
+			continue
+		}
+		if pc < len(md.wrappers) && md.wrappers[pc]&monWrapWarmup != 0 ||
+			md.eventTools(event, pc)|md.eventTools(PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 || md.lineInstrumented(co, pc) {
 			pcs = append(pcs, pc)
 		}
 	}
@@ -862,7 +869,7 @@ func monitoringDeinstrumentAll(interp *Interpreter) {
 	waiting := codeOfWaitingGreenlets(interp)
 	for _, co := range interp.monitoring.instrumented {
 		md := co.coMonitoring
-		general := md.generalForIters(co)
+		general := slices.DeleteFunc(md.generalOnce(co), func(pc int) bool { return md.generic[pc].Op != bytecode.OpForIter })
 		made, waits := md.made, waiting[co] && !md.localChanged
 		restoreCodeInstructions(co, md)
 		md.active = [_PY_MONITORING_LOCAL_EVENTS]uint8{}
@@ -2316,15 +2323,16 @@ func monitoringBaseInstructions(co *PyCodeObject) []bytecode.Instr {
 // that has call events is the general one, which calls the global super (its
 // CALL event has been reported), reports its C_RETURN or C_RAISE, and takes
 // the attribute of the super object with getattr, for a method too (the
-// bound method and no self). So does LOAD_SUPER_ATTR once more after the events
-// are disabled (adaptive_counter_warmup). It reports handled false for an
-// instruction that has no events.
+// bound method and no self). So does LOAD_SUPER_ATTR while it has another event, and
+// once more after its events are disabled (adaptive_counter_warmup). It reports
+// handled false for an instruction that has no events.
 func monitoringLoadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *bytecode.Instr) (handled, ok bool) {
 	frame := ts.currentFrame
 	pc := frame.instrPtr
 	md := code.coMonitoring
 	if frame == nil || md == nil || asCode(frame.fExecutable) != code || pc >= len(md.wrappers) ||
-		in != &md.generic[pc] || md.wrappers[pc]&monWrapEvent == 0 && frame.monPending&monPendingWarmup == 0 {
+		in != &md.generic[pc] || md.wrappers[pc]&(monWrapEvent|monWrapInstruction) == 0 &&
+		frame.monPending&monPendingWarmup == 0 && !md.lineInstrumented(code, pc) {
 		return false, false
 	}
 	a, b, flags := in.A, in.B, in.Flags

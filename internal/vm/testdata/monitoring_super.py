@@ -37,3 +37,22 @@ for evs in (['CALL'], ['CALL', 'LINE'], ['CALL', 'INSTRUCTION'], ['CALL', 'INSTR
                 r = run()
                 print(evs, wn, warm, k, r, *[l for l in log if not l.startswith('INSTRUCTION')])
             M.set_events(1, 0)
+# An event of another tool that is switched off has the same effect as DISABLE.
+M.use_tool_id(2, 'b')
+for n in NAMES: M.register_callback(2, getattr(E, n), lambda *a: None)
+for evs in (['CALL'], ['CALL', 'LINE']):
+    s = 0
+    for e in evs: s |= getattr(E, e)
+    for other in E.INSTRUCTION, E.CALL, E.LINE, E.INSTRUCTION | E.CALL:
+        for keep in 0, E.PY_START:
+            seen = {}
+            def once(name, n):
+                # The first CALL of each function is the one of super.
+                if name == 'CALL' and log[-1] not in seen and ':type,' in log[-1]: seen[log[-1]] = 1; return 1
+            for n in NAMES: M.register_callback(1, getattr(E, n), cb(n, once))
+            M.restart_events(); M.set_events(1, s)
+            for step in 0, 0, other, other, keep, keep, keep, other, keep, keep:
+                M.set_events(2, step); log.clear()
+                r = run()
+                print(evs, other, keep, step, r, *[l for l in log if not l.startswith('INSTRUCTION')])
+            M.set_events(1, 0); M.set_events(2, 0)
