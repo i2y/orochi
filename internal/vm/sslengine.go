@@ -11,14 +11,25 @@
 
 // The TLS engine of _ssl: crypto/tls over memory BIOs.
 //
-// TLS operations run on short-lived operation goroutines because tls.Conn is
-// synchronous while OpenSSL's memory-BIO API is not. At most one input
-// operation and one output operation per connection can exist. Their results
-// are retained until the Python call that continues the operation collects
-// them, so no plaintext is lost across SSLWantReadError retries. Python
+// At most one input operation and one output operation per connection can
+// exist. Their results are retained until the Python call that continues the
+// operation collects them, so no plaintext is lost across SSLWantReadError
+// retries.
+//
+// The handshake runs on a short-lived operation goroutine because that of
+// tls.Conn is synchronous while OpenSSL's memory-BIO API is not. Python
 // callbacks are never invoked on those goroutines: the goroutine blocks on a
 // response channel and the Python thread that is waiting for the operation
 // performs the callback with the GIL held.
+//
+// Once the handshake is complete, a read runs on the Python thread that calls
+// it, with the GIL released (sslPendingOp.here, stepOp): handing each record
+// to another thread and back takes longer than decrypting it. An incoming BIO
+// that is empty is then an error of the transport (errSSLNoInput), which
+// tls.Conn takes as a temporary one: it keeps what it has read of a record,
+// and the next Read goes on from there. The operation stays in its slot
+// meanwhile, and whoever calls next goes on with it. So do writes, unless
+// they are large (sslWritesHere).
 
 package vm
 
@@ -52,10 +63,11 @@ const (
 )
 
 type sslOpResult struct {
-	n         int
-	data      []byte
-	err       error
-	state     tls.ConnectionState
+	n   int
+	err error
+	// state is the state of the connection, nil when it is the one that
+	// the engine has (connectionState).
+	state     *tls.ConnectionState
 	wantWrite bool
 	// handshakeOnly marks the result of an SSL_write that ran the
 	// handshake and took no data (sslSocketWrite).
@@ -63,9 +75,19 @@ type sslOpResult struct {
 }
 
 type sslPendingOp struct {
-	kind   sslOpKind
-	done   chan struct{}
-	result sslOpResult
+	kind sslOpKind
+	// here is whether the threads that wait for the operation run it
+	// (stepOp), by calling fn, and no goroutine does.
+	here bool
+	// stepping is set while a thread runs fn.
+	stepping atomic.Bool
+	fn       func() sslOpResult
+
+	// finished is set once result is there; done is closed then, if a
+	// thread waits for it (sslOpSlot.doneChan).
+	finished atomic.Bool
+	done     chan struct{}
+	result   sslOpResult
 }
 
 type sslOpTask struct {
@@ -124,9 +146,7 @@ func (s *sslOpSlot) waitForTask() (*sslOpTask, bool) {
 
 func (s *sslOpSlot) runWorker(first *sslOpTask) {
 	for task := first; task != nil; {
-		op := task.op
-		op.result = task.fn()
-		close(op.done)
+		s.finish(task.op, task.fn())
 
 		var ok bool
 		task, ok = s.waitForTask()
@@ -136,17 +156,47 @@ func (s *sslOpSlot) runWorker(first *sslOpTask) {
 	}
 }
 
+// finish ends op, an operation of the slot, with res.
+func (s *sslOpSlot) finish(op *sslPendingOp, res sslOpResult) {
+	s.mu.Lock()
+	op.result = res
+	op.finished.Store(true)
+	if op.done != nil {
+		close(op.done)
+	}
+	s.mu.Unlock()
+}
+
+// doneChan returns the channel that is closed when op, an operation of the
+// slot, has finished.
+func (s *sslOpSlot) doneChan(op *sslPendingOp) <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if op.done == nil {
+		op.done = make(chan struct{})
+		if op.finished.Load() {
+			close(op.done)
+		}
+	}
+	return op.done
+}
+
 // getOrStart returns the slot's operation and whether it is of kind. When
 // the slot has none, it starts one of kind, which runs the function that
-// start returns: start runs only then, under the slot's lock.
-func (s *sslOpSlot) getOrStart(kind sslOpKind, start func() func() sslOpResult) (*sslPendingOp, bool) {
+// start returns: start runs only then, under the slot's lock. With here, the
+// caller and the threads that wait for the operation run it (stepOp).
+func (s *sslOpSlot) getOrStart(kind sslOpKind, here bool, start func() func() sslOpResult) (*sslPendingOp, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.op != nil {
 		return s.op, s.op.kind == kind
 	}
-	op := &sslPendingOp{kind: kind, done: make(chan struct{})}
+	op := &sslPendingOp{kind: kind, here: here}
 	s.op = op
+	if here {
+		op.fn = start()
+		return op, true
+	}
 	task := &sslOpTask{op: op, fn: start()}
 	if s.workerActive {
 		s.task = task
@@ -195,6 +245,10 @@ type sslMemoryTransport struct {
 	closeOnce sync.Once
 	eofHit    atomic.Bool
 
+	// noWait is set while a Python thread runs the operation that reads:
+	// Read then fails with errSSLNoInput where it would wait.
+	noWait atomic.Bool
+
 	// firstChecked is set once the header of the first record has been
 	// checked; headerErr is the error of a header that failed the check.
 	firstChecked bool
@@ -203,6 +257,12 @@ type sslMemoryTransport struct {
 	held      []byte
 	holding   bool
 	headerErr error
+
+	// inRecords follows the records that crypto/tls has read. A Read gives
+	// no more than the rest of one record: OpenSSL without read-ahead takes
+	// no more either, and crypto/tls would move a part of the next record
+	// to the front of its buffer before it reads the rest.
+	inRecords sslRecordScanner
 
 	// outRecords follows the records written to the outgoing BIO;
 	// sentHandshake is set once one was a handshake record and sentCCS
@@ -242,6 +302,20 @@ func (s *sslRecordScanner) scan(p []byte, record func(typ byte)) {
 		s.left = int(s.hdr[3])<<8 | int(s.hdr[4])
 		s.nhdr = 0
 	}
+}
+
+// rest returns how many of the next bytes p of the stream belong to the record
+// that the bytes before them have started, or that p starts.
+func (s *sslRecordScanner) rest(p []byte) int {
+	n := s.left
+	if n == 0 {
+		hdr := s.hdr
+		n = len(hdr) - s.nhdr
+		if copy(hdr[s.nhdr:], p) == n {
+			n += int(hdr[3])<<8 | int(hdr[4])
+		}
+	}
+	return min(n, len(p))
 }
 
 // sslKeyLogWriter is _PySSL_keylog_callback: OpenSSL calls it through the
@@ -423,6 +497,17 @@ func (t *sslMemoryTransport) inputGeneration() uint64 {
 	return generation
 }
 
+// errSSLNoInput is the error of a Read of the transport that would wait for
+// input (noWait). It is a temporary net.Error, after which crypto/tls reads
+// on where it was.
+var errSSLNoInput net.Error = sslNoInputError{}
+
+type sslNoInputError struct{}
+
+func (sslNoInputError) Error() string   { return "the incoming BIO is empty" }
+func (sslNoInputError) Timeout() bool   { return true }
+func (sslNoInputError) Temporary() bool { return true }
+
 func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 	if t.headerErr != nil {
 		return 0, t.headerErr
@@ -481,13 +566,23 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 			return n, nil
 		}
 		if pending != 0 {
-			n := copy(p, t.inbio.buf[t.inbio.off:])
+			next := t.inbio.buf[t.inbio.off:]
+			n := copy(p, next[:t.inRecords.rest(next)])
+			t.inRecords.scan(p[:n], func(byte) {})
 			sslBIOConsumeLocked(t.inbio, n)
 			t.inbio.mu.Unlock()
 			return n, nil
 		}
 		eof := t.inbio.eofWritten
 		generation := t.inbio.generation
+		if !eof && t.noWait.Load() {
+			t.inbio.mu.Unlock()
+			if t.engine != nil {
+				t.engine.inputWaitGen.Store(generation)
+				t.engine.inputWaiting.Store(true)
+			}
+			return 0, errSSLNoInput
+		}
 		var notify chan struct{}
 		if !eof {
 			if t.inbio.notify == nil {
@@ -530,7 +625,7 @@ func (t *sslMemoryTransport) Write(p []byte) (int, error) {
 	// MemoryBIO.write minds.
 	written := len(p)
 	p = t.replaceAlert(p)
-	t.outbio.buf = append(t.outbio.buf, p...)
+	sslBIOAppendLocked(t.outbio, p)
 	// The outgoing BIO can be the incoming one of the peer (wrap_bio(a, b)
 	// and wrap_bio(b, a)), whose reads wait for the signal.
 	t.outbio.generation++
@@ -688,9 +783,13 @@ type sslEngine struct {
 	keylogEntries []sslKeylogEntry
 	keylogPending atomic.Bool
 
+	// plain is the plaintext of the record that was read last, from
+	// plainOff on, in memory of plainPool.
 	plainMu       sync.Mutex
-	plain         []byte
+	plain         *sslPlainBuf
 	plainOff      int
+	plainEnd      int
+	plainPool     *sync.Pool
 	afterPlainErr error
 
 	// pumpBuf holds the record the socket pump is reading, of which the
@@ -1467,6 +1566,9 @@ func sslNewEngine(ts *ThreadState, ctxv Value, serverSide bool, hostname string,
 		obj.serverHostname = PyUnicode_FromString(hostname)
 	}
 
+	if ts.interp.sslPlain == nil {
+		ts.interp.sslPlain = new(sync.Pool)
+	}
 	e := &sslEngine{
 		inputWaitCh:  make(chan struct{}, 1),
 		outputWaitCh: make(chan struct{}, 1),
@@ -1476,6 +1578,7 @@ func sslNewEngine(ts *ThreadState, ctxv Value, serverSide bool, hostname string,
 		contextWeak:  weak.Make(ctxv.O),
 		serverSide:   serverSide,
 		hostname:     hostname,
+		plainPool:    ts.interp.sslPlain,
 	}
 	e.socketContext.Store(ctx)
 	transport := &sslMemoryTransport{inbio: inbio, outbio: outbio, engine: e, closed: make(chan struct{})}
@@ -1808,14 +1911,45 @@ func sslRaiseGoError(ts *ThreadState, state *sslmoduleState, e *sslEngine, err e
 	fillAndSetSSLError(ts, state, NULL, 1, errstr, "SSL", reason, -1, "", line)
 }
 
-func (e *sslEngine) plainPendingLocked() int { return len(e.plain) - e.plainOff }
+// sslPlainBuf holds the plaintext of a record, of at most 16384 bytes. The
+// connections of an interpreter share a pool of them: one that has no
+// plaintext waiting keeps none, as OpenSSL frees its buffers then
+// (SSL_MODE_RELEASE_BUFFERS).
+type sslPlainBuf [16384]byte
+
+func (e *sslEngine) plainPendingLocked() int { return e.plainEnd - e.plainOff }
 
 func (e *sslEngine) consumePlainLocked(n int) {
 	e.plainOff += n
-	if e.plainOff == len(e.plain) {
-		e.plain = e.plain[:0]
-		e.plainOff = 0
+	if e.plainOff == e.plainEnd && e.plain != nil {
+		e.plainPool.Put(e.plain)
+		e.plain = nil
+		e.plainOff, e.plainEnd = 0, 0
 	}
+}
+
+// takePlain takes up to size bytes of the plaintext, for the result of
+// SSL_read: into mem, or, without one, into a new bytes object. n is their
+// number and err the error of crypto/tls behind them, if they were the last.
+func (e *sslEngine) takePlain(size int, hasBuffer bool, mem []byte) (data Value, n int, err error) {
+	e.plainMu.Lock()
+	// orochi: mem can be memory of a mapped file, whose fault must not
+	// leave the lock to the other threads (runtime_end.go).
+	defer e.plainMu.Unlock()
+	if n = min(size, e.plainPendingLocked()); n != 0 {
+		plain := e.plain[e.plainOff : e.plainOff+n]
+		if hasBuffer {
+			copy(mem, plain)
+		} else {
+			data = bytesCopy(plain)
+		}
+		e.consumePlainLocked(n)
+	}
+	if e.plainPendingLocked() == 0 {
+		err = e.afterPlainErr
+		e.afterPlainErr = nil
+	}
+	return data, n, err
 }
 
 func (e *sslEngine) inputUnchanged() bool {
@@ -1860,24 +1994,29 @@ func (e *sslEngine) waitForOpDone(ts *ThreadState, op *sslPendingOp, watchInput,
 	if watchInput {
 		inputWaitCh = e.inputWaitCh
 	}
+	var done <-chan struct{}
 	for {
-		select {
-		case <-op.done:
+		if op.finished.Load() {
 			return op.result, true
-		default:
 		}
 		if watchInput && e.inputUnchanged() {
 			return sslOpResult{}, false
+		}
+		if op.here && e.stepOp(ts, op) {
+			continue
 		}
 		cancelled, raised := sslCancelEvent(ts)
 		if raised {
 			return sslOpResult{err: errSSLPumpRaised}, true
 		}
+		if done == nil {
+			done = e.slotOf(op).doneChan(op)
+		}
 		save := PyEval_SaveThread(ts)
 		select {
 		case <-cancelled:
 			PyEval_RestoreThread(save)
-		case <-op.done:
+		case <-done:
 			PyEval_RestoreThread(save)
 			return op.result, true
 		case <-inputWaitCh:
@@ -1891,6 +2030,49 @@ func (e *sslEngine) waitForOpDone(ts *ThreadState, op *sslPendingOp, watchInput,
 			e.handleSNICallback(ts, req)
 		}
 	}
+}
+
+// slotOf returns the slot of op.
+func (e *sslEngine) slotOf(op *sslPendingOp) *sslOpSlot {
+	if op.kind == sslOpWrite {
+		return &e.output
+	}
+	return &e.input
+}
+
+// stepOp goes on with op, an operation that the waiting threads run (here),
+// on this thread with the GIL released, until it has finished or needs input
+// (inputUnchanged). It reports false when another thread does so: that one
+// wakes a thread that waits for the input signal when it stops.
+func (e *sslEngine) stepOp(ts *ThreadState, op *sslPendingOp) bool {
+	if !op.stepping.CompareAndSwap(false, true) {
+		return false
+	}
+	if op.finished.Load() {
+		op.stepping.Store(false)
+		return true
+	}
+	save := PyEval_SaveThread(ts)
+	reads := op.kind == sslOpRead
+	if reads {
+		e.inputWaiting.Store(false)
+		e.transport.noWait.Store(true)
+	}
+	res := op.fn()
+	if reads {
+		e.transport.noWait.Store(false)
+	}
+	parked := res.err == errSSLNoInput
+	if !parked {
+		op.fn = nil
+		e.slotOf(op).finish(op, res)
+	}
+	op.stepping.Store(false)
+	if parked {
+		e.signalInputWait()
+	}
+	PyEval_RestoreThread(save)
+	return true
 }
 
 func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackRequest) {
@@ -2032,7 +2214,7 @@ func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctx *PySSLContext) *tl
 // SSL_shutdown. sends is whether the caller sends the pending output: all
 // but SSL_read do (see sslEngine.flushOutput).
 func (e *sslEngine) runInputOperation(ts *ThreadState, kind sslOpKind, line int, sends bool, fn func() sslOpResult) (sslOpResult, bool) {
-	op, compatible := e.input.getOrStart(kind, func() func() sslOpResult { return fn })
+	op, compatible := e.input.getOrStart(kind, kind == sslOpRead && e.handshakeComplete(), func() func() sslOpResult { return fn })
 	if !compatible {
 		return sslOpResult{err: errSSLWouldBlock}, false
 	}
@@ -2079,7 +2261,7 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 	}
 	res, complete := e.runInputOperation(ts, sslOpHandshake, 1148, true, func() sslOpResult {
 		err := e.handshake()
-		return sslOpResult{err: err, state: e.conn.ConnectionState()}
+		return sslOpResult{err: err, state: e.connectionState()}
 	})
 	if !complete {
 		if res.wantWrite {
@@ -2095,15 +2277,11 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 		}
 		// The cipher and certificates of the failed handshake stay
 		// (SSL_get_current_cipher, get_unverified_chain).
-		e.stateMu.Lock()
-		e.state = res.state
-		e.stateMu.Unlock()
+		e.setConnectionState(res.state)
 		e.raiseError(ts, state, res.err, 1148)
 		return NULL
 	}
-	e.stateMu.Lock()
-	e.state = res.state
-	e.stateMu.Unlock()
+	e.setConnectionState(res.state)
 	return Py_None
 }
 
@@ -2114,29 +2292,64 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 // read does not take stays in e.plain.
 func (e *sslEngine) readRecord() sslOpResult {
 	e.plainMu.Lock()
-	if e.plainPendingLocked() != 0 {
-		e.plainMu.Unlock()
-		return sslOpResult{state: e.conn.ConnectionState()}
-	}
+	pending := e.plainPendingLocked()
 	e.plainMu.Unlock()
-	if !e.conn.ConnectionState().HandshakeComplete {
+	if pending != 0 {
+		return sslOpResult{state: e.connectionState()}
+	}
+	if !e.handshakeComplete() {
 		// SSL_read in init runs the handshake first.
 		if err := e.handshake(); err != nil {
-			return sslOpResult{err: err, state: e.conn.ConnectionState()}
+			return sslOpResult{err: err, state: e.connectionState()}
 		}
 	}
-	buf := make([]byte, 16384)
-	n, err := e.conn.Read(buf)
+	buf, _ := e.plainPool.Get().(*sslPlainBuf)
+	if buf == nil {
+		buf = new(sslPlainBuf)
+	}
+	n, err := e.conn.Read(buf[:])
 	if n > 0 {
 		e.plainMu.Lock()
-		e.plain = append(e.plain, buf[:n]...)
-		if err != nil {
+		e.plain, e.plainOff, e.plainEnd = buf, 0, n
+		if err != nil && err != errSSLNoInput {
+			// With errSSLNoInput, only a part of the alert behind the
+			// data is there: a later read takes it.
 			e.afterPlainErr = err
 		}
 		e.plainMu.Unlock()
-		err = nil
+		return sslOpResult{state: e.connectionState()}
 	}
-	return sslOpResult{err: err, state: e.conn.ConnectionState()}
+	e.plainPool.Put(buf)
+	return sslOpResult{err: err, state: e.connectionState()}
+}
+
+// handshakeComplete is whether the engine has the state of a handshake that
+// is complete.
+func (e *sslEngine) handshakeComplete() bool {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	return e.state.HandshakeComplete
+}
+
+// connectionState returns the state of the connection for the result of an
+// operation, or nil once the engine has that of the complete handshake, which
+// nothing changes any more: crypto/tls does not renegotiate, and the messages
+// after a TLS 1.3 handshake are session tickets and key updates.
+func (e *sslEngine) connectionState() *tls.ConnectionState {
+	if e.handshakeComplete() {
+		return nil
+	}
+	st := e.conn.ConnectionState()
+	return &st
+}
+
+// setConnectionState keeps the state that an operation returned.
+func (e *sslEngine) setConnectionState(st *tls.ConnectionState) {
+	if st != nil {
+		e.stateMu.Lock()
+		e.state = *st
+		e.stateMu.Unlock()
+	}
 }
 
 // writeOutstanding reports whether the output slot holds an SSL_write of
@@ -2170,16 +2383,12 @@ func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []
 	}
 }
 
-// sslSocketReadOnce is one SSL_read. again is whether it read nothing on a
-// socket with a timeout or a blocking one, where the caller reads again.
+// sslSocketReadOnce is one SSL_read. again is whether another thread took what
+// it read: the caller reads again then.
 func sslSocketReadOnce(ts *ThreadState, self Value, size int, hasBuffer bool, mem []byte) (data Value, again bool) {
 	obj := sslSocketCast(self)
 	e := obj.engine
 	state := ssl_get_state(ts)
-	buffer := NULL
-	if hasBuffer {
-		buffer = Py_True // only whether there is a buffer matters below
-	}
 	if !hasBuffer && size < 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "size should not be negative")
 		return NULL, false
@@ -2196,37 +2405,26 @@ func sslSocketReadOnce(ts *ThreadState, self Value, size int, hasBuffer bool, me
 			return MakeInt(0), false
 		}
 	}
-	if size != 0 {
-		e.stateMu.Lock()
-		e.handshakeStarted = true
-		e.stateMu.Unlock()
-	}
-	if size != 0 {
-		e.stateMu.Lock()
-		received, sent, failed := e.receivedShutdown, e.shutdownSent, e.failed
-		e.stateMu.Unlock()
-		if received {
-			// ssl_read_internal returns 0 at once (SSL_ERROR_ZERO_RETURN).
-			if sent {
-				fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", 3043)
-				return NULL, false
-			}
-			if hasBuffer {
-				return MakeInt(0), false
-			}
-			return PyBytes_FromStringAndSize(""), false
-		}
-		if failed {
-			e.eofError(ts, state, "", "", 3043)
+	e.stateMu.Lock()
+	e.handshakeStarted = true
+	received, sent, failed := e.receivedShutdown, e.shutdownSent, e.failed
+	e.stateMu.Unlock()
+	if received {
+		// ssl_read_internal returns 0 at once (SSL_ERROR_ZERO_RETURN).
+		if sent {
+			fillAndSetSSLError(ts, state, state.PySSLZeroReturnError, 6, "TLS/SSL connection has been closed (EOF)", "", "", -1, "", 3043)
 			return NULL, false
 		}
-	}
-	res, complete := e.runInputOperation(ts, sslOpRead, 3043, false, func() sslOpResult {
-		if size == 0 {
-			return sslOpResult{state: e.conn.ConnectionState()}
+		if hasBuffer {
+			return MakeInt(0), false
 		}
-		return e.readRecord()
-	})
+		return PyBytes_FromStringAndSize(""), false
+	}
+	if failed {
+		e.eofError(ts, state, "", "", 3043)
+		return NULL, false
+	}
+	res, complete := e.runInputOperation(ts, sslOpRead, 3043, false, e.readRecord)
 	if !complete {
 		if res.wantWrite {
 			sslRaiseWantWrite(ts, state, 3043)
@@ -2240,63 +2438,34 @@ func sslSocketReadOnce(ts *ThreadState, self Value, size int, hasBuffer bool, me
 		// operation may still finish later; the connection keeps its state.
 		return NULL, false
 	}
-	e.stateMu.Lock()
-	e.state = res.state
-	e.stateMu.Unlock()
+	e.setConnectionState(res.state)
 
-	var plain []byte
-	var dataString string
-	var err error
-	if size != 0 {
-		e.plainMu.Lock()
-		if e.plainPendingLocked() != 0 {
-			n := size
-			if e.plainPendingLocked() < n {
-				n = e.plainPendingLocked()
+	data, n, err := e.takePlain(size, hasBuffer, mem)
+	if n != 0 {
+		if err != nil {
+			// crypto/tls has read the alert behind the data, which
+			// SSL_read leaves to the next call: it returns the data
+			// here, and crypto/tls gives the error again.
+			e.stateMu.Lock()
+			if !e.shutdownSent && e.peerClosed(err) {
+				e.receivedShutdown = true
 			}
-			if buffer.IsNULL() {
-				dataString = string(e.plain[e.plainOff : e.plainOff+n])
-			} else {
-				plain = append([]byte(nil), e.plain[e.plainOff:e.plainOff+n]...)
-			}
-			e.consumePlainLocked(n)
-			if e.plainPendingLocked() == 0 {
-				err = e.afterPlainErr
-				e.afterPlainErr = nil
-			}
-			if err != nil {
-				// crypto/tls has read the alert behind the data, which
-				// SSL_read leaves to the next call: it returns the data
-				// here, and crypto/tls gives the error again.
-				e.stateMu.Lock()
-				if !e.shutdownSent && e.peerClosed(err) {
-					e.receivedShutdown = true
-				}
-				e.stateMu.Unlock()
-				err = nil
-			}
-		} else {
-			err = res.err
-			if err == nil {
-				err = e.afterPlainErr
-				e.afterPlainErr = nil
-			}
+			e.stateMu.Unlock()
 		}
-		e.plainMu.Unlock()
-	}
-	if err == nil && size != 0 && len(plain) == 0 && dataString == "" {
-		// TLS 1.3 post-handshake control records can make crypto/tls finish
-		// a read without producing application data. OpenSSL reports that as
-		// WANT_READ; a zero return is reserved for close_notify.
-		// Another thread that read at the same time can have taken the data
-		// too.
-		if e.hasSocket && e.socketBlocks() {
-			return NULL, true
+		if hasBuffer {
+			return MakeInt(int64(n)), false
 		}
-		sslRaiseWantRead(ts, state, 3043)
-		return NULL, false
+		return data, false
 	}
-	if err != nil && e.peerClosed(err) {
+	if res.err != nil {
+		err = res.err
+	}
+	if err == nil {
+		// Another thread that read at the same time has taken the data. More
+		// can be there: SSL_read wants input only when none is.
+		return NULL, true
+	}
+	if e.peerClosed(err) {
 		// The end of the peer's records is a clean end of the stream:
 		// SSL_read reports SSL_ERROR_ZERO_RETURN, which SSL_get_shutdown
 		// turns into a zero-length result while our own close_notify is
@@ -2307,18 +2476,14 @@ func sslSocketReadOnce(ts *ThreadState, self Value, size int, hasBuffer bool, me
 		sent := e.shutdownSent
 		e.stateMu.Unlock()
 		if !sent {
-			err = nil
+			if hasBuffer {
+				return MakeInt(0), false
+			}
+			return PyBytes_FromStringAndSize(""), false
 		}
 	}
-	if err != nil {
-		e.raiseError(ts, state, err, 3043)
-		return NULL, false
-	}
-	if !buffer.IsNULL() {
-		copy(mem, plain)
-		return MakeInt(int64(len(plain))), false
-	}
-	return PyBytes_FromStringAndSize(dataString), false
+	e.raiseError(ts, state, err, 3043)
+	return NULL, false
 }
 
 // lockWriter waits until no other thread is in SSL_write. It returns false
@@ -2340,6 +2505,17 @@ func (e *sslEngine) lockWriter(ts *ThreadState) bool {
 func (e *sslEngine) unlockWriter() {
 	e.writeOwner = nil
 	PyMutex_Unlock(&e.writeMu)
+}
+
+// sslWritesHere is whether an SSL_write of n bytes runs on the thread that
+// calls it. A larger one on a socket runs beside that thread, which sends the
+// records meanwhile, and one that takes long over BIOs leaves the thread to
+// the cancellation of its Run.
+func (e *sslEngine) sslWritesHere(n int) bool {
+	if e.hasSocket {
+		return n <= 4*16384
+	}
+	return n <= 1<<24
 }
 
 func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
@@ -2377,7 +2553,8 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 			sslRaiseWantRead(ts, state, 2886)
 			return NULL
 		}
-		op, compatible := e.output.getOrStart(sslOpWrite, func() func() sslOpResult {
+		here := handshakeComplete && e.sslWritesHere(len(data))
+		op, compatible := e.output.getOrStart(sslOpWrite, here, func() func() sslOpResult {
 			if !handshakeComplete {
 				// SSL_write in init runs the handshake and takes no data
 				// until it is done (ssl3_write_bytes): a call that wants
@@ -2385,7 +2562,14 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 				// writes its own data.
 				return func() sslOpResult {
 					err := e.handshake()
-					return sslOpResult{err: err, state: e.conn.ConnectionState(), handshakeOnly: true}
+					return sslOpResult{err: err, state: e.connectionState(), handshakeOnly: true}
+				}
+			}
+			if here {
+				// It has finished before this call returns.
+				return func() sslOpResult {
+					n, err := e.conn.Write(data)
+					return sslOpResult{n: n, err: err}
 				}
 			}
 			// The operation may go on after this call returns, wanting
@@ -2394,15 +2578,20 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 			buf := bytes.Clone(data)
 			return func() sslOpResult {
 				if err := e.checkProtocols(); err != nil {
-					return sslOpResult{err: err, state: e.conn.ConnectionState()}
+					return sslOpResult{err: err, state: e.connectionState()}
 				}
 				n, err := e.conn.Write(buf)
-				return sslOpResult{n: n, err: err, state: e.conn.ConnectionState()}
+				return sslOpResult{n: n, err: err, state: e.connectionState()}
 			}
 		})
 		if !compatible {
 			sslRaiseWantWrite(ts, state, 2886)
 			return NULL
+		}
+		if op.here && !op.finished.Load() {
+			// Before anything can end this call, as the data is the
+			// caller's. Only the thread with writeMu gets here.
+			e.stepOp(ts, op)
 		}
 		// A post-handshake TLS write does not consume input in
 		// crypto/tls. In particular it must not be reported as wanting
@@ -2423,14 +2612,12 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 			return NULL
 		}
 		res = e.output.collect(op)
-		e.stateMu.Lock()
-		e.state = res.state
-		e.stateMu.Unlock()
+		e.setConnectionState(res.state)
 		if res.err != nil {
 			e.raiseError(ts, state, res.err, 2886)
 			return NULL
 		}
-		if res.handshakeOnly && res.state.HandshakeComplete {
+		if res.handshakeOnly && e.handshakeComplete() {
 			// The handshake is done: write this call's data.
 			continue
 		}
@@ -2498,7 +2685,7 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 				// Once SSL_RECEIVED_SHUTDOWN is set, ssl3_shutdown only
 				// sends its close_notify, which the operation's pump does
 				// on a socket, and reads nothing.
-				read = func() sslOpResult { return sslOpResult{state: e.conn.ConnectionState()} }
+				read = func() sslOpResult { return sslOpResult{state: e.connectionState()} }
 			}
 			res, complete := e.runInputOperation(ts, sslOpRead, 3169, true, read)
 			if !complete {
@@ -2512,9 +2699,7 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 			if errors.Is(res.err, errSSLPumpRaised) {
 				return NULL
 			}
-			e.stateMu.Lock()
-			e.state = res.state
-			e.stateMu.Unlock()
+			e.setConnectionState(res.state)
 			if received {
 				break
 			}
@@ -2525,8 +2710,7 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 		}
 		if pending {
 			e.plainMu.Lock()
-			e.plain = e.plain[:0]
-			e.plainOff = 0
+			e.consumePlainLocked(e.plainPendingLocked())
 			e.afterPlainErr = nil
 			e.plainMu.Unlock()
 			e.stateMu.Lock()

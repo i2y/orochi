@@ -8,6 +8,7 @@ package vm
 
 import (
 	"errors"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -56,12 +57,6 @@ func (e *sslEngine) socketObject() (*PySocketSockObject, bool) {
 	return cast[PySocketSockObject](sockptr), true
 }
 
-// socketBlocks is whether the socket is blocking or has a timeout.
-func (e *sslEngine) socketBlocks() bool {
-	sock, ok := e.socketObject()
-	return ok && sock.sock_timeout != 0
-}
-
 func sslBIOPeek(bio *PySSLMemoryBIO, n int) []byte {
 	bio.mu.Lock()
 	defer bio.mu.Unlock()
@@ -70,14 +65,16 @@ func sslBIOPeek(bio *PySSLMemoryBIO, n int) []byte {
 		n = pending
 	}
 	// Bytes already in a memory BIO are immutable. Appending may replace the
-	// backing array but never modifies this prefix, and only the holder of
-	// the engine's sendMu consumes the outgoing BIO, so the pump can borrow
-	// it until sslBIODiscard consumes it.
+	// backing array but never modifies this prefix while it is borrowed, and
+	// only the holder of the engine's sendMu consumes the outgoing BIO, so
+	// the pump can borrow it until sslBIODiscard consumes it.
+	bio.borrowed = true
 	return bio.buf[bio.off : bio.off+n]
 }
 
 func sslBIODiscard(bio *PySSLMemoryBIO, n int) {
 	bio.mu.Lock()
+	bio.borrowed = false
 	sslBIOConsumeLocked(bio, n)
 	bio.mu.Unlock()
 }
@@ -86,7 +83,7 @@ func sslBIOWriteBytes(bio *PySSLMemoryBIO, data []byte) {
 	bio.mu.Lock()
 	defer bio.mu.Unlock()
 	if !bio.eofWritten {
-		bio.buf = append(bio.buf, data...)
+		sslBIOAppendLocked(bio, data)
 		bio.generation++
 		sslMemoryBIOSignal(bio)
 	}
@@ -295,8 +292,8 @@ flush:
 		for sslBIOLen(e.transport.outbio) != 0 {
 			data := sslBIOPeek(e.transport.outbio, 16384)
 			n, err := sslRawSend(ts, sock, data)
+			sslBIODiscard(e.transport.outbio, max(n, 0))
 			if n > 0 {
-				sslBIODiscard(e.transport.outbio, n)
 				continue
 			}
 			e.sendMu.Unlock()
@@ -338,7 +335,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		deadline = _PyDeadline_Init(timeout)
 	}
 	remaining := timeout
-	buf := make([]byte, 65536)
+	var done <-chan struct{}
 	if writer {
 		e.writersActive.Add(1)
 		defer e.writersActive.Add(-1)
@@ -363,12 +360,8 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		// not hold the read up.
 		outputPending := !deferred && sslBIOLen(e.transport.outbio) != 0
 
-		select {
-		case <-op.done:
-			if !outputPending {
-				return op.result, true
-			}
-		default:
+		if op.finished.Load() && !outputPending {
+			return op.result, true
 		}
 		if h := sslTestHookPump.Load(); h != nil {
 			(*h)("read", e)
@@ -423,12 +416,11 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 				continue
 			}
 			need := sslPumpRecordNeed(e.pumpBuf)
-			if need > len(buf) {
-				need = len(buf)
-			}
-			n, errno := sslRawRecv(ts, sock, buf[:need])
+			have := len(e.pumpBuf)
+			e.pumpBuf = slices.Grow(e.pumpBuf, need)
+			n, errno := sslRawRecv(ts, sock, e.pumpBuf[have:have+need])
 			if n > 0 {
-				e.pumpBuf = append(e.pumpBuf, buf[:n]...)
+				e.pumpBuf = e.pumpBuf[:have+n]
 				e.feedPumpBuf()
 				e.unlockPump()
 				continue
@@ -510,6 +502,11 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			continue
 		}
 
+		// An operation of the waiting threads goes on with what was fed.
+		if op.here && !op.finished.Load() && !(watchInput && e.inputUnchanged()) && e.stepOp(ts, op) {
+			continue
+		}
+
 		// The engine is computing, consuming freshly fed input, or about to
 		// produce output. Wait for one of its state transitions. Python
 		// callbacks still run on this thread, as in the memory-BIO path.
@@ -547,11 +544,14 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			timer = time.NewTimer(time.Duration(remaining))
 			expired = timer.C
 		}
+		if done == nil {
+			done = e.slotOf(op).doneChan(op)
+		}
 		save := PyEval_SaveThread(ts)
 		select {
 		case <-cancelled:
 			PyEval_RestoreThread(save)
-		case <-op.done:
+		case <-done:
 			PyEval_RestoreThread(save)
 		case <-inputWaitCh:
 			PyEval_RestoreThread(save)

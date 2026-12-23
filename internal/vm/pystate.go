@@ -313,6 +313,10 @@ type Interpreter struct {
 	// what is not used between two collections.
 	sockScratch sync.Pool
 
+	// sslPlain holds the buffers of the TLS connections (sslPlainBuf), which
+	// can outlive the interpreter. It is nil until there is one.
+	sslPlain *sync.Pool
+
 	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
 	dbm dbm_interp_state
 

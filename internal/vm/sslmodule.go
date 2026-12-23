@@ -276,6 +276,9 @@ type PySSLMemoryBIO struct {
 	// from one BIO. It is nil while none waits.
 	notify     chan struct{}
 	generation uint64
+	// borrowed is set while the pump of a socket sends from buf
+	// (sslBIOPeek): what is in buf must not move then.
+	borrowed bool
 }
 
 func sslMemoryBIOCast(op Value) *PySSLMemoryBIO { return cast[PySSLMemoryBIO](op.O) }
@@ -290,13 +293,23 @@ func sslBIOConsumeLocked(bio *PySSLMemoryBIO, n int) {
 	if bio.off == len(bio.buf) {
 		bio.buf = bio.buf[:0]
 		bio.off = 0
-		return
 	}
-	if bio.off >= 4096 && bio.off*2 >= len(bio.buf) {
-		copy(bio.buf, bio.buf[bio.off:])
-		bio.buf = bio.buf[:len(bio.buf)-bio.off]
+}
+
+// sslBIOAppendLocked puts data behind what waits in bio. When there is no
+// room, it moves that to the front if at least as much has been read before
+// it, so that a byte moves less than once, or else to new memory.
+func sslBIOAppendLocked(bio *PySSLMemoryBIO, data []byte) {
+	if bio.off != 0 && len(bio.buf)+len(data) > cap(bio.buf) {
+		rest := bio.buf[bio.off:]
+		if len(rest) <= bio.off && len(rest)+len(data) <= cap(bio.buf) && !bio.borrowed {
+			bio.buf = bio.buf[:copy(bio.buf, rest)]
+		} else {
+			bio.buf = rest[:len(rest):len(rest)]
+		}
 		bio.off = 0
 	}
+	bio.buf = append(bio.buf, data...)
 }
 
 // sslBIOLen is the number of bytes that wait in bio.
@@ -377,7 +390,7 @@ func _ssl_MemoryBIO_write_impl(ts *ThreadState, self Value, data []byte) Value {
 	// orochi: data can be memory of a mapped file, whose fault must not
 	// leave the lock to the goroutine of the connection (runtime_end.go).
 	defer bio.mu.Unlock()
-	bio.buf = append(bio.buf, data...)
+	sslBIOAppendLocked(bio, data)
 	bio.generation++
 	n := len(data)
 	sslMemoryBIOSignal(bio)

@@ -32,5 +32,3 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 	PyErr_SetString(ts, PyExc_NotImplementedError, "socket-backed SSL is not supported on this platform")
 	return sslOpResult{err: errSSLPumpRaised}, true
 }
-
-func (e *sslEngine) socketBlocks() bool { return false }
