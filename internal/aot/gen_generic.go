@@ -52,7 +52,7 @@ func quickOp(op bytecode.Op) bool {
 // part of it that runs no Python code (aotrt/quick.go), on the values that the
 // Go holds, with nothing written to the frame.
 func (f *Function) quick(pc int) bool {
-	in, ti := f.Code.Instrs[pc], &f.Instrs[pc]
+	in, ti := f.Code.Instrs[pc], f.Instrs[pc]
 	if f.loop == nil || ti.info.Class != opGeneric || ti.rule != nil {
 		return false
 	}

@@ -228,7 +228,7 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 	}
 	form, rare := &mixedForm{res: res}, a.rareInstrs()
 	for pc := range res.instrs {
-		ti := &res.instrs[pc]
+		ti := res.instrs[pc]
 		if !ti.Reachable {
 			continue
 		}

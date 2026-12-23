@@ -382,7 +382,7 @@ func TestGenerateCalleeByFunction(t *testing.T) {
 	g := b.Report.Verdict("g").Func
 	n := 0
 	for pc := range g.Instrs {
-		in := &g.Instrs[pc]
+		in := g.Instrs[pc]
 		if in.Call != nil && in.Call.Kind == CallFunc {
 			in.Call.Func = af
 			n++
@@ -574,7 +574,7 @@ func TestGenerateProgram(t *testing.T) {
 	for _, m := range gen {
 		for _, fn := range m.Report.Accepted() {
 			for pc := range fn.Instrs {
-				in := &fn.Instrs[pc]
+				in := fn.Instrs[pc]
 				if in.Result.Kind == KindFunc {
 					in.Result.Name = "renamed"
 				}

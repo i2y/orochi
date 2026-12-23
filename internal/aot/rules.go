@@ -340,7 +340,8 @@ func (a *analysis) apply(pc int, in []aval) form {
 
 func (a *analysis) applyRules(pc int, in []aval) form {
 	ins := a.co.Instrs[pc]
-	st := &state{a: a, pc: pc, in: in}
+	st := &a.space.rule
+	*st = state{a: a, pc: pc, in: in}
 	var unsupported *rejection
 	if a.graph.unsupported[pc] {
 		unsupported = a.checkOp(pc)

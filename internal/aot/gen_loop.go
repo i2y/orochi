@@ -198,7 +198,7 @@ func (fg *funcGen) loopAfter(pc, s int) (dirty, held []bool) {
 func (fg *funcGen) loopState(w *bytes.Buffer, pc, q int, temps []int32) {
 	l := fg.loop
 	dirty, held := fg.dirty[q], l.held[q]
-	slot := func(r int) Slot { return fg.fn.Instrs[q].In[r] }
+	slot := func(r int) Slot { return *fg.fn.Instrs[q].In[r] }
 	if pc >= 0 {
 		dirty, held = fg.loopAfter(pc, q)
 		slot = func(r int) Slot { return fg.fn.slotAfter(pc, q, r) }
@@ -393,7 +393,7 @@ func ofAttr(in bytecode.Instr) (name, obj int32, ok bool) {
 // names: the object can be the module. The arguments of a call of compiled
 // functions are not among them (varsOf).
 func dictsOf(f *Function, pc int, names map[string]bool) []int32 {
-	in, ti := f.Code.Instrs[pc], &f.Instrs[pc]
+	in, ti := f.Code.Instrs[pc], f.Instrs[pc]
 	if keepsItems(in.Op) || len(ti.Call.Callees()) > 0 {
 		return nil
 	}
@@ -819,7 +819,7 @@ func (g *generator) varsOf(f *Function) map[string]bool {
 		fn := work[len(work)-1]
 		work = work[:len(work)-1]
 		for pc := range fn.Instrs {
-			ti := &fn.Instrs[pc]
+			ti := fn.Instrs[pc]
 			if !ti.Reachable {
 				continue
 			}

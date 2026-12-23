@@ -324,6 +324,10 @@ type space struct {
 	cur []aval
 	// avals is where the states of the blocks are.
 	avals []aval
+	// form is that of the instruction that walk has come to, and rule what its
+	// rules ask, expect with what they expect (inferExpected).
+	form         form
+	rule, expect state
 }
 
 // newSpace returns memory for an analysis.
@@ -613,12 +617,13 @@ func write(state []aval, f *form, more ...[]regType) {
 func (a *analysis) walk(b *block, visit func(pc int, in []aval, f *form)) {
 	cur := a.enter(b, b.in)
 	for pc := b.start; pc < b.end; pc++ {
-		f := a.apply(pc, cur)
-		visit(pc, cur, &f)
+		f := &a.space.form
+		*f = a.apply(pc, cur)
+		visit(pc, cur, f)
 		if f.NoNext {
 			break
 		}
-		write(cur, &f, f.Next, f.NextIs)
+		write(cur, f, f.Next, f.NextIs)
 	}
 	a.leave(b)
 }

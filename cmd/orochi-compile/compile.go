@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -419,6 +420,9 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 			return err
 		}
 	}
+	// The analysis of a large program leaves a heap of a gigabyte, of which
+	// nothing is needed any more. Go's compiler has a use for the memory.
+	debug.FreeOSMemory()
 	if checkout != "" {
 		if err := linkCheckout(work, checkout, goMod); err != nil {
 			return err

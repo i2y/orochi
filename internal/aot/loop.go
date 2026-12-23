@@ -332,7 +332,7 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 		func(pc int) bool { return f.Instrs[pc].info.Class == opGeneric && !f.quick(pc) })
 	used := make([]bool, len(names))
 	for pc := range f.Instrs {
-		if ti := &f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {
+		if ti := f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {
 			r, w := bytecode.RegEffects(code, code.Instrs[pc])
 			for _, r := range append(r, w...) {
 				if i := int(r) - a.firstName; i >= 0 {
@@ -401,7 +401,7 @@ func (l *Loop) checkForms() error {
 		for _, s := range f.successors(pc) {
 			for r, to := range f.Instrs[s].In {
 				from := f.slotAfter(pc, s, r)
-				if _, ok := l.convert(s, r, from, to); !ok {
+				if _, ok := l.convert(s, r, from, *to); !ok {
 					return fmt.Errorf("instruction %d: r%d is %s and becomes %s", pc, r, from.Type, to.Type)
 				}
 			}
@@ -435,7 +435,7 @@ func (l *Loop) temporary(r int) bool {
 // way to s.
 func (f *Function) slotAfter(pc, s, r int) Slot {
 	info := &f.Instrs[pc].info
-	slot := f.Instrs[pc].In[r]
+	slot := *f.Instrs[pc].In[r]
 	lists := [][]regType{info.Writes}
 	if s == pc+1 {
 		lists = append(lists, info.Next, info.NextIs)
