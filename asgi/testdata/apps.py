@@ -488,6 +488,38 @@ async def forever(scope, receive, send):
 
 
 @route
+async def lose(scope, receive, send):
+    """Leaves the loop as an exception of a signal handler does that comes
+    between the loop's taking of the next step of a task and that step."""
+    async def lost():
+        try:
+            await asyncio.sleep(0)
+        finally:
+            events.append("lost")
+
+    async def waiting():
+        try:
+            await task
+        finally:
+            events.append("waiting")
+            print("events", *events, flush=True)
+            events.clear()
+
+    task = asyncio.create_task(lost())
+    asyncio.create_task(waiting())
+    await asyncio.sleep(0)
+    loop = asyncio.get_running_loop()
+    for handle in list(loop._ready):
+        if handle._callback.__self__ is task:
+            loop._ready.remove(handle)
+
+    def interrupted():
+        raise KeyboardInterrupt
+    loop.call_soon(interrupted)
+    await asyncio.sleep(60)
+
+
+@route
 async def leave(scope, receive, send):
     """Stops the event loop of the interpreter."""
     asyncio.get_running_loop().stop()
