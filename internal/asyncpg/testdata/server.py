@@ -236,6 +236,8 @@ class Session:
         elif word == 'sleep':
             await self.run_sleep([])
             self.write(complete('SLEEP'))
+        elif word == 'short':
+            self.write(msg(b'C'))  # without the text that it must have
         elif word == 'die':
             self.write(error('57P01', 'terminating connection due to administrator command', 'FATAL'))
             await self.writer.drain()

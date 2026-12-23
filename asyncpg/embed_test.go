@@ -305,3 +305,26 @@ func TestInterpretersFreed(t *testing.T) {
 		t.Errorf("the heap grew from %d to %d KiB in 10 interpreters", before, after)
 	}
 }
+
+// TestShortMessage: a message that ends before what it must have closes the
+// connection, as the bytes of such a server mean nothing.
+func TestShortMessage(t *testing.T) {
+	it, out := open(t, nil)
+	defer it.Close()
+	exec(t, it, out, prelude+`
+from server import Server
+
+async def main():
+    async with Server() as server:
+        con = await asyncpg.connect(host='127.0.0.1', port=server.port, user='me', database='db', timeout=30)
+        asyncio.get_running_loop().set_exception_handler(lambda loop, context: None)
+        try:
+            await con.execute('short', timeout=30)
+        except asyncpg.ConnectionDoesNotExistError as e:
+            assert type(e.__cause__).__name__ == 'BufferError', repr(e.__cause__)
+        else:
+            raise AssertionError('no error')
+        assert con.is_closed()
+asyncio.run(main())
+`)
+}
