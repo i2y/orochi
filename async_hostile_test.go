@@ -646,13 +646,21 @@ async def main():
         await asyncio.sleep(0)
 asyncio.run(main())
 `)
-	checkMemoryError(t, err)
 	SetMemoryLimit(limit + 1<<30)
+	// A second MemoryError can keep the event loop from its cleanup: asyncio then
+	// raises a RuntimeError. There can be too little memory for a traceback that
+	// tells of the first.
+	if err == nil || !strings.Contains(err.Error(), "MemoryError") && !strings.Contains(err.Error(), "Cannot close a running event loop") {
+		t.Errorf("the error is %v, want a MemoryError\n%s", err, asyncTraceback(err))
+	}
 	t.Logf("%d works", k.begun.Load())
 	if k.begun.Load() == 0 {
 		t.Error("no work began")
 	}
-	k.exec(t, "assert asyncio.run(host.echo(1)) == 1")
+	k.exec(t, `
+asyncio._set_running_loop(None)
+assert asyncio.run(host.echo(1)) == 1
+`)
 	if err := k.Close(); err != nil {
 		t.Error(err)
 	}

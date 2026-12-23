@@ -1644,9 +1644,11 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   rings the loop, once for all works that end before the loop looks. The bell is a pipe that the
   loop watches with `add_reader`; package asgi, whose loop waits in Go, gives one of its own. The
   loop then sets the futures of the calls in its own thread, with no
-  `loop.call_soon_threadsafe` and no second thread. The half of the port that the goroutines use
-  has no reference to the interpreter's memory, and the interpreter knows loops and ports by weak
-  pointers only, so a work that never returns keeps neither a loop nor an interpreter.
+  `loop.call_soon_threadsafe` and no second thread. Before it waits in the kernel, it gives way
+  once to the works that it has started, which Go would start later otherwise. The half of the
+  port that the goroutines use has no reference to the interpreter's memory, and the interpreter
+  knows loops and ports by weak pointers only, so a work that never returns keeps neither a loop
+  nor an interpreter.
 
 ### The sandbox
 
