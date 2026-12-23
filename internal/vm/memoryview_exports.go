@@ -806,7 +806,9 @@ func (s *memoryview_scan) near(v Value, depth int) bool {
 		return false
 	}
 	tp := Py_TYPE(v)
-	isInstance := tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && tp.layout.extOffset != 0
+	// An instance of a class that adds nothing to its base may still have the
+	// dict of the base, as one of an exception has.
+	isInstance := tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && (tp.layout.extOffset != 0 || tp.layout.bare)
 	isGenerator := tp == &PyGen_Type || tp == &PyCoro_Type || tp == &PyAsyncGen_Type
 	if !isInstance && !isGenerator && !PyTuple_Check(v) && !PyList_Check(v) &&
 		!PyDict_Check(v) && !PyFunction_Check(v) && !PyObject_TypeCheck(v, &deque_type) || PyType_Check(v) {
@@ -855,9 +857,11 @@ func (s *memoryview_scan) near(v Value, depth int) bool {
 		return s.items(vars[:min(len(vars), _PyFrame_GetCode(&gen.giIframe).coNlocalsplus)], depth)
 	}
 	if isInstance {
-		ext := instExtOf(v, tp.layout)
-		if s.items(ext.slots, depth) || s.items(ext.shapeValues, depth) {
-			return true
+		if tp.layout.extOffset != 0 {
+			ext := instExtOf(v, tp.layout)
+			if s.items(ext.slots, depth) || s.items(ext.shapeValues, depth) {
+				return true
+			}
 		}
 		if dictptr := _PyObject_ComputedDictPointer(v); dictptr != nil && *dictptr != nil {
 			return s.dict(*dictptr, depth)
