@@ -231,3 +231,15 @@ for _ in range(5000):
     show('percent', lambda: b'<%s|%b>' % (b, p)); show('removeprefix', b.removeprefix, p); show('removesuffix', b.removesuffix, p); show('expandtabs', b.expandtabs, n)
 `)
 }
+
+// TestPercentOneCharacter compares which one-character results of % are the
+// shared strs with CPython.
+func TestPercentOneCharacter(t *testing.T) {
+	checkSameAsCPython(t, `
+for f in '%.0f %g %.1g %.0g %G %1.0f %-.0f %d %i %u %x %o %.0d %.1d %1d %s %.1s %1s %r %c'.split():
+    for x in (0.0, 7.0, 5e-324, 7, True, 'a'):
+        try: y = f % x
+        except TypeError: continue
+        if len(y) == 1: print(f, x, y, y is chr(ord(y)))
+`)
+}

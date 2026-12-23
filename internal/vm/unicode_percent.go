@@ -5,7 +5,10 @@
 
 package vm
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // Helpers for PyUnicode_Format()
 
@@ -190,6 +193,10 @@ func _PyUnicode_FormatLong(ts *ThreadState, val Value, alt bool, prec int, typ r
 	}
 	if result.IsNULL() {
 		return NULL
+	}
+
+	if (typ == 'd' || typ == 'i' || typ == 'u') && prec <= len(strings.TrimPrefix(asStr(result).data, "-")) {
+		return result // orochi: nothing to change; one digit is not the shared str
 	}
 
 	// To modify the string in-place, there can only be one reference.
