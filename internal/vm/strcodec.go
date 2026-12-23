@@ -136,6 +136,13 @@ func decodeUTF8(ts *ThreadState, s string) *StrObject {
 	return u
 }
 
+// spreadBytes returns the four low bytes of w, each in two bytes.
+func spreadBytes(w uint64) uint64 {
+	w &= 0xffffffff
+	w = (w | w<<16) & 0x0000ffff0000ffff
+	return (w | w<<8) & 0x00ff00ff00ff00ff
+}
+
 // decodeUnits writes the characters of s, UTF-8, to dest, whose units can hold
 // all that the first bytes in s announce, and reports whether s is right and
 // dest full.
@@ -158,6 +165,16 @@ func decodeUnits[T ucs](dest []T, s string) bool {
 				// after them is written again.
 				w := wordAt(p, i)
 				putWord(to, k, w)
+				n := bits.TrailingZeros64(w&wordHighs) >> 3
+				i += n
+				k += n
+				continue
+			}
+			if unsafe.Sizeof(t) == 2 && !bigEndian && w&0x8080 == 0 && i+8 <= len(s) && k+8 <= len(dest) {
+				// The same, each byte in a unit of two.
+				w := wordAt(p, i)
+				putWord(to, 2*k, spreadBytes(w))
+				putWord(to, 2*k+8, spreadBytes(w>>32))
 				n := bits.TrailingZeros64(w&wordHighs) >> 3
 				i += n
 				k += n
