@@ -232,6 +232,12 @@ func ucsSlice[T ucs](data string) []T {
 	return unsafe.Slice((*T)(unsafe.Pointer(unsafe.StringData(data))), len(data)/int(unsafe.Sizeof(t)))
 }
 
+// ucsString returns the memory of the code units s as a string that shares it.
+func ucsString[T ucs](s []T) string {
+	var t T
+	return unsafe.String((*byte)(unsafe.Pointer(unsafe.SliceData(s))), len(s)*int(unsafe.Sizeof(t)))
+}
+
 // PyUnicode_1BYTE_DATA, PyUnicode_2BYTE_DATA and PyUnicode_4BYTE_DATA return
 // the code units of s, which must be of that kind.
 func PyUnicode_1BYTE_DATA(s *StrObject) []uint8  { return ucsSlice[uint8](s.data) }

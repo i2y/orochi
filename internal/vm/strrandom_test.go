@@ -1,0 +1,70 @@
+package vm
+
+import "testing"
+
+// strRandomPrelude makes random strs of every kind: of few characters, so that
+// searches and splits find something, with spaces, line breaks, letters of
+// special case mappings and surrogates. show prints a digest of the results of
+// every 100 calls, which locates a difference, and the calls of the block that
+// WANT names.
+const strRandomPrelude = `
+import random, hashlib, sys
+r = random.Random(20261223)
+ALPHABETS = ['ab', 'abc ', 'aB1 \t\n', 'xX,;', '\r\n\x0b\x0c\x1c\x1d\x1e\x85a', 'a\xe9\xdf\xb5\xff', 'a\xa0\xaa\xb2\xbd1',
+             'a\u3042\u3044', 'a\u03a3\u03c3\u0130\u01c5', 'a\u2028\u2029\u3000 ', 'a\ud800\udfff', 'a\U0001f600\U00010400', '0123456789', '-+_ 0123',
+             'the quick brown fox. ', '\x00\x01\x7f\x80', "'\"\\a", '<>&"a', 'AZaz@[' + chr(96) + '{']
+class S(str): pass
+def text(most=14, alphabet=None):
+    n = r.choice((0, 1, 2, 3, r.randrange(most), r.randrange(most), r.randrange(4 * most)))
+    a = alphabet or r.choice(ALPHABETS)
+    if alphabet is None and r.random() < .2: a += r.choice(ALPHABETS)
+    s = ''.join([r.choice(a) for _ in range(n)])
+    return S(s) if r.random() < .04 else s
+def piece(s):
+    if not s or r.random() < .3: return text(4)
+    i = r.randrange(len(s)); p = s[i:i + r.choice((1, 1, 2, 3, 5, len(s)))]
+    return S(p) if r.random() < .04 else p
+def index(): return r.choice((None, 0, 1, -1, 3, -4, r.randrange(-60, 60), 2**70, -2**70))
+block, calls = {}, {}
+def show(name, f, *args, **kw):
+    try: x = f(*args, **kw)
+    except Exception as e: x = type(e).__name__, str(e)
+    n = calls[name] = calls.get(name, 0) + 1
+    y = [type(x).__name__, ascii(x)]
+    if isinstance(x, (str, bytes, list, tuple, bytearray)): y.append(sys.getsizeof(x))
+    if isinstance(x, (list, tuple)): y.append([(type(e).__name__, sys.getsizeof(e)) for e in x])
+    if isinstance(x, str): y.append((hash(x) == hash(str(x)[:1] + str(x)[1:]), len(x) == 1 and x < '\u0100' and x is chr(ord(x))))
+    if (name, n // 100) == WANT: print(name, n, ascii(args), kw, y)
+    h = block.setdefault(name, hashlib.md5()); h.update(repr((args, kw, y)).encode('utf-8', 'surrogatepass'))
+    if n % 100 == 0: print(name, n // 100 - 1, h.hexdigest())
+WANT = None
+`
+
+// TestStrSearchRandom compares the searches of str and bytes with CPython's.
+func TestStrSearchRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+for _ in range(6000):
+    s = text(); p = piece(s); a = [p]
+    for _ in range(r.choice((0, 0, 1, 2))): a.append(index())
+    for m in 'find rfind index rindex count startswith endswith'.split(): show(m, getattr(s, m), *a)
+    show('in', s.__contains__, p)
+    t = tuple(piece(s) for _ in range(r.randrange(4)))
+    show('startswith_t', s.startswith, t, *a[1:]); show('endswith_t', s.endswith, t, *a[1:])
+    show('removeprefix', s.removeprefix, p); show('removesuffix', s.removesuffix, p)
+    b = s.encode('utf-8', 'surrogatepass'); q = piece(s).encode('utf-8', 'surrogatepass')
+    if r.random() < .3: b = bytearray(b)
+    a[0] = r.choice((q, q, q, bytearray(q), memoryview(q), r.randrange(-2, 258)))
+    if isinstance(a[0], memoryview): n = lambda f: lambda *x: f(q, *x[1:]) if 0 else f(memoryview(q), *a[1:])
+    else: n = lambda f: f
+    c = [q if isinstance(a[0], memoryview) else a[0]] + a[1:]
+    for m in 'find rfind index rindex count startswith endswith'.split(): show('b.' + m, n(getattr(b, m)), *c)
+    show('b.in', n(b.__contains__), c[0])
+for x in (1, None, b'a', ('a', 1), (1, 'a'), [], ('b', b'a')):
+    for m in 'find rfind index rindex count startswith endswith __contains__'.split(): show('wrong', getattr('abc', m), x)
+print(calls['wrong'])
+for m in 'find startswith count'.split():
+    for a in ((), ('a', 'b'), ('a', 1, 2, 3), ('a', 1.5)):
+        try: getattr('abc', m)(*a)
+        except TypeError as e: print(e)
+`)
+}

@@ -61,6 +61,18 @@ func any_find_slice(s1, s2 *StrObject, start, end int, direction int) int {
 
 	buf1 = s1.data
 	buf2 = s2.data
+	if kind1 == PyUnicode_1BYTE_KIND && len2 != 0 {
+		// orochi: the searches of strsearch.go.
+		if direction > 0 {
+			result = indexStr(buf1[start:end], buf2)
+		} else {
+			result = lastIndexStr(buf1[start:end], buf2)
+		}
+		if result < 0 {
+			return -1
+		}
+		return start + result
+	}
 	if len2 == 1 {
 		ch := PyUnicode_READ(kind2, buf2, 0)
 		result = findchar(buf1[kind1*start:], kind1, end-start, ch, direction)
@@ -166,47 +178,56 @@ func tailmatch(self, substring *StrObject, start, end int, direction int) int {
 		return 1
 	}
 
-	kind_self = PyUnicode_KIND(self)
-	data_self = self.data
-	kind_sub = PyUnicode_KIND(substring)
-	data_sub = substring.data
-	end_sub = PyUnicode_GET_LENGTH(substring) - 1
-
 	if direction > 0 {
 		offset = end
 	} else {
 		offset = start
 	}
 
+	kind_self = PyUnicode_KIND(self)
+	data_self = self.data
+	kind_sub = PyUnicode_KIND(substring)
+	data_sub = substring.data
+	// If both are of the same kind, memcmp is sufficient. orochi: the
+	// comparison of Go's strings is short enough to need no look at the
+	// first and the last character before it.
+	if kind_self == kind_sub {
+		return boolInt(data_self[offset*kind_self:offset*kind_self+len(data_sub)] == data_sub)
+	}
+	end_sub = PyUnicode_GET_LENGTH(substring) - 1
+
 	if PyUnicode_READ(kind_self, data_self, offset) ==
 		PyUnicode_READ(kind_sub, data_sub, 0) &&
 		PyUnicode_READ(kind_self, data_self, offset+end_sub) ==
 			PyUnicode_READ(kind_sub, data_sub, end_sub) {
-		// If both are of the same kind, memcmp is sufficient
-		if kind_self == kind_sub {
-			k := PyUnicode_KIND(substring)
-			if data_self[offset*k:offset*k+PyUnicode_GET_LENGTH(substring)*k] == data_sub {
-				return 1
-			}
-			return 0
-		} else {
-			// otherwise we have to compare each character by first
-			// accessing it
+		// otherwise we have to compare each character by first
+		// accessing it
 
-			// We do not need to compare 0 and len(substring)-1 because
-			// the if statement above ensured already that they are equal
-			// when we end up here.
-			for i = 1; i < end_sub; i++ {
-				if PyUnicode_READ(kind_self, data_self, offset+i) !=
-					PyUnicode_READ(kind_sub, data_sub, i) {
-					return 0
-				}
+		// We do not need to compare 0 and len(substring)-1 because
+		// the if statement above ensured already that they are equal
+		// when we end up here.
+		for i = 1; i < end_sub; i++ {
+			if PyUnicode_READ(kind_self, data_self, offset+i) !=
+				PyUnicode_READ(kind_sub, data_sub, i) {
+				return 0
 			}
-			return 1
 		}
+		return 1
 	}
 
 	return 0
+}
+
+// unicodeHasEnd is tailmatch of the whole self.
+func unicodeHasEnd(self, substring *StrObject, direction int) bool {
+	n := len(self.data) - len(substring.data)
+	if self.kind != substring.kind || n < 0 {
+		return tailmatch(self, substring, 0, maxSsize, direction) != 0
+	}
+	if direction < 0 {
+		return self.data[:len(substring.data)] == substring.data
+	}
+	return self.data[n:] == substring.data
 }
 
 // PyUnicode_Tailmatch is tailmatch for objects that may not be strs: 1, 0,
@@ -1477,6 +1498,9 @@ func PyUnicode_Contains(ts *ThreadState, str, substr Value) int {
 	}
 	buf1 = s.data
 	buf2 = sub.data
+	if kind1 == PyUnicode_1BYTE_KIND && len2 != 0 {
+		return boolInt(indexStr(buf1, buf2) >= 0) // orochi: strsearch.go
+	}
 	if len2 == 1 {
 		ch := PyUnicode_READ(kind2, buf2, 0)
 		result = findchar(buf1, kind1, len1, ch, 1) != -1
@@ -3690,6 +3714,10 @@ func unicode_zfill_impl(ts *ThreadState, self Value, width int) Value {
 // unicode_startswith is the Argument Clinic wrapper of
 // str.startswith(prefix[, start[, end]], /).
 func unicode_startswith(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) == 1 && PyUnicode_CheckExact(args[0]) {
+		// orochi: the usual call, without what the others need.
+		return PyBool_FromLong(unicodeHasEnd(asStr(self), asStr(args[0]), -1))
+	}
 	return unicode_tailmatch_args(ts, self, args, "startswith", unicode_startswith_impl)
 }
 
@@ -3759,6 +3787,9 @@ func unicode_startswith_impl(ts *ThreadState, self, subobj Value, start, end int
 // unicode_endswith is the Argument Clinic wrapper of str.endswith(suffix[,
 // start[, end]], /).
 func unicode_endswith(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) == 1 && PyUnicode_CheckExact(args[0]) {
+		return PyBool_FromLong(unicodeHasEnd(asStr(self), asStr(args[0]), +1))
+	}
 	return unicode_tailmatch_args(ts, self, args, "endswith", unicode_endswith_impl)
 }
 
