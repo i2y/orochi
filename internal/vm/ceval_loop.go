@@ -1638,7 +1638,7 @@ resume:
 					truth = err != 0
 				}
 				if truth == ifTrue {
-					if runsGeneric(code, instrs) {
+					if hasMonitoring(ts, code) {
 						dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B),
 							in.Flags&bytecode.InstrFlagJumpAfterTaken != 0)
 						if dest < 0 {
@@ -1652,7 +1652,7 @@ resume:
 					}
 					continue
 				}
-				if runsGeneric(code, instrs) {
+				if hasMonitoring(ts, code) {
 					dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1,
 						in.Flags&bytecode.InstrFlagJumpAfterNotTaken != 0)
 					if dest < 0 {
@@ -1763,6 +1763,9 @@ resume:
 				// to it: one already executing, at the recursion limit, or
 				// with the eval breaker set.
 				inlined := false // whether CPython runs the generator's frame inline
+				// INSTRUMENTED_FOR_ITER reports BRANCH_LEFT itself: a tool that begins
+				// while it runs has none. (POP_ITER reports the other one.)
+				branches := runsGeneric(code, instrs) && monitoringEventTools(code, PY_MONITORING_EVENT_BRANCH_LEFT, pc) != 0
 				if Py_TYPE(iter).fastIter == fastIterGen {
 					if runsGeneric(code, instrs) && monitoringHasEventWrapper(code, pc) {
 						inlined = monitoringForIterGen(code, pc, iter)
@@ -1839,7 +1842,7 @@ resume:
 						goto fail
 					}
 					// iterator ended normally
-					if runsGeneric(code, instrs) {
+					if hasMonitoring(ts, code) {
 						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.C))
 						if dest < 0 {
 							pc = ^dest
@@ -1853,7 +1856,7 @@ resume:
 					continue
 				}
 				regs[in.A] = next
-				if runsGeneric(code, instrs) {
+				if branches {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
 					if dest < 0 {
 						pc = ^dest
@@ -3569,6 +3572,14 @@ func richCompareSlow(ts *ThreadState, lhs, rhs Value, op int) Value {
 // in range, and the loop never otherwise leaves the instruction array.
 func instrAt(instrs []bytecode.Instr, pc int) *bytecode.Instr {
 	return (*bytecode.Instr)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(instrs)), uintptr(pc)*unsafe.Sizeof(bytecode.Instr{})))
+}
+
+// hasMonitoring reports whether code can have events after an instruction that
+// may have run Python code. A tool that has begun in there has them too: CPython
+// reports the branch from an instruction after that one (POP_ITER, or the jump
+// behind a TO_BOOL).
+func hasMonitoring(ts *ThreadState, code *PyCodeObject) bool {
+	return ts.monitoringActive && code.coMonitoring != nil
 }
 
 // runsGeneric reports whether the driver's trip runs an instruction that has
