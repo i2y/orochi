@@ -438,10 +438,18 @@ def u12():
 			if after >= 0 {
 				n += 1 + after
 			}
-			out := make([]Value, n)
+			had := internedValue(ts, "had")
+			out := slices.Repeat([]Value{had}, n)
 			if _PyEval_UnpackIterable(ts, v, before, after, out) == 0 {
-				if slices.ContainsFunc(out, func(v Value) bool { return !v.IsNULL() }) {
-					t.Errorf("unpacking %s failed leaving items in out", reprOf(t, ts, v))
+				// The items stored so far, then what out had.
+				stored := slices.IndexFunc(out, func(v Value) bool { return Is(v, had) })
+				if stored < 0 {
+					stored = n
+				}
+				for i, v := range out {
+					if v.IsNULL() || i >= stored && !Is(v, had) {
+						t.Errorf("unpacking %s failed with another value than an item or the earlier one in out[%d]", reprOf(t, ts, v), i)
+					}
 				}
 				return raisedOutcome(t, ts)
 			}

@@ -324,3 +324,83 @@ for f in B.bare, B.full:
 		t.Errorf("status %d, stderr %s\ngot %s", status, stderr, stdout)
 	}
 }
+
+// An unpacking that fails leaves the items that it has stored, and the other
+// registers as they were, for a handler that reads them.
+func TestFailedUnpackingKeepsRegisters(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	ns := PyDict_New()
+	for name, in := range map[string]bytecode.Instr{
+		"sequence": {Op: bytecode.OpUnpackSequence, A: 2, B: 0, C: 3},
+		"star":     {Op: bytecode.OpUnpackEx, A: 2, B: 0, C: 1 | 1<<8},
+		// the iterable is in one of the registers that the items go to
+		"inside": {Op: bytecode.OpUnpackSequence, A: 2, B: 3, C: 3},
+	} {
+		h := &handMade{args: 2, nregs: 5, instrs: []bytecode.Instr{
+			{Op: bytecode.OpNop},
+			{Op: bytecode.OpMove, A: 2, B: 1},
+			{Op: bytecode.OpMove, A: 3, B: 1},
+			{Op: bytecode.OpMove, A: 4, B: 1},
+			in,
+			{Op: bytecode.OpReturn, A: 1},
+			{Op: bytecode.OpBuildTuple, A: 6, B: 2, C: 3},
+			{Op: bytecode.OpReturn, A: 6},
+		}, handlers: []bytecode.Handler{{Start: 4, End: 5, Target: 6, Reg: 5}}}
+		if name == "inside" {
+			h.instrs[2].B = 0
+		}
+		co, msg := h.load(ts)
+		if co.IsNULL() {
+			t.Fatalf("%s: %s", name, msg)
+		}
+		PyDict_SetItemString(ts, ns, name, co)
+	}
+	PyDict_SetItemString(ts, ns, "__builtins__", ts.interp.builtins.value())
+	src := `
+import types
+def fails(n):
+    yield from range(1, n + 1)
+    raise KeyError
+class NoIter:
+    def __repr__(self): return 'NoIter'
+def run(code, *makes):
+    f = types.FunctionType(code, {})
+    for make in makes:
+        for i in range(3):
+            r = f(make(), '-')
+            assert len(r) == 3
+            out.append(' '.join('it' if type(x) in (tuple, types.GeneratorType) else str(x) for x in r))
+out = []
+run(sequence, NoIter, lambda: fails(0), lambda: (1, 2), lambda: [1, 2], lambda: (1, 2, 3, 4), lambda: iter([1, 2, 3, 4]), lambda: fails(2), lambda: fails(3))
+run(star, NoIter, lambda: fails(0), lambda: (), lambda: (1,), lambda: fails(1), lambda: fails(5))
+run(inside, NoIter, lambda: (1,), lambda: (1, 2), lambda: fails(1), lambda: fails(3))
+assert all(out[i] == out[i+1] == out[i+2] for i in range(0, len(out), 3))
+out = '\n'.join(out[::3])
+`
+	res := PyRun_StringFlags(ts, []byte(src), Py_file_input, ns, ns, nil)
+	if res.IsNULL() {
+		t.Fatal(marshalTestError(ts))
+	}
+	want := `- - -
+- - -
+1 2 -
+1 2 -
+1 2 3
+1 2 3
+1 2 -
+1 2 3
+- - -
+- - -
+- - -
+1 [] -
+1 - -
+1 - -
+- NoIter -
+1 it -
+1 2 -
+1 it -
+1 2 3`
+	if got := asStr(PyDict_GetItemString(ts, ns, "out")).goString(); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
