@@ -1325,6 +1325,7 @@ func (l *weakrefList) setHasCallbacks(ts *ThreadState, obj, callback Value) {
 	if !l.counted.Load() && !quietWeakrefCallback(ts, callback) {
 		if interp := l.interp.Value(); interp != nil && l.counted.CompareAndSwap(false, true) {
 			interp.gc.callbackLists.Add(1)
+			weakrefListCounted(ts, obj)
 		}
 	}
 	if !l.hasCallbacks.Load() {

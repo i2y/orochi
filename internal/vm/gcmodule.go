@@ -200,6 +200,10 @@ type _gc_runtime_state struct {
 	// returned (weakrefwait.go).
 	weakrefWaits weakrefWaits
 
+	// weakrefGC decides on collections for the referents of these lists
+	// (weakrefgc.go).
+	weakrefGC weakrefGCState
+
 	// callbackLists is the number of the lists of weak references with
 	// callbacks whose referents Go has not collected yet (setHasCallbacks
 	// and weakrefListCleanup): a collection can still find one of them.
@@ -265,6 +269,7 @@ func frameSweepCycle(sentinel *frameSweepSentinel) {
 	_Py_set_eval_breaker_bit_all(interp, _PY_FRAME_SWEEP_BIT)
 	mem_cycle(interp)
 	unwindCycle()
+	interp.gc.weakrefGC.cycled(interp.gc.weakrefGC.made.Load())
 	runtime.SetFinalizer(sentinel, frameSweepCycle)
 }
 
@@ -780,7 +785,8 @@ func scheduleGCAll(interp *Interpreter) {
 // the signal interrupted, as it does in CPython. While the thread has the
 // lock of a buffered file only some of them run (runInFileCall in dropped.go).
 // A callback whose package is on the stack waits for its return
-// (weakrefwait.go), unless the whole run was idle.
+// (weakrefwait.go), unless the whole run was idle. It also starts the collection
+// that new weak references with callbacks ask for (weakrefgc.go).
 func _Py_RunGC(tstate *ThreadState) {
 	if tstate.unwinds { // no Python code runs (greenletobject.go)
 		tstate.interp.fin.runQueueNative(tstate)
@@ -791,6 +797,9 @@ func _Py_RunGC(tstate *ThreadState) {
 			idle := tstate.interp.fin.idleWake.Swap(false)
 			runFinalizerQueue(tstate, true)
 			runWeakrefQueue(tstate, true, idle)
+			if tstate.interp.gc.weakrefGC.due {
+				tstate.interp.gc.weakrefGC.start(tstate)
+			}
 		} else {
 			tstate.interp.fin.runInFileCall(tstate)
 		}

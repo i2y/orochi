@@ -837,6 +837,13 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   does not release the GIL nothing. Between two such collections there is 50 times the CPU
   time that one takes on all processors, and up to 10 s when they find nothing. The goroutine does not run the finalizers
   itself: they would find a thread that the program does not know.
+  A program can also look at what it dropped: the session of an object mapper keeps a state for each
+  object by a weak reference whose callback removes it, and walks over all states at each commit. So
+  there is a collection when the objects that such callbacks watch and that are new since the last
+  one are 250 at least, and as many as were there before (`internal/vm/weakrefgc.go`). The command
+  gives these collections a sixth of the time, all embedding interpreters of a process together a
+  hundredth. The program waits for them while its live heap is at most 64 MB: Go keeps an object for
+  another collection when a weak reference to it is read during the marking.
 - At the end of the run (`Py_FinalizeEx`, so the `orochi` command's exit and
   `Interpreter.Close`): every object that is registered and still alive is finalized, as
   CPython's module teardown finalizes the objects it drops. A registry of weak pointers holds

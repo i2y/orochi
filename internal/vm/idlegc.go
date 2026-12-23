@@ -209,7 +209,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 			if c.wake == nil {
 				wait = min(wait, idle_recheck)
 			}
-			if unwindCollecting() {
+			if unwindCollecting() || weakrefGC.running.Load() {
 				wait = idle_interval // it queues what this would
 			}
 		}
