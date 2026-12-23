@@ -1,0 +1,97 @@
+package bytecode
+
+import "math"
+
+// The run-time forms: operations that an instruction takes while the
+// interpreter runs it, as CPython's specializing adaptive interpreter
+// rewrites its instructions (Python/specialize.c). A form has the operands
+// and the flags of the operation it stands for (Op.Base), and does the same,
+// for the operands that the instruction has met. No code object that is
+// marshaled, disassembled or compared holds one: Generalize takes them out.
+//
+// They are numbered down from the last value of an Op, away from the
+// operations that the marshal format numbers. The interpreter's switch then
+// has cases for the first and the last value of the type, so Go leaves out the
+// range check before its jump table, which every instruction would run. And
+// OpCallNative is the last one because the case of the last value is the first
+// in which Go looks for the place of evalFast's spills. It stops after a
+// hundred cases, and then stores the loop's variables before every
+// instruction (see TestEvalFastMachineCode).
+const (
+	// An adaptive positional call of a C function or method (CPython's
+	// CALL_BUILTIN_*, CALL_METHOD_DESCRIPTOR_*, CALL_TYPE_1, CALL_ISINSTANCE,
+	// CALL_LIST_APPEND and the like).
+	OpCallNative Op = math.MaxUint8 - iota
+
+	// An adaptive positional call of Python functions with one code, which
+	// binds its arguments directly (CALL_PY_EXACT_ARGS), and of one Python
+	// function that needs more (CALL_PY_GENERAL).
+	OpCallPySimple
+	OpCallPyGeneral
+
+	// An adaptive positional call of the exact len builtin.
+	OpCallLen
+
+	// The load of an attribute that instances of one class hold in their
+	// shape storage (LOAD_ATTR_INSTANCE_VALUE).
+	OpLoadAttrInstance
+
+	// The load of a name that the globals hold (LOAD_GLOBAL_MODULE), and of one
+	// that they do not and the builtins do (LOAD_GLOBAL_BUILTIN).
+	OpLoadGlobalModule
+	OpLoadGlobalBuiltin
+
+	// The load, for a call, of a method of a class whose instances hold their
+	// attributes in shape storage (LOAD_ATTR_METHOD_WITH_VALUES), of a class
+	// whose instances have no attributes (LOAD_ATTR_METHOD_NO_DICT), and of
+	// a name of a module (LOAD_ATTR_MODULE).
+	OpLoadMethodWithValues
+	OpLoadMethodNoDict
+	OpLoadMethodModule
+
+	// The step of a loop over a range of ints that fit a machine word
+	// (FOR_ITER_RANGE), over a list (FOR_ITER_LIST) and over a tuple
+	// (FOR_ITER_TUPLE).
+	OpForIterRange
+	OpForIterList
+	OpForIterTuple
+
+	runtimeFormsEnd
+)
+
+// runtimeForms holds the run-time forms by their distance from the last value
+// of an Op.
+var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
+	base Op
+	name string
+}{
+	math.MaxUint8 - OpCallNative:    {OpCall, "CallNative"},
+	math.MaxUint8 - OpCallPySimple:  {OpCall, "CallPySimple"},
+	math.MaxUint8 - OpCallPyGeneral: {OpCall, "CallPyGeneral"},
+	math.MaxUint8 - OpCallLen:       {OpCall, "CallLen"},
+
+	math.MaxUint8 - OpLoadAttrInstance: {OpLoadAttr, "LoadAttrInstance"},
+
+	math.MaxUint8 - OpLoadGlobalModule:  {OpLoadGlobal, "LoadGlobalModule"},
+	math.MaxUint8 - OpLoadGlobalBuiltin: {OpLoadGlobal, "LoadGlobalBuiltin"},
+
+	math.MaxUint8 - OpLoadMethodWithValues: {OpLoadMethod, "LoadMethodWithValues"},
+	math.MaxUint8 - OpLoadMethodNoDict:     {OpLoadMethod, "LoadMethodNoDict"},
+	math.MaxUint8 - OpLoadMethodModule:     {OpLoadMethod, "LoadMethodModule"},
+
+	math.MaxUint8 - OpForIterRange: {OpForIter, "ForIterRange"},
+	math.MaxUint8 - OpForIterList:  {OpForIter, "ForIterList"},
+	math.MaxUint8 - OpForIterTuple: {OpForIter, "ForIterTuple"},
+}
+
+// IsRuntimeForm reports whether op is a run-time form.
+func (op Op) IsRuntimeForm() bool { return op > runtimeFormsEnd }
+
+// Base returns the operation that a run-time form stands for, and every other
+// operation itself.
+func (op Op) Base() Op {
+	if op > runtimeFormsEnd {
+		return runtimeForms[math.MaxUint8-op].base
+	}
+	return op
+}

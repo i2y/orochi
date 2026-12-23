@@ -265,10 +265,11 @@ func initializeMonitoringLines(co *PyCodeObject, instrs []bytecode.Instr) []bool
 	// mark them: a backward edge can return to the head of a loop whose
 	// line has not changed since the iterator was made.
 	for _, in := range instrs {
-		if in.Op >= bytecode.Op(len(bytecode.OperandKinds)) {
+		op := in.Op.Base()
+		if op >= bytecode.Op(len(bytecode.OperandKinds)) {
 			continue
 		}
-		for field, kind := range bytecode.OperandKinds[in.Op] {
+		for field, kind := range bytecode.OperandKinds[op] {
 			if kind != bytecode.OperandJump {
 				continue
 			}
@@ -355,12 +356,10 @@ func updateActiveMonitors(interp *Interpreter, co *PyCodeObject, md *pyCodeMonit
 // monitoringDropsResult reports whether in is a call whose result is not in
 // live, the registers that are read after it.
 func monitoringDropsResult(co *PyCodeObject, in *bytecode.Instr, live []uint64) bool {
-	switch in.Op {
+	switch in.Op.Base() {
 	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx:
 	default:
-		if !isCallSpecializedOp(in.Op) {
-			return false
-		}
+		return false
 	}
 	return int(in.A) < co.coNlocalsplus || !jumpBitSet(live, int(in.A))
 }
@@ -376,14 +375,8 @@ func isComparisonOp(op bytecode.Op) bool {
 	return false
 }
 
-// isCallSpecializedOp reports whether op is one of the forms that the call
-// sites take at run time (the loader's rules do not make them).
-func isCallSpecializedOp(op bytecode.Op) bool {
-	return op == bytecode.OpCallPySimple || op == bytecode.OpCallLen || op == bytecode.OpCallNative
-}
-
 // restoreCodeInstructions returns co.code to the form it has with no
-// instrumentation: the generic instructions, the call sites in the forms
+// instrumentation: the generic instructions, in the run-time forms
 // that they have taken, and then the loader's pass over them (the fusions that
 // instrumentation takes out, so that no instruction runs the one after it).
 func restoreCodeInstructions(co *PyCodeObject, md *pyCodeMonitoring) {
@@ -396,7 +389,7 @@ func restoreCodeInstructions(co *PyCodeObject, md *pyCodeMonitoring) {
 		if md.wrappers[pc] != 0 {
 			op = md.specialized[pc].Op
 		}
-		if isCallSpecializedOp(op) {
+		if op.IsRuntimeForm() {
 			in.Op = op
 		}
 		co.code[pc] = in
@@ -523,7 +516,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 			in := md.generic[pc]
 			if wrap[pc] != 0 {
 				in.Op = opMonitoring
-			} else if isCallSpecializedOp(co.code[pc].Op) {
+			} else if co.code[pc].Op.IsRuntimeForm() {
 				in.Op = co.code[pc].Op
 			}
 			co.code[pc] = in
@@ -1805,15 +1798,16 @@ func monitoringFireCurrentExceptionActive(ts *ThreadState, frame *_PyInterpreter
 }
 
 // instrBaseOp is the operation of in, the instruction at pc of code, without
-// the marker of instrumentation.
+// the marker of instrumentation and not in a run-time form.
 func instrBaseOp(code *PyCodeObject, in *bytecode.Instr, pc int) bytecode.Op {
 	if in.Op == opMonitoring {
 		return code.coMonitoring.generic[pc].Op
 	}
-	return in.Op
+	return in.Op.Base()
 }
 
-// monitoringBaseOp returns the uninstrumented operation at pc.
+// monitoringBaseOp returns the uninstrumented operation at pc, not in a
+// run-time form.
 func monitoringBaseOp(co *PyCodeObject, pc int) bytecode.Op {
 	if pc < 0 || pc >= len(co.code) {
 		return 0
@@ -1821,7 +1815,7 @@ func monitoringBaseOp(co *PyCodeObject, pc int) bytecode.Op {
 	if md := co.coMonitoring; md != nil && md.inPlace && pc < len(md.wrappers) && md.wrappers[pc] != 0 {
 		return md.generic[pc].Op
 	}
-	return co.code[pc].Op
+	return co.code[pc].Op.Base()
 }
 
 // monitoringHasEventWrapper reports whether pc carries a primary operation

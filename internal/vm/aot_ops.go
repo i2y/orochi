@@ -300,7 +300,7 @@ func AOTDeleteAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) bool {
 func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	code := asCode(frame.fExecutable)
 	ts.cRecursionRemaining--
-	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], &code.coCaches[pc])
+	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], &code.coCaches[pc], code, pc)
 	ts.cRecursionRemaining++
 	return res
 }
@@ -356,7 +356,7 @@ func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
 	in := &code.code[pc]
 	mp := frame.fGlobals
 	if mp == nil || !PyDict_CheckExact(mp.value()) || !DK_IS_UNICODE(mp.maKeys) ||
-		(in.Op == bytecode.OpLoadName || in.Op == bytecode.OpStoreName) && frame.fLocals.O != &mp.Object {
+		(in.Op.Base() == bytecode.OpLoadName || in.Op == bytecode.OpStoreName) && frame.fLocals.O != &mp.Object {
 		return nil
 	}
 	name := code.coNames.ObItem[in.B]

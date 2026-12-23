@@ -1,0 +1,246 @@
+# Loops whose instruction has learned what it steps, when the next loop steps
+# something else, and when the list, the iterator or the tools change meanwhile.
+import gc
+import sys
+
+WARM = 5
+MON = sys.monitoring
+
+
+def result(f, *args):
+    try:
+        return repr(f(*args))
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+
+
+def fresh(source, **names):
+    ns = {"__name__": "loops", **names}
+    exec(source, ns)
+    return ns["f"]
+
+
+SOURCES = {
+    "for": "def f(it):\n    r = []\n    for x in it:\n        r.append(x)\n    else:\n        r.append('else')\n    return r\n",
+    "no store": "def f(it):\n    n = 0\n    for _.x in it:\n        n += 1\n    return n, _.x\n",
+    "unpack": "def f(it):\n    r = []\n    for a, b in it:\n        r += [b, a]\n    return r\n",
+    "break": "def f(it):\n    for x in it:\n        if x == 2:\n            break\n    else:\n        x = 'else'\n    return x, list(it)[:3]\n",
+    "list": "def f(it):\n    return [x for x in it]\n",
+    "sum": "def f(it):\n    return sum(1 for x in it)\n",
+    "nested": "def f(it):\n    return [(x, y) for x in it for y in (x, 1)]\n",
+    "line": "def f(it):\n    r = []\n    for (\n        x\n    ) in it:\n        r.append(\n            x)\n    return r\n",
+}
+
+
+class Hold:
+    pass
+
+
+class Seq:
+    def __getitem__(self, i):
+        if i > 2:
+            raise IndexError
+        return i * 10
+
+
+class Iter:
+    def __init__(self):
+        self.n = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.n += 1
+        if self.n > 3:
+            raise StopIteration
+        return self.n
+
+
+class ListOf(list):
+    pass
+
+
+class ListWithIter(list):
+    def __iter__(self):
+        return iter((7, 8))
+
+
+def gen():
+    yield 1
+    yield 2
+
+
+def raising():
+    yield 1
+    raise ValueError("in the loop")
+
+
+makers = {
+    "range": lambda: range(4), "range step": lambda: range(9, -9, -4), "range empty": lambda: range(3, 3), "range big": lambda: range(2**63 - 2, 2**63 + 2),
+    "range edge": lambda: range(2**63 - 3, 2**63 - 1), "range low": lambda: range(-2**63, -2**63 + 3), "range iterator": lambda: iter(range(5)),
+    "list": lambda: [1, 2, 3], "list empty": lambda: [], "list of pairs": lambda: [(1, 2), (3, 4)], "list of range": lambda: list(range(3)),
+    "sub": lambda: ListOf([4, 5]), "sub with iter": lambda: ListWithIter([4, 5]), "list iterator": lambda: iter([1, 2, 3]), "reversed": lambda: reversed([1, 2, 3]),
+    "tuple": lambda: (1, 2.5, None), "tuple empty": lambda: (), "tuple of pairs": lambda: ((1, 2), "ab"),
+    "str": lambda: "ab\u3042", "bytes": lambda: b"ab", "bytearray": lambda: bytearray(b"ab"), "dict": lambda: {1: 2, 3: 4}, "items": lambda: {1: 2, 3: 4}.items(),
+    "values": lambda: {1: 2, 3: 4}.values(), "set": lambda: {5}, "enumerate": lambda: enumerate("ab"), "zip": lambda: zip([1, 2], (3, 4)), "map": lambda: map(str, [1, 2]),
+    "generator": gen, "raising": raising, "getitem": Seq, "iterator": Iter, "int": lambda: 5, "None": lambda: None,
+}
+
+
+def tracer_of(lines):
+    def tracer(frame, event, arg):
+        if event == "line":
+            lines.append(frame.f_lineno)
+        return tracer
+    return tracer
+
+
+print("-- one kind of iterator after another")
+for name, source in SOURCES.items():
+    for first in "range", "list", "tuple", "list of pairs", "items", "generator":
+        f = fresh(source, _=Hold())
+        row = [[result(f, makers[first]()) for _ in range(WARM)][-1]]
+        for second in makers:
+            f = fresh(source, _=Hold())
+            for _ in range(WARM):
+                result(f, makers[first]())
+            row += [result(f, makers[m]()) for m in (second, second, first)]
+        print(name, first, *row, sep=" | ")
+
+print("-- the list changes in its loop")
+
+
+def grows(n):
+    a, r = [1, 2, 3], []
+    for x in a:
+        r.append(x)
+        if len(a) < n:
+            a.append(x * 10)
+    a.append("late")
+    return r
+
+
+def shrinks(n):
+    a, r = list(range(10)), []
+    for x in a:
+        r.append(x)
+        if len(r) == n:
+            del a[4:]
+    return r
+
+
+def clears(n):
+    a, r = list(range(10)), []
+    for x in a:
+        r.append(x)
+        if x == n:
+            a.clear()
+            a += "ab"
+    return r
+
+
+def ended(kind):
+    # An iterator that has ended stays ended.
+    a = [1, 2]
+    it = iter(a) if kind == "list" else iter((1, 2)) if kind == "tuple" else iter(range(2))
+    r = []
+    for _ in range(3):
+        for x in it:
+            r.append(x)
+        a.append(3)
+        r.append(type(it).__name__)
+    return r, list(it), it.__length_hint__(), next(it, "end")
+
+
+def shared(kind):
+    it = iter({"list": [1, 2, 3, 4, 5], "tuple": (1, 2, 3, 4, 5), "range": range(1, 6)}[kind])
+    r = []
+    for x in it:
+        r.append((x, next(it, "end")))
+        for y in it:
+            r.append(y)
+            break
+    return r
+
+
+def set_state(kind, at):
+    it = iter({"list": [1, 2, 3], "tuple": (1, 2, 3), "range": range(1, 4)}[kind])
+    it.__setstate__(at)
+    r = []
+    for x in it:
+        r.append(x)
+    return r, it.__length_hint__(), it.__reduce__()[1:]
+
+
+def loop_variable():
+    for i in range(3):
+        kept = i
+        i = "other"
+    r = [i, kept]
+    for i in range(0):
+        pass
+    r.append(i)
+    del i
+    for i in [None, 2.5]:
+        r.append(i)
+        del i
+    try:
+        i
+    except UnboundLocalError as e:
+        r.append(str(e))
+    return r
+
+
+def frame_sees(kind):
+    r = []
+    for x in {"list": [1, 2], "tuple": (1, 2), "range": range(1, 3)}[kind]:
+        r.append(dict(sys._getframe().f_locals, r=None))
+        if x == 1:
+            gc.collect()
+    return r
+
+
+for _ in range(3):
+    print([grows(n) for n in (0, 4, 7)], [shrinks(n) for n in (1, 4, 5, 6)], [clears(n) for n in (0, 1, 2, 9)])
+    print([ended(k) for k in ("list", "tuple", "range")], [shared(k) for k in ("list", "tuple", "range")])
+    print([set_state(k, at) for k in ("list", "tuple", "range") for at in (-5, -1, 0, 1, 3, 99)])
+    print(loop_variable(), [frame_sees(k) for k in ("list", "tuple", "range")])
+
+print("-- lines, and a tool that begins in the loop")
+for name, source in SOURCES.items():
+    for first in "range", "list", "tuple":
+        f, lines = fresh(source, _=Hold()), []
+        for _ in range(WARM):
+            result(f, makers[first]())
+        sys.settrace(tracer_of(lines))
+        r = result(f, makers[first]())
+        sys.settrace(None)
+        print(name, first, r, lines, result(f, makers[first]()))
+
+
+def with_events(kind):
+    seen = []
+    source = "def f(it, at):\n    r = []\n    for x in it:\n        at(x)\n        r.append(x)\n    return r\n"
+    f = fresh(source)
+    names = {E: n for n, E in vars(MON.events).items() if n in ("LINE", "JUMP", "BRANCH_LEFT", "BRANCH_RIGHT")}
+
+    def at(x):
+        if x == 1:
+            MON.use_tool_id(3, "loops")
+            for e, n in names.items():
+                MON.register_callback(3, e, lambda code, *a, n=n: seen.append((n, a[0] if n == "LINE" else None)) if code is f.__code__ else None)
+            MON.set_events(3, sum(names))
+        if x == 3:
+            MON.set_events(3, 0)
+            MON.free_tool_id(3)
+    items = {"list": [0, 1, 2, 3, 4], "tuple": (0, 1, 2, 3, 4), "range": range(5)}[kind]
+    for _ in range(WARM):
+        f(items, lambda x: None)
+    r = f(items, at)
+    return r, seen, f(items, lambda x: None), len(seen)
+
+
+for _ in range(2):
+    for kind in "list", "tuple", "range":
+        print(kind, with_events(kind))

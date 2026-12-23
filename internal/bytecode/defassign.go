@@ -26,6 +26,7 @@ func regEffectsOf(co *Code, in Instr) regEffects {
 // appendRegEffects appends the registers of regEffectsOf to r and w, so that
 // a caller can reuse its slices.
 func appendRegEffects(r, w []int32, co *Code, in Instr) ([]int32, []int32) {
+	in.Op = in.Op.Base()
 	switch in.Op {
 	case OpMove:
 		r = append(r, in.B)
@@ -121,7 +122,7 @@ func appendRegEffects(r, w []int32, co *Code, in Instr) ([]int32, []int32) {
 		w = append(w, in.A)
 	case OpEndAsyncFor:
 		r = append(r, in.A, in.B)
-	case OpCall, OpCallKw, OpCallPySimple, OpCallLen, OpCallNative:
+	case OpCall, OpCallKw:
 		r = addRun(r, in.B, in.C+2)
 		if in.Op == OpCallKw {
 			r = append(r, in.B+in.C+2)
@@ -305,7 +306,7 @@ func ControlFlow(ins *Instr) (target int, fall bool) { return controlFlow(ins) }
 // instruction: the target of a jump, or -1, and whether the next instruction
 // follows it.
 func controlFlow(ins *Instr) (target int, fall bool) {
-	switch ins.Op {
+	switch ins.Op.Base() {
 	case OpJump, OpJumpBackward:
 		return int(ins.A), false
 	case OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNone, OpJumpIfNotNone:
