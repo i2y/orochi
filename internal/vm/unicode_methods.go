@@ -16,6 +16,7 @@ package vm
 
 import (
 	"strings"
+	"unsafe"
 )
 
 // --- Helpers ------------------------------------------------------------
@@ -243,26 +244,112 @@ func PyUnicode_Tailmatch(ts *ThreadState, str, substr Value, start, end int, dir
 // ascii_upper_or_lower returns the ASCII str self lowercased (lower) or
 // uppercased.
 func ascii_upper_or_lower(ts *ThreadState, self *StrObject, lower bool) Value {
-	len := PyUnicode_GET_LENGTH(self)
-	data := self.data
-	var resdata []byte
-	var res *StrObject
+	if lower {
+		return asciiSwapCase(ts, self, 'A'*wordOnes, 'A'*wordOnes)
+	}
+	return asciiSwapCase(ts, self, 'a'*wordOnes, 'a'*wordOnes)
+}
 
-	res = PyUnicode_New(ts, len, 127)
+// asciiSwapCase returns the ASCII str self with the letters of the alphabets
+// that start with the characters that first and second repeat in the other
+// case. orochi: eight characters at a time, as the loops of _Py_bytes_lower
+// and _Py_bytes_upper (Objects/bytes_methods.c) after vectorization.
+func asciiSwapCase(ts *ThreadState, self *StrObject, first, second uint64) Value {
+	n := len(self.data)
+	res := PyUnicode_New(ts, n, 127)
 	if res == nil {
 		return NULL
 	}
-	resdata = PyUnicode_DATA(res)
-	// orochi: the loops of _Py_bytes_lower and _Py_bytes_upper
-	// (Objects/bytes_methods.c).
-	if lower {
-		for i := 0; i < len; i++ {
-			resdata[i] = Py_TOLOWER(data[i])
+	from, to := unsafe.Pointer(unsafe.StringData(self.data)), unsafe.Pointer(unsafe.StringData(res.data))
+	if n < 8 {
+		// The object has room for more than a word (strInlineSize), which
+		// is 0 after the characters.
+		if n > 0 {
+			w := shortWord(from, n)
+			*(*uint64)(to) = w ^ (asciiLetters(w, first)|asciiLetters(w, second))>>2
 		}
-	} else {
-		for i := 0; i < len; i++ {
-			resdata[i] = Py_TOUPPER(data[i])
+		return res.value()
+	}
+	for i := 0; ; i += 8 {
+		if i > n-8 {
+			if i == n {
+				return res.value()
+			}
+			i = n - 8 // the last eight, some of them again
 		}
+		w := wordAt(from, i)
+		*(*uint64)(unsafe.Add(to, i)) = w ^ (asciiLetters(w, first)|asciiLetters(w, second))>>2
+		if i == n-8 {
+			return res.value()
+		}
+	}
+}
+
+// asciiLetters returns a word with the high bit of each byte of the ASCII
+// characters w that is one of the 26 letters from the one on that first
+// repeats.
+func asciiLetters(w, first uint64) uint64 {
+	from := w + 0x80*wordOnes - first
+	past := w + (0x80-26)*wordOnes - first
+	return from &^ past & wordHighs
+}
+
+// asciiTitle returns the ASCII str self with each letter in lower case, or in
+// upper case after a character that is no letter; only at the start of self
+// with capitalize.
+func asciiTitle(ts *ThreadState, self *StrObject, capitalize bool) Value {
+	res := PyUnicode_New(ts, len(self.data), 127)
+	if res == nil {
+		return NULL
+	}
+	to := PyUnicode_DATA(res)
+	upper := true
+	for i := range to {
+		c := self.data[i]
+		if letter := c | 0x20; letter-'a' < 26 {
+			if c = letter; upper {
+				c = letter &^ 0x20
+			}
+			upper = false
+		} else {
+			upper = !capitalize
+		}
+		to[i] = c
+	}
+	return res.value()
+}
+
+// latin1Cases has the lowercase and the uppercase of each character below
+// U+0100, 0 in the uppercase where it is not one such character.
+var latin1Cases [2][256]uint8
+
+func init() {
+	for c := range 256 {
+		var mapped [3]rune
+		latin1Cases[0][c] = uint8(Py_UNICODE_TOLOWER(rune(c)))
+		if _PyUnicode_ToUpperFull(rune(c), mapped[:]) == 1 && mapped[0] < 256 {
+			latin1Cases[1][c] = uint8(mapped[0])
+		}
+	}
+}
+
+// latin1Case returns self, of one-byte characters that are not all ASCII, in
+// the case of latin1Cases[to], or NULL with no exception set when a character
+// has no such case there. No character changes into an ASCII one.
+func latin1Case(ts *ThreadState, self *StrObject, to int) Value {
+	cases := &latin1Cases[to]
+	for i := 0; to == 1 && i < len(self.data); i++ {
+		if cases[self.data[i]] == 0 && self.data[i] != 0 {
+			return NULL
+		}
+	}
+	res := PyUnicode_New(ts, len(self.data), 255)
+	if res == nil {
+		return NULL
+	}
+	data := PyUnicode_DATA(res)
+	for i := range data {
+		data[i] = cases[self.data[i]]
 	}
 	return res.value()
 }
@@ -1158,6 +1245,9 @@ func replace(ts *ThreadState, self Value, str1, str2 Value, maxcount int) Value 
 
 // unicode_title_impl is str.title().
 func unicode_title_impl(ts *ThreadState, self Value) Value {
+	if PyUnicode_IS_ASCII(asStr(self)) {
+		return asciiTitle(ts, asStr(self), false)
+	}
 	return case_operation(ts, asStr(self), do_title)
 }
 
@@ -1165,6 +1255,9 @@ func unicode_title_impl(ts *ThreadState, self Value) Value {
 func unicode_capitalize_impl(ts *ThreadState, self Value) Value {
 	if PyUnicode_GET_LENGTH(asStr(self)) == 0 {
 		return unicode_result_unchanged(self)
+	}
+	if PyUnicode_IS_ASCII(asStr(self)) {
+		return asciiTitle(ts, asStr(self), true)
 	}
 	return case_operation(ts, asStr(self), do_capitalize)
 }
@@ -2394,6 +2487,11 @@ func unicode_lower_impl(ts *ThreadState, self Value) Value {
 	if PyUnicode_IS_ASCII(asStr(self)) {
 		return ascii_upper_or_lower(ts, asStr(self), true)
 	}
+	if PyUnicode_KIND(asStr(self)) == PyUnicode_1BYTE_KIND {
+		if res := latin1Case(ts, asStr(self), 0); !res.IsNULL() {
+			return res
+		}
+	}
 	return case_operation(ts, asStr(self), do_lower)
 }
 
@@ -3256,6 +3354,9 @@ func unicode_str(ts *ThreadState, self Value) Value {
 
 // unicode_swapcase_impl is str.swapcase().
 func unicode_swapcase_impl(ts *ThreadState, self Value) Value {
+	if PyUnicode_IS_ASCII(asStr(self)) {
+		return asciiSwapCase(ts, asStr(self), 'A'*wordOnes, 'a'*wordOnes)
+	}
 	return case_operation(ts, asStr(self), do_swapcase)
 }
 
@@ -3782,6 +3883,11 @@ func unicode_translate(ts *ThreadState, self, table Value) Value {
 func unicode_upper_impl(ts *ThreadState, self Value) Value {
 	if PyUnicode_IS_ASCII(asStr(self)) {
 		return ascii_upper_or_lower(ts, asStr(self), false)
+	}
+	if PyUnicode_KIND(asStr(self)) == PyUnicode_1BYTE_KIND {
+		if res := latin1Case(ts, asStr(self), 1); !res.IsNULL() {
+			return res
+		}
 	}
 	return case_operation(ts, asStr(self), do_upper)
 }

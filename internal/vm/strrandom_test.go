@@ -141,3 +141,30 @@ for l in (1, 'abc', {'a': 1}, [1], ['a', 2], [S('a')], [S('')], [''], [], ['a'],
         except TypeError as e: print(e)
 `)
 }
+
+// TestStrCaseRandom compares the methods that change the case, and replace,
+// with CPython's.
+func TestStrCaseRandom(t *testing.T) {
+	checkSameAsCPython(t, strRandomPrelude+`
+cases = 'lower upper title capitalize swapcase casefold'.split()
+for m in cases:
+    for i in range(0x250): show(m, getattr(chr(i), m)); show(m, getattr('a' + chr(i) + 'Bc', m))
+for n in range(40):
+    for a in ('aZ', '@[' + chr(96) + '{Az', 'aB \xe9\xc9', '\xff\xdfab', '\xb5A'):
+        s = text(n + 1, a) + r.choice(a) * n
+        for m in cases: show(m, getattr(s, m))
+for _ in range(6000):
+    s = text(); p = piece(s); q = r.choice((piece(s), text(3), text(3), ''))
+    for m in cases: show(m, getattr(s, m))
+    show('replace', s.replace, p, q); show('replace', s.replace, p, q, r.choice((0, 1, 2, 3, -1, 100)))
+    if s: c = r.choice(s); show('replace', s.replace, c, r.choice('ab\xe9\u3042\x00')); show('replace', s.replace, c, q); show('replace', s.replace, c, '', count=2)
+    b = s.encode('latin-1', 'replace'); p = p.encode('latin-1', 'replace'); q = q.encode('latin-1', 'replace')
+    if r.random() < .3: b = bytearray(b)
+    for m in cases[:5]: show('b.' + m, getattr(b, m))
+    show('b.replace', b.replace, p, q); show('b.replace', b.replace, p, q, r.choice((0, 1, 2, 3, -1, 100)))
+s = 'unchanged' + str(len(cases)); print(s.replace('x', 'y') is s, s.replace('a', 'b', 0) is s, type(S('ab').replace('x', 'y')), s.replace('u', 'u') is s, s.lower() is s)
+for a in ((), ('a',), ('a', 1), (1, 'a'), ('a', 'b', 'c'), ('a', 'b', 1, 2), ('a', 'b', 1.5), ('a', b'b')):
+    try: print('abc'.replace(*a))
+    except TypeError as e: print(e)
+`)
+}
