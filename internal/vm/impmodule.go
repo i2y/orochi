@@ -85,8 +85,11 @@ func _imp_acquire_lock_impl(ts *ThreadState, module Value) Value {
 	interp := ts.interp
 	// Leave enough stack for importlib to release the lock.
 	// orochi: _Py_ReachedRecursionLimitWithMargin(tstate, 2); the count
-	// stands in for the C stack depth, as in PyErr_GivenExceptionMatches.
-	if ts.cRecursionRemaining <= 2 {
+	// stands in for the C stack depth, as in PyErr_GivenExceptionMatches. C's
+	// margin is a part of the stack that holds many calls: with 2 levels, a
+	// recursion of 2 levels a turn could get here with 1 left, which is not
+	// enough for the str() of this exception in its handler.
+	if ts.cRecursionRemaining <= 8 {
 		PyErr_SetString(ts, PyExc_RecursionError,
 			"maximum recursion depth exceeded while "+
 				"acquiring the import lock")

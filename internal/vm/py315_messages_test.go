@@ -106,8 +106,6 @@ t("unknown", lambda: _imp.create_builtin(Spec("no_such_builtin_module")))
 // still release the lock.
 func TestMessageImpAcquireLockRecursion(t *testing.T) {
 	checkSameAsCPython(t, `import _imp, sys
-sys.setrecursionlimit(100000)
-msgs = set()
 class R:
     def __repr__(self):
         try:
@@ -117,11 +115,20 @@ class R:
             msgs.add(str(e))
             return "x"
         return repr(R())
-try:
-    repr(R())
-except RecursionError as e:
-    msgs.add(str(e))
-print(sorted(msgs))
+class S(R):
+    # A turn with one more call.
+    def __repr__(self): return R.__repr__(self)
+    __str__ = R.__repr__
+# With the first two limits it is Python's own that ends the recursion.
+for limit in sys.getrecursionlimit(), 200, 100000:
+    sys.setrecursionlimit(limit)
+    for f in lambda: repr(R()), lambda: str(R()), lambda: repr([R()]), lambda: str(S()), lambda: repr([[S()]]):
+        msgs = set()
+        try:
+            f()
+        except RecursionError as e:
+            msgs.add(str(e))
+        print(limit, sorted(msgs))
 `)
 }
 
