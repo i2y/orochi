@@ -479,6 +479,13 @@ func exec_child_signals_of(ts *ThreadState) exec_child_signals {
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
 	signals.ign, signals.dfl = exec_signal_actions()
+	for sig := 1; sig < Py_NSIG; sig++ {
+		// Go's runtime, which clears its handlers in the child, takes an
+		// action of sighub_setraw for one of them.
+		if sighub.raw[sig] && sighub.rawHandler[sig] == SIG_IGN {
+			signals.ign = append(signals.ign, sig)
+		}
+	}
 	signals.mask = exec_child_sigset(sighub_program_mask(ts))
 	return signals
 }
