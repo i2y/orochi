@@ -184,3 +184,7 @@ the end of other -> 'ended'
 s dead False other dead True
 starts_other got value
 s goes on -> None
+('began with', ('a result',), {})
+('began with', (), {})
+('began with', (), {})
+KeyError('k')

@@ -164,3 +164,24 @@ s = G(starts_other)
 show("the end of other", s.switch)
 print("s dead", s.dead, "other dead", other.dead)
 show("s goes on", s.switch, "value")
+
+# A parent that has not started begins when its child has ended.
+
+
+def begins(*args, **kwargs):
+    return "began with", args, kwargs
+
+
+def ends_with(what):
+    if isinstance(what, BaseException):
+        raise what
+    return what
+
+
+print(G(ends_with, G(begins)).switch("a result"))
+print(G(ends_with, G(begins)).switch(GreenletExit("why")))
+print(G(ends_with, G(begins)).throw())
+try:
+    G(ends_with, G(begins)).switch(KeyError("k"))
+except KeyError as e:
+    print(repr(e))

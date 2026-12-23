@@ -652,7 +652,9 @@ func greenlet_goroutine(ts *ThreadState, th *greenletThread, s *greenletState, r
 	var result Value
 	if switches {
 		if !PyTuple_Check(args) {
-			args = PyTuple_Pack(args) // the exception of g_handle_exit
+			// The GreenletExit that ended the greenlet of which this is the parent.
+			// C passes it as if it were a tuple, which it finds empty.
+			args = emptyTuple.value()
 		}
 		/* call g.run(*args, **kwargs) */
 		result = PyObject_Call(ts, run, asTuple(args), kwargs)
