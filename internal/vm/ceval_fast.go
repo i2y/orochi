@@ -1822,15 +1822,16 @@ eval:
 			}
 
 		case bytecode.OpCallPySimple:
-			// CALL_PY_EXACT_ARGS. The guard is the code of the function, not the
-			// function: that each argument has its own parameter, with
-			// nothing else to bind, is a property of the code (coSimpleCall),
-			// so the functions that one def makes again and again all hit.
+			// CALL_PY_EXACT_ARGS. The guard is not the function, nor its code:
+			// that each argument has its own parameter, with nothing else to
+			// bind, is a property of the code (coExactArgs), so all functions
+			// that a site calls hit if they have it. What else the frame needs
+			// is taken from the function of this call.
 			callable := regLoad(regs, in.B).O
 			if callable.ObType == &PyFunction_Type {
 				fn := (*PyFunctionObject)(unsafe.Pointer(callable))
 				callcode := fn.funcCode
-				args0, positional := uintptr(in.B)+1, int(in.C)+1
+				args0, positional := uintptr(in.B)+1, in.C+1
 				if regLoad(regs, in.B+1).O == nil {
 					args0++
 					positional--
@@ -1841,7 +1842,7 @@ eval:
 				// instruction's calls. Reject them before any effect. A frame that
 				// would fill the chunk goes there too: no pointer to its registers
 				// may be one past the end of the chunk, whatever its size.
-				if cacheAt(code, pc).entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount &&
+				if callcode.coExactArgs == positional &&
 					ts.pyRecursionRemaining > 0 && ts.evalBreakerBits.Load() == 0 && callcode.coCaches != nil &&
 					chunk != nil && chunk.top+callcode.coFramesize < len(chunk.data) &&
 					fchunk != nil && uint(fchunk.top) < frameChunkLen {

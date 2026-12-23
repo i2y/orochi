@@ -166,8 +166,30 @@ func AOTRegister(f *AOTFunc) {
 // its key whose hash is co's. _PyCode_New calls it once the registry is not
 // empty.
 func aotBind(co *PyCodeObject) {
-	if co.coAOT = aotRegistered(co); co.coAOT == nil && aotTestCode != nil {
-		co.coAOT = aotTestCode(co)
+	f := aotRegistered(co)
+	if f == nil && aotTestCode != nil {
+		f = aotTestCode(co)
+	}
+	co.setAOT(f)
+}
+
+// setAOT makes f, which may be nil, the compiled function of co.
+func (co *PyCodeObject) setAOT(f *AOTFunc) {
+	co.coAOT = f
+	co.setExactArgs()
+}
+
+// setAOTEntry sets coAOTEntry.
+func (co *PyCodeObject) setAOTEntry(entry uint8) {
+	co.coAOTEntry = entry
+	co.setExactArgs()
+}
+
+// setExactArgs sets coExactArgs after a change of what it depends on.
+func (co *PyCodeObject) setExactArgs() {
+	co.coExactArgs = -1
+	if co.coSimpleCall && !aotHasEntry(co) {
+		co.coExactArgs = int32(co.coArgcount)
 	}
 }
 

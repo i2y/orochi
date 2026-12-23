@@ -1919,12 +1919,10 @@ resume:
 				generalHit := false
 				var fn *PyFunctionObject
 				var callcode *PyCodeObject
-				if c.kind == cacheCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) {
+				if in.Op == bytecode.OpCallPySimple && Py_IS_TYPE(callable, &PyFunction_Type) {
 					fn = asFunction(callable)
 					callcode = fn.funcCode
-					if c.entry.is(unsafe.Pointer(callcode)) && positional == callcode.coArgcount {
-						hit = true
-					}
+					hit = callcode.coExactArgs == int32(positional)
 				}
 				if !hit && (c.kind == cacheCallPyGeneral || c.kind == cacheCallPyGeneralCells) && Py_IS_TYPE(callable, &PyFunction_Type) {
 					generalFn := asFunction(callable)
@@ -2120,9 +2118,9 @@ resume:
 						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
-							code := fn.funcCode
-							if positional == code.coArgcount && code.coSimpleCall {
-								if aotHasEntry(code) {
+							callcode := fn.funcCode
+							if positional == callcode.coArgcount && callcode.coSimpleCall {
+								if aotHasEntry(callcode) {
 									if res, entered := aotEnterGeneric(ts, frame, pc, fn, args); entered {
 										if res.IsNULL() {
 											goto fail
@@ -2131,6 +2129,12 @@ resume:
 										pc++
 										continue
 									}
+								}
+								// A site that was given up gets the form that needs no
+								// cache, for the exact functions among those that it
+								// calls.
+								if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic && callcode.coExactArgs >= 0 && !runsGeneric(code, instrs) {
+									code.code[pc].Op = bytecode.OpCallPySimple
 								}
 								newFrame = pushExactCall(ts, fn, args[:positional], frame)
 							} else if simpleFrame, ok := _PyEvalFramePushAndInitSimple(ts, fn, args, positional, frame); ok {

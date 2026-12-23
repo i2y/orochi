@@ -83,6 +83,14 @@ type PyCodeObject struct {
 	coNcellvars   int
 	coNfreevars   int
 	coVersion     uint32
+	// coExactArgs is the number of arguments of a positional call that has
+	// nothing to do but to bind each of them to a parameter of its own, in the
+	// interpreter: coArgcount for a coSimpleCall, and -1 for other code and
+	// while calls enter the compiled function of the code (aotHasEntry). It is
+	// all that OpCallPySimple asks of a callee. The thread that holds the GIL
+	// writes it (setExactArgs), as it writes the instructions: no two
+	// interpreters share a code object.
+	coExactArgs int32
 	// coSimpleCall is whether a positional call can bind its arguments
 	// directly: not a generator or variadic function, keyword-only-free,
 	// optimized, and without cell or free variables. The properties are
@@ -1383,6 +1391,7 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 		co.coKwonlyargcount == 0 &&
 		co.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) == CO_OPTIMIZED &&
 		ncellvars == 0 && nfreevars == 0
+	co.setExactArgs()
 	co.coVersion = ts.interp.nextCodeVersion()
 
 	if con.codeEnc != "" {

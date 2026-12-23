@@ -578,24 +578,53 @@ for i in range(8):
 		t.Errorf("marshal view at %d is %s, want Call", found, encoded[found].Op)
 	}
 	cache := &callerCode.coCaches[found]
-	warmAdaptiveCallCache(t, ts, callerValue, []Value{PyLong_FromLong(0)}, func() bool {
-		return cache.kind == cacheCallPySimple && !cache.value.isNULL() && cache.entry != 0
-	})
-	if cache.kind != cacheCallPySimple || cache.value.isNULL() || cache.entry == 0 {
-		t.Errorf("simple-call cache is not filled: %+v", cache)
+	warmAdaptiveCallCache(t, ts, callerValue, []Value{PyLong_FromLong(0)}, func() bool { return cache.kind == cacheCallPySimple })
+	if cache.kind != cacheCallPySimple || !cache.value.isNULL() || cache.entry != 0 || cache.keep != nil && *cache.keep != (cacheKeep{}) {
+		t.Errorf("the cache of a simple call has to hold its kind and no function: %+v", cache)
+	}
+	// So a sweep has nothing to drop there.
+	python_sweep_all_frames(ts)
+	if cache.kind != cacheCallPySimple || callerCode.code[found].Op != bytecode.OpCallPySimple {
+		t.Errorf("after a sweep: %v, %+v", callerCode.code[found].Op, cache)
 	}
 }
 
-// TestAdaptiveSimplePythonCallDeoptimizes alternates two simple functions
-// at one call site. The guard misses must return it to the generic CALL.
+// TestAdaptiveSimplePythonCallOfSeveral calls functions of several codes, each
+// of which binds every argument to a parameter of its own, at one call site,
+// which keeps its form. A site that was given up for another kind of callee
+// gets the form back for them.
+func TestAdaptiveSimplePythonCallOfSeveral(t *testing.T) {
+	for _, tt := range []struct {
+		name, callees string
+		kind          uint8
+	}{
+		{"simple", "lambda x: x, lambda x: [x], lambda y: y + 1", cacheCallPySimple},
+		{"others", "lambda x: x, lambda x, y=2: y, lambda y: y + 1, lambda y, z=1: y, abs", cacheCallPySimpleMegamorphic},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := newInitializedThreadState(t)
+			evalSpecializeTestModule(t, ts, "def drive(f):\n    return f(10)\nfor i in range(8):\n    for f in "+tt.callees+":\n        drive(f)\n")
+			code := asFunction(PyObject_GetAttrString(ts, PyImport_AddModule(ts, "__main__"), "drive")).funcCode
+			for pc, in := range code.code {
+				if in.Op.Base() == bytecode.OpCall && (in.Op != bytecode.OpCallPySimple || code.coCaches[pc].kind != tt.kind) {
+					t.Errorf("instruction %d is %v with a cache of kind %d, want kind %d", pc, in.Op, code.coCaches[pc].kind, tt.kind)
+				}
+			}
+		})
+	}
+}
+
+// TestAdaptiveSimplePythonCallDeoptimizes alternates two functions with
+// defaults of their own at one call site. The guard misses must return it to
+// the generic CALL.
 func TestAdaptiveSimplePythonCallDeoptimizes(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	src := `
-def left(x):
-    return x + 1
+def left(x, y=1):
+    return x + y
 
-def right(x):
-    return x + 2
+def right(x, y=2):
+    return x + y
 
 def drive(f):
     return f(10)
@@ -611,7 +640,7 @@ for i in range(8):
 	}
 	code := asFunction(drive).funcCode
 	for pc, in := range code.code {
-		if in.Op == bytecode.OpCallPySimple {
+		if in.Op == bytecode.OpCallPySimple || in.Op == bytecode.OpCallPyGeneral {
 			t.Errorf("instruction %d is still specialized", pc)
 		}
 		if in.Op == bytecode.OpCall && code.coCaches[pc].kind == cacheCallPySimpleMegamorphic {
@@ -734,7 +763,7 @@ out = []
 for i in range(8):
     out.append(measure([1, 2, 3]))
 
-def fake(xs):
+def fake(xs, extra=None):
     return 99
 len = fake
 for i in range(3):
