@@ -306,6 +306,12 @@ prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\t\x00\x01abc' 
 prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\x1b\x00\x01abc\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") error BufferError: 'not enough data to read 2 bytes' False 4242 [] []
 prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\x06\xff\xff'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") result PreparedStatementState <asyncpg.protocol.protocol.PreparedStatementState object at 0x> False 4242 [] []
 prepare b'1\x00\x00\x00\x04t\x00\x00\x00\x06\x00\x00T\x00\x00\x00\x1a\x00\x01a\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x17\xff\xff\xff\xff\xff\xff\x00\x00'  raised AttributeError: "'NoneType' object has no attribute 'cancelled'" (in AttributeError: "'NoneType' object has no attribute 'cancelled'") result PreparedStatementState <asyncpg.protocol.protocol.PreparedStatementState object at 0x> False 4242 [] []
+== after_error
+[b'Z\x00\x00\x00\x05', b'I'] ['ok', 'AttributeError'] SELECT 1
+[b'Z', b'\x00\x00\x00\x05I'] ['ok', 'AttributeError'] SELECT 1
+[b'Z\x00\x00\x00\x05I', b'Z\x00\x00\x00\x05', b'I'] ['AttributeError', 'ok', 'AttributeError'] SELECT 1
+[b'Z\x00\x00\x00\x05IZ\x00\x00\x00\x05I', b'Z\x00\x00\x00\x05', b'I'] ['AttributeError', 'AttributeError', 'AttributeError'] SELECT 1
+[b'Z\x00\x00\x00\x05IZ\x00\x00\x00\x05IZ', b'\x00\x00\x00', b'\x05I'] ['AttributeError', 'AttributeError', 'AttributeError'] SELECT 1
 == cancellation
 query cancelled
    b'' [] ['cancel']

@@ -354,7 +354,7 @@ func (r *readBuffer) feed(ts *TS, data Value) bool {
 		// EOF?
 		return true
 	}
-	if r.pos == len(r.first) {
+	if r.next(); r.pos == len(r.first) {
 		r.first, r.pos = s, 0
 	} else {
 		r.rest = append(r.rest, s)

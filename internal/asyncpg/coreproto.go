@@ -375,7 +375,8 @@ func (p *coreProtocol) parseCopyData(ts *TS) bool {
 func (p *coreProtocol) parseData(ts *TS) bool {
 	b := p.buffer
 	if !p.discardData && !vm.PyList_CheckExact(p.result) {
-		return internalError(ts, "_parse_data_msgs: result is not a list, but %R", p.result)
+		typeError(ts, "Expected list, got %s", typeName(p.result))
+		return false
 	}
 	rows := p.result
 	for {

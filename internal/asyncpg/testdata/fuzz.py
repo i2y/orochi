@@ -1,7 +1,7 @@
 # Answers of a server that are broken at random. The arguments are the first
-# seed, the number of seeds and "wild" for messages whose lengths are broken
-# too. A line for each seed says what came of it; the test only wants that the
-# program ends.
+# seed, the number of seeds and "wild" for messages whose bytes are broken, too,
+# not only their order. A line for each seed says what came of it; the test only
+# wants that the program ends.
 
 import asyncio
 import struct
@@ -14,15 +14,13 @@ from wire import *
 
 first, count = int(sys.argv[1]), int(sys.argv[2])
 wild = 'wild' in sys.argv
-# The original makes room for any count, so it never gets these.
+# The original makes room for any count, so it never gets broken bytes.
 assert not wild or sys.implementation.name == 'orochi'
 quiet = 'quiet' in sys.argv
 OID = protocol.BUILTIN_TYPE_NAME_MAP
 i4 = lambda n: struct.pack('!i', n)
 el = lambda b: i4(len(b)) + b
-TYPES = [dict(oid=20003, ns='public', name='pair', kind=b'c', basetype=None, elemtype=None, elemdelim=',', range_subtype=None, attrtypoids=[23, 25], attrnames=['a', 'b']),
-         dict(oid=20001, ns='public', name='mood', kind=b'e', basetype=None, elemtype=None, elemdelim=',', range_subtype=None, attrtypoids=None, attrnames=None),
-         dict(oid=20002, ns='public', name='_mood', kind=b'b', basetype=None, elemtype=20001, elemdelim=',', range_subtype=None, attrtypoids=None, attrnames=None)]
+TYPES = [typ(20003, 'pair', b'c', attrtypoids=[23, 25], attrnames=['a', 'b']), typ(20010, 'strange', b'b'), typ(20002, '_strange', b'b', elemtype=20010, elemtype_name='strange')] + CATALOG
 VALUES = [(23, i4(5)), (25, b'text'), (1700, struct.pack('!hhHHhh', 2, 0, 0, 3, 12, 3450)), (1007, i4(1) + i4(0) + i4(23) + i4(2) + i4(1) + el(i4(1)) + i4(-1)), (3904, b'\x02' + el(i4(1)) + el(i4(9))), (4451, i4(1) + el(b'\x02' + el(i4(1)) + el(i4(9)))),
           (1114, struct.pack('!q', 10**15)), (1186, struct.pack('!qii', 10**9, 3, 14)), (869, bytes([2, 24, 0, 4, 1, 2, 3, 4])), (2950, bytes(16)), (3802, b'\x01{}'), (2249, i4(2) + i4(23) + el(i4(1)) + i4(25) + el(b'x')), (20003, i4(2) + i4(23) + el(i4(1)) + i4(25) + el(b'x')),
           (20002, b'{a,"b c",NULL}'), (602, b'\0' + i4(1) + struct.pack('!dd', 1, 2)), (604, i4(1) + struct.pack('!dd', 1, 2)), (2970, i4(1) + struct.pack('!QQQ', 1, 2, 3)), (1562, i4(9) + b'ab'), (1266, struct.pack('!qi', 10**9, 3600)), (17, b'\0\1'), (16, b'\1'), (701, bytes(8)), (27, bytes(6)), (1082, i4(8000)), (1083, struct.pack('!q', 10**9))]
@@ -36,13 +34,13 @@ def mutate(r, data):
         k = r.randrange(6)
         at = r.randrange(len(data))
         if k <= 2:
-            data[at] = r.choice((0, 1, 2, 3, 7, 0x7f, 0x80, 0xff, r.randrange(256)) if wild else (0, 1, 2, 3))
+            data[at] = r.choice((0, 1, 2, 3, 7, 0x7f, 0x80, 0xff, r.randrange(256)))
         elif k == 3:
             del data[at:at + r.randrange(1, 9)]
         elif k == 4:
-            data[at:at] = r.randbytes(r.randrange(1, 9)) if wild else bytes(r.randrange(1, 9))
+            data[at:at] = r.randbytes(r.randrange(1, 9))
         else:
-            data[at:at + 4] = struct.pack('!i', r.choice((-1, 0, 1, 2) + ((-2, 5, 2**31 - 1, -2**31) if wild else ())))
+            data[at:at + 4] = struct.pack('!i', r.choice((-1, 0, 1, 2, -2, 5, 2**31 - 1, -2**31)))
     return bytes(data)
 
 
@@ -58,7 +56,7 @@ def spoil(r, messages):
             out.append(msg(kind, body))
         if n == 2:
             kind = bytes([r.choice(b'123ACDEGHIKNRSTZcdnst' if wild else b'123ACEGHIKNRSZcdns')])
-        if n < 6 and (wild or kind not in (b'D', b'T', b't')):
+        if n < 6 and wild:
             body = mutate(r, body)
         out.append(msg(kind, body))
     data = b''.join(out)
@@ -91,7 +89,7 @@ async def one(seed):
     kind = r.choice(('auth', 'query', 'bind', 'bind', 'bind', 'prepare', 'many', 'copy_out', 'copy_in', 'cancel'))
     if kind == 'auth':
         link.start()
-        for m in (AUTH_OK + param('server_version', '17') + KEY + READY, msg(b'R', i4(5) + b'salt') + AUTH_OK + READY, msg(b'R', i4(10) + b'SCRAM-SHA-256\0\0') + msg(b'R', i4(11) + b'r=x,s=eA==,i=1'))[r.randrange(3):][:1]:
+        for m in (AUTH_OK + param('server_version', '17') + KEY + READY, msg(b'R', i4(5) + b'salt') + AUTH_OK + READY, msg(b'R', i4(10) + b'SCRAM-SHA-256\0\0') + msg(b'R', i4(11) + b'r=x,s=eA==,i=1'))[r.randrange(3 if wild else 2):][:1]:  # The original crashes when an exchange begins with 11.
             feed(spoil(r, split(m)))
         f = link.connected
         link.transport.take()

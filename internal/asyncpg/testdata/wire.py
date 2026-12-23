@@ -294,6 +294,23 @@ def describe(e, short=False):
 FULL = 'full' in sys.argv
 
 
+def typ(oid, name, kind, **kw):
+    out = dict(oid=oid, ns='public', name=name, kind=kind, basetype=None, elemtype=None, elemdelim=',', range_subtype=None, attrtypoids=None, attrnames=None,
+               depth=0, basetype_name=None, elemtype_name=None, range_subtype_name=None)
+    out.update(kw)
+    return out
+
+
+CATALOG = []
+# Types of PostgreSQL that asyncpg asks the server about.
+for oid, name, sub in ((3904, 'int4range', 23), (3906, 'numrange', 1700), (3912, 'daterange', 1082), (3908, 'tsrange', 1114)):
+    CATALOG.append(typ(oid, name, b'r', ns='pg_catalog', range_subtype=sub))
+CATALOG.append(typ(4451, 'int4multirange', b'm', ns='pg_catalog', range_subtype=23))
+for oid, name, elem in ((1007, '_int4', 23), (1022, '_float8', 701), (1231, '_numeric', 1700), (199, '_json', 114), (1001, '_bytea', 17), (1115, '_timestamp', 1114),
+                        (2287, '_record', 2249), (1041, '_inet', 869), (1014, '_bpchar', 1042), (2951, '_uuid', 2950), (1015, '_varchar', 1043), (1005, '_int2', 21), (3905, '_int4range', 3904), (6150, '_int4multirange', 4451)):
+    CATALOG.append(typ(oid, name, b'b', ns='pg_catalog', elemtype=elem))
+
+
 class Group:
     # Lines whose checksum is printed, or all of them with the argument full.
     def __init__(self, name):

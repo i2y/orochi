@@ -347,6 +347,23 @@ async def broken_messages():
 
 
 @flow
+async def after_error():
+    # What is left in the buffer when a message raised, and what comes then.
+    z = READY
+    for parts in ([z[:5], z[5:]], [z[:1], z[1:]], [z, z[:5], z[5:]], [z + z, z[:5], z[5:]], [z + z + z[:1], z[1:4], z[4:]]):
+        link = Link()
+        link.connect()
+        said = []
+        for part in parts:
+            try:
+                link.feed(part)
+                said.append('ok')
+            except Exception as e:
+                said.append(type(e).__name__)
+        print(parts, said, (await link.run(link.p.query('q', None), complete() + READY))[0])
+
+
+@flow
 async def cancellation():
     async def link_():
         link = Link()
