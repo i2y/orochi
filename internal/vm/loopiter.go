@@ -152,3 +152,73 @@ func loopIterShown(v Value) {
 		cast[dictiterobject](v.O).loop = false
 	}
 }
+
+// loopFillsList reports whether the FOR_ITER after the GET_ITER at pc appends an
+// item to the list of the BUILD_LIST before it for each item that it takes, as
+// [f(x) for x in y] does: there is no jump in its body.
+func loopFillsList(code *PyCodeObject, instrs []bytecode.Instr, pc int) bool {
+	c := &code.coCaches[pc]
+	if c.kind != cacheEmpty {
+		return c.kind == cacheIterFillsList
+	}
+	c.kind = cacheIterPlain
+	list, start, end := instrs[pc-1], pc+1, int(instrs[pc+1].C)
+	if list.C != 0 || end <= start+1 || end > len(instrs) || end-start > 100 {
+		return false
+	}
+	appends := 0
+	for i := start + 1; i < end; i++ {
+		switch in := &instrs[i]; in.Op.Base() {
+		case bytecode.OpListAppend:
+			if in.A != list.A {
+				return false
+			}
+			appends++
+		case bytecode.OpJump, bytecode.OpJumpBackward:
+			if i != end-1 || int(in.A) != start {
+				return false
+			}
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone,
+			bytecode.OpForIter, bytecode.OpSend, bytecode.OpYield, bytecode.OpReturn, opMonitoring:
+			return false
+		}
+	}
+	if appends != 1 {
+		return false
+	}
+	c.kind = cacheIterFillsList
+	return true
+}
+
+// listMakeRoom gives the empty list an array for as many items as iter has,
+// of the size that it would come to by appending them, so that no LIST_APPEND
+// has to grow it. sys.getsizeof shows the size that C has, unless the loop
+// changes the length of what it goes over.
+func listMakeRoom(list, iter Value) {
+	if iter.IsNULL() || list.IsNULL() || !PyList_CheckExact(list) {
+		return
+	}
+	l, n := asList(list), 0
+	switch Py_TYPE(iter) {
+	case &PyListIter_Type:
+		n = len(cast[_PyListIterObject](iter.O).itSeq.ObItem)
+	case &PyTupleIter_Type:
+		n = len(cast[_PyTupleIterObject](iter.O).itSeq.ObItem)
+	case &PyRangeIter_Type:
+		n = int(min(cast[_PyRangeIterObject](iter.O).len, 1<<20))
+	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type:
+		n = cast[dictiterobject](iter.O).len
+	case &PySetIter_Type:
+		n = cast[setiterobject](iter.O).len
+	}
+	// A long list is left to the growth that watches the memory.
+	if n < 1 || n > 1000 || len(l.ObItem) != 0 || cap(l.ObItem) != 0 {
+		return
+	}
+	room := 4
+	for room < n {
+		room = (room + 1 + (room+1)>>3 + 6) &^ 3
+	}
+	l.allocated = room
+	l.ObItem = make([]Value, 0, room)
+}

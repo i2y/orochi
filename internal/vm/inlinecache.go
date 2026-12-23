@@ -320,6 +320,11 @@ const (
 	cacheForEnumerate // with the unpacking of its items
 	cacheForZip       // with the unpacking of its items
 	cacheForOther     // another one, or more than one
+
+	// The caches of the GET_ITER before a FOR_ITER say whether the loop fills
+	// the list that was made just before (loopFillsList).
+	cacheIterPlain
+	cacheIterFillsList
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic

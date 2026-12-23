@@ -1706,6 +1706,9 @@ resume:
 				var iter Value
 				if next := instrAt(instrs, pc+1); next.Op.Base() == bytecode.OpForIter && next.B == in.A {
 					iter = loopIter(ts, regs[in.B])
+					if pc > 0 && instrs[pc-1].Op == bytecode.OpBuildList && loopFillsList(code, instrs, pc) {
+						listMakeRoom(regs[instrs[pc-1].A], iter)
+					}
 				} else {
 					iter = PyObject_GetIter(ts, regs[in.B])
 				}

@@ -127,6 +127,37 @@ print(grow(), grow())
 `)
 }
 
+// TestComprehensionLists fills lists by comprehensions of every length.
+func TestComprehensionLists(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def sizes(n):
+    l = list(range(n)); t = tuple(l); d = dict.fromkeys(l); s = set(l)
+    out = [[x for x in l], [x for x in t], [x for x in range(n)], [x for x in d], [k for k, v in d.items()], [x for x in s],
+           [x for x in l if x & 1], [x if x & 1 else 0 for x in l], [(x, y) for x in l[:3] for y in l], [x for x in iter(l)], [y for x in [l] for y in x]]
+    for o in out: o.append(1)
+    return [(len(o), sys.getsizeof(o), o[-3:]) for o in out]
+for n in list(range(70)) + [100, 500, 999, 1000, 1001, 1500]:
+    for rep in range(2): print(n, sizes(n))
+def changes(k):
+    l = [1, 2, 3, 4, 5, 6]
+    a = [l.append(x) or x for x in l if len(l) < 20] if k == 0 else [l.pop() for x in l] if k == 1 else [(l.append(x) if len(l) < 30 else 0, x)[1] for x in l]
+    return a, l
+for k in range(3): print(changes(k), changes(k))
+def fails(l):
+    try: return [1 // x for x in l]
+    except ZeroDivisionError: return "zero"
+print(fails([1] * 9), fails([1] * 7 + [0, 1]))
+def shrink(l):
+    a = [x for x in l]
+    sz = [sys.getsizeof(a)]
+    while a: a.pop(); sz.append(sys.getsizeof(a))
+    a.extend(l); sz.append(sys.getsizeof(a)); a.clear(); sz.append(sys.getsizeof(a)); a.append(1); sz.append(sys.getsizeof(a))
+    return sz
+print(shrink(range(40)), shrink(range(40)), shrink(list(range(9))))
+`)
+}
+
 // TestLoopIteratorsJump sets f_lineno from one loop into another.
 func TestLoopIteratorsJump(t *testing.T) {
 	checkSameAsCPython(t, `
