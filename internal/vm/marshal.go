@@ -2093,6 +2093,22 @@ func PyMarshal_ReadObjectFromString(ts *ThreadState, str string) Value {
 	return result
 }
 
+// new_code_refs returns the empty list of the references of an object that is
+// read from data. orochi: for a code object it has room for the references that
+// most have for their size, instead of growing to it in many steps.
+func new_code_refs(data string) *ListObject {
+	const (
+		bytes_per_ref = 64
+		max_room      = 1 << 14
+	)
+	refs := PyList_New(0)
+	if room := min(len(data)/bytes_per_ref, max_room); room > LIST_SMALL_ALLOCATED && data[0]&^FLAG_REF == TYPE_CODE {
+		refs.ObItem = make([]Value, 0, room)
+		refs.allocated = room
+	}
+	return refs
+}
+
 // PyMarshal_ReadTrustedObjectFromString is PyMarshal_ReadObjectFromString
 // for marshal data embedded in the executable. Its code objects skip the
 // verification against hostile input: embedded data is part of the
@@ -2109,7 +2125,7 @@ func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string, static b
 	rf.ptr = 0
 	rf.end = len(str)
 	rf.depth = 0
-	rf.refs = PyList_New(0)
+	rf.refs = new_code_refs(str)
 	return read_object(ts, &rf)
 }
 
@@ -2304,7 +2320,7 @@ func marshal_loads_impl(ts *ThreadState, module Value, bytes string, own bool, a
 	rf.ptr = 0
 	rf.end = len(bytes)
 	rf.depth = 0
-	rf.refs = PyList_New(0)
+	rf.refs = new_code_refs(bytes)
 	if len(bytes) >= codeDataMin && bytes[0]&^FLAG_REF == TYPE_CODE {
 		rf.data, rf.static = shareCodeData(bytes, own), true
 	}
