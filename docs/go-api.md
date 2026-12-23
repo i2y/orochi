@@ -105,8 +105,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - The daemon threads end without running any more code. `Close` wakes those that wait, for a
     lock, a queue, a sleep, a socket, a pipe or `select`, and does not wait for their goroutines
     to end. A thread in a host function, in a wait for a child process, which `Close` leaves
-    alone, or in a system call that nothing interrupts ends when that returns, and keeps the interpreter in memory until then. On Windows a waiting thread
-    ends when its wait does.
+    alone, or in a system call that nothing interrupts ends when that returns, and keeps the
+    interpreter in memory until then. On Windows a waiting thread ends when its wait does.
   - Close every interpreter: one that is not closed stays in memory, also when the program no
     longer refers to it.
 - `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
