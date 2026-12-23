@@ -844,13 +844,8 @@ func set_merge_lock_held(ts *ThreadState, so *PySetObject, otherset Value) int {
 	// If our table is empty, and both tables have the same size, and
 	// there are no dummies to eliminate, then just copy the pointers.
 	if so.fill == 0 && so.mask == other.mask && other.fill == other.used {
-		for i = 0; i <= other.mask; i++ {
-			key = otherEntry[i].key
-			if !key.IsNULL() {
-				soEntry[i].key = key
-				soEntry[i].hash = otherEntry[i].hash
-			}
-		}
+		// orochi: the entries without a key are the same in both.
+		copy(soEntry, otherEntry)
 		so.fill = other.fill
 		so.used = other.used
 		return 0
