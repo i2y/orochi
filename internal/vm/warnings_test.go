@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -1397,7 +1398,60 @@ with warnings.catch_warnings():
     g = {'__name__': 'm', 'warnings': warnings}
     exec("warnings.warn('at once')", g)
     print(texts(g['__warningregistry__']), shown)
+    shown.clear()
+
+    # A registry belongs to its globals, not to the file or the code. The objects are
+    # dropped and collected on one line.
+    class C:
+        def __del__(self):
+            warnings.warn('deleted', UserWarning, stacklevel=2)
+    drop = "x = C(); del x; gc.collect(); gc.collect()"
+    code = compile(drop, 'one.py', 'exec')
+    names = {'C': C, 'gc': gc, 'warnings': warnings}
+    for g in dict(names), dict(names), dict(names):
+        exec(compile(drop, 'one.py', 'exec'), g)
+        exec(code, g)
+        print('globals', shown)
+    # A warning that is not late finds what a late one has shown.
+    g = dict(names)
+    exec(drop + "; warnings.warn('deleted', UserWarning); warnings.warn('other')", g)
+    print(shown[3:], texts(g['__warningregistry__']))
 `)
+}
+
+// TestLateRegistries: the registries of late warnings go with their globals, and all
+// of them when too many of these stay alive.
+func TestLateRegistries(t *testing.T) {
+	st := &WarningsState{}
+	for i := range 200 {
+		g := asDict(PyDict_New())
+		registry := st.lateRegistry(g)
+		if !Is(registry, st.lateRegistry(g)) {
+			t.Fatal("two registries for the same globals")
+		}
+		if i%2 == 0 {
+			if !Is(registry, st.takeLateRegistry(g)) || Is(registry, st.lateRegistry(g)) {
+				t.Fatal("the registry was not taken")
+			}
+		}
+		if i%20 == 19 {
+			runtime.GC()
+		}
+	}
+	if n := len(st.lateRegistries); n > 60 {
+		t.Errorf("%d registries, most of them of dead globals", n)
+	}
+	var alive []*DictObject
+	most := 0
+	for range 5 * maxLateRegistries {
+		alive = append(alive, asDict(PyDict_New()))
+		st.lateRegistry(alive[len(alive)-1])
+		most = max(most, len(st.lateRegistries))
+	}
+	if most < maxLateRegistries || most > 2*maxLateRegistries+16 {
+		t.Errorf("at most %d registries, want about %d", most, maxLateRegistries)
+	}
+	runtime.KeepAlive(alive)
 }
 
 // TestFStringInvalidEscape: a backslash that ends the literal part of an
