@@ -97,7 +97,7 @@ type greenletThread struct {
 	first, last *greenletState
 	// ended gets the panic, or nil, of a goroutine that was told to end.
 	ended chan any
-	// spareTLSs are TLSs of SQLite that no greenlet uses.
+	// spareTLSs are the TLSs of SQLite of greenlets that have ended.
 	spareTLSs []unsafe.Pointer
 }
 
@@ -148,10 +148,20 @@ type greenletRegs struct {
 	stepsCollector int
 	finalizerPass  uint64
 
-	// sqliteTLS is the TLS of a greenlet that waits in a function that SQLite
-	// called, whose number of nested calls is sqliteCallbacks.
-	sqliteTLS       unsafe.Pointer
-	sqliteCallbacks int
+	// sqliteTLS is the greenlet's TLS of SQLite, a stack: the Go code that uses
+	// it holds it while Python code runs, in a function that SQLite calls or
+	// between two calls.
+	sqliteTLS unsafe.Pointer
+
+	// sandboxPins are the descriptors of the socket calls that the greenlet
+	// is in: each call closes those that are after its first.
+	sandboxPins []int
+
+	// whatFrame and whatEvent are the event of a callback that the greenlet is
+	// in (reportedEvent). orochi: C leaves what_event to the thread, and takes
+	// the event of another greenlet for that of the frame.
+	whatFrame *_PyInterpreterFrame
+	whatEvent int
 
 	// stackUsed is the size of the goroutine's stack in use.
 	stackUsed uintptr
@@ -168,9 +178,13 @@ func (r *greenletRegs) save(ts *ThreadState) {
 		recursionHeadroom: ts.recursionHeadroom,
 		context:           ts.contextState.context,
 		aotRec:            ts.aotRec, aotRefused: ts.aotRefused,
-		heldDepth: ts.heldDepth,
+		heldDepth:   ts.heldDepth,
+		sqliteTLS:   ts.sqliteTLS,
+		sandboxPins: ts.sandboxPins,
+		whatFrame:   ts.whatFrame, whatEvent: ts.whatEvent,
 		stackUsed: goroutine_stack_used(),
 	}
+	ts.sqliteTLS, ts.sandboxPins = nil, nil
 	if ts.excInfo == &ts.excState {
 		r.excInfo = nil
 	}
@@ -182,10 +196,6 @@ func (r *greenletRegs) save(ts *ThreadState) {
 		}
 		ts.interp.fin.endPass(ts)
 		ts.interp.gc.collecting = 0 // the next greenlet may need a collection too
-	}
-	if ts.sqliteCallbacks != 0 {
-		r.sqliteTLS, r.sqliteCallbacks = ts.sqliteTLS, ts.sqliteCallbacks
-		ts.sqliteTLS, ts.sqliteCallbacks = nil, 0
 	}
 }
 
@@ -209,14 +219,8 @@ func (r *greenletRegs) load(ts *ThreadState) {
 	if r.stepsCollector != 0 {
 		steps_swap(ts)
 	}
-	if th := ts.greenlets; r.sqliteTLS != nil {
-		if ts.sqliteTLS != nil {
-			th.spareTLSs = append(th.spareTLSs, ts.sqliteTLS)
-		}
-		ts.sqliteTLS, ts.sqliteCallbacks = r.sqliteTLS, r.sqliteCallbacks
-	} else if n := len(th.spareTLSs); n != 0 && ts.sqliteTLS == nil {
-		ts.sqliteTLS, th.spareTLSs = th.spareTLSs[n-1], th.spareTLSs[:n-1]
-	}
+	ts.sqliteTLS, ts.sandboxPins = r.sqliteTLS, r.sandboxPins
+	ts.whatFrame, ts.whatEvent = r.whatFrame, r.whatEvent
 	*r = greenletRegs{}
 }
 
@@ -235,6 +239,23 @@ func (ts *ThreadState) waitingGreenlets(yield func(*greenletRegs) bool) {
 			return
 		}
 	}
+}
+
+// reportedEvent returns the event of the monitoring that is reported now for
+// frame, by the current greenlet or by one that waits in the callback, and
+// whether there is one.
+func reportedEvent(ts *ThreadState, frame *_PyInterpreterFrame) (event int, ok bool) {
+	if frame == ts.whatFrame {
+		return ts.whatEvent, true
+	}
+	if ts.greenlets != nil {
+		for r := range ts.waitingGreenlets {
+			if frame == r.whatFrame {
+				return r.whatEvent, true
+			}
+		}
+	}
+	return -1, false
 }
 
 // greenletsWait reports whether a greenlet of a thread of interp waits. Its end
@@ -510,7 +531,8 @@ func (g *PyGreenlet) g_initialstub(ts *ThreadState) (run Value, ok bool) {
 	s.regs = greenletRegs{
 		datastack:            threadChunks.greenletChunk(),
 		pyRecursionRemaining: ts.pyRecursionRemaining, cRecursionRemaining: ts.cRecursionRemaining,
-		context: s.regs.context,
+		context:   s.regs.context,
+		whatEvent: -1,
 	}
 	return run, true
 }
@@ -523,7 +545,7 @@ func (th *greenletThread) g_switchstack(ts *ThreadState, target *PyGreenlet, run
 	from := th.current.s
 	from.regs.save(ts)
 	if waits = from.active; !waits {
-		from.regs = greenletRegs{context: from.regs.context}
+		th.dropRegs(from)
 	}
 	th.give(ts, target)
 	if s := target.s; run.IsNULL() {
@@ -544,6 +566,14 @@ func (th *greenletThread) give(ts *ThreadState, target *PyGreenlet) {
 	}
 	th.current = target
 	target.s.regs.load(ts)
+}
+
+// dropRegs ends the use of the regs of s, which has ended: its context stays.
+func (th *greenletThread) dropRegs(s *greenletState) {
+	if tls := s.regs.sqliteTLS; tls != nil {
+		th.spareTLSs = append(th.spareTLSs, tls)
+	}
+	s.regs = greenletRegs{context: s.regs.context}
 }
 
 // link puts g on the list of active greenlets.
@@ -703,7 +733,7 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 			th.current.unwatch()
 		}
 		s.regs.save(ts)
-		s.regs = greenletRegs{context: s.regs.context}
+		th.dropRegs(s)
 		th.give(ts, th.main)
 	})
 	th.main.s.strand.resume(sig)
@@ -736,7 +766,7 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 	r := <-th.ended
 	greenletsLocked(ts, func() {
 		s.regs.save(ts)
-		s.regs = greenletRegs{context: s.regs.context}
+		th.dropRegs(s)
 		th.unlink(s)
 		regs.load(ts)
 	})

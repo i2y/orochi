@@ -474,3 +474,50 @@ closed
 `)
 	waitGoroutines(t, before)
 }
+
+// TestEventsOfGreenlets: the callbacks of two greenlets do not end in the reverse
+// order of their begin. A frame that has left its event cannot jump: it is in
+// the middle of a call.
+func TestEventsOfGreenlets(t *testing.T) {
+	checkOutput(t, `
+import greenlet, sys
+main = greenlet.getcurrent()
+frames = {}
+used = set()
+
+def trace(frame, event, arg):
+    name = frame.f_code.co_name
+    if event == "line" and name in ("fa", "fb") and name not in used:
+        used.add(name)
+        frames[name] = frame
+        if name == "fa":
+            sys.call_tracing(b.switch, ())
+        else:
+            a.switch()
+    return trace
+
+def fa():
+    x = 1
+    x = b.switch()
+    x = 3
+    return x
+
+def fb():
+    x = 1
+    return x
+
+def run_b():
+    print("fb", fb())
+    try:
+        frames["fa"].f_lineno += 2
+    except ValueError as e:
+        print("refused:", e)
+    return "b ends"
+
+a, b = greenlet.greenlet(fa), greenlet.greenlet(run_b)
+b.parent = a
+sys.settrace(trace)
+print("fa", a.switch())
+sys.settrace(None)
+`, "fb 1\nrefused: f_lineno can only be set in a trace function\nfa 3\n")
+}

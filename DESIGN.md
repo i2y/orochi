@@ -1131,10 +1131,13 @@ The module `greenlet._greenlet` (`internal/vm/greenletobject.go`, `greenletmodul
 3.5.6, whose C code copies pieces of the C stack to let calls of one thread go on in another order than they began.
 Here a greenlet is a goroutine, of which one runs at a time: a switch puts the part of the thread state that belongs to
 the greenlet aside (`greenletRegs`: the frames and their chunks, the stack of handled exceptions, the counts of the
-recursion, the context, what compiled code and the finalizers keep), puts that of the target in its place, and wakes the
-target through its channel. `greenlet_switch.go` is all that knows of goroutines. The thread state itself, and with it
-the GIL, the thread's identity, its locks and its cancellation, is one for all greenlets of a thread. A thread that uses
-no greenlets has a nil pointer, which nothing in the evaluation loop or in a call looks at.
+recursion, the context, what compiled code, the finalizers, a callback of the monitoring and a socket call in a sandbox
+keep), puts that of the target in its place, and wakes the target through its channel. A field of `ThreadState` belongs
+there when Go code changes it, calls Python code and puts the old value back, or cuts it back to an earlier length: with
+greenlets such calls of a thread do not end in the reverse order of their begin. `greenlet_switch.go` is all that knows
+of goroutines. The thread state itself, and with it the GIL, the thread's identity, its locks and its cancellation, is
+one for all greenlets of a thread. A thread that uses no greenlets has a nil pointer, which nothing in the evaluation
+loop or in a call looks at.
 
 - What walks over the frames of the threads sees those of the greenlets that wait (`ThreadState.frameChains`): the
   caches of code that nobody runs, the sweep of dead frame slots, and the search for views of a buffer. The
@@ -1151,9 +1154,9 @@ no greenlets has a nil pointer, which nothing in the evaluation loop or in a cal
   has used up its steps, and when the interpreter is finalized, they end with `runtime.Goexit` instead, so that the
   deferred calls of Go functions run, but no Python code. A thread always ends its own greenlets, because these deferred
   calls use the thread state. CPython leaves them, and what their frames hold, in memory.
-- SQLite's functions are Go code with a stack of their own for each thread (`libc.TLS`), which is last in, first out. A
-  greenlet that waits in a function that SQLite called keeps that stack, and the next greenlet gets another one with the
-  same thread number, as the mutexes of SQLite belong to the thread.
+- SQLite's functions are Go code with a stack of their own for each thread (`libc.TLS`), which is last in, first out. Each
+  greenlet that uses SQLite has one of its own, with the number of its thread, as the mutexes of SQLite belong to the
+  thread; the stack of one that has ended goes to the next that needs one.
 
 ## Tracing and monitoring (PEP 669)
 

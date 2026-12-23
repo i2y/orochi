@@ -386,11 +386,8 @@ type ThreadState struct {
 	// interpreter core does not import libc in orochi_nosqlite builds; it
 	// still is a GC-scanned pointer, written only by this thread.
 	sqliteTLS unsafe.Pointer
-	// sqliteID is the number of its TLSs: a greenlet that waits in a function
-	// that SQLite called keeps the TLS with the stack of that call.
-	// sqliteCallbacks is how many such calls the current greenlet is in.
-	sqliteID        int32
-	sqliteCallbacks int
+	// sqliteID is the number of its TLSs: each greenlet has one of its own.
+	sqliteID int32
 
 	// whence says what made the thread state (_PyThreadState_WHENCE_*).
 	whence int

@@ -235,3 +235,13 @@ def chain(n):
 print(chain(20))
 show("a chain that is too long", chain, 400)
 print(depth() == whole)
+
+
+# The limit is that of the interpreter, also for a greenlet that waits.
+g, h = G(parks), G(parks)
+g.switch()
+sys.setrecursionlimit(400)
+print("a higher limit", abs(g.switch() - whole - 200) < 5)
+h.switch()
+sys.setrecursionlimit(200)
+print("a lower limit", abs(h.switch() - whole) < 5, depth() == whole)

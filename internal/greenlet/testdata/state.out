@@ -57,3 +57,5 @@ and the other its own True True
 bottom
 a chain that is too long raises RecursionError maximum recursion depth exceeded
 True
+a higher limit True
+a lower limit True True

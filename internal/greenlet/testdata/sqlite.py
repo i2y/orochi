@@ -141,6 +141,34 @@ def converts():
 print(drive(converts))
 
 
+# Statements that switch by turns in a function that SQLite calls and between two
+# calls of SQLite, and that do not end in the order in which they began.
+def rows(name):
+    for i in range(3):
+        yield (main.switch((name, "row", i)),)
+
+
+def many(name):
+    c = connect(0)
+    c.execute("create table u (x)")
+    c.create_function("long", 1, lambda x: main.switch((name, "function", x)) + "-" * 100)
+    c.executemany("insert into u select waits(long(?) || long('b'))", rows(name))
+    c.executescript("insert into u values (waits('c')); insert into u values (waits('d'))")
+    return name, c.execute("select replace(x, '-', ''), length(x) from u order by rowid").fetchall()
+
+
+order = [0, 1, 1, 2, 0, 2, 1, 0, 0, 2, 1, 2, 2, 0, 1]
+greenlets = [G(many) for i in range(3)]
+said = [g.switch("m%d" % i) for i, g in enumerate(greenlets)]
+turn = 0
+while not all(g.dead for g in greenlets):
+    k = order[turn % len(order)]
+    turn += 1
+    if not greenlets[k].dead:
+        said.append(greenlets[k].switch("%d" % turn))
+print(*said, sep="\n")
+
+
 # A greenlet that waits there when its thread ends, and one when the program does.
 def in_thread():
     me = getcurrent()

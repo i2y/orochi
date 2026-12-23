@@ -218,3 +218,29 @@ waiting[2].switch()
 g.switch()
 mon.free_tool_id(3)
 flush("sys.monitoring")
+
+
+# Another greenlet makes the frame jump whose event is reported.
+def stops(frame, event, arg):
+    if event == "line" and frame.f_code.co_name == "steps" and frame.f_lineno == first + 2:
+        main.switch(frame)
+    return stops
+
+
+def steps():
+    said = ["one"]
+    said.append("two")
+    said.append("three")
+    return said
+
+
+main = greenlet.getcurrent()
+first = steps.__code__.co_firstlineno
+g = greenlet.greenlet(steps)
+sys.settrace(stops)
+frame = g.switch()
+line = frame.f_lineno - first
+frame.f_lineno = first + 3
+said = g.switch()
+sys.settrace(None)
+print(line, said)

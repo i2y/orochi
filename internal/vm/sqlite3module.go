@@ -334,6 +334,12 @@ func sqliteThreadTLS(ts *ThreadState) *libc.TLS {
 	if tls := (*libc.TLS)(ts.sqliteTLS); tls != nil {
 		return tls
 	}
+	if th := ts.greenlets; th != nil {
+		if n := len(th.spareTLSs); n != 0 {
+			ts.sqliteTLS, th.spareTLSs = th.spareTLSs[n-1], th.spareTLSs[:n-1]
+			return (*libc.TLS)(ts.sqliteTLS)
+		}
+	}
 	tls := libc.NewTLS()
 	ts.sqliteTLS = unsafe.Pointer(tls)
 	own := tls.ID
@@ -391,8 +397,6 @@ func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState))
 		return false
 	}
 	defer sqliteUnlockSchema(db, sqliteLockSchema(db))
-	ts.sqliteCallbacks++
-	defer func() { ts.sqliteCallbacks-- }()
 	fun(ts)
 	return true
 }
