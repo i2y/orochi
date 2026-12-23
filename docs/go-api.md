@@ -385,6 +385,9 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
 - The Run's thread raises `KeyboardInterrupt`, the exception of a request to stop from outside the
   program, as a `SIGINT` handler raises it. It is raised at the thread's next check: see [Where the
   interrupt is raised](#where-the-interrupt-is-raised).
+- Ctrl+C belongs to the Go program: an interpreter installs no handler for `SIGINT`, and
+  `signal.getsignal(signal.SIGINT)` is `None`. To stop the Python code with Ctrl+C, give `Run` the
+  `ctx` of `signal.NotifyContext(ctx, os.Interrupt)`.
 - For a call that waits in the kernel, the interpreter sends the thread of the call a signal that
   the program does not see (`SIGEMT` on macOS, `SIGSTKFLT` on Linux) and that no other code uses.
 - The lookup of a host name cannot be stopped where it waits, in the resolver. The Run gives it
