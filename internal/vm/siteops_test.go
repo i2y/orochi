@@ -29,10 +29,10 @@ func checkSiteOps(t *testing.T, when string, co *PyCodeObject, forms map[bytecod
 			want = forIterOp(iterKind(&co.code[pc]))
 		} else if co.coInline != nil {
 			c := cacheAt(co, pc)
-			if c.poly != nil {
-				again := *c.poly
+			if c.polymorphic {
+				again := *c.poly()
 				again.sync(c)
-				if again.kind != c.poly.kind || again.kind != cacheEmpty && again.sites != c.poly.sites {
+				if again.kind != c.poly().kind || again.kind != cacheEmpty && again.sites != c.poly().sites {
 					t.Errorf("%s: %s, instruction %d: the sites of the cache are not those of its entries", when, PyUnicode_AsUTF8(co.coQualname), pc)
 				}
 			}
@@ -328,7 +328,7 @@ for i in range(9):
 				continue
 			}
 			c := cacheAt(f, pc)
-			if c.poly == nil {
+			if !c.polymorphic {
 				t.Errorf("%s has one entry", name)
 				continue
 			}
@@ -337,8 +337,8 @@ for i in range(9):
 				shape *instanceShape
 			}
 			met := map[entry]bool{{c.kind, cacheShape(c)}: true}
-			for i := range c.poly.entries {
-				if e := &c.poly.entries[i]; e.kind != cacheEmpty {
+			for i := range c.poly().entries {
+				if e := &c.poly().entries[i]; e.kind != cacheEmpty {
 					if k := (entry{e.kind, cacheShape(e)}); met[k] {
 						t.Errorf("%s has two entries of the kind %d for one shape", name, e.kind)
 					} else {

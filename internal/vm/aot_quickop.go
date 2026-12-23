@@ -15,10 +15,10 @@ func AOTQuickAttr(frame *AOTFrame, pc int, obj Value) (v Value, ok bool) {
 	for i := -1; i < 3; i++ {
 		ce := c
 		if i >= 0 {
-			if c.poly == nil {
+			if !c.polymorphic {
 				break
 			}
-			ce = &c.poly.entries[i]
+			ce = &c.poly().entries[i]
 		}
 		if ce.kind != cacheAttrInstance || !attrCacheTypeValid(ce, tp) {
 			continue

@@ -648,7 +648,7 @@ resume:
 						}
 					} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 						cacheBuiltins(c) == frame.fBuiltins &&
-						frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+						frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 							v, hit = entry.meValue, true
 						}
@@ -723,7 +723,7 @@ resume:
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
-					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+					frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
@@ -811,15 +811,15 @@ resume:
 				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 					ce := c
 					if entryIndex >= 0 {
-						if c.poly == nil {
+						if !c.polymorphic {
 							break
 						}
-						ce = &c.poly.entries[entryIndex]
+						ce = &c.poly().entries[entryIndex]
 						if ce.kind == cacheEmpty {
 							break
 						}
 					}
-					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 						continue
 					}
 					shapeOK := cacheShape(ce) == nil
@@ -891,15 +891,15 @@ resume:
 					for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 						ce := c
 						if entryIndex >= 0 {
-							if c.poly == nil {
+							if !c.polymorphic {
 								break
 							}
-							ce = &c.poly.entries[entryIndex]
+							ce = &c.poly().entries[entryIndex]
 							if ce.kind == cacheEmpty {
 								break
 							}
 						}
-						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrMethodLazyDict) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) || (ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrMethodLazyDict) {
 							continue
 						}
 						if ce.kind == cacheAttrMethodLazyDict {
@@ -979,15 +979,15 @@ resume:
 					for entryIndex := -1; !stored && entryIndex < 3; entryIndex++ {
 						ce := c
 						if entryIndex >= 0 {
-							if c.poly == nil {
+							if !c.polymorphic {
 								break
 							}
-							ce = &c.poly.entries[entryIndex]
+							ce = &c.poly().entries[entryIndex]
 							if ce.kind == cacheEmpty {
 								break
 							}
 						}
-						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+						if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 							continue
 						}
 						ext, active := instanceShapeStorage(obj)
@@ -1047,7 +1047,7 @@ resume:
 					c := cacheOf(code, in)
 					noteAttrCacheFill(c)
 					c.publishBorrowed(unsafe.Pointer(tp), nil, meth)
-					c.version = uint64(version)
+					c.version = version
 					c.kind = cacheSpecial
 				}
 				regs[in.A] = meth
@@ -2231,7 +2231,7 @@ resume:
 						mayFill := false
 						cacheHit := callCache.kind == cacheCallInit &&
 							callCache.owner.is(unsafe.Pointer(callable.O)) &&
-							t.TpVersionTag != 0 && uint64(t.TpVersionTag) == callCache.version &&
+							t.TpVersionTag != 0 && t.TpVersionTag == callCache.version &&
 							Py_IS_TYPE(callCache.value.get(), &PyFunction_Type)
 						if cacheHit {
 							meth = callCache.value.get()
@@ -2256,7 +2256,7 @@ resume:
 									// there.
 									callCache.publishBorrowed(unsafe.Pointer(callable.O), nil, meth)
 									callCache.shapeOrBuiltins = nil
-									callCache.version = uint64(t.TpVersionTag)
+									callCache.version = t.TpVersionTag
 									callCache.auxVersion = 0
 									callCache.index = 0
 									callCache.kind = cacheCallInit

@@ -823,7 +823,7 @@ func AOTLoadGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int) (Value, 
 		}
 	case cacheBuiltin:
 		if cacheGlobalsIs(c, frame.fGlobals) && cacheBuiltins(c) == frame.fBuiltins &&
-			frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+			frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 			if value, ok := builtinEntryCacheHit(cacheDictEntry(c), name); ok {
 				return value, true
 			}
@@ -1821,12 +1821,16 @@ func AOTInstrState(fn Value, pc int) (state string, ok bool) {
 		kind = "CALL_LEN"
 	}
 	keep := "nil"
-	if c.keep != nil {
-		keep = fmt.Sprintf("{%t %t %t}", c.keep.owner != nil, c.keep.entry != nil, c.keep.value != nil)
+	if k := c.keep(); k != nil {
+		keep = fmt.Sprintf("{%t %t %t}", k.owner != nil, k.entry != nil, k.value != nil)
+	}
+	version, auxVersion := uint64(c.version), uint64(c.auxVersion)
+	if c.kind == cacheBuiltin {
+		version, auxVersion = c.globalsVersion(), c.builtinsVersion()
 	}
 	return state + fmt.Sprintf("; cache kind=%s backoff=%d backoffShift=%d version=%d auxVersion=%d index=%d owner=%t shape=%t entry=%t value=%t keep=%s poly=%t",
-		kind, c.backoff, c.backoffShift, c.version, c.auxVersion, c.index,
-		c.owner != 0, c.shapeOrBuiltins != nil, c.entry != 0, c.value.o != 0 || c.value.n != 0, keep, c.poly != nil), true
+		kind, c.backoff, c.backoffShift, version, auxVersion, c.index,
+		c.owner != 0, c.shapeOrBuiltins != nil, c.entry != 0, c.value.o != 0 || c.value.n != 0, keep, c.polymorphic), true
 }
 
 // AOTCodeKey is the key of a code object among those of its module:

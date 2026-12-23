@@ -205,10 +205,10 @@ func superLookupCached(ts *ThreadState, code *PyCodeObject, pc int, suType *Type
 		if e.kind == kind && e.entry.is(unsafe.Pointer(suType)) && attrCacheTypeValid(e, key) {
 			return super_bind_descr(ts, e.value.get(), suObj, key, method)
 		}
-		if c.poly == nil || i == len(c.poly.entries) {
+		if !c.polymorphic || i == len(c.poly().entries) {
 			break
 		}
-		e = &c.poly.entries[i]
+		e = &c.poly().entries[i]
 	}
 
 	suObjType := supercheck(ts, suType, suObj)
@@ -231,20 +231,20 @@ func superLookupCached(ts *ThreadState, code *PyCodeObject, pc int, suType *Type
 	if key.TpVersionTag == version {
 		e := c
 		if c.kind != cacheEmpty && !(c.entry.is(unsafe.Pointer(suType)) && cacheOwnerIs(c, key)) {
-			if c.poly == nil {
-				c.poly = &attrPolyCache{}
+			if !c.polymorphic {
+				c.makePolymorphic()
 			}
-			e = &c.poly.entries[int(c.backoffShift)%len(c.poly.entries)]
-			for i := range c.poly.entries {
-				if c.poly.entries[i].kind == cacheEmpty {
-					e = &c.poly.entries[i]
+			e = &c.poly().entries[int(c.backoffShift)%len(c.poly().entries)]
+			for i := range c.poly().entries {
+				if c.poly().entries[i].kind == cacheEmpty {
+					e = &c.poly().entries[i]
 					break
 				}
 			}
 		}
 		noteAttrCacheFill(c)
 		e.publishBorrowed(unsafe.Pointer(key), unsafe.Pointer(suType), res)
-		e.version = uint64(version)
+		e.version = version
 		e.kind = kind
 		e.index = int32(b2i(kind == cacheSuperInstance && Py_IS_TYPE(res, &PyFunction_Type)))
 	}

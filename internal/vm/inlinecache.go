@@ -42,20 +42,52 @@ import (
 //
 // The kind of an entry decides the operation of its instruction (siteOp): call
 // syncSiteOp after a change of it.
+//
+// An entry has the size of a line of most data caches, half of one on some. An
+// array of more than 512 bytes begins 8 bytes after a line, where Go has its
+// type: what a hit reads is not in the last 8 bytes.
 type inlineCache struct {
-	owner           cacheRef
+	version         uint32
+	auxVersion      uint32
 	shapeOrBuiltins unsafe.Pointer
-	entry           cacheRef
-	value           cacheValue
-	version         uint64
-	auxVersion      uint64
 	index           int32
 	kind            uint8
 	backoff         uint8
 	backoffShift    uint8
-	poly            *attrPolyCache
-	keep            *cacheKeep
+	polymorphic     bool // more is an *attrPolyCache
+	value           cacheValue
+	entry           cacheRef
+	owner           cacheRef
+	more            unsafe.Pointer // nil, or a *cacheKeep, which begins an attrPolyCache
 }
+
+var _ [64 - unsafe.Sizeof(inlineCache{})]struct{}
+
+// keep returns what holds the objects of c, or nil.
+func (c *inlineCache) keep() *cacheKeep { return (*cacheKeep)(c.more) }
+
+// poly returns the further entries of c, or nil.
+func (c *inlineCache) poly() *attrPolyCache {
+	if !c.polymorphic {
+		return nil
+	}
+	return (*attrPolyCache)(c.more)
+}
+
+// makePolymorphic gives c room for further entries.
+func (c *inlineCache) makePolymorphic() {
+	p := &attrPolyCache{}
+	if k := c.keep(); k != nil {
+		p.keep = *k
+	}
+	c.more, c.polymorphic = unsafe.Pointer(p), true
+}
+
+// globalsVersion and builtinsVersion are the versions of the two dicts of a
+// cacheBuiltin entry. They have 64 bits and are in the place of value, which such
+// an entry does not have.
+func (c *inlineCache) globalsVersion() uint64  { return c.value.n }
+func (c *inlineCache) builtinsVersion() uint64 { return uint64(c.value.o) }
 
 // cacheRef is the address of an object that a cache entry borrows, CPython's
 // borrowed reference: an integer to Go's collector, so the cache keeps
@@ -110,20 +142,21 @@ func (c *inlineCache) publishBorrowed(owner, entry unsafe.Pointer, value Value) 
 	c.owner = refOf(owner)
 	c.entry = refOf(entry)
 	c.value = cacheValueOf(value)
-	if c.keep != nil {
-		*c.keep = cacheKeep{}
+	if k := c.keep(); k != nil {
+		*k = cacheKeep{}
 	}
 }
 
 // publishStrong sets the objects of c and holds them in c.keep, for a kind
 // whose guard does not prove their life.
 func (c *inlineCache) publishStrong(owner, entry unsafe.Pointer, value Value) {
-	if c.keep == nil {
-		c.keep = &cacheKeep{}
+	if c.more == nil {
+		c.more = unsafe.Pointer(&cacheKeep{})
 	}
-	c.keep.owner = owner
-	c.keep.entry = entry
-	c.keep.value = value.O
+	k := c.keep()
+	k.owner = owner
+	k.entry = entry
+	k.value = value.O
 	c.owner = refOf(owner)
 	c.entry = refOf(entry)
 	c.value = cacheValueOf(value)
@@ -134,8 +167,8 @@ func (c *inlineCache) dropObjects() {
 	c.owner = 0
 	c.entry = 0
 	c.value = cacheValue{}
-	if c.keep != nil {
-		*c.keep = cacheKeep{}
+	if k := c.keep(); k != nil {
+		*k = cacheKeep{}
 	}
 }
 
@@ -145,6 +178,7 @@ func (c *inlineCache) dropObjects() {
 // polymorphic as well); a site with more types falls back to replacement
 // and backoff through the first entry.
 type attrPolyCache struct {
+	keep    cacheKeep // of the first entry (inlineCache.more)
 	entries [3]inlineCache
 
 	// sites holds the first entry of the cache and these three for the forms
@@ -250,7 +284,7 @@ const (
 	// entry itself. Reading the entry on each hit tracks replacement of
 	// the value with no dict-version validation at all; structural changes
 	// replace the keys object or clear the entry. value is the name, as in
-	// cacheGlobal and cacheBuiltin.
+	// cacheGlobal.
 	cacheModuleAttr
 
 	// A Python __getitem__ function of one exact heap type. owner is the
@@ -369,15 +403,15 @@ func attrCacheMayFill(c *inlineCache) bool {
 	// The kinds that keep only one entry have nothing to learn: a second
 	// type replaces the first, so a site that alternates between types
 	// would otherwise plan and publish on every access.
-	if c.poly == nil {
+	if !c.polymorphic {
 		if !singleEntryCacheKind(c.kind) {
 			return true
 		}
 		c.backoff--
 		return false
 	}
-	for i := range c.poly.entries {
-		if c.poly.entries[i].kind == cacheEmpty {
+	for i := range c.poly().entries {
+		if c.poly().entries[i].kind == cacheEmpty {
 			return true
 		}
 	}
@@ -462,7 +496,7 @@ func cacheDictEntry(c *inlineCache) *PyDictKeyEntry { return (*PyDictKeyEntry)(c
 // holds for tp.
 func attrCacheTypeValid(c *inlineCache, tp *TypeObject) bool {
 	return cacheOwnerIs(c, tp) && tp.TpVersionTag != 0 &&
-		uint64(tp.TpVersionTag) == c.version
+		tp.TpVersionTag == c.version
 }
 
 // descriptorClassification is CPython's DescriptorClassification of
@@ -721,11 +755,11 @@ func classLoadAttrCacheHit(obj Value, c *inlineCache) (Value, bool) {
 	}
 	// The metatype's version first: the cache borrows the metatype, and a
 	// static one, which has no version here, never dies.
-	if c.auxVersion != 0 && uint64(metatype.TpVersionTag) != c.auxVersion {
+	if c.auxVersion != 0 && metatype.TpVersionTag != c.auxVersion {
 		return NULL, false
 	}
 	cls := asType(obj)
-	if cls.TpVersionTag == 0 || uint64(cls.TpVersionTag) != c.version {
+	if cls.TpVersionTag == 0 || cls.TpVersionTag != c.version {
 		return NULL, false
 	}
 	value := c.value.get()
@@ -1160,15 +1194,15 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 		c.publishBorrowed(unsafe.Pointer(tp), plan.entry, plan.value)
 	}
 	c.shapeOrBuiltins = unsafe.Pointer(plan.shape)
-	c.version = uint64(tp.TpVersionTag)
+	c.version = tp.TpVersionTag
 	if plan.version != 0 {
-		c.version = uint64(plan.version)
+		c.version = plan.version
 	}
-	c.auxVersion = uint64(plan.auxVersion)
+	c.auxVersion = plan.auxVersion
 	if plan.shape != nil || plan.kind == cacheAttrSlot || plan.kind == cacheStoreSlot {
 		// The version guards the type, and so its layout, which it was made
 		// with.
-		c.auxVersion = uint64(tp.layout.extOffset)
+		c.auxVersion = uint32(tp.layout.extOffset)
 	}
 	c.index = int32(plan.index)
 	c.kind = plan.kind
@@ -1181,7 +1215,7 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 // order, have several. So have a store that adds an attribute and one that
 // replaces it.
 func attrCacheReplaces(c *inlineCache, tp *TypeObject, plan attrCachePlan) bool {
-	return cacheOwnerIs(c, tp) && (c.version != uint64(tp.TpVersionTag) || c.kind == plan.kind && cacheShape(c) == plan.shape)
+	return cacheOwnerIs(c, tp) && (c.version != tp.TpVersionTag || c.kind == plan.kind && cacheShape(c) == plan.shape)
 }
 
 // fillAttrCachePolymorphic publishes plan in the entry of c that it replaces
@@ -1196,12 +1230,12 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 		fillAttrCache(c, tp, plan)
 		return
 	}
-	if c.poly == nil {
-		c.poly = &attrPolyCache{}
+	if !c.polymorphic {
+		c.makePolymorphic()
 	}
 	free := -1
-	for i := range c.poly.entries {
-		e := &c.poly.entries[i]
+	for i := range c.poly().entries {
+		e := &c.poly().entries[i]
 		if e.kind == cacheEmpty {
 			if free < 0 {
 				free = i
@@ -1214,7 +1248,7 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 		}
 	}
 	if free >= 0 {
-		fillAttrCache(&c.poly.entries[free], tp, plan)
+		fillAttrCache(&c.poly().entries[free], tp, plan)
 		return
 	}
 	fillAttrCache(c, tp, plan)
@@ -1241,11 +1275,11 @@ func loadAttrCacheHitPolymorphic(ts *ThreadState, obj Value, c *inlineCache, nam
 	if value, ok := loadAttrCacheHit(ts, obj, c, name); ok {
 		return value, true
 	}
-	if c.poly == nil {
+	if !c.polymorphic {
 		return NULL, false
 	}
-	for i := range c.poly.entries {
-		if value, ok := loadAttrCacheHit(ts, obj, &c.poly.entries[i], name); ok {
+	for i := range c.poly().entries {
+		if value, ok := loadAttrCacheHit(ts, obj, &c.poly().entries[i], name); ok {
 			return value, true
 		}
 	}
@@ -1257,11 +1291,11 @@ func loadMethodCacheHitPolymorphic(ts *ThreadState, obj Value, name *StrObject, 
 	if isMeth, ok := loadMethodCacheHit(ts, obj, name, c, method); ok {
 		return isMeth, true
 	}
-	if c.poly == nil {
+	if !c.polymorphic {
 		return 0, false
 	}
-	for i := range c.poly.entries {
-		if isMeth, ok := loadMethodCacheHit(ts, obj, name, &c.poly.entries[i], method); ok {
+	for i := range c.poly().entries {
+		if isMeth, ok := loadMethodCacheHit(ts, obj, name, &c.poly().entries[i], method); ok {
 			return isMeth, true
 		}
 	}
@@ -1273,11 +1307,11 @@ func storeAttrCacheHitPolymorphic(obj, value Value, c *inlineCache, name *StrObj
 	if storeAttrCacheHit(obj, value, c, name) {
 		return true
 	}
-	if c.poly == nil {
+	if !c.polymorphic {
 		return false
 	}
-	for i := range c.poly.entries {
-		if storeAttrCacheHit(obj, value, &c.poly.entries[i], name) {
+	for i := range c.poly().entries {
+		if storeAttrCacheHit(obj, value, &c.poly().entries[i], name) {
 			return true
 		}
 	}
@@ -1661,7 +1695,7 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 //
 //go:noinline
 func builtinShadowCacheHit(ts *ThreadState, globals, builtins *DictObject, name Value, c *inlineCache) (Value, bool) {
-	if !cacheGlobalsIs(c, globals) || cacheBuiltins(c) != builtins || builtins.maVersion != c.auxVersion ||
+	if !cacheGlobalsIs(c, globals) || cacheBuiltins(c) != builtins || builtins.maVersion != c.builtinsVersion() ||
 		!DK_IS_UNICODE(globals.maKeys) {
 		// Among keys that are not all exact strs the probe below could run an
 		// __eq__, which can change the builtins: the full lookup's order.
@@ -1689,7 +1723,7 @@ func builtinShadowCacheHit(ts *ThreadState, globals, builtins *DictObject, name 
 	// Republishing the version is sound: the next key-set mutation, of this
 	// name or another, invalidates it again. It also lets a cache recover
 	// when the mutations stop.
-	c.version = globals.maVersion
+	c.value.n = globals.maVersion
 	return value, true
 }
 
@@ -1708,7 +1742,7 @@ func loadGlobalWithCache(ts *ThreadState, globals, builtins *DictObject, name Va
 		}
 	case cacheBuiltin:
 		if cacheGlobalsIs(c, globals) && cacheBuiltins(c) == builtins &&
-			globals.maVersion == c.version && builtins.maVersion == c.auxVersion {
+			globals.maVersion == c.globalsVersion() && builtins.maVersion == c.builtinsVersion() {
 			if value, ok := builtinEntryCacheHit(cacheDictEntry(c), name); ok {
 				return value
 			}
@@ -1787,10 +1821,11 @@ func fillBuiltinCache(c *inlineCache, globals, builtins *DictObject, entry *PyDi
 		return
 	}
 	dictWatchLazy(builtins)
-	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), name)
+	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 	c.shapeOrBuiltins = unsafe.Pointer(builtins)
-	c.version = globals.maVersion
-	c.auxVersion = builtins.maVersion
+	c.value = cacheValue{n: globals.maVersion, o: cacheRef(builtins.maVersion)}
+	c.version = 0
+	c.auxVersion = 0
 	c.index = 0
 	c.kind = cacheBuiltin
 }
@@ -1823,7 +1858,7 @@ func fillGetItemCache(ts *ThreadState, c *inlineCache, container Value, ownerCod
 				// assignment replaces. The frame sweep drops the entry.
 				c.publishStrong(unsafe.Pointer(tp), unsafe.Pointer(fn.funcCode), descr)
 				c.shapeOrBuiltins = nil
-				c.version = uint64(tp.TpVersionTag)
+				c.version = tp.TpVersionTag
 				c.auxVersion = 0
 				c.index = 0
 				c.kind = cacheGetItemPy

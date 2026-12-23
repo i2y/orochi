@@ -579,7 +579,7 @@ for i in range(8):
 	}
 	cache := cacheAt(callerCode, found)
 	warmAdaptiveCallCache(t, ts, callerValue, []Value{PyLong_FromLong(0)}, func() bool { return cache.kind == cacheCallPySimple })
-	if cache.kind != cacheCallPySimple || !cache.value.isNULL() || cache.entry != 0 || cache.keep != nil && *cache.keep != (cacheKeep{}) {
+	if cache.kind != cacheCallPySimple || !cache.value.isNULL() || cache.entry != 0 || cache.keep() != nil && *cache.keep() != (cacheKeep{}) {
 		t.Errorf("the cache of a simple call has to hold its kind and no function: %+v", cache)
 	}
 	// So a sweep has nothing to drop there.

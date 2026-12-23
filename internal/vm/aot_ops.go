@@ -228,10 +228,10 @@ func AOTLoadAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) Value {
 	for i := -1; i < 3; i++ {
 		ce := c
 		if i >= 0 {
-			if c.poly == nil {
+			if !c.polymorphic {
 				break
 			}
-			ce = &c.poly.entries[i]
+			ce = &c.poly().entries[i]
 		}
 		if ce.kind != cacheAttrInstance && ce.kind != cacheAttrProperty || !attrCacheTypeValid(ce, tp) {
 			continue

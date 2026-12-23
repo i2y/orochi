@@ -29,11 +29,11 @@ import (
 // siteOp returns the operation of a site of the operation base with the cache
 // entry c.
 func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
-	if c.poly != nil {
+	if c.polymorphic {
 		switch {
-		case base == bytecode.OpLoadAttr && c.poly.kind == cacheAttrInstance:
+		case base == bytecode.OpLoadAttr && c.poly().kind == cacheAttrInstance:
 			return bytecode.OpLoadAttrInstances
-		case base == bytecode.OpLoadMethod && c.poly.kind == cacheAttrMethod:
+		case base == bytecode.OpLoadMethod && c.poly().kind == cacheAttrMethod:
 			return bytecode.OpLoadMethods
 		}
 		return base
@@ -116,11 +116,11 @@ func forIterOp(kind uint8) bytecode.Op {
 // a hit, and what the hit loads. The version is unique among all types and
 // never reused, so it stands for the type, and it proves that value is alive.
 type polySite struct {
-	version uint64 // 0: no entry
-	shape   *instanceShape
+	version uint32 // 0: no entry
 	offset  uint32 // of the instExt in the instance; for an entry with a shape
-	index   int32
+	shape   *instanceShape
 	value   cacheRef
+	index   int32
 }
 
 // sync fills sites from the entries of c, whose poly is p, when they are all of
@@ -140,7 +140,7 @@ func (p *attrPolyCache) sync(c *inlineCache) {
 		if e.kind != c.kind || e.version == 0 {
 			return
 		}
-		p.sites[i] = polySite{version: e.version, shape: cacheShape(e), offset: uint32(e.auxVersion), index: e.index, value: e.value.o}
+		p.sites[i] = polySite{version: e.version, shape: cacheShape(e), offset: e.auxVersion, index: e.index, value: e.value.o}
 	}
 	p.kind = c.kind
 }
@@ -225,8 +225,8 @@ func syncSiteOp(co *PyCodeObject, pc int) {
 		next = forIterOp(iterKind(&co.code[pc]))
 	} else if co.coInline != nil {
 		c := cacheAt(co, pc)
-		if c.poly != nil {
-			c.poly.sync(c)
+		if c.polymorphic {
+			c.poly().sync(c)
 		}
 		next = siteOp(base, c)
 	}

@@ -1781,7 +1781,7 @@ eval:
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
-					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+					frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
@@ -1820,7 +1820,7 @@ eval:
 				}
 			} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 				cacheBuiltins(c) == frame.fBuiltins &&
-				frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
+				frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
 				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 					v, hit = entry.meValue, true
 				}
@@ -1861,8 +1861,8 @@ eval:
 			// lack the name, and that the entry of the builtins is still its.
 			c := cacheOf(code, in)
 			globals, builtins := frame.fGlobals, frame.fBuiltins
-			if cacheGlobalsIs(c, globals) && globals.maVersion == c.version &&
-				cacheBuiltins(c) == builtins && builtins.maVersion == c.auxVersion {
+			if cacheGlobalsIs(c, globals) && globals.maVersion == c.globalsVersion() &&
+				cacheBuiltins(c) == builtins && builtins.maVersion == c.builtinsVersion() {
 				v := cacheDictEntry(c).meValue
 				if in.Flags&bytecode.InstrFlagFusedNext == 0 {
 					regStore(regs, in.A, v)
@@ -2311,15 +2311,15 @@ eval:
 			for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 				ce := c
 				if entryIndex >= 0 {
-					if c.poly == nil {
+					if !c.polymorphic {
 						break
 					}
-					ce = &c.poly.entries[entryIndex]
+					ce = &c.poly().entries[entryIndex]
 					if ce.kind == cacheEmpty {
 						break
 					}
 				}
-				if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+				if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 					// The caches that the version of the receiver's type
 					// does not guard.
 					if ce.kind == cacheAttrClassObject {
@@ -2332,8 +2332,8 @@ eval:
 						// version is the guard of the first; zero is no
 						// version, and ce.version is never zero.
 						if cacheOwnerIs(ce, tp) {
-							if cls := asType(obj); (ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
-								uint64(cls.TpVersionTag) == ce.version {
+							if cls := asType(obj); (ce.auxVersion == 0 || tp.TpVersionTag == ce.auxVersion) &&
+								cls.TpVersionTag == ce.version {
 								if v := ce.value.get(); ce.entry == 0 || ce.entry.is(unsafe.Pointer(Py_TYPE(v))) && Py_TYPE(v).TpVersionTag == uint32(ce.index) {
 									attr, hit = v, true
 								}
@@ -2405,7 +2405,7 @@ eval:
 			// shapeValues, which is as long as the shape says.
 			obj := regLoad(regs, in.B).O
 			c := cacheOf(code, in)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			if obj.ObType.TpVersionTag == c.version {
 				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
 				if ext.shape == cacheShape(c) {
 					if i := uint(c.index); i < uint(len(ext.shapeValues)) {
@@ -2430,26 +2430,26 @@ eval:
 						meth, hit = entry.meValue, true
 					}
 				}
-			} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && cacheOwnerIs(c, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+			} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && cacheOwnerIs(c, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == c.version {
 				meth, isMeth, hit = c.value.get(), 1, true
 			} else {
 				for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 					ce := c
 					if entryIndex >= 0 {
-						if c.poly == nil {
+						if !c.polymorphic {
 							break
 						}
-						ce = &c.poly.entries[entryIndex]
+						ce = &c.poly().entries[entryIndex]
 						if ce.kind == cacheEmpty {
 							break
 						}
 					}
-					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 						// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK,
 						// as in OpLoadAttr.
 						if ce.kind == cacheAttrClassObject && cacheOwnerIs(ce, tp) {
-							if cls := asType(owner); (ce.auxVersion == 0 || uint64(tp.TpVersionTag) == ce.auxVersion) &&
-								uint64(cls.TpVersionTag) == ce.version {
+							if cls := asType(owner); (ce.auxVersion == 0 || tp.TpVersionTag == ce.auxVersion) &&
+								cls.TpVersionTag == ce.version {
 								if v := ce.value.get(); ce.entry == 0 || ce.entry.is(unsafe.Pointer(Py_TYPE(v))) && Py_TYPE(v).TpVersionTag == uint32(ce.index) {
 									meth, hit = v, true
 								}
@@ -2564,8 +2564,8 @@ eval:
 
 		case bytecode.OpLoadAttrInstances:
 			obj := regLoad(regs, in.B).O
-			if version := uint64(obj.ObType.TpVersionTag); version != 0 {
-				sites := &cacheOf(code, in).poly.sites
+			if version := obj.ObType.TpVersionTag; version != 0 {
+				sites := &(*attrPolyCache)(cacheOf(code, in).more).sites
 				for i := range sites {
 					site := &sites[i]
 					if site.version != version {
@@ -2588,7 +2588,7 @@ eval:
 			// LOAD_ATTR_SLOT. An unset slot is the full protocol's to report.
 			obj := regLoad(regs, in.B).O
 			c := cacheOf(code, in)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			if obj.ObType.TpVersionTag == c.version {
 				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
 				if i := uint(c.index); i < uint(len(ext.slots)) {
 					if v := ext.slots[i]; v.O != nil {
@@ -2605,7 +2605,7 @@ eval:
 			// LOAD_ATTR_NONDESCRIPTOR_NO_DICT.
 			obj := regLoad(regs, in.B).O
 			c := cacheOf(code, in)
-			if uint64(obj.ObType.TpVersionTag) == c.version &&
+			if obj.ObType.TpVersionTag == c.version &&
 				(cacheShape(c) == nil || (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion))).shape == cacheShape(c)) {
 				regStore(regs, in.A, c.value.get())
 				pc++
@@ -2617,8 +2617,8 @@ eval:
 			// general case for the order of the guards.
 			obj := regLoad(regs, in.B).O
 			c := cacheOf(code, in)
-			if tp := obj.ObType; cacheOwnerIs(c, tp) && (c.auxVersion == 0 || uint64(tp.TpVersionTag) == c.auxVersion) &&
-				uint64((*TypeObject)(unsafe.Pointer(obj)).TpVersionTag) == c.version {
+			if tp := obj.ObType; cacheOwnerIs(c, tp) && (c.auxVersion == 0 || tp.TpVersionTag == c.auxVersion) &&
+				(*TypeObject)(unsafe.Pointer(obj)).TpVersionTag == c.version {
 				if v := c.value.get(); c.entry == 0 || c.entry.is(unsafe.Pointer(v.O.ObType)) && v.O.ObType.TpVersionTag == uint32(c.index) {
 					regStore(regs, in.A, v)
 					pc++
@@ -2642,8 +2642,8 @@ eval:
 
 		case bytecode.OpLoadMethods:
 			owner := regLoad(regs, in.B)
-			if version := uint64(owner.O.ObType.TpVersionTag); version != 0 {
-				sites := &cacheOf(code, in).poly.sites
+			if version := owner.O.ObType.TpVersionTag; version != 0 {
+				sites := &(*attrPolyCache)(cacheOf(code, in).more).sites
 				for i := range sites {
 					site := &sites[i]
 					if site.version != version {
@@ -2663,7 +2663,7 @@ eval:
 			// LOAD_ATTR_METHOD_LAZY_DICT: lazyDictAbsent, written out.
 			owner := regLoad(regs, in.B)
 			c := cacheOf(code, in)
-			if tp := owner.O.ObType; uint64(tp.TpVersionTag) == c.version {
+			if tp := owner.O.ObType; tp.TpVersionTag == c.version {
 				if *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), tp.layout.dictOffset)) == nil {
 					regStore(regs, in.A, c.value.get())
 					regStore(regs, in.A+1, owner)
@@ -2677,7 +2677,7 @@ eval:
 			// no attribute of the name.
 			owner := regLoad(regs, in.B)
 			c := cacheOf(code, in)
-			if uint64(owner.O.ObType.TpVersionTag) == c.version {
+			if owner.O.ObType.TpVersionTag == c.version {
 				if ext := (*instExt)(unsafe.Add(unsafe.Pointer(owner.O), uintptr(c.auxVersion))); ext.shape == cacheShape(c) {
 					regStore(regs, in.A, c.value.get())
 					regStore(regs, in.A+1, owner)
@@ -2690,7 +2690,7 @@ eval:
 			// LOAD_ATTR_METHOD_NO_DICT
 			owner := regLoad(regs, in.B)
 			c := cacheOf(code, in)
-			if uint64(owner.O.ObType.TpVersionTag) == c.version {
+			if owner.O.ObType.TpVersionTag == c.version {
 				regStore(regs, in.A, c.value.get())
 				regStore(regs, in.A+1, owner)
 				pc++
@@ -2716,7 +2716,7 @@ eval:
 			// object's __setattr__ and no data descriptor of the name.
 			obj := regLoad(regs, in.A).O
 			c := cacheOf(code, in)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			if obj.ObType.TpVersionTag == c.version {
 				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
 				if ext.shape == cacheShape(c) {
 					if i := uint(c.index); i < uint(len(ext.shapeValues)) {
@@ -2732,7 +2732,7 @@ eval:
 			// them: appendShapeValue, written out as in OpStoreAttr.
 			obj := regLoad(regs, in.A).O
 			c := cacheOf(code, in)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			if obj.ObType.TpVersionTag == c.version {
 				ext, next := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion))), cacheShape(c)
 				if n := len(ext.shapeValues); ext.shape != nil && next.parent == ext.shape && next.index == n && n < cap(ext.shapeValues) {
 					values := ext.shapeValues[:n+1]
@@ -2748,7 +2748,7 @@ eval:
 			// STORE_ATTR_SLOT
 			obj := regLoad(regs, in.A).O
 			c := cacheOf(code, in)
-			if uint64(obj.ObType.TpVersionTag) == c.version {
+			if obj.ObType.TpVersionTag == c.version {
 				ext := (*instExt)(unsafe.Add(unsafe.Pointer(obj), uintptr(c.auxVersion)))
 				if i := uint(c.index); i < uint(len(ext.slots)) {
 					ext.slots[i] = regLoad(regs, in.C)
@@ -2767,15 +2767,15 @@ eval:
 				for entryIndex := -1; !stored && entryIndex < 3; entryIndex++ {
 					ce := c
 					if entryIndex >= 0 {
-						if c.poly == nil {
+						if !c.polymorphic {
 							break
 						}
-						ce = &c.poly.entries[entryIndex]
+						ce = &c.poly().entries[entryIndex]
 						if ce.kind == cacheEmpty {
 							break
 						}
 					}
-					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == ce.version) {
+					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 						continue
 					}
 					if ce.kind != cacheStoreShape {
@@ -2976,7 +2976,7 @@ eval:
 		case bytecode.OpLoadSpecial:
 			// The method of the last type (cacheSpecial).
 			if v, c := regs[in.B], cacheOf(code, in); c.kind == cacheSpecial {
-				if tp := Py_TYPE(v); c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+				if tp := Py_TYPE(v); c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && tp.TpVersionTag == c.version {
 					regs[in.A] = c.value.get()
 					regs[in.A+1] = v
 					pc++
@@ -2989,7 +2989,7 @@ eval:
 			// self before (superLookupCached).
 			if c, args := cacheOf(code, in), regs[in.B:in.B+3]; c.kind == cacheSuperInstance && c.index != 0 && in.Flags&1 != 0 {
 				if self := args[2]; self.O != nil && args[0].O == &PySuper_Type.Object && c.entry.is(unsafe.Pointer(args[1].O)) && !ts.monitoringActive {
-					if tp := self.O.ObType; c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && uint64(tp.TpVersionTag) == c.version {
+					if tp := self.O.ObType; c.owner.is(unsafe.Pointer(tp)) && tp.TpVersionTag != 0 && tp.TpVersionTag == c.version {
 						regs[in.A] = c.value.get()
 						regs[in.A+1] = self
 						pc++

@@ -265,7 +265,7 @@ func aotCallClass(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, 
 	}
 	c := cacheAt(code, pc)
 	hit := c.kind == cacheCallInit && c.owner.is(unsafe.Pointer(t)) && t.TpVersionTag != 0 &&
-		uint64(t.TpVersionTag) == c.version && Py_IS_TYPE(c.value.get(), &PyFunction_Type)
+		t.TpVersionTag == c.version && Py_IS_TYPE(c.value.get(), &PyFunction_Type)
 	var init Value
 	if hit {
 		init = c.value.get()
@@ -282,7 +282,7 @@ func aotCallClass(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, 
 	if !hit && (c.kind == cacheEmpty || attrCacheMayFill(c)) && t.TpVersionTag != 0 {
 		c.publishBorrowed(unsafe.Pointer(t), nil, init)
 		c.shapeOrBuiltins = nil
-		c.version = uint64(t.TpVersionTag)
+		c.version = t.TpVersionTag
 		c.auxVersion = 0
 		c.index = 0
 		c.kind = cacheCallInit
