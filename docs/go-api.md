@@ -14,8 +14,8 @@ interpreters that Python code makes (`concurrent.interpreters`, PEP 734, and
 `concurrent.futures.InterpreterPoolExecutor`; see "Limitations"), the executor of the code of AI
 agents (`Executor`, `RunCode`), in process or in a child process (`ChildProcess`), with its MCP
 server (`orochi --mcp`, package `mcpserver`), Go values as Python objects (`Class`), Python web
-applications as `http.Handler`s (packages `asgi`, `wsgi` and `serve`), `pydantic_core` in Go
-(package `pydantic`), and a part of `cryptography` in Go (package `cryptography`).
+applications as `http.Handler`s (packages `asgi`, `wsgi` and `serve`), and `pydantic_core` in Go
+(package `pydantic`).
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
@@ -1296,10 +1296,6 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   2.50.5, translated to Go, to every interpreter that the program opens after that. Pydantic
   itself is Python code and comes from `Options.Path`. The `orochi` command has it, unless it is
   built with the tag `orochi_nopydantic`.
-- **cryptography.** Importing `github.com/i2y/orochi/cryptography` for its effect adds
-  `cryptography` 46.0.3 with a compiled part written in Go: hashes, HMAC and RSA. The rest raises
-  `UnsupportedAlgorithm` ([Packages and tools](guide/packages.md#cryptography)). The `orochi`
-  command has it, unless it is built with the tag `orochi_nocryptography`.
 
 ### Standard library and start-up
 

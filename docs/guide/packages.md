@@ -1,6 +1,6 @@
 # Packages and tools
 
-orochi runs **pure-Python packages**: those whose wheels are `py3-none-any`, as many packages on PyPI are. It cannot load C extensions, so NumPy, pandas, lxml and the like do not import:
+orochi runs **pure-Python packages**: those whose wheels are `py3-none-any`, as many packages on PyPI are. It cannot load C extensions, so NumPy, pandas, lxml, cryptography and the like do not import:
 
 ```pycon
 >>> import pandas
@@ -10,7 +10,7 @@ Traceback (most recent call last):
 ModuleNotFoundError: No module named 'pandas'
 ```
 
-Two compiled packages work all the same, because orochi has them built in: Pydantic's core (see [Pydantic and FastAPI](#pydantic-and-fastapi)) and a part of cryptography (see [cryptography](#cryptography)).
+One compiled package works all the same: Pydantic's core, which orochi has built in (see [Pydantic and FastAPI](#pydantic-and-fastapi)).
 
 ## A virtual environment with pip
 
@@ -49,22 +49,6 @@ It is pydantic-core 2.50.5, the version that Pydantic 2.14.4 needs. The option `
 - In a Go program, the import `_ "github.com/i2y/orochi/pydantic"` adds the package to the interpreters.
 
 [Web applications](web.md) shows how to serve FastAPI applications.
-
-## cryptography
-
-The package `cryptography` is written in Rust and C. orochi has version 46.0.3 built in: the Python files of the package, with a compiled part that is written in Go, over Go's own `crypto` packages. pip sees it as installed, so packages that ask for it, such as `pyjwt[crypto]`, install.
-
-It has a part of the original:
-
-- the hashes, except SM3, and HMAC,
-- RSA: making, reading and writing keys (PEM and DER, PKCS #8 and PKCS #1, with a password too), signatures with PKCS #1 v1.5 and PSS, encryption with PKCS #1 v1.5 and OAEP.
-
-That is enough for the RS256, RS384, RS512, PS256, PS384 and PS512 tokens of PyJWT, and for the login of PyMySQL and aiomysql to MySQL 8 without TLS.
-
-Everything else raises `cryptography.exceptions.UnsupportedAlgorithm`, the exception with which the package says that the library below it lacks an algorithm: elliptic curves, Ed25519, ciphers (and so Fernet), key derivations. `cryptography.x509` cannot be imported. With RSA, the same exception comes for keys of less than 1024 bits, for PSS with an empty salt or with another hash in MGF1 than that of the message, and for a new key with the public exponent 3. Reading a private key checks that its numbers belong together, but not that its two factors are primes, as the original does unless `unsafe_skip_rsa_key_validation` is given.
-
-- The original of version 46.0.3 that is installed for CPython in a directory of `sys.path` works like the built-in one: orochi takes its Python files, and its own Go code in place of the compiled module. With another version, the import raises `ImportError`.
-- In a Go program, the import `_ "github.com/i2y/orochi/cryptography"` adds the package to the interpreters.
 
 ## Lock files with uv
 
