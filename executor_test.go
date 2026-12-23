@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -563,7 +563,7 @@ func TestExecutorMemoryBomb(t *testing.T) {
 // new process of the test binary, and returns the Result that it printed.
 func runExecutorChild(t *testing.T, kind, name string) *Result {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestExecutorChild$", "-test.v")
+	cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestExecutorChild$", "-test.v")
 	cmd.Env = append(os.Environ(), "OROCHI_EXECUTOR_CHILD="+kind+":"+name)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

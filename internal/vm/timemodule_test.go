@@ -83,7 +83,7 @@ func runTimeProgramWith(t *testing.T, env []string, setup func(*ThreadState), sr
 func checkTimeProgram(t *testing.T, tz, src string) {
 	t.Helper()
 	env := timeEnv(tz)
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-c", src)
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-c", src)
 	cmd.Env = env
 	var wantOut, wantErr bytes.Buffer
 	cmd.Stdout = &wantOut
@@ -412,7 +412,7 @@ for f in ['%y', '%x', '%c', '%D', '%y %x %c %D', '%Y', '%g', '%C', '%Ex', '%Oy',
     sys.stdout.flush()
 `
 	env := append(timeEnv("UTC"), "CHECK_STRFTIME_FORMATS_FOR_TWO_DIGIT_YEARS=1")
-	cmd := exec.Command(cpython(t), "-P", "-s", "-B", "-c", src)
+	cmd := cpytest.Child(t, cpython(t), "-P", "-s", "-B", "-c", src)
 	cmd.Env = env
 	var wantOut, wantErr bytes.Buffer
 	cmd.Stdout = &wantOut

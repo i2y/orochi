@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
@@ -259,7 +260,7 @@ func TestPackage(t *testing.T) {
 
 	driver := writeFile(t, root, "driver.py", pkgDriver)
 	counts := filepath.Join(root, "counts.txt")
-	cmd := exec.Command(exe, compiledDir, driver, counts)
+	cmd := cpytest.Child(t, exe, compiledDir, driver, counts)
 	cmd.Env = childEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {

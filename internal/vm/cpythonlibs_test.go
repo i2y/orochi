@@ -15,7 +15,6 @@ package vm
 
 import (
 	"fmt"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -58,7 +57,7 @@ func cpythonLibVersions(t testing.TB) refLibVersions {
 	t.Helper()
 	path := cpython(t)
 	refLibs.once.Do(func() {
-		cmd := exec.Command(path, "-I", "-B", "-c", refLibsProgram)
+		cmd := cpytest.Child(t, path, "-I", "-B", "-c", refLibsProgram)
 		cmd.Env = cpytest.Env()
 		out, err := cmd.Output()
 		if err != nil {

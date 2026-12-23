@@ -27,6 +27,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // wheelFile is a member of a test wheel.
@@ -206,7 +208,7 @@ func (e *installEnv) runWith(env []string, args ...string) (string, bool) {
 
 func runPython(t *testing.T, exe string, env []string, args ...string) (string, bool) {
 	t.Helper()
-	cmd := exec.Command(exe, args...)
+	cmd := cpytest.Child(t, exe, args...)
 	cmd.Env = append(append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1"), env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err == nil
@@ -420,7 +422,7 @@ func TestInstallFilesScriptsAndRecord(t *testing.T) {
 	// The script of the entry point runs through its launcher. (That of
 	// .data/scripts has pip's plain shebang, which a path with a space
 	// breaks, as with pip.)
-	cmd := exec.Command(filepath.Join(target, "bin/demo"))
+	cmd := cpytest.Child(t, filepath.Join(target, "bin/demo"))
 	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONPATH="+target)
 	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "main\n" {
 		t.Errorf("bin/demo: %q, %v", out, err)
@@ -728,7 +730,7 @@ func TestInstallInterrupted(t *testing.T) {
 	slowPkg := "name = \"slow\"\nversion = \"1.0\"\nwheels = [" + e.add("slow/"+slow.filename(), data) + "]"
 	lock := e.lock("pylock.toml", "", e.wheelPackage("fast", "1.0", "", fast), slowPkg)
 	target := filepath.Join(e.dir, "target")
-	cmd := exec.Command(os.Args[0], "-m", "orochi.install", "--cache-dir", e.cache, "--target", target, lock)
+	cmd := cpytest.Child(t, os.Args[0], "-m", "orochi.install", "--cache-dir", e.cache, "--target", target, lock)
 	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

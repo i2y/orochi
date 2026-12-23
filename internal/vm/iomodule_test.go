@@ -14,10 +14,11 @@ package vm
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // ioPrelude starts every test program.
@@ -285,7 +286,7 @@ func TestIOOpenCodeHook(t *testing.T) {
 		ioOpenCodeHookChild(t)
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestIOOpenCodeHook$", "-test.v")
+	cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestIOOpenCodeHook$", "-test.v")
 	cmd.Env = append(os.Environ(), "OROCHI_IO_HOOK_CHILD=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestIOOpenCodeHook") {
