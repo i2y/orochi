@@ -950,6 +950,9 @@ func _Pickler_GetString(ts *ThreadState, self *PicklerObject) Value {
 	self.outputBuffer = nil
 	/* Resize down to exact size (orochi: the bytes object is made of the
 	   exact size) */
+	if largeRefused(ts, len(output)) {
+		return NULL
+	}
 	result := bytesCopy(output)
 	picklePutOutputBuf(buffer)
 	return result
@@ -1039,6 +1042,9 @@ func _Pickler_Write(ts *ThreadState, self *PicklerObject, s []byte) int {
 	if required > len(self.outputBuffer) {
 		/* Make place in buffer for the pickle chunk */
 		size := (self.outputLen + n) / 2 * 3
+		if largeRefused(ts, size) {
+			return -1
+		}
 		if required > self.maxOutputLen {
 			self.maxOutputLen = size
 		}

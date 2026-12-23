@@ -1,6 +1,8 @@
 package vm
 
 import (
+	"math/bits"
+	"sync"
 	"unsafe"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -76,8 +78,8 @@ const (
 )
 
 // makeCaches makes the inline caches of co, which ts is to run, and
-// remembers those that may be dropped. The ones of a module or a class body
-// go with the code object, those of a generator may be needed by one that is
+// remembers those that may be dropped. The body of a module or a class borrows
+// them (bodyCaches), those of a generator may be needed by one that is
 // suspended, and compiled code expects its own. ts is nil for code that keeps
 // them.
 func (co *PyCodeObject) makeCaches(ts *ThreadState) {
@@ -90,15 +92,82 @@ func (co *PyCodeObject) makeCaches(ts *ThreadState) {
 		interp.youngCaches = append(interp.youngCaches, co)
 		interp.youngCacheCount += int(co.coInlineCount)
 	}
-	if co.coInlineCount == 0 {
+	switch n := int(co.coInlineCount); {
+	case n == 0:
 		co.coInline = &noCaches
 		return
+	case ts != nil && co.coCacheDrops == bodyNotRun && co.coAOT == nil && n <= bodyCachesMax && co.coFlags&bodyFlags == 0:
+		co.coCacheDrops = bodyLent
+		co.coInline = ts.interp.bodyCaches.take(n)
+	default:
+		co.coInline = &make([]inlineCache, n)[0]
 	}
-	caches := make([]inlineCache, co.coInlineCount)
-	if len(caches) > maxSites {
+	if caches := co.inlineCaches(); len(caches) > maxSites {
 		caches[maxSites].kind = cacheNever
 	}
-	co.coInline = &caches[0]
+}
+
+// The body of a module or a class runs once, so what it learns is of no use
+// afterwards. Its caches are lent to it, and the next body has them: the
+// import of a large program would otherwise make an array for each. A body that
+// runs again gets caches of its own.
+const (
+	bodyNotRun uint8 = iota
+	bodyLent         // coInline is lent (bodyEnded)
+	bodyRun
+
+	// Bodies of up to bodyCachesMin<<(bodyCachesSizes-1) caches borrow.
+	bodyCachesMin   = 1 << 5
+	bodyCachesSizes = 7
+	bodyCachesMax   = bodyCachesMin << (bodyCachesSizes - 1)
+
+	// bodyFlags are the flags that code other than such a body has.
+	bodyFlags = CO_OPTIMIZED | CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR
+)
+
+// bodyCaches are cleared arrays of inline caches that no code uses, by their
+// size: bodyCachesMin caches, twice as many, and so on. A pool holds the address
+// of the first one. Go's collector frees those that wait.
+type bodyCaches [bodyCachesSizes]sync.Pool
+
+// take returns the first of n empty caches.
+func (b *bodyCaches) take(n int) *inlineCache {
+	size := bodyCachesSize(n)
+	if first, _ := b[size].Get().(*inlineCache); first != nil {
+		return first
+	}
+	return &make([]inlineCache, bodyCachesMin<<size)[0]
+}
+
+// put takes back the n caches of take, which nothing uses any more.
+func (b *bodyCaches) put(first *inlineCache, n int) {
+	clear(unsafe.Slice(first, n))
+	b[bodyCachesSize(n)].Put(first)
+}
+
+func bodyCachesSize(n int) int { return bits.Len(uint(n-1) / bodyCachesMin) }
+
+// bodyEnded takes back the caches that co has borrowed, after a run of it has
+// ended. The code can run elsewhere at the same time, in another thread or
+// below this run; it then keeps them.
+func bodyEnded(ts *ThreadState, co *PyCodeObject) {
+	if co.coCacheDrops != bodyLent || co.coFlags&bodyFlags != 0 {
+		return
+	}
+	co.coCacheDrops = bodyRun
+	interp := ts.interp
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		for frame := t.currentFrame; frame != nil; frame = frame.previous {
+			if frame.fExecutable.O == &co.Object {
+				return
+			}
+		}
+	}
+	first := co.coInline
+	co.dropCaches()
+	interp.bodyCaches.put(first, int(co.coInlineCount))
 }
 
 // dropYoungCaches drops the caches of the functions of interp.youngCaches
@@ -139,4 +208,26 @@ func dropYoungCaches(interp *Interpreter) {
 	HEAD_UNLOCK(interp)
 	clear(young[len(kept):])
 	interp.youngCaches = kept
+}
+
+// PyInterpreterState_DropStartCaches drops the inline caches of the functions
+// that the start of the interpreter of ts ran, a quarter of the memory of an
+// interpreter that waits for work: most of them never run again. It does not
+// count as a drop, so they keep their caches as early as others do. It also
+// drops what the registers of the finished frames refer to, such as the code of
+// modules.
+func PyInterpreterState_DropStartCaches(ts *ThreadState) {
+	interp := ts.interp
+	started := interp.youngCaches
+	interp.youngCaches = append([]*PyCodeObject(nil), started...)
+	dropYoungCaches(interp)
+	for _, co := range started {
+		if co.coInline == nil {
+			co.coCacheDrops--
+		}
+	}
+	if len(interp.youngCaches) == 0 {
+		interp.youngCaches = nil
+	}
+	python_sweep_thread_frames(ts)
 }

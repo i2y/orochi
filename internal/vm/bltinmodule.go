@@ -190,7 +190,9 @@ func builtin___build_class__(ts *ThreadState, self Value, args []Value, kwnames 
 			metaname, Py_TYPE(ns).TpName)
 		return NULL
 	}
+	body := asFunction(fn).funcCode
 	cell = _PyEval_Vector(ts, asFunction(fn), ns, nil, 0, nil)
+	bodyEnded(ts, body)
 	if !cell.IsNULL() {
 		if !Is(bases, orig_bases) {
 			if PyMapping_SetItemString(ts, ns, "__orig_bases__", orig_bases) < 0 {

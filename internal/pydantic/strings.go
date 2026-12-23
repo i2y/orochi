@@ -11,10 +11,13 @@ type internedString int
 
 // internedTexts are the texts of the interned strings, in the order of their
 // indexes. Only package variables add to it.
-var internedTexts []string
+var internedTexts = make([]string, 0, internedRoom)
+
+// internedRoom is enough for all interned strings: about 330.
+const internedRoom = 384
 
 // internedIndexes finds the interned strings by their texts.
-var internedIndexes = map[string]internedString{}
+var internedIndexes = make(map[string]internedString, internedRoom)
 
 // newInterned makes an interned string, or returns the one that has the text
 // already. The variables below have all that the crate has; a file that needs

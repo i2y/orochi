@@ -124,6 +124,27 @@ func (o overlay) Stat(name string) (fs.FileInfo, error) {
 	return info, err
 }
 
+// EmbeddedKind is zipFS.EmbeddedKind of both layers: 1 for a file, 2 for a
+// directory and 0 for an error of Stat.
+func (o overlay) EmbeddedKind(name string) int {
+	upper, ok1 := o.upper.(*zipFS)
+	lower, ok2 := o.lower.(*zipFS)
+	if ok1 && ok2 && upper.trusted {
+		if k := upper.EmbeddedKind(name); k != 0 {
+			return k
+		}
+		return lower.EmbeddedKind(name)
+	}
+	info, err := o.Stat(name)
+	switch {
+	case err != nil:
+		return 0
+	case info.IsDir():
+		return 2
+	}
+	return 1
+}
+
 // ReadString returns the data of the file name as a string in memory that is
 // not a copy, when the layer that has the file can (zipFS.ReadString), or
 // false.

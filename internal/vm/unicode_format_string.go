@@ -966,6 +966,9 @@ func fastSimpleFormatASCII(ts *ThreadState, self, args Value) (res Value, hit bo
 		return NULL, false
 	}
 
+	if n := fields * int(unsafe.Sizeof(0)); n >= memLargeAlloc && allocTooLarge(n) {
+		return NULL, false // the full parser raises
+	}
 	argvals := asTuple(args).ObItem
 	total := literalBytes
 	intDigits := make([]int, fields)
@@ -996,6 +999,9 @@ func fastSimpleFormatASCII(ts *ThreadState, self, args Value) (res Value, hit bo
 		}
 	}
 
+	if total >= memLargeAlloc && allocTooLarge(total) {
+		return NULL, false
+	}
 	out := newStrAlloc(total, PyUnicode_1BYTE_KIND, true)
 	buf := PyUnicode_DATA(out)
 	pos := 0

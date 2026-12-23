@@ -29,6 +29,9 @@ var (
 	dump      = flag.Bool("dump", false, "print the programs and run nothing")
 	reduce    = flag.Int("reduce", 3, "how many failing programs to reduce")
 	rounds    = flag.Int("rounds", 25, "the most rounds of a reduction")
+	awaits    = flag.Bool("awaits", false, "programs of coroutines that await each other (randgen.Awaits), in place of those of randgen.Sites")
+	jumps     = flag.Bool("jumps", false, "programs of randgen.Jumps, which can crash CPython: give orochi twice, or -embed")
+	loops     = flag.Bool("loops", false, "programs of for loops (randgen.Iterators)")
 	timeout   = flag.Duration("timeout", 20*time.Second, "the time that a program may take")
 	processes = flag.Int("p", 3, "processes that run programs at the same time")
 )
@@ -46,8 +49,16 @@ func main() {
 			programs = append(programs, progrun.Program{Name: strings.TrimSuffix(filepath.Base(file), ".py"), Src: string(src)})
 		}
 	} else {
+		source := randgen.Sites
+		if *awaits {
+			source = randgen.Awaits
+		} else if *jumps {
+			source = randgen.Jumps
+		} else if *loops {
+			source = randgen.Iterators
+		}
 		for i := range uint64(*n) {
-			programs = append(programs, progrun.Program{Name: fmt.Sprintf("t%d", *seed+i), Src: randgen.Sites(*seed + i)})
+			programs = append(programs, progrun.Program{Name: fmt.Sprintf("t%d", *seed+i), Src: source(*seed + i)})
 		}
 	}
 	if *dump {
@@ -99,7 +110,7 @@ func run(programs []progrun.Program, opts progrun.Options) (failures int, err er
 			runs += b
 		}
 		lines += strings.Count(r.Want, "\n")
-		if strings.Contains(r.Want, "Traceback (most recent call last)") {
+		if strings.Contains(r.Want, "Traceback (most recent call last)") || strings.Contains(r.Want, "SyntaxError: ") {
 			ended++ // before its last block: a fault of the generator
 			fmt.Printf("%s ends with an exception\n", r.Name)
 		}

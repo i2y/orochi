@@ -87,7 +87,7 @@ func holdTraceback(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObje
 	return frame.instrPtr
 }
 
-// The states of a handler in PyCodeObject.quietHandlers.
+// The states of a handler in codeLazy.quietHandlers.
 const (
 	handlerUnknown = iota
 	handlerShown
@@ -98,11 +98,12 @@ const (
 // of the exception that it handles, or raises it again, before its POP_EXCEPT,
 // and does not suspend its generator meanwhile.
 func handlerIsQuiet(code *PyCodeObject, h *bytecode.Handler) bool {
-	known := code.quietHandlers.Load()
+	quiet := &code.lazy().quietHandlers
+	known := quiet.Load()
 	if known == nil {
 		states := make([]atomic.Uint32, len(code.coExceptiontable))
-		code.quietHandlers.CompareAndSwap(nil, &states)
-		known = code.quietHandlers.Load()
+		quiet.CompareAndSwap(nil, &states)
+		known = quiet.Load()
 	}
 	for i := range *known {
 		if &code.coExceptiontable[i] != h {

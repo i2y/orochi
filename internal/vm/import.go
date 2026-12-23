@@ -34,12 +34,12 @@
 //     (moduleDefIndexes), and a definition has slots (m_slots) when it has
 //     an exec function (MExec) or other slots (MSlots).
 //   - The frozen modules are sources (frozen.go): unmarshal_frozen_code
+//     unmarshals the code that was made of them at build time, a new code
+//     object at each call as in CPython. When that is out of date it
 //     compiles them, with the file name "<frozen NAME>" that
 //     Programs/_freeze_module gives, and keeps the code object of each for
-//     the interpreter, so that a source is compiled once per interpreter.
-//     CPython unmarshals a new code object at each call: here the calls get
-//     the same object, so _imp._fix_co_filename on the code of a frozen
-//     module changes the code that later imports of it run. There is no
+//     the interpreter, so that a source is compiled once per interpreter:
+//     then the calls get the same object. There is no
 //     marshaled code of the frozen modules: _imp.find_frozen(name,
 //     withdata=True) gives None for the data. Data given to
 //     _imp.get_frozen_object is marshaled code, which marshal reads as in
@@ -208,8 +208,9 @@ type _import_state struct {
 	// pending-submodule path (interp->imports.has_lazy_submodules).
 	hasLazySubmodules atomic.Int32
 
-	// frozenCode holds the code objects of the frozen modules compiled in
-	// the interpreter, by frozen id (see unmarshal_frozen_code).
+	// frozenCode holds the code objects of the frozen modules whose source
+	// was compiled in the interpreter, by frozen id (see
+	// unmarshal_frozen_code).
 	frozenCode   map[string]Value
 	frozenCodeMu sync.Mutex
 
@@ -1845,29 +1846,32 @@ func unmarshal_frozen_code(ts *ThreadState, interp *Interpreter, info *frozen_in
 // unmarshaling its generated marshal data, or compiling its source as a
 // fallback, the first time (see unmarshal_frozen_code).
 func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info) Value {
+	if data, marshaled := embeddedMarshaledFrozenCode(info.frozenid); marshaled {
+		co := PyMarshal_ReadTrustedObjectFromString(ts, data, true)
+		if co.IsNULL() {
+			PyErr_Clear(ts)
+			set_frozen_error(ts, FROZEN_INVALID, info.nameobj)
+			return NULL
+		}
+		importsOf(interp).frozenCodeMu.Lock()
+		importsOf(interp).frozenFuncs.note(info.frozenid, co)
+		importsOf(interp).frozenCodeMu.Unlock()
+		return co
+	}
 	importsOf(interp).frozenCodeMu.Lock()
 	co, ok := importsOf(interp).frozenCode[info.frozenid]
 	importsOf(interp).frozenCodeMu.Unlock()
 	if !ok {
-		if data, marshaled := embeddedMarshaledFrozenCode(info.frozenid); marshaled {
-			co = PyMarshal_ReadTrustedObjectFromString(ts, data, true)
-			if co.IsNULL() {
-				PyErr_Clear(ts)
-				set_frozen_error(ts, FROZEN_INVALID, info.nameobj)
-				return NULL
-			}
-		} else {
-			source, ok := frozen.Source(info.source)
-			if !ok {
-				set_frozen_error(ts, FROZEN_INVALID, info.nameobj)
-				return NULL
-			}
-			noteFrozenSourceCompilation()
-			filename := PyUnicode_FromString("<frozen " + info.frozenid + ">")
-			co = Py_CompileStringObject(ts, source, filename, Py_file_input, nil, 0)
-			if co.IsNULL() {
-				return NULL
-			}
+		source, ok := frozen.Source(info.source)
+		if !ok {
+			set_frozen_error(ts, FROZEN_INVALID, info.nameobj)
+			return NULL
+		}
+		noteFrozenSourceCompilation()
+		filename := PyUnicode_FromString("<frozen " + info.frozenid + ">")
+		co = Py_CompileStringObject(ts, source, filename, Py_file_input, nil, 0)
+		if co.IsNULL() {
+			return NULL
 		}
 		importsOf(interp).frozenCodeMu.Lock()
 		if prev, ok := importsOf(interp).frozenCode[info.frozenid]; ok {

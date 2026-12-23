@@ -1037,10 +1037,6 @@ eval:
 			if iter.ObType == &PyRangeIter_Type {
 				it := (*_PyRangeIterObject)(unsafe.Pointer(iter))
 				if it.len <= 0 {
-					if it.loop {
-						ts.loopIters.rng = it
-						registerOf(regs, in.B).O = nil
-					}
 					pc = int(in.C)
 					continue
 				}
@@ -1072,10 +1068,6 @@ eval:
 				if uint(index) >= uint(len(seq.ObItem)) {
 					it.itIndex = -1
 					it.itSeq = nil
-					if it.loop {
-						ts.loopIters.list = it
-						registerOf(regs, in.B).O = nil
-					}
 					pc = int(in.C)
 					continue
 				}
@@ -1105,10 +1097,6 @@ eval:
 				}
 				if uint(index) >= uint(len(seq.ObItem)) {
 					it.itSeq = nil
-					if it.loop {
-						ts.loopIters.tuple = it
-						registerOf(regs, in.B).O = nil
-					}
 					pc = int(in.C)
 					continue
 				}
@@ -1351,10 +1339,6 @@ eval:
 					}
 					if i >= n {
 						di.diDict = nil
-						if di.loop {
-							ts.loopIters.dict = di
-							registerOf(regs, in.B).O = nil
-						}
 						next = NULL
 					} else if di.len == 0 {
 						fast = false
@@ -1437,10 +1421,6 @@ eval:
 						next = table[i].key
 					} else {
 						si.siSet = nil
-						if si.loop {
-							ts.loopIters.set = si
-							registerOf(regs, in.B).O = nil
-						}
 						next = NULL
 					}
 				}
@@ -1467,10 +1447,6 @@ eval:
 				}
 				if i >= n {
 					di.diDict = nil
-					if di.loop {
-						ts.loopIters.dict = di
-						registerOf(regs, in.B).O = nil
-					}
 					pc = int(in.C)
 					continue
 				}
@@ -1585,45 +1561,6 @@ eval:
 			typ := Py_TYPE(v)
 			if typ == &PyGen_Type || typ == &PyRangeIter_Type || typ == &PyEnum_Type || typ == &PyZip_Type {
 				regs[in.A] = v
-				pc++
-				continue
-			}
-			// loopIter, when a loop has given an iterator back. The driver
-			// makes the first one, and the one of a loop that fills a list.
-			if iterKind(in) != cacheIterPlain {
-				break
-			}
-			var dict *DictObject
-			var itertype *TypeObject
-			switch typ {
-			case &PyList_Type:
-				if it := ts.loopIters.list; it != nil {
-					ts.loopIters.list = nil
-					it.itIndex, it.itSeq = 0, asList(v)
-					regs[in.A] = valueOf(it)
-					pc++
-					continue
-				}
-			case &PyTuple_Type:
-				if it := ts.loopIters.tuple; it != nil {
-					ts.loopIters.tuple = nil
-					it.itIndex, it.itSeq = 0, asTuple(v)
-					regs[in.A] = valueOf(it)
-					pc++
-					continue
-				}
-			case &PyDict_Type:
-				dict, itertype = asDict(v), &PyDictIterKey_Type
-			case &PyDictItems_Type:
-				dict, itertype = cast[_PyDictViewObject](v.O).dvDict, &PyDictIterItem_Type
-			case &PyDictValues_Type:
-				dict, itertype = cast[_PyDictViewObject](v.O).dvDict, &PyDictIterValue_Type
-			}
-			if it := ts.loopIters.dict; it != nil && dict != nil {
-				ts.loopIters.dict = nil
-				it.Object.ObType = itertype
-				it.diDict, it.diUsed, it.diPos, it.len = dict, dict.maUsed, 0, dict.maUsed
-				regs[in.A] = valueOf(it)
 				pc++
 				continue
 			}

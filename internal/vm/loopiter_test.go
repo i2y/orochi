@@ -269,11 +269,27 @@ const loopReaders = `def inside(x):
 def after(x):
     for a in x: pass
     return [1]
+def handled(x):
+    k = [0, 0, 0, [0 for a in x]]
+    try: raise KeyError
+    except KeyError: return [1]
+def again(x):
+    out = []
+    for a in x: pass
+    for b in x: out = b
+    return out
+def back(x, n, m):
+    out = []
+    for a in x: out = a
+    while n: n = m
+    return out
 `
 
 // TestLoopIteratorFromMarshal runs code that the compiler does not make, as
-// marshal can bring it: it reads the register of the iterator inside the loop
-// and after it. No other loop may get an iterator that it keeps.
+// marshal can bring it: it reads the register of the iterator inside the loop,
+// after it, in a handler and by another loop, or goes back to the FOR_ITER after
+// the loop. No other loop may get an iterator
+// that it keeps.
 func TestLoopIteratorFromMarshal(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	module := marshalTestCompile(t, ts, loopReaders, "<iter>")
@@ -283,6 +299,39 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
 			return
 		}
 		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+		if co.coQualname.goString() == "again" {
+			// The second loop goes on with the iterator of the first.
+			var gets []int
+			for pc := range co.code {
+				if co.code[pc].Op == bytecode.OpGetIter {
+					gets = append(gets, pc)
+				}
+			}
+			if len(gets) != 2 || co.code[gets[0]].A != co.code[gets[1]].A || co.code[gets[1]-1].Op != bytecode.OpMove {
+				t.Fatalf("the loops of again: %v", co.code)
+			}
+			co.code[gets[1]-1] = bytecode.Instr{Op: bytecode.OpNop}
+			co.code[gets[1]] = bytecode.Instr{Op: bytecode.OpNop}
+			changed++
+			return
+		}
+		if co.coQualname.goString() == "back" {
+			// The end of the second loop goes back to the FOR_ITER of the
+			// first, whose iterator is exhausted.
+			step, jumps := -1, 0
+			for pc := range co.code {
+				switch in := &co.code[pc]; in.Op {
+				case bytecode.OpForIter:
+					step = pc
+				case bytecode.OpJumpBackward:
+					if jumps++; jumps == 2 {
+						in.A = int32(step)
+						changed++
+					}
+				}
+			}
+			return
+		}
 		for pc := range co.code {
 			if co.code[pc].Op != bytecode.OpGetIter {
 				continue
@@ -296,8 +345,8 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
 			}
 		}
 	})
-	if changed != 2 {
-		t.Fatalf("%d functions of 2 have a load of 1 after their loop", changed)
+	if changed != 5 {
+		t.Fatalf("%d functions of 5 are changed", changed)
 	}
 	data := marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION)
 	loaded, msg := marshalTestLoad(ts, data)
@@ -313,6 +362,10 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
         for s in [1, 2], (3, 4), {5: 6, 7: 8}, {9, 10}, {1: 2, 3: 4}.items():
             kept = [i[1] for i in inside(s)] + after(s)
             left = [len(list(k)) for k in kept]
+            more = handled(s) + handled(iter(s))
+            assert [list(k) for k in more] == [[], []] and more[0] is not more[1], more
+            assert again(s) == again(iter(s)) == [], again(s)
+            kept += more
             for a in s: pass
             for a in s:
                 for k in kept: assert list(k) == []
@@ -324,12 +377,262 @@ func TestLoopIteratorFromMarshal(t *testing.T) {
             seen.append([len(list(k)) for k in kept])
             for b in range(3):
                 for k in kept: assert list(k) == []
+def run_back():
+    kinds = [lambda: [1, 2], lambda: (3, 4), lambda: range(4), lambda: {5: 6}, lambda: {5: 6}.values(), lambda: {5: 6}.items(), lambda: {9}, lambda: frozenset([9]),
+        lambda: zip([1], [2]), lambda: enumerate([1]), lambda: iter([1, 2]), lambda: "ab", lambda: (i for i in range(3))]
+    ends = [2, 4, 3, 5, 6, (5, 6), 9, 9, (1, 2), (0, 1), 2, "b", 2]
+    for kind, end in list(zip(kinds, ends)) * 2:
+        for i in range(12): assert back(kind(), 0, 0) == end
+        for i in range(12): assert back(kind(), 1, 0) == end, end
 seen = []
 run()
+run_back()
 r = str(set(map(str, seen)))
 `
 	if PyEval_EvalCode(ts, marshalTestCompile(t, ts, src, "<run>").value(), asDict(globals), globals).IsNULL() {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	t.Log(asStr(PyDict_GetItemString(ts, globals, "r")).goString())
+}
+
+// TestListFromOwnIterator makes lists with comprehensions over iterators that
+// the program has made, and has taken items from, or all of them.
+func TestListFromOwnIterator(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class L(list): pass
+class T(tuple): pass
+class D(dict): pass
+class S(set): pass
+def plain(it): return [x for x in it]
+def more(it): return [(x, 1) for x in it]
+def show(it):
+    a, b = plain(it), None
+    return len(a), sys.getsizeof(a), str(a)[:40]
+for i in range(20): plain([1, 2]); more([1, 2])
+makers = [list, tuple, L, T, S, set, frozenset, dict.fromkeys, D.fromkeys, lambda r: dict.fromkeys(r).values(), lambda r: dict.fromkeys(r).items(), lambda r: r,
+    lambda r: reversed(list(r)), lambda r: reversed(dict.fromkeys(r)), lambda r: zip(r, r), enumerate, lambda r: (i for i in r), lambda r: map(abs, r)]
+for k, make in enumerate(makers):
+    for n in 0, 1, 2, 4, 5, 9, 17, 40, 100:
+        for used in 0, 1, 3, n - 1, n, n + 1:
+            it = iter(make(range(n)))
+            for i in range(used): next(it, None)
+            print(k, n, used, show(it), show(it), more(it))
+for cls in list, L:
+    for start in 3, 10:
+        a = cls(range(start)); it = iter(a); next(it); next(it)
+        a.extend(range(20)); print(show(it), show(it)); a.append(1); print(show(it))
+        a = cls(range(start)); it = iter(a); next(it); next(it); next(it)
+        del a[1:]; print(show(it)); a.extend(range(9)); print(show(it), more(it))
+for cls in dict, D, set, S:
+    a = cls.fromkeys(range(5)) if hasattr(cls, "fromkeys") else cls(range(5))
+    it = iter(a); next(it)
+    a.pop(4)
+    for i in range(3):
+        try: print(plain(it))
+        except RuntimeError as e: print(e)
+`)
+}
+
+// TestLoopIteratorsJumpToCase jumps out of the body of a loop to a case that
+// keeps the subject of its match statement, which is the iterator of the loop
+// then. No other loop may get it, also when a generator jumped while it waited.
+func TestLoopIteratorsJumpToCase(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, warnings
+warnings.simplefilter("ignore")
+def f(a, out):
+    for i in a:
+        out.append(i)
+    match a:
+        case [9, 9]:
+            pass
+        case x:
+            out.append(x)
+def g(a, out):
+    for i in a:
+        yield i
+    match a:
+        case [9, 9]:
+            pass
+        case x:
+            out.append(x)
+def jump(func, frame):
+    first = func.__code__.co_firstlineno
+    if frame.f_lineno == first + 2:
+        frame.f_lineno = first + 6
+def tracer(func):
+    def tr(frame, event, arg):
+        if frame.f_code is not func.__code__: return None
+        if event == "line": jump(func, frame)
+        return tr
+    return tr
+def useup(x):
+    n = 0
+    for _ in x: n += 1
+    return n
+def other(data, probe):
+    seen = []
+    for s in data:
+        seen.append(s)
+        assert next(probe, None) is None
+    return seen
+makers = [lambda k: [k, k + 1, k + 2, k + 3], lambda k: (k, k + 1, k + 2, k + 3), lambda k: {k + i: i for i in range(4)}, lambda k: {k + i: i for i in range(4)}.items(),
+    lambda k: {k + i: -i for i in range(4)}.values(), lambda k: {k + i for i in range(4)}, lambda k: range(k, k + 4)]
+def check(kind, make, x):
+    # C has no iterator for a loop over a list or a tuple: the subject is another object.
+    if hasattr(x, "__next__"): useup(x)
+    else: x = iter(())
+    for i in range(3): assert other(make(100), x) == list(make(100)), kind
+for kind, make in enumerate(makers):
+    for i in range(20): f(make(0), []); list(g(make(0), [])); other(make(0), iter(())); useup(make(0))
+    out = []
+    sys.settrace(tracer(f))
+    try: f(make(0), out)
+    finally: sys.settrace(None)
+    check(kind, make, out[-1])
+    # The frame of a generator that waits.
+    out = []
+    gen = g(make(0), out); next(gen); next(gen)
+    sys.settrace(tracer(g))
+    gen.gi_frame.f_trace = tracer(g)
+    try:
+        try: jump(g, gen.gi_frame)
+        except ValueError as e: print(kind, e)
+        try: next(gen)
+        except (StopIteration, ValueError) as e: print(kind, type(e).__name__)
+    finally: sys.settrace(None)
+    if out: check(kind, make, out[-1])
+    print(kind, len(out))
+`)
+}
+
+// TestLoopIteratorInHandler changes code so that a handler of nothing but the
+// call of range, or of the GET_ITER, reads the register that the iterator is
+// in, and raises an exception from the events of each instruction. No other
+// loop may get it. Only a signal raises after the call has written it.
+func TestLoopIteratorInHandler(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for _, test := range []struct {
+		name string
+		call bool
+	}{{"call", true}, {"get", false}} {
+		module := marshalTestCompile(t, ts, `def f(n, out):
+    acc = 0
+    zz = 1
+    try:
+        t = range(n)
+    except ValueError:
+        acc = None
+        return acc
+    for x in t:
+        acc += x
+    return acc
+`, "<handlers>")
+		get, called := -1, -1
+		walkTestCodeObjects(module, func(co *PyCodeObject) {
+			if co.coQualname.goString() == "<module>" {
+				return
+			}
+			co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+			call, step, back, none := -1, -1, -1, -1
+			for pc, in := range co.code {
+				switch in.Op {
+				case bytecode.OpCall:
+					call = pc
+				case bytecode.OpForIter:
+					step = pc
+				case bytecode.OpJumpBackward:
+					back = pc
+				case bytecode.OpLoadNone:
+					if step >= 0 && none < 0 {
+						none = pc
+					}
+				}
+			}
+			if call < 1 || step != call+4 || back < step || none < back || co.code[step].B == 8 {
+				t.Fatalf("the code of f: %v", co.code)
+			}
+			covered := func(pc int) bool { return get_exception_handler(co, pc) != nil }
+			if !covered(call) || !covered(call+1) || covered(call+2) {
+				t.Fatalf("the try block of f: %v", co.code)
+			}
+			const r = 8
+			body, callable := co.code[step], co.code[call].B
+			// The first store writes r, so that a handler may read it.
+			first := -1
+			for pc, in := range co.code[:call] {
+				if in.Op == bytecode.OpMove && in.A < int32(co.coNlocalsplus) {
+					first = pc
+				}
+			}
+			co.code[first] = bytecode.Instr{Op: bytecode.OpMove, A: r, B: co.code[first].B}
+			at := call
+			if test.call {
+				co.code[call] = bytecode.Instr{Op: bytecode.OpNop}
+				at++
+			}
+			co.code[at] = bytecode.Instr{Op: bytecode.OpCall, A: r, B: callable, C: 1}
+			co.code[at+1] = bytecode.Instr{Op: bytecode.OpGetIter, A: r, B: r}
+			co.code[at+2] = bytecode.Instr{Op: bytecode.OpForIter, A: body.A, B: r, C: body.C}
+			for pc := at + 3; pc <= step; pc++ {
+				co.code[pc] = bytecode.Instr{Op: bytecode.OpNop}
+			}
+			co.code[back].A = int32(at + 2)
+			co.code[none] = bytecode.Instr{Op: bytecode.OpMove, A: co.code[none].A, B: r}
+			called, get = at, at+1
+		})
+		loaded, msg := marshalTestLoad(ts, marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION))
+		if loaded.IsNULL() {
+			t.Fatalf("%s: the changed code does not load: %s", test.name, msg)
+		}
+		walkTestCodeObjects(asCode(loaded), func(co *PyCodeObject) {
+			if co.coQualname.goString() == "<module>" {
+				return
+			}
+			if get_exception_handler(co, called) == nil || get_exception_handler(co, get) != nil == test.call || get_exception_handler(co, get+1) != nil {
+				t.Fatalf("%s: other instructions are covered", test.name)
+			}
+		})
+		globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+		run := marshalTestCompile(t, ts, `
+import sys
+mon = sys.monitoring
+got = []
+left = 0
+def stop(*args):
+    global left
+    left -= 1
+    if left == 0: raise ValueError
+def other():
+    for x in got:
+        for _ in x: pass
+        for i in range(3):
+            seen = []
+            for v in range(100, 104):
+                seen.append(v)
+                if hasattr(x, "__next__"): assert next(x, None) is None
+            assert seen == [100, 101, 102, 103], seen
+for i in range(20): assert f(3, 0) == 3
+mon.use_tool_id(3, "test")
+for event in mon.events.INSTRUCTION, mon.events.C_RETURN, mon.events.LINE:
+    mon.register_callback(3, event, stop)
+    mon.set_local_events(3, f.__code__, mon.events.CALL if event == mon.events.C_RETURN else event)
+    for n in range(1, 60):
+        left = n
+        try: x = f(2, 0)
+        except ValueError: x = None
+        left = 0
+        if not isinstance(x, (int, type(None))): got.append(x)
+    mon.set_local_events(3, f.__code__, 0)
+    mon.register_callback(3, event, None)
+mon.free_tool_id(3)
+other()
+kinds = str(sorted({type(x).__name__ for x in got}))
+`, "<run>")
+		if PyEval_EvalCode(ts, loaded, asDict(globals), globals).IsNULL() || PyEval_EvalCode(ts, run.value(), asDict(globals), globals).IsNULL() {
+			t.Fatalf("%s: %s", test.name, formatExceptionForPanic(ts))
+		}
+		t.Log(test.name, asStr(PyDict_GetItemString(ts, globals, "kinds")).goString())
+	}
 }

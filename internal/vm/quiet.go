@@ -349,6 +349,69 @@ func quietEqual(a, b Value, budget int) int {
 	return -1
 }
 
+// skipUnequal returns how many items at the start of items are certain to be
+// unequal to v, when v is an int held in a value, an exact str, or an object that
+// equals only itself. The item after them is equal, or one that only the full
+// comparison can tell.
+func skipUnequal(items []Value, v Value) int {
+	if v.O == smallIntObject || PyUnicode_CheckExact(v) {
+		return skipUnequalQuick(items, v)
+	}
+	if !comparesIdentity(v.O.ObType) {
+		return 0
+	}
+	var known *TypeObject
+	for i := range items {
+		o := items[i].O
+		if o == v.O {
+			return i
+		}
+		if t := o.ObType; t != known {
+			if !comparesIdentity(t) && !quietComparable(t) {
+				return i
+			}
+			known = t
+		}
+	}
+	return len(items)
+}
+
+// comparesIdentity reports whether an object of type t equals only itself, as
+// long as the other object does not say something else.
+func comparesIdentity(t *TypeObject) bool {
+	return slotIs(&t.TpRichcompare, object_richcompare)
+}
+
+func skipUnequalQuick(items []Value, v Value) int {
+	if v.O == smallIntObject {
+		for i := range items {
+			o := items[i].O
+			if o == smallIntObject && items[i].N != v.N || o.ObType == &PyUnicode_Type {
+				continue
+			}
+			return i
+		}
+		return len(items)
+	}
+	s := (*StrObject)(unsafe.Pointer(v.O))
+	n := len(s.data)
+	for i := range items {
+		o := items[i].O
+		if o == smallIntObject {
+			continue
+		}
+		if o.ObType != &PyUnicode_Type {
+			return i
+		}
+		// The last characters tell more names apart than the first.
+		t := (*StrObject)(unsafe.Pointer(o))
+		if t == s || len(t.data) == n && t.kind == s.kind && (n == 0 || t.data[n-1] == s.data[n-1] && t.data == s.data) {
+			return i
+		}
+	}
+	return len(items)
+}
+
 // quietTupleEqual is quietEqual for two tuples: tuple_richcompare compares the
 // items first and the lengths after them.
 func quietTupleEqual(v, w *TupleObject, budget int) int {

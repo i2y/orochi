@@ -89,6 +89,9 @@ type strPieces struct {
 
 // add appends the str of data[left:right].
 func (l *strPieces) add(left, right int) bool {
+	if right-left >= memLargeAlloc && largeRefused(l.ts, right-left) {
+		return false
+	}
 	piece := newStrPiece(l.data[left:right], l.ascii).value()
 	if l.count < len(l.list.ObItem) && l.count < MAX_PREALLOC {
 		l.list.ObItem[l.count] = piece
@@ -299,6 +302,8 @@ func strSplitlines(ts *ThreadState, self *StrObject, keepends bool) Value {
 		var line *StrObject
 		if j == 0 && eol == len(s) && self.ObType == &PyUnicode_Type {
 			line = self
+		} else if eol-j >= memLargeAlloc && largeRefused(ts, eol-j) {
+			return NULL
 		} else {
 			line = newStrPiece(s[j:eol], self.ascii)
 		}

@@ -101,6 +101,7 @@ type Interpreter struct {
 	// youngCacheCount is the number of their caches (codecaches.go).
 	youngCaches     []*PyCodeObject
 	youngCacheCount int
+	bodyCaches      bodyCaches // the caches that module and class bodies borrow
 
 	// importlib is the importlib._bootstrap module once the import system
 	// is set up (CPython's interp->imports.importlib), else NULL.
@@ -453,9 +454,6 @@ type ThreadState struct {
 	heldFrame *_PyInterpreterFrame
 	heldItem  *errStackItem
 	heldPc    int
-
-	// loopIters are the iterators that finished for loops gave back.
-	loopIters loopIters
 
 	// excInfo is the exception being handled, which sys.exception() returns:
 	// the top of CPython's exc_info stack.

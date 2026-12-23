@@ -613,3 +613,99 @@ def deep(n, m): return 0 if n == 0 else deep(*(n - 1, m)) + 1
 print(deep(*(100, 1)), deep.cache_info())
 `)
 }
+
+// TestElementCalls makes XML elements in every way that they are called.
+func TestElementCalls(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc
+import xml.etree.ElementTree as ET
+from xml.etree.ElementTree import Element, SubElement
+class E(Element):
+    def __init__(self, *a, **k):
+        super().__init__(*a[:2], **k); self.seen = a
+class N(Element): pass
+class D(dict):
+    def keys(self): print("keys"); return super().keys()
+def show(f, *a, **k):
+    try: r = f(*a, **k)
+    except Exception as e: print(type(e).__name__, e); return
+    print(type(r).__name__, r.tag, r.attrib, r.text, r.tail, len(r))
+    return r
+at = {"x": "1"}
+root = Element("root")
+for cls in (Element, E, N):
+    for a in ((), ("a",), ("a", at), ("a", {}), ("a", D(x=2)), ("a", 3), ("a", None), (5,), (None, at), ("a", at, 1)):
+        for k in ({}, {"y": "2"}, {"attrib": {"z": "3"}}, {"attrib": 4}, {"tag": "t"}, {1: 2}):
+            r = show(cls, *a, **k)
+            if r is not None and len(a) == 2 and r.attrib is a[1]: print("shared")
+            show(SubElement, root, *a, **k)
+            show(SubElement, *a, **k)
+show(Element, "a"); show(Element, "a", at); show(Element, "a", attrib=at); show(Element, "a", y="1"); show(Element); show(Element, "a", 3); show(Element, tag="a")
+show(SubElement, root, "a"); show(SubElement, root, "a", at); show(SubElement, root, "a", y="1"); show(SubElement, root); show(SubElement, "a", root)
+e = Element.__new__(Element); print(e.tag, e.attrib)
+e = Element("b", at); e.__init__("c"); print(e.tag, e.attrib); e.__init__("d", {"q": "r"}); print(e.tag, e.attrib, at)
+e.append(e); del e; gc.collect()
+print(len(root), ET.tostring(Element("a", {"k": "v"})))
+`)
+}
+
+// TestCallsOfOtherCallables calls callables of the builtin types that have no
+// kind of call of their own at one place, one after another and with errors.
+func TestCallsOfOtherCallables(t *testing.T) {
+	checkSameAsCPython(t, `
+import functools, operator, re, weakref, struct, decimal, itertools, sys
+class A:
+    x = 5
+    def m(self, *a): return a
+    def __init__(self, *a): super().__init__()
+a = A()
+def f(*args): return len(args)
+def deep(n): return n and part(n - 1) + 1
+part = functools.partial(deep)
+def where(): return sys._getframe(1).f_lineno - sys._getframe(1).f_code.co_firstlineno
+pat = re.compile("a(b*)")
+calls = [weakref.ref(a), pat.match, pat.search, operator.itemgetter(1), operator.attrgetter("x"), operator.methodcaller("m", 1), functools.partial(f, 1),
+    functools.partial(where), functools.lru_cache(f), functools.lru_cache(maxsize=0)(where), (3).__add__, int.__neg__, "ab".join, len, struct.Struct("i").pack, decimal.Decimal(3).compare,
+    [1].__contains__, object.__repr__, re.Pattern.match, dict.fromkeys, itertools.chain.from_iterable, A, a.m, f, None, functools.partial(functools.partial(f, 2), 3)]
+args = [(), ("abb",), ((1, 2),), (a,), (3,), (pat, "ab"), (1, 2, 3), ([],)]
+def show(r):
+    if isinstance(r, re.Match): return r.span()
+    s = repr(r)
+    return type(r).__name__ if " at 0x" in s else s
+def one(g, v):
+    r = g(*v[:0]) if not v else g(v[0]) if len(v) == 1 else g(v[0], v[1]) if len(v) == 2 else g(v[0], v[1], v[2])
+    return r
+def plain(g): return g()
+def single(g, x): return g(x)
+def twice(g, x, y): return g(x, y)
+for g in calls + calls[::-1]:
+    out = []
+    for v in args:
+        for i in range(12 if g is not A else 2):
+            try: r = plain(g) if not v else single(g, *v) if len(v) == 1 else twice(g, *v) if len(v) == 2 else one(g, v)
+            except Exception as e: r = type(e).__name__ + ": " + str(e).split(" at 0x")[0]
+        out.append(show(r) if not isinstance(r, str) else r.split(" at 0x")[0])
+    print(getattr(g, "__name__", type(g).__name__), out)
+print(deep(150))
+def forever(): return again()
+again = functools.partial(forever)
+try: forever()
+except RecursionError: print("RecursionError")
+def gen(): yield from (single(pat.match, "abb").end() for i in range(20))
+print(sum(gen()))
+def cb(r): log.append(ref())
+log = []
+class B: pass
+b = B(); ref = weakref.ref(b, cb)
+for i in range(20): plain(ref)
+del b
+import gc; gc.collect()
+print(log, plain(ref))
+class R(weakref.ref): pass
+class C(weakref.ref):
+    def __call__(self): return "called"
+for r in (R(a), C(a), R(a)):
+    for i in range(12): out = plain(r)
+    print(out is a, out == "called")
+`)
+}

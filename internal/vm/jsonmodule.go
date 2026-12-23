@@ -1476,11 +1476,14 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 		if kind == PyUnicode_1BYTE_KIND {
 			num = str[start:idx]
 		} else {
+			if largeRefused(ts, idx-start) {
+				return NULL
+			}
 			buf := make([]byte, idx-start)
 			for i := range buf {
 				buf[i] = byte(PyUnicode_READ(kind, str, i+start))
 			}
-			num = string(buf)
+			num = ucsString(buf)
 		}
 		if is_float != 0 {
 			// PyFloat_FromString, for a text that is a number.

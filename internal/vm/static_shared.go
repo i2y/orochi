@@ -85,13 +85,10 @@ func interpObjreduce(ts *ThreadState) Value {
 // ts from the type's template.
 func staticDictOf(ts *ThreadState, t *TypeObject) *DictObject {
 	tmpl := t.TpDict
-	d := newDict()
-	var pos int
-	var k, v Value
-	for PyDict_Next(tmpl.value(), &pos, &k, &v) {
-		if PyDict_SetItem(ts, d.value(), k, cloneStaticDictValue(ts, v)) < 0 {
-			panic("orochi: cannot copy the dict of the static type " + t.TpName + ": " + formatExceptionForPanic(ts))
-		}
+	d := asDict(new_dict(clone_combined_dict_keys(tmpl), tmpl.maUsed))
+	entries := d.maKeys.dkEntries[:d.maKeys.dkNentries]
+	for i := range entries {
+		entries[i].meValue = cloneStaticDictValue(ts, entries[i].meValue)
 	}
 	// orochi: changes of the copy keep what it held (typeDictOwner).
 	d.maOwner = &typeDictOwner{kept: map[*Object]struct{}{}}
@@ -254,6 +251,8 @@ func freezeSharedObjects(ts *ThreadState) {
 		freeze(Value{O: &c.Object})
 	}
 	freeze(emptyTuple.value())
+	freeze(abcNames.subclasscheck.value())
+	freeze(abcNames.instancecheck.value())
 	for _, s := range latin1 {
 		freeze(s.value())
 	}

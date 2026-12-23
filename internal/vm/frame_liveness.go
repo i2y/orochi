@@ -117,8 +117,9 @@ type pythonYieldLiveness struct {
 // python_compute_yield_liveness_slow computes and publishes the table of
 // code. The fast path is an atomic load of coYieldLiveness at OpYield.
 func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness {
-	code.coYieldLiveMu.Lock()
-	defer code.coYieldLiveMu.Unlock()
+	mu := &code.lazy().yieldLiveMu
+	mu.Lock()
+	defer mu.Unlock()
 	if y := code.coYieldLiveness.Load(); y != nil {
 		return y
 	}

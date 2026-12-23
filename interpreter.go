@@ -272,6 +272,7 @@ func (i *Interpreter) initialize(config *vm.PyConfig) error {
 	if i.audit != nil {
 		vm.PySys_SetInterpreterAuditHook(i.vmInterp, i.callAuditHook)
 	}
+	vm.PyInterpreterState_DropStartCaches(ts)
 	vm.PyEval_SaveThread(ts)
 	return nil
 }
