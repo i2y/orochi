@@ -527,7 +527,10 @@ func (fg *funcGen) afterMixed(pc, next int, label string, written []regType) {
 		writes[i] = int(w.Reg)
 	}
 	fg.body.WriteString(fg.ranPython())
-	if reload := fg.reloadLocals(pc, writes, stop); reload != "" {
+	if next == pc+1 {
+		fg.reload(pc, writes, stop)
+	} else if reload := fg.reloadLocals(pc, writes, stop); reload != "" {
+		// In the block of a jump, into which no other code can go.
 		fg.line("if aotrt.HasFrameObject(f) {\n%s}", reload)
 	}
 	fg.line("if aotrt.NoEntry(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, stop))

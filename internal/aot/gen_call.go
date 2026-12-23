@@ -200,9 +200,7 @@ func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) err
 	}
 	// StopCallLocals: the locals of the frame, which code that ran
 	// during the call may have written through a frame object's f_locals.
-	if reload := fg.reloadLocals(pc, []int{A}, c); reload != "" {
-		fg.line("if aotrt.HasFrameObject(f) {\n%s}", reload)
-	}
+	fg.reload(pc, []int{A}, c)
 	// StopCallBreaker: monitoring or a step budget, which the callee may
 	// have turned on.
 	fg.line("if aotrt.NoEntry(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, c))
