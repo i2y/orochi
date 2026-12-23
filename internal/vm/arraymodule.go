@@ -985,14 +985,65 @@ func b_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 	return PyLong_FromLong(x)
 }
 
+// array_item_int is PyArg_Parse of v with format, one of the formats of a signed
+// integer or 'b', whose values are lo to hi. orochi: an int in this range is
+// read here, without the variable that a call through any puts on the heap.
+func array_item_int(ts *ThreadState, v Value, format string, lo, hi int64) (int64, bool) {
+	if n := v.smallInt(); v.isSmallInt() && lo <= n && n <= hi {
+		return n, true
+	}
+	return array_item_int_slow(ts, v, format)
+}
+
+func array_item_int_slow(ts *ThreadState, v Value, format string) (int64, bool) {
+	switch format[0] {
+	case 'b':
+		var x uint8
+		ok := PyArg_Parse(ts, v, format, &x)
+		return int64(x), ok
+	case 'h':
+		var x int16
+		ok := PyArg_Parse(ts, v, format, &x)
+		return int64(x), ok
+	case 'i':
+		var x int
+		ok := PyArg_Parse(ts, v, format, &x)
+		return int64(x), ok
+	}
+	var x int64
+	ok := PyArg_Parse(ts, v, format, &x)
+	return x, ok
+}
+
+// array_item_float is PyArg_Parse of v with format, which is that of a float or
+// a double: the caller converts to float.
+func array_item_float(ts *ThreadState, v Value, format string) (float64, bool) {
+	if v.isInlineFloat() {
+		return math.Float64frombits(v.N), true
+	}
+	return array_item_float_slow(ts, v, format)
+}
+
+func array_item_float_slow(ts *ThreadState, v Value, format string) (float64, bool) {
+	if format[0] == 'f' {
+		var x float32
+		ok := PyArg_Parse(ts, v, format, &x)
+		return float64(x), ok
+	}
+	var x float64
+	ok := PyArg_Parse(ts, v, format, &x)
+	return x, ok
+}
+
 func b_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x int16 // short
 	/* PyArg_Parse's 'b' formatter is for an unsigned char, therefore
 	   must use the next size up that is signed ('h') and manually do
 	   the overflow checking */
-	if !PyArg_Parse(ts, v, "h;array item must be integer", &x) {
+	n, ok := array_item_int(ts, v, "h;array item must be integer", math.MinInt16, math.MaxInt16)
+	if !ok {
 		return -1
 	}
+	x := int16(n) // short
 
 	if CHECK_ARRAY_BOUNDS(ts, ap, i) {
 		return -1
@@ -1019,16 +1070,12 @@ func BB_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func BB_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x uint8 // unsigned char
 	/* 'B' == unsigned char, maps to PyArg_Parse's 'b' formatter */
-	if v.isSmallInt() && uint64(v.smallInt()) <= math.MaxUint8 {
-		// orochi: without the parser, whose result is allocated.
-		x = uint8(v.smallInt())
-	} else if y := new(uint8); PyArg_Parse(ts, v, "b;array item must be integer", y) {
-		x = *y
-	} else {
+	n, ok := array_item_int(ts, v, "b;array item must be integer", 0, math.MaxUint8)
+	if !ok {
 		return -1
 	}
+	x := uint8(n) // unsigned char
 
 	if CHECK_ARRAY_BOUNDS(ts, ap, i) {
 		return -1
@@ -1112,11 +1159,12 @@ func h_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func h_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x int16 // short
 	/* 'h' == signed short, maps to PyArg_Parse's 'h' formatter */
-	if !PyArg_Parse(ts, v, "h;array item must be integer", &x) {
+	n, ok := array_item_int(ts, v, "h;array item must be integer", math.MinInt16, math.MaxInt16)
+	if !ok {
 		return -1
 	}
+	x := int16(n) // short
 
 	if CHECK_ARRAY_BOUNDS(ts, ap, i) {
 		return -1
@@ -1133,10 +1181,10 @@ func HH_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func HH_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x int
 	/* PyArg_Parse's 'h' formatter is for a signed short, therefore
 	   must use the next size up and manually do the overflow checking */
-	if !PyArg_Parse(ts, v, "i;array item must be integer", &x) {
+	x, ok := array_item_int(ts, v, "i;array item must be integer", math.MinInt32, math.MaxInt32)
+	if !ok {
 		return -1
 	} else if x < 0 {
 		PyErr_SetString(ts, PyExc_OverflowError,
@@ -1163,9 +1211,9 @@ func i_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func i_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x int
 	/* 'i' == signed int, maps to PyArg_Parse's 'i' formatter */
-	if !PyArg_Parse(ts, v, "i;array item must be integer", &x) {
+	x, ok := array_item_int(ts, v, "i;array item must be integer", math.MinInt32, math.MaxInt32)
+	if !ok {
 		return -1
 	}
 
@@ -1232,8 +1280,8 @@ func l_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func l_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x int64 // long
-	if !PyArg_Parse(ts, v, "l;array item must be integer", &x) {
+	x, ok := array_item_int(ts, v, "l;array item must be integer", math.MinInt64, math.MaxInt64) // long
+	if !ok {
 		return -1
 	}
 	// orochi: PyLong_AsLong's OverflowError for a 32-bit long (see the
@@ -1311,8 +1359,8 @@ func q_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func q_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x int64 // long long
-	if !PyArg_Parse(ts, v, "L;array item must be integer", &x) {
+	x, ok := array_item_int(ts, v, "L;array item must be integer", math.MinInt64, math.MaxInt64) // long long
+	if !ok {
 		return -1
 	}
 
@@ -1365,10 +1413,11 @@ func e_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func e_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x float32
-	if !PyArg_Parse(ts, v, "f;array item must be float", &x) {
+	d, ok := array_item_float(ts, v, "f;array item must be float")
+	if !ok {
 		return -1
 	}
+	x := float32(d)
 
 	if CHECK_ARRAY_BOUNDS(ts, ap, i) {
 		return -1
@@ -1385,10 +1434,11 @@ func f_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func f_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x float32
-	if !PyArg_Parse(ts, v, "f;array item must be float", &x) {
+	d, ok := array_item_float(ts, v, "f;array item must be float")
+	if !ok {
 		return -1
 	}
+	x := float32(d)
 
 	if CHECK_ARRAY_BOUNDS(ts, ap, i) {
 		return -1
@@ -1405,8 +1455,8 @@ func d_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 }
 
 func d_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
-	var x float64
-	if !PyArg_Parse(ts, v, "d;array item must be float", &x) {
+	x, ok := array_item_float(ts, v, "d;array item must be float")
+	if !ok {
 		return -1
 	}
 

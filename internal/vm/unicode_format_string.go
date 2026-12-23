@@ -5,7 +5,11 @@
 
 package vm
 
-import "github.com/i2y/orochi/internal/pyunicode"
+import (
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/pyunicode"
+)
 
 /************************************************************************/
 /***********   Global data structures and forward declarations  *********/
@@ -493,6 +497,19 @@ func render_field(ts *ThreadState, fieldobj Value, format_spec *SubString, write
 		formatter = _PyFloat_FormatAdvancedWriter
 	} else if PyComplex_CheckExact(fieldobj) {
 		formatter = _PyComplex_FormatAdvancedWriter
+	}
+
+	if s := format_spec.str; formatter != nil && s != nil && s.ascii && format_spec.start < format_spec.end {
+		// orochi: the usual specifications.
+		var p shortSpec
+		if p.parse(s.data[format_spec.start:format_spec.end]) {
+			var buf [128]byte
+			if PyUnicode_CheckExact(fieldobj) && p.whole(asStr(fieldobj)) {
+				return b2i(_PyUnicodeWriter_WriteStr(ts, writer, asStr(fieldobj)) == 0)
+			} else if out, ok := p.append(buf[:0], fieldobj); ok {
+				return b2i(writer.WriteASCII(ts, unsafe.String(unsafe.SliceData(out), len(out))) == 0)
+			}
+		}
 	}
 
 	if formatter != nil {

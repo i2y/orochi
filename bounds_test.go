@@ -447,13 +447,14 @@ func TestSignalsAfterSystem(t *testing.T) {
 	}
 	done := filepath.Join(t.TempDir(), "done")
 	it := startTestInterpreter(t, nil)
-	if err := it.Exec(context.Background(), `
+	if err := execMain(it, `
 import os, signal, threading, time
-assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+assert signal.getsignal(signal.SIGINT) is None, signal.getsignal(signal.SIGINT)
+signal.signal(signal.SIGINT, signal.default_int_handler)
 threading.Thread(target=os.system, args=("sleep 1; : > '`+done+`'",), daemon=True).start()
 time.sleep(0.3)
 `); err != nil {
-		t.Fatal(tracebackOf(err))
+		t.Fatal(err)
 	}
 	closeTestInterpreter(t, it)
 	for deadline := time.Now().Add(boundsWatchdog); ; time.Sleep(20 * time.Millisecond) {
@@ -466,8 +467,19 @@ time.sleep(0.3)
 	time.Sleep(300 * time.Millisecond)
 	it = startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
-	if err := it.Exec(context.Background(), "import signal\nassert signal.getsignal(signal.SIGINT) is signal.default_int_handler, signal.getsignal(signal.SIGINT)"); err != nil {
-		t.Error(tracebackOf(err))
+	if err := execMain(it, `
+import os, signal, time
+assert signal.getsignal(signal.SIGINT) is None, signal.getsignal(signal.SIGINT)
+signal.signal(signal.SIGINT, signal.default_int_handler)
+try:
+    os.kill(os.getpid(), signal.SIGINT)
+    time.sleep(5)
+except KeyboardInterrupt:
+    pass
+else:
+    raise AssertionError("SIGINT did not come")
+`); err != nil {
+		t.Error(err)
 	}
 }
 

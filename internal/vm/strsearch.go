@@ -1,0 +1,259 @@
+// Searches in strings of one-byte code units (orochi's own). They find what
+// the functions of Objects/stringlib/fastsearch.h (stringlib.go) find, eight
+// positions at a time in a 64-bit word: most strings that a program searches
+// are too short for the vector code of Go's bytes package to pay off.
+
+package vm
+
+import (
+	"bytes"
+	"math/bits"
+	"strings"
+	"unsafe"
+)
+
+const (
+	wordOnes  = 0x0101010101010101
+	wordHighs = 0x8080808080808080
+)
+
+// wordAt returns the eight bytes at offset i of the memory at p, the first of
+// them in the lowest bits (the memory of the strings is little-endian).
+func wordAt(p unsafe.Pointer, i int) uint64 { return *(*uint64)(unsafe.Add(p, i)) }
+
+// halfAt returns the four bytes at offset i of the memory at p.
+func halfAt(p unsafe.Pointer, i int) uint64 { return uint64(*(*uint32)(unsafe.Add(p, i))) }
+
+// wordZeros returns a word with the high bit of each byte of x that is 0. A
+// byte 1 above a byte 0 can have it too: only the lowest one is sure.
+func wordZeros(x uint64) uint64 { return (x - wordOnes) &^ x & wordHighs }
+
+// wordZerosExact is wordZeros without the wrong ones.
+func wordZerosExact(x uint64) uint64 {
+	return ^((x&^wordHighs + ^uint64(wordHighs)) | x) & wordHighs
+}
+
+// shortWord returns the n < 8 bytes at p in the low bits of a word.
+func shortWord(p unsafe.Pointer, n int) uint64 {
+	if n >= 4 {
+		// The bytes that both halves hold are the same.
+		return halfAt(p, 0) | halfAt(p, n-4)<<(uint(n-4)*8&63)
+	}
+	var w uint64
+	for i := n - 1; i >= 0; i-- {
+		w = w<<8 | uint64(*(*uint8)(unsafe.Add(p, i)))
+	}
+	return w
+}
+
+// indexChar returns the index of the first c in s, or -1.
+func indexChar(s string, c uint8) int {
+	n := len(s)
+	if n > 16 {
+		return strings.IndexByte(s, c)
+	}
+	p := unsafe.Pointer(unsafe.StringData(s))
+	pattern := uint64(c) * wordOnes
+	if n < 8 {
+		// The bytes past n are those of the pattern or not: they come last.
+		if i := bits.TrailingZeros64(wordZeros(shortWord(p, n)^pattern)) >> 3; i < n {
+			return i
+		}
+		return -1
+	}
+	if m := wordZeros(wordAt(p, 0) ^ pattern); m != 0 {
+		return bits.TrailingZeros64(m) >> 3
+	}
+	if m := wordZeros(wordAt(p, n-8) ^ pattern); m != 0 {
+		return n - 8 + bits.TrailingZeros64(m)>>3
+	}
+	return -1
+}
+
+// lastIndexChar returns the index of the last c in s, or -1.
+func lastIndexChar(s string, c uint8) int {
+	p := unsafe.Pointer(unsafe.StringData(s))
+	pattern := uint64(c) * wordOnes
+	n := len(s)
+	for n >= 8 {
+		if m := wordZerosExact(wordAt(p, n-8) ^ pattern); m != 0 {
+			return n - 1 - bits.LeadingZeros64(m)>>3
+		}
+		n -= 8
+	}
+	for n > 0 {
+		n--
+		if s[n] == c {
+			return n
+		}
+	}
+	return -1
+}
+
+// countChar returns the number of c in s.
+func countChar(s string, c uint8) int {
+	n := len(s)
+	if n > 32 {
+		return bytes.Count(unsafe.Slice(unsafe.StringData(s), n), []byte{c})
+	}
+	p := unsafe.Pointer(unsafe.StringData(s))
+	pattern := uint64(c) * wordOnes
+	count, i := 0, 0
+	for ; i+8 <= n; i += 8 {
+		count += bits.OnesCount64(wordZerosExact(wordAt(p, i) ^ pattern))
+	}
+	for ; i < n; i++ {
+		if s[i] == c {
+			count++
+		}
+	}
+	return count
+}
+
+// indexStr returns the index of the first sub in s, or -1. sub is not empty.
+//
+// A word of s and the one len(sub)-1 bytes after it show eight positions
+// where the first and the last character of sub are both right; the rest is
+// compared there. Long strings are searched for the first character with
+// vector instructions, as long as it is rare, and a needle whose ends are
+// found often without the rest is left to CPython's algorithms, whose time
+// has a bound.
+func indexStr(s, sub string) int {
+	m := len(sub)
+	if m == 1 {
+		return indexChar(s, sub[0])
+	}
+	w := len(s) - m // the last position
+	if w < 0 {
+		return -1
+	}
+	p := unsafe.Pointer(unsafe.StringData(s))
+	first, last := uint64(sub[0])*wordOnes, uint64(sub[m-1])*wordOnes
+	if w < 7 {
+		if len(s) < 8 {
+			for i := 0; i <= w; i++ {
+				if s[i] == sub[0] && s[i:i+m] == sub {
+					return i
+				}
+			}
+			return -1
+		}
+		// The last eight bytes hold the last characters of all positions.
+		x := wordAt(p, 0) ^ first | wordAt(p, len(s)-8)>>(uint(7-w)*8&63) ^ last
+		for t := wordZeros(x) & (1<<(uint(w+1)*8&63) - 1); t != 0; t &= t - 1 {
+			if i := bits.TrailingZeros64(t) >> 3; s[i:i+m] == sub {
+				return i
+			}
+		}
+		return -1
+	}
+	misses := 0
+	for i := 0; ; {
+		if w-i >= 256 {
+			k := strings.IndexByte(s[i:w+1], sub[0])
+			if k < 0 {
+				return -1
+			}
+			i += k
+		}
+		for end := min(w-7, i+256); ; i += 8 {
+			if i > end {
+				if i > w {
+					return -1
+				}
+				if i <= w-7 {
+					break
+				}
+				i = w - 7 // the last positions, some of them again
+			}
+			x := wordAt(p, i) ^ first | wordAt(p, i+m-1) ^ last
+			for t := wordZeros(x); t != 0; t &= t - 1 {
+				if k := i + bits.TrailingZeros64(t)>>3; s[k:k+m] == sub {
+					return k
+				}
+				misses++
+			}
+			if misses > 16+i>>3 {
+				k := ucslib_fastsearch_units(ucsSlice[uint8](s[i:]), ucsSlice[uint8](sub), -1, FAST_SEARCH)
+				if k < 0 {
+					return -1
+				}
+				return i + k
+			}
+		}
+	}
+}
+
+// lastIndexStr returns the index of the last sub in s, or -1. sub is not
+// empty. See indexStr.
+func lastIndexStr(s, sub string) int {
+	m := len(sub)
+	if m == 1 {
+		return lastIndexChar(s, sub[0])
+	}
+	i := len(s) - m // the last position that is left
+	if i < 0 {
+		return -1
+	}
+	p := unsafe.Pointer(unsafe.StringData(s))
+	first, last := uint64(sub[0])*wordOnes, uint64(sub[m-1])*wordOnes
+	for misses := 0; i >= 7; i -= 8 {
+		x := wordAt(p, i-7) ^ first | wordAt(p, i-7+m-1) ^ last
+		for t := wordZerosExact(x); t != 0; {
+			high := 63 - bits.LeadingZeros64(t)
+			if k := i - 7 + high>>3; s[k:k+m] == sub {
+				return k
+			}
+			t &^= 1 << uint(high&63)
+			misses++
+		}
+		if misses > 16+(len(s)-i)>>3 {
+			return ucslib_default_rfind(ucsSlice[uint8](s[:i+m]), ucsSlice[uint8](sub), -1, FAST_RSEARCH)
+		}
+	}
+	for ; i >= 0; i-- {
+		if s[i] == sub[0] && s[i:i+m] == sub {
+			return i
+		}
+	}
+	return -1
+}
+
+// countStr returns the number of sub in s that do not overlap, up to
+// maxcount. sub is not empty.
+func countStr(s, sub string, maxcount int) int {
+	if len(sub) == 1 && maxcount == maxSsize {
+		return countChar(s, sub[0])
+	}
+	if len(s) > 2048 && len(sub) > 1 {
+		// The search for a needle is prepared once.
+		return max(0, ucslib_fastsearch_units(ucsSlice[uint8](s), ucsSlice[uint8](sub), maxcount, FAST_COUNT))
+	}
+	// As indexStr, over all of s: next is the first position that the last
+	// sub found does not cover.
+	m := len(sub)
+	w := len(s) - m // the last position
+	p := unsafe.Pointer(unsafe.StringData(s))
+	first, last := uint64(sub[0])*wordOnes, uint64(sub[m-1])*wordOnes
+	count, next, i := 0, 0, 0
+	for ; i <= w-7; i += 8 {
+		x := wordAt(p, i) ^ first | wordAt(p, i+m-1) ^ last
+		for t := wordZeros(x); t != 0; t &= t - 1 {
+			if k := i + bits.TrailingZeros64(t)>>3; k >= next && s[k:k+m] == sub {
+				if count++; count == maxcount {
+					return count
+				}
+				next = k + m
+			}
+		}
+	}
+	for i = max(i, next); i <= w; i++ {
+		if s[i] == sub[0] && s[i:i+m] == sub {
+			if count++; count == maxcount {
+				return count
+			}
+			i += m - 1
+		}
+	}
+	return count
+}

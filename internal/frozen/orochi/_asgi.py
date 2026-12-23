@@ -228,6 +228,31 @@ async def _serve(worker, name, factory, mode, talk):
     await lifespan.shutdown()
 
 
+def _end_lost_tasks(loop):
+    """End the tasks that the loop, which an exception has left, will not run
+    again.
+
+    A signal handler of the application can raise between the loop's taking of
+    the next step of a task and that step. The step is lost then, and the end
+    of the loop, which cancels the tasks and waits for them, would wait for
+    this one for ever: a task takes a cancellation at its next step.
+    """
+    queued = {id(getattr(handle._callback, "__self__", None)) for handle in loop._ready}
+    for task in asyncio.all_tasks(loop):
+        waiter = task._fut_waiter
+        if id(task) in queued or waiter is not None and not waiter.done():
+            continue
+        try:
+            task.get_coro().close()  # its finally blocks
+        except BaseException as exc:
+            loop.call_exception_handler({
+                "message": "Exception in a task at the end of the event loop",
+                "exception": exc, "task": task})
+        # A task's own cancel() would wait for the step too.
+        future = asyncio.Future if isinstance(task, asyncio.Future) else asyncio.futures._PyFuture
+        future.cancel(task)
+
+
 def serve(worker, name, factory, mode, talk):
     selector = _PollingSelector if sys.platform == "win32" else _Selector
     with asyncio.Runner(loop_factory=lambda: _Loop(worker, selector)) as runner:
@@ -236,5 +261,9 @@ def serve(worker, name, factory, mode, talk):
             # program's.
             runner.get_loop().run_until_complete(
                 _serve(worker, name, factory, mode, talk))
+        except BaseException:
+            worker.closing()
+            _end_lost_tasks(runner.get_loop())
+            raise
         finally:
             worker.closing()

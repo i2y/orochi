@@ -13,6 +13,7 @@ orochi [option] ... [-c cmd | -m mod | file | -] [arg] ...
 | Run a script with arguments | `orochi script.py arg1 arg2` |
 | Run one line | `orochi -c 'print(2 ** 100)'` |
 | Run a module | `orochi -m http.server 8000` |
+| Serve a [web application](web.md) | `orochi -m orochi.serve main:app` |
 | Read the program from standard input | `echo 'print(1)' \| orochi -` |
 | Open the interactive prompt | `orochi` |
 | Run a script, then stay in the prompt | `orochi -i script.py` |
@@ -55,7 +56,7 @@ Run `orochi` with no arguments to start the interactive prompt (the REPL). It is
 
 ```pycon
 $ orochi
-Python 3.15.3 (orochi v0.11.0) [Go go1.27.5] on darwin
+Python 3.15.3 (orochi v0.12.0) [Go go1.27.5] on darwin
 Type "help", "copyright", "credits" or "license" for more information.
 >>> def double(x):
 ...     return x * 2

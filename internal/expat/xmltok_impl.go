@@ -44,7 +44,11 @@
 
 package expat
 
-import "bytes"
+import (
+	"bytes"
+	"encoding/binary"
+	"math/bits"
+)
 
 func hasChars(dataLen, ptr, end, count, minbpc int) bool {
 	return end-ptr >= count*minbpc
@@ -443,7 +447,7 @@ func scanEndTag(enc *encoding, data []byte, ptr, end int) (int, int) {
 	} else {
 		return XML_TOK_INVALID, ptr
 	}
-	for hasChar(enc, ptr, end) {
+	for ptr = enc.skip(data, ptr, end, nameTypes); hasChar(enc, ptr, end); {
 		bt := enc.byteTypeAt(data, ptr)
 		if np, tok, err, ok := checkNameCases(enc, data, ptr, end, bt); ok {
 			if tok != 1 {
@@ -561,6 +565,9 @@ func scanRef(enc *encoding, data []byte, ptr, end int) (int, int) {
 func scanAtts(enc *encoding, data []byte, ptr, end int) (int, int) {
 	hadColon := false
 	for hasChar(enc, ptr, end) {
+		if ptr = enc.skip(data, ptr, end, nameTypes); !hasChar(enc, ptr, end) {
+			break
+		}
 		bt := enc.byteTypeAt(data, ptr)
 		if np, tok, err, ok := checkNameCases(enc, data, ptr, end, bt); ok {
 			if tok != 1 {
@@ -635,6 +642,7 @@ func scanAtts(enc *encoding, data []byte, ptr, end int) (int, int) {
 
 			// In the attribute value.
 			for {
+				ptr = enc.skip(data, ptr, end, plainValueTypes)
 				if !hasChar(enc, ptr, end) {
 					return XML_TOK_PARTIAL, -1
 				}
@@ -775,6 +783,9 @@ func scanLt(enc *encoding, data []byte, ptr, end int) (int, int) {
 	hadColon := false
 	// We have a start-tag.
 	for hasChar(enc, ptr, end) {
+		if ptr = enc.skip(data, ptr, end, nameTypes); !hasChar(enc, ptr, end) {
+			break
+		}
 		bt = enc.byteTypeAt(data, ptr)
 		if np, tok, err, ok := checkNameCases(enc, data, ptr, end, bt); ok {
 			if tok != 1 {
@@ -910,6 +921,9 @@ initial:
 	}
 
 	for hasChar(enc, ptr, end) {
+		if ptr = enc.skip(data, ptr, end, plainTypes); !hasChar(enc, ptr, end) {
+			break
+		}
 		bt := enc.byteTypeAt(data, ptr)
 		switch bt {
 		case BT_LEAD2, BT_LEAD3, BT_LEAD4:
@@ -1431,17 +1445,23 @@ func getAtts(enc *encoding, data []byte, ptr int, attsMax int, atts []xmlAttribu
 	nAtts := 0
 	var open byteType
 
-	for ptr += enc.minBytesPerChar; ; ptr += enc.minBytesPerChar {
-		bt := enc.byteTypeAt(data, ptr)
-		startName := func() {
-			if state == other {
-				if nAtts < attsMax {
-					atts[nAtts].name = ptr
-					atts[nAtts].normalized = true
-				}
-				state = inName
+	startName := func() {
+		if state == other {
+			if nAtts < attsMax {
+				atts[nAtts].name = ptr
+				atts[nAtts].normalized = true
 			}
+			state = inName
 		}
+	}
+	for ptr += enc.minBytesPerChar; ; ptr += enc.minBytesPerChar {
+		switch state {
+		case inName:
+			ptr = enc.skip(data, ptr, len(data), nameTypes)
+		case inValue:
+			ptr = enc.skip(data, ptr, len(data), plainValueTypes)
+		}
+		bt := enc.byteTypeAt(data, ptr)
 		switch bt {
 		case BT_LEAD2, BT_LEAD3, BT_LEAD4:
 			startName()
@@ -1604,6 +1624,7 @@ func nameMatchesASCII(enc *encoding, data []byte, ptr1, end1 int, s string) bool
 func nameLength(enc *encoding, data []byte, ptr int) int {
 	start := ptr
 	for {
+		ptr = enc.skip(data, ptr, len(data), nameTypes)
 		bt := enc.byteTypeAt(data, ptr)
 		switch bt {
 		case BT_LEAD2, BT_LEAD3, BT_LEAD4:
@@ -1688,10 +1709,15 @@ func updatePositionText(data []byte, ptr, end int, utf8 bool, pos *position) {
 		seg = seg[i+1:]
 	}
 	if utf8 {
-		n := 0
+		// All bytes but those that go on with a character, 0b10xxxxxx.
+		n := len(seg)
+		for ; len(seg) >= 8; seg = seg[8:] {
+			w := binary.LittleEndian.Uint64(seg)
+			n -= bits.OnesCount64(w >> 7 & ^(w >> 6) & 0x0101010101010101)
+		}
 		for _, b := range seg {
-			if b&0xC0 != 0x80 {
-				n++
+			if b&0xC0 == 0x80 {
+				n--
 			}
 		}
 		pos.columnNumber += uint64(n)
