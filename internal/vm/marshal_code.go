@@ -2072,7 +2072,9 @@ func (v *marshalVerifier) precheck() error {
 			maxFlags = 2
 			ok = reg(c+1) && in.Flags <= 2
 		case bytecode.OpMatchClass:
-			ok = c >= 0 && run(b, 3)
+			// The interpreter makes a tuple of C attributes, which
+			// registers of this frame take then.
+			ok = c >= 0 && c <= nregs && run(b, 3)
 		}
 		if in.Flags > maxFlags {
 			return fmt.Errorf("bytecode: instruction %d (%s): flags 0x%02x", pc, in.Op, in.Flags)
