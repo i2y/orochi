@@ -52,24 +52,21 @@
 // it, and it does not move the place where the program stops. The steps of
 // the Run (PyThreadState_Steps) are those of the other count.
 //
-// While the Run has a budget, the bit _PY_STEPS_BIT of its thread is set,
-// so that the checks take the slow way. evalFast counts the step of a
-// backward jump and of the resumption of a generator or coroutine when the
-// bit is all that is set and the budget has room for the step, as callInit
-// and the driver's own pushes do for the frame of an __init__, a property and
-// the like (countEntry). It leaves the others, and the calls that it makes
-// itself without a budget, to the driver, whose checks count them
-// (_Py_HandlePendingStep). The checks that are not steps, CALL's
-// _CHECK_PERIODIC after a call of a builtin, pass over the bit alone
-// (pendingBreaker). Counting the frame entries in evalFast as well made
-// the calls of a Run without a budget 4 to 5 percent slower
-// (bench/02_function_calls, 03_fib). Without a budget, the checks cost
-// what they cost before, and a Run without a budget counts no steps. When
-// a step takes the count past the budget, the Run is cancelled as when its
-// context is done (cancel.go): the thread raises the interrupt at that
-// check, at once and on the thread, its handlers have the grace of the
-// Run, then the hard stage comes, and the Run returns the error of the
-// budget.
+// While the Run has a budget, the bit _PY_STEPS_BIT of its thread is set, so
+// that the checks take the slow way. evalFast counts the step of a backward
+// jump, of a call of a Python function and of the resumption of a generator
+// or coroutine when the bit is all that is set and the budget has room for
+// the step, as callInit and the driver's own pushes do for the frame of an
+// __init__, a property and the like (countEntry). It leaves the others to
+// the driver, whose checks count them (_Py_HandlePendingStep). The checks
+// that are not steps, CALL's _CHECK_PERIODIC after a call of a builtin, pass
+// over the bit alone (pendingBreaker). In evalFast the count is in the
+// branch that is taken when a bit is set, so without a budget the checks
+// cost what they cost before, and a Run without a budget counts no steps.
+// When a step takes the count past the budget, the Run is cancelled as when
+// its context is done (cancel.go): the thread raises the interrupt at that
+// check, at once and on the thread, its handlers have the grace of the Run,
+// then the hard stage comes, and the Run returns the error of the budget.
 
 package vm
 

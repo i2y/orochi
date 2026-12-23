@@ -466,8 +466,8 @@ This section follows Ekuma's approach where Go and Python allow it.
   check and in its blocking waits, which the cancellation wakes as a signal does, and a handler
   that swallows the interrupt raises it again (internal/vm/cancel.go; docs/go-api.md,
   "Cancellation and budgets"). While a Run has a step budget, a bit of the breaker makes the
-  back-edges of `evalFast` count the steps, and sends its calls to the driver, which counts the
-  frame entries; past the budget, the Run is cancelled (internal/vm/steps.go). A Run without a
+  back-edges and the calls of `evalFast` count the steps while the budget has room for them, and
+  sends the last one to the driver; past the budget, the Run is cancelled (internal/vm/steps.go). A Run without a
   budget pays nothing for it.
 - Generators and coroutines are shallow in Python, as in JavaScript: a suspended generator
   keeps its registers and pc on the heap, as Ekuma's generator does. The generator object has

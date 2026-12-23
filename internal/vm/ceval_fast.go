@@ -2139,17 +2139,27 @@ eval:
 				// instruction's calls. Reject them before any effect. A frame that
 				// would fill the chunk goes there too: no pointer to its registers
 				// may be one past the end of the chunk, whatever its size.
-				if callcode.coExactArgs == positional &&
-					ts.pyRecursionRemaining > 0 && ts.evalBreakerBits.Load() == 0 && callcode.coInline != nil &&
-					chunk != nil && chunk.top+callcode.coFramesize < len(chunk.data) &&
-					fchunk != nil && uint(fchunk.top) < frameChunkLen {
+				if callcode.coExactArgs != positional ||
+					ts.pyRecursionRemaining <= 0 || callcode.coInline == nil ||
+					chunk == nil || chunk.top+callcode.coFramesize >= len(chunk.data) || fchunk == nil {
+					return frame, pc + 1, regs
+				}
+				if ftop := uint(fchunk.top); ftop < frameChunkLen {
+					if pending := ts.evalBreakerBits.Load(); pending != 0 {
+						// The step of a budget (countEntry), which is counted
+						// here, where only a Run that has one comes.
+						if pending != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit {
+							return frame, pc + 1, regs
+						}
+						ts.steps++
+					}
 					if framestressBuild {
 						// A stress sweep needs the liveness of the call.
 						frame.instrPtr = pc
 					}
 					framestressBeforeCall(ts)
-					next := &fchunk.frames[fchunk.top]
-					fchunk.top++
+					next := &fchunk.frames[ftop]
+					fchunk.top = int(ftop) + 1
 					framestressCheckFree(next)
 					size := callcode.coFramesize
 					locals := unsafe.Add(unsafe.Pointer(unsafe.SliceData(chunk.data)), uintptr(chunk.top)*unsafe.Sizeof(Value{}))
@@ -2250,15 +2260,25 @@ eval:
 						frame.instrPtr = pc
 					}
 					framestressBeforeCall(ts)
-					if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() || callcode.coInline == nil {
+					if ts.pyRecursionRemaining <= 0 || callcode.coInline == nil {
 						return frame, pc + 1, regs
 					}
 					chunk, fchunk := ts.datastack, ts.framestack
-					if chunk == nil || chunk.top+callcode.coFramesize >= len(chunk.data) || fchunk == nil || uint(fchunk.top) >= frameChunkLen {
+					if chunk == nil || chunk.top+callcode.coFramesize >= len(chunk.data) || fchunk == nil {
 						return frame, pc + 1, regs
 					}
-					newFrame := &fchunk.frames[fchunk.top]
-					fchunk.top++
+					ftop := uint(fchunk.top)
+					if ftop >= frameChunkLen {
+						return frame, pc + 1, regs
+					}
+					if pending := ts.evalBreakerBits.Load(); pending != 0 {
+						if pending != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit {
+							return frame, pc + 1, regs
+						}
+						ts.steps++
+					}
+					newFrame := &fchunk.frames[ftop]
+					fchunk.top = int(ftop) + 1
 					framestressCheckFree(newFrame)
 					size := callcode.coFramesize
 					registers := unsafe.Add(unsafe.Pointer(unsafe.SliceData(chunk.data)), uintptr(chunk.top)*unsafe.Sizeof(Value{}))
