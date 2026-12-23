@@ -562,3 +562,60 @@ print("fa", a.switch())
 sys.settrace(None)
 `, "fb 1\nrefused: f_lineno can only be set in a trace function\nfa 3\n")
 }
+
+// TestWeakrefCallbackOfWaitingPackage: a callback that waits for the return of
+// its package runs also when that is in a greenlet that has switched away, soon
+// after or when the greenlet ends.
+func TestWeakrefCallbackOfWaitingPackage(t *testing.T) {
+	stop, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(2 * time.Millisecond):
+				runtime.GC()
+			}
+		}
+	}()
+	defer func() { close(stop); <-ended }()
+	checkOutput(t, `
+import greenlet, types
+package = types.ModuleType("package")
+exec("""
+import weakref
+log = []
+def called(ref): log.append("called")
+def inside(f):
+    log.append("begin")
+    try: f()
+    finally: log.append("end")
+""", package.__dict__)
+log = package.log
+main = greenlet.getcurrent()
+class C: pass
+refs = []
+def f():
+    o = C()
+    gone = []
+    refs[:] = package.weakref.ref(o, package.called), package.weakref.ref(o, gone.append)
+    del o
+    while not gone: pass
+    main.switch()
+def wait():
+    while log[-1] != "called": pass
+g = greenlet.greenlet(package.inside)
+g.switch(f)
+wait()
+print(log)
+g.switch()
+print(log, g.dead)
+log.clear()
+g = greenlet.greenlet(package.inside)
+g.switch(f)
+g.throw()
+while "called" not in log: pass
+print(sorted(log), g.dead)
+`, "['begin', 'called']\n['begin', 'called', 'end'] True\n['begin', 'called', 'end'] True\n")
+}

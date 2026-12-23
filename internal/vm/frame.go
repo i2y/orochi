@@ -141,6 +141,10 @@ const (
 	// frameAsyncGen is set on the frame of an async generator, for its end.
 	frameAsyncGen
 
+	// frameCallbacks is set on the outermost frame of a package for whose end
+	// callbacks of weak references wait (weakrefwait.go).
+	frameCallbacks
+
 	// frameSlowYield are the bits of a generator's frame whose next yield is
 	// not for evalFast.
 	frameSlowYield = frameEntry | frameShown | frameSelf
@@ -162,7 +166,10 @@ func (frame *_PyInterpreterFrame) setInitObj(obj Value) {
 }
 
 // clearSpecial makes frame, which is popped, one without rare fields.
-func (frame *_PyInterpreterFrame) clearSpecial() {
+func (frame *_PyInterpreterFrame) clearSpecial(ts *ThreadState) {
+	if frame.special&frameCallbacks != 0 {
+		weakrefFrameLeft(ts)
+	}
 	frame.fLocals = NULL
 	frame.frameObj = nil
 	frame.gen = nil
@@ -390,7 +397,7 @@ func pushFrameStruct(ts *ThreadState) *_PyInterpreterFrame {
 // their use, and the GC sweep drops references held by popped frames.
 func popFrameStruct(ts *ThreadState, frame *_PyInterpreterFrame) {
 	if frame.special != 0 {
-		frame.clearSpecial()
+		frame.clearSpecial(ts)
 	}
 	chunk := ts.framestack
 	chunk.top--

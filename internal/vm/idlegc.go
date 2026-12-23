@@ -197,7 +197,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	}
 	drops := c.drops - c.sampled
 	c.sampled = c.drops
-	queued := c.wake != nil && idle_queued(interp) || c.wake == nil && interp.fin.nativeQueued()
+	queued := c.wake != nil && (idle_queued(interp) || weakrefCallsWait(interp)) || c.wake == nil && interp.fin.nativeQueued()
 	wait := idle_interval
 	if c.opened.Swap(false) {
 		c.next, c.backoff = time.Time{}, 0
@@ -246,7 +246,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		collectGoGarbage()
 		_, took := start.took()
 		c.collections.Add(1)
-		queued = idle_queued(interp)
+		queued = idle_queued(interp) || weakrefCallsWait(interp)
 		pause, cost := idle_cost*took, time.Duration(0)
 		if c.wake == nil {
 			queued = interp.fin.nativeQueued()
@@ -332,7 +332,8 @@ func idle_end(ts *ThreadState) {
 }
 
 // idle_queued reports whether finalizers or callbacks of weak references
-// of interp wait for a thread to run them (_Py_RunGC).
+// of interp wait for a thread to run them (_Py_RunGC). Callbacks that wait until
+// their package has returned count when they are to be looked at again.
 func idle_queued(interp *Interpreter) bool {
 	if interp.fin.nqueued.Load() != 0 {
 		return true
@@ -340,5 +341,5 @@ func idle_queued(interp *Interpreter) bool {
 	gcstate := &interp.gc
 	gcstate.weakrefMu.Lock()
 	defer gcstate.weakrefMu.Unlock()
-	return len(gcstate.weakrefPending)+len(gcstate.weakrefCalls) != 0
+	return len(gcstate.weakrefPending)+len(gcstate.weakrefCalls) != 0 || gcstate.weakrefWaits.ready()
 }

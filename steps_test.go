@@ -211,8 +211,20 @@ while True:
 
 	// The program makes garbage with finalizers and callbacks, which run
 	// when Go collects it, and runs with and without a goroutine that makes
-	// Go collect all the time. Their steps, three for each of the program's
-	// 21, stay within their budget.
+	// Go collect all the time. Their steps, six for each of the program's
+	// 25, stay within their budget. The callbacks of the package lib wait until
+	// it has returned.
+	const setup = `
+import types, weakref
+lib = types.ModuleType("lib")
+exec('''
+def callback(ref):
+    pass
+def call():
+    for i in range(3):
+        pass
+''', lib.__dict__)
+`
 	const src = `
 n = 0
 refs = []
@@ -228,13 +240,15 @@ try:
             pass
         a = A()
         refs.append(weakref.ref(A(), callback))
+        refs.append(weakref.ref(A(), lib.callback))
+        lib.call()
         a = None
 finally:
     print(n, flush=True)
 `
 	run := func() string {
 		it.stdout.Reset()
-		err, steps := runWithBudget(t, it, "import weakref", src, 100_000)
+		err, steps := runWithBudget(t, it, setup, src, 100_000)
 		checkInterrupted(t, err, ErrMaxSteps)
 		return fmt.Sprintf("n = %s after %d steps", strings.TrimSpace(it.stdout.String()), steps)
 	}

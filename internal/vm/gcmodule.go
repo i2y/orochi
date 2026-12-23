@@ -178,7 +178,7 @@ type _gc_runtime_state struct {
 
 	// weakrefMu guards weakrefPending, which the cleanups of the collected
 	// referents (weakrefListCleanup) append to from goroutines of the Go
-	// runtime, and the four fields after it.
+	// runtime, and the five fields after it.
 	weakrefMu sync.Mutex
 
 	// weakrefPending are the lists of the weak references with callbacks
@@ -195,6 +195,10 @@ type _gc_runtime_state struct {
 	// callbacks inside the first one. weakrefPass counts the passes.
 	weakrefRunning bool
 	weakrefPass    uint64
+
+	// weakrefWaits are the callbacks that wait until their package has
+	// returned (weakrefwait.go).
+	weakrefWaits weakrefWaits
 
 	// callbackLists is the number of the lists of weak references with
 	// callbacks whose referents Go has not collected yet (setHasCallbacks
@@ -775,6 +779,8 @@ func scheduleGCAll(interp *Interpreter) {
 // reported as unraisable (handle_callback), and not reach the code that
 // the signal interrupted, as it does in CPython. While the thread has the
 // lock of a buffered file only some of them run (runInFileCall in dropped.go).
+// A callback whose package is on the stack waits for its return
+// (weakrefwait.go), unless the whole run was idle.
 func _Py_RunGC(tstate *ThreadState) {
 	if tstate.unwinds { // no Python code runs (greenletobject.go)
 		tstate.interp.fin.runQueueNative(tstate)
@@ -782,9 +788,9 @@ func _Py_RunGC(tstate *ThreadState) {
 	}
 	if !signalHandlersPending(tstate) {
 		if tstate.rawFile == 0 {
-			tstate.interp.fin.idleWake.Store(false)
+			idle := tstate.interp.fin.idleWake.Swap(false)
 			runFinalizerQueue(tstate, true)
-			runWeakrefQueue(tstate, true)
+			runWeakrefQueue(tstate, true, idle)
 		} else {
 			tstate.interp.fin.runInFileCall(tstate)
 		}

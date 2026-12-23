@@ -405,7 +405,7 @@ func (fs *finalizerState) runInFileCall(ts *ThreadState) {
 		}
 		return q.o == nil || !usesBusyFile(q.o)
 	})
-	runWeakrefQueue(ts, true)
+	runWeakrefQueue(ts, true, true)
 }
 
 // settleQueue runs the finalizers that are queued before a call that looks

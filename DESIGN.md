@@ -1063,6 +1063,11 @@ How this differs from CPython:
   the handlers start. Run before the handlers, a finalizer or callback would run them at its first
   eval-breaker check, and a handler's exception (a `KeyboardInterrupt`) would end that callback,
   be reported as unraisable and not reach the code that the signal interrupted.
+  A callback of a weak reference in Python code also waits while a function of its own top-level
+  package is on the stack of the thread that would call it, or of the thread that made the weak
+  reference (`internal/vm/weakrefwait.go`): CPython calls it where the last reference goes, which
+  is seldom in the middle of the library that it belongs to. It runs at the first check after the
+  outermost of these functions has returned, or 100 ms later wherever the program is.
 - Go clears the weak pointers to an object when it queues the object's finalizer, where CPython
   clears the weak references of a non-cyclic object after `tp_finalize`. `finalizeObject`
   points the weak references back at the object before the finalizer runs, so it sees them
