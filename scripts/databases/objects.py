@@ -1,4 +1,5 @@
-"""SQLObject on a file of SQLite: classes, joins, queries, transactions, inheritance and validation, with the statements that it sends."""
+"""SQLObject on a file of SQLite, or on the real server of --mysql or --postgresql: classes, joins, queries, transactions, inheritance and validation, with the statements that it sends."""
+import atexit
 import datetime
 import decimal
 import logging
@@ -6,6 +7,7 @@ import os
 import pickle
 import re
 import sys
+import urllib.parse
 import uuid
 
 import sqlobject
@@ -16,6 +18,7 @@ from sqlobject import (
 from sqlobject.inheritance import InheritableSQLObject
 from sqlobject.sqlbuilder import EXISTS, INNERJOINOn, LEFTJOINOn, Alias, Delete, Insert, Outer, Select, Update, func
 
+import common
 from common import attempt, show, title
 
 # The statements go to the output as they are sent.
@@ -24,8 +27,37 @@ log.setLevel(logging.DEBUG)
 handler = logging.StreamHandler(sys.stdout)
 handler.setFormatter(logging.Formatter('      sql %(message)s'))
 log.addHandler(handler)
-path = os.path.abspath('objects.db')
-connection = connectionForURI(f'sqlite://{path}?debug=1&logger=statements&loglevel=debug')
+kind = next((k for k in ('mysql', 'postgresql') if common.real(k)), None)
+
+
+def uri(place, name):
+    options = {'mysql': 'driver=pymysql&charset=utf8', 'postgresql': 'driver=pg8000'}[kind]
+    scheme = {'mysql': 'mysql', 'postgresql': 'postgres'}[kind]
+    return f"{scheme}://{urllib.parse.quote(place.user, safe='')}:{urllib.parse.quote(place.password, safe='')}@{place.host}:{place.port}/{name}?{options}"
+
+
+def once(statement):
+    """One statement outside of a transaction."""
+    if kind == 'mysql':
+        import pymysql
+        c = pymysql.connect(host=server.host, port=server.port, user=server.user, password=server.password, ssl={'verify_mode': 'none'})
+        c.cursor().execute(statement)
+    else:
+        import pg8000.native
+        c = pg8000.native.Connection(server.user, host=server.host, port=server.port, password=server.password, database=server.database or 'postgres')
+        c.run(statement)
+    c.close()
+
+
+if kind:
+    server = common.real(kind)
+    attempt = common.tried
+    place = common.database(server, once)
+    name = place.__enter__().database
+    atexit.register(place.__exit__, None, None, None)
+    connection = connectionForURI(uri(server, name) + '&debug=1&logger=statements&loglevel=debug')
+else:
+    connection = connectionForURI(f"sqlite://{os.path.abspath('objects.db')}?debug=1&logger=statements&loglevel=debug")
 sqlhub.processConnection = connection
 
 

@@ -1,4 +1,4 @@
-"""SQLAlchemy's Core and ORM through PyMySQL and pg8000, against the servers of this directory: types, transactions, errors, streaming and lost connections."""
+"""SQLAlchemy's Core and ORM through PyMySQL and pg8000, against the servers of this directory or the real ones of --mysql and --postgresql: types, transactions, errors, streaming and lost connections."""
 import builtins
 import datetime
 import decimal
@@ -12,9 +12,22 @@ from sqlalchemy import Column, ForeignKey, String, Table, create_engine, delete,
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, joinedload, mapped_column, relationship, selectinload, sessionmaker
 
+import common
 import mysqlserver
 import pgserver
-from common import attempt, clean, describe, title
+from common import attempt, clean, describe, number, show, title
+
+
+REAL = [k for k in ('mysql', 'postgresql') if common.real(k)]
+if REAL:
+    def attempt(name, f, /, *args, **kwargs):
+        """Errors of a real server as numbers."""
+        try:
+            result = f(*args, **kwargs)
+            print(f'  {name}: {show(result)}')
+            return result
+        except Exception as e:
+            print(f'  {name}: ! {type(e).__qualname__}', number(e.orig) if getattr(e, 'orig', None) else '')
 
 
 def print(*values):
@@ -71,7 +84,7 @@ class Post(Base):
 def everything(e):
     log.setLevel(logging.INFO)
     attempt('create', Base.metadata.create_all, e, checkfirst=False)
-    print(' ', e.dialect.name, e.dialect.driver, e.dialect.server_version_info, e.dialect.default_schema_name, e.dialect.paramstyle)
+    print(' ', e.dialect.name, e.dialect.driver, *([] if REAL else [e.dialect.server_version_info]), e.dialect.default_schema_name, e.dialect.paramstyle)
     Make = sessionmaker(e)
     with Make() as s:
         u = User(name="it's é 😀 %s :x \\ \"", age=5, balance=decimal.Decimal('12.50'), born=datetime.date(2026, 1, 2), seen=datetime.datetime(2026, 1, 2, 3, 4, 5, 6), score=0.1, photo=bytes(range(256)), color=Color.BLUE, posts=[Post(title='one'), Post(title='two')])
@@ -147,6 +160,55 @@ def threads(url, **options):
     e.dispose()
 
 
+def reflect(e):
+    """What the catalogs of a real server say about the tables."""
+    log.setLevel(logging.WARNING)
+    i = sa.inspect(e)
+    for t in sorted(i.get_table_names()):
+        print(' ', t, [(c['name'], c['type'], c['nullable'], c.get('autoincrement')) for c in i.get_columns(t)])
+        print('   ', i.get_pk_constraint(t)['constrained_columns'], sorted((f['constrained_columns'], f['referred_table'], f['referred_columns']) for f in i.get_foreign_keys(t)), sorted((x['name'], x['column_names'], x['unique']) for x in i.get_indexes(t)), sorted(x['name'] for x in i.get_unique_constraints(t)))
+    meta = sa.MetaData()
+    meta.reflect(e)
+    print(' ', [t.name for t in meta.sorted_tables], i.has_table('users'), i.has_table('nothing'), i.get_view_names())
+    Base.metadata.create_all(e)
+    with e.connect() as c:
+        print(' ', c.execute(select(func.count()).select_from(meta.tables['users'])).scalar(), c.get_isolation_level())
+        c.rollback()
+        t = c.begin_twophase()
+        attempt('two-phase', lambda: (c.execute(insert(User).values(name='two')).rowcount, t.prepare(), t.commit()))
+    attempt('drop', Base.metadata.drop_all, e)
+    print(' ', sa.inspect(e).get_table_names())
+
+
+def on_real(kind):
+    server = common.real(kind)
+    driver, options = {'mysql': ('mysql+pymysql', {'ssl': {'verify_mode': 'none'}}), 'postgresql': ('postgresql+pg8000', {})}[kind]
+    url = sa.URL.create(driver, server.user, server.password, server.host, server.port, server.database or None, {'charset': 'utf8mb4'} if kind == 'mysql' else {})
+    outside = create_engine(url, isolation_level='AUTOCOMMIT', connect_args=options)
+
+    def once(statement):
+        with outside.connect() as c:
+            c.exec_driver_sql(statement)
+        outside.dispose()
+    title(driver)
+    with common.database(server, once) as place:
+        url = url.set(database=place.database)
+        e = create_engine(url, connect_args=options)
+        everything(e)
+        with e.connect() as c:
+            if kind == 'mysql':
+                q = mysql.insert(User).values(name='core', age=1)
+                attempt('duplicate', lambda: c.execute(q.on_duplicate_key_update(age=q.inserted.age)).rowcount)
+            else:
+                q = postgresql.insert(User).values(name='core', age=1)
+                attempt('conflict', lambda: c.execute(q.on_conflict_do_update(index_elements=['name'], set_={'age': q.excluded.age}).returning(User.age)).all())
+            c.rollback()
+        reflect(e)
+        e.dispose()
+        threads(url, connect_args=options)
+        attempt('refused', lambda: create_engine(url.set(password='wrong'), connect_args=options).connect())
+
+
 VARIABLES = {'transaction_isolation': 'REPEATABLE-READ', 'sql_mode': 'STRICT_TRANS_TABLES', 'lower_case_table_names': '0'}
 
 
@@ -154,36 +216,43 @@ def variable(session, m):
     return mysqlserver.Rows([mysqlserver.Column('@@' + m[1], 253)], [[VARIABLES[m[1].lower()]]])
 
 
-title('mysql+pymysql')
-with mysqlserver.Server(path='alchemy_mysql.db', password='secret', answers=[(r'SELECT @@(\w+)', variable), (r'SELECT broken', mysqlserver.Broken()), (r'SELECT big', lambda session, m: mysqlserver.Rows([mysqlserver.Column('n', 3)], [[str(i)] for i in range(5000)]))]) as server:
-    url = sa.URL.create('mysql+pymysql', 'root', 'secret', '127.0.0.1', server.port, 'test', {'charset': 'utf8mb4'})
-    print(' ', url, url.render_as_string(hide_password=False))
-    e = create_engine(url)
-    everything(e)
-    q = mysql.insert(User).values(name='core', age=1)
-    with e.connect() as c:
-        attempt('duplicate', lambda: c.execute(q.on_duplicate_key_update(age=q.inserted.age)).rowcount)
-        c.rollback()
-        attempt('lost', c.execute, text('SELECT broken'))
-        print(' ', c.invalidated)
-        c.rollback()
-        attempt('again', c.scalar, select(1))
-        attempt('server side', lambda: sum(r[0] for r in c.execution_options(stream_results=True).execute(text('SELECT big'))))
-    e.dispose()
-    threads(url)
-    attempt('refused', lambda: create_engine(url.set(password='wrong')).connect())
+def on_tests():
+    title('mysql+pymysql')
+    with mysqlserver.Server(path='alchemy_mysql.db', password='secret', answers=[(r'SELECT @@(\w+)', variable), (r'SELECT broken', mysqlserver.Broken()), (r'SELECT big', lambda session, m: mysqlserver.Rows([mysqlserver.Column('n', 3)], [[str(i)] for i in range(5000)]))]) as server:
+        url = sa.URL.create('mysql+pymysql', 'root', 'secret', '127.0.0.1', server.port, 'test', {'charset': 'utf8mb4'})
+        print(' ', url, url.render_as_string(hide_password=False))
+        e = create_engine(url)
+        everything(e)
+        q = mysql.insert(User).values(name='core', age=1)
+        with e.connect() as c:
+            attempt('duplicate', lambda: c.execute(q.on_duplicate_key_update(age=q.inserted.age)).rowcount)
+            c.rollback()
+            attempt('lost', c.execute, text('SELECT broken'))
+            print(' ', c.invalidated)
+            c.rollback()
+            attempt('again', c.scalar, select(1))
+            attempt('server side', lambda: sum(r[0] for r in c.execution_options(stream_results=True).execute(text('SELECT big'))))
+        e.dispose()
+        threads(url)
+        attempt('refused', lambda: create_engine(url.set(password='wrong')).connect())
 
-title('postgresql+pg8000')
-with pgserver.Server(path='alchemy_pg.db', password='secret', method='scram') as server:
-    url = sa.URL.create('postgresql+pg8000', 'postgres', 'secret', '127.0.0.1', server.port, 'test')
-    e = create_engine(url)
-    everything(e)
-    q = postgresql.insert(User).values(name='core', age=1)
-    with e.connect() as c:
-        attempt('conflict', lambda: c.execute(q.on_conflict_do_update(index_elements=['name'], set_={'age': q.excluded.age}).returning(User.age)).all())
-        c.rollback()
-        attempt('read only', lambda: c.execution_options(isolation_level='SERIALIZABLE', postgresql_readonly=True).scalar(select(1)))
-        c.rollback()
-    e.dispose()
-    threads(url)
-    attempt('refused', lambda: create_engine(url.set(password='wrong')).connect())
+    title('postgresql+pg8000')
+    with pgserver.Server(path='alchemy_pg.db', password='secret', method='scram') as server:
+        url = sa.URL.create('postgresql+pg8000', 'postgres', 'secret', '127.0.0.1', server.port, 'test')
+        e = create_engine(url)
+        everything(e)
+        q = postgresql.insert(User).values(name='core', age=1)
+        with e.connect() as c:
+            attempt('conflict', lambda: c.execute(q.on_conflict_do_update(index_elements=['name'], set_={'age': q.excluded.age}).returning(User.age)).all())
+            c.rollback()
+            attempt('read only', lambda: c.execution_options(isolation_level='SERIALIZABLE', postgresql_readonly=True).scalar(select(1)))
+            c.rollback()
+        e.dispose()
+        threads(url)
+        attempt('refused', lambda: create_engine(url.set(password='wrong')).connect())
+
+
+for kind in REAL:
+    on_real(kind)
+if not REAL:
+    on_tests()
