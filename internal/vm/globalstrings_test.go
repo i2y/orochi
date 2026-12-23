@@ -1,6 +1,9 @@
 package vm
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +30,41 @@ func TestNoLiteralInterning(t *testing.T) {
 				t.Errorf("%s:%d: a literal name: use _Py_ID.name, _Py_STR.utf_8 or latin1[c], "+
 					"then run scripts/globalstringsgen", name, i+1)
 			}
+		}
+	}
+}
+
+// TestNoGlobalStrings checks that no variable of the package is made with
+// unicodeFromString: interpreters that run at the same time share it, and the
+// first use of a str writes its hash. The hashes of the static strings are
+// there from the start.
+func TestNoGlobalStrings(t *testing.T) {
+	fset := token.NewFileSet()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			if _, ok := d.(*ast.GenDecl); !ok {
+				continue
+			}
+			ast.Inspect(d, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if f, ok := call.Fun.(*ast.Ident); ok && f.Name == "unicodeFromString" {
+						t.Errorf("%s: a str in a global variable: use _Py_ID.name, then run scripts/globalstringsgen", fset.Position(call.Pos()))
+					}
+				}
+				_, isFunc := n.(*ast.FuncLit)
+				return !isFunc
+			})
 		}
 	}
 }

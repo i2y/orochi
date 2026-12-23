@@ -130,11 +130,60 @@ func TestUnreadResults(t *testing.T) {
 		"z = l[n]", "z = m[n]", "z = l[i]", "p, q = l", "p, q = u", "z = d[s]", "z = d.get(s)", "z = s[n]", "z = l.pop()", "z = m.pop()", "z = m.index(n)",
 		"z = s.find(s)", "for z in l:\n        pass", "for z in m:\n        pass", "for z in d:\n        pass", "for z in s:\n        pass",
 		"z = c.x", "z = c.y", "z = o.x", "z = o.y", "z = o.y + n", "z = c.x + n", "z = C(n, n)", "z = f0(a, b, n, x, i, f, t, l, m, u, d, s, c, o)",
+		// Held as another type after the test, and from then on only in the frame.
+		"k = 0\n    for v in range(n):\n        for w in range(n):\n            k += v * w\n    z = t\n    d.update(q=1)\n    if z:\n        print(sep=s)\n        return dict(k=k)",
 	}
 	for i, statement := range statements {
 		src += fmt.Sprintf("def f%d(%s):\n    %s\n", i, params, statement)
 	}
-	rep := mustPick(t, src)
+	checkUsed(t, mustPick(t, src))
+}
+
+// TestJumps generates code for tests whose outcome the types decide or leave
+// open, of values of every kind, and for the other operations on what is no
+// data, with every function compiled. Each instruction has to have a form: one
+// that has none ends the generation. Go takes no label that nothing jumps to,
+// and no jump to a label that is not there, so the emitters have to write a
+// jump exactly where the form of the instruction has one (opInfo.NoNext,
+// NoJump).
+func TestJumps(t *testing.T) {
+	const params = "a, b, n: int, x: float, i: int | None, f: float | None, t: bool, u: bool | None, l: list, m: list[int], p: tuple[int, float], d: dict[str, int], s: str, y: bytes, c: C, o: C | None, z: None"
+	values := []string{"a", "n", "x", "i", "f", "t", "u", "l", "m", "p", "d", "s", "y", "c", "o", "z", "None", "True", "0", "1.5", "''", "()", "C", "f0", "len", "math", "math.pi",
+		"n < 3", "a < b", "a is b", "i is None", "i is not None", "n is None", "z is None", "c is not None", "not a", "not i", "n in m", "s in d", "l[n]", "m[n]", "c.x", "o.y", "isinstance(a, int)", "isinstance(n, int)", "isinstance(n, str)", "callable(a)", "f1(n)"}
+	statements := []string{
+		"if V:\n        k = 2", "if not V:\n        k = 2", "if V:\n        k = 2\n    else:\n        k = 3", "if V:\n        return 2", "if V:\n        pass", "if V is None:\n        k = 2", "if V is not None:\n        k = 2\n    else:\n        k = 3",
+		"k = V and n", "k = V or n", "k = 1 if V else 2", "assert V", "while V:\n        k += 1\n        if k > 5:\n            break", "while not V:\n        k += 1\n        if k > 5:\n            break\n    else:\n        k = 7",
+		"for w in range(n):\n        if V:\n            k += w\n            continue\n        k += 1", "for w in range(n):\n        if V is None:\n            break\n        k += w", "for w in a:\n        if not V:\n            k += 1",
+		"print(a)\n    if V:\n        print(b)\n        return n", "if V and n > 2 or t:\n        k = 2",
+	}
+	jumps := len(statements)
+	for _, op := range []string{"not W", "W is a", "a is not W", "W in l", "a in W", "W not in a", "W == a", "a != W", "W < n", "-W", "~W", "W + n", "n * W", "W | a", "W[n]", "a[W]", "W[n:]", "f'{W}'", "f'{W!r:>3}'", "(W, n)", "[W]", "{W: n}", "{W}",
+		"[*W]", "f0(W)", "f1(W)", "a(W)", "a(*W)", "a(k=W)", "W(n)", "W.x", "W.x(n)", "[q for q in W]", "(yield W)", "lambda: W", "W if a else n"} {
+		statements = append(statements, "k = "+strings.ReplaceAll(op, "W", "V"), "for w in range(n):\n        k = "+strings.ReplaceAll(op, "W", "V"))
+	}
+	statements = append(statements, "return V", "yield V", "raise V", "raise a from V", "q, r = V", "q, *r = V", "for q in V:\n        k += 1", "V.x = n", "V[n] = a", "a.x = V", "a[n] = V", "del V[n]", "del V.x", "k += V", "with V as q:\n        k = q", "return not V", "global gl\n    gl = V",
+		"try:\n        k = V\n    except V:\n        k = 3", "match V:\n        case None:\n            k = 2\n        case [q, *r]:\n            k = q\n        case {'a': q}:\n            k = q")
+	src := "import math\nclass C:\n    def __init__(self, x, y: int):\n        self.x = x\n        self.y = y\n    def m(self):\n        return 1\ndef f0(a):\n    return a\ndef f1(n: int):\n    return n > 2\n"
+	for i, statement := range statements {
+		values := values
+		if i >= jumps {
+			values = []string{"C", "f0", "len", "math", "C.m", "c.m", "None"}
+		}
+		for j, value := range values {
+			src += fmt.Sprintf("def g%d_%d(%s):\n    k = 1\n    %s\n    return k\n", i, j, params, strings.ReplaceAll(statement, "V", "("+value+")"))
+		}
+	}
+	rep, err := PickEvery("m.py", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkUsed(t, rep)
+}
+
+// checkUsed generates the Go of the functions and loops of rep and looks for
+// what Go refuses to have unused, and for labels that are missing.
+func checkUsed(t *testing.T, rep *Report) {
+	t.Helper()
 	m := GenModule{Name: "m", Path: "m.py", Report: rep, Hashes: map[FuncKey][32]byte{}}
 	for _, fn := range rep.Accepted() {
 		m.Hashes[FuncKey{fn.QualName, fn.FirstLineNo}] = sha256.Sum256([]byte(fn.QualName))
@@ -155,7 +204,7 @@ func TestUnreadResults(t *testing.T) {
 			t.Fatal(err)
 		}
 		conf := gotypes.Config{Importer: noImporter{}, Error: func(err error) {
-			if strings.Contains(err.Error(), "declared and not used") {
+			if msg := err.Error(); strings.Contains(msg, "declared and not used") || strings.Contains(msg, "label") {
 				t.Errorf("%+v: %v", opts, err)
 			}
 		}}

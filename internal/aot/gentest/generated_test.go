@@ -86,8 +86,13 @@ func runGenerated() int {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
+	// The compiler takes 1.5 to 2 GB for each of the large packages, and half
+	// as much again with debug information: one is compiled at a time, without
+	// it, and what the generator held is free.
+	debug.FreeOSMemory()
 	var out bytes.Buffer
-	build := exec.Command("go", append(append([]string{"test", "-c", "-o", binary, "-overlay", overlay}, buildFlags()...), ".")...)
+	args := []string{"test", "-c", "-o", binary, "-overlay", overlay, "-p=1", "-gcflags=github.com/i2y/orochi/internal/aot/gentest/...=-dwarf=false", "-ldflags=-w"}
+	build := exec.Command("go", append(append(args, buildFlags()...), ".")...)
 	build.Stdout, build.Stderr = &out, &out
 	if err := run(build); err != nil {
 		return failed(fmt.Errorf("building the tests with the generated Go (-args -generated=DIR keeps it to read): %v\n%s", err, out.Bytes()))

@@ -301,6 +301,12 @@ func aotFast_forms_SPoint_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 		vw1   *aotrt.View
 		x0v   aotrt.Value
 	)
+	_ = views
+	_ = vs0
+	_ = vs1
+	_ = vw0
+	_ = vw1
+	_ = x0v
 	views = ts.AOTViews()
 	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SPoint_0____init_____0, l0_self); vw0 == nil {
 		vw0 = aotrt.FindView(ts, &aotSite_forms_SPoint_0____init_____0, l0_self)
@@ -382,6 +388,17 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 		x0v   aotrt.Value
 		xf    float64
 	)
+	_ = t1f
+	_ = t3f
+	_ = t4f
+	_ = t5f
+	_ = ok
+	_ = views
+	_ = vs0
+	_ = vw0
+	_ = x0f
+	_ = x0v
+	_ = xf
 	views = ts.AOTViews()
 	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SPoint_0norm_0, l0_self); vw0 == nil {
 		vw0 = aotrt.FindView(ts, &aotSite_forms_SPoint_0norm_0, l0_self)
@@ -568,7 +585,20 @@ func aotFast_forms_Striangle(ts *aotrt.Thread, room int, l0_n int64) (int64, aot
 		ok       bool
 		xi       int64
 	)
+	_ = l1_total
+	_ = l2_i
 	_ = l2_iok
+	_ = t3hi
+	_ = t3i
+	_ = t3ln
+	_ = t3lo
+	_ = t3nx
+	_ = t3sp
+	_ = t3st
+	_ = t4i
+	_ = t5i
+	_ = ok
+	_ = xi
 	t3i = 0
 	l1_total = t3i
 	t5i = l0_n
@@ -653,6 +683,8 @@ func aotFast_forms_Smean(ts *aotrt.Thread, room int, l0_a float64, l1_b float64,
 		t3f float64
 		xf  float64
 	)
+	_ = t3f
+	_ = xf
 	xf = l0_a + l1_b
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
 		goto s1
@@ -728,6 +760,13 @@ func aotFast_forms_Sfib(ts *aotrt.Thread, room int, l0_n int64) (int64, aotrt.St
 		st  aotrt.Status
 		xi  int64
 	)
+	_ = t1b
+	_ = t1i
+	_ = t3i
+	_ = t4i
+	_ = ok
+	_ = st
+	_ = xi
 	t1i = 2
 	t1b = l0_n < t1i
 	if !(t1b) {
@@ -864,6 +903,16 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 		x0v   aotrt.Value
 		xf    float64
 	)
+	_ = t2f
+	_ = t2v
+	_ = t3f
+	_ = ok
+	_ = views
+	_ = vs0
+	_ = vw0
+	_ = x0f
+	_ = x0v
+	_ = xf
 	views = ts.AOTViews()
 	t2v = l0_p
 	if vw0 = aotrt.ViewHit(views, &aotSite_forms_Smove_0, l0_p); vw0 == nil {
@@ -1022,7 +1071,20 @@ func aotFast_forms_Svowels(ts *aotrt.Thread, room int, l0_text aotrt.Value) (int
 		v      aotrt.Value
 		xi     int64
 	)
+	_ = l1_n
+	_ = l2_c
 	_ = l2_cok
+	_ = t3i
+	_ = t3ix
+	_ = t3sq
+	_ = t3v
+	_ = t4b
+	_ = t4i
+	_ = t4v
+	_ = k1
+	_ = ok
+	_ = v
+	_ = xi
 	k1 = aotrt.GlobalValue(ts, &aotG_4)
 	t3i = 0
 	l1_n = t3i
@@ -1143,7 +1205,22 @@ func aotFast_forms_Sdouble(ts *aotrt.Thread, room int, l0_xs aotrt.Value) aotrt.
 		x0v    aotrt.Value
 		xi     int64
 	)
+	_ = l1_i
 	_ = l1_iok
+	_ = t2hi
+	_ = t2ln
+	_ = t2lo
+	_ = t2nx
+	_ = t2sp
+	_ = t2st
+	_ = t3i
+	_ = t4i
+	_ = t4v
+	_ = t6v
+	_ = ok
+	_ = x0i
+	_ = x0v
+	_ = xi
 	t6v = l0_xs
 	t4i = aotrt.ListLen(t6v)
 	t2lo, t2hi, t2st = 0, t4i, 1
@@ -1275,6 +1352,18 @@ func aotFast_forms_Slargest(ts *aotrt.Thread, room int, l0_xs aotrt.Value) (int6
 		x0i     int64
 		x0v     aotrt.Value
 	)
+	_ = l1_best
+	_ = l2_x
+	_ = l2_xok
+	_ = t3i
+	_ = t3ix
+	_ = t3sq
+	_ = t3v
+	_ = t4b
+	_ = t4i
+	_ = ok
+	_ = x0i
+	_ = x0v
 	t3i = 0
 	x0v, ok = aotrt.ListItem(l0_xs, t3i)
 	if !ok {
@@ -1397,6 +1486,16 @@ func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 		vw1   *aotrt.View
 		x0v   aotrt.Value
 	)
+	_ = t6v
+	_ = t7f
+	_ = t7v
+	_ = t8f
+	_ = st
+	_ = views
+	_ = vs1
+	_ = vw0
+	_ = vw1
+	_ = x0v
 	views = ts.AOTViews()
 	t7v = l0_self
 	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0____init_____0, t7v); vw0 == nil {
@@ -1508,6 +1607,19 @@ func aotFast_forms_SMoved_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 		x0v   aotrt.Value
 		xf    float64
 	)
+	_ = t2f
+	_ = t3f
+	_ = t3v
+	_ = t4v
+	_ = ok
+	_ = st
+	_ = views
+	_ = vs1
+	_ = vw0
+	_ = vw1
+	_ = x0f
+	_ = x0v
+	_ = xf
 	views = ts.AOTViews()
 	t4v = l0_self
 	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0norm_0, t4v); vw0 == nil {
@@ -1623,6 +1735,16 @@ func aotFast_forms_Sfar(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_limit f
 		vw1   *aotrt.View
 		xf    float64
 	)
+	_ = t2b
+	_ = t2f
+	_ = t2m
+	_ = t3v
+	_ = t4v
+	_ = st
+	_ = views
+	_ = vw0
+	_ = vw1
+	_ = xf
 	views = ts.AOTViews()
 	t4v = l0_p
 	if vw0 = aotrt.ViewHit(views, &aotSite_forms_Sfar_0, t4v); vw0 == nil {
@@ -1747,6 +1869,15 @@ func aotFast_forms_Smoved(ts *aotrt.Thread, room int, l0_x float64, l1_y float64
 		x0v    aotrt.Value
 		xl     aotrt.Value
 	)
+	_ = t2v
+	_ = t4f
+	_ = t5f
+	_ = callee
+	_ = ok
+	_ = st
+	_ = x0f
+	_ = x0v
+	_ = xl
 	t4f = l0_x
 	t5f = l1_y
 	callee = aotrt.NewInit(ts, &aotN_0)
@@ -1833,6 +1964,16 @@ func aotFast_forms_Sscaled(ts *aotrt.Thread, room int, fn *aotrt.Function, l0_k 
 		st       aotrt.Status
 		xi       int64
 	)
+	_ = l2_scale
+	_ = t3i
+	_ = t3v
+	_ = t4v
+	_ = t5i
+	_ = c0
+	_ = callee
+	_ = made
+	_ = st
+	_ = xi
 	c0 = aotrt.NewCell(aotrt.Int(l0_k))
 	made = aotrt.NewFunction(ts, fn, aotrt.ConstOf(fn, 0))
 	if made == nil {
@@ -1933,6 +2074,12 @@ func aotFast_forms_Sscaled_0_u3c_locals_u3e__0scale(ts *aotrt.Thread, room int, 
 		x0i int64
 		xi  int64
 	)
+	_ = t2i
+	_ = t3i
+	_ = c1
+	_ = ok
+	_ = x0i
+	_ = xi
 	c1 = aotrt.FreeCell(fn, 0)
 	x0i, ok = aotrt.AsInt(aotrt.CellGet(c1))
 	if !ok {

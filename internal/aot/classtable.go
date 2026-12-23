@@ -25,6 +25,9 @@ type classTable struct {
 	// bound are the methods that code loads from instances, by the names of
 	// their types (KindBound).
 	bound map[string]*boundMethod
+	// withAttrs and withMethods keep what withAttr and withMethod return for a
+	// name, as they look at every class: until a class gets the attribute.
+	withAttrs, withMethods map[string][]*class
 }
 
 // attribute is what is known of the attribute that a class statement and its
@@ -69,7 +72,8 @@ var exceptionBases = map[string]bool{
 
 // linkClasses makes the class table of the modules.
 func linkClasses(units []*pickUnit) *classTable {
-	table := &classTable{classes: map[string]*class{}, loose: map[string]*attribute{}, bound: map[string]*boundMethod{}}
+	table := &classTable{classes: map[string]*class{}, loose: map[string]*attribute{}, bound: map[string]*boundMethod{},
+		withAttrs: map[string][]*class{}, withMethods: map[string][]*class{}}
 	for _, u := range units {
 		defs := map[ast.StmtTy]*defInfo{}
 		for _, d := range u.defs {
@@ -172,6 +176,7 @@ func (c *class) attr(name string) *attribute {
 	if x == nil {
 		x = &attribute{}
 		c.attrs[name] = x
+		delete(c.table.withAttrs, name)
 	}
 	return x
 }

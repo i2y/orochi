@@ -11,7 +11,10 @@ import (
 // too. Such a variable is in a cell. The register that the variable has in
 // the function, and in each one that uses it, holds the cell (KindCell) from
 // the start of the code to its end, and LoadDeref, StoreDeref and DeleteDeref
-// read and write what is in the cell.
+// read and write what is in the cell. A function with a comprehension that
+// uses the register for a variable of the same name is not compiled
+// (cellWrite), but its loops are: the Go of a loop takes the cells at its
+// entry, and leaves before an instruction that makes another one.
 //
 // The type of the variable is the join of the types that all the code that
 // names it gives it (cellVar). It is a guess, which each read tests: other

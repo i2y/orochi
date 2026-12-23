@@ -23,6 +23,8 @@ var attributeForms = []formTest{
 		[]string{"LoadAttr(C) -> object generic"}, "object"},
 	{"attribute-declared", "class C:\n    x: float\n    xs: list[int]\n    def __init__(self, x):\n        self.x = x\n        self.xs = []\ndef f(c: C):\n    return c.x, c.xs\n", "f",
 		[]string{"LoadAttr(C) -> float", "LoadAttr(C) -> list[int]"}, "tuple[float, list[int]]"},
+	{"attribute-declared-none", "class C:\n    x: None = None\n    y: None\n    def f(self):\n        return self.x, self.y\n", "C.f",
+		[]string{"LoadAttr(C) -> None", "LoadAttr(C) -> None"}, "tuple[None, None]"},
 	{"attribute-of-a-class", "class C:\n    n = 5\n    def f(self):\n        return self.n\n", "C.f",
 		[]string{"LoadAttr(C) -> int"}, "int"},
 	{"method-as-a-value", "class C:\n    def g(self): pass\n    def f(self):\n        return self.g\n", "C.f",
