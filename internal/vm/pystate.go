@@ -312,6 +312,8 @@ type Interpreter struct {
 	threadsGrace time.Duration
 	// endingPipe is the interrupt fd of its threads (cancel_at_end).
 	endingPipe endingPipe
+	// left are the files that the threads that end with it use (runtime_end.go).
+	left leftOpen
 
 	// sockScratch holds memory that recv fills (sock_recv_scratch). Go drops
 	// what is not used between two collections.

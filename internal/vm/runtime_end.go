@@ -475,6 +475,60 @@ func restore_or(ts *ThreadState, undo func()) {
 	attached = true
 }
 
+// leftOpen are the files and the sockets that the normal end of an interpreter
+// leaves open, as a thread that ends with it is in a call of one of them (see
+// finalizationOrder). A process that ends closes them; in a program that goes on,
+// the last of the threads does.
+type leftOpen struct {
+	mu      sync.Mutex
+	threads int // the threads of Python code that have not ended
+	objects []*Object
+	interp  *Interpreter // set by take
+}
+
+func (l *leftOpen) threadStarts() {
+	l.mu.Lock()
+	l.threads++
+	l.mu.Unlock()
+}
+
+func (l *leftOpen) threadEnded() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.threads--
+	l.close()
+}
+
+// take takes what the finalization of interp, which is at its end, has left. A
+// sandbox closes the descriptors of its code itself.
+func (l *leftOpen) take(interp *Interpreter) {
+	if interp.sandbox != nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	registry := interp.fin.registry
+	for i := range registry {
+		if o := registry[i].wp.Value(); o != nil && run_has_descriptor(Value{O: o}) {
+			l.objects = append(l.objects, o)
+		}
+	}
+	l.interp = interp
+	l.close()
+}
+
+// close closes the descriptors when no thread is left. The caller holds l.mu.
+func (l *leftOpen) close() {
+	if l.threads != 0 || len(l.objects) == 0 {
+		return
+	}
+	ts := &ThreadState{interp: l.interp}
+	for _, o := range l.objects {
+		run_close_descriptor(ts, Value{O: o})
+	}
+	l.objects = nil
+}
+
 // PyRuntime_CloseEnded gives back what the ended run of ts, the main thread
 // state of its main interpreter, has of the process. It runs no Python
 // code. A thread of the run that is still in Go code that it does not

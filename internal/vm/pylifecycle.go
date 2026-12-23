@@ -2158,6 +2158,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	interp := tstate.interp
 	finalize_interp_delete(tstate, interp)
 	cancel_end_waits(interp, list) // orochi: cancel.go
+	interp.left.take(interp)       // orochi: runtime_end.go
 
 	call_ll_exitfuncs(runtime)
 
@@ -2621,6 +2622,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	dbm_fini(tstate)
 	finalize_interp_delete(tstate, interp)
 	cancel_end_waits(interp, list) // orochi: cancel.go
+	interp.left.take(interp)       // orochi: runtime_end.go
 }
 
 // _Py_IsInterpreterFinalizing reports whether the finalization of interp
