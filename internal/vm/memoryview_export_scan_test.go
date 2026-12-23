@@ -236,12 +236,17 @@ show('dict', lambda: b.append(2))
 d['view'] = None
 show('dict-replaced', lambda: b.append(2))
 
-for cls in Holder, Slots, ListHolder, BareError, BareErrorToo, BareBytesIO:
+for cls in Holder, Slots, ListHolder, BareError, BareErrorToo, BareBytesIO, Exception, OSError:
     h = cls()
     h.view = memoryview(b)
     show(cls.__name__, lambda: b.append(3))
     del h.view
     show(cls.__name__ + ' deleted', lambda: b.append(3))
+for cls in BareError, Exception:
+    h = cls('text', memoryview(b))
+    show(cls.__name__ + ' argument', lambda: b.append(3))
+    del h
+    show(cls.__name__ + ' argument deleted', lambda: b.append(3))
 h = Holder()
 h.__dict__['view'] = memoryview(b)
 show('instance-dict', lambda: b.append(3))
