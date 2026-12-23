@@ -1136,6 +1136,8 @@ naked = raised(ValueError(5))
 		{"repr(prep(orig2, [m2, rest2]))", prep(orig2, m2, rest2)},
 		{"repr(prep(orig2, [None, None]))", prep(orig2, Py_None, Py_None)},
 		{"repr(prep(naked, [naked]))", prep(naked, naked)},
+		{"repr(prep(orig, [rest, 5]))", prep(orig, rest, MakeInt(5))},
+		{"repr(prep(naked, ['x']))", prep(naked, PyUnicode_FromString("x"))},
 	})
 }
 

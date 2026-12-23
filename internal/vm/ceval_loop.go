@@ -257,6 +257,7 @@ resume:
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
 					pc = newpc
+					frame.monPending = 0
 					monitoringNotRun(code, regs, pc)
 					goto fail
 				}
@@ -1561,6 +1562,7 @@ resume:
 				if runsGeneric(code, instrs) && int(in.A) > pc {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_JUMP, pc, int(in.A))
 					if dest < 0 {
+						pc = ^dest
 						goto fail
 					}
 					pc = dest
@@ -1578,6 +1580,7 @@ resume:
 				if runsGeneric(code, instrs) {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_JUMP, pc, int(in.A))
 					if dest < 0 {
+						pc = ^dest
 						goto fail
 					}
 					pc = dest
@@ -1606,6 +1609,7 @@ resume:
 					if runsGeneric(code, instrs) {
 						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
 						if dest < 0 {
+							pc = ^dest
 							goto fail
 						}
 						pc = dest
@@ -1617,6 +1621,7 @@ resume:
 				if runsGeneric(code, instrs) {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
 					if dest < 0 {
+						pc = ^dest
 						goto fail
 					}
 					if dest != pc+1 {
@@ -1630,6 +1635,7 @@ resume:
 					if runsGeneric(code, instrs) {
 						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
 						if dest < 0 {
+							pc = ^dest
 							goto fail
 						}
 						pc = dest
@@ -1641,6 +1647,7 @@ resume:
 				if runsGeneric(code, instrs) {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
 					if dest < 0 {
+						pc = ^dest
 						goto fail
 					}
 					if dest != pc+1 {
@@ -1654,6 +1661,7 @@ resume:
 					if runsGeneric(code, instrs) {
 						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
 						if dest < 0 {
+							pc = ^dest
 							goto fail
 						}
 						pc = dest
@@ -1665,6 +1673,7 @@ resume:
 				if runsGeneric(code, instrs) {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
 					if dest < 0 {
+						pc = ^dest
 						goto fail
 					}
 					if dest != pc+1 {
@@ -1785,6 +1794,7 @@ resume:
 					if runsGeneric(code, instrs) {
 						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.C))
 						if dest < 0 {
+							pc = ^dest
 							goto fail
 						}
 						pc = dest
@@ -1797,6 +1807,7 @@ resume:
 				if runsGeneric(code, instrs) {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
 					if dest < 0 {
+						pc = ^dest
 						goto fail
 					}
 					if dest != pc+1 {
@@ -3091,12 +3102,14 @@ resume:
 
 			case bytecode.OpReraise: // RERAISE
 				exc := regs[in.A]
+				PyErr_SetRaisedException(ts, exc)
 				if in.B >= 0 {
 					lasti, _ := longValue(regs[in.B])
 					frame.instrPtr = int(lasti)
+					frame.monPending = monKeepRegisters
 				}
-				PyErr_SetRaisedException(ts, exc)
 				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
+				frame.monPending = 0
 				mode = loopUnwind
 				goto handle
 
@@ -3286,7 +3299,8 @@ handle:
 					// its PUSH_EXC_INFO does not save the handled
 					// exception for the POP_EXCEPT of the handler's
 					// clean-up, which may run next.
-					if in := &monitoringBaseInstructions(asCode(frame.fExecutable))[pc]; in.Op == bytecode.OpPushExcInfo {
+					monitoringNotRun(hcode, regs, pc)
+					if in := &monitoringBaseInstructions(hcode)[pc]; in.Op == bytecode.OpPushExcInfo {
 						regs[in.A] = Py_None
 						if handled := ts.excInfo.excValue; !handled.IsNULL() {
 							regs[in.A] = handled
@@ -3297,6 +3311,7 @@ handle:
 				}
 			} else {
 				frame.instrPtr = pc
+				frame.monPending = 0
 			}
 			// Resume normal execution
 			goto resume

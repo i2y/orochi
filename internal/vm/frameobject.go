@@ -1016,8 +1016,9 @@ func first_line_not_before(lines []int, length int, line int) int {
 func jumpLiveInRegisters(code *PyCodeObject, handlers bool) [][]uint64 {
 	instrs := monitoringBaseInstructions(code)
 	view := &bytecode.Code{
-		Instrs: instrs,
-		NRegs:  code.coFramesize - code.coNlocalsplus,
+		Instrs:          instrs,
+		NRegs:           code.coFramesize - code.coNlocalsplus,
+		LocalsPlusKinds: code.coLocalspluskinds,
 	}
 	if handlers {
 		view.Handlers = code.coExceptiontable
@@ -1628,7 +1629,7 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	// line event does not fire: in CPython the events of neither the source
 	// nor the target line repeat for the jump itself.
 	self.fFrame.monLine = int32(newLineno)
-	self.fFrame.monPending = 0
+	self.fFrame.monPending = monPendingRedirect
 	self.fLineno = newLineno
 	return 0
 }
