@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -26,9 +27,73 @@ var writerPrograms = []struct{ name, setup, src string }{
 	{"format of ints", "a, b = '{:90d}' * 10**6, (1,) * 10**6", "a.format(*b)"},
 	{"format of floats", "a, b = '{:90}' * 10**6, (1.5,) * 10**6", "a.format(*b)"},
 	{"format of complex", "a, b = '{:90}' * 10**6, (1j,) * 10**6", "a.format(*b)"},
+	{"% with strs", "a, b = '%s,' * 10**6, ('x' * 90,) * 10**6", "a % b"},
+	{"% with a long str", "a = 'x' * (100 << 20)", "'<%s>' % a"},
+	{"% with the repr of a long str", "a = 'x' * (100 << 20)", "'<%r>' % (a,)"},
+	{"% with a long format", "a = 'x' * (100 << 20) + '%d'", "a % 1"},
+	{"% of bytes", "a, b = b'%s,' * 10**6, (b'x' * 90,) * 10**6", "a % b"},
+	{"format of strs", "a, b = '{},' * 10**6, ('x' * 90,) * 10**6", "a.format(*b)"},
+	{"format of strs with a width", "a, b = '{:90}' * 10**6, ('x',) * 10**6", "a.format(*b)"},
+	{"format of a long str", "a = 'x' * (100 << 20)", "'<{}>'.format(a)"},
+	{"format with a long spec of a long str", "a = 'x' * (100 << 20)", "'<{:9}>'.format(a)"},
+	{"f-string", "a = 'x' * (50 << 20)", "f'{a}, {a}'"},
+	{"f-string with an int", "a = 'x' * (100 << 20)", "f'{a}{1}'"},
+	{"f-string with wide characters", "a, b = 'x' * (50 << 20), '\\u3042'", "f'{a}{b}'"},
+	{"join", "a = ['x' * 90] * 10**6", "','.join(a)"},
+	{"join of a deque", "import collections; a = collections.deque(['x' * 90] * 10**6)", "','.join(a)"},
+	{"join of a str", "a = 'x' * (20 << 20)", "', '.join(a)"},
+	{"join of bytes", "a = [b'x' * 90] * 10**6", "b','.join(a)"},
+	{"split", "a = 'x' * (50 << 20) + ',' + 'x' * (50 << 20)", "a.split(',')"},
+	{"split at a long separator", "a = 'x' * (50 << 20) + '<>' + 'x' * (50 << 20)", "a.split('<>')"},
+	{"split at whitespace", "a = 'x' * (50 << 20) + ' ' + 'x' * (50 << 20)", "a.split()"},
+	{"split into short pieces", "a = 'xyz ' * (10 << 20)", "a.split()"},
+	{"rsplit", "a = 'x' * (50 << 20) + ',' + 'x' * (50 << 20)", "a.rsplit(',')"},
+	{"rsplit at whitespace", "a = 'x' * (50 << 20) + ' ' + 'x' * (50 << 20)", "a.rsplit()"},
+	{"splitlines", "a = 'x' * (50 << 20) + '\\n' + 'x' * (50 << 20)", "a.splitlines()"},
+	{"replace", "a = 'ab' * (5 << 20)", "a.replace('ab', 'c' * 20)"},
+	{"replace of one character by one", "a = 'x' * (100 << 20)", "a.replace('x', 'y')"},
+	{"replace of one character by more", "a = 'x' * (10 << 20)", "a.replace('x', 'yyyyyyyyyy')"},
+	{"replace in bytes", "a = b'ab' * (5 << 20)", "a.replace(b'ab', b'c' * 20)"},
+	{"upper", "a = 'x' * (100 << 20)", "a.upper()"},
+	{"translate", "a = 'x' * (100 << 20)", "a.translate({120: 'y'})"},
+	{"repetition of a character", "a = 100 << 20", "'x' * a"},
+	{"repetition", "a = 50 << 20", "'xy' * a"},
+	{"concatenation", "a = 'x' * (50 << 20)", "a + a"},
+	{"concatenation of bytes", "a = b'x' * (50 << 20)", "a + a"},
+	{"list of a str", "a = 'x' * (20 << 20)", "list(a)"},
+	{"tuple of a str", "a = 'x' * (20 << 20)", "tuple(a)"},
+	{"list of a deque", "import collections; a = collections.deque([None]) * (10 << 20)", "list(a)"},
+	{"list extended by a deque", "import collections; a = collections.deque([None]) * (10 << 20)", "[].extend(a)"},
+	{"decoder of UTF-8", "a = 'x\\xe9'.encode() * (40 << 20)", "a.decode()"},
+	{"decoder of UTF-8 with wide characters", "a = 'x\\u3042'.encode() * (20 << 20)", "a.decode()"},
+	{"decoder of UTF-8 that replaces", "a = b'\\xff' * (40 << 20)", "a.decode('utf-8', 'replace')"},
+	{"decoder of UTF-8 that escapes", "a = b'\\xff' * (10 << 20)", "a.decode('utf-8', 'backslashreplace')"},
+	{"decoder of ASCII that replaces", "a = b'\\xff' * (40 << 20)", "a.decode('ascii', 'replace')"},
+	{"encoder of UTF-8", "a = '\\xe9' * (40 << 20)", "a.encode()"},
+	{"encoder of UTF-8 that replaces", "a = '\\ud800' * (10 << 20)", "a.encode('utf-8', 'namereplace')"},
+	{"base64", "import binascii; a = bytes(60 << 20)", "binascii.b2a_base64(a)"},
+	{"json of strs", "import json; a = ['x' * 90] * 10**6", "json.dumps(a)"},
+	{"json of a str with escapes", "import json; a = '\\n' * (50 << 20)", "json.dumps(a)"},
+	{"str of json with escapes", "import json; a = '\"' + 'xxxxxxxx\\\\n' * (10 << 20) + '\"'", "json.loads(a)"},
+	{"long number of json", "import json; a = '[\"\\u3042\", 1.' + '1' * (50 << 20) + ']'", "json.loads(a)"},
+	{"field of csv", "import csv; csv.field_size_limit(1 << 40); a = ['x' * (50 << 20)]", "list(csv.reader(a))"},
+	{"pickle of ints", "import pickle; a = [2**60] * (10 << 20)", "pickle.dumps(a)"},
 	{"incremental decoder", "import codecs; a = b'\\xb0\\xa1' * (40 << 20); d = codecs.getincrementaldecoder('euc_kr')()", "d.decode(a)"},
 	{"stream reader", "import codecs, io; a = io.BytesIO(b'\\xb0\\xa1' * (40 << 20)); r = codecs.getreader('euc_kr')(a)", "r.read()"},
 	{"decoder that replaces", "a = b'\\xff' * (40 << 20)", "a.decode('euc_kr', 'replace')"},
+}
+
+// writerGarbage has the programs of writerPrograms that make more garbage than
+// the others, buffers that grew or small objects, with the most MiB that each
+// may allocate in all.
+var writerGarbage = map[string]uint64{
+	"json of ints":                   250,
+	"repr of a list":                 250,
+	"% with ints":                    250,
+	"% with floats":                  250,
+	"% with strs":                    250,
+	"decoder of UTF-8 that escapes":  1000,
+	"encoder of UTF-8 that replaces": 1000,
 }
 
 func init() {
@@ -48,8 +113,10 @@ func init() {
 }
 
 // TestMemoryLimitOfWriters checks that a str that is made piece by piece raises
-// MemoryError when it passes the memory limit. Each program runs in a process
-// of its own.
+// MemoryError when it passes the memory limit, before the memory is taken and
+// not at the first look at the limit after it: a program that allocates
+// much more than the limit has not asked. Each program runs in a process of its
+// own.
 func TestMemoryLimitOfWriters(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs processes")
@@ -65,6 +132,19 @@ func TestMemoryLimitOfWriters(t *testing.T) {
 			_, after, _ := strings.Cut(string(out), "RESULT ")
 			if got, _, _ := strings.Cut(after, "\n"); got != "MemoryError" {
 				t.Errorf("the program ended with %.300q, want MemoryError", got)
+			}
+			most := writerGarbage[test.name]
+			if most == 0 {
+				most = 120
+			}
+			var mib uint64
+			_, after, _ = strings.Cut(after, "ALLOCATED ")
+			if _, err := fmt.Sscan(after, &mib); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("MIB %d", mib)
+			if mib > most {
+				t.Errorf("the program allocated %d MiB, want at most %d", mib, most)
 			}
 		})
 	}
@@ -88,11 +168,14 @@ func TestMemoryLimitOfWritersChild(t *testing.T) {
 		// The memory that the setup has let go would count as the program's.
 		debug.FreeOSMemory()
 		setTestMemoryLimit(t, 32<<20)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
 		err := it.Exec(context.Background(), test.src)
+		runtime.ReadMemStats(&after)
 		result := fmt.Sprint(err)
 		if exc := (*Exception)(nil); errors.As(err, &exc) {
 			result = exc.Type
 		}
-		fmt.Printf("RESULT %.200s\n", result)
+		fmt.Printf("RESULT %.200s\nALLOCATED %d\n", result, (after.TotalAlloc-before.TotalAlloc)>>20)
 	}
 }

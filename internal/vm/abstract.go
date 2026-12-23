@@ -1159,6 +1159,9 @@ func PySequence_Tuple(ts *ThreadState, v Value) Value {
 		return PyList_AsTuple(ts, v)
 	}
 	if PyUnicode_CheckExact(v) && asStr(v).data != "" { // orochi: without an iterator
+		if largeRefused(ts, PyUnicode_GET_LENGTH(asStr(v))*sizeofValue) {
+			return NULL
+		}
 		items := make([]Value, PyUnicode_GET_LENGTH(asStr(v)))
 		if strChars(ts, asStr(v), items) < len(items) {
 			return NULL
