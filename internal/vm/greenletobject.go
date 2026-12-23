@@ -113,6 +113,8 @@ type greenletThread struct {
 	// left are the greenlets that have ended, but whose goroutine switched away
 	// before it did. The next one ends them.
 	left []*greenletState
+	// compiling is the length of the sqliteCompiles of all greenlets that wait.
+	compiling int
 	// unwound is the greenlet whose goroutine runs in the place of the current one's,
 	// while it is told to end (end), or nil.
 	unwound *greenletState
@@ -229,6 +231,7 @@ func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 	if ts.sqliteTLS != nil {
 		r.sqliteTLS, r.sqliteCalls, r.sqliteCompiles = ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles
 		ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles = nil, nil, nil
+		ts.greenlets.compiling += len(r.sqliteCompiles)
 	}
 	if ts.sandboxPins != nil {
 		r.sandboxPins = ts.sandboxPins
@@ -279,6 +282,7 @@ func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 	}
 	if r.sqliteTLS != nil {
 		ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles = r.sqliteTLS, r.sqliteCalls, r.sqliteCompiles
+		ts.greenlets.compiling -= len(r.sqliteCompiles)
 	}
 	if r.sandboxPins != nil {
 		ts.sandboxPins = r.sandboxPins
@@ -679,6 +683,7 @@ func (th *greenletThread) dropRegs(s *greenletState) {
 	if tls := s.regs.sqliteTLS; tls != nil {
 		th.spareTLSs = append(th.spareTLSs, tls)
 	}
+	th.compiling -= len(s.regs.sqliteCompiles)
 	s.regs = greenletRegs{context: s.regs.context}
 }
 

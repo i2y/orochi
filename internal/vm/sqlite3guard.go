@@ -52,6 +52,9 @@ func sqliteUnlockSchema(db uintptr, locked bool) {
 // one that is over; two threads cannot do that, as the second waits for the mutex
 // of the connection.
 func sqliteCheckGreenlet(ts *ThreadState, self *sqliteConnection) bool {
+	if ts.greenlets.compiling == 0 {
+		return true
+	}
 	for r := range ts.waitingGreenlets {
 		if self.db != 0 && slices.Contains(r.sqliteCompiles, self.db) {
 			sqliteProgrammingError(ts, self, "SQLite objects cannot be used while another greenlet compiles a statement with the connection.")
