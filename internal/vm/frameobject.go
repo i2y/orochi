@@ -2014,13 +2014,6 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	for _, move := range bestMoves {
 		self.fFrame.localsplus[move.reg] = move.val
 	}
-	// orochi: the code there can take the iterator of a for loop for something
-	// else, the subject of a match statement for example, and keep it.
-	for _, v := range self.fFrame.localsplus {
-		if !v.IsNULL() {
-			loopIterShown(v)
-		}
-	}
 	self.fFrame.instrPtr = bestAddr
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source

@@ -507,20 +507,16 @@ for kind, make in enumerate(makers):
 `)
 }
 
-// TestLoopKindOfHandlers changes code so that a handler of nothing but the call
-// of range, or of the GET_ITER, reads the register that the iterator is in.
-func TestLoopKindOfHandlers(t *testing.T) {
+// TestLoopIteratorInHandler changes code so that a handler of nothing but the
+// call of range, or of the GET_ITER, reads the register that the iterator is
+// in, and raises an exception from the events of each instruction. No other
+// loop may get it. Only a signal raises after the call has written it.
+func TestLoopIteratorInHandler(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	for _, test := range []struct {
-		name       string
-		call, read bool
-		want       uint8
-	}{
-		{"call", true, true, cacheIterShared},
-		{"call without a read", true, false, cacheIterPlain},
-		{"get", false, true, cacheIterShared},
-		{"get without a read", false, false, cacheIterPlain},
-	} {
+		name string
+		call bool
+	}{{"call", true}, {"get", false}} {
 		module := marshalTestCompile(t, ts, `def f(n, out):
     acc = 0
     zz = 1
@@ -583,9 +579,7 @@ func TestLoopKindOfHandlers(t *testing.T) {
 				co.code[pc] = bytecode.Instr{Op: bytecode.OpNop}
 			}
 			co.code[back].A = int32(at + 2)
-			if test.read {
-				co.code[none] = bytecode.Instr{Op: bytecode.OpMove, A: co.code[none].A, B: r}
-			}
+			co.code[none] = bytecode.Instr{Op: bytecode.OpMove, A: co.code[none].A, B: r}
 			called, get = at, at+1
 		})
 		loaded, msg := marshalTestLoad(ts, marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION))
@@ -599,9 +593,46 @@ func TestLoopKindOfHandlers(t *testing.T) {
 			if get_exception_handler(co, called) == nil || get_exception_handler(co, get) != nil == test.call || get_exception_handler(co, get+1) != nil {
 				t.Fatalf("%s: other instructions are covered", test.name)
 			}
-			if kind := findLoopKind(co, get); kind != test.want {
-				t.Errorf("%s: kind %d, want %d", test.name, kind, test.want)
-			}
 		})
+		globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+		run := marshalTestCompile(t, ts, `
+import sys
+mon = sys.monitoring
+got = []
+left = 0
+def stop(*args):
+    global left
+    left -= 1
+    if left == 0: raise ValueError
+def other():
+    for x in got:
+        for _ in x: pass
+        for i in range(3):
+            seen = []
+            for v in range(100, 104):
+                seen.append(v)
+                if hasattr(x, "__next__"): assert next(x, None) is None
+            assert seen == [100, 101, 102, 103], seen
+for i in range(20): assert f(3, 0) == 3
+mon.use_tool_id(3, "test")
+for event in mon.events.INSTRUCTION, mon.events.C_RETURN, mon.events.LINE:
+    mon.register_callback(3, event, stop)
+    mon.set_local_events(3, f.__code__, mon.events.CALL if event == mon.events.C_RETURN else event)
+    for n in range(1, 60):
+        left = n
+        try: x = f(2, 0)
+        except ValueError: x = None
+        left = 0
+        if not isinstance(x, (int, type(None))): got.append(x)
+    mon.set_local_events(3, f.__code__, 0)
+    mon.register_callback(3, event, None)
+mon.free_tool_id(3)
+other()
+kinds = str(sorted({type(x).__name__ for x in got}))
+`, "<run>")
+		if PyEval_EvalCode(ts, loaded, asDict(globals), globals).IsNULL() || PyEval_EvalCode(ts, run.value(), asDict(globals), globals).IsNULL() {
+			t.Fatalf("%s: %s", test.name, formatExceptionForPanic(ts))
+		}
+		t.Log(test.name, asStr(PyDict_GetItemString(ts, globals, "kinds")).goString())
 	}
 }

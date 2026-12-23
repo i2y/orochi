@@ -203,7 +203,7 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		framestressBeforeCall(ts)
 		args := regs[args0 : args0+total : args0+total]
 		if asType(callable) == &PyRange_Type && loopTakes(asCode(frame.fExecutable), pc, in.A) {
-			res = loopRange(ts, args)
+			res = loopRange(args)
 		}
 		if res.IsNULL() {
 			res = asType(callable).TpVectorcall(ts, callable, args, nil)

@@ -945,7 +945,6 @@ type _PyTupleIterObject struct {
 	Object
 	itIndex int
 	itSeq   *TupleObject /* Set to NULL when iterator is exhausted */
-	loop    bool         // loopiter.go
 }
 
 // PyTupleIter_Type is tuple_iterator.

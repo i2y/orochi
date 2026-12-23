@@ -1726,18 +1726,12 @@ resume:
 				}
 
 			case bytecode.OpGetIter: // GET_ITER
-				var iter Value
-				switch loopKind(code, pc) {
-				case cacheIterPlain:
-					iter = loopIter(ts, regs[in.B])
-				case cacheIterFillsList:
-					iter = loopIter(ts, regs[in.B])
-					listMakeRoom(regs[code.code[pc-1].A], iter)
-				default:
-					iter = PyObject_GetIter(ts, regs[in.B])
-				}
+				iter := PyObject_GetIter(ts, regs[in.B])
 				if iter.IsNULL() {
 					goto fail
+				}
+				if iterFillsList(code, pc) {
+					listMakeRoom(regs[code.code[pc-1].A], iter)
 				}
 				regs[in.A] = iter
 
