@@ -1406,6 +1406,14 @@ eval:
 				pc++
 				continue
 			}
+		case bytecode.OpGetIter, bytecode.OpGetYieldFromIter:
+			// A generator is its own iterator.
+			if v := regs[in.B]; Py_IS_TYPE(v, &PyGen_Type) {
+				regs[in.A] = v
+				pc++
+				continue
+			}
+
 		case bytecode.OpYield:
 			// YIELD_VALUE of a generator that a SEND or a FOR_ITER of this loop
 			// entered. The value goes to that instruction. When it is the SEND of
@@ -1442,19 +1450,24 @@ eval:
 					left++
 					a = to.A
 					frame, code, pc = parent, parentCode, parent.instrPtr+1
-					if to.Op != bytecode.OpSend || framestressBuild {
+					in = instrAt(parentCode.code, pc)
+					if to.Op == bytecode.OpForIter {
+						// The store of the loop's variable, as in FOR_ITER.
+						if in.Op == bytecode.OpMove && in.B == a {
+							regStore(frame.localsplus, in.A, retval)
+							pc++
+						}
 						break
 					}
-					in = instrAt(parentCode.code, pc)
-					if in.Op != bytecode.OpYield || in.B != a || parent.gen == nil || parent.isEntry() {
+					if framestressBuild || in.Op != bytecode.OpYield || in.B != a || parent.gen == nil || parent.isEntry() {
 						break
 					}
 				}
 				if left != 0 {
 					regStore(frame.localsplus, a, retval)
 					ts.excInfo = exc
-					ts.pyRecursionRemaining += left
 					ts.currentFrame = frame
+					ts.pyRecursionRemaining += left
 					instrs = code.code
 					regs = frame.localsplus
 					goto frames
@@ -1532,8 +1545,8 @@ eval:
 					}
 					frame.instrPtr = pc
 					ts.excInfo = exc
-					ts.pyRecursionRemaining = remaining
 					ts.currentFrame = frame
+					ts.pyRecursionRemaining = remaining
 					instrs = code.code
 					regs = frame.localsplus
 					goto frames
@@ -1988,9 +2001,10 @@ eval:
 				} else {
 					// A generator frame that SEND or FOR_ITER entered here
 					// returns to that instruction (see the OpYield case).
-					if frame.gen != nil && !frame.isEntry() && frame.owner == FRAME_OWNED_BY_GENERATOR && frame.frameObj == nil {
+					if gen := frame.gen; gen != nil && !frame.isEntry() && frame.frameObj == nil {
 						parent := frame.previous
-						if parent != nil {
+						if parent != nil && (frame.owner == FRAME_OWNED_BY_GENERATOR || !ts.monitoringActive && !gen.giDetached && !gen.giTracked &&
+							gen.giWeakreflist == nil && gen.giSize-1 < genSizes && ts.genFree[gen.giSize-1].n < genFreeMax) {
 							parentCode := asCode(parent.fExecutable)
 							parentInstrs := parentCode.code
 							parentPC := parent.instrPtr
@@ -1999,17 +2013,41 @@ eval:
 								gen := runningGen(ts)
 								ts.pyRecursionRemaining++
 								gen.giFrameState = FRAME_CLEARED
+								// The pointers one after the other, for one test
+								// of the write barrier.
 								ts.excInfo = gen.giExcState.previous
 								gen.giExcState.previous = nil
-								gen.giExcState.excValue = NULL
+								gen.giExcState.excValue.O = nil
 								frame.previous = nil
-								frame.fLocals = NULL
-								frame.fFuncobj = NULL
+								frame.fLocals.O = nil
+								frame.fFuncobj.O = nil
+								ts.currentFrame = parent
 								for i := range frame.localsplus {
-									frame.localsplus[i] = NULL
+									frame.localsplus[i].O = nil
+								}
+								if frame.owner == FRAME_OWNED_BY_AWAIT {
+									// coroReturn: the coroutine is one that make_gen
+									// can use again, and all of it that init and
+									// _PyFrame_Initialize do not fill is zero.
+									free := &ts.genFree[gen.giSize-1]
+									free.gens[free.n] = gen
+									free.n++
+									registerOf(parent.localsplus, parentInstr.B).O = nil
+									gen.giName.O = nil
+									gen.giQualname.O = nil
+									gen.giOriginOrFinalizer.O = nil
+									frame.fExecutable.O = nil
+									frame.fGlobals = nil
+									frame.fBuiltins = nil
+									frame.gen = nil
+									gen.giClosed = false
+									gen.giRunningAsync = false
+									gen.giHooksInited = false
+									frame.special = 0
+									frame.monPending = 0
+									frame.monLine = 0
 								}
 								frame = parent
-								ts.currentFrame = frame
 								if parentInstr.Op == bytecode.OpSend {
 									regStore(frame.localsplus, parentInstr.A, retval)
 								}
@@ -2556,7 +2594,7 @@ eval:
 		// stays dense enough for Go to compile it as a jump table.
 		case bytecode.OpLoadFromDictOrDeref, bytecode.OpMakeCell, bytecode.OpDeleteName, bytecode.OpDeleteGlobal, bytecode.OpLoadFromDictOrGlobals, bytecode.OpLoadLocals:
 		case bytecode.OpSetupAnnotations, bytecode.OpDeleteAttr, bytecode.OpLoadSuperAttr, bytecode.OpLoadSpecial, bytecode.OpDeleteItem:
-		case bytecode.OpGetIter, bytecode.OpGetYieldFromIter, bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
+		case bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpGetAwaitable:
 		case bytecode.OpEndAsyncFor, bytecode.OpCall, bytecode.OpCallEx, bytecode.OpLoadBuildClass, bytecode.OpMakeFunction:
 		case bytecode.OpIntrinsic1, bytecode.OpIntrinsic2, bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap:
 		case bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate, bytecode.OpSetAdd:
