@@ -112,12 +112,14 @@ func runProgram(t *testing.T, name string) {
 	for line := range left {
 		t.Errorf("%s.out does not have the line %q", name, line)
 	}
-	// Nothing of the user's settings of PostgreSQL is looked at.
+	// Nothing of the user's settings of PostgreSQL is looked at. A datetime
+	// without a time zone is one of the local time: the .out files are of a
+	// machine nine hours ahead of UTC.
 	got, err := runPythonEnv(fmt.Sprintf(`import runpy, sys
 sys.path.insert(0, %s)
 sys.argv = [%s]
 runpy.run_path(sys.argv[0], run_name='__main__')
-`, strconv.Quote(folder), strconv.Quote(filepath.Join(folder, name+".py"))), []string{"HOME=" + t.TempDir()})
+`, strconv.Quote(folder), strconv.Quote(filepath.Join(folder, name+".py"))), []string{"HOME=" + t.TempDir(), "TZ=JST-9"})
 	if err != nil {
 		t.Errorf("%v", err)
 	}

@@ -1,7 +1,10 @@
 The programs of this directory run in orochi and in CPython 3.12 with the wheel
 of asyncpg 0.32.0. `name.out` is what the latter writes:
 
-    PYTHONPATH=<directory with asyncpg> python3.12 -B name.py > name.out
+    TZ=JST-9 PYTHONPATH=<directory with asyncpg> python3.12 -B name.py > name.out
+
+TZ is there because asyncpg takes a datetime without a time zone for one of the
+local time.
 
 `name.differs` has the lines in which orochi does something else on purpose.
 Counts and lengths in the made-up data are 1,000 at most, because the original
