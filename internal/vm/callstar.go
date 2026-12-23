@@ -13,7 +13,13 @@ import "github.com/i2y/orochi/internal/bytecode"
 // to parameters.
 const maxStarKeywords = 8
 
-// callStar makes the CALL_FUNCTION_EX at pc of frame, of the function callable with
+// starCallee reports whether callStar and callStarStar may make a call of
+// callable: a function or a method object, which is what super().__init__ is.
+func starCallee(callable Value) bool {
+	return callable.O.ObType == &PyFunction_Type || callable.O.ObType == &PyMethod_Type
+}
+
+// callStar makes the CALL_FUNCTION_EX at pc of frame, of callable (starCallee) with
 // callargs and kwargs, which is NULL or an exact dict that only this call has. It
 // pushes the callee's frame, makes it the current one and returns it. It returns
 // nil, with nothing changed, for a call that raises, that does not run in the
@@ -25,6 +31,14 @@ func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, cal
 	if !PyTuple_CheckExact(callargs) || ts.pyRecursionRemaining <= 0 {
 		return nil
 	}
+	args := asTuple(callargs).ObItem
+	if Py_IS_TYPE(callable, &PyMethod_Type) {
+		var room [maxStarKeywords]Value
+		callable, args = methodCall(asMethod(callable), args, room[:0])
+	}
+	if !Py_IS_TYPE(callable, &PyFunction_Type) {
+		return nil
+	}
 	fn := asFunction(callable)
 	if !ordinaryCode(fn.funcCode) {
 		return nil
@@ -34,7 +48,7 @@ func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, cal
 		return nil
 	}
 	var next *_PyInterpreterFrame
-	if args := asTuple(callargs).ObItem; kwargs.IsNULL() || asDict(kwargs).maUsed == 0 {
+	if kwargs.IsNULL() || asDict(kwargs).maUsed == 0 {
 		next = pushPositional(ts, fn, args, nil, frame)
 	} else {
 		next = pushStarKeywords(ts, fn, args, asDict(kwargs), true, frame)
@@ -47,14 +61,22 @@ func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, cal
 	return next
 }
 
+// methodCall returns what a call of m with args calls, and with which arguments;
+// they are in room if there is enough. orochi: C calls it through
+// method_vectorcall, in another run of the loop; the frames, the count of the
+// recursion and the events are the same.
+func methodCall(m *PyMethodObject, args, room []Value) (Value, []Value) {
+	return m.imFunc, append(append(room, m.imSelf), args...)
+}
+
 // callStarStar makes the call f(..., **name) from the BUILD_MAP in at pc, which has
-// InstrFlagStarStarCall and whose callable is a function: the load of the variable, the DICT_MERGE and the
-// CALL_FUNCTION_EX after it. The merged dict is a copy that is made for the
-// **kwargs of the callee, or for a C function: a call that binds the keywords to
-// parameters, or that has none, does without. It returns the callee's frame as
-// callStar does, or nil, with nothing changed, when the four instructions have to
-// run one after the other: whenever one of them would raise, or do more than read
-// an exact dict of strs.
+// InstrFlagStarStarCall and whose callable is a starCallee: the load of the
+// variable, the DICT_MERGE and the CALL_FUNCTION_EX after it. The merged dict is a
+// copy that is made for the **kwargs of the callee, or for a C function: a call
+// that binds the keywords to parameters, or that has none, does without. It
+// returns the callee's frame as callStar does, or nil, with nothing changed, when
+// the four instructions have to run one after the other: whenever one of them
+// would raise, or do more than read an exact dict of strs.
 //
 //go:noinline
 func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytecode.Instr, regs []Value) *_PyInterpreterFrame {
@@ -62,6 +84,14 @@ func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytec
 	callable, callargs, kwargs := regs[base], regs[base+2], regs[instrAfter(in, 1).B]
 	if !PyTuple_CheckExact(callargs) || kwargs.IsNULL() || !PyDict_CheckExact(kwargs) ||
 		ts.pyRecursionRemaining <= 0 {
+		return nil
+	}
+	args := asTuple(callargs).ObItem
+	if Py_IS_TYPE(callable, &PyMethod_Type) {
+		var room [maxStarKeywords]Value
+		callable, args = methodCall(asMethod(callable), args, room[:0])
+	}
+	if !Py_IS_TYPE(callable, &PyFunction_Type) {
 		return nil
 	}
 	fn := asFunction(callable)
@@ -73,7 +103,7 @@ func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytec
 		return nil
 	}
 	var next *_PyInterpreterFrame
-	if args := asTuple(callargs).ObItem; asDict(kwargs).maUsed == 0 {
+	if asDict(kwargs).maUsed == 0 {
 		next = pushPositional(ts, fn, args, nil, frame)
 	} else {
 		next = pushStarKeywords(ts, fn, args, asDict(kwargs), false, frame)

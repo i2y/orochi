@@ -193,6 +193,7 @@ print([x() is None for x in w])
 func TestVariadicSiteChangesSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
 import functools, operator
+from types import MethodType
 
 def show(fn):
     try: print(fn())
@@ -235,10 +236,12 @@ def drive(x):
 T, D = (3, 4), {'b': 6}
 c = C()
 callees = [f, g, h, gen, coro, C, c, c.m, c.plain, C.cm, C.sm, C.m, Slots, M, NotInit, functools.partial(f, 0, q=1), functools.partial(h, 1),
-    print, dict, max, operator.itemgetter(1), str, 5, lambda *a: a, lambda **k: k, lambda *a, b=1: (a, b), type(c).__call__]
+    print, dict, max, operator.itemgetter(1), str, 5, lambda *a: a, lambda **k: k, lambda *a, b=1: (a, b), type(c).__call__,
+    MethodType(f, 0), MethodType(h, 0), MethodType(MethodType(f, 1), 2), MethodType(max, 0), MethodType(C, 1), MethodType(gen, 3)]
 sites = [lambda f: f(1), lambda f: f(1, 2), lambda f: f(), lambda f: f(1, b=2), lambda f: f(b=2), lambda f: f(*T), lambda f: f(**D),
     lambda f: f(*T, **D), lambda f: f(1, *T), lambda f: f(1, **D), lambda f: f(*T, **{}), lambda f: f(1, **{}), lambda f: f(**{}), lambda f: f(*(), **{}),
-    lambda f: f(*[1]), lambda f: f(*[1], **D)]
+    lambda f: f(*[1]), lambda f: f(*[1], **D), lambda f, a=T, d=D: f(*a, **d), lambda f, a=(1,), d={'k': 8, 'z': 9}: f(*a, **d),
+    lambda f, a=(), d={'a': 1}: f(*a, **d), lambda f, a=(1,), d={}: f(*a, **d), lambda f, d=D: f(1, **d), lambda f, a=(1,)*9, d={'k': 1}: f(*a, **d)]
 for warm in callees:
     for s in sites:
         s2 = type(s)(s.__code__.replace(), globals())

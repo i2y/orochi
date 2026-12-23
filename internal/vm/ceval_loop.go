@@ -2503,7 +2503,7 @@ run:
 				fn := regs[base]
 				callargs := regs[base+2]
 				kwargs := regs[base+3]
-				if !Py_IS_TYPE(fn, &PyFunction_Type) {
+				if !starCallee(fn) {
 					// The call of another object is below.
 				} else if newFrame := callStar(ts, frame, pc, fn, callargs, kwargs); newFrame != nil {
 					// CALL_EX_PY
@@ -2726,7 +2726,7 @@ run:
 				regs[in.A] = set
 
 			case bytecode.OpBuildMap: // BUILD_MAP
-				if in.Flags&bytecode.InstrFlagStarStarCall != 0 && Py_IS_TYPE(regs[in.A-3], &PyFunction_Type) {
+				if in.Flags&bytecode.InstrFlagStarStarCall != 0 && starCallee(regs[in.A-3]) {
 					if newFrame := callStarStar(ts, frame, pc, in, regs); newFrame != nil {
 						frame = newFrame
 						code = asCode(frame.fExecutable)
