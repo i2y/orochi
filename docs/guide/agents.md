@@ -85,6 +85,33 @@ time KeyboardInterrupt
 - The sandbox refuses `/etc/hosts`, as it refuses every file that you did not allow.
 - `while True: pass` stops after the one-second `Timeout`, and the session can still be used.
 
+### Tools that run at the same time
+
+A tool with `Async: true` is a function that the code awaits. `asyncio.gather` then runs several calls at once, and the code may use `await` at its top level, as in a notebook:
+
+```go
+tools[0].Async = true
+```
+
+```python
+import asyncio, tools
+cities = ["Kyoto", "Osaka", "Nara"]
+forecasts = await asyncio.gather(*(tools.weather(c) for c in cities))
+max(forecasts, key=lambda f: f["high"])["city"]
+```
+
+If one forecast takes a second, all three take about a second. `Async` is worth it for a tool that waits for something, such as another service or a database. The model has to know that it must write `await`, so say it where you describe the tools:
+
+```text
+Await these functions: `w = await tools.weather("Kyoto")`. The code may use await at its
+top level, without asyncio.run. To make several calls at once, use asyncio.gather.
+```
+
+- **Limits.** Those on tool calls hold as for other tools: up to `MaxConcurrentToolCalls` run at once, and the others wait their turn.
+- **Cancellation.** When the code cancels a call, with `asyncio.timeout` for example, the `ctx` of `Call` is done. A call that still waits for its turn is not made.
+- **Each run has an event loop of its own.** Tasks that the code leaves behind are cancelled at the end of the run, and a queue or a lock of `asyncio` belongs to the run that made it. Other names stay in the session.
+- **Mistakes.** When a model forgets an `await`, or calls `asyncio.run` where `await main()` is right, `Result.Hint` says what to write.
+
 ## Code mode for the tools of an agent
 
 In an agent framework, a tool has a type of the framework and a JSON Schema of its arguments. [orochi-codemode](https://i2y.github.io/orochi-codemode/) turns such tools into Python functions, with a signature and a docstring, so the agent that you have gets code mode as it is:

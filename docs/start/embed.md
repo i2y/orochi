@@ -106,7 +106,7 @@ interp, err := orochi.New(orochi.Options{
 interp.Exec(ctx, `import host; print(host.greet("Gopher"))`) // Hello, Gopher!
 ```
 
-`FuncOf` converts the arguments and the result for you. A function that returns an `error` raises a Python exception.
+`FuncOf` converts the arguments and the result for you. A function that returns an `error` raises a Python exception. For Python code that uses `asyncio`, `AsyncFuncOf` makes a function that it can [`await`](../guide/go-python.md#go-functions-that-async-code-awaits).
 
 ## 5. Handle Python exceptions
 

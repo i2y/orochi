@@ -13,7 +13,8 @@ package for Go programs:
   Python program to Go and builds one executable that needs no Python. The
   program needs no type annotations and no changes.
 - **A Go package**: a Go program runs Python inside its own process. Go calls
-  Python and Python calls Go, without cgo.
+  Python and Python calls Go, without cgo, and async Python code can `await` a
+  Go function.
 
 The `orochi` command runs Python programs as `python3` does. It needs no
 installed Python: the standard library is embedded in the binary.
@@ -231,10 +232,32 @@ as a built-in module. `orochi.FuncOf` wraps a Go function of ordinary Go types,
 and `orochi.Func` takes a function of `(*Thread, Args)` for full control, with
 `Args.Unpack` for argument parsing.
 
+`orochi.AsyncFuncOf` and `orochi.AsyncFunc` make functions that Python code
+awaits. Each call runs on a goroutine of its own while asyncio's event loop goes
+on with other tasks, and its `context.Context` is done when the `await` is
+cancelled:
+
+```go
+fetch := orochi.AsyncFuncOf("fetch", func(ctx context.Context, url string) (string, error) {
+	return get(ctx, url)
+})
+```
+
+```python
+a, b = await asyncio.gather(host.fetch(url_a), host.fetch(url_b))
+```
+
 ### Threads
 
 A host function that blocks in Go calls `Thread.Detach(fn)`, so that other
 Python threads run meanwhile.
+
+### The start and the end
+
+`orochi.New` and `Interpreter.Close` run Python code, and `Close` waits for the
+threads and the `atexit` functions of the program. `orochi.NewWithContext(ctx,
+opts)` and `Interpreter.CloseContext(ctx)` do the same within the time that
+`ctx` gives them.
 
 ## Command
 
@@ -482,7 +505,9 @@ with the same API. The child has a memory limit of its own, is killed when the
 grace runs out, and is confined to the sandbox by the operating system before
 it runs any code (Landlock and seccomp on Linux, Seatbelt on macOS).
 
-The executor limits the tool calls that run at once
+The code may use `await` at its top level. A tool with `Async` is a function
+that the code awaits, so that `asyncio.gather` makes several calls at once. The
+executor limits the tool calls that run at once
 (`Limits.MaxConcurrentToolCalls`), and keeps a call of a tool that changes
 state apart from the calls that touch the same keys (`Tool.Mutating` and
 `Tool.Keys`). `orochi.RunCode` runs one program in a fresh interpreter

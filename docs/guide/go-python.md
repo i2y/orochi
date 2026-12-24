@@ -148,6 +148,73 @@ fetch := orochi.Func("fetch", func(t *orochi.Thread, args orochi.Args) (orochi.O
 
 Do not touch Python objects inside the function given to `Detach`.
 
+### Go functions that `async` code awaits
+
+`AsyncFuncOf` makes a function for Python code that uses `asyncio`. Each call runs on a goroutine of its own, and the event loop goes on with the other tasks until it returns:
+
+```go
+fetch := orochi.AsyncFuncOf("fetch", func(ctx context.Context, url string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	return string(body), err
+})
+host := orochi.NewModule("host", orochi.Members{"fetch": fetch})
+```
+
+```python
+import asyncio, host
+
+async def main():
+    # Both at once.
+    a, b = await asyncio.gather(host.fetch(url_a), host.fetch(url_b))
+
+    # At most two seconds for this one.
+    async with asyncio.timeout(2):
+        c = await host.fetch(url_c)
+
+asyncio.run(main())
+```
+
+To Python code, `host.fetch` is a coroutine function like any other: `create_task`, `TaskGroup`, `gather` and `wait_for` work with it. Arguments, results and errors are converted as for `FuncOf`.
+
+**Cancellation.** The `context.Context` is not an argument of the Python function. It is done when the `await` is cancelled, as by the timeout above, when the `ctx` of the `Run` is done, and when the interpreter is closed. Pass it on to whatever your function waits for. A cancelled `await` does not wait for your function: the Python code goes on at once, and what the function returns later is dropped.
+
+**No Python objects.** Your function runs without the interpreter's lock, while Python code runs. It gets Go values and returns Go values.
+
+**Many at once.** Each call is a goroutine of its own. To let only so many run at the same time, use an `asyncio.Semaphore` in the Python code, or a semaphore in the Go function.
+
+When you need the raw arguments, or want to return a Python object, write the function with `AsyncFunc`. It has a part with the lock before the work, and one after it:
+
+```go
+query := orochi.AsyncFunc("query", func(t *orochi.Thread, args orochi.Args) (orochi.AsyncWork, error) {
+	var sql string // with the lock: take what the work needs out of the arguments
+	if err := args.Unpack("query", &sql); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (any, error) {
+		rows, err := load(ctx, sql) // on a goroutine of its own, without the lock
+		if err != nil {
+			return nil, err
+		}
+		return orochi.AsyncResult(func(t *orochi.Thread) (orochi.Object, error) {
+			return rowsClass.Bind(t, rows) // with the lock again: make the result
+		}), nil
+	}, nil
+})
+```
+
+`rowsClass` is a [`Class`](#go-values-as-python-objects). The work may also return a plain Go value, which is converted as by `FromGo`.
+
+A function made with `FuncOf` may have a `context.Context` as its first parameter too. It gets the `ctx` of the `Run`.
+
 ## Go values as Python objects
 
 A `Class` is a Python type whose objects refer to your Go values, without copying them. Python code reaches a value only through the attributes and methods that the class declares, and every change it makes goes straight to your Go value. Use it when Python code works on Go data, such as a metric that a plugin transforms.
@@ -209,6 +276,30 @@ def move(p):
 
 `p.y = 0` would raise `AttributeError`, because `y` has no `Set`. To let Python code name the type, for `isinstance` for example, put the class in a host module: `orochi.NewModule("geo", orochi.Members{"Point": pointClass})`.
 
+### Methods that `async` code awaits
+
+`AsyncMethods` declares methods that Python code awaits. They are written as an [`AsyncFunc`](#go-functions-that-async-code-awaits) is, and get the Go value too:
+
+```go
+AsyncMethods: map[string]orochi.AsyncMethod[*client]{
+	"get": func(t *orochi.Thread, c *client, args orochi.Args) (orochi.AsyncWork, error) {
+		var key string
+		if err := args.Unpack("get", &key); err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context) (any, error) { return c.Get(ctx, key) }, nil
+	},
+},
+```
+
+```python
+value = await client.get("answer")
+```
+
+The work of such a method uses the Go value without the interpreter's lock, at the same time as other calls. So the value must be safe for that, as a database handle or an HTTP client is. A value of your own needs a lock, which the other functions of the class take as well.
+
+The instance's [binding](#when-a-binding-ends) is checked when the call first runs, at the `await`. If the binding ends while the work runs, the work goes on and its result is delivered as usual, so keep what the work uses open until the work has returned.
+
 ### When a binding ends
 
 A binding ends when the `Run` that made it returns, or earlier, at `pointClass.Release(t, obj)`.
@@ -217,7 +308,7 @@ After that, Python code that kept the object, in a global, a closure or a thread
 
 Some bindings end at other times:
 
-- **Views:** a value bound inside a function of the class belongs to the object whose function bound it. An example is a `tags` attribute whose `Get` binds a view of the same metric. The view ends when that object's binding ends.
+- **Views:** a value bound inside a function of the class belongs to the object whose function bound it. An example is a `tags` attribute whose `Get` binds a view of the same metric. The view ends when that object's binding ends. The same is true for a value that an async method binds in its `AsyncResult`.
 - **Python threads:** a value bound in a host function that a Python thread calls ends when that thread ends.
 - **Executor:** a value bound during an `Execute` of an `Executor` ends at the end of the `Execute`.
 
@@ -231,9 +322,10 @@ Python code can do only what you declare, and that holds for sandboxed code too:
 - the objects have no `__dict__`;
 - the type cannot be subclassed;
 - copy and pickle refuse the objects;
-- Python code cannot make objects unless the class has `New`.
+- Python code cannot make objects unless the class has `New`;
+- an async method is a Python function, so Python code can change what it does for other Python code of the same interpreter. It does not get at the Go value that way.
 
-Your functions run with the interpreter's lock held, sometimes on the goroutine of a Python thread. So do not change a bound value from another goroutine. Change it in a `Run`, in a host function, or after the binding ends.
+Your functions run with the interpreter's lock held, sometimes on the goroutine of a Python thread. The work of an async method is the exception. So do not change a bound value from another goroutine, unless it has a lock of its own. Change it in a `Run`, in a host function, or after the binding ends.
 
 ### Speed
 
@@ -276,6 +368,28 @@ interp, err := orochi.New(orochi.Options{
 	Site:   true,                              // import site, as python3 does
 })
 ```
+
+## Start and close within a time limit
+
+`New` and `Close` run Python code: `New` imports the first modules, and `Close` waits for the threads that are not daemons and runs the functions that the code registered with `atexit`. For code that you do not control, give both a deadline:
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+defer cancel()
+interp, err := orochi.NewWithContext(ctx, opts)
+```
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+defer cancel()
+if err := interp.CloseContext(ctx); err != nil {
+	log.Print(err) // the time was up, for example; the interpreter is closed
+}
+```
+
+When the time is up, the Python code is interrupted as it is in a `Run`, with `Options.CancelGrace` for its `finally` blocks. `NewWithContext` then returns an error and leaves nothing behind. `CloseContext` closes the interpreter in any case. Its error says that code was interrupted: `errors.Is(err, context.DeadlineExceeded)`.
+
+The `ctx` of `NewWithContext` is for the start alone. What happens to it later has no effect on the interpreter.
 
 ## Many interpreters
 

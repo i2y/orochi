@@ -65,7 +65,7 @@ value:
 42
 ```
 
-The value is that of the last expression of the code. When the code fails, the model sees why, and can fix its code:
+The value is that of the last expression of the code. The code may use `await` at its top level. When the code fails, the model sees why, and can fix its code:
 
 ```text
 stop: exception
@@ -116,7 +116,7 @@ Each call has limits:
 
 ## From Go
 
-The server is the package `github.com/i2y/orochi/mcpserver`. `mcpserver.Serve` serves the same tools over any reader and writer, with the `ExecOptions` you choose. With `Tools` among them, the code that the model writes can call your Go functions too, and the description of `run_python` lists them for the model:
+The server is the package `github.com/i2y/orochi/mcpserver`. `mcpserver.Serve` serves the same tools over any reader and writer, with the `ExecOptions` you choose. With `Tools` among them, the code that the model writes can call your Go functions too. The description of `run_python` lists them for the model, and says which ones it has to `await`:
 
 ```go
 err := mcpserver.Serve(ctx, os.Stdin, os.Stdout, mcpserver.Options{

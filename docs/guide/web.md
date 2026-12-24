@@ -267,7 +267,25 @@ async def write(item_id: Annotated[int, Path(ge=1)], item: Item) -> Item:
 
 Requests of different interpreters call these functions at the same time, hence the mutex.
 
-A Go function that waits for something slow, such as a database, holds up the other requests of its interpreter. Write it with `orochi.Func`, let go of the interpreter's lock around the wait with [`Detach`](go-python.md#go-code-that-blocks), and call it from an endpoint defined with `def` instead of `async def`: FastAPI runs those in threads. In an `async def` endpoint, `await asyncio.to_thread(...)` does the same.
+### Go functions that wait
+
+A Go function that waits for something slow, such as a database, would hold up the other requests of its interpreter. Make it with [`AsyncFuncOf`](go-python.md#go-functions-that-async-code-awaits), and `await` it in the endpoint. It runs on a goroutine of its own, and the interpreter answers other requests meanwhile:
+
+```go
+"load": orochi.AsyncFuncOf("load", func(ctx context.Context, id int) (map[string]any, error) {
+	return db.Load(ctx, id)
+}),
+```
+
+```python
+@app.get("/orders/{order_id}")
+async def order(order_id: int):
+    return await store.load(order_id)
+```
+
+The `ctx` is done when the endpoint cancels the `await`, with `asyncio.timeout` for example, and when the server stops. A client that goes away does not end it.
+
+In an endpoint that is written with `def`, which FastAPI runs in a thread, use a function that lets go of the interpreter's lock around the wait with [`Detach`](go-python.md#go-code-that-blocks).
 
 ## Errors, limits and the end
 

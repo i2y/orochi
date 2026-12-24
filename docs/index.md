@@ -84,7 +84,7 @@ hide:
 
     ---
 
-    `go get` adds Python to a Go program, without cgo. Go calls Python and Python calls Go, values pass both ways, and the `context` of a call stops its code. Interpreters in one program run in parallel: eight do seven times the work of one.
+    `go get` adds Python to a Go program, without cgo. Go calls Python and Python calls Go, values pass both ways, and the `context` of a call stops its code. Async Python code can `await` a Go function while its event loop goes on. Interpreters in one program run in parallel: eight do seven times the work of one.
 
     [:lucide-arrow-right: Embed in Go](start/embed.md) · [:lucide-arrow-right: Interpreters in parallel](guide/parallel.md)
 

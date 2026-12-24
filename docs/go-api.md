@@ -5,8 +5,10 @@ code, call Python objects and expose Go functions and modules to Python. This do
 it. It also records what is not implemented yet.
 
 Implemented: the package (`Interpreter`, `Thread`, `Object`, conversions, exceptions, host
-functions and modules, `Detach`, the options), the cancellation of running code by the `ctx` of
-`Run`, the step budget of a Run (`Options.MaxSteps`), the memory limit of the process
+functions and modules, `Detach`, the options), Go functions that async Python code awaits
+(`AsyncFunc`), the cancellation of running code by the `ctx` of
+`Run`, time limits for the start and the end of an interpreter (`NewWithContext`,
+`CloseContext`), the step budget of a Run (`Options.MaxSteps`), the memory limit of the process
 (`SetMemoryLimit`), the audit hook of the embedder
 (`Options.Audit`), the precompiled frozen modules, the
 embedded standard library (package `stdlib`), the single-binary `orochi` command, the
@@ -101,15 +103,19 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - `Close` runs `atexit` handlers and finalizes the interpreter, as `Py_FinalizeEx` does. It
     repeats the wait for the threads and the `atexit` handlers when these start or register new
     ones, as CPython 3.15 does, but at most 100 times. The waits themselves have no bounds: it
-    waits for the non-daemon threads and for the code of the handlers, whatever they do (see
-    "Cancellation and budgets").
+    waits for the non-daemon threads and for the code of the handlers, whatever they do.
+    `CloseContext` gives them a time limit.
   - The daemon threads end without running any more code. `Close` wakes those that wait, for a
     lock, a queue, a sleep, a socket, a pipe or `select`, and does not wait for their goroutines
     to end. A thread in a host function, in a wait for a child process, which `Close` leaves
     alone, or in a system call that nothing interrupts ends when that returns, and keeps the
     interpreter in memory until then. On Windows a waiting thread ends when its wait does.
+  - Files, sockets and the databases of `sqlite3` that the threads still used are closed once they
+    have ended, without a flush or a commit: another interpreter finds a database unlocked.
   - Close every interpreter: one that is not closed stays in memory, also when the program no
     longer refers to it.
+- `NewWithContext(ctx, Options)` and `CloseContext(ctx)` are `New` and `Close` with a time limit.
+  See "Time limits for the start and the end".
 - `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
   function, and releases the GIL.
   - Several goroutines may call `Run` at once. They take turns on the GIL, as Python threads do,
@@ -195,12 +201,92 @@ mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
   is given and must not call `Run` while it holds the GIL (inside `Thread.Detach` it may: see
   "Blocking in Go code: Detach"). A host function that blocks should detach the thread.
 - `FuncOf(name, goFunc)` converts by reflection, as Ramune's `Register[F]` does: `func(a, b int)
-  int` becomes `add(a, b)`.
+  int` becomes `add(a, b)`. A first parameter of type `context.Context` is not an argument of the
+  Python function: it gets `Thread.Context()`.
+- `AsyncFunc` and `AsyncFuncOf` make functions that async Python code awaits: see "Go functions
+  that Python code awaits".
 - A Go `error` returned from a host function is raised as `RuntimeError`, unless it is an
   `*orochi.Exception`, which is raised as itself.
 - Host modules import like built-in modules (`PyImport_AppendInittab`).
 - `Class` gives Python code Go values without converting them, as Ramune's `Bind` does: see
   "Go values as Python objects: Class".
+
+### Go functions that Python code awaits
+
+```go
+fetch := orochi.AsyncFuncOf("fetch", func(ctx context.Context, url string) (string, error) {
+    return get(ctx, url)
+})
+
+query := orochi.AsyncFunc("query", func(t *orochi.Thread, args orochi.Args) (orochi.AsyncWork, error) {
+    var sql string
+    if err := args.Unpack("query", &sql); err != nil {
+        return nil, err
+    }
+    return func(ctx context.Context) (any, error) {
+        rows, err := load(ctx, sql)
+        if err != nil {
+            return nil, err
+        }
+        return orochi.AsyncResult(func(t *orochi.Thread) (orochi.Object, error) {
+            return rowsClass.Bind(t, rows)
+        }), nil
+    }, nil
+})
+```
+
+```python
+async def main():
+    page, rows = await asyncio.gather(host.fetch(url), host.query("select 1"))
+```
+
+`AsyncFunc(name, start)` and `AsyncFuncOf(name, goFunc)` return a `*HostFunction`, a member of a
+host module as those of `Func` are. Python code sees a coroutine function, as `async def` makes
+one, and may do with it what it does with any other: `asyncio.create_task`, `TaskGroup`, `gather`,
+`wait_for`, `asyncio.run(host.fetch(url))`.
+
+- **The steps of a call.**
+  1. `host.query(...)` makes a coroutine. Nothing has run yet, as with every coroutine function:
+     arguments that do not fit raise where the coroutine is awaited.
+  2. When the coroutine begins, `start` runs in the thread of the event loop, with the GIL. It takes
+     what the work needs out of the arguments and returns the work, an `AsyncWork`. An error that it
+     returns is raised by the `await`, as a host function's is. Without a running event loop, the
+     `await` raises `RuntimeError` (`no running event loop`).
+  3. The work runs on a goroutine of its own, without the GIL. The task waits, and the event loop
+     runs the other tasks.
+  4. When the work returns, the task goes on. The result is converted as by `Thread.FromGo`, or, when
+     it is an `AsyncResult`, this function makes it, in the thread of the event loop and with the GIL.
+     An error is raised as a host function's is: `RuntimeError`, or the exception of an
+     `*orochi.Exception`.
+- **`AsyncFuncOf`** converts the arguments and the results as `FuncOf` does. A first parameter of
+  type `context.Context` gets the context of the call.
+- **What the work may do.** What the function of `Thread.Detach` may do: run Go code on Go values,
+  also `Interpreter.Run`, on its own goroutine. It may not use the `Thread` or the `Args` of `start`,
+  nor read an `Object`. So `AsyncFuncOf` panics for a function with a parameter of type `Object`, and
+  an argument that has no Go value raises `TypeError` for a parameter of type `any`.
+- **How many at once.** Each call is a goroutine, and their number has no limit of its own: an
+  `asyncio.Semaphore` sets one.
+- **The context of the work** is done when the `await` is cancelled (`Task.cancel()`,
+  `asyncio.timeout`, a `TaskGroup` in which another task failed), when the coroutine is closed or
+  dropped, when the `ctx` of the Run that began the call is done, and when the interpreter closes.
+  An event loop that was closed ends its calls a little later: at the latest when another loop
+  awaits such a function. It has the values and the deadline of the Run's `ctx`. The return of a Run
+  whose `ctx` is not done does not end it: an event loop that a later Run goes on with keeps its
+  calls. When the call has its result, the context is done too, unless an `AsyncResult` made it:
+  what it made may still need the context, as the rows of a `database/sql` query do.
+- **Cancellation.** The `await` raises `CancelledError` at once, and does not wait for the work, which
+  is Go code that nothing interrupts. What the work returns then is dropped. A work that looks at its
+  context ends early.
+- **`Close`** cancels the contexts of the calls that still run, after the threads that are not
+  daemons have ended and the `atexit` functions have run, and does not wait for their goroutines.
+  Nothing of the interpreter is used when they return later.
+- **Panics.** A panic of the work goes on in the goroutine of the event loop, where the call is
+  awaited, as a host function's does: it leaves `Run`, where the host may recover it, and Python code
+  does not see it. Its value wraps that of the work and has the stack of the work's goroutine in its
+  text. When the call is no longer awaited, the panic goes on in the work's own goroutine and ends the
+  program. A work that ends with `runtime.Goexit` raises `RuntimeError`.
+- **Event loops.** Every event loop of asyncio works that has `add_reader`, in every thread, also the
+  loop that package `asgi` runs a web application with.
 
 ### Go values as Python objects: Class
 
@@ -223,6 +309,10 @@ them. Python code reaches the value only through what the `ClassDef` declares:
 - `Attrs`, as getset descriptors (without `Set` an attribute is read-only, and `del` raises
   `AttributeError` either way);
 - `Methods`, as method descriptors that take their arguments as a host function's;
+- `AsyncMethods`, coroutine functions that async Python code awaits, written as an `AsyncFunc` is.
+  The work uses the value without the GIL, at the same time as other calls and as Python code, so
+  the value must be safe for that: with a lock of its own, say, which the other functions of the
+  class take too;
 - `Mapping`, which makes the instances mappings;
 - `New`, which lets Python code make instances;
 - `Repr`.
@@ -230,7 +320,7 @@ them. Python code reaches the value only through what the `ClassDef` declares:
 `NewClass` panics on an invalid `ClassDef`, as `NewModule` and `Func` do:
 - a `Name` that is not a Python identifier;
 - an attribute or method name that is not one, or that is a special name (`__x__`);
-- a name that is both an attribute and a method;
+- a name that is declared twice, as an attribute, a method or an async method;
 - an attribute without `Get`, or a nil method;
 - a `Mapping` without `Get`, `Len` or `Keys`.
 
@@ -249,6 +339,11 @@ that uses classes.
     it ends when that instance's binding ends. `New` and host functions do not chain. The check of a
     chain takes amortized constant time, however long it grows (`n = n.next` over a Go list,
     say).
+  - Made in an async method, in its start or in its `AsyncResult`, it is chained in the same way. The
+    binding of the instance is checked at the first step of the `await`, which raises
+    `ReferenceError` when it has ended. Its end while the work runs neither cancels the work nor
+    changes the result, so what the work uses must stay usable until the work has returned. What the
+    `AsyncResult` binds has then ended too.
   - `Release(t, obj)` ends a binding at once, ends the bindings chained to it, and drops the
     instance's reference to the value. Releasing a chained instance does not end its parent.
 - **After it ends:** every use of the instance by Python code that would reach the value raises
@@ -259,7 +354,8 @@ that uses classes.
 
 **The type.** Each interpreter that uses a class, subinterpreters included, gets a type of its
 own at the first use: `Bind`, `Type`, or the import of a host module that has the class.
-- **Its dict:** the attributes and the methods in name order, `__module__` and `__doc__`.
+- **Its dict:** the attributes, the methods and the async methods, each in name order, `__module__`
+  and `__doc__`.
   `__new__` is there only with `New`, and `__repr__` only with `Repr`.
 - **What Python code can do:**
   - The instances have no `__dict__` and no weak references.
@@ -270,6 +366,8 @@ own at the first use: `Bind`, `Type`, or the import of a host module that has th
     C types that do not support pickling. As for those (`re.Match`, say), pickle protocols 0 and
     1 write an instance of a class without `New` as a reference to its class, which loading
     refuses.
+  - The async methods are Python functions. Python code can change what one does for the Python code
+    of its interpreter, by its closure or its code, and does not get at the Go value that way.
 
 **Mappings.**
 - **Missing keys and changes:** a missing key (`found` false) raises `KeyError(key)`.
@@ -370,9 +468,9 @@ receive := orochi.Func("receive", func(t *orochi.Thread, args orochi.Args) (oroc
     long as they like (the switch interval applies to them), so the thread takes it again when it
     gets a turn, not at once.
 - **Other points.**
-  - `Run`'s `ctx` does not interrupt `fn`, which is Go code: `fn` can watch `Thread.Context()`
-    (the Run's `ctx`) or its own channel or deadline. The interrupt is raised when the thread
-    attaches again.
+  - `Run`'s `ctx` does not interrupt `fn`, which is Go code: `fn` can watch the Run's `ctx`, which
+    `t.Context()` gives before `Detach`, or its own channel or deadline. The interrupt is raised when
+    the thread attaches again.
   - `Close` waits for non-daemon Python threads, so a host function blocked in `Detach` in one of
     them keeps `Close` waiting until `fn` returns. A daemon thread that is still detached when
     `Close` finalizes the interpreter stops when it tries to take the GIL, as in CPython.
@@ -518,9 +616,44 @@ do. The checks in nested containers, between two items and in the parser take no
   long list or the compression of a large buffer, it gives the GIL up when that returns, and the Run
   ends after that. A Run whose `ctx` is not done waits for the GIL as a thread does in CPython.
 - `Interpreter.Close`, which has no `ctx`: an `atexit` function, a non-daemon thread or a `__del__`
-  that does not end keeps it from returning. For untrusted code use an `Executor`, whose `Close`
-  interrupts them, or call `Close` in a goroutine of its own.
+  that does not end keeps it from returning. `CloseContext` interrupts them, as the `Close` of an
+  `Executor` does.
 - On Windows, the blocking waits: the interrupt is raised when they return.
+
+#### Time limits for the start and the end
+
+`New` and `Close` run Python code too: the start imports the first modules (and with `Site` runs the
+`.pth` files), and the end waits for the threads that are not daemons, runs the `atexit` functions
+and the finalizers, and flushes the standard streams. Both have a form that takes a `ctx`:
+
+```go
+func NewWithContext(ctx context.Context, opts Options) (*Interpreter, error)
+func (i *Interpreter) CloseContext(ctx context.Context) error
+```
+
+- When `ctx` is done, the Python code that runs is interrupted as that of a Run is, in its waits too,
+  with `Options.CancelGrace` for its handlers.
+- `NewWithContext` then returns an error that wraps `ctx.Err()`. When it has returned an interpreter,
+  the `ctx` has no more effect on it.
+- A start that fails, for this or another reason, leaves nothing behind. It runs no more Python code:
+  the threads that the start began stop, files are closed without a flush, and the `atexit`
+  functions do not run.
+- `CloseContext` closes the interpreter in any case. The code that has not run by then does not run,
+  and the threads that still run end as daemon threads do. When the end of `ctx` interrupted code or
+  left some out, the error wraps `ctx.Err()`; otherwise it is what `Close` returns. With a `ctx` that
+  is done already it closes as fast as it can.
+- While a Run is active, `CloseContext` returns an error at once and closes nothing, as `Close` does.
+  While another goroutine closes the interpreter, both wait for that, and the end of the `ctx` of a
+  `CloseContext` interrupts the code of that close too.
+- Go code of the host is not interrupted: a host function that holds the GIL, a `Reader`, a `Writer`
+  or an `fs.FS` of the options. A thread in a host function that has released the GIL, or in a system
+  call that nothing interrupts, is not waited for, and ends when that returns.
+- `RunCode` gives its `ctx` to the start and the end of its interpreter, or of its child process.
+  When the `ctx` is done before the interpreter is ready, the code does not run: the `Result` has
+  the `Stop` of the `ctx`, and `Hint` says so. An `Execute` that starts a new session does the same,
+  and `Modules` returns an error then.
+
+#### Step budgets
 
 `Options.MaxSteps` is a budget of steps for each Run, as Starlark-go's `SetMaxExecutionSteps` is
 for a thread. A step is one of the checks that the interpreter makes as the code runs:
@@ -1031,18 +1164,24 @@ The options (`ExecOptions`):
   code calls with keyword arguments, or with the positional ones that `Params` names, or with one
   dict. The arguments go to `Call` as the JSON object that `json.dumps` makes of them (a value it
   cannot encode is the code's `TypeError`), and the result comes back as `json.loads` reads it, or
-  as a `str` when it is not JSON. An error of `Call` is raised as the module's `ToolError`, with
-  the error's text. `Call` runs without the GIL, with the `ctx` of the Execute, which the limits
-  end: it should return then, as Go code cannot be interrupted. A tool can be called only while an
-  Execute runs; a thread that calls it between Executes gets `ToolError`. `MaxConcurrent` limits
-  the calls of a tool at once. `Mutating` and `Keys` keep conflicting calls apart: `Keys` names,
-  from the call's JSON arguments, the state that the call touches, and a call of a mutating tool
-  runs alone among the calls that share a key with it, while the calls of tools that are not
-  mutating share keys, as reads do (a nil `Keys` is every key; an error of `Keys` is the code's
-  `ToolError`, and the tool is not called). The calls wait in the order that the code made them,
-  so that a stream of reads does not starve a write. A call that waits when the Execute ends is
-  not made: the code gets `ToolError`, and the `Result` stops as the end of the Execute says. Both
-  backends have the same limits, applied in the host.
+  as a `str` when it is not JSON. An error of `Call` is raised as the module's `ToolError`, with the
+  error's text. `Call` runs without the GIL, with the `ctx` of the Execute, which the limits end: it
+  should return then, as Go code cannot be interrupted. A tool can be called only while an Execute
+  runs; a thread that calls it between Executes gets `ToolError`. With `Async` the function is a
+  coroutine function (see "Go functions that Python code awaits"), so that `await
+  asyncio.gather(tools.a(1), tools.b(2))` makes both calls at once. The `ctx` of `Call` is then also
+  done when the code cancels the `await`: a call that still waits for its turn is not made, and one
+  that runs counts for the limits until it returns. The first panic of such calls leaves `Execute`,
+  a further one becomes an error, and that of a call that the code no longer waits for ends the
+  program. With `ChildProcess`, the program of the child must know asynchronous tools too: an older
+  one is refused. `MaxConcurrent` limits the calls of a tool at once. `Mutating` and `Keys` keep
+  conflicting calls apart: `Keys` names, from the call's JSON arguments, the state that the call
+  touches, and a call of a mutating tool runs alone among the calls that share a key with it, while
+  the calls of tools that are not mutating share keys, as reads do (a nil `Keys` is every key; an
+  error of `Keys` is the code's `ToolError`, and the tool is not called). The calls wait in the
+  order that the code made them, so that a stream of reads does not starve a write. A call that
+  waits when the Execute ends is not made: the code gets `ToolError`, and the `Result` stops as the
+  end of the Execute says. Both backends have the same limits, applied in the host.
 - **The limits of each Execute** (`Limits`; a zero field is its default, which has a name:
   `DefaultTimeout`, `DefaultMaxOutput` and so on): `Timeout` (30 seconds;
   negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step
@@ -1097,11 +1236,28 @@ The `Result` of an Execute:
   the code can import, without importing them, for the host to describe to the model: those of
   the standard library that work, the built-in ones, those of `Path` that the sandbox lets the
   code list, and the module of the tools.
+- `Hint` also helps with `await`: when the value is a coroutine that nothing awaited, or when asyncio
+  raises because the code uses an event loop in the wrong place, it says where to write `await`.
 - `Duration` (wall time), `Steps` (counted only under `MaxSteps`), `ToolCalls`, `ResultSize`, and
   `ProcessMemory`: the memory in use when the Execute ended, as `SetMemoryLimit` counts it (the
   live objects of Go's heap at its last collection and the memory of the runtime beside them). It
   is the whole process's: Go has no accounting of the memory of one interpreter. With
   `ChildProcess` it is the child's.
+
+Code with `await` at its top level (`async for` and `async with` too):
+
+- It runs in an event loop of asyncio that is made for the Execute and ends with it, as that of
+  `asyncio.run` does: the tasks that still run are cancelled, and the asynchronous generators are
+  closed. The loop has ended when `repr()` makes `Value`.
+- So a task, a queue, a lock or a connection of asyncio belongs to the Execute that made it. The
+  other names of the session stay, as always.
+- Inside such code `asyncio.run` raises `RuntimeError`, as it does in every running event loop: the
+  code writes `await main()`. Code without a top-level `await` runs without an event loop and may
+  call `asyncio.run`.
+- A limit interrupts the code where it waits: `KeyboardInterrupt` is raised at its `await`, and its
+  handlers run, on the event loop, within the grace.
+- The first top-level `await` of a session imports `asyncio`, which counts for the time limit and
+  the step budget of that Execute.
 
 The threads of the code:
 

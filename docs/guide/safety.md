@@ -37,10 +37,10 @@ interp, err := orochi.New(orochi.Options{
 if err != nil {
 	log.Fatal(err)
 }
-defer interp.Close()
 
 ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 defer cancel()
+defer interp.CloseContext(ctx) // the time limit holds for the end as well
 err = interp.Exec(ctx, untrustedCode)
 ```
 
@@ -64,6 +64,14 @@ The code then has a short grace period, `Options.CancelGrace` (one second by def
 
 !!! note
     Go code that the Python code calls, such as your host functions, is not interrupted. Make it watch `t.Context()`.
+
+**The start and the end.** Python code also runs while an interpreter starts and while it closes: `Close` waits for the threads that the code left behind, and runs the functions that it registered with `atexit`, however long they take. `NewWithContext(ctx, opts)` and `CloseContext(ctx)` put a limit on that:
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+defer cancel()
+interp.CloseContext(ctx) // closes the interpreter in any case; an error says that code was interrupted
+```
 
 ## Step budgets
 
