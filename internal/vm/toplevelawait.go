@@ -126,26 +126,34 @@ func PyCoro_Traceback(ts *ThreadState, coro Value) Value {
 // the traceback of exc. The traceback of another exception that has frames of
 // leading only, one that asyncio raised and caught itself, stays.
 //
-// It runs no Python code, which could change the tracebacks meanwhile.
+// It runs no Python code, which could change the tracebacks meanwhile, and so
+// nothing interrupts it: it looks at trimMax exceptions and entries of
+// tracebacks at most, from exc on, and leaves the others as they are.
 func PyException_TrimTraceback(ts *ThreadState, exc Value, leading, everywhere func(module string) bool) bool {
-	const most = 10000 // exceptions
-	t := &tracebackTrim{leading: leading, everywhere: everywhere, modules: map[*DictObject]string{}}
+	t := &tracebackTrim{leading: leading, everywhere: everywhere, left: trimMax, modules: map[*DictObject]string{}}
 	todo := []Value{exc}
 	seen := map[*Object]bool{exc.O: true}
-	for len(todo) != 0 && len(seen) < most {
+	for len(todo) != 0 && t.left > 0 {
 		v := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
 		t.trim(ts, v, v.O == exc.O)
-		next := []Value{PyException_GetCause(v), PyException_GetContext(v)}
-		if _PyBaseExceptionGroup_Check(v) {
-			if members := cast[PyBaseExceptionGroupObject](v.O).excs; PyTuple_Check(members) {
-				next = append(next, asTuple(members).ObItem...)
-			}
-		}
-		for _, x := range next {
+		add := func(x Value) {
+			t.left--
 			if !x.IsNULL() && PyExceptionInstance_Check(x) && !seen[x.O] {
 				seen[x.O] = true
 				todo = append(todo, x)
+			}
+		}
+		add(PyException_GetCause(v))
+		add(PyException_GetContext(v))
+		if _PyBaseExceptionGroup_Check(v) {
+			if members := cast[PyBaseExceptionGroupObject](v.O).excs; PyTuple_Check(members) {
+				for _, x := range asTuple(members).ObItem {
+					if t.left <= 0 {
+						break
+					}
+					add(x)
+				}
 			}
 		}
 	}
@@ -153,9 +161,16 @@ func PyException_TrimTraceback(ts *ThreadState, exc Value, leading, everywhere f
 	return !tb.IsNULL() && !Is(tb, Py_None)
 }
 
+// trimMax bounds the work of PyException_TrimTraceback to some tens of
+// milliseconds. Python code can make tracebacks of any length, and have many
+// exceptions share them.
+const trimMax = 1 << 20
+
 // tracebackTrim is the work of a PyException_TrimTraceback.
 type tracebackTrim struct {
 	leading, everywhere func(module string) bool
+	// left is what is left of trimMax.
+	left int
 	// modules are the results of module, by the globals.
 	modules map[*DictObject]string
 }
@@ -168,6 +183,9 @@ func (t *tracebackTrim) trim(ts *ThreadState, exc Value, all bool) {
 	first := asTraceback(v)
 	tb := first
 	for tb != nil {
+		if t.left <= 0 {
+			return
+		}
 		if module := t.module(tb.tbFrame); !t.leading(module) && !t.everywhere(module) {
 			break
 		}
@@ -176,8 +194,8 @@ func (t *tracebackTrim) trim(ts *ThreadState, exc Value, all bool) {
 	if tb == nil && !all && !t.everywhere(t.module(first.tbFrame)) {
 		return
 	}
-	for e := tb; e != nil; e = e.tbNext {
-		for e.tbNext != nil && t.everywhere(t.module(e.tbNext.tbFrame)) {
+	for e := tb; e != nil && t.left > 0; e = e.tbNext {
+		for e.tbNext != nil && t.left > 0 && t.everywhere(t.module(e.tbNext.tbFrame)) {
 			e.tbNext = e.tbNext.tbNext
 		}
 	}
@@ -192,6 +210,7 @@ func (t *tracebackTrim) trim(ts *ThreadState, exc Value, all bool) {
 // module returns the __name__ of the globals of frame, or "". It compares no
 // keys but those that are exactly str, as another could run Python code.
 func (t *tracebackTrim) module(frame *PyFrameObject) string {
+	t.left--
 	if frame == nil || frame.fFrame == nil || frame.fFrame.fGlobals == nil {
 		return ""
 	}

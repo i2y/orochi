@@ -150,7 +150,8 @@ ZeroDivisionError: division by zero
 }
 
 // TestExecutorTrimHostileTracebacks has exceptions whose tracebacks the code
-// made: with a frame whose globals run code when they are looked at.
+// made: with a frame whose globals run code when they are looked at, and long
+// ones that many exceptions share.
 func TestExecutorTrimHostileTracebacks(t *testing.T) {
 	forBackends(t, func(t *testing.T, mk mkExec) {
 		e := mk(t, ExecOptions{Limits: Limits{Timeout: time.Minute}})
@@ -172,6 +173,18 @@ except ValueError as exc:
     while tb: entries.append(tb); tb = tb.tb_next
     raise`, exc: "ValueError", trace: "ValueError: mine"},
 		})
+		start := time.Now()
+		res := execute(t, e, `
+import sys, types
+tb = None
+for _ in range(100_000): tb = types.TracebackType(tb, sys._getframe(), 0, 1)
+raise BaseExceptionGroup('many', [ValueError(i).with_traceback(tb) for i in range(9000)])`)
+		if res.Stop != StopException || res.Exception.Type != "ExceptionGroup" {
+			t.Errorf("many exceptions with a long traceback:\n%s", resultJSON(res))
+		}
+		if d := time.Since(start); d > 15*time.Second {
+			t.Errorf("many exceptions with a long traceback took %v", d)
+		}
 	})
 }
 
