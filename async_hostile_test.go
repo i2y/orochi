@@ -637,8 +637,10 @@ gc.collect()
 // its result refers to.
 func TestAsyncFuncResultLeft(t *testing.T) {
 	var open atomic.Int64
+	found := make(chan struct{})
 	rows := AsyncFunc("rows", func(t *Thread, args Args) (AsyncWork, error) {
 		return func(ctx context.Context) (any, error) {
+			<-found // the loop does not run any more
 			open.Add(1)
 			stop := context.AfterFunc(ctx, func() { open.Add(-1) })
 			return AsyncResult(func(t *Thread) (Object, error) {
@@ -650,7 +652,9 @@ func TestAsyncFuncResultLeft(t *testing.T) {
 		}, nil
 	})
 	k := newAsyncTestKit(t, func(o *Options) {
-		o.Modules = append(o.Modules, NewModule("db", Members{"rows": rows, "open": FuncOf("open", open.Load)}))
+		o.Modules = append(o.Modules, NewModule("db", Members{
+			"rows": rows, "find": FuncOf("find", func() { found <- struct{}{} }), "open": FuncOf("open", open.Load),
+		}))
 	})
 	k.exec(t, `
 import db, time
@@ -659,6 +663,7 @@ for turns in range(3):
     task = loop.create_task(db.rows())
     task._log_destroy_pending = False
     loop.run_until_complete(asyncio.sleep(0))
+    db.find()
     while not db.open():
         time.sleep(0.001)
     time.sleep(0.01)
