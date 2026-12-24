@@ -53,11 +53,9 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
-	"weak"
 
 	"github.com/i2y/orochi/internal/bigarray"
 )
@@ -85,12 +83,6 @@ var (
 	memSince atomic.Int64
 	// memOver reports whether memInUse is over memLimit.
 	memOver atomic.Bool
-
-	// memInterps are the interpreters, for mem_near.
-	memInterps struct {
-		sync.Mutex
-		list []weak.Pointer[Interpreter]
-	}
 
 	// memMu serializes the measurements.
 	memMu sync.Mutex
@@ -308,11 +300,11 @@ func mem_reserve(n int64) bool {
 // allocation of a large block, which can hold one of the locks: then it leaves
 // the threads of that interpreter alone.
 func mem_near() {
-	if !memInterps.TryLock() {
+	if !openInterps.TryLock() {
 		return
 	}
-	defer memInterps.Unlock()
-	for _, wi := range memInterps.list {
+	defer openInterps.Unlock()
+	for wi := range openInterps.set {
 		interp := wi.Value()
 		if interp == nil || !interp.headMutex().TryLock() {
 			continue
@@ -324,16 +316,6 @@ func mem_near() {
 		}
 		HEAD_UNLOCK(interp)
 	}
-}
-
-// mem_add_interp adds a new interpreter to memInterps, without those that are
-// gone.
-func mem_add_interp(interp *Interpreter) {
-	memInterps.Lock()
-	defer memInterps.Unlock()
-	memInterps.list = append(slices.DeleteFunc(memInterps.list, func(wi weak.Pointer[Interpreter]) bool {
-		return wi.Value() == nil
-	}), weak.Make(interp))
 }
 
 const (

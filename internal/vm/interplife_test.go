@@ -1,8 +1,11 @@
 package vm
 
 import (
+	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 )
 
 // TestInterpreterDestroyedInCall destroys an interpreter while the arguments
@@ -281,4 +284,110 @@ func TestInterpreterEndOrder(t *testing.T) {
 	}
 	PyErr_Clear(main)
 	runtime.interpreters.onlyMaker = 0
+}
+
+// TestOpenInterps checks that an interpreter leaves openInterps when it ends, in
+// each of the ways in which one can, and that a collection has nothing to tell
+// it from then on (see openInterps).
+func TestOpenInterps(t *testing.T) {
+	check := func(what string, wi weak.Pointer[Interpreter], want bool) {
+		t.Helper()
+		if got := interp_is_open(wi); got != want {
+			t.Errorf("%s: open: %v", what, got)
+		}
+		if interp := wi.Value(); interp != nil {
+			seen := &interp.gc.weakrefGC
+			made := seen.made.Add(1)
+			frameSweepCycle(&frameSweepSentinel{interp: wi})
+			if told := seen.cycle.Load() == made; told != want {
+				t.Errorf("%s: a collection tells it: %v", what, told)
+			}
+		}
+	}
+	main, _ := newSubinterpRun(t)
+	mainPointer := interpreterWeakPointer(main.interp)
+	sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	subPointer := interpreterWeakPointer(sub.interp)
+	check("the main interpreter", mainPointer, true)
+	check("a subinterpreter", subPointer, true)
+	Py_EndInterpreter(sub)
+	PyEval_RestoreThread(main)
+	check("the subinterpreter after its end", subPointer, false)
+	check("the main interpreter after that", mainPointer, true)
+	Py_FinalizeEx(main)
+	check("the main interpreter after its end", mainPointer, false)
+	runtime.KeepAlive(sub)
+	runtime.KeepAlive(main)
+
+	// What the host does after a start that failed.
+	ts := newTestThreadState(t)
+	abandoned := interpreterWeakPointer(ts.interp)
+	PyInterpreterState_EndOnFault(ts.interp)
+	check("an interpreter whose start will fail", abandoned, true)
+	PyRuntime_Abandon(ts)
+	check("the interpreter whose start failed", abandoned, false)
+	runtime.KeepAlive(ts)
+
+	dropped := interp_opens(alloc_interpreter())
+	for start := time.Now(); interp_is_open(dropped); runtime.GC() {
+		if time.Since(start) > time.Minute {
+			t.Fatal("an interpreter that nothing refers to is still in openInterps")
+		}
+	}
+}
+
+// TestEndedInterpreterIsFreed checks that the next collections free an
+// interpreter that has ended, whatever the process does for the others during
+// them: when a weak pointer is read while Go marks the heap, it keeps what it
+// points to. The test has data that take a while to mark.
+func TestEndedInterpreterIsFreed(t *testing.T) {
+	type node struct {
+		next *node
+		data [3]int
+	}
+	var data *node
+	for range 1 << 20 {
+		data = &node{next: data}
+	}
+	var freed atomic.Bool
+	ended := func() weak.Pointer[Interpreter] {
+		ts := newInitializedThreadState(t)
+		if sqliteEndRelease != nil {
+			if e := subinterpExec(ts, "import sqlite3\nsqlite3.connect(':memory:').close()"); e != "" {
+				t.Fatal(e)
+			}
+		}
+		runtime.AddCleanup(ts.interp, func(int) { freed.Store(true) }, 0)
+		Py_FinalizeEx(ts)
+		return interpreterWeakPointer(ts.interp)
+	}()
+	other := newInitializedThreadState(t)
+	PyEval_SaveThread(other)
+	var stop atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for !stop.Load() {
+			interp_ends(interp_opens(alloc_interpreter()))
+			mem_near()
+			frameSweepCycle(&frameSweepSentinel{interp: ended})
+			if sqliteEndRelease != nil {
+				sqliteEndRelease(other.interp.runtime, other)
+			}
+			time.Sleep(20 * time.Microsecond)
+		}
+	}()
+	collections := 0
+	for ; !freed.Load() && collections < 20; collections++ {
+		runtime.GC()
+		waitGoFinalizers(time.Minute)
+	}
+	stop.Store(true)
+	<-done
+	if !freed.Load() {
+		t.Errorf("an interpreter that has ended is still in memory after %d collections", collections)
+	}
+	runtime.KeepAlive(data)
+	PyEval_RestoreThread(other)
+	Py_FinalizeEx(other)
 }

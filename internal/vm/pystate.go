@@ -997,6 +997,7 @@ func PyInterpreterState_Delete(tcur *ThreadState, interp *Interpreter) {
 		}
 	}
 	HEAD_UNLOCK(runtime)
+	interp_ends(interpreterWeakPointer(interp)) // orochi: interplife.go
 
 	// orochi: a subinterpreter ends its use of the sandbox that it shares
 	// (new_interpreter), now that it runs no more code.

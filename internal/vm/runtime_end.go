@@ -617,6 +617,7 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 	}
 	HEAD_UNLOCK(rt)
 	for _, interp := range interps {
+		interp_ends(interpreterWeakPointer(interp))
 		t := ts
 		if interp != ts.interp {
 			if t = _PyThreadState_New(interp, _PyThreadState_WHENCE_FINI); t == nil {

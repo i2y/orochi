@@ -40,7 +40,12 @@
 
 package vm
 
-import "time"
+import (
+	"runtime"
+	"sync"
+	"time"
+	"weak"
+)
 
 // The results of interp_begin_end.
 const (
@@ -234,4 +239,46 @@ func interp_next_to_finalize(final_tstate *ThreadState) *Interpreter {
 		}
 		time.Sleep(pause)
 	}
+}
+
+// openInterps has the interpreters of the process that have not ended, for
+// what is told to them after each of Go's collections (frameSweepCycle) and near
+// the memory limit (mem_near). An interpreter that ends leaves it at once, and
+// is not looked for by its weak pointer: when weak.Pointer.Value is called while
+// Go marks the heap, it keeps the object until the next collection, with all
+// that this refers to. A look at the pointers of the ended interpreters after
+// each collection, or each time that one starts, can keep all of them for good.
+var openInterps struct {
+	sync.Mutex
+	set map[weak.Pointer[Interpreter]]struct{}
+}
+
+// interp_opens adds interp, a new interpreter, to openInterps, and returns its
+// weak pointer. interp_ends takes it out, or a cleanup of Go's when the
+// interpreter is dropped without its end.
+func interp_opens(interp *Interpreter) weak.Pointer[Interpreter] {
+	wi := interpreterWeakPointer(interp)
+	openInterps.Lock()
+	if openInterps.set == nil {
+		openInterps.set = make(map[weak.Pointer[Interpreter]]struct{})
+	}
+	openInterps.set[wi] = struct{}{}
+	openInterps.Unlock()
+	runtime.AddCleanup(interp, interp_ends, wi)
+	return wi
+}
+
+// interp_ends takes the interpreter of wi out of openInterps.
+func interp_ends(wi weak.Pointer[Interpreter]) {
+	openInterps.Lock()
+	delete(openInterps.set, wi)
+	openInterps.Unlock()
+}
+
+// interp_is_open reports whether the interpreter of wi has not ended.
+func interp_is_open(wi weak.Pointer[Interpreter]) bool {
+	openInterps.Lock()
+	defer openInterps.Unlock()
+	_, open := openInterps.set[wi]
+	return open
 }

@@ -242,8 +242,8 @@ func _PyGC_InitState(gcstate *GCState) {
 }
 
 // frameSweepSentinel observes Go's GC cycles. It holds its interpreter
-// weakly: when the interpreter is gone the finalizer simply does not re-arm
-// itself, and the sentinel dies too.
+// weakly: when the interpreter has ended (interp_is_open) or is gone, the
+// finalizer simply does not re-arm itself, and the sentinel dies too.
 type frameSweepSentinel struct {
 	interp weak.Pointer[Interpreter]
 }
@@ -252,8 +252,7 @@ type frameSweepSentinel struct {
 // cycle. The finalizer runs on a runtime goroutine, so it only sets eval
 // breaker bits; Python threads sweep when they next hold the GIL.
 func startFrameSweepSentinel(interp *Interpreter) {
-	mem_add_interp(interp)
-	sentinel := &frameSweepSentinel{interp: weak.Make(interp)}
+	sentinel := &frameSweepSentinel{interp: interp_opens(interp)}
 	runtime.SetFinalizer(sentinel, frameSweepCycle)
 }
 
@@ -262,6 +261,9 @@ func startFrameSweepSentinel(interp *Interpreter) {
 // on a Python thread. It also checks the memory limit (memlimit.go) and lowers
 // the base of the unwindings (finalize_unwind.go).
 func frameSweepCycle(sentinel *frameSweepSentinel) {
+	if !interp_is_open(sentinel.interp) {
+		return
+	}
 	interp := sentinel.interp.Value()
 	if interp == nil {
 		return

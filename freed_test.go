@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"runtime/debug"
+	"sync/atomic"
 	"testing"
 	"time"
 	"weak"
@@ -89,4 +91,43 @@ func runAndClose(t *testing.T, src string, interrupted bool) weak.Pointer[vm.Int
 		t.Fatal(err)
 	}
 	return w
+}
+
+// TestInterpretersAreFreedWhileOthersStart checks that the next collections free
+// the interpreters that a host has closed also when another one starts during
+// each of them: when a weak pointer is read while Go marks the heap, it keeps
+// what it points to. The host has data of its own, which take a while to mark.
+func TestInterpretersAreFreedWhileOthersStart(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1)) // no other collections
+	type node struct {
+		next *node
+		data [3]int
+	}
+	var data *node
+	for range 1 << 20 {
+		data = &node{next: data}
+	}
+	const made = 40
+	var freed atomic.Int64
+	var most int64
+	for i := range int64(made) {
+		collected := make(chan struct{})
+		go func() {
+			runtime.GC()
+			close(collected)
+		}()
+		it := startTestInterpreter(t, nil)
+		runtime.AddCleanup(it.vmInterp, func(int) { freed.Add(1) }, 0)
+		if err := it.Exec(context.Background(), "x = 1"); err != nil {
+			t.Fatal(tracebackOf(err))
+		}
+		closeTestInterpreter(t, it)
+		<-collected
+		waitGoFinalizers(t)
+		most = max(most, i+1-freed.Load())
+	}
+	runtime.KeepAlive(data)
+	if most > made/4 { // 1 to 3: a closed one goes with the second collection
+		t.Errorf("%d of %d closed interpreters were in memory at once", most, made)
+	}
 }

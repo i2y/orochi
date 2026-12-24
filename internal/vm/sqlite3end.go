@@ -34,6 +34,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"unsafe"
+	"weak"
 
 	"modernc.org/libc"
 	"modernc.org/libc/sys/types"
@@ -210,9 +211,9 @@ func sqliteOfLeftCall(ts *ThreadState, rc int32) bool {
 func sqliteOwner(id int32) *ThreadState {
 	sqliteTLSs.Lock()
 	defer sqliteTLSs.Unlock()
-	for tls, wp := range sqliteTLSs.tsOf {
+	for tls, thread := range sqliteTLSs.tsOf {
 		if tls.ID == id {
-			return wp.Value()
+			return thread.ts.Value()
 		}
 	}
 	return nil
@@ -375,10 +376,14 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	// The TLSs of the run, by number.
 	tlss := map[int32]*libc.TLS{}
 	busy := false
+	run := weak.Make(rt)
 	sqliteTLSs.Lock()
-	for tls, wp := range sqliteTLSs.tsOf {
-		t := wp.Value()
-		if t == nil || t.interp.runtime != rt {
+	for tls, thread := range sqliteTLSs.tsOf {
+		if thread.rt != run {
+			continue
+		}
+		t := thread.ts.Value()
+		if t == nil {
 			continue
 		}
 		tlss[tls.ID] = tls

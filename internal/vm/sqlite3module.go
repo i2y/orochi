@@ -334,7 +334,15 @@ func get_sqlite_state(module Value) *sqliteState {
 
 var sqliteTLSs struct {
 	sync.Mutex
-	tsOf map[*libc.TLS]weak.Pointer[ThreadState]
+	tsOf map[*libc.TLS]sqliteThread
+}
+
+// sqliteThread is the thread state of a TLS. rt, its run, tells the threads of a
+// run apart from those of the others, whose ts is not looked at: that can keep
+// ended interpreters in memory (openInterps).
+type sqliteThread struct {
+	ts weak.Pointer[ThreadState]
+	rt weak.Pointer[_PyRuntimeState]
 }
 
 // sqliteThreadTLS returns the libc TLS of the Python thread of ts. SQLite
@@ -357,12 +365,12 @@ func sqliteThreadTLS(ts *ThreadState) *libc.TLS {
 		ts.sqliteID = own
 	}
 	tls.ID = ts.sqliteID // the thread owns the mutexes, whatever greenlet it runs
-	key := weak.Make(ts)
+	thread := sqliteThread{weak.Make(ts), weak.Make(ts.interp.runtime)}
 	sqliteTLSs.Lock()
 	if sqliteTLSs.tsOf == nil {
-		sqliteTLSs.tsOf = make(map[*libc.TLS]weak.Pointer[ThreadState])
+		sqliteTLSs.tsOf = make(map[*libc.TLS]sqliteThread)
 	}
-	sqliteTLSs.tsOf[tls] = key
+	sqliteTLSs.tsOf[tls] = thread
 	sqliteTLSs.Unlock()
 	runtime.AddCleanup(ts, func(tls *libc.TLS) {
 		sqliteTLSs.Lock()
@@ -376,12 +384,12 @@ func sqliteThreadTLS(ts *ThreadState) *libc.TLS {
 
 func sqliteTSOfTLS(tls *libc.TLS) *ThreadState {
 	sqliteTLSs.Lock()
-	key, ok := sqliteTLSs.tsOf[tls]
+	thread, ok := sqliteTLSs.tsOf[tls]
 	sqliteTLSs.Unlock()
 	if !ok {
 		return nil
 	}
-	return key.Value()
+	return thread.ts.Value()
 }
 
 // sqliteWithCallbackGIL attaches the thread state whose SQLite call invoked a
