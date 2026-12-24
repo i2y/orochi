@@ -74,6 +74,9 @@ signal.set_wakeup_fd(old)
 
 async def forever():
     when_inside(os.kill, os.getpid(), signal.SIGINT)
+    # A SIGINT that comes just before the system call does not end the wait:
+    # the next signal does.
+    send(os.kill, os.getpid(), signal.SIGUSR2)
     try:
         begin()
         await asyncio.sleep(3600)
@@ -81,6 +84,7 @@ async def forever():
         print('cancelled')
         raise
 signal.signal(signal.SIGINT, signal.default_int_handler)
+signal.signal(signal.SIGUSR2, lambda n, f: None)
 try:
     asyncio.run(forever())
 except KeyboardInterrupt:

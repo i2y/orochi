@@ -94,9 +94,10 @@ came, wakeup = posix.pipe()
 posix.set_blocking(came, False)
 posix.set_blocking(wakeup, False)
 def alarms_came():
-    # The number of the alarms that came since the last look (at most 100).
+    # The number of the alarms that came since the last look: all that the
+    # pipe holds, as more can come as fast as a slow machine looks.
     try:
-        return len(posix.read(came, 100))
+        return len(posix.read(came, 1 << 16))
     except BlockingIOError:
         return 0
 seen = []
@@ -105,8 +106,7 @@ def soon(f, *args):
     # in the next counting, noting whether their handler has run there.
     def run():
         if call.restarts:
-            while alarms_came():
-                pass
+            alarms_came()
             n = 0
             while n < 2:
                 time.sleep(0.01)
@@ -425,8 +425,7 @@ signal.set_wakeup_fd(wakeup, warn_on_full_buffer=False)
 def interrupted(send, done):
     # In a thread: sends the signal, again when it has come and its handler
     # does not run.
-    while alarms_came():
-        pass
+    alarms_came()
     while not order:
         send()
         while not alarms_came():
@@ -1105,6 +1104,8 @@ func TestSignalWaitWrongEnd(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
 import os, pty
+# The process may have got descriptors of other tests.
+os.closerange(3, 5001)
 signal.signal(signal.SIGUSR1, lambda *args: None)
 signal.alarm(60)
 r, w = os.pipe()
