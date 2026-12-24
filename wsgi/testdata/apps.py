@@ -6,6 +6,17 @@ import sys
 import threading
 import time
 
+try:
+    # A test that has to know when a request runs: tell says it, and released
+    # is true when the test lets the requests of /held go.
+    from testhost import released, tell
+except ImportError:
+    def released():
+        return True
+
+    def tell(what):
+        pass
+
 events = []
 routes = {}
 
@@ -19,6 +30,7 @@ def app(environ, start_response):
     handler = routes.get(environ["PATH_INFO"])
     if handler is None:
         return respond(start_response, "no route " + environ["PATH_INFO"], "404 Not Found")
+    tell(environ["PATH_INFO"])
     return handler(environ, start_response)
 
 
@@ -286,8 +298,9 @@ def bad_write(environ, start_response):
 
 
 kept = []
-lock = threading.Lock()
+came = threading.Condition()
 inside = most = 0
+alone = False
 
 
 @route
@@ -354,6 +367,13 @@ def big_write(environ, start_response):
 def sleep(environ, start_response):
     time.sleep(float(environ["QUERY_STRING"]))
     return respond(start_response, "slept")
+
+
+@route
+def held(environ, start_response):
+    while not released():
+        time.sleep(0.001)
+    return respond(start_response, "released")
 
 
 @route
@@ -430,13 +450,17 @@ def read_caught(environ, start_response):
 
 @route
 def in_threads(environ, start_response):
-    """The most requests that were in the application at once."""
-    global inside, most
-    with lock:
+    """The most requests that were in the application at once, once there were
+    as many as the query says."""
+    global inside, most, alone
+    with came:
         inside += 1
         most = max(most, inside)
-    time.sleep(0.05)
-    with lock:
+        came.notify_all()
+        if not alone:  # after a minute, which only ends a test that would hang
+            alone = not came.wait_for(lambda: most >= int(environ["QUERY_STRING"]), 60)
+    time.sleep(0.05)  # for one more than there may be
+    with came:
         inside -= 1
     return respond(start_response, str(most))
 

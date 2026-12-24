@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,16 +44,53 @@ func (l *logs) take() string {
 	return s
 }
 
+// comesTrue waits until ok returns true. The minute only ends a test that would
+// hang.
+func comesTrue(ok func() bool) bool {
+	for end := time.Now().Add(time.Minute); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
+}
+
+// testHost is the module testhost of an application, which tells the test which
+// requests have begun.
+type testHost struct {
+	released atomic.Bool // the requests of /held go on
+	mu       sync.Mutex
+	said     map[string]int
+}
+
+// hear gives the application of cfg a testHost.
+func hear(cfg *Config) *testHost {
+	h := &testHost{said: make(map[string]int)}
+	cfg.Options.Modules = append(cfg.Options.Modules, orochi.NewModule("testhost", orochi.Members{
+		"released": orochi.FuncOf("released", h.released.Load),
+		"tell": orochi.FuncOf("tell", func(what string) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.said[what]++
+		}),
+	}))
+	return h
+}
+
+// wait waits until a request of path has begun.
+func (h *testHost) wait(t testing.TB, path string) {
+	t.Helper()
+	if !comesTrue(func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.said[path] > 0 }) {
+		t.Fatalf("no request of %s has begun", path)
+	}
+}
+
 // waitLine waits for the log, which can come after the response, and returns
 // its last line. It empties the log.
 func (l *logs) waitLine() string {
-	for range 200 {
-		if s := l.take(); s != "" {
-			return s[strings.LastIndexByte(s, '\n')+1:]
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return ""
+	var s string
+	comesTrue(func() bool { s = l.take(); return s != "" })
+	return s[strings.LastIndexByte(s, '\n')+1:]
 }
 
 // cacheDir keeps the compiled standard library for all interpreters of the
@@ -172,13 +210,9 @@ func postUnread(t testing.TB, srv *httptest.Server, path, body string) string {
 // waitEvents returns the events of the application once there is one.
 func waitEvents(t testing.TB, url string) string {
 	t.Helper()
-	for range 200 {
-		if _, events := get(t, url+"/take_events"); events != "[]" {
-			return events
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return "[]"
+	var events string
+	comesTrue(func() bool { _, events = get(t, url+"/take_events"); return events != "[]" })
+	return events
 }
 
 // dial opens a connection to srv and sends text.
@@ -189,7 +223,7 @@ func dial(t testing.TB, srv *httptest.Server, text string) net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	conn.SetDeadline(time.Now().Add(time.Minute))
 	if _, err := io.WriteString(conn, text); err != nil {
 		t.Fatal(err)
 	}
@@ -497,12 +531,13 @@ func TestThreads(t *testing.T) {
 		cfg, _ := testConfig(t, "apps:app")
 		cfg.Threads = threads
 		_, srv := serve(t, cfg)
+		want := strconv.Itoa(max(threads, 1))
 		var wg sync.WaitGroup
 		for range 12 {
-			wg.Go(func() { get(t, srv.URL+"/in_threads") })
+			wg.Go(func() { get(t, srv.URL+"/in_threads?"+want) })
 		}
 		wg.Wait()
-		if _, most := get(t, srv.URL+"/in_threads"); most != strconv.Itoa(max(threads, 1)) {
+		if _, most := get(t, srv.URL+"/in_threads?"+want); most != want {
 			t.Errorf("%d threads: %s requests at once", threads, most)
 		}
 		_, name := get(t, srv.URL+"/thread")
@@ -517,23 +552,25 @@ func TestThreads(t *testing.T) {
 func TestInterpreters(t *testing.T) {
 	cfg, _ := testConfig(t, "apps:app")
 	cfg.Interpreters = 2
+	host := hear(&cfg)
 	_, srv := serve(t, cfg)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		get(t, srv.URL+"/sleep?3")
+		get(t, srv.URL+"/held")
 	}()
-	time.Sleep(50 * time.Millisecond)
+	host.wait(t, "/held")
+	late := time.AfterFunc(time.Minute, func() {
+		t.Error("20 requests waited for a slow one")
+		host.released.Store(true)
+	})
 	for range 20 {
 		if _, body := get(t, srv.URL+"/plain"); body != "Hello, World!" {
 			t.Errorf("got %q", body)
 		}
 	}
-	select {
-	case <-done:
-		t.Error("20 requests waited for a slow one")
-	default:
-	}
+	late.Stop()
+	host.released.Store(true)
 	<-done
 }
 
@@ -563,19 +600,26 @@ func TestReplacement(t *testing.T) {
 // and in waits for the client.
 func TestShutdown(t *testing.T) {
 	for _, threads := range []int{1, 3} {
-		for _, path := range []string{"/spin", "/sleep?30", "/big?1000000", "/read_all"} {
+		for _, path := range []string{"/spin", "/sleep?3600", "/big?1000000", "/read_all"} {
 			cfg, _ := testConfig(t, "apps:app")
 			cfg.Threads = threads
+			host := hear(&cfg)
 			app, srv := serve(t, cfg)
 			dial(t, srv, "POST "+path+" HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nab")
-			time.Sleep(100 * time.Millisecond)
+			name, _, _ := strings.Cut(path, "?")
+			host.wait(t, name)
 			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-			start := time.Now()
 			err := app.Shutdown(ctx)
 			cancel()
-			if d := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || d > 5*time.Second {
-				t.Errorf("%d threads, %s: got %v after %v", threads, path, err, d)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("%d threads, %s: got %v", threads, path, err)
 			}
+			// The request has ended: else this one would wait for it.
+			ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+			if err := app.Shutdown(ctx); err != nil {
+				t.Errorf("%d threads, %s: the interpreter does not end: %v", threads, path, err)
+			}
+			cancel()
 			if status, _ := get(t, srv.URL+"/plain"); status != 503 {
 				t.Errorf("%s: then got %d", path, status)
 			}
@@ -584,18 +628,30 @@ func TestShutdown(t *testing.T) {
 
 	// A request that ends in time has its response.
 	cfg, _ := testConfig(t, "apps:app")
+	host := hear(&cfg)
 	app, srv := serve(t, cfg)
-	done := make(chan string)
+	done, ended := make(chan string), make(chan error, 1)
 	go func() {
-		_, body := get(t, srv.URL+"/sleep?0.3")
+		_, body := get(t, srv.URL+"/held")
 		done <- body
 	}()
-	time.Sleep(100 * time.Millisecond)
-	if err := app.Shutdown(context.Background()); err != nil {
-		t.Error(err)
+	host.wait(t, "/held")
+	go func() { ended <- app.Shutdown(context.Background()) }()
+	<-app.impl.Closed()
+	if status, _ := get(t, srv.URL+"/plain"); status != 503 {
+		t.Errorf("during the shutdown: got %d", status)
 	}
-	if body := <-done; body != "slept" {
+	select {
+	case err := <-ended:
+		t.Fatalf("Shutdown did not wait for the request: %v", err)
+	default:
+	}
+	host.released.Store(true)
+	if body := <-done; body != "released" {
 		t.Errorf("got %q", body)
+	}
+	if err := <-ended; err != nil {
+		t.Error(err)
 	}
 }
 
