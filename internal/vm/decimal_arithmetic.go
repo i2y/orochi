@@ -39,45 +39,44 @@ func decUnaryOperand(ts *ThreadState, v Value) (context, res Value, ok bool) {
 }
 
 // decBinaryOperands is the start of C's Dec_BinaryNumberMethod: the current
-// context and the operands as Decimals, with ok false when the method
-// returns res, an error (NULL) or NotImplemented.
-func decBinaryOperands(ts *ThreadState, v, w Value) (context, a, b, res Value, ok bool) {
+// context and the operands, with ok false when the method returns res, an
+// error (NULL) or NotImplemented.
+func decBinaryOperands(ts *ThreadState, v, w Value) (context Value, a, b *mpdec.Mpd, res Value, ok bool) {
 	context = decimalCurrentContext(ts)
 	if context.IsNULL() {
-		return NULL, NULL, NULL, NULL, false
+		return NULL, nil, nil, NULL, false
 	}
 	if PyDec_CheckExact(v) && PyDec_CheckExact(w) {
-		return context, v, w, NULL, true
+		return context, &asDecimal(v).dec, &asDecimal(w).dec, NULL, true
 	}
-	a = decConvertOp(ts, v, context, false)
-	if a.IsNULL() || Is(a, Py_NotImplemented) {
-		return NULL, NULL, NULL, a, false
+	left := decConvertOp(ts, v, context, false)
+	if left.IsNULL() || Is(left, Py_NotImplemented) {
+		return NULL, nil, nil, left, false
 	}
-	b = decConvertOp(ts, w, context, false)
-	if b.IsNULL() || Is(b, Py_NotImplemented) {
-		return NULL, NULL, NULL, b, false
+	right := decConvertOp(ts, w, context, false)
+	if right.IsNULL() || Is(right, Py_NotImplemented) {
+		return NULL, nil, nil, right, false
 	}
-	return context, a, b, NULL, true
+	return context, &asDecimal(left).dec, &asDecimal(right).dec, NULL, true
 }
 
 // The number methods are those that C's Dec_BinaryNumberMethod and
 // Dec_UnaryNumberMethod make, one for each operation, which they call
 // directly. orochi: so the status, which the operation takes by address,
 // stays in the frame; through a function value, Go's escape analysis would
-// move it to the heap at every operation.
+// move it to the heap at every operation. The short operation comes first, on
+// the line that cmd/orochi/default.pgo has for it: moved, it is not inlined.
 
 func nmDecAdd(ts *ThreadState, v, w Value) Value {
 	context, a, b, res, ok := decBinaryOperands(ts, v, w)
 	if !ok {
 		return res
 	}
-	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
-	if mpdec.LongAdd(da, db, ctx) {
-		return decLongBinary(ts, mpdec.Qadd, da, db, context)
+	if ctx, status := &asDecContext(context).ctx, uint32(0); !mpdec.LongAdd(a, b, ctx) {
+		x := mpdec.Qadd(a, b, ctx, &status)
+		return decFinishUnary(ts, x, context, status)
 	}
-	status := uint32(0)
-	x := mpdec.Qadd(da, db, ctx, &status)
-	return decFinishUnary(ts, x, context, status)
+	return decLongBinary(ts, mpdec.Qadd, a, b, context)
 }
 
 func nmDecSub(ts *ThreadState, v, w Value) Value {
@@ -85,13 +84,11 @@ func nmDecSub(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
-	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
-	if mpdec.LongAdd(da, db, ctx) {
-		return decLongBinary(ts, mpdec.Qsub, da, db, context)
+	if ctx, status := &asDecContext(context).ctx, uint32(0); !mpdec.LongAdd(a, b, ctx) {
+		x := mpdec.Qsub(a, b, ctx, &status)
+		return decFinishUnary(ts, x, context, status)
 	}
-	status := uint32(0)
-	x := mpdec.Qsub(da, db, ctx, &status)
-	return decFinishUnary(ts, x, context, status)
+	return decLongBinary(ts, mpdec.Qsub, a, b, context)
 }
 
 func nmDecMul(ts *ThreadState, v, w Value) Value {
@@ -99,13 +96,11 @@ func nmDecMul(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
-	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
-	if mpdec.LongMul(da, db, ctx) {
-		return decLongBinary(ts, mpdec.Qmul, da, db, context)
+	if ctx, status := &asDecContext(context).ctx, uint32(0); !mpdec.LongMul(a, b, ctx) {
+		x := mpdec.Qmul(a, b, ctx, &status)
+		return decFinishUnary(ts, x, context, status)
 	}
-	status := uint32(0)
-	x := mpdec.Qmul(da, db, ctx, &status)
-	return decFinishUnary(ts, x, context, status)
+	return decLongBinary(ts, mpdec.Qmul, a, b, context)
 }
 
 func nmDecDiv(ts *ThreadState, v, w Value) Value {
@@ -113,13 +108,11 @@ func nmDecDiv(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
-	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
-	if mpdec.LongDiv(da, db, ctx) {
-		return decLongBinary(ts, mpdec.Qdiv, da, db, context)
+	if ctx, status := &asDecContext(context).ctx, uint32(0); !mpdec.LongDiv(a, b, ctx) {
+		x := mpdec.Qdiv(a, b, ctx, &status)
+		return decFinishUnary(ts, x, context, status)
 	}
-	status := uint32(0)
-	x := mpdec.Qdiv(da, db, ctx, &status)
-	return decFinishUnary(ts, x, context, status)
+	return decLongBinary(ts, mpdec.Qdiv, a, b, context)
 }
 
 func nmDecRem(ts *ThreadState, v, w Value) Value {
@@ -127,13 +120,11 @@ func nmDecRem(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
-	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
-	if mpdec.LongDivmod(da, db, ctx) {
-		return decLongBinary(ts, mpdec.Qrem, da, db, context)
+	if ctx, status := &asDecContext(context).ctx, uint32(0); !mpdec.LongDivmod(a, b, ctx) {
+		x := mpdec.Qrem(a, b, ctx, &status)
+		return decFinishUnary(ts, x, context, status)
 	}
-	status := uint32(0)
-	x := mpdec.Qrem(da, db, ctx, &status)
-	return decFinishUnary(ts, x, context, status)
+	return decLongBinary(ts, mpdec.Qrem, a, b, context)
 }
 
 func nmDecFloorDiv(ts *ThreadState, v, w Value) Value {
@@ -141,13 +132,11 @@ func nmDecFloorDiv(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
-	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
-	if mpdec.LongDivmod(da, db, ctx) {
-		return decLongBinary(ts, mpdec.Qdivint, da, db, context)
+	if ctx, status := &asDecContext(context).ctx, uint32(0); !mpdec.LongDivmod(a, b, ctx) {
+		x := mpdec.Qdivint(a, b, ctx, &status)
+		return decFinishUnary(ts, x, context, status)
 	}
-	status := uint32(0)
-	x := mpdec.Qdivint(da, db, ctx, &status)
-	return decFinishUnary(ts, x, context, status)
+	return decLongBinary(ts, mpdec.Qdivint, a, b, context)
 }
 
 func nmDecNegative(ts *ThreadState, v Value) Value {
