@@ -783,6 +783,41 @@ shutil.rmtree(D)
 	}
 }
 
+// TestDroppedFinalizersNeedEachOther: two threads each run the finalizer of an
+// object with a file, and each reads the file that the object of the other one
+// still writes. Neither waits for the other to end. The machine can be busy, so one
+// prompt round of three is enough.
+func TestDroppedFinalizersNeedEachOther(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, droppedPrelude+`
+import gc, threading, time
+class Holds:
+    def __init__(self, name): self.f = open(P(name), "w"); self.f.write("data")
+    def look(self, name):
+        both.wait(20); start = time.monotonic()
+        read(name); times.append(time.monotonic() - start)
+class A(Holds):
+    def __del__(self):
+        # The thread runs the finalizer of the B, the next one, as it reads its file.
+        thread = threading.Thread(target=read, args=("b",)); threads.append(thread); thread.start()
+        self.look("b")
+class B(Holds):
+    def __del__(self): self.look("a")
+def drop(): a = A("a"); b = B("b")
+rounds = []
+for i in range(3):
+    both, times, threads = threading.Barrier(2), [], []
+    drop(); gc.collect(); threads[0].join()
+    assert len(times) == 2, times
+    rounds.append(max(times))
+    if rounds[-1] < 0.3: break
+else: raise TimeoutError(rounds)
+shutil.rmtree(D)
+`); err != "" {
+		t.Fatal(err)
+	}
+}
+
 // TestDroppedPipeReadDoesNotWait reads what a live file object writes to a pipe
 // while the finalizer of a dropped one waits for the reader of another pipe. The
 // machine can be busy, so one prompt read of five is enough.
