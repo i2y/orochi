@@ -152,10 +152,19 @@ func sqliteCloseDB(ts *ThreadState, db uintptr) {
 		return // orochi: sqlite3end.go
 	}
 	tls := sqliteThreadTLS(ts)
+	closed := false
+	defer func() {
+		// orochi: the thread has ended while it waited for a cache that db
+		// shares with a connection in use: the end closes db.
+		if !closed && ts.sqliteWaits.Load() {
+			sqliteDBOpened(ts, db)
+		}
+	}()
 	save := PyEval_SaveThread(ts)
 	// The v2 close call always returns SQLITE_OK if given a valid database
 	// pointer (which we do), so we can safely ignore the return value.
 	sqlite3.Xsqlite3_close_v2(tls, db)
+	closed = true
 	PyEval_RestoreThread(save)
 }
 

@@ -46,7 +46,8 @@ func init() {
 	sqliteThreadLeaves = sqliteKeepMutexes
 }
 
-// sqliteDBOpened records db, which was just opened for the run of ts.
+// sqliteDBOpened records db, which was just opened for the run of ts, or whose
+// close has not ended.
 func sqliteDBOpened(ts *ThreadState, db uintptr) {
 	e := &ts.interp.runtime.end
 	if e.ch == nil {
@@ -296,8 +297,15 @@ func sqliteFinishEnded(tls *libc.TLS, backup uintptr) {
 // one with rows that were not fetched, ends with the error of an interruption:
 // without an error SQLite takes it for complete and, outside a transaction, commits
 // the part of its changes that it had made.
+//
+// The thread that closed db can have ended in the middle (sqliteCloseDB): SQLite
+// refuses a connection that it had begun to close.
 func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 	defer func() { _ = recover() }()
+	state := db + unsafe.Offsetof(sqlite3.Tsqlite3{}.FeOpenState)
+	if p := *(**uint8)(unsafe.Pointer(&state)); *p == sqlite3.SQLITE_STATE_ZOMBIE {
+		*p = sqlite3.SQLITE_STATE_OPEN
+	}
 	sqliteRemoveCallbacks(tls, db)
 	// What was not committed is rolled back, and nothing else is written: no
 	// checkpoint of a WAL, whose index can be the memory that is gone.
