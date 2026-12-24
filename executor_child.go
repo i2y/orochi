@@ -696,7 +696,7 @@ func cutTail(text string, n int) string {
 func (e *Executor) executeChild(ctx context.Context, code string, once bool) (*Result, error) {
 	s, err := e.ensureChild(ctx)
 	if err != nil {
-		return nil, err
+		return notStarted(ctx, err)
 	}
 	if len(code)/3*4+1024 > e.cfg.lineCap {
 		return nil, fmt.Errorf("orochi: the code is %d bytes, more than the child process takes in a message", len(code))

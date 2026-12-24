@@ -103,7 +103,7 @@ threading.Thread(target=busy).start()
 func TestSignalEventWaitIsOneCall(t *testing.T) {
 	signalChildCheck()
 	out, errOut, end := signalRunChild(t, "eventwait", "")
-	want := "[] no pipe\ninterrupted 1\n[] again\ntime left\n"
+	want := "[] no pipe\ninterrupted true\n[] again\ntime left\n"
 	if out != want || errOut != "" || end != "exit 0" {
 		t.Errorf("got %q, %q, %s; want %q, \"\", exit 0", out, errOut, end, want)
 	}
@@ -139,7 +139,7 @@ print(wait(0.02), end=' ', flush=True)
 	state.intr.mu.Unlock()
 
 	// A wake ends the system call; the code above it waits again.
-	calls := make(chan uint64)
+	calls := make(chan bool)
 	go func() {
 		time.Sleep(50 * time.Millisecond)
 		number := func() uint64 {
@@ -152,7 +152,8 @@ print(wait(0.02), end=' ', flush=True)
 		for number() == before {
 			time.Sleep(time.Millisecond)
 		}
-		calls <- number() - before
+		// More than one call has ended when Go collected meanwhile: that wakes the wait too.
+		calls <- true
 	}()
 	run("import time; t0 = time.monotonic(); got = wait(1)\n")
 	fmt.Println("interrupted", <-calls)

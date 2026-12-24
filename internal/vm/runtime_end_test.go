@@ -486,3 +486,35 @@ func TestRunEndMutexInherited(t *testing.T) {
 		sqliteMutexFree(other, m)
 	}
 }
+
+// TestSQLiteDaemonThreadsAtExit ends a run as the command does, while daemon threads use
+// one connection. A thread that waits for the mutex of the connection ends there, and
+// the finalization of the statements must not wait for it.
+func TestSQLiteDaemonThreadsAtExit(t *testing.T) {
+	for range 5 {
+		ts := newInitializedThreadState(t)
+		if PyRun_SimpleStringFlags(ts, []byte(`
+import sqlite3, threading, time
+c = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+c.execute('create table t(x)')
+started = threading.Event()
+def f():
+    started.set()
+    while True:
+        c.execute('insert into t values (1)')
+        c.execute('select count(*) from t').fetchall()
+for _ in range(8):
+    threading.Thread(target=f, daemon=True).start()
+started.wait()
+time.sleep(0.02)
+`), nil) != 0 {
+			t.Fatal("the program failed")
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			Py_FinalizeEx(ts)
+		}()
+		within(t, "the end of the run", done)
+	}
+}
