@@ -196,6 +196,8 @@ const (
 type finQueued struct {
 	o   *Object
 	seq uint64
+	// maker is the number of the thread state that made o, or 0.
+	maker uint64
 	// late is set when o closes a stream for which an object before it in the
 	// queue holds data (finalize_writers.go).
 	late bool
@@ -587,8 +589,8 @@ func finalizerSwap(ts *ThreadState, a, b Value) {
 
 // setGoFinalizer gives obj, an object of the registry, its Go finalizer.
 func setGoFinalizer(ts *ThreadState, obj Value, seq uint64) {
-	wi := interpreterWeakPointer(ts.interp)
-	runtime.SetFinalizer(obj.O, func(o *Object) { finalizerEnqueue(wi, o, seq) })
+	wi, maker := interpreterWeakPointer(ts.interp), ts.id
+	runtime.SetFinalizer(obj.O, func(o *Object) { finalizerEnqueueMade(wi, o, seq, maker) })
 }
 
 // armed reports whether e's object is alive and still has a Go finalizer
@@ -683,11 +685,17 @@ func (fs *finalizerState) compactRegistry() {
 // goroutine of the Go runtime, so it only queues the object and schedules
 // the queue's run on the interpreter's threads.
 func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
+	finalizerEnqueueMade(wi, o, seq, 0)
+}
+
+// finalizerEnqueueMade is finalizerEnqueue for an object that the thread state
+// with the number maker has made.
+func finalizerEnqueueMade(wi weak.Pointer[Interpreter], o *Object, seq, maker uint64) {
 	interp := wi.Value()
 	if interp == nil || genFinishedForFinalizer(o) {
 		return
 	}
-	interp.fin.enqueue(interp, finQueued{o: o, seq: seq})
+	interp.fin.enqueue(interp, finQueued{o: o, seq: seq, maker: maker})
 	unwindQueued(interp)
 }
 
@@ -778,11 +786,12 @@ func runFinalizerQueue(ts *ThreadState, yield bool) int {
 	if th := ts.greenlets; th != nil && len(th.dropped) != 0 {
 		th.endDropped(ts)
 	}
+	rests := yield && fs.rests(ts)
 	fs.mu.Lock()
-	if fs.running || len(fs.queue)+len(fs.batch) == 0 {
+	if rests || fs.running || len(fs.queue)+len(fs.batch) == 0 {
 		fs.mu.Unlock()
 		if yield && ts.finalizers == 0 {
-			return fs.runBehind(ts)
+			return fs.runOwn(ts) + fs.runBehind(ts)
 		}
 		return 0
 	}
@@ -848,6 +857,7 @@ func sortBySeq(list []finQueued) {
 // nothing: a finalizer in Python code would end where it begins.
 func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	n := 0
+	share := yield && otherThreads(ts)
 	var deferred *Object
 	for {
 		if ts.unwinds || yield && signalHandlersPending(ts) {
@@ -892,6 +902,10 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 			n++
 			continue // see dropInterrupted
 		}
+		var start time.Time
+		if share && q.maker != 0 && q.maker != ts.id {
+			start = time.Now()
+		}
 		waited := q.run(ts)
 		if ts.finalizerPass == 0 { // endPass
 			if fs.finalizerQueueLen() != 0 {
@@ -910,7 +924,63 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		if !q.collected && q.unwound == nil {
 			n++
 		}
+		if !start.IsZero() && fs.handOver(ts, time.Since(start)) {
+			return n
+		}
 	}
+}
+
+// otherThreads reports whether the interpreter of ts has another thread.
+func otherThreads(ts *ThreadState) bool {
+	HEAD_LOCK(ts.interp)
+	defer HEAD_UNLOCK(ts.interp)
+	head := ts.interp.threads.head
+	return head != nil && head.next != nil
+}
+
+// handOver ends the pass of ts when the finalizer of an object that another
+// thread made was slow. With a reference count that thread would have waited for
+// it. The next one is for the other threads, and ts takes none for as long as this
+// one took (rests). But a thread runs those of the objects that it made itself, also
+// during the pass of another one (runOwn): so one that drops objects faster than
+// their finalizers run waits for them, and the queue does not grow.
+func (fs *finalizerState) handOver(ts *ThreadState, took time.Duration) bool {
+	if took < slowFinalizer {
+		return false
+	}
+	took = min(took, time.Second)
+	ts.finalizersRest = time.Now().Add(took)
+	wi := interpreterWeakPointer(ts.interp)
+	wake := func() {
+		if interp := wi.Value(); interp != nil && interp.fin.finalizerQueueLen() != 0 {
+			scheduleGCAll(interp)
+			idle_queue(interp)
+		}
+	}
+	wake()
+	time.AfterFunc(took, wake)
+	return true
+}
+
+// rests reports whether ts leaves the queue to the other threads (handOver).
+func (fs *finalizerState) rests(ts *ThreadState) bool {
+	if ts.finalizersRest.IsZero() {
+		return false
+	}
+	if time.Now().Before(ts.finalizersRest) {
+		return true
+	}
+	ts.finalizersRest = time.Time{}
+	return false
+}
+
+// runOwn runs the finalizers of the objects in the queue that ts made.
+func (fs *finalizerState) runOwn(ts *ThreadState) int {
+	if !fs.queued(func(q finQueued) bool { return q.maker == ts.id }) {
+		return 0
+	}
+	return fs.runQueueWhere(ts, func(q *finQueued) bool { return q.maker == ts.id },
+		func(time.Duration, bool) bool { return false })
 }
 
 // addBatch puts list at the end of batch. The caller holds mu.

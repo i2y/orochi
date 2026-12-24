@@ -710,6 +710,9 @@ type ThreadState struct {
 	waitsInVain int
 	// waitsFor is the thread that runs that finalizer, during such a wait.
 	waitsFor *ThreadState
+	// finalizersRest is the time until which the thread leaves the queue to the
+	// others, or zero (finalizerState.handOver).
+	finalizersRest time.Time
 	// idleCollector says that the thread state is one of idlegc.go.
 	idleCollector bool
 	// checkedFrames are the frames whose periodic check runs (_Py_HandlePending),

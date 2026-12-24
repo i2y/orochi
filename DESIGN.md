@@ -1068,6 +1068,12 @@ The finalizers that such a call runs may be Python code. That does not run insid
 the handler of a signal that has arrived. There only those of sockets and of file objects of C run,
 and the others wait for the next safe point.
 
+At a safe point one thread at a time runs what is queued, oldest first. The others meanwhile run what
+needs no Python code. With reference counts the thread that drops an object waits for its `__del__`.
+The nearest to that thread is the one that made the object. So a thread also runs the finalizers of its
+own objects while another one has the queue, and one that has run a slow finalizer (20 ms) of an object
+of another thread leaves the queue to the others for as long as that took (`handOver`).
+
 While all threads wait, Go does not collect, and the peer of a dropped socket or pipe would wait for
 its end for ever. So the `orochi` command collects 100 ms after the program began to wait, and wakes
 the main thread for the finalizers (`internal/vm/idlegc.go`). When that thread waits in the read of

@@ -380,7 +380,7 @@ const bigGoHeap = 64 << 20
 func goHeapIsBig() bool { return liveHeap() > bigGoHeap }
 
 // slowFinalizer is how long a finalizer takes that a call should not run without
-// need.
+// need, nor a thread for another one again and again (handOver).
 const slowFinalizer = 20 * time.Millisecond
 
 // runNeeded runs the finalizers in the queue that run no Python code, and of the

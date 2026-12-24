@@ -1271,6 +1271,33 @@ end.set(); thread.join(); os.close(r)
 	})
 }
 
+// TestDroppedSlowFinalizersShared: a thread that ran a slow finalizer for a thread
+// that is gone leaves the next one to another thread. If one thread ran all of them, it
+// would take two and a half minutes.
+func TestDroppedSlowFinalizersShared(t *testing.T) {
+	g := newGILTest(t)
+	src := `
+import threading, time
+ran, objs = [], []
+class Slow:
+    def __del__(self):
+        if len(set(ran)) < 2: ran.append(threading.get_ident()); time.sleep(0.03)
+def make(): objs.extend([Slow() for _ in range(5000)])
+def work():
+    while len(set(ran)) < 2: [[] for _ in range(1000)]
+maker = threading.Thread(target=make); maker.start(); maker.join()
+threads = [threading.Thread(target=work) for _ in range(2)]
+for t in threads: t.start()
+objs.clear()
+for t in threads: t.join()
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+}
+
 // TestDroppedPipeReadDoesNotWait reads what another thread writes to a pipe while
 // the finalizer of a dropped file object waits for the reader of another pipe. The
 // data comes before the read, or once the read waits for the finalizer to end, for
