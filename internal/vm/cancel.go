@@ -333,14 +333,20 @@ func cancel_at_end(ts *ThreadState) {
 // (without_end) or in a function of the host ends when that returns.
 func cancel_end_waits(interp *Interpreter, list *ThreadState) {
 	for ts := list; ts != nil; ts = ts.next {
-		if c := ts.cancelShared.Load(); c != nil {
-			c.end()
-		}
-		if c := ts.ending.Load(); c != nil {
-			c.end()
-		}
+		cancel_end_wait(ts)
 	}
 	interp.endingPipe.finish()
+}
+
+// cancel_end_wait is cancel_end_waits for the thread of ts, but for the waits
+// that watch the interrupt fd of all.
+func cancel_end_wait(ts *ThreadState) {
+	if c := ts.cancelShared.Load(); c != nil {
+		c.end()
+	}
+	if c := ts.ending.Load(); c != nil {
+		c.end()
+	}
 }
 
 // watch makes the end of the context start the cancellation.
@@ -964,10 +970,17 @@ func cancel_lock_wait(ts *ThreadState, flags _PyLockFlags) int {
 	return _PyThreadState_CheckCancel(ts)
 }
 
+// cancel_interrupts reports whether something can interrupt the calls of ts
+// (cancel_block): the cancellation of its Run, or the end of the interpreter for a
+// thread that Python code started.
+func cancel_interrupts(ts *ThreadState) bool {
+	return ts.cancel != nil || ts.ending.Load() != nil
+}
+
 // cancel_block begins a call of ts that by ends once the cancellation of
 // the Run of ts interrupts it, as it interrupts a wait: at once when the
 // interrupt is pending, or when the cancellation moves on. It returns nil
-// for a Run without a cancellation. The thread calls it with the GIL held,
+// for a thread without one (cancel_interrupts). The thread calls it with the GIL held,
 // and end, also of nil, after the call; calls nest.
 func cancel_block(ts *ThreadState, by cancelUnblocker) *cancelBlocked {
 	c, stage, pre := cancel_wait(ts)

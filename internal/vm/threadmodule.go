@@ -317,7 +317,7 @@ func thread_run(boot_raw any) {
 	// `handle` needs to be manipulated after bootstate has been freed
 	handle := boot.handle
 	interp := tstate.interp
-	defer interp.left.threadEnded() // orochi: runtime_end.go
+	defer interp.left.threadEnded(tstate) // orochi: runtime_end.go
 
 	// gh-108987: If _thread.start_new_thread() is called before or while
 	// Python is being finalized, thread_run() can called *after*.
@@ -490,7 +490,7 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 
 	interp.left.threadStarts() // orochi: runtime_end.go
 	if PyThread_start_joinable_thread(thread_run, boot, &ident, &os_handle) != 0 {
-		interp.left.threadEnded()
+		interp.left.threadEnded(boot.tstate)
 		cancel_abandon(boot.tstate)
 		PyThreadState_Clear(boot.tstate)
 		PyThreadState_Delete(boot.tstate)

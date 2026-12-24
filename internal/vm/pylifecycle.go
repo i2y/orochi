@@ -2180,6 +2180,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	finalize_interp_delete(tstate, interp)
 	cancel_end_waits(interp, list) // orochi: cancel.go
 	interp.left.take(interp)       // orochi: runtime_end.go
+	run_finalized(tstate)
 
 	call_ll_exitfuncs(runtime)
 

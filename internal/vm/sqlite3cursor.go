@@ -1085,9 +1085,9 @@ const (
 	sqliteIsInterrupted = unsafe.Offsetof(sqlite3.Tsqlite3{}.Fu1)
 )
 
-// sqliteBlock begins a sqliteCall on db, nil for a Run without a
-// cancellation (cancel_block), except in a greenlet, which can be unwound out of
-// it, and in a thread that Python code started (cancel_at_end). db is 0 for a statement that is finalized.
+// sqliteBlock begins a sqliteCall on db, nil in a thread whose calls nothing
+// interrupts (cancel_interrupts), except in a greenlet, which can be unwound out
+// of it. db is 0 for a statement that is finalized.
 func sqliteBlock(ts *ThreadState, db uintptr) *sqliteCall {
 	return sqliteBlock2(ts, db, 0)
 }
@@ -1108,7 +1108,7 @@ func sqliteBlock2(ts *ThreadState, db, db2 uintptr) *sqliteCall {
 		ts.sqliteCalls = append(ts.sqliteCalls, call)
 		return call
 	}
-	if ts.ending.Load() != nil {
+	if cancel_interrupts(ts) {
 		// The end of the interpreter ends the call: the statement would go on
 		// after it.
 		call := &sqliteCall{dbs: [2]uintptr{db, db2}}
@@ -1124,7 +1124,7 @@ func sqliteBlock2(ts *ThreadState, db, db2 uintptr) *sqliteCall {
 // frees it when the blob was the last to use it: such a connection only loses
 // its timeout.
 func sqliteBlockClose(ts *ThreadState, db uintptr, used bool) *sqliteCall {
-	if ts.cancel != nil && (!used || libc.AtomicLoadNUint8(db+sqliteOpenState, 0) == sqliteStateZombie) {
+	if cancel_interrupts(ts) && (!used || libc.AtomicLoadNUint8(db+sqliteOpenState, 0) == sqliteStateZombie) {
 		libc.AtomicStorePInt32(db+sqliteBusyTimeout, 0)
 		return nil
 	}
