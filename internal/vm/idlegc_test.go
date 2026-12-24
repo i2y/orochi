@@ -10,7 +10,7 @@ import "testing"
 // that the program knows, and the waits go on with the time that remains.
 func TestIdleRunFinalizes(t *testing.T) {
 	signalChildCheck()
-	checkSignalProgram(t, "program", `
+	const prelude = `
 import os, select, selectors, socket, subprocess, threading, weakref
 class Closer:
     def __init__(self, fd):
@@ -23,6 +23,11 @@ def dropped():
     r, w = os.pipe()
     Closer(w)
     return r
+`
+	const end = `
+print(all(threads), len(threads))
+`
+	checkSignalProgram(t, "program", prelude+`
 show('read', lambda: os.read(dropped(), 1))
 def file():
     r, w = os.pipe()
@@ -113,20 +118,35 @@ def child():
     return p.wait()
 show('waitpid', child)
 def sleeping():
-    # On a busy machine the collection comes later (idle_cost), and may find
-    # the objects of two sleeps then: each has its own list.
-    for seconds in 1.5, 6, 25:
-        ran = []
-        class C:
-            def __del__(self, ran=ran):
-                ran.append(time.monotonic())
+    # The finalizer does not end the sleep, the exception of the handler of the
+    # alarm that it sets does.
+    ran = []
+    class C:
+        def __del__(self):
+            ran.append(time.monotonic())
+            signal.setitimer(signal.ITIMER_REAL, 1, 1)
+    class Stop(Exception):
+        pass
+    def stop(n, frame):
+        if frame.f_code is sleeping.__code__ and len(ran) == 1:
+            ran.append(time.monotonic())
+            raise Stop
+    signal.signal(signal.SIGALRM, stop)
+    try:
         C()
-        t0 = time.monotonic()
-        time.sleep(seconds)
-        end = time.monotonic()
-        if ran and ran[0] < end - 0.2:
-            return end - t0 >= seconds, len(ran)
+        time.sleep(3600)
+    except Stop:
+        return ran[1] - ran[0] >= 0.9
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
 show('sleep', sleeping)
+def whole_sleep():
+    dropped()
+    t0 = time.monotonic()
+    time.sleep(1)
+    return time.monotonic() - t0 >= 1
+show('whole sleep', whole_sleep)
 def chain():
     # Each finalizer drops the next object.
     e = threading.Event()
@@ -141,6 +161,8 @@ def chain():
     C(3)
     return e.wait(60)
 show('chain', chain)
+`+end)
+	checkSignalProgram(t, "program", prelude+`
 def write():
     # A call that does something is not cut short.
     r, w = os.pipe()
@@ -157,6 +179,18 @@ def write():
     t.join()
     return n == len(data)
 show('write', write)
+main = threading.get_ident()
+def call(f, *args):
+    return f(*args)
+def called():
+    # Returns once the main thread has released the GIL in the function in C that
+    # it calls with call().
+    line = call.__code__.co_firstlineno + 1
+    while True:
+        frame = sys._current_frames()[main]
+        if frame.f_code is call.__code__ and frame.f_lineno == line:
+            return
+        time.sleep(0.001)
 def restarted():
     # The handler of a signal with SA_RESTART runs after the call, whatever
     # finalizers run meanwhile.
@@ -165,11 +199,12 @@ def restarted():
     signal.siginterrupt(signal.SIGUSR1, False)
     r, w = os.pipe()
     def sender():
+        called()
         os.kill(os.getpid(), signal.SIGUSR1)
         threading.Timer(0.8, lambda: (seen.append('write'), os.write(w, b'x'))).start()
-    threading.Timer(0.1, sender).start()
     dropped()
-    return os.read(r, 1), seen
+    threading.Thread(target=sender).start()
+    return call(os.read, r, 1), seen
 show('restarted', restarted)
 def send():
     # The count of a send that waits is not cut short.
@@ -195,14 +230,15 @@ def pausing():
     class C:
         def __del__(self):
             ran.append(time.monotonic())
-            signal.alarm(1)
+            signal.setitimer(signal.ITIMER_REAL, 1, 1) # again when one comes before the pause
     signal.signal(signal.SIGALRM, lambda n, f: None)
-    signal.alarm(60)
+    signal.alarm(120)
     C()
     signal.pause()
+    signal.setitimer(signal.ITIMER_REAL, 0)
     return ran[0] < time.monotonic() - 0.2
 show('pause', pausing)
-def uninterrupted(wait):
+def uninterrupted(*wait):
     # A signal that does not interrupt a wait in C does not do so because of
     # finalizers either: its handler runs after the wait.
     ran = []
@@ -210,6 +246,7 @@ def uninterrupted(wait):
     class C:
         pass
     def sender():
+        called()
         _thread.interrupt_main(signal.SIGUSR1)
         for i in range(5):
             c = C()
@@ -217,18 +254,17 @@ def uninterrupted(wait):
             del c
             time.sleep(0.2)
     t0 = time.monotonic()
-    t = threading.Timer(0.05, sender)
+    t = threading.Thread(target=sender)
     t.start()
-    wait()
+    call(*wait)
     for i in range(100):
         pass
     t.join()
     return ran[0] - t0 >= 1.4
 lock = _thread.allocate_lock()
 lock.acquire()
-show('uninterrupted select', uninterrupted, lambda: select.select([], [], [], 1.5))
-show('uninterrupted sleep', uninterrupted, lambda: time.sleep(1.5))
-show('uninterrupted lock', uninterrupted, lambda: lock.acquire(True, 1.5))
-print(all(threads), len(threads))
-`)
+show('uninterrupted select', uninterrupted, select.select, [], [], [], 1.5)
+show('uninterrupted sleep', uninterrupted, time.sleep, 1.5)
+show('uninterrupted lock', uninterrupted, lock.acquire, True, 1.5)
+`+end)
 }
