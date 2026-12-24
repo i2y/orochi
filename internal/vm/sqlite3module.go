@@ -379,7 +379,7 @@ func sqliteTSOfTLS(tls *libc.TLS) *ThreadState {
 
 // sqliteWithCallbackGIL attaches the thread state whose SQLite call invoked a
 // callback, as PyGILState_Ensure does. It returns false when the thread
-// state is gone, or its thread ends (sqliteThreadEnds), and
+// state is gone, or runs no Python code any more (sqliteRefusesCallbacks), and
 // makes the statement fail (sqliteFail); fun is called with
 // the GIL and the thread state is detached again before the callback
 // returns to SQLite. All callbacks that run Python code are called here, so
@@ -387,7 +387,7 @@ func sqliteTSOfTLS(tls *libc.TLS) *ThreadState {
 // kept meanwhile (orochi: sqlite3guard.go).
 func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState)) bool {
 	ts := sqliteTSOfTLS(tls)
-	if ts == nil || sqliteThreadEnds(ts) {
+	if ts == nil || sqliteRefusesCallbacks(ts) {
 		sqliteFail(tls, db)
 		return false
 	}

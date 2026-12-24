@@ -96,6 +96,13 @@ func sqliteThreadEnds(ts *ThreadState) bool {
 	return run_has_ended(ts) || ts.state.Load() == _Py_THREAD_SHUTTING_DOWN
 }
 
+// sqliteRefusesCallbacks reports whether a function of the program that SQLite
+// calls with the thread of ts does not run: the thread ends when it wants the GIL,
+// or the program is over and ts closes its databases (run_finalized).
+func sqliteRefusesCallbacks(ts *ThreadState) bool {
+	return sqliteThreadEnds(ts) || ts.interp.runtime.end.finalized.Load()
+}
+
 // sqliteFail makes the statement of db that is calling a function of the program
 // fail, for a function that does not run: SQLite would otherwise go on, and commit,
 // with NULL for the result of the function, or with two texts that are equal for the
