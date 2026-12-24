@@ -21,6 +21,9 @@
 // remains; the program sees nothing of it. They run on the main
 // thread and not on a thread of the collector, which the program does not
 // know (threading.local, an sqlite3 connection's check of its thread).
+// While the handler of a signal waits for the end of that wait, which it does
+// not interrupt, only the finalizers that run no Python code run, in the way of
+// a run without signals: the wait may be for what they close.
 //
 // It costs a program that does not wait nothing, as it never releases the
 // GIL, and one that waits often little: between two collections there is
@@ -79,7 +82,7 @@ type idleCollector struct {
 	// tstate is the run's main thread, and wake ends its wait. It is nil for
 	// a run without signals.
 	tstate *ThreadState
-	wake   func()
+	wake   idleWaker
 	timer  *time.Timer
 
 	// armed says that the timer runs, or tick; drops counts the releases
@@ -107,9 +110,17 @@ type idleCollector struct {
 	collections atomic.Uint64
 }
 
+// idleWaker is the state of the signals of a run: signal_wake ends the wait of the
+// main thread, unless handler_waits reports that the handler of a signal waits for
+// its end.
+type idleWaker interface {
+	signal_wake() bool
+	handler_waits() bool
+}
+
 // idle_start makes the run whose main thread is tstate collect when it is
-// idle, and call wake then, if it is not nil.
-func idle_start(tstate *ThreadState, wake func()) {
+// idle, and wake that thread then, if wake is not nil.
+func idle_start(tstate *ThreadState, wake idleWaker) {
 	gil := tstate.interp.ceval.gil
 	c := &idleCollector{tstate: tstate, wake: wake}
 	c.timer = time.AfterFunc(time.Hour, func() { c.tick(gil) })
@@ -197,7 +208,8 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	}
 	drops := c.drops - c.sampled
 	c.sampled = c.drops
-	queued := c.wake != nil && (idle_queued(interp) || weakrefCallsWait(interp)) || c.wake == nil && interp.fin.nativeQueued()
+	native := c.wake == nil || c.wake.handler_waits() // closeNative closes what is found
+	queued := native && interp.fin.nativeQueued() || !native && (idle_queued(interp) || weakrefCallsWait(interp))
 	wait := idle_interval
 	if c.opened.Swap(false) {
 		c.next, c.backoff = time.Time{}, 0
@@ -246,10 +258,11 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		collectGoGarbage()
 		_, took := start.took()
 		c.collections.Add(1)
-		queued = idle_queued(interp) || weakrefCallsWait(interp)
+		if queued = interp.fin.nativeQueued(); !native {
+			queued = idle_queued(interp) || weakrefCallsWait(interp)
+		}
 		pause, cost := idle_cost*took, time.Duration(0)
 		if c.wake == nil {
-			queued = interp.fin.nativeQueued()
 			pause, cost = 0, took
 			idleBudget.mu.Lock()
 			idleBudget.left -= took
@@ -262,7 +275,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		}
 		c.next = time.Now().Add(max(pause, c.backoff))
 	}
-	if queued && c.wake == nil {
+	if queued && native {
 		c.closeNative(gil) // of idle_queued: other finalizers stay queued
 	}
 
@@ -274,9 +287,15 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		c.arm()
 	}
 	MUTEX_UNLOCK(&gil.mutex)
-	if queued && c.wake != nil {
+	if queued && !native {
 		interp.fin.idleWake.Store(true)
-		c.wake()
+		if !c.wake.signal_wake() { // a signal has come since
+			MUTEX_LOCK(&gil.mutex)
+			if gil.idle == c && !c.armed {
+				c.arm()
+			}
+			MUTEX_UNLOCK(&gil.mutex)
+		}
 	}
 }
 

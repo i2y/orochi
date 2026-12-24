@@ -90,6 +90,32 @@ for last in [look], []:
 `)
 }
 
+// TestIdleRunWhileHandlerWaits: a signal that interrupts no wait has come, whose
+// handler runs after the wait. Meanwhile the files and sockets are closed that the
+// program dropped, for which it waits.
+func TestIdleRunWhileHandlerWaits(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", signalCallsPrelude+`
+def file():
+    r, w = os.pipe()
+    open(w, 'wb', buffering=0)
+    return r
+def sock():
+    a, b = socket.socketpair()
+    return a.detach()
+def ends(fd): # a lock that a thread releases when it has read the end of fd
+    lock = threading.Lock()
+    lock.acquire()
+    threading.Thread(target=lambda: (os.read(fd, 1), lock.release()), daemon=True).start()
+    return lock
+trip = interrupt_main, U2
+for dropped in file, sock:
+    print(calls(trip, (os.read, dropped(), 1))[1], seen)
+    print(len(calls(trip, (select.select, [dropped()], [], []))[1][0]), seen)
+    print(calls(trip, (ends(dropped()).acquire,))[1], seen)
+`)
+}
+
 // TestSignalWakeWaitsForHandlers: the wake for the finalizers leaves the wait
 // alone while a signal waits for its handler, and only then.
 func TestSignalWakeWaitsForHandlers(t *testing.T) {

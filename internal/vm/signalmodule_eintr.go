@@ -423,18 +423,20 @@ func (e eintr) without_end() eintr {
 // the file). The idle run calls it (idlegc.go). A system call that
 // intr_call makes goes on, unless it is a wait (intr_wait).
 //
-// It leaves the wait alone while the handler of a signal waits for its end:
+// It leaves the wait alone while the handler of a signal waits for its end,
+// and returns false then:
 // a signal that another thread took, or _thread.interrupt_main(), does not
 // interrupt the wait, and the check of the signals after a wake would run
 // the handler early. _Py_RunGC leaves the finalizers for after the handler
 // too.
-func (state *_signals_runtime_state) signal_wake() {
+func (state *_signals_runtime_state) signal_wake() bool {
 	if state.handler_waits() {
-		return
+		return false
 	}
 	state.wakes.Add(1)
 	state.fire_event()
 	state.intr.wake()
+	return true
 }
 
 /* --- the interrupt fd ---------------------------------------------------- */

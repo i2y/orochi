@@ -1431,7 +1431,7 @@ func _PySignal_Init(tstate *ThreadState, install_signal_handlers int) int {
 			return -1
 		}
 		// orochi: what the program drops is finalized while it waits.
-		idle_start(tstate, state.signal_wake)
+		idle_start(tstate, state)
 	}
 
 	return 0
