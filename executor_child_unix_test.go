@@ -462,6 +462,23 @@ read z; echo '{"type":"closed"}'`
 	}
 }
 
+// TestChildToolGoexit: a tool that ends its goroutine is an error of the call in
+// the child process, and leaves the gate.
+func TestChildToolGoexit(t *testing.T) {
+	quit := func(context.Context, string) (string, error) { runtime.Goexit(); return "", nil }
+	e := newChildExecutor(t, ExecOptions{Limits: Limits{Timeout: 20 * time.Second, MaxConcurrentToolCalls: 1},
+		Tools: []Tool{{Name: "quit", Call: quit}, {Name: "aquit", Async: true, Call: quit}}})
+	for _, code := range []string{"import tools\ntools.quit()", "await tools.aquit()"} {
+		for range 2 {
+			res := execute(t, e, code)
+			checkStop(t, res, StopException, "tools.ToolError")
+			if !strings.Contains(res.Exception.Message, "ended its goroutine") {
+				t.Errorf("%s\n%s", code, resultJSON(res))
+			}
+		}
+	}
+}
+
 // TestChildMemoryLimit checks that the memory limit is the child's: code that
 // passes it gets MemoryError, and the session, and the host, go on.
 func TestChildMemoryLimit(t *testing.T) {
