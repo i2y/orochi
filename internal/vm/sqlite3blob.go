@@ -518,13 +518,16 @@ func sqliteBlobAssSubscript(ts *ThreadState, op, item, value Value) int {
 
 // sqliteBlobCloseHeld closes self, whose connection is open. It returns false with
 // an exception, and self stays open, when the wait for another thread ended
-// (sqliteHold).
+// (sqliteHold). Another thread that closes self meanwhile leaves the handle to this
+// one: after a second __init__ of the connection the handle alone keeps self.db.
 func sqliteBlobCloseHeld(ts *ThreadState, self *sqliteBlob) bool {
 	if ts.cancel != nil && self.blob != 0 {
 		sqliteUseDB(self.connection)
 		defer sqliteUnuseDB(ts, self.connection)
+		sqliteUseBlob(self.sqliteBlobHandle)
 		held, ok := sqliteHold(ts, self.db)
 		if !ok {
+			sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 			return false
 		}
 		if self.db == self.connection.db { // which stays open until the end of the use
@@ -532,6 +535,7 @@ func sqliteBlobCloseHeld(ts *ThreadState, self *sqliteBlob) bool {
 		} else {
 			held.letGo()
 		}
+		sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	}
 	sqliteCloseBlob(ts, self.sqliteBlobHandle)
 	return true

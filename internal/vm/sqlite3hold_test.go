@@ -6,7 +6,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
+	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
@@ -84,6 +86,75 @@ print('done')
 	if status := PyRun_SimpleStringFlags(ts, []byte(src), nil); status != 0 {
 		t.Error("the program failed in a Run that can be interrupted")
 	}
+}
+
+// TestSQLiteOldBlobClosedTwice closes a Blob in two threads at once after a second
+// __init__ of its connection: nothing but the Blob keeps its database then. The thread
+// that waits for the database uses it once more after the wait, so the other thread
+// does not close it under the waiting one.
+func TestSQLiteOldBlobClosedTwice(t *testing.T) {
+	ts, _ := newCancelTest(t)
+	tls := libc.NewTLS()
+	defer tls.Close()
+	var mutex atomic.Uintptr
+	waits := func(n int) func() bool {
+		return func() bool {
+			m := sqliteMutexOf(mutex.Load())
+			return m != nil && parkedOn(unsafe.Pointer(&m.mu._bits)) == n
+		}
+	}
+	var closed atomic.Bool
+	for _, ml := range []*PyMethodDef{
+		{MlName: "lock", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, blob Value) Value {
+			mutex.Store(sqlite3.Xsqlite3_db_mutex(tls, sqliteBlobCAST(blob).db))
+			sqlite3.Xsqlite3_mutex_enter(tls, mutex.Load())
+			return Py_None
+		})},
+		{MlName: "waited", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, _ Value) Value {
+			save := PyEval_SaveThread(ts)
+			defer PyEval_RestoreThread(save)
+			if !comesTrue(waits(1)) {
+				t.Error("the first thread does not wait for the database")
+			}
+			return Py_None
+		})},
+		{MlName: "closed", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, _ Value) Value {
+			closed.Store(true)
+			return Py_None
+		})},
+	} {
+		if PyDict_SetItemString(ts, PyEval_GetBuiltins(ts), ml.MlName, PyCFunction_NewEx(ml, NULL, NULL)) < 0 {
+			t.Fatal(formatExceptionForPanic(ts))
+		}
+	}
+	unlocked := make(chan struct{})
+	go func() {
+		defer close(unlocked)
+		if !comesTrue(func() bool { return closed.Load() || waits(2)() }) {
+			t.Error("the second thread does not close the Blob")
+		} else if !closed.Load() {
+			t.Error("the second thread waits for the database, to close it under the first one")
+		}
+		sqlite3.Xsqlite3_mutex_leave(tls, mutex.Load())
+	}()
+	if status := PyRun_SimpleStringFlags(ts, []byte(`
+import sqlite3, threading
+con = sqlite3.connect(':memory:', check_same_thread=False, isolation_level=None)
+con.execute('create table t(a)'); con.execute('insert into t values (zeroblob(10))')
+blob = con.blobopen('t', 'a', 1)
+con.__init__(':memory:', check_same_thread=False)
+def second(): waited(); blob.close(); closed()
+thread = threading.Thread(target=second)
+lock(blob); thread.start()
+blob.close(); thread.join()
+try: blob.read()
+except sqlite3.ProgrammingError as e: assert str(e) == 'Cannot operate on a closed blob.', e
+else: assert False
+assert con.execute('select 1').fetchall() == [(1,)]
+`), nil); status != 0 {
+		t.Error("the program failed")
+	}
+	<-unlocked
 }
 
 // TestSQLiteHoldsEnd runs the methods of sqlite3, and their errors, in a thread that
