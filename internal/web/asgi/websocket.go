@@ -239,7 +239,7 @@ func (h *wsSession) upgrade(rw http.ResponseWriter, p *wsPart, parts []wsPart) {
 	conn.SetDeadline(time.Time{}) // those of http.Server
 	// A client can send its first messages before it has the answer.
 	early, _ := brw.Reader.Peek(brw.Reader.Buffered())
-	live := &liveConn{Conn: conn, start: time.Now(), hurries: make(chan struct{})}
+	live := &liveConn{Conn: conn, start: time.Now(), hurries: make(chan struct{}), hurriedTime: h.w.app.cfg.HurriedTime, writeTime: h.w.app.cfg.WriteTime}
 	h.w.app.addConn(live)
 	defer h.w.app.removeConn(live)
 
@@ -268,6 +268,8 @@ type liveConn struct {
 	lastRead atomic.Int64 // in ns from start
 	hurried  atomic.Bool
 	hurries  chan struct{} // closes when hurried is set
+
+	hurriedTime, writeTime time.Duration // of the Config
 }
 
 func (c *liveConn) Read(b []byte) (int, error) {
@@ -280,13 +282,13 @@ func (c *liveConn) Read(b []byte) (int, error) {
 
 func (c *liveConn) Write(b []byte) (n int, err error) {
 	for {
-		limit := writeTime
-		if c.hurried.Load() {
-			limit = hurriedTime
+		limit, hurried := c.writeTime, c.hurried.Load()
+		if hurried {
+			limit = c.hurriedTime
 		}
 		c.SetWriteDeadline(time.Now().Add(limit))
-		if limit != hurriedTime && c.hurried.Load() {
-			c.SetWriteDeadline(time.Now().Add(hurriedTime)) // hurry's was the one before
+		if !hurried && c.hurried.Load() {
+			c.SetWriteDeadline(time.Now().Add(c.hurriedTime)) // hurry's was the one before
 		}
 		m, err := c.Conn.Write(b[n:min(len(b), n+writeSize)])
 		n += m
@@ -301,7 +303,7 @@ func (c *liveConn) hurry() {
 	if !c.hurried.Swap(true) {
 		close(c.hurries)
 	}
-	c.SetWriteDeadline(time.Now().Add(hurriedTime))
+	c.SetWriteDeadline(time.Now().Add(c.hurriedTime))
 }
 
 // finish closes the connection. When the last thing that was sent is a Close
@@ -310,7 +312,7 @@ func (c *liveConn) hurry() {
 // the client could lose the frame.
 func (c *liveConn) finish(done <-chan struct{}, linger bool) {
 	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok && linger && half.CloseWrite() == nil {
-		c.SetReadDeadline(time.Now().Add(hurriedTime))
+		c.SetReadDeadline(time.Now().Add(c.hurriedTime))
 		<-done
 		io.Copy(io.Discard, c.Conn)
 	}
@@ -390,7 +392,7 @@ func (w *wsWriter) run(parts []wsPart) {
 		if closing {
 			limit := closeTime
 			if w.live.hurried.Load() {
-				limit = hurriedTime
+				limit = w.live.hurriedTime
 			}
 			timer.Reset(limit)
 		}
@@ -404,7 +406,7 @@ func (w *wsWriter) run(parts []wsPart) {
 		case <-hurries:
 			hurries = nil
 			if w.closeSent {
-				timer.Reset(hurriedTime)
+				timer.Reset(w.live.hurriedTime)
 			}
 		case <-dead:
 			isDead = true // its last parts can still be here

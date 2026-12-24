@@ -14,6 +14,7 @@
 package asgi
 
 import (
+	"cmp"
 	"context"
 	"log"
 	"net/http"
@@ -39,7 +40,11 @@ type Config struct {
 	// WebSocketPing the time after which one that sends nothing is asked.
 	WebSocketMaxSize int64
 	WebSocketPing    time.Duration
-	Logf             func(format string, args ...any)
+	// LingerTime, HurriedTime and WriteTime take the place of lingerTime,
+	// hurriedTime and writeTime, if they are not 0. Only tests set them, whose
+	// clients then need not be in time.
+	LingerTime, HurriedTime, WriteTime time.Duration
+	Logf                               func(format string, args ...any)
 	// New makes an interpreter.
 	New func() (*web.Interp, error)
 }
@@ -67,6 +72,9 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if cfg.WebSocketPing == 0 {
 		cfg.WebSocketPing = 20 * time.Second
 	}
+	cfg.LingerTime = cmp.Or(cfg.LingerTime, lingerTime)
+	cfg.HurriedTime = cmp.Or(cfg.HurriedTime, hurriedTime)
+	cfg.WriteTime = cmp.Or(cfg.WriteTime, writeTime)
 	a := &App{cfg: cfg}
 	pool, err := web.Start(ctx, web.Config{
 		Name:         "asgi",
@@ -184,7 +192,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	a.mu.Unlock()
 	select {
 	case <-idle:
-	case <-time.After(3 * hurriedTime):
+	case <-time.After(3 * a.cfg.HurriedTime):
 	}
 	return err
 }

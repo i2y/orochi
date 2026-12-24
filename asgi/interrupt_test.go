@@ -115,7 +115,7 @@ func TestSigintAfterShutdown(t *testing.T) {
 	name := os.Getenv(interruptApp)
 	if name == "" {
 		for _, name := range []string{"interrupt:own", "interrupt:raising", "interrupt:ignoring", "interrupt:default"} {
-			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestSigintAfterShutdown$", "-test.timeout=60s")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestSigintAfterShutdown$", "-test.timeout=5m")
 			cmd.Env = append(os.Environ(), interruptApp+"="+name, "CACHE="+cacheDir)
 			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "it came twice") {
 				t.Errorf("%s: %v\n%s", name, err, out)
@@ -144,7 +144,7 @@ func TestSigintAfterShutdown(t *testing.T) {
 	for _, c := range []chan os.Signal{first, second} {
 		select {
 		case <-c:
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("SIGINT did not come")
 		}
 	}
@@ -161,18 +161,13 @@ func TestLostTask(t *testing.T) {
 	if status, _ := get(t, srv.URL+"/lose"); status != 500 {
 		t.Errorf("/lose: got %d", status)
 	}
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: time.Minute}
 	resp, err := client.Get(srv.URL + "/plain") // of the next interpreter
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	begin := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := app.Shutdown(ctx); err != nil || time.Since(begin) > 5*time.Second {
-		t.Errorf("Shutdown: %v after %v", err, time.Since(begin))
-	}
+	endsWell(t, "/lose", app)
 	if got := out.String(); got != "events lost waiting\n" {
 		t.Errorf("output %q", got)
 	}

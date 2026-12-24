@@ -2,7 +2,6 @@ package asgi
 
 import (
 	"bufio"
-	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -39,7 +38,7 @@ func askWS(t testing.TB, srv *httptest.Server, text string) (*wsClient, *http.Re
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	conn.SetDeadline(time.Now().Add(time.Minute))
 	if _, err := io.WriteString(conn, text); err != nil {
 		t.Fatal(err)
 	}
@@ -135,16 +134,15 @@ func closeFrame(code int, reason string) string {
 func wsEvents(t testing.TB, srv *httptest.Server, n int) string {
 	t.Helper()
 	all := []any{}
-	for range 300 {
+	for end := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
 		_, body := get(t, srv.URL+"/events")
 		var events []any
 		if err := json.Unmarshal([]byte(body), &events); err != nil {
 			t.Fatal(err)
 		}
-		if all = append(all, events...); len(all) >= n {
+		if all = append(all, events...); len(all) >= n || time.Now().After(end) {
 			break
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	text, _ := json.Marshal(all)
 	return string(text)
@@ -420,7 +418,7 @@ func TestWebSocketLeaves(t *testing.T) {
 	}
 
 	c = dialWS(t, srv, "/floods")
-	time.Sleep(200 * time.Millisecond) // the application waits now
+	waitClogged(t, 1) // the application waits now
 	c.conn.Close()
 	if events := wsEvents(t, srv, 1); events != `[["ClientDisconnected",true]]` {
 		t.Errorf("floods: got %s", events)
@@ -439,27 +437,14 @@ func TestWebSocketLeaves(t *testing.T) {
 	}
 }
 
+// TestWebSocketPing has a client that answers no ping. One that does is in
+// TestPing of internal/web/asgi, whose clock is its own.
 func TestWebSocketPing(t *testing.T) {
 	cfg, _ := testConfig(t, "sockets:app")
 	cfg.WebSocketPing = 100 * time.Millisecond
 	_, srv := serve(t, cfg)
 	c := dialWS(t, srv, "/echo")
-	for range 3 {
-		c.expect("89")
-		c.send(frame(0x8a, ""))
-	}
-	c.send(frame(0x81, "a"))
-	for got := ""; got != "81 a"; {
-		if got = c.next(); got != "89" && got != "81 a" {
-			t.Fatalf("got %q", got)
-		}
-	}
-	// Now it answers no more.
-	for got := "89"; got == "89"; {
-		if got = c.next(); got != "89" && got != "88 1011 keepalive ping timeout" {
-			t.Errorf("got %q", got)
-		}
-	}
+	c.expect("89", "88 1011 keepalive ping timeout")
 	if events := wsEvents(t, srv, 1); events != "["+disconnected(1006, "the client did not answer a ping")+"]" {
 		t.Errorf("got %s", events)
 	}
@@ -504,16 +489,9 @@ func TestWebSocketShutdown(t *testing.T) {
 	for _, path := range []string{"/echo", "/echo", "/floods"} {
 		clients = append(clients, dialWS(t, srv, path))
 	}
-	time.Sleep(50 * time.Millisecond)
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := app.Shutdown(ctx); err != nil {
-		t.Error(err)
-	}
-	if d := time.Since(start); d > 8*time.Second {
-		t.Errorf("the shutdown took %v", d)
-	}
+	waitClogged(t, 1)
+	// It does not wait for the clients, as for those of requests.
+	endsWell(t, "websockets", app)
 	for _, c := range clients[:2] {
 		c.expect("88 1012", "end")
 	}

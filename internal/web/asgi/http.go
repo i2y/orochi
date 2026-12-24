@@ -269,7 +269,7 @@ func (h *httpSession) holdBody(rw http.ResponseWriter) (ended bool) {
 	}
 	var late <-chan time.Time
 	if !h.wrapped { // else nothing can end it
-		timer := time.NewTimer(lingerTime)
+		timer := time.NewTimer(h.w.app.cfg.LingerTime)
 		defer timer.Stop()
 		late = timer.C
 	}
@@ -341,7 +341,7 @@ func (h *httpSession) endBody(rw http.ResponseWriter, whole bool) {
 			<-done
 			return
 		}
-		timer := time.NewTimer(lingerTime)
+		timer := time.NewTimer(h.w.app.cfg.LingerTime)
 		defer timer.Stop()
 		select {
 		case <-done:

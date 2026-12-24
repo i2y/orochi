@@ -18,6 +18,8 @@ async def app(scope, receive, send):
             await send({"type": "lifespan.startup.complete"})
         return await send({"type": "lifespan.shutdown.complete"})
     if scope["type"] == "http":
+        if scope["path"] == "/enough":
+            enough.pop().cancel()
         body = json.dumps(events).encode()
         events.clear()
         await send({"type": "http.response.start", "status": 200, "headers": []})
@@ -149,13 +151,20 @@ async def floods(scope, receive, send):
 
 @route
 async def stuffs(scope, receive, send):
-    """Sends until the client takes no more, and returns."""
+    """Sends until a request of /enough, and returns."""
     await send({"type": "websocket.accept"})
-    try:
+
+    async def stuff():
         while True:
-            await asyncio.wait_for(send({"type": "websocket.send", "bytes": b"x" * 65536}), 0.3)
-    except TimeoutError:
+            await send({"type": "websocket.send", "bytes": b"x" * 65536})
+    enough.append(asyncio.ensure_future(stuff()))
+    try:
+        await enough[-1]
+    except asyncio.CancelledError:
         events.append("stuffed")
+
+
+enough = []
 
 
 @route

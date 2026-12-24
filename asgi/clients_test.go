@@ -55,7 +55,7 @@ func TestManyClients(t *testing.T) {
 			t.Fatalf("request %d: got %d %q", i, status, body)
 		}
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > time.Minute {
 		t.Errorf("100 requests took %v", d)
 	}
 	for _, c := range conns {

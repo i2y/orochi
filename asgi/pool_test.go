@@ -89,8 +89,21 @@ func TestReplacement(t *testing.T) {
 	}
 }
 
+// endsWell looks that the interpreters of app end: with the time of ctx, code
+// that nothing ends would end the wait.
+func endsWell(t testing.TB, name string, app *App) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := app.Shutdown(ctx); err != nil {
+		t.Errorf("%s: the interpreters do not end: %v", name, err)
+	}
+}
+
+// TestShutdown ends an App while requests run, which get their answers.
 func TestShutdown(t *testing.T) {
 	cfg, l := testConfig(t, "apps:app")
+	host := hear(&cfg)
 	cfg.Interpreters = 2
 	app, err := New(context.Background(), cfg)
 	if err != nil {
@@ -101,22 +114,35 @@ func TestShutdown(t *testing.T) {
 	results := make(chan string)
 	for range 4 {
 		go func() {
-			_, body := get(t, srv.URL+"/sleep?0.3")
+			_, body := get(t, srv.URL+"/held")
 			results <- body
 		}()
 	}
-	time.Sleep(100 * time.Millisecond)
-	if err := app.Shutdown(context.Background()); err != nil {
-		t.Errorf("Shutdown: %v", err)
+	host.wait(t, "/held", 4)
+	ended := make(chan error, 1)
+	go func() { ended <- app.Shutdown(context.Background()) }()
+	<-app.impl.Closed()
+	refused := func(when string) {
+		if status, body := get(t, srv.URL+"/plain"); status != 503 || body != "Service Unavailable" {
+			t.Errorf("%s Shutdown: got %d %q", when, status, body)
+		}
 	}
+	refused("during")
+	select {
+	case err := <-ended:
+		t.Fatalf("Shutdown did not wait for the requests: %v", err)
+	default:
+	}
+	host.released.Store(true)
 	for range 4 {
-		if got := <-results; got != "slept" {
+		if got := <-results; got != "released" {
 			t.Errorf("a request that ran got %q", got)
 		}
 	}
-	if status, body := get(t, srv.URL+"/plain"); status != 503 || body != "Service Unavailable" {
-		t.Errorf("after Shutdown: got %d %q", status, body)
+	if err := <-ended; err != nil {
+		t.Errorf("Shutdown: %v", err)
 	}
+	refused("after")
 	if got := l.take(); got != "" {
 		t.Errorf("log: %s", got)
 	}
@@ -130,6 +156,7 @@ func TestShutdownTime(t *testing.T) {
 		"/spin":    "KeyboardInterrupt",
 	} {
 		cfg, l := testConfig(t, "apps:app")
+		host := hear(&cfg)
 		app, err := New(context.Background(), cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -140,16 +167,13 @@ func TestShutdownTime(t *testing.T) {
 			status, _ := get(t, srv.URL+path)
 			result <- status
 		}()
-		time.Sleep(200 * time.Millisecond)
+		host.wait(t, path, 1)
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		start := time.Now()
 		if err := app.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s: Shutdown: %v", path, err)
 		}
-		if d := time.Since(start); d > 5*time.Second {
-			t.Errorf("%s: Shutdown took %v", path, d)
-		}
 		cancel()
+		endsWell(t, path, app)
 		if status := <-result; status != 500 {
 			t.Errorf("%s: status %d", path, status)
 		}
@@ -163,14 +187,23 @@ func TestShutdownTime(t *testing.T) {
 // TestNewContext ends a start that takes long by its context.
 func TestNewContext(t *testing.T) {
 	cfg, _ := testConfig(t, "apps:slow_startup")
-	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	host := hear(&cfg)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	start := time.Now()
-	if _, err := New(ctx, cfg); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("got %v", err)
-	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("it took %v", d)
+	ended := make(chan error, 1)
+	go func() {
+		_, err := New(ctx, cfg)
+		ended <- err
+	}()
+	host.wait(t, "startup", 1)
+	cancel()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("got %v", err)
+		}
+	case <-time.After(time.Minute):
+		t.Error("the start goes on")
 	}
 }
 

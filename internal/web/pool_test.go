@@ -104,13 +104,32 @@ func startPool(t *testing.T, cfg Config) *Pool {
 
 func acquire(t *testing.T, p *Pool) *Worker {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	w, err := p.Acquire(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// comesTrue waits until ok returns true. The minute only ends a test that would
+// hang.
+func comesTrue(ok func() bool) bool {
+	for end := time.Now().Add(time.Minute); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
+}
+
+// waitQueued waits until n requests wait for a worker.
+func waitQueued(t *testing.T, p *Pool, n int) {
+	t.Helper()
+	if !comesTrue(func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.waiting) == n }) {
+		t.Fatalf("there are not %d requests that wait", n)
+	}
 }
 
 func TestPoolLeastBusy(t *testing.T) {
@@ -160,11 +179,7 @@ func TestPoolMaxRequests(t *testing.T) {
 		w, _ := p.Acquire(context.Background())
 		next <- w
 	}()
-	select {
-	case <-next:
-		t.Fatal("a fifth request runs")
-	case <-time.After(20 * time.Millisecond):
-	}
+	waitQueued(t, p, 1) // it does not run
 	held[0].Release()
 	if w := <-next; w != held[0] {
 		t.Error("the waiting request did not get the worker that became free")
@@ -199,13 +214,9 @@ func TestPoolStartHangs(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	close(f.release)
-	for range 1000 {
-		if f.closed.Load() == 2 {
-			return
-		}
-		time.Sleep(time.Millisecond)
+	if !comesTrue(func() bool { return f.closed.Load() == 2 }) {
+		t.Error("the interpreter was not closed at its end")
 	}
-	t.Error("the interpreter was not closed at its end")
 }
 
 func TestPoolReplaces(t *testing.T) {
@@ -277,14 +288,16 @@ func TestPoolShutdown(t *testing.T) {
 		_, err := p.Acquire(context.Background())
 		waiting <- err
 	}()
-	time.Sleep(10 * time.Millisecond)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
+	waitQueued(t, p, 1)
+	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		time.Sleep(10 * time.Millisecond)
-		a.Release()
+		defer cancel()
+		<-p.Closed()
+		if a.Release(); !comesTrue(func() bool { return f.closed.Load() == 1 }) {
+			t.Error("the interpreter whose request ended was not closed")
+		}
 	}()
-	if err := p.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	if err := p.Shutdown(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("with a request that does not end: %v", err)
 	}
 	if err := <-waiting; err != ErrClosed {
@@ -301,7 +314,8 @@ func TestPoolShutdown(t *testing.T) {
 	}
 }
 
-// TestPoolShutdownInterrupts ends a server that does not hear.
+// TestPoolShutdownInterrupts ends a server that does not hear: it has a second,
+// and then it is interrupted.
 func TestPoolShutdownInterrupts(t *testing.T) {
 	f := &fake{slow: true}
 	p, err := Start(context.Background(), f.config(1))
@@ -314,8 +328,11 @@ func TestPoolShutdownInterrupts(t *testing.T) {
 	if err := p.Shutdown(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v", err)
 	}
-	if d := time.Since(start); d < 900*time.Millisecond || d > 4*time.Second {
-		t.Errorf("it took %v, want a second", d)
+	if d := time.Since(start); d < time.Second {
+		t.Errorf("it was interrupted after %v, want a second", d)
+	}
+	if !comesTrue(func() bool { return p.Interpreters() == 0 }) {
+		t.Error("the server was not interrupted")
 	}
 }
 

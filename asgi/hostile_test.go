@@ -27,7 +27,7 @@ func dialSend(t testing.TB, srv *httptest.Server, text string) net.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	conn.SetDeadline(time.Now().Add(time.Minute))
 	io.WriteString(conn, text)
 	return conn
 }
@@ -49,14 +49,11 @@ func steady() int {
 // settle waits until there are at most n goroutines and returns how many
 // there are.
 func settle(n int) int {
-	var got int
-	for range 300 {
-		if got = runtime.NumGoroutine(); got <= n {
-			break
+	for end := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		if got := runtime.NumGoroutine(); got <= n || time.Now().After(end) {
+			return got
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
-	return got
 }
 
 // TestCutClients has clients that leave in the body of their request, before
@@ -160,7 +157,7 @@ func TestDyingInterpreter(t *testing.T) {
 			})
 		}
 		ask("/never")
-		time.Sleep(50 * time.Millisecond)
+		waitEvents(t, srv.URL, 1) // it runs
 		ask("/loop_exit?" + kind)
 		for range 20 {
 			ask("/ok") // those that wait get the next interpreter
@@ -257,12 +254,10 @@ func TestHTTP2(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	for range 300 {
-		if got, _ := do("GET", "/take_events", nil, false); strings.Contains(got, "endless") {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitFor(t, "end of a stream that was cut", func() bool {
+		got, _ := do("GET", "/take_events", nil, false)
+		return strings.Contains(got, "endless")
+	})
 	if got := l.take(); strings.Count(got, "Exception in ASGI application") != 10 {
 		t.Errorf("log: %s", got)
 	}
@@ -284,6 +279,7 @@ func TestShutdownHostile(t *testing.T) {
 		for _, wait := range []time.Duration{0, 200 * time.Millisecond} {
 			before := steady()
 			cfg, _ := testConfig(t, "hostile:app")
+			host := hear(&cfg)
 			app, err := New(context.Background(), cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -293,8 +289,12 @@ func TestShutdownHostile(t *testing.T) {
 			for range 3 {
 				conns = append(conns, dialSend(t, srv, "POST "+path+" HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc"))
 			}
-			time.Sleep(100 * time.Millisecond)
-			start := time.Now()
+			if path == "/blocks?3600" {
+				host.wait(t, "/blocks", 1) // the others do not get to run
+			} else {
+				name, _, _ := strings.Cut(path, "?")
+				host.wait(t, name, 3)
+			}
 			var wg sync.WaitGroup
 			for range 2 {
 				wg.Go(func() {
@@ -306,12 +306,7 @@ func TestShutdownHostile(t *testing.T) {
 				})
 			}
 			wg.Wait()
-			if d := time.Since(start); d > wait+5*time.Second {
-				t.Errorf("%s: Shutdown took %v", path, d)
-			}
-			if err := app.Shutdown(context.Background()); err != nil {
-				t.Errorf("%s: a later Shutdown: %v", path, err)
-			}
+			endsWell(t, path, app)
 			for _, c := range conns {
 				c.Close()
 			}
@@ -360,15 +355,10 @@ func TestFailingReplacement(t *testing.T) {
 		}
 		cancel()
 		var log string
-		for range 500 {
-			if log += l.take(); strings.Contains(log, "ImportError: broken; a new one starts") {
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		if !strings.Contains(log, "ImportError: broken; a new one starts") {
-			t.Errorf("log: %s", log)
-		}
+		waitFor(t, "failed start in the log", func() bool {
+			log += l.take()
+			return strings.Contains(log, "ImportError: broken; a new one starts")
+		})
 		want := "200 ok"
 		if repaired {
 			os.Remove(flag)

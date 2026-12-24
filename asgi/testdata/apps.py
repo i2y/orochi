@@ -5,6 +5,17 @@ import asyncio
 import contextvars
 import json
 
+try:
+    # A test that has to know where a request is: tell says it, and released
+    # is true when the test lets the requests of /held go.
+    from testhost import released, tell
+except ImportError:
+    def released():
+        return True
+
+    def tell(what):
+        pass
+
 started = []
 events = []
 
@@ -71,6 +82,7 @@ async def app(scope, receive, send):
         handler = routes["/scope"]
     if handler is None:
         return await respond(send, "no route " + scope["path"], 404)
+    tell(scope["path"])
     return await handler(scope, receive, send)
 
 
@@ -134,19 +146,24 @@ async def first_part(scope, receive, send):
     message = await receive()
     asyncio.ensure_future(receive())  # goes on with the reading
     await asyncio.sleep(0.05)
+    tell("answers")
     await respond(send, message["body"])
 
 
 @route
 async def first_part_streams(scope, receive, send):
-    """Answers in parts, and tells what it received in the meantime."""
+    """Answers in parts, and tells what it received in the meantime. With the
+    query "more", something comes for sure."""
     message = await receive()
     more = asyncio.ensure_future(receive())
     await asyncio.sleep(0.05)
+    tell("answers")
     await send({"type": "http.response.start", "status": 200, "headers": []})
     for part in message["body"], b"-", b"=":
         await send({"type": "http.response.body", "body": part, "more_body": True})
         await asyncio.sleep(0.05)
+    if scope["query_string"] == b"more":
+        await more
     await send({"type": "http.response.body", "body": more.result().get("body", b"") if more.done() else b"nothing"})
 
 
@@ -472,6 +489,13 @@ async def sleep(scope, receive, send):
 
 
 @route
+async def held(scope, receive, send):
+    while not released():
+        await asyncio.sleep(0.001)
+    await respond(send, "released")
+
+
+@route
 async def spin(scope, receive, send):
     while True:
         pass
@@ -573,6 +597,7 @@ async def failing_startup(scope, receive, send):
 
 
 async def slow_startup(scope, receive, send):
+    tell("startup")
     await asyncio.sleep(3600)
 
 

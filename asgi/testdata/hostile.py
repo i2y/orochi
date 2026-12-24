@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 
-from apps import events, lifespan, respond
+from apps import events, lifespan, respond, tell
 
 routes = {}
 
@@ -20,6 +20,7 @@ def route(f):
 async def app(scope, receive, send):
     if scope["type"] == "lifespan":
         return await lifespan(scope, receive, send)
+    tell(scope["path"])
     await routes[scope["path"]](scope, receive, send)
 
 

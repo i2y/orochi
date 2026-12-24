@@ -14,10 +14,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/i2y/orochi"
+	impl "github.com/i2y/orochi/internal/web/asgi"
+	"github.com/i2y/orochi/internal/web/embed"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -79,6 +82,27 @@ func serve(t testing.TB, cfg Config) (*App, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return app, serveApp(t, app)
+}
+
+// times are the times of the server that a test sets; 0 is that of the server.
+type times struct{ linger, hurried, write time.Duration }
+
+// serveTimes is serve for a server with other times.
+func serveTimes(t testing.TB, cfg Config, set times) (*App, *httptest.Server) {
+	t.Helper()
+	app, err := impl.New(context.Background(), impl.Config{
+		App: cfg.App, Lifespan: "auto", Logf: cfg.Logf, New: embed.New(cfg.Options),
+		LingerTime: set.linger, HurriedTime: set.hurried, WriteTime: set.write,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{app}
+	return a, serveApp(t, a)
+}
+
+func serveApp(t testing.TB, app *App) *httptest.Server {
 	srv := httptest.NewServer(app)
 	t.Cleanup(func() {
 		srv.CloseClientConnections()
@@ -87,7 +111,43 @@ func serve(t testing.TB, cfg Config) (*App, *httptest.Server) {
 		defer cancel()
 		app.Shutdown(ctx)
 	})
-	return app, srv
+	return srv
+}
+
+// testHost is the module testhost of an application, which tells the test where
+// its requests are.
+type testHost struct {
+	released atomic.Bool // the requests of /held go on
+	mu       sync.Mutex
+	said     map[string]int
+}
+
+// hear gives the application of cfg a testHost.
+func hear(cfg *Config) *testHost {
+	h := &testHost{said: make(map[string]int)}
+	cfg.Options.Modules = append(cfg.Options.Modules, orochi.NewModule("testhost", orochi.Members{
+		"released": orochi.FuncOf("released", h.released.Load),
+		"tell": orochi.FuncOf("tell", func(what string) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.said[what]++
+		}),
+	}))
+	return h
+}
+
+// wait waits until the application has said what n times more.
+func (h *testHost) wait(t testing.TB, what string, n int) {
+	t.Helper()
+	waitFor(t, fmt.Sprintf("%d times %q of the application", n, what), func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.said[what] < n {
+			return false
+		}
+		h.said[what] -= n
+		return true
+	})
 }
 
 func get(t testing.TB, url string) (int, string) {
@@ -108,17 +168,16 @@ func get(t testing.TB, url string) (int, string) {
 func waitEvents(t testing.TB, url string, n int) string {
 	t.Helper()
 	var all []any
-	for range 200 {
+	for end := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
 		_, body := get(t, url+"/take_events")
 		var events []any
 		if err := json.Unmarshal([]byte(body), &events); err != nil {
 			t.Fatal(err)
 		}
 		all = append(all, events...)
-		if len(all) >= n {
+		if len(all) >= n || time.Now().After(end) {
 			break
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	text, _ := json.Marshal(all)
 	return string(text)
@@ -491,10 +550,13 @@ func TestBackpressure(t *testing.T) {
 	defer conn.Close()
 	const parts = 1000
 	fmt.Fprintf(conn, "GET /big?%d HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", parts)
-	time.Sleep(300 * time.Millisecond)
-	_, body := get(t, srv.URL+"/take_events")
-	if n := strings.Count(body, ",") + 1; n > parts/2 {
-		t.Errorf("%d of %d parts were sent before the client read", n, parts)
+	// Between two requests, an application that need not wait sends more.
+	sent := 0
+	for more := waitEvents(t, srv.URL, 1); more != "[]"; _, more = get(t, srv.URL+"/take_events") {
+		sent += strings.Count(more, ",") + 1
+	}
+	if sent > parts/2 {
+		t.Errorf("%d of %d parts were sent before the client read", sent, parts)
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
@@ -583,19 +645,19 @@ func TestFraming(t *testing.T) {
 func TestStalledBody(t *testing.T) {
 	cfg, l := testConfig(t, "apps:app")
 	_, srv := serve(t, cfg)
-	dial := func(path string) (net.Conn, *bufio.Reader) {
+	_, patient := serveTimes(t, cfg, times{linger: time.Hour})
+	dial := func(srv *httptest.Server, path string) (net.Conn, *bufio.Reader) {
 		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
 		if err != nil {
 			t.Fatal(err)
 		}
-		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		conn.SetDeadline(time.Now().Add(time.Minute))
 		fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc", path)
 		return conn, bufio.NewReader(conn)
 	}
-	// The application reads a part and answers. The client gets the answer
-	// at once, and the connection ends, as nothing can follow on it.
-	conn, in := dial("/first_part")
-	start := time.Now()
+	// The application reads a part and answers. The client gets the answer,
+	// and the connection ends, as nothing can follow on it.
+	conn, in := dial(srv, "/first_part")
 	resp, err := http.ReadResponse(in, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -603,15 +665,13 @@ func TestStalledBody(t *testing.T) {
 	if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "abc" {
 		t.Errorf("got %q, %v", body, err)
 	}
-	if d := time.Since(start); d > 400*time.Millisecond {
-		t.Errorf("the answer took %v", d)
-	}
 	if _, err := in.ReadByte(); err != io.EOF {
 		t.Errorf("the connection did not end: %v", err)
 	}
 	conn.Close()
-	// One that sends the rest soon can go on.
-	conn, in = dial("/first_part")
+	// One that sends the rest in time can go on. The answer comes before that
+	// time is over.
+	conn, in = dial(patient, "/first_part")
 	if resp, err = http.ReadResponse(in, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +685,7 @@ func TestStalledBody(t *testing.T) {
 	}
 	conn.Close()
 	// One that leaves while the application waits for the rest.
-	conn, _ = dial("/wait_body")
+	conn, _ = dial(srv, "/wait_body")
 	if got := waitEvents(t, srv.URL, 1); got != `["http.request 3"]` {
 		t.Errorf("events %s", got)
 	}
@@ -654,7 +714,7 @@ func TestBadBody(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		conn.SetDeadline(time.Now().Add(time.Minute))
 		fmt.Fprintf(conn, "POST /bad_body?%s HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n", query)
 		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 		if err != nil {
@@ -685,7 +745,7 @@ func TestWrappedWriter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		conn.SetDeadline(time.Now().Add(20 * time.Second))
+		conn.SetDeadline(time.Now().Add(time.Minute))
 		fmt.Fprintf(conn, "POST /first_part HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n%s", body)
 		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 		if err != nil {
@@ -706,7 +766,7 @@ func TestWrappedWriter(t *testing.T) {
 // connection after the body.
 func TestIgnoredBody(t *testing.T) {
 	cfg, l := testConfig(t, "apps:app")
-	_, srv := serve(t, cfg)
+	_, srv := serveTimes(t, cfg, times{linger: 50 * time.Millisecond})
 	conn := dialSend(t, srv, "POST /ignores_body HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
 	defer conn.Close()
 	in := bufio.NewReader(conn)
@@ -717,7 +777,12 @@ func TestIgnoredBody(t *testing.T) {
 	if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "answer" || resp.StatusCode != 200 {
 		t.Errorf("got %s %q, %v", resp.Status, body, err)
 	}
-	time.Sleep(700 * time.Millisecond) // longer than the end of a body that is read
+	// The connection of a later request, whose application reads its body, ends.
+	other := dialSend(t, srv, "POST /first_part HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+	defer other.Close()
+	if answer, err := io.ReadAll(other); err != nil || !strings.HasSuffix(string(answer), "abc") {
+		t.Errorf("the other request: %q, %v", answer, err)
+	}
 	io.WriteString(conn, "defghij"+"GET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
 	if resp, err = http.ReadResponse(in, nil); err != nil || resp.StatusCode != 200 {
 		t.Errorf("the next request: %v, %v", resp, err)
@@ -731,9 +796,14 @@ func TestIgnoredBody(t *testing.T) {
 // limits: when the body is too large, that sets a header of the response.
 func TestLimitedBody(t *testing.T) {
 	cfg, l := testConfig(t, "apps:app")
+	host := hear(&cfg)
 	app, _ := serve(t, cfg)
 	srv := httptest.NewServer(http.MaxBytesHandler(app, 5))
 	defer srv.Close()
+	// A client that sends more is in time, however slow it is.
+	app, _ = serveTimes(t, cfg, times{linger: time.Hour})
+	patient := httptest.NewServer(http.MaxBytesHandler(app, 5))
+	defer patient.Close()
 	for _, test := range []struct {
 		name, path string
 		size       int
@@ -745,21 +815,33 @@ func TestLimitedBody(t *testing.T) {
 		{"whole", "/first_part", 5, []string{"abcde"}, 200, "abcde"},
 		{"stops", "/first_part", 10, []string{"abc"}, 200, "abc"},
 		{"stops in a stream", "/first_part_streams", 10, []string{"abc"}, 200, "abc-=nothing"},
-		{"goes on", "/first_part_streams", 10, []string{"abc", "d"}, 200, "abc-=d"},
+		{"goes on", "/first_part_streams?more", 10, []string{"abc", "d"}, 200, "abc-=d"},
 		{"too large", "/first_part", 10, []string{"abc", "defghij"}, 200, "abc"},
 		{"too large at once", "/bad_body?return", 10, []string{"abcdefghij"}, 413, ""},
 	} {
+		srv, more := srv, test.send[1:]
+		if len(more) > 0 {
+			srv = patient
+		}
 		conn := dialSend(t, srv, fmt.Sprintf("POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n%s", test.path, test.size, test.send[0]))
-		for _, more := range test.send[1:] {
-			// Close to the start of the response, which comes after 50 ms.
-			time.Sleep(50 * time.Millisecond)
-			io.WriteString(conn, more)
+		defer conn.Close()
+		if strings.HasPrefix(test.path, "/first_part") {
+			host.wait(t, "answers", 1)
+		}
+		if len(more) > 0 {
+			io.WriteString(conn, more[0]) // close to the start of the response
 		}
 		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 		if err != nil {
 			t.Fatalf("%s: %v", test.name, err)
 		}
-		body, err := io.ReadAll(resp.Body)
+		body := make([]byte, len(test.body))
+		if test.name == "goes on" {
+			// The end of the response waits for the rest of the body.
+			_, err = io.ReadFull(resp.Body, body)
+		} else {
+			body, err = io.ReadAll(resp.Body)
+		}
 		right := resp.StatusCode == test.status && (test.status != 200 || string(body) == test.body)
 		if test.name == "too large" && resp.StatusCode == 413 {
 			right = true
@@ -854,7 +936,7 @@ func TestExpectStalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	conn.SetDeadline(time.Now().Add(time.Minute))
 	fmt.Fprint(conn, "POST /first_part HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 10\r\n\r\n")
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, nil)

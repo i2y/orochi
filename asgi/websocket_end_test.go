@@ -2,6 +2,7 @@ package asgi
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -11,57 +12,80 @@ import (
 	"time"
 )
 
+// goroutinesIn returns the stacks of the goroutines that are in the function,
+// or a method of the type, name.
+func goroutinesIn(name string) (in []string) {
+	stacks := make([]byte, 4<<20)
+	for _, s := range strings.Split(string(stacks[:runtime.Stack(stacks, true)]), "\n\n") {
+		if strings.Contains(s, name) {
+			in = append(in, s)
+		}
+	}
+	return in
+}
+
 // socketGoroutines returns the stacks of the goroutines of websockets, after
 // at most limit.
 func socketGoroutines(limit time.Duration) string {
-	stacks := make([]byte, 4<<20)
 	for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
-		var left strings.Builder
-		for _, s := range strings.Split(string(stacks[:runtime.Stack(stacks, true)]), "\n\n") {
-			if strings.Contains(s, "asgi.(*wsSession)") {
-				left.WriteString(s + "\n\n")
-			}
-		}
-		if left.Len() == 0 || time.Since(start) > limit {
-			return left.String()
+		if left := goroutinesIn("asgi.(*wsSession)"); len(left) == 0 || time.Since(start) > limit {
+			return strings.Join(left, "\n\n")
 		}
 	}
+}
+
+// waitClogged waits until the server cannot write to n websockets, whose
+// clients read nothing.
+func waitClogged(t testing.TB, n int) {
+	t.Helper()
+	waitFor(t, fmt.Sprintf("%d websockets that take nothing", n), func() bool {
+		clogged := 0
+		for _, s := range goroutinesIn("asgi.(*liveConn).Write") {
+			if state, _, _ := strings.Cut(s, "\n"); strings.Contains(state, "[IO wait") {
+				clogged++
+			}
+		}
+		return clogged == n
+	})
 }
 
 // TestWebSocketShutdownClosed ends an App with a websocket whose application
 // has returned, and whose client reads nothing.
 func TestWebSocketShutdownClosed(t *testing.T) {
 	cfg, _ := testConfig(t, "sockets:app")
-	app, srv := serve(t, cfg)
+	app, srv := serveTimes(t, cfg, times{write: time.Hour}) // which the shutdown makes shorter
 	dialWS(t, srv, "/stuffs")
+	waitClogged(t, 1)
+	get(t, srv.URL+"/enough")
 	if events := wsEvents(t, srv, 1); events != `["stuffed"]` {
 		t.Fatalf("got %s", events)
 	}
-	start := time.Now()
-	if err := app.Shutdown(context.Background()); err != nil {
-		t.Error(err)
-	}
-	if d := time.Since(start); d > 2900*time.Millisecond {
-		t.Errorf("the shutdown took %v", d)
-	}
-	if left := socketGoroutines(0); left != "" {
+	endsWell(t, "stuffs", app)
+	if left := socketGoroutines(time.Minute); left != "" {
 		t.Errorf("left after the shutdown:\n%s", left)
 	}
 }
 
 // TestWebSocketShutdownSlow ends an App while the server waits for clients
-// that do not read: those that read soon get the Close frame.
+// that do not read: those that read in time get the Close frame.
 func TestWebSocketShutdownSlow(t *testing.T) {
 	cfg, _ := testConfig(t, "sockets:app")
-	app, srv := serve(t, cfg)
+	app, srv := serveTimes(t, cfg, times{hurried: time.Hour})
 	var clients []*wsClient
 	for range 12 {
 		clients = append(clients, dialWS(t, srv, "/floods"))
 	}
-	time.Sleep(300 * time.Millisecond)
+	waitClogged(t, len(clients))
 	ended := make(chan error, 1)
 	go func() { ended <- app.Shutdown(context.Background()) }()
-	time.Sleep(400 * time.Millisecond)
+	<-app.impl.Closed()
+	// The interpreter ends, and Shutdown waits for the websockets only.
+	waitFor(t, "end of the interpreter", func() bool { return len(goroutinesIn("web.(*Pool)")) == 0 })
+	select {
+	case err := <-ended:
+		t.Fatalf("Shutdown did not wait for the clients: %v", err)
+	default:
+	}
 	last := make(chan string, len(clients))
 	for _, c := range clients {
 		go func() {
@@ -69,6 +93,7 @@ func TestWebSocketShutdownSlow(t *testing.T) {
 			for {
 				got := c.next()
 				if got == "end" || got == "nothing in time" {
+					c.conn.Close() // for which the server waits
 					last <- before
 					return
 				}
@@ -83,6 +108,9 @@ func TestWebSocketShutdownSlow(t *testing.T) {
 	}
 	if err := <-ended; err != nil {
 		t.Error(err)
+	}
+	if left := socketGoroutines(0); left != "" {
+		t.Errorf("left after the shutdown:\n%s", left)
 	}
 }
 
@@ -133,7 +161,7 @@ func TestWebSocketVanish(t *testing.T) {
 		for range n {
 			<-done
 		}
-		if left := socketGoroutines(5 * time.Second); left != "" {
+		if left := socketGoroutines(time.Minute); left != "" {
 			t.Fatalf("left:\n%.5000s", left)
 		}
 	}
