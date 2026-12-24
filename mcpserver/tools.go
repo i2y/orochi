@@ -186,7 +186,7 @@ func (s *server) toolDefinitions() []map[string]any {
 
 func runPythonDescription(exec orochi.ExecOptions) string {
 	return "Run Python 3.15 code with its standard library; no third-party packages are installed. " +
-		"State persists between calls as in a notebook (variables, imports and files) until reset, and the value of the last expression is returned. " +
+		"State persists between calls as in a notebook (variables, imports and files) until reset, and the value of the last expression is returned. Top-level await works. " +
 		toolsDescription(exec) + sandboxDescription(exec) + " " + limitsDescription(exec)
 }
 
@@ -205,6 +205,9 @@ func toolsDescription(exec orochi.ExecOptions) string {
 	for i, t := range exec.Tools {
 		if i > 0 {
 			b.WriteString(";")
+		}
+		if t.Async {
+			b.WriteString(" await")
 		}
 		params := "**kwargs"
 		if len(t.Params) > 0 {

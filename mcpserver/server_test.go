@@ -638,14 +638,15 @@ func TestToolsInDescription(t *testing.T) {
 		},
 	}
 	cancel := orochi.Tool{Name: "cancel", Description: "Cancels an order.", Params: []string{"order_id"}, Call: lookup.Call}
-	c := initializedConn(t, Options{Exec: orochi.ExecOptions{Tools: []orochi.Tool{lookup, cancel}}}, "2025-11-25")
+	wait := orochi.Tool{Name: "wait_order", Description: "Waits for an order.", Params: []string{"order_id"}, Call: lookup.Call, Async: true}
+	c := initializedConn(t, Options{Exec: orochi.ExecOptions{Tools: []orochi.Tool{lookup, cancel, wait}}}, "2025-11-25")
 	response := call(t, c, 2, "tools/list", map[string]any{})
 	tools, _ := response.Result["tools"].([]any)
 	if len(tools) == 0 {
 		t.Fatalf("tools/list: %#v", response.Result)
 	}
 	description, _ := tools[0].(map[string]any)["description"].(string)
-	for _, want := range []string{"The module tools has functions of the host", "lookup_order(order_id): lookup_order(order_id) returns the order as a dict; cancel(order_id): Cancels an order. A failure of one raises tools.ToolError. ", "tool calls"} {
+	for _, want := range []string{"The module tools has functions of the host", "lookup_order(order_id): lookup_order(order_id) returns the order as a dict; cancel(order_id): Cancels an order; await wait_order(order_id): Waits for an order. A failure of one raises tools.ToolError. ", "tool calls"} {
 		if !strings.Contains(description, want) {
 			t.Errorf("description has no %q: %s", want, description)
 		}
@@ -653,6 +654,10 @@ func TestToolsInDescription(t *testing.T) {
 	response = call(t, c, 3, "tools/call", map[string]any{"name": "run_python", "arguments": map[string]any{"code": "from tools import lookup_order\nlookup_order(1001)['total']"}})
 	if toolIsError(t, response) || !strings.Contains(toolResultText(t, response), "1200") {
 		t.Errorf("call of the tool: %#v", response.Result)
+	}
+	response = call(t, c, 4, "tools/call", map[string]any{"name": "run_python", "arguments": map[string]any{"code": "from tools import wait_order\n(await wait_order(1001))['total']"}})
+	if toolIsError(t, response) || !strings.Contains(toolResultText(t, response), "1200") {
+		t.Errorf("await of the tool: %#v", response.Result)
 	}
 }
 
