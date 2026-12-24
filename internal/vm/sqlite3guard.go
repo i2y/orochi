@@ -29,21 +29,48 @@ func sqliteCompiles(db uintptr) bool {
 // middle of a compilation: a statement of the callback that finds that another
 // connection changed the schema would free it. SQLite does the same for the
 // callbacks of virtual tables. The caller has the mutex of db, as SQLite calls
-// it. The result is for sqliteUnlockSchema.
-func sqliteLockSchema(db uintptr) bool {
+// it. The result, for sqliteUnlockSchema, is what sqliteTempTriggers returns.
+func sqliteLockSchema(db uintptr) (triggers []sqliteTempTrigger, locked bool) {
 	if !sqliteCompiles(db) {
-		return false
+		return nil, false
 	}
 	p := db + unsafe.Offsetof(sqlite3.Tsqlite3{}.FnSchemaLock)
 	libc.AtomicStoreNUint32(p, libc.AtomicLoadNUint32(p, 0)+1, 0)
-	return true
+	return sqliteTempTriggers(db), true
 }
 
-func sqliteUnlockSchema(db uintptr, locked bool) {
-	if locked {
-		p := db + unsafe.Offsetof(sqlite3.Tsqlite3{}.FnSchemaLock)
-		libc.AtomicStoreNUint32(p, libc.AtomicLoadNUint32(p, 0)-1, 0)
+func sqliteUnlockSchema(db uintptr, triggers []sqliteTempTrigger) {
+	for _, t := range triggers {
+		**(**sqlite3.TTrigger)(unsafe.Pointer(&t.p)) = t.trigger
 	}
+	p := db + unsafe.Offsetof(sqlite3.Tsqlite3{}.FnSchemaLock)
+	libc.AtomicStoreNUint32(p, libc.AtomicLoadNUint32(p, 0)-1, 0)
+}
+
+// sqliteTempTrigger is a trigger of the temporary database, at p.
+type sqliteTempTrigger struct {
+	p       uintptr
+	trigger sqlite3.TTrigger
+}
+
+// sqliteTempTriggers returns the triggers of the temporary database of db as they
+// are, with the RETURNING clauses of the statements that SQLite compiles, which are
+// triggers of that database for it. The compilation of an INSERT, an UPDATE or a
+// DELETE links them into the list of the triggers of its table. So does that of a
+// statement that a callback runs in the middle of the first one, which would then
+// go on with the triggers of the other table, and with a RETURNING clause that is
+// freed.
+func sqliteTempTriggers(db uintptr) (triggers []sqliteTempTrigger) {
+	schema := sqliteLoadPtr(sqliteLoadPtr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FaDb)) + unsafe.Sizeof(sqlite3.TDb{}) + unsafe.Offsetof(sqlite3.TDb{}.FpSchema))
+	if schema == 0 {
+		return nil
+	}
+	e := sqliteLoadPtr(schema + unsafe.Offsetof(sqlite3.TSchema{}.FtrigHash) + unsafe.Offsetof(sqlite3.THash{}.Ffirst))
+	for ; e != 0; e = sqliteLoadPtr(e + unsafe.Offsetof(sqlite3.THashElem{}.Fnext)) {
+		p := sqliteLoadPtr(e + unsafe.Offsetof(sqlite3.THashElem{}.Fdata))
+		triggers = append(triggers, sqliteTempTrigger{p, **(**sqlite3.TTrigger)(unsafe.Pointer(&p))})
+	}
+	return triggers
 }
 
 // sqliteCheckGreenlet raises ProgrammingError when another greenlet of the thread

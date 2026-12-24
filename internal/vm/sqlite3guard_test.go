@@ -91,6 +91,78 @@ OperationalError no such table: w
 `)
 }
 
+// TestSqlite3TriggersInCompilation checks that a statement which a callback runs
+// in the middle of a compilation leaves the triggers and the RETURNING clause of the
+// first one alone. SQLite would go on with the triggers of the other table, and with
+// a RETURNING clause that is freed.
+func TestSqlite3TriggersInCompilation(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+con = sqlite3.connect(':memory:', isolation_level=None)
+con.executescript("""create table t(a); create table u(a, b); create table log(x);
+create trigger tt after insert on t begin insert into log values ('t'); end;
+create trigger tu after insert on u begin insert into log values ('u'); end""")
+def authorizer(action, *args):
+    if todo and (first or action == sqlite3.SQLITE_FUNCTION): inner()
+    return sqlite3.SQLITE_OK
+def inner():
+    rows.extend(con.execute(todo.pop()).fetchall())
+    keep.extend(con.execute(f'select {i} union select 1') for i in range(50)) # in the memory of its clause
+def run(statement, inner):
+    global n
+    n += 1
+    todo.append(f'{inner} /* {n} */')
+    r = con.execute(f'{statement} /* {n} */').fetchall() # compiled anew
+    print(r, rows, *con.execute('select group_concat(x) from log').fetchone())
+    con.execute('delete from log')
+    rows.clear(); keep.clear()
+todo, rows, keep, n = [], [], [], 0
+con.set_authorizer(authorizer)
+for first in True, False:
+    for temp in 0, 1:
+        if temp: con.executescript("""create temp trigger tv after insert on t begin insert into log values ('temp t'); end;
+            create temp trigger uv after insert on u begin insert into log values ('temp u'); end""")
+        run('insert into t values (abs(-1)) returning a', 'insert into u values (2, 3)')
+        run('insert into t values (abs(-1)) returning a', 'insert into u values (2, 3) returning b, a')
+        run('insert into t values (abs(-1)) returning a', 'insert into t values (5) returning a + 1')
+        run('insert into t values (abs(-1))', 'insert into t values (5) returning a + 1')
+        run('update t set a = abs(-2) returning a', 'insert into u values (2, 3) returning b')
+        run('delete from t where abs(a) > 1 returning a', 'delete from u where a > 1 returning b')
+        con.execute('delete from t'); con.execute('delete from u')
+    con.executescript('drop trigger tv; drop trigger uv')
+con.set_authorizer(None)
+con.set_progress_handler(lambda: todo and inner(), 1)
+run('insert into t values (abs(-1)) returning a', 'insert into t values (5) returning a + 1')
+con.set_progress_handler(None, 1)
+t(con.execute, 'pragma integrity_check')
+`, `[(1,)] [] u,t
+[(1,)] [(3, 2)] u,t
+[(1,)] [(6,)] t,t
+[] [(6,)] t,t
+[(2,), (2,), (2,), (2,), (2,), (2,)] [(3,)] u
+[(2,), (2,), (2,), (2,), (2,), (2,)] [(3,), (3,), (3,)] None
+[(1,)] [] temp u,u,temp t,t
+[(1,)] [(3, 2)] temp u,u,temp t,t
+[(1,)] [(6,)] temp t,t,temp t,t
+[] [(6,)] temp t,t,temp t,t
+[(2,), (2,), (2,), (2,), (2,), (2,)] [(3,)] temp u,u
+[(2,), (2,), (2,), (2,), (2,), (2,)] [(3,), (3,), (3,)] None
+[(1,)] [] u,t
+[(1,)] [(3, 2)] u,t
+[(1,)] [(6,)] t,t
+[] [(6,)] t,t
+[(2,), (2,), (2,), (2,), (2,), (2,)] [(3,)] u
+[(2,), (2,), (2,), (2,), (2,), (2,)] [(3,), (3,), (3,)] None
+[(1,)] [] temp u,u,temp t,t
+[(1,)] [(3, 2)] temp u,u,temp t,t
+[(1,)] [(6,)] temp t,t,temp t,t
+[] [(6,)] temp t,t,temp t,t
+[(2,), (2,), (2,), (2,), (2,), (2,)] [(3,)] temp u,u
+[(2,), (2,), (2,), (2,), (2,), (2,)] [(3,), (3,), (3,)] None
+[(1,)] [(6,)] t,t
+[('ok',)]
+`)
+}
+
 // TestSqlite3SchemaChangeInCompilation checks an authorizer that uses its
 // connection after another connection changed the schema of the database.
 func TestSqlite3SchemaChangeInCompilation(t *testing.T) {

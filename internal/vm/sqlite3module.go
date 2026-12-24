@@ -402,11 +402,11 @@ func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState))
 		sqliteFail(tls, db)
 		return false
 	}
-	if sqliteLockSchema(db) {
+	if triggers, locked := sqliteLockSchema(db); locked {
 		ts.sqliteCompiles = append(ts.sqliteCompiles, db)
 		defer func() {
 			ts.sqliteCompiles = ts.sqliteCompiles[:len(ts.sqliteCompiles)-1]
-			sqliteUnlockSchema(db, true)
+			sqliteUnlockSchema(db, triggers)
 		}()
 	}
 	fun(ts)
