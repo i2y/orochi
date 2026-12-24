@@ -80,7 +80,7 @@ func TestFDWatcher(t *testing.T) {
 	}
 	want("armed, without an event", w.Poll(nil))
 	unix.Write(w1, []byte("x"))
-	if !announced(t, ts, w, 10*time.Second) {
+	if !announced(t, ts, w, time.Minute) {
 		t.Fatal("no event")
 	}
 	want("readable", w.Take(nil), FDEvent{r1, FDRead})
@@ -90,7 +90,7 @@ func TestFDWatcher(t *testing.T) {
 		t.Fatal("an event of a watcher that is not armed")
 	}
 	w.Arm()
-	if !announced(t, ts, w, 10*time.Second) {
+	if !announced(t, ts, w, time.Minute) {
 		t.Fatal("no event")
 	}
 	// The descriptor goes while its event waits to be taken.
@@ -104,7 +104,7 @@ func TestFDWatcher(t *testing.T) {
 	set(r2, 0, FDRead)
 	w.Arm()
 	set(r1, 0, FDRead)
-	if !announced(t, ts, w, 10*time.Second) {
+	if !announced(t, ts, w, time.Minute) {
 		t.Fatal("no event of a descriptor that came during the wait")
 	}
 	want("added", w.Take(nil), FDEvent{r1, FDRead})

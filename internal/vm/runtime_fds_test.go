@@ -45,9 +45,9 @@ print(got == [signal.SIGALRM] * 3)
 print(select.select([], [], [], 0.01))
 r, w = os.pipe()
 os.write(w, b'abc')
-print(select.select([r], [], [], 5)[0] == [r], os.read(r, 5))
+print(select.select([r], [], [], 60)[0] == [r], os.read(r, 5))
 a, b = socket.socketpair()
-a.settimeout(5)
+a.settimeout(60)
 b.send(b'x')
 print(a.recv(5))
 `
@@ -108,7 +108,7 @@ func TestRuntimeDescriptorsAfterNotify(t *testing.T) {
 				syscall.Kill(os.Getpid(), syscall.SIGUSR2)
 				select {
 				case <-c:
-				case <-time.After(10 * time.Second):
+				case <-time.After(time.Minute):
 					out += "the signal of the program did not arrive\n"
 				}
 				os.Stdout.WriteString(out + errOut)

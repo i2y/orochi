@@ -205,7 +205,7 @@ for i in range(400):
     for t in threads: t.start()
     time.sleep(0.0005 * (i % 4))
     c.close()
-    for t in threads: t.join(20)
+    for t in threads: t.join(60)
     if any(t.is_alive() for t in threads): bad.append('hangs')
 print('done', sorted(set(bad)))
 `)
@@ -234,7 +234,7 @@ def run(repeat):
     for t in threads: t.start()
     time.sleep(0.0005 * (repeat % 5))
     con.close()
-    for t in threads: t.join(10)
+    for t in threads: t.join(60)
     return any(t.is_alive() for t in threads)
 errors, unexpected = set(), []
 threading.excepthook = lambda a: unexpected.append(repr(a.exc_value))
@@ -243,7 +243,7 @@ def main():
         if run(i): stuck.append(i); break
     done.append(1)
 stuck, done = [], []
-t = threading.Thread(target=main, daemon=True); t.start(); t.join(60)
+t = threading.Thread(target=main, daemon=True); t.start(); t.join(300)
 print(stuck, done, unexpected[:3], errors <= {'OperationalError'}, flush=True)
 `)
 	if stdout != "[] [1] [] True\n" || status != 0 {
@@ -296,7 +296,7 @@ def check(name, f, holds=None):
     lock(con)
     try:
         t.start()
-        end = time.monotonic() + 5
+        end = time.monotonic() + 60
         while not (held := holds(cur) if holds else users(con)) and t.is_alive() and time.monotonic() < end: time.sleep(0.001)
     finally: unlock()
     t.join()

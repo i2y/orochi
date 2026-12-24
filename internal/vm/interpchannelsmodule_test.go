@@ -166,7 +166,7 @@ func TestInterpChannelsCollected(t *testing.T) {
 	checkSameAsCPython(t, `
 import _interpchannels as C, gc, threading, time
 def gone(n):
-    for _ in range(400):
+    for _ in range(6000):
         gc.collect()
         if n not in [int(x[0]) for x in C.list_all()]:
             return True

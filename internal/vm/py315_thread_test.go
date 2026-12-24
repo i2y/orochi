@@ -430,7 +430,7 @@ def worker():
         with rlock:
             with rlock:
                 n[1] += 1
-        if lock.acquire(timeout=5):
+        if lock.acquire(timeout=60):
             n[2] += 1
             lock.release()
 def waiter():

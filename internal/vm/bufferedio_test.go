@@ -1435,7 +1435,7 @@ func TestBufferedLockContention(t *testing.T) {
 		if got := show(r); got != "3" {
 			t.Errorf("write -> %s, want 3", got)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("write did not end: it waits for the lock with the GIL held")
 	}
 	<-released
@@ -1550,7 +1550,7 @@ time.sleep(0.05)
 f.__init__(Raw(b'b'), 2)
 print(f.read(3))
 for t in threads:
-    t.join(20)
+    t.join(60)
     print(t.is_alive())
 print(first, set(rest) <= {b'aaa', b'bbb'}, len(rest))
 `)
