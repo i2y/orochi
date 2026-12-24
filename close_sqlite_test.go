@@ -149,6 +149,8 @@ def enter():
 		{"closes with rows", "r = c.execute('select x from t'); r.fetchone(); b = c.blobopen('t', 'x', 1)\natexit.register(c.close); enter()"},
 		{"finalizer", "class D:\n  def __del__(self, c=c): c.execute('select 1').fetchall(); c.close()\nd = D(); enter()"},
 		{"backup", "d = sqlite3.connect(':memory:'); atexit.register(lambda: c.backup(d)); enter()"},
+		{"backup in steps", "c.execute('update t set x = zeroblob(100000)'); d = sqlite3.connect(P + '2')\n" +
+			"atexit.register(lambda: c.backup(d, pages=1, progress=lambda *args: started.is_set() or enter()))"},
 	} {
 		path := filepath.Join(t.TempDir(), "db")
 		code := "P = " + pyStr(path) + prelude
@@ -172,7 +174,8 @@ def enter():
 			t.Fatalf("%s: CloseContext does not return", test.name)
 		}
 		if err := execSoon(t, other, "import sqlite3\nc = sqlite3.connect("+pyStr(path)+", timeout=20, isolation_level=None); c.execute('begin immediate')\n"+
-			"n = c.execute('select count(*) from t').fetchone()[0]; c.execute('commit'); c.close(); assert n == 1, n"); err != nil {
+			"n = c.execute('select count(*) from t').fetchone()[0]; c.execute('commit'); c.close(); assert n == 1, n\n"+
+			"c = sqlite3.connect("+pyStr(path+"2")+", timeout=20, isolation_level=None); c.execute('begin exclusive'); c.close()"); err != nil {
 			t.Errorf("%s: the file after CloseContext: %v", test.name, err)
 		}
 	}

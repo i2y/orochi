@@ -32,6 +32,7 @@ package vm
 
 import (
 	"math"
+	"slices"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -164,22 +165,35 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 			sqliteBackupLeft(ts, tls, backup, calling)
 		}
 	}()
+	// finish does not wait for a thread that uses one of the connections when the
+	// cancellation of the Run has ended the wait (sqliteHold), or an exception is
+	// set: it returns sqliteRefused then, and leaves the end to the connection.
+	stmts := self.stmts // of db, also when progress closes self
 	finish := func() int32 {
+		var held sqliteHeldBoth
+		if ts.cancel != nil {
+			ok := PyErr_Occurred(ts) == nil
+			if ok {
+				held, ok = sqliteHoldBoth(ts, db, targetDB)
+			}
+			if !ok {
+				finished = true
+				sqliteBackupLater(ts, stmts, &sqliteBackup{handle: backup, source: self, target: target, db: db})
+				return sqliteRefused
+			}
+		}
 		save := PyEval_SaveThread(ts)
 		calling = true
 		rc := sqlite3.Xsqlite3_backup_finish(tls, backup)
 		finished = true
+		held.letGo()
 		PyEval_RestoreThread(save)
 		return rc
 	}
 	var rc int32
 	for {
 		if held, ok = sqliteHoldBoth(ts, db, targetDB); !ok {
-			// (This waits for the other thread.)
-			finished = true
-			save = PyEval_SaveThread(ts)
-			sqlite3.Xsqlite3_backup_finish(tls, backup)
-			PyEval_RestoreThread(save)
+			finish()
 			return NULL
 		}
 		call := sqliteBlock2(ts, db, targetDB)
@@ -211,11 +225,55 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		}
 	}
 
-	if rc = finish(); rc != sqlite3.SQLITE_OK {
+	if rc = finish(); rc == sqliteRefused {
+		return NULL
+	}
+	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorFromCall(ts, self.state, tls, targetDB, rc)
 		return NULL
 	}
 	return Py_None
+}
+
+// sqliteBackup is a backup that its thread has left to the connection of the source.
+// It uses both connections until it is finished: SQLite keeps only the source from
+// being closed.
+type sqliteBackup struct {
+	handle         uintptr // 0 when it is finished
+	source, target *sqliteConnection
+	db             uintptr // of the source
+}
+
+// sqliteBackupLater finishes b, now or when no other thread uses the connection of
+// the source (sqlite3later.go), whose statements are in stmts, or at the end of the
+// run. An exception is set, and the caller uses both connections.
+func sqliteBackupLater(ts *ThreadState, stmts *sqliteStmtSet, b *sqliteBackup) {
+	sqliteUseDB(b.source)
+	sqliteUseDB(b.target)
+	b.target.backups++
+	e := &ts.interp.runtime.end
+	e.mu.Lock()
+	e.backups = append(e.backups, b.handle)
+	e.mu.Unlock()
+	exc := PyErr_GetRaisedException(ts)
+	stmts.collected(ts, sqliteLater{backup: b})
+	PyErr_SetRaisedException(ts, exc)
+}
+
+// finish finishes the backup and gives the connections back, which can close them.
+func (b *sqliteBackup) finish(ts *ThreadState) {
+	backup := b.handle
+	b.handle = 0
+	e := &ts.interp.runtime.end
+	save := PyEval_SaveThread(ts)
+	sqlite3.Xsqlite3_backup_finish(sqliteThreadTLS(ts), backup)
+	e.mu.Lock()
+	e.backups = slices.DeleteFunc(e.backups, func(other uintptr) bool { return other == backup })
+	e.mu.Unlock()
+	PyEval_RestoreThread(save)
+	b.target.backups--
+	sqliteUnuseDB(ts, b.target)
+	sqliteUnuseDB(ts, b.source)
 }
 
 // sqliteBackupLeft finishes backup, which its thread leaves without the end of the

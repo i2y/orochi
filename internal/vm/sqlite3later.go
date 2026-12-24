@@ -33,11 +33,17 @@ type sqliteLater struct {
 	s     *sqliteStmtState  // the statement to finalize,
 	reset bool              // or to reset, as its cursor is gone
 	blob  *sqliteBlobHandle // the Blob to close
+	// backup is the backup to finish, which was not collected: its thread was not to
+	// wait for the connection, that of the source.
+	backup *sqliteBackup
 }
 
 // done reports whether nothing is left to do: the connection was closed, or the
 // statement is not in progress any more.
 func (l sqliteLater) done(tls *libc.TLS) bool {
+	if l.backup != nil {
+		return l.backup.handle == 0
+	}
 	if l.blob != nil {
 		return l.blob.blob == 0
 	}
@@ -46,10 +52,13 @@ func (l sqliteLater) done(tls *libc.TLS) bool {
 
 // locks reports whether the object can have a lock of the database.
 func (l sqliteLater) locks(tls *libc.TLS) bool {
-	return l.blob != nil || sqlite3.Xsqlite3_stmt_busy(tls, l.s.st) != 0
+	return l.blob != nil || l.backup != nil || sqlite3.Xsqlite3_stmt_busy(tls, l.s.st) != 0
 }
 
 func (l sqliteLater) db(tls *libc.TLS) uintptr {
+	if l.backup != nil {
+		return l.backup.db
+	}
 	if l.blob != nil {
 		return l.blob.db
 	}
@@ -59,7 +68,9 @@ func (l sqliteLater) db(tls *libc.TLS) uintptr {
 // use keeps the handle of the object, and with it the memory of the connection,
 // until unuse, which does what release was asked for meanwhile.
 func (l sqliteLater) use() {
-	if l.blob != nil {
+	if l.backup != nil {
+		sqliteUseDB(l.backup.source)
+	} else if l.blob != nil {
 		sqliteUseBlob(l.blob)
 	} else {
 		sqliteStmtUse(l.s)
@@ -67,7 +78,9 @@ func (l sqliteLater) use() {
 }
 
 func (l sqliteLater) unuse(ts *ThreadState) {
-	if l.blob != nil {
+	if l.backup != nil {
+		sqliteUnuseDB(ts, l.backup.source)
+	} else if l.blob != nil {
 		sqliteUnuseBlob(ts, l.blob)
 	} else {
 		sqliteStmtUnuse(ts, l.s)
@@ -76,6 +89,8 @@ func (l sqliteLater) unuse(ts *ThreadState) {
 
 func (l sqliteLater) release(ts *ThreadState) {
 	switch {
+	case l.backup != nil:
+		l.backup.finish(ts)
 	case l.blob != nil:
 		sqliteCloseBlob(ts, l.blob)
 	case !l.reset:
@@ -153,8 +168,8 @@ func (set *sqliteStmtSet) releaseLater(ts *ThreadState, wait time.Duration) {
 			}
 		}
 		// The last statement of a connection that the program closed frees it,
-		// with the mutex.
-		if libc.AtomicLoadNUint8(db+sqliteOpenState, 0) == sqliteStateZombie {
+		// with the mutex, and so does the end of the last use, that of a backup.
+		if kept.backup != nil || libc.AtomicLoadNUint8(db+sqliteOpenState, 0) == sqliteStateZombie {
 			sqlite3.Xsqlite3_mutex_leave(tls, mutex)
 			kept.unuse(ts)
 		} else {

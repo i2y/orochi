@@ -165,3 +165,96 @@ assert other, 'the connection is in use'; was`
 		})
 	}
 }
+
+// TestSQLiteBackupLeft ends a backup in steps while another thread uses its source:
+// by the time limit, or by an exception of the progress function. That does not wait
+// for the other thread. The connection finishes the backup when it is free, and the
+// file of the target is not locked any more.
+func TestSQLiteBackupLeft(t *testing.T) {
+	const files = `
+import sqlite3, threading, time
+def connect(name): return sqlite3.connect(folder + '/' + name, check_same_thread=False, timeout=0)
+def locked(name):
+    o = connect(name)
+    try: o.execute('create table w(x)'); o.execute('drop table w')
+    except sqlite3.OperationalError: return True
+    finally: o.close()
+    return False
+def free(name):
+    end = time.monotonic() + 10
+    while locked(name):
+        assert time.monotonic() < end, name + ' stays locked'
+        time.sleep(0.005)
+`
+	const prelude = `
+c, d = connect('source'), connect('target')
+c.execute('create table t(x)'); c.executemany('insert into t values (?)', [('x' * 3000,) for _ in range(50)]); c.commit()
+release, entered = threading.Event(), threading.Event()
+def f(): entered.set(); release.wait(30); return 1
+c.create_function('f', 0, f)
+def enter(left, total):
+    if left > total - 2 or entered.is_set(): return False
+    threading.Thread(target=lambda: c.execute('select f()').fetchall(), daemon=True).start(); entered.wait()
+    return True
+def step(status, left, total): enter(left, total)
+def fails(status, left, total):
+    if enter(left, total): raise ValueError
+def waits(status, left, total):
+    if enter(left, total): time.sleep(30)
+def again():
+    try: c.backup(d)
+    except sqlite3.OperationalError: time.sleep(0.005); again() # the first backup ends at this moment
+def closes(status, left, total):
+    if enter(left, total): d.close(); c.close(); time.sleep(30)
+`
+	const limit, grace = 200 * time.Millisecond, 300 * time.Millisecond
+	for _, progress := range []string{"step", "fails", "waits", "closes"} {
+		for _, after := range []struct{ name, code string }{
+			{"goes on", "release.set(); free('target'); again(); assert d.execute('select count(*) from t').fetchone() == (50,); c.close(); d.close()"},
+			{"closes the connections", "d.close(); release.set(); c.close(); free('target'); free('source')"},
+			{"closes the interpreter", ""},
+		} {
+			if progress == "closes" && after.name == "goes on" {
+				continue
+			}
+			t.Run(progress+", "+after.name, func(t *testing.T) {
+				t.Parallel()
+				ctx, folder := context.Background(), t.TempDir()
+				start := func() (*Executor, func(code string)) {
+					e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, CancelGrace: grace, NoSandbox: true, Limits: Limits{Timeout: 20 * time.Second}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					run := func(code string) {
+						t.Helper()
+						if res, err := e.Execute(ctx, code); err != nil || res.Exception != nil || res.Stop != StopFinished {
+							t.Fatalf("%v, %+v\n%s", err, res, code)
+						}
+					}
+					run(fmt.Sprintf("folder = %q", folder) + files)
+					return e, run
+				}
+				e, run := start()
+				run(prelude)
+				short, cancel := context.WithTimeout(ctx, limit)
+				defer cancel()
+				begin := time.Now()
+				res, err := e.Execute(short, "c.backup(d, pages=1, progress="+progress+")")
+				if took := time.Since(begin); err != nil || res.Stop == StopFinished || res.SessionLost || took > limit+grace+3*time.Second {
+					t.Fatalf("%v after %v: %+v", err, took, res)
+				}
+				run("assert entered.is_set() and locked('target')")
+				if after.code != "" {
+					run(after.code)
+				}
+				begin = time.Now()
+				if err := e.Close(); err != nil || time.Since(begin) > 5*time.Second {
+					t.Errorf("Close: %v after %v", err, time.Since(begin))
+				}
+				e, run = start()
+				run("free('source'); free('target')")
+				e.Close()
+			})
+		}
+	}
+}
