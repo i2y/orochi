@@ -41,6 +41,7 @@ package mpdec
 import (
 	"math/big"
 	"math/bits"
+	"strings"
 	"sync"
 )
 
@@ -1007,21 +1008,22 @@ func (c coefficient) digits(wk *Work) string {
 	}
 	n := len(c.w)
 	top := u64String(c.w[n-1])
-	b := make([]byte, len(top)+(n-1)*rdigits)
-	end := copy(b, top)
+	var b strings.Builder
+	b.Grow(len(top) + (n-1)*rdigits)
+	b.WriteString(top)
 	for i := n - 2; i >= 0; i-- {
 		if i%1024 == 0 {
 			wk.did(1024 * digitsCost)
 		}
 		x := c.w[i]
-		word := b[end:][:rdigits]
+		var tmp [rdigits]byte
 		for j := rdigits - 1; j >= 0; j-- {
-			word[j] = byte('0' + x%10)
+			tmp[j] = byte('0' + x%10)
 			x /= 10
 		}
-		end += rdigits
+		b.Write(tmp[:])
 	}
-	return string(b)
+	return b.String()
 }
 
 // String returns the decimal digits of c.
