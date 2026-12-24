@@ -356,6 +356,9 @@ func TestRunEndCallOfThread(t *testing.T) {
 func TestRunEndBlobOfThread(t *testing.T) {
 	ts := newTestThreadState(t)
 	cancel_at_end(ts)
+	if sqliteInitialize(ts) != 0 { // the module could not do so after the first database
+		t.Fatal("sqlite3 cannot be initialized")
+	}
 	tls := sqliteThreadTLS(ts)
 	name := sqliteCString(tls, ":memory:")
 	defer libc.Xfree(tls, name)
