@@ -784,7 +784,8 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   alone, as in CPython it is the threads that allocate that fail. The memory passes the limit by
   what the program allocates while a collection runs: a few MiB when a list of 1,000-byte objects
   grows past a limit of 300 MiB, up to a third of the limit for a long chain of small lists, whose
-  marking cannot be done in parallel.
+  marking cannot be done in parallel. With one processor (`GOMAXPROCS=1`) it is more: some 50 MiB
+  for that list, and nearly half of the limit for the chain.
 - `SetMemoryLimit` sets Go's memory limit to the same value, so that the collector runs as the
   memory nears it. A host that wants another Go memory limit sets it after this call.
 - Without a limit, scripts that drop many objects with finalizers (classes with `__del__`, files,
