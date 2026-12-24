@@ -5,6 +5,7 @@ package orochi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -166,5 +167,73 @@ read z; echo '{"type":"closed"}'`)
 	}
 	if len(replies) != 3 || replies[0].Call != 2 || string(replies[0].Error) != notRun("blk") || replies[1].Call != 1 || string(replies[2].Out) != "later" || ran.Load() != 2 {
 		t.Errorf("replies %s, %d calls ran", res.Value, ran.Load())
+	}
+}
+
+// TestChildAsyncDequeue checks tool_dequeue and loop_passed: a call that waits is
+// not run, the others of its loop wait for loop_passed, and a child that does not
+// send it holds up no call of the next Execute.
+func TestChildAsyncDequeue(t *testing.T) {
+	call := func(ctx context.Context, args string) (string, error) { return "ran", nil }
+	wait := func(ctx context.Context, args string) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	opts := fakeChild(`call() { echo '{"type":"tool_call","call":'$1',"tool":"'$2'","args":"e30=","loop":'$3'}'; }
+result() { printf '{"type":"result","id":%s,"result":{"stop":"finished","value":"%s"}}\n' $1 "$(printf '%s' "$2" | base64 | tr -d '\n')"; }
+read y
+call 1 d2FpdA== 7; call 2 Ymxr 7; call 3 Ymxr 7
+echo '{"type":"tool_dequeue","call":2}'
+read r2
+echo '{"type":"tool_dequeue","call":1}'
+echo '{"type":"tool_cancel","call":1,"alone":true}'
+read r1
+call 4 Ymxr 8
+read r4
+echo '{"type":"loop_passed","loop":7}'
+read r3
+result 1 "$r2
+$r1
+$r4
+$r3"
+read y
+call 5 d2FpdA== 7; call 6 d2FpdA== 7; call 7 Ymxr 7
+echo '{"type":"tool_dequeue","call":6}'
+read r6
+result 2 "$r6"
+while read y; do case "$y" in *'"type":"execute"'*) break;; esac; done
+call 8 Ymxr 7
+while read r8; do case "$r8" in *'"call":8,'*) break;; esac; done
+result 3 "$r8"
+read z; echo '{"type":"closed"}'`)
+	opts.Command[2] = strings.Replace(opts.Command[2], `"version":1`, `"version":2`, 1)
+	opts.Tools = []Tool{{Name: "blk", Async: true, Call: call}, {Name: "wait", Async: true, Call: wait}}
+	opts.Limits = Limits{MaxConcurrentToolCalls: 1, Timeout: 20 * time.Second}
+	e, err := NewExecutor(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	for i, want := range []string{"2 not run, 1 failed, 4 ran, 3 ran", "6 not run", "8 ran"} {
+		res := execute(t, e, "1")
+		checkStop(t, res, StopFinished, "")
+		var got []string
+		for _, line := range strings.Split(res.Value, "\n") {
+			var m childMsg
+			if err := json.Unmarshal([]byte(line), &m); err != nil {
+				t.Fatalf("%v: %s", err, res.Value)
+			}
+			what := string(m.Out)
+			if m.Failed {
+				what = "failed"
+				if string(m.Error) == notRun("blk") || string(m.Error) == notRun("wait") {
+					what = "not run"
+				}
+			}
+			got = append(got, fmt.Sprint(m.Call, " ", what))
+		}
+		if s := strings.Join(got, ", "); s != want {
+			t.Errorf("Execute %d: %s, want %s", i+1, s, want)
+		}
 	}
 }

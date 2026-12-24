@@ -58,6 +58,9 @@ type FutureObj struct {
 	// FutRecord is the future's entry of finalizerState.futures, if it has
 	// one (orochi's).
 	FutRecord *futureRecord
+	// FutOnCancel, if not nil, is called when the future is cancelled
+	// (HostWork.Cancel, orochi's).
+	FutOnCancel func()
 
 	dict        *DictObject
 	weakreflist *weakrefList
@@ -750,6 +753,10 @@ func future_cancel(ts *ThreadState, state *asyncio_state, fut *FutureObj, msg Va
 	}
 	fut.FutState = STATE_CANCELLED
 	fut.FutCancelMsg = msg
+	if f := fut.FutOnCancel; f != nil { // orochi: hostasync.go
+		fut.FutOnCancel = nil
+		f()
+	}
 	if future_schedule_callbacks(ts, state, fut) == -1 {
 		return NULL
 	}

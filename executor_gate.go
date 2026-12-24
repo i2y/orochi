@@ -23,6 +23,14 @@ import (
 // calls that conflict with it, and a mutating call is not starved by a
 // stream of reads. A call that does not conflict with the calls ahead of it
 // may start before them, when they wait for a limit of their tool.
+//
+// Code that awaits its calls can cancel many of them at once. A call that waits
+// leaves the queue when its await is cancelled (cancel). A call that runs leaves
+// its place when its tool returns, and until the event loop has come to all the
+// tasks that the code cancelled with it, which can cancel others in turn, the
+// calls of that loop that wait are held: none starts (passed ends that). The calls
+// of other loops and of threads go on starting, also those that conflict with a
+// call that is held.
 
 // gateCall is a call at the gate.
 type gateCall struct {
@@ -45,6 +53,14 @@ type gateCall struct {
 	// (endAsyncWaits), and async says that the tool is asynchronous.
 	over  chan struct{}
 	async bool
+	loop  gateLoop
+}
+
+// gateLoop is the event loop that awaits a call of an asynchronous tool: its
+// number (vm.HostFunctionDef) in the process child, or in this one.
+type gateLoop struct {
+	child *childSession
+	n     int64
 }
 
 // touches says whether the call touches any key.
@@ -77,6 +93,7 @@ type toolGate struct {
 	running []*gateCall
 	waiting []*gateCall
 	byTool  map[string]int // the running calls of each tool, for the tools that have a limit
+	held    map[gateLoop]bool
 }
 
 func newToolGate(limit int) *toolGate {
@@ -87,11 +104,16 @@ func newToolGate(limit int) *toolGate {
 // the tool has no Keys, is every key), at the end of the queue. stop is the
 // context of the Execute that made the call.
 func (g *toolGate) enter(tool *Tool, keys []string, stop context.Context) *gateCall {
+	return g.enterFrom(tool, keys, stop, gateLoop{})
+}
+
+// enterFrom is enter for a call that loop awaits.
+func (g *toolGate) enterFrom(tool *Tool, keys []string, stop context.Context, loop gateLoop) *gateCall {
 	c := &gateCall{
 		tool: tool.Name, max: tool.MaxConcurrent, mutating: tool.Mutating,
 		all: tool.Keys == nil, keys: keys,
 		ready: make(chan struct{}), stop: stop,
-		over: make(chan struct{}), async: tool.Async,
+		over: make(chan struct{}), async: tool.Async, loop: loop,
 	}
 	g.mu.Lock()
 	g.waiting = append(g.waiting, c)
@@ -105,6 +127,9 @@ func (g *toolGate) enter(tool *Tool, keys []string, stop context.Context) *gateC
 func (g *toolGate) scan() {
 	kept := g.waiting[:0]
 	for _, c := range g.waiting {
+		if c.done { // cancel
+			continue
+		}
 		// A call that has waited, and whose Execute has ended, is not
 		// started by the end of another call: its wait ends in its error.
 		// A call that arrives is not held back: its tool gets the context.
@@ -112,7 +137,7 @@ func (g *toolGate) scan() {
 			kept = append(kept, c)
 			continue
 		}
-		if g.canStart(c, kept) {
+		if !g.isHeld(c) && g.canStart(c, kept) {
 			c.running = true
 			g.running = append(g.running, c)
 			if c.max > 0 {
@@ -143,11 +168,64 @@ func (g *toolGate) canStart(c *gateCall, ahead []*gateCall) bool {
 		}
 	}
 	for _, w := range ahead {
-		if c.conflicts(w) {
+		if c.conflicts(w) && !g.isHeld(w) {
 			return false
 		}
 	}
 	return true
+}
+
+// isHeld says whether c is held (cancel).
+func (g *toolGate) isHeld(c *gateCall) bool {
+	return len(g.held) != 0 && c.async && g.held[c.loop]
+}
+
+// cancel is called when the code has cancelled the await of c, a call of an
+// asynchronous tool: if c waits, it is not run. The other calls of its event loop
+// that wait are held from now on, and cancel returns true if it begins that: the
+// caller calls passed once the loop has come to all that was cancelled with c.
+func (g *toolGate) cancel(c *gateCall) (holds bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !c.running && !c.done {
+		c.done = true // the next scan takes it out of the queue
+		close(c.over)
+	}
+	if g.held[c.loop] {
+		return false
+	}
+	for _, w := range g.waiting {
+		if !w.done && w.async && w.loop == c.loop {
+			if g.held == nil {
+				g.held = map[gateLoop]bool{}
+			}
+			g.held[c.loop] = true
+			return true
+		}
+	}
+	g.scan()
+	return false
+}
+
+// passed lets the calls of loop start again that cancel holds.
+func (g *toolGate) passed(loop gateLoop) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.held[loop] {
+		delete(g.held, loop)
+		g.scan()
+	}
+}
+
+// release lets all the calls start again that cancel holds: an Execute has ended,
+// whose event loop may not have come to call passed.
+func (g *toolGate) release() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.held) != 0 {
+		clear(g.held)
+		g.scan()
+	}
 }
 
 // wait waits until c starts, or until ctx is done while c waits: then c
@@ -171,6 +249,9 @@ func (g *toolGate) wait(ctx context.Context, c *gateCall) error {
 	defer g.mu.Unlock()
 	if c.running {
 		return nil
+	}
+	if c.done { // cancel
+		return ctx.Err()
 	}
 	c.done = true
 	if i := slices.Index(g.waiting, c); i >= 0 {
@@ -204,8 +285,10 @@ func (g *toolGate) endAsyncWaits() {
 			kept = append(kept, c)
 			continue
 		}
-		c.done = true
-		close(c.over)
+		if !c.done { // cancel
+			c.done = true
+			close(c.over)
+		}
 	}
 	clear(g.waiting[len(kept):])
 	g.waiting = kept
@@ -254,5 +337,11 @@ func (g *toolGate) leave(c *gateCall) {
 func (g *toolGate) waits() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return len(g.waiting)
+	n := 0
+	for _, c := range g.waiting {
+		if !c.done {
+			n++
+		}
+	}
+	return n
 }

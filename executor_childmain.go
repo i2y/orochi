@@ -121,6 +121,11 @@ type childServer struct {
 	wmu sync.Mutex
 	out io.Writer
 
+	pmu     sync.Mutex
+	posts   []*childMsg    // what sendPosts has to write
+	posting bool           // sendPosts runs
+	passes  map[int64]bool // the event loops that have a loop_passed to come
+
 	mu       sync.Mutex
 	calls    map[int64]chan *childMsg
 	nextCall int64
@@ -142,6 +147,39 @@ func (c *childServer) writeLocked(m *childMsg) error {
 	}
 	_, err = c.out.Write(append(line, '\n'))
 	return err
+}
+
+// post is write for a caller that must not wait for the host, as it can hold the
+// GIL. The messages of post keep their order.
+func (c *childServer) post(m *childMsg) {
+	c.pmu.Lock()
+	defer c.pmu.Unlock()
+	c.postLocked(m)
+}
+
+// postLocked is post for a caller that holds pmu.
+func (c *childServer) postLocked(m *childMsg) {
+	c.posts = append(c.posts, m)
+	if !c.posting {
+		c.posting = true
+		go c.sendPosts()
+	}
+}
+
+func (c *childServer) sendPosts() {
+	for {
+		c.pmu.Lock()
+		posts := c.posts
+		c.posts = nil
+		c.posting = len(posts) != 0
+		c.pmu.Unlock()
+		if len(posts) == 0 {
+			return
+		}
+		for _, m := range posts {
+			c.write(m)
+		}
+	}
 }
 
 // die ends the child for a violation of the protocol by the host.
@@ -276,12 +314,12 @@ func (c *childServer) options(in *childInit) ExecOptions {
 		opts.Tools = append(opts.Tools, Tool{
 			Name: name, Description: string(t.Description), Params: fromBstrs(t.Params), Async: t.Async,
 			Call: func(ctx context.Context, args string) (string, error) { return c.callTool(ctx, name, args) },
-			begin: func(execute, ctx context.Context, args string) (func() (string, error), error) {
-				wait, err := c.beginTool(name, args)
+			begin: func(execute, ctx context.Context, loop int64, args string) (func() (string, error), func() func(), error) {
+				id, wait, err := c.beginTool(name, args, loop)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
-				return func() (string, error) { return wait(execute, ctx) }, nil
+				return func() (string, error) { return wait(execute, ctx) }, func() func() { return c.dequeueTool(id, loop) }, nil
 			},
 		})
 	}
@@ -392,19 +430,20 @@ func (c *childServer) modules(m *childMsg) {
 // callTool is the Call of a tool of the child: it asks the host to run the
 // tool, and waits for the answer or for ctx, the context of the Execute.
 func (c *childServer) callTool(ctx context.Context, name, args string) (string, error) {
-	wait, err := c.beginTool(name, args)
+	_, wait, err := c.beginTool(name, args, 0)
 	if err != nil {
 		return "", err
 	}
 	return wait(ctx, ctx)
 }
 
-// beginTool asks the host to run a tool. The function that it returns waits for
+// beginTool asks the host to run a tool, for a call that the event loop with the
+// number loop awaits, 0 for none. id is the identifier of the call. wait waits for
 // the answer or for ctx, the context of a call in the Execute whose context is
 // execute.
-func (c *childServer) beginTool(name, args string) (wait func(execute, ctx context.Context) (string, error), err error) {
+func (c *childServer) beginTool(name, args string, loop int64) (id int64, wait func(execute, ctx context.Context) (string, error), err error) {
 	if len(args)/3*4+1024 > c.lineCap {
-		return nil, fmt.Errorf("the arguments of the call are %d bytes, more than the child process sends in a message", len(args))
+		return 0, nil, fmt.Errorf("the arguments of the call are %d bytes, more than the child process sends in a message", len(args))
 	}
 	ch := make(chan *childMsg, 1)
 	// The identifier is taken and the call written under wmu, so that the
@@ -414,16 +453,16 @@ func (c *childServer) beginTool(name, args string) (wait func(execute, ctx conte
 	c.wmu.Lock()
 	c.mu.Lock()
 	c.nextCall++
-	id := c.nextCall
+	id = c.nextCall
 	c.calls[id] = ch
 	c.mu.Unlock()
-	err = c.writeLocked(&childMsg{Type: "tool_call", Call: id, Tool: bstr(name), Args: bstr(args)})
+	err = c.writeLocked(&childMsg{Type: "tool_call", Call: id, Tool: bstr(name), Args: bstr(args), Loop: loop})
 	c.wmu.Unlock()
 	if err != nil {
 		c.forgetCall(id)
-		return nil, err
+		return 0, nil, err
 	}
-	return func(execute, ctx context.Context) (string, error) {
+	return id, func(execute, ctx context.Context) (string, error) {
 		defer c.forgetCall(id)
 		return c.awaitTool(execute, ctx, id, ch)
 	}, nil
@@ -433,6 +472,27 @@ func (c *childServer) forgetCall(id int64) {
 	c.mu.Lock()
 	delete(c.calls, id)
 	c.mu.Unlock()
+}
+
+// dequeueTool is the vm.HostWork.Cancel of the call id, which the event loop with
+// the number loop awaits.
+func (c *childServer) dequeueTool(id, loop int64) (passed func()) {
+	c.pmu.Lock()
+	defer c.pmu.Unlock()
+	c.postLocked(&childMsg{Type: "tool_dequeue", Call: id})
+	if c.passes[loop] {
+		return nil
+	}
+	if c.passes == nil {
+		c.passes = map[int64]bool{}
+	}
+	c.passes[loop] = true
+	return func() {
+		c.pmu.Lock()
+		defer c.pmu.Unlock()
+		delete(c.passes, loop)
+		c.postLocked(&childMsg{Type: "loop_passed", Loop: loop})
+	}
 }
 
 func (c *childServer) awaitTool(execute, ctx context.Context, id int64, ch <-chan *childMsg) (string, error) {
@@ -446,7 +506,8 @@ func (c *childServer) awaitTool(execute, ctx context.Context, id int64, ch <-cha
 	// that runs when its tool returns, which should be soon: the call's
 	// context is done in the host too. The answer is the error that the code
 	// gets, as in process; a tool that does not return is not waited for.
-	c.write(&childMsg{Type: "tool_cancel", Call: id, Alone: execute.Err() == nil})
+	// After the tool_dequeue of all the calls that the code cancelled with it.
+	c.post(&childMsg{Type: "tool_cancel", Call: id, Alone: execute.Err() == nil})
 	timer := time.NewTimer(childCancelReply)
 	defer timer.Stop()
 	select {

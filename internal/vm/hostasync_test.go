@@ -5,8 +5,10 @@ package vm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +91,71 @@ func TestHostBellPipe(t *testing.T) {
 	if fd, errno := b.openPipe(); fd != -1 || errno != int(unix.EBADF) {
 		t.Errorf("openPipe of a closed bell: %d, errno %d", fd, errno)
 	}
+}
+
+// TestHostBellCancel checks HostWork.Cancel: it is called once, before the context
+// of the work is done, and the function that it returns when the loop has passed, or
+// at the end of the port.
+func TestHostBellCancel(t *testing.T) {
+	b := newTestHostBell(t)
+	var log []string
+	work := func(name string) *hostRun {
+		r := newTestHostRun(b)
+		r.cancel = func() func() {
+			log = append(log, fmt.Sprint("cancel ", name, " ", r.ctx.Err() == nil))
+			return func() { log = append(log, "passed "+name) }
+		}
+		return r
+	}
+	check := func(what string, want ...string) {
+		t.Helper()
+		if !slices.Equal(log, want) {
+			t.Errorf("%s: %q, want %q", what, log, want)
+		}
+		log = nil
+	}
+	drain := func() { b.take(); b.passed() }
+
+	r := work("a")
+	b.cancelled(r)
+	b.drop(r)
+	check("cancelled and dropped", "cancel a true")
+	if r.ctx.Err() == nil || !readable(t, b) {
+		t.Errorf("the context: %v, the bell rang: %v", r.ctx.Err(), b.rung)
+	}
+	drain()
+	check("the loop has passed", "passed a")
+
+	// The loop has been told of another work: its next pass does not count.
+	other := newTestHostRun(b)
+	other.main(func(context.Context) {})
+	b.drop(work("b"))
+	drain()
+	check("the first pass", "cancel b true")
+	if !readable(t, b) {
+		t.Error("the bell does not ring for the second pass")
+	}
+	drain()
+	check("the second pass", "passed b")
+
+	// A work that ends in order has no Cancel.
+	r = work("c")
+	r.main(func(context.Context) {})
+	drain()
+	b.mu.Lock()
+	b.unlink(r) // as hostCall.result does
+	b.mu.Unlock()
+	check("a work that returned")
+
+	waits := work("d")
+	b.drop(work("e"))
+	b.close()
+	check("the end of the port", "cancel e true", "cancel d true", "passed e", "passed d")
+	if waits.ctx.Err() == nil {
+		t.Error("the context is not done after the end of the port")
+	}
+	b.drop(work("f"))
+	check("after the end", "cancel f false", "passed f")
 }
 
 // TestHostBellPipeClosed: the program that embeds the interpreter closes an end

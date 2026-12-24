@@ -173,8 +173,8 @@ func (i *Interpreter) makeAsyncFunction(ts *vm.ThreadState, f *asyncFunction) vm
 		Qualname: f.qualname,
 		Module:   f.module,
 		Doc:      doc,
-		Begin: func(ts *vm.ThreadState, args *vm.TupleObject, kwargs *vm.DictObject) (vm.HostWork, bool) {
-			return i.beginAsync(ts, f, args, kwargs)
+		Begin: func(ts *vm.ThreadState, loop int64, args *vm.TupleObject, kwargs *vm.DictObject) (vm.HostWork, bool) {
+			return i.beginAsync(ts, f, loop, args, kwargs)
 		},
 	})
 }
@@ -185,9 +185,9 @@ type asyncOutcome struct {
 	err    error
 }
 
-// beginAsync calls the start of f. It returns false with an exception set when
-// there is no work.
-func (i *Interpreter) beginAsync(ts *vm.ThreadState, f *asyncFunction, args *vm.TupleObject, kwargs *vm.DictObject) (vm.HostWork, bool) {
+// beginAsync calls the start of f, for a call in the event loop with the number
+// loop. It returns false with an exception set when there is no work.
+func (i *Interpreter) beginAsync(ts *vm.ThreadState, f *asyncFunction, loop int64, args *vm.TupleObject, kwargs *vm.DictObject) (vm.HostWork, bool) {
 	start := f.start
 	var parent *binding
 	if f.method != nil {
@@ -206,6 +206,7 @@ func (i *Interpreter) beginAsync(ts *vm.ThreadState, f *asyncFunction, args *vm.
 	if f.method != nil {
 		a.values = a.values[1:]
 	}
+	t.loop = loop
 	work, err := start(t, a)
 	vm.PyThreadState_HostReturn(ts)
 	if err != nil {
@@ -222,6 +223,7 @@ func (i *Interpreter) beginAsync(ts *vm.ThreadState, f *asyncFunction, args *vm.
 	return vm.HostWork{
 		Run:    func(ctx context.Context) { out.result, out.err = work(ctx) },
 		Finish: func(ts *vm.ThreadState) (vm.Value, bool) { return i.finishAsync(ts, f, parent, out) },
+		Cancel: t.onCancel,
 	}, true
 }
 

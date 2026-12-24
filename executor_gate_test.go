@@ -176,6 +176,86 @@ func TestToolGateOrder(t *testing.T) {
 	}
 }
 
+// TestToolGateCancel checks cancel, passed and release: a call that waits is out of
+// the queue, and the others of its event loop wait until the loop has passed, those
+// of other loops and of threads not.
+func TestToolGateCancel(t *testing.T) {
+	bg := context.Background()
+	async, plain := &Tool{Name: "a", Async: true}, &Tool{Name: "p"}
+	write := &Tool{Name: "w", Async: true, Mutating: true}
+	one, two := gateLoop{n: 1}, gateLoop{n: 2}
+	started := func(calls ...*gateCall) string {
+		s := ""
+		for _, c := range calls {
+			select {
+			case <-c.ready:
+				s += "1"
+			default:
+				s += "0"
+			}
+		}
+		return s
+	}
+	check := func(what, want string, calls ...*gateCall) {
+		t.Helper()
+		if got := started(calls...); got != want {
+			t.Fatalf("%s: started %s, want %s", what, got, want)
+		}
+	}
+	g := newToolGate(1)
+	a := g.enterFrom(async, nil, bg, one)
+	b := g.enterFrom(async, nil, bg, one)
+	c := g.enterFrom(write, nil, bg, one)
+	if !g.cancel(b) || g.cancel(a) || g.waits() != 1 {
+		t.Fatalf("%d calls wait", g.waits())
+	}
+	if err := g.wait(bg, b); err == nil {
+		t.Error("the wait of a call that is cancelled does not end in an error")
+	}
+	g.leave(a)
+	d := g.enterFrom(async, nil, bg, one)
+	check("the loop has not passed", "1000", a, b, c, d)
+	// A thread and another loop, though c, which is mutating, waits longer.
+	p := g.enter(plain, nil, bg)
+	check("a thread", "001", c, d, p)
+	g.leave(p)
+	o := g.enterFrom(async, nil, bg, two)
+	check("another loop", "001", c, d, o)
+	g.leave(o)
+	g.passed(two)
+	check("another loop has passed", "00", c, d)
+	g.passed(one)
+	check("the loop has passed", "010", b, c, d)
+	g.leave(c)
+	check("the next", "01", b, d)
+
+	// The last of a loop holds nobody, and starts who waits behind it.
+	w := g.enterFrom(write, nil, bg, one)
+	o = g.enterFrom(async, nil, bg, two)
+	g.leave(d)
+	x := g.enterFrom(async, nil, bg, one)
+	if g.cancel(x) {
+		t.Error("the last call of a loop holds its calls")
+	}
+	g.leave(w)
+	check("another loop", "101", w, x, o)
+
+	// The end of the Execute.
+	x, y := g.enterFrom(async, nil, bg, one), g.enterFrom(async, nil, bg, one)
+	if !g.cancel(x) {
+		t.Error("cancel does not hold")
+	}
+	g.leave(o)
+	check("held", "00", x, y)
+	g.release()
+	check("released", "01", x, y)
+	g.leave(y)
+	g.passed(one)
+	if g.waits() != 0 || len(g.waiting) != 0 || len(g.running) != 0 || len(g.held) != 0 {
+		t.Errorf("%d waiting, %d running, %d held", len(g.waiting), len(g.running), len(g.held))
+	}
+}
+
 // TestToolGateReleases checks that a call leaves the gate when its Call
 // returns an error or panics, and that a wait ended by its context never
 // runs the tool.
