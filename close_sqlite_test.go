@@ -19,10 +19,13 @@ func TestCloseReleasesDatabases(t *testing.T) {
 	const prelude = `
 import sqlite3, threading, time
 started = threading.Event()
-def con(): return sqlite3.connect(P, isolation_level=None, check_same_thread=False)
+def con(p=None): return sqlite3.connect(p or P, isolation_level=None, check_same_thread=False)
 def start(f): threading.Thread(target=f, daemon=True).start()
 def write(c): c.execute('begin immediate'); c.execute('insert into t values (-1)')
 def sleep(*args): started.set(); time.sleep(1000)
+def virtual(c):
+  c.execute('create virtual table v using fts5(a)'); c.executemany('insert into v values (?)', [('a b',)] * 50)
+  r = c.execute("select * from v where v match 'a'"); r.fetchone(); return r
 ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n'
 `
 	const finalizer = "c = con()\nclass D:\n  def __del__(self, c=c): c.execute('select 1').fetchall()\nd = D()\n"
@@ -82,6 +85,13 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		// A cursor and a Blob go on with the database that the connection had before.
 		{name: "cursor after a second __init__", code: "c = con(); write(c); r = c.execute('select x from t'); r.fetchone(); c.__init__(':memory:'); assert r.fetchone(); started.set()"},
 		{name: "blob after a second __init__", code: "c = con(); c.execute('update t set x = zeroblob(100) where rowid = 1'); write(c); b = c.blobopen('t', 'x', 1); c.__init__(':memory:'); assert len(b.read()) == 100; started.set()"},
+		// A virtual table has statements of its own.
+		{name: "virtual table", code: "def f(): c = con(); write(c); r = virtual(c); sleep()\nstart(f)", rounds: 5},
+		{name: "virtual table after a second __init__", code: "c = con(); write(c); r = virtual(c); c.__init__(':memory:'); assert r.fetchone(); started.set()", rounds: 5},
+		{name: "rtree", code: "def f():\n  c = con(); write(c); c.execute('create virtual table v using rtree(id, a, b, +c)'); c.executemany('insert into v values (?, ?, ?, ?)', [(i, i, i + 1, 'c') for i in range(500)])\n  r = c.execute('select * from v where a > 3'); r.fetchone(); sleep()\nstart(f)", rounds: 5},
+		{name: "virtual table whose content calls a function", code: "def f():\n  c = con(); c.create_function('g', 1, sleep); write(c); c.execute('create view w as select rowid as id, g(x) as a from t')\n" +
+			"  c.execute(\"create virtual table v using fts5(a, content='w', content_rowid='id')\"); c.execute(\"insert into v(rowid, a) values (1, 'a b')\"); c.execute(\"select a from v where v match 'a'\").fetchall()\nstart(f)", rounds: 5},
+		{name: "table-valued function", code: "def f(): c = con(); write(c); c.execute('create table u(a, b, c)'); r = c.execute('select * from pragma_table_info(?)', ('u',)); r.fetchone(); sleep()\nstart(f)", rounds: 5},
 		// The close of a connection waits for the cache that it shares with one that is
 		// in a function.
 		{name: "close of a shared cache", code: "def shared(): return sqlite3.connect('file:' + P + '?cache=shared', uri=True, isolation_level=None, check_same_thread=False)\n" +
@@ -115,7 +125,8 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 				closeSoon(t, it)
 			}
 			// On a busy machine the threads that the end has woken can take a moment.
-			check := "c = sqlite3.connect(P, timeout=20, isolation_level=None); c.execute('begin immediate')\n" +
+			check := "c = con(':memory:'); virtual(c); c.close()\n" +
+				"c = sqlite3.connect(P, timeout=20, isolation_level=None); c.execute('begin immediate')\n" +
 				"n = c.execute('select count(*) from t where x = -1').fetchone()[0]; c.execute('commit'); c.close()\n"
 			if !c.commits {
 				check += "assert n == 0, n"

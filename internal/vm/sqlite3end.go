@@ -330,17 +330,34 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 		sqlite3.Xsqlite3_db_config(tls, db, sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, libc.VaList(args, int32(1), uintptr(0)))
 		libc.Xfree(tls, args)
 	}
-	for {
-		stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0)
-		if stmt == 0 {
-			break
-		}
+	// The reset of a statement closes its cursors, and a cursor of a virtual table
+	// finalizes the statements that it has. They are newer, and next_stmt goes from the
+	// newest statement to the oldest.
+	for stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0); stmt != 0; stmt = sqlite3.Xsqlite3_next_stmt(tls, db, stmt) {
 		if sqlite3.Xsqlite3_stmt_busy(tls, stmt) != 0 {
 			libc.AtomicStoreNInt32(stmt+unsafe.Offsetof(sqlite3.TVdbe{}.Frc), sqlite3.SQLITE_INTERRUPT, 0)
+		}
+		sqlite3.Xsqlite3_reset(tls, stmt)
+	}
+	for {
+		stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0)
+		for stmt != 0 && sqliteOfVirtualTable(stmt) {
+			stmt = sqlite3.Xsqlite3_next_stmt(tls, db, stmt)
+		}
+		if stmt == 0 {
+			break
 		}
 		sqlite3.Xsqlite3_finalize(tls, stmt)
 	}
 	sqlite3.Xsqlite3_close_v2(tls, db)
+}
+
+// sqliteOfVirtualTable reports whether stmt is a statement that a table of fts5 or
+// rtree prepared for itself and finalizes when SQLite closes the database. No statement
+// of the program has the flag.
+func sqliteOfVirtualTable(stmt uintptr) bool {
+	flags := stmt + unsafe.Offsetof(sqlite3.TVdbe{}.FprepFlags)
+	return **(**uint8)(unsafe.Pointer(&flags))&sqlite3.SQLITE_PREPARE_PERSISTENT != 0
 }
 
 // sqliteForgetMutexes unlocks the mutexes that a TLS of tlss still has: no
