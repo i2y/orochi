@@ -48,8 +48,9 @@ func (k *endKit) module() *Module {
 		},
 	})
 	return NewModule("host", Members{
-		"wait":  FuncOf("wait", k.wait),
-		"later": AsyncFuncOf("later", k.wait),
+		"wait":   FuncOf("wait", k.wait),
+		"later":  AsyncFuncOf("later", k.wait),
+		"cancel": FuncOf("cancel", func() { k.cancel() }),
 		// The error of cut does not say why it failed.
 		"cut": FuncOf("cut", func(ctx context.Context) error { k.wait(ctx); return errors.New("the request was cut") }),
 		"detached": Func("detached", func(t *Thread, _ Args) (Object, error) {
@@ -203,20 +204,23 @@ lines.append(f'late: {outcome(lambda: asyncio.run(late()))}')
 // TestRunInterruptedTask checks that a task that the interrupt of a Run ended
 // writes nothing when it is collected: the error of the Run tells of the interrupt.
 func TestRunInterruptedTask(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	k := &endKit{}
+	it := startTestInterpreter(t, func(o *Options) { o.Modules = []*Module{k.module()} })
 	defer closeTestInterpreter(t, it)
 	if err := it.Exec(context.Background(), `
-import asyncio, gc
+import asyncio, gc, host
 async def busy():
+    host.cancel()
     while True: pass
 async def main():
     task = asyncio.create_task(busy())
-    await asyncio.sleep(60)
+    await asyncio.sleep(3600)
 `); err != nil {
 		t.Fatal(err)
 	}
-	err, _ := runInterrupted(t, it, "asyncio.run(main())", 50*time.Millisecond)
-	checkInterrupted(t, err, context.Canceled)
+	ctx, cancel := context.WithCancel(context.Background())
+	k.cancel = cancel
+	checkInterrupted(t, it.Exec(ctx, "asyncio.run(main())"), context.Canceled)
 	if err := it.Exec(context.Background(), "gc.collect(); gc.collect()"); err != nil {
 		t.Fatal(err)
 	}
@@ -227,13 +231,14 @@ async def main():
 
 // checkToolErrorAtTheEnd checks that an Execute whose tool returns an error
 // because the Execute is over says why it is over.
-func checkToolErrorAtTheEnd(t *testing.T, newExecutor func(*testing.T, ExecOptions) *Executor) {
-	var end atomic.Pointer[context.CancelFunc] // ends it, or nil
-	var limit atomic.Pointer[context.Context]  // the ctx of the Execute
+func checkToolErrorAtTheEnd(t *testing.T, newExecutor func(*testing.T, ExecOptions) *Executor, child bool) {
+	type execution struct {
+		ctx context.Context
+		end func() // ends ctx
+	}
+	var now atomic.Pointer[execution]
 	call := func(ctx context.Context, args string) (string, error) {
-		if cancel := end.Load(); cancel != nil {
-			(*cancel)()
-		}
+		now.Load().end()
 		<-ctx.Done()
 		if strings.Contains(args, "cut") {
 			return "", errors.New("the request was cut")
@@ -241,8 +246,7 @@ func checkToolErrorAtTheEnd(t *testing.T, newExecutor func(*testing.T, ExecOptio
 		return "", ctx.Err()
 	}
 	keys := func(args string) ([]string, error) {
-		_, err := call(*limit.Load(), args)
-		time.Sleep(10 * time.Millisecond) // the contexts made from it end a moment later
+		_, err := call(now.Load().ctx, args)
 		return nil, err
 	}
 	e := newExecutor(t, ExecOptions{Tools: []Tool{
@@ -251,6 +255,22 @@ func checkToolErrorAtTheEnd(t *testing.T, newExecutor func(*testing.T, ExecOptio
 		{Name: "keys", Params: []string{"how"}, Call: call, Keys: keys},
 		{Name: "laterkeys", Params: []string{"how"}, Async: true, Call: call, Keys: keys},
 	}})
+	run := func(src string, why error) *Result {
+		t.Helper()
+		ctx := newEndableContext()
+		now.Store(&execution{ctx, func() { ctx.end(why) }})
+		if child && why == context.DeadlineExceeded {
+			// The child process has a clock of its own, so that the time has to pass.
+			real, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			defer cancel()
+			now.Store(&execution{real, func() {}})
+		}
+		res, err := e.Execute(now.Load().ctx, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
 	checkStop(t, execute(t, e, "import asyncio, tools"), StopFinished, "")
 	for _, src := range []string{
 		"tools.wait()",
@@ -258,53 +278,38 @@ func checkToolErrorAtTheEnd(t *testing.T, newExecutor func(*testing.T, ExecOptio
 		"try: tools.wait()\nexcept tools.ToolError: 'swallowed'",
 		"await tools.later()",
 		"await asyncio.gather(tools.later('cut'), tools.later())",
-		"asyncio.run(asyncio.wait_for(tools.later(), 60))",
+		"asyncio.run(asyncio.wait_for(tools.later(), 3600))",
 		"tools.keys()",
 		"await tools.laterkeys()",
 	} {
 		for range 5 {
-			ctx, cancel := context.WithCancel(context.Background())
-			end.Store(&cancel)
-			limit.Store(&ctx)
-			res, err := e.Execute(ctx, src)
-			cancel()
-			if err != nil {
-				t.Fatal(err)
-			}
+			res := run(src, context.Canceled)
 			if res.Stop != StopCancelled || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" {
 				t.Errorf("%s: %s", src, resultJSON(res))
 				break
 			}
 		}
-		end.Store(nil)
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-		limit.Store(&ctx)
-		res, err := e.Execute(ctx, src)
-		cancel()
-		if err != nil {
-			t.Fatal(err)
+		if child && strings.Contains(src, "keys") {
+			// The contexts made from one whose time has passed are done a moment later,
+			// that of the Execute too.
+			continue
 		}
-		if res.Stop != StopTime {
+		if res := run(src, context.DeadlineExceeded); res.Stop != StopTime {
 			t.Errorf("%s: %s", src, resultJSON(res))
 		}
 	}
 
 	// The handlers of the interrupt go on after a tool that fails.
-	ctx, cancel := context.WithCancel(context.Background())
-	end.Store(&cancel)
-	res, err := e.Execute(ctx, `
+	res := run(`
 try: tools.wait()
 finally:
     try: tools.wait('cut')
     except tools.ToolError as e: print(e)
     print('and the rest')
-`)
-	if err != nil {
-		t.Fatal(err)
-	}
+`, context.Canceled)
 	if res.Stop != StopCancelled || res.Stdout != "the request was cut\nand the rest\n" {
 		t.Errorf("handlers: %s", resultJSON(res))
 	}
 }
 
-func TestToolErrorAtTheEnd(t *testing.T) { checkToolErrorAtTheEnd(t, newTestExecutor) }
+func TestToolErrorAtTheEnd(t *testing.T) { checkToolErrorAtTheEnd(t, newTestExecutor, false) }

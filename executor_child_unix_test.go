@@ -1002,4 +1002,4 @@ func TestChildEnvironment(t *testing.T) {
 	}
 }
 
-func TestChildToolErrorAtTheEnd(t *testing.T) { checkToolErrorAtTheEnd(t, newChildExecutor) }
+func TestChildToolErrorAtTheEnd(t *testing.T) { checkToolErrorAtTheEnd(t, newChildExecutor, true) }
