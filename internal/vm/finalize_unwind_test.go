@@ -2,6 +2,7 @@ package vm
 
 import (
 	"bytes"
+	"math"
 	"runtime"
 	"strings"
 	"sync"
@@ -27,6 +28,24 @@ func unwindTest(t *testing.T) {
 		gcUnwind.base.Store(oldBase)
 		gcUnwind.Unlock()
 	})
+}
+
+// noUnwinding makes no unwinding start during the test, and waits for the end of
+// one that runs.
+func noUnwinding(t *testing.T) {
+	t.Helper()
+	gcUnwind.Lock()
+	old := unwindMin
+	unwindMin = math.MaxUint64
+	gcUnwind.Unlock()
+	t.Cleanup(func() {
+		gcUnwind.Lock()
+		unwindMin = old
+		gcUnwind.Unlock()
+	})
+	if !comesTrue(func() bool { return gcUnwind.run.Load() == nil }) {
+		t.Fatal("the unwinding does not end")
+	}
 }
 
 // unwindAgain makes the next one start whatever the last one left.

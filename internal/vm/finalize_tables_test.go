@@ -12,7 +12,8 @@ import (
 // finalizers that was there when it started, also when the program makes many such
 // objects while it marks.
 //
-// No other collection comes just before it. The tables are looked through once
+// No other collection comes just before it, so none of an unwinding either, which
+// the finalizers of a heap of this size start. The tables are looked through once
 // after each collection, and when the next one marks already by then, that keeps
 // the garbage until the one after it.
 func TestFinalizersFoundWhileObjectsAreMade(t *testing.T) {
@@ -21,6 +22,7 @@ func TestFinalizersFoundWhileObjectsAreMade(t *testing.T) {
 		_    [7]uint64
 	}
 	g := newGILTest(t)
+	noUnwinding(t)
 	var ballast *node // the collection takes a while
 	for range 1 << 21 {
 		ballast = &node{next: ballast}
@@ -55,6 +57,7 @@ def make(cls, n):
 	}
 	freed := 0 // by this collection: a later one finds the rest
 	done := make(chan struct{})
+	cycles := gcCycles()
 	go func() {
 		runtime.GC()
 		for _, wp := range old {
@@ -64,16 +67,13 @@ def make(cls, n):
 		}
 		close(done)
 	}()
-	for marking := true; marking; {
+	// It has ended when the marking has. The sweep can take long on one processor.
+	for gcCycles() == cycles {
 		if err := g.run(g.ts, "make(New, 2000)"); err != "" {
 			t.Fatal(err)
 		}
-		select {
-		case <-done:
-			marking = false
-		default:
-		}
 	}
+	<-done
 	runtime.KeepAlive(ballast)
 	if freed <= 4900 {
 		t.Errorf("the collection has found %d objects of %d", freed, len(old))
