@@ -700,9 +700,16 @@ func sqliteRaiseException(ts *ThreadState, typ Value, errcode int32, errmsg stri
 }
 
 // sqliteSetErrorFromDB is set_error_from_db: it returns the error code of
-// db, or SQLITE_OK where no exception is to be raised.
+// db, or SQLITE_OK where no exception is to be raised. When the wait for another
+// thread that uses db ended (sqliteHold), the exception is that of the end.
 func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr) int32 {
-	return sqliteReadDBError(tls, db).set(ts, state)
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return sqlite3.SQLITE_INTERRUPT
+	}
+	e := sqliteReadDBError(tls, db)
+	held.letGo()
+	return e.set(ts, state)
 }
 
 // sqliteDBError is a copy of the error of a database. orochi: a caller that

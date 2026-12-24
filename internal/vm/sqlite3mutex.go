@@ -220,6 +220,14 @@ func (m *sqliteGILMutex) forget() {
 	m.Unlock()
 }
 
+// own makes tls the owner of m, which it has locked.
+func (m *sqliteGILMutex) own(tls *libc.TLS) {
+	atomic.StoreInt32(&m.id, tls.ID)
+	if m.recursive {
+		m.cnt = 1
+	}
+}
+
 // sqliteMutexLockBlocking locks m for tls. If this Python thread still holds
 // the GIL, the blocking acquisition is made after detaching it. This is the
 // central lock-order rule of the binding: never wait for an SQLite mutex
@@ -238,11 +246,8 @@ func sqliteMutexLockBlocking(tls *libc.TLS, m *sqliteGILMutex) {
 	if detach {
 		PyEval_SaveThread(ts)
 	}
-	if !sqliteMutexWait(tls, ts, m) {
-		atomic.StoreInt32(&m.id, tls.ID)
-		if m.recursive {
-			m.cnt = 1
-		}
+	if sqliteMutexWait(tls, ts, m, nil) == sqliteMutexLocked {
+		m.own(tls)
 	}
 	if !detach {
 		return
@@ -257,17 +262,27 @@ func sqliteMutexLockBlocking(tls *libc.TLS, m *sqliteGILMutex) {
 	attached = true
 }
 
-// sqliteMutexWait locks m for the thread of ts, which has released the GIL. It
-// returns true when the thread has inherited m (sqliteMutexInherit).
-func sqliteMutexWait(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex) (inherited bool) {
+// The results of sqliteMutexWait.
+const (
+	sqliteMutexLocked    = iota // the thread has m, and becomes the owner
+	sqliteMutexInherited        // sqliteMutexInherit gave it m
+	sqliteMutexEnded            // ends ended the wait
+)
+
+// sqliteMutexWait locks m for the thread of ts, which has released the GIL. The
+// wait ends without m soon after ends, if it is not nil, reports true.
+func sqliteMutexWait(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex, ends func() bool) int {
 	if ts == nil {
 		PyMutex_LockFlags(nil, &m.mu, _Py_LOCK_DONT_DETACH)
-		return false
+		return sqliteMutexLocked
 	}
 	// The other threads of an interpreter that is finalized end: the one that
 	// finalizes it does not wait for what they do.
 	finalizes := _PyInterpreterState_GetFinalizing(ts.interp) == ts
 	interval := sqliteMutexWaitInterval
+	if ends != nil {
+		interval = sqliteMutexWaitInterval / 10
+	}
 	if finalizes {
 		interval = sqliteMutexWaitInterval / 50
 	}
@@ -275,7 +290,7 @@ func sqliteMutexWait(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex) (inherit
 	for {
 		if finalizes {
 			if sqliteMutexInherit(tls, m) {
-				return true
+				return sqliteMutexInherited
 			}
 			if id := atomic.LoadInt32(&m.id); id != ended {
 				sqliteEndOwner(ts, id)
@@ -283,7 +298,10 @@ func sqliteMutexWait(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex) (inherit
 			}
 		}
 		if _PyMutex_LockTimed(nil, &m.mu, interval, _Py_LOCK_DONT_DETACH) == PY_LOCK_ACQUIRED {
-			return false
+			return sqliteMutexLocked
+		}
+		if ends != nil && ends() {
+			return sqliteMutexEnded
 		}
 		if sqliteThreadEnds(ts) && sqliteOwnerGone(atomic.LoadInt32(&m.id)) {
 			if _, heir := sqliteHeirs.Load(tls.ID); !heir {
@@ -326,7 +344,8 @@ func sqliteMutexInherit(tls *libc.TLS, m *sqliteGILMutex) bool {
 }
 
 // sqliteMutexWaitInterval is how often, in nanoseconds, a thread that waits
-// for a mutex of SQLite looks whether its run has ended.
+// for a mutex of SQLite looks whether its run has ended. One that the
+// cancellation of its Run interrupts looks ten times as often.
 const sqliteMutexWaitInterval PyTime_t = 50e6
 
 // sqliteAttach gives ts the GIL in the middle of a call of SQLite, also when
@@ -414,6 +433,13 @@ func sqliteMutexLeave(tls *libc.TLS, mp uintptr) {
 		m.Unlock()
 		return
 	}
+	m.leave()
+}
+
+// leave is sqliteMutexLeave for a recursive mutex.
+//
+//go:noinline
+func (m *sqliteGILMutex) leave() {
 	m.cnt--
 	if m.cnt == 0 {
 		atomic.StoreInt32(&m.id, 0)

@@ -141,8 +141,14 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
 	blob := sqliteUseBlob(self.sqliteBlobHandle)
+	held, ok := sqliteHold(ts, self.db)
+	if !ok {
+		sqliteUnuseBlob(ts, self.sqliteBlobHandle)
+		return NULL
+	}
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_blob_read(tls, blob, p, int32(length), int32(offset))
+	held.letGo()
 	PyEval_RestoreThread(save)
 	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	if rc != sqlite3.SQLITE_OK {
@@ -212,10 +218,16 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 	sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
 	blob := sqliteUseBlob(self.sqliteBlobHandle)
+	held, ok := sqliteHold(ts, self.db)
+	if !ok {
+		sqliteUnuseBlob(ts, self.sqliteBlobHandle)
+		return -1
+	}
 	call := sqliteBlock(ts, self.db)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_blob_write(tls, blob, p, int32(len(data)), int32(offset))
 	call.end()
+	held.letGo()
 	PyEval_RestoreThread(save)
 	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	if rc != sqlite3.SQLITE_OK {
@@ -315,7 +327,9 @@ func sqliteBlobExit(ts *ThreadState, selfV Value, args []Value) Value {
 	if !sqliteCheckBlob(ts, self) {
 		return NULL
 	}
-	sqliteCloseBlob(ts, self.sqliteBlobHandle)
+	if !sqliteBlobCloseHeld(ts, self) {
+		return NULL
+	}
 	return Py_False
 }
 
@@ -488,12 +502,35 @@ func sqliteBlobAssSubscript(ts *ThreadState, op, item, value Value) int {
 	return -1
 }
 
+// sqliteBlobCloseHeld closes self, whose connection is open. It returns false with
+// an exception, and self stays open, when the wait for another thread ended
+// (sqliteHold).
+func sqliteBlobCloseHeld(ts *ThreadState, self *sqliteBlob) bool {
+	if self.blob != 0 {
+		sqliteUseDB(self.connection)
+		defer sqliteUnuseDB(ts, self.connection)
+		held, ok := sqliteHold(ts, self.db)
+		if !ok {
+			return false
+		}
+		if self.db == self.connection.db { // which stays open until the end of the use
+			defer held.letGo()
+		} else {
+			held.letGo()
+		}
+	}
+	sqliteCloseBlob(ts, self.sqliteBlobHandle)
+	return true
+}
+
 func sqliteBlobClose(ts *ThreadState, selfV Value) Value {
 	self := sqliteBlobCAST(selfV)
 	if !sqliteCheckConnection(ts, self.connection) || !sqliteCheckThread(ts, self.connection) {
 		return NULL
 	}
-	sqliteCloseBlob(ts, self.sqliteBlobHandle)
+	if !sqliteBlobCloseHeld(ts, self) {
+		return NULL
+	}
 	return Py_None
 }
 

@@ -185,7 +185,8 @@ func sqliteSettleClose(ts *ThreadState, self *sqliteConnection) {
 // time it does not wait as long as the connection's timeout says, if there is
 // such an object: the lock may be this process's own. A finalizer may close
 // self: then there is an exception, and the result is an error. The result is
-// sqliteRefused, with an exception, when self is the target of a backup.
+// sqliteRefused, with an exception, when self is the target of a backup, or when
+// the cancellation of the Run ended the wait for another thread (sqliteHold).
 //
 // db is the handle of sqliteUseDB, which the caller still uses.
 func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call func(tls *libc.TLS) int32) int32 {
@@ -197,21 +198,17 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call 
 func sqliteRetryEntered(ts *ThreadState, self *sqliteConnection, db, sql uintptr, enter bool, call func(tls *libc.TLS) int32) int32 {
 	tls := sqliteThreadTLS(ts)
 	if self.db != db || !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
-		if enter && !sqliteEnter(ts, self) {
-			return sqliteRefused
-		}
-		block := sqliteBlock(ts, db)
-		save := PyEval_SaveThread(ts)
-		rc := call(tls)
-		block.end()
-		PyEval_RestoreThread(save)
-		if enter {
-			sqliteLeave(self)
-		}
-		return rc
+		return sqliteCallOnce(ts, self, db, enter, call)
 	}
 
 	if enter && !sqliteEnter(ts, self) {
+		return sqliteRefused
+	}
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		if enter {
+			sqliteLeave(self)
+		}
 		return sqliteRefused
 	}
 	block := sqliteBlock(ts, db)
@@ -235,6 +232,7 @@ func sqliteRetryEntered(ts *ThreadState, self *sqliteConnection, db, sql uintptr
 	}
 	locked := sqliteIsLockError(tls, db, rc)
 	sqlite3.Xsqlite3_mutex_leave(tls, mutex)
+	held.letGo()
 	PyEval_RestoreThread(save)
 	if enter {
 		sqliteLeave(self)
@@ -248,14 +246,24 @@ func sqliteRetryEntered(ts *ThreadState, self *sqliteConnection, db, sql uintptr
 	if !sqliteStillOpen(ts, self, db) {
 		return sqlite3.SQLITE_MISUSE
 	}
+	return sqliteCallOnce(ts, self, db, enter, call)
+}
+
+// sqliteCallOnce is a try of sqliteRetryEntered.
+func sqliteCallOnce(ts *ThreadState, self *sqliteConnection, db uintptr, enter bool, call func(tls *libc.TLS) int32) int32 {
 	if enter && !sqliteEnter(ts, self) {
 		return sqliteRefused
 	}
-	block = sqliteBlock(ts, db)
-	save = PyEval_SaveThread(ts)
-	rc = call(tls)
-	block.end()
-	PyEval_RestoreThread(save)
+	rc := int32(sqliteRefused)
+	if held, ok := sqliteHold(ts, db); ok {
+		tls := sqliteThreadTLS(ts)
+		block := sqliteBlock(ts, db)
+		save := PyEval_SaveThread(ts)
+		rc = call(tls)
+		block.end()
+		held.letGo()
+		PyEval_RestoreThread(save)
+	}
 	if enter {
 		sqliteLeave(self)
 	}
@@ -280,7 +288,8 @@ func sqliteIsLockError(tls *libc.TLS, db uintptr, rc int32) bool {
 // that the program dropped, whose writes no other connection sees before, and
 // it releases the dropped cursors of self when they keep it at an old
 // snapshot of a database in WAL mode, which the statement would read without
-// an error. It returns false with an exception when a finalizer closed self.
+// an error. It returns false with an exception when a finalizer closed self, or
+// when the wait for another thread ended (sqliteHold).
 func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 	db := self.db
 	if db == 0 { // closed by another thread, while the caller waited for its mutex
@@ -295,12 +304,14 @@ func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 	if !self.state.cursors.mayBeDropped(ts, self.stmts) {
 		return true
 	}
-	tls := sqliteThreadTLS(ts)
-	if sqlite3.Xsqlite3_get_autocommit(tls, db) == 0 {
+	switch sqliteAutocommitOf(ts, db) {
+	case sqliteRefused:
+		return false
+	case 0:
 		// The transaction has its snapshot, which CPython reads too.
 		return true
 	}
-	if sqliteSnapshotIsOld(tls, db) {
+	if sqliteSnapshotIsOld(sqliteThreadTLS(ts), db) {
 		self.state.cursors.settle(ts, collectLookup, self.stmts)
 	}
 	return sqliteStillOpen(ts, self, db)

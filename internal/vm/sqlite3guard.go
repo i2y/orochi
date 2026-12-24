@@ -163,7 +163,7 @@ func sqliteCheckNoTarget(ts *ThreadState, self *sqliteConnection) bool {
 }
 
 // sqliteRefused is the result, one that SQLite does not have, of a call that
-// sqliteEnter refused.
+// sqliteEnter or sqliteHold refused. There is an exception then.
 const sqliteRefused = -1
 
 // sqliteReads reports whether a statement of db that reads a database is in
