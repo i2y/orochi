@@ -103,6 +103,15 @@ that programs can observe is translated from the C code of CPython 3.15.3
   quotients are identical). `fourstep.c`, `sixstep.c` and `transpose.c` (cache
   blocking of the transform) are not translated. The arithmetic state machine,
   rounding, flags and special-value rules are bit-for-bit libmpdec's.
+  An operation that may take longer than about a millisecond (the functions
+  `Long...` of `work.go` tell from the digits, the exponents and the precision)
+  runs with a `mpdec.Work`: the loops over the words ask it for the size of their
+  next piece, and it calls a check about once in a millisecond, for `_decimal`
+  `PyErr_CheckSignals`. A check that raised unwinds the operation with a panic that
+  `mpdec.Interruptible` recovers, before its status reaches the context. The check
+  may give the GIL up and run Python code, so the operation works on a copy of its
+  context, and no lock of the package is held while it runs. Short operations have
+  the nil `Work`.
 
   The functions of the C library that the `math`, `cmath` and float code call
   come from CORE-MATH (commit df4d068, `third_party/core-math-src`), whose

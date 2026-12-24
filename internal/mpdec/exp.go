@@ -50,7 +50,7 @@ func expDigits(exp int64) int64 {
 func zeropad(r Mpd, ctx *Context, status *uint32) Mpd {
 	if !r.isspecial() && !r.iszero() && r.Digits < ctx.Prec {
 		shift := ctx.Prec - r.Digits
-		r2, ok := shiftlMpd(&r, shift, status)
+		r2, ok := shiftlMpd(ctx.Work, &r, shift, status)
 		if !ok {
 			*status |= MPD_Malloc_error
 			return r
@@ -72,6 +72,7 @@ func qpowUint(base *Mpd, exp uint64, resultsign uint8, ctx *Context, status *uin
 	// Highest set bit of exp.
 	n := uint64(1) << (bits64(exp) - 1)
 	for n >>= 1; n != 0; n >>= 1 {
+		ctx.Work.did(loopCost)
 		result = Qmul(&result, &result, ctx, &workstatus)
 		if exp&n != 0 {
 			result = Qmul(&result, base, ctx, &workstatus)
@@ -100,12 +101,13 @@ func bits64(x uint64) uint {
 // qpowMpd is _mpd_qpow_mpd(): integer power with a decimal exponent.
 func qpowMpd(tbase, texp *Mpd, resultsign uint8, ctx *Context, status *uint32) Mpd {
 	workstatus := uint32(0)
-	maxctx := Maxcontext()
+	maxctx := maxcontextWith(ctx.Work)
 	two := Settriple(MPD_POS, 2, 0)
 	result := Qcopy(&mpdOne, status)
 	texpv := *texp
 	tbasev := *tbase
 	for !texpv.iszero() {
+		ctx.Work.did(loopCost)
 		if texpv.Coeff.isOdd() {
 			result = Qmul(&result, &tbasev, ctx, &workstatus)
 			*status |= workstatus
@@ -145,7 +147,7 @@ func qpowInt(base, exp *Mpd, resultsign uint8, ctx *Context, status *uint32) Mpd
 
 	var result Mpd
 	workstatus := uint32(0)
-	n := qabsUint(exp, &workstatus)
+	n := qabsUint(exp, ctx.Work, &workstatus)
 	if workstatus&MPD_Invalid_operation != 0 {
 		texp := Qcopy(exp, status)
 		result = qpowMpd(&tbase, &texp, resultsign, &workctx, status)
@@ -164,7 +166,7 @@ func qexpCheckOne(a *Mpd, ctx *Context, status *uint32) (Mpd, bool) {
 	lim := Settriple(MPD_POS, 9, -(ctx.Prec + 1))
 	aa := *a
 	aa.Flags &^= MPD_NEG
-	if cmpNumeric(&aa, &lim) <= 0 {
+	if cmpNumeric(ctx.Work, &aa, &lim) <= 0 {
 		*status |= MPD_Rounded | MPD_Inexact
 		return Settriple(MPD_POS, 1, 0), true
 	}
@@ -206,7 +208,7 @@ func qexpInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 		return r
 	}
 
-	workctx := Maxcontext()
+	workctx := maxcontextWith(ctx.Work)
 	workctx.Prec = ctx.Prec + t + 2
 	if workctx.Prec < 10 {
 		workctx.Prec = 10
@@ -223,6 +225,7 @@ func qexpInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 
 	sum := Settriple(MPD_POS, 1, 0)
 	for j := n - 1; j >= 1; j-- {
+		ctx.Work.did(loopCost)
 		word := Settriple(MPD_POS, uint64(j), 0)
 		tmp := Qdiv(&result, &word, &workctx, &workctx.Status)
 		sum = Qfma(&sum, &tmp, &mpdOne, &workctx, &workctx.Status)
@@ -285,7 +288,7 @@ func Qexp(a *Mpd, ctx *Context, status *uint32) Mpd {
 			t1 := Qadd(&result, &ulp, &workctx, &workctx.Status)
 			t2 := Qsub(&result, &ulp, &workctx, &workctx.Status)
 			cmpstatus := uint32(0)
-			if result.isspecial() || result.iszerocoeff() || Qcmp(&t1, &t2, &cmpstatus) == 0 {
+			if result.isspecial() || result.iszerocoeff() || Qcmp(&t1, &t2, ctx.Work, &cmpstatus) == 0 {
 				workctx.Clamp = ctx.Clamp
 				result = zeropad(result, &workctx, status)
 				CheckUnderflow(&result, &workctx, status)

@@ -65,7 +65,7 @@ func qaddsub(a, b *Mpd, signB uint8, ctx *Context, status *uint32) Mpd {
 				small = &tiny
 			}
 			shift := big.Exp - small.Exp
-			c, ok := shiftlCoeff(big.Coeff, shift)
+			c, ok := shiftlCoeff(ctx.Work, big.Coeff, shift)
 			if !ok {
 				return Seterror(MPD_Malloc_error, status)
 			}
@@ -87,7 +87,7 @@ func qaddsub(a, b *Mpd, signB uint8, ctx *Context, status *uint32) Mpd {
 	var resultSign uint8
 	var resultCoeff coefficient
 	if signA == signB {
-		resultCoeff = addCoeff(big.Coeff, small.Coeff)
+		resultCoeff = addCoeff(ctx.Work, big.Coeff, small.Coeff)
 		resultSign = signB
 	} else {
 		cmp := big.Coeff.cmp(small.Coeff)
@@ -95,7 +95,7 @@ func qaddsub(a, b *Mpd, signB uint8, ctx *Context, status *uint32) Mpd {
 			big, small = small, big
 			swap++
 		}
-		resultCoeff = subCoeff(big.Coeff, small.Coeff)
+		resultCoeff = subCoeff(ctx.Work, big.Coeff, small.Coeff)
 		resultSign = signA
 		if swap&1 != 0 {
 			resultSign = signB

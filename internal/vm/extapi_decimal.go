@@ -11,7 +11,7 @@ func PyDec_IsFinite(v Value) bool { return asDecimal(v).dec.Isfinite() }
 // v.as_tuple() has. v is finite.
 func PyDec_Digits(v Value) (digits string, exponent int64) {
 	d := &asDecimal(v).dec
-	return d.CoeffString(), d.Exp
+	return d.CoeffString(nil), d.Exp
 }
 
 // PyDec_IsSigned is v.is_signed().

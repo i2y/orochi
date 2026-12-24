@@ -82,7 +82,7 @@ func qsqrtInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 
 	var l int64
 	if a.Exp&1 != 0 {
-		if c, ok = shiftlCoeff(c, 1); !ok {
+		if c, ok = shiftlCoeff(ctx.Work, c, 1); !ok {
 			return Seterror(MPD_Malloc_error, status)
 		}
 		l = (a.Digits >> 1) + 1
@@ -93,45 +93,45 @@ func qsqrtInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 	shift := prec - l
 	exact := false
 	if shift >= 0 {
-		if c, ok = shiftlCoeff(c, 2*shift); !ok {
+		if c, ok = shiftlCoeff(ctx.Work, c, 2*shift); !ok {
 			return Seterror(MPD_Malloc_error, status)
 		}
 		exact = true
 	} else {
 		var rnd uint64
-		c, rnd = shiftrCoeff(c, coeffDigits(c), -2*shift)
+		c, rnd = shiftrCoeff(ctx.Work, c, coeffDigits(c), -2*shift)
 		exact = rnd == 0
 	}
 	idealExp -= shift
 
 	// Newton iteration: result = floor(sqrt(c)).
-	result, ok := shiftlCoeff(coefficient{small: 1}, prec)
+	result, ok := shiftlCoeff(ctx.Work, coefficient{small: 1}, prec)
 	if !ok {
 		return Seterror(MPD_Malloc_error, status)
 	}
 	for {
-		q, _ := quoRemCoeff(c, result)
+		q, _ := quoRemCoeff(ctx.Work, c, result)
 		if result.cmp(q) <= 0 {
 			break
 		}
-		result, _ = quoRemCoeff(addCoeff(result, q), coefficient{small: 2})
+		result, _ = quoRemCoeff(ctx.Work, addCoeff(ctx.Work, result, q), coefficient{small: 2})
 	}
 
 	if exact {
-		exact = mulCoeff(result, result).cmp(c) == 0
+		exact = mulCoeff(ctx.Work, result, result).cmp(c) == 0
 	}
 
 	if exact {
 		if shift >= 0 {
-			result, _ = shiftrCoeff(result, coeffDigits(result), shift)
-		} else if result, ok = shiftlCoeff(result, -shift); !ok {
+			result, _ = shiftrCoeff(ctx.Work, result, coeffDigits(result), shift)
+		} else if result, ok = shiftlCoeff(ctx.Work, result, -shift); !ok {
 			return Seterror(MPD_Malloc_error, status)
 		}
 		idealExp += shift
 	} else {
 		lsd := result.lsd()
 		if lsd == 0 || lsd == 5 {
-			result = incrCoeff(result)
+			result = incrCoeff(ctx.Work, result)
 		}
 	}
 

@@ -146,30 +146,26 @@ var fntCache struct {
 	m map[[2]int]*fntTable
 }
 
-func getFntTable(modnum int, n int) *fntTable {
+func getFntTable(wk *Work, modnum int, n int) *fntTable {
 	key := [2]int{modnum, n}
 	fntCache.Lock()
-	defer fntCache.Unlock()
-	if t := fntCache.m[key]; t != nil {
+	t := fntCache.m[key]
+	fntCache.Unlock()
+	if t != nil {
+		// The checks of newFntTable, so that their number does not depend on
+		// the operations before this one.
+		for i := 0; wk != nil && i < n/2; {
+			i = wk.next(i, n/2, 2*butterflyCost)
+		}
 		return t
 	}
+	// Without the lock, as the check of wk may wait for others that want it.
+	t = newFntTable(wk, modnum, n)
+	fntCache.Lock()
+	defer fntCache.Unlock()
 	if fntCache.m == nil {
 		fntCache.m = make(map[[2]int]*fntTable)
 	}
-	mo := fntMont[modnum]
-	// omega = root**((p-1)/n), a primitive n-th root of unity (_mpd_getkernel).
-	omega := mo.powMont(mo.toMont(fntRoots[modnum]), (mo.p-1)/uint64(n))
-	omegaInv := mo.powMont(omega, uint64(n)-1)
-	t := &fntTable{w: make([]uint64, n/2), wi: make([]uint64, n/2)}
-	x, y := mo.one, mo.one
-	for i := 0; i < n/2; i++ {
-		t.w[i] = x
-		t.wi[i] = y
-		x = mo.mul(x, omega)
-		y = mo.mul(y, omegaInv)
-	}
-	nInv := mo.powMont(mo.toMont(uint64(n)), mo.p-2) // n**-1 * R
-	t.nInv = mo.toMont(nInv)                         // n**-1 * R**2
 	// Keep the cache small: transforms of different sizes are rarely mixed.
 	if len(fntCache.m) >= 24 {
 		for k := range fntCache.m {
@@ -181,60 +177,136 @@ func getFntTable(modnum int, n int) *fntTable {
 	return t
 }
 
+func newFntTable(wk *Work, modnum int, n int) *fntTable {
+	mo := fntMont[modnum]
+	// omega = root**((p-1)/n), a primitive n-th root of unity (_mpd_getkernel).
+	omega := mo.powMont(mo.toMont(fntRoots[modnum]), (mo.p-1)/uint64(n))
+	omegaInv := mo.powMont(omega, uint64(n)-1)
+	t := &fntTable{w: make([]uint64, n/2), wi: make([]uint64, n/2)}
+	x, y := mo.one, mo.one
+	for i := 0; i < n/2; {
+		for end := wk.next(i, n/2, 2*butterflyCost); i < end; i++ {
+			t.w[i] = x
+			t.wi[i] = y
+			x = mo.mul(x, omega)
+			y = mo.mul(y, omegaInv)
+		}
+	}
+	nInv := mo.powMont(mo.toMont(uint64(n)), mo.p-2) // n**-1 * R
+	t.nInv = mo.toMont(nInv)                         // n**-1 * R**2
+	return t
+}
+
+// fntPiece is the number of words of a piece of a pass of a transform. The
+// blocks of the pass that are longer are cut, and of the others a piece has
+// several.
+const fntPiece = 1 << 16
+
 // fntDif is the forward transform (fnt_dif2): natural order in, bit-reversed
 // order out.
-func fntDif(mo *montgomery, x []uint64, w []uint64) {
+func fntDif(wk *Work, mo *montgomery, x []uint64, w []uint64) {
 	n := len(x)
 	for half := n / 2; half >= 1; half >>= 1 {
 		step := n / (2 * half)
-		for start := 0; start < n; start += 2 * half {
-			lo := x[start : start+half]
-			hi := x[start+half : start+2*half]
-			for j := 0; j < half; j++ {
-				a, b := lo[j], hi[j]
-				lo[j] = mo.add(a, b)
-				hi[j] = mo.mul(mo.sub(a, b), w[j*step])
+		if 2*half > fntPiece {
+			for start := 0; start < n; start += 2 * half {
+				for j := start; j < start+half; j += fntPiece / 2 {
+					wk.did(fntPiece / 2 * butterflyCost)
+					fntDifRun(mo, x[j:j+fntPiece/2], x[j+half:j+half+fntPiece/2], w[(j-start)*step:], step)
+				}
+			}
+			continue
+		}
+		for start := 0; start < n; {
+			end := min(n, start+fntPiece)
+			wk.did((end - start) / 2 * butterflyCost)
+			for ; start < end; start += 2 * half {
+				lo := x[start : start+half]
+				hi := x[start+half : start+2*half]
+				for j := 0; j < half; j++ {
+					a, b := lo[j], hi[j]
+					lo[j] = mo.add(a, b)
+					hi[j] = mo.mul(mo.sub(a, b), w[j*step])
+				}
 			}
 		}
+	}
+}
+
+// fntDifRun is a piece of a block of a pass of fntDif.
+func fntDifRun(mo *montgomery, lo, hi []uint64, w []uint64, step int) {
+	hi = hi[:len(lo)]
+	for j := range lo {
+		a, b := lo[j], hi[j]
+		lo[j] = mo.add(a, b)
+		hi[j] = mo.mul(mo.sub(a, b), w[j*step])
 	}
 }
 
 // fntDit is the inverse transform without the 1/n scaling: bit-reversed
 // order in, natural order out.
-func fntDit(mo *montgomery, x []uint64, wi []uint64) {
+func fntDit(wk *Work, mo *montgomery, x []uint64, wi []uint64) {
 	n := len(x)
 	for half := 1; half < n; half <<= 1 {
 		step := n / (2 * half)
-		for start := 0; start < n; start += 2 * half {
-			lo := x[start : start+half]
-			hi := x[start+half : start+2*half]
-			for j := 0; j < half; j++ {
-				a := lo[j]
-				b := mo.mul(hi[j], wi[j*step])
-				lo[j] = mo.add(a, b)
-				hi[j] = mo.sub(a, b)
+		if 2*half > fntPiece {
+			for start := 0; start < n; start += 2 * half {
+				for j := start; j < start+half; j += fntPiece / 2 {
+					wk.did(fntPiece / 2 * butterflyCost)
+					fntDitRun(mo, x[j:j+fntPiece/2], x[j+half:j+half+fntPiece/2], wi[(j-start)*step:], step)
+				}
+			}
+			continue
+		}
+		for start := 0; start < n; {
+			end := min(n, start+fntPiece)
+			wk.did((end - start) / 2 * butterflyCost)
+			for ; start < end; start += 2 * half {
+				lo := x[start : start+half]
+				hi := x[start+half : start+2*half]
+				for j := 0; j < half; j++ {
+					a := lo[j]
+					b := mo.mul(hi[j], wi[j*step])
+					lo[j] = mo.add(a, b)
+					hi[j] = mo.sub(a, b)
+				}
 			}
 		}
 	}
 }
 
+// fntDitRun is a piece of a block of a pass of fntDit.
+func fntDitRun(mo *montgomery, lo, hi []uint64, wi []uint64, step int) {
+	hi = hi[:len(lo)]
+	for j := range lo {
+		a := lo[j]
+		b := mo.mul(hi[j], wi[j*step])
+		lo[j] = mo.add(a, b)
+		hi[j] = mo.sub(a, b)
+	}
+}
+
 // fntConvolute is fnt_convolute(): the cyclic convolution of u and v modulo
 // the modulus, of length n (a power of two at least 4), in a fresh array.
-func fntConvolute(u, v []uint64, n int, modnum int) []uint64 {
+func fntConvolute(wk *Work, u, v []uint64, n int, modnum int) []uint64 {
 	mo := fntMont[modnum]
-	tb := getFntTable(modnum, n)
+	tb := getFntTable(wk, modnum, n)
 	a := make([]uint64, n)
 	copy(a, u)
 	b := make([]uint64, n)
 	copy(b, v)
-	fntDif(mo, a, tb.w)
-	fntDif(mo, b, tb.w)
-	for i := range a {
-		a[i] = mo.mul(a[i], b[i])
+	fntDif(wk, mo, a, tb.w)
+	fntDif(wk, mo, b, tb.w)
+	for i := 0; i < n; {
+		for end := wk.next(i, n, butterflyCost); i < end; i++ {
+			a[i] = mo.mul(a[i], b[i])
+		}
 	}
-	fntDit(mo, a, tb.wi)
-	for i := range a {
-		a[i] = mo.mul(a[i], tb.nInv)
+	fntDit(wk, mo, a, tb.wi)
+	for i := 0; i < n; {
+		for end := wk.next(i, n, butterflyCost); i < end; i++ {
+			a[i] = mo.mul(a[i], tb.nInv)
+		}
 	}
 	return a
 }
@@ -261,22 +333,25 @@ func initCrt() {
 
 // mulWordsFNT multiplies two non-empty word vectors through the transform
 // (_mpd_fntmul); the result has len(u)+len(v) words.
-func mulWordsFNT(u, v []uint64) []uint64 {
+func mulWordsFNT(wk *Work, u, v []uint64) []uint64 {
 	rsize := len(u) + len(v)
 	n := 4
 	for n < rsize-1 {
 		n <<= 1
 	}
 	crtConst.once.Do(initCrt)
-	r1 := fntConvolute(u, v, n, 0)
-	r2 := fntConvolute(u, v, n, 1)
-	r3 := fntConvolute(u, v, n, 2)
+	r1 := fntConvolute(wk, u, v, n, 0)
+	r2 := fntConvolute(wk, u, v, n, 1)
+	r3 := fntConvolute(wk, u, v, n, 2)
 
 	m2, m3 := fntMont[1], fntMont[2]
 	p1, p2, p3 := fntModuli[0], fntModuli[1], fntModuli[2]
 	w := make([]uint64, rsize)
 	var c0, c1, c2 uint64 // carry, three words
 	for i := 0; i < rsize-1; i++ {
+		if i%loopPiece == 0 {
+			wk.did(loopPiece * crtCost)
+		}
 		x1 := r1[i]
 		// x2 := (r2 - x1) * P1**-1 mod P2
 		y := x1

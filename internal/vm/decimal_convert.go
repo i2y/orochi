@@ -80,7 +80,10 @@ func decTupleAsString(ts *ThreadState, dectuple Value) string {
 	if len(digits.ObItem) == 0 && isNumeric {
 		b.WriteByte('0')
 	}
-	for _, digitv := range digits.ObItem {
+	for i, digitv := range digits.ObItem {
+		if i%decCheckItems == decCheckItems-1 && PyErr_CheckSignals(ts) != 0 {
+			return ""
+		}
 		if !PyLong_Check(digitv) {
 			PyErr_SetString(ts, PyExc_ValueError, "coefficient must be a tuple of digits")
 			return ""

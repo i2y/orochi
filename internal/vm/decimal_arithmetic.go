@@ -71,8 +71,12 @@ func nmDecAdd(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
+	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
+	if mpdec.LongAdd(da, db, ctx) {
+		return decLongBinary(ts, mpdec.Qadd, da, db, context)
+	}
 	status := uint32(0)
-	x := mpdec.Qadd(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qadd(da, db, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -81,8 +85,12 @@ func nmDecSub(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
+	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
+	if mpdec.LongAdd(da, db, ctx) {
+		return decLongBinary(ts, mpdec.Qsub, da, db, context)
+	}
 	status := uint32(0)
-	x := mpdec.Qsub(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qsub(da, db, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -91,8 +99,12 @@ func nmDecMul(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
+	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
+	if mpdec.LongMul(da, db, ctx) {
+		return decLongBinary(ts, mpdec.Qmul, da, db, context)
+	}
 	status := uint32(0)
-	x := mpdec.Qmul(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qmul(da, db, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -101,8 +113,12 @@ func nmDecDiv(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
+	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
+	if mpdec.LongDiv(da, db, ctx) {
+		return decLongBinary(ts, mpdec.Qdiv, da, db, context)
+	}
 	status := uint32(0)
-	x := mpdec.Qdiv(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qdiv(da, db, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -111,8 +127,12 @@ func nmDecRem(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
+	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
+	if mpdec.LongDivmod(da, db, ctx) {
+		return decLongBinary(ts, mpdec.Qrem, da, db, context)
+	}
 	status := uint32(0)
-	x := mpdec.Qrem(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qrem(da, db, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -121,8 +141,12 @@ func nmDecFloorDiv(ts *ThreadState, v, w Value) Value {
 	if !ok {
 		return res
 	}
+	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx
+	if mpdec.LongDivmod(da, db, ctx) {
+		return decLongBinary(ts, mpdec.Qdivint, da, db, context)
+	}
 	status := uint32(0)
-	x := mpdec.Qdivint(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qdivint(da, db, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -131,8 +155,12 @@ func nmDecNegative(ts *ThreadState, v Value) Value {
 	if !ok {
 		return res
 	}
+	d, ctx := &asDecimal(v).dec, &asDecContext(context).ctx
+	if mpdec.LongUnary(d, ctx) {
+		return decLongUnary(ts, mpdec.Qminus, d, context, ctx)
+	}
 	status := uint32(0)
-	x := mpdec.Qminus(&asDecimal(v).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qminus(d, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -141,8 +169,12 @@ func nmDecPositive(ts *ThreadState, v Value) Value {
 	if !ok {
 		return res
 	}
+	d, ctx := &asDecimal(v).dec, &asDecContext(context).ctx
+	if mpdec.LongUnary(d, ctx) {
+		return decLongUnary(ts, mpdec.Qplus, d, context, ctx)
+	}
 	status := uint32(0)
-	x := mpdec.Qplus(&asDecimal(v).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qplus(d, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -151,8 +183,12 @@ func nmDecAbsolute(ts *ThreadState, v Value) Value {
 	if !ok {
 		return res
 	}
+	d, ctx := &asDecimal(v).dec, &asDecContext(context).ctx
+	if mpdec.LongUnary(d, ctx) {
+		return decLongUnary(ts, mpdec.Qabs, d, context, ctx)
+	}
 	status := uint32(0)
-	x := mpdec.Qabs(&asDecimal(v).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qabs(d, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -177,12 +213,7 @@ func nmDecDivmod(ts *ThreadState, a, b Value) Value {
 	if bb.IsNULL() || Is(bb, Py_NotImplemented) {
 		return bb
 	}
-	status := uint32(0)
-	q, r := mpdec.Qdivmod(&asDecimal(aa).dec, &asDecimal(bb).dec, &asDecContext(context).ctx, &status)
-	if decAddstatus(ts, context, status) != 0 {
-		return NULL
-	}
-	return PyTuple_Pack(PyDec_FromMpd(ts, q, nil), PyDec_FromMpd(ts, r, nil))
+	return decDivmod(ts, &asDecimal(aa).dec, &asDecimal(bb).dec, context)
 }
 
 func nmDecPower(ts *ThreadState, base, exp, mod Value) Value {
@@ -203,11 +234,28 @@ func nmDecPower(ts *ThreadState, base, exp, mod Value) Value {
 		if c.IsNULL() || Is(c, Py_NotImplemented) {
 			return c
 		}
-		status := uint32(0)
-		x := mpdec.Qpowmod(&asDecimal(a).dec, &asDecimal(b).dec, &asDecimal(c).dec, &asDecContext(context).ctx, &status)
-		return decFinishUnary(ts, x, context, status)
+		return decPowmod(ts, &asDecimal(a).dec, &asDecimal(b).dec, &asDecimal(c).dec, context)
+	}
+	return decPow(ts, &asDecimal(a).dec, &asDecimal(b).dec, context)
+}
+
+// decPow is mpd_qpow, and decPowmod mpd_qpowmod.
+func decPow(ts *ThreadState, a, b *mpdec.Mpd, context Value) Value {
+	ctx := &asDecContext(context).ctx
+	if mpdec.LongPow(a, b, ctx) {
+		return decLongBinary(ts, mpdec.Qpow, a, b, context)
 	}
 	status := uint32(0)
-	x := mpdec.Qpow(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+	x := mpdec.Qpow(a, b, ctx, &status)
+	return decFinishUnary(ts, x, context, status)
+}
+
+func decPowmod(ts *ThreadState, a, b, c *mpdec.Mpd, context Value) Value {
+	ctx := &asDecContext(context).ctx
+	if mpdec.LongPowmod(a, b, c, ctx) {
+		return decLongTernary(ts, mpdec.Qpowmod, a, b, c, context)
+	}
+	status := uint32(0)
+	x := mpdec.Qpowmod(a, b, c, ctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }

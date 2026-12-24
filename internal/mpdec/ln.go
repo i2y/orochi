@@ -38,7 +38,7 @@ const ln10Digits = "230258509299404568401799145468436420760110148862877297603332
 
 const ln10Len = int64(1216)
 
-var ln10Coeff = coeffFromDigits(ln10Digits)
+var ln10Coeff = coeffFromDigits(nil, ln10Digits)
 
 // ln10Mpd is the constant _mpd_ln10.
 func ln10Mpd() Mpd {
@@ -126,16 +126,16 @@ func lnSchedulePrec(klist []int64, maxprec, initprec int64) int {
 }
 
 // Qln10 is mpd_qln10(): log(10) with ulp error < 1 at precision prec.
-func Qln10(prec int64, status *uint32) Mpd {
+func Qln10(prec int64, wk *Work, status *uint32) Mpd {
 	shift := ln10Len - prec
 	if shift < 0 {
 		shift = 0
 	}
 	c := ln10Mpd()
-	result, rnd := shiftrMpd(&c, shift)
+	result, rnd := shiftrMpd(wk, &c, shift)
 	result.Exp = -(result.Digits - 1)
 
-	maxcontext := Maxcontext()
+	maxcontext := maxcontextWith(wk)
 	if prec < ln10Len {
 		maxcontext.Prec = prec
 		result = result.applyRoundExcess(rnd, &maxcontext, status)
@@ -143,7 +143,7 @@ func Qln10(prec int64, status *uint32) Mpd {
 		return result
 	}
 
-	varcontext := Maxcontext()
+	varcontext := maxcontextWith(wk)
 	varcontext.Round = MPD_ROUND_TRUNC
 
 	var klist [MPD_MAX_PREC_LOG2]int64
@@ -203,13 +203,13 @@ func qlnInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 		z.Flags |= MPD_NEG
 	}
 
-	maxcontext := Maxcontext()
-	varcontext := Maxcontext()
+	maxcontext := maxcontextWith(ctx.Work)
+	varcontext := maxcontextWith(ctx.Work)
 	varcontext.Round = MPD_ROUND_TRUNC
 
 	maxprec := ctx.Prec + 2
 	if t == 0 && (x <= 15 || x >= 800) {
-		cmp := cmpNumeric(&v, &mpdOne)
+		cmp := cmpNumeric(ctx.Work, &v, &mpdOne)
 		tmp := Qsub(&v, &mpdOne, &maxcontext, &maxcontext.Status)
 		if maxcontext.Status&MPD_Errors != 0 {
 			*status |= MPD_Inexact | MPD_Rounded
@@ -242,7 +242,7 @@ func qlnInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 
 		if v.Digits > varcontext.Prec {
 			shift := v.Digits - varcontext.Prec
-			vtmp, _ := shiftrMpd(&v, shift)
+			vtmp, _ := shiftrMpd(ctx.Work, &v, shift)
 			vtmp.Exp += shift
 			tmp = Qmul(&vtmp, &tmp, &varcontext, status)
 		} else {
@@ -256,7 +256,7 @@ func qlnInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 		}
 	}
 
-	ln10 := Qln10(maxprec+1, status)
+	ln10 := Qln10(maxprec+1, ctx.Work, status)
 	tmp := QmulI64(&ln10, t, &maxcontext, status)
 	result := Qadd(&tmp, &z, &maxcontext, status)
 
@@ -281,7 +281,7 @@ func Qln(a *Mpd, ctx *Context, status *uint32) Mpd {
 	if a.isnegative() {
 		return Seterror(MPD_Invalid_operation, status)
 	}
-	if cmpNumeric(a, &mpdOne) == 0 {
+	if cmpNumeric(ctx.Work, a, &mpdOne) == 0 {
 		return Settriple(MPD_POS, 0, 0)
 	}
 
@@ -316,7 +316,7 @@ func Qln(a *Mpd, ctx *Context, status *uint32) Mpd {
 			t1 := Qadd(&result, &ulp, &workctx, &workctx.Status)
 			t2 := Qsub(&result, &ulp, &workctx, &workctx.Status)
 			cmpstatus := uint32(0)
-			if result.isspecial() || result.iszerocoeff() || Qcmp(&t1, &t2, &cmpstatus) == 0 {
+			if result.isspecial() || result.iszerocoeff() || Qcmp(&t1, &t2, ctx.Work, &cmpstatus) == 0 {
 				workctx.Clamp = ctx.Clamp
 				CheckUnderflow(&result, &workctx, status)
 				return Qfinalize(result, &workctx, status)
@@ -331,10 +331,10 @@ func Qln(a *Mpd, ctx *Context, status *uint32) Mpd {
 
 // qlog10Inner is _mpd_qlog10().
 func qlog10Inner(a *Mpd, ctx *Context, status *uint32, finalize bool) Mpd {
-	workctx := Maxcontext()
+	workctx := maxcontextWith(ctx.Work)
 	workctx.Prec = ctx.Prec + 3
 	result := qlnInner(a, &workctx, status)
-	ln10 := Qln10(workctx.Prec, status)
+	ln10 := Qln10(workctx.Prec, ctx.Work, status)
 
 	finctx := workctx
 	if finalize {
@@ -402,7 +402,7 @@ func Qlog10(a *Mpd, ctx *Context, status *uint32) Mpd {
 			t1 := Qadd(&result, &ulp, &workctx, &workctx.Status)
 			t2 := Qsub(&result, &ulp, &workctx, &workctx.Status)
 			cmpstatus := uint32(0)
-			if result.isspecial() || result.iszerocoeff() || Qcmp(&t1, &t2, &cmpstatus) == 0 {
+			if result.isspecial() || result.iszerocoeff() || Qcmp(&t1, &t2, ctx.Work, &cmpstatus) == 0 {
 				workctx.Clamp = ctx.Clamp
 				CheckUnderflow(&result, &workctx, status)
 				return Qfinalize(result, &workctx, status)

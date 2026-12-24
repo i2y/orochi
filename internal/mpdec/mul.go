@@ -49,7 +49,7 @@ func qmulUnfinalized(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 		}
 		return qmulInf(a, b, status)
 	}
-	c := mulCoeff(a.Coeff, b.Coeff)
+	c := mulCoeff(ctx.Work, a.Coeff, b.Coeff)
 	r := Mpd{
 		Flags: a.sign() ^ b.sign(),
 		Exp:   a.Exp + b.Exp,

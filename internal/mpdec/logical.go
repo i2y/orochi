@@ -36,61 +36,51 @@ package mpdec
 
 // digitsLE returns the coefficient's decimal digits, least significant
 // first, without leading zeros (empty for zero).
-func digitsLE(c coefficient) []byte {
-	s := c.String()
+func digitsLE(wk *Work, c coefficient) []byte {
+	s := c.digits(wk)
 	n := len(s)
 	d := make([]byte, n)
-	for i := 0; i < n; i++ {
-		d[i] = s[n-1-i] - '0'
+	for i := 0; i < n; {
+		for end := wk.nextBytes(i, n); i < end; i++ {
+			d[i] = s[n-1-i] - '0'
+		}
 	}
 	return d
 }
 
 // coeffFromDigitsLE builds a coefficient from little-endian digits.
-func coeffFromDigitsLE(d []byte) coefficient {
+func coeffFromDigitsLE(wk *Work, d []byte) coefficient {
 	for len(d) > 0 && d[len(d)-1] == 0 {
+		wk.did(1)
 		d = d[:len(d)-1]
 	}
 	if len(d) == 0 {
 		return coeffSmall(0)
 	}
 	s := make([]byte, len(d))
-	for i := 0; i < len(d); i++ {
-		s[len(d)-1-i] = d[i] + '0'
+	for i := 0; i < len(d); {
+		for end := wk.nextBytes(i, len(d)); i < end; i++ {
+			s[len(d)-1-i] = d[i] + '0'
+		}
 	}
-	return coeffFromDigits(string(s))
+	return coeffFromDigits(wk, string(s))
 }
 
-func checkLogicalOperand(a *Mpd) bool {
+// logicalDigits returns the digits of a when it is a logical operand: an int
+// of zeros and ones.
+func logicalDigits(wk *Work, a *Mpd) ([]byte, bool) {
 	if a.isspecial() || a.isnegative() || a.Exp != 0 {
-		return false
+		return nil, false
 	}
-	for _, digit := range digitsLE(a.Coeff) {
-		if digit > 1 {
-			return false
+	d := digitsLE(wk, a.Coeff)
+	for i := 0; i < len(d); {
+		for end := wk.nextBytes(i, len(d)); i < end; i++ {
+			if d[i] > 1 {
+				return nil, false
+			}
 		}
 	}
-	return true
-}
-
-// logicalDigits validates both operands and returns their digit slices.
-func logicalOperands(a, b *Mpd) ([]byte, []byte, bool) {
-	if a.isspecial() || b.isspecial() || a.isnegative() || b.isnegative() ||
-		a.Exp != 0 || b.Exp != 0 {
-		return nil, nil, false
-	}
-	da, db := digitsLE(a.Coeff), digitsLE(b.Coeff)
-	for _, digit := range da {
-		if digit > 1 {
-			return nil, nil, false
-		}
-	}
-	for _, digit := range db {
-		if digit > 1 {
-			return nil, nil, false
-		}
-	}
-	return da, db, true
+	return d, true
 }
 
 func finishLogical(r coefficient, sign uint8, ctx *Context) Mpd {
@@ -100,48 +90,48 @@ func finishLogical(r coefficient, sign uint8, ctx *Context) Mpd {
 
 // Qinvert is mpd_qinvert().
 func Qinvert(a *Mpd, ctx *Context, status *uint32) Mpd {
-	if !checkLogicalOperand(a) {
+	da, ok := logicalDigits(ctx.Work, a)
+	if !ok {
 		return Seterror(MPD_Invalid_operation, status)
 	}
-	da := digitsLE(a.Coeff)
 	digits := a.Digits
 	if ctx.Prec > digits {
 		digits = ctx.Prec
 	}
 	out := make([]byte, digits)
-	for i := int64(0); i < digits; i++ {
-		bit := byte(0)
-		if i < int64(len(da)) {
-			bit = da[i]
-		}
-		if bit == 0 {
-			out[i] = 1
+	for i := 0; i < len(out); {
+		for end := ctx.Work.nextBytes(i, len(out)); i < end; i++ {
+			if i >= len(da) || da[i] == 0 {
+				out[i] = 1
+			}
 		}
 	}
-	return finishLogical(coeffFromDigitsLE(out), MPD_POS, ctx)
+	return finishLogical(coeffFromDigitsLE(ctx.Work, out), MPD_POS, ctx)
 }
 
 func qlogical(a, b *Mpd, ctx *Context, status *uint32, op func(x, y byte) byte) Mpd {
-	da, db, ok := logicalOperands(a, b)
+	da, ok := logicalDigits(ctx.Work, a)
 	if !ok {
 		return Seterror(MPD_Invalid_operation, status)
 	}
-	n := len(da)
-	if len(db) > n {
-		n = len(db)
+	db, ok := logicalDigits(ctx.Work, b)
+	if !ok {
+		return Seterror(MPD_Invalid_operation, status)
 	}
-	out := make([]byte, n)
-	for i := 0; i < n; i++ {
-		var x, y byte
-		if i < len(da) {
-			x = da[i]
+	out := make([]byte, max(len(da), len(db)))
+	for i := 0; i < len(out); {
+		for end := ctx.Work.nextBytes(i, len(out)); i < end; i++ {
+			var x, y byte
+			if i < len(da) {
+				x = da[i]
+			}
+			if i < len(db) {
+				y = db[i]
+			}
+			out[i] = op(x, y)
 		}
-		if i < len(db) {
-			y = db[i]
-		}
-		out[i] = op(x, y)
 	}
-	return finishLogical(coeffFromDigitsLE(out), MPD_POS, ctx)
+	return finishLogical(coeffFromDigitsLE(ctx.Work, out), MPD_POS, ctx)
 }
 
 // Qand is mpd_qand().
@@ -176,11 +166,11 @@ func Qxor(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 
 // shiftrInplace is mpd_qshiftr_inplace(): a truncating decimal right shift
 // of the coefficient, keeping the exponent.
-func shiftrInplace(a Mpd, n int64) Mpd {
+func shiftrInplace(wk *Work, a Mpd, n int64) Mpd {
 	if n <= 0 {
 		return a
 	}
-	shifted, _ := shiftrMpd(&a, n)
+	shifted, _ := shiftrMpd(wk, &a, n)
 	return shifted
 }
 
@@ -195,7 +185,7 @@ func Qrotate(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 		return Seterror(MPD_Invalid_operation, status)
 	}
 	workstatus := uint32(0)
-	n := QgetI64(b, &workstatus)
+	n := QgetI64(b, ctx.Work, &workstatus)
 	if workstatus&MPD_Invalid_operation != 0 {
 		return Seterror(MPD_Invalid_operation, status)
 	}
@@ -219,14 +209,14 @@ func Qrotate(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 	}
 	big := av
 	if lshift > 0 {
-		shifted, ok2 := shiftlMpd(&av, lshift, status)
+		shifted, ok2 := shiftlMpd(ctx.Work, &av, lshift, status)
 		if !ok2 {
 			return Seterror(MPD_Malloc_error, status)
 		}
 		big = shifted
 	}
 	big = big.capToPrec(ctx.Prec)
-	small := shiftrInplace(av, rshift)
+	small := shiftrInplace(ctx.Work, av, rshift)
 	return qaddsub(&big, &small, small.sign(), ctx, status)
 }
 
@@ -239,7 +229,7 @@ func Qshiftn(a *Mpd, n int64, ctx *Context, status *uint32) Mpd {
 		return Qcopy(a, status)
 	}
 	if n >= 0 && n <= ctx.Prec {
-		r, ok := shiftlMpd(a, n, status)
+		r, ok := shiftlMpd(ctx.Work, a, n, status)
 		if !ok {
 			return Seterror(MPD_Malloc_error, status)
 		}
@@ -247,7 +237,7 @@ func Qshiftn(a *Mpd, n int64, ctx *Context, status *uint32) Mpd {
 	}
 	if n < 0 && n >= -ctx.Prec {
 		r := Qcopy(a, status).capToPrec(ctx.Prec)
-		return shiftrInplace(r, -n)
+		return shiftrInplace(ctx.Work, r, -n)
 	}
 	return Seterror(MPD_Invalid_operation, status)
 }
@@ -263,7 +253,7 @@ func Qshift(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 		return Seterror(MPD_Invalid_operation, status)
 	}
 	workstatus := uint32(0)
-	n := QgetI64(b, &workstatus)
+	n := QgetI64(b, ctx.Work, &workstatus)
 	if workstatus&MPD_Invalid_operation != 0 {
 		return Seterror(MPD_Invalid_operation, status)
 	}
@@ -274,14 +264,14 @@ func Qshift(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 		return Qcopy(a, status)
 	}
 	if n >= 0 {
-		r, ok := shiftlMpd(a, n, status)
+		r, ok := shiftlMpd(ctx.Work, a, n, status)
 		if !ok {
 			return Seterror(MPD_Malloc_error, status)
 		}
 		return r.capToPrec(ctx.Prec)
 	}
 	r := Qcopy(a, status).capToPrec(ctx.Prec)
-	return shiftrInplace(r, -n)
+	return shiftrInplace(ctx.Work, r, -n)
 }
 
 // Qscaleb is mpd_qscaleb().
@@ -295,7 +285,7 @@ func Qscaleb(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 		return Seterror(MPD_Invalid_operation, status)
 	}
 	workstatus := uint32(0)
-	n := qabsUint(b, &workstatus)
+	n := qabsUint(b, ctx.Work, &workstatus)
 	maxjump := uint64(2) * uint64(ctx.Emax+ctx.Prec)
 	if uint64(n) > maxjump || workstatus&MPD_Invalid_operation != 0 {
 		return Seterror(MPD_Invalid_operation, status)
@@ -367,7 +357,7 @@ func QnextToward(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 	if r, ok := qcheckNans(a, b, ctx, status); ok {
 		return r
 	}
-	c := cmpNumeric(a, b)
+	c := cmpNumeric(ctx.Work, a, b)
 	if c == 0 {
 		return QcopySign(a, b, status)
 	}

@@ -41,6 +41,7 @@ func workcontext(ctx *Context) Context {
 		Round: ctx.Round,
 		Clamp: ctx.Clamp,
 		Allcr: ctx.Allcr,
+		Work:  ctx.Work,
 	}
 }
 
@@ -71,9 +72,9 @@ func qmaxmin(a, b *Mpd, ctx *Context, status *uint32, wantMax, mag bool) Mpd {
 	}
 	var c int
 	if mag {
-		c = cmpAbs(a, b)
+		c = cmpAbs(ctx.Work, a, b)
 	} else {
-		c = cmpNumeric(a, b)
+		c = cmpNumeric(ctx.Work, a, b)
 	}
 	if c == 0 {
 		c = cmpNumequal(a, b)
@@ -143,7 +144,7 @@ func QremNear(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 		qdigits := q.Digits
 		isodd := q.Coeff.isOdd()
 
-		wctx := Maxcontext()
+		wctx := maxcontextWith(ctx.Work)
 		wctx.Status = 0
 		var q2 Mpd
 		if a.sign() == b.sign() {
@@ -155,7 +156,7 @@ func QremNear(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 			e := Seterror(wctx.Status&MPD_Errors, status)
 			return e
 		}
-		cmp := cmpAbs(&q2, &r)
+		cmp := cmpAbs(ctx.Work, &q2, &r)
 		if cmp < 0 || (cmp == 0 && isodd) {
 			if allnine && qdigits == ctx.Prec {
 				return Seterror(MPD_Division_impossible, status)
