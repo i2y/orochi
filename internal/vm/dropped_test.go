@@ -5,6 +5,7 @@ package vm
 import (
 	"math/bits"
 	"runtime"
+	"runtime/debug"
 	"testing"
 	"time"
 )
@@ -1295,6 +1296,42 @@ del files; gc.collect()
 	}
 	if n := g.ts.interp.fin.walks - before; n > 200 {
 		t.Errorf("%d walks through the queue for 2000 objects", n)
+	}
+}
+
+// TestDroppedBurstNotNested: the finalizers of many dropped files run one after the
+// other, and not each in the one before it.
+func TestDroppedBurstNotNested(t *testing.T) {
+	g := newGILTest(t)
+	// No collection by itself finds a part of the files, which the program would
+	// finalize where it is.
+	percent := debug.SetGCPercent(-1)
+	defer debug.SetGCPercent(percent)
+	if err := g.run(g.ts, droppedPrelude+`
+import gc
+gc.collect()
+def drop():
+    for i in range(50): open(P(str(i)), "w").write("x")
+drop()
+`); err != "" {
+		t.Fatal(err)
+	}
+	fs := &g.ts.interp.fin
+	if !comesTrue(func() bool {
+		python_sweep_all_frames(g.ts)
+		collectGoGarbage()
+		return fs.finalizerQueueLen() >= 50
+	}) {
+		t.Fatal("the collector has not found the file objects")
+	}
+	depth := 0
+	fs.enqueue(g.ts.interp, finQueued{seq: 1 << 62, runs: actionNative, action: func(ts *ThreadState) { depth = ts.finalizers }})
+	runPendingFinalizers(g.ts)
+	if depth == 0 || depth > 2 {
+		t.Errorf("the last of 51 finalizers runs in %d others", depth-1)
+	}
+	if err := g.run(g.ts, "assert all(read(str(i)) == b'x' for i in range(50)); shutil.rmtree(D)"); err != "" {
+		t.Error(err)
 	}
 }
 

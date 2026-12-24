@@ -975,7 +975,11 @@ func pythonFinalizer(o *Object) bool {
 // runQueueNative is runQueue for the objects whose finalizers run no Python
 // code (finQueued.native). The others stay queued.
 func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
-	// Each finalizer that uses a file looks here, and the queue can be long.
+	// Each finalizer that uses a file looks here, and the queue can be long. The
+	// first one runs the rest, and those that it runs leave it to that one.
+	if ts.finalizers > 1 {
+		return 0
+	}
 	added := fs.added.Load()
 	if ts.noNative == added {
 		return 0

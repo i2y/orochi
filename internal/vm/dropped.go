@@ -396,7 +396,12 @@ func (fs *finalizerState) runNeeded(ts *ThreadState, need func(o *Object) bool, 
 	}
 	if ts.finalizers > 0 || ts.rawFile > 0 || ts.unwinds || signalHandlersPending(ts) {
 		ran = fs.runQueueNative(ts)
-		return ran, look()
+		if state = look(); state == dropGone && need != nil && fs.runQueueWhere(ts, func(q *finQueued) bool {
+			return q.native() && q.o != nil && need(q.o)
+		}, nil) != 0 {
+			state = look()
+		}
+		return ran, state
 	}
 	if need == nil {
 		ran = fs.runQueueWhere(ts, (*finQueued).native, nil)
