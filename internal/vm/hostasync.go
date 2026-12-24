@@ -31,9 +31,11 @@
 //
 // The loop holds its port (its selector has drain() as a callback), and nobody
 // else does: the interpreter has only weak pointers to the loop and to the port
-// (hostPortEntry). So a loop that the program drops goes with its port, the
-// calls and their tasks, whatever the works do. An event loop tells nobody that
-// it was closed. The bell is closed, with its pipe, when
+// (hostPortEntry). So a loop that the program has closed and drops goes with its
+// port, the calls and their tasks, whatever the works do. (One that it has not
+// closed stays until the interpreter ends, as an event loop is a cycle with a
+// __del__: finalize.go.) An event loop tells nobody that it was closed. The bell
+// is closed, with its pipe, when
 //   - Go collects the port (a cleanup, which gets the bell),
 //   - a port is made for another loop, and this one is closed or gone
 //     (sweep), so that a program that calls asyncio.run() all the time does not
