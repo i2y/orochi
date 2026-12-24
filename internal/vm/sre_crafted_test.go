@@ -39,24 +39,28 @@ for n in 1, 2:
 }
 
 // TestSreInterruptLongCount interrupts searches in which a repeat counts to
-// the end of a long text from each position.
+// the end of a long text from each position. A search that is not interrupted
+// takes hours, and its alarm would be seen only as it returns.
 func TestSreInterruptLongCount(t *testing.T) {
 	out, errOut, status := runOrochiChild(t, `
-import re, signal, time
+import re, signal
 class Alarm(Exception):
     pass
-def alarm(*args):
-    raise Alarm
+def search(pattern, text):
+    return pattern.search(text)
+def alarm(signum, frame):
+    # An alarm that comes before the search does not count.
+    if frame.f_code is search.__code__ and frame.f_lineno == search.__code__.co_firstlineno + 1:
+        raise Alarm
 signal.signal(signal.SIGALRM, alarm)
 for pattern in r'\w*\s', r'(\w*)[xy]', r'\w*+x', r'\w{2,}x':
     pattern = re.compile(pattern)
-    start = time.monotonic()
-    signal.setitimer(signal.ITIMER_REAL, 0.1)
+    signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
     try:
-        print(pattern.search('\u0100' * 500_000))
+        print(search(pattern, '\u0100' * 5_000_000))
     except Alarm:
-        if time.monotonic() - start > 5:
-            print(pattern, 'was interrupted after', time.monotonic() - start)
+        pass
+    signal.setitimer(signal.ITIMER_REAL, 0)
 print('done')
 `)
 	if status != 0 || out != "done\n" || errOut != "" {

@@ -12,7 +12,8 @@ import (
 )
 
 // TestLongWorkInterrupted: the cancellation of a Run ends the operations on
-// large ints.
+// large ints at the first check and at a later one: they check again and again.
+// A check is a step of the budget of the Run, whose end cancels it.
 func TestLongWorkInterrupted(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	x, y, m := randomNat(r, 4<<20), randomNat(r, 4<<20), randomNat(r, 20000)
@@ -31,17 +32,22 @@ func TestLongWorkInterrupted(t *testing.T) {
 		"parse":      func(w *longWork) { w.parse(digits, 10) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			ts, cancel := newCancelTest(t)
-			time.AfterFunc(50*time.Millisecond, cancel)
-			w := &longWork{ts: ts}
-			start := time.Now()
-			f(w)
-			if d := time.Since(start); !w.failed || PyErr_Occurred(ts) == nil {
-				t.Errorf("the operation ended after %v without the interrupt", d)
-			} else if d > 2*time.Second {
-				t.Errorf("the operation ended after %v", d)
+			for _, checks := range []int64{1, 9} {
+				ts, _ := newCancelTest(t)
+				before := PyThreadState_Steps(ts)
+				if !PyThreadState_SetMaxSteps(ts, checks, nil) {
+					t.Fatal("the budget is refused")
+				}
+				w := &longWork{ts: ts}
+				start := time.Now()
+				f(w)
+				d, steps := time.Since(start), PyThreadState_Steps(ts)-before
+				if !w.failed || PyErr_Occurred(ts) == nil {
+					t.Errorf("the operation ended after %d checks without the interrupt", steps)
+				}
+				t.Logf("%d checks: %v, %d steps", checks, d, steps)
+				PyErr_Clear(ts)
 			}
-			PyErr_Clear(ts)
 		})
 	}
 }

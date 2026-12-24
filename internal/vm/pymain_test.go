@@ -300,7 +300,8 @@ func TestPymainFinalization(t *testing.T) {
 		{name: "atexit starts threads", args: []string{"-c", `import atexit, threading, time
 def run(n):
     print('run', n, flush=True)
-    time.sleep(0.1)
+    while atexit._ncallbacks(): # until the functions have been called
+        time.sleep(0.001)
     if n:
         atexit.register(start, n - 1)
     print('ran', n, flush=True)
@@ -320,7 +321,8 @@ interp = interpreters.create()
 interp.exec("""if True:
     import atexit, threading, time
     def run():
-        time.sleep(0.1)
+        while atexit._ncallbacks():
+            time.sleep(0.001)
         print('sub', flush=True)
     def start():
         threading.Thread(target=run).start()

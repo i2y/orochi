@@ -14,13 +14,22 @@ import (
 // memory has room for.
 func TestPosixVectorIOBuffers(t *testing.T) {
 	checkPosixProgram(t, `
-import array, mmap, threading, time
+import array, mmap, sys, threading, time
 r, w = posix.pipe()
 def during(label, b, touch, after=True):
     result = []
-    thread = threading.Thread(target=lambda: result.append(posix.readv(r, [b])))
+    def read():
+        buffers = [b]
+        result.append(posix.readv(r, buffers))
+    thread = threading.Thread(target=read)
     thread.start()
-    time.sleep(0.05)
+    # In that line the thread gives up the GIL only in readv.
+    while True:
+        frame = sys._current_frames()[thread.ident]
+        if frame.f_code is read.__code__ and frame.f_lineno == read.__code__.co_firstlineno + 2:
+            break
+        time.sleep(0.001)
+    del frame
     show(label, touch)
     posix.write(w, b'data')
     thread.join()
@@ -83,25 +92,28 @@ posix.close(w)
 // lock when a signal comes: the exception of the handler ends them, and
 // when the handler raises none they go on, or fail with EINTR.
 func TestPosixFileWaits(t *testing.T) {
-	checkSameAsCPython(t, `
+	checkChildSameAsCPython(t, `
 import fcntl, os, signal, subprocess, sys, tempfile
 PYTHON = `+strconv.Quote(cpython(t))+`
 class Handled(Exception):
     pass
-def wait(label, call, restarts=True):
+def wait(label, call, *args):
+    here, line = sys._getframe(), None
     for raises in (True, False):
         calls = []
-        # Each alarm is set by the one before, and none comes after the last:
-        # one from a timer with an interval could come in the finally below.
+        # Only the alarms that come in the call count: in its line the handler
+        # runs in the call, or as it returns.
         def handler(signum, frame):
+            if frame is not here or frame.f_lineno != line:
+                return
             calls.append(signum)
             if raises or len(calls) == 3:
                 raise Handled
-            signal.setitimer(signal.ITIMER_REAL, 0.05 if restarts else 20)
         signal.signal(signal.SIGALRM, handler)
-        signal.setitimer(signal.ITIMER_REAL, 0.05)
+        signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
         try:
-            result = call()
+            line = here.f_lineno + 1
+            result = call(*args)
         except (Handled, OSError) as e:
             result = type(e).__name__, getattr(e, 'errno', None)
         finally:
@@ -136,22 +148,22 @@ with tempfile.TemporaryDirectory() as d:
     child = subprocess.Popen([PYTHON, '-c', CHILD, name], env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
         assert child.stdout.readline() == b'locked\n'
-        wait('lockf', lambda: os.lockf(fd, os.F_LOCK, 0))
-        wait('fcntl.lockf', lambda: fcntl.lockf(fd, fcntl.LOCK_SH, 2, 1))
+        wait('lockf', os.lockf, fd, os.F_LOCK, 0)
+        wait('fcntl.lockf', fcntl.lockf, fd, fcntl.LOCK_SH, 2, 1)
         other = os.open(name + '2', os.O_RDWR)
-        wait('flock', lambda: fcntl.flock(other, fcntl.LOCK_EX))
-        wait('readv', lambda: os.readv(r, [bytearray(3)]))
-        wait('writev', lambda: os.writev(fw, [b'x' * 300, b'y' * 300]))
+        wait('flock', fcntl.flock, other, fcntl.LOCK_EX)
+        wait('readv', os.readv, r, [bytearray(3)])
+        wait('writev', os.writev, fw, [b'x' * 300, b'y' * 300])
         if sys.platform == 'linux':
-            wait('preadv', lambda: os.preadv(r, [bytearray(3)], -1))
-            wait('pwritev', lambda: os.pwritev(fw, [b'x' * 300], -1))
-            wait('sendfile', lambda: os.sendfile(fw, fd, 0, 4))
-            wait('splice from', lambda: os.splice(r, fd, 4))
-            wait('splice to', lambda: os.splice(fd, fw, 4, offset_src=0))
+            wait('preadv', os.preadv, r, [bytearray(3)], -1)
+            wait('pwritev', os.pwritev, fw, [b'x' * 300], -1)
+            wait('sendfile', os.sendfile, fw, fd, 0, 4)
+            wait('splice from', os.splice, r, fd, 4)
+            wait('splice to', os.splice, fd, fw, 4, 0)
             event = os.eventfd(0)
-            wait('eventfd_read', lambda: os.eventfd_read(event), restarts=False)
+            wait('eventfd_read', os.eventfd_read, event)
             os.eventfd_write(event, 2**64 - 2)
-            wait('eventfd_write', lambda: os.eventfd_write(event, 1), restarts=False)
+            wait('eventfd_write', os.eventfd_write, event, 1)
             print(os.eventfd_read(event) == 2**64 - 2)
             os.write(w, b'hello')
             b = bytearray(3)
@@ -178,7 +190,7 @@ def handler(signum, frame):
     raise Waits
 old = signal.signal(signal.SIGALRM, handler)
 def show(label, call, *args):
-    signal.setitimer(signal.ITIMER_REAL, 2)
+    signal.setitimer(signal.ITIMER_REAL, 60)
     try:
         result = call(*args)
     except (Waits, OSError) as e:
@@ -231,15 +243,21 @@ func TestPosixTransferWaits(t *testing.T) {
 		t.Skip("linux only")
 	}
 	checkSameAsCPython(t, `
-import os, signal, socket, tempfile
+import os, signal, socket, sys, tempfile
 class Waits(Exception):
     pass
+line = here = None
 def handler(signum, frame):
-    raise Waits
+    # For the alarms that come in the call.
+    if frame is here and frame.f_lineno == line:
+        raise Waits
 old = signal.signal(signal.SIGALRM, handler)
 def call(label, f, *args, **kwargs):
-    signal.setitimer(signal.ITIMER_REAL, 0.1)
+    global line, here
+    here = sys._getframe()
+    signal.setitimer(signal.ITIMER_REAL, 0.1, 0.1)
     try:
+        line = here.f_lineno + 1
         result = f(*args, **kwargs)
     except (Waits, OSError) as e:
         result = type(e).__name__, getattr(e, 'errno', None)

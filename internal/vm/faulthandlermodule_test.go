@@ -28,7 +28,8 @@ import (
 
 // faulthandlerPrelude defines show(label), which prints what the program
 // dumped into the file f, and tryit(label, fn, *args, **kwargs), which
-// prints the result or the exception of a call.
+// prints the result or the exception of a call. wait_for() returns once
+// cond() is true, or after a minute, and written() once something is in f.
 const faulthandlerPrelude = `
 import faulthandler, os, re, signal, sys, tempfile, threading, time
 
@@ -45,6 +46,13 @@ def show(label):
     out = re.sub(r"(Current thread 0xTID) \[[^\]]*\]", r"\1", out)
     print(label, "=>")
     print(out, end="")
+
+def wait_for(cond):
+    end = time.monotonic() + 60
+    while not cond() and time.monotonic() < end:
+        time.sleep(0.001)
+def written():
+    wait_for(lambda: os.fstat(f.fileno()).st_size)
 
 def tryit(label, fn, *args, **kwargs):
     try:
@@ -106,15 +114,19 @@ show("deep")
 func TestFaulthandlerThreads(t *testing.T) {
 	checkSameAsCPython(t, faulthandlerPrelude+`
 import _thread
-started = threading.Event()
+import linecache
+def waits(thread, line):
+    # Returns once the thread waits in a line of the source.
+    def there():
+        frame = sys._current_frames().get(thread)
+        return frame and linecache.getline(frame.f_code.co_filename, frame.f_lineno).strip() == line
+    wait_for(there)
 stop = threading.Event()
 def worker():
-    started.set()
     stop.wait()
 w = threading.Thread(target=worker, name="w1")
 w.start()
-started.wait()
-time.sleep(0.1)
+waits(w.ident, "waiter.acquire()")
 faulthandler.dump_traceback(f)
 show("threading")
 faulthandler.dump_traceback(f, all_threads=False)
@@ -122,21 +134,22 @@ show("current only")
 
 lock = _thread.allocate_lock()
 lock.acquire()
-ready = _thread.allocate_lock()
-ready.acquire()
 def raw():
     _thread.set_name("raw-thread")
-    ready.release()
     lock.acquire()
-_thread.start_new_thread(raw, ())
-ready.acquire()
-time.sleep(0.1)
+waits_at = raw.__code__.co_firstlineno + 2
+ident = _thread.start_new_thread(raw, ())
+def there():
+    frame = sys._current_frames().get(ident)
+    return frame and frame.f_code is raw.__code__ and frame.f_lineno == waits_at
+wait_for(there)
 faulthandler.dump_traceback(f)
 show("raw thread")
 lock.release()
 stop.set()
 w.join()
-time.sleep(0.1)
+# The threads are gone.
+wait_for(lambda: not _thread._count())
 faulthandler.dump_traceback(f)
 show("after")
 `)
@@ -223,13 +236,16 @@ func TestFaulthandlerDumpTracebackLater(t *testing.T) {
 	checkSameAsCPython(t, faulthandlerPrelude+`
 def func():
     faulthandler.dump_traceback_later(0.2, file=f)
-    time.sleep(0.9)
+    # In a line of its own, which the dump names.
+    while not os.fstat(fd).st_size and time.monotonic() < end: time.sleep(0.05)
+fd, end = f.fileno(), time.monotonic() + 60
 func()
+faulthandler.cancel_dump_traceback_later() # waits until the dump is complete
 show("later")
 
 def repeated():
     faulthandler.dump_traceback_later(0.3, repeat=True, file=f)
-    time.sleep(0.9)
+    wait_for(lambda: os.pread(fd, 1000000, 0).count(b"Timeout") >= 2)
     faulthandler.cancel_dump_traceback_later()
 repeated()
 f.flush()
@@ -239,18 +255,32 @@ print("repeated at least twice:", out.count("Timeout (0:00:00.300000)!\n") >= 2)
 f.seek(0)
 f.truncate()
 
-faulthandler.dump_traceback_later(0.2, file=f)
-faulthandler.cancel_dump_traceback_later()
-time.sleep(0.6)
+def cancelled(cancel):
+    # Makes a dump for after a time, and cancels it before that time is over.
+    seconds = 0.2
+    while True:
+        t0 = time.monotonic()
+        faulthandler.dump_traceback_later(seconds, file=f)
+        cancel()
+        if time.monotonic() - t0 < seconds:
+            return seconds
+        faulthandler.cancel_dump_traceback_later()
+        f.seek(0)
+        f.truncate()
+        seconds *= 2
+time.sleep(2 * cancelled(faulthandler.cancel_dump_traceback_later))
 show("cancelled")
 faulthandler.cancel_dump_traceback_later()
 
 # a second call cancels the first
-faulthandler.dump_traceback_later(0.2, file=f)
-faulthandler.dump_traceback_later(0.5, file=f)
-time.sleep(0.35)
+def second():
+    faulthandler.dump_traceback_later(3600, file=f)
+time.sleep(2 * cancelled(second))
 show("before the second")
-time.sleep(0.9)
+faulthandler.dump_traceback_later(0.5, file=f)
+end = time.monotonic() + 60
+while not os.fstat(fd).st_size and time.monotonic() < end: time.sleep(0.05)
+faulthandler.cancel_dump_traceback_later()
 show("second")
 
 tryit("0", faulthandler.dump_traceback_later, 0)
@@ -290,23 +320,25 @@ faulthandler.unregister(signal.SIGUSR1)
 signal.signal(signal.SIGUSR2, handler)
 faulthandler.register(signal.SIGUSR2, file=f, chain=True)
 os.kill(os.getpid(), signal.SIGUSR2)
-time.sleep(0.2)
+written()
 show("chain")
 faulthandler.register(signal.SIGUSR2, file=f, chain=False)
 os.kill(os.getpid(), signal.SIGUSR2)
-time.sleep(0.2)
+written()
 show("no chain")
 faulthandler.unregister(signal.SIGUSR2)
 print(signal.getsignal(signal.SIGUSR2) is handler)
 
-# from a thread
+# from a thread, while the main thread waits for it
+main = threading.get_ident()
 def thread_kill():
+    wait_for(lambda: sys._current_frames()[main].f_code.co_name == "join")
     os.kill(os.getpid(), signal.SIGUSR1)
 faulthandler.register(signal.SIGUSR1, file=f, all_threads=False)
 t = threading.Thread(target=thread_kill)
 t.start()
 t.join()
-time.sleep(0.2)
+written()
 f.flush()
 f.seek(0)
 out = f.read()
@@ -362,7 +394,7 @@ var faulthandlerCrashPrograms = []struct {
 		signal: syscall.SIGABRT, noCStack: true, anySig: true},
 	// The collection runs the callbacks of importlib for the locks of the
 	// imported modules, one of which could be in the report otherwise.
-	{name: "dump_traceback_later_exit", src: "import faulthandler, gc, time\ngc.collect()\nfaulthandler.dump_traceback_later(0.2, exit=True)\ntime.sleep(10)\n",
+	{name: "dump_traceback_later_exit", src: "import faulthandler, gc, time\ngc.collect()\nfaulthandler.dump_traceback_later(0.2, exit=True); time.sleep(60)\n",
 		signal: 0, noCStack: true},
 }
 
