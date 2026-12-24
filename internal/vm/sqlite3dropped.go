@@ -302,8 +302,9 @@ func sqliteIsLockError(tls *libc.TLS, db uintptr, rc int32) bool {
 // that the program dropped, whose writes no other connection sees before, and
 // it releases the dropped cursors of self when they keep it at an old
 // snapshot of a database in WAL mode, which the statement would read without
-// an error. It returns false with an exception when a finalizer closed self, or
-// when the wait for another thread ended (sqliteHold).
+// an error. It returns false with an exception when a finalizer or another thread
+// closed self, or when the wait for another thread ended (sqliteHold). The caller
+// uses the handle of self (sqliteUseDB).
 func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 	db := self.db
 	if db == 0 { // closed by another thread, while the caller waited for its mutex
@@ -329,7 +330,7 @@ func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 		return false
 	case 0:
 		// The transaction has its snapshot, which CPython reads too.
-		return true
+		return sqliteStillOpen(ts, self, db)
 	}
 	if sqliteSnapshotIsOld(sqliteThreadTLS(ts), db) {
 		self.state.cursors.settle(ts, collectLookup, self.stmts)

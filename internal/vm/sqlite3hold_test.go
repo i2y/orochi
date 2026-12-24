@@ -6,7 +6,45 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	sqlite3 "modernc.org/sqlite/lib"
 )
+
+// TestSQLiteCloseBeforeBlobOpen closes a connection while blobopen() waits in another
+// thread for the end of a statement of a third one.
+func TestSQLiteCloseBeforeBlobOpen(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	waited := PyCFunction_NewEx(&PyMethodDef{MlName: "waited", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, self, con Value) Value {
+		m := sqliteMutexOf(sqlite3.Xsqlite3_db_mutex(sqliteThreadTLS(ts), sqliteConnectionCAST(con).db))
+		save := PyEval_SaveThread(ts)
+		defer PyEval_RestoreThread(save)
+		waitParked(t, &m.mu)
+		return Py_None
+	})}, NULL, NULL)
+	if PyDict_SetItemString(ts, PyEval_GetBuiltins(ts), "waited", waited) < 0 {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	if status := PyRun_SimpleStringFlags(ts, []byte(`
+import sqlite3, threading
+con = sqlite3.connect(':memory:', check_same_thread=False, isolation_level=None)
+con.executescript('create table t(a); insert into t values (zeroblob(10)), (1); begin')
+rows = con.execute('select a from t'); rows.fetchone()
+inside, go, got = threading.Event(), threading.Event(), []
+def f(): inside.set(); go.wait(); return 1
+con.create_function('f', 0, f)
+def blobopen():
+    try: got.append(con.blobopen('t', 'a', 1))
+    except Exception as e: got.append((type(e), str(e)))
+threads = [threading.Thread(target=con.execute, args=('select f()',)), threading.Thread(target=blobopen)]
+threads[0].start(); inside.wait()
+threads[1].start(); waited(con)
+con.close(); go.set()
+for thread in threads: thread.join()
+assert got == [(sqlite3.ProgrammingError, 'Cannot operate on a closed database.')], got
+`), nil); status != 0 {
+		t.Error("the program failed")
+	}
+}
 
 // TestSQLiteBlobClosedInMethod closes a Blob, or its connection, in the functions of
 // the program that the methods of the Blob call before they use SQLite, and gives the

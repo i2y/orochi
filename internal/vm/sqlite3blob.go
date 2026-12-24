@@ -563,6 +563,8 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		!sqliteCheckNoTarget(ts, self) { // orochi: sqlite3guard.go
 		return NULL
 	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	if !sqliteSettleReads(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
@@ -575,8 +577,6 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		wr = 0
 	}
 	out := tls.Alloc(sqlitePtrBytes)
-	db := sqliteUseDB(self)
-	defer sqliteUnuseDB(ts, self)
 	rc := sqliteRetry(ts, self, db, 0, func(tls *libc.TLS) int32 {
 		return sqlite3.Xsqlite3_blob_open(tls, db, zdb, ztable, zcol, rowid, wr, out)
 	})
