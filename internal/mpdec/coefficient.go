@@ -1007,6 +1007,20 @@ func (c coefficient) digits(wk *Work) string {
 		return u64String(c.small)
 	}
 	n := len(c.w)
+	if n <= 2 {
+		// The default precision: one allocation, that of the string.
+		var buf [2 * rdigits]byte
+		i := len(buf)
+		for x := c.w[0]; i > rdigits; x /= 10 {
+			i--
+			buf[i] = byte('0' + x%10)
+		}
+		for x := c.w[1]; x != 0; x /= 10 {
+			i--
+			buf[i] = byte('0' + x%10)
+		}
+		return string(buf[i:])
+	}
 	top := u64String(c.w[n-1])
 	var b strings.Builder
 	b.Grow(len(top) + (n-1)*rdigits)
