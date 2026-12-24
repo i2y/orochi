@@ -452,10 +452,12 @@ threading.Thread(target=tell).start()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res := execute(t, e, code); res.Stop != StopFinished {
+		mustReturn(t, "Execute", func() { res = execute(t, e, code) })
+		if res.Stop != StopFinished {
 			t.Errorf("%s", resultJSON(res))
 		}
-		if res := execute(t, e, "threading.active_count()"); res.Value != "6" {
+		mustReturn(t, "the next Execute", func() { res = execute(t, e, "threading.active_count()") })
+		if res.Value != "6" {
 			t.Errorf("threads between Executes:\n%s", resultJSON(res))
 		}
 		mustReturn(t, "Close", func() { err = e.Close() })
