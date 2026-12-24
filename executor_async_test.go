@@ -183,10 +183,20 @@ R()`, value: "R", stdout: "late ends\nagen ends\nrepr\n"},
 // event loop, and code that runs in it, as they stop other code, that no code
 // swallows the interrupt, and that the session goes on.
 func TestExecutorAwaitLimits(t *testing.T) {
-	const timeout, grace = 400 * time.Millisecond, 400 * time.Millisecond
+	timeout, grace := 400*time.Millisecond, 400*time.Millisecond
+	if raceEnabled {
+		timeout = 2 * time.Second
+	}
 	forBackends(t, func(t *testing.T, mk mkExec) {
 		e := mk(t, ExecOptions{Limits: Limits{Timeout: timeout}, CancelGrace: grace})
-		execute(t, e, "import asyncio, time\nasync def stubborn():\n    while True:\n        try: await asyncio.sleep(60)\n        except asyncio.CancelledError: pass\nawait asyncio.sleep(0)")
+		// The import of asyncio takes long on a busy machine: each Execute goes on
+		// with it.
+		const setup = "import asyncio, time\nasync def stubborn():\n    while True:\n        try: await asyncio.sleep(60)\n        except asyncio.CancelledError: pass\nawait asyncio.sleep(0)"
+		res := execute(t, e, setup)
+		for i := 0; res.Stop == StopTime && i < 50; i++ {
+			res = execute(t, e, setup)
+		}
+		checkStop(t, res, StopFinished, "")
 		for _, c := range []struct{ code, trace, stdout string }{
 			{"\nawait asyncio.sleep(60)", "line 2, in <module>\n    await asyncio.sleep(60)", ""},
 			{"await asyncio.sleep(0)\nwhile True: pass", "line 2, in <module>\n    while True: pass", ""},
@@ -198,7 +208,7 @@ func TestExecutorAwaitLimits(t *testing.T) {
 			// an asynchronous generator that does not end.
 			{"t = asyncio.create_task(stubborn())\nawait asyncio.sleep(0)", "in stubborn", ""},
 			{"async def agen():\n    try: yield 1\n    finally: await asyncio.sleep(60)\na = agen()\nawait anext(a)", "line 3, in agen", ""},
-			{"await asyncio.to_thread(time.sleep, 1)", "line 1, in <module>", ""},
+			{"await asyncio.to_thread(time.sleep, 5)", "line 1, in <module>", ""},
 		} {
 			res := execute(t, e, c.code)
 			if res.Stop != StopTime || res.SessionLost || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" ||
@@ -215,11 +225,26 @@ func TestExecutorAwaitLimits(t *testing.T) {
 		// The context of the caller.
 		ctx, cancel := context.WithCancel(context.Background())
 		time.AfterFunc(100*time.Millisecond, cancel)
-		res, err := e.Execute(ctx, "await asyncio.sleep(60)")
+		var err error
+		res, err = e.Execute(ctx, "await asyncio.sleep(60)")
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkStop(t, res, StopCancelled, "KeyboardInterrupt")
+		// What is left of an import of asyncio that was interrupted.
+		e = mk(t, ExecOptions{Limits: Limits{Timeout: time.Minute}})
+		execute(t, e, "import sys, asyncio\ndel sys.modules['asyncio'], asyncio")
+		res = execute(t, e, "import asyncio\ntry: await asyncio.wait_for(asyncio.sleep(60), 0.01)\nexcept TimeoutError: print('timeout')")
+		if res.Stop != StopFinished || res.Stdout != "timeout\n" {
+			t.Errorf("after an interrupted import of asyncio:\n%s", resultJSON(res))
+		}
+		// A limit in the import of asyncio, which comes before the code.
+		e = mk(t, ExecOptions{Limits: Limits{MaxSteps: 2000}})
+		res = execute(t, e, "await x")
+		checkStop(t, res, StopSteps, "KeyboardInterrupt")
+		if res.Exception.Traceback != "KeyboardInterrupt\n" {
+			t.Errorf("a limit in the import of asyncio:\n%s", res.Exception.Traceback)
+		}
 	})
 	forBackends(t, func(t *testing.T, mk mkExec) {
 		e := mk(t, ExecOptions{Limits: Limits{MaxSteps: 3_000_000, MaxResultSize: 1000, MaxToolCalls: 2, Timeout: time.Minute}, CancelGrace: grace,
