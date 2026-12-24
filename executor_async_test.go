@@ -238,6 +238,8 @@ func TestExecutorAwaitLimits(t *testing.T) {
 			{"t = asyncio.create_task(stubborn())\nawait asyncio.sleep(0)", "in stubborn", ""},
 			{"async def agen():\n    try: yield 1\n    finally: await asyncio.sleep(60)\na = agen()\nawait anext(a)", "line 3, in agen", ""},
 			{"await asyncio.to_thread(time.sleep, 1)", "line 1, in <module>", ""},
+			// In a task of a group, which raises the interrupt again.
+			{"async def busy():\n    while True: pass\nasync with asyncio.TaskGroup() as g: g.create_task(busy())", "line 2, in busy", ""},
 		} {
 			res := execute(t, e, c.code)
 			if res.Stop != StopTime || res.SessionLost || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" ||
@@ -274,6 +276,15 @@ func TestExecutorAwaitLimits(t *testing.T) {
 		}
 		if res := execute(t, e, "await tools.echo(5)"); res.Value != "{'x': 5}" {
 			t.Errorf("%s", resultJSON(res))
+		}
+		// The interrupt comes in the coroutine of a tool, in a task that is not
+		// the main one: the traceback shows where the code waits.
+		for range 20 {
+			res := execute(t, e, "await asyncio.gather(*[tools.echo(i) for i in range(20)])")
+			checkStop(t, res, StopToolCalls, "")
+			if res.Exception == nil || !strings.Contains(res.Exception.Traceback, "<cell-") || res.Stderr != "" {
+				t.Fatalf("%s", resultJSON(res))
+			}
 		}
 	})
 }

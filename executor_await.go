@@ -85,10 +85,11 @@ async def main(module, expr, namespace):
 
 
 def of_the_code(tb):
-    """Return tb without the frames of the event loop at its start."""
+    """Return tb without the frames at its start that are of the event loop, or
+    of a coroutine function of a tool."""
     while tb is not None:
         name = tb.tb_frame.f_globals.get('__name__')
-        if name != __name__ and name != 'selectors' and not str(name).startswith('asyncio.'):
+        if name not in (__name__, 'selectors', 'orochi._async') and not str(name).startswith('asyncio.'):
             break
         tb = tb.tb_next
     return tb
@@ -133,7 +134,8 @@ class Loop:
         if handles(self.main.coro, exc):
             exc.__traceback__ = tb
         elif tb is not None:
-            return  # it came in the code of another task
+            exc.__traceback__ = tb  # it came in the code of another task
+            return
         else:
             exc.__traceback__ = None
             self.main.exc = exc
