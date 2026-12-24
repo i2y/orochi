@@ -339,25 +339,30 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 		}
 		sqlite3.Xsqlite3_reset(tls, stmt)
 	}
-	for {
-		stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0)
-		for stmt != 0 && sqliteOfVirtualTable(stmt) {
-			stmt = sqlite3.Xsqlite3_next_stmt(tls, db, stmt)
-		}
-		if stmt == 0 {
-			break
-		}
-		sqlite3.Xsqlite3_finalize(tls, stmt)
+	// sqlite3_close disconnects the virtual tables, which finalize the statements and
+	// close the Blobs that they keep, and leaves db open when one of the program is left.
+	sqliteFinalizeEnded(tls, db, false)
+	if sqlite3.Xsqlite3_close(tls, db) == sqlite3.SQLITE_OK {
+		return
 	}
+	sqliteFinalizeEnded(tls, db, true)
 	sqlite3.Xsqlite3_close_v2(tls, db)
 }
 
-// sqliteOfVirtualTable reports whether stmt is a statement that a table of fts5 or
-// rtree prepared for itself and finalizes when SQLite closes the database. No statement
-// of the program has the flag.
-func sqliteOfVirtualTable(stmt uintptr) bool {
-	flags := stmt + unsafe.Offsetof(sqlite3.TVdbe{}.FprepFlags)
-	return **(**uint8)(unsafe.Pointer(&flags))&sqlite3.SQLITE_PREPARE_PERSISTENT != 0
+// sqliteFinalizeEnded finalizes the statements of db, with those of Blobs, which have
+// no SQL, if blobs is set. It leaves the statements that a table of fts5 or rtree
+// prepares for itself, with a flag that no statement of the program has: the table
+// finalizes them.
+func sqliteFinalizeEnded(tls *libc.TLS, db uintptr, blobs bool) {
+	for stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0); stmt != 0; {
+		flags := stmt + unsafe.Offsetof(sqlite3.TVdbe{}.FprepFlags)
+		if **(**uint8)(unsafe.Pointer(&flags))&sqlite3.SQLITE_PREPARE_PERSISTENT != 0 || !blobs && sqlite3.Xsqlite3_sql(tls, stmt) == 0 {
+			stmt = sqlite3.Xsqlite3_next_stmt(tls, db, stmt)
+			continue
+		}
+		sqlite3.Xsqlite3_finalize(tls, stmt)
+		stmt = sqlite3.Xsqlite3_next_stmt(tls, db, 0) // that one can have finalized others
+	}
 }
 
 // sqliteForgetMutexes unlocks the mutexes that a TLS of tlss still has: no

@@ -26,6 +26,8 @@ def sleep(*args): started.set(); time.sleep(1000)
 def virtual(c):
   c.execute('create virtual table v using fts5(a)'); c.executemany('insert into v values (?)', [('a b',)] * 50)
   r = c.execute("select * from v where v match 'a'"); r.fetchone(); return r
+def tree(c):
+  c.execute('create virtual table v using rtree(id, a, b, +c)'); write(c); c.executemany('insert into v values (?, ?, ?, ?)', [(i, i, i + 1, 'c') for i in range(500)])
 ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n'
 `
 	const finalizer = "c = con()\nclass D:\n  def __del__(self, c=c): c.execute('select 1').fetchall()\nd = D()\n"
@@ -88,7 +90,9 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		// A virtual table has statements of its own.
 		{name: "virtual table", code: "def f(): c = con(); write(c); r = virtual(c); sleep()\nstart(f)", rounds: 5},
 		{name: "virtual table after a second __init__", code: "c = con(); write(c); r = virtual(c); c.__init__(':memory:'); assert r.fetchone(); started.set()", rounds: 5},
-		{name: "rtree", code: "def f():\n  c = con(); write(c); c.execute('create virtual table v using rtree(id, a, b, +c)'); c.executemany('insert into v values (?, ?, ?, ?)', [(i, i, i + 1, 'c') for i in range(500)])\n  r = c.execute('select * from v where a > 3'); r.fetchone(); sleep()\nstart(f)", rounds: 5},
+		{name: "rtree with rows", code: "def f(): c = con(); tree(c); r = c.execute('select * from v where a > 3'); r.fetchone(); sleep()\nstart(f)", rounds: 5},
+		{name: "rtree", code: "def f(): c = con(); tree(c); sleep()\nstart(f)", rounds: 5},
+		{name: "rtree after a rollback", code: "def f(): c = con(); tree(c); c.execute('rollback'); r = c.execute('select x from t'); r.fetchone(); write(con()); sleep()\nstart(f)", rounds: 5},
 		{name: "virtual table whose content calls a function", code: "def f():\n  c = con(); c.create_function('g', 1, sleep); write(c); c.execute('create view w as select rowid as id, g(x) as a from t')\n" +
 			"  c.execute(\"create virtual table v using fts5(a, content='w', content_rowid='id')\"); c.execute(\"insert into v(rowid, a) values (1, 'a b')\"); c.execute(\"select a from v where v match 'a'\").fetchall()\nstart(f)", rounds: 5},
 		{name: "table-valued function", code: "def f(): c = con(); write(c); c.execute('create table u(a, b, c)'); r = c.execute('select * from pragma_table_info(?)', ('u',)); r.fetchone(); sleep()\nstart(f)", rounds: 5},
