@@ -125,14 +125,17 @@ func PyCoro_Traceback(ts *ThreadState, coro Value) Value {
 // frame is the __name__ of its globals. It reports whether frames are left in
 // the traceback of exc. The traceback of another exception that has frames of
 // leading only, one that asyncio raised and caught itself, stays.
+//
+// It runs no Python code, which could change the tracebacks meanwhile.
 func PyException_TrimTraceback(ts *ThreadState, exc Value, leading, everywhere func(module string) bool) bool {
 	const most = 10000 // exceptions
+	t := &tracebackTrim{leading: leading, everywhere: everywhere, modules: map[*DictObject]string{}}
 	todo := []Value{exc}
 	seen := map[*Object]bool{exc.O: true}
 	for len(todo) != 0 && len(seen) < most {
 		v := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
-		trimTraceback(ts, v, v.O == exc.O, leading, everywhere)
+		t.trim(ts, v, v.O == exc.O)
 		next := []Value{PyException_GetCause(v), PyException_GetContext(v)}
 		if _PyBaseExceptionGroup_Check(v) {
 			if members := cast[PyBaseExceptionGroupObject](v.O).excs; PyTuple_Check(members) {
@@ -150,7 +153,14 @@ func PyException_TrimTraceback(ts *ThreadState, exc Value, leading, everywhere f
 	return !tb.IsNULL() && !Is(tb, Py_None)
 }
 
-func trimTraceback(ts *ThreadState, exc Value, all bool, leading, everywhere func(module string) bool) {
+// tracebackTrim is the work of a PyException_TrimTraceback.
+type tracebackTrim struct {
+	leading, everywhere func(module string) bool
+	// modules are the results of module, by the globals.
+	modules map[*DictObject]string
+}
+
+func (t *tracebackTrim) trim(ts *ThreadState, exc Value, all bool) {
 	v := PyException_GetTraceback(exc)
 	if v.IsNULL() || !PyTraceBack_Check(v) {
 		return
@@ -158,17 +168,17 @@ func trimTraceback(ts *ThreadState, exc Value, all bool, leading, everywhere fun
 	first := asTraceback(v)
 	tb := first
 	for tb != nil {
-		if module := frameModule(ts, tb.tbFrame); !leading(module) && !everywhere(module) {
+		if module := t.module(tb.tbFrame); !t.leading(module) && !t.everywhere(module) {
 			break
 		}
 		tb = tb.tbNext
 	}
-	if tb == nil && !all && !everywhere(frameModule(ts, first.tbFrame)) {
+	if tb == nil && !all && !t.everywhere(t.module(first.tbFrame)) {
 		return
 	}
-	for t := tb; t != nil; t = t.tbNext {
-		for t.tbNext != nil && everywhere(frameModule(ts, t.tbNext.tbFrame)) {
-			t.tbNext = t.tbNext.tbNext
+	for e := tb; e != nil; e = e.tbNext {
+		for e.tbNext != nil && t.everywhere(t.module(e.tbNext.tbFrame)) {
+			e.tbNext = e.tbNext.tbNext
 		}
 	}
 	switch {
@@ -179,15 +189,26 @@ func trimTraceback(ts *ThreadState, exc Value, all bool, leading, everywhere fun
 	}
 }
 
-// frameModule returns the __name__ of the globals of frame, or "".
-func frameModule(ts *ThreadState, frame *PyFrameObject) string {
+// module returns the __name__ of the globals of frame, or "". It compares no
+// keys but those that are exactly str, as another could run Python code.
+func (t *tracebackTrim) module(frame *PyFrameObject) string {
 	if frame == nil || frame.fFrame == nil || frame.fFrame.fGlobals == nil {
 		return ""
 	}
-	name := PyDict_GetItemString(ts, frame.fFrame.fGlobals.value(), "__name__")
-	if name.IsNULL() || !PyUnicode_Check(name) {
-		return ""
+	globals := frame.fFrame.fGlobals
+	name, ok := t.modules[globals]
+	if !ok {
+		var pos int
+		var k, v Value
+		for PyDict_Next(globals.value(), &pos, &k, &v) {
+			if PyUnicode_CheckExact(k) && _PyUnicode_EqualToASCIIString(asStr(k), "__name__") {
+				if PyUnicode_Check(v) {
+					name, _ = PyUnicode_AsGoString(v)
+				}
+				break
+			}
+		}
+		t.modules[globals] = name
 	}
-	module, _ := PyUnicode_AsGoString(name)
-	return module
+	return name
 }

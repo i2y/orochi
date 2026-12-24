@@ -149,6 +149,32 @@ ZeroDivisionError: division by zero
 	})
 }
 
+// TestExecutorTrimHostileTracebacks has exceptions whose tracebacks the code
+// made: with a frame whose globals run code when they are looked at.
+func TestExecutorTrimHostileTracebacks(t *testing.T) {
+	forBackends(t, func(t *testing.T, mk mkExec) {
+		e := mk(t, ExecOptions{Limits: Limits{Timeout: time.Minute}})
+		runAsyncCells(t, e, []asyncCell{
+			{code: `
+entries, looked = [], []
+class Key:
+    def __hash__(self): return hash('__name__')
+    def __eq__(self, other):
+        looked.append(other)
+        for tb in entries: tb.tb_next = None
+        return False
+names = {Key(): 1, '__name__': 'orochi._async'}
+exec("def f(): raise ValueError('mine')", names)
+looked.clear()
+try: names['f']()
+except ValueError as exc:
+    tb = exc.__traceback__
+    while tb: entries.append(tb); tb = tb.tb_next
+    raise`, exc: "ValueError", trace: "ValueError: mine"},
+		})
+	})
+}
+
 // TestExecutorAwaitEnd checks the end of the event loop, which is that of
 // asyncio.run: it comes before repr() of the value, and what it writes is in the
 // Result.
