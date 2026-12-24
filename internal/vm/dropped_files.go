@@ -390,6 +390,9 @@ func (w *fileWriter) flush(ts *ThreadState) bool {
 	}
 	if !ok {
 		PyErr_Clear(ts)
+	} else if b.owner == 0 {
+		// Many dropped files can wait for their finalizers.
+		b.bufferMem = nil
 	}
 	ts.interp.fin.written++
 	PyErr_SetRaisedException(ts, exc)

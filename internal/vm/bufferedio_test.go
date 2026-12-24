@@ -1812,3 +1812,91 @@ with tempfile.TemporaryDirectory() as d:
     print(open(path, 'rb').read())
 `)
 }
+
+// TestBufferedRawAttributes checks that a buffered file calls the readinto and
+// the write that the program has set on its FileIO, with memory that stays
+// as it was.
+func TestBufferedRawAttributes(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, tempfile
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, "f")
+    with open(path, "wb") as f:
+        def write(b, write=f.raw.write):
+            print("write", type(b), b.readonly, bytes(b[:9]), len(b))
+            return write(b)
+        f.write(b"one\ntwo\n")
+        f.raw.write = write
+        f.flush()
+        f.write(b"three")
+        del f.raw.write
+        f.flush()
+    kept = []
+    with open(path, "rb") as f:
+        def readinto(b, readinto=f.raw.readinto):
+            kept.append(b)
+            print("readinto", type(b), b.readonly, len(b))
+            return readinto(b)
+        f.raw.readinto = readinto
+        print(f.readline(), f.read(2))
+        with open(path, "rb") as other:
+            print(other.readline())
+        print(bytes(kept[0][:13]))
+        del f.raw.readinto
+        print(f.read(3), f.read(100))
+        f.raw.readinto = lambda b: 1 / 0
+        f.seek(0)
+        try:
+            f.readline()
+        except ZeroDivisionError as e:
+            print(repr(e))
+        f.raw.readinto = lambda b: None
+        print(f.read(1), f.peek())
+        f.raw.readinto = lambda b: len(b) + 1
+        try:
+            f.read(1)
+        except OSError as e:
+            print(e)
+`)
+}
+
+// TestBufferedOperationsLikeCPython compares random operations on files.
+func TestBufferedOperationsLikeCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, random, tempfile, zlib
+sizes = [0, 1, 7, 100, 511, 512, 513, 1024, 5000, 32767, 32768, 32769, 131071, 131072, 131073, 200000]
+def run(path, r):
+    size = lambda: r.choice(sizes) if r.random() < .8 else r.randrange(300)
+    data = lambda n: (r.randbytes(97) * (n // 97 + 1))[:n].replace(b"\x05", b"\n")
+    with open(path, "wb", 0) as f:
+        f.write(data(size()))
+    log = []
+    with open(path, r.choice(["rb", "r+b", "wb", "w+b", "a+b"]), r.choice([-1, -1, 3, 100, 512, 4096, 200000])) as f:
+        for _ in range(20):
+            op = r.randrange(12)
+            try:
+                if op == 0: x = f.read(size())
+                elif op == 1: x = f.read1(size())
+                elif op == 2: x = f.readinto(b := bytearray(size())), bytes(b)
+                elif op == 3: x = f.readline(), f.readline()
+                elif op == 4: x = f.readline(size())
+                elif op == 5: x = f.peek()
+                elif op == 6: x = f.write(data(size()))
+                elif op == 7: x = [f.write(data(r.randrange(40))) for _ in range(r.randrange(60))]
+                elif op == 8: x = f.seek(size())
+                elif op == 9: x = f.seek(r.randrange(-600, 600), 1)
+                elif op == 10: x = f.truncate(size())
+                else:
+                    with open(path, "rb", 0) as g:
+                        x = g.read(), f.tell(), f.raw.tell()
+            except (OSError, ValueError, AttributeError) as e:
+                x = type(e), str(e)
+            log.append((op, zlib.crc32(repr(x).encode())))
+    with open(path, "rb") as f:
+        log.append(zlib.crc32(f.read()))
+    return log
+with tempfile.TemporaryDirectory() as d:
+    for seed in range(250):
+        print(seed, run(os.path.join(d, "f"), random.Random(seed)))
+`)
+}

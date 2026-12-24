@@ -47,6 +47,7 @@ package vm
 import (
 	"bytes"
 	"runtime"
+	"sync"
 	"unsafe"
 )
 
@@ -400,6 +401,21 @@ func (self *buffered) rawFile() int {
 	return 0
 }
 
+// plainRaw returns the raw stream if it is a FileIO and the program has not
+// set an attribute name of it. The method of that name is then the function of
+// FileIO, which needs no memoryview and leaves the program none of memory that
+// is used again.
+func (self *buffered) plainRaw(ts *ThreadState, name Value) *fileio {
+	if self.rawFile() == 0 {
+		return nil
+	}
+	raw := cast[fileio](self.raw.O)
+	if raw.dict != nil && PyDict_Contains(ts, valueOf(raw.dict), name) != 0 {
+		return nil
+	}
+	return raw
+}
+
 /*
    Implementation notes:
 
@@ -599,20 +615,32 @@ func (self *buffered) readAhead(n int) []byte {
 	return self.bufferData()[self.pos : self.pos+Py_off_t(n)]
 }
 
-// bufferData is C's self->buffer, the bytes of the buffer, which it
-// allocates at their first use. CPython allocates them in _buffered_init
-// with PyMem_Malloc, whose pages the OS commits only once they are
-// touched; Go's heap counts a whole allocation at once, so a buffered
-// object that never reads or writes (most of the time the standard
-// streams of an interpreter) would hold its DEFAULT_BUFFER_SIZE in vain.
-// orochi: every access of the bytes goes through it, with the lock of
-// self held, or (as in C) from a fast path that runs only when the
-// buffer holds data, so after bufferData has allocated it. It returns nil
-// when the buffer does not exist (C's NULL), after a close or a failed
-// init, as the field did before it was allocated lazily.
-func (self *buffered) bufferData() []byte {
-	if self.bufferMem == nil && self.hasBuffer {
-		self.bufferMem = make([]byte, self.bufferSize)
+// bufferData is C's self->buffer up to the last byte that the buffer holds,
+// or longer. CPython allocates bufferSize bytes in _buffered_init with
+// PyMem_Malloc, whose pages the OS commits only once they are touched; Go
+// clears a whole allocation and counts it at once, so each small file would
+// cost its DEFAULT_BUFFER_SIZE. Here bufferRoom allocates what is needed.
+// orochi: every access of the bytes goes through one of the two, with the
+// lock of self held, or (as in C) from a fast path that runs only when the
+// buffer holds data. It is nil when the buffer does not exist (C's NULL),
+// after a close or a failed init, and when it has never held data.
+func (self *buffered) bufferData() []byte { return self.bufferMem }
+
+// firstBufferRoom is the least memory of a buffer that holds data.
+const firstBufferRoom = 512
+
+// bufferRoom returns the bytes of the buffer, at least the first n of its
+// bufferSize, with what it holds: twice as many as before when it has to grow,
+// and all of them from a quarter on.
+func (self *buffered) bufferRoom(n int) []byte {
+	if n > len(self.bufferMem) && self.hasBuffer {
+		size := max(n, 2*len(self.bufferMem), firstBufferRoom)
+		if size > self.bufferSize/4 {
+			size = self.bufferSize
+		}
+		mem := make([]byte, size)
+		copy(mem, self.bufferMem)
+		self.bufferMem = mem
 	}
 	return self.bufferMem
 }
@@ -2246,22 +2274,18 @@ func _io_BufferedReader___init___impl(ts *ThreadState, self *buffered, raw Value
 	return 0
 }
 
-func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len int) int {
+// _bufferedreader_call_readinto is the call of the method readinto in C's
+// _bufferedreader_raw_read.
+func _bufferedreader_call_readinto(ts *ThreadState, self *buffered, start []byte) Value {
 	var buf Py_buffer
 	var memobj, res Value
-	var n int
-	// orochi: a readinto that is a builtin function can go on without end, and
-	// the loops that call this function have no other check.
-	if _PyIter_CheckBounds(ts, 1) != 0 {
-		return -1
-	}
 	/* NOTE: the buffer needn't be released as its object is NULL. */
-	if PyBuffer_FillInfo(ts, &buf, NULL, start[:len], 0, PyBUF_CONTIG) == -1 {
-		return -1
+	if PyBuffer_FillInfo(ts, &buf, NULL, start, 0, PyBUF_CONTIG) == -1 {
+		return NULL
 	}
 	memobj = PyMemoryView_FromBuffer(ts, &buf)
 	if memobj.IsNULL() {
-		return -1
+		return NULL
 	}
 	/* NOTE: PyErr_SetFromErrno() calls PyErr_CheckSignals() when EINTR
 	   occurs so we needn't do it ourselves.
@@ -2277,6 +2301,30 @@ func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len
 		}
 	}
 	ts.rawFile -= rawFile
+	return res
+}
+
+func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len int) int {
+	var res Value
+	var n int
+	// orochi: a readinto that is a builtin function can go on without end, and
+	// the loops that call this function have no other check.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		return -1
+	}
+	if raw := self.plainRaw(ts, _Py_ID.readinto.value()); raw != nil {
+		buf := Py_buffer{Buf: start[:len], Len: len}
+		ts.rawFile++ // orochi: dropped.go
+		for {
+			res = _io_FileIO_readinto_impl(ts, raw, raw.ObType, &buf)
+			if !(res.IsNULL() && _PyIO_trap_eintr(ts) != 0) {
+				break
+			}
+		}
+		ts.rawFile--
+	} else {
+		res = _bufferedreader_call_readinto(ts, self, start[:len])
+	}
 	if res.IsNULL() {
 		return -1
 	}
@@ -2306,6 +2354,17 @@ func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len
 	return n
 }
 
+// readMemory has the memory into which _bufferedreader_fill_buffer reads, and
+// from which it copies what it got.
+var readMemory = sync.Pool{New: func() any { return new([DEFAULT_BUFFER_SIZE]byte) }}
+
+// readsFile reports whether a read of the raw stream is one of the system from
+// a regular file, which has ended when the call returns, however it ends.
+func (self *buffered) readsFile(ts *ThreadState) bool {
+	raw := self.plainRaw(ts, _Py_ID.readinto.value())
+	return raw != nil && raw.regular()
+}
+
 func _bufferedreader_fill_buffer(ts *ThreadState, self *buffered) int {
 	var start, len, n int
 	if VALID_READ_BUFFER(self) {
@@ -2314,7 +2373,17 @@ func _bufferedreader_fill_buffer(ts *ThreadState, self *buffered) int {
 		start = 0
 	}
 	len = self.bufferSize - start
-	n = _bufferedreader_raw_read(ts, self, self.bufferData()[start:], len)
+	if self.bufferSize > cap(self.bufferMem) && len <= DEFAULT_BUFFER_SIZE && self.readsFile(ts) {
+		// orochi: most files are shorter than a buffer.
+		mem := readMemory.Get().(*[DEFAULT_BUFFER_SIZE]byte)
+		n = _bufferedreader_raw_read(ts, self, mem[:], len)
+		if n > 0 {
+			copy(self.bufferRoom(start + n)[start:], mem[:n])
+		}
+		readMemory.Put(mem)
+	} else {
+		n = _bufferedreader_raw_read(ts, self, self.bufferRoom(self.bufferSize)[start:], len)
+	}
 	if n <= 0 {
 		return n
 	}
@@ -2701,18 +2770,18 @@ func _io_BufferedWriter___init___impl(ts *ThreadState, self *buffered, raw Value
 	return 0
 }
 
-func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, len int) int {
+// _bufferedwriter_call_write is the call of the method write in C's
+// _bufferedwriter_raw_write, and the errno after it.
+func _bufferedwriter_call_write(ts *ThreadState, self *buffered, start []byte) (res Value, errnum int) {
 	var buf Py_buffer
-	var memobj, res Value
-	var n int
-	var errnum int
+	var memobj Value
 	/* NOTE: the buffer needn't be released as its object is NULL. */
-	if PyBuffer_FillInfo(ts, &buf, NULL, start[:len], 1, PyBUF_CONTIG_RO) == -1 {
-		return -1
+	if PyBuffer_FillInfo(ts, &buf, NULL, start, 1, PyBUF_CONTIG_RO) == -1 {
+		return NULL, 0
 	}
 	memobj = PyMemoryView_FromBuffer(ts, &buf)
 	if memobj.IsNULL() {
-		return -1
+		return NULL, 0
 	}
 	/* NOTE: PyErr_SetFromErrno() calls PyErr_CheckSignals() when EINTR
 	   occurs so we needn't do it ourselves.
@@ -2730,6 +2799,28 @@ func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, le
 		}
 	}
 	ts.rawFile -= rawFile
+	return res, errnum
+}
+
+func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, len int) int {
+	var res Value
+	var n int
+	var errnum int
+	if raw := self.plainRaw(ts, _Py_ID.write.value()); raw != nil {
+		buf := Py_buffer{Buf: start[:len], Len: len, Readonly: 1}
+		ts.rawFile++ // orochi: dropped.go
+		for {
+			ts.errno = 0
+			res = _io_FileIO_write_impl(ts, raw, raw.ObType, &buf)
+			errnum = ts.errno
+			if !(res.IsNULL() && _PyIO_trap_eintr(ts) != 0) {
+				break
+			}
+		}
+		ts.rawFile--
+	} else {
+		res, errnum = _bufferedwriter_call_write(ts, self, start[:len])
+	}
 	if res.IsNULL() {
 		return -1
 	}
@@ -2872,7 +2963,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 	}
 	avail = int(Py_off_t(self.bufferSize) - self.pos)
 	if buffer.Len <= avail && buffer.Len < self.bufferSize {
-		copy(self.bufferData()[self.pos:], buffer.Buf[:buffer.Len])
+		copy(self.bufferRoom(int(self.pos) + buffer.Len)[self.pos:], buffer.Buf[:buffer.Len])
 		if !VALID_WRITE_BUFFER(self) || self.writePos > self.pos {
 			self.writePos = self.pos
 		}
@@ -2908,14 +2999,14 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 		if buffer.Len <= avail {
 			/* Everything can be buffered */
 			PyErr_Clear(ts)
-			copy(self.bufferData()[self.writeEnd:], buffer.Buf[:buffer.Len])
+			copy(self.bufferRoom(int(self.writeEnd) + buffer.Len)[self.writeEnd:], buffer.Buf[:buffer.Len])
 			self.writeEnd += Py_off_t(buffer.Len)
 			self.pos += Py_off_t(buffer.Len)
 			written = buffer.Len
 			goto end
 		}
 		/* Buffer as much as possible. */
-		copy(self.bufferData()[self.writeEnd:], buffer.Buf[:avail])
+		copy(self.bufferRoom(self.bufferSize)[self.writeEnd:], buffer.Buf[:avail])
 		self.writeEnd += Py_off_t(avail)
 		self.pos += Py_off_t(avail)
 		/* XXX Modifying the existing exception e using the pointer w
@@ -2953,7 +3044,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 			/* Write failed because raw file is non-blocking */
 			if remaining > self.bufferSize {
 				/* Can't buffer everything, still buffer as much as possible */
-				copy(self.bufferData(),
+				copy(self.bufferRoom(self.bufferSize),
 					buffer.Buf[written:written+self.bufferSize])
 				self.rawPos = 0
 				ADJUST_POSITION(self, Py_off_t(self.bufferSize))
@@ -2979,7 +3070,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 		_bufferedreader_reset_buf(self)
 	}
 	if remaining > 0 {
-		copy(self.bufferData(), buffer.Buf[written:written+remaining])
+		copy(self.bufferRoom(remaining), buffer.Buf[written:written+remaining])
 		written += remaining
 	}
 	self.writePos = 0

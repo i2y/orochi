@@ -5,8 +5,8 @@ package vm
 import "testing"
 
 // TestBufferedBufferAllocatedAtFirstUse checks that a buffered object
-// allocates the bytes of its buffer at their first use, not in
-// _buffered_init (see bufferData), while __sizeof__ counts them from the
+// allocates the bytes of its buffer when it needs them, not in
+// _buffered_init (see bufferRoom), while __sizeof__ counts them from the
 // init on, as CPython's does, and a close drops them.
 func TestBufferedBufferAllocatedAtFirstUse(t *testing.T) {
 	ts := newInitializedThreadState(t)
@@ -58,8 +58,9 @@ func TestBufferedBufferAllocatedAtFirstUse(t *testing.T) {
 	run("assert r.read(2) == b'ab'\nw.write(b'hi')\nassert rw.peek(1)[:1] == b'x'\n")
 	for _, name := range []string{"r", "w", "rw"} {
 		b := get(name)
-		if len(b.bufferMem) != 4096 {
-			t.Errorf("%s after its first use: %d bytes allocated, want 4096", name, len(b.bufferMem))
+		// A raw stream of Python reads into the whole buffer.
+		if want := map[string]int{"r": 4096, "w": 512, "rw": 4096}[name]; len(b.bufferMem) != want {
+			t.Errorf("%s after its first use: %d bytes allocated, want %d", name, len(b.bufferMem), want)
 		}
 		if got, want := size(name), int64(b.ObType.TpBasicsize)+4096; got != want {
 			t.Errorf("%s.__sizeof__() = %d after the first use, want %d", name, got, want)
@@ -100,6 +101,47 @@ func TestBufferedBufferAllocatedAtFirstUse(t *testing.T) {
 		if b := buffered_CAST(buf); !b.hasBuffer || b.bufferMem != nil {
 			t.Errorf("sys.%s.buffer: hasBuffer %v, %d bytes allocated, want the buffer unallocated",
 				name, b.hasBuffer, len(b.bufferMem))
+		}
+	}
+}
+
+// TestBufferedBufferGrows checks that the buffer of a file has the size of
+// what it holds: a small file does not cost DEFAULT_BUFFER_SIZE.
+func TestBufferedBufferGrows(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	d := PyDict_New()
+	if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	path := t.TempDir() + "/file"
+	if PyDict_SetItemString(ts, d, "path", PyUnicode_FromString(path)) < 0 {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	for _, step := range []struct {
+		src  string
+		size int
+	}{
+		{"f = open(path, 'wb'); f.write(b'x' * 100)", 512},
+		{"f.write(b'x' * 412)", 512},
+		{"f.write(b'y')", 1024},
+		{"f.write(b'z' * 5000)", 5513},
+		{"f.write(b'z' * 6000)", 11513},
+		{"f.write(b'z' * 30000)", DEFAULT_BUFFER_SIZE},
+		{"assert f.raw.tell() == 0; f.write(b'z' * 200000); assert f.raw.tell() > 200000", DEFAULT_BUFFER_SIZE},
+		{"f.close(); f = open(path, 'wb'); f.write(b'a\\nbc\\n'); f.close()", 0},
+		{"f = open(path, 'rb'); assert f.readline() == b'a\\n'", 512},
+		{"assert f.read(1) == b'b' and f.readlines() == [b'c\\n'] and f.peek() == b''", 512},
+		{"f.close(); f = open(path, 'r+b'); assert f.read(3) == b'a\\nb'; f.write(b'x' * 1000)", 1024},
+		{"f.seek(1); assert f.read() == b'\\nb' + b'x' * 1000", 1024},
+		{"f.write(b'q' * 131072); f.seek(0); assert f.read(1) == b'a'", DEFAULT_BUFFER_SIZE},
+		{"f.close(); f = open(path, 'rb'); assert f.read(1) == b'a'", DEFAULT_BUFFER_SIZE},
+		{"f.close(); f = open(path, 'rb', 100); assert f.read(1) == b'a'", 100},
+	} {
+		if PyRun_StringFlags(ts, []byte(step.src), Py_file_input, d, d, nil).IsNULL() {
+			t.Fatalf("%s: %s", step.src, formatExceptionForPanic(ts))
+		}
+		if got := len(buffered_CAST(PyDict_GetItemString(ts, d, "f")).bufferMem); got != step.size {
+			t.Errorf("%s: %d bytes allocated, want %d", step.src, got, step.size)
 		}
 	}
 }
