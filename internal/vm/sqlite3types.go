@@ -148,6 +148,9 @@ type sqliteStmtSet struct {
 	// with a check_same_thread that is false, and while a thread releases what was
 	// collected (releaseLater), which can call the finalize of a window function.
 	shared int
+	// handlers is how many calls of the progress handler of the connection are in
+	// progress (sqlite3guard.go). The GIL guards it.
+	handlers int
 
 	// later holds what was collected while another thread used the connection
 	// (sqlite3later.go), and locks says that one of it can have a lock. listed says
@@ -242,7 +245,7 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	out := tls.Alloc(2 * sqlitePtrBytes)
 	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sqlC)+1), out, out+sqlitePtrSize)
+	rc := sqlitePrepare(ts, tls, db, csql, int32(len(sqlC)+1), out, out+sqlitePtrSize)
 	stmt, tail := sqliteLoadPtr(out), sqliteLoadPtr(out+sqlitePtrSize)
 	tailOff := len(sqlC)
 	if tail != 0 && tail >= csql && tail-csql <= uintptr(len(sqlC)) {

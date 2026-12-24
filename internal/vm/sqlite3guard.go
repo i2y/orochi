@@ -15,14 +15,21 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// sqliteCompiles reports whether SQLite compiles a statement with db, or reads
-// its schema. It calls the authorizer and the progress handler then, and, where
-// the planner compares with the samples of ANALYZE, collations and
-// deterministic functions; it keeps pointers to tables, indexes, triggers and
-// databases of the parsed schema meanwhile.
+// sqliteCompiles reports whether SQLite compiles a statement with db, reads its
+// schema, or makes a virtual table, which runs statements. It calls the authorizer
+// and the progress handler then, and, where the planner compares with the samples of
+// ANALYZE, collations and deterministic functions; it keeps pointers to tables,
+// indexes, triggers and databases of the parsed schema meanwhile.
 func sqliteCompiles(db uintptr) bool {
 	return sqliteLoadPtr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FpParse)) != 0 ||
+		sqliteLoadPtr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FpVtabCtx)) != 0 ||
 		libc.AtomicLoadNUint8(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.Finit1)+unsafe.Offsetof(sqlite3.Tsqlite3InitInfo{}.Fbusy), 0) != 0
+}
+
+// sqliteBusy reports whether SQLite compiles or runs a statement with db. The
+// caller has the mutex of db.
+func sqliteBusy(db uintptr) bool {
+	return sqliteCompiles(db) || libc.AtomicLoadNInt32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FnVdbeActive), 0) != 0
 }
 
 // sqliteLockSchema keeps the parsed schema of db while a callback runs in the
@@ -73,22 +80,112 @@ func sqliteTempTriggers(db uintptr) (triggers []sqliteTempTrigger) {
 	return triggers
 }
 
-// sqliteCheckGreenlet raises ProgrammingError when another greenlet of the thread
-// waits in a callback of a compilation with the connection self. Compilations
-// that begin and end in the order of two threads leave SQLite with a pointer to
-// one that is over; two threads cannot do that, as the second waits for the mutex
-// of the connection.
-func sqliteCheckGreenlet(ts *ThreadState, self *sqliteConnection) bool {
-	if ts.greenlets.compiling == 0 {
-		return true
-	}
-	for r := range ts.waitingGreenlets {
-		if self.db != 0 && slices.Contains(r.sqliteCompiles, self.db) {
-			sqliteProgrammingError(ts, self, "SQLite objects cannot be used while another greenlet compiles a statement with the connection.")
-			return false
+// sqliteCallbackOf reports whether SQLite calls ts for db, the handle of a connection,
+// in the current greenlet or in one that waits, and whether it compiles a statement
+// meanwhile. No other thread runs a callback of db then: ts has its mutex.
+func sqliteCallbackOf(ts *ThreadState, db uintptr) (called, compiles bool) {
+	called, compiles = slices.Contains(ts.sqliteCallbacks, db), slices.Contains(ts.sqliteCompiles, db)
+	if ts.greenlets != nil && ts.greenlets.called != 0 {
+		for r := range ts.waitingGreenlets {
+			called = called || slices.Contains(r.sqliteCallbacks, db)
+			compiles = compiles || slices.Contains(r.sqliteCompiles, db)
 		}
 	}
-	return true
+	return called, compiles
+}
+
+// sqliteStep is sqlite3_step for stmt, a statement of the program, which
+// ts.sqliteRuns counts (inside).
+func sqliteStep(ts *ThreadState, tls *libc.TLS, db, stmt uintptr) int32 {
+	ts.sqliteRuns = append(ts.sqliteRuns, db)
+	rc := sqlite3.Xsqlite3_step(tls, stmt)
+	sqliteRan(ts, db)
+	return rc
+}
+
+// sqliteExec is sqlite3_exec for one statement, which has no rows, as sqliteStep is.
+func sqliteExec(ts *ThreadState, tls *libc.TLS, db, sql uintptr) int32 {
+	ts.sqliteRuns = append(ts.sqliteRuns, db)
+	rc := sqlite3.Xsqlite3_exec(tls, db, sql, 0, 0, 0)
+	sqliteRan(ts, db)
+	return rc
+}
+
+// sqlitePrepare is sqlite3_prepare_v2 for a statement of the program, as sqliteStep
+// is.
+func sqlitePrepare(ts *ThreadState, tls *libc.TLS, db, sql uintptr, n int32, stmt, tail uintptr) int32 {
+	ts.sqliteRuns = append(ts.sqliteRuns, db)
+	rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, n, stmt, tail)
+	sqliteRan(ts, db)
+	return rc
+}
+
+// sqliteRan takes the last call with db off ts.sqliteRuns. A call of another greenlet
+// can have begun after it.
+func sqliteRan(ts *ThreadState, db uintptr) {
+	last := len(ts.sqliteRuns) - 1
+	if ts.sqliteRuns[last] != db {
+		ts.sqliteRuns[slices.Index(ts.sqliteRuns, db)] = ts.sqliteRuns[last]
+	}
+	ts.sqliteRuns = ts.sqliteRuns[:last]
+}
+
+// inside reports whether SQLite is in the middle of a statement that it runs or
+// compiles itself, while it is in one of the program: the modules of virtual tables
+// do that, and VACUUM and ALTER TABLE. ts runs a callback of db, the handle of the
+// connection of set. The state of a module, and what such a statement began, is not
+// fit for others then.
+func (set *sqliteStmtSet) inside(ts *ThreadState, db uintptr) bool {
+	// Each call for the program runs one statement or compiles one: the step of a
+	// statement compiles it again where the schema has changed.
+	n := libc.AtomicLoadNInt32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FnVdbeExec), 0)
+	for p := sqliteLoadPtr(db + unsafe.Offsetof(sqlite3.Tsqlite3{}.FpParse)); p != 0; p = sqliteLoadPtr(p + unsafe.Offsetof(sqlite3.TParse{}.FpOuterParse)) {
+		n++
+	}
+	for _, run := range ts.sqliteRuns {
+		if run == db {
+			n--
+		}
+	}
+	if n > 0 || sqliteLoadPtr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FpVtabCtx)) != 0 {
+		return true
+	}
+	if set.handlers == 0 {
+		return false
+	}
+	// sqlite3_blob_reopen, with which the modules read their pages, runs its
+	// statement from the instruction 4 on, and does not count it.
+	for v := sqliteLoadPtr(db + unsafe.Offsetof(sqlite3.Tsqlite3{}.FpVdbe)); v != 0; v = sqliteLoadPtr(v + unsafe.Offsetof(sqlite3.TVdbe{}.FpVNext)) {
+		if sqliteLoadPtr(v+unsafe.Offsetof(sqlite3.TVdbe{}.FzSql)) == 0 && libc.AtomicLoadNInt32(v+unsafe.Offsetof(sqlite3.TVdbe{}.Fpc), 0) == 4 &&
+			libc.AtomicLoadNUint8(v+unsafe.Offsetof(sqlite3.TVdbe{}.FeVdbeState), 0) == sqlite3.VDBE_RUN_STATE {
+			return true
+		}
+	}
+	return false
+}
+
+// sqliteCheckCallback raises ProgrammingError when a callback, which ts runs, uses
+// its connection self in the middle of an operation of SQLite (inside), or while
+// another greenlet waits in a callback of a compilation with it: compilations that
+// begin and end in the order of two threads leave SQLite with a pointer to one that
+// is over. SQLite forbids an authorizer and a progress handler any use, and does not
+// check it. Outside of a sandbox what works in CPython works, and the other functions
+// of this file refuse the rest.
+func sqliteCheckCallback(ts *ThreadState, self *sqliteConnection) bool {
+	called, compiles := sqliteCallbackOf(ts, self.db)
+	switch {
+	case self.db == 0 || !called:
+		return true
+	case compiles && !slices.Contains(ts.sqliteCompiles, self.db):
+		sqliteProgrammingError(ts, self, "SQLite objects cannot be used while another greenlet compiles a statement with the connection.")
+	case self.sandboxAuth != nil && (compiles || self.stmts.handlers != 0):
+		sqliteProgrammingError(ts, self, "An authorizer or a progress handler cannot use its connection in a sandbox.")
+	case self.stmts.inside(ts, self.db):
+		sqliteProgrammingError(ts, self, "A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.")
+	default:
+		return true
+	}
+	return false
 }
 
 // sqliteVacuums reports whether db runs a VACUUM. It attaches a temporary
@@ -114,10 +211,10 @@ func sqliteUsesSchema(ts *ThreadState, db uintptr) bool {
 }
 
 // sqliteUsesFunctions reports whether this thread runs a callback of a compilation
-// with db, which may not change a function: SQLite looks the functions of the
-// statement up more than once, and calls one that has become an aggregate, or no
-// longer is one, as what it was. SQLite itself refuses the change only while a
-// statement runs.
+// with db, which may not change a function or a collation: SQLite looks the functions
+// of the statement up more than once, and calls one that has become an aggregate, or
+// no longer is one, as what it was. So it does with a collation that is gone. SQLite
+// itself refuses the change only while a statement runs.
 func sqliteUsesFunctions(ts *ThreadState, db uintptr) bool { return sqliteUsesSchema(ts, db) }
 
 // sqliteSchemaStatements are the first words of the statements that change the

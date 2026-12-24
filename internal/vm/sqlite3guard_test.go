@@ -164,8 +164,9 @@ t(con.execute, 'pragma integrity_check')
 }
 
 // TestSqlite3FunctionsInCompilation checks that a callback cannot make another
-// function of one that the statement calls while SQLite compiles it. What it would
-// call then is a function that needs, or lacks, the context of an aggregate.
+// function of one that the statement calls while SQLite compiles it, or take away
+// its collation. What it would call then is a function that needs, or lacks, the
+// context of an aggregate, or none.
 func TestSqlite3FunctionsInCompilation(t *testing.T) {
 	checkRaisesHere(t, sqliteGuardPrologue+`
 class A:
@@ -175,7 +176,7 @@ class A:
     value = finalize
 def change():
     for change in ((con.create_aggregate, 'f', 1, A), (con.create_function, 'g', 1, str), (con.create_window_function, 'f', 1, A), (con.create_window_function, 'g', 1, None),
-                   (con.create_function, 'sum', 1, str), (con.create_function, 'new', 1, str)):
+                   (con.create_function, 'sum', 1, str), (con.create_function, 'new', 1, str), (con.create_collation, 'c', None)):
         try: change[0](*change[1:])
         except sqlite3.OperationalError as e: errors.add(f'{change[0].__name__}: {e}')
         else: errors.add(f'{change[0].__name__}: made {change[1]}')
@@ -186,14 +187,17 @@ def call(*args):
     return 0
 for hook in 'set_authorizer', 'set_progress_handler':
     results, errors = set(), set()
-    for q in 'select f(a), g(a) from t', 'select sum(a), f(a) from t group by a having g(a) > 1', 'select g(a) over (order by f(a)) from t', 'insert into t select f(a) from t returning f(a)':
+    for q in ('select f(a), g(a) from t', 'select sum(a), f(a) from t group by a having g(a) > 1', 'select g(a) over (order by f(a)) from t', 'insert into t select f(a) from t returning f(a)',
+              "insert into u values ('x'), ('y') returning b", "select b from u where b > 'a' order by b desc"):
         for i in range(1, 60):
             con = sqlite3.connect(':memory:', isolation_level=None)
             con.create_function('f', 1, abs); con.create_window_function('g', 1, A)
-            con.executescript('create table t(a); insert into t values (1), (2)')
+            con.create_collation('c', lambda a, b: (a > b) - (a < b))
+            con.executescript("create table t(a); insert into t values (1), (2); create table u(b collate c unique); insert into u values ('v'), ('w')")
             n = i
             getattr(con, hook)(call, *[1] * (hook != 'set_authorizer'))
-            results.add(str(con.execute(q).fetchall()))
+            try: results.add(str(con.execute(q).fetchall()))
+            except sqlite3.OperationalError as e: errors.add(str(e)) # the collation went after the end of the statement
             n = 0
             getattr(con, hook)(None, *[1] * (hook != 'set_authorizer'))
             con.create_function('f', 1, str) # nothing is compiled any more
@@ -201,14 +205,19 @@ for hook in 'set_authorizer', 'set_progress_handler':
             con.close()
     print(*sorted(errors), *sorted(results), sep='\n')
 `, `create_aggregate: Error creating aggregate
+create_collation: unable to delete/modify collation sequence due to active statements
 create_function: Error creating function
 create_window_function: database is locked
 [('A',), ('A',)]
+[('w',), ('v',)]
+[('x',), ('y',)]
 [(1, 'A')]
 [(1, 1), (2, 2)]
 [(1,), (2,)]
 create_aggregate: Error creating aggregate
 create_aggregate: made f
+create_collation: made c
+create_collation: unable to delete/modify collation sequence due to active statements
 create_function: Error creating function
 create_function: made g
 create_function: made new
@@ -217,9 +226,251 @@ create_window_function: database is locked
 create_window_function: made f
 create_window_function: made g
 [('A',), ('A',)]
+[('w',), ('v',)]
+[('x',), ('y',)]
 [(1, 'A')]
 [(1, 1), (2, 2)]
 [(1,), (2,)]
+`)
+}
+
+// TestSqlite3AuthorizerOffInCompilation checks a callback that takes the authorizer
+// away. SQLite calls it once for every column of a table when it has found that there
+// is one, and puts it back after an ALTER TABLE.
+func TestSqlite3AuthorizerOffInCompilation(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+def call(*args):
+    global n, off
+    n -= 1
+    if not n:
+        try: con.set_authorizer(None)
+        except sqlite3.ProgrammingError as e: seen.add(str(e))
+        else: off = calls
+    return 0
+def authorizer(*args):
+    global calls
+    calls += 1
+    return call()
+for q in 'insert into t select * from tt', 'vacuum', 'alter table t rename column a to z', 'alter table t drop column b', 'delete from t', 'select f() from t':
+    for kind in ('authorizer', 'progress handler') if 'f()' not in q else ('function',):
+        seen = set()
+        for i in [*range(1, 60), *range(60, 600, 9)]:
+            con = sqlite3.connect(':memory:', isolation_level=None)
+            con.executescript('create table t(a, b, c); create table tt(a, b, c); insert into tt values (1, 2, 3); insert into t values (4, 5, 6)')
+            calls, off, n = 0, None, i
+            con.set_authorizer(authorizer if kind == 'authorizer' else lambda *args: 0)
+            if kind == 'progress handler': con.set_progress_handler(call, 1)
+            if kind == 'function': con.create_function('f', 0, call)
+            seen.add(str(con.execute(q).fetchall()))
+            assert off is None or off == calls, (q, off, calls)
+            con.set_progress_handler(None, 0)
+            seen.add(str(con.execute('select count(*) from t').fetchall()))
+            con.set_authorizer(lambda *args: sqlite3.SQLITE_DENY)
+            try: con.execute('select 1 from t')
+            except sqlite3.DatabaseError as e: seen.add(str(e))
+            con.set_authorizer(None)
+            assert con.execute('select 1 from t limit 1').fetchall() in ([(1,)], []) and con.execute('pragma integrity_check').fetchall() == [('ok',)]
+            con.close()
+            if n > 0: break
+        print(kind, q, *sorted(seen), sep='\n    ')
+`, `authorizer
+    insert into t select * from tt
+    [(2,)]
+    []
+    not authorized
+progress handler
+    insert into t select * from tt
+    [(2,)]
+    []
+    not authorized
+authorizer
+    vacuum
+    A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    [(1,)]
+    []
+    not authorized
+progress handler
+    vacuum
+    A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    [(1,)]
+    []
+    not authorized
+authorizer
+    alter table t rename column a to z
+    [(1,)]
+    []
+    not authorized
+progress handler
+    alter table t rename column a to z
+    A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    [(1,)]
+    []
+    not authorized
+authorizer
+    alter table t drop column b
+    [(1,)]
+    []
+    not authorized
+progress handler
+    alter table t drop column b
+    A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    [(1,)]
+    []
+    not authorized
+authorizer
+    delete from t
+    [(0,)]
+    []
+    not authorized
+progress handler
+    delete from t
+    [(0,)]
+    []
+    not authorized
+function
+    select f() from t
+    [(0,)]
+    [(1,)]
+    not authorized
+`)
+}
+
+// TestSqlite3CallbackInVirtualTable checks what a callback may do while SQLite makes
+// or uses a virtual table, whose module runs statements that call it. It may do nothing
+// with the connection then: SQLite uses the parsed table until the module has made it,
+// a rollback takes away the list of the modules in the transaction that one just begins,
+// and a module does not expect to be used in the middle of its work.
+func TestSqlite3CallbackInVirtualTable(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+def call(*args):
+    global n
+    n -= 1
+    if not n:
+        try: con.execute(act).fetchall()
+        except sqlite3.Error as e: errors.add(f'{type(e).__name__}: {e}')
+        else: errors.add('no error')
+    return 0
+for act in 'pragma temp_store=1', 'pragma writable_schema=reset', 'rollback', 'drop table t', 'insert into t values (2)', 'select a from t':
+    for hook in 'set_authorizer', 'set_progress_handler':
+        errors, rows = set(), set()
+        for q, use in (('create virtual table v using fts5(x)', "insert into v values ('a b'); select 1"), ('create virtual table v using rtree(id, a, b)', 'insert into v values (1, 2, 3)'),
+                       ("insert into ft values ('a c')", "create view v as select x from ft where ft match 'a'"), ("select * from ft where ft match 'a' order by rank", "create view v as select x from ft where ft match 'a'"), ('delete from rt where a > 1', 'create view v as select * from rt')):
+            for i in [*range(1, 30), *range(30, 300, 7)]:
+                con = sqlite3.connect(':memory:', isolation_level=None)
+                con.executescript('''create table t(a); insert into t values (1); create temp table tt(a);
+                    create virtual table ft using fts5(x); insert into ft values ('a b'), ('b'); create virtual table rt using rtree(id, a, b); insert into rt values (1, 1, 1), (2, 2, 2)''')
+                n = i
+                getattr(con, hook)(call, *[1] * (hook != 'set_authorizer'))
+                try: con.execute(q)
+                except sqlite3.DatabaseError as e: errors.add(f'create: {e}')
+                n = 0
+                getattr(con, hook)(None, *[1] * (hook != 'set_authorizer'))
+                try: con.executescript(use); rows.add(str(con.execute('select * from v').fetchall()))
+                except sqlite3.DatabaseError as e: errors.add(f'use: {e}')
+                assert con.execute('pragma integrity_check').fetchall() == [('ok',)]
+                con.close()
+        print(act, hook, *sorted(errors), *sorted(rows), sep='\n    ')
+`, `pragma temp_store=1
+    set_authorizer
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    no error
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+pragma temp_store=1
+    set_progress_handler
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    create: SQL logic error
+    no error
+    use: no such table: v
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+pragma writable_schema=reset
+    set_authorizer
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    no error
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+pragma writable_schema=reset
+    set_progress_handler
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    create: abort due to ROLLBACK
+    no error
+    use: no such table: v
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+rollback
+    set_authorizer
+    OperationalError: cannot rollback - no transaction is active
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+rollback
+    set_progress_handler
+    OperationalError: cannot rollback - no transaction is active
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+drop table t
+    set_authorizer
+    OperationalError: database schema is locked
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+drop table t
+    set_progress_handler
+    OperationalError: database table is locked
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    no error
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+insert into t values (2)
+    set_authorizer
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    no error
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+insert into t values (2)
+    set_progress_handler
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    no error
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+select a from t
+    set_authorizer
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    no error
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
+select a from t
+    set_progress_handler
+    ProgrammingError: A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+    no error
+    [('a b',), ('a c',)]
+    [('a b',)]
+    [(1, 1.0, 1.0)]
+    [(1, 2.0, 3.0)]
 `)
 }
 
@@ -290,7 +541,7 @@ def progress():
     calls += 1
     if calls == n:
         try: con.execute("attach ':memory:' as m")
-        except sqlite3.OperationalError as e: errors.add(str(e))
+        except sqlite3.Error as e: errors.add(str(e))
         else: attached.append(n)
 n = 0
 errors, attached = set(), []
@@ -301,19 +552,19 @@ while True:
     con.set_progress_handler(None, 1)
     if attached[-1:] == [n]: con.execute('detach m')
     if calls < n: break
-print(n > 50, errors, len(attached) < 5)
+print(n > 50, *sorted(errors), len(attached) < 5)
 t(con.execute, 'select a from t')
 t(con.execute, 'pragma database_list')
 t(con.execute, 'pragma integrity_check')
 `, `DatabaseError authorization denied
 []
-[(1,)]
-OperationalError database schema is locked
+ProgrammingError A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+ProgrammingError A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
 []
-OperationalError database schema is locked
-OperationalError database schema is locked
+ProgrammingError A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+ProgrammingError A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
 []
-True {'database schema is locked'} True
+True A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table. True
 [('x',), ('y',), ('z',)]
 [(0, 'main', '')]
 [('ok',)]
@@ -837,5 +1088,46 @@ with tempfile.TemporaryDirectory() as d:
 function True {'database schema has changed'}
 []
 [(882,)]
+`)
+}
+
+// TestSqlite3CallbackAfterThreads: a function of the program can use its connection
+// after many statements of threads that share the connection, and is refused where
+// SQLite runs a statement of its own, as before.
+func TestSqlite3CallbackAfterThreads(t *testing.T) {
+	checkRaisesHere(t, `
+import sqlite3, threading
+con = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+con.executescript("""create table t(a); insert into t values (1), (2);
+    create virtual table f using fts5(x); insert into f values ('a b'), ('a')""")
+con.create_function('f', 1, lambda x: con.execute('select ? + 1', (x,)).fetchone()[0])
+def use():
+    """How often each of two callbacks can use the connection."""
+    allowed, refused, busy = 0, 0, False
+    for i in range(5):
+        try: allowed += con.execute('select sum(f(a)) from t').fetchone() == (5,)
+        except sqlite3.Error as e: print(e)
+    def handler():
+        nonlocal refused, busy
+        if not busy:
+            busy = True
+            try: con.execute('select 2').fetchall()
+            except sqlite3.ProgrammingError: refused += 1
+            busy = False
+        return 0
+    con.set_progress_handler(handler, 1)
+    con.execute("select * from f where f match 'a' order by rank").fetchall()
+    con.set_progress_handler(None, 0)
+    return allowed, refused
+def work():
+    for i in range(3000): con.execute('select a from t').fetchall()
+use() # what is made once
+before = use()
+threads = [threading.Thread(target=work) for i in range(8)]
+for thread in threads: thread.start()
+for thread in threads: thread.join()
+print(before[0], before[1] > 0, use() == before)
+con.close()
+`, `5 True True
 `)
 }

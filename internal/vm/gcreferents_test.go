@@ -194,7 +194,7 @@ func TestReflectScanLeavesBytes(t *testing.T) {
 // enters: they have no pointers to other structs than Python objects and
 // each other, except the listed ones, which the scan does not follow.
 func TestReflectFollow(t *testing.T) {
-	left := map[string]bool{"vm.sqliteCallbackContext.state": true}
+	left := map[string]bool{"vm.sqliteCallbackContext.state": true, "vm.sqliteCallbackContext.set": true}
 	for typ := range gcReflectFollow {
 		for i := range typ.NumField() {
 			f := typ.Field(i)

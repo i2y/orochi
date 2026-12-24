@@ -402,6 +402,8 @@ func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState))
 		sqliteFail(tls, db)
 		return false
 	}
+	ts.sqliteCallbacks = append(ts.sqliteCallbacks, db)
+	defer func() { ts.sqliteCallbacks = ts.sqliteCallbacks[:len(ts.sqliteCallbacks)-1] }()
 	if triggers, locked := sqliteLockSchema(db); locked {
 		ts.sqliteCompiles = append(ts.sqliteCompiles, db)
 		defer func() {
@@ -1140,7 +1142,7 @@ func PyInit__sqlite3(ts *ThreadState) Value {
 func init() {
 	gcPrivateFields[reflect.TypeOf(sqliteConnection{})] = []string{"blobs"}
 	gcPrivateFields[reflect.TypeOf(sqliteCursor{})] = []string{"rowCastMap"}
-	// Its state, of the connection, is not entered.
+	// Its state and its set of statements, of the connection, are not entered.
 	gcReflectFollow[reflect.TypeOf(sqliteCallbackContext{})] = true
 	registerStaticType(&sqlitePrepareProtocolType)
 	registerStaticType(&sqliteConnectionType)

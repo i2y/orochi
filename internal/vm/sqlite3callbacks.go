@@ -56,6 +56,8 @@ type sqliteCallbackContext struct {
 	registration uintptr
 	// db is the handle of the connection.
 	db uintptr
+	// set is that of the connection, for a progress handler.
+	set *sqliteStmtSet
 }
 
 var sqliteCallbacks struct {
@@ -579,6 +581,9 @@ func sqliteAuthorizerString(ts *ThreadState, p uintptr) Value {
 }
 
 func sqliteAuthorizerTrampoline(tls *libc.TLS, context uintptr, action int32, arg1, arg2, dbname, source uintptr) int32 {
+	if context == 0 { // set_authorizer(None) in a callback
+		return sqlite3.SQLITE_OK
+	}
 	ctx := sqliteCallbackContextOf(context)
 	if ctx == nil {
 		return sqlite3.SQLITE_DENY
@@ -632,7 +637,9 @@ func sqliteProgressTrampoline(tls *libc.TLS, context uintptr) int32 {
 		return rc
 	}
 	sqliteWithCallbackGIL(tls, ctx.db, func(ts *ThreadState) {
+		ctx.set.handlers++
 		ret := PyObject_CallNoArgs(ts, ctx.callable)
+		ctx.set.handlers--
 		if ret.IsNULL() {
 			rc = -1
 		} else {
@@ -937,6 +944,10 @@ func sqliteConnectionCreateCollation(ts *ThreadState, selfV Value, cls *TypeObje
 		return NULL
 	}
 	defer held.letGo()
+	if sqliteUsesFunctions(ts, db) { // orochi: sqlite3guard.go
+		PyErr_SetString(ts, asType(self.OperationalError), "unable to delete/modify collation sequence due to active statements")
+		return NULL
+	}
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	var rc int32
@@ -1021,7 +1032,14 @@ func sqliteConnectionSetAuthorizer(ts *ThreadState, selfV Value, cls *TypeObject
 	tls := sqliteThreadTLS(ts)
 	var rc int32
 	if Is(callable, Py_None) {
-		rc = sqlite3.Xsqlite3_set_authorizer(tls, db, 0, 0)
+		// orochi: SQLite looks once whether there is an authorizer and calls it for
+		// every column then, and ALTER TABLE takes it away and puts it back. One
+		// that a callback takes away stays, and allows everything.
+		fn := uintptr(0)
+		if sqliteBusy(db) {
+			fn = sqliteAuthorizerPtr
+		}
+		rc = sqlite3.Xsqlite3_set_authorizer(tls, db, fn, 0)
 		sqliteReplaceConnectionCallback(&self.authorizerCtx, nil)
 	} else {
 		ctx := sqliteNewConnectionCallback(callable, self.state, db)
@@ -1066,6 +1084,7 @@ func sqliteConnectionSetProgressHandler(ts *ThreadState, selfV Value, cls *TypeO
 		sqliteReplaceConnectionCallback(&self.progressCtx, nil)
 	} else {
 		ctx := sqliteNewConnectionCallback(callable, self.state, db)
+		ctx.set = self.stmts
 		sqlite3.Xsqlite3_progress_handler(tls, db, int32(n), sqliteProgressPtr, ctx.registration)
 		sqliteReplaceConnectionCallback(&self.progressCtx, ctx)
 	}

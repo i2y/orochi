@@ -1399,6 +1399,63 @@ t('backup', lambda: c.backup(sqlite3.connect(RW + '/backup.db')))
 	}
 }
 
+// TestSandboxSQLiteCallbacks checks that an authorizer and a progress handler cannot
+// use their connection in a sandbox, and that a function and a trace callback can.
+func TestSandboxSQLiteCallbacks(t *testing.T) {
+	got := runSandboxed(t, Sandbox{}, nil, nil, `
+import gc, sqlite3
+c = sqlite3.connect(':memory:', isolation_level=None)
+c.executescript("create table t(a); insert into t values (1), (2)")
+other = sqlite3.connect(':memory:')
+cur = c.execute('select a from t')
+def enter():
+    with c: pass
+def attribute(name, value): setattr(c, name, value)
+uses = dict(cursor=c.cursor, call=lambda: c('select 2'), execute=lambda: c.execute('select 1'), executemany=lambda: c.executemany('insert into t values (?)', [(3,)]), executescript=lambda: c.executescript('select 1'),
+    fetchone=cur.fetchone, fetchall=cur.fetchall, next=lambda: next(cur), cursor_close=cur.close, cursor_init=lambda: cur.__init__(c), commit=c.commit, rollback=c.rollback, with_=enter,
+    autocommit=lambda: attribute('autocommit', False), isolation_level=lambda: attribute('isolation_level', None),
+    create_function=lambda: c.create_function('g', 0, int), create_aggregate=lambda: c.create_aggregate('g', 0, int), create_window_function=lambda: c.create_window_function('g', 0, None), create_collation=lambda: c.create_collation('g', None),
+    set_authorizer=lambda: c.set_authorizer(None), set_progress_handler=lambda: c.set_progress_handler(None, 0), set_trace_callback=lambda: c.set_trace_callback(None),
+    backup=lambda: c.backup(other), backup_target=lambda: other.backup(c), blobopen=lambda: c.blobopen('t', 'a', 1), serialize=c.serialize, iterdump=lambda: list(c.iterdump()),
+    getlimit=lambda: c.getlimit(sqlite3.SQLITE_LIMIT_LENGTH), getconfig=lambda: c.getconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY), close=c.close)
+free = dict(in_transaction=lambda: c.in_transaction, total_changes=lambda: c.total_changes, other=lambda: other.execute('select 1').fetchall())
+def callback(*args):
+    global calls
+    calls += 1
+    if calls == at:
+        dropped.clear(); gc.collect()
+        for name, use in names.items():
+            try: use()
+            except Exception as e: seen.setdefault(f'{type(e).__name__}: {e}', []).append(name)
+            else: seen.setdefault('no error', []).append(name)
+    return 0
+c.create_function('f', 0, callback)
+for kind, set_callback in {'authorizer': c.set_authorizer, 'progress handler': lambda f: c.set_progress_handler(f, 1), 'function': lambda f: None, 'trace callback': c.set_trace_callback}.items():
+    forbidden = kind in ('authorizer', 'progress handler')
+    for at in (1, 2) if forbidden else (1,):
+        names = uses | free if forbidden else dict(execute=uses['execute'], fetchone=uses['fetchone'], create_function=uses['create_function'], **free)
+        calls, seen, dropped = 0, {}, [c.execute('select a from t')]
+        set_callback(callback)
+        rows = c.execute('select f(), a from t' if kind == 'function' else f'select {at}, a from t /* {kind} */').fetchall()
+        set_callback(None)
+        print(kind, at, rows, *(f'{k}: ' + ('all uses' if v == list(uses) else ' '.join(v)) for k, v in seen.items()), sep='; ')
+cur.close()
+t('no dropped cursor has a lock', lambda: c.execute('drop table t').fetchall())
+c.set_progress_handler(lambda: c.interrupt(), 1)
+t('interrupt', lambda: c.execute('with recursive r(i) as (select 1 union all select i + 1 from r where i < 10000) select count(*) from r').fetchall())
+`)
+	const refused = "ProgrammingError: An authorizer or a progress handler cannot use its connection in a sandbox.: all uses; no error: in_transaction total_changes other"
+	checkLines(t, got, `
+		authorizer; 1; [(1, 1), (1, 2)]; `+refused+`
+		authorizer; 2; [(2, 1), (2, 2)]; `+refused+`
+		progress handler; 1; [(1, 1), (1, 2)]; `+refused+`
+		progress handler; 2; [(2, 1), (2, 2)]; `+refused+`
+		function; 1; [(0, 1), (0, 2)]; no error: execute fetchone create_function in_transaction total_changes other
+		trace callback; 1; [(1, 1), (1, 2)]; no error: execute fetchone in_transaction total_changes other; OperationalError: Error creating function: create_function
+		no dropped cursor has a lock: ok []
+		interrupt: OperationalError`)
+}
+
 // TestSandboxAdversarial attacks the file rules: a thread that swaps a
 // directory with a link out of the sandbox while others open files below
 // it, a zip archive outside, loops of links, descriptors of directories,

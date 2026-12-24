@@ -204,7 +204,8 @@ func sqliteCheckThread(ts *ThreadState, self *sqliteConnection) bool {
 			return false
 		}
 	}
-	return ts.greenlets == nil || sqliteCheckGreenlet(ts, self) // orochi: sqlite3guard.go
+	// orochi: sqlite3guard.go
+	return len(ts.sqliteCallbacks) == 0 && ts.greenlets == nil || sqliteCheckCallback(ts, self)
 }
 
 func sqliteCheckConnection(ts *ThreadState, con *sqliteConnection) bool {
@@ -292,10 +293,10 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	}
 	out := tls.Alloc(sqlitePtrBytes)
 	rc := sqliteRetry(ts, self, db, csql, func(tls *libc.TLS) int32 {
-		rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sql)+1), out, 0)
+		rc := sqlitePrepare(ts, tls, db, csql, int32(len(sql)+1), out, 0)
 		if rc == sqlite3.SQLITE_OK {
 			stmt := sqliteLoadPtr(out)
-			sqlite3.Xsqlite3_step(tls, stmt)
+			sqliteStep(ts, tls, db, stmt)
 			rc = sqlite3.Xsqlite3_finalize(tls, stmt)
 		}
 		return rc

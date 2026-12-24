@@ -714,6 +714,13 @@ available.
   lock, or would read old data in WAL mode, which takes time in a loop.
   Another process can get `database is locked`. Fetch all rows, or call
   `cursor.close()`.
+- **sqlite3 callbacks that use their own connection.** SQLite's documentation
+  tells an authorizer and a progress handler not to do that. orochi raises
+  `sqlite3.ProgrammingError` where a callback of any kind comes in the middle
+  of a statement that SQLite runs itself, for a virtual table (FTS5, R*Tree),
+  `VACUUM` or `ALTER TABLE`, and `sqlite3.OperationalError` where one changes
+  the schema, a function or a collation while SQLite compiles a statement. In a
+  sandbox an authorizer and a progress handler can only call `interrupt()`.
 - **Cycles with finalizers.** An object that has a finalizer and is part of a
   reference cycle is never freed by Go. Its finalizer runs at exit and its
   memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns

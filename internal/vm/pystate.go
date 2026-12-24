@@ -416,10 +416,15 @@ type ThreadState struct {
 	// sqliteCalls are the calls of SQLite that a greenlet is in and that the
 	// cancellation of no Run ends, the innermost last, to end them when it is
 	// unwound.
-	// sqliteCompiles are the connections that compile a statement and called
-	// Python code meanwhile. (greenletobject.go)
-	sqliteCalls    []cancelUnblocker
-	sqliteCompiles []uintptr
+	// sqliteCallbacks are the connections that SQLite called Python code for, the
+	// innermost last, and sqliteCompiles those of them that compile a statement.
+	// (greenletobject.go)
+	sqliteCalls                     []cancelUnblocker
+	sqliteCallbacks, sqliteCompiles []uintptr
+	// sqliteRuns are the connections of the calls of SQLite that run or compile a
+	// statement of the program and that the thread is in, with all its greenlets
+	// (sqlite3guard.go).
+	sqliteRuns []uintptr
 	// unwinds is set while a greenlet is unwound (greenletThread.end).
 	unwinds bool
 

@@ -928,7 +928,9 @@ Files:
   opens, makes, looks at or removes, journals and write-ahead logs too, goes through the same
   resolution: orochi replaces the system calls of SQLite's unix VFS. The pragmas that change the
   process (`temp_store_directory`, `soft_heap_limit`, `hard_heap_limit`) are refused, and so is
-  `lock_proxy_file`.
+  `lock_proxy_file`. An authorizer and a progress handler get `sqlite3.ProgrammingError` when
+  they use the connection that calls them, which SQLite's documentation tells them not to do;
+  `interrupt()` and other connections are fine.
 - `ssl`: `load_verify_locations` (its `cafile`, and its `capath` directories with the files
   later read from them), `load_cert_chain` and `load_dh_params` need Read entries, and
   `keylog_filename` a Write entry. `set_default_verify_paths` and `create_default_context` read

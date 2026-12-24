@@ -86,7 +86,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
-	if !sqliteCheckConnection(ts, target) {
+	if !sqliteCheckConnection(ts, target) || !sqliteCheckCallback(ts, target) {
 		return NULL
 	}
 	if target == self {
@@ -443,11 +443,13 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 	// mutex of the connection is held until the copy is made.
 	mutex := sqlite3.Xsqlite3_db_mutex(tls, db)
 	sqlite3.Xsqlite3_mutex_enter(tls, mutex)
+	ts.sqliteRuns = append(ts.sqliteRuns, db) // it runs a PRAGMA
 	data := sqlite3.Xsqlite3_serialize(tls, db, zname, sizep, flags)
 	if data == 0 {
 		flags &^= uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY)
 		data = sqlite3.Xsqlite3_serialize(tls, db, zname, sizep, flags)
 	}
+	sqliteRan(ts, db)
 	size := uint64(libc.AtomicLoadNInt64(sizep, 0))
 	var copied string
 	tooLarge := size > math.MaxInt || allocTooLarge(int(size))

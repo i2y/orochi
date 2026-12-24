@@ -302,6 +302,9 @@ func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *Dic
 	if !sqliteCheckCursorLocked(ts, self) {
 		return -1
 	}
+	if self.connection != nil && !sqliteCheckCallback(ts, self.connection) {
+		return -1
+	}
 	connection := sqliteConnectionCAST(connectionV)
 	self.locked = 1 // orochi: as in sqliteCursorIternext
 	sqliteReleaseStatement(ts, self)
@@ -975,7 +978,7 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor, db uintptr) int
 		rc := int32(sqlite3.SQLITE_ROW)
 		if again {
 			pending.chunks, pending.left = nil, 0
-			rc = sqlite3.Xsqlite3_step(tls, st)
+			rc = sqliteStep(ts, tls, db, st)
 		}
 		again = true
 		for rc == sqlite3.SQLITE_ROW {
@@ -990,7 +993,7 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor, db uintptr) int
 				}
 			}
 			pending.left++
-			rc = sqlite3.Xsqlite3_step(tls, st)
+			rc = sqliteStep(ts, tls, db, st)
 		}
 		if rc != sqlite3.SQLITE_DONE {
 			// It returns the same error.
@@ -1130,7 +1133,7 @@ func sqliteStmtStep(ts *ThreadState, s *sqliteStmtState) int32 {
 	if held, ok := sqliteHoldStmt(ts, s); ok {
 		call := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
-		rc = sqlite3.Xsqlite3_step(tls, st)
+		rc = sqliteStep(ts, tls, db, st)
 		call.end()
 		held.letGo()
 		PyEval_RestoreThread(save)
@@ -1155,7 +1158,7 @@ func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, db uintptr, s *
 	st := sqliteStmtUse(s)
 	defer sqliteStmtUnuse(ts, s)
 	return sqliteRetry(ts, con, db, sqlite3.Xsqlite3_sql(sqliteThreadTLS(ts), st), func(tls *libc.TLS) int32 {
-		rc := sqlite3.Xsqlite3_step(tls, st)
+		rc := sqliteStep(ts, tls, db, st)
 		if rc != sqlite3.SQLITE_ROW && rc != sqlite3.SQLITE_DONE {
 			// For the next step; it returns the same error.
 			rc = sqlite3.Xsqlite3_reset(tls, st)
@@ -1652,7 +1655,7 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	if self.connection.autocommit == sqliteAUTOCOMMIT_LEGACY && autocommit == 0 {
 		commit := sqliteCString(tls, "COMMIT")
 		rc := sqliteRetry(ts, self.connection, db, commit, func(tls *libc.TLS) int32 {
-			return sqlite3.Xsqlite3_exec(tls, db, commit, 0, 0, 0)
+			return sqliteExec(ts, tls, db, commit)
 		})
 		libc.Xfree(tls, commit)
 		if rc != sqlite3.SQLITE_OK {
@@ -1680,11 +1683,11 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 		}
 		inUse, refused := sqliteUsesSchema(ts, db), false
 		rc = sqliteRetry(ts, self.connection, db, sql, func(tls *libc.TLS) int32 {
-			rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)
+			rc := sqlitePrepare(ts, tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)
 			if rc == sqlite3.SQLITE_OK {
 				stmt := sqliteLoadPtr(out)
 				refused = inUse && sqliteChangesSchema(tls, stmt)
-				for !refused && sqlite3.Xsqlite3_step(tls, stmt) == sqlite3.SQLITE_ROW {
+				for !refused && sqliteStep(ts, tls, db, stmt) == sqlite3.SQLITE_ROW {
 				}
 				rc = sqlite3.Xsqlite3_finalize(tls, stmt)
 			}

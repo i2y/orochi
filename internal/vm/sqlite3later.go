@@ -11,7 +11,8 @@
 // as a function of the program takes that SQLite calls in one of them. So it leaves
 // the object to the connection (sqliteStmtSet.later), and what is there is released
 //
-//   - by the next statement of the connection, before it begins (sqliteSettleReads);
+//   - by the next statement of the connection, before it begins (sqliteSettleReads),
+//     but not in a callback that comes in the middle of an operation;
 //   - by a call that needs the locks that dropped objects have, and by gc.collect(),
 //     which wait for the connection a while (sqliteState.releaseLater);
 //   - or soon, at a safe point at which no thread uses the connection (tryLater).
@@ -156,6 +157,9 @@ func (set *sqliteStmtSet) releaseLater(ts *ThreadState, wait time.Duration) {
 		// memory of the connection.
 		kept := set.later[0]
 		db := kept.db(tls)
+		if called, compiles := sqliteCallbackOf(ts, db); called && (compiles || set.handlers != 0 || set.inside(ts, db)) {
+			return
+		}
 		kept.use()
 		set.shared++
 		mutex := sqlite3.Xsqlite3_db_mutex(tls, db)

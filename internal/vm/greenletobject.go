@@ -113,8 +113,8 @@ type greenletThread struct {
 	// left are the greenlets that have ended, but whose goroutine switched away
 	// before it did. The next one ends them.
 	left []*greenletState
-	// compiling is the length of the sqliteCompiles of all greenlets that wait.
-	compiling int
+	// called is the length of the sqliteCallbacks of all greenlets that wait.
+	called int
 	// unwound is the greenlet whose goroutine runs in the place of the current one's,
 	// while it is told to end (end), or nil.
 	unwound *greenletState
@@ -193,11 +193,12 @@ type greenletRegs struct {
 
 	// blocked are the calls that the cancellation of the Run ends in their own
 	// way (cancel_block), and sqliteCalls those of SQLite: each is ended by the
-	// greenlet that began it. sqliteCompiles are the connections that compile a
-	// statement, in the middle of which they called the greenlet's code.
-	blocked        *cancelBlocked
-	sqliteCalls    []cancelUnblocker
-	sqliteCompiles []uintptr
+	// greenlet that began it. sqliteCallbacks are the connections that called the
+	// greenlet's code, and sqliteCompiles those that do it in the middle of the
+	// compilation of a statement.
+	blocked                         *cancelBlocked
+	sqliteCalls                     []cancelUnblocker
+	sqliteCallbacks, sqliteCompiles []uintptr
 
 	// whatFrame and whatEvent are the event of a callback that the greenlet is
 	// in (reportedEvent). orochi: C leaves what_event to the thread, and takes
@@ -232,7 +233,8 @@ func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 	if ts.sqliteTLS != nil {
 		r.sqliteTLS, r.sqliteCalls, r.sqliteCompiles = ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles
 		ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles = nil, nil, nil
-		ts.greenlets.compiling += len(r.sqliteCompiles)
+		r.sqliteCallbacks, ts.sqliteCallbacks = ts.sqliteCallbacks, nil
+		ts.greenlets.called += len(r.sqliteCallbacks)
 	}
 	if ts.sandboxPins != nil {
 		r.sandboxPins = ts.sandboxPins
@@ -285,7 +287,8 @@ func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 	}
 	if r.sqliteTLS != nil {
 		ts.sqliteTLS, ts.sqliteCalls, ts.sqliteCompiles = r.sqliteTLS, r.sqliteCalls, r.sqliteCompiles
-		ts.greenlets.compiling -= len(r.sqliteCompiles)
+		ts.sqliteCallbacks = r.sqliteCallbacks
+		ts.greenlets.called -= len(r.sqliteCallbacks)
 	}
 	if r.sandboxPins != nil {
 		ts.sandboxPins = r.sandboxPins
@@ -697,7 +700,7 @@ func (th *greenletThread) dropRegs(s *greenletState) {
 	if tls := s.regs.sqliteTLS; tls != nil {
 		th.spareTLSs = append(th.spareTLSs, tls)
 	}
-	th.compiling -= len(s.regs.sqliteCompiles)
+	th.called -= len(s.regs.sqliteCallbacks)
 	s.regs = greenletRegs{context: s.regs.context}
 }
 

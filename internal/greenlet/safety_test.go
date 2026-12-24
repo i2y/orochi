@@ -448,6 +448,59 @@ waits
 `)
 }
 
+// TestCallbacksOfGreenlets: a greenlet can use a connection of SQLite while another one
+// waits in a function that the connection calls, but not while SQLite is in the middle
+// of a statement that it runs itself.
+func TestCallbacksOfGreenlets(t *testing.T) {
+	checkOutput(t, `
+import sqlite3
+from greenlet import greenlet, getcurrent
+main = getcurrent()
+con = sqlite3.connect(":memory:", isolation_level=None)
+con.executescript("""create table t (x); insert into t values (1), (2);
+    create virtual table f using fts5(x); insert into f values ('a b'), ('b')""")
+
+def waits(x=0):
+    if getcurrent() is not main:
+        main.switch("waits")
+    return x
+
+def query(sql):
+    return con.execute(sql).fetchall()
+
+def attempt(sql):
+    try:
+        return str(query(sql))
+    except sqlite3.Error as e:
+        return f"{type(e).__name__} {e}"
+
+con.create_function("waits", 1, waits)
+a, b = greenlet(query), greenlet(query)
+print(a.switch("select waits(x) from t where x = 1"), b.switch("select waits(x) + 10 from t where x = 1"))
+print(attempt("select count(*) from f where f match 'b'"))
+print(a.switch(), b.switch())
+print(attempt("select count(waits(x)) from t"))
+
+con.set_progress_handler(waits, 1)
+c, seen = greenlet(query), set()
+result = c.switch("select * from f where f match 'a' order by rank")
+while result == "waits":
+    seen.add(attempt("select x from t"))
+    result = c.switch()
+con.set_progress_handler(None, 0)
+print(result, *sorted(seen), sep="\n")
+con.close()
+`, `waits waits
+[(2,)]
+[(1,)] [(11,)]
+[(2,)]
+[('a b',)]
+ProgrammingError A callback cannot use its connection in the middle of an operation of SQLite, as on a virtual table.
+ProgrammingError SQLite objects cannot be used while another greenlet compiles a statement with the connection.
+[(1,), (2,)]
+`)
+}
+
 // TestThreadEndsAfterDrop: the code of the greenlets that a thread has dropped
 // just before it ended gets GreenletExit.
 func TestThreadEndsAfterDrop(t *testing.T) {
