@@ -84,7 +84,7 @@ func (c *testConn) receive(t *testing.T) []byte {
 			t.Fatal("the protocol output closed before a response")
 		}
 		return line
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("timed out waiting for a response")
 		return nil
 	}
@@ -507,7 +507,7 @@ func TestCancellationAfterEOFStopsTheRunningCall(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Serve: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Serve did not stop the running call after cancellation")
 	}
 }

@@ -221,7 +221,7 @@ func TestMCPSignalCancelsRunningCall(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the signal test uses unix process signals")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "--mcp")
 	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")

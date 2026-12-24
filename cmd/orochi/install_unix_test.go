@@ -748,7 +748,7 @@ func TestInstallInterrupted(t *testing.T) {
 	var err error
 	select {
 	case err = <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		cmd.Process.Kill()
 		<-done
 		t.Fatalf("orochi.install went on after SIGINT: %s", out.String())

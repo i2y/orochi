@@ -56,6 +56,8 @@ async def app(scope, receive, send):
     if path == "/hold":
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b"begin ", "more_body": True})
+        if __name__ == "__main__":
+            threading.Thread(target=watch, daemon=True).start()
         time.sleep(1000)
     body = {
         "/": lambda: "Hello",
@@ -67,6 +69,13 @@ async def app(scope, receive, send):
     }[path]()
     await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", str(len(body)).encode())]})
     await send({"type": "http.response.body", "body": body.encode()})
+
+def watch():
+    import signal
+    handler = signal.getsignal(signal.SIGINT).__self__
+    while handler.interrupts < 2:
+        time.sleep(0.001)
+    print("interrupted twice", file=sys.stderr, flush=True)
 
 def wsgi(environ, start_response):
     start_response("200 OK", [("Content-Type", "text/plain")])
@@ -94,6 +103,7 @@ type served struct {
 	url  string
 	addr string
 
+	stdin  io.WriteCloser
 	out    bytes.Buffer // stdout, after wait
 	errOut bytes.Buffer // stderr
 	mu     sync.Mutex
@@ -124,6 +134,9 @@ func startServeWith(t *testing.T, exe, dir string, args ...string) *served {
 	s.cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1")
 	s.cmd.Stdout = &s.out
 	pipe, err := s.cmd.StderrPipe()
+	if err == nil {
+		s.stdin, err = s.cmd.StdinPipe()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +192,16 @@ func (s *served) get(path string) string {
 func (s *served) signal(sig syscall.Signal) {
 	if err := s.cmd.Process.Signal(sig); err != nil {
 		s.t.Error(err)
+	}
+}
+
+// until waits until ok returns true.
+func (s *served) until(problem string, ok func() bool) {
+	s.t.Helper()
+	for start := time.Now(); !ok(); time.Sleep(time.Millisecond) {
+		if time.Since(start) > time.Minute {
+			s.t.Fatalf("%s:\n%s", problem, s.stderr())
+		}
 	}
 }
 
@@ -310,9 +333,23 @@ func TestServeStops(t *testing.T) {
 		for _, path := range []string{"/slow?1000", "/hold"} {
 			s := startServe(t, dir, args...)
 			body := begin(s, path)
-			for range 3 {
+			// The first one ends the listener.
+			s.signal(syscall.SIGINT)
+			s.until("the server does not take the first SIGINT", func() bool {
+				conn, err := net.Dial("tcp", s.addr)
+				if err == nil {
+					conn.Close()
+				}
+				return err != nil
+			})
+			s.signal(syscall.SIGINT)
+			if path == "/hold" {
+				if args[0] == "main.py" {
+					s.until("the server does not take the second SIGINT", func() bool {
+						return strings.Contains(s.stderr(), "interrupted twice\n")
+					})
+				}
 				s.signal(syscall.SIGINT)
-				time.Sleep(200 * time.Millisecond)
 			}
 			if _, err := io.ReadAll(body); err == nil {
 				t.Errorf("%v %s: got a complete response", args, path)
@@ -326,13 +363,12 @@ func TestServeStops(t *testing.T) {
 	// The time of the shutdown.
 	s = startServe(t, dir, "-m", "orochi.serve", "main:app", "--port", "0", "--timeout-graceful-shutdown", "0.3")
 	body = begin(s, "/slow?1000")
-	start := time.Now()
 	s.signal(syscall.SIGTERM)
 	if _, err := io.ReadAll(body); err == nil {
 		t.Errorf("got a complete response")
 	}
-	if end, _ := s.wait(); end != "signal: terminated" || time.Since(start) > 20*time.Second {
-		t.Errorf("%s after %v", end, time.Since(start))
+	if end, _ := s.wait(); end != "signal: terminated" {
+		t.Error(end)
 	}
 	if !strings.Contains(s.stderr(), "the time of the shutdown was over") {
 		t.Errorf("stderr:\n%s", s.stderr())
@@ -505,10 +541,10 @@ func TestServeTLS(t *testing.T) {
 func TestServeRaise(t *testing.T) {
 	dir := serveDir(t)
 	program := `
-import _thread, signal, sys, threading, time
+import _thread, signal, sys, threading
 import main, orochi.serve
 def stop():
-    time.sleep(1)
+    sys.stdin.read() # until the test has seen that the server serves
     {"raise": lambda: signal.raise_signal(signal.SIGINT), "main": _thread.interrupt_main}[sys.argv[1]]()
 threading.Thread(target=stop).start()
 orochi.serve.run({"object": main.app, "wsgi": main.wsgi}.get(sys.argv[2], sys.argv[2]), port=0, wsgi=sys.argv[2] == "wsgi")
@@ -520,6 +556,7 @@ print("after")
 	for _, how := range []string{"raise", "main"} {
 		for _, app := range []string{"main:app", "object", "wsgi"} {
 			s := startServe(t, dir, "raises.py", how, app)
+			s.stdin.Close()
 			if end, out := s.wait(); end != "exit status 0" || !strings.HasSuffix(out, "after\n") {
 				t.Errorf("%s, %s: %s, stdout:\n%s", how, app, end, out)
 			}

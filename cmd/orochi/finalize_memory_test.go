@@ -8,13 +8,32 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/vm"
 )
+
+// The test binary, and so the programs that it runs, have a built-in module
+// _unwinding, whose function runs says whether collections follow one another.
+func init() {
+	vm.PyImport_AppendInittab("_unwinding", func(ts *vm.ThreadState) vm.Value {
+		return vm.PyModule_FromDef(ts, &vm.PyModuleDef{
+			MName: "_unwinding",
+			MMethods: []vm.PyMethodDef{{MlName: "runs", MlMeth: func(*vm.ThreadState, vm.Value, []vm.Value) vm.Value {
+				return vm.PyBool_FromLong(vm.PyGC_Unwinding())
+			}, MlFlags: vm.METH_FASTCALL}},
+		})
+	})
+}
+
+// standsStill is the environment of a program that stands still during a
+// collection. It makes nothing new while collections follow one another either: how
+// much garbage it makes meanwhile, which Go counts as live, depends on the machine.
+const standsStill = "GODEBUG=gcstoptheworld=2"
 
 // chainsProgram drops chains of argv[1] objects with a __del__ over a payload
 // of 100,000 bytes, about 400 MB in a second, until it has made argv[2] of them
 // or uses 1000 MB, and prints what it did.
 const chainsProgram = `
-import resource, sys, time
+import resource, sys, time, _unwinding
 class Node:
     dels = 0
     def __init__(self, next): self.next = next
@@ -28,8 +47,8 @@ for i in range(count):
     for _ in range(levels):
         x = Node(x)
     del x
-    if not i % 10:
-        time.sleep(0.002)
+    while _unwinding.runs():
+        time.sleep(0.0001)
     if not i % 100 and used() > 1000:
         sys.exit(f'{used()} MB after {i} chains, {Node.dels} finalizers')
 print('ok', Node.dels > 0)
@@ -39,9 +58,8 @@ print('ok', Node.dels > 0)
 // objects with finalizers. The heap multiplied with each collection of Go's
 // when payload share * GOGC / 100 * levels was over 1: at the 500 of the
 // command with one level, at Go's default of 100 with a few. (CPython uses 20
-// MB.) The program makes 1500 MB of garbage. On a busy machine with two
-// processors it used 180 to 410 MB, and nearly all of it before the collections
-// of finalize_unwind.go. The bound is not tight: at 500 a heap of 100 MB may grow
+// MB.) The program makes 1500 MB of garbage, and used nearly all of it before the
+// collections of finalize_unwind.go. The bound is not tight: at 500 a heap of 100 MB may grow
 // to 600 before Go collects it.
 func TestFinalizerChainsDoNotGrowTheHeap(t *testing.T) {
 	for _, c := range []struct{ name, gogc, levels, count string }{
@@ -56,7 +74,7 @@ func TestFinalizerChainsDoNotGrowTheHeap(t *testing.T) {
 					cmd.Env = append(cmd.Env, v)
 				}
 			}
-			cmd.Env = append(cmd.Env, "OROCHI_TEST_MAIN=1")
+			cmd.Env = append(cmd.Env, "OROCHI_TEST_MAIN=1", standsStill)
 			if c.gogc != "" {
 				cmd.Env = append(cmd.Env, c.gogc)
 			}
@@ -69,20 +87,21 @@ func TestFinalizerChainsDoNotGrowTheHeap(t *testing.T) {
 }
 
 // TestFinalizersOfInterpretersDoNotGrowTheHeap: the same with interpreters that
-// make their garbage at the same time, 1800 MB together. On the same machine it
-// used 300 MB, and all of it before.
+// make their garbage at the same time, 1800 MB together, and used all of it before.
 func TestFinalizersOfInterpretersDoNotGrowTheHeap(t *testing.T) {
 	cmd := cpytest.Child(t, os.Args[0], "-c", `
 import resource, sys, threading
 from concurrent import interpreters
 program = '''
-import time
+import _imp, time
+_imp._override_multi_interp_extensions_check(-1)
+import _unwinding
 class Node:
     def __init__(self, next): self.next = next
     def __del__(self): pass
 for i in range(6000):
     Node(Node(bytearray(100_000)))
-    if not i % 10: time.sleep(0.004)
+    while _unwinding.runs(): time.sleep(0.0001)
 '''
 interps = [interpreters.create() for _ in range(3)]
 threads = [threading.Thread(target=i.exec, args=(program,)) for i in interps]
@@ -93,7 +112,7 @@ n = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 n = n >> 20 if sys.platform == 'darwin' else n >> 10
 print('ok' if n < 1000 else f'{n} MB')
 `)
-	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
+	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", standsStill)
 	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "ok\n" {
 		t.Errorf("%v\n%s", err, out)
 	}

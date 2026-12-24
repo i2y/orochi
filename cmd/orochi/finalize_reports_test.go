@@ -75,6 +75,31 @@ async def main():
 asyncio.run(main())
 `
 
+// unread returns how many bytes wait in a pipe. Not on Windows.
+var unread func(r *os.File) (int, error)
+
+// waitFull waits until the program that writes to r has nothing more to write or no
+// room for it: until the pipe has something, and no more for a while.
+func waitFull(t *testing.T, r *os.File) {
+	if unread == nil {
+		time.Sleep(time.Second)
+		return
+	}
+	last := 0
+	for start, since := time.Now(), time.Now(); last == 0 || time.Since(since) < 300*time.Millisecond; time.Sleep(time.Millisecond) {
+		n, err := unread(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != last {
+			last, since = n, time.Now()
+		}
+		if time.Since(start) > time.Minute {
+			t.Fatal("the program writes nothing")
+		}
+	}
+}
+
 // TestReportsOfDroppedObjects: each of many objects that a collection finds
 // together makes its message, whatever the messages are written to. What makes
 // them is Python code, which must not run while another one is being written.
@@ -118,7 +143,7 @@ func TestReportsOfDroppedObjects(t *testing.T) {
 			timer := time.AfterFunc(2*time.Minute, func() { cmd.Process.Kill() })
 			defer timer.Stop()
 			if c.where == "slow" {
-				time.Sleep(time.Second) // the pipe is full before
+				waitFull(t, r)
 			}
 			var out bytes.Buffer
 			if _, err := out.ReadFrom(r); err != nil {

@@ -23,7 +23,7 @@ import (
 func TestKeyboardInterruptEndsCommandBySIGINT(t *testing.T) {
 	for _, src := range []string{
 		"raise KeyboardInterrupt",
-		"import os, signal, time\nos.kill(os.getpid(), signal.SIGINT)\ntime.sleep(5)",
+		"import os, signal, time\nos.kill(os.getpid(), signal.SIGINT)\ntime.sleep(60)",
 	} {
 		cmd := cpytest.Command(t, "-c", src)
 		checkSIGINT(t, "python3", src, cmd.Run())
@@ -52,8 +52,9 @@ func checkSIGINT(t *testing.T, who, src string, err error) {
 // the keystrokes of a session one step at a time, and prints all that the
 // terminal showed, as repr() lines, and the exit status. After each step it
 // waits until the output has the step's marker (any output when there is
-// none) and has then been quiet for a while, so that the keystrokes of a
-// step never come before the interpreter is ready for them.
+// none), the last text that the step makes, and has then been quiet for a while,
+// so that the keystrokes of a step never come before the interpreter is ready for
+// them.
 //
 // usage: driver.py EXE HOME SESSION [NAME=VALUE...]
 //
@@ -79,7 +80,7 @@ def pump(timeout):
     buf.extend(data)
     return True
 
-def settle(start, marker, submitted=False, limit=30.0):
+def settle(start, marker, submitted=False, limit=90.0):
     end = time.monotonic() + limit
     want = marker.encode() if marker is not None else b''
     while time.monotonic() < end:
@@ -93,6 +94,9 @@ def settle(start, marker, submitted=False, limit=30.0):
             break
         if pump(end - time.monotonic()) is None:
             return
+    else:
+        proc.kill()
+        sys.exit(f'{marker!r} does not come: {bytes(buf[start:])}')
     while pump(0.3):
         pass
 
@@ -122,7 +126,7 @@ for data, marker in session['steps']:
     os.write(master, keys)
     settle(start, marker, keys.endswith(b'\r'))
 try:
-    proc.wait(timeout=20)
+    proc.wait(timeout=90)
 except subprocess.TimeoutExpired:
     proc.kill()
     proc.wait()
@@ -180,13 +184,13 @@ var replScenarios = map[string][]replSession{
 	}}},
 	// Completion of a module, a name and an attribute.
 	"complete": {{steps: []replStep{
-		{"import colle\t", ""}, {"\r", prompt}, {"my_value = 42\r", prompt},
-		{"my_v\t", ""}, {"\r", prompt}, {"import sys\r", prompt},
-		{"sys.maxs\t", ""}, {"\r", prompt}, {"exit\r", ""},
+		{"import colle\t", "ctions"}, {"\r", prompt}, {"my_value = 42\r", prompt},
+		{"my_v\t", "alue"}, {"\r", prompt}, {"import sys\r", prompt},
+		{"sys.maxs\t", "ize"}, {"\r", prompt}, {"exit\r", ""},
 	}}},
 	// ^C at the prompt, and a SIGINT of the terminal during a loop.
 	"sigint": {{steps: []replStep{
-		{"x = 1\x03", prompt}, {"while True: pass\r", more}, {"\r", ""},
+		{"x = 1\x03", "KeyboardInterrupt\r\n"}, {"while print('runs') is None:\r", more}, {"while True: pass\r", more}, {"\r", "runs\r\n"},
 		{"\x03", prompt}, {"x\r", prompt}, {"exit\r", ""},
 	}}},
 	// Bracketed paste, wide characters, and ^D.
@@ -198,7 +202,7 @@ var replScenarios = map[string][]replSession{
 	// The history that a session writes and the next one reads.
 	"history": {
 		{steps: []replStep{{"hist_a = 'first'\r", prompt}, {"\x04", ""}}},
-		{steps: []replStep{{up, ""}, {"\r", prompt}, {"hist_a\r", prompt}, {"\x04", ""}}},
+		{steps: []replStep{{up, "first"}, {"\r", prompt}, {"hist_a\r", prompt}, {"\x04", ""}}},
 	},
 	// help() through the pager, and ^L.
 	"help": {{steps: []replStep{{"help(len)\r", prompt}, {"\x0c", prompt}, {"exit\r", ""}}}},
@@ -221,14 +225,14 @@ var replScenarios = map[string][]replSession{
 	}}},
 	// ^C at the prompt of the basic REPL, after some input, and in a loop.
 	"basic-sigint": {{env: basicEnv, files: basicFiles, steps: []replStep{
-		{"\x03", prompt}, {"x = 1\x03", prompt}, {"while True: pass\r", more},
-		{"\r", ""}, {"\x03", prompt}, {"x\r", prompt}, {"\x04", ""},
+		{"\x03", prompt}, {"x = 1\x03", prompt}, {"while print('runs') is None:\r", more},
+		{"    while True: pass\r", more}, {"\r", "runs\r\n"}, {"\x03", prompt}, {"x\r", prompt}, {"\x04", ""},
 	}}},
 	// input() at a terminal in the basic REPL: a line, ^C and ^D.
 	"basic-input": {{env: basicEnv, files: basicFiles, steps: []replStep{
 		{"input('name? ')\r", "name? "}, {"bob\r", prompt},
-		{"input()\r", ""}, {"\x03", prompt},
-		{"input()\r", ""}, {"\x04", prompt}, {"\x04", ""},
+		{"input(print('waits') or '')\r", "waits\r\n"}, {"\x03", prompt},
+		{"input(print('waits') or '')\r", "waits\r\n"}, {"\x04", prompt}, {"\x04", ""},
 	}}},
 }
 

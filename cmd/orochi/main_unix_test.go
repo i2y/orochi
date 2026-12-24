@@ -8,19 +8,38 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/i2y/orochi/internal/cpytest"
 )
+
+// fionread is FIONREAD, which package unix has as TIOCINQ, and on Linux only.
+var fionread = map[string]uint{"darwin": 0x4004667f, "linux": 0x541b}[runtime.GOOS]
+
+func init() {
+	unread = func(r *os.File) (n int, err error) {
+		c, err := r.SyscallConn()
+		if err != nil {
+			return 0, err
+		}
+		if e := c.Control(func(fd uintptr) { n, err = unix.IoctlGetInt(int(fd), fionread) }); e != nil {
+			err = e
+		}
+		return n, err
+	}
+}
 
 // A signal that the program does not handle takes its default action, as
 // in CPython's python3: SIGALRM, SIGUSR1 and the others that Go's runtime
 // ignores end the process.
 func TestUnhandledSignalEndsCommand(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGALRM, syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGVTALRM} {
-		src := fmt.Sprintf("import os, time\nos.kill(os.getpid(), %d)\ntime.sleep(5)\nprint('alive')", int(sig))
+		src := fmt.Sprintf("import os, time\nos.kill(os.getpid(), %d)\ntime.sleep(60)\nprint('alive')", int(sig))
 		err := runCommand(t, "-I", "-c", src)
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {
@@ -43,14 +62,14 @@ assert signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
 got = []
 signal.signal(signal.SIGUSR1, lambda s, f: got.append(s))
 os.kill(os.getpid(), signal.SIGUSR1)
-time.sleep(0.1)
+while not got: time.sleep(0.001)
 assert got == [signal.SIGUSR1], got
 signal.signal(signal.SIGUSR1, signal.SIG_IGN)
 os.kill(os.getpid(), signal.SIGUSR1)
 time.sleep(0.1)
 signal.signal(signal.SIGUSR1, signal.SIG_DFL)
 os.kill(os.getpid(), signal.SIGUSR1)
-time.sleep(5)
+time.sleep(60)
 `
 	err := runCommand(t, "-I", "-c", src)
 	var exitErr *exec.ExitError
@@ -142,7 +161,7 @@ for i in range(3):
     got = []
     signal.signal(signal.SIGUSR1, lambda *args: got.append(args[0]))
     os.kill(os.getpid(), signal.SIGUSR1)
-    time.sleep(0.01)
+    while not got: time.sleep(0.001)
     assert got == [signal.SIGUSR1], got
     assert subprocess.check_output(['/bin/echo', 'child']) == b'child\n'
 print('done')
@@ -168,11 +187,12 @@ def use():
     got = []
     signal.signal(signal.SIGUSR1, lambda s, f: got.append(s))
     os.kill(os.getpid(), signal.SIGUSR1)
+    while not got: time.sleep(0.001)
     t = threading.Timer(0.01, got.append, ['timer'])
     t.start()
     t.join()
     r, w = os.pipe()
-    print(got, select.select([r], [], [], 0.01), select.select([], [w], [], 5) == ([], [w], []))
+    print(got, select.select([r], [], [], 0.01), select.select([], [w], [], 60) == ([], [w], []))
     os.close(r)
     os.close(w)
     return r, w
@@ -227,10 +247,11 @@ signal.signal(signal.SIGUSR1, lambda s, f: got.append(s))
 def wait():
     # A signal ends the wait of a read, which starts again.
     r, w = os.pipe()
+    n = len(got)
     def other():
-        time.sleep(0.05)
+        time.sleep(0.05) # mostly the read waits then
         os.kill(os.getpid(), signal.SIGUSR1)
-        time.sleep(0.05)
+        while len(got) == n: time.sleep(0.001)
         os.write(w, b'x')
     t = threading.Thread(target=other)
     t.start()
