@@ -204,6 +204,50 @@ func TestHostBellEnds(t *testing.T) {
 	}
 }
 
+// TestHostPortDrainInterrupted: the port of an owner tells it again of the works
+// that an interrupted Drain has left, at the first of them too.
+func TestHostPortDrainInterrupted(t *testing.T) {
+	a := newAttrTest(t)
+	a.run(`
+import signal
+def handler(*args):
+    raise KeyboardInterrupt
+before = signal.signal(signal.SIGINT, handler)
+class Loop:
+    pass
+loop = Loop()
+`)
+	defer a.run("signal.signal(signal.SIGINT, before or signal.SIG_DFL)")
+	loop := a.eval("loop")
+	rings := 0
+	port := PyHostPort_New(a.ts, loop, func() { rings++ })
+	defer port.Close()
+	a.ts.asyncioRunningLoop = loop
+	defer func() { a.ts.asyncioRunningLoop = NULL }()
+
+	r := newTestHostRun(port.port.bell)
+	r.main(func(context.Context) {})
+	if rings != 1 {
+		t.Fatalf("the bell rang %d times, want once", rings)
+	}
+	PyErr_SetInterruptEx(a.ts.interp, int(unix.SIGINT))
+	if port.Drain(a.ts) || !PyErr_ExceptionMatches(a.ts, PyExc_KeyboardInterrupt) {
+		t.Fatal("Drain did not raise the interrupt")
+	}
+	PyErr_Clear(a.ts)
+	if rings != 2 {
+		t.Errorf("the bell rang %d times after the interrupt, want twice", rings)
+	}
+	if !port.Drain(a.ts) {
+		t.Error(formatExceptionForPanic(a.ts))
+	}
+	r = newTestHostRun(port.port.bell)
+	r.main(func(context.Context) {})
+	if rings != 3 {
+		t.Errorf("the bell rang %d times for the next work, want three times", rings)
+	}
+}
+
 // TestHostWorkStartedBeforeWait: a thread that has started a work lets it run
 // before it waits in a system call, once.
 func TestHostWorkStartedBeforeWait(t *testing.T) {

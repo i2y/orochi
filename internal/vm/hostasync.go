@@ -629,12 +629,11 @@ func (port *hostPort) drain(ts *ThreadState) int {
 		PyErr_SetString(ts, PyExc_RuntimeError, "drain() is the event loop's, in its thread")
 		return -1
 	}
-	if ts.entryBreaker() && PyErr_CheckSignals(ts) != 0 {
-		return -1
-	}
+	// The bell counts as heard from here on, also when an interrupt is due: the
+	// event with which the owner of a loop was told is gone once it calls this.
 	ended := port.bell.take()
 	for i, r := range ended {
-		if i != 0 && ts.entryBreaker() && PyErr_CheckSignals(ts) != 0 {
+		if ts.entryBreaker() && PyErr_CheckSignals(ts) != 0 {
 			port.bell.putBack(ended, i)
 			return -1
 		}
