@@ -53,7 +53,16 @@ func (o *longOperands) dividend() *Mpd {
 	return &x
 }
 
-func longOf(x Mpd) string { return ToSci(&x, true, nil) }
+func longOf(x Mpd) string {
+	if longWithoutText {
+		return ""
+	}
+	return ToSci(&x, true, nil)
+}
+
+// longWithoutText is set by TestWorkStops, which measures the operations: the
+// text is made without a Work.
+var longWithoutText bool
 
 func longPairOf(x, y Mpd) string { return longOf(x) + " " + longOf(y) }
 
@@ -222,6 +231,8 @@ func TestWorkResults(t *testing.T) {
 // TestWorkStops: each operation that takes long checks often, and ends at
 // whichever check stops it.
 func TestWorkStops(t *testing.T) {
+	longWithoutText = true
+	defer func() { longWithoutText = false }()
 	r := rand.New(rand.NewSource(12))
 	for _, op := range longOperations {
 		t.Run(op.name, func(t *testing.T) {
@@ -249,11 +260,17 @@ func TestWorkStops(t *testing.T) {
 			}
 			took := time.Since(start)
 			t.Logf("%d digits: %v, %d checks, at most %v apart", n, took, checks, longest)
-			if took < 10*time.Millisecond {
-				return // it need not check
-			}
 			if checks == 0 {
-				t.Fatal("no check")
+				// A loaded machine may stop the test during a short operation.
+				for range 2 {
+					start := time.Now()
+					run(func() bool { return true })
+					took = min(took, time.Since(start))
+				}
+				if took >= 10*time.Millisecond {
+					t.Fatalf("no check in %v", took)
+				}
+				return // it need not check
 			}
 			// A loaded machine may stop the test between two checks.
 			if longest > time.Second {
