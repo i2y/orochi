@@ -742,3 +742,23 @@ for i in range(12):
 print(r)
 `)
 }
+
+// TestDecimalLargestPrecision: operations whose result has as many digits as
+// the precision raise MemoryError with the largest one.
+func TestDecimalLargestPrecision(t *testing.T) {
+	checkDecimalProgram(t, decimalPrelude+`
+import decimal
+c = Context(prec=decimal.MAX_PREC, Emax=decimal.MAX_EMAX, Emin=decimal.MIN_EMIN)
+for f in c.logical_invert, c.next_plus, c.next_minus, c.sqrt:
+    for x in 0, 1, 2, 10:
+        if f == c.logical_invert or x == 2:
+            show(f.__name__ + str(x), lambda: f(x))
+for x in '-1', '1.5', 'inf', 'nan':
+    show('invert ' + x, lambda: c.logical_invert(Decimal(x)))
+show('invert of a method', lambda: Decimal(1).logical_invert(context=c))
+show('shift', lambda: c.shift(1, 10 ** 17))
+show('rotate', lambda: c.rotate(1, 10 ** 17))
+show('divide', lambda: c.divide(1, 3))
+show('quantize', lambda: c.quantize(1, Decimal('1e-' + str(10 ** 17))))
+`)
+}
