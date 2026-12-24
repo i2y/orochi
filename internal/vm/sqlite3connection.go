@@ -113,13 +113,13 @@ func sqliteUnuseDB(ts *ThreadState, self *sqliteConnection) {
 		return // orochi: the thread ends without the GIL (runtime_end.go)
 	}
 	self.users--
+	if self.db == 0 {
+		sqliteConnectionDropUsedStatements(ts, self)
+	}
 	for self.users == 0 && len(self.closing) > 0 {
 		db := self.closing[0]
 		self.closing = self.closing[1:]
 		sqliteCloseDB(ts, db)
-	}
-	if self.db == 0 {
-		sqliteConnectionDropUsedStatements(ts, self)
 	}
 }
 
@@ -454,7 +454,7 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 				return -1
 			}
 		}
-		if sqliteConnectionClose(ts, self) < 0 {
+		if sqliteConnectionClose(ts, self, false) < 0 {
 			return -1
 		}
 	}
@@ -584,8 +584,11 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	return 0
 }
 
-// sqliteConnectionClose is connection_close.
-func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection) int {
+// sqliteConnectionClose is connection_close. ends says that the connection is not
+// opened again, as a second __init__ does: the statements that cursors use end too
+// (sqliteConnectionDropUsedStatements). They do before the database is closed, which
+// SQLite would leave open until then: the thread can end in between.
+func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection, ends bool) int {
 	if self.db == 0 {
 		return 0
 	}
@@ -612,6 +615,9 @@ func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection) int {
 	if self.users > 0 {
 		self.closing = append(self.closing, db)
 	} else {
+		if ends {
+			sqliteConnectionDropUsedStatements(ts, self)
+		}
 		sqliteCloseDB(ts, db)
 	}
 	sqliteFreeCallbackContexts(&callbacks)
@@ -681,7 +687,7 @@ func sqliteConnectionFinalize(ts *ThreadState, selfV Value) {
 		}
 	}
 	sqliteConnectionReleaseBlobs(ts, con) // orochi: sqlite3dropped.go
-	if sqliteConnectionClose(ts, con) < 0 {
+	if sqliteConnectionClose(ts, con, true) < 0 {
 		if teardown {
 			PyErr_Clear(ts)
 		} else {
@@ -724,7 +730,7 @@ func sqliteConnectionCloseMethod(ts *ThreadState, selfV Value) Value {
 	if !sqliteConnectionReleaseAll(ts, self) {
 		return NULL
 	}
-	rc := sqliteConnectionClose(ts, self)
+	rc := sqliteConnectionClose(ts, self, true)
 	sqliteConnectionDropUsedStatements(ts, self)
 	if rc < 0 {
 		return NULL
