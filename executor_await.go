@@ -40,7 +40,7 @@ if 'asyncio' not in sys.modules:
             del sys.modules[name]
 
 import asyncio, contextvars
-from asyncio import constants, events, runners, tasks
+from asyncio import base_events, constants, events, runners, tasks
 
 CO_COROUTINE = 0x80
 
@@ -153,6 +153,11 @@ class Loop:
     def shutdown(self):
         """End the loop as asyncio.run does."""
         loop = self.loop
+        for handle in getattr(loop, '_ready', ()):
+            # The end of the main task stops the loop, which an interrupt can have
+            # ended before that.
+            if getattr(handle, '_callback', None) is base_events._run_until_complete_cb:
+                handle.cancel()
         self.waits = tasks.all_tasks(loop)
         self.generators = list(getattr(loop, '_asyncgens', ()))
         if self.waits:
@@ -165,13 +170,15 @@ class Loop:
         self.loop = None
 
     def stack(self):
-        """Return the traceback of where the code waits, or None."""
+        """Return the traceback of where the code waits, or has ended, or None."""
         if not self.task.done():
             return of_the_code(waiting(self.main.coro))
         for coro in (*[task.get_coro() for task in self.waits if not task.done()], *self.generators):
             tb = of_the_code(waiting(coro))
             if tb is not None:
                 return tb
+        if not self.task.cancelled() and self.task.exception() is not None:
+            return of_the_code(self.task.exception().__traceback__)
 
     def release(self):
         """End a loop whose shutdown was interrupted, or did not begin."""

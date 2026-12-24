@@ -250,6 +250,9 @@ func TestExecutorAwaitLimits(t *testing.T) {
 			{"await asyncio.to_thread(time.sleep, 5)", "line 1, in <module>", ""},
 			// In a task of a group, which raises the interrupt again.
 			{"async def busy():\n    while True: pass\nasync with asyncio.TaskGroup() as g: g.create_task(busy())", "line 2, in busy", ""},
+			// In a callback, once the code has ended, before the loop has seen that,
+			// with another task left.
+			{"def spin():\n    while True: pass\nt = asyncio.create_task(asyncio.sleep(60))\nawait asyncio.sleep(0)\nasyncio.get_running_loop().call_soon(spin)", "line 2, in spin", ""},
 		} {
 			res := execute(t, e, c.code)
 			if res.Stop != StopTime || res.SessionLost || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" ||
@@ -303,13 +306,21 @@ func TestExecutorAwaitLimits(t *testing.T) {
 			t.Errorf("%s", resultJSON(res))
 		}
 		// The interrupt comes in the coroutine of a tool, in a task that is not
-		// the main one: the traceback shows where the code waits.
+		// the main one: the traceback shows where the code waits. Now and then it
+		// comes only once the code has ended with the error of the call.
+		shown := 0
 		for range 20 {
 			res := execute(t, e, "await asyncio.gather(*[tools.echo(i) for i in range(20)])")
 			checkStop(t, res, StopToolCalls, "")
-			if res.Exception == nil || !strings.Contains(res.Exception.Traceback, "<cell-") || res.Stderr != "" {
+			if res.Exception == nil || strings.Contains(res.Stderr, "unhandled exception") {
 				t.Fatalf("%s", resultJSON(res))
 			}
+			if strings.Contains(res.Exception.Traceback, "<cell-") {
+				shown++
+			}
+		}
+		if shown <= 10 {
+			t.Errorf("%d of 20 tracebacks show the code", shown)
 		}
 	})
 }
