@@ -152,11 +152,18 @@ func sqliteCloseDB(ts *ThreadState, db uintptr) {
 		return // orochi: sqlite3end.go
 	}
 	tls := sqliteThreadTLS(ts)
+	if sqlite3.Xsqlite3_next_stmt(tls, db, 0) != 0 {
+		sqliteDBStays(ts, db) // orochi: sqlite3end.go
+	}
 	closed := false
 	defer func() {
 		// orochi: the thread has ended while it waited for a cache that db
-		// shares with a connection in use: the end closes db.
-		if !closed && ts.sqliteWaits.Load() {
+		// shares with a connection in use: the end closes db, but not one that
+		// a memory fault left in the middle of its close.
+		if closed {
+			return
+		}
+		if sqliteDBClosing(ts, db); ts.sqliteWaits.Load() {
 			sqliteDBOpened(ts, db)
 		}
 	}()

@@ -75,6 +75,23 @@ func sqliteDBClosing(ts *ThreadState, db uintptr) bool {
 	return ok
 }
 
+// sqliteDBStays records db, which the caller closes next, until SQLite frees it,
+// and with it its mutex: SQLite keeps it, with its locks, as long as it has a
+// statement or a Blob. The cursors and the Blobs of a connection go on with those
+// of the database that it had before a second __init__.
+func sqliteDBStays(ts *ThreadState, db uintptr) {
+	e := &ts.interp.runtime.end
+	if e.ch == nil {
+		return
+	}
+	sqliteMutexOf(sqlite3.Xsqlite3_db_mutex(sqliteThreadTLS(ts), db)).freed = func() {
+		e.mu.Lock()
+		delete(e.databases, db)
+		e.mu.Unlock()
+	}
+	sqliteDBOpened(ts, db)
+}
+
 // sqliteInterruptEnded interrupts the queries of the run rt, which has
 // ended.
 func sqliteInterruptEnded(rt *_PyRuntimeState) {

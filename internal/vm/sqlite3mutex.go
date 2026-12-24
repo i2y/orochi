@@ -26,6 +26,7 @@ type sqliteGILMutex struct {
 	cnt       int32
 	id        int32 // libc TLS ID of the owner
 	recursive bool
+	freed     func() // if not nil, called when SQLite frees the mutex (sqliteDBStays)
 }
 
 func (m *sqliteGILMutex) TryLock() bool { return PyMutex_LockFast(&m.mu) }
@@ -202,11 +203,16 @@ func sqliteMutexFree(tls *libc.TLS, mp uintptr) {
 		return
 	}
 	slot := off & (sqliteMutexShardSize - 1)
-	if m := &sp.objects[slot]; atomic.LoadInt32(&m.id) != 0 {
+	m := &sp.objects[slot]
+	if atomic.LoadInt32(&m.id) != 0 {
 		// SQLite frees no mutex that it holds, but the thread of a call that
 		// never ended can have held it (sqlite3end.go): the next user of the
 		// slot must not find it locked.
 		m.forget()
+	}
+	if freed := m.freed; freed != nil {
+		m.freed = nil
+		freed()
 	}
 	sp.allocMu.Lock()
 	sp.inUse[slot] = false

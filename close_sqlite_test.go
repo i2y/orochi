@@ -79,6 +79,9 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		{name: "finalizer and function", code: finalizer + "def f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
 		// Connections with a transaction and a cursor that has rows, closed all the time.
 		{name: "close with rows", code: "def f():\n  while True:\n    c = con(); write(c); r = c.execute('select x from t'); r.fetchone(); c.close(); started.set()\nstart(f)", rounds: 20},
+		// A cursor and a Blob go on with the database that the connection had before.
+		{name: "cursor after a second __init__", code: "c = con(); write(c); r = c.execute('select x from t'); r.fetchone(); c.__init__(':memory:'); assert r.fetchone(); started.set()"},
+		{name: "blob after a second __init__", code: "c = con(); c.execute('update t set x = zeroblob(100) where rowid = 1'); write(c); b = c.blobopen('t', 'x', 1); c.__init__(':memory:'); assert len(b.read()) == 100; started.set()"},
 		// The close of a connection waits for the cache that it shares with one that is
 		// in a function.
 		{name: "close of a shared cache", code: "def shared(): return sqlite3.connect('file:' + P + '?cache=shared', uri=True, isolation_level=None, check_same_thread=False)\n" +
