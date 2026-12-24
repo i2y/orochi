@@ -321,7 +321,7 @@ lock, ready = threading.Lock(), threading.Event()
 class Writer:
     def __init__(self): self.f = open(P("a"), "a"); self.f.write("data")
     def __del__(self):
-        print("finalizer has the lock", lock.acquire(timeout=20)); self.f.write(" end"); self.f.close(); lock.release()
+        print("finalizer has the lock", lock.acquire(timeout=60)); self.f.write(" end"); self.f.close(); lock.release()
 open(P("a"), "w").close(); f = open(P("a"), "rb")
 def other():
     with lock:
@@ -543,13 +543,24 @@ app.log.close(); shutil.rmtree(D)
 // keeps busy: a collection, and the finalizers after it, then take many times
 // as long. A wait that gets few turns goes on after its time.
 func TestDroppedAtLoad(t *testing.T) {
-	ran := make(chan struct{})
-	runtime.SetFinalizer(&struct{ p *int }{}, func(any) { time.Sleep(2 * time.Millisecond); close(ran) })
+	started, end := make(chan struct{}), make(chan struct{})
+	runtime.SetFinalizer(&struct{ p *int }{}, func(any) { close(started); <-end })
 	runtime.GC()
-	if !waitGoFinalizers(time.Microsecond) {
-		t.Error("did not wait for a finalizer that runs")
+	<-started
+	start := time.Now()
+	if waitGoFinalizers(time.Microsecond) {
+		t.Error("a finalizer that has not ended counts as run")
 	}
-	<-ran
+	// All its looks but the last one are followed by a sleep.
+	if waited := time.Since(start); waited < (patienceTurns-1)*50*time.Microsecond {
+		t.Errorf("the wait for a finalizer that runs ended after %v", waited)
+	}
+	close(end)
+	returns(t, func() {
+		if !waitGoFinalizers(time.Hour) {
+			t.Error("did not wait for a finalizer that ends")
+		}
+	})
 
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	stop := make(chan struct{})
@@ -566,9 +577,9 @@ func TestDroppedAtLoad(t *testing.T) {
 			runtime.Gosched()
 		}
 	}()
-	start := startCollection()
+	collection := startCollection()
 	runtime.GC()
-	if pause, cpu := start.took(); pause <= 0 || pause > cpu {
+	if pause, cpu := collection.took(); pause <= 0 || pause > cpu {
 		t.Errorf("a collection took %v, %v of all processors", pause, cpu)
 	}
 	g := newGILTest(t)
@@ -734,31 +745,36 @@ func TestDroppedFinalizerBlocks(t *testing.T) {
 	runtime.SetFinalizer(&struct{ p *int }{}, func(any) { close(started); <-end })
 	runtime.GC()
 	<-started
-	defer waitGoFinalizers(10 * time.Second)
+	defer waitGoFinalizers(time.Minute)
 	defer close(end)
 	// One that waits in the queue counts as not run.
 	runtime.SetFinalizer(&struct{ p *int }{}, func(any) {})
 	runtime.GC()
 	fs.finalizersWait()
+	fs.goMax = time.Hour // for one that waits from now on
 	for range 3 {
 		ran := make(chan struct{})
 		runtime.AddCleanup(&struct{ p *int }{}, func(c chan struct{}) { close(c) }, ran)
 		runtime.GC()
 		<-ran
-		start := time.Now()
-		if fs.finalizersWait(); time.Since(start) >= 100*time.Millisecond {
-			t.Fatalf("a look waited %v", time.Since(start))
-		}
+		returns(t, func() { fs.finalizersWait() })
 	}
 }
 
 // TestDroppedFinalizerWaitsForReader checks that a thread that reads files while
 // a finalizer in another thread waits for a lock that it has does not wait for
-// that finalizer again and again.
+// that finalizer again and again: each wait in vain makes the next one shorter.
 func TestDroppedFinalizerWaitsForReader(t *testing.T) {
 	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	fs.othersMax = 160 * time.Millisecond
+	var next []patience
+	g.def("look", func(ts *ThreadState) Value {
+		next = append(next, fs.waitForOthers(ts))
+		return Py_None
+	})
 	if err := g.run(g.ts, droppedPrelude+`
-import gc, gzip, threading, time
+import gc, gzip, threading
 lock = threading.Lock(); inside = threading.Event()
 class G(gzip.GzipFile):
     def __del__(self):
@@ -768,18 +784,21 @@ class G(gzip.GzipFile):
 def drop():
     g = G(P("a"), "wb"); g.write(b"text"); del g
     gc.collect()
-times = []
 with lock:
     thread = threading.Thread(target=drop); thread.start()
-    assert inside.wait(60)
-    for i in range(3):
-        start = time.monotonic(); read("a"); times.append(time.monotonic() - start)
-assert times[2] < times[0] * 2 / 3, times
+    inside.wait(); look()
+    for i in range(3): read("a"); look()
 thread.join()
 with gzip.open(P("a")) as f: assert f.read() == b"text"
 shutil.rmtree(D)
 `); err != "" {
 		t.Fatal(err)
+	}
+	if first := next[0]; first.limit != 160*time.Millisecond || first.turns != 0 {
+		t.Errorf("the first wait: %v, after %d looks", first.limit, first.turns)
+	}
+	if last := next[3]; last.limit != 10*time.Millisecond || last.turns != patienceTurns-patienceTurns>>4 {
+		t.Errorf("a wait after three reads: %v, after %d looks", last.limit, last.turns)
 	}
 }
 
@@ -815,29 +834,41 @@ shutil.rmtree(D)
 	})
 }
 
-// TestDroppedPipeReadDoesNotWait reads what a live file object writes to a pipe
-// while the finalizer of a dropped one waits for the reader of another pipe. The
-// machine can be busy, so one prompt read of five is enough.
+// TestDroppedPipeReadDoesNotWait reads what another thread writes to a pipe while
+// the finalizer of a dropped file object waits for the reader of another pipe. The
+// data comes before the read, or once the read waits for the finalizer to end, for
+// which it would have an hour.
 func TestDroppedPipeReadDoesNotWait(t *testing.T) {
-	checkSameAsCPython(t, droppedPrelude+`
+	g := newGILTest(t)
+	g.ts.interp.fin.othersMax = time.Hour
+	g.def("waits", func(*ThreadState) Value { return PyBool_FromLong(g.ts.waitsForOthers) })
+	src := droppedPrelude + `
 import gc, select, threading, time
-def late():
-    r, w = os.pipe(); r2, w2 = os.pipe(); written = []
+def late(before):
+    r, w = os.pipe(); r2, w2 = os.pipe()
     def drop():
         full = open(w, "wb", 1 << 20); full.write(b"p" * 200000); del full
         gc.collect()
-    def write(): time.sleep(0.1); written.append(time.monotonic()); os.write(w2, b"data")
+    def write():
+        while not (before or waits()): time.sleep(0.001)
+        os.write(w2, b"data")
     thread = threading.Thread(target=drop); thread.start()
     select.select([r], [], []); got = 0 # the finalizer has begun, and waits
     other = threading.Thread(target=write); other.start()
-    data = os.read(r2, 10); delay = time.monotonic() - written[0]
+    if before: other.join()
+    data = os.read(r2, 10)
     while got < 200000: got += len(os.read(r, 100000))
     thread.join(); other.join()
     for fd in r, r2, w2: os.close(fd)
     assert (data, got) == (b"data", 200000), (data, got)
-    return delay
-print(any(late() < 0.3 for _ in range(5)))
-`)
+for before in True, False, False: late(before)
+shutil.rmtree(D)
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
 }
 
 // TestDroppedBurst drops many file objects at once: the finalizer of each looks

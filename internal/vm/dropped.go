@@ -139,8 +139,9 @@ type droppedState struct {
 
 	// collections counts the collections of collectDropped.
 	collections uint64
-	// othersMax is waitForOthersMax in tests, unless it is 0.
-	othersMax time.Duration
+	// othersMax is waitForOthersMax in tests, and goMax waitForGoMax, unless it
+	// is 0.
+	othersMax, goMax time.Duration
 
 	// lookups bounds the collections of the calls that go on without what
 	// they look for, flushes those of the calls for which fileWriter.flush can
@@ -677,12 +678,14 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 	return found, state
 }
 
+const waitForGoMax = 100 * time.Millisecond
+
 // finalizersWait reports whether finalizers of objects that Go has found dead
 // wait for their turn. An object whose weak pointer is nil may be one of them.
 // Go queues them a moment after it has cleared the pointers. When a finalizer
 // of the host keeps Go's goroutine busy, only the first call waits for it.
 func (fs *finalizerState) finalizersWait() bool {
-	limit := 100 * time.Millisecond
+	limit := cmp.Or(fs.goMax, waitForGoMax)
 	if fs.finalizersSlow != [2]bool{} {
 		_, ran := goFinalizers()
 		for i, slow := range fs.finalizersSlow {
