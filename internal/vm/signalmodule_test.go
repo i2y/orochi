@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -41,6 +42,7 @@ var signalChildModes = map[string]func(){
 	"setting": signalSettingChild,
 	"detach":  signalDetachChild,
 	"queued":  signalQueuedChild,
+	"taken":   signalTakenChild,
 }
 
 // signalChildCheck runs the child's work when the test binary is a child
@@ -1024,6 +1026,42 @@ func signalSettingChild() {
 		Py_FinalizeEx(ts)
 		fmt.Println(PyOS_getsig(int(unix.SIGUSR1)) == signal_handler)
 	}
+}
+
+// TestSignalKillActionTakenAway: os.kill of the process returns once the Go
+// function that is the action of the signal has returned, also when the
+// function first gives the signal another action, as the handler of a fatal
+// signal does (faulthandler): the program must not go on, and perhaps end
+// with status 0, while the report is written.
+func TestSignalKillActionTakenAway(t *testing.T) {
+	signalChildCheck()
+	out, errOut, end := signalRunChild(t, "taken", "")
+	want := "<nil> true\n"
+	if out != want || errOut != "" || end != "exit 0" {
+		t.Errorf("got %q, %q, %s; want %q, \"\", exit 0", out, errOut, end, want)
+	}
+}
+
+// signalTakenChild sends itself a signal whose Go function takes the action
+// away before the sender begins to wait for the signal.
+func signalTakenChild() {
+	sig := int(unix.SIGUSR2)
+	taken := make(chan struct{})
+	var ended atomic.Bool
+	var ts ThreadState
+	sighub_setaction(&ts, sig, sighub_sigaction{disp: sig_chandler, fn: func(sig int, _ siginfo_t) {
+		var ts ThreadState
+		sighub_setaction(&ts, sig, sighub_sigaction{disp: SIG_IGN})
+		close(taken)
+		time.Sleep(100 * time.Millisecond)
+		ended.Store(true)
+	}})
+	err := sighub_kill(sig, true, func() error {
+		err := unix.Kill(unix.Getpid(), unix.SIGUSR2)
+		<-taken
+		return err
+	})
+	fmt.Println(err, ended.Load())
 }
 
 // TestSignalWhileDetached checks what the public API's Thread.Detach relies
