@@ -325,11 +325,12 @@ rusage(r[2])
 pid = start(6)
 r = os.wait4(pid=pid, options=0)
 print('wait4 kw', r[0] == pid, r[1])
-p = subprocess.Popen(['/bin/sleep', '0.3'])
+p = subprocess.Popen(['/bin/sh', '-c', 'read x; exit 0'], stdin=subprocess.PIPE)
 print('wait3 nohang', os.wait3(os.WNOHANG)[:2])
 r = os.wait4(p.pid, os.WNOHANG)
 print('wait4 nohang', r[:2], tuple(r[2]) == (0.0, 0.0) + (0,) * 14)
 print('waitid nohang', os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOHANG))
+p.stdin.close() # it ends
 r = os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
 print('waitid nowait', r.si_pid == p.pid, r.si_uid == os.getuid(), r.si_signo, r.si_status, r.si_code == os.CLD_EXITED)
 r = os.waitid(os.P_ALL, 0, os.WEXITED)
@@ -369,29 +370,44 @@ func TestPosixWaitEINTR(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
 import os, subprocess, signal as S
+calls = [('wait', os.wait, lambda p: ()), ('wait3', os.wait3, lambda p: (0,)),
+         ('wait4', os.wait4, lambda p: (p, 0)),
+         ('waitid', os.waitid, lambda p: (os.P_PID, p, os.WEXITED))]
+def child():
+    # Lives until its input is closed.
+    return subprocess.Popen(['/bin/cat'], stdin=subprocess.PIPE)
 got = []
-S.signal(S.SIGALRM, lambda *a: got.append(a[0]))
-for name, f in [('wait', lambda p: os.wait()), ('wait3', lambda p: os.wait3(0)),
-                ('wait4', lambda p: os.wait4(p, 0)),
-                ('waitid', lambda p: os.waitid(os.P_PID, p, os.WEXITED))]:
-    p = subprocess.Popen(['/bin/sleep', '0.3'])
-    S.setitimer(S.ITIMER_REAL, 0.05)
-    r = f(p.pid)
+S.signal(S.SIGALRM, within(lambda *a: got.append(a[0])))
+def end(p):
+    # Two alarms: the wait went on after the first.
+    while len(got) < 2:
+        time.sleep(0.001)
+    p.stdin.close()
+for name, f, args in calls:
+    p = child()
+    args = args(p.pid)
+    when_inside(end, p)
+    S.setitimer(S.ITIMER_REAL, 0.05, 0.05)
+    begin()
+    r = f(*args)
+    S.setitimer(S.ITIMER_REAL, 0)
     p.returncode = 0
-    print(name, 'returned', len(got) > 0)
+    print(name, 'returned', len(got) >= 2)
     got.clear()
 def boom(*a):
     raise ZeroDivisionError('boom')
-S.signal(S.SIGALRM, boom)
-for name, f in [('wait', lambda p: os.wait()), ('wait3', lambda p: os.wait3(0)),
-                ('wait4', lambda p: os.wait4(p, 0)),
-                ('waitid', lambda p: os.waitid(os.P_PID, p, os.WEXITED))]:
-    p = subprocess.Popen(['/bin/sleep', '0.3'])
-    S.setitimer(S.ITIMER_REAL, 0.05)
+S.signal(S.SIGALRM, within(boom))
+for name, f, args in calls:
+    p = child()
+    args = args(p.pid)
+    S.setitimer(S.ITIMER_REAL, 0.05, 0.05)
     try:
-        f(p.pid)
+        begin()
+        f(*args)
     except ZeroDivisionError as e:
         print(name, 'raised', e)
+    S.setitimer(S.ITIMER_REAL, 0)
+    p.stdin.close()
     p.wait()
 `)
 }

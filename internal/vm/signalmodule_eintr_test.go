@@ -19,64 +19,113 @@ import (
 // counting, when it is not None, is that of signal.siginterrupt for the
 // alarm: False gives its action SA_RESTART, so that the calls that C
 // restarts then are not interrupted. eintrPrelude follows signalPrelude.
-const eintrPrelude = `import threading
+//
+// The alarms come all the time, and count only when they find the main thread
+// in the call (inside of signalPrelude). The waits have no end of their own, or
+// one after an hour: a call that is not interrupted does not end.
+const eintrPrelude = `import select, threading
 class Alarm(Exception):
     pass
-armed = [0.0]
 def boom(n, f):
-    # The handler of raising's alarm, which comes 0.2 s after raising
-    # began. An alarm of the timer of a counting before it can come after
-    # that timer stopped, as raising begins: the handler returns for it.
-    if time.monotonic() - armed[0] >= 0.1:
-        # Once more later, for an exception that is raised in the callback of
-        # a weak reference, as importlib has them, and is dropped there.
-        signal.setitimer(signal.ITIMER_REAL, 2)
-        raise Alarm('alarm')
-def raising(label, f, *args, interrupt=None):
-    # The alarm's handler raises while f(*args) waits.
-    armed[0] = time.monotonic()
-    signal.signal(signal.SIGALRM, boom)
+    raise Alarm('alarm')
+def alarms(handler, interrupt=None, ready=None):
+    # Calls handler for alarms that find the main thread in the call, which
+    # come once ready() is true.
+    signal.signal(signal.SIGALRM, within(handler))
     if interrupt is not None:
         signal.siginterrupt(signal.SIGALRM, interrupt)
-    signal.setitimer(signal.ITIMER_REAL, 0.2)
-    t0 = time.monotonic()
+    if ready is None:
+        signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
+        return
+    def run():
+        while not ready():
+            time.sleep(0.001)
+        signal.setitimer(signal.ITIMER_REAL, 0.001, 0.05)
+    threading.Thread(target=run).start()
+def no_alarms():
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    # A handler that returns, for an alarm that came before the timer
+    # stopped (SIG_DFL would report it as a race).
+    signal.signal(signal.SIGALRM, lambda n, f: None)
+def raising(label, f, *args, interrupt=None, ready=None):
+    # The alarm's handler raises while f(*args) waits.
+    alarms(boom, interrupt, ready)
     try:
+        begin()
         r = f(*args)
     except Alarm as e:
-        print(label, 'raised', e, time.monotonic() - t0 < 4, flush=True)
+        print(label, 'raised', e, flush=True)
     else:
         print(label, 'returned', r, flush=True)
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        no_alarms()
 got = []
-def counting(label, f, *args, interrupt=None):
+def counting(label, f, *args, interrupt=None, restarts=None, result=lambda r: r):
     # The alarm's handler returns, each 0.05 s, while f(*args) waits: it
-    # runs during the wait, and the call goes on.
+    # runs during the wait, and the call goes on. restarts says that it does
+    # not run, as C restarts the call; f is a function in C then. Prints
+    # what result makes of the result.
     del got[:]
-    signal.signal(signal.SIGALRM, lambda n, f: got.append(n))
-    if interrupt is not None:
-        signal.siginterrupt(signal.SIGALRM, interrupt)
-    signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
+    call.restarts = interrupt is False if restarts is None else restarts
+    if call.restarts:
+        signal.set_wakeup_fd(wakeup, warn_on_full_buffer=False)
+    alarms(lambda n, f: got.append(n), interrupt)
     try:
+        begin()
         r = f(*args)
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        # A handler that returns, for an alarm that came before the timer
-        # stopped (SIG_DFL would report it as a race).
-        signal.signal(signal.SIGALRM, lambda n, f: None)
+        no_alarms()
+        if call.restarts:
+            signal.set_wakeup_fd(-1)
+    print(label, 'returned', result(r), flush=True)
+def over(label, f, *args, timeout):
+    # The time of f(*args, timeout) ends while the alarm's handler runs: if
+    # it began again after each, the wait would not end. It takes longer
+    # until the handler has run in it.
+    del got[:]
+    alarms(lambda n, f: got.append(n))
+    while not got:
+        begin()
+        r = f(*args, timeout)
+        timeout *= 2
+    no_alarms()
     print(label, 'returned', r, flush=True)
+came, wakeup = posix.pipe()
+posix.set_blocking(came, False)
+posix.set_blocking(wakeup, False)
+def alarms_came():
+    # The number of the alarms that came since the last look (at most 100).
+    try:
+        return len(posix.read(came, 100))
+    except BlockingIOError:
+        return 0
 seen = []
 def soon(f, *args):
-    # Calls f(*args) in a thread after 0.5 s, noting how many times the
-    # alarm's handler has run in the main thread by then.
+    # Calls f(*args) in a thread once two alarms have found the main thread
+    # in the next counting, noting whether their handler has run there.
     def run():
-        time.sleep(0.5)
+        if call.restarts:
+            while alarms_came():
+                pass
+            n = 0
+            while n < 2:
+                time.sleep(0.01)
+                n += alarms_came()
+        else:
+            while len(got) < 2:
+                time.sleep(0.001)
         seen.append(len(got) > 0)
-        f(*args)
-    t = threading.Thread(target=run)
-    t.start()
-    return t
+        try:
+            f(*args)
+        finally:
+            ended.set()
+    ended = threading.Event()
+    ended.join = ended.wait
+    when_inside(run)
+    return ended
+def writable(fd):
+    # Without room, a write of more than there was room for waits.
+    return bool(select.select([], [fd], [], 0)[1])
 `
 
 // TestSignalInterruptsLocks checks the waits of the parking lot (lock.go):
@@ -89,14 +138,14 @@ import queue, _queue
 lock = _thread.allocate_lock()
 lock.acquire()
 raising('lock', lock.acquire)
-raising('lock timeout', lock.acquire, True, 10)
+raising('lock timeout', lock.acquire, True, 3600)
 t = soon(lock.release)
 counting('lock', lock.acquire)
 t.join()
 lock.release()
 lock.acquire()
 t = soon(lock.release)
-counting('lock timeout', lock.acquire, True, 10)
+counting('lock timeout', lock.acquire, True, 3600)
 t.join()
 print(seen)
 
@@ -124,7 +173,7 @@ done = threading.Event()
 h = threading.Thread(target=done.wait)
 h.start()
 raising('join', h.join)
-raising('join timeout', h.join, 10)
+raising('join timeout', h.join, 3600)
 t = soon(done.set)
 counting('join', h.join)
 t.join()
@@ -133,7 +182,7 @@ print(h.is_alive(), seen)
 del seen[:]
 ev = threading.Event()
 raising('event', ev.wait)
-raising('event timeout', ev.wait, 10)
+raising('event timeout', ev.wait, 3600)
 t = soon(ev.set)
 counting('event', ev.wait)
 t.join()
@@ -145,13 +194,13 @@ print(seen)
 del seen[:]
 q = queue.Queue()
 raising('queue', q.get)
-raising('queue timeout', q.get, True, 10)
+raising('queue timeout', q.get, True, 3600)
 t = soon(q.put, 'item')
 counting('queue', q.get)
 t.join()
 sq = _queue.SimpleQueue()
 raising('simplequeue', sq.get)
-raising('simplequeue timeout', sq.get, True, 10)
+raising('simplequeue timeout', sq.get, True, 3600)
 t = soon(sq.put, 'simple')
 counting('simplequeue', sq.get)
 t.join()
@@ -168,14 +217,14 @@ func TestSignalInterruptsSemLock(t *testing.T) {
 import _multiprocessing
 s = _multiprocessing.SemLock(1, 0, 1, '/orochi-eintr-%d' % posix.getpid(), True)
 raising('semaphore', s.acquire)
-raising('semaphore timeout', s.acquire, True, 10)
+raising('semaphore timeout', s.acquire, True, 3600)
 t = soon(s.release)
 counting('semaphore', s.acquire)
 t.join()
 t = soon(s.release)
-counting('semaphore timeout', s.acquire, True, 10)
+counting('semaphore timeout', s.acquire, True, 3600)
 t.join()
-counting('semaphore timeout over', s.acquire, True, 0.3)
+over('semaphore timeout over', s.acquire, True, timeout=0.2)
 print(seen, len(got) > 0)
 `)
 }
@@ -193,25 +242,25 @@ def drain():
     os.read(r, 100)
 
 raising('select', select.select, [r], [], [])
-raising('select timeout', select.select, [r], [], [], 10)
-raising('select write', select.select, [], [], [r], 10)
+raising('select timeout', select.select, [r], [], [], 3600)
+raising('select write', select.select, [], [], [r], 3600)
 t = soon(os.write, w, b'x')
 counting('select', lambda: select.select([r], [], []) == ([r], [], []))
 t.join()
 drain()
-counting('select timeout', select.select, [r], [], [], 0.5)
+over('select timeout', select.select, [r], [], [], timeout=0.2)
 print(seen)
 
 del seen[:]
 p = select.poll()
 p.register(r, select.POLLIN)
 raising('poll', p.poll)
-raising('poll timeout', p.poll, 10000)
+raising('poll timeout', p.poll, 3600000)
 t = soon(os.write, w, b'x')
 counting('poll', lambda: [(fd == r, ev) for fd, ev in p.poll()])
 t.join()
 drain()
-counting('poll timeout', p.poll, 500)
+over('poll timeout', p.poll, timeout=200)
 raising('poll none', select.poll().poll)
 print(seen)
 
@@ -227,12 +276,12 @@ elif hasattr(select, 'epoll'):
     wait = lambda *a: [(fd == r, ev) for fd, ev in ep.poll(*a)]
     ready = [(True, select.EPOLLIN)]
 raising('kqueue or epoll', wait)
-raising('kqueue or epoll timeout', wait, 10)
+raising('kqueue or epoll timeout', wait, 3600)
 t = soon(os.write, w, b'x')
 counting('kqueue or epoll', lambda: wait() == ready)
 t.join()
 drain()
-counting('kqueue or epoll timeout', wait, 0.5)
+over('kqueue or epoll timeout', wait, timeout=0.2)
 print(seen)
 
 del seen[:]
@@ -246,10 +295,7 @@ drain()
 print(seen)
 
 async def idle():
-    await asyncio.sleep(10)
-# The loop is made before the alarm is set, so that the alarm comes during
-# its wait and not while it is made, which can take longer than 0.2 s on a
-# loaded machine.
+    await asyncio.sleep(3600)
 with asyncio.Runner() as runner:
     runner.get_loop()
     raising('asyncio', runner.run, idle())
@@ -319,19 +365,21 @@ for fd in free:
             pass # a descriptor of the Go runtime
 pipes = [(fr, fw)]
 check(pipes)
-raising('select on taken numbers', select.select, [r], [], [], 10)
+raising('select on taken numbers', select.select, [r], [], [], 3600)
 check(pipes)
 for fd in taken:
     os.close(fd)
 pipes += [os.pipe() for i in range(2)]
-signal.signal(signal.SIGALRM, lambda n, f: None)
-signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
-time.sleep(0.3)
-signal.setitimer(signal.ITIMER_REAL, 0)
+del got[:]
+alarms(lambda n, f: got.append(n))
+while len(got) < 3:
+    begin()
+    time.sleep(0.1)
+no_alarms()
 check(pipes)
-raising('select', select.select, [r], [], [], 10)
+raising('select', select.select, [r], [], [], 3600)
 check(pipes)
-raising('select again', select.select, [r], [], [], 10)
+raising('select again', select.select, [r], [], [], 3600)
 `)
 }
 
@@ -340,53 +388,85 @@ raising('select again', select.select, [r], [], [], 10)
 // process) or to the main thread (pthread_kill) does. One that another
 // thread raises (raise_signal) runs its C handler on that thread, and
 // _thread.interrupt_main sends no signal, so neither does: the wait goes
-// on until its time is up, and the handler runs after it. The kernel gives
-// a signal from another process to any thread that does not block it, now
-// and then to the sending one, so that one blocks it.
+// on until something else ends it, and the handler runs after that. The
+// kernel gives a signal from another process to any thread that does not
+// block it, now and then to the sending one, so that one blocks it.
 func TestSignalInterruptsBySender(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", eintrPrelude+`
 import os, select, subprocess
-main = _thread.get_ident()
 r, w = os.pipe()
+order = []
 def boom1(n, f):
+    order.append('handler')
     raise Alarm('usr1')
-signal.signal(signal.SIGUSR1, boom1)
+signal.signal(signal.SIGUSR1, within(boom1))
+signal.signal(signal.SIGUSR2, lambda n, f: None)
 def outside():
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
     subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()])
+# Whether they interrupt a wait.
 senders = [
-    ('interrupt_main', lambda: _thread.interrupt_main(signal.SIGUSR1)),
-    ('raise_signal', lambda: signal.raise_signal(signal.SIGUSR1)),
-    ('kill', lambda: os.kill(os.getpid(), signal.SIGUSR1)),
-    ('pthread_kill', lambda: signal.pthread_kill(main, signal.SIGUSR1)),
-    ('outside', outside),
+    ('interrupt_main', False, lambda: _thread.interrupt_main(signal.SIGUSR1)),
+    ('raise_signal', False, lambda: signal.raise_signal(signal.SIGUSR1)),
+    ('kill', True, lambda: os.kill(os.getpid(), signal.SIGUSR1)),
+    ('pthread_kill', True, lambda: signal.pthread_kill(main, signal.SIGUSR1)),
+    ('outside', True, outside),
 ]
 lock = _thread.allocate_lock()
 lock.acquire()
+# What ends them otherwise: for the sleep, a signal that interrupts it.
 waits = [
-    ('select', lambda: select.select([r], [], [], 1.5)),
-    ('sleep', lambda: time.sleep(1.5)),
-    ('lock', lambda: lock.acquire(True, 1.5)),
+    ('select', lambda: os.write(w, b'x'), select.select, [r], [], []),
+    ('sleep', lambda: signal.pthread_kill(main, signal.SIGUSR2), time.sleep, 3600),
+    ('lock', lock.release, lock.acquire, True, 3600),
 ]
-def later(send):
-    time.sleep(0.2)
+signal.set_wakeup_fd(wakeup, warn_on_full_buffer=False)
+def interrupted(send, done):
+    # In a thread: sends the signal, again when it has come and its handler
+    # does not run.
+    while alarms_came():
+        pass
+    while not order:
+        send()
+        while not alarms_came():
+            time.sleep(0.001)
+        wait_a_little()
+    done.set()
+def not_interrupted(send, end, done):
+    # In a thread: sends the signal, then ends the wait.
     send()
-for wname, wait in waits:
-    for sname, send in senders:
-        t = threading.Thread(target=later, args=(send,))
-        t.start()
-        t0 = time.monotonic()
+    wait_a_little()
+    order.append('end of the wait')
+    end()
+    while 'handler' not in order:
+        # A signal that comes just before the sleep does not end it.
+        wait_a_little()
+        signal.pthread_kill(main, signal.SIGUSR2)
+    done.set()
+def wait_a_little():
+    # The main thread runs, if it can.
+    for i in range(5):
+        time.sleep(0.002)
+for wname, end, wait, *args in waits:
+    for sname, interrupts, send in senders:
+        del order[:]
+        done = threading.Event()
+        if interrupts:
+            when_inside(interrupted, send, done)
+        else:
+            when_inside(not_interrupted, send, end, done)
         try:
-            wait()
-            for i in range(100):
-                pass
+            begin()
+            wait(*args)
             outcome = 'not raised'
         except Alarm:
             outcome = 'raised'
-        elapsed = time.monotonic() - t0
-        t.join()
-        print(wname, sname, outcome, 'early' if elapsed < 1 else 'after the wait', flush=True)
+        done.wait()
+        print(wname, sname, outcome, order, flush=True)
+        while select.select([r], [], [], 0)[0]:
+            os.read(r, 1)
+        lock.acquire(False)
 `)
 }
 
@@ -429,8 +509,8 @@ fill()
 raising('os.write', os.write, w, b'x')
 raising('os.write true', os.write, w, b'x', interrupt=True)
 empty()
-raising('select false', select.select, [r], [], [], 10, interrupt=False)
-raising('sleep false', time.sleep, 10, interrupt=False)
+raising('select false', select.select, [r], [], [], 3600, interrupt=False)
+raising('sleep false', time.sleep, 3600, interrupt=False)
 
 for interrupt in (None, True, False):
     print('siginterrupt', interrupt)
@@ -465,6 +545,7 @@ func TestSignalInterruptsKernelCalls(t *testing.T) {
 import os, fcntl, socket, tempfile, shutil
 r, w = os.pipe()
 big = b'x' * (1 << 20)
+def full(): return not writable(w)
 def drain(fd=r):
     # The number of the bytes in the pipe.
     n = 0
@@ -481,15 +562,15 @@ b = open(w, 'wb', closefd=False)
 t = open(w, 'w', encoding='ascii', closefd=False)
 for interrupt in (None, True, False):
     print('siginterrupt', interrupt)
-    raising('os.write', os.write, w, big, interrupt=interrupt)
+    raising('os.write', os.write, w, big, interrupt=interrupt, ready=full)
     print(drain())
     counting('os.write', os.write, w, big, interrupt=interrupt)
     print(drain())
     counting('FileIO.write', f.write, big, interrupt=interrupt)
     print(drain())
-    raising('BufferedWriter.write', b.write, big, interrupt=interrupt)
+    raising('BufferedWriter.write', b.write, big, interrupt=interrupt, ready=full)
     print(drain())
-    raising('TextIOWrapper.write', t.write, big.decode(), interrupt=interrupt)
+    raising('TextIOWrapper.write', t.write, big.decode(), interrupt=interrupt, ready=full)
     print(drain())
 # A write that fits, and one that goes on until it is done.
 print(os.write(w, big[:20000]), drain())
@@ -517,17 +598,18 @@ try:
         fd = os.open(path, flags)
         opened.wait()
         os.close(fd)
-    def reads(open, *args):
-        open(path, *args)
+    def reads(f):
         opened.set()
     for interrupt in (None, False):
+        # darwin ends the open for a signal with SA_RESTART too.
+        restarts = interrupt is False and sys.platform != 'darwin'
         opened.clear()
         t2 = soon(other, os.O_WRONLY)
-        counting('os.open', reads, os.open, os.O_RDONLY, interrupt=interrupt)
+        counting('os.open', os.open, path, os.O_RDONLY, interrupt=interrupt, restarts=restarts, result=reads)
         t2.join()
         opened.clear()
         t2 = soon(other, os.O_WRONLY)
-        counting('open', reads, open, 'rb', interrupt=interrupt)
+        counting('open', open, path, 'rb', interrupt=interrupt, restarts=restarts, result=reads)
         t2.join()
     print(seen)
 
@@ -544,10 +626,10 @@ finally:
     shutil.rmtree(d)
 
 one, two = socket.socketpair()
-raising('os.write socket', os.write, one.fileno(), big)
+raising('os.write socket', os.write, one.fileno(), big, ready=lambda: not writable(one))
 print(0 < drain(two.fileno()) < len(big))
 rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, r.to_bytes(4, sys.byteorder))]
-raising('sendmsg', one.sendmsg, [big], rights)
+raising('sendmsg', one.sendmsg, [big], rights, ready=lambda: not writable(one))
 print(0 < drain(two.fileno()) < len(big))
 one.send(b'abc')
 raising('MSG_WAITALL', two.recv, 10, socket.MSG_WAITALL)
@@ -565,7 +647,9 @@ else:
         c.setblocking(False)
         c.connect_ex(addr)
         clients.append(c)
-    time.sleep(0.2)
+    # Two connections fill the queue.
+    while len(select.select([], clients, [], 0.01)[1]) < 2:
+        pass
 c = socket.socket()
 raising('connect', c.connect, addr)
 `)
@@ -599,7 +683,7 @@ def by_fd(path):
 for label, f, *args in (('open', by_file, open), ('open rb', by_file, open, 'rb'), ('FileIO', by_file, _io.FileIO),
                         ('open_code', by_file, _io.open_code), ('os.open', by_fd, path)):
     got = set()
-    n, begun, end = 0, count, time.monotonic() + 20
+    n, begun, end = 0, count, time.monotonic() + 60
     signal.setitimer(signal.ITIMER_REAL, 0.0001, 0.0001)
     while n < 4000 or count - begun < 50 and time.monotonic() < end:
         got.add(f(*args))
@@ -614,8 +698,9 @@ os.rmdir(d)
 // TestSignalBeforeLock checks flock when the alarm comes while it does what it
 // does before it waits for the lock (flockDropped): the handler runs at once,
 // not when the lock is free. The next alarm, 2 s later, ends the wait of a call
-// that missed the first. In C too a signal can come between the last look at
-// the signals and the system call, but very seldom: one such turn is right.
+// that missed the first: two alarms came then, which the wakeup fd counts. In C
+// too a signal can come between the last look at the signals and the system
+// call, but very seldom: one such turn is right.
 func TestSignalBeforeLock(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
@@ -629,15 +714,17 @@ d = tempfile.mkdtemp()
 path = os.path.join(d, 'file')
 held, fd = [os.open(path, os.O_RDWR | os.O_CREAT) for _ in range(2)]
 fcntl.flock(held, fcntl.LOCK_EX)
+came, wakeup = os.pipe()
+os.set_blocking(wakeup, False)
+signal.set_wakeup_fd(wakeup)
 missed = 0
 for i in range(60):
-    t0 = time.monotonic()
     try:
         signal.setitimer(signal.ITIMER_REAL, 0.00002 * (i + 1), 2)
         fcntl.flock(fd, fcntl.LOCK_EX)
     except Alarm:
         signal.setitimer(signal.ITIMER_REAL, 0)
-    missed += time.monotonic() - t0 > 1
+    missed += len(os.read(came, 100)) > 1
     if missed > 2:
         break
 print(missed < 2)
@@ -798,6 +885,7 @@ a, b = socket.socketpair()
 srv = socket.socket()
 srv.bind(('127.0.0.1', 0))
 srv.listen()
+accept = srv._accept # in C
 clients = []
 def connect():
     clients.append(socket.create_connection(srv.getsockname()))
@@ -827,16 +915,18 @@ def drain_all():
     b.setblocking(True)
 def big(label, f):
     # A send larger than the room of the socket, which blocks once it has
-    # sent what fits: the alarm, whose handler returns, ends it with the
+    # sent what fits: one alarm, whose handler returns, ends it with the
     # count of the bytes sent.
     del got[:]
     signal.signal(signal.SIGALRM, lambda n, f: got.append(n))
-    signal.setitimer(signal.ITIMER_REAL, 0.2)
-    try:
-        n = f(b'x' * 1000000)
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, lambda n, f: None)
+    def alarm():
+        while writable(a):
+            time.sleep(0.001)
+        signal.setitimer(signal.ITIMER_REAL, 0.001)
+    thread = threading.Thread(target=alarm)
+    thread.start()
+    n = f(b'x' * 1000000)
+    thread.join()
     print(label, 'returned', 'some bytes' if 0 < n < 1000000 else n, got == [signal.SIGALRM])
     drain_all()
 
@@ -850,11 +940,11 @@ raising('send', a.send, b'x')
 raising('sendall', a.sendall, b'x' * 100000)
 raising('sendmsg', a.sendmsg, [b'x'])
 drain(n)
-raising('sendall big', a.sendall, b'x' * 1000000)
+raising('sendall big', a.sendall, b'x' * 1000000, ready=lambda: not writable(a))
 drain_all()
 big('send big', a.send)
 big('sendmsg big', lambda d: a.sendmsg([d]))
-a.settimeout(10)
+a.settimeout(3600)
 raising('recv timeout false', a.recv, 1, interrupt=False)
 a.settimeout(None)
 
@@ -865,13 +955,13 @@ for interrupt in (None, True, False):
     counting('recv', a.recv, 1, interrupt=interrupt)
     t.join()
     t = soon(b.send, b'y')
-    counting('recvfrom', lambda: a.recvfrom(1)[0], interrupt=interrupt)
+    counting('recvfrom', a.recvfrom, 1, interrupt=interrupt, result=lambda r: r[0])
     t.join()
     t = soon(b.send, b'z')
-    counting('recvmsg', lambda: a.recvmsg(1)[0], interrupt=interrupt)
+    counting('recvmsg', a.recvmsg, 1, interrupt=interrupt, result=lambda r: r[0])
     t.join()
     t = soon(connect)
-    counting('accept', lambda: srv.accept()[0].close(), interrupt=interrupt)
+    counting('accept', accept, interrupt=interrupt, result=lambda r: posix.close(r[0]))
     t.join()
     n = fill()
     t = soon(drain, n)
@@ -913,7 +1003,7 @@ inet = [('sendto', lambda s: s.sendto(b'x', ('127.0.0.1', 9))), ('accept', lambd
 for family in (socket.AF_INET, socket.AF_UNIX):
     for label, call in calls + (inet if family == socket.AF_INET else []):
         with socket.socket(family, socket.SOCK_STREAM) as s:
-            signal.alarm(5)
+            signal.alarm(60)
             try:
                 call(s)
                 print(family.name, label, 'returned')
@@ -933,24 +1023,37 @@ func TestSignalSendTimeoutEachWait(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
 import socket, struct, threading
-a, b = socket.socketpair()
-a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
-a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack('ll', 0, 500000))
 N = 98304
-def reader():
+def reader(b, timeout, before):
+    # Reads until the end. No wait of the send is longer than the slowest
+    # read, from before the read before it on.
+    global slowest
+    slowest = 0
     while True:
-        time.sleep(0.1)
+        time.sleep(timeout / 5)
+        start = time.monotonic()
         if not b.recv(8192):
             break
-t = threading.Thread(target=reader)
-t.start()
-t0 = time.monotonic()
-try:
-    n = a.send(b'x' * N)
-    print('sent all', n == N, 'waited longer than the timeout', time.monotonic() - t0 > 0.5)
-finally:
-    a.close()
-    t.join()
+        slowest, before = max(slowest, time.monotonic() - before), start
+timeout = 0.25
+while True:
+    a, b = socket.socketpair()
+    a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
+    a.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack('ll', int(timeout), int(timeout % 1 * 1000000)))
+    t0 = time.monotonic()
+    t = threading.Thread(target=reader, args=(b, timeout, t0))
+    t.start()
+    try:
+        n = a.send(b'x' * N)
+        waited = time.monotonic() - t0
+    finally:
+        a.close()
+        t.join()
+    if n == N or slowest < timeout:
+        break
+    # The reader was too slow for this timeout.
+    timeout *= 2
+print('sent all', n == N, 'waited longer than the timeout', waited > timeout)
 `)
 }
 
@@ -964,7 +1067,8 @@ func TestSignalInterruptsWaitpid(t *testing.T) {
 	checkSignalProgram(t, "program", eintrPrelude+`
 import os, subprocess
 def child():
-    return subprocess.Popen(['/bin/sleep', '30'])
+    # Lives until it is killed, or this process ends.
+    return subprocess.Popen(['/bin/cat'], stdin=subprocess.PIPE)
 p = child()
 raising('waitpid', os.waitpid, p.pid, 0)
 raising('waitpid any', os.waitpid, -1, 0)
@@ -977,15 +1081,15 @@ for interrupt in (None, True, False):
     del seen[:]
     p = child()
     t = soon(p.kill)
-    counting('waitpid', lambda: os.waitpid(p.pid, 0)[1], interrupt=interrupt)
+    counting('waitpid', os.waitpid, p.pid, 0, interrupt=interrupt, result=lambda r: r[1])
     t.join()
     p = child()
     t = soon(p.kill)
-    counting('waitpid any', lambda: os.waitpid(-1, 0) == (p.pid, 9), interrupt=interrupt)
+    counting('waitpid any', os.waitpid, -1, 0, interrupt=interrupt, result=lambda r: r == (p.pid, 9))
     t.join()
     p = child()
     t = soon(os.kill, p.pid, signal.SIGSTOP)
-    counting('waitpid untraced', lambda: os.WIFSTOPPED(os.waitpid(p.pid, os.WUNTRACED)[1]), interrupt=interrupt)
+    counting('waitpid untraced', os.waitpid, p.pid, os.WUNTRACED, interrupt=interrupt, result=lambda r: os.WIFSTOPPED(r[1]))
     t.join()
     p.kill()
     os.waitpid(p.pid, 0)
@@ -1002,7 +1106,7 @@ func TestSignalWaitWrongEnd(t *testing.T) {
 	checkSignalProgram(t, "program", `
 import os, pty
 signal.signal(signal.SIGUSR1, lambda *args: None)
-signal.alarm(20)
+signal.alarm(60)
 r, w = os.pipe()
 show('read of the write end', os.read, w, 1)
 show('write to the read end', os.write, r, b'x')

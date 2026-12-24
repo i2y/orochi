@@ -29,7 +29,7 @@ def drain(fd):
 r, w = os.pipe()
 big = [b'x' * 1000, b'y' * (1 << 20)]
 size = sum(map(len, big))
-raising('writev', os.writev, w, big)
+raising('writev', os.writev, w, big, ready=lambda: not writable(w))
 print(0 < drain(r) < size)
 counting('writev', lambda: 0 < os.writev(w, big) < size)
 print(0 < drain(r) < size)
@@ -43,7 +43,7 @@ with tempfile.TemporaryFile() as f:
         sent = 0
         while sent < 1 << 22:
             sent += os.sendfile(one.fileno(), f.fileno(), sent, (1 << 22) - sent)
-    raising('sendfile', sendfile)
+    raising('sendfile', sendfile, ready=lambda: not writable(one))
 print(0 < drain(two.fileno()) < 1 << 22)
 
 # Two more readers of a pipe, and two more servers of a socket, which take
@@ -51,6 +51,7 @@ print(0 < drain(two.fileno()) < 1 << 22)
 other = '''
 import os, socket, sys
 fd = int(sys.argv[1])
+print('ready', flush=True)
 if sys.argv[2] == 'read':
     while os.read(fd, 1) != b'q':
         pass
@@ -60,7 +61,10 @@ else:
         pass
 '''
 def others(fd, what):
-    return [subprocess.Popen([python, '-S', '-c', other, str(fd), what], pass_fds=[fd]) for _ in range(2)]
+    procs = [subprocess.Popen([python, '-S', '-c', other, str(fd), what], pass_fds=[fd], stdout=subprocess.PIPE) for _ in range(2)]
+    for p in procs:
+        p.stdout.readline()
+    return procs
 def feed(send, times):
     for i in range(times):
         send(b'a')
@@ -78,19 +82,15 @@ def contended(label, send, f, *args, times=200):
     for i in range(5):
         th = threading.Thread(target=feed, args=(send, times))
         th.start()
-        signal.signal(signal.SIGALRM, boom)
-        armed[0] = 0
-        # Again and again: a finalizer or a callback that runs as the alarm
-        # comes loses its exception.
-        signal.setitimer(signal.ITIMER_REAL, 0.5, 1)
+        # Once nothing more is sent, the call that waits does not end.
+        alarms(boom, ready=lambda: not th.is_alive())
         try:
+            begin()
             forever(f, *args)
         except Alarm as e:
-            signal.signal(signal.SIGALRM, signal.SIG_IGN)
             results.add(str(e))
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        no_alarms()
         th.join()
-    signal.signal(signal.SIGALRM, signal.SIG_DFL)
     print(label, results, flush=True)
 procs = others(r, 'read')
 contended('read', lambda b: os.write(w, b), os.read, r, 1)
@@ -116,18 +116,18 @@ if hasattr(os, 'eventfd'):
 
 // TestSignalLockfDeadlock checks that the kernel knows that os.lockf waits:
 // of two processes that wait for each other's locks, the second fails with
-// EDEADLK.
+// EDEADLK. That is the other one, which goes on once this thread is in its
+// call, or this one when it has not yet come to the system call.
 func TestSignalLockfDeadlock(t *testing.T) {
-	checkSameAsCPython(t, "python = "+pyStr(cpytest.Command(t).Path)+`
-import os, subprocess, tempfile
+	checkChildSameAsCPython(t, "python = "+pyStr(cpytest.Command(t).Path)+`
+import errno, os, subprocess, sys, tempfile, threading, time
 other = '''
-import errno, os, sys, time
+import errno, os, sys
 fd = os.open(sys.argv[1], os.O_RDWR)
 os.lseek(fd, 1, 0)
 os.lockf(fd, os.F_LOCK, 1)
 print('ready', flush=True)
 sys.stdin.readline()
-time.sleep(0.3)
 os.lseek(fd, 0, 0)
 try:
     os.lockf(fd, os.F_LOCK, 1)
@@ -144,10 +144,26 @@ with tempfile.TemporaryDirectory() as d:
     p = subprocess.Popen([python, '-S', '-c', other, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     print(p.stdout.readline())
     os.lseek(fd, 1, 0)
-    p.stdin.write('go\n')
-    p.stdin.flush()
-    os.lockf(fd, os.F_LOCK, 1)
-    print(p.communicate()[0])
-    os.close(fd)
+    def lock():
+        try:
+            os.lockf(fd, os.F_LOCK, 1)
+            result = 'locked'
+        except OSError as e:
+            result = errno.errorcode[e.errno]
+        os.close(fd)
+        return result
+    main = threading.get_ident()
+    def go():
+        frame = None
+        while frame is None or frame.f_code is not lock.__code__ or frame.f_lineno != frame.f_code.co_firstlineno + 2:
+            time.sleep(0.001)
+            frame = sys._current_frames()[main]
+        p.stdin.write('go\n')
+        p.stdin.flush()
+    t = threading.Thread(target=go)
+    t.start()
+    result = lock()
+    t.join()
+    print(sorted([result, p.communicate()[0].strip()]))
 `)
 }

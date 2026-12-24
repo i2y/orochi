@@ -116,7 +116,11 @@ func signalEnd(err error) string {
 	return fmt.Sprintf("exit %d", exitErr.ExitCode())
 }
 
-// signalRun runs cmd for at most a minute and returns its standard output
+// signalRunMax is how long a program of the signal tests may take: one that
+// waits for something that does not happen ends then.
+const signalRunMax = 3 * time.Minute
+
+// signalRun runs cmd for at most signalRunMax and returns its standard output
 // and error and how it ended.
 func signalRun(t *testing.T, cmd *exec.Cmd) (string, string, string) {
 	t.Helper()
@@ -124,7 +128,7 @@ func signalRun(t *testing.T, cmd *exec.Cmd) (string, string, string) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	// The processes that the program started may keep its output open.
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = time.Minute
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -133,10 +137,10 @@ func signalRun(t *testing.T, cmd *exec.Cmd) (string, string, string) {
 	var err error
 	select {
 	case err = <-done:
-	case <-time.After(time.Minute):
+	case <-time.After(signalRunMax):
 		cmd.Process.Kill()
 		<-done
-		t.Fatalf("%s did not end in a minute\nstdout:\n%s\nstderr:\n%s", cmd.Path, stdout.String(), stderr.String())
+		t.Fatalf("%s did not end in %v\nstdout:\n%s\nstderr:\n%s", cmd.Path, signalRunMax, stdout.String(), stderr.String())
 	}
 	return stdout.String(), stderr.String(), signalEnd(err)
 }
@@ -152,39 +156,47 @@ func signalRunChild(t *testing.T, mode, src string) (string, string, string) {
 
 // checkSignalProgram runs src (after signalPrelude) with CPython and in a
 // child of the test binary, and compares what they print and how they
-// end. The alarms of these programs come after fixed times, which a busy
-// machine can miss, so it tries three times.
+// end. It runs them once: what a program prints must not depend on when its
+// signals come (see signalPrelude). A program that ends with an exception is
+// wrong itself: the two would agree without the rest of it.
 func checkSignalProgram(t *testing.T, mode, src string) {
 	t.Helper()
 	src = signalPrelude + src
-	for try := 1; ; try++ {
-		want, wantErr, wantEnd := signalRun(t, cpytest.Command(t, "-c", src))
-		got, gotErr, gotEnd := signalRunChild(t, mode, src)
-		if gotEnd == wantEnd && got == want && gotErr == wantErr {
-			return
-		}
-		report := t.Logf
-		if try == 3 {
-			report = t.Errorf
-		}
-		if gotEnd != wantEnd {
-			report("%s, want %s", gotEnd, wantEnd)
-		}
-		if got != want {
-			report("stdout differs:\n%s", lineDiff(got, want))
-		}
-		if gotErr != wantErr {
-			report("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-		}
-		if try == 3 {
-			return
-		}
+	want, wantErr, wantEnd := signalRun(t, cpytest.Command(t, "-c", src))
+	if wantEnd == "exit 1" && strings.Contains(wantErr, "Traceback (most recent call last)") {
+		t.Fatalf("the program fails with CPython:\n%s", wantErr)
+	}
+	got, gotErr, gotEnd := signalRunChild(t, mode, src)
+	if gotEnd != wantEnd {
+		t.Errorf("%s, want %s", gotEnd, wantEnd)
+	}
+	if got != want {
+		t.Errorf("stdout differs:\n%s", lineDiff(got, want))
+	}
+	if gotErr != wantErr {
+		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
 	}
 }
 
 // signalPrelude is the start of the programs of the signal tests: show
 // prints the result of a call, or its exception; wait_for runs Python code
 // until cond() is true, or for at most limit seconds.
+//
+// A signal that has to find the main thread in a call that waits does not
+// come after a time, but once the thread is there: the main thread calls
+// begin() in the line before the call, which has a line of its own, and
+// inside tells whether it is in the call. A call to a function in C is seen
+// exactly: a thread gives up the GIL, and runs the handlers of signals, only
+// within a call or as it returns, so what another thread, or a handler, finds
+// in that line waits. In a function in Python the thread is taken to wait
+// where it is found twice in a row.
+//
+// That the thread waits for the kernel cannot be seen, and in C a signal that
+// comes just before the system call does not interrupt it. So send sends its
+// signal again until the call is over, and a handler made by within does
+// nothing when it runs outside of the call: it does not matter then when
+// a signal comes. A program whose signal does not end the call waits until
+// signalRunMax.
 const signalPrelude = `import _signal as signal, posix, _thread, time, sys
 def show(label, f, *args, **kw):
     try:
@@ -193,17 +205,53 @@ def show(label, f, *args, **kw):
         print(label, 'EXC', type(e).__name__, e)
     else:
         print(label, repr(r))
-def wait_for(cond, limit=5):
+def wait_for(cond, limit=60):
     t0 = time.monotonic()
     while not cond():
         if time.monotonic() - t0 > limit:
             return False
     return True
-def later(delay, f, *args):
+main = _thread.get_ident()
+class call:
+    # The call of the main thread that the others wait for: the frame that
+    # makes it and its line there.
+    number, frame, line = 0, None, None
+def begin():
+    # The next line of the caller, the main thread, is the call.
+    frame = sys._getframe(1)
+    call.number, call.frame, call.line = call.number + 1, frame, frame.f_lineno + 1
+def inside(frame, last):
+    # Whether the main thread, which is in frame, waits in the call. last is
+    # a list that the caller keeps for the next look.
+    if call.frame is None or call.frame.f_lineno != call.line:
+        return False
+    if frame is call.frame:
+        return True
+    before = last[:]
+    last[:] = frame, frame.f_lasti
+    return before == last
+def when_inside(f, *args):
+    # Calls f(*args) in a thread once the main thread is in the next call.
+    number = call.number + 1
     def run():
-        time.sleep(delay)
+        last = []
+        while not (call.number == number and inside(sys._current_frames()[main], last)):
+            time.sleep(0.001)
         f(*args)
     _thread.start_new_thread(run, ())
+def send(f, *args):
+    # Calls f(*args) in a thread once the main thread is in the next call,
+    # and again until that call is over.
+    def run():
+        number = call.number
+        while call.number == number and call.frame.f_lineno == call.line:
+            f(*args)
+            time.sleep(0.01)
+    when_inside(run)
+def within(f):
+    # A handler that calls f when it runs in the call.
+    last = []
+    return lambda signum, frame: inside(frame, last) and f(signum, frame)
 `
 
 // TestSignalModule compares the names, constants and documentation of
@@ -458,8 +506,8 @@ signal.raise_signal(signal.SIGUSR2)
 print(sorted(signal.sigpending()))
 print(signal.sigwait([signal.SIGUSR2, signal.SIGUSR1]))
 print(sorted(signal.sigpending()))
-main = _thread.get_ident()
-later(0.1, signal.pthread_kill, main, signal.SIGUSR2)
+when_inside(signal.pthread_kill, main, signal.SIGUSR2)
+begin()
 print(signal.sigwait([signal.SIGUSR2]))
 signal.raise_signal(signal.SIGUSR2)
 signal.raise_signal(signal.SIGUSR1)
@@ -502,11 +550,15 @@ func TestSignalSetitimer(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
 print(signal.getitimer(signal.ITIMER_REAL))
-print(signal.setitimer(signal.ITIMER_REAL, 10, 5))
+def remains(d):
+    # Whether d is what remains of a timer of 1000 s that began after t0.
+    return 1000 - (time.monotonic() - t0) - 0.1 <= d <= 1000
+t0 = time.monotonic()
+print(signal.setitimer(signal.ITIMER_REAL, 1000, 5))
 d, i = signal.getitimer(signal.ITIMER_REAL)
-print(9 < d <= 10, i)
+print(remains(d), i)
 d, i = signal.setitimer(signal.ITIMER_REAL, 0)
-print(9 < d <= 10, i)
+print(remains(d), i)
 print(signal.getitimer(signal.ITIMER_REAL))
 print(signal.getitimer(signal.ITIMER_VIRTUAL), signal.getitimer(signal.ITIMER_PROF))
 # The timer of a microsecond can expire before the next call stops it, and
@@ -521,19 +573,21 @@ signal.setitimer(signal.ITIMER_REAL, 0.02, 0.02)
 print(wait_for(lambda: len(got) >= 4))
 signal.setitimer(signal.ITIMER_REAL, 0)
 print(signal.alarm(0))
-print(signal.alarm(10))
-print(signal.alarm(0))
+t0 = time.monotonic()
+print(signal.alarm(1000))
+d = signal.alarm(0)
+print(remains(d) or remains(d + 1)) # rounded
 del got[:]
 signal.alarm(1)
-print(wait_for(lambda: got, 10), got)
+print(wait_for(lambda: got), got)
 signal.signal(signal.SIGVTALRM, lambda s, f: got.append(s))
 signal.setitimer(signal.ITIMER_VIRTUAL, 0.05)
-print(wait_for(lambda: signal.SIGVTALRM in got, 10), got)
+print(wait_for(lambda: signal.SIGVTALRM in got), got)
 def boom(s, f):
     raise ZeroDivisionError('timer %d' % s)
 signal.signal(signal.SIGALRM, boom)
-signal.setitimer(signal.ITIMER_REAL, 0.05)
 try:
+    signal.setitimer(signal.ITIMER_REAL, 0.05)
     wait_for(lambda: False)
 except ZeroDivisionError as e:
     print('caught', e)
@@ -656,7 +710,7 @@ print('ignored', log)
 print('before', flush=True)
 signal.signal(signal.SIGUSR1, signal.SIG_DFL)
 posix.kill(posix.getpid(), signal.SIGUSR1)
-wait_for(lambda: False, 2)
+wait_for(lambda: False)
 print('not reached', flush=True)
 `)
 }
@@ -667,25 +721,25 @@ print('not reached', flush=True)
 func TestSignalKeyboardInterrupt(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
-later(0.1, posix.kill, posix.getpid(), signal.SIGINT)
+when_inside(posix.kill, posix.getpid(), signal.SIGINT)
 try:
-    while True:
-        pass
+    begin()
+    while True: pass
 except KeyboardInterrupt as e:
     print('loop', repr(e))
-main = _thread.get_ident()
 ran = []
 signal.signal(signal.SIGUSR1, lambda n, f: ran.append(_thread.get_ident() == main))
-later(0.05, signal.raise_signal, signal.SIGUSR1)
+_thread.start_new_thread(signal.raise_signal, (signal.SIGUSR1,))
 print(wait_for(lambda: ran), ran)
-later(0.05, signal.pthread_kill, main, signal.SIGUSR1)
+_thread.start_new_thread(signal.pthread_kill, (main, signal.SIGUSR1))
 print(wait_for(lambda: len(ran) == 2), ran)
 def boom(n, f):
     raise KeyboardInterrupt('from a handler')
 signal.signal(signal.SIGUSR2, boom)
-later(0.05, posix.kill, posix.getpid(), signal.SIGUSR2)
+when_inside(posix.kill, posix.getpid(), signal.SIGUSR2)
 try:
-    wait_for(lambda: False)
+    begin()
+    while True: pass
 except KeyboardInterrupt as e:
     print('loop', repr(e))
 `)
@@ -697,27 +751,37 @@ except KeyboardInterrupt as e:
 func TestSignalSleep(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
-later(0.1, posix.kill, posix.getpid(), signal.SIGINT)
-t0 = time.monotonic()
+signal.signal(signal.SIGINT, within(signal.default_int_handler))
+send(posix.kill, posix.getpid(), signal.SIGINT)
 try:
-    time.sleep(5)
+    begin()
+    time.sleep(3600)
 except KeyboardInterrupt as e:
-    print('sleep', repr(e), time.monotonic() - t0 < 4)
+    print('sleep', repr(e))
+# Signals come all the time, so a sleep that began again after each would not
+# end. It takes longer until one comes in it.
 got = []
-signal.signal(signal.SIGUSR1, lambda n, f: got.append(n))
-later(0.1, posix.kill, posix.getpid(), signal.SIGUSR1)
-t0 = time.monotonic()
-time.sleep(0.5)
-print(got, time.monotonic() - t0 >= 0.5)
+signal.signal(signal.SIGUSR1, within(lambda n, f: got.append(n)))
+seconds = 0.1
+while not got:
+    send(posix.kill, posix.getpid(), signal.SIGUSR1)
+    t0 = time.monotonic()
+    begin()
+    time.sleep(seconds)
+    if time.monotonic() - t0 < seconds:
+        print('the sleep ended early')
+    seconds *= 2
+print(set(got))
 def boom(n, f):
     raise ZeroDivisionError('alarm')
-signal.signal(signal.SIGALRM, boom)
-signal.setitimer(signal.ITIMER_REAL, 0.1)
-t0 = time.monotonic()
+signal.signal(signal.SIGALRM, within(boom))
+signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
 try:
-    time.sleep(5)
+    begin()
+    time.sleep(3600)
 except ZeroDivisionError as e:
-    print('sleep', e, time.monotonic() - t0 < 4)
+    print('sleep', e)
+signal.setitimer(signal.ITIMER_REAL, 0)
 `)
 }
 
@@ -742,7 +806,7 @@ func TestSignalSleepThread(t *testing.T) {
 	}()
 	tstate, done := g.startThread(func(ts *ThreadState) {
 		src := "started = True\nt0 = time.monotonic()\ntime.sleep(0.5)\nslept = time.monotonic() - t0\n" +
-			"started = False\ntry:\n    time.sleep(60)\nexcept Stop as e:\n    caught = e\n"
+			"started = False\ntry:\n    time.sleep(120)\nexcept Stop as e:\n    caught = e\n"
 		if e := g.run(ts, src); e != "" {
 			t.Error(e)
 		}
@@ -765,7 +829,7 @@ func TestSignalSleepThread(t *testing.T) {
 	if n := PyThreadState_SetAsyncExc(g.ts, tstate.threadId, stop); n != 1 {
 		t.Fatalf("SetAsyncExc = %d", n)
 	}
-	kill = "end = time.monotonic() + 30\nwhile caught is None and time.monotonic() < end:\n" +
+	kill = "end = time.monotonic() + 60\nwhile caught is None and time.monotonic() < end:\n" +
 		"    try:\n        signal.pthread_kill(ident, signal.SIGUSR1)\n    except ProcessLookupError:\n        break\n" +
 		"    time.sleep(0.05)\n"
 	if e := g.run(g.ts, kill); e != "" {
@@ -781,18 +845,31 @@ func TestSignalSleepThread(t *testing.T) {
 func TestSignalPause(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
-got = []
-signal.signal(signal.SIGUSR1, lambda n, f: got.append(n))
-later(0.1, posix.kill, posix.getpid(), signal.SIGUSR1)
-print(signal.pause(), got)
-signal.signal(signal.SIGALRM, lambda n, f: got.append(n))
-signal.setitimer(signal.ITIMER_REAL, 0.1)
-print(signal.pause(), got)
+got = set()
+signal.signal(signal.SIGUSR1, within(lambda n, f: got.add(n)))
+send(posix.kill, posix.getpid(), signal.SIGUSR1)
+begin()
+r = signal.pause()
+print(r, got)
+got.clear()
+signal.signal(signal.SIGALRM, within(lambda n, f: got.add(n)))
+signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
+while signal.SIGALRM not in got:
+    # The last SIGUSR1 can come in this call.
+    begin()
+    r = signal.pause()
+signal.setitimer(signal.ITIMER_REAL, 0)
+print(r, signal.SIGALRM in got)
 def boom(n, f):
     raise ZeroDivisionError('pause')
-signal.signal(signal.SIGUSR2, boom)
-later(0.1, posix.kill, posix.getpid(), signal.SIGUSR2)
-show('pause', signal.pause)
+signal.signal(signal.SIGUSR2, within(boom))
+try:
+    while True:
+        send(posix.kill, posix.getpid(), signal.SIGUSR2)
+        begin()
+        signal.pause()
+except ZeroDivisionError as e:
+    print('pause', e)
 `)
 }
 
@@ -801,20 +878,23 @@ show('pause', signal.pause)
 func TestSignalInterruptMain(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
-later(0.05, _thread.interrupt_main)
+when_inside(_thread.interrupt_main)
 try:
-    wait_for(lambda: False)
+    begin()
+    while True: pass
 except KeyboardInterrupt as e:
     print('interrupted', repr(e))
 got = []
 signal.signal(signal.SIGUSR1, lambda n, f: got.append(n))
-later(0.05, _thread.interrupt_main, signal.SIGUSR1)
+_thread.start_new_thread(_thread.interrupt_main, (signal.SIGUSR1,))
 print(wait_for(lambda: got), got)
 signal.signal(signal.SIGUSR1, signal.SIG_IGN)
 _thread.interrupt_main(signal.SIGUSR1)
 signal.signal(signal.SIGUSR1, signal.SIG_DFL)
 _thread.interrupt_main(signal.SIGUSR1)
-wait_for(lambda: False, 0.2)
+# It has tripped before the call returned.
+for i in range(1000):
+    pass
 show('range', _thread.interrupt_main, 0)
 show('range', _thread.interrupt_main, signal.NSIG)
 print('end')
@@ -849,13 +929,17 @@ if hasattr(signal, 'sigtimedwait'):
     own = lambda i: (i.si_code, i.si_errno, i.si_pid == posix.getpid(), i.si_uid == posix.getuid(), i.si_status, i.si_band & 0xffffffff == posix.getpid())
     def pending():
         return wait_for(lambda: signal.SIGUSR1 in signal.sigpending())
+    def kill(signum):
+        posix.kill(posix.getpid(), signum)
     posix.kill(posix.getpid(), signal.SIGUSR1)
     print(own(signal.sigwaitinfo([signal.SIGUSR1])))
     fd = posix.open('/proc/%d' % posix.getpid(), posix.O_RDONLY)
     signal.pidfd_send_signal(fd, signal.SIGUSR1)
     print(own(signal.sigwaitinfo([signal.SIGUSR1])))
-    later(0.05, posix.kill, posix.getpid(), signal.SIGUSR1)
-    print(own(signal.sigwaitinfo([signal.SIGUSR1])))
+    when_inside(kill, signal.SIGUSR1)
+    begin()
+    info = signal.sigwaitinfo([signal.SIGUSR1])
+    print(own(info))
     # A signal of another process is not this one's, and the first of two
     # pending ones counts.
     other = 'kill -USR1 %d' % posix.getpid()
@@ -867,28 +951,40 @@ if hasattr(signal, 'sigtimedwait'):
     print(signal.sigwaitinfo([signal.SIGUSR1]).si_pid == posix.getpid())
     posix.kill(posix.getpid(), signal.SIGUSR1)
     posix.system(other)
+    # The other one has time to take the place of the first. It may also come
+    # only later: no wait after this one is for SIGUSR1.
     time.sleep(0.05)
     print(own(signal.sigwaitinfo([signal.SIGUSR1])))
-    signal.sigtimedwait([signal.SIGUSR1], 0.05) # when the other one was late
+    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
     show('sigtimedwait0', signal.sigtimedwait, [signal.SIGUSR1], -1)
     show('sigtimedwait1', signal.sigtimedwait, [signal.SIGUSR1], 'x')
     show('sigtimedwait2', signal.sigtimedwait, [signal.SIGUSR1])
     show('sigtimedwait3', signal.sigtimedwait, 5, 0)
     show('sigwaitinfo0', signal.sigwaitinfo, [0])
     show('sigwaitinfo1', signal.sigwaitinfo)
-    got = []
-    signal.signal(signal.SIGUSR2, lambda n, f: got.append(n))
-    later(0.05, posix.kill, posix.getpid(), signal.SIGUSR2)
-    print(signal.sigtimedwait([signal.SIGUSR1], 2), got)
+    got = set()
+    signal.signal(signal.SIGUSR2, within(lambda n, f: got.add(n)))
+    seconds = 0.1
+    while not got:
+        send(kill, signal.SIGUSR2)
+        begin()
+        info = signal.sigtimedwait([signal.SIGTERM], seconds)
+        seconds *= 2
+    print(info, got)
     def boom(n, f):
         raise ZeroDivisionError('waiting')
-    signal.signal(signal.SIGUSR2, boom)
-    later(0.05, posix.kill, posix.getpid(), signal.SIGUSR2)
-    show('interrupted', signal.sigwaitinfo, [signal.SIGUSR1])
+    signal.signal(signal.SIGUSR2, within(boom))
+    send(kill, signal.SIGUSR2)
+    try:
+        begin()
+        signal.sigwaitinfo([signal.SIGTERM])
+    except ZeroDivisionError as e:
+        print('interrupted', e)
     show('pidfd0', signal.pidfd_send_signal, -1, 0)
     show('pidfd1', signal.pidfd_send_signal, 0, 0, 1)
     show('pidfd2', signal.pidfd_send_signal)
     show('pidfd3', signal.pidfd_send_signal, 0, 0, None, 0, 5)
+    signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     signal.pthread_sigmask(signal.SIG_SETMASK, [])
 old = signal.pthread_sigmask(signal.SIG_BLOCK, range(1, signal.NSIG))
 print(sorted(signal.pthread_sigmask(signal.SIG_SETMASK, old)))
@@ -946,7 +1042,7 @@ func signalFiniChild() {
 		fmt.Println("not SIG_DFL")
 	}
 	unix.Kill(unix.Getpid(), unix.SIGUSR1)
-	time.Sleep(5 * time.Second)
+	time.Sleep(time.Minute)
 	fmt.Println("still alive")
 }
 
@@ -1099,7 +1195,7 @@ func signalDetachChild() {
 				fmt.Println(err)
 				os.Exit(1)
 			}
-			deadline := time.Now().Add(30 * time.Second)
+			deadline := time.Now().Add(time.Minute)
 			for state.trips.Load() == trips {
 				if time.Now().After(deadline) {
 					fmt.Println("the signal was never tripped")
@@ -1289,7 +1385,7 @@ def handler(n, f):
     calls.append((n, f is not None))
 print(signal.signal(signal.SIGPROF, handler) is signal.SIG_DFL)
 signal.setitimer(signal.ITIMER_PROF, 0.01, 0.01)
-print(wait_for(lambda: len(calls) >= 3, 30), set(calls) == {(signal.SIGPROF, True)})
+print(wait_for(lambda: len(calls) >= 3), set(calls) == {(signal.SIGPROF, True)})
 print(signal.setitimer(signal.ITIMER_PROF, 0)[1] > 0, signal.getitimer(signal.ITIMER_PROF))
 del calls[:]
 posix.kill(posix.getpid(), signal.SIGPROF)
@@ -1311,13 +1407,13 @@ posix.kill(posix.getpid(), signal.SIGPROF)
 print(calls, signal.getsignal(signal.SIGPROF) is handler)
 def boom(n, f):
     raise ZeroDivisionError('profile')
-signal.signal(signal.SIGPROF, boom)
-later(0.1, posix.kill, posix.getpid(), signal.SIGPROF)
-t0 = time.monotonic()
+signal.signal(signal.SIGPROF, within(boom))
+send(posix.kill, posix.getpid(), signal.SIGPROF)
 try:
-    time.sleep(10)
+    begin()
+    time.sleep(3600)
 except ZeroDivisionError as e:
-    print(e, time.monotonic() - t0 < 9)
+    print(e)
 `)
 }
 
@@ -1354,7 +1450,7 @@ signal.sigwait([signal.SIGALRM])
 signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGALRM])
 print(blocked(), flush=True)
 posix.kill(posix.getpid(), signal.SIGALRM)
-time.sleep(10)
+time.sleep(60)
 print('alive')
 `
 	run := func(cmd *exec.Cmd) string {
@@ -1377,7 +1473,7 @@ print('alive')
 // child. The two systems differ in what is pending for the process.
 func TestSignalThreadMask(t *testing.T) {
 	signalChildCheck()
-	const head = `import os, signal, subprocess, sys, threading, time
+	const head = `import _signal, os, signal, subprocess, sys, threading, time
 S, S2 = signal.SIGUSR1, signal.SIGUSR2
 got = []
 signal.signal(S, lambda s, f: got.append(s))
@@ -1386,7 +1482,7 @@ def mask():
 def pending():
     return S in signal.sigpending()
 def wait(cond):
-    end = time.monotonic() + 10
+    end = time.monotonic() + 60
     while not cond():
         if time.monotonic() > end:
             return False
@@ -1395,6 +1491,11 @@ def wait(cond):
 def took():
     # The handler runs.
     r = wait(lambda: got)
+    got.clear()
+    return r
+def has_taken():
+    # Whether the handler has run, for a signal that has come already.
+    r = bool(got)
     got.clear()
     return r
 class T(threading.Thread):
@@ -1412,7 +1513,7 @@ class T(threading.Thread):
             self.r = self.f()
             self.done.release()
     def begin(self, f):
-        self.f = f
+        self.f, self.r = f, None
         self.todo.release()
     def end(self):
         self.done.acquire()
@@ -1431,7 +1532,24 @@ def block():
 def unblock():
     return S in signal.pthread_sigmask(signal.SIG_UNBLOCK, [S])
 def sigwait():
-    return signal.sigwait([S]) == S
+    signals = [S]
+    return _signal.sigwait(signals) == S # in C, unlike signal.sigwait
+def in_sigwait(t):
+    frame = sys._current_frames()[t.ident]
+    return frame.f_code is sigwait.__code__ and frame.f_lineno == frame.f_code.co_firstlineno + 2
+def begin_sigwait(t):
+    # Returns when t waits in sigwait.
+    t.begin(sigwait)
+    wait(lambda: in_sigwait(t))
+def end_sigwait(t, send):
+    # Sends S until the sigwait of t, which does not block it, returns. A
+    # signal that comes just before its system call calls the handler.
+    while True:
+        send()
+        wait(lambda: got or t.r is not None)
+        if t.r is not None:
+            return t.end()
+        got.clear()
 `
 	t.Run("take", func(t *testing.T) {
 		checkSignalProgram(t, "program", head+`t = T()
@@ -1461,24 +1579,19 @@ print('a thread takes it', u.call(lambda: signal.sigwait([S]) == S), pending(), 
 kill()
 kill()
 print('pending', pending(), u.call(pending), got)
-print('a thread unblocks it', u.call(unblock), took(), pending())
+print('a thread unblocks it', u.call(unblock), has_taken(), pending())
 print('both unblock', unblock(), u.call(mask))
 
 # A thread waits for a signal that main does not block.
-u.begin(sigwait)
-time.sleep(0.1)
+begin_sigwait(u)
 kill()
 print('main before the wait', took(), u.done.acquire(timeout=0.05))
-signal.pthread_kill(u.ident, S)
-print('sent to the wait', u.end(), got)
+print('sent to the wait', end_sigwait(u, lambda: signal.pthread_kill(u.ident, S)), got)
 block()
-u.begin(sigwait)
-time.sleep(0.1)
-kill()
-print('the wait', u.end(), got)
+begin_sigwait(u)
+print('the wait', end_sigwait(u, kill), got)
 u.call(block)
-u.begin(sigwait)
-time.sleep(0.05)
+begin_sigwait(u)
 signal.pthread_kill(threading.main_thread().ident, S)
 print('sent to main', pending())
 signal.pthread_kill(u.ident, S)
@@ -1488,31 +1601,51 @@ print('main unblocks', unblock(), took(), pending())
 # Another process sends the signal: a wait of main ends at once when the
 # other threads block it, and goes on when main blocks it.
 def outside():
-    time.sleep(0.2)
+    last = []
+    while not inside(sys._current_frames()[main], last):
+        time.sleep(0.001)
     return subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()]).returncode
 class Stop(Exception):
     pass
 def stop(s, f):
     raise Stop
-def main_waits(seconds):
+signal.signal(S, within(stop))
+u.call(block)
+# In C the handler of a signal that comes just before the system call of the
+# sleep runs after it: once more then, with a longer sleep.
+seconds, result = 5, None
+while result is None:
+    u.begin(outside)
     start = time.monotonic()
     try:
+        begin()
         time.sleep(seconds)
-        r = 'slept'
     except Stop:
-        r = 'stopped'
-    return r, time.monotonic() - start < 5
-signal.signal(S, stop)
-u.call(block)
-u.begin(outside)
-print('from outside, main takes it', main_waits(10), u.end())
+        if time.monotonic() - start < seconds:
+            result = 'stopped'
+    code = u.end()
+    seconds *= 2
+print('from outside, main takes it', result, code)
 signal.signal(S, lambda s, f: got.append(s))
+def main_sleeps(after):
+    # Sleeps until the signal has come in the sleep, which it does not end.
+    seconds = 0.5
+    while True:
+        u.begin(outside)
+        start = time.monotonic()
+        begin()
+        time.sleep(seconds)
+        r = 'slept' if time.monotonic() - start >= seconds else 'woke'
+        came = u.r is not None
+        code = u.end()
+        if came:
+            return r, code
+        after()
+        seconds *= 2
 block()
-u.begin(outside)
-print('from outside, all block it', main_waits(1), u.end(), pending(), got)
-print('a thread unblocks it', u.call(unblock), took(), pending())
-u.begin(outside)
-print('from outside, a thread takes it', main_waits(1), u.end(), took(), pending())
+print('from outside, all block it', main_sleeps(lambda: signal.sigwait([S])), wait(pending), got)
+print('a thread unblocks it', u.call(unblock), has_taken(), pending())
+print('from outside, a thread takes it', main_sleeps(took), took(), pending())
 unblock()
 
 # A child starts with the mask of the thread that starts it.
@@ -1528,10 +1661,16 @@ print('end', got, pending())
 	t.Run("wait", func(t *testing.T) {
 		checkSignalProgram(t, "program", head+`block()
 t, u = T(), T()
-main = threading.main_thread().ident
+def taken():
+    # Whether u, which waits, takes a signal that was sent to another thread:
+    # on darwin it does.
+    if sys.platform == 'darwin':
+        return u.done.acquire(timeout=60)
+    wait(lambda: in_sigwait(u))
+    return u.done.acquire(timeout=0.1)
 signal.pthread_kill(main, S)
 u.begin(sigwait)
-r = u.done.acquire(timeout=0.3)
+r = taken()
 print('sent to main, a thread waits: taken', r, 'pending', pending(), t.call(pending))
 if not r:
     signal.pthread_kill(u.ident, S)
@@ -1540,7 +1679,7 @@ if not r:
 print(pending(), got)
 signal.pthread_kill(t.ident, S)
 u.begin(sigwait)
-r = u.done.acquire(timeout=0.3)
+r = taken()
 print('sent to a thread, another waits: taken', r, 'pending', pending(), t.call(pending))
 if not r:
     signal.pthread_kill(u.ident, S)
@@ -1564,6 +1703,7 @@ time.sleep(0.05)
 print(pending(), len(got))
 got.clear()
 kill()
+wait(lambda: got)
 time.sleep(0.05)
 print('again', pending(), len(got))
 # a process signal is pending; its thread ends
@@ -1670,12 +1810,16 @@ for i in range(60):
     p.append(e)
     e = p
 def handler(*args): raise TimeoutError('interrupted')
-signal.signal(signal.SIGALRM, handler)
-for f in lambda: next(e.iter('b')), lambda: next(e.itertext()):
-    signal.setitimer(signal.ITIMER_REAL, 0.05)
-    show('walk', f)
+signal.signal(signal.SIGALRM, within(handler))
+signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
+for i in e.iter('b'), e.itertext():
+    try:
+        begin()
+        print(next(i))
+    except TimeoutError as error:
+        print('walk', error)
 `)
-	if want := "walk EXC TimeoutError interrupted\nwalk EXC TimeoutError interrupted\n"; got != want || gotErr != "" || end != "exit 0" {
+	if want := "walk interrupted\nwalk interrupted\n"; got != want || gotErr != "" || end != "exit 0" {
 		t.Errorf("%s, stdout:\n%s\nstderr:\n%s", end, got, gotErr)
 	}
 }

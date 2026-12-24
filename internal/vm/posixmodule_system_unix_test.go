@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -34,7 +33,7 @@ func TestPosixSystemStatus(t *testing.T) {
 
 // TestPosixSystemThreads runs several calls at once, which end in another
 // order than they began: SIGINT stays ignored until the last ends, then the
-// process has the actions it had.
+// process has the actions it had. Each shell runs until it finds its file.
 func TestPosixSystemThreads(t *testing.T) {
 	actions := func() (acts [2]uintptr) {
 		for i, sig := range []unix.Signal{unix.SIGINT, unix.SIGQUIT} {
@@ -47,33 +46,47 @@ func TestPosixSystemThreads(t *testing.T) {
 	}
 	before := actions()
 	dir := t.TempDir()
-	var wg sync.WaitGroup
-	for i := range 8 {
-		wg.Add(1)
+	const n = 8
+	var ended [n]chan struct{}
+	for i := range n {
+		ended[i] = make(chan struct{})
 		ts := newTestThreadState(t)
 		go func() {
-			defer wg.Done()
-			command := fmt.Sprintf(": > %s/%d; sleep 0.%d; kill -INT $PPID; exit %d", dir, i, 1+i%4, i)
+			defer close(ended[i])
+			command := fmt.Sprintf("cd %s; : > %d; until [ -e end%d ]; do sleep 0.01; done; kill -INT $PPID; exit %d", dir, i, i, i)
 			if got := posix_system(ts, command, posix_environ(ts)); got != i<<8 {
 				t.Errorf("call %d: status %#x errno %d", i, got, ts.errno)
 			}
 		}()
 	}
 	for {
-		if names, _ := filepath.Glob(dir + "/*"); len(names) > 0 {
+		if names, _ := filepath.Glob(dir + "/*"); len(names) == n {
 			break
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if got, ign := actions(), uintptr(SIG_IGN); got != [2]uintptr{ign, ign} {
-		t.Errorf("actions while system runs: %#x", got)
+	ignored := func() {
+		if got, ign := actions(), uintptr(SIG_IGN); got != [2]uintptr{ign, ign} {
+			t.Errorf("actions while system runs: %#x", got)
+		}
 	}
+	ignored()
 	// os.kill does not wait for a signal that nobody gets.
-	start := time.Now()
-	if err := _PyOS_Kill(unix.Getpid(), int(unix.SIGINT)); err != nil || time.Since(start) > 500*time.Millisecond {
-		t.Errorf("kill: %v after %v", err, time.Since(start))
+	sighub.mu.Lock()
+	caught := sighub_caught(int(unix.SIGINT))
+	sighub.mu.Unlock()
+	if err := _PyOS_Kill(unix.Getpid(), int(unix.SIGINT)); err != nil || caught {
+		t.Errorf("kill: %v; it waits for the signal: %v", err, caught)
 	}
-	wg.Wait()
+	for k, i := range []int{3, 0, 7, 1, 6, 2, 5, 4} {
+		if k > 0 {
+			ignored()
+		}
+		if err := os.WriteFile(fmt.Sprintf("%s/end%d", dir, i), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		<-ended[i]
+	}
 	if got := actions(); got != before {
 		t.Errorf("actions after system: %#x, before: %#x", got, before)
 	}
@@ -167,23 +180,33 @@ func TestPosixSystemSigchld(t *testing.T) {
 	checkSignalProgram(t, "main", `import subprocess
 hits = []
 signal.signal(signal.SIGCHLD, lambda n, f: hits.append(n))
-def run(label, command):
+linux = sys.platform == 'linux'
+def pending():
+    return signal.SIGCHLD in signal.sigpending()
+def settle(comes):
+    # Waits for the signal, or gives one that must not come some time.
+    if comes:
+        wait_for(lambda: hits or pending())
+    else:
+        time.sleep(0.1)
+def run(label, command, comes):
     status = posix.system(command)
-    time.sleep(0.1)
-    print(label, status, len(hits), signal.SIGCHLD in signal.sigpending(), flush=True)
+    settle(comes)
+    print(label, status, len(hits), pending(), flush=True)
     hits.clear()
-run('no other child', 'exit 3')
-run('again', 'sleep 0.05')
-child = subprocess.Popen(['/bin/sleep', '0.6'])
-run('another child', 'exit 3')
+run('no other child', 'exit 3', linux)
+run('again', 'sleep 0.05', linux)
+child = subprocess.Popen(['/bin/cat'], stdin=subprocess.PIPE)
+run('another child', 'exit 3', True)
+child.stdin.close()
 child.wait()
-wait_for(lambda: hits)
+settle(True)
 print('its end', len(hits), flush=True)
 hits.clear()
 signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGCHLD])
-run('blocked', 'exit 3')
+run('blocked', 'exit 3', linux)
 signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGCHLD])
-time.sleep(0.1)
+settle(linux)
 print('unblocked', len(hits), flush=True)
 `)
 }
