@@ -112,7 +112,8 @@ func TestPosixFileAudit(t *testing.T) {
 import sys
 posix.chdir(D)
 # A number that no other argument below has.
-fd = posix.dup2(posix.open('f', posix.O_RDWR | posix.O_CREAT), 200)
+f = posix.open('f', posix.O_RDWR | posix.O_CREAT)
+fd = posix.dup2(f, 200)
 on = False
 def hook(event, args):
     if on and not event.startswith(('object.', 'sys.', 'code.', 'compile', 'import', 'exec')):
@@ -127,15 +128,17 @@ def audit(label, name, *args, **kw):
     on = True
     try:
         try:
-            f(*args, **kw)
+            result = f(*args, **kw)
         finally:
             on = False
     except OSError as e:
         print(label, type(e).__name__, e.errno)
     else:
         print(label, 'done')
+        if name in ('memfd_create', 'eventfd', 'timerfd_create'):
+            posix.close(result)
 audit('lockf', 'lockf', fd, posix.F_TLOCK, 10)
-audit('lockf bad', 'lockf', 9999, 77, -3)
+audit('lockf bad', 'lockf', 9999, posix.F_TEST, -3)
 audit('statvfs', 'statvfs', '.')
 audit('fstatvfs', 'fstatvfs', fd)
 audit('pathconf', 'pathconf', '.', 1)
@@ -162,5 +165,7 @@ audit('getrandom', 'getrandom', 1)
 audit('copy_file_range', 'copy_file_range', 9999, 9999, 1)
 audit('splice', 'splice', 9999, 9999, 1)
 audit('fdatasync', 'fdatasync', fd)
+posix.close(f)
+posix.close(fd)
 `, nil)
 }

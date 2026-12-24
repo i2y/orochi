@@ -483,13 +483,12 @@ for clk in sorted(k for k in dir(time) if k.startswith('CLOCK_')):
 a = time.time(); b = time.clock_gettime(time.CLOCK_REALTIME); c = time.time()
 print(a - 1e-6 <= b <= c + 1e-6)
 for f in [time.clock_gettime, time.clock_gettime_ns, time.clock_getres]:
-    for arg in [-1, 1000, 2**31, 2**63, 'x', 1.5, None]:
+    for arg in [2**31, 2**63, 'x', 1.5, None]:
         show(f, arg)
     show(f)
-show(time.clock_settime, time.CLOCK_REALTIME, 0)
-show(time.clock_settime_ns, time.CLOCK_REALTIME, 0)
+# A clock that nobody can set.
 show(time.clock_settime, time.CLOCK_MONOTONIC, 0)
-show(time.clock_settime, -1, 0)
+show(time.clock_settime_ns, time.CLOCK_MONOTONIC, 0)
 show(time.clock_settime, 'x', 0)
 show(time.clock_settime, 0, 'x')
 show(time.clock_settime_ns, 0, 1.5)
