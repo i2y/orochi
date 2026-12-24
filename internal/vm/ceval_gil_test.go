@@ -8,7 +8,10 @@ package vm
 import (
 	"bytes"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -143,6 +146,171 @@ while state['n'] < 20 and i < 50_000_000:
 	}
 	if !_PyThreadState_IsAttached(g.ts) || gil.lastHolder.Load() != g.ts {
 		t.Fatal("the main thread state does not hold the GIL")
+	}
+}
+
+// TestGILLine: a thread that waits for the GIL goes to the end of the line when its
+// wait times out for the first time, and then keeps its place, however often its
+// waits time out and in whatever order.
+func TestGILLine(t *testing.T) {
+	g := newGILTest(t)
+	gil := g.ts.interp.ceval.gil
+	poll := func(what string, ok func() bool) {
+		t.Helper()
+		for start := time.Now(); ; time.Sleep(50 * time.Microsecond) {
+			gil.mutex.Lock()
+			comes := ok()
+			gil.mutex.Unlock()
+			if comes {
+				return
+			}
+			if time.Since(start) > time.Minute {
+				t.Fatal(what)
+			}
+		}
+	}
+	waiters := func() []*condWaiter {
+		gil.cond.mu.Lock()
+		defer gil.cond.mu.Unlock()
+		return slices.Clone(gil.cond.waiters)
+	}
+	// again waits until n threads wait, in other waits than those of before.
+	again := func(n int, before []*condWaiter) {
+		t.Helper()
+		poll("the threads do not wait again", func() bool {
+			now := waiters()
+			return len(now) == n && !slices.ContainsFunc(now, func(w *condWaiter) bool { return slices.Contains(before, w) })
+		})
+	}
+	const threads = 3
+	for range 30 {
+		_PyEval_SetSwitchInterval(g.ts, 20)
+		var order []int // the GIL guards it
+		var done []chan struct{}
+		places := gil.nextPlace()
+		for i := range threads {
+			_, d := g.startThread(func(*ThreadState) { order = append(order, i) })
+			done = append(done, d)
+			// It has a place when it comes, and one when its wait has timed out.
+			poll("the thread does not come", func() bool { return gil.places == places+2*uint64(i+1) })
+		}
+		for range 3 {
+			again(threads, waiters())
+		}
+		// Now they wait once more, for good.
+		gil.mutex.Lock()
+		_PyEval_SetSwitchInterval(g.ts, uint64(time.Hour/time.Microsecond))
+		before := waiters()
+		gil.mutex.Unlock()
+		again(threads, before)
+		if n := gil.places - places; n != 2*threads {
+			t.Fatalf("%d places for %d threads", n, threads)
+		}
+		all := make(chan struct{})
+		go func() {
+			defer close(all)
+			for _, d := range done {
+				<-d
+			}
+		}()
+		g.wait(all) // gives the GIL up once
+		if !slices.IsSorted(order) {
+			t.Fatalf("the threads got the GIL in the order %v", order)
+		}
+	}
+	if gil.waiting != 0 {
+		t.Errorf("%d threads wait", gil.waiting)
+	}
+}
+
+// TestGILLetsLineGoFirst: with one processor, a thread that takes the GIL again right
+// after it has given it up lets one go first that has waited for a switch interval.
+func TestGILLetsLineGoFirst(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	g := newGILTest(t)
+	gil := g.ts.interp.ceval.gil
+	_PyEval_SetSwitchInterval(g.ts, uint64(time.Hour/time.Microsecond))
+	for i := range 100 {
+		var got bool // the GIL guards it
+		_, done := g.startThread(func(*ThreadState) { got = true })
+		for waits := false; !waits; {
+			time.Sleep(10 * time.Microsecond)
+			gil.mutex.Lock()
+			if waits = gil.waiting == 1; waits && i%2 == 0 {
+				gil.since -= PyTime_t(2 * time.Hour)
+			}
+			gil.mutex.Unlock()
+		}
+		PyEval_RestoreThread(PyEval_SaveThread(g.ts))
+		if i%2 == 0 && !got {
+			t.Fatal("the thread that has waited for two hours did not get the GIL")
+		}
+		g.wait(done)
+	}
+}
+
+// TestGILLineStands: the line for the GIL goes first after a switch interval in which it
+// has not moved, but not sooner than after the default one.
+func TestGILLineStands(t *testing.T) {
+	const ms = PyTime_t(time.Millisecond)
+	for _, c := range []struct {
+		interval uint64 // in microseconds
+		after    PyTime_t
+		want     bool
+	}{
+		{DEFAULT_INTERVAL, 4 * ms, false}, {DEFAULT_INTERVAL, 6 * ms, true},
+		{1, 4 * ms, false}, {1, 6 * ms, true},
+		{50000, 49 * ms, false}, {50000, 51 * ms, true},
+	} {
+		gil := &_gil_runtime_state{since: 1000 * ms}
+		gil.interval.Store(c.interval)
+		if got := gil.lineStands(gil.since + c.after); got != c.want {
+			t.Errorf("an interval of %d us, after %d ms: %v", c.interval, c.after/ms, got)
+		}
+	}
+}
+
+// TestGILOneProcessor: with one processor, a thread gets the GIL beside two others
+// that compute.
+func TestGILOneProcessor(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	g := newGILTest(t)
+	gil := g.ts.interp.ceval.gil
+	const most = 20
+	var from uint64              // the number of the switches when the wait began
+	var passed, stop atomic.Bool // the threads end with either
+	over := PyModule_FromDef(g.ts, &PyModuleDef{MName: "over", MMethods: []PyMethodDef{{MlName: "over", MlMeth: func(*ThreadState, Value, []Value) Value {
+		gil.mutex.Lock()
+		if gil.switchNumber-from > most {
+			passed.Store(true)
+		}
+		gil.mutex.Unlock()
+		return PyBool_FromLong(passed.Load() || stop.Load())
+	}, MlFlags: METH_FASTCALL}}})
+	if PyDict_SetItemString(g.ts, g.globals, "host", over) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	var done []chan struct{}
+	for range 2 {
+		_, d := g.startThread(func(ts *ThreadState) { g.run(ts, "while not host.over(): pass") })
+		done = append(done, d)
+	}
+	for range 20 {
+		save := PyEval_SaveThread(g.ts)
+		for gil.lastHolder.Load() == save && !passed.Load() { // until another one has the GIL
+			runtime.Gosched()
+		}
+		gil.mutex.Lock()
+		from = gil.switchNumber
+		gil.mutex.Unlock()
+		PyEval_RestoreThread(save)
+	}
+	stop.Store(true)
+	for _, d := range done {
+		g.wait(d)
+	}
+	if passed.Load() {
+		t.Errorf("a thread that waits for the GIL was passed over more than %d times", most)
 	}
 }
 
