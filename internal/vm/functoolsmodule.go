@@ -752,14 +752,15 @@ var partial_getsetlist = []PyGetSetDef{
 func partial_repr(ts *ThreadState, self Value) Value {
 	pto := partialobject_CAST(self)
 	result := NULL
-	var arglist, mod, name Value
+	var arglist *PyUnicodeWriter
+	var argtext, mod, name Value
 	var i, n int
 	var key, value Value
 	var status int
 	var fn, args, kw Value
 	var error_ int
 
-	status = Py_ReprEnter(ts, self)
+	status = reprEnterItems(ts, self, 1+PyTuple_GET_SIZE(asTuple(pto.args))+PyDict_GET_SIZE(asDict(pto.kw)))
 	if status != 0 {
 		if status < 0 {
 			return NULL
@@ -771,13 +772,13 @@ func partial_repr(ts *ThreadState, self Value) Value {
 	args = pto.args
 	kw = pto.kw
 
-	arglist = unicode_empty.value() // Py_GetConstant(Py_CONSTANT_EMPTY_STR)
+	// orochi: one writer, where C makes a new str with each argument.
+	arglist = PyUnicodeWriter_Create(ts, 0)
 	/* Pack positional arguments */
 	n = PyTuple_GET_SIZE(asTuple(args))
 	for i = 0; i < n; i++ {
-		arglist = PyUnicode_FromFormat(ts, "%U, %R", arglist,
-			PyTuple_GET_ITEM(asTuple(args), i))
-		if arglist.IsNULL() {
+		if PyUnicodeWriter_WriteASCII(ts, arglist, ", ") < 0 ||
+			PyUnicodeWriter_WriteRepr(ts, arglist, PyTuple_GET_ITEM(asTuple(args), i)) < 0 {
 			goto done
 		}
 	}
@@ -785,14 +786,19 @@ func partial_repr(ts *ThreadState, self Value) Value {
 	error_ = 0
 	for i = 0; PyDict_Next(kw, &i, &key, &value); {
 		/* Prevent key.__str__ from deleting the value. */
-		arglist = PyUnicode_FromFormat(ts, "%U, %S=%R", arglist,
-			key, value)
-		if arglist.IsNULL() {
+		if PyUnicodeWriter_WriteASCII(ts, arglist, ", ") < 0 ||
+			PyUnicodeWriter_WriteStr(ts, arglist, key) < 0 ||
+			PyUnicodeWriter_WriteChar(ts, arglist, '=') < 0 ||
+			PyUnicodeWriter_WriteRepr(ts, arglist, value) < 0 {
 			error_ = 1
 			break
 		}
 	}
 	if error_ != 0 {
+		goto done
+	}
+	argtext = PyUnicodeWriter_Finish(ts, arglist)
+	if argtext.IsNULL() {
 		goto done
 	}
 
@@ -806,7 +812,7 @@ func partial_repr(ts *ThreadState, self Value) Value {
 		goto done
 	}
 
-	result = PyUnicode_FromFormat(ts, "%S.%S(%R%U)", mod, name, fn, arglist)
+	result = PyUnicode_FromFormat(ts, "%S.%S(%R%U)", mod, name, fn, argtext)
 done:
 	Py_ReprLeave(ts, self)
 	return result

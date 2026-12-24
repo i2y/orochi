@@ -628,7 +628,7 @@ func ast_repr_max_depth(ts *ThreadState, self Value, depth int) Value {
 	}
 
 	numfields := PySequence_Size(ts, fields)
-	if numfields < 0 {
+	if numfields < 0 || _Py_CheckVisits(ts, numfields) {
 		Py_ReprLeave(ts, self)
 		return NULL
 	}

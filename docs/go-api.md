@@ -535,7 +535,9 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   makes without running Python code: the same lines without the `~~~^^^` marks, the hints such as
   `Did you mean`, the notes and the `str()` of the program's own classes. An error that the code
   raised before it was interrupted is returned as it is: the end of `ctx` during the formatting
-  adds nothing to it.
+  adds nothing to it. Once `ctx` is done, an exception whose text would be very long has the message
+  `<exception str() failed>`: that of a list of more than a million items for one, or of a list of
+  strings with more than some 50 million characters in all.
 - So `Run` returns within `CancelGrace` and one second of the end of `ctx`, whatever the Python
   code does, apart from what [What it does not interrupt](#what-it-does-not-interrupt) lists.
 - The interpreter stays usable: a later Run with another context runs normally. What untrusted code

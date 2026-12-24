@@ -2538,7 +2538,7 @@ func dict_repr_lock_held(ts *ThreadState, self Value) Value {
 	var i int
 	var first bool
 
-	res := Py_ReprEnter(ts, self)
+	res := reprEnterItems(ts, self, 2*mp.maUsed)
 	if res != 0 {
 		if res > 0 {
 			return PyUnicode_FromString("{...}")

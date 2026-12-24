@@ -58,6 +58,12 @@ func _Py_CheckVisit(ts *ThreadState) bool {
 	return ts.visitsLook.Load() && cancel_visit(ts) != 0
 }
 
+// _Py_CheckVisits is _Py_CheckVisit for a container of n items, or a text as long
+// as those of n items: for the memory limit it is one visit (cancel_visits).
+func _Py_CheckVisits(ts *ThreadState, n int) bool {
+	return ts.visitsLook.Load() && cancel_visits(ts, n, 1) != 0
+}
+
 // _Py_EnterRecursiveVisit is _Py_EnterRecursiveCallTstate with _Py_CheckVisit.
 func _Py_EnterRecursiveVisit(ts *ThreadState, where string) int {
 	if _Py_CheckVisit(ts) {

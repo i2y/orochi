@@ -315,6 +315,9 @@ func structseq_new_impl(ts *ThreadState, typ *TypeObject, arg, dict Value) Value
 // structseq_repr is repr() of a struct sequence: its type's name and its
 // visible fields with their names.
 func structseq_repr(ts *ThreadState, op Value) Value {
+	if _Py_CheckVisits(ts, VISIBLE_SIZE(op)) {
+		return NULL
+	}
 	typ := Py_TYPE(op)
 
 	// count 5 characters per item: "x=1, "

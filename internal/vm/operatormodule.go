@@ -2376,19 +2376,19 @@ func methodcaller_repr(ts *ThreadState, op Value) Value {
 	repr := NULL
 	var sep, joinedargreprs Value
 	var numtotalargs, numposargs, numkwdargs, i int
-	status := Py_ReprEnter(ts, op)
+	if mc.kwds != nil {
+		numkwdargs = PyDict_GET_SIZE(mc.kwds)
+	}
+	numposargs = PyTuple_GET_SIZE(asTuple(mc.args))
+	numtotalargs = numposargs + numkwdargs
+
+	status := reprEnterItems(ts, op, 1+numtotalargs)
 	if status != 0 {
 		if status < 0 {
 			return NULL
 		}
 		return PyUnicode_FromFormat(ts, "%s(...)", Py_TYPE(op).TpName)
 	}
-
-	if mc.kwds != nil {
-		numkwdargs = PyDict_GET_SIZE(mc.kwds)
-	}
-	numposargs = PyTuple_GET_SIZE(asTuple(mc.args))
-	numtotalargs = numposargs + numkwdargs
 
 	if numtotalargs == 0 {
 		repr = PyUnicode_FromFormat(ts, "%s(%R)", Py_TYPE(op).TpName, mc.name)
@@ -2400,7 +2400,8 @@ func methodcaller_repr(ts *ThreadState, op Value) Value {
 
 	for i = 0; i < numposargs; i++ {
 		onerepr := PyObject_Repr(ts, PyTuple_GET_ITEM(asTuple(mc.args), i))
-		if onerepr.IsNULL() {
+		// The text counts here, as no writer takes it before the last argument's.
+		if onerepr.IsNULL() || _Py_CheckVisits(ts, PyUnicode_GET_LENGTH(asStr(onerepr))/visitedChars) {
 			goto done
 		}
 		PyTuple_SET_ITEM(argreprs, i, onerepr)

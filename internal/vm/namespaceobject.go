@@ -85,7 +85,7 @@ func namespace_repr(ts *ThreadState, ns Value) Value {
 		name = Py_TYPE(ns).TpName
 	}
 
-	i = Py_ReprEnter(ts, ns)
+	i = reprEnterItems(ts, ns, 1+PyDict_GET_SIZE(_PyNamespace_CAST(ns).nsDict))
 	if i != 0 {
 		if i > 0 {
 			return PyUnicode_FromFormat(ts, "%s(...)", name)

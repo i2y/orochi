@@ -136,8 +136,13 @@ const cancelGILWait = 50000
 
 // cancelHostVisits is the number of items of containers that the host can
 // visit after the cancellation has started (cancel_visit): some tens of
-// milliseconds.
-const cancelHostVisits = 1 << 20
+// milliseconds. In a text, visitedChars characters count as an item, once the
+// text has visitedText of them (_PyUnicodeWriter_PrepareInternal).
+const (
+	cancelHostVisits = 1 << 20
+	visitedChars     = 64
+	visitedText      = 4096
+)
 
 // ThreadCancel is the cancellation of the Run of a thread state by the
 // Run's context or by its step budget.
@@ -703,7 +708,7 @@ func gil_request_done(ts *ThreadState) {
 // Outside Python code the program is over, and the host looks at what it
 // left, such as the text of its exception, whose arguments can be such a
 // container: there the first cancelHostVisits visits raise nothing.
-func cancel_visit(ts *ThreadState) int { return cancel_visits(ts, 1) }
+func cancel_visit(ts *ThreadState) int { return cancel_visits(ts, 1, 1) }
 
 // memoryVisits is the number of visits after which a visit raises the
 // MemoryError of _PY_MEMORY_BIT. Before that the eval breaker may get to it,
@@ -712,14 +717,16 @@ func cancel_visit(ts *ThreadState) int { return cancel_visits(ts, 1) }
 // memLargeAlloc, so these visits pass the limit by 8 MiB at most.
 const memoryVisits = 1 << 8
 
-// cancel_visits is cancel_visit for n visits.
-func cancel_visits(ts *ThreadState, n int) int {
+// cancel_visits is cancel_visit for n visits, which count as memory visits for
+// memoryVisits: 1 when the eval breaker may still come soon, as after the look at a
+// container of n items, and n when the caller has made the n visits without a look.
+func cancel_visits(ts *ThreadState, n, memory int) int {
 	_PyThreadState_HandleGILRequest(ts)
 	if ts.recursionHeadroom != 0 {
 		return 0
 	}
 	if _Py_eval_breaker_bit_is_set(ts, _PY_MEMORY_BIT) {
-		if ts.memoryVisits += n; ts.memoryVisits >= memoryVisits && _PyMem_HandleBit(ts) != 0 {
+		if ts.memoryVisits += memory; ts.memoryVisits >= memoryVisits && _PyMem_HandleBit(ts) != 0 {
 			return -1
 		}
 	}
@@ -728,8 +735,8 @@ func cancel_visits(ts *ThreadState, n int) int {
 		visits_rest(ts, cancelNone)
 		return 0
 	}
-	if ts.currentFrame == nil && c.hostVisits < cancelHostVisits {
-		c.hostVisits++
+	if ts.currentFrame == nil && c.hostVisits+n <= cancelHostVisits {
+		c.hostVisits += n
 		return 0
 	}
 	if c.stage.Load() == cancelSoft && cancel_handling(ts, c) {

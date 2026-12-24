@@ -261,7 +261,7 @@ func tuple_repr(ts *ThreadState, self Value) Value {
 	   tuple through an object that stores itself within a tuple (and thus
 	   infinitely asks for the repr of itself). This should only be
 	   possible within a type. */
-	res := Py_ReprEnter(ts, self)
+	res := reprEnterItems(ts, self, n)
 	if res != 0 {
 		if res > 0 {
 			return PyUnicode_FromString("(...)")

@@ -152,12 +152,20 @@ const OVERALLOCATE_FACTOR = 4
 // memory holds at least twice what was written, so that a writer without
 // overallocate does not copy what it has written on each write. The
 // buffer's length (size) is C's.
+//
+// The characters that the buffer gets room for count as visits (cancel_visit): the
+// text of a container goes through a writer, and so into that of the container
+// around it, and so on for each level.
 func _PyUnicodeWriter_PrepareInternal(ts *ThreadState, writer *PyUnicodeWriter, length int, maxchar rune) int {
 	if length > maxSsize-writer.pos {
 		PyErr_NoMemory(ts)
 		return -1
 	}
 	newlen := writer.pos + length
+	if newlen >= visitedText && newlen > writer.size &&
+		_Py_CheckVisits(ts, (newlen-writer.size)/visitedChars+newlen/(OVERALLOCATE_FACTOR*visitedChars)) {
+		return -1
+	}
 
 	maxchar = max(maxchar, 127) // writer->min_char
 

@@ -199,7 +199,7 @@ func (fe *frontEnd) warn(category, msg, filename string, lineno int, module any)
 // check looks for the end of the Run and the memory limit
 // (parser.ParserOptions.Check).
 func (fe *frontEnd) check() *pyerr.Exception {
-	if fe.ts.visitsLook.Load() && cancel_visits(fe.ts, 256) != 0 {
+	if fe.ts.visitsLook.Load() && cancel_visits(fe.ts, 256, 256) != 0 {
 		return fe.standIn(PyErr_GetRaisedException(fe.ts))
 	}
 	return nil

@@ -945,8 +945,13 @@ func _PyObject_NextNotImplemented(ts *ThreadState, self Value) Value {
 // Py_ReprEnter records that the repr of obj is being computed: it returns
 // 1 when it already was (a recursive repr), else 0. orochi: the list is
 // the thread state's reprStack, not an entry of its dict.
-func Py_ReprEnter(ts *ThreadState, obj Value) int {
-	if _Py_CheckVisit(ts) {
+func Py_ReprEnter(ts *ThreadState, obj Value) int { return reprEnterItems(ts, obj, 1) }
+
+// reprEnterItems is Py_ReprEnter for a container whose repr writes those of n items.
+// The characters of its text count too, as its writer grows
+// (_PyUnicodeWriter_PrepareInternal).
+func reprEnterItems(ts *ThreadState, obj Value, n int) int {
+	if _Py_CheckVisits(ts, n) {
 		return -1
 	}
 	for i := len(ts.reprStack) - 1; i >= 0; i-- {

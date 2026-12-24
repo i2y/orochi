@@ -44,7 +44,7 @@ func _PyGenericAlias_Check(op Value) bool { return PyObject_TypeCheck(op, &Py_Ge
 func ga_repr_items_list(ts *ThreadState, writer *PyUnicodeWriter, p Value) int {
 	length := PyList_GET_SIZE(asList(p))
 
-	if PyUnicodeWriter_WriteChar(ts, writer, '[') < 0 {
+	if _Py_CheckVisits(ts, length) || PyUnicodeWriter_WriteChar(ts, writer, '[') < 0 {
 		return -1
 	}
 
@@ -72,11 +72,11 @@ func ga_repr_items_list(ts *ThreadState, writer *PyUnicodeWriter, p Value) int {
 
 // ga_repr is repr(GenericAlias): list[int], *tuple[int], tuple[()].
 func ga_repr(ts *ThreadState, self Value) Value {
-	if _Py_CheckVisit(ts) {
-		return NULL
-	}
 	alias := cast[gaobject](self.O)
 	length := PyTuple_GET_SIZE(asTuple(alias.args))
+	if _Py_CheckVisits(ts, 1+length) {
+		return NULL
+	}
 
 	// Estimation based on the shortest format: "int[int, int, int]"
 	estimate := length

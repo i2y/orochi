@@ -461,7 +461,7 @@ func list_repr_impl(ts *ThreadState, v *ListObject) Value {
 	var writer *PyUnicodeWriter
 	var item Value
 
-	res := Py_ReprEnter(ts, v.value())
+	res := reprEnterItems(ts, v.value(), len(v.ObItem))
 	if res != 0 {
 		if res > 0 {
 			return PyUnicode_FromString("[...]")
