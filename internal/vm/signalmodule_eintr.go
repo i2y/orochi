@@ -274,7 +274,7 @@ func (e eintr) raised() <-chan struct{} {
 }
 
 // tripped reports whether a signal waits for its handler.
-func (e eintr) tripped() bool { return e.state != nil && e.state.is_tripped.Load() != 0 }
+func (e eintr) tripped() bool { return e.state != nil && e.state.handler_waits() }
 
 // woken reports whether finalizers wait for the thread since the wait
 // started.
@@ -429,7 +429,7 @@ func (e eintr) without_end() eintr {
 // the handler early. _Py_RunGC leaves the finalizers for after the handler
 // too.
 func (state *_signals_runtime_state) signal_wake() {
-	if state.is_tripped.Load() != 0 {
+	if state.handler_waits() {
 		return
 	}
 	state.wakes.Add(1)
