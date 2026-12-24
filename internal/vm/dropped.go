@@ -112,6 +112,9 @@ type droppedState struct {
 	idleWake atomic.Bool
 	// locksHeld reports whether a cursor or a Blob of sqlite3 has a lock.
 	locksHeld func() bool
+	// releaseLater releases what the finalizers have left to the connections of
+	// sqlite3 that were in use, if there was something (sqlite3later.go).
+	releaseLater func(ts *ThreadState)
 	// sockets are the sockets, some of them closed.
 	sockets []weak.Pointer[Object]
 

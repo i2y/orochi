@@ -241,6 +241,9 @@ type sqliteState struct {
 	// orochi: cursors and blobs are those that may have a lock
 	// (sqlite3dropped.go).
 	cursors, blobs sqliteHandles
+	// later are the connections with something that waits to be released
+	// (sqlite3later.go).
+	later []*sqliteStmtSet
 }
 
 var sqliteStates = NewInterpSlot[sqliteState]()

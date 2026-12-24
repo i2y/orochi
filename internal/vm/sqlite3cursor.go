@@ -188,26 +188,6 @@ func (rel *sqliteCursorRelease) inFrames(ts *ThreadState) bool {
 	return o != nil && PyObject_TypeCheck(Value{O: o}, &sqliteCursorType) && cast[sqliteCursor](o).rel == rel
 }
 
-// sqliteCursorCollected is the stmt_reset of cursor_clear, which
-// cursor_dealloc calls: a cursor that the program drops while it still has
-// rows to fetch resets its statement, which ends the statement's read of
-// the database and makes it free for other cursors.
-func sqliteCursorCollected(ts *ThreadState, rel *sqliteCursorRelease) {
-	s := rel.stmt
-	rel.stmt = nil
-	if s == nil || s.ownerToken != rel.token {
-		return
-	}
-	s.ownerToken = 0
-	if sqliteStmtReset(ts, s) != sqlite3.SQLITE_OK {
-		// orochi: the cursor is gone, so the state of the interpreter
-		// stands for get_module_state_by_cursor.
-		state := sqlite_get_state(ts)
-		PyErr_SetString(ts, asType(state.InternalError), "cannot reset statement")
-		PyErr_FormatUnraisable(ts, "Exception ignored in cursor_clear()")
-	}
-}
-
 var sqliteCursorType TypeObject
 
 var sqliteCursorOwnerTokens atomic.Uint64
@@ -217,13 +197,24 @@ var sqliteCursorOwnerTokens atomic.Uint64
 // SQLite's busy bit: it covers the whole sqlite3_step call, including the
 // window after SQLite has made the statement idle but before the owning
 // Python thread has reacquired the GIL and finished with it.
-func sqliteReleaseStatement(self *sqliteCursor) {
-	if self.statement != nil && self.statement.ownerToken == self.ownerToken {
-		self.statement.ownerToken = 0
-	}
+//
+// It finalizes a statement that only the cursor has (sqliteStmtState.own), as C
+// does with the last reference, and gives the GIL up meanwhile: the caller keeps
+// the cursor locked. The exception that is set stays.
+func sqliteReleaseStatement(ts *ThreadState, self *sqliteCursor) {
+	s := self.statement
 	self.statement = nil
 	if self.rel != nil {
 		self.rel.stmt = nil
+	}
+	if s == nil || s.ownerToken != self.ownerToken {
+		return
+	}
+	s.ownerToken = 0
+	if s.own {
+		exc := PyErr_GetRaisedException(ts)
+		sqliteStmtFinalize(ts, s.sqliteStmtState)
+		PyErr_SetRaisedException(ts, exc)
 	}
 }
 
@@ -308,8 +299,10 @@ func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *Dic
 		return -1
 	}
 	connection := sqliteConnectionCAST(connectionV)
+	self.locked = 1 // orochi: as in sqliteCursorIternext
+	sqliteReleaseStatement(ts, self)
+	self.locked = 0
 	self.connection = connection
-	sqliteReleaseStatement(self)
 	self.pending = nil
 	self.ownerToken = sqliteCursorOwnerTokens.Add(1)
 	if self.rel != nil {
@@ -1040,7 +1033,7 @@ func sqliteStmtStep(ts *ThreadState, s *sqliteStmtState) int32 {
 // of con with the handle db, which takes the locks: a dropped object may have
 // them (sqlite3dropped.go). The result is that of sqliteRetry.
 func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, db uintptr, s *sqliteStmtState) int32 {
-	if len(con.state.cursors) == 0 && len(con.state.blobs) == 0 || con.db != db {
+	if !con.state.mayHoldLocks() || con.db != db {
 		// A callback of the statement can have closed con for executemany.
 		if !sqliteEnter(ts, con) {
 			return sqliteRefused
@@ -1206,10 +1199,10 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	// resetFailure is C's reset_failure: stmt_reset failed and no exception
 	// is set.
 	resetFailure := func() Value {
-		self.locked = 0
 		self.rowcount = -1
 		self.pending = nil
-		sqliteReleaseStatement(self)
+		sqliteReleaseStatement(ts, self)
+		self.locked = 0
 		sqliteCursorCannotResetStmtError(ts, self, false)
 		return NULL
 	}
@@ -1226,7 +1219,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 				// stmt_reset() may return a previously set exception,
 				// either triggered because of Python or sqlite3.
 				rc := sqliteStatementReset(ts, self.statement)
-				sqliteReleaseStatement(self)
+				sqliteReleaseStatement(ts, self)
 				if sqlite3State == sqlite3.SQLITE_OK && rc != sqlite3.SQLITE_OK {
 					sqliteCursorCannotResetStmtError(ts, self, true)
 				}
@@ -1236,7 +1229,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		}
 		if self.statement != nil {
 			if sqlite3.Xsqlite3_stmt_busy(sqliteThreadTLS(ts), self.statement.st) == 0 {
-				sqliteReleaseStatement(self)
+				sqliteReleaseStatement(ts, self)
 			} else {
 				sqliteCursorKeepStatement(ts, self)
 			}
@@ -1284,7 +1277,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		if sqliteStatementReset(ts, self.statement) != sqlite3.SQLITE_OK {
 			return resetFailure()
 		}
-		sqliteReleaseStatement(self)
+		sqliteReleaseStatement(ts, self)
 	}
 	if PyUnicode_Check(operation) && !sqliteCheckStatement(ts, self.connection, db, func() string { return PyUnicode_AsUTF8(asStr(operation)) }) {
 		return retErr() // orochi: sqlite3guard.go
@@ -1301,6 +1294,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		if fresh == nil {
 			return retErr()
 		}
+		fresh.own = true
 		sqliteAdoptStatement(self, fresh)
 	} else {
 		sqliteAdoptStatement(self, cached)
@@ -1595,7 +1589,7 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 			self.rowcount = sqliteChanges(ts, tls, self.connection, db)
 		}
 		rc = sqliteStatementReset(ts, self.statement)
-		sqliteReleaseStatement(self)
+		sqliteReleaseStatement(ts, self)
 		self.locked = 0
 		if rc != sqlite3.SQLITE_OK {
 			sqliteCursorCannotResetStmtError(ts, self, false)
@@ -1607,7 +1601,7 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 		}
 		rc = sqliteSetErrorFromDB(ts, self.connection.state, tls, db)
 		resetRc := sqliteStatementReset(ts, self.statement)
-		sqliteReleaseStatement(self)
+		sqliteReleaseStatement(ts, self)
 		self.locked = 0
 		if rc == sqlite3.SQLITE_OK && resetRc != sqlite3.SQLITE_OK {
 			sqliteCursorCannotResetStmtError(ts, self, false)
@@ -1711,11 +1705,11 @@ func sqliteCursorClose(ts *ThreadState, selfV Value) Value {
 	if self.statement != nil {
 		self.locked = 1 // orochi: as in sqliteCursorIternext
 		rc := sqliteStatementReset(ts, self.statement)
-		self.locked = 0
 		// Force self->statement to be NULL even if stmt_reset() may have
 		// failed to avoid a possible double-free if someone calls close()
 		// twice as a leak here would be better than a double-free.
-		sqliteReleaseStatement(self)
+		sqliteReleaseStatement(ts, self)
+		self.locked = 0
 		if rc != sqlite3.SQLITE_OK {
 			sqliteCursorCannotResetStmtError(ts, self, false)
 			return NULL

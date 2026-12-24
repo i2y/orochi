@@ -116,11 +116,22 @@ func (l *sqliteHandles) mayBeDropped(ts *ThreadState, set *sqliteStmtSet) bool {
 }
 
 // settle releases the locks of what the program dropped, of the objects that
-// state looks at.
+// state looks at. With a set, the caller uses its connection next.
 func (l *sqliteHandles) settle(ts *ThreadState, how collectHow, set *sqliteStmtSet) {
 	if l.mayBeDropped(ts, set) {
 		collectDropped(ts, how, func() dropState { return l.state(ts, set) })
 	}
+	if set != nil {
+		set.releaseLater(ts, sqliteTurn)
+	} else {
+		sqlite_get_state(ts).releaseLater(ts)
+	}
+}
+
+// mayHoldLocks reports whether there is an object that may have a lock, dropped or
+// not.
+func (state *sqliteState) mayHoldLocks() bool {
+	return len(state.cursors) != 0 || len(state.blobs) != 0 || len(state.later) != 0
 }
 
 // sqliteStillOpen reports whether self has the database db that it had before
@@ -137,7 +148,7 @@ func sqliteStillOpen(ts *ThreadState, self *sqliteConnection, db uintptr) bool {
 // have: the caller changes what no active statement may use. It returns false
 // with an exception when a finalizer closed self.
 func sqliteSettleConnection(ts *ThreadState, self *sqliteConnection) bool {
-	if len(self.state.cursors) == 0 && len(self.state.blobs) == 0 {
+	if !self.state.mayHoldLocks() {
 		return true
 	}
 	db := self.db
@@ -196,7 +207,7 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call 
 // progress, which needs no sqliteEnter.
 func sqliteRetryEntered(ts *ThreadState, self *sqliteConnection, db, sql uintptr, enter bool, call func(tls *libc.TLS) int32) int32 {
 	tls := sqliteThreadTLS(ts)
-	if self.db != db || !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
+	if self.db != db || !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) && len(self.state.later) == 0 {
 		if enter && !sqliteEnter(ts, self) {
 			return sqliteRefused
 		}
@@ -285,6 +296,12 @@ func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 	db := self.db
 	if db == 0 { // closed by another thread, while the caller waited for its mutex
 		return sqliteStillOpen(ts, self, db)
+	}
+	if len(self.stmts.later) != 0 {
+		self.stmts.releaseLater(ts, sqliteTurn)
+		if !sqliteStillOpen(ts, self, db) {
+			return false
+		}
 	}
 	if len(self.state.blobs) > 0 {
 		self.state.blobs.settle(ts, collectLookup, nil)

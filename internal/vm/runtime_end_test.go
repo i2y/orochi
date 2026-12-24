@@ -4,6 +4,7 @@ package vm
 
 import (
 	"os"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -492,9 +493,14 @@ func TestRunEndMutexInherited(t *testing.T) {
 
 // TestSQLiteDaemonThreadsAtExit ends a run as the command does, while daemon threads use
 // one connection. A thread that waits for the mutex of the connection ends there, and
-// the finalization of the statements must not wait for it.
+// the finalization of the statements must not wait for it. With two processors the
+// threads leave the most to the finalizers of the thread that ends the run.
 func TestSQLiteDaemonThreadsAtExit(t *testing.T) {
-	for range 5 {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(0))
+	for i := range 10 {
+		if i == 5 {
+			runtime.GOMAXPROCS(2)
+		}
 		ts := newInitializedThreadState(t)
 		if PyRun_SimpleStringFlags(ts, []byte(`
 import sqlite3, threading, time

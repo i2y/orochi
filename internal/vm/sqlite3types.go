@@ -81,6 +81,7 @@ package vm
 import (
 	"strings"
 	"sync"
+	"time"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -122,6 +123,9 @@ type sqliteStmtState struct {
 	// second cursor cannot take the same cached statement in that window,
 	// and closing the connection does not finalize it.
 	ownerToken uint64
+	// own says that the cursor that uses the statement is all that refers to it:
+	// the statement was made because the cached one was in use.
+	own bool
 	// users counts the calls that use the statement while the GIL is released
 	// (sqliteStmtUse), and closing says that the last of them finalizes it:
 	// another thread, which closes the connection or runs the finalizers of
@@ -140,6 +144,14 @@ type sqliteStmtState struct {
 type sqliteStmtSet struct {
 	mu sync.Mutex
 	m  map[*sqliteStmtState]struct{}
+
+	// later holds what was collected while another thread used the connection
+	// (sqlite3later.go), and locks says that one of it can have a lock. listed says
+	// that the set is in sqliteState.later, and retries that tryLater looks again,
+	// after delay. The GIL guards them.
+	later                  []sqliteLater
+	locks, listed, retries bool
+	delay                  time.Duration
 }
 
 func (set *sqliteStmtSet) add(s *sqliteStmtState) {
@@ -256,7 +268,7 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	self := cast[sqliteStatement](v.O)
 	self.sqliteStmtState = &sqliteStmtState{st: stmt, isDML: isDML, set: connection.stmts}
 	connection.stmts.add(self.sqliteStmtState)
-	sqliteOnCollect(ts, v, 0, state.aggregates, sqliteStmtFinalize, self.sqliteStmtState)
+	sqliteOnCollect(ts, v, 0, state.aggregates, sqliteStmtCollected, self.sqliteStmtState)
 	return self
 }
 
@@ -356,15 +368,14 @@ func sqliteStmtUnuse(ts *ThreadState, s *sqliteStmtState) {
 	}
 }
 
-// sqliteStmtFinalize finalizes the handle of s, once: stmt_dealloc, which
-// the Go cleanup of a collected statement runs. The last call that uses s does
-// it, if there is one.
+// sqliteStmtFinalize finalizes the handle of s, once. The last call that uses s
+// does it, if there is one.
 func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	if s.st == 0 {
 		return
 	}
 	var resetRc int32
-	if cancel_interrupts(ts) && s.users == 0 {
+	if cancel_interrupts(ts) && s.users == 0 && sqlite3.Xsqlite3_stmt_busy(sqliteThreadTLS(ts), s.st) != 0 {
 		// orochi: what can wait is done before the statement is gone, which
 		// can free the connection.
 		s.closing = false
@@ -381,9 +392,17 @@ func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	s.st = 0
 	s.set.remove(s)
 	tls := sqliteThreadTLS(ts)
-	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_finalize(tls, st)
-	PyEval_RestoreThread(save)
+	var rc int32
+	if sqlite3.Xsqlite3_stmt_busy(tls, st) != 0 ||
+		libc.AtomicLoadNUint8(sqlite3.Xsqlite3_db_handle(tls, st)+sqliteOpenState, 0) == sqliteStateZombie {
+		save := PyEval_SaveThread(ts)
+		rc = sqlite3.Xsqlite3_finalize(tls, st)
+		PyEval_RestoreThread(save)
+	} else {
+		// orochi: this only frees memory. The wait for another thread that uses
+		// the connection gives the GIL up (sqlite3mutex.go).
+		rc = sqlite3.Xsqlite3_finalize(tls, st)
+	}
 	if rc != sqlite3.SQLITE_OK || resetRc != sqlite3.SQLITE_OK {
 		state := sqlite_get_state(ts)
 		PyErr_SetString(ts, asType(state.InternalError), "cannot finalize statement")
