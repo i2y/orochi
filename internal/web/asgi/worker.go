@@ -2,6 +2,7 @@ package asgi
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -317,10 +318,19 @@ func (w *worker) ready(ts *vm.ThreadState, fds []vm.FDEvent) vm.Value {
 	return vm.ValueOf(list)
 }
 
+// putBack gives back the events that handle has not come to. The loop, which an
+// exception leaves, runs once more for the cleanup of its tasks, and that can
+// wait for them.
+func (w *worker) putBack(events []event) {
+	w.mu.Lock()
+	w.inbox = slices.Concat(events, w.inbox)
+	w.mu.Unlock()
+}
+
 // handle tells the sessions the news. It returns false with an exception
 // that ends the loop.
 func (w *worker) handle(ts *vm.ThreadState, events []event) bool {
-	for _, e := range events {
+	for i, e := range events {
 		ok := true
 		switch e.kind {
 		case evStart:
@@ -342,6 +352,7 @@ func (w *worker) handle(ts *vm.ThreadState, events []event) bool {
 			ok = w.port.Drain(ts)
 		}
 		if !ok {
+			w.putBack(events[i+1:])
 			return false
 		}
 	}

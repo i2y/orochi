@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -307,3 +308,181 @@ func TestRunEndFaultElsewhere(t *testing.T) {
 
 //go:noinline
 func wildRead(data []byte) { runFatalByte = data[0] }
+
+// unblockCounter is a call that counts how often its interruption comes.
+type unblockCounter struct{ n atomic.Int64 }
+
+func (c *unblockCounter) unblock() { c.n.Add(1) }
+
+// TestRunEndCallOfThread ends a run while a thread that Python code started is in a
+// call that the end interrupts (cancel_block). A memory fault, or the end in a
+// callback, takes the thread out of the call without its end: nothing interrupts the
+// call once the thread has left the run, as what it used is closed then.
+func TestRunEndCallOfThread(t *testing.T) {
+	for name, end := range map[string]func(ts, thread *ThreadState){
+		"fault": func(ts, thread *ThreadState) {
+			run_end(ts.interp.runtime)
+			if ended, _ := PyThreadState_RunEnded(thread, runExit{}); !ended {
+				t.Error("the run has not ended")
+			}
+		},
+		"goroutine ends": func(ts, thread *ThreadState) {
+			thread.ending.Load().end()
+			thread.interp.left.threadStarts()
+			thread.interp.left.threadEnded(thread)
+		},
+	} {
+		ts := newTestThreadState(t)
+		PyInterpreterState_EndOnFault(ts.interp)
+		PyEval_SaveThread(ts)
+		thread := PyThreadState_New(ts.interp)
+		cancel_at_end(thread)
+		var call unblockCounter
+		if cancel_block(thread, &call) == nil {
+			t.Fatal("nothing interrupts the call of a thread")
+		}
+		end(ts, thread)
+		n := call.n.Load()
+		time.Sleep(20 * cancelUnblockInterval)
+		if again := call.n.Load(); again != n {
+			t.Errorf("%s: the call was interrupted %d times after its thread had left", name, again-n)
+		}
+	}
+}
+
+// TestRunEndBlobOfThread closes a blob in a thread whose calls the end of the
+// interpreter interrupts. When nothing else keeps the connection, the call frees it,
+// so nothing may interrupt this call.
+func TestRunEndBlobOfThread(t *testing.T) {
+	ts := newTestThreadState(t)
+	cancel_at_end(ts)
+	tls := sqliteThreadTLS(ts)
+	name := sqliteCString(tls, ":memory:")
+	defer libc.Xfree(tls, name)
+	out := tls.Alloc(sqlitePtrBytes)
+	defer tls.Free(sqlitePtrBytes)
+	if rc := sqlite3.Xsqlite3_open(tls, name, out); rc != sqlite3.SQLITE_OK {
+		t.Fatal(rc)
+	}
+	db := sqliteLoadPtr(out)
+	defer sqlite3.Xsqlite3_close(tls, db)
+	if call := sqliteBlockClose(ts, db, false); call != nil {
+		t.Error("the end interrupts a call that can free the connection")
+	}
+	call := sqliteBlockClose(ts, db, true)
+	if call == nil {
+		t.Error("the end does not interrupt a call that can wait for a lock")
+	}
+	call.end()
+}
+
+// TestRunEndWaitingMutex finalizes the interpreter of a thread that waits for a mutex
+// inside SQLite: the thread ends there, and must leave the mutex free, be it that of a
+// connection, which the finalization can need, or one of the whole process.
+func TestRunEndWaitingMutex(t *testing.T) {
+	ts := newTestThreadState(t)
+	PyEval_SaveThread(ts)
+	holder := libc.NewTLS()
+	defer holder.Close()
+	own := sqliteMutexAlloc(holder, sqlite3.SQLITE_MUTEX_RECURSIVE)
+	defer sqliteMutexFree(holder, own)
+	fast := sqliteMutexAlloc(holder, sqlite3.SQLITE_MUTEX_FAST)
+	defer sqliteMutexFree(holder, fast)
+	for _, m := range []uintptr{own, fast, sqlite3.SQLITE_MUTEX_STATIC_APP1 + 1} {
+		thread := PyThreadState_New(ts.interp)
+		sqliteMutexEnter(holder, m)
+		ready, ended := make(chan struct{}), make(chan struct{})
+		went := false
+		go func() {
+			defer close(ended)
+			PyEval_AcquireThread(thread)
+			tls := sqliteThreadTLS(thread)
+			close(ready)
+			sqliteMutexEnter(tls, m)
+			went = true
+		}()
+		<-ready
+		time.Sleep(20 * time.Millisecond)
+		_PyThreadState_SetShuttingDown(thread) // the finalization
+		sqliteMutexLeave(holder, m)
+		within(t, "the thread that waits for the mutex", ended)
+		if went {
+			t.Errorf("mutex %#x: the thread went on without the GIL", m)
+		}
+		if sqliteMutexTry(holder, m) != sqlite3.SQLITE_OK {
+			t.Fatalf("mutex %#x: the thread that ended still has it", m)
+		}
+		sqliteMutexLeave(holder, m)
+	}
+}
+
+// TestRunEndMutexInherited ends a thread in a function that SQLite calls, with the
+// mutexes of a connection and of a cache. The thread that finalizes the interpreter
+// uses them, as the function could, others not, and the closing of the databases
+// unlocks them.
+func TestRunEndMutexInherited(t *testing.T) {
+	ts := newTestThreadState(t)
+	rt := ts.interp.runtime
+	PyInterpreterState_EndOnFault(ts.interp)
+	other := libc.NewTLS()
+	defer other.Close()
+	own := sqliteMutexAlloc(other, sqlite3.SQLITE_MUTEX_RECURSIVE)
+	fast := sqliteMutexAlloc(other, sqlite3.SQLITE_MUTEX_FAST)
+	thread := PyThreadState_New(ts.interp)
+	ended := make(chan struct{})
+	thread.interp.left.threadStarts()
+	go func() {
+		defer close(ended)
+		defer thread.interp.left.threadEnded(thread)
+		tls := sqliteThreadTLS(thread)
+		sqliteMutexEnter(tls, own)
+		sqliteMutexEnter(tls, own)
+		sqliteMutexEnter(tls, fast)
+		_PyThreadState_SetShuttingDown(thread)
+		_PyThreadState_HangThread(thread)
+	}()
+	within(t, "the thread", ended)
+	if n := sqliteHeirCount.Load(); n != 1 {
+		t.Fatalf("%d threads have left mutexes, want 1", n)
+	}
+	tls := sqliteThreadTLS(ts)
+	if sqliteMutexTry(tls, own) == sqlite3.SQLITE_OK {
+		t.Fatal("a thread that does not finalize the interpreter has a mutex that is in use")
+	}
+	_PyInterpreterState_SetFinalizing(ts.interp, ts)
+	defer _PyInterpreterState_SetFinalizing(ts.interp, nil)
+	for range 2 {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for _, m := range []uintptr{own, own, fast} {
+				sqliteMutexEnter(tls, m)
+			}
+			for _, m := range []uintptr{fast, own, own} {
+				sqliteMutexLeave(tls, m)
+			}
+		}()
+		within(t, "the thread that finalizes the interpreter", done)
+	}
+	for _, m := range []uintptr{own, fast} {
+		if sqliteMutexTry(other, m) == sqlite3.SQLITE_OK {
+			t.Fatalf("mutex %#x is free before the databases are closed", m)
+		}
+	}
+	PyEval_SaveThread(ts)
+	rt.end.finalized.Store(true)
+	if !sqliteReleaseEnded(rt, ts) {
+		t.Fatal("the databases are not closed")
+	}
+	PyEval_RestoreThread(ts)
+	if n := sqliteHeirCount.Load(); n != 0 {
+		t.Errorf("%d heirs are left", n)
+	}
+	for _, m := range []uintptr{own, fast} {
+		if sqliteMutexTry(other, m) != sqlite3.SQLITE_OK {
+			t.Fatalf("mutex %#x is still locked", m)
+		}
+		sqliteMutexLeave(other, m)
+		sqliteMutexFree(other, m)
+	}
+}

@@ -78,6 +78,9 @@ type runEnd struct {
 	closed bool
 	// databases are the open databases of _sqlite3 (sqlite3end.go).
 	databases map[uintptr]struct{}
+	// finalized is set when the finalization of the main interpreter is over
+	// (run_finalized).
+	finalized atomic.Bool
 
 	// releaseMu is held while the databases are closed.
 	releaseMu sync.Mutex
@@ -117,10 +120,12 @@ type runExit struct{}
 func (runExit) Error() string { return "orochi: the interpreter has ended" }
 
 // sqliteEndInterrupt and sqliteEndRelease are the parts of the end of a run
-// that sqlite3end.go does, nil in a build without SQLite.
+// that sqlite3end.go does, and sqliteThreadLeaves that of the end of a thread
+// with its interpreter, nil in a build without SQLite.
 var (
 	sqliteEndInterrupt func(rt *_PyRuntimeState)
 	sqliteEndRelease   func(rt *_PyRuntimeState, ts *ThreadState) (done bool)
+	sqliteThreadLeaves func(ts *ThreadState)
 )
 
 // PyInterpreterState_EndOnFault makes a memory fault of the code of the run
@@ -342,9 +347,11 @@ func run_thread_gone(ts *ThreadState) {
 	}
 }
 
-// run_abandon_cancel ends the cancellation of the Run of ts, whose goroutine
-// has left the run (cancel_abandon). A thread state of a subinterpreter that
-// the thread was in can hold it.
+// run_abandon_cancel ends the cancellations of the thread of ts, whose goroutine
+// has left the run (cancel_abandon): that of its Run, which a thread state of a
+// subinterpreter that the thread was in can hold, and that of its end. A fault can
+// have unwound the thread out of a call that they interrupt (cancel_block), and
+// what the call used, a database for one, is closed next.
 func run_abandon_cancel(ts *ThreadState) {
 	var c *ThreadCancel
 	run_threads(ts.interp.runtime, func(t *ThreadState) {
@@ -353,6 +360,9 @@ func run_abandon_cancel(ts *ThreadState) {
 		}
 	})
 	if c != nil {
+		c.abandon()
+	}
+	if c := ts.ending.Load(); c != nil {
 		c.abandon()
 	}
 }
@@ -498,12 +508,47 @@ func (l *leftOpen) threadStarts() {
 	l.mu.Unlock()
 }
 
-func (l *leftOpen) threadEnded() {
+// threadEnded is called at the very end of the thread of ts, however it ends.
+func (l *leftOpen) threadEnded(ts *ThreadState) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.threads--
 	l.close()
+	l.mu.Unlock()
+	if c := ts.ending.Load(); c != nil {
+		c.abandon() // what the thread was in when Go code of the host ended the goroutine
+	}
+	if sqliteThreadLeaves != nil && ts.state.Load() == _Py_THREAD_SHUTTING_DOWN {
+		sqliteThreadLeaves(ts)
+	}
+	ts.thread.gone.Store(true)
+	if rt := ts.interp.runtime; rt.end.finalized.Load() && sqliteEndRelease != nil {
+		sqliteEndRelease(rt, ts)
+	}
 }
+
+// run_finalized is called when the finalization of the main interpreter of ts is
+// over. It closes the databases of _sqlite3 that are still open, those that the
+// threads that end with the interpreter use: their locks are the process's, and
+// would keep the host and its other interpreters from the files for good. What was
+// not committed is rolled back. It waits for the threads for a moment, as the end
+// has woken and interrupted them; the last of those that take longer, in a function
+// of the host for one, closes the databases then.
+func run_finalized(ts *ThreadState) {
+	rt := ts.interp.runtime
+	if rt.end.ch == nil || sqliteEndRelease == nil {
+		return // the process ends
+	}
+	rt.end.finalized.Store(true)
+	rt.end.mu.Lock()
+	open := len(rt.end.databases) != 0
+	rt.end.mu.Unlock()
+	for wait := time.Duration(0); !sqliteEndRelease(rt, ts) && open && wait < finalizedWait; wait += time.Millisecond {
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// finalizedWait is how long run_finalized waits for the threads.
+const finalizedWait = 100 * time.Millisecond
 
 // take takes what the finalization of interp, which is at its end, has left. A
 // sandbox closes the descriptors of its code itself.

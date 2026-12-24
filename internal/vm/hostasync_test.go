@@ -170,10 +170,15 @@ func TestHostBellEnds(t *testing.T) {
 		t.Errorf("the panic of a work that nobody waits for: %v", v)
 	}
 
-	running := newTestHostRun(b)
+	running, returned, taken := newTestHostRun(b), newTestHostRun(b), newTestHostRun(b)
+	taken.main(func(context.Context) {})
+	b.take()
+	returned.main(func(context.Context) {})
 	b.close()
-	if running.ctx.Err() == nil {
-		t.Error("the context of a work is not done after the end of the port")
+	for i, r := range []*hostRun{running, returned, taken} {
+		if r.ctx.Err() == nil {
+			t.Errorf("the context of work %d is not done after the end of the port", i)
+		}
 	}
 	if v := outcome(running, fails); v != failure {
 		t.Errorf("the panic of a work after the end of the port: %v", v)
@@ -202,6 +207,69 @@ func TestHostBellEnds(t *testing.T) {
 	if ended := b.take(); len(ended) != 1 || !r.exited || r.panicked != nil {
 		t.Errorf("%d works, exited %v, panic %v", len(ended), r.exited, r.panicked)
 	}
+}
+
+// TestHostPortDrainInterrupted: the port of an owner tells it again of the works
+// that an interrupted Drain has left, at the first of them too.
+func TestHostPortDrainInterrupted(t *testing.T) {
+	a := newAttrTest(t)
+	a.run(`
+import signal
+def handler(*args):
+    raise KeyboardInterrupt
+before = signal.signal(signal.SIGINT, handler)
+class Loop:
+    pass
+loop = Loop()
+`)
+	defer a.run("signal.signal(signal.SIGINT, before or signal.SIG_DFL)")
+	loop := a.eval("loop")
+	rings := 0
+	port := PyHostPort_New(a.ts, loop, func() { rings++ })
+	defer port.Close()
+	a.ts.asyncioRunningLoop = loop
+	defer func() { a.ts.asyncioRunningLoop = NULL }()
+
+	r := newTestHostRun(port.port.bell)
+	r.main(func(context.Context) {})
+	if rings != 1 {
+		t.Fatalf("the bell rang %d times, want once", rings)
+	}
+	PyErr_SetInterruptEx(a.ts.interp, int(unix.SIGINT))
+	if port.Drain(a.ts) || !PyErr_ExceptionMatches(a.ts, PyExc_KeyboardInterrupt) {
+		t.Fatal("Drain did not raise the interrupt")
+	}
+	PyErr_Clear(a.ts)
+	if rings != 2 {
+		t.Errorf("the bell rang %d times after the interrupt, want twice", rings)
+	}
+	if !port.Drain(a.ts) {
+		t.Error(formatExceptionForPanic(a.ts))
+	}
+	r = newTestHostRun(port.port.bell)
+	r.main(func(context.Context) {})
+	if rings != 3 {
+		t.Errorf("the bell rang %d times for the next work, want three times", rings)
+	}
+}
+
+// TestHostPortFdWithoutGIL: a selector asks for a descriptor without the GIL
+// (epoll_ctl) while another thread imports the first coroutine function of the
+// host. It is for the race detector.
+func TestHostPortFdWithoutGIL(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 1000 {
+			if host_port_fd(ts, 0) {
+				t.Error("descriptor 0 is taken for one of a port")
+				return
+			}
+		}
+	}()
+	hostasync_state(ts)
+	<-done
 }
 
 // TestHostWorkStartedBeforeWait: a thread that has started a work lets it run

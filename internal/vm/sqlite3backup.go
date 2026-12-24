@@ -210,10 +210,10 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 // the Run ends the wait.
 func sqliteBackupWait(ts *ThreadState, self *sqliteConnection, tls *libc.TLS, sleep float64) bool {
 	self.state.cursors.settle(ts, collectFailure, nil) // orochi: sqlite3dropped.go
-	// orochi: the cancellation of the Run ends the wait and the
-	// backup, which C tries again for ever.
+	// orochi: the cancellation of the Run, or the end of the interpreter, ends
+	// the wait and the backup, which C tries again for ever.
 	ms := int32(sleep * 1000.0)
-	if ts.cancel != nil {
+	if cancel_interrupts(ts) {
 		return pysleep(ts, PyTime_t(max(ms, 1))*1000000) >= 0 && _PyThreadState_CheckCancel(ts) == 0
 	}
 	save := PyEval_SaveThread(ts)

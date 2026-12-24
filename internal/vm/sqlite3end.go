@@ -1,7 +1,8 @@
 //go:build !orochi_nosqlite
 
-// The databases of a run that a memory fault has ended (runtime_end.go):
-// orochi's own.
+// The databases of a run that has ended while its threads used them: orochi's
+// own. A memory fault has ended it (runtime_end.go), or the ordinary end of its
+// main interpreter, with threads that end with it (run_finalized).
 //
 // The finalizers and the cleanups that close a database and finalize its
 // statements wait for a thread of the interpreter that calls them, and no
@@ -18,15 +19,19 @@
 // holds: that of its connection, and those of the caches that the connection
 // shares with others (cache=shared), also of other interpreters. They stay
 // locked while the databases of the run are closed, by a thread that inherits
-// them (sqliteMutexInherit), and are unlocked then. The mutexes that SQLite has for the whole process are held
-// by no such call: it calls no function of the program with them and touches
-// no mapped memory, and a thread that waits for a mutex, or for the GIL,
-// inside SQLite does not end there (sqliteMutexLockBlocking).
+// them (sqliteMutexInherit), and are unlocked then. So does the thread that
+// finalizes an interpreter inherit them, which finalizes the statements and the
+// connections that the threads do not use. The mutexes that SQLite has for the
+// whole process are held by no such call: it calls no function of the program
+// with them and touches no mapped memory. A thread that waits for a mutex inside
+// SQLite does not end there with its run, and with its interpreter only after it
+// has unlocked the mutex (sqliteMutexLockBlocking).
 
 package vm
 
 import (
 	"runtime/debug"
+	"sync"
 	"sync/atomic"
 
 	"modernc.org/libc"
@@ -36,6 +41,7 @@ import (
 func init() {
 	sqliteEndInterrupt = sqliteInterruptEnded
 	sqliteEndRelease = sqliteReleaseEnded
+	sqliteThreadLeaves = sqliteKeepMutexes
 }
 
 // sqliteDBOpened records db, which was just opened for the run of ts.
@@ -82,26 +88,102 @@ func sqliteInterruptEnded(rt *_PyRuntimeState) {
 	tls.Close()
 }
 
-// sqliteOwnerGone reports whether the thread whose TLS has the number id
-// has ended with its run.
-func sqliteOwnerGone(id int32) bool {
+// sqliteThreadEnds reports whether the thread of ts ends when it wants the GIL:
+// its run has ended, or its interpreter is finalized.
+func sqliteThreadEnds(ts *ThreadState) bool {
+	return run_has_ended(ts) || ts.state.Load() == _Py_THREAD_SHUTTING_DOWN
+}
+
+// sqliteOwner returns the thread state of the thread whose TLS has the number
+// id, or nil.
+func sqliteOwner(id int32) *ThreadState {
 	sqliteTLSs.Lock()
 	defer sqliteTLSs.Unlock()
 	for tls, wp := range sqliteTLSs.tsOf {
 		if tls.ID == id {
-			t := wp.Value()
-			return t != nil && run_has_ended(t) && t.thread.gone.Load()
+			return wp.Value()
 		}
 	}
-	return false
+	return nil
+}
+
+// sqliteOwnerGone reports whether the thread whose TLS has the number id
+// has ended with its run or its interpreter.
+func sqliteOwnerGone(id int32) bool {
+	t := sqliteOwner(id)
+	return t != nil && sqliteThreadEnds(t) && t.thread.gone.Load()
+}
+
+// sqliteEndOwner ends the statement or the wait of the thread whose TLS has the
+// number id, when it is one that ends with the interpreter that ts finalizes: ts
+// waits for a mutex of SQLite that it has. The other threads go on to the end of
+// the finalization (cancel_end_waits).
+func sqliteEndOwner(ts *ThreadState, id int32) {
+	if t := sqliteOwner(id); t != nil && t.interp == ts.interp && t.state.Load() == _Py_THREAD_SHUTTING_DOWN {
+		cancel_end_wait(t)
+		t.interp.endingPipe.finish()
+	}
+}
+
+// sqliteLeft has, by the numbers of their TLSs, the thread states of the threads
+// that ended with their interpreter in the middle of a call of SQLite, until the
+// databases of the run are closed.
+var sqliteLeft struct {
+	sync.Mutex
+	threads map[int32]*ThreadState
+}
+
+// sqliteKeepMutexes is called at the end of the thread of ts, which ends with its
+// interpreter. When it was in a function of the program that SQLite called, it
+// keeps its mutexes for the thread that finalizes the interpreter, and for that
+// which closes the databases. A mutex of the whole process, which it can only have
+// had when it waited for another one, is unlocked: nothing is half done then.
+func sqliteKeepMutexes(ts *ThreadState) {
+	if ts.sqliteID == 0 {
+		return
+	}
+	keeps := false
+	sqliteEachMutex(func(m *sqliteGILMutex, static bool) {
+		if atomic.LoadInt32(&m.id) != ts.sqliteID {
+			return
+		}
+		if static {
+			m.forget()
+		} else {
+			keeps = true
+		}
+	})
+	if !keeps {
+		return
+	}
+	sqliteLeft.Lock()
+	defer sqliteLeft.Unlock()
+	if sqliteLeft.threads == nil {
+		sqliteLeft.threads = make(map[int32]*ThreadState)
+	}
+	sqliteLeft.threads[ts.sqliteID] = ts
+	sqliteHeirCount.Add(1)
+}
+
+// sqliteLeftTo reports whether the owner of a mutex, the number of a TLS, is a
+// thread that has ended with the interpreter that the thread of tls finalizes.
+func sqliteLeftTo(tls *libc.TLS, owner int32) bool {
+	sqliteLeft.Lock()
+	t := sqliteLeft.threads[owner]
+	sqliteLeft.Unlock()
+	if t == nil {
+		return false
+	}
+	ts := sqliteTSOfTLS(tls)
+	return ts != nil && ts.interp.runtime == t.interp.runtime && _PyInterpreterState_GetFinalizing(ts.interp) == ts
 }
 
 // sqliteReleaseEnded closes the databases of the ended run rt with the
 // thread of ts, which holds no GIL, and returns true, unless another thread
 // holds a GIL of the run, or has used SQLite and still runs: the last of them
-// does it then (run_thread_gone). A thread that runs Python code when the run
-// ends can still open a database before it notices: each thread that ends
-// closes those that there are.
+// does it then (run_thread_gone, threadEnded). A thread that runs Python code
+// when the run ends can still open a database before it notices: each thread
+// that ends closes those that there are.
 func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	rt.end.releaseMu.Lock()
 	defer rt.end.releaseMu.Unlock()
@@ -148,6 +230,14 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 		sqliteForgetMutexes(tlss)
 		sqliteHeirs.Delete(tls.ID)
 		sqliteHeirCount.Add(-1)
+		sqliteLeft.Lock()
+		defer sqliteLeft.Unlock()
+		for id, t := range sqliteLeft.threads {
+			if t.interp.runtime == rt {
+				delete(sqliteLeft.threads, id)
+				sqliteHeirCount.Add(-1)
+			}
+		}
 	}()
 	for db := range databases {
 		sqliteCloseEnded(tls, db)
@@ -180,18 +270,23 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 // sqliteForgetMutexes unlocks the mutexes that a TLS of tlss still has: no
 // call of SQLite is under way on any of them.
 func sqliteForgetMutexes(tlss map[int32]*libc.TLS) {
-	forget := func(m *sqliteGILMutex) {
+	sqliteEachMutex(func(m *sqliteGILMutex, static bool) {
 		if id := atomic.LoadInt32(&m.id); id != 0 && tlss[id] != nil {
 			m.forget()
 		}
-	}
+	})
+}
+
+// sqliteEachMutex calls f for each mutex of SQLite. static says that it is one of
+// the whole process.
+func sqliteEachMutex(f func(m *sqliteGILMutex, static bool)) {
 	for typ := int32(sqlite3.SQLITE_MUTEX_STATIC_MASTER); typ <= sqlite3.SQLITE_MUTEX_STATIC_VFS3; typ++ {
-		forget(sqliteStaticMutex(typ))
+		f(sqliteStaticMutex(typ), true)
 	}
 	for shard := range sqliteMutexShards {
 		if sp := sqliteMutexShards[shard].Load(); sp != nil {
 			for slot := range sp.objects {
-				forget(&sp.objects[slot])
+				f(&sp.objects[slot], false)
 			}
 		}
 	}

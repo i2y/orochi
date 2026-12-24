@@ -129,14 +129,15 @@ func (p *hostPipe) close(b *hostBell) {
 }
 
 // host_port_fd reports whether fd is the read end of the pipe of a port of the
-// interpreter of ts.
+// interpreter of ts. The caller need not hold the GIL (epoll_ctl), so hostAsync,
+// which another thread may be setting, is read only for the descriptor of a port:
+// the interpreter that has one has set it before.
 func host_port_fd(ts *ThreadState, fd int) bool {
-	ha := ts.interp.hostAsync
-	if ha == nil {
+	b := own_fd_find(fd).bell
+	if b == nil {
 		return false
 	}
-	b := own_fd_find(fd).bell
-	if b == nil || b.home != ha.home {
+	if ha := ts.interp.hostAsync; ha == nil || b.home != ha.home {
 		return false
 	}
 	b.mu.Lock()

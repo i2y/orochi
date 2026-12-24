@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -631,6 +632,55 @@ gc.collect()
 	})
 }
 
+// TestAsyncFuncResultLeft: the context of a work that has returned is done when
+// its event loop ends before the await goes on, so that the work can close what
+// its result refers to.
+func TestAsyncFuncResultLeft(t *testing.T) {
+	var open atomic.Int64
+	found := make(chan struct{})
+	rows := AsyncFunc("rows", func(t *Thread, args Args) (AsyncWork, error) {
+		return func(ctx context.Context) (any, error) {
+			<-found // the loop does not run any more
+			open.Add(1)
+			stop := context.AfterFunc(ctx, func() { open.Add(-1) })
+			return AsyncResult(func(t *Thread) (Object, error) {
+				if stop() { // Python code has the rows from here on
+					open.Add(-1)
+				}
+				return None, nil
+			}), nil
+		}, nil
+	})
+	k := newAsyncTestKit(t, func(o *Options) {
+		o.Modules = append(o.Modules, NewModule("db", Members{
+			"rows": rows, "find": FuncOf("find", func() { found <- struct{}{} }), "open": FuncOf("open", open.Load),
+		}))
+	})
+	k.exec(t, `
+import db, time
+for turns in range(3):
+    loop = asyncio.new_event_loop()
+    task = loop.create_task(db.rows())
+    task._log_destroy_pending = False
+    loop.run_until_complete(asyncio.sleep(0))
+    db.find()
+    while not db.open():
+        time.sleep(0.001)
+    time.sleep(0.01)
+    for i in range(turns):    # it takes the work, and then the task goes on
+        loop.call_soon(loop.stop)
+        loop.run_forever()
+    loop.close()
+    assert task.done() == (turns == 2), turns
+    asyncio.run(host.echo(1))    # finds that the other loop is closed
+    for i in range(1000):
+        if not db.open():
+            break
+        time.sleep(0.001)
+    assert not db.open(), turns
+`)
+}
+
 // TestAsyncFuncMemoryLimit starts more calls than there is memory for. What the
 // MemoryError has left of the event loop, the end of the interpreter ends.
 func TestAsyncFuncMemoryLimit(t *testing.T) {
@@ -667,4 +717,52 @@ assert asyncio.run(host.echo(1)) == 1
 	waitFor(t, "end of the works", func() bool {
 		return k.returned.Load() == k.begun.Load() && runtime.NumGoroutine() <= goroutines
 	})
+}
+
+// TestAsyncioTasksWhileRunsStart asks for the tasks of the loop of another
+// thread while Runs begin and end, whose thread states come to the list of the
+// interpreter and leave it. It is for the race detector.
+func TestAsyncioTasksWhileRunsStart(t *testing.T) {
+	k := newAsyncTestKit(t, nil)
+	stop, ended := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				ended <- nil
+				return
+			default:
+			}
+			if err := k.Run(context.Background(), func(*Thread) error { return nil }); err != nil {
+				ended <- err
+				return
+			}
+		}
+	}()
+	k.exec(t, `
+import threading
+loop = asyncio.new_event_loop()
+async def wait():
+    await asyncio.sleep(3600)
+async def begin():
+    return [asyncio.create_task(wait()) for i in range(3)]
+tasks = loop.run_until_complete(begin())
+thread = threading.Thread(target=loop.run_forever)
+thread.start()
+for i in range(500):
+    assert asyncio.all_tasks(loop) == set(tasks)
+    assert asyncio.current_task(loop) is None
+async def end():
+    for task in tasks:
+        task.cancel()
+    await asyncio.wait(tasks)
+    loop.stop()
+asyncio.run_coroutine_threadsafe(end(), loop)
+thread.join()
+loop.close()
+`)
+	close(stop)
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
 }

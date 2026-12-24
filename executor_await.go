@@ -33,10 +33,12 @@ const awaitModule = "orochi._await"
 const awaitSource = `
 import sys
 if 'asyncio' not in sys.modules:
-    # A limit can have ended its first import: the package would not find the
-    # modules that were done then.
-    for name in [n for n in sys.modules if n == '_asyncio' or str(n).startswith('asyncio.')]:
-        del sys.modules[name]
+    # A limit that interrupts the import of asyncio leaves its submodules, with
+    # which a second import fails.
+    for name in list(sys.modules):
+        if name == '_asyncio' or str(name).startswith('asyncio.'):
+            del sys.modules[name]
+
 import asyncio, contextvars
 from asyncio import constants, events, runners, tasks
 
@@ -200,6 +202,12 @@ class Loop:
 func (e *Executor) awaitCode(t *Thread, module, expr, globals Object) (Object, error) {
 	if !e.awaitLoop.valid() {
 		if err := e.loadAwait(t); err != nil {
+			if c := vm.PyThreadState_Cancellation(t.ts); c != nil && c.Interrupted() != nil {
+				// A limit came in the import of asyncio, before the code began.
+				if exc := e.ownException(err); exc != nil {
+					vm.PyException_SetTraceback(t.ts, exc.Object.value, vm.Py_None)
+				}
+			}
 			return Object{}, err
 		}
 	}
