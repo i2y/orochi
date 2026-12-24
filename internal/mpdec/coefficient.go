@@ -729,12 +729,52 @@ func quoRemCoeff(wk *Work, a, b coefficient) (q, r coefficient) {
 	if a.w == nil || cmpWords(a.w, b.w) < 0 {
 		return coefficient{}, a
 	}
+	if len(a.w) == 2 {
+		return quoRemWords2(a.w, b.w)
+	}
 	if len(b.w) <= bzCutoff {
 		qw, rw := divModWordsBase(wk, a.w, b.w)
 		return coeffFromWords(qw), coeffFromWords(rw)
 	}
 	qw, rw := divWordsDispatch(wk, a.w, b.w)
 	return coeffFromWords(qw), coeffFromWords(rw)
+}
+
+// quoRemWords2 is quoRemCoeff for a and b of two words, a >= b: they fit into 128
+// bits, and the quotient into a word.
+func quoRemWords2(a, b []uint64) (q, r coefficient) {
+	ah, al := bits.Mul64(a[1], radix)
+	al, c := bits.Add64(al, a[0], 0)
+	ah += c
+	bh, bl := bits.Mul64(b[1], radix)
+	bl, c = bits.Add64(bl, b[0], 0)
+	bh += c
+	var quo, rh, rl uint64
+	if bh == 0 {
+		quo, rl = bits.Div64(ah, al, bl)
+	} else {
+		// The highest 64 bits of b give a quotient that is right or one too large.
+		// One less leaves a remainder that is not negative, and below 2*b.
+		s := bits.LeadingZeros64(bh)
+		quo, _ = bits.Div64(ah>>1, ah<<63|al>>1, bh<<s|bl>>(64-s))
+		quo >>= 63 - s
+		if quo != 0 {
+			quo--
+		}
+		ph, pl := bits.Mul64(quo, bl)
+		rl, c = bits.Sub64(al, pl, 0)
+		rh = ah - ph - quo*bh - c
+		if rh > bh || rh == bh && rl >= bl {
+			quo++
+			rl, c = bits.Sub64(rl, bl, 0)
+			rh -= bh + c
+		}
+	}
+	if rh == 0 && rl < radix {
+		return coefficient{small: quo}, coefficient{small: rl}
+	}
+	rh, rl = bits.Div64(rh, rl, radix)
+	return coefficient{small: quo}, coefficient{w: []uint64{rl, rh}}
 }
 
 // quoCoeff returns the quotient of quoRemCoeff, and whether the remainder,

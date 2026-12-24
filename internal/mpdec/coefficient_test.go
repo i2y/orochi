@@ -135,6 +135,55 @@ func TestTwoWordProducts(t *testing.T) {
 	}
 }
 
+// TestTwoWordQuotients: the quotients and remainders of two words by two, with
+// remainders of 0, 1 and one less than the divisor, and divisors below 2**64.
+func TestTwoWordQuotients(t *testing.T) {
+	r := rand.New(rand.NewSource(4))
+	one, limit := big.NewInt(1), new(big.Int).Exp(big.NewInt(10), big.NewInt(38), nil)
+	words := []uint64{0, 1, 2, radix / 2, radix/2 + 1, 1 << 63, radix - 2, radix - 1}
+	word := func() uint64 {
+		switch r.Intn(4) {
+		case 0:
+			return words[r.Intn(len(words))]
+		case 1:
+			return r.Uint64() >> (1 + r.Intn(63))
+		}
+		return r.Uint64() % radix
+	}
+	below := func(n *big.Int) *big.Int { // a random number of any size up to n - 1
+		x := new(big.Int).Rand(r, n)
+		return x.Rsh(x, uint(r.Intn(n.BitLen()+1)))
+	}
+	for range 200000 {
+		b := coefficient{w: []uint64{word(), max(word(), 1)}}
+		bb := b.toBig()
+		most := new(big.Int).Quo(new(big.Int).Sub(limit, one), bb)
+		quo := below(new(big.Int).Add(most, one))
+		if r.Intn(4) == 0 {
+			quo = most
+		}
+		rem := below(bb)
+		switch r.Intn(4) {
+		case 0:
+			rem = big.NewInt(int64(r.Intn(2)))
+		case 1:
+			rem = new(big.Int).Sub(bb, one)
+		}
+		ba := new(big.Int).Mul(quo, bb)
+		if ba.Add(ba, rem); ba.Cmp(limit) >= 0 {
+			ba.Sub(limit, one)
+			quo, rem = new(big.Int).QuoRem(ba, bb, new(big.Int))
+		}
+		a := coeffBig(ba)
+		q, m := quoRemCoeff(nil, a, b)
+		checkNormalized(t, q)
+		checkNormalized(t, m)
+		if q.toBig().Cmp(quo) != 0 || m.toBig().Cmp(rem) != 0 {
+			t.Fatalf("divmod %s %s = %s, %s, want %s, %s", a, b, q, m, quo, rem)
+		}
+	}
+}
+
 func TestCoefficientDivisionStress(t *testing.T) {
 	// Divisors with a small top word and quotient estimates at the
 	// correction boundaries.
