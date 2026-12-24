@@ -20,7 +20,7 @@ import (
 // before.
 func waitGoroutines(t *testing.T, before int) {
 	t.Helper()
-	for range 200 {
+	for start := time.Now(); time.Since(start) < time.Minute; {
 		if runtime.NumGoroutine() <= before {
 			return
 		}
@@ -314,20 +314,18 @@ for i in range(3):
 // SQLite that greenlets of its threads are in.
 func TestCloseInterruptsStatements(t *testing.T) {
 	const setup = `
-import sqlite3, threading, time
+import sqlite3, threading
 from greenlet import greenlet, getcurrent
 ready = threading.Semaphore(0)
 def connect():
     c = sqlite3.connect(":memory:")
     c.create_function("ready", 0, lambda: ready.release())
     return c
-def query(c):
-    ready.release()
-    c.execute("with recursive n(i) as (select 1 union all select i + 1 from n) select max(i) from n").fetchall()
+def query(c): # calls ready once, when it has begun, and has no end
+    c.execute("with recursive n(i) as (select 1 union all select i + 1 from n) select max(i) from n where i <> 1000 or ready()").fetchall()
 def start(f):
     threading.Thread(target=f, daemon=True).start()
     ready.acquire()
-    time.sleep(0.05)
 `
 	for _, test := range []struct{ name, code string }{
 		{"in a greenlet", "start(lambda: greenlet(query).switch(connect()))"},

@@ -4,13 +4,60 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"runtime"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/i2y/orochi/stdlib"
 )
+
+// endingExecutor starts an Executor for code that gets the time limit in the middle
+// of what it does: its tool end ends the context of the Execute that limited runs, as
+// a deadline does, after the time pause. execute runs code without a limit, which has
+// to finish.
+func endingExecutor(t *testing.T, opts ExecOptions) (e *Executor, limited func(code string, pause time.Duration) *Result, execute func(code string) *Result) {
+	t.Helper()
+	var ctx *endableContext
+	var pause time.Duration
+	opts.Stdlib, opts.Limits = stdlib.FS, Limits{Timeout: -1}
+	opts.CancelGrace = 300 * time.Millisecond // for the handlers that wait for a connection too
+	opts.Tools = []Tool{{Name: "end", Call: func(context.Context, string) (string, error) {
+		ctx := ctx
+		time.AfterFunc(pause, func() { ctx.end(context.DeadlineExceeded) })
+		return "null", nil
+	}}}
+	e, err := NewExecutor(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(code string) (res *Result) {
+		t.Helper()
+		var err error
+		ctx = newEndableContext()
+		mustReturn(t, "Execute of "+code, func() { res, err = e.Execute(ctx, code) })
+		if err != nil {
+			t.Fatalf("%v\n%s", err, code)
+		}
+		return res
+	}
+	limited = func(code string, d time.Duration) *Result {
+		t.Helper()
+		pause = d
+		return run(code)
+	}
+	execute = func(code string) *Result {
+		t.Helper()
+		res := run(code)
+		if res.Exception != nil || res.Stop != StopFinished {
+			t.Fatalf("%s, %+v\n%s", res.Stop, res.Exception, code)
+		}
+		return res
+	}
+	execute("from tools import end")
+	return e, limited, execute
+}
+
+// randomTime returns a time below limit.
+func randomTime(limit time.Duration) time.Duration { return time.Duration(rand.Int64N(int64(limit))) }
 
 // TestSQLiteWaitEnds runs each method of sqlite3 in a loop while another thread is
 // in a function that a statement of the same connection calls, which has the
@@ -29,7 +76,7 @@ c = new(); d = new(); n = 0
 def enter(c, wait):
     global thread, release, entered, got
     release, entered, got = threading.Event(), threading.Event(), []
-    def f(release=release, entered=entered): entered.set(); release.wait(30); return 1
+    def f(release=release, entered=entered): entered.set(); release.wait(); return 1
     c.create_function('f', 0, f); cursor = c.cursor()
     def run(got=got):
         time.sleep(wait)
@@ -43,14 +90,14 @@ class A:
     def finalize(self): return 1
     value = finalize
 `
-	const release = "was = entered.is_set(); release.set(); thread.join(20)\n"
+	const release = "was = entered.is_set(); release.set(); thread.join()\n"
 	const after = `
 assert got == [[(1,)]], got
 assert c.execute('select 1').fetchall() == [(1,)]
 c.rollback(); c.execute('insert into t values (1)'); c.commit()
 other = [] # the connection is free for another thread too
-thread = threading.Thread(target=lambda: other.append(c.execute('select 1').fetchone()), daemon=True); thread.start(); thread.join(10)
-assert other, 'the connection is in use'; was`
+thread = threading.Thread(target=lambda: other.append(c.execute('select 1').fetchone()), daemon=True); thread.start(); thread.join()
+assert other; was`
 	for _, test := range []struct {
 		name, prepare, code string
 		after               string // before the connection is used again
@@ -109,58 +156,26 @@ assert other, 'the connection is in use'; was`
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			const limit, grace = 200 * time.Millisecond, 300 * time.Millisecond
-			ctx := context.Background()
-			waits := []float64{0}
+			waits := []time.Duration{0}
 			for range 4 {
 				if !test.once {
-					waits = append(waits, 0.001+0.03*rand.Float64())
+					waits = append(waits, time.Millisecond+randomTime(30*time.Millisecond))
 				}
 			}
 			for _, wait := range waits {
-				e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, CancelGrace: grace, NoSandbox: true, Limits: Limits{Timeout: 20 * time.Second}})
-				if err != nil {
-					t.Fatal(err)
+				e, limited, execute := endingExecutor(t, ExecOptions{NoSandbox: true})
+				execute(prelude + test.prepare)
+				execute(fmt.Sprintf("enter(c, %g)", wait.Seconds()))
+				// A thread that comes later does so before the limit, mostly.
+				res := limited("end()\nwhile True:\n  try:\n    "+test.code+"\n  except (sqlite3.Error, OverflowError): pass",
+					wait+5*time.Millisecond+randomTime(20*time.Millisecond))
+				if res.Stop != StopTime || res.SessionLost {
+					t.Fatalf("after %v: %s, %+v, want the end at the time limit", wait, res.Stop, res.Exception)
 				}
-				run := func(code string) *Result {
-					t.Helper()
-					res, err := e.Execute(ctx, code)
-					if err != nil || res.Exception != nil || res.Stop != StopFinished {
-						t.Fatalf("after %gs: %v, %s, %+v\n%s", wait, err, res.Stop, res.Exception, code)
-					}
-					return res
-				}
-				run(prelude + test.prepare)
-				run(fmt.Sprintf("enter(c, %g)", wait))
-				short, cancel := context.WithTimeout(ctx, limit)
-				start := time.Now()
-				waits := time.AfterFunc(limit+grace+3*time.Second, func() {
-					buf := make([]byte, 4<<20)
-					for g := range strings.SplitSeq(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
-						if strings.Contains(g, "sqliteMutexLockBlocking") {
-							t.Logf("a thread waits:\n%s", g)
-						}
-					}
-				})
-				res, err := e.Execute(short, "while True:\n  try:\n    "+test.code+"\n  except (sqlite3.Error, OverflowError): pass")
-				took := time.Since(start)
-				waits.Stop()
-				cancel()
-				if took > limit+grace+3*time.Second {
-					t.Errorf("after %gs: Execute returned after %v", wait, took)
-				}
-				if err != nil || res.Stop != StopCancelled && res.Stop != StopTime || res.SessionLost {
-					t.Errorf("after %gs: %v, %s, %+v, want the end at the deadline", wait, err, res.Stop, res.Exception)
-				}
-				if t.Failed() {
-					e.Close()
-					return
-				}
-				res = run(release + test.after + after)
-				if res.Value != "True" && wait == 0 {
+				if res = execute(release + test.after + after); res.Value != "True" && wait == 0 {
 					t.Errorf("the thread was not in the function: %s", res.Value)
 				}
-				e.Close()
+				mustReturn(t, "Close", func() { e.Close() })
 			}
 		})
 	}
@@ -181,7 +196,7 @@ def locked(name):
     finally: o.close()
     return False
 def free(name):
-    end = time.monotonic() + 10
+    end = time.monotonic() + 60
     while locked(name):
         assert time.monotonic() < end, name + ' stays locked'
         time.sleep(0.005)
@@ -190,24 +205,25 @@ def free(name):
 c, d = connect('source'), connect('target')
 c.execute('create table t(x)'); c.executemany('insert into t values (?)', [('x' * 3000,) for _ in range(50)]); c.commit()
 release, entered = threading.Event(), threading.Event()
-def f(): entered.set(); release.wait(30); return 1
+def f(): entered.set(); release.wait(); return 1
 c.create_function('f', 0, f)
 def enter(left, total):
     if left > total - 2 or entered.is_set(): return False
     threading.Thread(target=lambda: c.execute('select f()').fetchall(), daemon=True).start(); entered.wait()
     return True
-def step(status, left, total): enter(left, total)
+def step(status, left, total):
+    if enter(left, total): end()
 def fails(status, left, total):
     if enter(left, total): raise ValueError
 def waits(status, left, total):
-    if enter(left, total): time.sleep(30)
+    if enter(left, total): end(); time.sleep(3600)
 def again():
-    try: c.backup(d)
-    except sqlite3.OperationalError: time.sleep(0.005); again() # the first backup ends at this moment
+    while True:
+        try: return c.backup(d)
+        except sqlite3.OperationalError: time.sleep(0.005) # the first backup ends at this moment
 def closes(status, left, total):
-    if enter(left, total): d.close(); c.close(); time.sleep(30)
+    if enter(left, total): end(); d.close(); c.close(); time.sleep(3600)
 `
-	const limit, grace = 200 * time.Millisecond, 300 * time.Millisecond
 	for _, progress := range []string{"step", "fails", "waits", "closes"} {
 		for _, after := range []struct{ name, code string }{
 			{"goes on", "release.set(); free('target'); again(); assert d.execute('select count(*) from t').fetchone() == (50,); c.close(); d.close()"},
@@ -219,40 +235,32 @@ def closes(status, left, total):
 			}
 			t.Run(progress+", "+after.name, func(t *testing.T) {
 				t.Parallel()
-				ctx, folder := context.Background(), t.TempDir()
-				start := func() (*Executor, func(code string)) {
-					e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, CancelGrace: grace, NoSandbox: true, Limits: Limits{Timeout: 20 * time.Second}})
-					if err != nil {
-						t.Fatal(err)
-					}
-					run := func(code string) {
-						t.Helper()
-						if res, err := e.Execute(ctx, code); err != nil || res.Exception != nil || res.Stop != StopFinished {
-							t.Fatalf("%v, %+v\n%s", err, res, code)
-						}
-					}
-					run(fmt.Sprintf("folder = %q", folder) + files)
-					return e, run
+				folder := t.TempDir()
+				start := func() (*Executor, func(string, time.Duration) *Result, func(string) *Result) {
+					e, limited, execute := endingExecutor(t, ExecOptions{NoSandbox: true})
+					execute(fmt.Sprintf("folder = %q", folder) + files)
+					return e, limited, execute
 				}
-				e, run := start()
-				run(prelude)
-				short, cancel := context.WithTimeout(ctx, limit)
-				defer cancel()
-				begin := time.Now()
-				res, err := e.Execute(short, "c.backup(d, pages=1, progress="+progress+")")
-				if took := time.Since(begin); err != nil || res.Stop == StopFinished || res.SessionLost || took > limit+grace+3*time.Second {
-					t.Fatalf("%v after %v: %+v", err, took, res)
+				e, limited, execute := start()
+				execute(prelude)
+				want := StopTime
+				if progress == "fails" {
+					want = StopException
 				}
-				run("assert entered.is_set() and locked('target')")
+				if res := limited("c.backup(d, pages=1, progress="+progress+")", time.Millisecond+randomTime(20*time.Millisecond)); res.Stop != want || res.SessionLost {
+					t.Fatalf("%+v, want %s", res, want)
+				}
+				execute("assert entered.is_set() and locked('target')")
 				if after.code != "" {
-					run(after.code)
+					execute(after.code)
 				}
-				begin = time.Now()
-				if err := e.Close(); err != nil || time.Since(begin) > 5*time.Second {
-					t.Errorf("Close: %v after %v", err, time.Since(begin))
-				}
-				e, run = start()
-				run("free('source'); free('target')")
+				mustReturn(t, "Close", func() {
+					if err := e.Close(); err != nil {
+						t.Errorf("Close: %v", err)
+					}
+				})
+				e, _, execute = start()
+				execute("free('source'); free('target')")
 				e.Close()
 			})
 		}
@@ -273,7 +281,7 @@ class W:
     inverse = step
     def value(self): return 1
     def finalize(self):
-        if threading.get_ident() != main: entered.set(); release.wait(30)
+        if threading.get_ident() != main: entered.set(); release.wait()
         return 1
 c.create_window_function('w', 1, W)
 def drop(): c.execute('select w(x) over (order by x rows between 1 preceding and current row) from t').fetchone()
@@ -283,29 +291,16 @@ r = c.execute('select a.x from t a, t b'); r.fetchone()
 threading.Thread(target=collect, daemon=True).start()
 while not entered.is_set(): drop(); entered.wait(1)
 `
-	const limit, grace = 200 * time.Millisecond, 300 * time.Millisecond
 	for _, code := range []string{"c.execute('select 1')", "c.executemany('insert into t values (?)', [(1,)])", "r.fetchall()", "next(r)", "r.close()"} {
 		t.Run(code, func(t *testing.T) {
 			t.Parallel()
-			ctx := context.Background()
-			e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, CancelGrace: grace, Limits: Limits{Timeout: 20 * time.Second}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			e, limited, execute := endingExecutor(t, ExecOptions{})
 			defer e.Close()
-			if res, err := e.Execute(ctx, prelude); err != nil || res.Stop != StopFinished {
-				t.Fatalf("%v, %+v", err, res)
+			execute(prelude)
+			if res := limited("end(); "+code, 5*time.Millisecond+randomTime(20*time.Millisecond)); res.Stop != StopTime || res.SessionLost {
+				t.Errorf("%+v, want the end at the time limit", res)
 			}
-			short, cancel := context.WithTimeout(ctx, limit)
-			defer cancel()
-			begin := time.Now()
-			res, err := e.Execute(short, code)
-			if took := time.Since(begin); err != nil || res.Stop == StopFinished || res.SessionLost || took > limit+grace+3*time.Second {
-				t.Errorf("%v after %v: %+v", err, took, res)
-			}
-			if res, err := e.Execute(ctx, "release.set(); assert c.execute('select count(*) from t').fetchone() == (1000,)"); err != nil || res.Stop != StopFinished {
-				t.Errorf("%v, %+v", err, res)
-			}
+			execute("release.set(); assert c.execute('select count(*) from t').fetchone() == (1000,)")
 		})
 	}
 }

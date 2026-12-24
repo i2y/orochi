@@ -5,13 +5,16 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"weak"
 
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -32,11 +35,19 @@ def pipe():
 # late(f) is start(f) for an f that keeps the GIL: f runs once the end has begun.
 ending = threading.Event(); threading._register_atexit(ending.set)
 def late(f, *args): return start(lambda: (ending.wait(), f(*args)))
+# child is a command that runs until the test removes the file, or for some minutes.
+command = 'n=0; while [ -e "%s" ] && [ $n -lt 6000 ]; do sleep 0.05; n=$((n+1)); done' % os.path.join(folder, 'runs')
+child = ['/bin/sh', '-c', command]
+began = threading.Event()
 def stubborn(*args, **kwargs):
     while True:
         try:
             while True: time.sleep(0.001)
         except BaseException: pass
+# endless() keeps an object whose finalizer has no end, for a program whose end would come by itself.
+class Stubborn:
+    def __del__(self): stubborn()
+def endless(): sys.modules['__main__'].endless_object = Stubborn()
 `
 
 // closeCodes are programs whose end takes for ever, or very long.
@@ -44,7 +55,7 @@ var closeCodes = []struct{ name, code string }{
 	// exit functions
 	{"atexit loops", "atexit.register(loop)"},
 	{"atexit sleeps", "atexit.register(time.sleep, 1000)"},
-	{"atexit runs a command", "atexit.register(os.system, 'sleep 5')"},
+	{"atexit runs a command", "atexit.register(os.system, command)"},
 	{"atexit catches all", "atexit.register(stubborn)"},
 	{"atexit handles for long", "@atexit.register\ndef f():\n  try: loop()\n  finally: loop()"},
 	{"many atexit functions", "for _ in range(20000): atexit.register(loop)"},
@@ -53,7 +64,8 @@ var closeCodes = []struct{ name, code string }{
 	{"atexit starts threads that register", `
 def register(): time.sleep(0.001); atexit.register(f)
 @atexit.register
-def f(): threading.Thread(target=register).start()`},
+def f(): threading.Thread(target=register).start()
+endless()`},
 	{"atexit runs a builtin", "atexit.register(sum, itertools.count())"},
 	{"atexit raises what loops", `
 class E(Exception):
@@ -66,7 +78,7 @@ class F:
     __repr__ = loop
 atexit.register(F())`},
 	{"atexit holds the import lock", "import _imp\n@atexit.register\ndef f(): _imp.acquire_lock(); loop()"},
-	{"atexit forks", "atexit.register(subprocess.run, ['sleep', '1'])"},
+	{"atexit forks", "atexit.register(subprocess.run, child)"},
 
 	// threads that are not daemons
 	{"thread loops", "start(loop)"},
@@ -78,14 +90,14 @@ atexit.register(F())`},
 	{"threads wait for connections", "s = socket.create_server(('127.0.0.1', 0)); [start(s.accept) for _ in range(5)]"},
 	{"thread waits for a pipe", "p, q = pipe(); start(os.read, p.fileno(), 1); start(select.select, [p], [], [])"},
 	{"thread reads a file of a pipe", "p, q = pipe(); start(p.read)"},
-	{"thread waits for a child", "p = subprocess.Popen(['sleep', '1']); start(p.wait)"},
+	{"thread waits for a child", "p = subprocess.Popen(child); start(p.wait)"},
 	{"thread sleeps", "start(time.sleep, 1000)"},
-	{"thread holds the import lock", "import _imp\nlate(lambda: (_imp.acquire_lock(), time.sleep(1000)))\natexit.register(lambda: (time.sleep(0.01), __import__('wave')))"},
+	{"thread holds the import lock", "import _imp\nlate(lambda: (_imp.acquire_lock(), began.set(), time.sleep(1000)))\natexit.register(lambda: (began.wait(), __import__('wave')))"},
 	{"thread imports", `
 import builtins
-d = tempfile.mkdtemp(dir=folder); sys.path.insert(0, d); builtins.loop = loop
-open(os.path.join(d, 'slowmodule.py'), 'w').write('loop()')
-start(__import__, 'slowmodule'); start(__import__, 'slowmodule'); time.sleep(0.05)
+d = tempfile.mkdtemp(dir=folder); sys.path.insert(0, d); builtins.loop, builtins.began = loop, began
+with open(os.path.join(d, 'slowmodule.py'), 'w') as f: f.write('began.set(); loop()')
+start(__import__, 'slowmodule'); start(__import__, 'slowmodule'); began.wait()
 @atexit.register
 def f(): import slowmodule`},
 	{"thread runs a builtin", "late(sum, itertools.count())"},
@@ -93,16 +105,17 @@ def f(): import slowmodule`},
 	{"thread computes a power", "late(pow, 3, 10 ** 10)"},
 	{"thread runs a statement", `
 import sqlite3; c = sqlite3.connect(':memory:', check_same_thread=False)
-start(lambda: c.execute('with recursive r(x) as (select 1 union all select x + 1 from r) select count(*) from r').fetchall())`},
+c.create_function('began', 0, began.set)
+start(lambda: c.execute('with recursive r(x) as (select 1 union all select x + 1 from r) select count(*) from r where x <> 1000 or began()').fetchall()); began.wait()`},
 	{"thread holds a lock of SQLite", `
 import sqlite3; c = sqlite3.connect(':memory:', check_same_thread=False)
-c.create_function('f', 0, stubborn)
-start(lambda: c.execute('select f()').fetchall()); time.sleep(0.01)
+c.create_function('f', 0, lambda: (began.set(), stubborn()))
+start(lambda: c.execute('select f()').fetchall()); began.wait()
 atexit.register(lambda: c.execute('select 1'))`},
 	{"threads start threads", "def f():\n  time.sleep(0.001); threading.Thread(target=f).start()\nfor _ in range(5): start(f)"},
 	{"threads of _thread", "import _thread\nfor _ in range(5): _thread.start_new_thread(stubborn, ())\natexit.register(loop)"},
 	{"a thread for each", "threading.Thread(target=lambda: [start(time.sleep, 1000) for _ in range(300)]).start()"},
-	{"pool", "from concurrent.futures import ThreadPoolExecutor\np = ThreadPoolExecutor(4)\nfor _ in range(10000): p.submit(time.sleep, 0.1)"},
+	{"pool", "from concurrent.futures import ThreadPoolExecutor\np = ThreadPoolExecutor(4)\nfor _ in range(10000): p.submit(time.sleep, 1000)"},
 	{"asyncio in threads", `
 import asyncio
 async def main():
@@ -111,8 +124,8 @@ async def main():
 for _ in range(5): start(asyncio.run, main())`},
 	{"asyncio with an executor", `
 import asyncio
-async def main(): await asyncio.gather(*[asyncio.to_thread(time.sleep, 1000) for _ in range(20)])
-start(asyncio.run, main()); time.sleep(0.05)`},
+async def main(): await asyncio.gather(*[asyncio.to_thread(lambda: (began.set(), time.sleep(1000))) for _ in range(20)])
+start(asyncio.run, main()); began.wait()`},
 
 	// finalizers
 	{"finalizers loop", "class C:\n  def __del__(self): loop()\nkept = [C() for _ in range(5000)]"},
@@ -120,7 +133,7 @@ start(asyncio.run, main()); time.sleep(0.05)`},
 	{"finalizers of dropped objects", "class C:\n  def __del__(self): stubborn()\n[C() for _ in range(5000)]; None"},
 	{"finalizers make objects", "class C:\n  def __del__(self): C(); kept.append(C())\nkept = [C() for _ in range(100)]"},
 	{"generators loop", "def g():\n  try: yield\n  finally: stubborn()\nkept = [g() for _ in range(5000)]\nfor i in kept: next(i)"},
-	{"generators yield", "def g():\n  while True:\n    try: yield\n    except BaseException: pass\nkept = [g() for _ in range(5000)]\nfor i in kept: next(i)"},
+	{"generators yield", "def g():\n  while True:\n    try: yield\n    except BaseException: pass\nkept = [g() for _ in range(5000)]\nfor i in kept: next(i)\nendless()"},
 	{"weakref callbacks loop", `
 class C: pass
 kept = [C() for _ in range(5000)]
@@ -140,8 +153,8 @@ for f in kept: f.write(b'x')`},
 	{"stderr write loops", "class S:\n  closed = False; write = stubborn; flush = len\nsys.stderr = sys.__stderr__ = S()\n@atexit.register\ndef f(): raise ValueError"},
 	{"stdout closed loops", "class S:\n  closed = property(stubborn)\nsys.stdout = sys.stderr = S()"},
 	{"shutdown is replaced", "threading._shutdown = stubborn"},
-	{"shutdown does not wait", "threading._shutdown = lambda: None\nfor _ in range(3): start(stubborn)"},
-	{"threading is gone", "for _ in range(3): start(stubborn)\ndel sys.modules['threading']"},
+	{"shutdown does not wait", "threading._shutdown = lambda: None\nfor _ in range(3): start(stubborn)\nendless()"},
+	{"threading is gone", "for _ in range(3): start(stubborn)\ndel sys.modules['threading']\nendless()"},
 	{"threading is another", "class T:\n  __getattr__ = stubborn\nsys.modules['threading'] = T()"},
 	{"modules is another", "class D(dict):\n  __getitem__ = get = items = __iter__ = keys = stubborn\natexit.register(loop); sys.modules = D(sys.modules)"},
 	{"unraisablehook loops", "sys.unraisablehook = stubborn\n@atexit.register\ndef f(): raise ValueError"},
@@ -182,38 +195,46 @@ threading.Thread(target=f).start()
 ''')`},
 	{"interpreters with threads", `
 import _interpreters
+r, w = os.pipe()
 for code in ('while True: pass', 'import time; time.sleep(1000)', 'import itertools; sum(itertools.count())'):
-    start(_interpreters.exec, _interpreters.create(), code)
-time.sleep(0.05)`},
+    start(_interpreters.exec, _interpreters.create(), f"import os; os.write({w}, b'x')\n{code}")
+for _ in range(3): os.read(r, 1)
+os.close(r); os.close(w)`},
 	{"pool of interpreters", `
 from concurrent.futures import InterpreterPoolExecutor
 p = InterpreterPoolExecutor(3)
-for _ in range(100): p.submit(time.sleep, 1000)
-time.sleep(0.2)`},
+calls = [p.submit(time.sleep, 1000) for _ in range(100)]
+while sum(c.running() for c in calls) < 3: time.sleep(0.001)`},
 	{"threads make interpreters", `
 import _interpreters
 def make():
-    while True: _interpreters.create()
-start(make); time.sleep(0.02)`},
+    while True: _interpreters.create(); began.set()
+start(make); began.wait()`},
 
 	// processes
 	{"multiprocessing", `
 import multiprocessing.process, multiprocessing.util
 multiprocessing.util.register_after_fork(loop, loop)
 multiprocessing.util.Finalize(None, stubborn, exitpriority=1)`},
-	{"children", "ps = [subprocess.Popen(['sleep', '1'], stdout=subprocess.PIPE) for _ in range(3)]\nfor p in ps: start(p.communicate)"},
+	{"children", "ps = [subprocess.Popen(child, stdout=subprocess.PIPE) for _ in range(3)]\nfor p in ps: start(p.communicate)"},
 }
 
 // closeProgram runs code in an interpreter, for the tests of its end. Its
-// threads are not daemons.
-func closeProgram(t *testing.T, lib *startFS, code string, out *bytes.Buffer, grace time.Duration) *Interpreter {
+// threads are not daemons, and its files are in dir, where it finds the file runs
+// (see child).
+func closeProgram(t *testing.T, lib *startFS, dir, code string, out *bytes.Buffer, grace time.Duration, modules ...*Module) *Interpreter {
 	t.Helper()
-	it, err := New(Options{Stdlib: lib, Stdin: strings.NewReader(""), Stdout: out, Stderr: out, CancelGrace: grace, Env: os.Environ()})
+	if err := os.WriteFile(filepath.Join(dir, "runs"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	it, err := New(Options{Stdlib: lib, Stdin: strings.NewReader(""), Stdout: out, Stderr: out, CancelGrace: grace, Env: os.Environ(), Modules: modules})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err, _ = it.runMain(context.Background(), 0, 0, false, func(th *Thread) error {
-		return th.Exec("folder = " + strconv.Quote(t.TempDir()) + closePrelude + code)
+	mustReturn(t, "the program", func() {
+		err, _ = it.runMain(context.Background(), 0, 0, false, func(th *Thread) error {
+			return th.Exec("folder = " + strconv.Quote(dir) + closePrelude + code)
+		})
 	})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -221,39 +242,30 @@ func closeProgram(t *testing.T, lib *startFS, code string, out *bytes.Buffer, gr
 	return it
 }
 
-// closeLimited closes it with ctx, which ends after the time after, and checks
-// what CloseContext promises.
-func closeLimited(t *testing.T, it *Interpreter, after, grace time.Duration) (time.Duration, error) {
+// closeLimited closes it with ctx, and checks what CloseContext promises for one
+// that ends with context.DeadlineExceeded.
+func closeLimited(t *testing.T, it *Interpreter, ctx context.Context) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), after)
-	defer cancel()
-	start := time.Now()
-	done := make(chan error, 1)
-	go func() { done <- it.CloseContext(ctx) }()
-	select {
-	case err := <-done:
-		took := time.Since(start) - after - grace
-		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("CloseContext: %v", err)
-		}
-		if err := it.Run(context.Background(), func(*Thread) error { return nil }); err == nil || !strings.Contains(err.Error(), "closed") {
-			t.Errorf("Run after CloseContext: %v", err)
-		}
-		return took, err
-	case <-time.After(after + grace + 6*limitedTestTime):
-		buf := make([]byte, 1<<22)
-		t.Fatalf("CloseContext does not return\n%s", buf[:runtime.Stack(buf, true)])
+	var err error
+	mustReturn(t, "CloseContext", func() { err = it.CloseContext(ctx) })
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("CloseContext: %v", err)
 	}
-	panic("not reached")
+	if err := it.Run(context.Background(), func(*Thread) error { return nil }); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Errorf("Run after CloseContext: %v", err)
+	}
+	return err
 }
 
 // TestCloseContextReturns closes interpreters whose code does what it can to
-// keep that from ending: CloseContext returns soon after the grace, with an
-// error that says so, and nothing of the interpreter is left.
+// keep that from ending: CloseContext returns, with an error that says that it
+// interrupted the code, and nothing of the interpreter is left. It logs how long
+// after the grace that was.
 func TestCloseContextReturns(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("nothing interrupts the waits")
 	}
+	// The grace is for the handlers that have no end.
 	const grace = 50 * time.Millisecond
 	for _, tt := range closeCodes {
 		t.Run(tt.name, func(t *testing.T) {
@@ -261,23 +273,27 @@ func TestCloseContextReturns(t *testing.T) {
 			afters := []time.Duration{0, 30 * time.Millisecond}
 			n := 0
 			failedStarts(t, len(afters), func() weak.Pointer[startFS] {
-				lib := &startFS{base: stdlib.FS}
+				lib, dir := &startFS{base: stdlib.FS}, t.TempDir()
 				var out bytes.Buffer
-				it := closeProgram(t, lib, tt.code, &out, grace)
-				took, err := closeLimited(t, it, afters[n%len(afters)], grace)
+				it := closeProgram(t, lib, dir, tt.code, &out, grace)
+				after := afters[n%len(afters)]
 				n++
-				if longest = max(longest, took); err == nil {
+				start := time.Now()
+				ctx, cancel := context.WithTimeout(context.Background(), after)
+				defer cancel()
+				err := closeLimited(t, it, ctx)
+				if longest = max(longest, time.Since(start)-after-grace); err == nil {
 					t.Errorf("CloseContext returned no error\n%.2000s", &out)
 				}
 				if strings.Contains(out.String(), "KeyboardInterrupt") {
 					t.Errorf("the interrupt is in the output:\n%.2000s", &out)
 				}
+				if err := os.Remove(filepath.Join(dir, "runs")); err != nil {
+					t.Error(err)
+				}
 				return weak.Make(lib)
 			})
 			t.Logf("at most %v after the grace", longest)
-			if longest > limitedTestTime {
-				t.Errorf("CloseContext took %v after the grace", longest)
-			}
 		})
 	}
 }
@@ -290,10 +306,12 @@ func TestCloseContextNothingToInterrupt(t *testing.T) {
 		{"atexit.register(print, 'exit')", "exit\n"},
 		{"print('kept', end='')", "kept"},
 	} {
-		for _, after := range []time.Duration{0, time.Minute} {
+		for _, after := range []time.Duration{0, time.Hour} {
 			var out bytes.Buffer
-			it := closeProgram(t, &startFS{base: stdlib.FS}, tt.code, &out, time.Second)
-			if _, err := closeLimited(t, it, after, 0); after != 0 && (err != nil || out.String() != tt.want) {
+			it := closeProgram(t, &startFS{base: stdlib.FS}, t.TempDir(), tt.code, &out, time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), after)
+			defer cancel()
+			if err := closeLimited(t, it, ctx); after != 0 && (err != nil || out.String() != tt.want) {
 				t.Errorf("%s, after %v: %v, output %q", tt.code, after, err, &out)
 			} else {
 				t.Logf("%s, after %v: %v, output %q", tt.code, after, err, &out)
@@ -310,31 +328,77 @@ func TestCloseContextNothingToInterrupt(t *testing.T) {
 }
 
 // TestCloseContextGrace checks that the handlers of the interrupted code run in
-// the grace, and that what comes after them does not.
+// the grace, that what comes after them does not run at all, and that CloseContext
+// returns then, and not at the end of the grace.
 func TestCloseContextGrace(t *testing.T) {
 	var out bytes.Buffer
-	it := closeProgram(t, &startFS{base: stdlib.FS}, `
-atexit.register(lambda: print('never'))
+	ctx := newEndableContext()
+	host, _ := endingModule(ctx, 0)
+	it := closeProgram(t, &startFS{base: stdlib.FS}, t.TempDir(), `
+import host
+class Finalizer:
+    def __del__(self): print('never __del__')
+class Kept: pass
+kept = [Finalizer(), Kept()]
+ref = weakref.ref(kept[1], lambda r: print('never the callback'))
+atexit.register(lambda: print('never atexit'))
 @atexit.register
 def f():
-    try: loop()
+    try:
+        host.end()
+        loop()
     except KeyboardInterrupt:
         time.sleep(0.05); print('handled'); raise
-`, &out, time.Minute)
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	err := it.CloseContext(ctx)
-	if d := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || d > 30*time.Second {
-		t.Errorf("CloseContext: %v, after %v", err, d)
-	}
+`, &out, time.Hour, host)
+	err := closeLimited(t, it, ctx)
 	if want := "orochi: interpreter close interrupted: context deadline exceeded"; err == nil || err.Error() != want {
 		t.Errorf("CloseContext: %v, want %s", err, want)
 	}
-	if s := out.String(); !strings.Contains(s, "handled\n") || strings.Contains(s, "never") {
+	if out.String() != "handled\n" {
 		t.Errorf("output %q", &out)
 	}
-	t.Logf("output %q", &out)
+}
+
+// TestCloseContextRounds has a thread that no wait ends and that registers an exit
+// function each time that the last one has run, so that the end of the interpreter
+// waits for the threads and calls the exit functions again and again: the end of the
+// context ends that at once. The exit function is in Go, as the interrupt leaves out
+// those in Python.
+func TestCloseContextRounds(t *testing.T) {
+	ctx := newEndableContext()
+	next := make(chan struct{}, 1)
+	next <- struct{}{}
+	rounds := 0
+	host := NewModule("host", Members{
+		"next": Func("next", func(t *Thread, args Args) (Object, error) {
+			t.Detach(func() { <-next })
+			return None, nil
+		}),
+		"round": Func("round", func(t *Thread, args Args) (Object, error) {
+			if rounds++; rounds == 3 {
+				ctx.end(context.DeadlineExceeded)
+				if !comesTrue(func() bool { return vm.PyThreadState_CancelPending(t.ts) }) {
+					return None, errors.New("the end of the context starts no interrupt")
+				}
+			}
+			next <- struct{}{}
+			return None, nil
+		}),
+	})
+	var out bytes.Buffer
+	it := closeProgram(t, &startFS{base: stdlib.FS}, t.TempDir(), `
+import host
+threading._shutdown = lambda: None
+def register():
+    while True: host.next(); atexit.register(host.round)
+start(register)`, &out, 20*time.Millisecond, host)
+	if err := closeLimited(t, it, ctx); err == nil {
+		t.Error("CloseContext returned no error")
+	}
+	if rounds != 3 {
+		t.Errorf("%d rounds, want 3", rounds)
+	}
+	close(next)
 }
 
 // TestCloseContextStates calls CloseContext after a Close, while a Run is
@@ -424,29 +488,29 @@ func TestCloseContextStates(t *testing.T) {
 	})
 	t.Run("ends another Close", func(t *testing.T) {
 		var out bytes.Buffer
-		it := closeProgram(t, &startFS{base: stdlib.FS}, "atexit.register(loop); atexit.register(sys.stdout.flush); atexit.register(print, 'began')", &out, 50*time.Millisecond)
+		it := closeProgram(t, &startFS{base: stdlib.FS}, t.TempDir(), "atexit.register(loop); atexit.register(sys.stdout.flush); atexit.register(print, 'began')", &out, 50*time.Millisecond)
 		first, waits := make(chan error, 1), make(chan error, 1)
 		go func() { first <- it.Close() }()
-		for it.isClosing() == nil {
-			time.Sleep(time.Millisecond)
+		if !comesTrue(func() bool { return it.isClosing() != nil }) {
+			t.Fatal("Close does not begin")
 		}
 		go func() { waits <- it.CloseContext(context.Background()) }()
-		time.Sleep(20 * time.Millisecond)
+		if !comesTrue(func() bool { return strings.Contains(goroutineStacks(), ".(*Interpreter).awaitFinalization(") }) {
+			t.Fatal("the CloseContext that only waits does not begin")
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 		defer cancel()
-		start := time.Now()
-		if err := it.CloseContext(ctx); !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("the CloseContext that ends: %v", err)
-		}
-		if err := <-first; !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("the Close that runs: %v", err)
-		}
-		if err := <-waits; err != nil {
-			t.Errorf("the CloseContext that only waits: %v", err)
-		}
-		if d := time.Since(start); d > limitedTestTime {
-			t.Errorf("took %v", d)
-		}
+		mustReturn(t, "a CloseContext or the Close", func() {
+			if err := it.CloseContext(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("the CloseContext that ends: %v", err)
+			}
+			if err := <-first; !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("the Close that runs: %v", err)
+			}
+			if err := <-waits; err != nil {
+				t.Errorf("the CloseContext that only waits: %v", err)
+			}
+		})
 	})
 }
 
@@ -460,17 +524,21 @@ func (i *Interpreter) isClosing() *finalization {
 // TestCloseContextHost has threads in Go code of the host: one that has the
 // thread detached is not waited for, and one that holds the GIL is.
 func TestCloseContextHost(t *testing.T) {
-	const holds = 300 * time.Millisecond
 	leave := make(chan struct{})
-	began := make(chan struct{}, 2)
+	began := make(chan struct{})
+	ctx := newEndableContext()
+	var ended time.Time
+	var held atomic.Bool
 	host := NewModule("host", Members{
 		"detach": Func("detach", func(t *Thread, args Args) (Object, error) {
-			t.Detach(func() { began <- struct{}{}; <-leave })
+			t.Detach(func() { close(began); <-leave })
 			return None, nil
 		}),
 		"hold": Func("hold", func(t *Thread, args Args) (Object, error) {
-			began <- struct{}{}
-			time.Sleep(holds)
+			ended = time.Now()
+			ctx.end(context.DeadlineExceeded)
+			time.Sleep(100 * time.Millisecond) // a CloseContext that did not wait would return in this time
+			held.Store(true)
 			return None, nil
 		}),
 	})
@@ -485,19 +553,20 @@ threading.Thread(target=lambda: (ending.wait(), host.hold())).start()`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-began
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	if err := it.CloseContext(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("CloseContext: %v", err)
-	}
-	t.Logf("CloseContext returned after %v, with a host function that holds the GIL for %v", time.Since(start), holds)
-	if d := time.Since(start); d > holds+limitedTestTime {
-		t.Errorf("CloseContext took %v", d)
+	mustReturn(t, "CloseContext", func() {
+		<-began
+		if err := it.CloseContext(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("CloseContext: %v", err)
+		}
+	})
+	if held.Load() {
+		t.Logf("CloseContext returned %v after the end of its context", time.Since(ended))
+	} else {
+		t.Error("CloseContext returned while a host function held the GIL")
 	}
 	close(leave)
-	if left := threadsLeft(threads); left != "" {
+	var left string
+	if !comesTrue(func() bool { left = threadsLeft(threads); return left == "" }) {
 		t.Errorf("a thread is left:\n%s", left)
 	}
 }

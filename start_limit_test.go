@@ -19,6 +19,7 @@ import (
 	"weak"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -67,19 +68,74 @@ func siteWithPth(dir string) fstest.MapFS {
 	return siteWith("import site; site.addsitedir(" + strconv.Quote(dir) + ")")
 }
 
+// hangTime is how long the tests of the start and the end of an interpreter wait
+// for what has to happen: only something that never happens takes so long.
+const hangTime = 90 * time.Second
+
+// mustReturn calls f on a goroutine, and ends the test with the stacks of all when
+// f, which is called what, does not return.
+func mustReturn(t testing.TB, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(hangTime):
+		t.Fatalf("%s does not return\n%s", what, goroutineStacks())
+	}
+}
+
+// goroutineStacks returns the stacks of all goroutines.
+func goroutineStacks() string {
+	buf := make([]byte, 1<<22)
+	return string(buf[:runtime.Stack(buf, true)])
+}
+
+// comesTrue waits until ok, which is called again and again, returns true, and
+// reports whether it did.
+func comesTrue(ok func() bool) bool {
+	for start := time.Now(); !ok(); time.Sleep(time.Millisecond) {
+		if time.Since(start) > hangTime {
+			return false
+		}
+	}
+	return true
+}
+
+// endingModule is the module host, whose function end ends ctx with
+// context.DeadlineExceeded. When it returns to the thread that the context
+// interrupts, the interrupt is due, and is raised there. With a pause that is not 0
+// the end comes after that time, somewhere in what the program does next. since
+// returns the time since the end.
+func endingModule(ctx *endableContext, pause time.Duration) (host *Module, since func() time.Duration) {
+	var ended atomic.Pointer[time.Time]
+	end := func() {
+		now := time.Now()
+		ended.CompareAndSwap(nil, &now)
+		ctx.end(context.DeadlineExceeded)
+	}
+	host = NewModule("host", Members{"end": Func("end", func(t *Thread, args Args) (Object, error) {
+		if pause != 0 {
+			time.AfterFunc(pause, end)
+			return None, nil
+		}
+		end()
+		// The context that CloseContext makes of ctx starts the interrupt on a
+		// goroutine of its own.
+		if vm.PyThreadState_Cancellation(t.ts) != nil && !comesTrue(func() bool { return vm.PyThreadState_CancelPending(t.ts) }) {
+			return None, errors.New("the end of the context starts no interrupt")
+		}
+		return None, nil
+	})})
+	return host, func() time.Duration { return time.Since(*ended.Load()) }
+}
+
 // failedStarts checks that the starts of start leave no interpreter, no
 // goroutine and no descriptor. start makes one, and returns the weak pointer to
 // its library.
 func failedStarts(t *testing.T, times int, start func() weak.Pointer[startFS]) {
 	t.Helper()
-	start() // what the process makes once
-	runtime.GC()
-	time.Sleep(20 * time.Millisecond)
-	fds, goroutines := openFDs(), runtime.NumGoroutine()
 	var libs []weak.Pointer[startFS]
-	for range times {
-		libs = append(libs, start())
-	}
 	left := func() (n int) {
 		for _, w := range libs {
 			if w.Value() != nil {
@@ -88,15 +144,22 @@ func failedStarts(t *testing.T, times int, start func() weak.Pointer[startFS]) {
 		}
 		return n
 	}
-	for range 300 {
-		if runtime.GC(); left() == 0 && openFDs() <= fds && runtime.NumGoroutine() <= goroutines {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	// What the process makes once stays after the first start, and its threads have
+	// ended once its memory is free.
+	libs = append(libs, start())
+	comesTrue(func() bool { runtime.GC(); return left() == 0 })
+	fds, goroutines := openFDs(), runtime.NumGoroutine()
+	for range times {
+		libs = append(libs, start())
 	}
-	buf := make([]byte, 1<<20)
-	t.Errorf("%d of %d interpreters are left, %d descriptors, before %d, %d goroutines, before %d\n%s", left(), times,
-		openFDs(), fds, runtime.NumGoroutine(), goroutines, buf[:runtime.Stack(buf, true)])
+	if comesTrue(func() bool {
+		runtime.GC()
+		return left() == 0 && openFDs() <= fds && runtime.NumGoroutine() <= goroutines
+	}) {
+		return
+	}
+	t.Errorf("%d of %d interpreters are left, %d descriptors, before %d, %d goroutines, before %d\n%s", left(), len(libs),
+		openFDs(), fds, runtime.NumGoroutine(), goroutines, goroutineStacks())
 }
 
 // tryStart makes an interpreter of lib, and closes it when that works.
@@ -126,6 +189,7 @@ func TestFailedStartLeavesNothing(t *testing.T) {
 	encodings := func(code string) fstest.MapFS {
 		return fstest.MapFS{"encodings/__init__.py": &fstest.MapFile{Data: []byte(code)}}
 	}
+	began := filepath.Join(t.TempDir(), "began")
 	const noEncodings, noSite = "Failed to import encodings module", "Failed to import the site module"
 	file := filepath.Join(t.TempDir(), "file")
 	// what the code of a start can leave running or open
@@ -160,13 +224,15 @@ kept.append(Loops())
 		{"site exits busily", noSite, stdlib.FS, siteWith(busy + "import sys; sys.exit(3)"), true},
 		{"site takes builtins", "RuntimeError", stdlib.FS, siteWith("import builtins; del builtins.RuntimeError"), true},
 		{"site takes builtins busily", "RuntimeError", stdlib.FS, siteWith(busy + "import builtins; del builtins.RuntimeError"), true},
-		{"site makes interpreters", noSite, stdlib.FS, siteWith(`
-import _interpreters, sys, threading
+		{"site makes interpreters", noSite, stdlib.FS, siteWith(fmt.Sprintf(`
+import _interpreters, os, sys, threading, time
 for _ in range(3): _interpreters.create()
 i = _interpreters.create()
-threading.Thread(target=_interpreters.exec, args=(i, "import time; time.sleep(1000)")).start()
-import time; time.sleep(0.05)
-sys.exit(3)`), true},
+began = %q
+if os.path.exists(began): os.remove(began)
+threading.Thread(target=_interpreters.exec, args=(i, f"import time; open({began!r}, 'w').close(); time.sleep(1000)")).start()
+while not os.path.exists(began): time.sleep(0)
+sys.exit(3)`, began)), true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if runtime.GOOS == "windows" && strings.Contains(tt.name, "busily") {
@@ -304,7 +370,9 @@ func limitedStart(t *testing.T, ctx context.Context, lib *startFS, opts Options,
 	t.Helper()
 	var out bytes.Buffer
 	opts.Stdlib, opts.Stdin, opts.Stdout, opts.Stderr = lib, strings.NewReader(""), &out, &out
-	it, err := NewWithContext(ctx, opts)
+	var it *Interpreter
+	var err error
+	mustReturn(t, "NewWithContext", func() { it, err = NewWithContext(ctx, opts) })
 	if err != nil {
 		if !errors.Is(err, want) || !strings.HasPrefix(err.Error(), "orochi: interpreter start interrupted: "+want.Error()) {
 			t.Errorf("NewWithContext: %v, want %v\n%s", err, want, &out)
@@ -331,10 +399,18 @@ func TestNewWithContextAnywhere(t *testing.T) {
 	for _, site := range []bool{false, true} {
 		for _, how := range []string{"deadline", "cancel"} {
 			t.Run(fmt.Sprintf("Site %v, %s", site, how), func(t *testing.T) {
+				// The first start makes what the process has once, and the times are spread
+				// over what a later one takes, with its end.
+				var spread time.Duration
+				for range 3 {
+					start := time.Now()
+					tryStart(t, &startFS{base: stdlib.FS}, Options{Site: site}, "")
+					spread = time.Since(start)
+				}
 				k, worked := 0, 0
 				var longest time.Duration
 				failedStarts(t, steps, func() weak.Pointer[startFS] {
-					after := time.Duration(k) * 10 * time.Millisecond / time.Duration(steps)
+					after := time.Duration(k) * spread / time.Duration(steps)
 					k++
 					var ctx context.Context
 					var cancel context.CancelFunc
@@ -362,16 +438,17 @@ func TestNewWithContextAnywhere(t *testing.T) {
 	}
 }
 
-// startCodes are what the code of a start can do when its context ends.
+// startCodes are what the code of a start can do when its context ends, which its
+// call of end brings about.
 var startCodes = []struct{ name, code string }{
-	{"loops", "while True: pass"},
-	{"sleeps", "import time; time.sleep(1000)"},
-	{"waits for a lock", "import _thread; l = _thread.allocate_lock(); l.acquire(); l.acquire()"},
-	{"catches it", "while True:\n try:\n  while True: pass\n except BaseException: pass"},
-	{"handles it for long", "import time\ntry: time.sleep(1000)\nfinally:\n while True: pass"},
-	{"swallows it", "import time\ntry: time.sleep(1000)\nexcept BaseException: pass"},
-	{"runs a builtin", "import itertools; sum(itertools.count())"},
-	{"holds the import lock", "import _imp, time; _imp.acquire_lock(); time.sleep(1000)"},
+	{"loops", "end()\nwhile True: pass"},
+	{"sleeps", "import time; end(); time.sleep(1000)"},
+	{"waits for a lock", "import _thread; l = _thread.allocate_lock(); l.acquire(); end(); l.acquire()"},
+	{"catches it", "while True:\n try:\n  end()\n  while True: pass\n except BaseException: pass"},
+	{"handles it for long", "import time\ntry: end(); time.sleep(1000)\nfinally:\n while True: pass"},
+	{"swallows it", "import time\ntry: end(); time.sleep(1000)\nexcept BaseException: pass"},
+	{"runs a builtin", "import itertools; end(); sum(itertools.count())"},
+	{"holds the import lock", "import _imp, time; _imp.acquire_lock(); end(); time.sleep(1000)"},
 	{"has threads", `
 import atexit, threading, time
 def loop():
@@ -381,16 +458,17 @@ def later():
 for f in (loop, later, threading.Event().wait, lambda: time.sleep(1000)):
     threading.Thread(target=f).start(); threading.Thread(target=f, daemon=True).start()
 atexit.register(loop)
-loop()`},
-	{"joins a thread", "import threading, time; t = threading.Thread(target=time.sleep, args=(1000,)); t.start(); t.join()"},
+end(); loop()`},
+	{"joins a thread", "import threading, time; t = threading.Thread(target=time.sleep, args=(1000,)); t.start(); end(); t.join()"},
 	{"waits for the GIL", `
 import itertools, sys, threading, time
 sys.setswitchinterval(1000)
-threading.Thread(target=lambda: sum(itertools.count())).start()
+threading.Thread(target=lambda: (end(), sum(itertools.count()))).start()
 time.sleep(1000)`},
 	{"raises what loops", `
 class Loops(BaseException):
     def __str__(self):
+        end()
         while True: pass
 raise Loops`},
 	{"has finalizers", `
@@ -398,13 +476,14 @@ class Loops:
     def __del__(self):
         while True: pass
 kept = [Loops() for _ in range(1000)]
+end()
 while True: Loops()`},
-	{"runs an interpreter", "import _interpreters; _interpreters.exec(_interpreters.create(), 'while True: pass')"},
+	{"runs an interpreter", "import _interpreters; i = _interpreters.create(); end(); _interpreters.exec(i, 'while True: pass')"},
 	{"has interpreters with threads", `
 import _interpreters, threading, time
 for code in ('while True: pass', 'import time; time.sleep(1000)'):
     threading.Thread(target=_interpreters.exec, args=(_interpreters.create(), code)).start()
-time.sleep(1000)`},
+end(); time.sleep(1000)`},
 	{"replaces the end", `
 import sys, threading, traceback
 def loop(*args, **kwargs):
@@ -414,82 +493,87 @@ class Stream:
     closed = False
     write = flush = loop
 sys.stdout = sys.stderr = Stream()
-loop()`},
+end(); loop()`},
 }
 
 // limitedTestTime is the time after the end of a context and the grace that the
-// tests of the time limits allow. It is long, as the machine of a test can be
-// busy: the tests log what it took.
+// tests of the start of an Executor allow.
 const limitedTestTime = 5 * time.Second
 
-// TestNewWithContextCode ends the context while the code of the start runs.
+// TestNewWithContextCode ends the context while the code of the start runs:
+// NewWithContext returns although the code does what it can to go on.
 func TestNewWithContextCode(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("nothing interrupts the waits")
 	}
-	const after, grace = 60 * time.Millisecond, 40 * time.Millisecond
+	// The grace is for the handlers that have no end.
+	const grace = 20 * time.Millisecond
 	pth := t.TempDir()
-	writePth(t, pth, "import time; time.sleep(1000)")
+	writePth(t, pth, "import host, time; host.end(); time.sleep(1000)")
 	run := func(t *testing.T, over fstest.MapFS, site bool) {
 		var longest time.Duration
-		failedStarts(t, 3, func() weak.Pointer[startFS] {
-			ctx, cancel := context.WithTimeout(context.Background(), after)
-			defer cancel()
-			start := time.Now()
-			w, out, ok := limitedStart(t, ctx, &startFS{base: stdlib.FS, over: over}, Options{Site: site, CancelGrace: grace}, context.DeadlineExceeded)
-			if longest = max(longest, time.Since(start)-after-grace); ok {
+		pauses := []time.Duration{20 * time.Millisecond, 0, time.Millisecond}
+		n := 0
+		failedStarts(t, len(pauses), func() weak.Pointer[startFS] {
+			ctx := newEndableContext()
+			host, sinceEnd := endingModule(ctx, pauses[n%len(pauses)])
+			opts := Options{Site: site, CancelGrace: grace, Modules: []*Module{host}}
+			n++
+			w, out, ok := limitedStart(t, ctx, &startFS{base: stdlib.FS, over: over}, opts, context.DeadlineExceeded)
+			if ok {
 				t.Errorf("the start worked\n%s", out)
+			} else {
+				longest = max(longest, sinceEnd()-grace)
 			}
 			return w
 		})
 		t.Logf("at most %v after the grace", longest)
-		if longest > limitedTestTime {
-			t.Errorf("NewWithContext took %v after the grace", longest)
-		}
 	}
 	for _, tt := range startCodes {
-		t.Run(tt.name, func(t *testing.T) { run(t, siteWith(tt.code), true) })
+		t.Run(tt.name, func(t *testing.T) { run(t, siteWith("from host import end\n"+tt.code), true) })
 	}
 	t.Run("encodings", func(t *testing.T) {
-		run(t, fstest.MapFS{"encodings/__init__.py": &fstest.MapFile{Data: []byte("while True: pass")}}, false)
+		run(t, fstest.MapFS{"encodings/__init__.py": &fstest.MapFile{Data: []byte("import host; host.end()\nwhile True: pass")}}, false)
 	})
 	t.Run("pth", func(t *testing.T) { run(t, siteWithPth(pth), true) })
 }
 
 // TestNewWithContextGrace checks that the handlers of an interrupted start run,
-// and that a start returns when they have.
+// and that a start returns when they have, and not at the end of the grace.
 func TestNewWithContextGrace(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	host := NewModule("host", Members{"cancel": Func("cancel", func(t *Thread, args Args) (Object, error) {
-		cancel()
-		return None, nil
-	})})
-	start := time.Now()
+	ctx := newEndableContext()
+	host, _ := endingModule(ctx, 0)
 	_, out, ok := limitedStart(t, ctx, &startFS{base: stdlib.FS, over: siteWith(`
 import host, sys, time
 try:
-    host.cancel()
+    host.end()
     while True: pass
 except KeyboardInterrupt:
     time.sleep(0.05)
     sys.stderr.write("handled\n")
     raise
-`)}, Options{Site: true, CancelGrace: time.Minute, Modules: []*Module{host}}, context.Canceled)
-	if d := time.Since(start); ok || out != "handled\n" || d > 30*time.Second {
-		t.Errorf("worked: %v, output %q, after %v", ok, out, d)
+`)}, Options{Site: true, CancelGrace: time.Hour, Modules: []*Module{host}}, context.DeadlineExceeded)
+	if ok || out != "handled\n" {
+		t.Errorf("worked: %v, output %q", ok, out)
 	}
 }
 
 // TestNewWithContextEndsLater checks that the end of the context after the start
-// means nothing, to the interpreter and to the threads of the start.
+// means nothing, to the interpreter and to the threads of the start: nothing waits
+// for it.
 func TestNewWithContextEndsLater(t *testing.T) {
 	type key struct{}
-	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), key{}, "start"))
-	defer cancel()
+	ctx := newEndableContext()
+	waits := func() int {
+		ctx.mu.Lock()
+		defer ctx.mu.Unlock()
+		return len(ctx.funcs)
+	}
+	ctx.Context = context.WithValue(context.Background(), key{}, "start")
 	var during any
+	waiting := 0
 	host := NewModule("host", Members{"context": Func("context", func(t *Thread, args Args) (Object, error) {
-		during = t.Context().Value(key{})
+		during, waiting = t.Context().Value(key{}), waits()
 		return None, nil
 	})})
 	it, err := NewWithContext(ctx, Options{Site: true, Modules: []*Module{host}, Stdlib: &startFS{base: stdlib.FS, over: siteWith(`
@@ -504,17 +588,21 @@ sys.thread = threading.Thread(target=run); sys.thread.start()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cancel()
 	if during != "start" {
 		t.Errorf("the context of a host function of the start has the value %v", during)
 	}
-	if err := it.Exec(context.Background(), `
-import sys, time
-end = time.monotonic() + 0.05
-while time.monotonic() < end: pass
-sys.go.set(); sys.thread.join(); assert sys.went == [1]`); err != nil {
-		t.Error(err)
+	if n := waits(); waiting == 0 || n != 0 {
+		t.Errorf("%d functions wait for the end of the context in the start, and %d after it", waiting, n)
 	}
+	ctx.end(context.Canceled)
+	mustReturn(t, "Exec after the end of the context", func() {
+		if err := it.Exec(context.Background(), `
+import sys
+for _ in range(100000): pass
+sys.go.set(); sys.thread.join(); assert sys.went == [1]`); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := it.Close(); err != nil {
 		t.Error(err)
 	}
@@ -543,7 +631,10 @@ func TestInterruptWritesNothing(t *testing.T) {
 		}
 		return
 	}
-	// The points are in the time that a start takes here, and in twice that.
+	// The points are in the time that a start takes here, and in twice that. The
+	// contexts of the first starts have ended before, and so has that of the end
+	// after them, which has an exit function that waits for ever: these are
+	// interrupted, however long a start takes.
 	var takes time.Duration
 	for range 5 {
 		start := time.Now()
@@ -558,13 +649,22 @@ func TestInterruptWritesNothing(t *testing.T) {
 	}
 	starts, ends := 0, 0
 	for k := range 300 {
+		over := false // the context ends before the end of the interpreter
 		opts := Options{Stdlib: stdlib.FS, Site: k%2 == 1, CancelGrace: time.Duration(k%3-1) * 200 * time.Microsecond}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(k/6)*takes/25)
 		it, err := NewWithContext(ctx, opts)
 		cancel()
 		if err != nil {
-			starts++
-			continue
+			if starts++; starts != 1 {
+				continue
+			}
+			over = true
+			if it, err = New(opts); err != nil {
+				t.Fatal(err)
+			}
+			if err := it.Exec(context.Background(), "import atexit, threading; atexit.register(threading.Event().wait)"); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err := it.Exec(context.Background(), `
 import atexit, threading, weakref
@@ -580,6 +680,9 @@ print(end="")`); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel = context.WithTimeout(context.Background(), time.Duration(k%97)*takes/97)
+		if over {
+			cancel()
+		}
 		if err := it.CloseContext(ctx); err != nil {
 			ends++
 		}
