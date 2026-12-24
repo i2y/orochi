@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -370,18 +371,20 @@ func tracebackOf(err error) string {
 
 // TestRunBoundsAfterReturn: the end of the thread state of a Run runs Python
 // code too, that of threading.local, after the function of the Run has
-// returned. It cannot change what Run returns.
+// returned. It cannot change what Run returns. The context ends in that code.
 func TestRunBoundsAfterReturn(t *testing.T) {
 	const locals = "tl = threading.local(); tl.x = 1\nseen = []\n"
 	for name, src := range map[string]string{
 		// A callback for the end of the object that stands for the thread.
 		"callback": locals + `
+def ends(r):
+    begun(); spin()
 def walk(o, depth):
     for r in gc.get_referents(o):
         if isinstance(r, weakref.ref):
             r = r()
         if type(r).__name__ == '_localdummy':
-            seen.append(weakref.ref(r, spin))
+            seen.append(weakref.ref(r, ends))
         elif depth and isinstance(r, (dict, set, tuple)):
             walk(r, depth - 1)
 walk(tl, 3)`,
@@ -393,19 +396,23 @@ walk(tl, 3)`,
 				if err := it.Exec(context.Background(), boundsPrelude); err != nil {
 					t.Fatal(tracebackOf(err))
 				}
-				ctx, cancel := context.WithCancel(context.Background())
-				defer cancel()
-				if steps == 0 {
-					defer time.AfterFunc(200*time.Millisecond, cancel).Stop()
-				}
+				in := newInterruption(0, context.Canceled)
+				defer in.stop()
+				in.began.Store(steps != 0) // then the steps end it
 				var err error
 				if !bounded(t, "Run", func() {
-					err = it.Run(ctx, func(th *Thread) error {
+					err = it.Run(in.ctx, func(th *Thread) error {
+						if err := in.define(th); err != nil {
+							return err
+						}
 						th.SetMaxSteps(steps)
 						return th.Exec(src)
 					})
 				}) {
 					return
+				}
+				if steps == 0 && in.ended.Load() == nil {
+					t.Error("the callback did not run")
 				}
 				if err != nil {
 					t.Errorf("Run returned %v", tracebackOf(err))
@@ -462,26 +469,23 @@ func TestSignalsAfterSystem(t *testing.T) {
 			t.Fatal("SIGINT stays ignored or handled")
 		}
 	}
-	done := filepath.Join(t.TempDir(), "done")
+	threads := interpreterThreads()
+	shell := newShellThatWaits(t)
 	it := startTestInterpreter(t, nil)
 	if err := execMain(it, `
 import os, signal, threading, time
 assert signal.getsignal(signal.SIGINT) is None, signal.getsignal(signal.SIGINT)
 signal.signal(signal.SIGINT, signal.default_int_handler)
-threading.Thread(target=os.system, args=("sleep 1; : > '`+done+`'",), daemon=True).start()
-time.sleep(0.3)
+threading.Thread(target=os.system, args=(`+strconv.Quote(shell.command)+`,), daemon=True).start()
+while not os.path.exists(`+pyRepr(shell.began)+`): time.sleep(0.001)
 `); err != nil {
 		t.Fatal(err)
 	}
 	closeTestInterpreter(t, it)
-	for deadline := time.Now().Add(boundsWatchdog); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(done); err == nil {
-			break
-		} else if time.Now().After(deadline) {
-			t.Fatal("the shell did not end")
-		}
+	shell.end(t)
+	if left := threadsLeft(threads); left != "" {
+		t.Fatalf("the thread does not leave os.system:\n%s", left)
 	}
-	time.Sleep(300 * time.Millisecond)
 	it = startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
 	if err := execMain(it, `
@@ -490,7 +494,7 @@ assert signal.getsignal(signal.SIGINT) is None, signal.getsignal(signal.SIGINT)
 signal.signal(signal.SIGINT, signal.default_int_handler)
 try:
     os.kill(os.getpid(), signal.SIGINT)
-    time.sleep(5)
+    time.sleep(60)
 except KeyboardInterrupt:
     pass
 else:
@@ -784,13 +788,15 @@ func TestTracebackWithoutPythonReadsFiles(t *testing.T) {
 func TestTracebackInInterruptedRun(t *testing.T) {
 	it := startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
-	if err := it.Exec(context.Background(), "def f():\n    while True: pass\n"); err != nil {
+	if err := it.Exec(context.Background(), "def f():\n    while True: begun()\n"); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
+	in := newInterruption(0, context.DeadlineExceeded)
 	var inside string
-	err := it.Run(ctx, func(th *Thread) error {
+	err := it.Run(in.ctx, func(th *Thread) error {
+		if err := in.define(th); err != nil {
+			return err
+		}
 		err := th.Exec("f()")
 		var exc *Exception
 		if errors.As(err, &exc) {
@@ -936,13 +942,7 @@ a.execute('begin exclusive')
 		"b.executescript('insert into t values (1)')",
 		"a.execute('with recursive c(x) as (select 1 union all select x+1 from c) select count(*) from c')",
 	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		var err error
-		ok := bounded(t, "Run", func() { err = it.Exec(ctx, src) })
-		cancel()
-		if !ok {
-			return
-		}
+		err, _ := newInterruption(inWait, context.DeadlineExceeded).run(t, it, "begun()\n"+src)
 		var exc *Exception
 		if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &exc) || exc.Type != "KeyboardInterrupt" {
 			t.Errorf("%s: %v, want the interrupt", src, err)
@@ -959,9 +959,7 @@ assert next(rows) == (1,)
 	}
 	// A statement whose rows are still to fetch does not keep the
 	// interruption.
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	if err := it.Exec(ctx, "a.execute('with recursive c(x) as (select 1 union all select x+1 from c) select count(*) from c')"); !errors.Is(err, context.DeadlineExceeded) {
+	if err, _ := newInterruption(inWait, context.DeadlineExceeded).run(t, it, "begun()\na.execute('with recursive c(x) as (select 1 union all select x+1 from c) select count(*) from c')"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("the statement returned %v", err)
 	}
 	if err := it.Exec(context.Background(), `

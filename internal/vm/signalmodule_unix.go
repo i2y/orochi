@@ -1187,6 +1187,14 @@ func sighub_intr_end() {
 	}
 }
 
+// PySignal_InterruptsCalls reports whether intr_signal has the handler of
+// sighub_intr_begin now (orochi's: the tests of the public package ask).
+func PySignal_InterruptsCalls() bool {
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	return sighub.intrCount != 0
+}
+
 /* --- the run's event ---------------------------------------------------- */
 
 // signal_event returns the event of the run of state: a channel that is

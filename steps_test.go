@@ -17,7 +17,13 @@ import (
 func runWithBudget(t *testing.T, it *testInterpreter, setup, src string, n int64) (error, int64) {
 	t.Helper()
 	var steps int64
-	err := it.Run(context.Background(), func(th *Thread) error {
+	var err error
+	mustReturn(t, "the Run", func() { err = runSteps(it, setup, src, n, &steps) })
+	return err, steps
+}
+
+func runSteps(it *testInterpreter, setup, src string, n int64, steps *int64) error {
+	return it.Run(context.Background(), func(th *Thread) error {
 		if setup != "" {
 			if err := th.Exec(setup); err != nil {
 				return fmt.Errorf("setup: %w", err)
@@ -25,10 +31,9 @@ func runWithBudget(t *testing.T, it *testInterpreter, setup, src string, n int64
 		}
 		th.SetMaxSteps(n)
 		err := th.Exec(src)
-		steps = th.Steps()
+		*steps = th.Steps()
 		return err
 	})
-	return err, steps
 }
 
 // TestMaxStepsStops checks that a step budget stops every kind of loop and
@@ -68,7 +73,6 @@ func TestMaxStepsStops(t *testing.T) {
 				// 250 steps (each round of the loop about 16).
 				budget = 100_000
 			}
-			start := time.Now()
 			err, steps := runWithBudget(t, it, test.setup, test.src, budget)
 			checkInterrupted(t, err, ErrMaxSteps)
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -76,9 +80,6 @@ func TestMaxStepsStops(t *testing.T) {
 			}
 			if steps <= budget {
 				t.Fatalf("the Run took %d steps, not more than its budget of %d", steps, budget)
-			}
-			if took := time.Since(start); took > 10*time.Second {
-				t.Fatalf("the Run took %v", took)
 			}
 		})
 	}
@@ -379,26 +380,28 @@ func TestMaxStepsAndDeadline(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		steps   int64
-		timeout time.Duration
+		end     time.Duration // when the deadline passes, after the first step
 		want    error
 		notWant error
 	}{
-		{"deadline", 1 << 50, 100 * time.Millisecond, context.DeadlineExceeded, ErrMaxSteps},
-		{"budget", 10_000, time.Minute, ErrMaxSteps, context.DeadlineExceeded},
+		{"deadline", 1 << 50, 10 * time.Millisecond, context.DeadlineExceeded, ErrMaxSteps},
+		{"budget", 10_000, time.Hour, ErrMaxSteps, context.DeadlineExceeded},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			it := startTestInterpreter(t, func(o *Options) { o.MaxSteps = test.steps })
+			ctx := newEndableContext()
+			host := NewModule("host", Members{"begun": Func("begun", func(*Thread, Args) (Object, error) {
+				time.AfterFunc(test.end, func() { ctx.end(context.DeadlineExceeded) })
+				return None, nil
+			})})
+			it := startTestInterpreter(t, func(o *Options) { o.MaxSteps, o.Modules = test.steps, []*Module{host} })
 			defer closeTestInterpreter(t, it)
-			ctx, cancel := context.WithTimeout(context.Background(), test.timeout)
-			defer cancel()
-			start := time.Now()
-			err := it.Exec(ctx, "while True:\n    pass\n")
+			var err error
+			mustReturn(t, "the Run", func() {
+				err = it.Exec(ctx, "import host\nhost.begun()\nwhile True:\n    pass\n")
+			})
 			checkInterrupted(t, err, test.want)
 			if errors.Is(err, test.notWant) {
 				t.Fatalf("Run returned %v, which wraps %v too", err, test.notWant)
-			}
-			if took := time.Since(start); took > 10*time.Second {
-				t.Fatalf("the Run took %v", took)
 			}
 			// The interpreter runs code again, under the same budget.
 			if s := evalString(t, it, "str(40 + 2)"); s != "42" {

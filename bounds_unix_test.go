@@ -188,6 +188,12 @@ func TestGivenUpCalls(t *testing.T) {
 	closeTestInterpreter(t, it)
 }
 
+// isSocket reports whether the descriptor fd is open for a socket.
+func isSocket(fd int) bool {
+	var st unix.Stat_t
+	return unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFSOCK
+}
+
 // TestGivenUpClose: what a Run closed is closed when it returns, also when
 // the close of a socket with SO_LINGER waited, so that the numbers of the
 // descriptors are free for the host.
@@ -221,37 +227,42 @@ a.close(); os.close(null)
 		if err := it.Exec(context.Background(), setup); err != nil {
 			t.Fatal(tracebackOf(err))
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		var fd int64
-		var err error
-		ok := bounded(t, c.src, func() {
-			err = it.Run(ctx, func(th *Thread) error {
-				v, err := th.Eval("n")
-				if err != nil {
-					return err
+		fd, err := strconv.Atoi(evalString(t, it, "str(n)"))
+		if err != nil || fd < 400 {
+			t.Fatalf("the descriptor is %d, %v", fd, err)
+		}
+		// The context ends once the close of the socket waits: its number is not
+		// the socket's any more then. dup2 does not wait.
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			for isSocket(fd) {
+				select {
+				case <-done:
+					return
+				case <-time.After(time.Millisecond):
 				}
-				if fd, err = th.Int(v); err != nil {
-					return err
-				}
-				return th.Exec(c.src)
-			})
-		})
+			}
+			if !strings.HasPrefix(c.src, "os.dup2") {
+				cancel()
+			}
+		}()
+		ok := bounded(t, c.src, func() { err = it.Exec(ctx, c.src) })
+		t.Logf("%s returned %v", c.src, err)
+		close(done)
 		cancel()
 		if !ok {
 			return
 		}
-		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		if err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatal(tracebackOf(err))
-		}
-		if fd < 400 {
-			t.Fatalf("the descriptor is %d", fd)
 		}
 		// The host takes the numbers that are free.
 		null, err := os.Open("/dev/null")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for n := int(fd); n < int(fd)+c.closed; n++ {
+		for n := fd; n < fd+c.closed; n++ {
 			var st unix.Stat_t
 			if unix.Fstat(n, &st) == nil {
 				t.Errorf("%s: descriptor %d is open after the Run", c.src, n)
@@ -260,7 +271,7 @@ a.close(); os.close(null)
 			}
 		}
 		time.Sleep(1300 * time.Millisecond)
-		for n := int(fd); n < int(fd)+2; n++ {
+		for n := fd; n < fd+2; n++ {
 			if err := unix.Close(n); err != nil {
 				t.Errorf("%s: something closed descriptor %d after the Run: %v", c.src, n, err)
 			}

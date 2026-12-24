@@ -112,14 +112,14 @@ func interpreterThreads() map[string]string {
 // threadsLeft waits until no goroutine runs a thread of an interpreter but those
 // of before, and returns the stacks of the ones that go on.
 func threadsLeft(before map[string]string) string {
-	for i := 0; ; i++ {
+	for start := time.Now(); ; {
 		var left strings.Builder
 		for id, stack := range interpreterThreads() {
 			if _, ok := before[id]; !ok {
 				left.WriteString(stack + "\n\n")
 			}
 		}
-		if left.Len() == 0 || i == 250 {
+		if left.Len() == 0 || time.Since(start) > hangTime {
 			return left.String()
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -142,13 +142,7 @@ func TestCloseWaitingThreads(t *testing.T) {
 			if err := it.Exec(context.Background(), waitingSource(t.TempDir(), w.wait)); err != nil {
 				t.Fatalf("%v\n%s", err, &out)
 			}
-			start := time.Now()
-			if err := it.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if d := time.Since(start); d > 10*time.Second {
-				t.Errorf("Close took %v", d)
-			}
+			closeWithin(t, it.Close)
 			if left := threadsLeft(threads); left != "" {
 				t.Errorf("a thread is left:\n%s", left)
 			}
@@ -211,6 +205,34 @@ func TestCloseWaitingThreadsMemory(t *testing.T) {
 	}
 }
 
+// shellThatWaits is a command of the shell that ends when the test says so, and
+// at the latest with the test.
+type shellThatWaits struct {
+	command            string
+	began, goes, ended string // files that say how far it is
+}
+
+func newShellThatWaits(t *testing.T) *shellThatWaits {
+	dir := t.TempDir()
+	s := &shellThatWaits{began: filepath.Join(dir, "began"), goes: filepath.Join(dir, "goes"), ended: filepath.Join(dir, "ended")}
+	s.command = fmt.Sprintf(": > '%s'; while [ -e '%[1]s' ] && ! [ -e '%s' ]; do sleep 0.01; done; : > '%s'", s.began, s.goes, s.ended)
+	return s
+}
+
+// end lets the command go on and waits for its last step.
+func (s *shellThatWaits) end(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat(s.ended); err == nil {
+		t.Error("the shell has ended before")
+	}
+	if err := os.WriteFile(s.goes, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !comesTrue(func() bool { _, err := os.Stat(s.ended); return err == nil }) {
+		t.Fatal("the shell did not end")
+	}
+}
+
 // TestCloseLeavesChildren checks that Close leaves the child processes alone
 // that daemon threads wait for, as those of CPython outlive the process, and
 // that each thread ends with its child.
@@ -229,26 +251,16 @@ func TestCloseLeavesChildren(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 			threads := interpreterThreads()
-			done := filepath.Join(t.TempDir(), "done")
+			shell := newShellThatWaits(t)
 			it := newWaitingInterpreter(t, cache, &out)
 			if err := it.Exec(context.Background(), fmt.Sprintf("import os, subprocess, threading, time\ncommand = %q\n"+
-				"threading.Thread(target=lambda: %s, daemon=True).start()\ntime.sleep(0.3)", "sleep 1; : > '"+done+"'", wait)); err != nil {
+				"threading.Thread(target=lambda: %s, daemon=True).start()\n"+
+				"while not os.path.exists(%q): time.sleep(0.001)\n"+
+				"time.sleep(0.02)  # mostly the thread waits then", shell.command, wait, shell.began)); err != nil {
 				t.Fatalf("%v\n%s", err, &out)
 			}
-			if err := it.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := os.Stat(done); err == nil {
-				t.Error("Close waited for the child")
-			}
-			for i := 0; ; i++ {
-				if _, err := os.Stat(done); err == nil {
-					break
-				} else if i == 500 {
-					t.Fatal("the child did not end")
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
+			closeWithin(t, it.Close) // the child does not end before it
+			shell.end(t)
 			if left := threadsLeft(threads); left != "" {
 				t.Errorf("a thread is left:\n%s", left)
 			}

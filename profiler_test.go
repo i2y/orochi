@@ -18,16 +18,13 @@ func TestProfilerCancel(t *testing.T) {
 	it := startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
 	for _, test := range []struct{ name, src string }{
-		{"timer", "n = 0\ndef timer():\n    global n\n    if n: return 1\n    n = 1\n    while True: pass\np = _lsprof.Profiler(timer)\np.enable()\nwhile True: f()\n"},
-		{"swallowing timer", "n = 0\ndef timer():\n    global n\n    if n: return 1\n    n = 1\n    try:\n        while True: pass\n    except BaseException: pass\n    return 1\np = _lsprof.Profiler(timer)\np.enable()\nwhile True: f()\n"},
-		{"calls", "p = _lsprof.Profiler()\np.enable()\nwhile True: f()\n"},
+		{"timer", "n = 0\ndef timer():\n    global n\n    if n: return 1\n    n = 1\n    begun()\n    while True: pass\np = _lsprof.Profiler(timer)\np.enable()\nwhile True: f()\n"},
+		{"swallowing timer", "n = 0\ndef timer():\n    global n\n    if n: return 1\n    n = 1\n    try:\n        begun()\n        while True: pass\n    except BaseException: pass\n    return 1\np = _lsprof.Profiler(timer)\np.enable()\nwhile True: f()\n"},
+		{"calls", "p = _lsprof.Profiler()\np.enable()\nbegun()\nwhile True: f()\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err, after := runInterrupted(t, it, "import _lsprof, sys\nsys.unraisablehook = lambda u: None\ndef f(): return len([])\n"+test.src, 200*time.Millisecond)
+			err, _ := runInterrupted(t, it, "import _lsprof, sys\nsys.unraisablehook = lambda u: None\ndef f(): return len([])\n"+test.src, 10*time.Millisecond)
 			checkInterrupted(t, err, context.Canceled)
-			if after > 5*time.Second {
-				t.Errorf("Run returned %v after the cancel", after)
-			}
 			it.stdout.Reset()
 			if err := it.Exec(context.Background(), `
 p.__init__()

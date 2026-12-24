@@ -97,19 +97,20 @@ while True: open(path).read()
 	} {
 		t.Run(name, func(t *testing.T) {
 			it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 200 * time.Millisecond })
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
-			start := time.Now()
-			err := it.Exec(ctx, fmt.Sprintf(`
+			err := it.Exec(context.Background(), fmt.Sprintf(`
 import threading
 path, began, never = %q, threading.Event(), threading.Event()
 class Waits:
     def __init__(self): self.f = open(path, "a"); self.f.write("y")
-    def __del__(self): began.set(); never.wait()
+    def __del__(self): began.set(); begun(); never.wait()
 def drop(): Waits()
-`, filepath.Join(t.TempDir(), "a"))+src)
-			if d := time.Since(start); err == nil && name != "own" || d > 20*time.Second {
-				t.Errorf("Exec returned %v after %v", err, d)
+`, filepath.Join(t.TempDir(), "a")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The context ends once the finalizer waits.
+			if err, _ := runInterrupted(t, it, src, inWait); err == nil && name != "own" {
+				t.Error("Exec returned no error")
 			}
 			if err := it.Exec(context.Background(), "never.set()"); err != nil {
 				t.Error(err)

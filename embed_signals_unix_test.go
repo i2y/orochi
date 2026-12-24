@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/vm"
 )
 
 // TestRunKeepsSignals checks that the signals of a Go program stay its own
@@ -30,9 +31,8 @@ func TestRunKeepsSignals(t *testing.T) {
 	const env = "OROCHI_TEST_KEEPS_SIGNALS"
 	dir := os.Getenv(env)
 	if dir == "" {
-		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRunKeepsSignals$", "-test.timeout=60s")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRunKeepsSignals$", "-test.timeout=5m")
 		cmd.Env = append(os.Environ(), env+"="+t.TempDir())
-		cmd.WaitDelay = 5 * time.Second
 		out, err := cmd.CombinedOutput()
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM || !strings.Contains(string(out), "all kept") {
@@ -61,7 +61,7 @@ func TestRunKeepsSignals(t *testing.T) {
 				if got != sig {
 					t.Fatalf("%s: got %v, sent %v", when, got, sig)
 				}
-			case <-time.After(10 * time.Second):
+			case <-time.After(hangTime):
 				t.Fatalf("%s: %v did not come", when, sig)
 			}
 		}
@@ -110,16 +110,19 @@ func TestRunKeepsSignals(t *testing.T) {
 		}
 	}
 	// The handler goes a moment after the call that it interrupted.
-	time.Sleep(300 * time.Millisecond)
+	if !comesTrue(func() bool { return !vm.PySignal_InterruptsCalls() }) {
+		t.Fatal("orochi keeps its handler")
+	}
 	come("after the calls", notified...)
+	come("once more", notified...) // not a second one of those before
 	select {
 	case sig := <-ch:
 		t.Errorf("one more %v", sig)
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	if !t.Failed() {
 		os.Stdout.WriteString("all kept\n")
 		syscall.Kill(os.Getpid(), syscall.SIGTERM)
-		time.Sleep(10 * time.Second)
+		time.Sleep(hangTime)
 	}
 }

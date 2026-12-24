@@ -37,7 +37,7 @@ func TestDescriptorsAfterNotify(t *testing.T) {
 			syscall.Kill(os.Getpid(), syscall.SIGUSR1)
 			select {
 			case <-c:
-			case <-time.After(10 * time.Second):
+			case <-time.After(hangTime):
 				t.Fatal("no signal")
 			}
 		}
@@ -53,7 +53,7 @@ func TestDescriptorsAfterNotify(t *testing.T) {
 	}
 	for name := range programs {
 		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestDescriptorsAfterNotify$")
 			cmd.Env = append(os.Environ(), env+"="+name)

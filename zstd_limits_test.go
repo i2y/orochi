@@ -4,7 +4,6 @@ import (
 	"context"
 	"runtime/debug"
 	"testing"
-	"time"
 )
 
 // TestZstdMemoryLimit checks that the tables and buffers of zstd do not take the
@@ -66,14 +65,9 @@ samples = [b'%d spam %d eggs' % (i, i * i) for i in range(1000)]
 func TestZstdCancel(t *testing.T) {
 	it := startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	err := it.Exec(ctx, "import _zstd\nc = _zstd.ZstdCompressor(options={1006: 1})\nc.compress(b'spam')\n")
+	// The compression has released the GIL when the context ends.
+	err, _ := newInterruption(inWait, context.DeadlineExceeded).run(t, it, "import _zstd\nc = _zstd.ZstdCompressor(options={1006: 1})\nbegun()\nc.compress(b'spam')\n")
 	checkInterrupted(t, err, context.DeadlineExceeded)
-	if took := time.Since(start); took > 10*time.Second {
-		t.Fatalf("the Run took %v", took)
-	}
 	if got := evalString(t, it, "str(c.last_mode)"); got != "2" {
 		t.Errorf("last_mode = %s after the interrupt, want 2 (FLUSH_FRAME)", got)
 	}

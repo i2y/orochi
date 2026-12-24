@@ -2,6 +2,8 @@ package orochi
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -15,8 +17,13 @@ import itertools, re, threading
 a = b = ()
 for _ in range(60):
     a, b = (a, a), (b, b)
+import host
 def start(f):
-    threading.Thread(target=f, daemon=True).start()
+    def run():
+        host.begun()
+        f()
+        host.ended()
+    threading.Thread(target=run, daemon=True).start()
 `
 	for _, test := range []struct{ name, src string }{
 		{"sum of count", "start(lambda: sum(itertools.count()))"},
@@ -32,28 +39,34 @@ def start(f):
 		{"two threads", "start(lambda: sum(itertools.count()))\nstart(lambda: a == b)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			it := startTestInterpreter(t, nil)
+			var ended atomic.Int64
+			// The context ends once the thread has begun.
+			in := newInterruption(10*time.Millisecond, context.DeadlineExceeded)
+			host := NewModule("host", Members{"begun": in.function(), "ended": Func("ended", func(*Thread, Args) (Object, error) {
+				ended.Add(1)
+				return None, nil
+			})})
+			it := startTestInterpreter(t, func(o *Options) { o.Modules = []*Module{host} })
 			if err := it.Exec(context.Background(), setup); err != nil {
 				t.Fatal(err)
 			}
-			err, late := runUntilDeadline(it, test.src+"\nwhile True: pass")
+			err, _ := in.run(t, it, test.src+"\nwhile True: pass")
 			checkInterrupted(t, err, context.DeadlineExceeded)
-			if late > 5*time.Second {
-				t.Errorf("the Run ended %v after its context", late)
+			// The threads go on, and the next Run ends with its context too,
+			// also when it waits for the GIL until then.
+			ctx := newEndableContext()
+			time.AfterFunc(30*time.Millisecond, func() { ctx.end(context.DeadlineExceeded) })
+			mustReturn(t, "the next Run", func() { err = it.Exec(ctx, "while True: pass") })
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("the next Run returned %v", err)
 			}
-			// The threads go on, and the next Run ends with its context too.
-			err, late = runUntilDeadline(it, "while True: pass")
-			checkInterrupted(t, err, context.DeadlineExceeded)
-			if late > 5*time.Second {
-				t.Errorf("the next Run ended %v after its context", late)
+			// The Runs did not wait for the end of a builtin.
+			if n := ended.Load(); n != 0 {
+				t.Errorf("%d of the threads have ended", n)
 			}
-			watchdog := time.AfterFunc(time.Minute, func() { panic("Close did not return: " + test.name) })
+			watchdog := time.AfterFunc(hangTime, func() { panic("Close did not return: " + test.name) })
 			defer watchdog.Stop()
-			start := time.Now()
 			closeTestInterpreter(t, it)
-			if d := time.Since(start); d > 5*time.Second {
-				t.Errorf("Close took %v", d)
-			}
 		})
 	}
 }

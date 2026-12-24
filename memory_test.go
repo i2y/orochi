@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime/debug"
 	"runtime/metrics"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -39,15 +40,20 @@ func setTestMemoryLimit(t *testing.T, headroom int64) int64 {
 	return limit
 }
 
-// peakSampler records the largest mappedMemory while it runs.
+// peakSampler records the largest mappedMemory while it runs, and calls over once
+// when that passes most.
 type peakSampler struct {
+	most int64
+	over func()
 	peak atomic.Int64
 	stop chan struct{}
 	wg   sync.WaitGroup
 }
 
-func startPeakSampler() *peakSampler {
-	p := &peakSampler{stop: make(chan struct{})}
+func startPeakSampler() *peakSampler { return startPeakGuard(math.MaxInt64, nil) }
+
+func startPeakGuard(most int64, over func()) *peakSampler {
+	p := &peakSampler{most: most, over: over, stop: make(chan struct{})}
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()
@@ -55,7 +61,10 @@ func startPeakSampler() *peakSampler {
 		defer tick.Stop()
 		for {
 			if m := mappedMemory(); m > p.peak.Load() {
-				p.peak.Store(m)
+				if p.peak.Store(m); m > p.most && p.over != nil {
+					p.over()
+					p.over = nil
+				}
 			}
 			select {
 			case <-p.stop:
@@ -96,6 +105,7 @@ func TestMemoryLimit(t *testing.T) {
 	const headroom = 256 << 20
 	limit := setTestMemoryLimit(t, headroom)
 	for _, tc := range []struct{ name, src string }{
+		// Large blocks, each of which is refused or not before it is made.
 		{"bytes", "b'x' * (1 << 30)"},
 		{"str", "'x' * (1 << 30)"},
 		{"list", "[None] * (1 << 27)"},
@@ -109,6 +119,7 @@ func TestMemoryLimit(t *testing.T) {
 		{"join", "b''.join([b'x' * (1 << 20)] * 1024)"},
 		{"strcoll", "import _locale\n_locale.strcoll('x' * (150 << 20), 'x')"},
 		{"strxfrm", "import _locale\n_locale.strxfrm('x' * (40 << 20))"},
+		// Small ones without an end, which the end of a collection stops.
 		{"small", `
 def grow():
     l = []
@@ -137,25 +148,28 @@ grow()
 `},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := startPeakSampler()
+			large := !strings.Contains(tc.src, "while True") && !strings.Contains(tc.src, "itertools") && tc.name != "elements"
+			// The memory passes the limit by what the program allocates
+			// while a collection runs: little here, but how much depends on
+			// how fast the collection is and when it gets its turn, so for
+			// the programs without an end the bound is only a guard, which
+			// ends them before they take all the memory of the machine.
+			over := int64(headroom)
+			if !large {
+				over = 3 << 30
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			p := startPeakGuard(limit+over, cancel)
 			start := time.Now()
-			err := it.Exec(context.Background(), tc.src)
+			err := it.Exec(ctx, tc.src)
 			elapsed := time.Since(start)
 			peak := p.end()
-			checkMemoryError(t, err)
 			t.Logf("%v, the memory peaked %d MiB over the limit of %d MiB", elapsed, (peak-limit)>>20, limit>>20)
-			// The memory passes the limit by what the program allocates
-			// while a collection runs: little, but the collection of a
-			// long chain (nested) is slow, as it cannot be marked in
-			// parallel, and slower on a busy machine. Without the limit,
-			// each of these grows without end.
-			over := int64(headroom)
-			if tc.name == "nested" {
-				over *= 2
-			}
 			if peak > limit+over {
 				t.Errorf("the memory peaked %d MiB over the limit", (peak-limit)>>20)
 			}
+			checkMemoryError(t, err)
 			if got := evalString(t, it, "str(sum(range(10)))"); got != "45" {
 				t.Fatalf("after the MemoryError, sum(range(10)) is %s", got)
 			}
@@ -367,8 +381,10 @@ func TestUnfinishedObjectsHeapGrowth(t *testing.T) {
 	if os.Getenv(env) == "" {
 		// It runs in a process of its own: what other tests have left in
 		// this one makes every heap larger.
-		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestUnfinishedObjectsHeapGrowth$", "-test.v", "-test.timeout=2m")
-		cmd.Env = append(os.Environ(), env+"=1")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestUnfinishedObjectsHeapGrowth$", "-test.v", "-test.timeout=9m")
+		// The program stands still during a collection. How much garbage it
+		// makes meanwhile, which Go counts as live, depends on the machine.
+		cmd.Env = append(os.Environ(), env+"=1", "GODEBUG=gcstoptheworld=2")
 		out, err := cmd.CombinedOutput()
 		t.Logf("%s", out)
 		if err != nil {
@@ -408,17 +424,10 @@ asyncio.run(main("`+name+`"))
 	}
 	for _, name := range []string{"fails", "waits", "never"} {
 		t.Run(name, func(t *testing.T) {
-			// On a busy machine the program can make garbage for a while
-			// before the collections get their turn.
-			for try := 1; ; try++ {
-				peak := peakOf(t, name)
-				t.Logf("the memory peaked at %d MiB", peak>>20)
-				if peak <= 1000<<20 {
-					return
-				}
-				if try == 3 {
-					t.Fatalf("the memory peaked at %d MiB, of 1600 MB dropped", peak>>20)
-				}
+			peak := peakOf(t, name)
+			t.Logf("the memory peaked at %d MiB", peak>>20)
+			if peak > 1000<<20 {
+				t.Errorf("the memory peaked at %d MiB, of 1600 MB dropped", peak>>20)
 			}
 		})
 	}

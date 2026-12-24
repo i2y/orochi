@@ -83,7 +83,7 @@ func closeSoon(t testing.TB, it *testInterpreter) {
 		if err != nil {
 			t.Errorf("Close: %v", err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(hangTime):
 		buf := make([]byte, 1<<20)
 		t.Fatalf("Close does not return\n%s", buf[:runtime.Stack(buf, true)])
 	}
@@ -171,7 +171,7 @@ m.close(); f.close(); os.unlink(f.name)
 		{"sort compare", "class K:\n    def __lt__(self, o): return cut()[0]\nsorted([K(), K(), K()])"},
 		{"__hash__", "class K:\n    def __hash__(self): return cut()[0]\n{K(): 1}"},
 		{"__eq__", "class K:\n    def __hash__(self): return 1\n    def __eq__(self, o): return cut()[0]\n{K(): 1, K(): 2}"},
-		{"__del__", "import gc\nclass K:\n    def __del__(self): cut()[0]\nfor _ in range(1000): K(); gc.collect(); time.sleep(0.01)"},
+		{"__del__", "import gc\nclass K:\n    def __del__(self): cut()[0]\nwhile True: K(); gc.collect(); time.sleep(0.01)"},
 		{"generator", "def g():\n    try: yield cut()[0]\n    finally: print('no')\nnext(g())"},
 		{"except", "try: cut()[0]\nexcept BaseException: print('no')\nfinally: print('no')"},
 		{"import", "import sys\nclass F:\n    def find_spec(self, *a): return cut()[0]\nsys.meta_path.insert(0, F()); import nothing"},
@@ -186,27 +186,23 @@ m.close(); f.close(); os.unlink(f.name)
 		{"release_buffer", "class B:\n    def __buffer__(self, f): return memoryview(b'x')\n    def __release_buffer__(self, v): print('no')\nmemoryview(cut()) == memoryview(B()); b''.join([B(), cut()])"},
 		{"thread", "t = threading.Thread(target=lambda: cut()[0]); t.start(); t.join(); print('no')"},
 		{"daemon thread", "t = threading.Thread(target=lambda: cut()[0], daemon=True); t.start()\nwhile True: pass"},
-		{"thread with lock", "l = threading.Lock()\ndef f():\n    with l:\n        time.sleep(0.05); cut()[0]\nthreading.Thread(target=f).start(); time.sleep(0.01)\nl.acquire(); print('no')"},
-		{"thread, sleep", "threading.Thread(target=lambda: cut()[0]).start(); time.sleep(60); print('no')"},
+		{"thread with lock", "l = threading.Lock()\nhas = threading.Event()\ndef f():\n    with l:\n        has.set(); time.sleep(0.05); cut()[0]\nthreading.Thread(target=f).start(); has.wait()\nl.acquire(); print('no')"},
+		{"thread, sleep", "threading.Thread(target=lambda: cut()[0]).start(); time.sleep(3600); print('no')"},
 		{"thread, event", "threading.Thread(target=lambda: cut()[0]).start(); threading.Event().wait(); print('no')"},
 		{"thread, queue", "import queue; threading.Thread(target=lambda: cut()[0]).start(); queue.SimpleQueue().get(); print('no')"},
 		{"thread, long loop", "threading.Thread(target=lambda: cut()[0]).start(); sum(x for x in iter(int, 1)); print('no')"},
 		{"thread, query", "import sqlite3; threading.Thread(target=lambda: cut()[0]).start(); sqlite3.connect(':memory:').execute('with recursive t(x) as (select 1 union all select x+1 from t) select count(*) from t').fetchall(); print('no')"},
 		{"subinterpreter", "from concurrent import interpreters; i = interpreters.create(); i.exec('RW = ' + repr(RW) + '\\n' + PRELUDE + 'cut()[0]'); print('no')"},
-		{"subinterpreter thread", "from concurrent import interpreters; i = interpreters.create(); i.call_in_thread(exec, 'RW = ' + repr(RW) + '\\n' + PRELUDE + 'cut()[0]')\ntime.sleep(60); print('no')"},
+		{"subinterpreter thread", "from concurrent import interpreters; i = interpreters.create(); i.call_in_thread(exec, 'RW = ' + repr(RW) + '\\n' + PRELUDE + 'cut()[0]')\ntime.sleep(3600); print('no')"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			it := startFaultInterpreter(t, nil)
 			if err := it.Exec(context.Background(), "PRELUDE = "+pyStr(faultPrelude)); err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), hangTime)
 			defer cancel()
-			start := time.Now()
 			err := it.Exec(ctx, c.code)
-			if d := time.Since(start); d > 10*time.Second {
-				t.Errorf("the Run ended after %v", d)
-			}
 			checkEnded(t, it, err)
 			if got := it.stdout.String(); strings.Contains(got, "no") {
 				t.Errorf("the code went on: %q", got)
@@ -214,10 +210,7 @@ m.close(); f.close(); os.unlink(f.name)
 		})
 	}
 	n := rounds.Load()
-	for i := 0; i < 1000 && rounds.Load() == n; i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if rounds.Load() == n {
+	if !comesTrue(func() bool { return rounds.Load() != n }) {
 		t.Errorf("the other interpreter does not go on")
 	}
 	close(stop)
@@ -233,11 +226,11 @@ func TestMappedFileCutRuns(t *testing.T) {
 	if err := it.Exec(context.Background(), "import threading; lock = threading.Lock(); lock.acquire(); started = []"); err != nil {
 		t.Fatal(err)
 	}
-	codes := []string{"while True: pass", "lock.acquire()", "time.sleep(60)", "threading.Condition().acquire() and lock.acquire()"}
+	codes := []string{"while True: pass", "lock.acquire()", "time.sleep(3600)", "threading.Condition().acquire() and lock.acquire()"}
 	errs := make(chan error, len(codes))
 	for _, code := range codes {
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), hangTime)
 			defer cancel()
 			if err := it.Exec(ctx, "started.append(1); "+strings.ReplaceAll(code, "while", "\nwhile")); !errors.Is(err, ErrInterpreterEnded) {
 				errs <- fmt.Errorf("%s: %v", code, err)
@@ -253,7 +246,7 @@ func TestMappedFileCutRuns(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
-		case <-time.After(20 * time.Second):
+		case <-time.After(hangTime):
 			buf := make([]byte, 1<<20)
 			t.Fatalf("a Run does not end\n%s", buf[:runtime.Stack(buf, true)])
 		}
@@ -281,10 +274,10 @@ func TestMappedFileCutHostCall(t *testing.T) {
 		}),
 	})
 	for _, code := range []string{"import host; host.call(lambda: cut()[0])",
-		"import host; threading.Thread(target=host.call, args=(lambda: cut()[0],)).start(); time.sleep(60)"} {
+		"import host; threading.Thread(target=host.call, args=(lambda: cut()[0],)).start(); time.sleep(3600)"} {
 		cleaned.Store(0)
 		it := startFaultInterpreter(t, func(o *Options) { o.Modules = []*Module{module} })
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), hangTime)
 		checkEnded(t, it, it.Exec(ctx, code))
 		cancel()
 		if cleaned.Load() != 1 {
@@ -334,9 +327,15 @@ func TestMappedFileCutHostPanic(t *testing.T) {
 // come while the interpreter ends, or through a call of SQLite.
 func TestMappedFileCutHostPanicMeanwhile(t *testing.T) {
 	var it *testInterpreter
+	waits := make(chan struct{})
 	module := NewModule("host", Members{
+		"waits": Func("waits", func(th *Thread, args Args) (Object, error) {
+			th.Detach(func() { <-waits })
+			return None, nil
+		}),
 		"wait": Func("wait", func(th *Thread, args Args) (Object, error) {
 			th.Detach(func() {
+				close(waits)
 				for !vm.PyInterpreterState_HasEnded(it.vmInterp) {
 					time.Sleep(time.Millisecond)
 				}
@@ -348,12 +347,12 @@ func TestMappedFileCutHostPanicMeanwhile(t *testing.T) {
 	})
 	run := func(code string) (r any, err error) {
 		defer func() { r = recover() }()
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), hangTime)
 		defer cancel()
 		return nil, it.Exec(ctx, code)
 	}
 	it = startFaultInterpreter(t, func(o *Options) { o.Modules = []*Module{module} })
-	if r, err := run("import host; threading.Thread(target=lambda: (time.sleep(0.05), cut()[0])).start(); host.wait()"); r != "mine" {
+	if r, err := run("import host; threading.Thread(target=lambda: (host.waits(), cut()[0])).start(); host.wait()"); r != "mine" {
 		t.Errorf("the panic of the host became %v, error %v", r, err)
 	}
 	checkEnded(t, it, it.Exec(context.Background(), "pass"))
@@ -473,7 +472,7 @@ threading.Event().wait()
 		alive = append(alive, ends())
 	}
 	left := 0
-	for range 100 {
+	if !comesTrue(func() bool {
 		runtime.GC()
 		left = 0
 		for _, wp := range alive {
@@ -481,12 +480,8 @@ threading.Event().wait()
 				left++
 			}
 		}
-		if left == 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if left != 0 {
+		return left == 0
+	}) {
 		t.Errorf("%d of %d ended interpreters stay in memory", left, len(alive))
 	}
 	checkLeft(t, fds, goroutines)

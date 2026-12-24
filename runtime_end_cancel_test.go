@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,7 +37,7 @@ func returnsSoon(t *testing.T, what string, f func()) {
 	go func() { defer close(done); f() }()
 	select {
 	case <-done:
-	case <-time.After(30 * time.Second):
+	case <-time.After(hangTime):
 		buf := make([]byte, 1<<20)
 		t.Fatalf("%s does not return\n%s", what, buf[:runtime.Stack(buf, true)])
 	}
@@ -56,19 +57,21 @@ func nothingLeft(t *testing.T, f func(round int)) {
 	checkLeft(t, fds, goroutines)
 }
 
-// checkLeft waits up to three seconds until the process has no more than fds
+// checkLeft waits until the process has no more than fds
 // descriptors and goroutines goroutines. It judges by the readings of the
 // wait: a reading after it can be higher again for a moment, as the runtime
 // counts its goroutine of the cleanups while that calls one.
 func checkLeft(t *testing.T, fds, goroutines int) {
 	t.Helper()
 	var nfds, n int
-	for range 300 {
+	if comesTrue(func() bool {
 		if nfds, n = openFDs(), runtime.NumGoroutine(); nfds <= fds && n <= goroutines {
-			return
+			return true
 		}
 		runtime.GC()
-		time.Sleep(10 * time.Millisecond)
+		return false
+	}) {
+		return
 	}
 	buf := make([]byte, 1<<20)
 	t.Errorf("%d open descriptors, before %d, %d goroutines, before %d\n%s", nfds, fds, n, goroutines, buf[:runtime.Stack(buf, true)])
@@ -82,38 +85,44 @@ func TestMappedFileCutWhileCancelled(t *testing.T) {
 		setup, code string
 		fault       bool
 	}{
-		{"", "try:\n    while True: pass\nexcept KeyboardInterrupt: cut()[0]", true},
-		{"", "try: time.sleep(60)\nfinally: cut()[0]", true},
-		{"", "try: threading.Event().wait()\nexcept KeyboardInterrupt:\n    time.sleep(0.005 * ROUND); cut()[0]", true},
+		{"", "try:\n    host.begun()\n    while True: pass\nexcept KeyboardInterrupt: cut()[0]", true},
+		{"", "try: host.begun(); time.sleep(3600)\nfinally: cut()[0]", true},
+		{"", "try: host.begun(); threading.Event().wait()\nexcept KeyboardInterrupt:\n    time.sleep(0.005 * ROUND); cut()[0]", true},
 		// about when the grace ends
-		{"m = cut()", "try: time.sleep(60)\nexcept KeyboardInterrupt:\n    end = time.monotonic() + 0.036 + 0.002 * ROUND\n    while time.monotonic() < end: pass\n    m[0]", false},
+		{"m = cut()", "try: host.begun(); time.sleep(3600)\nexcept KeyboardInterrupt:\n    end = time.monotonic() + 0.036 + 0.002 * ROUND\n    while time.monotonic() < end: pass\n    m[0]", false},
 		// the text of the exception
-		{"import traceback; m = cut()\nclass E(Exception):\n    def __str__(self): return str(m[0])", "try: time.sleep(60)\nexcept KeyboardInterrupt: raise E", true},
-		{"import traceback\ntraceback.TracebackException.format = lambda *a, **k: (time.sleep(0.01), cut()[0])", "while True: pass", true},
-		// another thread
+		{"import traceback; m = cut()\nclass E(Exception):\n    def __str__(self): return str(m[0])", "try: host.begun(); time.sleep(3600)\nexcept KeyboardInterrupt: raise E", true},
+		{"import traceback\ntraceback.TracebackException.format = lambda *a, **k: (time.sleep(0.01), cut()[0])", "host.begun()\nwhile True: pass", true},
+		// Another thread, at about the time at which the ctx ends.
 		{"", "threading.Thread(target=lambda: (time.sleep(0.018 + 0.001 * ROUND), cut()[0])).start()\nwhile True: pass", false},
-		{"", "threading.Thread(target=lambda: (time.sleep(0.018 + 0.001 * ROUND), cut()[0])).start()\ntry: time.sleep(60)\nfinally: time.sleep(60)", false},
+		{"", "threading.Thread(target=lambda: (time.sleep(0.018 + 0.001 * ROUND), cut()[0])).start()\ntry: time.sleep(3600)\nfinally: time.sleep(3600)", false},
 		{"import sqlite3; c = sqlite3.connect(':memory:', check_same_thread=False)", "threading.Thread(target=lambda: (time.sleep(0.02), cut()[0])).start()\n" +
 			"c.execute('with recursive r(x) as (select 1 union all select x + 1 from r) select count(*) from r').fetchall()", false},
 		// a subinterpreter has the cancellation
 		{"from concurrent import interpreters; i = interpreters.create(); i.exec('RW = ' + repr(RW) + '\\n' + PRELUDE)",
-			"i.exec('try: time.sleep(60)\\nfinally: cut()[0]')", true},
+			"i.exec('import _imp; _imp._override_multi_interp_extensions_check(-1); import host\\ntry: host.begun(); time.sleep(3600)\\nfinally: cut()[0]')", true},
 	}
 	for i, c := range cases {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			grace := 40 * time.Millisecond
 			if c.fault {
-				grace = 20 * time.Second // the handlers get to the fault
+				grace = time.Hour // the handlers get to the fault
 			}
 			nothingLeft(t, func(round int) {
-				it := startFaultInterpreter(t, func(o *Options) { o.CancelGrace = grace })
-				if err := it.Exec(context.Background(), fmt.Sprintf("ROUND = %d; PRELUDE = %s\n", round, pyStr(faultPrelude))+c.setup); err != nil {
+				in := newInterruption(inWait, context.Canceled)
+				if !strings.Contains(c.code, "time.sleep(3600)") {
+					in.delay = 10 * time.Millisecond
+				}
+				it := startFaultInterpreter(t, func(o *Options) { o.CancelGrace, o.Modules = grace, []*Module{in.module()} })
+				it.epilogueTime = grace // as the text of the exception takes its time too
+				if err := it.Exec(context.Background(), fmt.Sprintf("import host; ROUND = %d; PRELUDE = %s\n", round, pyStr(faultPrelude))+c.setup); err != nil {
 					t.Fatal(err)
 				}
-				ctx, cancel := context.WithCancel(context.Background())
-				defer cancel()
-				time.AfterFunc(20*time.Millisecond, cancel)
-				returnsSoon(t, "the Run", func() { endedOr(t, it.Exec(ctx, c.code), c.fault) })
+				defer in.stop()
+				if !strings.Contains(c.code, "begun") {
+					time.AfterFunc(20*time.Millisecond, in.end)
+				}
+				returnsSoon(t, "the Run", func() { endedOr(t, it.Exec(in.ctx, c.code), c.fault) })
 				closeSoon(t, it)
 			})
 		})
@@ -126,7 +135,7 @@ func TestMappedFileCutWhileCancelled(t *testing.T) {
 func TestMappedFileCutThenCancelled(t *testing.T) {
 	for i, code := range []string{
 		"import host; host.hold()",
-		"import host\ntry: host.hold()\nfinally: time.sleep(60)",
+		"import host\ntry: host.hold()\nfinally: time.sleep(3600)",
 		"import hashlib\nm = bytes(1 << 20)\nwhile True: hashlib.sha256(m)",
 		"import socket; a, b = socket.socketpair(); a.recv(1)",
 		"r, w = os.pipe(); os.read(r, 1)",
@@ -175,7 +184,7 @@ func TestMappedFileCutCancelledClose(t *testing.T) {
 			defer cancel()
 			runs := make(chan error, 4)
 			for range 3 {
-				go func() { runs <- it.Exec(ctx, "try: time.sleep(60)\nfinally: time.sleep(60)") }()
+				go func() { runs <- it.Exec(ctx, "try: time.sleep(3600)\nfinally: time.sleep(3600)") }()
 			}
 			go func() {
 				runs <- it.Exec(ctx, "threading.Thread(target=lambda: (time.sleep(0.02), cut()[0])).start()\nwhile True: pass")
@@ -199,7 +208,7 @@ func TestMappedFileCutCancelledClose(t *testing.T) {
 	})
 	for i, code := range []string{
 		"threading.Thread(target=lambda: (time.sleep(0.018 + 0.001 * ROUND), cut()[0])).start()",
-		"import atexit\ndef f():\n    try: time.sleep(60)\n    finally: cut()[0]\natexit.register(f)",
+		"import atexit\ndef f():\n    try: time.sleep(3600)\n    finally: cut()[0]\natexit.register(f)",
 		// Without a fault, as the grace was over first, f sleeps on after Close.
 		"def f():\n    try: time.sleep(2)\n    except KeyboardInterrupt: cut()[0]\nthreading.Thread(target=f).start()\nimport atexit; atexit.register(cut)",
 	} {

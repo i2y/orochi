@@ -137,9 +137,11 @@ type Interpreter struct {
 	modules []*Module
 
 	cancelGrace time.Duration
-	maxSteps    int64
-	audit       func(*Thread, string, []Object) error
-	sandbox     *vm.Sandbox
+	// epilogueTime is the constant of that name, but for the tests.
+	epilogueTime time.Duration
+	maxSteps     int64
+	audit        func(*Thread, string, []Object) error
+	sandbox      *vm.Sandbox
 
 	runtimeError  vm.Value
 	typeError     vm.Value
@@ -195,10 +197,11 @@ func NewWithContext(ctx context.Context, opts Options) (*Interpreter, error) {
 		active:  make(map[uint64]*Thread),
 		modules: append([]*Module(nil), opts.Modules...),
 
-		cancelGrace: cancelGrace(opts.CancelGrace),
-		maxSteps:    opts.MaxSteps,
-		audit:       opts.Audit,
-		sandbox:     sandbox,
+		cancelGrace:  cancelGrace(opts.CancelGrace),
+		epilogueTime: epilogueTime,
+		maxSteps:     opts.MaxSteps,
+		audit:        opts.Audit,
+		sandbox:      sandbox,
 	}
 
 	var config vm.PyConfig
@@ -247,7 +250,7 @@ func NewWithContext(ctx context.Context, opts Options) (*Interpreter, error) {
 // newFromConfig opens an interpreter with a configuration that is not made
 // of Options (vm.PyConfig_Another).
 func newFromConfig(config *vm.PyConfig) (*Interpreter, error) {
-	interp := &Interpreter{active: make(map[uint64]*Thread), cancelGrace: cancelGrace(0)}
+	interp := &Interpreter{active: make(map[uint64]*Thread), cancelGrace: cancelGrace(0), epilogueTime: epilogueTime}
 	if err := interp.initialize(context.Background(), config); err != nil {
 		return nil, err
 	}

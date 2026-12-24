@@ -2195,7 +2195,7 @@ time.sleep(0.1)
 				if err != nil {
 					t.Fatal(err)
 				}
-			case <-time.After(30 * time.Second):
+			case <-time.After(hangTime):
 				t.Fatal("Close did not end")
 			}
 			// The import takes the lock, and fails as in CPython.
@@ -2206,7 +2206,7 @@ time.sleep(0.1)
 			if got := it.stderr.String(); !strings.Contains(got, "UserWarning: at Close") {
 				t.Errorf("stderr %q, want the warning of the finalizer", got)
 			}
-			deadline := time.Now().Add(10 * time.Second)
+			deadline := time.Now().Add(hangTime)
 			after := runtime.NumGoroutine()
 			for ; after > before+2 && time.Now().Before(deadline); after = runtime.NumGoroutine() {
 				time.Sleep(10 * time.Millisecond)
@@ -2255,7 +2255,7 @@ sub.close()
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(hangTime):
 		t.Fatal("the end of the subinterpreter did not end")
 	}
 	// The import takes the lock, and fails as in CPython.

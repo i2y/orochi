@@ -37,7 +37,7 @@ var hostSigintModules = []string{
 func TestHostSigintEnds(t *testing.T) {
 	if src := os.Getenv(hostSigint); src != "" {
 		it := startTestInterpreter(t, func(o *Options) { o.Stdout = os.Stdout })
-		err := it.Exec(context.Background(), src+"\nimport time\nprint('ready', flush=True)\ntime.sleep(20)")
+		err := it.Exec(context.Background(), src+"\nimport time\nprint('ready', flush=True)\ntime.sleep(90)")
 		fmt.Println("the program goes on:", err)
 		os.Exit(0)
 	}
@@ -146,7 +146,7 @@ func TestHostSigintNotify(t *testing.T) {
 		}
 		hits := func(it *testInterpreter, want int) {
 			t.Helper()
-			if err := execMain(it, fmt.Sprintf("import time\nfor _ in range(500):\n    if len(hits) >= %d: break\n    time.sleep(0.01)\nassert len(hits) == %[1]d, hits", want)); err != nil {
+			if err := execMain(it, fmt.Sprintf("import time\nfor _ in range(9000):\n    if len(hits) >= %d: break\n    time.sleep(0.01)\nassert len(hits) == %[1]d, hits", want)); err != nil {
 				t.Error(err)
 			}
 		}
@@ -176,7 +176,7 @@ func TestHostSigintNotify(t *testing.T) {
 			syscall.Kill(os.Getpid(), syscall.SIGINT)
 			select {
 			case <-c:
-			case <-time.After(5 * time.Second):
+			case <-time.After(hangTime):
 				t.Errorf("%s: SIGINT did not come", when)
 			}
 		})
@@ -185,7 +185,7 @@ func TestHostSigintNotify(t *testing.T) {
 	}
 	for name := range cases {
 		for _, order := range []string{"before", "after"} {
-			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestHostSigintNotify$", "-test.timeout=60s")
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestHostSigintNotify$", "-test.timeout=5m")
 			cmd.Env = append(os.Environ(), hostSigint+"="+order+": "+name)
 			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "the end of "+name) {
 				t.Errorf("Notify %s New, %s: %v\n%s", order, name, err, out)

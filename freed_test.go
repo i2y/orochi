@@ -47,8 +47,9 @@ poll = select.poll()
 			for range made {
 				interps = append(interps, runAndClose(t, test.src, test.interrupted))
 			}
+			// The stack of a goroutine of the test may still hold one.
 			alive := 0
-			for range 50 {
+			if !comesTrue(func() bool {
 				runtime.GC()
 				alive = 0
 				for _, w := range interps {
@@ -56,13 +57,8 @@ poll = select.poll()
 						alive++
 					}
 				}
-				if alive == 0 {
-					break
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			// The stack of a goroutine of the test may still hold one.
-			if alive > 2 {
+				return alive <= 2
+			}) {
 				t.Errorf("%d of %d interpreters are still in memory after their Close", alive, made)
 			}
 		})

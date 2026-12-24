@@ -15,7 +15,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 	"weak"
 
 	"github.com/i2y/orochi/internal/vm"
@@ -89,7 +88,7 @@ def drain():
 threading.Thread(target=drain).start()
 race(a.sendall)`},
 		{"send with timeout", `
-import socket; a, b = socket.socketpair(); a.settimeout(5)
+import socket; a, b = socket.socketpair(); a.settimeout(3600)
 def drain():
     while b.recv(1 << 20): pass
 threading.Thread(target=drain).start()
@@ -104,7 +103,7 @@ race(lambda m: (a.recv_into(m), a.recvmsg_into([m]), a.recvfrom_into(memoryview(
 import select, socket, queue
 a, b = socket.socketpair(); r, w = os.pipe()
 for f in (lambda: a.recv(1), lambda: select.select([a, r], [], []), lambda: os.read(r, 1), queue.Queue().get,
-          threading.Barrier(2).wait, threading.Semaphore(0).acquire, lambda: time.sleep(50)):
+          threading.Barrier(2).wait, threading.Semaphore(0).acquire, lambda: time.sleep(3600)):
     threading.Thread(target=f).start()
 time.sleep(0.2); cut()[0]`},
 		{"directories", "its = [os.scandir(RW) for _ in range(50)]; cut()[0]"},
@@ -159,12 +158,12 @@ async def main():
 asyncio.run(main())`},
 		{"asyncio thread", `
 import asyncio
-async def main(): await asyncio.gather(asyncio.to_thread(lambda: cut()[0]), asyncio.sleep(50))
+async def main(): await asyncio.gather(asyncio.to_thread(lambda: cut()[0]), asyncio.sleep(3600))
 asyncio.run(main())`},
 		{"asyncio wait", `
 import asyncio
 threading.Thread(target=lambda: (time.sleep(0.1), cut()[0])).start()
-asyncio.run(asyncio.sleep(50))`},
+asyncio.run(asyncio.sleep(3600))`},
 		{"pool", `
 from concurrent.futures import ThreadPoolExecutor
 with ThreadPoolExecutor(8) as p: list(p.map(lambda i: cut()[0], range(50)))`},
@@ -173,7 +172,7 @@ from concurrent.futures import InterpreterPoolExecutor
 with InterpreterPoolExecutor(3) as p: list(p.map(exec, [SUB + 'cut()[0]'] * 9, [{}] * 9))`},
 		{"subinterpreter waits", `
 from concurrent import interpreters; i = interpreters.create()
-i.call_in_thread(exec, 'import time; time.sleep(50)')
+i.call_in_thread(exec, 'import time; time.sleep(3600)')
 time.sleep(0.2); cut()[0]`},
 		{"buffer of another interpreter", `
 from concurrent import interpreters; i = interpreters.create(); m = cut()
@@ -185,7 +184,7 @@ q.put(memoryview(cut())); q.get()[0]`},
 open(os.path.join(RW, 'modx.py'), 'w').write('import sys, time; time.sleep(0.1); sys.cut()[0]')
 sys.cut = cut; sys.path.insert(0, RW)
 for _ in range(5): threading.Thread(target=__import__, args=('modx',)).start()
-__import__('modx'); time.sleep(20)`},
+__import__('modx'); time.sleep(3600)`},
 		{"buffered writer", `
 import io
 class R(io.RawIOBase):
@@ -193,17 +192,17 @@ class R(io.RawIOBase):
     def write(self, b): return cut()[0]
 w = io.BufferedWriter(R())
 for _ in range(3): threading.Thread(target=w.write, args=(bytes(99999),)).start()
-w.write(bytes(99999)); time.sleep(20)`},
+w.write(bytes(99999)); time.sleep(3600)`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fds, goroutines := openFDs(), runtime.NumGoroutine()
 			interp := runUntilFault(t, tt.code, certs)
 			left := func() bool { return interp.Value() != nil }
-			for range 200 {
-				if runtime.GC(); !left() && openFDs() <= fds && runtime.NumGoroutine() <= goroutines {
-					return
-				}
-				time.Sleep(20 * time.Millisecond)
+			if comesTrue(func() bool {
+				runtime.GC()
+				return !left() && openFDs() <= fds && runtime.NumGoroutine() <= goroutines
+			}) {
+				return
 			}
 			buf := make([]byte, 1<<20)
 			t.Errorf("the interpreter is left: %v, %d descriptors, before %d, %d goroutines, before %d\n%s", left(),
@@ -217,7 +216,7 @@ w.write(bytes(99999)); time.sleep(20)`},
 func runUntilFault(t *testing.T, code, certs string) weak.Pointer[vm.Interpreter] {
 	it := startFaultInterpreter(t, func(o *Options) { o.Sandbox.Read = append(o.Sandbox.Read, certs) })
 	code = "PRELUDE = " + pyStr(faultPrelude) + "\nCERT = " + pyStr(filepath.Join(certs, "keycert3.pem")) + racePrelude + code
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hangTime)
 	defer cancel()
 	err := it.Exec(ctx, code)
 	if ctx.Err() != nil || !errors.Is(err, ErrInterpreterEnded) && !(err == nil && strings.HasPrefix(it.stdout.String(), "OSError ")) {
@@ -271,9 +270,8 @@ def meanwhile(use):
 			// The interpreters are collected before the memory is read.
 			run := func() {
 				interp := runUntilFault(t, setup+tt.code, t.TempDir())
-				for i := 0; i < 200 && interp.Value() != nil; i++ {
-					runtime.GC()
-					time.Sleep(10 * time.Millisecond)
+				if !comesTrue(func() bool { runtime.GC(); return interp.Value() == nil }) {
+					t.Error("the interpreter stays in memory")
 				}
 			}
 			run()

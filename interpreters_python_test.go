@@ -137,15 +137,18 @@ for interp in interps:
 // on a subinterpreter that runs a loop on the Run's thread: the loop is
 // interrupted, and so is the Run. The interpreter works on afterwards.
 func TestPyInterpretersCancel(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	in := newInterruption(10*time.Millisecond, context.DeadlineExceeded)
+	it := startTestInterpreter(t, func(o *Options) {
+		o.CancelGrace = time.Hour // interp.close() ends by itself
+		o.Modules = []*Module{in.module()}
+	})
 	defer closeTestInterpreter(t, it)
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	err := it.Exec(ctx, `
+	err, _ := in.run(t, it, `
 from concurrent import interpreters
 interp = interpreters.create()
 try:
-    interp.exec("while True:\n    pass\n")
+    # The module of a host is not for subinterpreters that are isolated.
+    interp.exec("import _imp\n_imp._override_multi_interp_extensions_check(-1)\nimport host\nhost.begun()\nwhile True:\n    pass\n")
 finally:
     interp.close()
 `)

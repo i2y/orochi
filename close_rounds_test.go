@@ -11,8 +11,8 @@ import (
 	"github.com/i2y/orochi/stdlib"
 )
 
-// closeWithin calls close and fails the test when it takes longer than a
-// minute.
+// closeWithin calls close and fails the test when it does not
+// return.
 func closeWithin(t *testing.T, close func() error) {
 	t.Helper()
 	done := make(chan error, 1)
@@ -22,7 +22,7 @@ func closeWithin(t *testing.T, close func() error) {
 		if err != nil {
 			t.Errorf("Close: %v", err)
 		}
-	case <-time.After(time.Minute):
+	case <-time.After(hangTime):
 		t.Fatal("Close did not return")
 	}
 }
@@ -96,7 +96,7 @@ func TestCloseRunsLaterExitFunctions(t *testing.T) {
 		return th.Exec(`
 import atexit, threading, time
 def register(n):
-    time.sleep(0.01)  # until atexit has emptied its list
+    while atexit._ncallbacks(): time.sleep(0.001)  # until atexit has emptied its list
     atexit.register(f, n)
 def f(n):
     print(n)

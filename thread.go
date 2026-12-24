@@ -407,7 +407,7 @@ func formatExceptionTracebacksAt(t *Thread, err error, depth int) {
 	}
 	if e, ok := err.(*Exception); ok && e != nil && !e.tracebackFormatted &&
 		(e.Object.owner == nil || e.Object.owner == t.interp) {
-		vm.PyThreadState_StartEpilogue(t.ts, epilogueTime, epilogueSteps)
+		vm.PyThreadState_StartEpilogue(t.ts, t.interp.epilogueTime, epilogueSteps)
 		t.Traceback(e)
 		// Python code does not run any more for an exception whose
 		// formatting was interrupted.
