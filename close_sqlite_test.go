@@ -49,6 +49,8 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		{name: "one connection", code: "c = con()\ndef f():\n  started.set()\n  while True: c.execute('insert into t values (-1)'); c.execute('select count(*) from t').fetchall()\nfor _ in range(8): start(f)", commits: true},
 		{name: "cursor and statement", code: "c = con(); r = c.execute('select x from t'); r.fetchone()\ndef f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "cursor and function", code: "c = con(); r = c.execute('select x from t'); r.fetchone()\ndef f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
+		// A statement outside a transaction, half of whose changes are made.
+		{name: "half a statement", code: "def g(x):\n  if x == 10: sleep()\n  return -1\ndef f(): c = con(); c.create_function('g', 1, g); c.execute('update t set x = g(x)')\nstart(f)"},
 		// A finalizer of the program uses such a connection at the end.
 		{name: "finalizer and statement", code: finalizer + "def f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "finalizer and function", code: finalizer + "def f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},

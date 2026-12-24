@@ -33,6 +33,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -212,14 +213,14 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	if busy {
 		return false
 	}
-	if len(tlss) == 0 {
-		return true
-	}
 	e := &rt.end
 	e.mu.Lock()
 	databases := e.databases
 	e.databases = nil
 	e.mu.Unlock()
+	if len(tlss) == 0 {
+		return true
+	}
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	// The TLS of ts, whose sandbox says which files SQLite may delete.
 	tls := sqliteThreadTLS(ts)
@@ -248,6 +249,11 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 // sqliteCloseEnded closes db with its statements, which no thread uses, with
 // tls, an heir of the threads of the run (sqliteMutexInherit). Should SQLite
 // stumble over what a call that never ended left, db stays open.
+//
+// A statement in progress, one whose thread ended in a function that it called or
+// one with rows that were not fetched, ends with the error of an interruption:
+// without an error SQLite takes it for complete and, outside a transaction, commits
+// the part of its changes that it had made.
 func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 	defer func() { _ = recover() }()
 	sqliteRemoveCallbacks(tls, db)
@@ -261,6 +267,9 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 		stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0)
 		if stmt == 0 {
 			break
+		}
+		if sqlite3.Xsqlite3_stmt_busy(tls, stmt) != 0 {
+			libc.AtomicStoreNInt32(stmt+unsafe.Offsetof(sqlite3.TVdbe{}.Frc), sqlite3.SQLITE_INTERRUPT, 0)
 		}
 		sqlite3.Xsqlite3_finalize(tls, stmt)
 	}
