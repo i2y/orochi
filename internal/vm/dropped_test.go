@@ -1245,6 +1245,32 @@ assert got == b"data", got
 	})
 }
 
+// TestDroppedBehindSlowFinalizer: while a thread runs a finalizer that does not end, a
+// file object that another thread drops is closed at a safe point.
+func TestDroppedBehindSlowFinalizer(t *testing.T) {
+	g := newGILTest(t)
+	g.finalizesElsewhere("Slow")
+	src := `
+import gc, os, select, threading
+end = threading.Event()
+class Slow:
+    def __del__(self): end.wait()
+def drop(): Slow()
+def run(): main_waits(); drop(); gc.collect()
+thread = threading.Thread(target=run); thread.start(); finalizer_runs()
+r, w = os.pipe()
+def write(): open(w, "wb").write(b"data")
+write()
+while not select.select([r], [], [], 0)[0]: [[] for _ in range(10000)]
+end.set(); thread.join(); os.close(r)
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+}
+
 // TestDroppedPipeReadDoesNotWait reads what another thread writes to a pipe while
 // the finalizer of a dropped file object waits for the reader of another pipe. The
 // data comes before the read, or once the read waits for the finalizer to end, for

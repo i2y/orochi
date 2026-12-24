@@ -229,8 +229,9 @@ type finalizerState struct {
 	// (runPendingFinalizers). A nested runPendingFinalizers, reached when a
 	// finalizer's own frame checks the eval breaker, returns instead of
 	// running the next finalizers inside the first one, and so does one of
-	// another thread. Only a thread that needs a finalizer done
-	// (collectDropped) takes objects of the batch then.
+	// another thread, which runs what needs no Python code (runBehind). A thread
+	// that needs a finalizer done (collectDropped) takes that one from the batch,
+	// too.
 	running bool
 	// pass is the number of the last pass over the queue, the one of the thread
 	// while running is set. A greenlet that switches away while a finalizer runs
@@ -780,6 +781,9 @@ func runFinalizerQueue(ts *ThreadState, yield bool) int {
 	fs.mu.Lock()
 	if fs.running || len(fs.queue)+len(fs.batch) == 0 {
 		fs.mu.Unlock()
+		if yield && ts.finalizers == 0 {
+			return fs.runBehind(ts)
+		}
 		return 0
 	}
 	fs.running = true
@@ -789,6 +793,32 @@ func runFinalizerQueue(ts *ThreadState, yield bool) int {
 	fs.passTables()
 	defer fs.endPass(ts)
 	return fs.runQueue(ts, yield)
+}
+
+// runBehind runs what waits behind a finalizer that the pass of another thread runs,
+// which can be slow: the finalizers that run no Python code, as what a dropped file
+// object holds is large, and the notes about the collections, so that the unwinding
+// goes on (finalize_unwind.go).
+func (fs *finalizerState) runBehind(ts *ThreadState) int {
+	n := fs.runQueueNative(ts)
+	if fs.unwindDue {
+		fs.unwindDue = false
+		fs.unwindIfGrown(ts)
+	}
+	if fs.queued(func(q finQueued) bool { return q.note() }) {
+		fs.runQueueWhere(ts, (*finQueued).note, func(time.Duration, bool) bool { return false })
+	}
+	return n
+}
+
+// note reports whether q is a note that a collection has ended.
+func (q *finQueued) note() bool { return q.collected || q.unwound != nil }
+
+// queued reports whether is accepts an entry of the queue.
+func (fs *finalizerState) queued(is func(q finQueued) bool) bool {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return slices.ContainsFunc(fs.batch, is) || slices.ContainsFunc(fs.queue, is)
 }
 
 // endPass ends the pass of ts over the queue: at its end, or when a finalizer
@@ -917,7 +947,7 @@ func (fs *finalizerState) trimBatch() {
 
 // empty reports whether q is an entry of batch that a thread has taken.
 func (q *finQueued) empty() bool {
-	return q.o == nil && q.action == nil && !q.collected && q.unwound == nil
+	return q.o == nil && q.action == nil && !q.note()
 }
 
 // dropInterrupted takes the finalizers in Python code and the callbacks of
@@ -1088,10 +1118,7 @@ func (fs *finalizerState) mergeQueue(ts *ThreadState) {
 
 // nativeQueued reports whether runQueueNative would run something.
 func (fs *finalizerState) nativeQueued() bool {
-	fs.mu.Lock()
-	defer fs.mu.Unlock()
-	native := func(q finQueued) bool { return q.native() }
-	return slices.ContainsFunc(fs.batch, native) || slices.ContainsFunc(fs.queue, native)
+	return fs.queued(func(q finQueued) bool { return q.native() })
 }
 
 // native reports whether the finalizer of q runs no Python code: a release
