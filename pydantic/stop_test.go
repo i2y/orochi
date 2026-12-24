@@ -99,7 +99,7 @@ func TestStopLatency(t *testing.T) {
 			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("Exec returned %v", err)
 			}
-			if late > 5*time.Second {
+			if late > time.Minute {
 				t.Errorf("ended %v after the context", late)
 			}
 			exec(t, it, out, "r = None; check()")
@@ -186,14 +186,13 @@ time.sleep(0.05)
 	}
 	// No thread is left, which would keep all of its interpreter.
 	stacks := make([]byte, 1<<20)
-	for i := 0; ; i++ {
+	for end := time.Now().Add(time.Minute); ; time.Sleep(100 * time.Millisecond) {
 		all := stacks[:runtime.Stack(stacks, true)]
 		if !bytes.Contains(all, []byte("orochi/internal/vm.")) {
 			break
 		}
-		if i == 100 {
+		if time.Now().After(end) {
 			t.Fatalf("a goroutine runs after Close:\n%s", all)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }

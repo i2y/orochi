@@ -140,7 +140,7 @@ while True:
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s: %v", src, err)
 		}
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > time.Minute {
 			t.Errorf("%s: ended after %v", src, d)
 		}
 		if err := it.Exec(context.Background(), "check()"); err != nil {

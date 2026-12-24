@@ -3,6 +3,7 @@ package weburl
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -373,45 +374,69 @@ func TestSyntaxViolations(t *testing.T) {
 	}
 }
 
-// TestLinearTime parses texts of a megabyte that are bad for a parser which looks at something again and again.
-func TestLinearTime(t *testing.T) {
-	const n = 1 << 20
-	r := strings.Repeat
-	for name, s := range map[string]string{
-		"dots":          "x://" + r("a", n/2) + r("/..", n/6),
-		"special dots":  "http://a" + r("/..", n/3),
-		"escaped dots":  "http://a/" + r("b/%2E%2e/", n/9),
-		"file dots":     "file:///C:" + r("/..", n/3),
-		"file slashes":  "file:" + r("/", n),
-		"slashes":       "http:" + r("/", n) + "a",
-		"at signs":      "http://" + r("@", n) + "a",
-		"userinfo":      "http://" + r("a:", n/2) + "@a",
-		"tabs":          "http:/" + r("\t", n) + "/a",
-		"percent":       "http://a/" + r("%\t", n/2),
-		"labels":        "http://" + r("a.", n/2),
-		"wide labels":   "http://" + r("ü.", n/3),
-		"wide dots":     "http://" + r("ü。", n/5),
-		"wide label":    "http://" + r("ü", n/2),
-		"marks":         "http://a" + r("\u0316\u0300", n/4),
-		"ignored":       "http://a" + r("\u00AD", n/2),
-		"joiners":       "http://" + r("\u200C", n/3),
-		"numbers":       "http://" + r("1.", n/2),
-		"long number":   "http://0x" + r("0", n),
-		"colons":        "http://[" + r(":", n) + "]",
-		"brackets":      "x://" + r("[", n),
-		"punycode":      "http://xn--" + r("a", n),
-		"punycode list": "http://" + r("xn--4can8av2009b.", n/17),
-		"long punycode": "http://" + r("xn--"+r("a", 1996)+".", n/2001),
-		"long labels":   "http://" + r(r("ü", 1000)+".", n/2001),
-		"queries":       "http://a?" + r("?", n) + "#" + r("#", n),
-		"opaque":        "x:" + r(" ", n) + "?",
-	} {
+// growth returns how many times as long large takes as small, at best. When that
+// is more than most, it measures again, for a minute: a machine that does
+// something else in between makes some of the times longer, but not all.
+func growth(most float64, small, large func()) float64 {
+	took := func(f func()) time.Duration {
 		start := time.Now()
-		_, _ = ParseWith(s, nil, func(SyntaxViolation) {})
-		if d := time.Since(start); d > 5*time.Second {
-			t.Errorf("%s: %v for %d bytes", name, d, len(s))
+		f()
+		return time.Since(start)
+	}
+	best := math.Inf(1)
+	for end := time.Now().Add(time.Minute); ; {
+		// The shorter of two: one that is stopped would hide the growth.
+		one := took(small)
+		best = min(best, float64(took(large))/float64(max(min(one, took(small)), 100*time.Microsecond)))
+		if best <= most || time.Now().After(end) {
+			return best
+		}
+	}
+}
+
+// TestLinearTime parses texts of a megabyte that are bad for a parser which looks
+// at something again and again: they take about 16 times as long as a sixteenth
+// of them.
+func TestLinearTime(t *testing.T) {
+	r := strings.Repeat
+	for name, text := range map[string]func(n int) string{
+		"dots":          func(n int) string { return "x://" + r("a", n/2) + r("/..", n/6) },
+		"special dots":  func(n int) string { return "http://a" + r("/..", n/3) },
+		"escaped dots":  func(n int) string { return "http://a/" + r("b/%2E%2e/", n/9) },
+		"file dots":     func(n int) string { return "file:///C:" + r("/..", n/3) },
+		"file slashes":  func(n int) string { return "file:" + r("/", n) },
+		"slashes":       func(n int) string { return "http:" + r("/", n) + "a" },
+		"at signs":      func(n int) string { return "http://" + r("@", n) + "a" },
+		"userinfo":      func(n int) string { return "http://" + r("a:", n/2) + "@a" },
+		"tabs":          func(n int) string { return "http:/" + r("\t", n) + "/a" },
+		"percent":       func(n int) string { return "http://a/" + r("%\t", n/2) },
+		"labels":        func(n int) string { return "http://" + r("a.", n/2) },
+		"wide labels":   func(n int) string { return "http://" + r("ü.", n/3) },
+		"wide dots":     func(n int) string { return "http://" + r("ü。", n/5) },
+		"wide label":    func(n int) string { return "http://" + r("ü", n/2) },
+		"marks":         func(n int) string { return "http://a" + r("\u0316\u0300", n/4) },
+		"ignored":       func(n int) string { return "http://a" + r("\u00AD", n/2) },
+		"joiners":       func(n int) string { return "http://" + r("\u200C", n/3) },
+		"numbers":       func(n int) string { return "http://" + r("1.", n/2) },
+		"long number":   func(n int) string { return "http://0x" + r("0", n) },
+		"colons":        func(n int) string { return "http://[" + r(":", n) + "]" },
+		"brackets":      func(n int) string { return "x://" + r("[", n) },
+		"punycode":      func(n int) string { return "http://xn--" + r("a", n) },
+		"punycode list": func(n int) string { return "http://" + r("xn--4can8av2009b.", n/17) },
+		"long punycode": func(n int) string { return "http://" + r("xn--"+r("a", 1996)+".", n/2001) },
+		"long labels":   func(n int) string { return "http://" + r(r("ü", 1000)+".", n/2001) },
+		"queries":       func(n int) string { return "http://a?" + r("?", n) + "#" + r("#", n) },
+		"opaque":        func(n int) string { return "x:" + r(" ", n) + "?" },
+	} {
+		parse := func(n int) func() {
+			s := text(n)
+			return func() { _, _ = ParseWith(s, nil, func(SyntaxViolation) {}) }
+		}
+		times := growth(64, parse(1<<16), parse(1<<20))
+		if times > 64 {
+			t.Errorf("%s: 1 MB takes %.0f times as long as 64 KB", name, times)
 		} else if testing.Verbose() {
-			t.Logf("%-14s %v", name, d)
+			t.Logf("%-14s %.1f", name, times)
 		}
 	}
 }

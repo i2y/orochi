@@ -2,6 +2,7 @@ package jiter
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -59,6 +60,26 @@ func BenchmarkParse(b *testing.B) {
 	}
 }
 
+// growth returns how many times as long large takes as small, at best. When that
+// is more than most, it measures again, for a minute: a machine that does
+// something else in between makes some of the times longer, but not all.
+func growth(most float64, small, large func()) float64 {
+	took := func(f func()) time.Duration {
+		start := time.Now()
+		f()
+		return time.Since(start)
+	}
+	best := math.Inf(1)
+	for end := time.Now().Add(time.Minute); ; {
+		// The shorter of two: one that is stopped would hide the growth.
+		one := took(small)
+		best = min(best, float64(took(large))/float64(max(min(one, took(small)), 100*time.Microsecond)))
+		if best <= most || time.Now().After(end) {
+			return best
+		}
+	}
+}
+
 // TestLinear checks that ten times the text takes about ten times as long for
 // texts that are made to be slow.
 func TestLinear(t *testing.T) {
@@ -80,21 +101,16 @@ func TestLinear(t *testing.T) {
 		{"long ints", func(n int) string { return "[" + strings.Repeat(strings.Repeat("9", 4300)+",", n/4300) + "0]" }},
 		{"lines", func(n int) string { return strings.Repeat("\n", n) + "x" }},
 	} {
-		measure := func(n int) time.Duration {
+		parse := func(n int) func() {
 			data := []byte(c.text(n))
-			best := time.Hour
-			for range 3 {
-				start := time.Now()
+			return func() {
 				if _, err := Parse(data, Config{}); err != nil {
 					_ = err.Description(data)
 				}
-				best = min(best, time.Since(start))
 			}
-			return best
 		}
-		small, large := measure(200_000), measure(2_000_000)
-		if large > 60*small+20*time.Millisecond {
-			t.Errorf("%s: %v for 200 KB, %v for 2 MB", c.name, small, large)
+		if times := growth(40, parse(200_000), parse(2_000_000)); times > 40 {
+			t.Errorf("%s: 2 MB take %.0f times as long as 200 KB", c.name, times)
 		}
 	}
 }

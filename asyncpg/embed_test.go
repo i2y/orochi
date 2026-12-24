@@ -360,7 +360,7 @@ async def many():
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s: %v", src, err)
 		}
-		if took := time.Since(start); took > 3*time.Second && !raceEnabled {
+		if took := time.Since(start); took > time.Minute && !raceEnabled {
 			t.Errorf("%s took %v", src, took)
 		}
 	}

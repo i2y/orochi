@@ -117,11 +117,23 @@ var stopCalls = []struct{ name, src string }{
 // which have to look themselves.
 func TestStopBeforeCall(t *testing.T) {
 	cancel := func() {}
-	var wait time.Duration
+	ends := false
 	var failure error
-	halt := func() {
+	halt := func(th *orochi.Thread) {
+		if !ends {
+			return
+		}
 		cancel()
-		time.Sleep(wait) // the thread learns of it from another goroutine
+		// The thread learns of it from another goroutine: then every call fails.
+		for end := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Microsecond) {
+			if _, err := th.Eval("len(())"); err != nil {
+				return
+			}
+			if time.Now().After(end) {
+				t.Error("the thread does not learn of the end")
+				return
+			}
+		}
 	}
 	call := func(th *orochi.Thread, args orochi.Args) (orochi.Object, error) {
 		var rest []orochi.Object
@@ -135,11 +147,11 @@ func TestStopBeforeCall(t *testing.T) {
 	it, out := open(t, orochi.NewModule("stopping", orochi.Members{
 		"called": orochi.Func("called", call),
 		"stopped": orochi.Func("stopped", func(th *orochi.Thread, args orochi.Args) (orochi.Object, error) {
-			halt()
+			halt(th)
 			return call(th, args)
 		}),
 		"stop": orochi.Func("stop", func(th *orochi.Thread, args orochi.Args) (orochi.Object, error) {
-			halt()
+			halt(th)
 			return args.Arg(0), nil
 		}),
 	}))
@@ -154,28 +166,19 @@ func TestStopBeforeCall(t *testing.T) {
 			if strings.HasPrefix(c.name, "stop ") {
 				name = "called" // a function of the schema ends the Run
 			}
-			wait = 5 * time.Millisecond
-			for try := 0; ; try++ {
-				out.Reset()
-				failure = nil
-				ctx, end := context.WithCancel(context.Background())
-				cancel = end
-				err := it.Exec(ctx, name+"("+c.src+")")
-				end()
-				if !errors.Is(err, context.Canceled) {
-					t.Fatalf("Exec returned %v\n%s", err, out)
-				}
-				if failure != nil {
-					break
-				}
-				if try == 2 {
-					t.Error("the call ended as if the Run had not")
-					break
-				}
-				wait *= 10
+			out.Reset()
+			failure = nil
+			ctx, end := context.WithCancel(context.Background())
+			cancel, ends = end, true
+			err := it.Exec(ctx, name+"("+c.src+")")
+			end()
+			ends = false
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Exec returned %v\n%s", err, out)
 			}
-			cancel = func() {}
-			wait = 0
+			if failure == nil {
+				t.Error("the call ended as if the Run had not")
+			}
 			exec(t, it, out, "assert V(cs.list_schema(i))([1, 2]) == [1, 2] and T(cs.list_schema(i))([1, 2]) == b'[1,2]' and V(fields)({'a': 1, 'b': [2], 'c': 3})[0] == {'a': 1, 'b': 2, 'c': 3}")
 		})
 	}
