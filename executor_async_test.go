@@ -124,6 +124,16 @@ ZeroDivisionError: division by zero
 `},
 			{code: "await f(1)\nx = 1 +\\\n  None\n5", exc: "TypeError", trace: "line 2, in <module>\n    x = 1 +"},
 			{code: "await asyncio.create_task(f(0))", exc: "ZeroDivisionError", trace: "line 1, in <module>\n    await asyncio.create_task(f(0))\n  File"},
+			// Another task raises the same exception once the code has ended with it.
+			{code: "async def also(t):\n    try: await t\n    except ZeroDivisionError as exc: e = exc\n    try: await asyncio.sleep(3600)\n    except asyncio.CancelledError: pass\n    raise e\nt = asyncio.create_task(f(0)); asyncio.create_task(also(t))\nawait t",
+				exc: "ZeroDivisionError", stderr: "unhandled exception during asyncio.run() shutdown", trace: `Traceback (most recent call last):
+  File "<cell>", line 8, in <module>
+    await t
+  File "<cell>", line 4, in f
+    return 1 / n
+           ~~^~~
+ZeroDivisionError: division by zero
+`},
 			// The syntax errors of code without a top-level await.
 			{code: "def g():\n    await f(1)", exc: "SyntaxError", trace: "SyntaxError: 'await' outside async function"},
 			{code: "await f(1)\nreturn 5", exc: "SyntaxError", trace: "SyntaxError: 'return' outside function"},

@@ -507,6 +507,11 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   moment to find the lock of a module), the interrupt waits until the code releases it. Raised
   before the `try` statement that releases the lock, it would leave the lock held, and every later
   import in the interpreter would wait for good.
+- The interrupt also waits while asyncio does its own work, such as a step of the event loop or
+  `TaskGroup.create_task`. It is raised in the next function of the program, between two turns of
+  the loop, or where the loop waits for events. Raised in the middle of that work, it could lose a
+  task: `asyncio.run`, which cancels the tasks that are left and runs the loop until their
+  `finally` blocks have ended, would wait for it until the end of the grace.
 - The handlers run for `Options.CancelGrace` at most (`DefaultCancelGrace`, one second, when it is
   zero: `subprocess` waits a quarter of a second for a child before it kills it). Then the
   interrupt is raised at every check and in every wait, handlers and holders of the import lock
@@ -782,6 +787,9 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   collect earlier, for more CPU time.
 - Python code can catch `MemoryError` and go on; code that holds on to its memory raises it again
   after each collection. A Run whose `ctx` is done is interrupted as usual.
+- While asyncio does its own work, the `MemoryError` waits as the interrupt of a Run does (see
+  [Cancellation and budgets](#cancellation-and-budgets)), but not longer than until the next
+  collection that finds the memory over the limit.
 - A large object with a finalizer that the program dropped just before the next large allocation
   can still count, and that allocation then raises `MemoryError`.
 - The parser checks the limit, and the steps of `compile()` after it do not: a source of hundreds
@@ -1270,7 +1278,10 @@ Code with `await` at its top level (`async for` and `async with` too):
   code writes `await main()`. Code without a top-level `await` runs without an event loop and may
   call `asyncio.run`.
 - A limit interrupts the code where it waits: `KeyboardInterrupt` is raised at its `await`, and its
-  handlers run, on the event loop, within the grace.
+  handlers run, on the event loop, within the grace. A task whose code runs at that moment gets the
+  interrupt too. Then the tasks that are left are cancelled. Code that waits at the end of an
+  `asyncio.TaskGroup` gets the interrupt when the tasks of the group have ended. When a limit comes
+  after the end of the code, while the tasks that are left end, it cancels them once more.
 - The first top-level `await` of a session imports `asyncio`, which counts for the time limit and
   the step budget of that Execute.
 

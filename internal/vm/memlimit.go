@@ -112,6 +112,9 @@ var (
 	memCollecting atomic.Bool
 	// memCollected is memCycles after the last collection of mem_collect.
 	memCollected atomic.Uint64
+	// memOverCycle is memCycles after the last collection that mem_cycle found the
+	// memory over the limit after.
+	memOverCycle atomic.Uint64
 )
 
 func init() {
@@ -202,6 +205,7 @@ func mem_cycle(interp *Interpreter) {
 	if !memOver.Load() || memCollecting.Load() || cycles == memCollected.Load() {
 		return
 	}
+	memOverCycle.Store(cycles)
 	HEAD_LOCK(interp)
 	for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
 		if tstate.state.Load() == _Py_THREAD_ATTACHED {
@@ -222,7 +226,7 @@ func _PyMem_HandleBit(ts *ThreadState) int {
 		return 0
 	}
 	_Py_unset_eval_breaker_bit(ts, _PY_MEMORY_BIT)
-	ts.memoryVisits = 0
+	ts.memoryVisits, ts.memoryWaits = 0, 0
 	if _PyMem_OverLimit() {
 		PyErr_NoMemory(ts)
 		return -1
@@ -350,7 +354,7 @@ func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
 		return _PyMem_HandleBit(ts)
 	}
 	_Py_unset_eval_breaker_bit(ts, _PY_MEMORY_BIT)
-	ts.memoryVisits = 0
+	ts.memoryVisits, ts.memoryWaits = 0, 0
 	fs := &ts.interp.fin
 	for round := 1; ; round++ {
 		fs.unwindSweep(ts)

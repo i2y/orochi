@@ -40,14 +40,15 @@ if 'asyncio' not in sys.modules:
             del sys.modules[name]
 
 import asyncio, contextvars
-from asyncio import base_events, constants, events, runners, tasks
+from asyncio import base_events, constants, events, taskgroups, tasks
 
 CO_COROUTINE = 0x80
+GROUP_END = taskgroups.TaskGroup._aexit.__code__
 
 
 class Main:
-    """The coroutine of the main task: that of the code, in which interrupt()
-    raises the interrupt that ended the loop."""
+    """The coroutine of the main task: that of the code, which raises exc instead
+    of the next CancelledError when interrupt() has set it."""
 
     interrupted = False
     exc = None
@@ -107,6 +108,8 @@ class Loop:
     """The event loop of the code of one run."""
 
     loop = task = main = None
+    exc = None  # the interrupt that ended the loop, which run() raises
+    where = None  # the traceback of what waited when it came, after the end of the code
     waits = generators = ()
 
     def run(self, module, expr, namespace):
@@ -119,6 +122,7 @@ class Loop:
             try:
                 value = loop.run_until_complete(self.task)
             except KeyboardInterrupt as exc:
+                self.exc = exc
                 if not self.task.done():
                     self.interrupt(exc)
                 raise
@@ -127,28 +131,57 @@ class Loop:
                 for var, value_ in context.items():
                     if var.get(self) is not value_:
                         var.set(value_)
-        except BaseException:
+        except BaseException as exc:
+            tb = exc.__traceback__
             self.shutdown()
+            exc.__traceback__ = tb  # another task can have raised it meanwhile
             raise
         self.shutdown()
         return value
 
     def interrupt(self, exc):
-        """Go on with the loop until the main task has handled exc, which the
-        loop raised. The caller handles exc meanwhile, so that it is not raised
-        again in the loop."""
+        """Raise exc, which ended the loop, where the main task waits, and run the
+        loop until that task has ended. The caller handles exc meanwhile, so that
+        it is not raised again in the loop."""
         self.main.interrupted = True
-        tb = of_the_code(exc.__traceback__)
-        if handles(self.main.coro, exc):
-            exc.__traceback__ = tb
-        elif tb is not None:
-            exc.__traceback__ = tb  # it came in the code of another task
-            return
+        tb = exc.__traceback__ = of_the_code(exc.__traceback__)
+        if self.handles(self.task):
+            tb = None
         else:
-            exc.__traceback__ = None
-            self.main.exc = exc
+            self.raise_in_main(exc)
             self.task.cancel()
-        self.loop.run_until_complete(self.task)
+        try:
+            self.finish(self.task)
+        finally:
+            if tb is not None:
+                exc.__traceback__ = tb  # it came in another task
+
+    def handles(self, task):
+        """Report whether the code of task handles the interrupt."""
+        coro = self.main.coro if task is self.task else task.get_coro()
+        return self.exc is not None and handles(coro, self.exc)
+
+    def cancel(self, waits):
+        """Cancel tasks, but not those that handle the interrupt: it ends them."""
+        for task in waits:
+            if not self.handles(task):
+                task.cancel()
+
+    def raise_in_main(self, exc):
+        """Let the main task raise exc where it waits, when it is cancelled."""
+        tb = waiting(self.main.coro)
+        while tb is not None and tb.tb_next is not None:
+            tb = tb.tb_next
+        if tb is None or tb.tb_frame.f_code is not GROUP_END:
+            self.main.exc = exc
+            return
+        # It waits for the tasks of a TaskGroup, which raises exc when they have
+        # ended, as when one of them raised it.
+        group = tb.tb_frame.f_locals['self']
+        if group._base_error is None:
+            group._base_error = exc
+        group._aborting = True
+        self.cancel(group._tasks)
 
     def retrieve(self):
         """Take the exception of the main task, which run() raises: the task has
@@ -168,17 +201,71 @@ class Loop:
                 handle.cancel()
         self.waits = tasks.all_tasks(loop)
         self.generators = list(getattr(loop, '_asyncgens', ()))
-        if self.waits:
-            end_waits()
-        runners._cancel_all_tasks(loop)
-        loop.run_until_complete(loop.shutdown_asyncgens())
-        loop.run_until_complete(loop.shutdown_default_executor(constants.THREAD_JOIN_TIMEOUT))
+        try:
+            if self.waits:
+                end_waits()
+                self.cancel_waits()
+        finally:
+            try:
+                self.finish(loop.shutdown_asyncgens())
+            finally:
+                self.finish(loop.shutdown_default_executor(constants.THREAD_JOIN_TIMEOUT))
         events.set_event_loop(None)
         loop.close()
         self.loop = None
 
+    def cancel_waits(self):
+        """Cancel the tasks that are left and wait for their ends."""
+        waits = list(self.waits)
+        self.cancel(waits)
+        try:
+            self.finish(tasks.gather(*waits, return_exceptions=True))
+        finally:
+            for task in waits:
+                if not task.done() or task.cancelled() or task.exception() is None:
+                    continue
+                if isinstance(task.exception(), (KeyboardInterrupt, SystemExit)):
+                    continue  # it ended the loop
+                self.loop.call_exception_handler({
+                    'message': 'unhandled exception during asyncio.run() shutdown',
+                    'exception': task.exception(),
+                    'task': task,
+                })
+
+    def finish(self, work):
+        """Run the loop until work is done. An interrupt or SystemExit that ends the
+        loop before that is raised then, but not self.exc, which a caller handles
+        and raises. The first interrupt cancels what work waits for. The handlers of
+        all tasks run, within the grace."""
+        future = tasks.ensure_future(work, loop=self.loop)
+        left = None
+        while True:
+            try:
+                self.loop.run_until_complete(future)
+            except KeyboardInterrupt as exc:
+                if self.exc is None:
+                    self.exc = exc
+                    if not future.done():
+                        self.where = self.stack()
+                        waits = getattr(future, '_fut_waiter', None) or future
+                        self.cancel(getattr(waits, '_children', (future,)))
+                        self.finish(future)
+                    raise
+                if exc is not self.exc:
+                    left = exc
+            except SystemExit as exc:
+                left = exc
+            except asyncio.CancelledError:
+                pass  # of work, by the interrupt
+            if future.done():
+                break
+        if left is not None:
+            raise left
+
     def stack(self):
         """Return the traceback of where the code waits, or has ended, or None."""
+        if self.where is not None:
+            return self.where
         if not self.task.done():
             return of_the_code(waiting(self.main.coro))
         for coro in (*[task.get_coro() for task in self.waits if not task.done()], *self.generators):
@@ -194,6 +281,8 @@ class Loop:
         if loop is None:
             return
         self.retrieve()
+        if self.task is None and self.main is not None:
+            self.main.close()  # nothing has begun it
         if events._get_running_loop() is loop:
             tasks._swap_current_task(loop, None)
         if loop.is_running():

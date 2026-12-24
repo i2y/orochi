@@ -3,7 +3,6 @@ package vm
 import (
 	"context"
 	"encoding/hex"
-	"strings"
 	"testing"
 	"time"
 
@@ -309,37 +308,55 @@ func TestHandleRunRegisters(t *testing.T) {
 	}
 }
 
-// TestHandleRunCancelled: the end of the context in a callback raises at the
-// frame of _run, and leaves the frames and the recursion count as they were.
+// TestHandleRunCancelled: the end of the context in a callback raises in the program
+// after _run, and at the frame of _run when the grace has ended. It leaves the frames
+// and the recursion count as they were.
 func TestHandleRunCancelled(t *testing.T) {
-	g := newGILTest(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	stop := PyCFunction_NewEx(&PyMethodDef{MlName: "stop", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
-		cancel()
-		for deadline := time.Now().Add(10 * time.Second); ts.evalBreakerBits.Load()&_PY_CANCEL_BIT == 0 && time.Now().Before(deadline); {
-			time.Sleep(time.Millisecond)
+	for _, c := range []struct {
+		grace time.Duration
+		stage uint32 // that the callback waits for
+		where string
+	}{{time.Hour, cancelSoft, "goes_on"}, {time.Nanosecond, cancelHard, "_run"}} {
+		g := newGILTest(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		stop := PyCFunction_NewEx(&PyMethodDef{MlName: "stop", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+			cancel()
+			for ts.cancel.stage.Load() != c.stage || ts.evalBreakerBits.Load()&_PY_CANCEL_BIT == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			return Py_None
+		})}, NULL, NULL)
+		if PyDict_SetItemString(g.ts, g.globals, "stop", stop) < 0 {
+			t.Fatal(formatExceptionForPanic(g.ts))
 		}
-		return Py_None
-	})}, NULL, NULL)
-	if PyDict_SetItemString(g.ts, g.globals, "stop", stop) < 0 {
-		t.Fatal(formatExceptionForPanic(g.ts))
-	}
-	if err := g.run(g.ts, handleRunPrelude+"warm()\nafter = []\nh = new(stop)\n"); err != "" {
-		t.Fatal(err)
-	}
-	frame, depth, top := g.ts.currentFrame, g.ts.pyRecursionRemaining, g.ts.datastack.top
-	PyThreadState_WatchContext(g.ts, ctx, time.Second)
-	c := PyThreadState_Cancellation(g.ts)
-	if err := g.run(g.ts, "site(h); after.append(1)"); !strings.Contains(err, "KeyboardInterrupt") {
-		t.Errorf("raised: %q", err)
-	}
-	c.Release()
-	PyThreadState_UnwatchContext(g.ts)
-	if g.ts.currentFrame != frame || g.ts.pyRecursionRemaining != depth || g.ts.datastack.top != top {
-		t.Errorf("the frame, the recursion count or the registers are not those from before: %d and %d, %d and %d", g.ts.pyRecursionRemaining, depth, g.ts.datastack.top, top)
-	}
-	if n := len(asList(g.get("after")).ObItem); n != 0 {
-		t.Error("the program went on")
+		if err := g.run(g.ts, handleRunPrelude+"def goes_on(): after.append(1)\nwarm()\nafter = []\nh = new(stop)\n"); err != "" {
+			t.Fatal(err)
+		}
+		frame, depth, top := g.ts.currentFrame, g.ts.pyRecursionRemaining, g.ts.datastack.top
+		PyThreadState_WatchContext(g.ts, ctx, c.grace)
+		watch := PyThreadState_Cancellation(g.ts)
+		if !PyRun_StringFlags(g.ts, []byte("site(h); goes_on()"), Py_file_input, g.globals, g.globals, nil).IsNULL() {
+			t.Error("the program ended")
+		}
+		watch.Release()
+		PyThreadState_UnwatchContext(g.ts)
+		exc := PyErr_GetRaisedException(g.ts)
+		if exc.IsNULL() || !Is(typeValue(Py_TYPE(exc)), typeValue(PyExc_KeyboardInterrupt)) {
+			t.Fatalf("raised: %v", exc)
+		}
+		tb := asTraceback(PyException_GetTraceback(exc))
+		for tb.tbNext != nil {
+			tb = tb.tbNext
+		}
+		if where := PyFrame_GetCode(tb.tbFrame).coName.goString(); where != c.where {
+			t.Errorf("a grace of %v: raised in %s, want %s", c.grace, where, c.where)
+		}
+		if g.ts.currentFrame != frame || g.ts.pyRecursionRemaining != depth || g.ts.datastack.top != top {
+			t.Errorf("the frame, the recursion count or the registers are not those from before: %d and %d, %d and %d", g.ts.pyRecursionRemaining, depth, g.ts.datastack.top, top)
+		}
+		if n := len(asList(g.get("after")).ObItem); n != 0 {
+			t.Error("the program went on")
+		}
 	}
 }

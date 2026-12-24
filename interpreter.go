@@ -813,6 +813,7 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 		// its next call.
 		if !keep || !returned {
 			vm.PyThreadState_EndHostScope(ts)
+			vm.PyThreadState_EndEventLoop(ts)
 		}
 		if !returned {
 			vm.PyThreadState_EndGreenlets(ts)

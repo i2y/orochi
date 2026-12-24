@@ -1409,7 +1409,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 
 	// orochi: the memory limit of the process (memlimit.go), if the memory
 	// is still over it.
-	if (breaker & _PY_MEMORY_BIT) != 0 {
+	if (breaker&_PY_MEMORY_BIT) != 0 && !memory_waits(tstate) {
 		if _PyMem_HandleBitAtSafePoint(tstate) != 0 {
 			import_release(tstate)
 			return -1
@@ -1426,7 +1426,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 	// orochi: the cancellation of the Run of tstate (cancel.go), whose bit
 	// stays set while it lasts.
 	if (breaker & _PY_CANCEL_BIT) != 0 {
-		if _PyThreadState_CheckCancel(tstate) != 0 {
+		if cancel_checked(tstate) != 0 {
 			import_release(tstate)
 			return -1
 		}

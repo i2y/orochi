@@ -48,6 +48,11 @@
 // that comes only to the main thread, which takes the recursive lock
 // again in its later imports.)
 //
+// Nor is it raised at the checks of the eval breaker in the code of asyncio,
+// or at the end of a handler there, within the grace, except where the event
+// loop begins a turn or waits for events: asyncio could not run the handlers
+// of its tasks after it (asyncio_interrupt.go).
+//
 // The epilogue of a Run is what the Run does itself once its function has
 // returned: it formats the tracebacks of the error, which runs Python code
 // (the traceback module, the str() of the exceptions, what the program put
@@ -813,7 +818,7 @@ func _PyThreadState_CancelSwallowed(ts *ThreadState, handled Value) int {
 		return 0
 	case cancelSoft:
 		if ts.cancelExc.IsNULL() || !cancel_caused(handled, ts.cancelExc) || cancel_handling(ts, c) ||
-			cancel_holds_import_lock(ts) {
+			cancel_holds_import_lock(ts) || in_asyncio(ts) {
 			return 0
 		}
 	}

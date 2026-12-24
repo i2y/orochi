@@ -65,8 +65,10 @@
 // cost what they cost before, and a Run without a budget counts no steps.
 // When a step takes the count past the budget, the Run is cancelled as when
 // its context is done (cancel.go): the thread raises the interrupt at that
-// check, at once and on the thread, its handlers have the grace of the Run,
-// then the hard stage comes, and the Run returns the error of the budget.
+// check, at once and on the thread, or, in the code of asyncio, at the next
+// one where it may be raised (asyncio_interrupt.go), its handlers have the
+// grace of the Run, then the hard stage comes, and the Run returns the error
+// of the budget.
 
 package vm
 
@@ -183,9 +185,10 @@ func steps_handover(from, to *ThreadState, budget bool) {
 // _Py_HandlePendingStep is _Py_HandlePending at the checks that are steps
 // of the budget (see the top of the file): a backward jump and RESUME. The
 // step comes first, so that the budget stops the thread at the same check
-// whatever else is pending.
+// whatever else is pending. As at every check of the eval breaker, the
+// interrupt waits in the code of asyncio.
 func _Py_HandlePendingStep(ts *ThreadState) int {
-	if _PyThreadState_HandleSteps(ts, 1) != 0 {
+	if steps_over(ts, 1) && cancel_checked(ts) != 0 {
 		import_release(ts)
 		return -1
 	}
@@ -197,14 +200,21 @@ func _Py_HandlePendingStep(ts *ThreadState) int {
 // the interrupt, and returns -1, as _PyThreadState_CheckCancel does.
 // Otherwise it returns 0.
 func _PyThreadState_HandleSteps(ts *ThreadState, n int64) int {
-	if !_Py_eval_breaker_bit_is_set(ts, _PY_STEPS_BIT) {
+	if !steps_over(ts, n) {
 		return 0
+	}
+	return _PyThreadState_CheckCancel(ts)
+}
+
+// steps_over counts n steps of ts when its Run has a budget. When they take it past
+// the budget, it starts the cancellation of the Run and returns true: the caller
+// raises the interrupt.
+func steps_over(ts *ThreadState, n int64) bool {
+	if !_Py_eval_breaker_bit_is_set(ts, _PY_STEPS_BIT) {
+		return false
 	}
 	ts.steps += n
-	if ts.steps <= ts.stepsLimit {
-		return 0
-	}
-	return steps_run_out(ts)
+	return ts.steps > ts.stepsLimit && steps_run_out(ts)
 }
 
 // countEntry reports whether a frame may be entered without the check of RESUME
@@ -228,19 +238,19 @@ func (ts *ThreadState) uncountEntry(counted bool) {
 }
 
 // steps_run_out starts the cancellation of the Run of ts, whose budget has
-// run out, and raises its interrupt at once. A cancellation that has
-// started already, by the context or by an earlier step, is left to its
+// run out, and returns true: its interrupt is due at once. A cancellation that
+// has started already, by the context or by an earlier step, is left to its
 // own bit. In the epilogue of the Run, the end of the budget begins the
 // allowance (PyThreadState_StartEpilogue), whose end raises the interrupt.
-func steps_run_out(ts *ThreadState) int {
+func steps_run_out(ts *ThreadState) bool {
 	c := ts.cancel
 	if c == nil || c.stage.Load() != cancelNone {
-		return 0
+		return false
 	}
 	if c.epilogue && c.allowSteps(ts) {
 		c.expire(ts.stepsErr)
-		return 0
+		return false
 	}
 	c.start(ts.stepsErr)
-	return _PyThreadState_CheckCancel(ts)
+	return true
 }
