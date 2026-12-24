@@ -57,18 +57,42 @@ type asyncClassKit struct {
 
 	// begun, returned and cancelled count the works that wait for a gate.
 	begun, returned, cancelled atomic.Int64
+
+	mu    sync.Mutex
+	waits map[context.Context]struct{} // the contexts of those that wait now
+}
+
+// live returns the number of the works that wait for a gate and whose context is
+// not done.
+func (k *asyncClassKit) live() (n int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for ctx := range k.waits {
+		if ctx.Err() == nil {
+			n++
+		}
+	}
+	return n
 }
 
 func newAsyncClassKit() *asyncClassKit {
-	k := &asyncClassKit{}
+	k := &asyncClassKit{waits: make(map[context.Context]struct{})}
 	path := func(name string, args Args) (string, error) {
 		var s string
 		return s, args.Unpack(name, &s)
 	}
 	// wait waits for the gate n of c.
 	wait := func(ctx context.Context, c *asyncClient, n int64) error {
+		k.mu.Lock()
+		k.waits[ctx] = struct{}{}
+		k.mu.Unlock()
 		k.begun.Add(1)
-		defer k.returned.Add(1)
+		defer func() {
+			k.mu.Lock()
+			delete(k.waits, ctx)
+			k.mu.Unlock()
+			k.returned.Add(1)
+		}()
 		select {
 		case <-c.gate(n):
 			return nil
@@ -209,15 +233,16 @@ func newAsyncClassKit() *asyncClassKit {
 			return t.wrapNone(), nil
 		}),
 		"counts": FuncOf("counts", func() (int64, int64, int64) { return k.begun.Load(), k.returned.Load(), k.cancelled.Load() }),
-		// returned waits, with the GIL, until n works have returned.
+		"live":   FuncOf("live", k.live),
+		// returned waits, with the GIL, until n works have returned. The minute
+		// only ends a test that would hang.
 		"returned": FuncOf("returned", func(n int64) bool {
-			for range 20000 {
-				if k.returned.Load() >= n {
-					return true
+			for end := time.Now().Add(time.Minute); k.returned.Load() < n; time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					return false
 				}
-				time.Sleep(time.Millisecond)
 			}
-			return false
+			return true
 		}),
 	})
 	return k
@@ -238,8 +263,8 @@ func (k *asyncClassKit) start(t testing.TB, configure func(*Options)) *testInter
 	return it
 }
 
-const asyncClassImports = classChecks + `
-import asyncio, web
+const asyncClassImports = classChecks + asyncUntil + `
+import web
 unbound = ('ReferenceError', "'web.Client' object is no longer bound to a Go value")
 page_unbound = ('ReferenceError', "'web.Page' object is no longer bound to a Go value")
 run = asyncio.run
@@ -418,12 +443,10 @@ async def main():
     # While the work runs: it has its value, and its context is not done.
     c = web.client('x')
     value, page = asyncio.create_task(c.wait(1)), asyncio.create_task(c.page(1))
-    while web.counts()[0] != 2:
-        await asyncio.sleep(0)
+    await until(lambda: web.counts()[0] == 2)
     d, open = c, c.open
     web.release(c)
-    await asyncio.sleep(0.005)
-    assert web.counts() == (2, 0, 0) and not value.done()
+    assert web.live() == 2 and web.counts() == (2, 0, 0) and not value.done()
     assert raises(open, 1) == unbound
     value.cancel(), page.cancel()
     await asyncio.wait([value, page])
@@ -432,8 +455,7 @@ async def main():
     # After the work has returned, and before the task goes on.
     c = web.client('x')
     value, page = asyncio.create_task(c.wait(1)), asyncio.create_task(c.page(1))
-    while web.counts()[0] != 4:
-        await asyncio.sleep(0)
+    await until(lambda: web.counts()[0] == 4)
     c.open(1)
     assert web.returned(4)
     web.release(c)
@@ -450,13 +472,13 @@ c = web.client('x')
 loop = asyncio.new_event_loop()
 value, page = loop.create_task(c.wait(2)), loop.create_task(c.page(2))
 late = c.fetch('late')
-loop.run_until_complete(asyncio.sleep(0.001))
+loop.run_until_complete(until(lambda: web.counts()[0] == 6))
 open_gate = c.open
 `)
 	execAsyncClass(t, it, `
 assert raises(open_gate, 2) == unbound
 assert raises(lambda: loop.run_until_complete(late)) == unbound
-assert not value.done() and not page.done() and web.counts() == (6, 4, 2)
+assert not value.done() and not page.done() and web.counts() == (6, 4, 2) and web.live() == 2
 value.cancel()
 assert raises(lambda: loop.run_until_complete(value))[0] == 'CancelledError'
 page.cancel()
@@ -479,12 +501,15 @@ func TestClassAsyncMethodReleasedInWork(t *testing.T) {
 		if err := th.Exec(asyncClassImports + `
 loop = asyncio.new_event_loop()
 value, page = loop.create_task(c.wait(1)), loop.create_task(c.page(1))
-loop.run_until_complete(asyncio.sleep(0.001))
+loop.run_until_complete(until(lambda: web.counts()[0] == 2))
 `); err != nil {
 			return err
 		}
 		if err := k.client.Release(th, obj); err != nil {
 			return err
+		}
+		if n := k.live(); n != 2 {
+			return fmt.Errorf("the contexts of %d works live after Release, want 2", n)
 		}
 		close(client.gate(1))
 		if err := th.Exec(`
@@ -524,8 +549,7 @@ async def main():
         async with asyncio.TaskGroup() as tg:
             for n in range(99):
                 tg.create_task(c.wait(n))
-            while web.counts()[0] != 99:
-                await asyncio.sleep(0)
+            await until(lambda: web.counts()[0] == 99)
             tg.create_task(c.fail())
     except* RuntimeError as e:
         assert [str(x) for x in e.exceptions] == ['the work failed']

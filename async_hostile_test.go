@@ -16,19 +16,24 @@ import (
 
 // asyncParts finds the objects behind the coroutine functions, which a program
 // can reach: new(args, kwargs), which makes the awaitable of a call, and the
-// drain() of the running loop, with the descriptor that the loop watches for it.
+// drain() of a loop, with the descriptor that the loop watches for it. A byte
+// comes there when a work has returned, and is there until the next drain(), so
+// rung(fd) waits for the return itself.
 const asyncParts = `
-import sys, threading, time
+import select, sys, threading, time
 
 def maker(f):
     return dict(zip(f.__code__.co_freevars, f.__closure__))['new'].cell_contents
 
-def port():
-    for key in asyncio.get_running_loop()._selector.get_map().values():
+def port(loop=None):
+    for key in (loop or asyncio.get_running_loop())._selector.get_map().values():
         callback = key.data[0]._callback
         if getattr(callback, '__name__', '') == 'drain':
             return key.fd, callback
     raise AssertionError('no port')
+
+def rung(fd):
+    assert select.select([fd], [], [], 60)[0], 'no work returns'
 `
 
 // TestAsyncFuncPartsMisused uses the objects behind a coroutine function in ways
@@ -63,8 +68,7 @@ async def main():
     assert type(fut) is asyncio.Future and not fut.done()
     raises(RuntimeError, "await wasn't used with future", c.send, None)
     raises(RuntimeError, 'cannot reuse', c.send, None)
-    while host.counts() != (1, 1, 1):
-        await asyncio.sleep(0.001)
+    await until(lambda: host.counts() == (1, 1, 1))
 
     # The steps of a call, one by one.
     c = wait((2,), {})
@@ -75,26 +79,34 @@ async def main():
     assert raises(StopIteration, '2', next, c).value == 2
     raises(RuntimeError, 'cannot reuse', next, c)
 
-    # A future that somebody else sets, before and after the work returns.
+    # A future that somebody else sets: while the work runs, when it has returned
+    # and the loop does not know it yet, and at any moment.
+    fd, drain = port()
     for set, outcome in [
         (lambda f: f.set_result('theirs'), None),
         (lambda f: f.set_exception(KeyError('theirs')), KeyError),
         (lambda f: f.cancel(), asyncio.CancelledError),
     ]:
-        for pause in 0, 0.005:
-            c = echo((3,), {})
+        for moment in 'running', 'returned', 'any':
+            c = wait((3,), {}) if moment == 'running' else echo((3,), {})
             fut = next(c)
-            time.sleep(pause)
+            if moment == 'returned':
+                rung(fd)
             set(fut)
             try:
                 next(c)
             except StopIteration as e:
-                assert e.value == 3 and outcome is None
+                assert e.value == 3 and outcome is None and moment != 'running'
             except RuntimeError as e:
-                assert 'is done, but not the work' in str(e) and outcome is None and not pause, e
+                assert 'is done, but not the work' in str(e) and outcome is None and moment != 'returned', e
             except (KeyError, asyncio.CancelledError) as e:
                 assert type(e) is outcome
-            await asyncio.sleep(0.005)
+            else:
+                raise AssertionError('the call waits on')
+            # In the first turn the loop finds the byte, and at the end of the
+            # second it has called drain(), for a work whose call has gone.
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
     c = host.wait(4)
     fut = c.send(None)
     fut.set_result('theirs')
@@ -110,14 +122,14 @@ async def main():
     raises(LookupError, 'used', next, calls[0])
 
     # drain() by the program.
-    fd, drain = port()
     for i in range(3):
         drain()
     raises(TypeError, 'takes no arguments', drain, 1)
     tasks = [asyncio.create_task(host.echo(i)) for i in range(10)]
     await asyncio.sleep(0)
-    time.sleep(0.01)
+    rung(fd)
     drain()
+    assert any(t._fut_waiter.done() for t in tasks)
     drain()
     assert await asyncio.gather(*tasks) == list(range(10))
     errors = []
@@ -233,7 +245,7 @@ raises(NotImplementedError, '', step, asyncio.AbstractEventLoop())
 class Loop:
     future = 5
     closed = False
-    def add_reader(self, fd, callback): self.callback = callback
+    def add_reader(self, fd, callback): self.fd, self.callback = fd, callback
     def create_future(self): return self.future
     def is_closed(self): return self.closed
 for future in 5, None, 'x', object(), []:
@@ -274,7 +286,7 @@ for kind in Future, BadDone, BadSet, BadBool:
     assert c.send(2) == 2
     assert next(c) is None
     assert c.throw(KeyError()) == 'caught'
-    time.sleep(0.005)
+    rung(loop.fd)
     loop.callback()
     loop.callback()
     if kind is Future:
@@ -300,8 +312,7 @@ for kind in Future, BadDone, BadSet, BadBool:
     c.send(None)
     raises(OSError, 'mine', c.throw, OSError('mine'))
     asyncio._set_running_loop(None)
-while host.counts()[1] != 12:
-    time.sleep(0.001)
+wait_until(lambda: host.counts()[1] == 12)
 
 # An iterator without throw() and close().
 class Bare:
@@ -396,16 +407,17 @@ asyncio.run(main())
 `)
 }
 
-// TestAsyncFuncInterrupted ends a Run at any moment, by its context and by a
-// budget of steps, while calls begin, run, end and are cancelled. The loop goes
-// on in the next Run, or a new one works.
+// TestAsyncFuncInterrupted ends a Run at any moment, by its context, in the first
+// 30 works that begin and at random times, and by a budget of steps, while calls
+// begin, run, end and are cancelled. The loop goes on in the next Run, or a new
+// one works.
 func TestAsyncFuncInterrupted(t *testing.T) {
 	k := newAsyncTestKit(t, func(o *Options) { o.CancelGrace = 5 * time.Millisecond })
 	k.exec(t, `
 async def one(i):
     try:
         await host.sleep(i % 3, i)
-        await asyncio.wait_for(host.echo(i), 5)
+        await asyncio.wait_for(host.echo(i), 3600)
         try:
             async with asyncio.timeout(0.001 * (i % 2)):
                 await host.sleep(1, i)
@@ -424,7 +436,22 @@ asyncio.run(main())
 	if testing.Short() {
 		rounds = 30
 	}
-	for i := range rounds {
+	// The program starts 40 works. The timeouts cut at most 10 of them off, for
+	// which it does not wait, so that it is not over when the 30th begins.
+	for n := range int64(30) {
+		ctx := newEndableContext()
+		var works atomic.Int64
+		k.called.Store(new(func() {
+			if works.Add(1) == n+1 {
+				ctx.end(context.DeadlineExceeded)
+			}
+		}))
+		if err := k.Exec(ctx, program); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("the context ends in work %d: %v %s", n+1, err, asyncTraceback(err))
+		}
+	}
+	k.called.Store(nil)
+	for i := range rounds * 4 / 5 {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(rand.IntN(8000))*time.Microsecond)
 		err := k.Exec(ctx, program)
 		cancel()
@@ -444,24 +471,40 @@ asyncio.run(main())
 	k.exec(t, program)
 }
 
-// TestAsyncFuncCancelledAtTheEnd cancels awaits at the moment at which their
-// works end, and checks that each has one outcome.
+// TestAsyncFuncCancelledAtTheEnd cancels awaits at each moment around the end of
+// their works, and checks that each has one outcome.
 func TestAsyncFuncCancelledAtTheEnd(t *testing.T) {
 	k := newAsyncTestKit(t, nil)
-	k.exec(t, `
-import random, time
+	k.exec(t, asyncParts+`
+import random
 
 async def main():
     got = cancelled = 0
-    for i in range(300):
-        tasks = [asyncio.create_task(host.sleep(1, n)) for n in range(10)]
-        await asyncio.sleep(0)
-        end = time.perf_counter() + random.random() * 0.003
-        while time.perf_counter() < end:
-            await asyncio.sleep(0)
+    moments = ['any'] * 300 + ['running', 'returned', 'told', 'over'] * 25
+    random.shuffle(moments)
+    for i, moment in enumerate(moments):
+        gates = range(10 * i, 10 * i + 10)
+        tasks = [asyncio.create_task(host.wait(n)) for n in gates]
+        await asyncio.sleep(0)    # each task has started its work
+        if moment != 'running':
+            for n in gates:
+                host.release(n)
+                if moment == 'any':
+                    for turn in range(random.randrange(3)):
+                        await asyncio.sleep(0)
+        if moment in ('returned', 'told'):
+            fd, drain = port()
+            rung(fd)
+            if moment == 'told':    # the futures are done, but no task has gone on
+                drain()
+                assert any(t._fut_waiter.done() for t in tasks)
+        elif moment == 'over':
+            await asyncio.wait(tasks)
         asked = [t.cancel() for t in tasks]
+        assert moment == 'any' or asked == [moment != 'over'] * 10, (moment, asked)
         await asyncio.wait(tasks)
-        for n, (t, a) in enumerate(zip(tasks, asked)):
+        assert moment == 'any' or [t.cancelled() for t in tasks] == asked, moment
+        for n, t, a in zip(gates, tasks, asked):
             assert t.done()
             if t.cancelled():
                 assert a
@@ -469,11 +512,13 @@ async def main():
             else:
                 assert t.result() == n
                 got += 1
-    assert got + cancelled == 3000
-    assert got and cancelled, (got, cancelled)
+    assert got + cancelled == 4000
 
 asyncio.run(main())
 `)
+	if s := k.stderr.String(); s != "" {
+		t.Errorf("stderr: %s", s)
+	}
 }
 
 // TestAsyncFuncSubinterpreter awaits in a subinterpreter, whose works end with it,
@@ -489,7 +534,10 @@ async def main():
 asyncio.run(main())
 loop = asyncio.new_event_loop()
 task = loop.create_task(host.wait(77))
-loop.run_until_complete(asyncio.sleep(0.001))
+async def begun():
+    while host.counts()[0] == 0:
+        await asyncio.sleep(0)
+loop.run_until_complete(begun())
 '''
 asyncio.run(host.echo(1))
 i = _interpreters.create('legacy')
@@ -497,9 +545,7 @@ failed = _interpreters.exec(i, program)
 assert failed is None, failed
 assert host.counts() == (1, 0, 0), host.counts()
 _interpreters.destroy(i)
-import time
-while host.counts()[1] == 0:
-    time.sleep(0.001)
+wait_until(lambda: host.counts()[1] == 1)
 assert host.counts() == (1, 1, 1), host.counts()
 assert asyncio.run(host.echo(1)) == 1
 `)
@@ -570,31 +616,40 @@ func TestAsyncFuncPanics(t *testing.T) {
 }
 
 // TestAsyncFuncClose closes an interpreter whose works run, one that looks at its
-// context and one that does not. What that returns later is dropped.
+// context and one that does not. What that returns later is dropped. A third has
+// returned, but its event loop has not come to that.
 func TestAsyncFuncClose(t *testing.T) {
 	k := &asyncTestKit{gates: make(map[int64]chan struct{}), contexts: make(chan context.Context, 10)}
 	k.testInterpreter = startTestInterpreter(t, func(o *Options) { o.Modules = []*Module{k.module()} })
-	k.exec(t, `
+	k.exec(t, asyncParts+`
 import atexit
 loop = asyncio.new_event_loop()
-tasks = [loop.create_task(host.wait(1)), loop.create_task(host.stubborn(2)), loop.create_task(host.context())]
-loop.run_until_complete(asyncio.sleep(0.001))
+tasks = [loop.create_task(host.wait(1)), loop.create_task(host.stubborn(2))]
+loop.run_until_complete(until(lambda: host.counts()[0] == 2))
+tasks.append(loop.create_task(host.context()))
+loop.call_soon(loop.stop)
+loop.run_forever()    # one turn: the task has started its work
+rung(port(loop)[0])
 # The functions of atexit can still await.
 atexit.register(lambda: print(host.counts(), asyncio.run(host.echo('at exit'))))
 `)
+	returned := <-k.contexts
+	if err := returned.Err(); err != nil {
+		t.Errorf("the context of a work whose result nobody has taken: %v", err)
+	}
 	closeTestInterpreter(t, k.testInterpreter)
 	if got := k.stdout.String(); got != "(2, 0, 0) at exit\n" {
 		t.Errorf("stdout: %q, stderr: %s", got, k.stderr.String())
 	}
-	waitFor(t, "the end of the work that looks at its context", func() bool { return k.returned.Load() == 1 })
+	waitFor(t, "end of the work that looks at its context", func() bool { return k.returned.Load() == 1 })
 	if k.cancelled.Load() != 1 {
 		t.Error("the context of the work was not done")
 	}
-	if err := (<-k.contexts).Err(); err != context.Canceled {
+	if err := returned.Err(); err != context.Canceled {
 		t.Errorf("the context of a work that had returned: %v", err)
 	}
 	close(k.gate(2))
-	waitFor(t, "the end of the other work", func() bool { return k.returned.Load() == 2 })
+	waitFor(t, "end of the other work", func() bool { return k.returned.Load() == 2 })
 }
 
 // TestAsyncFuncLeavesNothing checks that no goroutine and no descriptor stays
@@ -656,28 +711,23 @@ func TestAsyncFuncResultLeft(t *testing.T) {
 			"rows": rows, "find": FuncOf("find", func() { found <- struct{}{} }), "open": FuncOf("open", open.Load),
 		}))
 	})
-	k.exec(t, `
-import db, time
+	k.exec(t, asyncParts+`
+import db
 for turns in range(3):
     loop = asyncio.new_event_loop()
     task = loop.create_task(db.rows())
     task._log_destroy_pending = False
     loop.run_until_complete(asyncio.sleep(0))
     db.find()
-    while not db.open():
-        time.sleep(0.001)
-    time.sleep(0.01)
+    rung(port(loop)[0])
+    assert db.open() == 1
     for i in range(turns):    # it takes the work, and then the task goes on
         loop.call_soon(loop.stop)
         loop.run_forever()
     loop.close()
     assert task.done() == (turns == 2), turns
     asyncio.run(host.echo(1))    # finds that the other loop is closed
-    for i in range(1000):
-        if not db.open():
-            break
-        time.sleep(0.001)
-    assert not db.open(), turns
+    wait_until(lambda: not db.open())
 `)
 }
 
@@ -703,10 +753,6 @@ asyncio.run(main())
 	if err == nil || !strings.Contains(err.Error(), "MemoryError") && !strings.Contains(err.Error(), "Cannot close a running event loop") {
 		t.Errorf("the error is %v, want a MemoryError\n%s", err, asyncTraceback(err))
 	}
-	t.Logf("%d works", k.begun.Load())
-	if k.begun.Load() == 0 {
-		t.Error("no work began")
-	}
 	k.exec(t, `
 asyncio._set_running_loop(None)
 assert asyncio.run(host.echo(1)) == 1
@@ -717,6 +763,10 @@ assert asyncio.run(host.echo(1)) == 1
 	waitFor(t, "end of the works", func() bool {
 		return k.returned.Load() == k.begun.Load() && runtime.NumGoroutine() <= goroutines
 	})
+	t.Logf("%d works", k.begun.Load())
+	if k.begun.Load() == 0 {
+		t.Error("no work began")
+	}
 }
 
 // TestAsyncioTasksWhileRunsStart asks for the tasks of the loop of another

@@ -26,6 +26,8 @@ type asyncTestKit struct {
 	begun, returned, cancelled atomic.Int64
 	// contexts receives the context of each work of context().
 	contexts chan context.Context
+	// called, if not nil, is called by the works of echo and sleep.
+	called atomic.Pointer[func()]
 }
 
 type asyncKey struct{}
@@ -45,8 +47,16 @@ func (k *asyncTestKit) gate(n int64) chan struct{} {
 }
 
 func (k *asyncTestKit) module() *Module {
+	called := func() {
+		if f := k.called.Load(); f != nil {
+			(*f)()
+		}
+	}
 	return NewModule("host", Members{
-		"echo": AsyncFuncOf("echo", func(ctx context.Context, x any) (any, error) { return x, ctx.Err() }),
+		"echo": AsyncFuncOf("echo", func(ctx context.Context, x any) (any, error) {
+			called()
+			return x, ctx.Err()
+		}),
 		"none": AsyncFuncOf("none", func() {}),
 		"pair": AsyncFuncOf("pair", func(n int, s string) (int, string, error) { return n + 1, s + "!", nil }),
 		"total": AsyncFuncOf("total", func(ctx context.Context, first int, rest ...int) int {
@@ -58,6 +68,7 @@ func (k *asyncTestKit) module() *Module {
 		"fail":   AsyncFuncOf("fail", func() error { return errAsyncTest }),
 		"broken": AsyncFuncOf("broken", func() any { return make(chan int) }),
 		"sleep": AsyncFuncOf("sleep", func(ctx context.Context, ms int, x any) (any, error) {
+			called()
 			select {
 			case <-time.After(time.Duration(ms) * time.Millisecond):
 				return x, nil
@@ -180,8 +191,27 @@ func (k *asyncTestKit) exec(t testing.TB, src string) {
 	}
 }
 
-const asyncTestImports = `
-import asyncio, host
+// asyncUntil is the Python code with which the tests wait for what a work does on
+// its goroutine: while until() waits, the event loop runs, and while wait_until()
+// does, it does not. The minute only ends a test that would hang.
+const asyncUntil = `
+import asyncio, time
+
+def wait_until(ok):
+    end = time.monotonic() + 60
+    while not ok():
+        assert time.monotonic() < end, 'it does not come'
+        time.sleep(0.001)
+
+async def until(ok):
+    end = time.monotonic() + 60
+    while not ok():
+        assert time.monotonic() < end, 'it does not come'
+        await asyncio.sleep(0)
+`
+
+const asyncTestImports = asyncUntil + `
+import host
 
 def raises(kind, text, f, *args):
     try:
@@ -348,7 +378,13 @@ async def main():
     await task
 
     # In the order of the calls, whatever the order of the ends.
-    assert await asyncio.gather(host.sleep(20, 'a'), host.sleep(1, 'b'), host.sleep(10, 'c')) == ['a', 'b', 'c']
+    tasks = {n: asyncio.create_task(host.wait(n)) for n in (11, 12, 13)}
+    gathered = asyncio.gather(*tasks.values())
+    for n in 12, 13, 11:
+        assert not tasks[n].done() and not gathered.done()
+        host.release(n)
+        assert await tasks[n] == n
+    assert await gathered == [11, 12, 13]
     r = await asyncio.gather(host.fail(), host.echo(1), return_exceptions=True)
     assert isinstance(r[0], RuntimeError) and r[1] == 1
 
@@ -389,8 +425,13 @@ async def main():
     async for x in many():
         pass
 
-    done = [await f for f in asyncio.as_completed([host.sleep(20, 'late'), host.echo('early')])]
-    assert done == ['early', 'late'], done
+    # The first call ends only when the result of the second is there.
+    done = []
+    for f in asyncio.as_completed([host.wait(6), host.echo('early')]):
+        done.append(await f)
+        if len(done) == 1:
+            host.release(6)
+    assert done == ['early', 6], done
 
 async def many():
     for i in range(3):
@@ -408,7 +449,9 @@ async def eager():
 
 asyncio.run(eager())
 `)
+	k.mu.Lock() // a work that was cancelled can begin now
 	k.gates = make(map[int64]chan struct{})
+	k.mu.Unlock()
 	k.exec(t, `asyncio.run(main(), debug=True)`)
 }
 
@@ -454,21 +497,18 @@ async def main():
 
     # While it runs.
     task = asyncio.create_task(host.wait(1))
-    while host.counts()[0] == 0:
-        await asyncio.sleep(0)
+    await until(lambda: host.counts()[0] == 1)
     task.cancel('why')
     try:
         await task
     except asyncio.CancelledError as e:
         assert e.args == ('why',)
-    while host.counts()[1] == 0:
-        await asyncio.sleep(0.001)
+    await until(lambda: host.counts()[1] == 1)
     assert host.counts() == (1, 1, 1), host.counts()
 
     # A work that does not look at its context: the await ends at once.
     task = asyncio.create_task(host.stubborn(2))
-    while host.counts()[0] == 1:
-        await asyncio.sleep(0)
+    await until(lambda: host.counts()[0] == 2)
     task.cancel()
     try:
         await task
@@ -481,8 +521,7 @@ async def main():
     c = host.wait(3)
     f = c.send(None)
     c.close()
-    while host.counts()[1] != 3:
-        await asyncio.sleep(0.001)
+    await until(lambda: host.counts()[1] == 3)
     assert host.counts() == (3, 3, 2), host.counts()
     assert not f.done()
 
@@ -520,23 +559,22 @@ asyncio.run(host.context())
 	go func() {
 		done <- k.Exec(ctx, asyncTestImports+`asyncio.run(host.wait(1))`)
 	}()
-	for k.begun.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
+	waitFor(t, "begin of the work", func() bool { return k.begun.Load() == 1 })
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Errorf("Exec: %v", err)
 	}
-	waitFor(t, "the end of the work", func() bool { return k.returned.Load() == 1 })
+	waitFor(t, "end of the work", func() bool { return k.returned.Load() == 1 })
 	if k.cancelled.Load() != 1 {
 		t.Error("the context of the work is not done")
 	}
 }
 
-// waitFor waits until ok returns true.
+// waitFor waits until ok returns true. The minute only ends a test that would
+// hang.
 func waitFor(t testing.TB, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); !ok(); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("no %s", what)
 		}
@@ -550,7 +588,7 @@ func TestAsyncFuncLoops(t *testing.T) {
 	k.exec(t, `
 loop = asyncio.new_event_loop()
 task = loop.create_task(host.wait(1))
-loop.run_until_complete(asyncio.sleep(0.001))
+loop.run_until_complete(until(lambda: host.counts()[0] == 1))
 assert not task.done()
 `)
 	k.exec(t, `
