@@ -527,6 +527,11 @@ func os_system_impl(ts *ThreadState, module Value, command Value) int {
 	_save := PyEval_SaveThread(ts)
 	result = posix_system(ts, bytes, environ)
 	PyEval_RestoreThread(_save)
+	if result == -1 && ts.errno == EINTR {
+		// orochi: the interrupt of the Run, which nothing raises any more when
+		// the caller is no Python code, as at the end of the interpreter.
+		PyErr_CheckSignals(ts)
+	}
 	return result
 }
 
