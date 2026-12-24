@@ -74,23 +74,30 @@ def start(f):
 // TestIteratorsSharedByThreads checks that threads that take the items of one
 // iterator, and give the GIL up in the middle of a builtin, get each item once.
 func TestIteratorsSharedByThreads(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	var taken atomic.Int32 // the threads that are done
+	it := startTestInterpreter(t, func(o *Options) {
+		o.Modules = []*Module{NewModule("host", Members{"taken": FuncOf("taken", func() { taken.Add(1) })})}
+	})
 	defer closeTestInterpreter(t, it)
 	err := it.Exec(context.Background(), `
-import itertools, threading
+import host, itertools, threading
 N = 20_000_000
 n, r = iter(range(N)), itertools.repeat(1, N)
+go = threading.Event()
 def take():
+    go.wait()
     parts.append((sum(n), sum(r)))
+    host.taken()
 parts = []
 threads = [threading.Thread(target=take) for _ in range(4)]
 for t in threads: t.start()
+go.set() # not before all have started: a start waits for a builtin of another
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Runs whose contexts end ask for the GIL, some before they have it.
-	for range 20 {
+	// Runs whose contexts end while they wait for the GIL ask for it.
+	for taken.Load() < 4 && !t.Failed() {
 		ctx := newEndableContext()
 		time.AfterFunc(5*time.Millisecond, func() { ctx.end(context.DeadlineExceeded) })
 		mustReturn(t, "a Run", func() { err = it.Exec(ctx, "while True: pass") })
@@ -101,6 +108,7 @@ for t in threads: t.start()
 	err = it.Exec(context.Background(), `
 for t in threads: t.join()
 assert [sum(p) for p in zip(*parts)] == [N * (N - 1) // 2, N], parts
+assert sum(p != (0, 0) for p in parts) > 1, parts # they did share
 `)
 	if err != nil {
 		t.Error(err)

@@ -92,7 +92,7 @@ if __name__ == "__main__":
     sys.path.append("/added")
     os.environ["ADDED"] = "yes"
     how = sys.argv[1]
-    orochi.serve.run({"object": app, "wsgi": wsgi}.get(how, how), port=0, wsgi=how == "wsgi")
+    orochi.serve.run({"object": app, "wsgi": wsgi}.get(how, how), port=0, wsgi=how == "wsgi", timeout_graceful_shutdown=3600)
     print("after", flush=True)
 `
 
@@ -327,7 +327,7 @@ func TestServeStops(t *testing.T) {
 	// kind of interpreter; the third one interrupts code of the interpreter
 	// that has the signals.
 	for _, args := range [][]string{
-		{"-m", "orochi.serve", "main:app", "--port", "0"},
+		{"-m", "orochi.serve", "main:app", "--port", "0", "--timeout-graceful-shutdown", "3600"},
 		{"main.py", "object"},
 	} {
 		for _, path := range []string{"/slow?1000", "/hold"} {
@@ -351,9 +351,14 @@ func TestServeStops(t *testing.T) {
 				}
 				s.signal(syscall.SIGINT)
 			}
+			hangs := time.AfterFunc(time.Minute, func() {
+				t.Errorf("%v %s: the request does not end", args, path)
+				s.cmd.Process.Kill()
+			})
 			if _, err := io.ReadAll(body); err == nil {
 				t.Errorf("%v %s: got a complete response", args, path)
 			}
+			hangs.Stop()
 			if end, _ := s.wait(); end != "exit status 0" {
 				t.Errorf("%v %s: %s\n%s", args, path, end, s.stderr())
 			}

@@ -239,9 +239,13 @@ class Begins:
 			}
 			// Each visit of wide makes much text, so its memory limit can come
 			// before the end of the visits that the host may make.
-			setTestMemoryLimit(t, 128<<20)
+			limit := setTestMemoryLimit(t, 128<<20)
 			// The context ends once the text has begun.
+			memory := startPeakGuard(limit, nil)
 			err := runVisits(t, it, "raise ValueError(Begins(), a)")
+			if peak := memory.end(); shape == "deep" && peak >= limit {
+				t.Error("the memory limit ended the text, and not the context")
+			}
 			var exc *Exception
 			if !errors.As(err, &exc) || exc.Type != "ValueError" {
 				t.Errorf("Run returned %.300v", err)
