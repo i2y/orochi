@@ -1,4 +1,4 @@
-//go:build !orochi_nosqlite
+//go:build (darwin || linux) && !orochi_nosqlite
 
 package vm
 
