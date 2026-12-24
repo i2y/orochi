@@ -732,18 +732,31 @@ func (e *Executor) setup(t *Thread, toolModule string, tools bool) error {
 // atexit functions write is in the Result. With ChildProcess it starts a
 // child, runs the code once in it, with the same wait, and ends it; the host
 // kills the child as it does for an Execute, with one more grace for the end.
-// When ctx is done before the session is ready, RunCode ends the start and
-// returns an error that wraps ctx.Err(); the time limit counts from the start
-// of the code.
+// When ctx is done before the session is ready, RunCode ends the start, and the
+// code does not run (see Execute); the time limit counts from the start of the
+// code.
 func RunCode(ctx context.Context, code string, opts ExecOptions) (*Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	e, err := newExecutor(ctx, opts)
 	if err != nil {
-		return nil, err
+		return notStarted(ctx, err)
 	}
 	return e.runOnce(ctx, code)
+}
+
+// notStarted returns what an Execute returns whose session did not start, with
+// the error err: a Result when the end of ctx, the caller's, is the reason.
+func notStarted(ctx context.Context, err error) (*Result, error) {
+	cause := ctx.Err()
+	if cause == nil || !errors.Is(err, cause) {
+		return nil, err
+	}
+	return &Result{
+		Stop: stopCause(cause, ctx),
+		Hint: "The code did not run: its context was done before the interpreter was ready.",
+	}, nil
 }
 
 // Execute runs code in the session's __main__ and returns what it did. The
@@ -756,7 +769,8 @@ func RunCode(ctx context.Context, code string, opts ExecOptions) (*Result, error
 // and the stops of the limits are in the Result; the error is for an
 // Executor that cannot run code, such as a closed one. After a lost session
 // (Result.SessionLost), Execute starts a new one first; when ctx is done before
-// that is ready, the error wraps ctx.Err().
+// that is ready, the code does not run, and the Result has the StopReason of the
+// ctx and a Hint that says so.
 func (e *Executor) Execute(ctx context.Context, code string) (*Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -771,7 +785,7 @@ func (e *Executor) Execute(ctx context.Context, code string) (*Result, error) {
 	}
 	if e.interp == nil {
 		if err := e.open(ctx); err != nil {
-			return nil, err
+			return notStarted(ctx, err)
 		}
 	}
 	start := time.Now()

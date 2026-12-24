@@ -21,6 +21,15 @@ func interruptedStart(t *testing.T, where string, err, want error) {
 	}
 }
 
+// neverRan checks what a call returned whose code did not run, as the end of its
+// context ended the start of the session.
+func neverRan(t *testing.T, where string, res *Result, err error, want StopReason) {
+	t.Helper()
+	if err != nil || res.Stop != want || !strings.HasPrefix(res.Hint, "The code did not run: ") || res.Exception != nil {
+		t.Errorf("%s: %+v, %v; want %s and a hint", where, res, err, want)
+	}
+}
+
 // loseSession makes the next call on e start a new session, as after a loss.
 func loseSession(t *testing.T, e *Executor) {
 	t.Helper()
@@ -32,15 +41,13 @@ func loseSession(t *testing.T, e *Executor) {
 }
 
 // TestExecutorStartContext ends the context of RunCode, and of the Execute and
-// the Modules that start a new session, in the start.
+// the Modules that start a new session, in the start: the code does not run, and
+// the Result says so, as that of a context that is done once the session is there.
 func TestExecutorStartContext(t *testing.T) {
 	done, cancel := context.WithCancel(context.Background())
 	cancel()
 	res, err := RunCode(done, "1", ExecOptions{Stdlib: stdlib.FS})
-	if res != nil {
-		t.Errorf("RunCode with a context that is done: %+v", res)
-	}
-	interruptedStart(t, "RunCode with a context that is done", err, context.Canceled)
+	neverRan(t, "RunCode with a context that is done", res, err, StopCancelled)
 	if res, err := RunCode(nil, "1 + 1", ExecOptions{Stdlib: stdlib.FS}); err != nil || res.Value != "2" { //nolint:staticcheck // nil is no context
 		t.Errorf("RunCode without a context: %+v, %v", res, err)
 	}
@@ -52,8 +59,8 @@ func TestExecutorStartContext(t *testing.T) {
 	defer e.Close()
 	for range 3 {
 		loseSession(t, e)
-		_, err := e.Execute(done, "1")
-		interruptedStart(t, "Execute", err, context.Canceled)
+		res, err := e.Execute(done, "1")
+		neverRan(t, "Execute", res, err, StopCancelled)
 		_, err = e.Modules(done)
 		interruptedStart(t, "Modules", err, context.Canceled)
 		if res, err := e.Execute(context.Background(), "x = 6; x * 7"); err != nil || res.Value != "42" {
@@ -67,8 +74,8 @@ func TestExecutorStartContext(t *testing.T) {
 }
 
 // TestRunCodeStartAnywhere ends the context at many points of the start of
-// RunCode: it returns a Result, or an error that wraps the context's, and
-// nothing is left.
+// RunCode: the Result says that the code did not run, or what it did, and nothing
+// is left.
 func TestRunCodeStartAnywhere(t *testing.T) {
 	results, k := 0, 0
 	var longest time.Duration
@@ -85,19 +92,21 @@ func TestRunCodeStartAnywhere(t *testing.T) {
 		start := time.Now()
 		res, err := RunCode(ctx, "1", ExecOptions{Stdlib: lib, Tools: []Tool{tool}, CancelGrace: 20 * time.Millisecond})
 		longest = max(longest, time.Since(start)-after)
-		if (res == nil) == (err == nil) {
-			t.Errorf("after %v: %+v, %v", after, res, err)
-		}
-		if err != nil {
-			interruptedStart(t, fmt.Sprint("after ", after), err, context.DeadlineExceeded)
-		} else {
+		switch {
+		case err != nil:
+			t.Errorf("after %v: %v", after, err)
+		case res.Hint != "":
+			neverRan(t, fmt.Sprint("after ", after), res, err, StopTime)
+		case res.Stop == StopFinished && res.Value == "1" || res.Stop == StopTime:
 			results++
+		default:
+			t.Errorf("after %v: %+v", after, res)
 		}
 		return weak.Make(lib)
 	})
-	t.Logf("%d of %d calls had a Result; the longest call returned %v after the end of its context", results, k, longest)
-	if results == 0 {
-		t.Error("no call had a Result")
+	t.Logf("%d of %d calls ran the code; the longest call returned %v after the end of its context", results, k, longest)
+	if results == 0 || results == k {
+		t.Errorf("%d of %d calls ran the code", results, k)
 	}
 	if longest > limitedTestTime {
 		t.Errorf("RunCode took %v after the end of its context", longest)
