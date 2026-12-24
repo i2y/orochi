@@ -170,11 +170,12 @@ func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, resumed *childResume)
 	if err := json.Unmarshal(line, &init); err != nil || init.Type != "init" || init.Init == nil {
 		die("the first message is not init")
 	}
-	if init.Version != childProtocolVersion {
-		c.write(&childMsg{Type: "ready", Version: childProtocolVersion, Failed: true,
-			Error: bstr(fmt.Sprintf("the host speaks version %d of the protocol, this program version %d", init.Version, childProtocolVersion))})
+	if init.Version != childProtocolVersion && init.Version != childProtocolAsyncVersion {
+		c.write(&childMsg{Type: "ready", Version: childProtocolAsyncVersion, Failed: true,
+			Error: bstr(fmt.Sprintf("the host speaks version %d of the protocol, this program version %d", init.Version, childProtocolAsyncVersion))})
 		return 2
 	}
+	version := init.Version
 	opts := c.options(init.Init)
 	var confined *childConfined
 	if init.Init.MemoryLimit > 0 {
@@ -191,19 +192,22 @@ func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, resumed *childResume)
 		confined, err = childConfineSelf(init.Init, opts, carry)
 	}
 	if err != nil {
-		c.write(&childMsg{Type: "ready", Version: childProtocolVersion, Failed: true, Error: bstr(err.Error())})
+		c.write(&childMsg{Type: "ready", Version: version, Failed: true, Error: bstr(err.Error())})
 		return 1
 	}
 	c.e, err = NewExecutor(opts)
 	if err != nil {
-		c.write(&childMsg{Type: "ready", Version: childProtocolVersion, Failed: true, Error: bstr(err.Error())})
+		c.write(&childMsg{Type: "ready", Version: version, Failed: true, Error: bstr(err.Error())})
 		return 1
 	}
 	c.killGrace = childKillGrace(cancelGrace(init.Init.CancelGrace))
 	c.maxOutput = opts.Limits.MaxOutput
+	if version == childProtocolAsyncVersion {
+		c.e.endWaits = func() { c.write(&childMsg{Type: "tool_waits_end"}) }
+	}
 	c.lineCap = childLineCap(c.maxOutput)
 	c.lr.limit = c.lineCap
-	if err := c.write(&childMsg{Type: "ready", Version: childProtocolVersion, Confined: confined}); err != nil {
+	if err := c.write(&childMsg{Type: "ready", Version: version, Confined: confined}); err != nil {
 		return 2
 	}
 	for {
@@ -270,8 +274,15 @@ func (c *childServer) options(in *childInit) ExecOptions {
 	for _, t := range in.Tools {
 		name := string(t.Name)
 		opts.Tools = append(opts.Tools, Tool{
-			Name: name, Description: string(t.Description), Params: fromBstrs(t.Params),
+			Name: name, Description: string(t.Description), Params: fromBstrs(t.Params), Async: t.Async,
 			Call: func(ctx context.Context, args string) (string, error) { return c.callTool(ctx, name, args) },
+			begin: func(execute, ctx context.Context, args string) (func() (string, error), error) {
+				wait, err := c.beginTool(name, args)
+				if err != nil {
+					return nil, err
+				}
+				return func() (string, error) { return wait(execute, ctx) }, nil
+			},
 		})
 	}
 	return opts
@@ -379,10 +390,21 @@ func (c *childServer) modules(m *childMsg) {
 }
 
 // callTool is the Call of a tool of the child: it asks the host to run the
-// tool, and waits for the answer or for ctx.
+// tool, and waits for the answer or for ctx, the context of the Execute.
 func (c *childServer) callTool(ctx context.Context, name, args string) (string, error) {
+	wait, err := c.beginTool(name, args)
+	if err != nil {
+		return "", err
+	}
+	return wait(ctx, ctx)
+}
+
+// beginTool asks the host to run a tool. The function that it returns waits for
+// the answer or for ctx, the context of a call in the Execute whose context is
+// execute.
+func (c *childServer) beginTool(name, args string) (wait func(execute, ctx context.Context) (string, error), err error) {
 	if len(args)/3*4+1024 > c.lineCap {
-		return "", fmt.Errorf("the arguments of the call are %d bytes, more than the child process sends in a message", len(args))
+		return nil, fmt.Errorf("the arguments of the call are %d bytes, more than the child process sends in a message", len(args))
 	}
 	ch := make(chan *childMsg, 1)
 	// The identifier is taken and the call written under wmu, so that the
@@ -395,16 +417,25 @@ func (c *childServer) callTool(ctx context.Context, name, args string) (string, 
 	id := c.nextCall
 	c.calls[id] = ch
 	c.mu.Unlock()
-	err := c.writeLocked(&childMsg{Type: "tool_call", Call: id, Tool: bstr(name), Args: bstr(args)})
+	err = c.writeLocked(&childMsg{Type: "tool_call", Call: id, Tool: bstr(name), Args: bstr(args)})
 	c.wmu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		delete(c.calls, id)
-		c.mu.Unlock()
-	}()
 	if err != nil {
-		return "", err
+		c.forgetCall(id)
+		return nil, err
 	}
+	return func(execute, ctx context.Context) (string, error) {
+		defer c.forgetCall(id)
+		return c.awaitTool(execute, ctx, id, ch)
+	}, nil
+}
+
+func (c *childServer) forgetCall(id int64) {
+	c.mu.Lock()
+	delete(c.calls, id)
+	c.mu.Unlock()
+}
+
+func (c *childServer) awaitTool(execute, ctx context.Context, id int64, ch <-chan *childMsg) (string, error) {
 	select {
 	case m := <-ch:
 		return callResult(m)
@@ -413,9 +444,9 @@ func (c *childServer) callTool(ctx context.Context, name, args string) (string, 
 	// The code stops waiting. The host answers a call that still waits at
 	// its gate at once, with the error that says it was not run, and a call
 	// that runs when its tool returns, which should be soon: the call's
-	// context is the Execute's. The answer is the error that the code gets,
-	// as in process; a tool that does not return is not waited for.
-	c.write(&childMsg{Type: "tool_cancel", Call: id})
+	// context is done in the host too. The answer is the error that the code
+	// gets, as in process; a tool that does not return is not waited for.
+	c.write(&childMsg{Type: "tool_cancel", Call: id, Alone: execute.Err() == nil})
 	timer := time.NewTimer(childCancelReply)
 	defer timer.Stop()
 	select {

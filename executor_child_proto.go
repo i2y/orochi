@@ -33,15 +33,27 @@ import (
 //	                JSON object of the arguments).
 //	tool_result     host to child, answers tool_call: Call and Out, or Failed
 //	                with Error, the text of the tool's error.
-//	tool_cancel     child to host: the code stopped waiting for the call Call.
-//	                The host still answers it with a tool_result (at once, for a
-//	                call that waited for the gate of the Executor and did not
-//	                run), which the child waits for, for a second at most.
+//	tool_cancel     child to host: the code stopped waiting for the call Call,
+//	                as the Execute ended, or with Alone as only its await was
+//	                cancelled. The host still answers it with a tool_result (at
+//	                once, for a call that waited for the gate of the Executor
+//	                and did not run), which the child waits for, for a second at
+//	                most.
+//	tool_waits_end  child to host (version 2): the calls of asynchronous tools
+//	                that wait at the gate are not run, as the event loop of the
+//	                code ends. The host answers each.
 //	modules         host to child: ID, Deadline and Cancelled, as execute.
 //	modules_result  child to host: ID and Names, or Failed with Error.
 //	close           host to child: close the Executor and exit.
 //	closed          child to host, last: Failed with Error when Close failed.
-const childProtocolVersion = 1
+//
+// Version 2 has asynchronous tools: Async of a tool, Alone and tool_waits_end. The host speaks it
+// only when it has such a tool, so that a program with other tools works with a
+// child that knows version 1 alone. The child answers with the version of init.
+const (
+	childProtocolVersion      = 1
+	childProtocolAsyncVersion = 2
+)
 
 // bstr is a string that travels as base64 in JSON.
 type bstr string
@@ -109,6 +121,8 @@ type childMsg struct {
 	Tool bstr  `json:"tool,omitempty"`
 	Args bstr  `json:"args,omitempty"`
 	Out  bstr  `json:"out,omitempty"`
+	// Alone says, in tool_cancel, that the Execute goes on.
+	Alone bool `json:"alone,omitempty"`
 }
 
 // childInit is the options of the child's Executor. It has neither the
@@ -140,6 +154,7 @@ type childTool struct {
 	Name        bstr   `json:"name"`
 	Description bstr   `json:"description,omitempty"`
 	Params      []bstr `json:"params"`
+	Async       bool   `json:"async,omitempty"`
 }
 
 // childResult is a Result without its Duration, which the host measures.

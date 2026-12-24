@@ -41,6 +41,10 @@ type gateCall struct {
 	// leaves the gate when its wait notices.
 	stop   context.Context
 	queued bool // the call has waited through a scan
+	// over is closed when the wait of the call ends without a start
+	// (endAsyncWaits), and async says that the tool is asynchronous.
+	over  chan struct{}
+	async bool
 }
 
 // touches says whether the call touches any key.
@@ -87,6 +91,7 @@ func (g *toolGate) enter(tool *Tool, keys []string, stop context.Context) *gateC
 		tool: tool.Name, max: tool.MaxConcurrent, mutating: tool.Mutating,
 		all: tool.Keys == nil, keys: keys,
 		ready: make(chan struct{}), stop: stop,
+		over: make(chan struct{}), async: tool.Async,
 	}
 	g.mu.Lock()
 	g.waiting = append(g.waiting, c)
@@ -158,6 +163,8 @@ func (g *toolGate) wait(ctx context.Context, c *gateCall) error {
 	select {
 	case <-c.ready:
 		return nil
+	case <-c.over:
+		return context.Canceled
 	case <-ctx.Done():
 	}
 	g.mu.Lock()
@@ -182,6 +189,27 @@ func (g *toolGate) run(ctx context.Context, tool *Tool, c *gateCall, args string
 	}
 	defer g.leave(c)
 	return tool.Call(ctx, args)
+}
+
+// endAsyncWaits ends the waits of the calls of asynchronous tools: they are not
+// run. The event loop of the code calls it before it cancels the tasks that are
+// left, one after the other, so that no call that waits starts in the slot of one
+// that was cancelled before it.
+func (g *toolGate) endAsyncWaits() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	kept := g.waiting[:0]
+	for _, c := range g.waiting {
+		if !c.async {
+			kept = append(kept, c)
+			continue
+		}
+		c.done = true
+		close(c.over)
+	}
+	clear(g.waiting[len(kept):])
+	g.waiting = kept
+	g.scan()
 }
 
 // toolKeys returns the keys that a call of tool with args touches.

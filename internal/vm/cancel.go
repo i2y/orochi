@@ -821,13 +821,13 @@ func cancel_raise(ts *ThreadState, c *ThreadCancel) int {
 }
 
 // cancel_handling reports whether ts handles the interrupt of c: whether an
-// exception of its exc_info stack is the interrupt or was raised while it
-// was handled.
+// exception of its exc_info stack, up to handlersEnd, is the interrupt or was
+// raised while it was handled.
 func cancel_handling(ts *ThreadState, c *ThreadCancel) bool {
 	if ts.cancelExc.IsNULL() {
 		return false
 	}
-	for item := ts.excInfo; item != nil; item = item.previous {
+	for item := ts.excInfo; item != nil && item != ts.handlersEnd; item = item.previous {
 		if cancel_caused(item.excValue, ts.cancelExc) {
 			return true
 		}

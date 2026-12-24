@@ -2,6 +2,7 @@ package orochi_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -294,4 +295,45 @@ asyncio.run(main())
 	// Output:
 	// ['Kokoro', 'Botchan']
 	// no book 3
+}
+
+// Code with a top-level await runs two asynchronous tools at once: each of the
+// two waits until the other runs.
+func ExampleTool_async() {
+	var both sync.WaitGroup
+	both.Add(2)
+	exec, err := orochi.NewExecutor(orochi.ExecOptions{
+		Stdlib: stdlib.FS,
+		Tools: []orochi.Tool{{
+			Name:   "price",
+			Params: []string{"item"},
+			Async:  true,
+			Call: func(ctx context.Context, args string) (string, error) {
+				both.Done()
+				both.Wait()
+				var in struct{ Item string }
+				if err := json.Unmarshal([]byte(args), &in); err != nil {
+					return "", err
+				}
+				return fmt.Sprint(len(in.Item)), nil
+			},
+		}},
+	})
+	if err != nil {
+		panic(err)
+	}
+	defer exec.Close()
+
+	res, err := exec.Execute(context.Background(), `
+import asyncio, tools
+
+prices = await asyncio.gather(tools.price("tea"), tools.price("coffee"))
+sum(prices)
+`)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res.Stop, res.Value, res.ToolCalls)
+
+	// Output: finished 9 2
 }
