@@ -527,3 +527,65 @@ time.sleep(0.02)
 		within(t, "the end of the run", done)
 	}
 }
+
+// TestRunEndSkippedCallback runs statements in a thread whose interpreter has ended,
+// as one that was in SQLite then does to the end of its statement. The functions of
+// the program that they call do not run, and a statement that needs one fails and
+// changes nothing: it does not go on with NULL for a result, or with a collation for
+// which all texts are equal.
+func TestRunEndSkippedCallback(t *testing.T) {
+	for _, c := range []struct{ name, setup, sql string }{
+		{"function", "", "insert into t select f(1)"},
+		{"function, one of many rows", "", "insert into t select case when x = 'a' then 'b' else f(1) end from t, (select 1 union select 2)"},
+		{"aggregate", "", "insert into t select a(1)"},
+		{"window function", "", "insert into t select a(x) over (order by x rows 1 preceding) from t"},
+		{"collation", "create unique index i on t(x collate c)", "insert into t values ('c')"},
+		{"collation in the last step", "create index i on t(x collate c)", "insert into t values ('c')"},
+		{"collation of a sort", "", "insert into t select x from t order by x collate c"},
+	} {
+		ts := newTestThreadState(t)
+		tls := sqliteThreadTLS(ts)
+		str := func(s string) uintptr {
+			p := sqliteCString(tls, s)
+			t.Cleanup(func() { libc.Xfree(tls, p) })
+			return p
+		}
+		out := tls.Alloc(sqlitePtrBytes)
+		if rc := sqlite3.Xsqlite3_open(tls, str(":memory:"), out); rc != sqlite3.SQLITE_OK {
+			t.Fatal(rc)
+		}
+		db := sqliteLoadPtr(out)
+		tls.Free(sqlitePtrBytes)
+		exec := func(sql string) int32 { return sqlite3.Xsqlite3_exec(tls, db, str(sql), 0, 0, 0) }
+		ctx := func() uintptr { return sqliteRegisterCallbackContext(Py_None, nil, db) }
+		for _, rc := range []int32{
+			sqlite3.Xsqlite3_create_function_v2(tls, db, str("f"), 1, sqlite3.SQLITE_UTF8, ctx(), sqliteFuncPtr, 0, 0, sqliteDestructorPtr),
+			sqlite3.Xsqlite3_create_window_function(tls, db, str("a"), 1, sqlite3.SQLITE_UTF8, ctx(), sqliteStepPtr, sqliteFinalPtr, sqliteValuePtr, sqliteInversePtr, sqliteDestructorPtr),
+			sqlite3.Xsqlite3_create_collation_v2(tls, db, str("c"), sqlite3.SQLITE_UTF8, ctx(), sqliteCollationPtr, sqliteDestructorPtr),
+			exec("create table t(x)"), exec("insert into t values ('a')"), exec(c.setup),
+		} {
+			if rc != sqlite3.SQLITE_OK {
+				t.Fatalf("%s: the setup fails: %d", c.name, rc)
+			}
+		}
+		if c.name == "collation of a sort" || c.name == "function, one of many rows" {
+			exec("insert into t values ('b')")
+		}
+		before := sqlite3.Xsqlite3_total_changes(tls, db)
+		PyEval_SaveThread(ts)
+		_PyThreadState_SetShuttingDown(ts) // the finalization, by another thread
+		if rc := exec(c.sql); rc == sqlite3.SQLITE_OK {
+			t.Errorf("%s: the statement does not fail", c.name)
+		}
+		if n := sqlite3.Xsqlite3_total_changes(tls, db); n != before {
+			t.Errorf("%s: the statement has changed %d rows", c.name, n-before)
+		}
+		// The connection is as after any failed statement.
+		if rc := exec("insert into t values ('d'), (1); drop table t"); c.setup == "" && rc != sqlite3.SQLITE_OK {
+			t.Errorf("%s: the next statement fails: %d", c.name, rc)
+		}
+		if rc := sqlite3.Xsqlite3_close(tls, db); rc != sqlite3.SQLITE_OK {
+			t.Errorf("%s: close: %d", c.name, rc)
+		}
+	}
+}

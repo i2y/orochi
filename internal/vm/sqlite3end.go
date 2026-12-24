@@ -36,6 +36,7 @@ import (
 	"unsafe"
 
 	"modernc.org/libc"
+	"modernc.org/libc/sys/types"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
@@ -93,6 +94,28 @@ func sqliteInterruptEnded(rt *_PyRuntimeState) {
 // its run has ended, or its interpreter is finalized.
 func sqliteThreadEnds(ts *ThreadState) bool {
 	return run_has_ended(ts) || ts.state.Load() == _Py_THREAD_SHUTTING_DOWN
+}
+
+// sqliteFail makes the statement of db that is calling a function of the program
+// fail, for a function that does not run: SQLite would otherwise go on, and commit,
+// with NULL for the result of the function, or with two texts that are equal for the
+// collation, which damages an index. The error is that of a failed allocation: it is
+// the one that SQLite looks for after each call, also of a function that has no way
+// to report an error, and before each commit. The caller has the mutex of db.
+func sqliteFail(tls *libc.TLS, db uintptr) {
+	if db == 0 {
+		return
+	}
+	// The exported function that sets the error wants the context of a function
+	// call, of which it uses the result and, of that, the connection.
+	const context = unsafe.Sizeof(sqlite3.Tsqlite3_context{})
+	const size = context + unsafe.Sizeof(sqlite3.TMem{})
+	p := tls.Alloc(int(size))
+	defer tls.Free(int(size))
+	libc.Xmemset(tls, p, 0, types.Size_t(size))
+	libc.AtomicStoreNUintptr(p+unsafe.Offsetof(sqlite3.Tsqlite3_context{}.FpOut), p+context, 0)
+	libc.AtomicStoreNUintptr(p+context+unsafe.Offsetof(sqlite3.TMem{}.Fdb), db, 0)
+	sqlite3.Xsqlite3_result_error_nomem(tls, p)
 }
 
 // sqliteOwner returns the thread state of the thread whose TLS has the number
