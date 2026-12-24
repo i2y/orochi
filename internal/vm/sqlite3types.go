@@ -148,10 +148,12 @@ type sqliteStmtSet struct {
 	// later holds what was collected while another thread used the connection
 	// (sqlite3later.go), and locks says that one of it can have a lock. listed says
 	// that the set is in sqliteState.later, and retries that tryLater looks again,
-	// after delay. The GIL guards them.
+	// after delay. waited is the time of the last wait that was in vain. The GIL
+	// guards them.
 	later                  []sqliteLater
 	locks, listed, retries bool
 	delay                  time.Duration
+	waited                 time.Time
 }
 
 func (set *sqliteStmtSet) add(s *sqliteStmtState) {

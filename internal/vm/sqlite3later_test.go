@@ -180,6 +180,19 @@ n = later(con)
 other.execute('insert into t values(10, null)')
 print('locked', n, later(con))
 
+# A connection that stays in use does not hold up each statement of the others.
+path, con = make()
+other = sqlite3.connect(':memory:')
+other.execute('create table t(b)'); other.execute('insert into t values (zeroblob(5))')
+opened = other.blobopen('t', 'b', 1)
+cursor(con)
+lock(con); safepoint()
+start = time.monotonic()
+for i in range(50): other.execute('select 1').fetchall()
+print('others', later(con), time.monotonic() - start < 3)
+unlock(); opened.close()
+con.execute('select 3').fetchall()
+
 # The connection is closed meanwhile.
 path, con = make(1)
 evict(con); cursor(con); blob(con)
@@ -204,6 +217,7 @@ blob True True True 0 True free
 statement True 0
 collect 1 0 free
 locked 1 0
+others 1 True
 closed True free
 cached (0,) [(0,), (1,), (2,), (3,), (4,)] [(1,), (2,), (3,), (4,)]
 listed 0

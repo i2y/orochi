@@ -173,6 +173,9 @@ const (
 	// function of the program that SQLite calls in the other thread may wait for
 	// something that the caller has.
 	sqliteTurnMax = 100 * time.Millisecond
+	// sqliteTurnAgain is how long nobody waits again for a connection that such a
+	// wait was in vain for: every statement of the other connections may come here.
+	sqliteTurnAgain = time.Second
 )
 
 // sqliteWaitTurn waits until ts has the mutex of a connection, which another thread
@@ -250,12 +253,16 @@ func (state *sqliteState) releaseLater(ts *ThreadState) {
 		return
 	}
 	end := time.Now().Add(sqliteTurnMax)
+	finalizing := _PyInterpreterState_GetFinalizing(ts.interp) == ts
 	for _, set := range slices.Clone(state.later) {
 		var wait time.Duration
-		if set.locks {
+		if set.locks && (finalizing || time.Since(set.waited) >= sqliteTurnAgain) {
 			wait = max(time.Until(end), 0)
 		}
 		set.releaseLater(ts, wait)
+		if wait > 0 && len(set.later) != 0 {
+			set.waited = time.Now()
+		}
 	}
 }
 
