@@ -216,7 +216,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 			}
 		}
 
-		if (rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED) && !sqliteBackupWait(ts, self, tls, sleep) {
+		if (rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED) && !sqliteBackupWait(ts, self, db, tls, sleep) {
 			finish()
 			return NULL
 		}
@@ -295,10 +295,13 @@ func sqliteBackupLeft(ts *ThreadState, tls *libc.TLS, backup uintptr, calling bo
 	sqlite3.Xsqlite3_backup_finish(tls, backup)
 }
 
-// sqliteBackupWait waits before a backup of self tries again to get the lock of
-// a database. It returns false with an exception when a signal or the end of
-// the Run ends the wait.
-func sqliteBackupWait(ts *ThreadState, self *sqliteConnection, tls *libc.TLS, sleep float64) bool {
+// sqliteBackupWait waits before a backup of self, from db, tries again to get the lock
+// of a database. It returns false with an exception when a signal or the end of
+// the Run ends the wait, or when a thread that has ended left db with the lock.
+func sqliteBackupWait(ts *ThreadState, self *sqliteConnection, db uintptr, tls *libc.TLS, sleep float64) bool {
+	if !sqliteCheckLeft(ts, self.state, db) { // orochi: sqlite3end.go
+		return false
+	}
 	self.state.cursors.settle(ts, collectFailure, nil) // orochi: sqlite3dropped.go
 	// orochi: the cancellation of the Run, or the end of the interpreter, ends
 	// the wait and the backup, which C tries again for ever.
@@ -379,7 +382,7 @@ func sqliteBackupAtOnce(ts *ThreadState, self, target *sqliteConnection, db, tar
 			}
 		}
 		if rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED {
-			if !sqliteBackupWait(ts, self, tls, sleep) {
+			if !sqliteBackupWait(ts, self, db, tls, sleep) {
 				return NULL
 			}
 			continue

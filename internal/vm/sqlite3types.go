@@ -396,6 +396,9 @@ func sqliteStmtResetHeld(ts *ThreadState, s *sqliteStmtState, held sqliteHeld) i
 	held.letGo()
 	PyEval_RestoreThread(save)
 	sqliteStmtUnuse(ts, s)
+	if sqliteOfLeftCall(ts, rc) {
+		return sqlite3.SQLITE_OK
+	}
 	return rc
 }
 
@@ -453,7 +456,7 @@ func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 		// the connection gives the GIL up (sqlite3mutex.go).
 		rc = sqlite3.Xsqlite3_finalize(tls, st)
 	}
-	if rc != sqlite3.SQLITE_OK || resetRc != sqlite3.SQLITE_OK {
+	if (rc != sqlite3.SQLITE_OK || resetRc != sqlite3.SQLITE_OK) && !sqliteOfLeftCall(ts, rc) {
 		state := sqlite_get_state(ts)
 		PyErr_SetString(ts, asType(state.InternalError), "cannot finalize statement")
 		PyErr_FormatUnraisable(ts, "Exception ignored in stmt_dealloc()")

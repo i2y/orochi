@@ -26,7 +26,9 @@ type sqliteGILMutex struct {
 	cnt       int32
 	id        int32 // libc TLS ID of the owner
 	recursive bool
-	freed     func() // if not nil, called when SQLite frees the mutex (sqliteDBStays)
+	left      bool    // the owner has ended in the middle of a call of SQLite (sqliteLeftInCall)
+	db        uintptr // the connection that has the mutex, or 0
+	freed     func()  // if not nil, called when SQLite frees the mutex (sqliteDBStays)
 }
 
 func (m *sqliteGILMutex) TryLock() bool { return PyMutex_LockFast(&m.mu) }
@@ -210,6 +212,7 @@ func sqliteMutexFree(tls *libc.TLS, mp uintptr) {
 		// slot must not find it locked.
 		m.forget()
 	}
+	m.left, m.db = false, 0
 	if freed := m.freed; freed != nil {
 		m.freed = nil
 		freed()
@@ -296,25 +299,23 @@ func sqliteMutexWait(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex, ends fun
 	for {
 		if finalizes {
 			if sqliteMutexInherit(tls, m) {
-				ts.sqliteWaits.Store(false)
+				ts.sqliteWaits.Store(nil)
 				return sqliteMutexInherited
 			}
-			if id := atomic.LoadInt32(&m.id); id != ended {
-				sqliteEndOwner(ts, id)
-				ended = id
-			}
+			ended = sqliteEndOwner(ts, atomic.LoadInt32(&m.id), ended)
 		}
 		if _PyMutex_LockTimed(nil, &m.mu, interval, _Py_LOCK_DONT_DETACH) == PY_LOCK_ACQUIRED {
-			ts.sqliteWaits.Store(false)
+			ts.sqliteWaits.Store(nil)
 			return sqliteMutexLocked
 		}
 		if ends != nil && ends() {
-			ts.sqliteWaits.Store(false)
+			ts.sqliteWaits.Store(nil)
 			return sqliteMutexEnded
 		}
-		ts.sqliteWaits.Store(true) // Not for a moment only: sqliteOwnerGone.
+		ts.sqliteWaits.Store(&m.id) // Not for a moment only: sqliteOwnerGone.
 		if sqliteThreadEnds(ts) && sqliteOwnerGone(atomic.LoadInt32(&m.id)) {
 			if _, heir := sqliteHeirs.Load(tls.ID); !heir {
+				sqliteLeaveOpen(tls, ts, m)
 				_PyThreadState_HangThread(ts)
 			}
 			// The mutex of another run that has ended, which unlocks it.

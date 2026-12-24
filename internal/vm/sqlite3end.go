@@ -143,6 +143,68 @@ func sqliteFail(tls *libc.TLS, db uintptr) {
 	sqlite3.Xsqlite3_result_error_nomem(tls, p)
 }
 
+// sqliteForgetCalls makes SQLite forget the calls with the connection db that threads
+// have left in the middle when they ended. What such a call compiled, or connected as a
+// virtual table, was in the stack of its thread, which is gone, and SQLite would write
+// an error into it. In a commit so was the list of the virtual tables that have changes,
+// and SQLite would wait for its return with the end of the transaction. As long as a
+// call runs SQLite takes an error of its memory for one that lasts.
+func sqliteForgetCalls(db uintptr) {
+	if libc.AtomicLoadNUintptr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FaVTrans), 0) == 0 {
+		libc.AtomicStoreNInt32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FnVTrans), 0, 0)
+	}
+	libc.AtomicStoreNUintptr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FpParse), 0, 0)
+	libc.AtomicStoreNUintptr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FpVtabCtx), 0, 0)
+	libc.AtomicStoreNInt32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FnVdbeExec), 0, 0)
+	libc.AtomicStoreNUint8(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FmallocFailed), 0, 0)
+}
+
+// sqliteLeftInCall is called at the end of the thread of ts for the connection whose
+// mutex is m, when the thread leaves a call of SQLite with it in the middle, before
+// the thread that finalizes the interpreter uses the connection. The rest of the call
+// would have put back what it had changed for a while: during a compilation there can
+// be no authorizer, or errors that do not count. So SQLite compiles no statement with
+// the connection any more: it believes that a call runs and that there is no memory.
+func sqliteLeftInCall(ts *ThreadState, m *sqliteGILMutex) {
+	if m.db == 0 {
+		return // that of a cache
+	}
+	m.left = true
+	sqliteForgetCalls(m.db)
+	libc.AtomicStoreNInt32(m.db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FnVdbeExec), 1, 0)
+	sqliteFail(sqliteThreadTLS(ts), m.db)
+}
+
+// sqliteLeftError is the error of a connection that was left in the middle of a call:
+// not that there is no memory (sqliteLeftInCall).
+var sqliteLeftError = sqliteDBError{sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_INTERRUPT, "interrupted"}
+
+// sqliteCheckLeft is called before the program uses db, an open handle or 0, for a
+// statement, a Blob or a backup, which reads and writes also where SQLite compiles
+// nothing. It returns false with an exception in a finalizer at the end of the
+// interpreter, when a thread has left a call with db in the middle, and waits for one
+// that is about to.
+func sqliteCheckLeft(ts *ThreadState, state *sqliteState, db uintptr) bool {
+	if _PyInterpreterState_GetFinalizing(ts.interp) != ts || db == 0 {
+		return true
+	}
+	tls := sqliteThreadTLS(ts)
+	mutex := sqlite3.Xsqlite3_db_mutex(tls, db)
+	sqliteMutexEnter(tls, mutex)
+	left := sqliteMutexOf(mutex).left
+	sqliteMutexLeave(tls, mutex)
+	if left {
+		sqliteLeftError.set(ts, state)
+	}
+	return !left
+}
+
+// sqliteOfLeftCall reports whether rc, of the reset or the end of a statement, comes
+// from what sqliteLeftInCall does: no error to tell of.
+func sqliteOfLeftCall(ts *ThreadState, rc int32) bool {
+	return rc == sqlite3.SQLITE_NOMEM && _PyInterpreterState_GetFinalizing(ts.interp) == ts
+}
+
 // sqliteOwner returns the thread state of the thread whose TLS has the number
 // id, or nil.
 func sqliteOwner(id int32) *ThreadState {
@@ -161,18 +223,36 @@ func sqliteOwner(id int32) *ThreadState {
 // of SQLite itself: its owner can be the thread that asks, or wait for that one.
 func sqliteOwnerGone(id int32) bool {
 	t := sqliteOwner(id)
-	return t != nil && sqliteThreadEnds(t) && (t.thread.gone.Load() || t.sqliteWaits.Load())
+	return t != nil && sqliteThreadEnds(t) && (t.thread.gone.Load() || t.sqliteWaits.Load() != nil)
 }
 
 // sqliteEndOwner ends the statement or the wait of the thread whose TLS has the
 // number id, when it is one that ends with the interpreter that ts finalizes: ts
-// waits for a mutex of SQLite that it has. The other threads go on to the end of
-// the finalization (cancel_end_waits).
-func sqliteEndOwner(ts *ThreadState, id int32) {
-	if t := sqliteOwner(id); t != nil && t.interp == ts.interp && t.state.Load() == _Py_THREAD_SHUTTING_DOWN {
-		cancel_end_wait(t)
-		t.interp.endingPipe.finish()
+// waits for a mutex of SQLite that it has. When it waits for another mutex itself,
+// sqliteEndOwner ends the thread that has that one: the first ends then
+// (sqliteOwnerGone). The other threads go on to the end of the finalization
+// (cancel_end_waits). sqliteEndOwner returns the number of the thread, and does nothing
+// to the one that it has ended before.
+func sqliteEndOwner(ts *ThreadState, id, ended int32) int32 {
+	sqliteTLSs.Lock()
+	threads := len(sqliteTLSs.tsOf)
+	sqliteTLSs.Unlock()
+	for range threads { // They can wait for each other.
+		t := sqliteOwner(id)
+		if t == nil || t.interp != ts.interp || t.state.Load() != _Py_THREAD_SHUTTING_DOWN {
+			break
+		}
+		if waits := t.sqliteWaits.Load(); waits != nil {
+			id = atomic.LoadInt32(waits)
+		} else if id != ended {
+			cancel_end_wait(t)
+			t.interp.endingPipe.finish()
+			return id
+		} else {
+			break
+		}
 	}
+	return ended
 }
 
 // sqliteLeft has, by the numbers of their TLSs, the thread states of the threads
@@ -200,6 +280,7 @@ func sqliteKeepMutexes(ts *ThreadState) {
 		if static {
 			m.forget()
 		} else {
+			sqliteLeftInCall(ts, m)
 			keeps = true
 		}
 	})
@@ -213,6 +294,53 @@ func sqliteKeepMutexes(ts *ThreadState) {
 	}
 	sqliteLeft.threads[ts.sqliteID] = ts
 	sqliteHeirCount.Add(1)
+}
+
+// sqliteLeaveOpen is called when the thread of ts ends in its wait for m. In the
+// middle of sqlite3_open_v2, m is that of a cache that the new connection shares with
+// others (cache=shared), which has counted it already. Nobody closes a connection that
+// is not open yet, so the end of the run takes it off the count (sqliteUncount): the
+// cache, and the database file with its locks, would stay open.
+func sqliteLeaveOpen(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex) {
+	opens := false
+	sqliteEachMutex(func(own *sqliteGILMutex, _ bool) {
+		// The mutex of a connection that sqlite3_open_v2 has not returned.
+		if atomic.LoadInt32(&own.id) == tls.ID && own.recursive && own.db == 0 {
+			opens = true
+		}
+	})
+	if !opens {
+		return
+	}
+	e := &ts.interp.runtime.end
+	e.mu.Lock()
+	e.caches = append(e.caches, uintptr(unsafe.Pointer(m)))
+	e.mu.Unlock()
+}
+
+// sqliteUncount takes one connection off the count of the cache whose mutex is m, if
+// it is one of a connection of databases (sqliteLeaveOpen).
+func sqliteUncount(tls *libc.TLS, m uintptr, databases map[uintptr]struct{}) {
+	for db := range databases {
+		files := libc.AtomicLoadNUintptr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FaDb), 0)
+		for i := range uintptr(libc.AtomicLoadNInt32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FnDb), 0)) {
+			tree := libc.AtomicLoadNUintptr(files+i*unsafe.Sizeof(sqlite3.TDb{})+unsafe.Offsetof(sqlite3.TDb{}.FpBt), 0)
+			if tree == 0 {
+				continue
+			}
+			cache := libc.AtomicLoadNUintptr(tree+unsafe.Offsetof(sqlite3.TBtree{}.FpBt), 0)
+			mutex := sqliteMutexOf(libc.AtomicLoadNUintptr(cache+unsafe.Offsetof(sqlite3.TBtShared{}.Fmutex), 0))
+			if uintptr(unsafe.Pointer(mutex)) != m {
+				continue
+			}
+			list := sqliteMutexAlloc(tls, sqlite3.SQLITE_MUTEX_STATIC_MASTER)
+			sqliteMutexEnter(tls, list)
+			count := cache + unsafe.Offsetof(sqlite3.TBtShared{}.FnRef)
+			libc.AtomicStoreNInt32(count, libc.AtomicLoadNInt32(count, 0)-1, 0)
+			sqliteMutexLeave(tls, list)
+			return
+		}
+	}
 }
 
 // sqliteLeftTo reports whether the owner of a mutex, the number of a TLS, is a
@@ -264,8 +392,8 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	}
 	e := &rt.end
 	e.mu.Lock()
-	databases, backups := e.databases, e.backups
-	e.databases, e.backups = nil, nil
+	databases, backups, caches := e.databases, e.backups, e.caches
+	e.databases, e.backups, e.caches = nil, nil, nil
 	e.mu.Unlock()
 	// The thread that opened a database can be gone, with its TLS.
 	if len(tlss) == 0 && len(databases) == 0 {
@@ -290,6 +418,9 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 			}
 		}
 	}()
+	for _, m := range caches {
+		sqliteUncount(tls, m, databases)
+	}
 	for _, backup := range backups {
 		sqliteFinishEnded(tls, backup)
 	}
@@ -319,6 +450,7 @@ func sqliteFinishEnded(tls *libc.TLS, backup uintptr) {
 // refuses a connection that it had begun to close.
 func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 	defer func() { _ = recover() }()
+	sqliteForgetCalls(db)
 	state := db + unsafe.Offsetof(sqlite3.Tsqlite3{}.FeOpenState)
 	if p := *(**uint8)(unsafe.Pointer(&state)); *p == sqlite3.SQLITE_STATE_ZOMBIE {
 		*p = sqlite3.SQLITE_STATE_OPEN
@@ -349,6 +481,11 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 		return
 	}
 	sqliteFinalizeEnded(tls, db, true)
+	// The statements that are left now are of a virtual table that no list of SQLite
+	// has: its thread ended while the table was made, or in a commit. They would keep db
+	// open, with its file. Nothing uses them any more. They cannot be finalized: one that
+	// reads another virtual table can disconnect that one, which finalizes its own.
+	libc.AtomicStoreNUintptr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FpVdbe), 0, 0)
 	sqlite3.Xsqlite3_close_v2(tls, db)
 }
 

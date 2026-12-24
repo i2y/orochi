@@ -9,6 +9,9 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -44,6 +47,10 @@ def endless(c): # a statement that is under way when it sets started
   c.execute('with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n where i <> 1000 or ready()')
 `
 	const finalizer = "c = con()\nclass D:\n  def __del__(self, c=c): c.execute('select 1').fetchall()\nd = D()\n"
+	// uses calls a function in a statement, which locks the cache that S shares.
+	const shares = "S = 'file:' + P + '?cache=shared'\ndef shared(): return sqlite3.connect(S, uri=True, isolation_level=None, check_same_thread=False)\n" +
+		"c = con(); c.execute('create table u(x)'); c.execute('insert into u values (1)'); c.close()\n" +
+		"b = shared(); b.create_function('f', 1, sleep)\ndef uses(): start(lambda: b.execute('select f(x) from u').fetchall()); started.wait()\n"
 	other := startTestInterpreter(t, noSandbox)
 	defer mustReturn(t, "Close", func() { other.Close() })
 	for _, c := range []struct {
@@ -108,14 +115,19 @@ def endless(c): # a statement that is under way when it sets started
 		{name: "virtual table whose content calls a function", code: "def f():\n  c = con(); c.create_function('g', 1, sleep); write(c); c.execute('create view w as select rowid as id, g(x) as a from t')\n" +
 			"  c.execute(\"create virtual table v using fts5(a, content='w', content_rowid='id')\"); c.execute(\"insert into v(rowid, a) values (1, 'a b')\"); c.execute(\"select a from v where v match 'a'\").fetchall()\nstart(f)", rounds: 5},
 		{name: "authorizer", code: "def f(): c = con(); write(c); compiles(c, 1, 'insert into t select x from t')\nstart(f)", rounds: 5},
+		// SQLite has compiled statements for a table that it does not know yet.
+		{name: "authorizer of a new virtual table", code: "def f(): c = con(); write(c); compiles(c, 1, 'create virtual table v using fts5(a)')\nstart(f)", rounds: 5},
 		{name: "authorizer of a virtual table", code: "def f(): c = con(); tree(c); compiles(c, 2, 'select a, (select max(x) from t) from v where a > 3')\nstart(f)", rounds: 5},
+		{name: "authorizer, and a window function with rows", code: "class W:\n  def step(self, x): pass\n  inverse = step\n  def value(self): return 1\n  finalize = value\n" +
+			"def f():\n  c = con(); c.create_window_function('w', 1, W); write(c); r = c.execute('select w(x) over (order by x rows 3 preceding) from t'); r.fetchone()\n" +
+			"  compiles(c, 1, 'select x from t')\nstart(f)", rounds: 5},
 		{name: "table-valued function", code: "def f(): c = con(); write(c); c.execute('create table u(a, b, c)'); r = c.execute('select * from pragma_table_info(?)', ('u',)); r.fetchone(); sleep()\nstart(f)", rounds: 5},
 		// The close of a connection waits for the cache that it shares with one that is
 		// in a function.
-		{name: "close of a shared cache", code: "def shared(): return sqlite3.connect('file:' + P + '?cache=shared', uri=True, isolation_level=None, check_same_thread=False)\n" +
-			"c = con(); c.execute('create table u(x)'); c.execute('insert into u values (1)'); c.close()\n" +
-			"a = shared(); b = shared(); b.create_function('f', 1, sleep); write(a)\n" +
-			"start(lambda: b.execute('select f(x) from u').fetchall()); started.wait(); also(a.close)", noSandbox: true},
+		{name: "close of a shared cache", code: shares + "a = shared(); write(a); uses(); also(a.close)", noSandbox: true},
+		{name: "open of a shared cache", code: shares + "uses(); also(shared); also(shared)", noSandbox: true},
+		// The finalizer waits for the second thread, which waits for the first.
+		{name: "finalizer that opens a shared cache", code: shares + "class D:\n  def __del__(self, connect=sqlite3.connect, S=S): connect(S, uri=True)\nd = D(); uses(); also(shared)", noSandbox: true},
 	} {
 		for i := range 2 * max(c.rounds, 1) {
 			sandboxed := i%2 == 1
@@ -145,7 +157,7 @@ def endless(c): # a statement that is under way when it sets started
 			// Often the threads are in their waits when the end comes, and sometimes
 			// right before them.
 			end := fmt.Sprintf("\nstarted.wait(); time.sleep(%g)", max(0, 0.015*rand.Float64()-0.005))
-			if err := mustExec(t, it, code+"c = con(); c.execute('create table t(x)'); c.executemany('insert into t values (?)', [(i,) for i in range(50)]); c.close(); del c\n"+c.code+end); err != nil {
+			if err := mustExec(t, it, code+"c = con(); c.execute('begin'); c.execute('create table t(x)'); c.executemany('insert into t values (?)', [(i,) for i in range(50)]); c.execute('commit'); c.close(); del c\n"+c.code+end); err != nil {
 				t.Fatalf("%s: %v\n%s", c.name, err, it.stderr.String())
 			}
 			if sandboxed {
@@ -175,6 +187,206 @@ def endless(c): # a statement that is under way when it sets started
 			}
 			if _, err := os.Stat(path + "-journal"); err == nil {
 				t.Errorf("%s, in a sandbox %v: the journal is left", c.name, sandboxed)
+			}
+			if !comesTrue(func() bool { return descriptorsOf(path) == 0 }) {
+				t.Errorf("%s, in a sandbox %v: the file stays open", c.name, sandboxed)
+			}
+		}
+	}
+}
+
+// descriptorsOf returns how many descriptors of the process are open on the file path.
+func descriptorsOf(path string) (n int) {
+	var file, open syscall.Stat_t
+	if syscall.Stat(path, &file) != nil {
+		return -1
+	}
+	entries, _ := os.ReadDir("/dev/fd")
+	for _, entry := range entries {
+		fd, err := strconv.Atoi(entry.Name())
+		if err == nil && syscall.Fstat(fd, &open) == nil && open.Dev == file.Dev && open.Ino == file.Ino {
+			n++
+		}
+	}
+	return n
+}
+
+// TestFinalizerSQLiteLeftInCall ends daemon threads in each of the calls that SQLite
+// makes of an authorizer, of a progress handler and of a function in the middle of its
+// work, and uses the connection afterwards, in a finalizer. SQLite has changed for a
+// while then what the rest of its work would have put back: so the connection runs no
+// statement any more, and what the thread had not committed is rolled back.
+func TestFinalizerSQLiteLeftInCall(t *testing.T) {
+	const prelude = `
+import gc, sqlite3, threading, time, host
+def con(): return sqlite3.connect(P, isolation_level=None, check_same_thread=False)
+c = con(); c.execute('begin'); c.execute('create table t(a, b)'); c.execute('create index i on t(b)'); c.executemany('insert into t values (?, ?)', [(i, -i) for i in range(5)]); c.execute('commit'); c.close()
+class W:
+  def step(self, x): pass
+  inverse = step
+  def value(self): return 1
+  finalize = value
+c = con(); c.execute('select 2').fetchall(); c.create_window_function('w', 1, W)
+rows = [] if Q == 'vacuum' else [c.execute('select w(x) over (order by x rows 1 preceding) from (select 1 as x union select 2 union select 3)')]
+[r.fetchone() for r in rows]
+stops, over, calls = threading.Event(), [], []
+def stop(*args): # its Nth call does not return
+  calls.append(args)
+  if len(calls) == N: stops.set(); time.sleep(1000)
+  return 0
+def f():
+  try: c.execute(Q).fetchall()
+  finally: over.append(1); stops.set()
+class D:
+  def __del__(self, c=c, Error=sqlite3.OperationalError, ran=host.ran, rows=rows, collect=gc.collect, close=N % 3 == 0):
+    for sql in 'select 1', 'select 2', 'select a from t', 'select b, nosuch(1) from t order by nosuch', 'create table n(x)', "attach ':memory:' as n", 'commit':
+      try: c.execute(sql).fetchall()
+      except Error as e: str(e) == 'interrupted' or ran(sql + ': ' + str(e))
+      else: ran(sql)
+    if close: rows.clear(); collect(); c.close()
+`
+	const (
+		authorizer = "c.set_authorizer(stop)"
+		progress   = "c.set_progress_handler(stop, 1)"
+		loaded     = "c.execute('select 1 from t').fetchall(); " // the schema is loaded before
+		begin      = "c.execute('begin'); "
+	)
+	other := startTestInterpreter(t, noSandbox)
+	defer mustReturn(t, "Close", func() { other.Close() })
+	for _, test := range []struct{ name, setup, sql string }{
+		{"schema", begin + progress, "select a from t"},
+		{"compilation", loaded + authorizer, "select a from t where a > 1 union select b from t where a > 2 order by 1"},
+		{"compilation with a progress handler", loaded + progress, "select a from t where a > 1 union select b from t where a > 2 order by 1"},
+		{"returning", begin + authorizer, "insert into t values (-1, -1) returning b"},
+		{"alter table", begin + authorizer, "alter table t rename a to z"},
+		{"alter table with a progress handler", begin + progress, "alter table t rename to z"},
+		{"virtual table", begin + authorizer, "create virtual table v using fts5(a)"},
+		{"virtual table with a progress handler", begin + progress, "create virtual table v using rtree(a, b, c)"},
+		{"commit of a virtual table", begin + "c.execute('create virtual table v using fts5(a)'); c.execute('insert into v values (1)'); " + authorizer, "commit"},
+		{"vacuum", progress, "vacuum"},
+		{"check", begin + progress, "pragma integrity_check"},
+		{"function", begin + "c.create_function('f', 1, stop)", "update t set a = f(b)"},
+		{"collation", begin + "c.create_collation('f', stop)", "create index j on t(cast(a as text) collate f)"},
+	} {
+		dir := t.TempDir()
+		over := false // the statement ends before its call number n
+		for n := 1; ; n += 1 + n/3 {
+			path := filepath.Join(dir, fmt.Sprintf("db%d", n))
+			host := NewModule("host", Members{
+				"over": Func("over", func(*Thread, Args) (Object, error) {
+					over = true
+					return None, nil
+				}),
+				"ran": Func("ran", func(_ *Thread, args Args) (Object, error) {
+					var sql string
+					err := args.Unpack("ran", &sql)
+					t.Errorf("%s, call %d: the finalizer runs %q", test.name, n, sql)
+					return None, err
+				}),
+			})
+			it := startTestInterpreter(t, func(o *Options) {
+				if noSandbox(o); n%2 == 0 {
+					o.Sandbox = &Sandbox{Write: []string{dir}}
+				}
+				o.Modules = []*Module{host}
+			})
+			code := fmt.Sprintf("P = %s; N = %d; Q = %s", pyStr(path), n, pyStr(test.sql)) + prelude + test.setup +
+				"\nthreading.Thread(target=f, daemon=True).start(); stops.wait()\nif over: host.over()\nelse: d = D()"
+			if err := mustExec(t, it, code); err != nil {
+				t.Fatalf("%s, call %d: %v\n%s", test.name, n, err, it.stderr.String())
+			}
+			mustReturn(t, test.name+": Close", func() {
+				if err := it.Close(); err != nil {
+					t.Errorf("%s, call %d: Close: %v", test.name, n, err)
+				}
+			})
+			if s := it.stderr.String(); s != "" {
+				t.Errorf("%s, call %d: %s", test.name, n, s)
+			}
+			if over {
+				if n == 1 {
+					t.Errorf("%s: SQLite calls nothing", test.name)
+				}
+				break
+			}
+			if err := mustExec(t, other, "import sqlite3\nc = sqlite3.connect("+pyStr(path)+", isolation_level=None); c.execute('begin immediate')\n"+
+				"r = c.execute('select a, b from t').fetchall(), c.execute('select name from sqlite_master').fetchall(), c.execute('pragma integrity_check').fetchall(); c.close()\n"+
+				"assert r == ([(i, -i) for i in range(5)], [('t',), ('i',)], [('ok',)]), r\n"+
+				"try: sqlite3.connect(':memory:').execute('select x')\nexcept sqlite3.Error as e: assert str(e) == 'no such column: x', e"); err != nil {
+				t.Errorf("%s, call %d: the file after Close: %v", test.name, n, err)
+			}
+		}
+	}
+}
+
+// TestFinalizerSQLiteConnection uses a connection in a finalizer at the end of the
+// interpreter, which ends a daemon thread that uses it, or does not. The connection of
+// a thread that was in a function that SQLite called does nothing more.
+func TestFinalizerSQLiteConnection(t *testing.T) {
+	const program = `
+import sqlite3, threading, time, host
+def con():
+  m = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+  m.execute('create table t(x)'); m.execute('insert into t values (zeroblob(10))'); return m
+c = con(); c.execute('select 2').fetchall(); r = c.execute('select x from t union all select 1'); r.fetchone(); b = c.blobopen('t', 'x', 1)
+started = threading.Event(); m = con()
+def sleep(): started.set(); time.sleep(1000)
+c.create_function('sleep', 0, sleep); c.create_function('ready', 0, started.set); m.create_function('close', 0, m.close)
+def put(b): b[0:4:2] = b'ab'
+class D:
+  def __del__(self, c=c, r=r, b=b, m=m, data=m.serialize(), put=put, result=host.result):
+    for name, f in {
+        'read': lambda: b.read(3), 'write': lambda: b.write(b'x'), 'index': lambda: b[1], 'slice': lambda: put(b), 'close of the Blob': b.close, 'row': r.fetchone, 'close of the cursor': r.close,
+        'statement': lambda: c.execute('select 3').fetchall(), 'statement again': lambda: c.execute('select 2').fetchall(), 'executemany': lambda: c.executemany('insert into t values (?)', [(1,), (2,)]),
+        'script': lambda: c.executescript('select 1'), 'blobopen': lambda: c.blobopen('t', 'x', 1).close(), 'serialize': c.serialize,
+        'backup': lambda: c.backup(m), 'backup in steps': lambda: c.backup(m, pages=1), 'backup to it': lambda: m.backup(c), 'backup to it in steps': lambda: m.backup(c, pages=1),
+        'deserialize': lambda: c.deserialize(data), 'changes': lambda: c.total_changes, 'closed in a call': lambda: m.executemany('insert into t values (close())', [(), ()]), 'close': c.close}.items():
+      try: f()
+      except Exception as e: result(name, type(e).__name__ + ': ' + str(e))
+      else: result(name, 'done')
+`
+	for _, test := range []struct {
+		name, use   string
+		interrupted []string // what is; everything else is done
+	}{
+		{"nothing", "(started.set(), time.sleep(1000))", nil},
+		// A backup in steps would have to wait for the thread to come back.
+		{"a statement", "c.execute('with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n where i <> 1000 or ready()')", []string{"backup to it in steps"}},
+		{"a function", "c.execute('select sleep()')", []string{"read", "write", "index", "slice", "row", "statement", "statement again", "executemany", "script", "blobopen", "serialize",
+			"backup", "backup in steps", "backup to it", "backup to it in steps", "deserialize"}},
+	} {
+		for _, sandboxed := range []bool{false, true} {
+			var results []string
+			it := startTestInterpreter(t, func(o *Options) {
+				if noSandbox(o); sandboxed {
+					o.Sandbox = &Sandbox{}
+				}
+				o.Modules = []*Module{NewModule("host", Members{"result": Func("result", func(_ *Thread, args Args) (Object, error) {
+					var name, result string
+					err := args.Unpack("result", &name, &result)
+					results = append(results, name+" "+result)
+					want := "done"
+					if slices.Contains(test.interrupted, name) {
+						want = "OperationalError: interrupted"
+					} else if sandboxed && name == "deserialize" {
+						want = "PermissionError: [Errno 13] Permission denied by the sandbox: 'x'"
+					}
+					if result != want {
+						t.Errorf("%s, in a sandbox %v: %s: got %s, want %s", test.name, sandboxed, name, result, want)
+					}
+					return None, err
+				})})}
+			})
+			if err := mustExec(t, it, program+"threading.Thread(target=lambda *uses: "+test.use+", args=(c, r, b, m), daemon=True).start(); started.wait(); d = D()"); err != nil {
+				t.Fatalf("%s: %v\n%s", test.name, err, it.stderr.String())
+			}
+			mustReturn(t, test.name+": Close", func() {
+				if err := it.Close(); err != nil {
+					t.Errorf("%s: Close: %v", test.name, err)
+				}
+			})
+			if s := it.stderr.String(); s != "" || len(results) != 21 {
+				t.Errorf("%s, in a sandbox %v: %d results, %s", test.name, sandboxed, len(results), s)
 			}
 		}
 	}

@@ -491,6 +491,89 @@ func TestRunEndMutexInherited(t *testing.T) {
 	}
 }
 
+// openSQLite opens a database in memory, as _sqlite3 does.
+func openSQLite(t *testing.T, tls *libc.TLS) (db uintptr) {
+	t.Helper()
+	if err := sqliteConfigureMutex(tls); err != nil {
+		t.Fatal(err)
+	}
+	name := sqliteCString(tls, ":memory:")
+	defer libc.Xfree(tls, name)
+	out := tls.Alloc(sqlitePtrBytes)
+	defer tls.Free(sqlitePtrBytes)
+	if rc := sqlite3.Xsqlite3_open(tls, name, out); rc != sqlite3.SQLITE_OK {
+		t.Fatal(rc)
+	}
+	return sqliteLoadPtr(out)
+}
+
+// TestRunEndCompilationLeft ends a run while SQLite compiles a statement, as in an
+// authorizer. The compilation was in the stack of a thread that is gone: nothing writes
+// into it, although a window function, whose statement the closing of the databases
+// ends, fails then.
+func TestRunEndCompilationLeft(t *testing.T) {
+	step := func(tls *libc.TLS, ctx uintptr, _ int32, _ uintptr) { sqlite3.Xsqlite3_aggregate_context(tls, ctx, 8) }
+	value := func(tls *libc.TLS, ctx uintptr) { sqlite3.Xsqlite3_result_int(tls, ctx, 1) }
+	for _, finalizes := range []bool{false, true} { // whether the interpreter was finalized
+		ts := newTestThreadState(t)
+		PyInterpreterState_EndOnFault(ts.interp)
+		tls := sqliteThreadTLS(ts)
+		db := openSQLite(t, tls)
+		mutex := sqlite3.Xsqlite3_db_mutex(tls, db)
+		sqliteMutexOf(mutex).db = db
+		sqliteDBOpened(ts, db)
+		str := func(s string) uintptr {
+			p := sqliteCString(tls, s)
+			t.Cleanup(func() { libc.Xfree(tls, p) })
+			return p
+		}
+		out := tls.Alloc(sqlitePtrBytes)
+		for _, rc := range []int32{
+			sqlite3.Xsqlite3_create_window_function(tls, db, str("w"), 1, sqlite3.SQLITE_UTF8, sqliteRegisterCallbackContext(Py_None, nil, db),
+				sqliteCFuncPointer(step), sqliteFinalPtr, sqliteCFuncPointer(value), sqliteCFuncPointer(step), sqliteDestructorPtr),
+			sqlite3.Xsqlite3_exec(tls, db, str("create table t(x); insert into t values (1), (2), (3)"), 0, 0, 0),
+			sqlite3.Xsqlite3_prepare_v2(tls, db, str("select w(x) over (order by x rows 1 preceding) from t"), -1, out, 0),
+			sqlite3.Xsqlite3_step(tls, sqliteLoadPtr(out)) - sqlite3.SQLITE_ROW,
+		} {
+			if rc != sqlite3.SQLITE_OK {
+				t.Fatalf("the setup fails: %d", rc)
+			}
+		}
+		tls.Free(sqlitePtrBytes)
+		var compilation [512]uintptr // a Parse, which begins with the connection
+		if unsafe.Sizeof(sqlite3.TParse{}) > unsafe.Sizeof(compilation) {
+			t.Fatal("a compilation is larger")
+		}
+		compilation[0] = db
+		libc.AtomicStoreNUintptr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FpParse), uintptr(unsafe.Pointer(&compilation[0])), 0)
+		if finalizes {
+			thread := PyThreadState_New(ts.interp)
+			ended := make(chan struct{})
+			ts.interp.left.threadStarts()
+			go func() {
+				defer close(ended)
+				defer ts.interp.left.threadEnded(thread)
+				sqliteMutexEnter(sqliteThreadTLS(thread), mutex)
+				_PyThreadState_SetShuttingDown(thread)
+				_PyThreadState_HangThread(thread)
+			}()
+			within(t, "the thread", ended)
+		}
+		PyEval_SaveThread(ts)
+		ts.interp.runtime.end.finalized.Store(true)
+		if !sqliteReleaseEnded(ts.interp.runtime, ts) {
+			t.Fatal("the databases are not closed")
+		}
+		PyEval_RestoreThread(ts)
+		if sqliteMutexOf(mutex).db == db {
+			t.Errorf("finalized: %v: the connection is still open", finalizes)
+		}
+		if compilation[0] = 0; compilation != [512]uintptr{} {
+			t.Errorf("finalized: %v: something writes into the compilation", finalizes)
+		}
+	}
+}
+
 // TestSQLiteDaemonThreadsAtExit ends a run as the command does, while daemon threads use
 // one connection. A thread that waits for the mutex of the connection ends there, and
 // the finalization of the statements must not wait for it. With two processors the
@@ -550,12 +633,7 @@ func TestRunEndSkippedCallback(t *testing.T) {
 			t.Cleanup(func() { libc.Xfree(tls, p) })
 			return p
 		}
-		out := tls.Alloc(sqlitePtrBytes)
-		if rc := sqlite3.Xsqlite3_open(tls, str(":memory:"), out); rc != sqlite3.SQLITE_OK {
-			t.Fatal(rc)
-		}
-		db := sqliteLoadPtr(out)
-		tls.Free(sqlitePtrBytes)
+		db := openSQLite(t, tls)
 		exec := func(sql string) int32 { return sqlite3.Xsqlite3_exec(tls, db, str(sql), 0, 0, 0) }
 		ctx := func() uintptr { return sqliteRegisterCallbackContext(Py_None, nil, db) }
 		for _, rc := range []int32{

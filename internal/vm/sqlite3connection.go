@@ -163,7 +163,7 @@ func sqliteCloseDB(ts *ThreadState, db uintptr) {
 		if closed {
 			return
 		}
-		if sqliteDBClosing(ts, db); ts.sqliteWaits.Load() {
+		if sqliteDBClosing(ts, db); ts.sqliteWaits.Load() != nil {
 			sqliteDBOpened(ts, db)
 		}
 	}()
@@ -515,6 +515,7 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	}
 	if rc == sqlite3.SQLITE_OK {
 		sqlite3.Xsqlite3_busy_timeout(tls, db, int32(timeout*1000))
+		sqliteMutexOf(sqlite3.Xsqlite3_db_mutex(tls, db)).db = db
 		sqliteDBOpened(ts, db)
 	}
 	PyEval_RestoreThread(save)

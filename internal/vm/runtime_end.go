@@ -79,8 +79,9 @@ type runEnd struct {
 	// databases are the open databases of _sqlite3 (sqlite3end.go).
 	databases map[uintptr]struct{}
 	// backups are the backups of _sqlite3 that their threads have left
-	// (sqliteBackupLeft).
+	// (sqliteBackupLeft), and caches what sqliteLeaveOpen records.
 	backups []uintptr
+	caches  []uintptr
 	// finalized is set when the finalization of the main interpreter is over
 	// (run_finalized).
 	finalized atomic.Bool

@@ -285,13 +285,14 @@ func sqliteSchemaLockedError(ts *ThreadState, self *sqliteConnection) {
 // of self is in progress, or raises SQLite's error for a second one. The end of
 // any statement that reads a database, be it the schema for a compilation, ends
 // the transaction of the backup, and SQLite's next step dereferences NULL. A
-// backup in one step does not count (sqliteBackupAtOnce).
+// backup in one step does not count (sqliteBackupAtOnce). It is false with an
+// exception, too, when self was left in a call (sqliteCheckLeft).
 func sqliteCheckNoTarget(ts *ThreadState, self *sqliteConnection) bool {
 	if self.backups != 0 {
 		PyErr_SetString(ts, asType(self.state.OperationalError), "destination database is in use")
 		return false
 	}
-	return true
+	return sqliteCheckLeft(ts, self.state, self.db)
 }
 
 // sqliteRefused is the result, one that SQLite does not have, of a call that
@@ -312,8 +313,8 @@ func sqliteReads(db uintptr) bool {
 // step of a statement in progress needs neither: a backup does not start while
 // a statement of its target reads (sqliteReads).
 func sqliteEnter(ts *ThreadState, self *sqliteConnection) bool {
-	if self.backups != 0 {
-		return sqliteCheckNoTarget(ts, self)
+	if !sqliteCheckNoTarget(ts, self) {
+		return false
 	}
 	self.entered++
 	return true
@@ -328,7 +329,8 @@ func sqliteLeave(self *sqliteConnection) {
 // returned. The caller uses their handles targetDB and db, and lowers
 // target.backups when the backup has ended. sqliteBecomeTarget returns false
 // with an exception when one of them is a target already, when another thread
-// closes one, or when a signal or the end of the Run ends the wait.
+// closes one, or when a signal or the end of the Run ends the wait. The threads that
+// end with the interpreter do not return: nor does the one that finalizes it wait.
 func sqliteBecomeTarget(ts *ThreadState, source, target *sqliteConnection, db, targetDB uintptr) bool {
 	if !sqliteCheckNoTarget(ts, source) || !sqliteCheckNoTarget(ts, target) {
 		return false
@@ -339,6 +341,11 @@ func sqliteBecomeTarget(ts *ThreadState, source, target *sqliteConnection, db, t
 	// wait for the mutex until that one ends, which is after the backup.
 	if sqliteMutexHeld(tls, sqlite3.Xsqlite3_db_mutex(tls, targetDB)) == 0 {
 		for wait := PyTime_t(20_000); target.entered != 0; wait = min(2*wait, 5_000_000) {
+			if _PyInterpreterState_GetFinalizing(ts.interp) == ts {
+				sqliteLeftError.set(ts, target.state)
+				target.backups--
+				return false
+			}
 			if pysleep(ts, wait) < 0 || PyErr_CheckSignals(ts) < 0 || _PyThreadState_CheckCancel(ts) != 0 {
 				target.backups--
 				return false

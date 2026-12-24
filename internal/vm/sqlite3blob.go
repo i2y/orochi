@@ -102,7 +102,7 @@ func sqliteHoldBlob(ts *ThreadState, self *sqliteBlob) (blob uintptr, held sqlit
 	blob = sqliteUseBlob(self.sqliteBlobHandle)
 	if blob == 0 {
 		sqliteBlobSetError(ts, self, sqlite3.SQLITE_MISUSE)
-	} else {
+	} else if sqliteCheckLeft(ts, self.connection.state, self.db) { // orochi: sqlite3end.go
 		held, ok = sqliteHold(ts, self.db)
 	}
 	if !ok {

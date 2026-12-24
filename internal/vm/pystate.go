@@ -410,9 +410,9 @@ type ThreadState struct {
 	sqliteTLS unsafe.Pointer
 	// sqliteID is the number of its TLSs: each greenlet has one of its own.
 	sqliteID int32
-	// sqliteWaits is set while the thread waits for a mutex of SQLite, and stays
-	// set when it ends there.
-	sqliteWaits atomic.Bool
+	// sqliteWaits is not nil while the thread waits for a mutex of SQLite, and stays
+	// set when it ends there: the number of the TLS that has the mutex.
+	sqliteWaits atomic.Pointer[int32]
 	// sqliteCalls are the calls of SQLite that a greenlet is in and that the
 	// cancellation of no Run ends, the innermost last, to end them when it is
 	// unwound.

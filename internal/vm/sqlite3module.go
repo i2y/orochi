@@ -743,6 +743,9 @@ func sqliteReadDBError(tls *libc.TLS, db uintptr) sqliteDBError {
 		mutex := sqlite3.Xsqlite3_db_mutex(tls, db)
 		sqliteMutexEnter(tls, mutex)
 		defer sqliteMutexLeave(tls, mutex)
+		if sqliteMutexOf(mutex).left {
+			return sqliteLeftError // orochi: sqlite3end.go
+		}
 	}
 	return sqliteDBError{sqlite3.Xsqlite3_errcode(tls, db), sqlite3.Xsqlite3_extended_errcode(tls, db),
 		sqliteGoString(sqlite3.Xsqlite3_errmsg(tls, db))}

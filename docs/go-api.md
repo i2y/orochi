@@ -111,7 +111,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     alone, or in a system call that nothing interrupts ends when that returns, and keeps the
     interpreter in memory until then. On Windows a waiting thread ends when its wait does.
   - Files, sockets and the databases of `sqlite3` that the threads still used are closed once they
-    have ended, without a flush or a commit: another interpreter finds a database unlocked.
+    have ended, without a flush or a commit: another interpreter finds a database unlocked. When a
+    thread ends in a function that SQLite called, such as an authorizer, the connection runs no
+    more statements or backups: a finalizer that uses it gets `sqlite3.OperationalError`.
   - Close every interpreter: one that is not closed stays in memory, also when the program no
     longer refers to it.
 - `NewWithContext(ctx, Options)` and `CloseContext(ctx)` are `New` and `Close` with a time limit.

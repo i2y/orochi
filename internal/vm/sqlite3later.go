@@ -96,7 +96,10 @@ func (l sqliteLater) release(ts *ThreadState) {
 		sqliteCloseBlob(ts, l.blob)
 	case !l.reset:
 		sqliteStmtFinalize(ts, l.s)
-	case sqliteStmtReset(ts, l.s) != sqlite3.SQLITE_OK:
+	default:
+		if sqliteStmtReset(ts, l.s) == sqlite3.SQLITE_OK {
+			return
+		}
 		// orochi: the cursor is gone, so the state of the interpreter
 		// stands for get_module_state_by_cursor.
 		state := sqlite_get_state(ts)
