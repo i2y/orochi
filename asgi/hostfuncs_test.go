@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/signal"
 	"runtime"
 	"strings"
 	"sync"
@@ -18,29 +20,71 @@ import (
 
 // hostFuncs is the module host of testdata/hostfuncs.py.
 type hostFuncs struct {
-	running atomic.Int64 // the works of forever
+	begun, running atomic.Int64 // the works of forever
 	// gate ends the work of the same name, and block the function, which tells
 	// blocks that it has begun.
 	gate, block, blocks chan struct{}
 
-	mu    sync.Mutex
-	notes []string
+	mu       sync.Mutex
+	notes    []string
+	meetings map[int]*meeting // by the number of the calls that they want
+}
+
+// meeting is what the calls of meet for one number wait for.
+type meeting struct {
+	came int
+	all  chan struct{} // closed when all have come, or failed is set
+	// failed says that a minute was not enough, which only ends a test that would
+	// hang.
+	failed bool
+}
+
+// meet returns when n calls of meet(n) run at once.
+func (h *hostFuncs) meet(ctx context.Context, n int) (string, error) {
+	h.mu.Lock()
+	m := h.meetings[n]
+	if m == nil {
+		if h.meetings == nil {
+			h.meetings = make(map[int]*meeting)
+		}
+		m = &meeting{all: make(chan struct{})}
+		h.meetings[n] = m
+	}
+	if m.came++; m.came == n && !m.failed {
+		close(m.all)
+		delete(h.meetings, n)
+	}
+	h.mu.Unlock()
+	late := time.AfterFunc(time.Minute, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.meetings[n] == m && !m.failed {
+			m.failed = true
+			close(m.all)
+		}
+	})
+	defer late.Stop()
+	select {
+	case <-m.all:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if m.failed {
+		return "", fmt.Errorf("%d calls of meet(%d) run at once", m.came, n)
+	}
+	return "met", nil
 }
 
 func (h *hostFuncs) config(t testing.TB) (Config, *logs) {
 	cfg, l := testConfig(t, "hostfuncs:app")
 	cfg.Options.Modules = []*orochi.Module{orochi.NewModule("host", orochi.Members{
 		"double": orochi.AsyncFuncOf("double", func(n int) int { return 2 * n }),
-		"sleep": orochi.AsyncFuncOf("sleep", func(ctx context.Context, ms int) (string, error) {
-			select {
-			case <-time.After(time.Duration(ms) * time.Millisecond):
-				return "slept", nil
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		}),
+		"meet":   orochi.AsyncFuncOf("meet", h.meet),
 		"forever": orochi.AsyncFuncOf("forever", func(ctx context.Context) {
-			h.running.Add(1)
+			h.running.Add(1) // first: see waitRunning
+			h.begun.Add(1)
 			defer h.running.Add(-1)
 			<-ctx.Done()
 		}),
@@ -57,16 +101,44 @@ func (h *hostFuncs) config(t testing.TB) (Config, *logs) {
 	return cfg, l
 }
 
-// waitRunning waits until n works of forever run.
-func (h *hostFuncs) waitRunning(t testing.TB, n int64) {
+// waitFor waits until ok returns true. The minute only ends a test that would
+// hang.
+func waitFor(t testing.TB, what string, ok func() bool) {
 	t.Helper()
-	for range 1000 {
-		if h.running.Load() == n {
-			return
+	for end := time.Now().Add(time.Minute); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			buf := make([]byte, 1<<20)
+			t.Fatalf("no %s; the goroutines:\n%s", what, buf[:runtime.Stack(buf, true)])
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
-	t.Errorf("%d works run, want %d", h.running.Load(), n)
+}
+
+// waitRunning waits until begun works of forever have begun, of which running
+// still run.
+func (h *hostFuncs) waitRunning(t testing.TB, begun, running int64) {
+	t.Helper()
+	waitFor(t, fmt.Sprintf("%d works, %d of them running", begun, running), func() bool {
+		return h.begun.Load() == begun && h.running.Load() == running
+	})
+}
+
+// hostWorks returns the number of the goroutines of works. That of a work ends
+// after the event loop has been told that the work has returned.
+func hostWorks() int {
+	buf := make([]byte, 1<<20)
+	return strings.Count(string(buf[:runtime.Stack(buf, true)]), "\ncreated by github.com/i2y/orochi/internal/vm.(*hostCall).begin")
+}
+
+// doneContext tells asked that somebody asks for its Done.
+type doneContext struct {
+	context.Context
+	once  *sync.Once
+	asked chan struct{}
+}
+
+func (c doneContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.asked) })
+	return c.Context.Done()
 }
 
 // TestAsyncFunc awaits functions of the program in an application, whose event
@@ -78,7 +150,7 @@ func TestAsyncFunc(t *testing.T) {
 	for path, want := range map[string]string{
 		"/startup":     "[42]",
 		"/double?4":    "8",
-		"/sleep?1":     "slept",
+		"/meet?1":      "met",
 		"/descriptors": "0",
 		"/timeout":     "timeout",
 		"/other_loop":  "10",
@@ -89,15 +161,14 @@ func TestAsyncFunc(t *testing.T) {
 			t.Errorf("%s: got %d %q, want %q", path, status, body, want)
 		}
 	}
-	h.waitRunning(t, 0) // that of the timeout
+	h.waitRunning(t, 1, 0) // that of the timeout
 
-	// Many requests wait for works at once.
-	start := time.Now()
+	// Many requests wait for works at once: none returns before all have come.
 	var wg sync.WaitGroup
 	for i := range 40 {
 		wg.Go(func() {
-			if status, body := get(t, srv.URL+"/sleep?250"); status != 200 || body != "slept" {
-				t.Errorf("/sleep: got %d %q", status, body)
+			if status, body := get(t, srv.URL+"/meet?40"); status != 200 || body != "met" {
+				t.Errorf("/meet: got %d %q", status, body)
 			}
 			if _, body := get(t, fmt.Sprintf("%s/double?%d", srv.URL, i)); body != fmt.Sprint(2*i) {
 				t.Errorf("/double?%d: got %q", i, body)
@@ -105,9 +176,6 @@ func TestAsyncFunc(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("40 requests that wait 0.25 s took %v", d)
-	}
 
 	// The end of the serving waits for the works of the application's shutdown.
 	if err := app.Shutdown(context.Background()); err != nil {
@@ -127,6 +195,11 @@ func TestAsyncFunc(t *testing.T) {
 func TestAsyncFuncEnds(t *testing.T) {
 	h := new(hostFuncs)
 	cfg, l := h.config(t)
+	// The goroutine of os/signal, which the first interpreter of a program starts,
+	// stays: it is to be there before the count.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt)
+	signal.Stop(signals)
 	before := runtime.NumGoroutine()
 	app, err := New(context.Background(), cfg)
 	if err != nil {
@@ -148,20 +221,20 @@ func TestAsyncFuncEnds(t *testing.T) {
 	}
 
 	first, second := ask(), ask()
-	h.waitRunning(t, 2)
+	h.waitRunning(t, 2, 2)
 	if status, _ := get(t, srv.URL+"/leave"); status != 500 {
 		t.Errorf("/leave: status %d", status)
 	}
 	if a, b := <-first, <-second; a != 500 || b != 500 {
 		t.Errorf("the requests got %d and %d", a, b)
 	}
-	h.waitRunning(t, 0)
+	h.waitRunning(t, 2, 0)
 
 	if status, body := get(t, srv.URL+"/double?7"); status != 200 || body != "14" {
 		t.Errorf("the next interpreter: %d %q", status, body)
 	}
 	third := ask()
-	h.waitRunning(t, 1)
+	h.waitRunning(t, 3, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if err := app.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
@@ -170,20 +243,15 @@ func TestAsyncFuncEnds(t *testing.T) {
 	if status := <-third; status != 500 {
 		t.Errorf("the request got %d", status)
 	}
-	h.waitRunning(t, 0)
+	h.waitRunning(t, 3, 0)
 	if got := l.take(); strings.Count(got, "a new one starts") != 1 {
 		t.Errorf("log: %s", got)
 	}
 	srv.Close()
-	http.DefaultClient.CloseIdleConnections()
-	for range 200 {
-		if runtime.NumGoroutine() <= before {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	buf := make([]byte, 1<<20)
-	t.Errorf("%d goroutines, %d before:\n%s", runtime.NumGoroutine(), before, buf[:runtime.Stack(buf, true)])
+	waitFor(t, fmt.Sprintf("end of the goroutines but %d", before), func() bool {
+		http.DefaultClient.CloseIdleConnections()
+		return runtime.NumGoroutine() <= before
+	})
 }
 
 // TestAsyncFuncLoopLeft: the exception of an event leaves the loop, and the news
@@ -192,8 +260,8 @@ func TestAsyncFuncEnds(t *testing.T) {
 func TestAsyncFuncLoopLeft(t *testing.T) {
 	h := &hostFuncs{gate: make(chan struct{}), block: make(chan struct{}), blocks: make(chan struct{})}
 	cfg, l := h.config(t)
-	_, srv := serve(t, cfg)
-	client := &http.Client{Timeout: 10 * time.Second}
+	app, srv := serve(t, cfg)
+	client := &http.Client{Timeout: time.Minute} // only ends a test that would hang
 	ask := func(path string) chan int {
 		status := make(chan int, 1)
 		go func() {
@@ -210,11 +278,27 @@ func TestAsyncFuncLoopLeft(t *testing.T) {
 	}
 
 	first := ask("/no_task")
-	<-h.blocks
-	second := ask("/double?1") // whose task cannot be made
-	time.Sleep(200 * time.Millisecond)
+	select {
+	case <-h.blocks: // the loop does not look at its events any more
+	case <-first:
+		t.Fatal("the application did not call block")
+	}
+	// The second request, whose task cannot be made, is an event of the loop when
+	// its goroutine waits for the answer, and with it for the end of its client.
+	posted, second := make(chan struct{}), make(chan int, 1)
+	go func() {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/double?1", nil)
+		app.ServeHTTP(w, r.WithContext(doneContext{r.Context(), new(sync.Once), posted}))
+		second <- w.Code
+	}()
+	<-posted
+	// The end of the work of gate is the next event.
+	if n := hostWorks(); n != 1 {
+		t.Errorf("%d works run, want that of gate", n)
+	}
 	close(h.gate)
-	time.Sleep(20 * time.Millisecond)
+	waitFor(t, "end of the work of gate", func() bool { return hostWorks() == 0 })
 	close(h.block)
 	if a, b := <-first, <-second; a != 500 || b != 500 {
 		t.Errorf("the requests got %d and %d, want 500", a, b)

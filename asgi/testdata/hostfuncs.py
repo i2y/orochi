@@ -20,17 +20,17 @@ async def app(scope, receive, send):
     match scope["path"]:
         case "/double":
             text = str(await host.double(int(query)))
-        case "/sleep":
-            text = await host.sleep(int(query))
+        case "/meet":
+            text = await host.meet(int(query))
         case "/startup":
             text = str(started)
         case "/descriptors":
             # What the loop watches while calls of the host run.
             loop = asyncio.get_running_loop()
-            tasks = [loop.create_task(host.sleep(1)) for i in range(10)]
+            tasks = [loop.create_task(host.meet(11)) for i in range(10)]
             await asyncio.sleep(0)
             text = str(len(loop._selector.get_map()))
-            await asyncio.gather(*tasks)
+            await asyncio.gather(host.meet(11), *tasks)
         case "/timeout":
             try:
                 async with asyncio.timeout(0.01):
@@ -72,7 +72,7 @@ async def app(scope, receive, send):
             try:
                 await host.gate()
             finally:
-                await host.sleep(1)
+                await host.meet(1)
                 host.note("cleaned up")
         case "/leave":
             asyncio.get_running_loop().stop()
