@@ -18,6 +18,11 @@ import (
 // begun(): the context ends once its thread has given the GIL up for the wait.
 const inWait time.Duration = -1
 
+// promptly gives a Run whose context has ended a grace without an end, for the
+// tests in which the interrupt itself must end it: the end of the grace would
+// wake a wait that the interrupt has not reached.
+func promptly(o *Options) { o.CancelGrace = time.Hour }
+
 // interruption ends the context of a Run from the program that the Run runs. The
 // program calls begun() right before the code that the interrupt is for, and
 // what ran before that can take as long as it needs. With a delay of 0 the
@@ -208,7 +213,7 @@ func checkInterrupted(t *testing.T, err error, cause error) {
 // Python code runs interrupts it: loops, calls, and the blocking waits,
 // which the cancellation wakes.
 func TestRunCancelInterrupts(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	for _, test := range []struct {
 		name, src string
@@ -334,7 +339,7 @@ func TestRunCancelInterrupts(t *testing.T) {
 // Run as its cancel does, and that Run's error wraps
 // context.DeadlineExceeded.
 func TestRunCancelDeadline(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	err, _ := newInterruption(10*time.Millisecond, context.DeadlineExceeded).run(t, it, "begun()\nwhile True:\n    pass\n")
 	checkInterrupted(t, err, context.DeadlineExceeded)
@@ -344,7 +349,7 @@ func TestRunCancelDeadline(t *testing.T) {
 // interrupt: a handler that swallows it, or an exception raised while it
 // was handled, raises it again where it ends.
 func TestRunCancelNotSwallowed(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	for _, test := range []struct{ name, src string }{
 		{"except", "while True:\n    try:\n        begun()\n        while True:\n            pass\n    except BaseException:\n        pass\n"},

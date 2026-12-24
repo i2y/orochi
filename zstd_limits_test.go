@@ -63,7 +63,7 @@ samples = [b'%d spam %d eggs' % (i, i * i) for i in range(1000)]
 // TestZstdCancel checks that a deadline ends the call that never returns in C: a
 // small first input with a stable input buffer (key 1006).
 func TestZstdCancel(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	// The compression has released the GIL when the context ends.
 	err, _ := newInterruption(inWait, context.DeadlineExceeded).run(t, it, "import _zstd\nc = _zstd.ZstdCompressor(options={1006: 1})\nbegun()\nc.compress(b'spam')\n")

@@ -30,7 +30,7 @@ func killWritten(name string) {
 // when the cancellation interrupts its wait: it kills the child, within the
 // default grace.
 func TestRunCancelSubprocess(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
@@ -86,7 +86,7 @@ func TestRunCancelSubprocess(t *testing.T) {
 // TestRunCancelSystem checks that the cancellation ends os.system: it kills
 // the shell and reaps it.
 func TestRunCancelSystem(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	src := "import os\nos.system('echo $$ > " + pidFile + "; exec /bin/sleep 3600')\n"
@@ -165,7 +165,7 @@ func TestRunCancelHandlerWaits(t *testing.T) {
 // middle of its first record, and a read, a write and an unwrap whose peer
 // does nothing.
 func TestRunCancelTLS(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	cert, err := filepath.Abs(filepath.Join("third_party", "cpython-src", "Lib", "test", "certdata", "keycert3.pem"))
 	if err != nil {

@@ -925,7 +925,7 @@ def get(p):
 // interrupted, while it ran or while it waited for the database, works on
 // and has the timeout that it had.
 func TestSQLiteAfterInterrupt(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	if err := it.Exec(context.Background(), `
 import sqlite3

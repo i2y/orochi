@@ -16,7 +16,7 @@ import (
 // functions of os that wait for a pipe, a socket, a counter or the lock of a
 // file, as TestRunCancelInterrupts does for the other waits.
 func TestRunCancelFileWaits(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	// A lock that the locks of the process (os.lockf) wait for as for those
 	// of another process: one of flock on darwin, and one of an open file
@@ -96,7 +96,10 @@ func TestRunCancelSandboxOpen(t *testing.T) {
 	if err := unix.Mkfifo(fifo, 0600); err != nil {
 		t.Fatal(err)
 	}
-	it := startTestInterpreter(t, func(opts *Options) { opts.Sandbox = &Sandbox{Read: []string{testLib(t)}, Write: []string{dir}} })
+	it := startTestInterpreter(t, func(opts *Options) {
+		promptly(opts)
+		opts.Sandbox = &Sandbox{Read: []string{testLib(t)}, Write: []string{dir}}
+	})
 	defer closeTestInterpreter(t, it)
 	for _, src := range []string{
 		"begun()\nopen(" + pyStr(fifo) + ", 'rb')\n",

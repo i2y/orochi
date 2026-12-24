@@ -15,7 +15,7 @@ import (
 // whose exceptions the profiler reports and drops, and that the interpreter
 // can profile again afterwards.
 func TestProfilerCancel(t *testing.T) {
-	it := startTestInterpreter(t, nil)
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	for _, test := range []struct{ name, src string }{
 		{"timer", "n = 0\ndef timer():\n    global n\n    if n: return 1\n    n = 1\n    begun()\n    while True: pass\np = _lsprof.Profiler(timer)\np.enable()\nwhile True: f()\n"},

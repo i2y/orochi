@@ -199,14 +199,16 @@ func isSocket(fd int) bool {
 // descriptors are free for the host.
 func TestGivenUpClose(t *testing.T) {
 	const setup = `
-import fcntl, os, socket, struct, sys
+import fcntl, os, socket, struct, sys, time
 with socket.create_server(('127.0.0.1', 0)) as l:
     a = socket.create_connection(l.getsockname()); b = l.accept()[0]
 a.setblocking(False)
-try:
-    while True: a.send(bytes(1 << 16))
-except BlockingIOError:
-    pass
+full = 0
+while full < 5: # the kernel still moves some of the data to b meanwhile
+    try:
+        a.send(bytes(1 << 16)); full = 0
+    except BlockingIOError:
+        full += 1; time.sleep(0.01)
 a.setblocking(True)
 a.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 100 if sys.platform == 'darwin' else 1)) # a second
 n = fcntl.fcntl(a, fcntl.F_DUPFD_CLOEXEC, 400)
