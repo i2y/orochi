@@ -110,6 +110,24 @@ type Tool struct {
 	// Call runs without the GIL, so the code's other threads run meanwhile,
 	// and calls from several of the code's threads may run at once.
 	Call func(ctx context.Context, args string) (string, error)
+	// Async makes the function a coroutine function, which the code awaits:
+	//
+	//	a, b = await asyncio.gather(tools.search(q="a"), tools.search(q="b"))
+	//
+	// runs the two calls at once, up to the limits and the keys that hold for
+	// every tool. The calls wait for them, and run, on goroutines, while the
+	// other tasks of the code go on. ctx is done earlier when the code cancels
+	// the await, with asyncio.timeout for example: a call that waits is then not
+	// run, and the result of one that runs is dropped, but it counts for the
+	// limits until it returns. A panic of Call goes on out of Execute as that of
+	// another tool does, in a value that wraps the one of Call (the first one,
+	// when several calls panic), and in a goroutine of its own, which ends the
+	// process, when the code does not wait for the call.
+	Async bool
+	// begin is set, beside Call, for an asynchronous tool of the child process,
+	// whose calls have no gate there: it begins a call, whose context is ctx, in
+	// the Execute whose context is execute. It returns the wait for its result.
+	begin func(execute, ctx context.Context, args string) (wait func() (string, error), err error)
 	// MaxConcurrent is the number of calls of the tool that may run at
 	// once; zero is no limit of the tool's own, under
 	// Limits.MaxConcurrentToolCalls.
@@ -307,7 +325,9 @@ type Result struct {
 	// Hint is advice for the author of the code, as a model that wrote
 	// it, or empty: for a ModuleNotFoundError of a package of C extensions
 	// that the interpreter cannot have, such as numpy or pandas, it says
-	// to write the code with the standard library.
+	// to write the code with the standard library, and for a coroutine that
+	// the code did not await, or an event loop that it used in a wrong
+	// place, where to write await.
 	Hint string `json:"hint,omitempty"`
 	// ExitCode is the code of the SystemExit of StopExit, as the python
 	// command makes its exit status of it: 0 for None, the int, or 1 for
@@ -385,6 +405,13 @@ type Executor struct {
 	moduleNotFound, memoryError, valueError Object
 	stdout, stderr                          Object
 	jsonDumps, jsonLoads, toolError         Object
+
+	// awaitLoop is the class of the event loops for code with a top-level await,
+	// once there was some, and loop that of the last Execute when it has not
+	// ended (executor_await.go).
+	awaitLoop, loop Object
+	// endWaits, in the child process, asks the host for toolGate.endAsyncWaits.
+	endWaits func()
 }
 
 // execution is the state of a running Execute that its tools and its
@@ -397,6 +424,8 @@ type execution struct {
 	resultSize    atomic.Int64
 	maxToolCalls  int64
 	maxResultSize int64
+	// panicked says that a call of an asynchronous tool did not return.
+	panicked atomic.Bool
 }
 
 // The causes of the stops of an Execute that the executor makes.
@@ -493,13 +522,12 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 func (e *Executor) open() error {
 	opts := &e.opts
 	e.cells, e.futureFlags = 0, 0
+	e.awaitLoop, e.loop = Object{}, Object{}
 	e.sink = &outputSink{limit: e.limits.MaxOutput, cur: &e.cur}
 	members := Members{}
 	for k := range opts.Tools {
 		tool := &opts.Tools[k]
-		fn := Func(tool.Name, func(t *Thread, args Args) (Object, error) {
-			return e.callTool(t, tool, args)
-		})
+		fn := e.toolFunction(tool)
 		fn.doc = tool.Description
 		members[tool.Name] = fn
 	}
@@ -708,7 +736,10 @@ func RunCode(ctx context.Context, code string, opts ExecOptions) (*Result, error
 // Execute runs code in the session's __main__ and returns what it did. The
 // code is compiled as a module named "<cell-N>" (N counts the Executes of
 // the session); when its last statement is an expression, its value is
-// Result.Value. The exceptions of the code, its refusals by the sandbox
+// Result.Value. The code may use await, async for and async with outside a
+// function: it then runs on an event loop of asyncio that ends with the
+// Execute, as asyncio.run ends one: the tasks that still run are cancelled.
+// The exceptions of the code, its refusals by the sandbox
 // and the stops of the limits are in the Result; the error is for an
 // Executor that cannot run code, such as a closed one.
 func (e *Executor) Execute(ctx context.Context, code string) (*Result, error) {
@@ -785,7 +816,17 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	e.interp.runMain(describeCtx, 0, 0, false, func(t *Thread) error {
 		described = true
 		t.keepGreenlets = true // those of a session outlive a description that takes too long
+		e.describeWait(t, err)
 		e.describe(t, err, runCtx, res)
+		if e.loop.valid() {
+			e.flush(t) // the end of the loop may take the rest of the time
+			e.releaseLoop(t)
+		}
+		if err == nil && res.Hint != "" {
+			// The value was a coroutine (coroutineHint): the warning that it was
+			// never awaited belongs to this Execute, not to a later one.
+			vm.PyGC_Collect(t.ts)
+		}
 		e.flush(t)
 		return nil
 	})
@@ -803,8 +844,11 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 // runCell compiles and runs one Execute's code. As IPython does, it parses
 // the code to a module's syntax tree and, when the last statement is an
 // expression, compiles that expression on its own, to evaluate it after
-// the statements before it and keep its repr() in res.
+// the statements before it and keep its repr() in res. When one of the two has a
+// top-level await, both run on an event loop (awaitCode), which has ended when
+// repr() is called.
 func (e *Executor) runCell(t *Thread, code, filename string, res *Result) error {
+	e.releaseLoop(t) // that of an Execute that a panic ended
 	dict, err := t.mainDict()
 	if err != nil {
 		return err
@@ -817,7 +861,7 @@ func (e *Executor) runCell(t *Thread, code, filename string, res *Result) error 
 			"dont_inherit": t.wrap(vm.Py_True),
 		})
 	}
-	tree, err := compile(source, "exec", e.futureFlags|vm.PyCF_ONLY_AST)
+	tree, err := compile(source, "exec", e.futureFlags|vm.PyCF_ONLY_AST|vm.PyCF_ALLOW_TOP_LEVEL_AWAIT)
 	if err != nil {
 		return err
 	}
@@ -846,7 +890,7 @@ func (e *Executor) runCell(t *Thread, code, filename string, res *Result) error 
 			}
 		}
 	}
-	module, err := compile(tree, "exec", e.futureFlags)
+	module, err := compile(tree, "exec", e.futureFlags|vm.PyCF_ALLOW_TOP_LEVEL_AWAIT)
 	if err != nil {
 		return err
 	}
@@ -865,24 +909,31 @@ func (e *Executor) runCell(t *Thread, code, filename string, res *Result) error 
 		if err != nil {
 			return err
 		}
-		if expr, err = compile(node, "eval", e.futureFlags); err != nil {
+		if expr, err = compile(node, "eval", e.futureFlags|vm.PyCF_ALLOW_TOP_LEVEL_AWAIT); err != nil {
 			return err
 		}
 		t.Call(e.registerCode, expr, source, name)
 	}
-	if _, err := t.Call(e.execFn, module, globals); err != nil {
-		return err
-	}
-	if !expr.valid() {
-		return nil
-	}
-	value, err := t.Call(e.evalFn, expr, globals)
-	if err != nil {
-		return err
+	var value Object
+	if vm.PyCode_IsCoroutine(module.value) || expr.valid() && vm.PyCode_IsCoroutine(expr.value) {
+		if value, err = e.awaitCode(t, module, expr, globals); err != nil {
+			return err
+		}
+	} else {
+		if _, err := t.Call(e.execFn, module, globals); err != nil {
+			return err
+		}
+		if !expr.valid() {
+			return nil
+		}
+		if value, err = t.Call(e.evalFn, expr, globals); err != nil {
+			return err
+		}
 	}
 	if value.IsNone() {
 		return nil
 	}
+	res.Hint = coroutineHint(value)
 	repr, err := t.Repr(value)
 	if err != nil {
 		return err
@@ -978,6 +1029,9 @@ func (e *Executor) describe(t *Thread, err error, runCtx context.Context, res *R
 		if missingPackageHint[top] {
 			res.Hint = fmt.Sprintf("%s is not available: this interpreter runs Python code and the standard library, without packages of C extensions. Rewrite the code with the standard library, such as csv, statistics, math, datetime, collections, json and sqlite3.", top)
 		}
+	}
+	if res.Hint == "" {
+		res.Hint = awaitHint(info)
 	}
 	res.Exception = info
 }
@@ -1280,17 +1334,34 @@ func (w sinkWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// callTool is the call of tool by the code.
-func (e *Executor) callTool(t *Thread, tool *Tool, args Args) (Object, error) {
+// toolFunction makes the function of tool.
+func (e *Executor) toolFunction(tool *Tool) *HostFunction {
+	if tool.Async {
+		return e.asyncTool(tool)
+	}
+	return Func(tool.Name, func(t *Thread, args Args) (Object, error) {
+		return e.callTool(t, tool, args)
+	})
+}
+
+// admitCall counts a call of tool with args for the Execute that runs, which it
+// returns, and makes the JSON object of its arguments.
+func (e *Executor) admitCall(t *Thread, tool *Tool, args Args) (*execution, string, error) {
 	x := e.cur.Load()
 	if x == nil {
-		return Object{}, e.newToolError(t, fmt.Sprintf("tool %s called while no Execute runs", tool.Name))
+		return nil, "", e.newToolError(t, fmt.Sprintf("tool %s called while no Execute runs", tool.Name))
 	}
 	if n := x.toolCalls.Add(1); x.maxToolCalls > 0 && n > x.maxToolCalls {
 		x.stop(errToolCalls)
-		return Object{}, e.newToolError(t, fmt.Sprintf("tool %s refused: the code made %d tool calls, the limit", tool.Name, x.maxToolCalls))
+		return nil, "", e.newToolError(t, fmt.Sprintf("tool %s refused: the code made %d tool calls, the limit", tool.Name, x.maxToolCalls))
 	}
 	argsJSON, err := e.toolArgs(t, tool, args)
+	return x, argsJSON, err
+}
+
+// callTool is the call of tool by the code.
+func (e *Executor) callTool(t *Thread, tool *Tool, args Args) (Object, error) {
+	x, argsJSON, err := e.admitCall(t, tool, args)
 	if err != nil {
 		return Object{}, err
 	}
@@ -1300,6 +1371,12 @@ func (e *Executor) callTool(t *Thread, tool *Tool, args Args) (Object, error) {
 		out, callErr = e.gatedCall(x.ctx, tool, argsJSON)
 	})
 	x.toolCallsMade.Add(1)
+	return e.toolResult(t, x, out, callErr)
+}
+
+// toolResult makes the result of a call in the Execute x that returned out and
+// callErr: the value of the JSON text out, or the text, or ToolError.
+func (e *Executor) toolResult(t *Thread, x *execution, out string, callErr error) (Object, error) {
 	if callErr != nil {
 		return Object{}, e.newToolError(t, callErr.Error())
 	}

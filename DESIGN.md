@@ -1647,6 +1647,18 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   `loop.call_soon_threadsafe` and no second thread. The half of the port that the goroutines use
   has no reference to the interpreter's memory, and the interpreter knows loops and ports by weak
   pointers only, so a work that never returns keeps neither a loop nor an interpreter.
+- Code of an `Executor` with an await at its top level (`executor_await.go`) is compiled with
+  `PyCF_ALLOW_TOP_LEVEL_AWAIT` and runs on an event loop of its own, which Python code in a private
+  namespace ends in the order of `asyncio.Runner.close`; other code makes no loop and does not
+  import asyncio. The `KeyboardInterrupt` of a limit differs from the one of Ctrl-C under
+  `asyncio.run`, which cancels the main task: it is raised where the code waits, so that the
+  handlers of the code run on the loop within the grace, and one that swallows it gets it again
+  (`ThreadState.handlersEnd` hides the handlers of the driver from `cancel_handling`). The frames of
+  the driver and of the loop are taken out of the tracebacks.
+- An asynchronous tool (`Tool.Async`) is an `AsyncFunc` whose call enters the tool gate when its
+  coroutine starts, on the loop's thread, so that the calls keep the order of the code, and waits
+  there on the goroutine of its work. Version 2 of the child protocol carries it (`Async` of a
+  tool, `Alone` of `tool_cancel`), and the host speaks it only when it has such a tool.
 
 ### The sandbox
 

@@ -49,6 +49,7 @@ type childConfig struct {
 	grace     time.Duration
 	killGrace time.Duration
 	lineCap   int
+	version   int // of the protocol
 
 	// wrap is the program, and its arguments, that starts the command under
 	// the system's confinement (macOS: sandbox-exec), or nil.
@@ -69,6 +70,7 @@ func newChildConfig(opts ExecOptions, limits Limits, sandbox *Sandbox, moduleNam
 		killGrace: childKillGrace(cancelGrace(opts.CancelGrace)),
 		lineCap:   childLineCap(limits.MaxOutput),
 		tools:     map[string]*Tool{},
+		version:   childProtocolVersion,
 	}
 	switch {
 	case opts.Command == nil:
@@ -120,9 +122,12 @@ func newChildConfig(opts ExecOptions, limits Limits, sandbox *Sandbox, moduleNam
 	for k := range opts.Tools {
 		tool := &opts.Tools[k]
 		c.tools[tool.Name] = tool
-		init.Tools = append(init.Tools, childTool{bstr(tool.Name), bstr(tool.Description), toBstrs(tool.Params)})
+		init.Tools = append(init.Tools, childTool{bstr(tool.Name), bstr(tool.Description), toBstrs(tool.Params), tool.Async})
+		if tool.Async {
+			c.version = childProtocolAsyncVersion
+		}
 	}
-	line, err := json.Marshal(&childMsg{Type: "init", Version: childProtocolVersion, Init: init})
+	line, err := json.Marshal(&childMsg{Type: "init", Version: c.version, Init: init})
 	if err != nil {
 		return nil, err
 	}
@@ -135,11 +140,11 @@ type childExec struct {
 	ctx context.Context
 	// waits is the context of the calls that wait at the gate (their
 	// stop): it ends with ctx, or earlier at the first tool_cancel of the
-	// Execute, endWaits. The child cancels a call only when its Execute
-	// ends, whose context is the calls' context, and it may do so before
-	// the host's own context ends, whose timer may fire later than the
-	// child's: no call of the Execute that waits then starts in the slot
-	// that the cancelled call leaves.
+	// Execute, endWaits. The child cancels a call, but for one whose await
+	// alone was cancelled (Alone), only when its Execute ends, whose context is
+	// the calls' context, and it may do so before the host's own context ends,
+	// whose timer may fire later than the child's: no call of the Execute that
+	// waits then starts in the slot that the cancelled call leaves.
 	waits    context.Context
 	endWaits context.CancelFunc
 	maxCalls int64
@@ -267,8 +272,10 @@ func (c *childConfig) start() (*childSession, error) {
 		switch {
 		case m.Type != "ready":
 			failure = fmt.Errorf("the child process answered %q to init", m.Type)
-		case m.Version != childProtocolVersion:
-			failure = fmt.Errorf("the child process speaks version %d of the protocol, this program version %d (is the program a build of orochi of another version?)", m.Version, childProtocolVersion)
+		case m.Version < c.version && c.version == childProtocolAsyncVersion:
+			failure = fmt.Errorf("the child process speaks version %d of the protocol, and asynchronous tools (Tool.Async) need version %d: the program is an older build of orochi", m.Version, c.version)
+		case m.Version != c.version:
+			failure = fmt.Errorf("the child process speaks version %d of the protocol, this program version %d (is the program a build of orochi of another version?)", m.Version, c.version)
 		case m.Failed:
 			s.shutdown()
 			return nil, errors.New(string(m.Error))
@@ -353,9 +360,13 @@ func (s *childSession) handle(line []byte) bool {
 			// The Execute's waits end before the call's context does, so
 			// that the slot that the call leaves goes to no call of the
 			// Execute that waits.
-			c.x.endWaits()
+			if !m.Alone {
+				c.x.endWaits()
+			}
 			c.cancel()
 		}
+	case "tool_waits_end":
+		s.cfg.gate.endAsyncWaits()
 	default:
 		s.fail(fmt.Errorf("a message of the unknown type %q", m.Type))
 		return false
@@ -383,7 +394,7 @@ func (s *childSession) toolCall(m *childMsg) bool {
 	}
 	s.lastCall = m.Call
 	var refusal string
-	var ctx context.Context
+	var ctx, wait context.Context
 	var cancel context.CancelFunc
 	switch {
 	case x == nil:
@@ -392,7 +403,10 @@ func (s *childSession) toolCall(m *childMsg) bool {
 		refusal = fmt.Sprintf("tool %s refused: the code made %d tool calls, the limit", tool.Name, x.maxCalls)
 	default:
 		x.calls++
-		ctx, cancel = context.WithCancel(x.ctx)
+		var endCall, endWait context.CancelFunc
+		ctx, endCall = context.WithCancel(x.ctx)
+		wait, endWait = context.WithCancel(x.waits)
+		cancel = func() { endWait(); endCall() }
 		s.calls[m.Call] = &childCall{x: x, cancel: cancel}
 	}
 	s.mu.Unlock()
@@ -408,7 +422,7 @@ func (s *childSession) toolCall(m *childMsg) bool {
 			s.mu.Unlock()
 			cancel()
 		} else {
-			gc = s.cfg.gate.enter(tool, keys, x.waits)
+			gc = s.cfg.gate.enter(tool, keys, wait)
 		}
 	}
 	if refusal != "" {
