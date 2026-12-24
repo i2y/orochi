@@ -150,9 +150,17 @@ class Loop:
             self.task.cancel()
         self.loop.run_until_complete(self.task)
 
+    def retrieve(self):
+        """Take the exception of the main task, which run() raises: the task has
+        nothing to report when it is collected."""
+        task = self.task
+        if task is not None and task.done() and not task.cancelled():
+            task.exception()
+
     def shutdown(self):
         """End the loop as asyncio.run does."""
         loop = self.loop
+        self.retrieve()
         for handle in getattr(loop, '_ready', ()):
             # The end of the main task stops the loop, which an interrupt can have
             # ended before that.
@@ -185,6 +193,7 @@ class Loop:
         loop = self.loop
         if loop is None:
             return
+        self.retrieve()
         if events._get_running_loop() is loop:
             tasks._swap_current_task(loop, None)
         if loop.is_running():

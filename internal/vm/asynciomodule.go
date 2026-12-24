@@ -2379,13 +2379,23 @@ func task_step_impl(ts *ThreadState, state *asyncio_state, task *TaskObj, exc Va
 		if PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_KeyboardInterrupt)) ||
 			PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_SystemExit)) {
 			// Re-raise a KeyboardInterrupt or a SystemExit.
-			PyErr_SetRaisedException(ts, exc)
+			task_reraise(ts, task, exc)
 			return NULL
 		}
 		return Py_None
 	}
 
 	return task_step_handle_result_impl(ts, state, task, result)
+}
+
+// task_reraise raises exc, which ended task, out of the event loop. orochi: when it
+// is the interrupt of the Run, the error of the Run tells of it, and the task writes
+// no "exception was never retrieved" when it is collected, at any time later.
+func task_reraise(ts *ThreadState, task *TaskObj, exc Value) {
+	if Is(exc, ts.cancelExc) {
+		futureExceptionRetrieved(ts, taskAsFuture(task))
+	}
+	PyErr_SetRaisedException(ts, exc)
 }
 
 func task_step_handle_result_impl(ts *ThreadState, state *asyncio_state, task *TaskObj, result Value) Value {

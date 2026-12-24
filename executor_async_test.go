@@ -219,6 +219,48 @@ R()`, value: "R", stdout: "late ends\nagen ends\nrepr\n"},
 	})
 }
 
+// TestExecutorAwaitReportsOnce checks that the exception with which an Execute
+// ends is in its Result alone: a later Execute, which collects the tasks of the
+// event loop, writes nothing of an exception that was never retrieved.
+func TestExecutorAwaitReportsOnce(t *testing.T) {
+	forBackends(t, func(t *testing.T, mk mkExec) {
+		e := mk(t, ExecOptions{CancelGrace: 100 * time.Millisecond})
+		checkStop(t, execute(t, e, "import asyncio, gc, time\nasync def busy():\n    while True: pass\nawait asyncio.sleep(0)"), StopFinished, "")
+		for _, c := range []struct {
+			code string
+			stop StopReason
+		}{
+			{"await asyncio.sleep(60)", StopTime},
+			{"while True:\n    try: await asyncio.sleep(60)\n    except BaseException: pass", StopTime},
+			{"t = asyncio.create_task(busy())\nawait asyncio.sleep(60)", StopTime},
+			{"async with asyncio.TaskGroup() as g: g.create_task(busy())", StopTime},
+			{"await asyncio.to_thread(time.sleep, 5)", StopTime},
+			{"await asyncio.sleep(0)\nraise SystemExit(3)", StopExit},
+			{"await asyncio.sleep(0)\nraise KeyboardInterrupt", StopException},
+			{"await asyncio.sleep(0)\nraise ValueError", StopException},
+		} {
+			timeout := time.Minute
+			if c.stop == StopTime {
+				timeout = 100 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			res, err := e.Execute(ctx, c.code)
+			cancel()
+			if err != nil {
+				t.Fatalf("%s\n%v", c.code, err)
+			}
+			if res.Stop != c.stop || res.Stderr != "" {
+				t.Errorf("%s\n%s\nwant %q", c.code, resultJSON(res), c.stop)
+			}
+			for _, later := range []string{"g = t = None\ngc.collect(), gc.collect()", "await asyncio.sleep(0)"} {
+				if res := execute(t, e, later); res.Stderr != "" {
+					t.Errorf("after %s\n%s\n%s", c.code, later, res.Stderr)
+				}
+			}
+		}
+	})
+}
+
 // TestExecutorAwaitLimits checks that the limits stop code that waits in the
 // event loop, and code that runs in it, as they stop other code, that no code
 // swallows the interrupt, and that the session goes on.

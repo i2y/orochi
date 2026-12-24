@@ -200,6 +200,31 @@ lines.append(f'late: {outcome(lambda: asyncio.run(late()))}')
 	}
 }
 
+// TestRunInterruptedTask checks that a task that the interrupt of a Run ended
+// writes nothing when it is collected: the error of the Run tells of the interrupt.
+func TestRunInterruptedTask(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import asyncio, gc
+async def busy():
+    while True: pass
+async def main():
+    task = asyncio.create_task(busy())
+    await asyncio.sleep(60)
+`); err != nil {
+		t.Fatal(err)
+	}
+	err, _ := runInterrupted(t, it, "asyncio.run(main())", 50*time.Millisecond)
+	checkInterrupted(t, err, context.Canceled)
+	if err := it.Exec(context.Background(), "gc.collect(); gc.collect()"); err != nil {
+		t.Fatal(err)
+	}
+	if s := it.stderr.String(); s != "" {
+		t.Errorf("standard error:\n%s", s)
+	}
+}
+
 // checkToolErrorAtTheEnd checks that an Execute whose tool returns an error
 // because the Execute is over says why it is over.
 func checkToolErrorAtTheEnd(t *testing.T, newExecutor func(*testing.T, ExecOptions) *Executor) {
