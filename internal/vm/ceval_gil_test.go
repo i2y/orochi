@@ -110,12 +110,12 @@ func TestGILHandOver(t *testing.T) {
 	if got := _PyEval_GetSwitchInterval(g.ts); got != 1000 {
 		t.Fatalf("switch interval = %d", got)
 	}
-	if e := g.run(g.ts, "state = {'n': 0, 'last': None, 'log': []}\n"); e != "" {
+	if e := g.run(g.ts, "import time\nend = time.monotonic() + 60\nstate = {'n': 0, 'last': None, 'log': []}\n"); e != "" {
 		t.Fatal(e)
 	}
 	const loop = `
 i = 0
-while state['n'] < 20 and i < 50_000_000:
+while state['n'] < 20 and (i % 100_000 or time.monotonic() < end):
     if state['last'] != tag:
         state['last'] = tag
         state['n'] += 1
