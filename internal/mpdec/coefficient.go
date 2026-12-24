@@ -413,6 +413,33 @@ func baseMulColumns(w, u, v []uint64, k, end int, c0, c1 uint64) (uint64, uint64
 	return c0, c1
 }
 
+// mulWords2 sets the four words of w to the product of two numbers of two
+// words, which is what the default precision needs. No column has a part above
+// 2**128 there, and only that in the middle may have a quotient above 2**64.
+func mulWords2(w []uint64, u0, u1, v0, v1 uint64) {
+	_ = w[3]
+	hi, lo := bits.Mul64(u0, v0)
+	carry, r := bits.Div64(hi, lo, radix)
+	w[0] = r
+
+	hi, lo = bits.Mul64(u0, v1)
+	h, l := bits.Mul64(u1, v0)
+	lo, c := bits.Add64(lo, l, 0)
+	hi += h + c
+	lo, c = bits.Add64(lo, carry, 0)
+	hi += c
+	var top uint64
+	if hi >= radix {
+		hi -= radix
+		top = 1
+	}
+	carry, w[1] = bits.Div64(hi, lo, radix)
+
+	hi, lo = bits.Mul64(u1, v1)
+	lo, c = bits.Add64(lo, carry, 0)
+	w[3], w[2] = bits.Div64(hi+top+c, lo, radix)
+}
+
 // karatsubaCutoff is the size below which schoolbook multiplication beats
 // Karatsuba (libmpdec: MPD_KARATSUBA_BASECASE = 16 for its slower inner loop;
 // measured with BenchmarkMul).
@@ -498,6 +525,11 @@ func mulWordsDispatch(wk *Work, u, v []uint64) []uint64 {
 	if len(v) == 1 {
 		r := mulWordsShort(wk, u, v[0])
 		return r
+	}
+	if len(u) == 2 {
+		w := make([]uint64, 4)
+		mulWords2(w, u[0], u[1], v[0], v[1])
+		return w
 	}
 	if len(v) < karatsubaCutoff {
 		w := make([]uint64, len(u)+len(v))
@@ -698,6 +730,16 @@ func quoRemCoeff(wk *Work, a, b coefficient) (q, r coefficient) {
 	}
 	qw, rw := divWordsDispatch(wk, a.w, b.w)
 	return coeffFromWords(qw), coeffFromWords(rw)
+}
+
+// quoCoeff is quoRemCoeff without the remainder.
+func quoCoeff(wk *Work, a, b coefficient) coefficient {
+	if len(b.w) < 2 || len(b.w) > bzCutoff || cmpWords(a.w, b.w) < 0 {
+		q, _ := quoRemCoeff(wk, a, b)
+		return q
+	}
+	q, _, _ := divWordsBase(wk, a.w, b.w)
+	return coeffFromWords(q)
 }
 
 // ---------------------------------------------------------------------------

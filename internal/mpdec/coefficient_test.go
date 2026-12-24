@@ -94,6 +94,9 @@ func TestCoefficientArithmeticAgainstBig(t *testing.T) {
 			if bigOf(q).Cmp(bq) != 0 || bigOf(rem).Cmp(br) != 0 {
 				t.Fatalf("divmod %s %s", a, b)
 			}
+			if quo := quoCoeff(nil, a, b); quo.cmp(q) != 0 {
+				t.Fatalf("quotient %s %s", a, b)
+			}
 		}
 		if got := coeffDigits(a); got != int64(len(ba.String())) {
 			t.Fatalf("digits %s: %d", a, got)
@@ -106,6 +109,28 @@ func TestCoefficientArithmeticAgainstBig(t *testing.T) {
 		}
 		if bigOf(coeffBig(ba)).Cmp(ba) != 0 {
 			t.Fatalf("coeffBig %s", a)
+		}
+	}
+}
+
+// TestTwoWordProducts: the products of two words by two, with the carries of
+// the largest words.
+func TestTwoWordProducts(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	words := []uint64{0, 1, 2, radix / 2, radix/2 + 1, 1 << 63, radix - 2, radix - 1}
+	word := func() uint64 {
+		if r.Intn(3) == 0 {
+			return r.Uint64() % radix
+		}
+		return words[r.Intn(len(words))]
+	}
+	for range 200000 {
+		a := coefficient{w: []uint64{word(), max(word(), 1)}}
+		b := coefficient{w: []uint64{word(), max(word(), 1)}}
+		p := mulCoeff(nil, a, b)
+		checkNormalized(t, p)
+		if p.toBig().Cmp(new(big.Int).Mul(a.toBig(), b.toBig())) != 0 {
+			t.Fatalf("mul %s %s", a, b)
 		}
 	}
 }
