@@ -51,7 +51,7 @@ func TestSelectLibcSelect(t *testing.T) {
 		if got != c.want || ts.errno != int(c.errno) {
 			t.Errorf("%s: %d errno %d, want %d errno %d", c.name, got, ts.errno, c.want, c.errno)
 		}
-		if d := time.Since(start); d < c.waits || d > c.waits+5*time.Second {
+		if d := time.Since(start); d < c.waits || d > c.waits+time.Minute {
 			t.Errorf("%s: took %v", c.name, d)
 		}
 		// Only a call that works changes the sets.

@@ -209,8 +209,8 @@ class F:
     def __float__(self): return 5.5
 show(time.gmtime, I())
 show(time.gmtime, F())
-n = time.gmtime(None)
-print(abs(time.mktime(n) - time.time()) < 2, len(n))
+before = int(time.time()); n = time.gmtime(None); after = time.time()
+print(before <= time.mktime(n) <= after, len(n))
 `)
 }
 
@@ -467,8 +467,8 @@ for f, g in [(time.time, time.time_ns), (time.monotonic, time.monotonic_ns),
              (time.process_time, time.process_time_ns),
              (time.thread_time, time.thread_time_ns)]:
     a = g(); b = f(); c = g()
-    print(f.__name__, type(b).__name__, type(a).__name__, a <= c,
-          abs(b * 1e9 - a) < 1e9, abs(b * 1e9 - c) < 1e9)
+    # A float has the time of today to 0.24 microseconds.
+    print(f.__name__, type(b).__name__, type(a).__name__, a <= c, a - 1000 <= b * 1e9 <= c + 1000)
     show(f, 1)
 a = time.monotonic(); b = time.monotonic(); print(a <= b)
 x = time.process_time()
@@ -479,8 +479,9 @@ for clk in sorted(k for k in dir(time) if k.startswith('CLOCK_')):
     r = time.clock_getres(c)
     print(clk, type(r).__name__, r > 0, r < 1)
     a = time.clock_gettime_ns(c); b = time.clock_gettime(c); d = time.clock_gettime_ns(c)
-    print(clk, type(a).__name__, type(b).__name__, a <= d, abs(b * 1e9 - a) < 1e9)
-print(abs(time.clock_gettime(time.CLOCK_REALTIME) - time.time()) < 1)
+    print(clk, type(a).__name__, type(b).__name__, a <= d, a - 1000 <= b * 1e9 <= d + 1000)
+a = time.time(); b = time.clock_gettime(time.CLOCK_REALTIME); c = time.time()
+print(a - 1e-6 <= b <= c + 1e-6)
 for f in [time.clock_gettime, time.clock_gettime_ns, time.clock_getres]:
     for arg in [-1, 1000, 2**31, 2**63, 'x', 1.5, None]:
         show(f, arg)

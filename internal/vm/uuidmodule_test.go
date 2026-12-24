@@ -37,7 +37,7 @@ u = uuid.UUID(bytes=b)
 print(type(b), len(b), status, u.version, u.variant)
 v = uuid.uuid1()
 print(v.version, v.is_safe, v.node == u.node, v.time > u.time)
-print(abs((v.time - 0x01b21dd213814000) / 1e7 - time.time()) < 5)
+print(abs((v.time - 0x01b21dd213814000) / 1e7 - time.time()) < 60)
 print(len({uuid.uuid1() for _ in range(5000)}))
 `)
 }

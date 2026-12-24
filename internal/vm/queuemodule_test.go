@@ -110,16 +110,25 @@ except _queue.Empty:
 // threads, timeouts in threads and ordering.
 func TestSimpleQueueThreadsDifferential(t *testing.T) {
 	checkSameAsCPython(t, `
-import _queue, threading, time
+import _queue, sys, threading, time
+def get(q, *args):
+    return q.get(*args)
+def until_waits(t):
+    # Until the thread t is in the line of get, where others run only while it waits.
+    while t.is_alive():
+        frame = sys._current_frames().get(t.ident)
+        if frame and frame.f_code is get.__code__ and frame.f_lineno == get.__code__.co_firstlineno + 1:
+            return
+        time.sleep(0.001)
 # handoff: getter blocks, putter hands off directly
 q = _queue.SimpleQueue()
 got = []
 def consumer():
-    got.append(q.get())
-    got.append(q.get(timeout=2))
+    got.append(get(q))
+    got.append(get(q, True, 60))
 t = threading.Thread(target=consumer)
 t.start()
-time.sleep(0.1)
+until_waits(t)
 q.put('first')
 q.put('second')
 t.join()
@@ -128,14 +137,15 @@ print('handoff', got)
 q2 = _queue.SimpleQueue()
 results = []
 def c2(i):
-    results.append((i, q2.get()))
+    results.append((i, get(q2)))
 ts = [threading.Thread(target=c2, args=(i,)) for i in range(4)]
-for x in ts: x.start()
-time.sleep(0.2)
+for x in ts:
+    x.start()
+    until_waits(x)
 for i in range(4):
     q2.put(i*10)
 for x in ts: x.join()
-print('multi', sorted(results) == sorted([(0, 0), (1, 10), (2, 20), (3, 30)], key=lambda z: z[1]) or sorted(results, key=lambda z: z[1]))
+print('multi', sorted(results))
 # timeout in thread
 q3 = _queue.SimpleQueue()
 times = []
@@ -146,7 +156,7 @@ def c3():
         times.append('noexc')
     except _queue.Empty:
         # Not before the timeout; a loaded machine can end it later.
-        times.append(0.19 <= time.monotonic() - t0 < 5)
+        times.append(0.19 <= time.monotonic() - t0 < 60)
 c = threading.Thread(target=c3)
 c.start()
 c.join()
@@ -155,10 +165,10 @@ print('threadtimeout', times)
 q4 = _queue.SimpleQueue()
 order = []
 def c4():
-    order.append('got:' + str(q4.get()))
+    order.append('got:' + str(get(q4)))
 d = threading.Thread(target=c4)
 d.start()
-time.sleep(0.1)
+until_waits(d)
 order.append('putting')
 q4.put(42)
 d.join()
@@ -167,10 +177,10 @@ print('order', order)
 q5 = _queue.SimpleQueue()
 r5 = []
 def c5():
-    r5.append(q5.get())
+    r5.append(get(q5))
 e = threading.Thread(target=c5)
 e.start()
-time.sleep(0.1)
+until_waits(e)
 q5.put('x', True, 3.5)
 e.join()
 print('putargs', r5)

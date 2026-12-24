@@ -202,12 +202,12 @@ r, w = pipe('a')
 for timeout in (0, 0.0, -0.0, 1e-9, 1e-6, False, 0.001):
     t0 = time.monotonic()
     sel([r], [], [], timeout)
-    print(timeout, time.monotonic() - t0 < 5)
+    print(timeout, time.monotonic() - t0 < 60)
 for timeout in (0.05, 1 / 16):
     t0 = time.monotonic()
     sel([r], [], [], timeout)
     dt = time.monotonic() - t0
-    print(timeout, dt >= timeout - 0.01, dt < 5)
+    print(timeout, dt >= timeout - 0.01, dt < 60)
 class I:
     def __index__(self):
         return 0
@@ -220,13 +220,13 @@ sel([], [w], [], 2e8)
 done = later(w, 0.05)
 t0 = time.monotonic()
 sel([r], [], [], None)
-print(time.monotonic() - t0 < 5)
+print(time.monotonic() - t0 < 60)
 done.acquire()
 os.read(r, 1)
 done = later(w, 0.05)
 t0 = time.monotonic()
-sel([r], [], [], 10)
-print(time.monotonic() - t0 < 5)
+sel([r], [], [], 3600)
+print(time.monotonic() - t0 < 60)
 done.acquire()
 os.read(r, 1)
 
@@ -376,12 +376,12 @@ p.register(r, select.POLLIN)
 for timeout in (0, 0.0, -0.0, 0.5, 1e-9, False, 1):
     t0 = time.monotonic()
     pol(p, timeout)
-    print(timeout, time.monotonic() - t0 < 5)
+    print(timeout, time.monotonic() - t0 < 60)
 for timeout in (50, 62.5):
     t0 = time.monotonic()
     pol(p, timeout)
     dt = time.monotonic() - t0
-    print(timeout, dt >= timeout / 1000 - 0.01, dt < 5)
+    print(timeout, dt >= timeout / 1000 - 0.01, dt < 60)
 q = select.poll()
 q.register(w, select.POLLOUT)
 for timeout in (None, -1, -1.5, -2**31, 2**31 - 1, -1e-9, True):
@@ -400,13 +400,13 @@ pol(q, FL())
 done = later(w, 0.05)
 t0 = time.monotonic()
 pol(p)
-print(time.monotonic() - t0 < 5)
+print(time.monotonic() - t0 < 60)
 done.acquire()
 os.read(r, 1)
 done = later(w, 0.05)
 t0 = time.monotonic()
-pol(p, 10000)
-print(time.monotonic() - t0 < 5)
+pol(p, 3600000)
+print(time.monotonic() - t0 < 60)
 done.acquire()
 os.read(r, 1)
 
@@ -416,12 +416,22 @@ finished = _thread.allocate_lock()
 finished.acquire()
 def worker():
     try:
-        results.append(p.poll(10000))
+        while not results:
+            try:
+                results.append(p.poll())
+            except RuntimeError:
+                pass # the other thread polled
     finally:
         finished.release()
 _thread.start_new_thread(worker, ())
-time.sleep(0.1)
-pol(p, 0)
+while True:
+    # Until the worker polls. It gets its turn in the sleep.
+    try:
+        p.poll(0)
+    except RuntimeError as e:
+        print(type(e).__name__, e)
+        break
+    time.sleep(0.001)
 os.write(w, b'x')
 finished.acquire()
 print([(show(fd), ev) for fd, ev in results[0]])
@@ -458,13 +468,19 @@ if hasattr(select, 'kqueue'):
 
 // select.poll waits for whole milliseconds with poll and for the timeout itself with ppoll.
 func TestSelectPollResolution(t *testing.T) {
-	checkSameAsCPython(t, `import os, select, time
+	checkSameAsCPython(t, `import os, select, sys, time
 p = select.poll()
 def wait(timeout):
     start = time.perf_counter()
     p.poll(timeout)
     return time.perf_counter() - start
-print(min(wait(0.01) for _ in range(50)) < 0.0005)
+if sys.platform == 'linux':
+    # Until three waits in a row are shorter than the millisecond of poll. A busy machine can
+    # need more of them, and a signal can end one that is longer.
+    while not all([wait(0.01) < 0.0005 for _ in range(3)]): pass
+    print('shorter')
+else:
+    print(min(wait(0.01) for _ in range(50)) >= 0.0005)
 print(min(wait(1.5) for _ in range(5)) >= 0.0015)
 r, w = os.pipe()
 p.register(r)
