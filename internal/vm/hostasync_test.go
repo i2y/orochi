@@ -253,6 +253,25 @@ loop = Loop()
 	}
 }
 
+// TestHostPortFdWithoutGIL: a selector asks for a descriptor without the GIL
+// (epoll_ctl) while another thread imports the first coroutine function of the
+// host. It is for the race detector.
+func TestHostPortFdWithoutGIL(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 1000 {
+			if host_port_fd(ts, 0) {
+				t.Error("descriptor 0 is taken for one of a port")
+				return
+			}
+		}
+	}()
+	hostasync_state(ts)
+	<-done
+}
+
 // TestHostWorkStartedBeforeWait: a thread that has started a work lets it run
 // before it waits in a system call, once.
 func TestHostWorkStartedBeforeWait(t *testing.T) {
