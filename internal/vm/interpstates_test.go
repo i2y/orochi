@@ -81,7 +81,7 @@ func TestInterpreterModuleStates(t *testing.T) {
 		}
 		return ids
 	}
-	for range 50 {
+	for start := time.Now(); time.Since(start) < time.Minute; {
 		if runtime.GC(); alive() == nil {
 			return
 		}

@@ -39,7 +39,7 @@ func TestGCPercentLargeArrays(t *testing.T) {
 	s := []metrics.Sample{{Name: "/gc/gogc:percent"}, {Name: "/gc/heap/goal:bytes"}, {Name: "/gc/heap/live:bytes"}}
 	wait := func(what string, ok func(percent, goal, live uint64) bool) {
 		t.Helper()
-		for range 200 {
+		for start := time.Now(); time.Since(start) < time.Minute; {
 			runtime.GC()
 			metrics.Read(s)
 			if ok(s[0].Value.Uint64(), s[1].Value.Uint64(), s[2].Value.Uint64()) {

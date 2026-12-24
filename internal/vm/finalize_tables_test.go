@@ -78,7 +78,7 @@ def make(cls, n):
 	if freed <= 4900 {
 		t.Errorf("the collection has found %d objects of %d", freed, len(old))
 	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) {
 		if err := g.run(g.ts, "found"); err != "" { // a safe point
 			t.Fatal(err)
 		}

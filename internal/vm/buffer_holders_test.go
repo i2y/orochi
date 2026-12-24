@@ -97,9 +97,11 @@ def drop(new, hold, release):
     Sub.__release_buffer__ = release
     return b
 def collect():
-    for i in range(3):
+    # until the finalizer of the holder has run
+    end = time.monotonic() + 60
+    while not log and time.monotonic() < end:
         gc.collect()
-        time.sleep(0.01)
+        time.sleep(0.001)
 log = []
 def release(self, view): log.append(view.nbytes)
 def clears(self, view):

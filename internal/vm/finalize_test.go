@@ -394,25 +394,31 @@ a, b = A(1), A(2)
 // for the threads, calls the exit functions and ends the subinterpreters
 // again until none of them starts another one.
 func TestFinalizeStartsAgainSameAsCPython(t *testing.T) {
+	// The threads register a function once those before it have been called and
+	// are off the list.
 	for _, src := range []string{`
 import atexit, threading, time
+def called():
+    while atexit._ncallbacks(): time.sleep(.001)
 def b():
     print("b")
-    threading.Thread(target=lambda: (time.sleep(.05), print("t"), atexit.register(c))).start()
+    threading.Thread(target=lambda: (called(), print("t"), atexit.register(c))).start()
 def c():
     print("c")
-    threading.Thread(target=lambda: (time.sleep(.05), print("t2"), atexit.register(print, "d"))).start()
+    threading.Thread(target=lambda: (called(), print("t2"), atexit.register(print, "d"))).start()
 atexit.register(b)
 `, `
 import _interpreters, atexit
 i = _interpreters.create()
 _interpreters.exec(i, """if 1:
     import atexit, threading, time
+    def called():
+        while atexit._ncallbacks(): time.sleep(.001)
     def c():
         print('c')
         atexit.register(print, 'e')
     def b():
-        threading.Thread(target=lambda: (time.sleep(.05), print('t'), atexit.register(c))).start()
+        threading.Thread(target=lambda: (called(), print('t'), atexit.register(c))).start()
     atexit.register(b)
 """)
 _interpreters.destroy(i)
@@ -426,8 +432,12 @@ def f():
 atexit.register(f)
 `, `
 import atexit, threading, time
-threading._shutdown = lambda: None
-threading.Thread(target=lambda: (time.sleep(.05), print("t"))).start()
+shutdown = []
+threading._shutdown = lambda: shutdown.append(1)
+def f():
+    while not shutdown: time.sleep(.001)
+    print("t")
+threading.Thread(target=f).start()
 `, `
 import atexit, threading
 def s():
@@ -446,7 +456,10 @@ threading.Thread(target=print, args=("t",)).start()
 func TestFinalizeThreadWithoutThreading(t *testing.T) {
 	out, _, status := runOrochi(`
 import sys, threading, time
-threading.Thread(target=lambda: (time.sleep(.05), print("t"))).start()
+def f():
+    while "threading" in sys.modules: time.sleep(.001)
+    print("t")
+threading.Thread(target=f).start()
 del sys.modules["threading"]
 `)
 	if out != "t\n" || status != 0 {

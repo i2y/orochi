@@ -426,6 +426,7 @@ func TestUnwindingOfHeapInUse(t *testing.T) {
 		}
 		return n != 0 || gcUnwind.collections.Load() != before
 	}
+	began := time.Now()
 	if !started() {
 		t.Fatal("no unwinding has started")
 	}
@@ -433,8 +434,8 @@ func TestUnwindingOfHeapInUse(t *testing.T) {
 	used, next := gcUnwind.used, gcUnwind.next
 	gcUnwind.next = time.Now().Add(time.Hour)
 	gcUnwind.Unlock()
-	if used == 0 || !next.After(time.Now()) {
-		t.Errorf("%d bytes in use, for %v", used, time.Until(next))
+	if used == 0 || !next.After(began) {
+		t.Errorf("%d bytes in use, for %v", used, next.Sub(began))
 	}
 	if started() {
 		t.Error("an unwinding of the same heap has started")
@@ -467,15 +468,19 @@ func TestUnwindingOfHeapInUse(t *testing.T) {
 	g.unwindSettle()
 
 	// One that made the heap a quarter smaller has found garbage: the next one
-	// is not held back.
+	// is not held back. One that took a second holds it back for 50 s.
 	live := liveHeap()
 	for _, start := range []uint64{live, live + live/3} {
 		gcUnwind.Lock()
-		run := &unwindRun{start: start, low: start, goal: start, until: unwindPatience, rounds: 1, began: time.Now()}
+		now := time.Now()
+		run := &unwindRun{start: start, low: start, goal: start, until: unwindPatience, rounds: 1, began: now.Add(-time.Second)}
 		gcUnwind.run.Store(run)
 		run.next(true)
-		used := gcUnwind.used
+		used, held := gcUnwind.used, gcUnwind.next.Sub(now)
 		gcUnwind.Unlock()
+		if used != 0 && held < unwindCost*time.Second {
+			t.Errorf("the next unwinding is held back for %v", held)
+		}
 		if (used != 0) != (start == live) {
 			t.Errorf("%d bytes in use after an unwinding from %d to %d bytes", used, start, live)
 		}

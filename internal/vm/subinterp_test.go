@@ -17,6 +17,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -892,7 +893,7 @@ func TestSubinterpStdioBlocked(t *testing.T) {
 	var e string
 	select {
 	case e = <-errDone:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Error("the write to stderr waited for the write to stdout")
 		release()
 		e = <-errDone
@@ -949,14 +950,25 @@ func TestSubinterpSwap(t *testing.T) {
 
 	// A thread of the subinterpreter that shares the GIL runs while the
 	// main interpreter's thread state, which takes the same GIL, runs too.
+	var ticks atomic.Int64
+	def := func(ts *ThreadState, name string, f func()) {
+		def := &PyMethodDef{MlName: name, MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+			f()
+			return PyLong_FromLong(ticks.Load())
+		})}
+		if PyDict_SetItemString(ts, PyModule_GetDict(ts, PyImport_AddModuleRef(ts, "__main__")), name, PyCFunction_NewEx(def, NULL, NULL)) < 0 {
+			t.Fatal(formatExceptionForPanic(ts))
+		}
+	}
+	def(main, "ticks", func() {})
 	_PyThreadState_Swap(runtime, main, shared)
+	def(shared, "tick_once", func() { ticks.Add(1) })
 	if e := subinterpExec(shared, `
 import threading, time
 done = threading.Event()
-ticks = []
 def tick():
     while not done.is_set():
-        ticks.append(1)
+        tick_once()
         time.sleep(0.001)
 th = threading.Thread(target=tick)
 th.start()
@@ -966,15 +978,15 @@ th.start()
 	_PyThreadState_Swap(runtime, shared, main)
 	if e := subinterpExec(main, `
 import time
-deadline = time.monotonic() + 0.05
-n = 0
-while time.monotonic() < deadline:
-    n += 1
+deadline = time.monotonic() + 60
+first = ticks()
+while ticks() < first + 10:
+    assert time.monotonic() < deadline, "the thread does not run"
 `); e != "" {
 		t.Fatal(e)
 	}
 	_PyThreadState_Swap(runtime, main, shared)
-	if e := subinterpExec(shared, "done.set()\nth.join()\nassert ticks"); e != "" {
+	if e := subinterpExec(shared, "done.set()\nth.join()"); e != "" {
 		t.Fatal(e)
 	}
 	Py_EndInterpreter(shared)

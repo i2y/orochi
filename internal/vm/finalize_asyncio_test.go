@@ -407,7 +407,7 @@ drop()
 	}
 	want := "['Task exception was never retrieved', 'Task was destroyed but it is pending!', \"coroutine 'f' was never awaited\"]"
 	got := ""
-	for range 100 {
+	for start := time.Now(); time.Since(start) < time.Minute; {
 		runtime.GC()
 		time.Sleep(time.Millisecond)
 		if err := g.run(g.ts, "for i in range(3): pass\nout = sorted(log)"); err != "" {

@@ -2,6 +2,7 @@ package vm
 
 import (
 	"runtime"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -164,34 +165,47 @@ print(seen, len(I.list_all()))
 // use and destroy interpreters, or are in the middle of the end of one.
 func TestInterpretersOfDaemonsAtExit(t *testing.T) {
 	const warning = "<sys>:0: RuntimeWarning: remaining subinterpreters; close them with Interpreter.close()\n"
-	for range 5 {
+	for round := range 5 {
 		stdout, stderr, status := runOrochiChild(t, interpLifePrologue+`
+made = threading.Semaphore(0)
 def f():
     while True:
         i = step(I.create)
         if i[0] != 'ok':
             break
+        made.release()
         i = i[1]
         step(I.exec, i, 'x = 1')
         step(I.destroy, i)
 for _ in range(3):
     th(f, daemon=True)
-time.sleep(.1)
+for _ in range(`+strconv.Itoa(3+4*round)+`):
+    made.acquire()
 print('main ends')
 `)
 		if stdout != "main ends\n" || stderr != "" && stderr != warning || status != 0 {
 			t.Fatalf("status %d\nstdout:\n%s\nstderr:\n%.3000s", status, stdout, stderr)
 		}
 	}
+	// The function of atexit goes on once the finalization of the main interpreter
+	// has warned of the other one, and sleeps then, so that a finalization that does
+	// not wait for its end is over before it prints.
 	checkChild(t, interpLifePrologue+`
-import os
+import os, warnings
 r, w = os.pipe()
+warned, warns = os.pipe()
+show = warnings.showwarning
+def showwarning(*args, **kwargs):
+    show(*args, **kwargs)
+    os.write(warns, b'x')
+warnings.showwarning = showwarning
 i = I.create()
 print(step(I.exec, i, f'''
 import atexit, os, time
 def f():
     os.write({w}, b'x')
-    time.sleep(.2)
+    os.read({warned}, 1)
+    time.sleep(0.2)
     print('atexit', flush=True)
 atexit.register(f)
 '''))
