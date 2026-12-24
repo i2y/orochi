@@ -570,10 +570,11 @@ The builtins, which are Go code, check too where they can run for long or withou
 - Conversions: that of a value for another interpreter (`_interpqueues.put`) checks at each item,
   and that of containers to Go values (`Thread.ToGo`, the parameters of a `FuncOf`) once in 1,024
   items.
-- Long computations: regular expressions, `hashlib.pbkdf2_hmac` and `hashlib.scrypt`, and the
+- Long computations: regular expressions, `hashlib.pbkdf2_hmac` and `hashlib.scrypt`, the
   arithmetic of large ints (products, quotients, powers, greatest common divisors, the conversions
-  from and to decimal digits and `Decimal`). `math.factorial`, `comb` and `perm` check between two
-  products.
+  from and to decimal digits and `Decimal`), and that of `decimal` with many digits, with the
+  conversions from and to text. An operation of `decimal` that is interrupted leaves its context and
+  its operands as they were. `math.factorial`, `comb` and `perm` check between two products.
 - The parser of `compile`, `exec`, `eval` and `ast.parse`, once in 256 tokens. The compiler that
   runs after it does not check.
 - Waits, which the cancellation wakes as a signal does:
@@ -586,7 +587,8 @@ The builtins, which are Go code, check too where they can run for long or withou
       that read certificates;
     - the locks of files (`fcntl.flock`, `fcntl.lockf`, `os.lockf`), `fcntl.ioctl`, `signal.pause`
       and `signal.sigwait`;
-    - the statements of `sqlite3`, its backups and Blobs, with their waits for a locked database.
+    - the statements of `sqlite3`, its backups and Blobs, with their waits for a locked database and
+      for a connection that another thread is using.
 
 While a handler of the interrupt runs, within its grace, these builtins run to their end, as calls
 do. The checks in nested containers, between two items and in the parser take no steps of
@@ -597,18 +599,18 @@ do. The checks in nested containers, between two items and in the parser take no
 - Go code: a host function, the function of `Thread.Detach`, a read from the `io.Reader` given as
   `Stdin` or a write to an `io.Writer` given as `Stdout` or `Stderr`, and one operation of a
   builtin on a very large input. These can take seconds or minutes:
-    - the arithmetic of `decimal` with a precision of a million digits;
     - the compression or the hash of one large buffer (30 MB took `lzma` ten seconds, 900 MB took
       SHA3-512 three);
-    - `set()` and `dict.fromkeys()` of hundreds of thousands of ints that have the same hash;
+    - `set()` and `dict.fromkeys()` of tens of thousands of ints that have the same hash (40,000 took
+      `set()` 15 seconds);
     - the sort of a list of many millions of items without a `key`;
     - `time.strftime` with a format of many megabytes.
 
     The interrupt is raised when they return. A host function can watch `Thread.Context()`, which
-    is the Run's `ctx`. A call on an SQLite connection that another thread uses waits like Go code,
-    as long as the other thread is in a call on it (a function of `create_function` that does not
-    return). Where that is not enough for untrusted code, the `ChildProcess` backend of the
-    Executor kills the process.
+    is the Run's `ctx`. Where that is not enough for untrusted code, the `ChildProcess` backend of
+    the Executor kills the process.
+- A call of `sqlite3` that waits for another connection to the same shared cache (`cache=shared`,
+  which a sandbox refuses), for as long as that one is in a call.
 - Other threads: threads that the Python code started keep running, as `KeyboardInterrupt` reaches
   only the main thread in CPython. One that keeps the GIL in a builtin, as in
   `sum(itertools.count())`, gives it up to a Run whose `ctx` is done, and to `Close`, at the places
@@ -673,8 +675,8 @@ for a thread. A step is one of the checks that the interpreter makes as the code
 - an item of a container that is converted to a Go value (`Thread.ToGo`, the parameters of a
   `FuncOf`): 1,024 steps once in 1,024 items;
 - a check of the signals by Go code that runs long: the regular expression matcher makes one in
-  4,096 of its operations, and the arithmetic of ints of more than some 40,000 digits one in about
-  a millisecond of its work.
+  4,096 of its operations, and the arithmetic of ints of more than some 40,000 digits, and that of
+  `decimal` with many digits, one in about a millisecond of its work.
 
 A method that makes a list, a `bytearray` or an `array` longer takes no step: a builtin that makes
 the list longer that it runs over, as `any(map(l.append, l))` does, stops with the `ctx` or at the
@@ -700,9 +702,9 @@ waits, which take no steps (`time.sleep(1e9)`): only a `ctx` that ends does.
   a budget of the same size: it bounds them, and they do not move the place where the program
   stops. When they take more steps than it, the Run is cancelled too, at a place that depends on
   when Go collected.
-- Not counted: Go code that makes none of these checks, such as the arithmetic of `decimal`,
-  host functions and the function of `Thread.Detach` (the deadline of `ctx` and the memory limit
-  bound them), and the threads that the Python code starts, which the cancellation does not
+- Not counted: Go code that makes none of these checks, such as the compression of a large
+  buffer, host functions and the function of `Thread.Detach` (the deadline of `ctx` and the memory
+  limit bound them), and the threads that the Python code starts, which the cancellation does not
   interrupt either.
 - `Thread.SetMaxSteps(n)` gives the Run n steps more than it has taken, from the Run's function or
   from a host function; 0 removes the budget, and a budget that ran out cannot be renewed.
@@ -1296,9 +1298,10 @@ What the Executor does not cover, beside what "What the sandbox does not cover" 
   `RecursionError`, and the passes of the compiler, `repr()`, `==`, `json`, `pickle`, `copy` and
   `re` stop deep nesting with it, without growing Go's stack. A fatal error of Go, such as a stack
   overflow, ends the process: with `ChildProcess`, the child, and the session is lost.
-- Go code that runs long without checks, such as `decimal` with a precision of a million digits
-  (`Context(prec=10**6).exp(1)`), is interrupted only when it returns, as `SIGINT` waits for C code
-  in CPython. With `ChildProcess` the host kills the child when the grace after the limit is over.
+- Go code that runs long without checks, such as the compression of one large buffer
+  (`lzma.compress(os.urandom(3 * 10**7))`), is interrupted only when it returns, as `SIGINT` waits
+  for C code in CPython. With `ChildProcess` the host kills the child when the grace after the limit
+  is over.
 - The threads that the code leaves running between Executes take CPU time until `Close`.
 
 #### The ChildProcess backend

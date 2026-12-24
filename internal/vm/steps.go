@@ -36,7 +36,7 @@
 // are not steps. The same program with the same input and the same state
 // of the interpreter takes the same steps in every run, and a budget stops
 // it at the same place. Go code that checks none of these, such as the
-// arithmetic of big integers, takes no steps; the memory limit and the
+// compression of a large buffer, takes no steps; the memory limit and the
 // deadline bound it. The threads that the Run's code starts are not
 // counted, as the cancellation does not interrupt them. The steps that the
 // thread of the Run takes in a subinterpreter are counted: the budget goes
