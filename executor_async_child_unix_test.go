@@ -173,9 +173,11 @@ read z; echo '{"type":"closed"}'`)
 
 // TestChildAsyncDequeue checks tool_dequeue and loop_passed: a call that waits is
 // not run, the others of its loop wait for loop_passed, and a child that does not
-// send it holds up no call of the next Execute.
+// send it holds up no call of the next Execute. The end of an Execute starts none of
+// those that wait: the messages that would cancel them can come after the result.
 func TestChildAsyncDequeue(t *testing.T) {
-	call := func(ctx context.Context, args string) (string, error) { return "ran", nil }
+	var ran atomic.Int32
+	call := func(ctx context.Context, args string) (string, error) { ran.Add(1); return "ran", nil }
 	wait := func(ctx context.Context, args string) (string, error) {
 		<-ctx.Done()
 		return "", ctx.Err()
@@ -201,7 +203,11 @@ read y
 call 5 d2FpdA== 7; call 6 d2FpdA== 7; call 7 Ymxr 7
 echo '{"type":"tool_dequeue","call":6}'
 read r6
-result 2 "$r6"
+echo '{"type":"tool_dequeue","call":5}'
+echo '{"type":"tool_cancel","call":5,"alone":true}'
+read r5
+result 2 "$r6
+$r5"
 while read y; do case "$y" in *'"type":"execute"'*) break;; esac; done
 call 8 Ymxr 7
 while read r8; do case "$r8" in *'"call":8,'*) break;; esac; done
@@ -215,7 +221,7 @@ read z; echo '{"type":"closed"}'`)
 		t.Fatal(err)
 	}
 	defer e.Close()
-	for i, want := range []string{"2 not run, 1 failed, 4 ran, 3 ran", "6 not run", "8 ran"} {
+	for i, want := range []string{"2 not run, 1 failed, 4 ran, 3 ran", "6 not run, 5 failed", "8 ran"} {
 		res := execute(t, e, "1")
 		checkStop(t, res, StopFinished, "")
 		var got []string
@@ -235,6 +241,10 @@ read z; echo '{"type":"closed"}'`)
 		}
 		if s := strings.Join(got, ", "); s != want {
 			t.Errorf("Execute %d: %s, want %s", i+1, s, want)
+		}
+		gateEmpty(t, e)
+		if n := ran.Swap(0); int(n) != strings.Count(want, " ran") {
+			t.Errorf("Execute %d: %d calls ran, want those of %s", i+1, n, want)
 		}
 	}
 }

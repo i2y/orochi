@@ -825,6 +825,7 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	e.cells++
 	filename := fmt.Sprintf("<cell-%d>", e.cells)
 	runCtx, stop := context.WithCancelCause(execCtx)
+	defer e.gate.release() // after stop: no call of this Execute that waits starts
 	defer stop(nil)
 	x := &execution{
 		ctx:           runCtx,
@@ -834,7 +835,6 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	}
 	e.cur.Store(x)
 	defer e.cur.Store(nil)
-	defer e.gate.release()
 
 	res := &Result{}
 	// The bindings of the cell stay for the description of its exception,

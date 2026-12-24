@@ -722,8 +722,8 @@ func (e *Executor) executeChild(ctx context.Context, code string, once bool) (*R
 	defer cancel()
 	x := &childExec{ctx: execCtx, maxCalls: int64(e.limits.MaxToolCalls)}
 	x.waits, x.endWaits = context.WithCancel(execCtx)
+	defer e.cfg.gate.release() // after endWaits: no call of this Execute that waits starts
 	defer x.endWaits()
-	defer e.cfg.gate.release()
 	s.mu.Lock()
 	s.cur = x
 	s.mu.Unlock()
