@@ -264,7 +264,6 @@ func sqliteMutexWait(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex) (inherit
 		PyMutex_LockFlags(nil, &m.mu, _Py_LOCK_DONT_DETACH)
 		return false
 	}
-	defer ts.sqliteWaits.Store(false)
 	// The other threads of an interpreter that is finalized end: the one that
 	// finalizes it does not wait for what they do.
 	finalizes := _PyInterpreterState_GetFinalizing(ts.interp) == ts
@@ -276,6 +275,7 @@ func sqliteMutexWait(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex) (inherit
 	for {
 		if finalizes {
 			if sqliteMutexInherit(tls, m) {
+				ts.sqliteWaits.Store(false)
 				return true
 			}
 			if id := atomic.LoadInt32(&m.id); id != ended {
@@ -284,6 +284,7 @@ func sqliteMutexWait(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex) (inherit
 			}
 		}
 		if _PyMutex_LockTimed(nil, &m.mu, interval, _Py_LOCK_DONT_DETACH) == PY_LOCK_ACQUIRED {
+			ts.sqliteWaits.Store(false)
 			return false
 		}
 		ts.sqliteWaits.Store(true) // Not for a moment only: sqliteOwnerGone.

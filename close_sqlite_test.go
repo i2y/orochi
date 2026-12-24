@@ -32,6 +32,7 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 	for _, c := range []struct {
 		name, code string
 		commits    bool // the threads commit rows of -1
+		noSandbox  bool // a sandbox refuses the program
 	}{
 		{name: "statement", code: "def f(): c = con(); write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "nothing", code: "def f(): c = con(); write(c); sleep()\nstart(f)"},
@@ -72,8 +73,17 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		// A finalizer of the program uses such a connection at the end.
 		{name: "finalizer and statement", code: finalizer + "def f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "finalizer and function", code: finalizer + "def f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
+		// The close of a connection waits for the cache that it shares with one that is
+		// in a function.
+		{name: "close of a shared cache", code: "def shared(): return sqlite3.connect('file:' + P + '?cache=shared', uri=True, isolation_level=None, check_same_thread=False)\n" +
+			"c = con(); c.execute('create table u(x)'); c.execute('insert into u values (1)'); c.close()\n" +
+			"a = shared(); b = shared(); b.create_function('f', 1, sleep); write(a)\n" +
+			"start(lambda: b.execute('select f(x) from u').fetchall()); started.wait(); start(a.close); time.sleep(0.1)", noSandbox: true},
 	} {
 		for _, sandboxed := range []bool{false, true} {
+			if sandboxed && c.noSandbox {
+				continue
+			}
 			dir := t.TempDir()
 			path := filepath.Join(dir, "db")
 			code := "P = " + pyStr(path) + prelude
