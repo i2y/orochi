@@ -1197,17 +1197,17 @@ The options (`ExecOptions`):
   that runs counts for the limits until it returns. The first panic of such calls leaves `Execute`,
   a further one is dropped, and that of a call that the code no longer waits for ends the
   program. A program that recovers the panic of a tool should close the `Executor` and make a new
-  one: the session stays in the middle of the code that the panic ended, for example inside a
-  running event loop. With `ChildProcess`, the program of the child must know asynchronous tools
-  too: an older one is refused. `MaxConcurrent` limits the calls of a tool at once. `Mutating` and
-  `Keys` keep conflicting calls apart: `Keys` names, from the call's JSON arguments, the state that
-  the call touches, and a call of a mutating tool runs alone among the calls that share a key with
-  it, while the calls of tools that are not mutating share keys, as reads do (a nil `Keys` is every
-  key; an error of `Keys` is the code's `ToolError`, and the tool is not called). The calls wait in
-  the order that the code made them, so that a stream of reads does not starve a write. A call that
-  waits when the Execute ends is not made: the interrupt is raised there (in a thread of the code,
-  `ToolError`), and the `Result` stops as the end of the Execute says. Both backends have the same
-  limits, applied in the host.
+  one: the session stays in the middle of the code that the panic ended, whose calls count for the
+  recursion limit of later code. With `ChildProcess`, the program of the child must know
+  asynchronous tools too: an older one is refused. `MaxConcurrent` limits the calls of a tool at
+  once. `Mutating` and `Keys` keep conflicting calls apart: `Keys` names, from the call's JSON
+  arguments, the state that the call touches, and a call of a mutating tool runs alone among the
+  calls that share a key with it, while the calls of tools that are not mutating share keys, as
+  reads do (a nil `Keys` is every key; an error of `Keys` is the code's `ToolError`, and the tool is
+  not called). The calls wait in the order that the code made them, so that a stream of reads does
+  not starve a write. A call that waits when the Execute ends is not made: the interrupt is raised
+  there (in a thread of the code, `ToolError`), and the `Result` stops as the end of the Execute
+  says. Both backends have the same limits, applied in the host.
 - **The limits of each Execute** (`Limits`; a zero field is its default, which has a name:
   `DefaultTimeout`, `DefaultMaxOutput` and so on): `Timeout` (30 seconds;
   negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step

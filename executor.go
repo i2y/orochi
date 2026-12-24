@@ -112,9 +112,9 @@ type Tool struct {
 	// and calls from several of the code's threads may run at once. A panic of
 	// Call goes on out of Execute. A program that recovers it should close the
 	// Executor: the session stays in the middle of the code that the panic
-	// ended, for example inside a running event loop. With the ChildProcess
-	// backend the panic ends the program that has the Executor: the tool runs
-	// there, on a goroutine of its own.
+	// ended, whose calls count for the recursion limit of later code. With the
+	// ChildProcess backend the panic ends the program that has the Executor:
+	// the tool runs there, on a goroutine of its own.
 	Call func(ctx context.Context, args string) (string, error)
 	// Async makes the function a coroutine function, which the code awaits:
 	//
