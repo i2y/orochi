@@ -1741,7 +1741,7 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 	defer sqliteUnuseDB(ts, self.connection)
 	self.locked = 1
 	var row Value
-	if ts.cancel == nil || !s.set.shared {
+	if ts.cancel == nil || s.set.shared == 0 {
 		row = sqliteFetchOneRow(ts, self, false)
 	} else {
 		row = sqliteFetchRowHeld(ts, self, db)

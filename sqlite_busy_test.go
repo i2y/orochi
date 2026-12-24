@@ -258,3 +258,54 @@ def closes(status, left, total):
 		}
 	}
 }
+
+// TestSQLiteCollectedWaitEnds uses a connection that only its thread may use, while
+// another thread that has collected a cursor of it is in the finalize of a window
+// function. The time limit ends that wait too.
+func TestSQLiteCollectedWaitEnds(t *testing.T) {
+	const prelude = `
+import sqlite3, threading, time, gc
+c = sqlite3.connect(':memory:', isolation_level=None)
+c.execute('create table t(x)'); c.executemany('insert into t values (?)', [(i,) for i in range(1000)])
+main, entered, release = threading.get_ident(), threading.Event(), threading.Event()
+class W:
+    def step(self, x): pass
+    inverse = step
+    def value(self): return 1
+    def finalize(self):
+        if threading.get_ident() != main: entered.set(); release.wait(30)
+        return 1
+c.create_window_function('w', 1, W)
+def drop(): c.execute('select w(x) over (order by x rows between 1 preceding and current row) from t').fetchone()
+def collect():
+    while not entered.is_set(): gc.collect(); time.sleep(0.001)
+r = c.execute('select a.x from t a, t b'); r.fetchone()
+threading.Thread(target=collect, daemon=True).start()
+while not entered.is_set(): drop(); entered.wait(1)
+`
+	const limit, grace = 200 * time.Millisecond, 300 * time.Millisecond
+	for _, code := range []string{"c.execute('select 1')", "c.executemany('insert into t values (?)', [(1,)])", "r.fetchall()", "next(r)", "r.close()"} {
+		t.Run(code, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, CancelGrace: grace, Limits: Limits{Timeout: 20 * time.Second}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer e.Close()
+			if res, err := e.Execute(ctx, prelude); err != nil || res.Stop != StopFinished {
+				t.Fatalf("%v, %+v", err, res)
+			}
+			short, cancel := context.WithTimeout(ctx, limit)
+			defer cancel()
+			begin := time.Now()
+			res, err := e.Execute(short, code)
+			if took := time.Since(begin); err != nil || res.Stop == StopFinished || res.SessionLost || took > limit+grace+3*time.Second {
+				t.Errorf("%v after %v: %+v", err, took, res)
+			}
+			if res, err := e.Execute(ctx, "release.set(); assert c.execute('select count(*) from t').fetchone() == (1000,)"); err != nil || res.Stop != StopFinished {
+				t.Errorf("%v, %+v", err, res)
+			}
+		})
+	}
+}

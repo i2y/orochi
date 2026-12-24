@@ -49,7 +49,7 @@ func sqliteHold(ts *ThreadState, db uintptr) (sqliteHeld, bool) {
 // in set, was made with check_same_thread=False: it has no other one to wait for.
 func sqliteHoldShared(ts *ThreadState, set *sqliteStmtSet, db uintptr) (held sqliteHeld, ok bool) {
 	ok = true
-	if ts.cancel != nil && set.shared { // written so that it is inlined
+	if ts.cancel != nil && set.shared != 0 { // written so that it is inlined
 		held, ok = sqliteHoldFor(ts, db)
 	}
 	return
@@ -58,7 +58,7 @@ func sqliteHoldShared(ts *ThreadState, set *sqliteStmtSet, db uintptr) (held sql
 // sqliteHoldStmt is sqliteHoldShared for a call with the statement s.
 func sqliteHoldStmt(ts *ThreadState, s *sqliteStmtState) (held sqliteHeld, ok bool) {
 	ok = true
-	if ts.cancel != nil && s.set.shared {
+	if ts.cancel != nil && s.set.shared != 0 {
 		held, ok = sqliteHoldForStmt(ts, s.st)
 	}
 	return

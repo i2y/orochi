@@ -548,7 +548,10 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	blobs := PyList_New(0).value()
 
 	self.db = db
-	self.stmts = &sqliteStmtSet{shared: checkSameThread == 0}
+	self.stmts = &sqliteStmtSet{}
+	if checkSameThread == 0 {
+		self.stmts.shared = 1
+	}
 	self.state = state
 	self.detectTypes = detectTypes
 	self.isolationLevel = isolationLevel

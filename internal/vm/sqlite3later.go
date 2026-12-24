@@ -157,8 +157,10 @@ func (set *sqliteStmtSet) releaseLater(ts *ThreadState, wait time.Duration) {
 		kept := set.later[0]
 		db := kept.db(tls)
 		kept.use()
+		set.shared++
 		mutex := sqlite3.Xsqlite3_db_mutex(tls, db)
 		if sqlite3.Xsqlite3_mutex_try(tls, mutex) != sqlite3.SQLITE_OK && !sqliteWaitTurn(ts, tls, mutex, wait) {
+			set.shared--
 			kept.unuse(ts)
 			return
 		}
@@ -176,6 +178,7 @@ func (set *sqliteStmtSet) releaseLater(ts *ThreadState, wait time.Duration) {
 			kept.unuse(ts)
 			sqlite3.Xsqlite3_mutex_leave(tls, mutex)
 		}
+		set.shared--
 	}
 }
 

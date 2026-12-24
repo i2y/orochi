@@ -144,8 +144,10 @@ type sqliteStmtState struct {
 type sqliteStmtSet struct {
 	mu sync.Mutex
 	m  map[*sqliteStmtState]struct{}
-	// shared says that check_same_thread is false (sqliteHoldShared).
-	shared bool
+	// shared is not 0 when another thread can use the connection (sqliteHoldShared):
+	// with a check_same_thread that is false, and while a thread releases what was
+	// collected (releaseLater), which can call the finalize of a window function.
+	shared int
 
 	// later holds what was collected while another thread used the connection
 	// (sqlite3later.go), and locks says that one of it can have a lock. listed says
@@ -350,7 +352,7 @@ func sqliteLStripSQL(sql string) string {
 // (sqliteHold): the statement is not reset then.
 func sqliteStatementReset(ts *ThreadState, self *sqliteStatement) int32 {
 	s := self.sqliteStmtState
-	if ts.cancel != nil && s.st != 0 && s.set.shared {
+	if ts.cancel != nil && s.st != 0 && s.set.shared != 0 {
 		return sqliteStatementResetHeld(ts, s)
 	}
 	return sqliteStmtReset(ts, s)
