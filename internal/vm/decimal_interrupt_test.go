@@ -60,7 +60,7 @@ slow = [
     ('int', int, a),
     ('as_integer_ratio', tiny.as_integer_ratio),
 ]
-# These take less: the interrupt is there before they begin.
+# These take less.
 short = [
     ('mul', operator.mul, a, b), ('square', p.multiply, a, a), ('mul with an int', operator.mul, a, 10 ** 25),
     ('add', operator.add, a, b), ('sub', operator.sub, half, a),
@@ -106,65 +106,60 @@ def works():
         x.clear_flags(); x.flags[_decimal.Subnormal] = True
 `
 
-// callOperation calls a function of decimalOperations while ctx is the
-// context of the Run, and returns the result and the time that it took.
-func callOperation(t *testing.T, ts *ThreadState, op Value, ctx context.Context) (Value, time.Duration) {
+// callOperation calls a function of decimalOperations in a Run that ends inside the
+// operation: at the check after the given number of checks, or at the first one, with
+// 0, as the context of the Run is done before the call. It returns the result.
+func callOperation(t *testing.T, ts *ThreadState, op Value, checks int64) Value {
 	t.Helper()
 	items := asTuple(op).ObItem
-	PyThreadState_WatchContext(ts, ctx, 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	PyThreadState_WatchContext(ts, ctx, time.Hour)
 	defer func() {
+		PyThreadState_SetMaxSteps(ts, 0, nil)
 		PyThreadState_Cancellation(ts).Release()
 		PyThreadState_UnwatchContext(ts)
 	}()
-	for ctx.Err() != nil && !PyThreadState_CancelPending(ts) {
-		time.Sleep(time.Millisecond)
+	if checks > 0 {
+		PyThreadState_SetMaxSteps(ts, checks, nil) // a check is a step
+	} else {
+		cancel()
+		for !PyThreadState_CancelPending(ts) {
+			time.Sleep(time.Millisecond)
+		}
 	}
-	start := time.Now()
-	res := PyObject_Call(ts, items[1], asTuple(PyTuple_Pack(items[2:]...)), nil)
-	return res, time.Since(start)
+	return PyObject_Call(ts, items[1], asTuple(PyTuple_Pack(items[2:]...)), nil)
 }
 
-// TestDecimalInterrupted: the end of the context of a Run ends each operation
-// on large Decimals, without an effect.
+// TestDecimalInterrupted: the end of a Run ends each operation on large Decimals,
+// without an effect. An operation that does not check goes on for hours.
 func TestDecimalInterrupted(t *testing.T) {
 	g := newGILTest(t)
 	ts := g.ts
 	if err := g.run(ts, decimalOperations); err != "" {
 		t.Fatal(err)
 	}
-	for _, list := range []string{"slow", "short", "quick"} {
+	for list, places := range map[string][]int64{"slow": {1, 9, 70}, "short": {0}, "quick": {0}} {
 		for _, op := range asList(g.get(list)).ObItem {
 			name := asStr(asTuple(op).ObItem[0]).goString()
 			t.Run(name, func(t *testing.T) {
-				ctx, cancel := context.WithCancel(context.Background())
-				defer cancel()
-				if list == "slow" {
-					time.AfterFunc(50*time.Millisecond, cancel)
-				} else {
-					cancel()
-				}
 				state := func() Value { return mustOK(t, ts, PyObject_Call(ts, g.get("state"), asTuple(op), nil)) }
-				before := state()
-				res, took := callOperation(t, ts, op, ctx)
-				if list == "quick" && took < 20*time.Millisecond && !res.IsNULL() {
-					if err := g.run(ts, "works()"); err != "" {
-						t.Fatal(err)
+				for _, checks := range places {
+					before := state()
+					if res := callOperation(t, ts, op, checks); !res.IsNULL() {
+						if list == "quick" {
+							t.Log("no check")
+							continue
+						}
+						t.Fatalf("the operation returned a %s", Py_TYPE(res).TpName)
 					}
-					return
-				}
-				if !res.IsNULL() {
-					t.Fatalf("the operation returned a %s after %v", Py_TYPE(res).TpName, took)
-				}
-				if !PyErr_ExceptionMatches(ts, PyExc_KeyboardInterrupt) {
-					t.Errorf("the operation raised %s", formatExceptionForPanic(ts))
-				}
-				PyErr_Clear(ts)
-				t.Logf("%v", took)
-				if took > 2*time.Second {
-					t.Errorf("the operation ended after %v", took)
-				}
-				if PyObject_RichCompareBool(ts, before, state(), Py_EQ) != 1 {
-					t.Error("the operation changed an operand or a context")
+					if !PyErr_ExceptionMatches(ts, PyExc_KeyboardInterrupt) {
+						t.Errorf("the operation raised %s", formatExceptionForPanic(ts))
+					}
+					PyErr_Clear(ts)
+					if PyObject_RichCompareBool(ts, before, state(), Py_EQ) != 1 {
+						t.Errorf("stopped after %d checks, the operation changed an operand or a context", checks)
+					}
 				}
 				if err := g.run(ts, "works()"); err != "" {
 					t.Error(err)
@@ -191,10 +186,8 @@ func TestDecimalInterruptedMemory(t *testing.T) {
 	}
 	pass := func() {
 		for _, op := range asList(g.get("slow")).ObItem {
-			ctx, cancel := context.WithCancel(context.Background())
-			time.AfterFunc(20*time.Millisecond, cancel)
-			if res, took := callOperation(t, ts, op, ctx); !res.IsNULL() {
-				t.Errorf("an operation returned after %v", took)
+			if res := callOperation(t, ts, op, 20); !res.IsNULL() {
+				t.Errorf("an operation returned a %s", Py_TYPE(res).TpName)
 			}
 			PyErr_Clear(ts)
 		}
@@ -215,7 +208,8 @@ func TestDecimalInterruptedMemory(t *testing.T) {
 
 // TestDecimalSignals: a handler that raises ends an operation, and after one
 // that does not, which may use and change the context, the operation goes on to
-// its result.
+// its result. Each check finds a signal: the handler sends the next one. One of eight
+// calls the function handler of the program.
 func TestDecimalSignals(t *testing.T) {
 	g := newGILTest(t)
 	ts := g.ts
@@ -224,6 +218,20 @@ func TestDecimalSignals(t *testing.T) {
 		if err := g.run(ts, src); err != "" {
 			t.Fatal(err)
 		}
+	}
+	signals := 0
+	if PyDict_SetItemString(ts, g.globals, "again", PyCFunction_NewEx(&PyMethodDef{MlName: "again", MlFlags: METH_VARARGS, MlMeth: methVarargs(func(ts *ThreadState, _ Value, args *TupleObject) Value {
+		if signals++; signals%8 == 0 {
+			if res := PyObject_Call(ts, g.get("handler"), args, nil); res.IsNULL() {
+				return NULL
+			}
+		}
+		if Is(g.get("signals"), Py_True) {
+			PyErr_SetInterrupt(ts.interp)
+		}
+		return Py_None
+	})}, NULL, NULL)) < 0 {
+		t.Fatal(formatExceptionForPanic(ts))
 	}
 	run(`
 import _signal, _decimal
@@ -238,55 +246,38 @@ def work():
     return [c.exp(D(2)), c.ln(x), c.power(D(3), D('0.7')), m.sqrt(D(2)), m.multiply(x, y), m.divide(x, y), m.remainder(x, y), int(x), str(x), D(str(y)), hash(+x), c.power(x, 65537)]
 want = work()
 c.clear_flags()
-calls = 0
+calls, signals = 0, True
 def handler(signum, frame):
     global calls
     calls += 1
     prec, c.prec = c.prec, 5
     if calls % 2: D(1) / D(3); D(2).sqrt()
     c.prec = prec
-_signal.signal(_signal.SIGINT, handler)
+_signal.signal(_signal.SIGINT, again)
 `)
 	defer run("_signal.signal(_signal.SIGINT, old or _signal.SIG_DFL)")
-	stop := make(chan struct{})
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(3 * time.Millisecond):
-				PyErr_SetInterrupt(ts.interp)
-			}
-		}
-	}()
-	err := g.run(ts, "got = work()")
-	close(stop)
-	<-stopped
-	if err != "" {
-		t.Fatal(err)
-	}
-	run("assert got == want and calls > 20, (calls, [i for i, v in enumerate(want) if got[i] != v])")
+	PyErr_SetInterrupt(ts.interp)
+	run("got = work(); signals = False")
+	run("assert got == want and calls > 100, (calls, [i for i, v in enumerate(want) if got[i] != v])")
+	t.Logf("%d signals", signals)
 
 	run(`
 class Stop(Exception): pass
-def handler(signum, frame): raise Stop
-_signal.signal(_signal.SIGINT, handler)
+def handler(signum, frame):
+    global calls
+    calls += 1
+    if calls == 20: raise Stop
 big = context(3 * 10 ** 6)
 c.clear_flags(); big.clear_flags()
+calls, signals = 0, True
 `)
-	time.AfterFunc(50*time.Millisecond, func() { PyErr_SetInterrupt(ts.interp) })
-	start := time.Now()
+	PyErr_SetInterrupt(ts.interp)
 	run(`
 try: big.sqrt(D(2))
-except Stop as e: pass
-else: raise AssertionError
+except Stop as e: signals = False
+else: raise AssertionError(calls)
 assert not any(big.flags.values()) and not any(c.flags.values())
 `)
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("the handler's exception ended the operation after %v", took)
-	}
 }
 
 // TestDecimalLongResults: the operations on large Decimals have the results
