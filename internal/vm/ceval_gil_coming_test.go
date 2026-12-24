@@ -48,12 +48,15 @@ ready = threading.Lock()
 ready.acquire()
 sleeper = threading.Thread(target=ready.acquire)
 sleeper.start()
-time.sleep(0.05)
 `)
+	ready := a.eval("ready")
+	save := PyEval_SaveThread(a.ts)
+	waitParked(t, &cast[lockobject](ready.O).lock)
+	PyEval_RestoreThread(save) // the sleeper has released the GIL
 	if n := gil.coming.Load(); n != 0 {
 		t.Errorf("%d threads come, when one sleeps in a lock", n)
 	}
-	save := PyEval_SaveThread(a.ts)
+	save = PyEval_SaveThread(a.ts)
 	if gil_lets_others_run(a.ts) {
 		t.Error("a thread that sleeps in a lock is to run")
 	}

@@ -94,7 +94,7 @@ func (g *gilTest) wait(done chan struct{}) {
 	defer PyEval_RestoreThread(save)
 	select {
 	case <-done:
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		g.t.Fatal("the thread did not end")
 	}
 }
@@ -350,14 +350,16 @@ func TestThreadStateShuttingDown(t *testing.T) {
 		PyEval_AcquireThread(waiter)
 		returned = true
 	}()
-	time.Sleep(20 * time.Millisecond)
+	if gil := g.ts.interp.ceval.gil; !comesTrue(func() bool { return gil.coming.Load() != 0 }) {
+		t.Fatal("the thread does not wait for the GIL")
+	}
 	_PyThreadState_SetShuttingDown(waiter)
 	select {
 	case returned := <-ended:
 		if returned {
 			t.Fatal("PyEval_AcquireThread returned for a thread state shutting down")
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the waiting thread did not end")
 	}
 	if _PyEval_ThreadsInitialized(g.ts) == 0 {

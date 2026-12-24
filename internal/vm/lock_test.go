@@ -93,14 +93,16 @@ func TestPyMutexLockTimedTimeout(t *testing.T) {
 		t.Fatalf("bits after the waiter timed out = %d, want _Py_LOCKED|_Py_HAS_PARKED", bits)
 	}
 
-	// A waiter with a timeout gets the mutex released in time.
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		PyMutex_Unlock(&m)
-	}()
-	if r := _PyMutex_LockTimed(nil, &m, 5000*lockTestMs, _PY_LOCK_DETACH); r != PY_LOCK_ACQUIRED {
-		t.Fatalf("_PyMutex_LockTimed = %d, want PY_LOCK_ACQUIRED", r)
-	}
+	// A waiter with a timeout gets the mutex that is released before.
+	got := make(chan PyLockStatus, 1)
+	go func() { got <- _PyMutex_LockTimed(nil, &m, 3600*1000*lockTestMs, _PY_LOCK_DETACH) }()
+	waitParked(t, &m)
+	PyMutex_Unlock(&m)
+	returns(t, func() {
+		if r := <-got; r != PY_LOCK_ACQUIRED {
+			t.Errorf("_PyMutex_LockTimed = %d, want PY_LOCK_ACQUIRED", r)
+		}
+	})
 	PyMutex_Unlock(&m)
 	if bits := m._bits.Load(); bits != _Py_UNLOCKED {
 		t.Fatalf("bits after the last unlock = %d", bits)
@@ -125,11 +127,33 @@ func returns(t *testing.T, fn func()) {
 // waitParked waits until a thread waits for m, which another one has.
 func waitParked(t *testing.T, m *PyMutex) {
 	t.Helper()
-	for start := time.Now(); m._bits.Load()&_Py_HAS_PARKED == 0; time.Sleep(time.Millisecond) {
+	if !comesTrue(func() bool { return parkedOn(unsafe.Pointer(&m._bits)) != 0 }) {
+		t.Fatal("no thread waits for the mutex")
+	}
+}
+
+// comesTrue waits until ok returns true, and reports whether it does within a
+// minute.
+func comesTrue(ok func() bool) bool {
+	for start := time.Now(); !ok(); time.Sleep(time.Millisecond) {
 		if time.Since(start) > time.Minute {
-			t.Fatal("no thread waits for the mutex")
+			return false
 		}
 	}
+	return true
+}
+
+// parkedOn returns the number of the threads that wait at the address addr.
+func parkedOn(addr unsafe.Pointer) (n int) {
+	bucket := &buckets[uintptr(addr)%NUM_BUCKETS]
+	bucket.mutex.Lock()
+	defer bucket.mutex.Unlock()
+	for node := bucket.root.next; node != &bucket.root; node = node.next {
+		if llist_data[wait_entry](node, unsafe.Offsetof(wait_entry{}.node)).addr == addr {
+			n++
+		}
+	}
+	return n
 }
 
 // TestPyMutexHandOff checks that a waiter parked longer than
@@ -146,10 +170,8 @@ func TestPyMutexHandOff(t *testing.T) {
 		<-release
 		PyMutex_Unlock(&m)
 	}()
-	for m._bits.Load()&_Py_HAS_PARKED == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(5 * time.Millisecond) // past TIME_TO_BE_FAIR_NS
+	waitParked(t, &m)
+	time.Sleep(5 * time.Millisecond) // the waiter is past TIME_TO_BE_FAIR_NS
 	PyMutex_Unlock(&m)
 	if PyMutex_LockFast(&m) {
 		t.Fatal("the mutex was not handed off to the waiter")
@@ -213,7 +235,9 @@ func TestPyOnceFlag(t *testing.T) {
 	var calls atomic.Int32
 	slow := func(ts *ThreadState, arg any) int {
 		calls.Add(1)
-		time.Sleep(5 * time.Millisecond)
+		if !comesTrue(func() bool { return parkedOn(unsafe.Pointer(&flag.v)) == 7 }) {
+			t.Error("the other threads do not wait")
+		}
 		*arg.(*int) = 42
 		return 0
 	}
@@ -288,11 +312,7 @@ func TestPyRecursiveMutex(t *testing.T) {
 
 	got := make(chan PyLockStatus)
 	go func() { got <- _PyRecursiveMutex_LockTimed(b, &m, -1, _PY_LOCK_DETACH) }()
-	select {
-	case r := <-got:
-		t.Fatalf("b locked a's mutex: %d", r)
-	case <-time.After(10 * time.Millisecond):
-	}
+	waitParked(t, &m.mutex) // and not: b has it
 	_PyRecursiveMutex_Unlock(a, &m)
 	if r := <-got; r != PY_LOCK_ACQUIRED {
 		t.Fatalf("b's lock = %d", r)
@@ -372,7 +392,7 @@ func TestParkingLot(t *testing.T) {
 		}()
 	}
 	woken := 0
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for woken < waiters && time.Now().Before(deadline) {
 		_PyParkingLot_UnparkAll(addr)
 		select {
