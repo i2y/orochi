@@ -662,6 +662,9 @@ func (i *Interpreter) CloseContext(ctx context.Context) error
 - Go code of the host is not interrupted: a host function that holds the GIL, a `Reader`, a `Writer`
   or an `fs.FS` of the options. A thread in a host function that has released the GIL, or in a system
   call that nothing interrupts, is not waited for, and ends when that returns.
+- With one processor (`GOMAXPROCS=1`) the end takes longer when a thread is in a long call without
+  the GIL, such as a statement of SQLite: Go's collections, which the end waits for, share the
+  processor with that call. It took 11 seconds with one endless statement, and 23 with two.
 - `RunCode` gives its `ctx` to the start and the end of its interpreter, or of its child process.
   When the `ctx` is done before the interpreter is ready, the code does not run: the `Result` has
   the `Stop` of the `ctx`, and `Hint` says so. An `Execute` that starts a new session does the same,
