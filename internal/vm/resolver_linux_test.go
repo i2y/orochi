@@ -1366,35 +1366,68 @@ func TestResolverDNSRecords(t *testing.T) {
 }
 
 // TestResolverDNSLate checks that a response that comes after the timeout
-// counts in the next attempt.
+// counts in the next attempt. The server answers the first query, at the
+// socket that sent it, only when another one has come, and so with each
+// later one: an attempt has a second, which a busy machine can miss.
 func TestResolverDNSLate(t *testing.T) {
 	for _, options := range []string{"", " single-request"} {
 		t.Run("options"+options, func(t *testing.T) {
 			t.Parallel()
-			s := start_dns_test_server(t, func(name string, qtype uint16, _ bool, query []byte) []byte {
-				time.Sleep(3 * time.Second)
-				return dns_test_response(query, 0, 0, dns_test_record(name, qtype, "192.0.2.1"))
-			})
+			server, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer server.Close()
+			go func() {
+				var late []byte
+				var asked *net.UDPAddr
+				for buf := make([]byte, 4096); ; {
+					n, from, err := server.ReadFromUDP(buf)
+					switch {
+					case err != nil:
+						return
+					case late == nil:
+						late, asked = dns_test_response(buf[:n], 0, 0, dns_test_record("late.test", dnsTypeA, "192.0.2.1")), from
+					default:
+						server.WriteToUDP(late, asked)
+					}
+				}
+			}()
 			r := new_test_resolver(t)
-			r.dnsPort = s.port
-			r.write("resolv.conf", "nameserver 127.0.0.1\noptions timeout:2 attempts:2"+options+"\n")
+			r.dnsPort = uint16(server.LocalAddr().(*net.UDPAddr).Port)
+			r.write("resolv.conf", "nameserver 127.0.0.1\noptions timeout:1 attempts:5"+options+"\n")
 			r.check("late.test.", unix.AF_INET, 0, "192.0.2.1")
 		})
 	}
 }
 
 // TestResolverPython checks lookups of Python code with files of their own:
-// one does not wait for another, and names that are not UTF-8 raise.
+// one does not wait for another, and names that are not UTF-8 raise. The
+// server answers when the program has made the file "answer".
 func TestResolverPython(t *testing.T) {
-	r, _ := new_dns_test_resolver(t, map[string][]string{"1.2.0.192.in-addr.arpa": {"silent"}})
+	dir := t.TempDir()
+	asked, answer := filepath.Join(dir, "asked"), filepath.Join(dir, "answer")
+	s := start_dns_test_server(t, func(_ string, _ uint16, _ bool, query []byte) []byte {
+		if err := os.WriteFile(asked, nil, 0o600); err != nil {
+			t.Error(err)
+		}
+		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if _, err := os.Stat(answer); err == nil {
+				break
+			}
+		}
+		return dns_test_response(query, 2, 0)
+	})
+	r := new_test_resolver(t)
+	r.dnsPort = s.port
 	r.write("nsswitch.conf", "hosts: files dns\n")
-	r.write("resolv.conf", "nameserver 127.0.0.1\noptions timeout:5 attempts:1\n")
+	r.write("resolv.conf", "nameserver 127.0.0.1\noptions timeout:30 attempts:1\n")
 	r.write("hosts", "10.0.0.1 one.test uno\n10.0.0.2 caf\xe9.test\n10.0.0.3 three.test caf\xe9\n10.0.0.4 caf\u00e9.test\n")
 	saved := system_resolver
 	system_resolver = r.resolver
 	defer func() { system_resolver = saved }()
-	stdout, stderr, status := runOrochi(`
-import threading, time
+	stdout, stderr, status := runOrochi(fmt.Sprintf("asked, answer = %q, %q", asked, answer) + `
+import os, threading, time
 from socket import *
 def slow():
     try:
@@ -1403,8 +1436,9 @@ def slow():
         print('slow', e)
 t = threading.Thread(target=slow)
 t.start()
-time.sleep(0.3)
+while not os.path.exists(asked): time.sleep(0.001)
 print(gethostbyaddr('10.0.0.1'), gethostbyname_ex('uno'), 'the slow one waits:', t.is_alive())
+open(answer, 'w').close()
 t.join()
 for f, *args in ((gethostbyaddr, '10.0.0.2'), (gethostbyaddr, '10.0.0.3'), (gethostbyaddr, '10.0.0.4'), (getnameinfo, ('10.0.0.2', 0), 0),
         (gethostbyname_ex, 'three.test'), (getaddrinfo, b'caf\xe9', 1, 0, SOCK_STREAM, 0, AI_CANONNAME)):

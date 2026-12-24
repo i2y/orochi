@@ -719,8 +719,20 @@ t(b.execute, 'select a from t')
 // threads run statements with it: a backup waits for the calls that are on
 // their way into SQLite, and the later ones raise.
 func TestSqlite3BackupTargetInThreads(t *testing.T) {
-	checkSameAsCPython(t, `
-import sqlite3, threading, time
+	const prelude = `
+import sqlite3, sys, threading, time
+def backup(source, target, **options):
+    source.backup(target, **options)
+def close(target):
+    target.close()
+def until_in(f, thread):
+    # Until thread is in the line of f, where others run only while it waits, or has ended.
+    while thread.is_alive():
+        frame = sys._current_frames().get(thread.ident)
+        if frame and frame.f_code is f.__code__ and frame.f_lineno == frame.f_code.co_firstlineno + 1: break
+        time.sleep(0.001)
+`
+	checkSameAsCPython(t, prelude+`
 source = sqlite3.connect(':memory:', isolation_level=None)
 source.executescript('create table t(a); insert into t values (1), (2)')
 target = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
@@ -728,14 +740,14 @@ target = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=Fal
 started = threading.Event()
 def f():
     started.set()
-    time.sleep(0.05)
+    until_in(backup, threading.main_thread())
     return 5
 target.create_function('f', 0, f)
 rows = []
 thread = threading.Thread(target=lambda: rows.append(target.execute('select f()').fetchall()))
 thread.start()
 started.wait()
-print(source.backup(target), target.execute('select * from t').fetchall())
+print(backup(source, target), target.execute('select * from t').fetchall())
 thread.join()
 print(rows)
 # A statement of this thread is in progress.
@@ -746,15 +758,15 @@ def f():
 target.create_function('f', 0, f)
 print(target.execute('select f()').fetchall(), target.execute('select * from t').fetchall())
 `)
-	checkRaisesHere(t, `
-import sqlite3, threading, time
+	checkRaisesHere(t, prelude+`
 source = sqlite3.connect(':memory:', isolation_level=None)
 source.execute('create table t(a)')
 source.executemany('insert into t values (?)', [('x' * 600,)] * 100)
 target = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
 others, backups = set(), 0
 def run(f):
-    while time.monotonic() < end:
+    # The first backup can come late on a busy machine.
+    while time.monotonic() < end or not backups and time.monotonic() < end + 120:
         try: f()
         except sqlite3.Error: pass # the target is in use, or empty
         except Exception as e: others.add(repr(e))
@@ -763,11 +775,11 @@ threads = [threading.Thread(target=run, args=(f,)) for f in (
     lambda: target.execute('select count(*) from t').fetchall(), lambda: target.executescript('select 1; select a from t'),
     lambda: target.executemany('insert into t values (?)', iter([(1,), (2,)])), lambda: target.serialize())]
 for thread in threads: thread.start()
-def backup():
+def in_steps():
     global backups
     source.backup(target, pages=1, progress=lambda *args: None)
     backups += 1
-run(backup)
+run(in_steps)
 for thread in threads: thread.join()
 print(backups > 0, others, target.execute('pragma integrity_check').fetchall())
 
@@ -777,8 +789,8 @@ def read(target):
         try: target.execute('select count(*) from t').fetchall()
         except sqlite3.Error: pass
         except Exception as e: others.add(repr(e))
-end = time.monotonic() + 2
-while time.monotonic() < end:
+new, end = None, time.monotonic() + 2
+while not new or time.monotonic() < end:
     new = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
     stop = False
     threads = [threading.Thread(target=read, args=(new,)) for i in range(4)]
@@ -801,27 +813,24 @@ for thread in threads: thread.start()
 for thread in threads: thread.join()
 print(others, one.execute('pragma integrity_check').fetchall())
 
-# Another thread closes the target while the backup waits for a call. On a
-# busy machine the call can end before the backup starts: then it tries again.
-def closed():
-    target = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
-    started = threading.Event()
-    def f():
-        started.set()
-        time.sleep(0.1)
-    target.create_function('f', 0, f)
-    threads = [threading.Thread(target=lambda: target.execute('select f()')), threading.Timer(0.03, target.close)]
-    threads[0].start()
-    started.wait()
-    threads[1].start()
-    try: source.backup(target, pages=1)
-    except sqlite3.Error as e: return f'{type(e).__name__} {e}'
-    finally:
-        for thread in threads: thread.join()
-for _ in range(20):
-    error = closed()
-    if error: break
-print(error)
+# Another thread closes the target while the backup waits for a call.
+target = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+started = threading.Event()
+def f():
+    started.set()
+    closer.join()
+target.create_function('f', 0, f)
+def closes():
+    until_in(backup, threading.main_thread())
+    close(target)
+closer = threading.Thread(target=closes)
+closer.start()
+caller = threading.Thread(target=lambda: target.execute('select f()'))
+caller.start()
+started.wait()
+try: print(backup(source, target, pages=1))
+except sqlite3.Error as e: print(type(e).__name__, e)
+caller.join()
 source.backup(one, pages=1)
 `, `True set() [('ok',)]
 set() [('ok',)]
