@@ -746,3 +746,41 @@ func TestToolAsyncPanic(t *testing.T) {
 		}
 	}
 }
+
+// TestToolAsyncPanics checks that a panic goes on out of Execute when other calls
+// panic at the same time: their errors must not end the code before it.
+func TestToolAsyncPanics(t *testing.T) {
+	const calls = 8
+	var begun atomic.Pointer[sync.WaitGroup]
+	opts := ExecOptions{
+		Tools: []Tool{{Name: "a", Async: true, Call: func(ctx context.Context, args string) (string, error) {
+			all := begun.Load()
+			all.Done()
+			all.Wait()
+			panic("boom")
+		}}},
+		Limits: Limits{MaxConcurrentToolCalls: calls},
+	}
+	code := fmt.Sprintf("import asyncio, tools\nawait asyncio.gather(*[tools.a() for _ in range(%d)])", calls)
+	for range 10 {
+		e := newTestExecutor(t, opts)
+		for range 20 { // not many more: each panic leaves the frames of its code
+			func() {
+				defer func() {
+					if p, ok := recover().(*vm.HostPanic); !ok || p.Value != "boom" {
+						t.Errorf("panic %v", p)
+					}
+				}()
+				all := new(sync.WaitGroup)
+				all.Add(calls)
+				begun.Store(all)
+				res, err := e.Execute(context.Background(), code)
+				t.Errorf("no panic: %v %s", err, resultJSON(res))
+			}()
+		}
+		// The calls whose panics did not go on have ended.
+		if res := execute(t, e, "1"); res.Value != "1" {
+			t.Errorf("after the panics:\n%s", resultJSON(res))
+		}
+	}
+}

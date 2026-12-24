@@ -379,11 +379,14 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 			defer context.AfterFunc(await, cancel)()
 			defer func() {
 				// The first panic goes on out of the Execute, which waits for no
-				// other call then: that of another would end the process.
+				// other call then: that of another would end the process. An error
+				// instead could reach the code before the first panic does, and end
+				// it: nobody would wait for that panic then.
 				if v := recover(); v != nil {
 					if !x.panicked.Swap(true) {
 						panic(v)
 					}
+					<-ctx.Done()
 					failure = errors.New("tool " + tool.Name + " panicked after another tool did")
 				}
 			}()
