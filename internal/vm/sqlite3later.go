@@ -216,6 +216,7 @@ func sqliteWaitTurn(ts *ThreadState, tls *libc.TLS, mutex uintptr, wait time.Dur
 		sqlite3.Xsqlite3_mutex_enter(tls, mutex)
 		return true
 	}
+	sqlite_get_state(ts).turns++
 	m := sqliteMutexOf(mutex)
 	locked, attached := false, false
 	defer func() {
@@ -280,11 +281,11 @@ func (state *sqliteState) releaseLater(ts *ThreadState) {
 	if len(state.later) == 0 {
 		return
 	}
-	end := time.Now().Add(sqliteTurnMax)
+	end := time.Now().Add(state.turnMax)
 	finalizing := _PyInterpreterState_GetFinalizing(ts.interp) == ts
 	for _, set := range slices.Clone(state.later) {
 		var wait time.Duration
-		if set.locks && (finalizing || time.Since(set.waited) >= sqliteTurnAgain) {
+		if set.locks && (finalizing || time.Since(set.waited) >= state.turnAgain) {
 			wait = max(time.Until(end), 0)
 		}
 		set.releaseLater(ts, wait)

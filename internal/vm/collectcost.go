@@ -58,7 +58,7 @@ const (
 
 // patience bounds a wait that sleeps between its looks. It ends after limit.
 // When the thread that waits gets few turns, others get few too, so it does not
-// end before patienceTurns looks then, or patienceEnd.
+// end before patienceTurns looks then, or patienceEnd, if that is longer.
 type patience struct {
 	start time.Time
 	limit time.Duration
@@ -76,5 +76,5 @@ func (p *patience) over() bool {
 }
 
 func (p *patience) overAfter(waited time.Duration) bool {
-	return waited >= p.limit && (p.turns >= patienceTurns || p.limit == 0) || waited >= patienceEnd
+	return waited >= p.limit && (p.turns >= patienceTurns || p.limit == 0) || waited >= max(p.limit, patienceEnd)
 }

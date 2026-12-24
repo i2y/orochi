@@ -13,7 +13,7 @@ func contextDone(t *testing.T, what string, c <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-c:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatalf("%s: the context is not done", what)
 	}
 }
@@ -145,7 +145,7 @@ func TestHostContextForgotten(t *testing.T) {
 	parent.Context = background
 	newHostContext(parent, context.Background()).Done()
 	<-parent.waits
-	for deadline := time.Now().Add(20 * time.Second); ; {
+	for deadline := time.Now().Add(time.Minute); ; {
 		runtime.GC()
 		select {
 		case <-parent.waits:

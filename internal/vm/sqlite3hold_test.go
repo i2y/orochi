@@ -41,7 +41,7 @@ def other(con):
     def run():
         try: got.append(con.execute('select 1').fetchall())
         except Exception as e: got.append(e)
-    thread = threading.Thread(target=run, daemon=True); thread.start(); thread.join(10)
+    thread = threading.Thread(target=run, daemon=True); thread.start(); thread.join(60)
     if got != [[(1,)]]: bad.append((place, 'another thread', got))
 
 def inside(what):

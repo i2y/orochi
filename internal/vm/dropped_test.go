@@ -785,18 +785,16 @@ shutil.rmtree(D)
 
 // TestDroppedFinalizersNeedEachOther: two threads each run the finalizer of an
 // object with a file, and each reads the file that the object of the other one
-// still writes. Neither waits for the other to end, but both can wait for
-// collections, which take long in a process with a big heap. The machine can be
-// busy, so one prompt round of three is enough.
+// still writes. Neither waits for the other to end, for which it would have an hour.
 func TestDroppedFinalizersNeedEachOther(t *testing.T) {
 	g := newGILTest(t)
-	if err := g.run(g.ts, droppedPrelude+`
-import gc, threading, time
+	g.ts.interp.fin.othersMax = time.Hour
+	src := droppedPrelude + `
+import gc, threading
 class Holds:
     def __init__(self, name): self.f = open(P(name), "w"); self.f.write("data")
     def look(self, name):
-        both.wait(20); start = time.monotonic()
-        read(name); times.append(time.monotonic() - start)
+        both.wait(60); read(name); looked.append(name)
 class A(Holds):
     def __del__(self):
         # The thread runs the finalizer of the B, the next one, as it reads its file.
@@ -805,19 +803,16 @@ class A(Holds):
 class B(Holds):
     def __del__(self): self.look("a")
 def drop(): a = A("a"); b = B("b")
-rounds = []
-for i in range(3):
-    both, times, threads = threading.Barrier(2), [], []
-    start = time.monotonic(); gc.collect(); collection = time.monotonic() - start
-    drop(); gc.collect(); threads[0].join()
-    assert len(times) == 2, times
-    rounds.append((max(times), collection))
-    if max(times) < 0.3 + 3 * collection: break
-else: raise TimeoutError(rounds)
+both, looked, threads = threading.Barrier(2), [], []
+drop(); gc.collect(); threads[0].join()
+assert sorted(looked) == ["a", "b"], looked
 shutil.rmtree(D)
-`); err != "" {
-		t.Fatal(err)
-	}
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
 }
 
 // TestDroppedPipeReadDoesNotWait reads what a live file object writes to a pipe

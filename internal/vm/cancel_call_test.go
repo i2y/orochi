@@ -35,21 +35,6 @@ func newCancelTest(t *testing.T) (*ThreadState, context.CancelFunc) {
 	return ts, cancel
 }
 
-// returns fails the test when fn does not return soon.
-func returns(t *testing.T, fn func()) {
-	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		fn()
-	}()
-	select {
-	case <-done:
-	case <-time.After(60 * time.Second):
-		t.Fatal("the call did not return in 60 s")
-	}
-}
-
 // TestCancelLookup: the end of the context gives up a lookup of a name that
 // the resolver does not answer, which goes on with an errno of its own.
 func TestCancelLookup(t *testing.T) {

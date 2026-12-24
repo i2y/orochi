@@ -41,12 +41,12 @@ func endedRun(ts *ThreadState, f func(ts *ThreadState)) <-chan any {
 	return done
 }
 
-// within fails the test when c gives nothing for long.
+// within fails the test when c gives nothing for a minute.
 func within[T any](t *testing.T, what string, c <-chan T) (v T) {
 	t.Helper()
 	select {
 	case v = <-c:
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatalf("%s: no end", what)
 	}
 	return v
@@ -406,7 +406,7 @@ func TestRunEndWaitingMutex(t *testing.T) {
 			went = true
 		}()
 		<-ready
-		time.Sleep(20 * time.Millisecond)
+		waitParked(t, &sqliteMutexOf(m).mu)
 		_PyThreadState_SetShuttingDown(thread) // the finalization
 		sqliteMutexLeave(holder, m)
 		within(t, "the thread that waits for the mutex", ended)

@@ -42,6 +42,7 @@
 package vm
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"sync/atomic"
@@ -138,6 +139,8 @@ type droppedState struct {
 
 	// collections counts the collections of collectDropped.
 	collections uint64
+	// othersMax is waitForOthersMax in tests, unless it is 0.
+	othersMax time.Duration
 
 	// lookups bounds the collections of the calls that go on without what
 	// they look for, flushes those of the calls for which fileWriter.flush can
@@ -428,6 +431,8 @@ func settleQueue(ts *ThreadState) int {
 	return n
 }
 
+const waitForOthersMax = 500 * time.Millisecond
+
 // waitForOthers returns how long ts waits for the finalizers that other threads
 // run: half a second, and half as long each time that it has waited for the same
 // one in vain, 31 ms at least. That one may wait for a lock that ts has, and a
@@ -444,7 +449,7 @@ func (fs *finalizerState) waitForOthers(ts *ThreadState) patience {
 	if newest != ts.waitedFor {
 		ts.waitedFor, ts.waitsInVain = newest, 0
 	}
-	p := waitAtMost(500 * time.Millisecond >> ts.waitsInVain)
+	p := waitAtMost(cmp.Or(fs.othersMax, waitForOthersMax) >> ts.waitsInVain)
 	p.turns = patienceTurns - patienceTurns>>ts.waitsInVain
 	return p
 }

@@ -5,6 +5,7 @@ package vm
 import (
 	"runtime/debug"
 	"testing"
+	"time"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -12,10 +13,12 @@ import (
 
 // sqliteLaterSetup gives a program lock(con) and unlock(), which take the mutex of a
 // connection and give it back as another thread does that is in a call of SQLite,
-// statements(con), the number of its statements that are not finalized, later(con),
-// the number of the releases that wait for the connection, listed(), the number of
-// the connections with such, and safepoint(), which does what a thread does at a safe
-// point when finalizers are queued.
+// wanted(), whether a thread waits for it, statements(con), the number of its
+// statements that are not finalized, later(con), the number of the releases that wait
+// for the connection, listed(), the number of the connections with such, safepoint(),
+// which does what a thread does at a safe point when finalizers are queued, turns(),
+// the number of the waits for a connection, and turn(max, again), which sets how many
+// milliseconds such a wait takes and how long nobody waits after one in vain.
 func sqliteLaterSetup(tls *libc.TLS) func(ts *ThreadState, main Value) string {
 	var mutex uintptr
 	return func(ts *ThreadState, main Value) string {
@@ -27,6 +30,18 @@ func sqliteLaterSetup(tls *libc.TLS) func(ts *ThreadState, main Value) string {
 			})},
 			{MlName: "unlock", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, _ Value) Value {
 				sqlite3.Xsqlite3_mutex_leave(tls, mutex)
+				return Py_None
+			})},
+			{MlName: "wanted", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, _ Value) Value {
+				return PyBool_FromLong(sqliteMutexOf(mutex).mu._bits.Load()&_Py_HAS_PARKED != 0)
+			})},
+			{MlName: "turns", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, _ Value) Value {
+				return MakeInt(int64(sqlite_get_state(ts).turns))
+			})},
+			{MlName: "turn", MlFlags: METH_VARARGS, MlMeth: methVarargs(func(ts *ThreadState, _ Value, args *TupleObject) Value {
+				state := sqlite_get_state(ts)
+				state.turnMax = time.Duration(PyLong_AsLongLong(ts, args.ObItem[0])) * time.Millisecond
+				state.turnAgain = time.Duration(PyLong_AsLongLong(ts, args.ObItem[1])) * time.Millisecond
 				return Py_None
 			})},
 			{MlName: "statements", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, con Value) Value {
@@ -119,7 +134,9 @@ iterated 0
 func TestSQLiteCollectedInUse(t *testing.T) {
 	tls := libc.NewTLS()
 	defer tls.Close()
-	stdout, stderr := runASTProgramSetup(t, `import gc, os, sqlite3, tempfile, threading, time
+	var stdout, stderr string
+	returns(t, func() {
+		stdout, stderr = runASTProgramSetup(t, `import gc, os, sqlite3, tempfile, threading, time
 def make(cached_statements=128):
     path = os.path.join(tempfile.mkdtemp(), 'db')
     con = sqlite3.connect(path, isolation_level=None, check_same_thread=False, cached_statements=cached_statements)
@@ -138,20 +155,23 @@ def evict(con): con.execute('select 1').fetchall(); con.execute('select 2').fetc
 def cursor(con): con.execute('select a from t').fetchone()
 def blob(con): con.blobopen('t', 'b', 1).write(b'x')
 safepoint()
+minute = 60 * 1000
+turn(60 * minute, 0)
 for f in evict, cursor, blob:
     path, con = make(1)
     f(con)
     lock(con)
-    start = time.monotonic()
+    before = turns()
     safepoint()
-    quick = time.monotonic() - start < 5
     waiting = later(con)
     safepoint()
     still = later(con) > 0
+    waits = turns() - before
     unlock()
     # The connection is free: one of the next safe points releases it.
-    while later(con) and time.monotonic() - start < 20: time.sleep(0.001)
-    print(f.__name__, quick, waiting > 0, still, later(con), statements(con) <= 1, writes(path))
+    start = time.monotonic()
+    while later(con) and time.monotonic() - start < 60: time.sleep(0.001)
+    print(f.__name__, waits, waiting > 0, still, later(con), statements(con) <= 1, writes(path))
 
 # The next statement of the connection releases it first.
 path, con = make(1)
@@ -166,10 +186,14 @@ path, con = make()
 cursor(con)
 lock(con); safepoint()
 n = later(con)
-timer = threading.Timer(0.05, unlock); timer.start()
+def unlock_wanted():
+    start = time.monotonic()
+    while not wanted() and time.monotonic() - start < 60: time.sleep(0.001)
+    unlock()
+thread = threading.Thread(target=unlock_wanted); thread.start()
 gc.collect()
 print('collect', n, later(con), writes(path))
-timer.join()
+thread.join()
 
 # So does a statement of another connection that finds the database locked.
 path, con = make()
@@ -187,9 +211,10 @@ other.execute('create table t(b)'); other.execute('insert into t values (zeroblo
 opened = other.blobopen('t', 'b', 1)
 cursor(con)
 lock(con); safepoint()
-start = time.monotonic()
+turn(1, 60 * minute)
+before = turns()
 for i in range(50): other.execute('select 1').fetchall()
-print('others', later(con), time.monotonic() - start < 3)
+print('others', later(con), turns() - before)
 unlock(); opened.close()
 con.execute('select 3').fetchall()
 
@@ -211,13 +236,14 @@ a = con.execute('select a from t')
 print('cached', a.fetchone(), con.execute('select a from t').fetchall(), a.fetchall())
 print('listed', listed())
 `, sqliteLaterSetup(tls))
-	want := `evict True True True 0 True free
-cursor True True True 0 True free
-blob True True True 0 True free
+	})
+	want := `evict 0 True True 0 True free
+cursor 0 True True 0 True free
+blob 0 True True 0 True free
 statement True 0
 collect 1 0 free
 locked 1 0
-others 1 True
+others 1 1
 closed True free
 cached (0,) [(0,), (1,), (2,), (3,), (4,)] [(1,), (2,), (3,), (4,)]
 listed 0

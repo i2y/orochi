@@ -178,6 +178,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 	"weak"
 
@@ -244,6 +245,10 @@ type sqliteState struct {
 	// later are the connections with something that waits to be released
 	// (sqlite3later.go).
 	later []*sqliteStmtSet
+	// turnMax and turnAgain are sqliteTurnMax and sqliteTurnAgain, but for tests,
+	// and turns counts the waits for a connection (sqliteWaitTurn).
+	turnMax, turnAgain time.Duration
+	turns              int
 }
 
 var sqliteStates = NewInterpSlot[sqliteState]()
@@ -268,6 +273,8 @@ func sqlite_get_state(ts *ThreadState) *sqliteState {
 		PrepareProtocolType: &sqlitePrepareProtocolType,
 		RowType:             &sqliteRowType,
 		StatementType:       &sqliteStatementType,
+		turnMax:             sqliteTurnMax,
+		turnAgain:           sqliteTurnAgain,
 	}
 	failed := false
 	makeExc := func(name string, base Value) Value {

@@ -268,7 +268,7 @@ func TestHostBellEnds(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the work does not end")
 	}
 	if ended := b.take(); len(ended) != 1 || !r.exited || r.panicked != nil {

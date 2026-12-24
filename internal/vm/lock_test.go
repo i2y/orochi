@@ -107,6 +107,31 @@ func TestPyMutexLockTimedTimeout(t *testing.T) {
 	}
 }
 
+// returns fails the test when fn does not return.
+func returns(t *testing.T, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the call did not return in 60 s")
+	}
+}
+
+// waitParked waits until a thread waits for m, which another one has.
+func waitParked(t *testing.T, m *PyMutex) {
+	t.Helper()
+	for start := time.Now(); m._bits.Load()&_Py_HAS_PARKED == 0; time.Sleep(time.Millisecond) {
+		if time.Since(start) > time.Minute {
+			t.Fatal("no thread waits for the mutex")
+		}
+	}
+}
+
 // TestPyMutexHandOff checks that a waiter parked longer than
 // TIME_TO_BE_FAIR_NS gets the mutex directly from the unlocking thread: the
 // mutex stays locked across the unlock.
