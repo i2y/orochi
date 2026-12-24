@@ -230,6 +230,10 @@ func (fs *finalizerState) unwindFinalized(seq uint64) {
 	}
 }
 
+// PyGC_Unwinding reports whether an unwinding runs (orochi's: a test of the
+// public package asks).
+func PyGC_Unwinding() bool { return gcUnwind.run.Load() != nil }
+
 // newRound makes the state of the next collection of run. The caller holds
 // gcUnwind's mutex.
 func (run *unwindRun) newRound() {

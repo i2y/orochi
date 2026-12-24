@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/vm"
 )
 
 // mappedMemory returns the memory that the Go runtime maps and has not
@@ -382,8 +383,9 @@ func TestUnfinishedObjectsHeapGrowth(t *testing.T) {
 		// It runs in a process of its own: what other tests have left in
 		// this one makes every heap larger.
 		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestUnfinishedObjectsHeapGrowth$", "-test.v", "-test.timeout=9m")
-		// The program stands still during a collection. How much garbage it
-		// makes meanwhile, which Go counts as live, depends on the machine.
+		// The program stands still during a collection, and makes nothing new
+		// while collections follow one another (unwinding). How much garbage
+		// it makes meanwhile, which Go counts as live, depends on the machine.
 		cmd.Env = append(os.Environ(), env+"=1", "GODEBUG=gcstoptheworld=2")
 		out, err := cmd.CombinedOutput()
 		t.Logf("%s", out)
@@ -394,12 +396,18 @@ func TestUnfinishedObjectsHeapGrowth(t *testing.T) {
 	}
 	defer debug.SetGCPercent(debug.SetGCPercent(500))
 	peakOf := func(t *testing.T, name string) int64 {
-		it := startTestInterpreter(t, nil)
+		host := NewModule("host", Members{"unwinding": Func("unwinding", func(*Thread, Args) (Object, error) {
+			if vm.PyGC_Unwinding() {
+				return True, nil
+			}
+			return False, nil
+		})})
+		it := startTestInterpreter(t, func(o *Options) { o.Modules = []*Module{host} })
 		defer closeTestInterpreter(t, it)
 		debug.FreeOSMemory()
 		p := startPeakSampler()
 		err := it.Exec(context.Background(), `
-import asyncio, warnings
+import asyncio, host, time, warnings
 warnings.simplefilter("ignore")
 async def fails(data): await asyncio.sleep(0); raise ValueError
 async def waits(data): await asyncio.get_running_loop().create_future()
@@ -414,6 +422,7 @@ async def main(name):
         if name == "never": Never(data)
         else: loop.create_task(globals()[name](data))
         await asyncio.sleep(0)
+        while host.unwinding(): time.sleep(0.0001)
 asyncio.run(main("`+name+`"))
 `)
 		peak := p.end()
