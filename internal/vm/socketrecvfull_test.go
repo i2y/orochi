@@ -4,11 +4,38 @@ package vm
 
 import "testing"
 
+// signalledPrelude has signalled(do, f, *args), the call f(*args) of the main
+// thread with signals while it waits: the handler of the first one calls do.
+const signalledPrelude = `
+import signal, sys, threading, time
+def call(f, *args):
+    return f(*args)
+def inside():
+    # Whether the main thread is in the line of call: other threads run there only while f waits.
+    frame = sys._current_frames()[threading.main_thread().ident]
+    return frame.f_code is call.__code__ and frame.f_lineno == frame.f_code.co_firstlineno + 1
+def signalled(do, f, *args):
+    ran = []
+    def handler(*x):
+        if not ran:
+            ran.append(1)
+            do()
+    def send():
+        # Again until the handler has run: a signal right before the system call does not end its wait.
+        while not ran:
+            if inside(): signal.pthread_kill(threading.main_thread().ident, signal.SIGALRM)
+            time.sleep(.001)
+    signal.signal(signal.SIGALRM, handler)
+    sender = threading.Thread(target=send); sender.start()
+    try: return call(f, *args)
+    finally: sender.join()
+`
+
 // recv after one that got all that it asked for: more of the same, less, one
 // byte, nothing yet, the end, flags, and a signal while it waits.
 func TestSocketRecvAfterFullSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `
-import errno, signal, socket, threading, time
+	checkSameAsCPython(t, signalledPrelude+`
+import errno, socket
 N = 65536
 def pair():
     a, b = socket.socketpair()
@@ -49,10 +76,10 @@ print(show(b.recv, N), show(b.recv, N), show(b.recv, -1), show(b.recv, 0)); a.se
 print(full(a, b)); b.settimeout(.02); print(show(b.recv, N), show(b.recv, N)); a.sendall(b'after'); print(show(b.recv, N))
 # A signal while recv waits: its handler writes, or raises.
 b.settimeout(None); print(full(a, b))
-signal.signal(signal.SIGALRM, lambda *x: a.sendall(b'handler')); signal.setitimer(signal.ITIMER_REAL, .05); print(show(b.recv, N))
+print(show(signalled, lambda: a.sendall(b'handler'), b.recv, N))
 print(full(a, b))
-def handler(*x): raise KeyError('handler')
-signal.signal(signal.SIGALRM, handler); signal.setitimer(signal.ITIMER_REAL, .05); print(show(b.recv, N))
+def fails(): raise KeyError('handler')
+print(show(signalled, fails, b.recv, N))
 a.sendall(b'on'); print(show(b.recv, N))
 print(full(a, b)); b.close(); print(show(b.recv, N))
 `)

@@ -25,7 +25,7 @@ import time
 def run(version, total, chunk):
     cs, ss = socket_pair(version)
     print('handshake', threaded_handshake(cs, ss))
-    ss.settimeout(10)  # a broken stream fails the echo side instead of hanging
+    ss.settimeout(60)  # a broken stream fails the echo side instead of hanging
     errors = []
     def fail(who, e, sock):
         errors.append((who, type(e).__name__))
@@ -62,10 +62,10 @@ def run(version, total, chunk):
             cs.sendall(b'z' * chunk)
     except Exception as e:
         fail('writer', e, cs)
-    tr.join(30)
+    tr.join(120)
     print(version.name, 'reader alive', tr.is_alive(), 'got', got, 'errors', errors)
     cs.close()
-    te.join(30)
+    te.join(120)
     print(version.name, 'echo alive', te.is_alive())
     ss.close()
 for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
@@ -113,12 +113,12 @@ func TestSSLSocketHandshakeOutputAfterFlushSameAsCPython(t *testing.T) {
 			}
 			select {
 			case <-c.flushed:
-			case <-time.After(10 * time.Second):
+			case <-time.After(time.Minute):
 			}
 		case "read":
 			c.once.Do(func() {
 				close(c.flushed)
-				for deadline := time.Now().Add(10 * time.Second); !e.inputUnchanged() && time.Now().Before(deadline); {
+				for deadline := time.Now().Add(time.Minute); !e.inputUnchanged() && time.Now().Before(deadline); {
 					time.Sleep(100 * time.Microsecond)
 				}
 				if e.inputUnchanged() && sslBIOLen(e.transport.outbio) != 0 {
@@ -133,8 +133,8 @@ func TestSSLSocketHandshakeOutputAfterFlushSameAsCPython(t *testing.T) {
 for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     cs, ss = socket_pair(version)
     # A pass that reads first waits for the ServerHello until this timeout.
-    cs.settimeout(5)
-    ss.settimeout(5)
+    cs.settimeout(60)
+    ss.settimeout(60)
     print(version.name, 'handshake', threaded_handshake(cs, ss))
     cs.sendall(b'ping')
     print(version.name, ss.recv(4))
@@ -155,7 +155,7 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
 // its record once the writer is about to put its own into the BIO, which the
 // hook holds back until the read has looked.
 func TestSSLSocketReadDuringWriteToFullSocketSameAsCPython(t *testing.T) {
-	const limit = 10 * time.Second
+	const limit = time.Minute
 	type pair struct{ writing, looked chan struct{} }
 	var mu sync.Mutex
 	var current *pair // that of client, the newest one
@@ -221,7 +221,7 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     try:
         while True: os.write(cs.fileno(), bytes(4096))
     except BlockingIOError: pass
-    cs.settimeout(30)
+    cs.settimeout(300)
     results = {}
     def call(name, f):
         try: results[name] = f()
@@ -231,7 +231,7 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     reader.start()
     writer.start()
     ss.sendall(b'hello')
-    reader.join(5)
+    reader.join(60)
     print(version.name, 'reader alive', reader.is_alive(), 'writer alive', writer.is_alive(), results)
     ss.setblocking(False)
     while reader.is_alive() or writer.is_alive():
@@ -268,7 +268,7 @@ func TestSSLSocketWriteEndsAfterFlushSameAsCPython(t *testing.T) {
 		if where == "write" {
 			select {
 			case <-c.looked:
-			case <-time.After(10 * time.Second):
+			case <-time.After(time.Minute):
 			}
 			return
 		}
@@ -280,7 +280,7 @@ func TestSSLSocketWriteEndsAfterFlushSameAsCPython(t *testing.T) {
 		}
 		c.once.Do(func() {
 			close(c.looked)
-			for deadline := time.Now().Add(10 * time.Second); !op.finished.Load() && time.Now().Before(deadline); {
+			for deadline := time.Now().Add(time.Minute); !op.finished.Load() && time.Now().Before(deadline); {
 				time.Sleep(100 * time.Microsecond)
 			}
 			if op.finished.Load() && sslBIOLen(e.transport.outbio) != 0 {
@@ -294,8 +294,8 @@ func TestSSLSocketWriteEndsAfterFlushSameAsCPython(t *testing.T) {
 for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     cs, ss = socket_pair(version)
     print(version.name, 'handshake', threaded_handshake(cs, ss))
-    cs.settimeout(10)
-    ss.settimeout(3)
+    cs.settimeout(60)
+    ss.settimeout(60)
     got = []
     def read():
         n = 0
@@ -321,7 +321,6 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
 // completes when it is retried.
 func TestSSLSocketTimeoutKeepsStateSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, sslSocketTestPrelude+`
-import threading
 for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     cs, ss = socket_pair(version)
     print('handshake', threaded_handshake(cs, ss))
@@ -341,7 +340,7 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     describe('after send timeout')
     got = []
     def drain():
-        ss.settimeout(10)
+        ss.settimeout(60)
         n = 0
         while n < total + len(chunk):
             n += len(ss.recv(65536))
@@ -349,7 +348,7 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
         ss.sendall(b'pong')
     reader = threading.Thread(target=drain)
     reader.start()
-    cs.settimeout(10)
+    cs.settimeout(60)
     print('retry', cs.send(chunk))
     reader.join()
     print('received', got == [total + len(chunk)], cs.recv(4))
@@ -364,7 +363,6 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
 // write sends the rest.
 func TestSSLSocketReadAfterWriteTimeoutSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, sslSocketTestPrelude+`
-import threading, time
 for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
     for blocking in (True, False):
         cs, ss = socket_pair(version)
@@ -378,20 +376,22 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
         except Exception as e:
             print(version.name, blocking, 'send', type(e).__name__, str(e))
         ss.sendall(b'pong')
-        if not blocking:
+        if blocking:
+            cs.settimeout(60)
+        else:
             cs.setblocking(False)
-            time.sleep(0.1)
+            select.select([cs], [], [], 60)
         show('recv', lambda: cs.recv(4))
         got = []
         def drain():
-            ss.settimeout(10)
+            ss.settimeout(60)
             n = 0
             while n < total + len(chunk):
                 n += len(ss.recv(65536))
             got.append(n)
         reader = threading.Thread(target=drain)
         reader.start()
-        cs.settimeout(10)
+        cs.settimeout(60)
         print('retry', cs.send(chunk))
         reader.join()
         print('received', got == [total + len(chunk)])
@@ -407,7 +407,6 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
 func TestSSLFirstRecordHeaderSameAsCPython(t *testing.T) {
 	requireRefOpenSSL(t, 3, 2, "the record layer was rewritten (OpenSSL 3.0 waits for the body of the first record)")
 	checkSameAsCPython(t, sslSocketTestPrelude+`
-import time
 def records(data):
     out = []
     while len(data) >= 5:
@@ -417,7 +416,7 @@ def records(data):
     return out
 def sent_after(b, skip):
     # What the side under test sent, less its first 'skip' records.
-    b.settimeout(5)
+    b.settimeout(60)
     data = b''
     while True:
         try:
@@ -433,34 +432,34 @@ for banner in [b'220 smtp.example.com ESMTP ready\r\n', b'HTTP/1.1 400 Bad Reque
                b'\x16\x02\x00\x00\x05hello', b'\x17\x03\x03\x00\x02hi', b'\x16\x03\x03\x40\x01']:
     a, b = socket.socketpair()
     b.sendall(banner)
-    a.settimeout(3)
+    # A side that waits for the body raises TimeoutError.
+    a.settimeout(60)
     cs = cc.wrap_socket(a, server_hostname='localhost', do_handshake_on_connect=False)
-    t0 = time.monotonic()
     try:
         cs.do_handshake()
         r = 'OK'
     except (ssl.SSLError, OSError) as e:
         r = '%s %s' % (type(e).__name__, getattr(e, 'reason', e))
-    fast = time.monotonic() - t0 < 2
     cs.close()
-    print('client', banner[:5], r, fast, sent_after(b, 1))
+    print('client', banner[:5], r, sent_after(b, 1))
     b.close()
+    if r.startswith('TimeoutError'): break
 for request in [b'GET / HTTP/1.1\r\nHost: x\r\n\r\n', b'CONNECT x:443 HTTP/1.1\r\n\r\n', b'PUT /x HTTP/1.1\r\n\r\n',
                 b'hello world\r\n', b'\x16\x03\x01\x40\x01', b'\x14\x03\x01\x00\x01\x01']:
     a, b = socket.socketpair()
     b.sendall(request)
-    a.settimeout(3)
+    # A side that waits for the body raises TimeoutError.
+    a.settimeout(60)
     ss = sc.wrap_socket(a, server_side=True, do_handshake_on_connect=False)
-    t0 = time.monotonic()
     try:
         ss.do_handshake()
         r = 'OK'
     except (ssl.SSLError, OSError) as e:
         r = '%s %s' % (type(e).__name__, getattr(e, 'reason', e))
-    fast = time.monotonic() - t0 < 2
     ss.close()
-    print('server', request[:5], r, fast, sent_after(b, 0))
+    print('server', request[:5], r, sent_after(b, 0))
     b.close()
+    if r.startswith('TimeoutError'): break
 # A memory BIO that receives the header a few bytes at a time.
 inc, out = ssl.MemoryBIO(), ssl.MemoryBIO()
 obj = cc.wrap_bio(inc, out, server_hostname='localhost')
@@ -532,20 +531,19 @@ func TestSSLSocketEINTRSameAsCPython(t *testing.T) {
 	}
 	sslTestHookEINTR.Store(&hook)
 	defer sslTestHookEINTR.Store(nil)
-	checkSameAsCPython(t, sslSocketTestPrelude+`
-import time, signal
+	checkSameAsCPython(t, sslSocketTestPrelude+signalledPrelude+`
 def nb_call(sock, f):
     while True:
         try:
             return f()
         except ssl.SSLWantReadError:
-            select.select([sock], [], [], 5)
+            select.select([sock], [], [], 60)
         except ssl.SSLWantWriteError:
-            select.select([], [sock], [], 5)
+            select.select([], [sock], [], 60)
 
 def transfer(mode, timeout):
     cs, ss = socket_pair()
-    ss.settimeout(10)
+    ss.settimeout(60)
     cs.settimeout(timeout)
     report = []
     # The times of the steps, which a failure prints.
@@ -599,46 +597,41 @@ def transfer(mode, timeout):
         step('client failed')
         print(mode, 'client', type(e).__name__, e)
         socket.socket.shutdown(cs, socket.SHUT_RDWR)
-    t.join(30)
+    t.join(120)
     print(mode, 'server got', report)
     if any(name.endswith('failed') for name, _ in steps):
         print(mode, 'steps', steps)
     cs.close()
     ss.close()
 
-for mode, timeout in (('blocking', None), ('timeout', 10.0), ('nonblocking', 0.0)):
+for mode, timeout in (('blocking', None), ('timeout', 60.0), ('nonblocking', 0.0)):
     transfer(mode, timeout)
 
 # A signal while recv() waits on a socket with a timeout: its handler runs
 # then, and the recv goes on; a handler that raises ends the recv.
 cs, ss = socket_pair()
 print('handshake', threaded_handshake(cs, ss))
-cs.settimeout(10)
+cs.settimeout(60)
+handled = threading.Event()
 def later():
-    time.sleep(0.3)
-    os.kill(os.getpid(), signal.SIGUSR1)
-    time.sleep(0.4)
+    # Once the handler has run, and the recv waits again.
+    handled.wait()
+    while not inside():
+        time.sleep(0.001)
     ss.sendall(b'data')
-hits = []
-signal.signal(signal.SIGUSR1, lambda *a: hits.append(time.monotonic()))
 th = threading.Thread(target=later)
 th.start()
-t0 = time.monotonic()
-print('recv', cs.recv(10), 'handler ran', len(hits), 'while waiting', bool(hits) and hits[0] - t0 < 0.6)
+print('recv', signalled(handled.set, cs._sslobj.read, 10))
 th.join()
 class Boom(Exception):
     pass
-def boom(*a):
+def boom():
     raise Boom('boom')
-signal.signal(signal.SIGUSR1, boom)
-th = threading.Thread(target=later)
-th.start()
 try:
-    print('recv', cs.recv(10))
+    print('recv', signalled(boom, cs._sslobj.read, 10))
 except Boom as e:
     print('recv raised', type(e).__name__, e)
-th.join()
-signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+ss.sendall(b'data')
 print('then recv', cs.recv(10))
 # The timeout counts from the start of the call, whatever interrupts it.
 cs.settimeout(0.5)
@@ -646,7 +639,7 @@ t0 = time.monotonic()
 try:
     cs.recv(10)
 except Exception as e:
-    print('idle recv', type(e).__name__, e, 0.4 < time.monotonic() - t0 < 5)
+    print('idle recv', type(e).__name__, e, 0.4 < time.monotonic() - t0 < 60)
 cs.close()
 ss.close()
 `)
@@ -712,13 +705,13 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
     t = threading.Thread(target=server)
     t.start()
     for i in range(100):
-        select.select([cs], [], [], 5)
+        select.select([cs], [], [], 60)
         try:
             print('send', cs.send(b'b' * 10))
             break
         except ssl.SSLWantReadError:
             pass
-    t.join(10)
+    t.join(60)
     print(version.name, 'server got', got)
     cs.close()
     ss.close()

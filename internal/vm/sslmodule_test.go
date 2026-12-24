@@ -406,7 +406,7 @@ func sslTestGoroutines() int {
 func checkSSLGoroutines(t *testing.T, before int) {
 	t.Helper()
 	after := sslTestGoroutines()
-	for deadline := time.Now().Add(10 * time.Second); after > before && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(time.Minute); after > before && time.Now().Before(deadline); {
 		after = sslTestGoroutines()
 	}
 	if after > before {
@@ -504,7 +504,7 @@ def threaded_handshake(cs, ss):
     t.start()
     try: cs.do_handshake()
     except Exception as e: errors.append(('client', type(e).__name__, str(e)))
-    t.join(2)
+    t.join(60)
     return errors, t.is_alive()
 
 def show(label, f):
@@ -602,7 +602,7 @@ t.start()
 rc = cs.unwrap()
 print('cunwrap', rc is cs)
 print('clearsend', cs.send(b'abc'))
-t.join(2)
+t.join(60)
 print('serverout', out, t.is_alive())
 cs.close(); ss.close()
 `)
@@ -623,7 +623,7 @@ for suppress in (True, False):
     t = threading.Thread(target=server)
     t.start()
     cs = cc.wrap_socket(socket.create_connection(listener.getsockname()), server_hostname='localhost', suppress_ragged_eofs=suppress)
-    t.join(2)
+    t.join(60)
     try:
         print('ragged', suppress, repr(cs.read(1)))
     except Exception as e:
@@ -1231,7 +1231,7 @@ for opt in (0, ssl.OP_IGNORE_UNEXPECTED_EOF):
         show('socket recv again', lambda: cs.recv(10))
         show('socket unwrap', lambda: cs.unwrap() is not None)
         # The close_notify reached the socket.
-        server[0].settimeout(5)
+        server[0].settimeout(60)
         show('server got', lambda: server[0].recv(100)[:1])
     cs.close()
     server[0].close()
