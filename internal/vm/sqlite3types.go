@@ -364,6 +364,11 @@ func sqliteStmtUse(s *sqliteStmtState) uintptr {
 }
 
 func sqliteStmtUnuse(ts *ThreadState, s *sqliteStmtState) {
+	if !_PyThreadState_IsAttached(ts) {
+		// orochi: the thread has ended without the GIL, perhaps in the middle of
+		// the statement, which the end of the run finalizes (sqliteCloseEnded).
+		return
+	}
 	s.users--
 	if s.users == 0 && s.closing {
 		sqliteStmtFinalize(ts, s)

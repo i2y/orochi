@@ -51,6 +51,10 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		{name: "cursor and function", code: "c = con(); r = c.execute('select x from t'); r.fetchone()\ndef f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
 		// A statement outside a transaction, half of whose changes are made.
 		{name: "half a statement", code: "def g(x):\n  if x == 10: sleep()\n  return -1\ndef f(): c = con(); c.create_function('g', 1, g); c.execute('update t set x = g(x)')\nstart(f)"},
+		// The end collects the cursor and the statement once the thread has ended.
+		{name: "half a statement, collected", code: "import gc\nc = sqlite3.connect(P, isolation_level=None, check_same_thread=False, cached_statements=0)\nr = c.execute('select x from t'); r.fetchone()\n" +
+			"def g(x):\n  while x == 10: started.set()\n  return -1\nc.create_function('g', 1, g)\n" +
+			"class D:\n  def __del__(self, sleep=time.sleep, gc=gc.collect, c=c):\n    for _ in range(3): sleep(0.05); gc()\nd = D()\nstart(lambda: c.execute('update t set x = g(x)'))"},
 		// The program is over: the end of a statement calls no method of an aggregate.
 		{name: "aggregate", code: "class A:\n  def step(self, x):\n    started.set()\n    while True: pass\n  def finalize(self, sleep=time.sleep): sleep(1000)\n" +
 			"def f(): c = con(); c.create_aggregate('a', 1, A); write(c); c.execute('select a(x) from t')\nstart(f)"},
