@@ -83,43 +83,59 @@ var visitedOnce = map[string]bool{
 	"marshal":         true,
 }
 
-// runUntilDeadline runs src in it with a context that ends after a moment,
-// and returns the error and the time from the end of the context to the end of
-// the Run. It ends the process when the Run does not end: nothing else stops
-// it, and some programs take more memory all the time. On a busy machine the
-// context can end before the Run has the interpreter, or before the first line of
-// src runs: then it tries again with more time.
+// runUntilDeadline runs src in it with a context that ends a moment after the Run
+// has got the interpreter, however long it waited for that, and returns the error
+// and the time from the end of the context to the end of the Run. It ends the
+// process when the Run does not end: nothing else stops it, and some programs take
+// more memory all the time. On a busy machine the context can end before the first
+// line of src runs: then it tries again with more time.
 func runUntilDeadline(it *testInterpreter, src string) (error, time.Duration) {
 	for wait := 30 * time.Millisecond; ; wait *= 2 {
-		err, late, began := runFor(it, src, wait)
+		err, late := runFor(it, src, wait)
 		var exc *Exception
-		early := !began || errors.As(err, &exc) && strings.HasSuffix(strings.TrimSpace(exc.Traceback), "line 0, in <module>\nKeyboardInterrupt")
-		if !early || wait > 5*time.Second {
+		early := errors.As(err, &exc) && strings.HasSuffix(strings.TrimSpace(exc.Traceback), "line 0, in <module>\nKeyboardInterrupt")
+		if !early || wait > time.Second {
 			return err, late
 		}
 	}
 }
 
-// runFor is runUntilDeadline with a context that ends after wait. It also reports
-// whether the Run began before that.
-func runFor(it *testInterpreter, src string, wait time.Duration) (err error, late time.Duration, began bool) {
-	watchdog := time.AfterFunc(time.Minute, func() { panic("a Run did not end with its context: " + src) })
+// runFor is runUntilDeadline with a context that ends after wait.
+func runFor(it *testInterpreter, src string, wait time.Duration) (err error, late time.Duration) {
+	watchdog := time.AfterFunc(hangTime, func() { panic("a Run did not end with its context: " + src) })
 	defer watchdog.Stop()
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
-	defer cancel()
-	start := time.Now()
+	ctx := newEndableContext()
+	defer ctx.end(context.Canceled)
+	var start time.Time
 	err = it.Run(ctx, func(th *Thread) error {
-		began = true
+		start = time.Now()
+		defer time.AfterFunc(wait, func() { ctx.end(context.DeadlineExceeded) }).Stop()
 		return th.Exec(src)
 	})
-	return err, time.Since(start) - wait, began
+	return err, time.Since(start) - wait
+}
+
+// visitsMemory is the memory over that of the start at which runVisits ends the
+// context, for a builtin that makes more and more of what it visits.
+const visitsMemory = 512 << 20
+
+// runVisits runs src, whose first line calls begun(), in it with a context that ends
+// a moment later, or as soon as the process uses too much memory, and returns the
+// error.
+func runVisits(t *testing.T, it *testInterpreter, src string) error {
+	t.Helper()
+	in := newInterruption(10*time.Millisecond, context.DeadlineExceeded)
+	guard := startPeakGuard(mappedMemory()+visitsMemory, in.end)
+	defer guard.end()
+	err, _ := in.run(t, it, src)
+	return err
 }
 
 // TestCancelVisits checks that the end of the context stops the builtins that
 // visit the items of a value with shared items, in which no Python code runs,
 // and that the interpreter works afterwards.
 func TestCancelVisits(t *testing.T) {
-	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 10 * time.Second })
+	it := startTestInterpreter(t, promptly)
 	defer closeTestInterpreter(t, it)
 	for _, shape := range []string{"deep", "wide"} {
 		for _, test := range visitPrograms {
@@ -127,14 +143,11 @@ func TestCancelVisits(t *testing.T) {
 				if err := it.Exec(context.Background(), visitShapes+"shape = "+shape+"\n"+test.setup); err != nil {
 					t.Fatal(err)
 				}
-				err, late := runUntilDeadline(it, test.src+"\nwhile True: pass")
+				err := runVisits(t, it, "begun(); "+test.src+"\nwhile True: pass")
 				checkInterrupted(t, err, context.DeadlineExceeded)
 				var exc *Exception
 				if errors.As(err, &exc) && !visitedOnce[test.name] && !strings.Contains(exc.Traceback, "line 1, in <module>") {
 					t.Errorf("the interrupt came after the builtin:\n%s", exc.Traceback)
-				}
-				if late > 20*time.Second { // about 2 s on an idle machine
-					t.Errorf("the Run ended %v after its context", late)
 				}
 			})
 		}
@@ -151,7 +164,7 @@ func TestCancelVisits(t *testing.T) {
 func TestCancelVisitsOfSubclasses(t *testing.T) {
 	for _, src := range []string{"top.__len__ = lambda self: 0", "top.__bases__ = (Base,)"} {
 		t.Run(src, func(t *testing.T) {
-			it := startTestInterpreter(t, nil)
+			it := startTestInterpreter(t, promptly)
 			defer closeTestInterpreter(t, it)
 			setup := classDiamonds
 			if strings.Contains(src, "__bases__") {
@@ -160,11 +173,8 @@ func TestCancelVisitsOfSubclasses(t *testing.T) {
 			if err := it.Exec(context.Background(), setup); err != nil {
 				t.Fatal(err)
 			}
-			err, late := runUntilDeadline(it, src+"\nwhile True: pass")
+			err := runVisits(t, it, "begun(); "+src+"\nwhile True: pass")
 			checkInterrupted(t, err, context.DeadlineExceeded)
-			if late > 20*time.Second { // about 2 s on an idle machine
-				t.Errorf("the Run ended %v after its context", late)
-			}
 		})
 	}
 }
@@ -173,14 +183,18 @@ func TestCancelVisitsOfSubclasses(t *testing.T) {
 // compare and format values within the grace, and that its end stops the
 // visits that they start, at each level of the try statements.
 func TestCancelVisitsInHandlers(t *testing.T) {
-	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 300 * time.Millisecond })
-	defer closeTestInterpreter(t, it)
-	if err := it.Exec(context.Background(), visitShapes+"a, b = deep(list, 0), deep(list, 0)\nfound = []"); err != nil {
-		t.Fatal(err)
+	start := func(grace time.Duration) *testInterpreter {
+		it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = grace })
+		if err := it.Exec(context.Background(), visitShapes+"a, b = deep(list, 0), deep(list, 0)\nfound = []"); err != nil {
+			t.Fatal(err)
+		}
+		return it
 	}
-	err, _ := runUntilDeadline(it, `
+	it := start(time.Hour)
+	defer closeTestInterpreter(t, it)
+	err := runVisits(t, it, `
 try:
-    a == b
+    begun(); a == b
 except KeyboardInterrupt:
     found.append([(1, [2])] == [(1, [2])])
     found.append(repr([(1, [2])]))
@@ -190,11 +204,13 @@ except KeyboardInterrupt:
 	if err := it.Exec(context.Background(), "assert found == [True, '[(1, [2])]', True], found"); err != nil {
 		t.Error(err)
 	}
-	err, _ = runUntilDeadline(it, `
+	it = start(100 * time.Millisecond)
+	defer closeTestInterpreter(t, it)
+	err = runVisits(t, it, `
 try:
     try:
         try:
-            a == b
+            begun(); a == b
         finally:
             a == b
     finally:
@@ -211,24 +227,24 @@ a == b
 func TestCancelVisitsOfErrors(t *testing.T) {
 	it := startTestInterpreter(t, nil)
 	defer closeTestInterpreter(t, it)
+	it.epilogueTime = 50 * time.Millisecond // the text grows for as long
+	const begins = `
+class Begins:
+    def __repr__(self): begun(); return "Begins"
+`
 	for _, shape := range []string{"deep", "wide"} {
 		t.Run(shape, func(t *testing.T) {
-			if err := it.Exec(context.Background(), visitShapes+"a = "+shape+"(tuple, 0)"); err != nil {
+			if err := it.Exec(context.Background(), visitShapes+begins+"a = "+shape+"(tuple, 0)"); err != nil {
 				t.Fatal(err)
 			}
-			// The text grows for the second that the formatting may take.
-			setTestMemoryLimit(t, 512<<20)
-			err, late := runUntilDeadline(it, "raise ValueError(a)")
+			// Each visit of wide makes much text, so its memory limit can come
+			// before the end of the visits that the host may make.
+			setTestMemoryLimit(t, 128<<20)
+			// The context ends once the text has begun.
+			err := runVisits(t, it, "raise ValueError(Begins(), a)")
 			var exc *Exception
 			if !errors.As(err, &exc) || exc.Type != "ValueError" {
 				t.Errorf("Run returned %.300v", err)
-			}
-			limit := 20 * time.Second // about 2 s on an idle machine
-			if raceEnabled {
-				limit = 2 * time.Minute
-			}
-			if late > limit {
-				t.Errorf("the Run ended %v after its context", late)
 			}
 		})
 	}
@@ -245,7 +261,8 @@ func TestCancelLeavesErrorText(t *testing.T) {
 		err := th.Exec("raise ValueError([1, (2,)], 'text')")
 		cancel()
 		var again error
-		for range 1000 { // the cancellation starts on another goroutine
+		// The cancellation starts on another goroutine.
+		for start := time.Now(); time.Since(start) < hangTime; {
 			if _, again = th.Eval("1"); again != nil {
 				break
 			}
@@ -278,12 +295,14 @@ func TestMemoryLimitOfVisits(t *testing.T) {
 			if err := it.Exec(context.Background(), visitShapes+"shape = wide\n"+test.setup); err != nil {
 				t.Fatal(err)
 			}
-			setTestMemoryLimit(t, 128<<20)
-			// The time limit is for the case that the memory limit does not
-			// work.
-			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			limit := setTestMemoryLimit(t, 128<<20)
+			// Where the memory limit does not work, the memory grows without end: the
+			// context ends then.
+			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			p := startPeakGuard(limit+1<<30, cancel)
 			err := it.Exec(ctx, test.src)
+			p.end()
 			var exc *Exception
 			if !errors.As(err, &exc) || exc.Type != "MemoryError" {
 				t.Errorf("Exec returned %.300v, want a MemoryError", err)

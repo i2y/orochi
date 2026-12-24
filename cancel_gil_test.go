@@ -89,9 +89,14 @@ for t in threads: t.start()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Runs whose contexts have ended ask for the GIL all the time.
+	// Runs whose contexts end ask for the GIL, some before they have it.
 	for range 20 {
-		runUntilDeadline(it, "while True: pass")
+		ctx := newEndableContext()
+		time.AfterFunc(5*time.Millisecond, func() { ctx.end(context.DeadlineExceeded) })
+		mustReturn(t, "a Run", func() { err = it.Exec(ctx, "while True: pass") })
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("a Run returned %v", err)
+		}
 	}
 	err = it.Exec(context.Background(), `
 for t in threads: t.join()

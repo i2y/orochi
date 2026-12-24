@@ -71,20 +71,22 @@ func (in *interruption) function() *HostFunction {
 				return Object{}, err
 			}
 		case inWait:
-			go func() {
-				// Not only for a moment, in a call before the wait.
-				for n := 0; n < 3; time.Sleep(time.Millisecond) {
-					if n++; vm.PyThreadState_IsAttached(ts) {
-						n = 0
-					}
-				}
-				in.end()
-			}()
+			go func() { waitDetached(ts); in.end() }()
 		default:
 			time.AfterFunc(in.delay, in.end)
 		}
 		return None, nil
 	})
+}
+
+// waitDetached waits until the thread of ts has given the GIL up for a wait: not
+// only for a moment, in a call before it.
+func waitDetached(ts *vm.ThreadState) {
+	for n := 0; n < 3; time.Sleep(time.Millisecond) {
+		if n++; vm.PyThreadState_IsAttached(ts) {
+			n = 0
+		}
+	}
 }
 
 // module returns the module host with the function begun, for a program that
