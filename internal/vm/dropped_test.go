@@ -785,8 +785,9 @@ shutil.rmtree(D)
 
 // TestDroppedFinalizersNeedEachOther: two threads each run the finalizer of an
 // object with a file, and each reads the file that the object of the other one
-// still writes. Neither waits for the other to end. The machine can be busy, so one
-// prompt round of three is enough.
+// still writes. Neither waits for the other to end, but both can wait for
+// collections, which take long in a process with a big heap. The machine can be
+// busy, so one prompt round of three is enough.
 func TestDroppedFinalizersNeedEachOther(t *testing.T) {
 	g := newGILTest(t)
 	if err := g.run(g.ts, droppedPrelude+`
@@ -807,10 +808,11 @@ def drop(): a = A("a"); b = B("b")
 rounds = []
 for i in range(3):
     both, times, threads = threading.Barrier(2), [], []
+    start = time.monotonic(); gc.collect(); collection = time.monotonic() - start
     drop(); gc.collect(); threads[0].join()
     assert len(times) == 2, times
-    rounds.append(max(times))
-    if rounds[-1] < 0.3: break
+    rounds.append((max(times), collection))
+    if max(times) < 0.3 + 3 * collection: break
 else: raise TimeoutError(rounds)
 shutil.rmtree(D)
 `); err != "" {

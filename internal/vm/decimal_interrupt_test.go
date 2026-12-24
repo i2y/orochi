@@ -116,8 +116,8 @@ func callOperation(t *testing.T, ts *ThreadState, op Value, ctx context.Context)
 		PyThreadState_Cancellation(ts).Release()
 		PyThreadState_UnwatchContext(ts)
 	}()
-	if ctx.Err() != nil {
-		time.Sleep(10 * time.Millisecond) // until the eval breaker has it
+	for ctx.Err() != nil && !PyThreadState_CancelPending(ts) {
+		time.Sleep(time.Millisecond)
 	}
 	start := time.Now()
 	res := PyObject_Call(ts, items[1], asTuple(PyTuple_Pack(items[2:]...)), nil)

@@ -317,7 +317,7 @@ func TestHandleRunCancelled(t *testing.T) {
 	defer cancel()
 	stop := PyCFunction_NewEx(&PyMethodDef{MlName: "stop", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
 		cancel()
-		for deadline := time.Now().Add(10 * time.Second); ts.evalBreakerBits.Load() == 0 && time.Now().Before(deadline); {
+		for deadline := time.Now().Add(10 * time.Second); ts.evalBreakerBits.Load()&_PY_CANCEL_BIT == 0 && time.Now().Before(deadline); {
 			time.Sleep(time.Millisecond)
 		}
 		return Py_None

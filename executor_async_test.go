@@ -265,17 +265,18 @@ func TestExecutorAwaitReportsOnce(t *testing.T) {
 // event loop, and code that runs in it, as they stop other code, that no code
 // swallows the interrupt, and that the session goes on.
 func TestExecutorAwaitLimits(t *testing.T) {
-	timeout, grace := 400*time.Millisecond, 400*time.Millisecond
-	if raceEnabled {
-		timeout = 2 * time.Second
-	}
+	const grace = 400 * time.Millisecond
 	forBackends(t, func(t *testing.T, mk mkExec) {
-		e := mk(t, ExecOptions{Limits: Limits{Timeout: timeout}, CancelGrace: grace})
-		// The import of asyncio takes long on a busy machine: each Execute goes on
-		// with it.
 		const setup = "import asyncio, time\nasync def stubborn():\n    while True:\n        try: await asyncio.sleep(60)\n        except asyncio.CancelledError: pass\nawait asyncio.sleep(0)"
+		// The import of asyncio takes long on a slow machine. When the limit ends it,
+		// the next Execute has less to do, as it finds the other modules.
+		start := time.Now()
+		execute(t, mk(t, ExecOptions{}), setup)
+		timeout := max(400*time.Millisecond, 2*time.Since(start))
+		t.Logf("the time limit is %v", timeout)
+		e := mk(t, ExecOptions{Limits: Limits{Timeout: timeout}, CancelGrace: grace})
 		res := execute(t, e, setup)
-		for i := 0; res.Stop == StopTime && i < 50; i++ {
+		for i := 0; res.Stop == StopTime && i < 10; i++ {
 			res = execute(t, e, setup)
 		}
 		checkStop(t, res, StopFinished, "")
