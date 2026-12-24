@@ -221,6 +221,11 @@ var boundsForms = []boundsForm{
 	{name: "int_literal", setup: "sys.set_int_max_str_digits(0)\nx = '7' * (1 << 27)", src: "eval(x)", waits: true},
 	{name: "int_to_decimal", setup: "import decimal\nx = 1 << (1 << 28)", src: "decimal.Decimal(x)", waits: true},
 	{name: "int_decimal", setup: "import decimal", src: "while True: int(decimal.Decimal('1e200000000'))", waits: true},
+	{name: "decimal_sqrt", setup: "import decimal\nc = decimal.Context(prec=3 * 10**6)", src: "c.sqrt(2)"},
+	{name: "decimal_exp", setup: "import decimal\nc = decimal.Context(prec=50000)", src: "decimal.Decimal(2).exp(c)"},
+	{name: "decimal_pow", setup: "import decimal\nc = decimal.Context(prec=50000)", src: "c.power(3, decimal.Decimal('0.7'))"},
+	{name: "decimal_powmod", setup: "import decimal", src: "pow(decimal.Decimal(3), decimal.Decimal('1e1000000000'), 7)"},
+	{name: "decimal_int", setup: "import decimal\nx = decimal.Decimal('7' * 20000000)", src: "int(x)"},
 }
 
 // startBounds starts an interpreter for hostile code and closes it at the
