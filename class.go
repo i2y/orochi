@@ -43,11 +43,16 @@ import (
 // the Run that bound it. The Go code of the host must not change the value
 // without the GIL while it is bound: it changes it with a Thread of the
 // interpreter (in a Run or a host function), or after the binding's end.
+// The exception is a value with locks of its own, which every function of
+// the class takes that uses what the locks guard. The works of AsyncMethods,
+// which run without the GIL on goroutines of their own, need such a value
+// unless they only read what nothing changes (see AsyncMethod).
 //
 // What Python code sees is what the class declares. The type's dict holds
-// the attributes (getset descriptors) and the methods (method descriptors),
-// in name order, __module__ and __doc__, __new__ only with New and
-// __repr__ only with Repr; a mapping class adds its slots, __hash__ (None)
+// the attributes (getset descriptors), the methods (method descriptors) and
+// the asynchronous methods (coroutine functions), each in name order,
+// __module__ and __doc__, __new__ only with New and __repr__ only with Repr;
+// a mapping class adds its slots, __hash__ (None)
 // and the mixin methods of collections.abc.Mapping, or of MutableMapping
 // when Set and Delete are both set, as collections.abc has them when the
 // interpreter makes the type, and is a virtual subclass of that ABC.
@@ -69,6 +74,8 @@ type Class[T any] struct {
 	def     ClassDef[T]
 	attrs   []string // the names of def.Attrs, sorted
 	methods []string // the names of def.Methods, sorted
+	// asyncMethods are the names of def.AsyncMethods, sorted.
+	asyncMethods []string
 	// id is the index of the class's type in each interpreter
 	// (classTypes).
 	id int
@@ -86,6 +93,9 @@ type ClassDef[T any] struct {
 	Attrs   map[string]Attr[T]   // attributes
 	Methods map[string]Method[T] // methods
 	Mapping *Mapping[T]          // if set, instances are mappings
+
+	// AsyncMethods are the methods that Python code awaits.
+	AsyncMethods map[string]AsyncMethod[T]
 
 	// New, if set, lets Python code make instances: Name(args...). The new
 	// value is bound in the scope of the thread of the call, as a Bind in
@@ -106,6 +116,36 @@ type Attr[T any] struct {
 // Method is a method of the instances of a Class: a method descriptor whose
 // arguments come as a host function's do.
 type Method[T any] func(t *Thread, v T, args Args) (Object, error)
+
+// AsyncMethod is a method of the instances of a Class that Python code
+// awaits: a coroutine function, as if `async def` had made it in the body of
+// the class. It is to a Method what AsyncFunc is to Func.
+//
+// It is called when the coroutine first runs, in the thread of the event loop,
+// with the GIL. It takes what the work needs out of args and returns the work,
+// which runs on a goroutine of its own, without the GIL, while the event loop
+// runs other tasks; an error is the exception of the await. It should not
+// block. AsyncFunc says how an await is cancelled, and what becomes of a panic.
+//
+// v is the instance's value. The function itself, and an AsyncResult that its
+// work returns, may use it as a Method does. The work may use it only as far
+// as v allows use by several goroutines at once, with locks of its own say:
+// while it runs, Python code can use the instance in other tasks and threads,
+// and call this method again.
+//
+// The binding of the instance is checked when the coroutine first runs, so the
+// await raises ReferenceError when it has ended by then, though the call that
+// made the coroutine came before. An end of the binding while the work runs,
+// by Release say, neither cancels the ctx of the work nor changes its result.
+// So what the work uses must stay usable until the work returns, not only
+// until the binding ends.
+//
+// A Bind with the Thread of the function or of its AsyncResult binds the new
+// instance to the instance whose method it is (see Class). When the binding of
+// that one has ended before the AsyncResult is called, the binding of the new
+// instance has ended too: the await returns it, and its use raises
+// ReferenceError.
+type AsyncMethod[T any] func(t *Thread, v T, args Args) (AsyncWork, error)
 
 // Mapping makes the instances of a Class mappings. A missing key (found
 // false) raises KeyError(key); assignment without Set, and del without
@@ -267,9 +307,9 @@ var classTypesSlot = vm.NewInterpSlot[classTypes]()
 // NewClass makes a Class from def. It panics on an invalid def, as
 // NewModule and Func do: a Name that is not a Python identifier; an
 // attribute or method name that is not one, or that is a special name
-// (__x__), which the class's own slots take; a name that is both an
-// attribute and a method; an attribute without Get or a nil method; a
-// Mapping without Get, Len or Keys. NewClass copies the maps.
+// (__x__), which the class's own slots take; a name that is in more than one
+// of Attrs, Methods and AsyncMethods; an attribute without Get or a nil
+// method; a Mapping without Get, Len or Keys. NewClass copies the maps.
 func NewClass[T any](def ClassDef[T]) *Class[T] {
 	if !isIdentifier(def.Name) {
 		panic(fmt.Sprintf("orochi: NewClass name %q is not a Python identifier", def.Name))
@@ -296,8 +336,24 @@ func NewClass[T any](def ClassDef[T]) *Class[T] {
 		c.def.Methods[name] = m
 		c.methods = append(c.methods, name)
 	}
+	c.def.AsyncMethods = make(map[string]AsyncMethod[T], len(def.AsyncMethods))
+	for name, m := range def.AsyncMethods {
+		checkClassMember(def.Name, "async method", name)
+		if m == nil {
+			panic(fmt.Sprintf("orochi: NewClass %s: async method %s is nil", def.Name, name))
+		}
+		if _, ok := def.Attrs[name]; ok {
+			panic(fmt.Sprintf("orochi: NewClass %s: %s is both an attribute and an async method", def.Name, name))
+		}
+		if _, ok := def.Methods[name]; ok {
+			panic(fmt.Sprintf("orochi: NewClass %s: %s is both a method and an async method", def.Name, name))
+		}
+		c.def.AsyncMethods[name] = m
+		c.asyncMethods = append(c.asyncMethods, name)
+	}
 	sort.Strings(c.attrs)
 	sort.Strings(c.methods)
+	sort.Strings(c.asyncMethods)
 	if def.Mapping != nil {
 		m := *def.Mapping
 		if m.Get == nil || m.Len == nil || m.Keys == nil {
@@ -462,7 +518,11 @@ func (c *Class[T]) typeOf(t *Thread) (*vm.TypeObject, error) {
 			return typ, nil
 		}
 	}
-	typ := vm.PyType_FromHostSpec(ts, c.spec(t.interp))
+	spec := c.spec(t.interp)
+	if !c.addAsyncMethods(t, spec) {
+		return nil, t.pyError()
+	}
+	typ := vm.PyType_FromHostSpec(ts, spec)
 	if typ == nil {
 		return nil, t.pyError()
 	}
@@ -535,8 +595,7 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 	if module != "builtins" {
 		tpName = module + "." + c.def.Name
 	}
-	unbound := fmt.Sprintf("'%s' object is no longer bound to a Go value", tpName)
-	raiseUnbound := func(ts *vm.ThreadState) { vm.PyErr_SetString(ts, vm.PyExc_ReferenceError, unbound) }
+	raiseUnbound := unboundError(tpName)
 	spec := &vm.HostTypeSpec{
 		Name:      c.def.Name,
 		Module:    module,
@@ -662,6 +721,55 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 		}
 	}
 	return spec
+}
+
+// unboundError returns the function that raises the ReferenceError of an
+// instance of the type tpName whose binding has ended.
+func unboundError(tpName string) func(ts *vm.ThreadState) {
+	unbound := fmt.Sprintf("'%s' object is no longer bound to a Go value", tpName)
+	return func(ts *vm.ThreadState) { vm.PyErr_SetString(ts, vm.PyExc_ReferenceError, unbound) }
+}
+
+// addAsyncMethods adds the coroutine functions of the asynchronous methods to
+// spec, the spec of c's type in the interpreter of t. It returns false with an
+// exception set.
+//
+// They are Python functions, which, unlike a method descriptor, do not check
+// the type of their first argument, and whose parts Python code can reach. So
+// the check is in the Go function that begins the call.
+func (c *Class[T]) addAsyncMethods(t *Thread, spec *vm.HostTypeSpec) bool {
+	tpName := spec.Name
+	if spec.Module != "builtins" {
+		tpName = spec.Module + "." + spec.Name
+	}
+	raiseUnbound := unboundError(tpName)
+	for _, name := range c.asyncMethods {
+		m := c.def.AsyncMethods[name]
+		fn := t.interp.makeAsyncFunction(t.ts, &asyncFunction{
+			name: name, qualname: c.def.Name + "." + name, module: spec.Module,
+			doc:  name + "(...)\n\nHost method implemented in Go.",
+			what: tpName + "." + name,
+			method: func(ts *vm.ThreadState, self vm.Value) (func(*Thread, Args) (AsyncWork, error), *binding, bool) {
+				inst := c.of(self)
+				if inst == nil {
+					// As a method descriptor says it.
+					vm.PyErr_SetString(ts, vm.PyExc_TypeError, fmt.Sprintf(
+						"descriptor '%s' for '%.100s' objects doesn't apply to a '%.100s' object", name, tpName, vm.Py_TYPE(self).TpName))
+					return nil, nil, false
+				}
+				if !inst.bound() {
+					raiseUnbound(ts)
+					return nil, nil, false
+				}
+				return func(t *Thread, args Args) (AsyncWork, error) { return m(t, inst.value, args) }, &inst.binding, true
+			},
+		})
+		if fn.IsNULL() {
+			return false
+		}
+		spec.Attrs = append(spec.Attrs, vm.HostTypeAttr{Name: name, Value: fn})
+	}
+	return true
 }
 
 // mappingSpec returns the mapping protocol of c's type in i.

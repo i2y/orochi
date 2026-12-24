@@ -1649,6 +1649,13 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   port that the goroutines use has no reference to the interpreter's memory, and the interpreter
   knows loops and ports by weak pointers only, so a work that never returns keeps neither a loop
   nor an interpreter.
+- An asynchronous method of a `Class` (`ClassDef.AsyncMethods`) is such a function in the dict of
+  the type, where it binds as any Python function does. A function does not check its first
+  argument as a method descriptor does, and Python code can reach its closure, so the check of the
+  instance (its type and its binding) is in the Go function that begins the work, at the first step
+  of the coroutine: whatever way leads there, the Go method only gets the value of a bound
+  instance of its class. The goroutine of the work has that value and not the instance, so the end
+  of the binding does not change what the work returns.
 
 ### The sandbox
 
