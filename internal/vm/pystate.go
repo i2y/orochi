@@ -480,6 +480,10 @@ type ThreadState struct {
 	// excInfo is the exception being handled, which sys.exception() returns:
 	// the top of CPython's exc_info stack.
 	excInfo *errStackItem
+	// handlersEnd, if it is not nil, is the item of the exc_info stack from
+	// which on the handlers are not those of the running code
+	// (interrupt_outside, orochi's).
+	handlersEnd *errStackItem
 
 	// excState is the bottom of the exc_info stack: the exception handled
 	// outside generators (CPython's exc_state).
