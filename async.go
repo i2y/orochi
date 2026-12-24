@@ -15,11 +15,13 @@ import (
 // ctx has the values and the deadline of the context of the Run whose Python
 // code made the call (Thread.Context). It is done when nobody waits for the
 // result any more: when the task that awaits it is cancelled or the coroutine
-// is closed, when the event loop is gone, when the Run's own ctx is done, and
-// when the interpreter is closed. It is done too once the call has its result,
-// except when that is an AsyncResult: the object that it made can depend on the
-// context still, which then lasts until the Run's ctx is done, the interpreter is
-// closed, or nothing refers to the context any more.
+// is closed, when the Run's own ctx is done, when the interpreter is closed, and
+// some time after the event loop was closed, as a loop tells nobody of that: at
+// the latest when another event loop awaits such a function for the first time.
+// A loop that is never closed keeps its works. The context is done too once the
+// call has its result, except when that is an AsyncResult: the object that it
+// made can depend on the context still, which then lasts until the Run's ctx is
+// done, the interpreter is closed, or nothing refers to the context any more.
 //
 // The result converts with Thread.FromGo, in the thread of the event loop. An
 // AsyncResult is called there instead. A non-nil error becomes the exception of

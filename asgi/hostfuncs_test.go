@@ -19,6 +19,9 @@ import (
 // hostFuncs is the module host of testdata/hostfuncs.py.
 type hostFuncs struct {
 	running atomic.Int64 // the works of forever
+	// gate ends the work of the same name, and block the function, which tells
+	// blocks that it has begun.
+	gate, block, blocks chan struct{}
 
 	mu    sync.Mutex
 	notes []string
@@ -41,6 +44,8 @@ func (h *hostFuncs) config(t testing.TB) (Config, *logs) {
 			defer h.running.Add(-1)
 			<-ctx.Done()
 		}),
+		"gate":         orochi.AsyncFuncOf("gate", func() { <-h.gate }),
+		"block":        orochi.FuncOf("block", func() { close(h.blocks); <-h.block }),
 		"nothing":      orochi.AsyncFuncOf("nothing", func() {}),
 		"nothing_sync": orochi.FuncOf("nothing_sync", func() {}),
 		"note": orochi.FuncOf("note", func(s string) {
@@ -179,6 +184,52 @@ func TestAsyncFuncEnds(t *testing.T) {
 	}
 	buf := make([]byte, 1<<20)
 	t.Errorf("%d goroutines, %d before:\n%s", runtime.NumGoroutine(), before, buf[:runtime.Stack(buf, true)])
+}
+
+// TestAsyncFuncLoopLeft: the exception of an event leaves the loop, and the news
+// of a work came with that event. The cleanup of the application, which the end
+// of the loop runs, can await functions of the program all the same.
+func TestAsyncFuncLoopLeft(t *testing.T) {
+	h := &hostFuncs{gate: make(chan struct{}), block: make(chan struct{}), blocks: make(chan struct{})}
+	cfg, l := h.config(t)
+	_, srv := serve(t, cfg)
+	client := &http.Client{Timeout: 10 * time.Second}
+	ask := func(path string) chan int {
+		status := make(chan int, 1)
+		go func() {
+			resp, err := client.Get(srv.URL + path)
+			if err != nil {
+				t.Error(err)
+				status <- 0
+				return
+			}
+			resp.Body.Close()
+			status <- resp.StatusCode
+		}()
+		return status
+	}
+
+	first := ask("/no_task")
+	<-h.blocks
+	second := ask("/double?1") // whose task cannot be made
+	time.Sleep(200 * time.Millisecond)
+	close(h.gate)
+	time.Sleep(20 * time.Millisecond)
+	close(h.block)
+	if a, b := <-first, <-second; a != 500 || b != 500 {
+		t.Errorf("the requests got %d and %d, want 500", a, b)
+	}
+	if status := <-ask("/double?7"); status != 200 {
+		t.Errorf("the next interpreter: %d", status)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if got := strings.Join(h.notes, ","); got != "cleaned up" {
+		t.Errorf("notes: %q", got)
+	}
+	if got := l.take(); strings.Count(got, "a new one starts") != 1 {
+		t.Errorf("log: %s", got)
+	}
 }
 
 // BenchmarkAsyncFunc measures awaits of a function that returns at once, in one

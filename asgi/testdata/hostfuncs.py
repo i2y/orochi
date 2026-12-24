@@ -61,6 +61,19 @@ async def app(scope, receive, send):
             text = "done"
         case "/forever":
             await host.forever()
+        case "/no_task":
+            # The next request ends the loop.
+            def no_task(loop, coro, **kwargs):
+                coro.close()
+                raise SystemExit("no task")
+            loop = asyncio.get_running_loop()
+            loop.set_task_factory(no_task)
+            loop.call_later(0.01, host.block)
+            try:
+                await host.gate()
+            finally:
+                await host.sleep(1)
+                host.note("cleaned up")
         case "/leave":
             asyncio.get_running_loop().stop()
             await asyncio.sleep(100)
