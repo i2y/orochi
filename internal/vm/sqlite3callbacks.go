@@ -749,6 +749,10 @@ func sqliteCreateFunctionImpl(ts *ThreadState, self *sqliteConnection, name stri
 		return NULL
 	}
 	defer held.letGo()
+	if sqliteUsesFunctions(ts, db) { // orochi: sqlite3guard.go
+		PyErr_SetString(ts, asType(self.OperationalError), "Error creating function")
+		return NULL
+	}
 	id := sqliteRegisterCallbackContext(fn, self.state, db)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
@@ -825,6 +829,10 @@ func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObje
 		return NULL
 	}
 	defer held.letGo()
+	if sqliteUsesFunctions(ts, db) { // orochi: sqlite3guard.go
+		PyErr_SetString(ts, asType(self.OperationalError), "Error creating aggregate")
+		return NULL
+	}
 	self.state.aggregates.Store(true) // orochi: sqliteOnCollect
 	id := sqliteRegisterCallbackContext(unpacked[2], self.state, db)
 	tls := sqliteThreadTLS(ts)
@@ -876,6 +884,10 @@ func sqliteConnectionCreateWindowFunction(ts *ThreadState, selfV Value, cls *Typ
 	}
 	defer held.letGo()
 	tls := sqliteThreadTLS(ts)
+	if sqliteUsesFunctions(ts, db) { // orochi: sqlite3guard.go
+		sqliteSetErrorFromCode(ts, self.state, tls, sqlite3.SQLITE_BUSY)
+		return NULL
+	}
 	zname := sqliteCString(tls, name)
 	var rc int32
 	if Is(unpacked[2], Py_None) {

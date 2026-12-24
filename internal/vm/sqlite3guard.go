@@ -113,6 +113,13 @@ func sqliteUsesSchema(ts *ThreadState, db uintptr) bool {
 	return sqliteMutexHeld(tls, sqlite3.Xsqlite3_db_mutex(tls, db)) != 0 && (sqliteCompiles(db) || sqliteVacuums(db))
 }
 
+// sqliteUsesFunctions reports whether this thread runs a callback of a compilation
+// with db, which may not change a function: SQLite looks the functions of the
+// statement up more than once, and calls one that has become an aggregate, or no
+// longer is one, as what it was. SQLite itself refuses the change only while a
+// statement runs.
+func sqliteUsesFunctions(ts *ThreadState, db uintptr) bool { return sqliteUsesSchema(ts, db) }
+
 // sqliteSchemaStatements are the first words of the statements that change the
 // parsed schema or the list of the databases of a connection.
 var sqliteSchemaStatements = [...]string{
