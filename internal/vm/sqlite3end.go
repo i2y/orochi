@@ -139,10 +139,11 @@ func sqliteOwner(id int32) *ThreadState {
 }
 
 // sqliteOwnerGone reports whether the thread whose TLS has the number id
-// has ended with its run or its interpreter.
+// has ended with its run or its interpreter, or ends with it and waits for a mutex
+// of SQLite itself: its owner can be the thread that asks, or wait for that one.
 func sqliteOwnerGone(id int32) bool {
 	t := sqliteOwner(id)
-	return t != nil && sqliteThreadEnds(t) && t.thread.gone.Load()
+	return t != nil && sqliteThreadEnds(t) && (t.thread.gone.Load() || t.sqliteWaits.Load())
 }
 
 // sqliteEndOwner ends the statement or the wait of the thread whose TLS has the

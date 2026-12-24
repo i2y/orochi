@@ -64,6 +64,11 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		// No thread that is left has used SQLite.
 		{name: "opened by a thread that has gone", code: "import gc\nl = []\ndef g(): c = con(); write(c); l.append(c)\n" +
 			"t = threading.Thread(target=g); t.start(); t.join(); del t; gc.collect()\ndef f(): c = l.pop(); sleep()\nstart(f)"},
+		// Each of two threads is in a function of its own connection and waits for the
+		// connection of the other one.
+		{name: "two connections that wait for each other", code: "both = threading.Barrier(2)\n" +
+			"def f(mine, other):\n  mine.create_function('f', 0, lambda: (both.wait(), started.set(), other.execute('select 1')) and 1)\n  mine.execute('select f()').fetchall()\n" +
+			"a = con(); b = con(); write(a); start(lambda: f(a, b)); start(lambda: f(b, a)); started.wait(); time.sleep(0.1)"},
 		// A finalizer of the program uses such a connection at the end.
 		{name: "finalizer and statement", code: finalizer + "def f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "finalizer and function", code: finalizer + "def f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
