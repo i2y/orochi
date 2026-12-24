@@ -19,7 +19,7 @@ Python 3.15.3
 
 ```console
 $ orochi -VV
-Python 3.15.3 (orochi v0.14.1) [Go go1.27.5]
+Python 3.15.3 (orochi v0.15.0) [Go go1.27.5]
 ```
 
 !!! tip "One file, no dependencies"
@@ -44,7 +44,7 @@ You can check which Python you are talking to:
 ```pycon
 >>> import sys
 >>> sys.version
-'3.15.3 (orochi v0.14.1) [Go go1.27.5]'
+'3.15.3 (orochi v0.15.0) [Go go1.27.5]'
 >>> sys.implementation.name
 'orochi'
 ```
