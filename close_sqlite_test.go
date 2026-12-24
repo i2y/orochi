@@ -25,6 +25,7 @@ def write(c): c.execute('begin immediate'); c.execute('insert into t values (-1)
 def sleep(*args): started.set(); time.sleep(1000)
 ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n'
 `
+	const finalizer = "c = con()\nclass D:\n  def __del__(self, c=c): c.execute('select 1').fetchall()\nd = D()\n"
 	const end = "\nstarted.wait(); time.sleep(0.01)"
 	other := startTestInterpreter(t, noSandbox)
 	defer closeSoon(t, other)
@@ -48,6 +49,9 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		{name: "one connection", code: "c = con()\ndef f():\n  started.set()\n  while True: c.execute('insert into t values (-1)'); c.execute('select count(*) from t').fetchall()\nfor _ in range(8): start(f)", commits: true},
 		{name: "cursor and statement", code: "c = con(); r = c.execute('select x from t'); r.fetchone()\ndef f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "cursor and function", code: "c = con(); r = c.execute('select x from t'); r.fetchone()\ndef f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
+		// A finalizer of the program uses such a connection at the end.
+		{name: "finalizer and statement", code: finalizer + "def f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
+		{name: "finalizer and function", code: finalizer + "def f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
 	} {
 		for _, sandboxed := range []bool{false, true} {
 			dir := t.TempDir()
