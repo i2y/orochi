@@ -1,8 +1,9 @@
 //go:build !orochi_nosqlite
 
 // Guards of _sqlite3 for Python code that SQLite calls in the middle of its
-// work: what a callback does with the connection that calls it. CPython has
-// none of them, and the process crashes there.
+// work: what a callback does with the connection that calls it. They are
+// orochi's own: a fault in SQLite would end the process of the host, with all of
+// its interpreters.
 
 package vm
 
