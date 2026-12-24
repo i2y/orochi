@@ -702,6 +702,8 @@ type ThreadState struct {
 	// (finalizerState.waitForOthers).
 	waitedFor   uint64
 	waitsInVain int
+	// waitsForOthers is set during such a wait (allWait).
+	waitsForOthers bool
 	// idleCollector says that the thread state is one of idlegc.go.
 	idleCollector bool
 
