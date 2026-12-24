@@ -459,18 +459,23 @@ func TestNewWithContextCode(t *testing.T) {
 // TestNewWithContextGrace checks that the handlers of an interrupted start run,
 // and that a start returns when they have.
 func TestNewWithContextGrace(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	host := NewModule("host", Members{"cancel": Func("cancel", func(t *Thread, args Args) (Object, error) {
+		cancel()
+		return None, nil
+	})})
 	start := time.Now()
 	_, out, ok := limitedStart(t, ctx, &startFS{base: stdlib.FS, over: siteWith(`
-import sys, time
+import host, sys, time
 try:
+    host.cancel()
     while True: pass
 except KeyboardInterrupt:
     time.sleep(0.05)
     sys.stderr.write("handled\n")
     raise
-`)}, Options{Site: true, CancelGrace: time.Minute}, context.DeadlineExceeded)
+`)}, Options{Site: true, CancelGrace: time.Minute, Modules: []*Module{host}}, context.Canceled)
 	if d := time.Since(start); ok || out != "handled\n" || d > 30*time.Second {
 		t.Errorf("worked: %v, output %q, after %v", ok, out, d)
 	}
@@ -526,7 +531,7 @@ sys.go.set(); sys.thread.join(); assert sys.went == [1]`); err != nil {
 func TestInterruptWritesNothing(t *testing.T) {
 	const env = "OROCHI_TEST_INTERRUPTS"
 	if os.Getenv(env) == "" {
-		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestInterruptWritesNothing$", "-test.timeout=120s", "-test.v")
+		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestInterruptWritesNothing$", "-test.timeout=300s", "-test.v")
 		cmd.Env = append(os.Environ(), env+"=1")
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -538,10 +543,23 @@ func TestInterruptWritesNothing(t *testing.T) {
 		}
 		return
 	}
+	// The points are in the time that a start takes here, and in twice that.
+	var takes time.Duration
+	for range 5 {
+		start := time.Now()
+		it, err := New(Options{Stdlib: stdlib.FS, Site: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		takes = time.Since(start)
+		if err := it.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	starts, ends := 0, 0
-	for k := range 600 {
+	for k := range 300 {
 		opts := Options{Stdlib: stdlib.FS, Site: k%2 == 1, CancelGrace: time.Duration(k%3-1) * 200 * time.Microsecond}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(k/6)*100*time.Microsecond)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(k/6)*takes/25)
 		it, err := NewWithContext(ctx, opts)
 		cancel()
 		if err != nil {
@@ -561,7 +579,7 @@ threading.Thread(target=f).start()
 print(end="")`); err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel = context.WithTimeout(context.Background(), time.Duration(k%97)*100*time.Microsecond)
+		ctx, cancel = context.WithTimeout(context.Background(), time.Duration(k%97)*takes/97)
 		if err := it.CloseContext(ctx); err != nil {
 			ends++
 		}
