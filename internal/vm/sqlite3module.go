@@ -241,6 +241,9 @@ type sqliteState struct {
 	// orochi: cursors and blobs are those that may have a lock
 	// (sqlite3dropped.go).
 	cursors, blobs sqliteHandles
+	// later are the connections with something that waits to be released
+	// (sqlite3later.go).
+	later []*sqliteStmtSet
 }
 
 var sqliteStates = NewInterpSlot[sqliteState]()
@@ -376,14 +379,16 @@ func sqliteTSOfTLS(tls *libc.TLS) *ThreadState {
 
 // sqliteWithCallbackGIL attaches the thread state whose SQLite call invoked a
 // callback, as PyGILState_Ensure does. It returns false when the thread
-// state is gone, or its thread ends (sqliteThreadEnds); fun is called with
+// state is gone, or runs no Python code any more (sqliteRefusesCallbacks), and
+// makes the statement fail (sqliteFail); fun is called with
 // the GIL and the thread state is detached again before the callback
 // returns to SQLite. All callbacks that run Python code are called here, so
 // that the parsed schema of db, the handle of the connection that calls, is
 // kept meanwhile (orochi: sqlite3guard.go).
 func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState)) bool {
 	ts := sqliteTSOfTLS(tls)
-	if ts == nil || sqliteThreadEnds(ts) {
+	if ts == nil || sqliteRefusesCallbacks(ts) {
+		sqliteFail(tls, db)
 		return false
 	}
 	sqliteAttach(ts)
@@ -394,6 +399,7 @@ func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState))
 		}
 	}()
 	if run_has_ended(ts) {
+		sqliteFail(tls, db)
 		return false
 	}
 	if sqliteLockSchema(db) {

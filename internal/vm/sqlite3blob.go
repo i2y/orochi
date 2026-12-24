@@ -506,7 +506,7 @@ func sqliteBlobAssSubscript(ts *ThreadState, op, item, value Value) int {
 // an exception, and self stays open, when the wait for another thread ended
 // (sqliteHold).
 func sqliteBlobCloseHeld(ts *ThreadState, self *sqliteBlob) bool {
-	if self.blob != 0 {
+	if ts.cancel != nil && self.blob != 0 {
 		sqliteUseDB(self.connection)
 		defer sqliteUnuseDB(ts, self.connection)
 		held, ok := sqliteHold(ts, self.db)
@@ -604,7 +604,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	obj.connection = self
 	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob, db: db, con: weak.Make(self), stmts: self.stmts}
 	obj.offset = 0
-	sqliteOnCollect(ts, v, 1, nil, sqliteCloseBlob, obj.sqliteBlobHandle)
+	sqliteOnCollect(ts, v, 1, nil, sqliteBlobCollected, obj.sqliteBlobHandle)
 	// orochi: sqlite3dropped.go.
 	self.state.blobs.add(ts, self.state, sqliteHandle{obj: weak.Make(v.O), blob: obj.sqliteBlobHandle})
 	weakref := PyWeakref_NewRef(ts, v, NULL)

@@ -691,7 +691,13 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 // objects finalized. A finalizer can itself reach the eval breaker and so
 // _Py_RunGC again; that nested call returns while this one runs, and the
 // objects queued meanwhile are run here, in order.
-func runPendingFinalizers(ts *ThreadState) int { return runFinalizerQueue(ts, false) }
+func runPendingFinalizers(ts *ThreadState) int {
+	n := runFinalizerQueue(ts, false)
+	if later := ts.interp.fin.releaseLater; later != nil {
+		later(ts)
+	}
+	return n
+}
 
 // runFinalizerQueue is runPendingFinalizers. With yield it stops before the
 // next object when a signal has arrived whose handler ts is to run

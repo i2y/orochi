@@ -41,6 +41,9 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		{name: "lock", code: "a = con(); write(a)\ndef f(): c = sqlite3.connect(P, isolation_level=None, timeout=1000); started.set(); c.execute('begin immediate')\nstart(f)"},
 		{name: "backup", code: "a = con()\ndef f(): b = sqlite3.connect(P + '2'); a.backup(b, pages=1, progress=sleep)\nstart(f)"},
 		{name: "backup waits", code: "a = con(); b = con(); b.execute('begin exclusive')\ndef f(): c = sqlite3.connect(P + '2'); started.set(); a.backup(c, sleep=1000)\nstart(f)"},
+		{name: "backup of a connection in use", code: "a = con(); write(a); a.create_function('f', 0, sleep); go = threading.Event()\n" +
+			"def progress(*args):\n  if not go.is_set(): go.set(); started.wait()\n" +
+			"def f(): b = sqlite3.connect(P + '2'); a.backup(b, pages=1, progress=progress)\nstart(f); start(lambda: (go.wait(), a.execute('select f()')))"},
 		{name: "blob", code: "def f():\n  c = con(); c.execute('update t set x = zeroblob(100) where rowid = 1'); write(c); b = c.blobopen('t', 'x', 1); b.write(b'abc'); del c; sleep()\nstart(f)"},
 		{name: "wal", code: "def f(): c = con(); c.execute('pragma journal_mode = wal'); write(c); sleep()\nstart(f)"},
 		{name: "many connections", code: "def f():\n  while True: c = con(); write(c); c.execute('commit'); started.set(); c.close()\nfor _ in range(4): start(f)", commits: true},
@@ -49,6 +52,23 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		{name: "one connection", code: "c = con()\ndef f():\n  started.set()\n  while True: c.execute('insert into t values (-1)'); c.execute('select count(*) from t').fetchall()\nfor _ in range(8): start(f)", commits: true},
 		{name: "cursor and statement", code: "c = con(); r = c.execute('select x from t'); r.fetchone()\ndef f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "cursor and function", code: "c = con(); r = c.execute('select x from t'); r.fetchone()\ndef f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
+		// A statement outside a transaction, half of whose changes are made.
+		{name: "half a statement", code: "def g(x):\n  if x == 10: sleep()\n  return -1\ndef f(): c = con(); c.create_function('g', 1, g); c.execute('update t set x = g(x)')\nstart(f)"},
+		// The end collects the cursor and the statement once the thread has ended.
+		{name: "half a statement, collected", code: "import gc\nc = sqlite3.connect(P, isolation_level=None, check_same_thread=False, cached_statements=0)\nr = c.execute('select x from t'); r.fetchone()\n" +
+			"def g(x):\n  while x == 10: started.set()\n  return -1\nc.create_function('g', 1, g)\n" +
+			"class D:\n  def __del__(self, sleep=time.sleep, gc=gc.collect, c=c):\n    for _ in range(3): sleep(0.05); gc()\nd = D()\nstart(lambda: c.execute('update t set x = g(x)'))"},
+		// The program is over: the end of a statement calls no method of an aggregate.
+		{name: "aggregate", code: "class A:\n  def step(self, x):\n    started.set()\n    while True: pass\n  def finalize(self, sleep=time.sleep): sleep(1000)\n" +
+			"def f(): c = con(); c.create_aggregate('a', 1, A); write(c); c.execute('select a(x) from t')\nstart(f)"},
+		// No thread that is left has used SQLite.
+		{name: "opened by a thread that has gone", code: "import gc\nl = []\ndef g(): c = con(); write(c); l.append(c)\n" +
+			"t = threading.Thread(target=g); t.start(); t.join(); del t; gc.collect()\ndef f(): c = l.pop(); sleep()\nstart(f)"},
+		// Each of two threads is in a function of its own connection and waits for the
+		// connection of the other one.
+		{name: "two connections that wait for each other", code: "both = threading.Barrier(2)\n" +
+			"def f(mine, other):\n  mine.create_function('f', 0, lambda: (both.wait(), started.set(), other.execute('select 1')) and 1)\n  mine.execute('select f()').fetchall()\n" +
+			"a = con(); b = con(); write(a); start(lambda: f(a, b)); start(lambda: f(b, a)); started.wait(); time.sleep(0.1)"},
 		// A finalizer of the program uses such a connection at the end.
 		{name: "finalizer and statement", code: finalizer + "def f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "finalizer and function", code: finalizer + "def f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},

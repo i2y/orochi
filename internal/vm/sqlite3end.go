@@ -33,8 +33,10 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"modernc.org/libc"
+	"modernc.org/libc/sys/types"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
@@ -94,6 +96,35 @@ func sqliteThreadEnds(ts *ThreadState) bool {
 	return run_has_ended(ts) || ts.state.Load() == _Py_THREAD_SHUTTING_DOWN
 }
 
+// sqliteRefusesCallbacks reports whether a function of the program that SQLite
+// calls with the thread of ts does not run: the thread ends when it wants the GIL,
+// or the program is over and ts closes its databases (run_finalized).
+func sqliteRefusesCallbacks(ts *ThreadState) bool {
+	return sqliteThreadEnds(ts) || ts.interp.runtime.end.finalized.Load()
+}
+
+// sqliteFail makes the statement of db that is calling a function of the program
+// fail, for a function that does not run: SQLite would otherwise go on, and commit,
+// with NULL for the result of the function, or with two texts that are equal for the
+// collation, which damages an index. The error is that of a failed allocation: it is
+// the one that SQLite looks for after each call, also of a function that has no way
+// to report an error, and before each commit. The caller has the mutex of db.
+func sqliteFail(tls *libc.TLS, db uintptr) {
+	if db == 0 {
+		return
+	}
+	// The exported function that sets the error wants the context of a function
+	// call, of which it uses the result and, of that, the connection.
+	const context = unsafe.Sizeof(sqlite3.Tsqlite3_context{})
+	const size = context + unsafe.Sizeof(sqlite3.TMem{})
+	p := tls.Alloc(int(size))
+	defer tls.Free(int(size))
+	libc.Xmemset(tls, p, 0, types.Size_t(size))
+	libc.AtomicStoreNUintptr(p+unsafe.Offsetof(sqlite3.Tsqlite3_context{}.FpOut), p+context, 0)
+	libc.AtomicStoreNUintptr(p+context+unsafe.Offsetof(sqlite3.TMem{}.Fdb), db, 0)
+	sqlite3.Xsqlite3_result_error_nomem(tls, p)
+}
+
 // sqliteOwner returns the thread state of the thread whose TLS has the number
 // id, or nil.
 func sqliteOwner(id int32) *ThreadState {
@@ -108,10 +139,11 @@ func sqliteOwner(id int32) *ThreadState {
 }
 
 // sqliteOwnerGone reports whether the thread whose TLS has the number id
-// has ended with its run or its interpreter.
+// has ended with its run or its interpreter, or ends with it and waits for a mutex
+// of SQLite itself: its owner can be the thread that asks, or wait for that one.
 func sqliteOwnerGone(id int32) bool {
 	t := sqliteOwner(id)
-	return t != nil && sqliteThreadEnds(t) && t.thread.gone.Load()
+	return t != nil && sqliteThreadEnds(t) && (t.thread.gone.Load() || t.sqliteWaits.Load())
 }
 
 // sqliteEndOwner ends the statement or the wait of the thread whose TLS has the
@@ -212,14 +244,15 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	if busy {
 		return false
 	}
-	if len(tlss) == 0 {
-		return true
-	}
 	e := &rt.end
 	e.mu.Lock()
-	databases := e.databases
-	e.databases = nil
+	databases, backups := e.databases, e.backups
+	e.databases, e.backups = nil, nil
 	e.mu.Unlock()
+	// The thread that opened a database can be gone, with its TLS.
+	if len(tlss) == 0 && len(databases) == 0 {
+		return true
+	}
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	// The TLS of ts, whose sandbox says which files SQLite may delete.
 	tls := sqliteThreadTLS(ts)
@@ -239,15 +272,30 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 			}
 		}
 	}()
+	for _, backup := range backups {
+		sqliteFinishEnded(tls, backup)
+	}
 	for db := range databases {
 		sqliteCloseEnded(tls, db)
 	}
 	return true
 }
 
+// sqliteFinishEnded finishes backup, which would keep its source open, as
+// sqliteCloseEnded closes a database.
+func sqliteFinishEnded(tls *libc.TLS, backup uintptr) {
+	defer func() { _ = recover() }()
+	sqlite3.Xsqlite3_backup_finish(tls, backup)
+}
+
 // sqliteCloseEnded closes db with its statements, which no thread uses, with
 // tls, an heir of the threads of the run (sqliteMutexInherit). Should SQLite
 // stumble over what a call that never ended left, db stays open.
+//
+// A statement in progress, one whose thread ended in a function that it called or
+// one with rows that were not fetched, ends with the error of an interruption:
+// without an error SQLite takes it for complete and, outside a transaction, commits
+// the part of its changes that it had made.
 func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 	defer func() { _ = recover() }()
 	sqliteRemoveCallbacks(tls, db)
@@ -261,6 +309,9 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 		stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0)
 		if stmt == 0 {
 			break
+		}
+		if sqlite3.Xsqlite3_stmt_busy(tls, stmt) != 0 {
+			libc.AtomicStoreNInt32(stmt+unsafe.Offsetof(sqlite3.TVdbe{}.Frc), sqlite3.SQLITE_INTERRUPT, 0)
 		}
 		sqlite3.Xsqlite3_finalize(tls, stmt)
 	}
