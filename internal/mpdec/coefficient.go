@@ -41,6 +41,7 @@ package mpdec
 import (
 	"math/big"
 	"math/bits"
+	"strings"
 	"sync"
 )
 
@@ -202,11 +203,17 @@ func digitsToWords(digits int64) int64 {
 
 // addWords is _mpd_baseadd() on vectors with len(u) >= len(v); the result has
 // len(u)+1 words.
-func addWords(u, v []uint64) []uint64 {
+func addWords(wk *Work, u, v []uint64) []uint64 {
 	if len(u) < len(v) {
 		u, v = v, u
 	}
 	w := make([]uint64, len(u)+1)
+	if wk != nil {
+		wk.did(len(u) * copyCost)
+		copy(w, u)
+		addInPlace(wk, w, 0, v)
+		return w
+	}
 	var carry uint64
 	i := 0
 	for ; i < len(v); i++ {
@@ -234,8 +241,14 @@ func addWords(u, v []uint64) []uint64 {
 }
 
 // subWords is _mpd_basesub(): u - v for u >= v, len(w) = len(u).
-func subWords(u, v []uint64) []uint64 {
+func subWords(wk *Work, u, v []uint64) []uint64 {
 	w := make([]uint64, len(u))
+	if wk != nil {
+		wk.did(len(u) * copyCost)
+		copy(w, u)
+		subInPlace(wk, w, 0, v)
+		return w
+	}
 	var borrow uint64
 	i := 0
 	for ; i < len(v); i++ {
@@ -261,7 +274,13 @@ func subWords(u, v []uint64) []uint64 {
 }
 
 // subInPlace subtracts v from u (u >= v) at word offset off.
-func subInPlace(u []uint64, off int, v []uint64) {
+func subInPlace(wk *Work, u []uint64, off int, v []uint64) {
+	for wk != nil && len(v) > loopPiece {
+		// A borrow goes on into the words that the next pieces subtract from.
+		subInPlace(wk, u, off, v[:loopPiece])
+		off, v = off+loopPiece, v[loopPiece:]
+	}
+	wk.did(len(v) * addCost)
 	var borrow uint64
 	i := 0
 	for ; i < len(v); i++ {
@@ -286,7 +305,13 @@ func subInPlace(u []uint64, off int, v []uint64) {
 }
 
 // addInPlace adds v to u at word offset off; the sum must fit.
-func addInPlace(u []uint64, off int, v []uint64) {
+func addInPlace(wk *Work, u []uint64, off int, v []uint64) {
+	for wk != nil && len(v) > loopPiece {
+		// A carry goes on into the words that the next pieces are added to.
+		addInPlace(wk, u, off, v[:loopPiece])
+		off, v = off+loopPiece, v[loopPiece:]
+	}
+	wk.did(len(v) * addCost)
 	var carry uint64
 	i := 0
 	for ; i < len(v); i++ {
@@ -312,8 +337,12 @@ func addInPlace(u []uint64, off int, v []uint64) {
 }
 
 // mulWordsShort is _mpd_shortmul(): u * v for a single word v < radix.
-func mulWordsShort(u []uint64, v uint64) []uint64 {
+func mulWordsShort(wk *Work, u []uint64, v uint64) []uint64 {
 	w := make([]uint64, len(u)+1)
+	if wk != nil {
+		mulWork(wk, w, u, v)
+		return w
+	}
 	var carry uint64
 	for i, x := range u {
 		hi, lo := bits.Mul64(x, v)
@@ -326,13 +355,41 @@ func mulWordsShort(u []uint64, v uint64) []uint64 {
 	return w
 }
 
+// mulWork sets the len(u)+1 words of w to u * v in pieces.
+func mulWork(wk *Work, w, u []uint64, v uint64) {
+	var carry uint64
+	for i := 0; i < len(u); {
+		for end := wk.next(i, len(u), divCost); i < end; i++ {
+			hi, lo := bits.Mul64(u[i], v)
+			lo, c := bits.Add64(lo, carry, 0)
+			carry, w[i] = bits.Div64(hi+c, lo, radix)
+		}
+	}
+	w[len(u)] = carry
+}
+
 // baseMul is _mpd_basemul(): schoolbook multiplication, len(w) = len(u)+len(v).
 // Each output word accumulates its column in a 192-bit register and reduces
 // it once.
-func baseMul(w, u, v []uint64) {
-	m, n := len(u), len(v)
+func baseMul(wk *Work, w, u, v []uint64) {
+	n := len(u) + len(v) - 1
+	piece := n
+	if wk != nil {
+		piece = max(loopPiece/min(len(u), len(v)), 1)
+	}
 	var c0, c1 uint64
-	for k := 0; k < m+n-1; k++ {
+	for k := 0; k < n; k += piece {
+		wk.did(piece * (min(len(u), len(v))*mulCost + divCost))
+		c0, c1 = baseMulColumns(w, u, v, k, min(k+piece, n), c0, c1)
+	}
+	w[n] = c0
+}
+
+// baseMulColumns computes the words from k up to end of the product, with the
+// carry c0, c1 into the first of them, and returns the carry out.
+func baseMulColumns(w, u, v []uint64, k, end int, c0, c1 uint64) (uint64, uint64) {
+	m, n := len(u), len(v)
+	for ; k < end; k++ {
 		a0, a1, a2 := c0, c1, uint64(0)
 		lo := 0
 		if k >= n {
@@ -354,7 +411,34 @@ func baseMul(w, u, v []uint64) {
 		w[k] = r0
 		c0, c1 = q0, q1
 	}
-	w[m+n-1] = c0
+	return c0, c1
+}
+
+// mulWords2 sets the four words of w to the product of two numbers of two
+// words, which is what the default precision needs. No column has a part above
+// 2**128 there, and only that in the middle may have a quotient above 2**64.
+func mulWords2(w []uint64, u0, u1, v0, v1 uint64) {
+	_ = w[3]
+	hi, lo := bits.Mul64(u0, v0)
+	carry, r := bits.Div64(hi, lo, radix)
+	w[0] = r
+
+	hi, lo = bits.Mul64(u0, v1)
+	h, l := bits.Mul64(u1, v0)
+	lo, c := bits.Add64(lo, l, 0)
+	hi += h + c
+	lo, c = bits.Add64(lo, carry, 0)
+	hi += c
+	var top uint64
+	if hi >= radix {
+		hi -= radix
+		top = 1
+	}
+	carry, w[1] = bits.Div64(hi, lo, radix)
+
+	hi, lo = bits.Mul64(u1, v1)
+	lo, c = bits.Add64(lo, carry, 0)
+	w[3], w[2] = bits.Div64(hi+top+c, lo, radix)
 }
 
 // karatsubaCutoff is the size below which schoolbook multiplication beats
@@ -374,13 +458,13 @@ func trimWords(w []uint64) []uint64 {
 // mulWordsKaratsuba multiplies two normalized vectors (len(u) >= len(v) >=
 // karatsubaCutoff) in the manner of _mpd_kmul(); the result has len(u)+len(v)
 // words.
-func mulWordsKaratsuba(u, v []uint64) []uint64 {
+func mulWordsKaratsuba(wk *Work, u, v []uint64) []uint64 {
 	if len(u) < len(v) {
 		u, v = v, u
 	}
 	w := make([]uint64, len(u)+len(v))
 	if len(v) < karatsubaCutoff {
-		baseMul(w, u, v)
+		baseMul(wk, w, u, v)
 		return w
 	}
 	h := (len(u) + 1) / 2
@@ -389,12 +473,12 @@ func mulWordsKaratsuba(u, v []uint64) []uint64 {
 		u0 := trimWords(u[:h])
 		u1 := trimWords(u[h:])
 		if len(u0) > 0 {
-			p := mulWordsDispatch(u0, v)
-			addInPlace(w, 0, p)
+			p := mulWordsDispatch(wk, u0, v)
+			addInPlace(wk, w, 0, p)
 		}
 		if len(u1) > 0 {
-			p := mulWordsDispatch(u1, v)
-			addInPlace(w, h, p)
+			p := mulWordsDispatch(wk, u1, v)
+			addInPlace(wk, w, h, p)
 		}
 		return w
 	}
@@ -404,54 +488,63 @@ func mulWordsKaratsuba(u, v []uint64) []uint64 {
 	v1 := v[h:]
 	var z0, z2 []uint64
 	if len(u0) > 0 && len(v0) > 0 {
-		z0 = trimWords(mulWordsDispatch(u0, v0))
+		z0 = trimWords(mulWordsDispatch(wk, u0, v0))
 	}
-	z2 = trimWords(mulWordsDispatch(u1, v1))
-	su := trimWords(addWords(u0, u1))
-	sv := trimWords(addWords(v0, v1))
-	z1 := mulWordsDispatch(su, sv)
+	z2 = trimWords(mulWordsDispatch(wk, u1, v1))
+	su := trimWords(addWords(wk, u0, u1))
+	sv := trimWords(addWords(wk, v0, v1))
+	z1 := mulWordsDispatch(wk, su, sv)
 	z1 = trimWords(z1)
 	// z1 = (u0+u1)(v0+v1) - z0 - z2
 	t := make([]uint64, len(z1)+1)
 	copy(t, z1)
 	if len(z0) > 0 {
-		subInPlace(t, 0, z0)
+		subInPlace(wk, t, 0, z0)
 	}
 	if len(z2) > 0 {
-		subInPlace(t, 0, z2)
+		subInPlace(wk, t, 0, z2)
 	}
 	t = trimWords(t)
 	if len(z0) > 0 {
-		addInPlace(w, 0, z0)
+		addInPlace(wk, w, 0, z0)
 	}
 	if len(t) > 0 {
-		addInPlace(w, h, t)
+		addInPlace(wk, w, h, t)
 	}
 	if len(z2) > 0 {
-		addInPlace(w, 2*h, z2)
+		addInPlace(wk, w, 2*h, z2)
 	}
 	return w
 }
 
 // mulWordsDispatch multiplies two non-empty vectors; the result has
 // len(u)+len(v) words (possibly with high zeros).
-func mulWordsDispatch(u, v []uint64) []uint64 {
+func mulWordsDispatch(wk *Work, u, v []uint64) []uint64 {
 	if len(u) < len(v) {
 		u, v = v, u
 	}
 	if len(v) == 1 {
-		r := mulWordsShort(u, v[0])
+		r := mulWordsShort(wk, u, v[0])
 		return r
+	}
+	if len(u) == 2 {
+		w := make([]uint64, 4)
+		mulWords2(w, u[0], u[1], v[0], v[1])
+		return w
 	}
 	if len(v) < karatsubaCutoff {
 		w := make([]uint64, len(u)+len(v))
-		baseMul(w, u, v)
+		if wk == nil {
+			w[len(w)-1], _ = baseMulColumns(w, u, v, 0, len(w)-1, 0, 0)
+			return w
+		}
+		baseMul(wk, w, u, v)
 		return w
 	}
 	if fntWorthwhile(len(u), len(v)) {
-		return mulWordsFNT(u, v)
+		return mulWordsFNT(wk, u, v)
 	}
-	return mulWordsKaratsuba(u, v)
+	return mulWordsKaratsuba(wk, u, v)
 }
 
 // ---------------------------------------------------------------------------
@@ -459,8 +552,17 @@ func mulWordsDispatch(u, v []uint64) []uint64 {
 
 // divWordsShort is _mpd_shortdiv(): u / v for a single word v, returning the
 // quotient and the remainder.
-func divWordsShort(u []uint64, v uint64) ([]uint64, uint64) {
+func divWordsShort(wk *Work, u []uint64, v uint64) ([]uint64, uint64) {
 	q := make([]uint64, len(u))
+	return q, divWordsShortTo(wk, q, u, v)
+}
+
+// divWordsShortTo sets the len(u) words of q, which may be u, to u / v, and
+// returns the remainder.
+func divWordsShortTo(wk *Work, q, u []uint64, v uint64) uint64 {
+	if wk != nil {
+		return divWork(wk, q, u, v)
+	}
 	var r uint64
 	for i := len(u) - 1; i >= 0; i-- {
 		hi, lo := bits.Mul64(r, radix)
@@ -469,29 +571,75 @@ func divWordsShort(u []uint64, v uint64) ([]uint64, uint64) {
 		hi += c
 		q[i], r = bits.Div64(hi, lo, v)
 	}
-	return q, r
+	return r
+}
+
+// divWork is divWordsShortTo in pieces.
+func divWork(wk *Work, q, u []uint64, v uint64) uint64 {
+	var r uint64
+	for i := len(u) - 1; i >= 0; {
+		// The pieces are counted from the most significant word.
+		for end := len(u) - wk.next(len(u)-1-i, len(u), divCost); i >= end; i-- {
+			hi, lo := bits.Mul64(r, radix)
+			lo, c := bits.Add64(lo, u[i], 0)
+			q[i], r = bits.Div64(hi+c, lo, v)
+		}
+	}
+	return r
 }
 
 // divModWordsBase is _mpd_basedivmod(): Knuth's algorithm D in radix 10**19.
 // len(v) >= 2, len(u) >= len(v), v normalized (top word non-zero).
-func divModWordsBase(u, v []uint64) (q, r []uint64) {
+func divModWordsBase(wk *Work, u, v []uint64) (q, r []uint64) {
+	q, r, d := divWordsBase(wk, u, v)
+	if d == 1 {
+		return q, append([]uint64(nil), r...)
+	}
+	if len(u) <= 3*len(v) {
+		divWordsShortTo(wk, r, r, d)
+		return q, r
+	}
+	// Not in the memory of r, which is much more.
+	r, _ = divWordsShort(wk, r, d)
+	return q, r
+}
+
+// divWordsBase is divModWordsBase without the last step: r, which has len(v)
+// words, is d times the remainder.
+func divWordsBase(wk *Work, u, v []uint64) (q, r []uint64, d uint64) {
 	n := len(v)
 	m := len(u) - n
 	// Normalize so that the top word of v is at least radix/2.
-	d := radix / (v[n-1] + 1)
+	d = radix / (v[n-1] + 1)
 	var un, vn []uint64
 	if d == 1 {
 		un = make([]uint64, len(u)+1)
 		copy(un, u)
 		vn = v
 	} else {
-		un = mulWordsShort(u, d)
-		vn = mulWordsShort(v, d)[:n]
+		un = mulWordsShort(wk, u, d)
+		vn = mulWordsShort(wk, v, d)[:n]
 	}
 	q = make([]uint64, m+1)
+	j := m
+	if wk != nil {
+		for piece := loopPiece/n + 1; j >= piece; j -= piece {
+			wk.did(piece * n * divCost)
+			divRows(q, un, vn, j, j-piece+1)
+		}
+		wk.did((j + 1) * n * divCost)
+	}
+	divRows(q, un, vn, j, 0)
+	return q, un[:n], d
+}
+
+// divRows computes the words from q[j] down to q[end] of the quotient, and
+// subtracts their products with vn from un.
+func divRows(q, un, vn []uint64, j, end int) {
+	n := len(vn)
 	vtop := vn[n-1]
 	vsec := vn[n-2]
-	for j := m; j >= 0; j-- {
+	for ; j >= end; j-- {
 		u2, u1, u0 := un[j+n], un[j+n-1], un[j+n-2]
 		var qhat, rhat uint64
 		rhatBig := false
@@ -567,36 +715,50 @@ func divModWordsBase(u, v []uint64) (q, r []uint64) {
 		}
 		q[j] = qhat
 	}
-	// Remainder: un[0..n-1] / d.
-	rem := un[:n]
-	if d != 1 {
-		rem, _ = divWordsShort(rem, d)
-	} else {
-		rem = append([]uint64(nil), rem...)
-	}
-	return q, rem
 }
 
 // quoRemCoeff divides non-negative coefficients (b != 0).
-func quoRemCoeff(a, b coefficient) (q, r coefficient) {
+func quoRemCoeff(wk *Work, a, b coefficient) (q, r coefficient) {
 	if a.w == nil && b.w == nil {
 		return coefficient{small: a.small / b.small}, coefficient{small: a.small % b.small}
 	}
 	if b.w == nil {
-		qw, rem := divWordsShort(a.w, b.small)
+		qw, rem := divWordsShort(wk, a.w, b.small)
 		return coeffFromWords(qw), coefficient{small: rem}
 	}
 	if a.w == nil || cmpWords(a.w, b.w) < 0 {
 		return coefficient{}, a
 	}
-	qw, rw := divWordsDispatch(a.w, b.w)
+	if len(b.w) <= bzCutoff {
+		qw, rw := divModWordsBase(wk, a.w, b.w)
+		return coeffFromWords(qw), coeffFromWords(rw)
+	}
+	qw, rw := divWordsDispatch(wk, a.w, b.w)
 	return coeffFromWords(qw), coeffFromWords(rw)
+}
+
+// quoCoeff returns the quotient of quoRemCoeff, and whether the remainder,
+// which it does not compute, is zero.
+func quoCoeff(wk *Work, a, b coefficient) (q coefficient, exact bool) {
+	if len(b.w) < 2 || len(b.w) > bzCutoff || cmpWords(a.w, b.w) < 0 {
+		q, r := quoRemCoeff(wk, a, b)
+		return q, r.isZero()
+	}
+	qw, rw, _ := divWordsBase(wk, a.w, b.w)
+	exact = true
+	for _, x := range rw {
+		if x != 0 {
+			exact = false
+			break
+		}
+	}
+	return coeffFromWords(qw), exact
 }
 
 // ---------------------------------------------------------------------------
 // The coefficient operations used by the decimal layer.
 
-func addCoeff(a, b coefficient) coefficient {
+func addCoeff(wk *Work, a, b coefficient) coefficient {
 	if a.w == nil && b.w == nil {
 		s, c := bits.Add64(a.small, b.small, 0)
 		if c == 0 && s < radix {
@@ -606,19 +768,19 @@ func addCoeff(a, b coefficient) coefficient {
 		return coefficient{w: []uint64{r, q}}
 	}
 	var ba, bb [1]uint64
-	return coeffFromWords(addWords(a.view(&ba), b.view(&bb)))
+	return coeffFromWords(addWords(wk, a.view(&ba), b.view(&bb)))
 }
 
 // subCoeff returns a-b. It requires a >= b.
-func subCoeff(a, b coefficient) coefficient {
+func subCoeff(wk *Work, a, b coefficient) coefficient {
 	if a.w == nil {
 		return coefficient{small: a.small - b.small}
 	}
 	var bb [1]uint64
-	return coeffFromWords(subWords(a.w, b.view(&bb)))
+	return coeffFromWords(subWords(wk, a.w, b.view(&bb)))
 }
 
-func mulCoeff(a, b coefficient) coefficient {
+func mulCoeff(wk *Work, a, b coefficient) coefficient {
 	if a.isZero() || b.isZero() {
 		return coefficient{}
 	}
@@ -631,17 +793,12 @@ func mulCoeff(a, b coefficient) coefficient {
 		return coefficient{w: []uint64{r, q}}
 	}
 	var ba, bb [1]uint64
-	return coeffFromWords(mulWordsDispatch(a.view(&ba), b.view(&bb)))
-}
-
-// mulCoeffUint multiplies by a machine word.
-func mulCoeffUint(a coefficient, x uint64) coefficient {
-	return mulCoeff(a, coeffSmall(x))
+	return coeffFromWords(mulWordsDispatch(wk, a.view(&ba), b.view(&bb)))
 }
 
 // shiftlCoeff appends n decimal zeros (mpd_qshiftl). ok is false when the
 // requested coefficient is beyond the implementation's allocation bound.
-func shiftlCoeff(a coefficient, n int64) (coefficient, bool) {
+func shiftlCoeff(wk *Work, a coefficient, n int64) (coefficient, bool) {
 	if n == 0 || a.isZero() {
 		return a, true
 	}
@@ -674,6 +831,10 @@ func shiftlCoeff(a coefficient, n int64) (coefficient, bool) {
 	}
 	w := make([]uint64, k+len(u)+1)
 	p := mpdPow10[r]
+	if wk != nil {
+		mulWork(wk, w[k:], u, p)
+		return coeffFromWords(w), true
+	}
 	var carry uint64
 	for i, x := range u {
 		hi, lo := bits.Mul64(x, p)
@@ -734,7 +895,7 @@ func roundIndicator(first uint64, rest bool) uint64 {
 
 // shiftrCoeff removes n decimal digits (mpd_qshiftr) and returns libmpdec's
 // rounding indicator. adigits is the digit count of a.
-func shiftrCoeff(a coefficient, adigits int64, n int64) (coefficient, uint64) {
+func shiftrCoeff(wk *Work, a coefficient, adigits int64, n int64) (coefficient, uint64) {
 	if n == 0 || a.isZero() {
 		return a, 0
 	}
@@ -751,27 +912,48 @@ func shiftrCoeff(a coefficient, adigits int64, n int64) (coefficient, uint64) {
 		r := a.small % d
 		return coefficient{small: q}, roundIndicator(r/mpdPow10[n-1], r%mpdPow10[n-1] != 0)
 	}
-	rnd := roundIndicator(a.digitAt(n-1), a.nonzeroBelow(n-1))
 	k := int(n / rdigits)
 	r := int(n % rdigits)
 	u := a.w[k:]
 	if r == 0 {
+		rnd := roundIndicator(a.digitAt(n-1), a.nonzeroBelow(n-1))
 		return coeffFromWords(append([]uint64(nil), u...)), rnd
 	}
 	w := make([]uint64, len(u))
 	d := mpdPow10[r]
 	m := mpdPow10[rdigits-r]
-	for i := range u {
-		w[i] = u[i] / d
-		if i+1 < len(u) {
-			w[i] += (u[i+1] % d) * m
-		}
+	// The digits that go are those below d in u[0] and the words before it.
+	low, p := u[0]%d, mpdPow10[r-1]
+	first := low / p
+	rnd := roundIndicator(first, low != first*p || k != 0 && a.nonzeroBelow(int64(k)*rdigits))
+	if wk != nil {
+		shiftrWork(wk, w, u, d, m)
+		return coeffFromWords(w), rnd
+	}
+	w[0] = u[0] / d
+	for i := 1; i < len(u); i++ {
+		q := u[i] / d
+		w[i-1] += (u[i] - q*d) * m
+		w[i] = q
 	}
 	return coeffFromWords(w), rnd
 }
 
-func incrCoeff(a coefficient) coefficient {
-	return addCoeff(a, coefficient{small: 1})
+// shiftrWork sets the len(u) words of w to u / d in pieces, where d * m is
+// the radix.
+func shiftrWork(wk *Work, w, u []uint64, d, m uint64) {
+	w[0] = u[0] / d
+	for i := 1; i < len(u); {
+		for end := wk.next(i, len(u), divCost); i < end; i++ {
+			q := u[i] / d
+			w[i-1] += (u[i] - q*d) * m
+			w[i] = q
+		}
+	}
+}
+
+func incrCoeff(wk *Work, a coefficient) coefficient {
+	return addCoeff(wk, a, coefficient{small: 1})
 }
 
 // trailingZerosCoeff is mpd_trail_zeros(): the number of trailing decimal
@@ -831,26 +1013,47 @@ func (c coefficient) isPow10() bool {
 // ---------------------------------------------------------------------------
 // Conversions.
 
-// String returns the decimal digits ("0" for zero).
-func (c coefficient) String() string {
+// digits returns the decimal digits ("0" for zero).
+func (c coefficient) digits(wk *Work) string {
 	if c.w == nil {
 		return u64String(c.small)
 	}
 	n := len(c.w)
+	if n <= 2 {
+		// The default precision: one allocation, that of the string.
+		var buf [2 * rdigits]byte
+		i := len(buf)
+		for x := c.w[0]; i > rdigits; x /= 10 {
+			i--
+			buf[i] = byte('0' + x%10)
+		}
+		for x := c.w[1]; x != 0; x /= 10 {
+			i--
+			buf[i] = byte('0' + x%10)
+		}
+		return string(buf[i:])
+	}
 	top := u64String(c.w[n-1])
-	b := make([]byte, 0, len(top)+(n-1)*rdigits)
-	b = append(b, top...)
+	var b strings.Builder
+	b.Grow(len(top) + (n-1)*rdigits)
+	b.WriteString(top)
 	for i := n - 2; i >= 0; i-- {
+		if i%1024 == 0 {
+			wk.did(1024 * digitsCost)
+		}
 		x := c.w[i]
 		var tmp [rdigits]byte
 		for j := rdigits - 1; j >= 0; j-- {
 			tmp[j] = byte('0' + x%10)
 			x /= 10
 		}
-		b = append(b, tmp[:]...)
+		b.Write(tmp[:])
 	}
-	return string(b)
+	return b.String()
 }
+
+// String returns the decimal digits of c.
+func (c coefficient) String() string { return c.digits(nil) }
 
 func u64String(x uint64) string {
 	if x == 0 {
@@ -867,7 +1070,7 @@ func u64String(x uint64) string {
 }
 
 // coeffFromDigits builds a coefficient from ASCII decimal digits.
-func coeffFromDigits(s string) coefficient {
+func coeffFromDigits(wk *Work, s string) coefficient {
 	n := len(s)
 	if n <= rdigits {
 		var x uint64
@@ -880,6 +1083,7 @@ func coeffFromDigits(s string) coefficient {
 	w := make([]uint64, nw)
 	end := n
 	for i := 0; i < nw; i++ {
+		wk.did(digitsCost)
 		start := end - rdigits
 		if start < 0 {
 			start = 0
@@ -950,14 +1154,14 @@ func coeffBig(x *big.Int) coefficient {
 	if x.IsUint64() {
 		return coeffSmall(x.Uint64())
 	}
-	return coeffFromDigits(new(big.Int).Abs(x).Text(10))
+	return coeffFromDigits(nil, new(big.Int).Abs(x).Text(10))
 }
 
 func coeffBigOwned(x *big.Int) coefficient { return coeffBig(x) }
 
 // pow10Coeff is 10**n.
 func pow10Coeff(n int64) coefficient {
-	c, _ := shiftlCoeff(coefficient{small: 1}, n)
+	c, _ := shiftlCoeff(nil, coefficient{small: 1}, n)
 	return c
 }
 

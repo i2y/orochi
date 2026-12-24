@@ -219,6 +219,7 @@ func ValidateLconv(spec *Spec) bool {
 
 // mbstr accumulates a multibyte string written in reverse order.
 type mbstr struct {
+	wk     *Work
 	nbytes int64
 	nchars int64
 	cur    int64
@@ -243,6 +244,7 @@ func (d *mbstr) copyPad(n int64) {
 	d.cur -= n
 	if d.data != nil {
 		for i := int64(0); i < n; i++ {
+			d.wk.did(1)
 			d.data[d.cur+i] = '0'
 		}
 	}
@@ -273,7 +275,10 @@ func (d *mbstr) addSepDot(sign byte, hasSign bool, src string, dot string, rest 
 	if len(spec.Grouping) > 0 {
 		consume = int64(spec.Grouping[0])
 	}
-	for {
+	for groups := 1; ; groups++ {
+		if groups%loopPiece == 0 {
+			d.wk.did(loopPiece * groupCost)
+		}
 		if len(spec.Grouping) == 0 || spec.Grouping[g] == 0 || spec.Grouping[g] == CHAR_MAX || consume > nSrc {
 			consume = nSrc
 		}
@@ -331,7 +336,7 @@ func (d *mbstr) copyChar(src string) {
 
 // applyLconv is _mpd_apply_lconv(): insert decimal point, separators and
 // zero padding into a plain numeric string.
-func applyLconv(numstr string, spec *Spec) (string, int64, bool) {
+func applyLconv(wk *Work, numstr string, spec *Spec) (string, int64, bool) {
 	dp := numstr
 	sign := byte(0)
 	hasSign := false
@@ -342,7 +347,9 @@ func applyLconv(numstr string, spec *Spec) (string, int64, bool) {
 	}
 	i := 0
 	for i < len(dp) && dp[i] >= '0' && dp[i] <= '9' {
-		i++
+		if i++; i%bytePiece == 0 {
+			wk.did(bytePiece)
+		}
 	}
 	intpart := dp[:i]
 	rest := dp[i:]
@@ -358,17 +365,17 @@ func applyLconv(numstr string, spec *Spec) (string, int64, bool) {
 	}
 
 	// first run: compute size
-	var meas mbstr
+	meas := mbstr{wk: wk}
 	meas.addSepDot(sign, hasSign, intpart, dot, rest, spec)
 	// second run: write
-	out := mbstr{nbytes: meas.nbytes, data: make([]byte, meas.nbytes)}
+	out := mbstr{wk: wk, nbytes: meas.nbytes, data: make([]byte, meas.nbytes)}
 	out.addSepDot(sign, hasSign, intpart, dot, rest, spec)
 	// a decimal point or separator of several bytes counts as one character
 	return string(out.data), out.nchars, true
 }
 
 // addPad is _mpd_add_pad().
-func addPad(numstr string, nchars int64, spec *Spec) string {
+func addPad(wk *Work, numstr string, nchars int64, spec *Spec) string {
 	if nchars >= spec.MinWidth {
 		return numstr
 	}
@@ -397,10 +404,12 @@ func addPad(numstr string, nchars int64, spec *Spec) string {
 	var b strings.Builder
 	b.WriteString(prefix)
 	for i := int64(0); i < lpad; i++ {
+		wk.did(fillCost)
 		b.WriteString(fill)
 	}
 	b.WriteString(body)
 	for i := int64(0); i < rpad; i++ {
+		wk.did(fillCost)
 		b.WriteString(fill)
 	}
 	return b.String()
@@ -516,7 +525,7 @@ func QformatSpec(dec *Mpd, spec *Spec, ctx *Context, status *uint32) (string, bo
 		}
 	}
 
-	result := mpdToString(&d, flags, dplace)
+	result := mpdToString(ctx.Work, &d, flags, dplace)
 	nchars := int64(len(result))
 
 	if spec.Dot != "" && !d.isspecial() {
@@ -525,7 +534,7 @@ func QformatSpec(dec *Mpd, spec *Spec, ctx *Context, status *uint32) (string, bo
 			return "", false
 		}
 		var ok bool
-		result, nchars, ok = applyLconv(result, spec)
+		result, nchars, ok = applyLconv(ctx.Work, result, spec)
 		if !ok {
 			*status |= MPD_Malloc_error
 			return "", false
@@ -533,7 +542,7 @@ func QformatSpec(dec *Mpd, spec *Spec, ctx *Context, status *uint32) (string, bo
 	}
 
 	if spec.MinWidth != 0 {
-		result = addPad(result, nchars, spec)
+		result = addPad(ctx.Work, result, nchars, spec)
 	}
 
 	return result, true

@@ -5,13 +5,13 @@ import (
 	"testing"
 )
 
-func benchMul(b *testing.B, n int, f func(u, v []uint64) []uint64) {
+func benchMul(b *testing.B, n int, f func(wk *Work, u, v []uint64) []uint64) {
 	r := rand.New(rand.NewSource(1))
 	u := randWords(r, n, 1)
 	v := randWords(r, n, 1)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		f(u, v)
+		f(nil, u, v)
 	}
 }
 
@@ -21,9 +21,9 @@ func BenchmarkMul(b *testing.B) {
 		b.Run("fnt/"+itoa(n), func(b *testing.B) { benchMul(b, n, mulWordsFNT) })
 		if n <= 1024 {
 			b.Run("base/"+itoa(n), func(b *testing.B) {
-				benchMul(b, n, func(u, v []uint64) []uint64 {
+				benchMul(b, n, func(wk *Work, u, v []uint64) []uint64 {
 					w := make([]uint64, len(u)+len(v))
-					baseMul(w, u, v)
+					baseMul(wk, w, u, v)
 					return w
 				})
 			})

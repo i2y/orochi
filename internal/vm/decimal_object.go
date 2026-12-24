@@ -39,7 +39,8 @@ func PyDec_FromMpdType(ts *ThreadState, typ *TypeObject, x mpdec.Mpd) Value {
 	return v
 }
 
-func decNumericAsASCII(u Value, stripWS, ignoreUnderscores bool) string {
+// decNumericAsASCII is numeric_as_ascii. ok is false when an exception is set.
+func decNumericAsASCII(ts *ThreadState, u Value, stripWS, ignoreUnderscores bool) (text string, ok bool) {
 	// orochi: an ASCII string is its own result, unless something is taken
 	// out of its middle.
 	if s := asStr(u); PyUnicode_IS_ASCII(s) {
@@ -53,7 +54,7 @@ func decNumericAsASCII(u Value, stripWS, ignoreUnderscores bool) string {
 			}
 		}
 		if strings.IndexByte(data, 0) < 0 && !(ignoreUnderscores && strings.IndexByte(data, '_') >= 0) {
-			return data
+			return data, true
 		}
 	}
 	runes := asStr(u).runes()
@@ -67,7 +68,10 @@ func decNumericAsASCII(u Value, stripWS, ignoreUnderscores bool) string {
 	}
 	var b strings.Builder
 	b.Grow(len(runes))
-	for _, ch := range runes {
+	for i, ch := range runes {
+		if i%decCheckItems == decCheckItems-1 && PyErr_CheckSignals(ts) != 0 {
+			return "", false
+		}
 		if ignoreUnderscores && ch == '_' {
 			continue
 		}
@@ -81,21 +85,24 @@ func decNumericAsASCII(u Value, stripWS, ignoreUnderscores bool) string {
 		}
 		d := Py_UNICODE_TODECIMAL(ch)
 		if d < 0 {
-			return ""
+			return "", true
 		}
 		b.WriteByte(byte('0' + d))
 	}
-	return b.String()
+	return b.String(), true
 }
 
 func PyDecType_FromCString(ts *ThreadState, typ *TypeObject, s string, context Value) Value {
-	status := uint32(0)
 	v := newDecimalObject(ts, typ)
 	if v.IsNULL() {
 		return v
 	}
 	c := asDecContext(context)
-	asDecimal(v).dec = mpdec.QsetString(s, &c.ctx, &status)
+	x, status, ok := decSetString(ts, s, &c.ctx)
+	if !ok {
+		return NULL
+	}
+	asDecimal(v).dec = x
 	if decAddstatus(ts, context, status) != 0 {
 		return NULL
 	}
@@ -103,13 +110,16 @@ func PyDecType_FromCString(ts *ThreadState, typ *TypeObject, s string, context V
 }
 
 func PyDecType_FromCStringExact(ts *ThreadState, typ *TypeObject, s string, context Value) Value {
-	status := uint32(0)
 	v := newDecimalObject(ts, typ)
 	if v.IsNULL() {
 		return v
 	}
 	maxctx := mpdec.Maxcontext()
-	asDecimal(v).dec = mpdec.QsetString(s, &maxctx, &status)
+	x, status, ok := decSetString(ts, s, &maxctx)
+	if !ok {
+		return NULL
+	}
+	asDecimal(v).dec = x
 	if status&(mpdec.MPD_Inexact|mpdec.MPD_Rounded|mpdec.MPD_Clamped) != 0 {
 		st := uint32(0)
 		asDecimal(v).dec = mpdec.Seterror(mpdec.MPD_Invalid_operation, &st)
@@ -123,11 +133,19 @@ func PyDecType_FromCStringExact(ts *ThreadState, typ *TypeObject, s string, cont
 }
 
 func PyDecType_FromUnicodeExactWS(ts *ThreadState, typ *TypeObject, u Value, context Value) Value {
-	return PyDecType_FromCStringExact(ts, typ, decNumericAsASCII(u, true, true), context)
+	s, ok := decNumericAsASCII(ts, u, true, true)
+	if !ok {
+		return NULL
+	}
+	return PyDecType_FromCStringExact(ts, typ, s, context)
 }
 
 func PyDecType_FromUnicode(ts *ThreadState, typ *TypeObject, u Value, context Value) Value {
-	return PyDecType_FromCString(ts, typ, decNumericAsASCII(u, false, false), context)
+	s, ok := decNumericAsASCII(ts, u, false, false)
+	if !ok {
+		return NULL
+	}
+	return PyDecType_FromCString(ts, typ, s, context)
 }
 
 // mpdFromPythonLong is the conversion of dec_from_long: an int that
@@ -146,7 +164,9 @@ func mpdFromPythonLong(ts *ThreadState, v Value, ctx *mpdec.Context, status *uin
 		if w.failed {
 			return mpdec.Mpd{}, false
 		}
-		return mpdec.QsetString(digits, ctx, status), true
+		d, st, ok := decSetString(ts, digits, ctx)
+		*status |= st
+		return d, ok
 	}
 	sign := uint8(mpdec.MPD_POS)
 	abs := x
@@ -283,11 +303,19 @@ func decApply(ts *ThreadState, v Value, context Value) Value {
 	status := uint32(0)
 	c := asDecContext(context)
 	x := asDecimal(v).dec
+	if mpdec.LongUnary(&x, &c.ctx) {
+		return decLongApply(ts, x, context)
+	}
 	x = mpdec.Qfinalize(x, &c.ctx, &status)
 	if decAddstatus(ts, context, status) != 0 {
 		return NULL
 	}
 	return PyDec_FromMpd(ts, x, &c.ctx)
+}
+
+func decLongApply(ts *ThreadState, x mpdec.Mpd, context Value) Value {
+	return decLongResult(ts, context, &asDecContext(context).ctx,
+		func(ctx *mpdec.Context, status *uint32) mpdec.Mpd { return mpdec.Qfinalize(x, ctx, status) })
 }
 
 func PyDec_FromObject(ts *ThreadState, v Value, context Value) Value {

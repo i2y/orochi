@@ -15,7 +15,7 @@ func dec(coeff uint64, exp int64) Mpd {
 
 func requireSci(t *testing.T, x Mpd, want string) {
 	t.Helper()
-	if got := ToSci(&x, true); got != want {
+	if got := ToSci(&x, true, nil); got != want {
 		t.Fatalf("ToSci = %q, want %q", got, want)
 	}
 }
@@ -38,19 +38,19 @@ func TestAddSub(t *testing.T) {
 	var st uint32
 	a := dec(12345, -2)
 	b := dec(5, 0)
-	if r := Qadd(&a, &b, &ctx, &st); ToSci(&r, true) != "128.45" {
-		t.Fatalf("123.45+5 = %q", ToSci(&r, true))
+	if r := Qadd(&a, &b, &ctx, &st); ToSci(&r, true, nil) != "128.45" {
+		t.Fatalf("123.45+5 = %q", ToSci(&r, true, nil))
 	}
-	if r := Qsub(&a, &b, &ctx, &st); ToSci(&r, true) != "118.45" {
-		t.Fatalf("123.45-5 = %q", ToSci(&r, true))
+	if r := Qsub(&a, &b, &ctx, &st); ToSci(&r, true, nil) != "118.45" {
+		t.Fatalf("123.45-5 = %q", ToSci(&r, true, nil))
 	}
 	neg := b
 	neg.Flags = MPD_NEG
-	if r := Qadd(&a, &neg, &ctx, &st); ToSci(&r, true) != "118.45" {
-		t.Fatalf("123.45+(-5) = %q", ToSci(&r, true))
+	if r := Qadd(&a, &neg, &ctx, &st); ToSci(&r, true, nil) != "118.45" {
+		t.Fatalf("123.45+(-5) = %q", ToSci(&r, true, nil))
 	}
-	if r := Qsub(&neg, &a, &ctx, &st); ToSci(&r, true) != "-128.45" {
-		t.Fatalf("-5-123.45 = %q", ToSci(&r, true))
+	if r := Qsub(&neg, &a, &ctx, &st); ToSci(&r, true, nil) != "-128.45" {
+		t.Fatalf("-5-123.45 = %q", ToSci(&r, true, nil))
 	}
 }
 
@@ -61,13 +61,13 @@ func TestAddExactZeroSign(t *testing.T) {
 	b := dec(1, 0)
 	b.Flags = MPD_NEG
 	r := Qadd(&a, &b, &ctx, &st)
-	if ToSci(&r, true) != "0" {
-		t.Fatalf("1 + -1 = %q", ToSci(&r, true))
+	if ToSci(&r, true, nil) != "0" {
+		t.Fatalf("1 + -1 = %q", ToSci(&r, true, nil))
 	}
 	ctx.Round = MPD_ROUND_FLOOR
 	r = Qadd(&a, &b, &ctx, &st)
-	if ToSci(&r, true) != "-0" {
-		t.Fatalf("floor 1 + -1 = %q", ToSci(&r, true))
+	if ToSci(&r, true, nil) != "-0" {
+		t.Fatalf("floor 1 + -1 = %q", ToSci(&r, true, nil))
 	}
 }
 
@@ -77,8 +77,8 @@ func TestTinyOperandAddition(t *testing.T) {
 	a := dec(1, 0)
 	b := dec(5, -100)
 	r := Qadd(&a, &b, &ctx, &st)
-	if ToSci(&r, true) != "1.000000000000000000000000000" {
-		t.Fatalf("tiny addition = %q", ToSci(&r, true))
+	if ToSci(&r, true, nil) != "1.000000000000000000000000000" {
+		t.Fatalf("tiny addition = %q", ToSci(&r, true, nil))
 	}
 	if st&(MPD_Rounded|MPD_Inexact) != MPD_Rounded|MPD_Inexact {
 		t.Fatalf("tiny addition status %#x", st)
@@ -114,8 +114,8 @@ func TestHalfEvenRounding(t *testing.T) {
 	} {
 		x := dec(tc.coeff, 0)
 		r := Qplus(&x, &ctx, &st)
-		if ToSci(&r, true) != tc.want {
-			t.Fatalf("round %d = %q, want %q", tc.coeff, ToSci(&r, true), tc.want)
+		if ToSci(&r, true, nil) != tc.want {
+			t.Fatalf("round %d = %q, want %q", tc.coeff, ToSci(&r, true, nil), tc.want)
 		}
 	}
 }
@@ -147,7 +147,7 @@ func TestParseStrings(t *testing.T) {
 		{"-sNaN0042", "-sNaN42"},
 	} {
 		x := parseForTest(t, tc.in)
-		if got := ToSci(&x, true); got != tc.want {
+		if got := ToSci(&x, true, nil); got != tc.want {
 			t.Fatalf("parse %q -> %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -168,7 +168,7 @@ func TestDiv(t *testing.T) {
 		b := parseForTest(t, tc.b)
 		st = 0
 		r := Qdiv(&a, &b, &ctx, &st)
-		if got := ToSci(&r, true); got != tc.want {
+		if got := ToSci(&r, true, nil); got != tc.want {
 			t.Fatalf("%s/%s = %q, want %q (status %#x)", tc.a, tc.b, got, tc.want, st)
 		}
 	}
@@ -180,10 +180,10 @@ func TestDivmod(t *testing.T) {
 	a := parseForTest(t, "123.45")
 	b := parseForTest(t, "1.01")
 	q, r := Qdivmod(&a, &b, &ctx, &st)
-	if got := ToSci(&q, true); got != "122" {
+	if got := ToSci(&q, true, nil); got != "122" {
 		t.Fatalf("divmod quotient %q", got)
 	}
-	if got := ToSci(&r, true); got != "0.23" {
+	if got := ToSci(&r, true, nil); got != "0.23" {
 		t.Fatalf("divmod remainder %q", got)
 	}
 }
@@ -203,7 +203,7 @@ func TestQuantize(t *testing.T) {
 		q := parseForTest(t, tc.quantum)
 		st = 0
 		r := Qquantize(&a, &q, &ctx, &st)
-		if got := ToSci(&r, true); got != tc.want {
+		if got := ToSci(&r, true, nil); got != tc.want {
 			t.Fatalf("quantize(%s,%s) = %q, want %q", tc.a, tc.quantum, got, tc.want)
 		}
 	}
@@ -218,13 +218,13 @@ func TestIntegralRounding(t *testing.T) {
 		{"0.000", "0", "0", "0"},
 	} {
 		x := parseForTest(t, tc.in)
-		if got := ToSci(ptr(Qtrunc(&x, &ctx, &st)), true); got != tc.trunc {
+		if got := ToSci(ptr(Qtrunc(&x, &ctx, &st)), true, nil); got != tc.trunc {
 			t.Fatalf("trunc(%s)=%s", tc.in, got)
 		}
-		if got := ToSci(ptr(Qfloor(&x, &ctx, &st)), true); got != tc.floor {
+		if got := ToSci(ptr(Qfloor(&x, &ctx, &st)), true, nil); got != tc.floor {
 			t.Fatalf("floor(%s)=%s", tc.in, got)
 		}
-		if got := ToSci(ptr(Qceil(&x, &ctx, &st)), true); got != tc.ceil {
+		if got := ToSci(ptr(Qceil(&x, &ctx, &st)), true, nil); got != tc.ceil {
 			t.Fatalf("ceil(%s)=%s", tc.in, got)
 		}
 	}
@@ -252,7 +252,7 @@ func TestSqrt(t *testing.T) {
 		st := uint32(0)
 		a := QsetStringExact(c.in, &st)
 		r := Qsqrt(&a, &ctx, &st)
-		got := ToSci(&r, true)
+		got := ToSci(&r, true, nil)
 		if got != c.want {
 			t.Errorf("sqrt(%s) prec=%d: got %s want %s (status %#x)", c.in, c.prec, got, c.want, st)
 		}
@@ -286,7 +286,7 @@ func TestExp(t *testing.T) {
 		st := uint32(0)
 		a := QsetStringExact(c.in, &st)
 		r := Qexp(&a, &ctx, &st)
-		got := ToSci(&r, true)
+		got := ToSci(&r, true, nil)
 		if got != c.want {
 			t.Errorf("exp(%s) prec=%d: got %s want %s (status %#x)", c.in, c.prec, got, c.want, st)
 		}
@@ -306,12 +306,12 @@ func TestLnLog10(t *testing.T) {
 		st := uint32(0)
 		a := QsetStringExact(c[0], &st)
 		r := Qln(&a, &ctx, &st)
-		if got := ToSci(&r, true); got != c[1] {
+		if got := ToSci(&r, true, nil); got != c[1] {
 			t.Errorf("ln(%s): got %s want %s (status %#x)", c[0], got, c[1], st)
 		}
 		st = 0
 		r = Qlog10(&a, &ctx, &st)
-		if got := ToSci(&r, true); got != c[2] {
+		if got := ToSci(&r, true, nil); got != c[2] {
 			t.Errorf("log10(%s): got %s want %s (status %#x)", c[0], got, c[2], st)
 		}
 	}
@@ -336,7 +336,7 @@ func TestPow(t *testing.T) {
 		b := QsetStringExact(c[1], &st)
 		st = 0
 		r := Qpow(&a, &b, &ctx, &st)
-		if got := ToSci(&r, true); got != c[2] {
+		if got := ToSci(&r, true, nil); got != c[2] {
 			t.Errorf("pow(%s,%s): got %s want %s (status %#x)", c[0], c[1], got, c[2], st)
 		}
 	}
@@ -348,7 +348,7 @@ func TestNextPlusInf(t *testing.T) {
 	st := uint32(0)
 	a := QsetStringExact("-Infinity", &st)
 	r := QnextPlus(&a, &ctx, &st)
-	if got := ToSci(&r, true); got != "-9.99999999E+999999" {
+	if got := ToSci(&r, true, nil); got != "-9.99999999E+999999" {
 		t.Errorf("nextplus(-inf): got %s exp=%d flags=%#x", got, r.Exp, r.Flags)
 	}
 }
@@ -361,14 +361,14 @@ func TestRemNearFlags(t *testing.T) {
 	b := QsetStringExact("0.5000000001", &st)
 	st = 0
 	r := QremNear(&a, &b, &ctx, &st)
-	t.Logf("result %s status %#x", ToSci(&r, true), st)
+	t.Logf("result %s status %#x", ToSci(&r, true, nil), st)
 	if st != 0 {
 		t.Errorf("unexpected status %#x", st)
 	}
 	// also test plain qrem for flag pollution
 	st = 0
 	r = Qrem(&a, &b, &ctx, &st)
-	t.Logf("qrem result %s status %#x", ToSci(&r, true), st)
+	t.Logf("qrem result %s status %#x", ToSci(&r, true, nil), st)
 }
 
 func TestRemNearTrace(t *testing.T) {
@@ -379,23 +379,23 @@ func TestRemNearTrace(t *testing.T) {
 	b := QsetStringExact("0.5000000001", &st)
 	st = 0
 	q, r := Qdivmod(&a, &b, &ctx, &st)
-	t.Logf("after divmod: q=%s r=%s status %#x", ToSci(&q, true), ToSci(&r, true), st)
+	t.Logf("after divmod: q=%s r=%s status %#x", ToSci(&q, true, nil), ToSci(&r, true, nil), st)
 	wctx := Maxcontext()
 	q2 := Qsub(&r, &b, &wctx, &wctx.Status)
-	t.Logf("q2 = %s wstatus %#x", ToSci(&q2, true), wctx.Status)
+	t.Logf("q2 = %s wstatus %#x", ToSci(&q2, true, nil), wctx.Status)
 	st2 := uint32(0)
 	fin := Qfinalize(q2, &ctx, &st2)
-	t.Logf("finalized %s status %#x", ToSci(&fin, true), st2)
+	t.Logf("finalized %s status %#x", ToSci(&fin, true, nil), st2)
 }
 
 func TestNanDigits(t *testing.T) {
 	st := uint32(0)
 	a := QsetStringExact("NaN", &st)
-	t.Logf("NaN: digits=%d coeff-zero=%v str=%s", a.Digits, a.Coeff.isZero(), ToSci(&a, true))
+	t.Logf("NaN: digits=%d coeff-zero=%v str=%s", a.Digits, a.Coeff.isZero(), ToSci(&a, true, nil))
 	b := QsetStringExact("NaN0", &st)
-	t.Logf("NaN0: digits=%d str=%s", b.Digits, ToSci(&b, true))
+	t.Logf("NaN0: digits=%d str=%s", b.Digits, ToSci(&b, true, nil))
 	c := QsetStringExact("NaN123", &st)
-	t.Logf("NaN123: digits=%d str=%s", c.Digits, ToSci(&c, true))
+	t.Logf("NaN123: digits=%d str=%s", c.Digits, ToSci(&c, true, nil))
 }
 
 func TestPowmodHuge(t *testing.T) {
@@ -406,7 +406,7 @@ func TestPowmodHuge(t *testing.T) {
 	m := QsetStringExact("17291065", &st)
 	st = 0
 	r := Qpowmod(&a, &e, &m, &ctx, &st)
-	t.Logf("powmod: %s status %#x", ToSci(&r, true), st)
+	t.Logf("powmod: %s status %#x", ToSci(&r, true, nil), st)
 }
 
 func TestFormat(t *testing.T) {

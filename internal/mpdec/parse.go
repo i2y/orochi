@@ -37,36 +37,38 @@ import (
 
 func digit(c byte) bool { return c >= '0' && c <= '9' }
 
-func scanDpointExp(s string) (coeff int, dpoint int, exp int, end int, ok bool) {
+func scanDpointExp(wk *Work, s string) (coeff int, dpoint int, exp int, end int, ok bool) {
 	coeff, dpoint, exp = -1, -1, -1
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '.':
-			if dpoint >= 0 || exp >= 0 {
-				return 0, 0, 0, 0, false
-			}
-			dpoint = i
-		case 'E', 'e':
-			if exp >= 0 {
-				return 0, 0, 0, 0, false
-			}
-			exp = i
-			if i+1 < len(s) && (s[i+1] == '+' || s[i+1] == '-') {
-				i++
-			}
-		default:
-			if !digit(s[i]) {
-				return 0, 0, 0, 0, false
-			}
-			if coeff < 0 && exp < 0 {
-				if s[i] == '0' {
-					if i+1 >= len(s) || !digit(s[i+1]) {
-						if !(i+1 < len(s) && s[i+1] == '.' && i+2 < len(s) && digit(s[i+2])) {
-							coeff = i
+	for i := 0; i < len(s); {
+		for end := wk.nextBytes(i, len(s)); i < end; i++ {
+			switch s[i] {
+			case '.':
+				if dpoint >= 0 || exp >= 0 {
+					return 0, 0, 0, 0, false
+				}
+				dpoint = i
+			case 'E', 'e':
+				if exp >= 0 {
+					return 0, 0, 0, 0, false
+				}
+				exp = i
+				if i+1 < len(s) && (s[i+1] == '+' || s[i+1] == '-') {
+					i++
+				}
+			default:
+				if !digit(s[i]) {
+					return 0, 0, 0, 0, false
+				}
+				if coeff < 0 && exp < 0 {
+					if s[i] == '0' {
+						if i+1 >= len(s) || !digit(s[i+1]) {
+							if !(i+1 < len(s) && s[i+1] == '.' && i+2 < len(s) && digit(s[i+2])) {
+								coeff = i
+							}
 						}
+					} else {
+						coeff = i
 					}
-				} else {
-					coeff = i
 				}
 			}
 		}
@@ -74,32 +76,30 @@ func scanDpointExp(s string) (coeff int, dpoint int, exp int, end int, ok bool) 
 	return coeff, dpoint, exp, len(s), true
 }
 
-func scanPayload(s string) (coeff int, end int, ok bool) {
+func scanPayload(wk *Work, s string) (coeff int, end int, ok bool) {
 	i := 0
 	for i < len(s) && s[i] == '0' {
-		i++
+		if i++; i%bytePiece == 0 {
+			wk.did(bytePiece)
+		}
 	}
 	coeff = i
 	for i < len(s) && digit(s[i]) {
-		i++
+		if i++; i%bytePiece == 0 {
+			wk.did(bytePiece)
+		}
 	}
 	return coeff, i, i == len(s)
 }
 
-func parseCoeff(s string) coefficient { return coeffFromDigits(s) }
-
-func decimalDigitsFromParts(s string, dpoint int) coefficient {
+func decimalDigitsFromParts(wk *Work, s string, dpoint int) coefficient {
 	if dpoint < 0 {
-		return parseCoeff(s)
+		return coeffFromDigits(wk, s)
 	}
-	var b strings.Builder
-	b.Grow(len(s) - 1)
-	for i := 0; i < len(s); i++ {
-		if i != dpoint {
-			b.WriteByte(s[i])
-		}
+	if dpoint < len(s) {
+		s = s[:dpoint] + s[dpoint+1:]
 	}
-	return parseCoeff(b.String())
+	return coeffFromDigits(wk, s)
 }
 
 func parseExponent(s string) (int64, bool) {
@@ -161,6 +161,7 @@ func QsetString(str string, ctx *Context, status *uint32) Mpd {
 	if r, ok := parseShort(str); ok {
 		return Qfinalize(r, ctx, status)
 	}
+	wk := ctx.Work
 	s := str
 	sign := uint8(MPD_POS)
 	if len(s) > 0 && s[0] == '+' {
@@ -175,13 +176,13 @@ func QsetString(str string, ctx *Context, status *uint32) Mpd {
 	var expv int64
 	special := uint8(0)
 
-	ls := strings.ToLower(s)
+	ls := strings.ToLower(s[:min(len(s), len("snan"))]) // as long as the longest prefix below
 	if strings.HasPrefix(ls, "nan") {
 		rest := s[3:]
 		if rest == "" {
 			return Setspecial(sign, MPD_NAN)
 		}
-		start, end, ok := scanPayload(rest)
+		start, end, ok := scanPayload(wk, rest)
 		if !ok {
 			return Seterror(MPD_Conversion_syntax, status)
 		}
@@ -199,7 +200,7 @@ func QsetString(str string, ctx *Context, status *uint32) Mpd {
 		if rest == "" {
 			return Setspecial(sign, MPD_SNAN)
 		}
-		start, end, ok := scanPayload(rest)
+		start, end, ok := scanPayload(wk, rest)
 		if !ok {
 			return Seterror(MPD_Conversion_syntax, status)
 		}
@@ -219,7 +220,7 @@ func QsetString(str string, ctx *Context, status *uint32) Mpd {
 		}
 		return Seterror(MPD_Conversion_syntax, status)
 	} else {
-		coeff, dp, ep, end, ok := scanDpointExp(s)
+		coeff, dp, ep, end, ok := scanDpointExp(wk, s)
 		if !ok || coeff < 0 {
 			return Seterror(MPD_Conversion_syntax, status)
 		}
@@ -263,7 +264,7 @@ func QsetString(str string, ctx *Context, status *uint32) Mpd {
 		coeffText = s[coeff:endCoeff]
 	}
 
-	c := decimalDigitsFromParts(coeffText, relativeDpoint)
+	c := decimalDigitsFromParts(wk, coeffText, relativeDpoint)
 	if special != 0 {
 		r := Setspecial(sign, special)
 		r.Coeff = c

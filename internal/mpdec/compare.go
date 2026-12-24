@@ -35,7 +35,7 @@ import (
 	"math/bits"
 )
 
-func cmpSameAdjexp(a, b *Mpd) int {
+func cmpSameAdjexp(wk *Work, a, b *Mpd) int {
 	if a.Exp == b.Exp {
 		return a.Coeff.cmp(b.Coeff)
 	}
@@ -49,7 +49,7 @@ func cmpSameAdjexp(a, b *Mpd) int {
 		invert = true
 	}
 	shift := aa.Exp - bb.Exp
-	ac, ok := shiftlCoeff(aa.Coeff, shift)
+	ac, ok := shiftlCoeff(wk, aa.Coeff, shift)
 	if !ok {
 		// The shift is the difference of existing digit counts. Reaching the
 		// allocation bound means the larger coefficient certainly wins unless
@@ -75,7 +75,7 @@ func cmpSameAdjexp(a, b *Mpd) int {
 	return c
 }
 
-func cmpNumeric(a, b *Mpd) int {
+func cmpNumeric(wk *Work, a, b *Mpd) int {
 	if a == b {
 		return 0
 	}
@@ -107,10 +107,10 @@ func cmpNumeric(a, b *Mpd) int {
 		}
 		return a.arithSign()
 	}
-	return cmpSameAdjexp(a, b) * a.arithSign()
+	return cmpSameAdjexp(wk, a, b) * a.arithSign()
 }
 
-func cmpAbs(a, b *Mpd) int {
+func cmpAbs(wk *Work, a, b *Mpd) int {
 	if a == b {
 		return 0
 	}
@@ -139,7 +139,7 @@ func cmpAbs(a, b *Mpd) int {
 		}
 		return 1
 	}
-	return cmpSameAdjexp(a, b)
+	return cmpSameAdjexp(wk, a, b)
 }
 
 func boolint(x bool) int {
@@ -150,14 +150,14 @@ func boolint(x bool) int {
 }
 
 // Qcmp is mpd_qcmp(). It returns math.MaxInt for a NaN comparison.
-func Qcmp(a, b *Mpd, status *uint32) int {
+func Qcmp(a, b *Mpd, wk *Work, status *uint32) int {
 	if a.isspecial() || b.isspecial() {
 		if a.isnan() || b.isnan() {
 			*status |= MPD_Invalid_operation
 			return math.MaxInt
 		}
 	}
-	return cmpNumeric(a, b)
+	return cmpNumeric(wk, a, b)
 }
 
 // Qcompare is mpd_qcompare().
@@ -167,7 +167,7 @@ func Qcompare(a, b *Mpd, ctx *Context, status *uint32) (Mpd, int) {
 			return r, math.MaxInt
 		}
 	}
-	c := cmpNumeric(a, b)
+	c := cmpNumeric(ctx.Work, a, b)
 	return Settriple(boolUint(c < 0), uint64(boolint(c != 0)), 0), c
 }
 
@@ -179,12 +179,12 @@ func QcompareSignal(a, b *Mpd, ctx *Context, status *uint32) (Mpd, int) {
 			return r, math.MaxInt
 		}
 	}
-	c := cmpNumeric(a, b)
+	c := cmpNumeric(ctx.Work, a, b)
 	return Settriple(boolUint(c < 0), uint64(boolint(c != 0)), 0), c
 }
 
 // CmpTotal is mpd_cmp_total().
-func CmpTotal(a, b *Mpd) int {
+func CmpTotal(a, b *Mpd, wk *Work) int {
 	if a.sign() != b.sign() {
 		return boolint(b.isnegative()) - boolint(a.isnegative())
 	}
@@ -207,7 +207,7 @@ func CmpTotal(a, b *Mpd) int {
 	} else if b.isnan() {
 		c = -1
 	} else {
-		c = cmpAbs(a, b)
+		c = cmpAbs(wk, a, b)
 		if c == 0 && a.Exp != b.Exp {
 			if a.Exp < b.Exp {
 				c = -1
@@ -219,20 +219,20 @@ func CmpTotal(a, b *Mpd) int {
 	return c * a.arithSign()
 }
 
-func CompareTotal(a, b *Mpd) (Mpd, int) {
-	c := CmpTotal(a, b)
+func CompareTotal(a, b *Mpd, wk *Work) (Mpd, int) {
+	c := CmpTotal(a, b, wk)
 	return Settriple(boolUint(c < 0), uint64(boolint(c != 0)), 0), c
 }
 
-func CmpTotalMag(a, b *Mpd) int {
+func CmpTotalMag(a, b *Mpd, wk *Work) int {
 	aa, bb := *a, *b
 	aa.Flags &^= MPD_NEG
 	bb.Flags &^= MPD_NEG
-	return CmpTotal(&aa, &bb)
+	return CmpTotal(&aa, &bb, wk)
 }
 
-func CompareTotalMag(a, b *Mpd) (Mpd, int) {
-	c := CmpTotalMag(a, b)
+func CompareTotalMag(a, b *Mpd, wk *Work) (Mpd, int) {
+	c := CmpTotalMag(a, b, wk)
 	return Settriple(boolUint(c < 0), uint64(boolint(c != 0)), 0), c
 }
 
@@ -292,7 +292,7 @@ func QsetBig(x *big.Int, sign uint8, ctx *Context, status *uint32) Mpd {
 
 // qgetUint is _mpd_qget_uint(): the value of a finite integral decimal as a
 // word below MPD_RADIX; Invalid_operation otherwise.
-func qgetUint(useSign bool, a *Mpd, status *uint32) uint64 {
+func qgetUint(useSign bool, a *Mpd, wk *Work, status *uint32) uint64 {
 	if a.isspecial() {
 		*status |= MPD_Invalid_operation
 		return math.MaxUint64
@@ -315,7 +315,7 @@ func qgetUint(useSign bool, a *Mpd, status *uint32) uint64 {
 			*status |= MPD_Invalid_operation
 			return math.MaxUint64
 		}
-		c, _ = shiftrCoeff(c, a.Digits, -exp)
+		c, _ = shiftrCoeff(wk, c, a.Digits, -exp)
 		exp = 0
 	}
 	if c.w != nil {
@@ -335,12 +335,12 @@ func qgetUint(useSign bool, a *Mpd, status *uint32) uint64 {
 }
 
 // qabsUint is mpd_qabs_uint().
-func qabsUint(a *Mpd, status *uint32) uint64 { return qgetUint(false, a, status) }
+func qabsUint(a *Mpd, wk *Work, status *uint32) uint64 { return qgetUint(false, a, wk, status) }
 
 // QgetI64 is mpd_qget_i64().
-func QgetI64(a *Mpd, status *uint32) int64 {
+func QgetI64(a *Mpd, wk *Work, status *uint32) int64 {
 	workstatus := uint32(0)
-	u := qabsUint(a, &workstatus)
+	u := qabsUint(a, wk, &workstatus)
 	if workstatus&MPD_Invalid_operation != 0 {
 		*status |= workstatus
 		return math.MaxInt64
@@ -360,10 +360,10 @@ func QgetI64(a *Mpd, status *uint32) int64 {
 }
 
 // QgetU64 is mpd_qget_u64().
-func QgetU64(a *Mpd, status *uint32) uint64 {
+func QgetU64(a *Mpd, wk *Work, status *uint32) uint64 {
 	if a.isnegative() && !a.iszero() {
 		*status |= MPD_Invalid_operation
 		return math.MaxUint64
 	}
-	return qabsUint(a, status)
+	return qabsUint(a, wk, status)
 }

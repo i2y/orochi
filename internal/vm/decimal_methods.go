@@ -203,21 +203,28 @@ func decRoundingCtxParam(fname string, impl func(ts *ThreadState, self, rounding
 	}
 }
 
+// The functions that make the methods of an operation f take long too, the
+// function of mpdec that tells whether f may take long.
+
 // decUnaryFuncVA is C's Dec_UnaryFuncVA of the function f.
-func decUnaryFuncVA(fname string, f func(*mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methMethod {
+func decUnaryFuncVA(fname string, f decUnaryOp, long func(a *mpdec.Mpd, ctx *mpdec.Context) bool) methMethod {
 	return decCtxParam(fname, func(ts *ThreadState, self, context Value) Value {
 		context = decContextCheckVA(ts, context)
 		if context.IsNULL() {
 			return NULL
 		}
+		da, ctx := &asDecimal(self).dec, &asDecContext(context).ctx
+		if long(da, ctx) {
+			return decLongUnary(ts, f, da, context, ctx)
+		}
 		status := uint32(0)
-		x := f(&asDecimal(self).dec, &asDecContext(context).ctx, &status)
+		x := f(da, ctx, &status)
 		return decFinishUnary(ts, x, context, status)
 	})
 }
 
 // decBinaryFuncVA is C's Dec_BinaryFuncVA of the function f.
-func decBinaryFuncVA(fname string, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methMethod {
+func decBinaryFuncVA(fname string, f decBinaryOp, long func(a, b *mpdec.Mpd, ctx *mpdec.Context) bool) methMethod {
 	return decOtherCtxParam(fname, func(ts *ThreadState, self, other, context Value) Value {
 		context = decContextCheckVA(ts, context)
 		if context.IsNULL() {
@@ -227,8 +234,12 @@ func decBinaryFuncVA(fname string, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context
 		if b.IsNULL() {
 			return NULL
 		}
+		da, db, ctx := &asDecimal(self).dec, &asDecimal(b).dec, &asDecContext(context).ctx
+		if long(da, db, ctx) {
+			return decLongBinary(ts, f, da, db, context)
+		}
 		status := uint32(0)
-		x := f(&asDecimal(self).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
+		x := f(da, db, ctx, &status)
 		return decFinishUnary(ts, x, context, status)
 	})
 }
@@ -248,19 +259,19 @@ func decCompareSignal(a, b *mpdec.Mpd, ctx *mpdec.Context, status *uint32) mpdec
 
 // decCompareTotal and decCompareTotalMag adapt mpd_compare_total and
 // mpd_compare_total_mag, which take no context, likewise.
-func decCompareTotal(a, b *mpdec.Mpd) mpdec.Mpd {
-	r, _ := mpdec.CompareTotal(a, b)
+func decCompareTotal(a, b *mpdec.Mpd, wk *mpdec.Work) mpdec.Mpd {
+	r, _ := mpdec.CompareTotal(a, b, wk)
 	return r
 }
 
-func decCompareTotalMag(a, b *mpdec.Mpd) mpdec.Mpd {
-	r, _ := mpdec.CompareTotalMag(a, b)
+func decCompareTotalMag(a, b *mpdec.Mpd, wk *mpdec.Work) mpdec.Mpd {
+	r, _ := mpdec.CompareTotalMag(a, b, wk)
 	return r
 }
 
 // decBinaryFuncVANoCtx is C's Dec_BinaryFuncVA_NO_CTX of the function f,
 // which takes no context.
-func decBinaryFuncVANoCtx(fname string, f func(a, b *mpdec.Mpd) mpdec.Mpd) methMethod {
+func decBinaryFuncVANoCtx(fname string, f func(a, b *mpdec.Mpd, wk *mpdec.Work) mpdec.Mpd) methMethod {
 	return decOtherCtxParam(fname, func(ts *ThreadState, self, other, context Value) Value {
 		context = decContextCheckVA(ts, context)
 		if context.IsNULL() {
@@ -270,12 +281,24 @@ func decBinaryFuncVANoCtx(fname string, f func(a, b *mpdec.Mpd) mpdec.Mpd) methM
 		if b.IsNULL() {
 			return NULL
 		}
-		return PyDec_FromMpd(ts, f(&asDecimal(self).dec, &asDecimal(b).dec), nil)
+		return decComparison(ts, f, &asDecimal(self).dec, &asDecimal(b).dec)
 	})
 }
 
+// decComparison returns the result of f, a comparison without a context.
+func decComparison(ts *ThreadState, f func(a, b *mpdec.Mpd, wk *mpdec.Work) mpdec.Mpd, a, b *mpdec.Mpd) Value {
+	if !mpdec.LongCompare(a, b) {
+		return PyDec_FromMpd(ts, f(a, b, nil), nil)
+	}
+	var x mpdec.Mpd
+	if !decInterruptible(ts, func(wk *mpdec.Work) { x = f(a, b, wk) }) {
+		return NULL
+	}
+	return PyDec_FromMpd(ts, x, nil)
+}
+
 // decTernaryFuncVA is C's Dec_TernaryFuncVA of the function f.
-func decTernaryFuncVA(fname string, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methMethod {
+func decTernaryFuncVA(fname string, f decTernaryOp, long func(a, b, c *mpdec.Mpd, ctx *mpdec.Context) bool) methMethod {
 	return decOtherThirdCtxParam(fname, func(ts *ThreadState, self, other, third, context Value) Value {
 		context = decContextCheckVA(ts, context)
 		if context.IsNULL() {
@@ -289,8 +312,12 @@ func decTernaryFuncVA(fname string, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Mpd, *
 		if c.IsNULL() {
 			return NULL
 		}
+		da, db, dc, ctx := &asDecimal(self).dec, &asDecimal(b).dec, &asDecimal(c).dec, &asDecContext(context).ctx
+		if long(da, db, dc, ctx) {
+			return decLongTernary(ts, f, da, db, dc, context)
+		}
 		status := uint32(0)
-		x := f(&asDecimal(self).dec, &asDecimal(b).dec, &asDecimal(c).dec, &asDecContext(context).ctx, &status)
+		x := f(da, db, dc, ctx, &status)
 		return decFinishUnary(ts, x, context, status)
 	})
 }
@@ -328,8 +355,12 @@ func decToIntegralValueImpl(ts *ThreadState, self, rounding, context Value) Valu
 		}
 		workctx.Round = r
 	}
+	d := &asDecimal(self).dec
+	if mpdec.LongUnary(d, &workctx) {
+		return decLongUnary(ts, mpdec.QroundToInt, d, context, &workctx)
+	}
 	status := uint32(0)
-	x := mpdec.QroundToInt(&asDecimal(self).dec, &workctx, &status)
+	x := mpdec.QroundToInt(d, &workctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -347,8 +378,12 @@ func decToIntegralExactImpl(ts *ThreadState, self, rounding, context Value) Valu
 		}
 		workctx.Round = r
 	}
+	d := &asDecimal(self).dec
+	if mpdec.LongUnary(d, &workctx) {
+		return decLongUnary(ts, mpdec.QroundToIntx, d, context, &workctx)
+	}
 	status := uint32(0)
-	x := mpdec.QroundToIntx(&asDecimal(self).dec, &workctx, &status)
+	x := mpdec.QroundToIntx(d, &workctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -402,8 +437,12 @@ func decQuantizeImpl(ts *ThreadState, self, w, rounding, context Value) Value {
 	if b.IsNULL() {
 		return NULL
 	}
+	da, db := &asDecimal(self).dec, &asDecimal(b).dec
+	if mpdec.LongAdd(da, db, &workctx) {
+		return decLongQuantize(ts, da, db, context, &workctx)
+	}
 	status := uint32(0)
-	x := mpdec.Qquantize(&asDecimal(self).dec, &asDecimal(b).dec, &workctx, &status)
+	x := mpdec.Qquantize(da, db, &workctx, &status)
 	return decFinishUnary(ts, x, context, status)
 }
 
@@ -423,7 +462,7 @@ func decToEngString(ts *ThreadState, self, context Value) Value {
 		return NULL
 	}
 	caps := asDecContext(context).capitals
-	return PyUnicode_FromString(mpdec.ToEng(&asDecimal(self).dec, caps != 0))
+	return decText(ts, mpdec.ToEng, &asDecimal(self).dec, caps != 0)
 }
 
 // decCopySign is _decimal_Decimal_copy_sign_impl.
@@ -508,7 +547,11 @@ func decAsTuple(ts *ThreadState, self Value) Value {
 		} else {
 			expt = PyLong_FromInt64(d.Exp)
 		}
-		digitsStr = d.CoeffString()
+		if !mpdec.LongText(d) {
+			digitsStr = d.CoeffString(nil)
+		} else if !decInterruptible(ts, func(wk *mpdec.Work) { digitsStr = d.CoeffString(wk) }) {
+			return NULL
+		}
 		if d.Isnan() && coeffIsZero {
 			digitsStr = ""
 		}
@@ -519,6 +562,9 @@ func decAsTuple(ts *ThreadState, self Value) Value {
 	}
 	items := make([]Value, len(digitsStr))
 	for i := range digitsStr {
+		if i%decCheckItems == decCheckItems-1 && PyErr_CheckSignals(ts) != 0 {
+			return NULL
+		}
 		items[i] = PyLong_FromInt64(int64(digitsStr[i] - '0'))
 	}
 	coeff := PyTuple_Pack(items...)
@@ -540,7 +586,10 @@ func decAsIntegerRatio(ts *ThreadState, self Value) Value {
 	if d.CoeffIsZero() {
 		exp = 0
 	}
-	num := d.CoeffBig()
+	num := decCoeffBig(ts, d)
+	if num == nil {
+		return NULL
+	}
 	if d.Sign() != 0 {
 		num.Neg(num)
 	}
@@ -756,8 +805,14 @@ func decFormat(ts *ThreadState, self, fmtarg, override Value) Value {
 		return NULL
 	}
 
+	d, ctx := &asDecimal(self).dec, &asDecContext(context).ctx
+	var out string
 	status := uint32(0)
-	out, ok := mpdec.QformatSpec(&asDecimal(self).dec, &spec, &asDecContext(context).ctx, &status)
+	if !mpdec.LongFormat(d, &spec) {
+		out, ok = mpdec.QformatSpec(d, &spec, ctx, &status)
+	} else if out, status, ok = decLongFormat(ts, d, spec, *ctx); PyErr_Occurred(ts) != nil {
+		return NULL
+	}
 	if !ok {
 		if status&mpdec.MPD_Malloc_error != 0 {
 			PyErr_NoMemory(ts)
@@ -771,6 +826,14 @@ func decFormat(ts *ThreadState, self, fmtarg, override Value) Value {
 		out = strings.ReplaceAll(out, "\xff", "\x00")
 	}
 	return PyUnicode_DecodeUTF8(ts, out, cstring{})
+}
+
+func decLongFormat(ts *ThreadState, d *mpdec.Mpd, spec mpdec.Spec, ctx mpdec.Context) (out string, status uint32, ok bool) {
+	decInterruptible(ts, func(wk *mpdec.Work) {
+		ctx.Work = wk
+		out, ok = mpdec.QformatSpec(d, &spec, &ctx, &status)
+	})
+	return out, status, ok
 }
 
 // decCString returns s up to its first NUL, as C code reading it would.
@@ -828,6 +891,9 @@ func decFormatFallback(ts *ThreadState, self, context, fmtv Value) Value {
 		return NULL
 	}
 	u := decStr(ts, self)
+	if u.IsNULL() {
+		return NULL
+	}
 	pydec := PyObject_CallOneArg(ts, pydecType, u)
 	if pydec.IsNULL() {
 		return NULL
@@ -896,8 +962,13 @@ func decRound(ts *ThreadState, self, ndigits Value) Value {
 			exp = 9223372036854775807
 		}
 		q := mpdec.Settriple(mpdec.MPD_POS, 1, exp)
+		d, ctx := &asDecimal(self).dec, &asDecContext(context).ctx
+		if mpdec.LongAdd(d, &q, ctx) {
+			b := q // the one that may go to the heap
+			return decLongQuantize(ts, d, &b, context, ctx)
+		}
 		status := uint32(0)
-		x := mpdec.Qquantize(&asDecimal(self).dec, &q, &asDecContext(context).ctx, &status)
+		x := mpdec.Qquantize(d, &q, ctx, &status)
 		return decFinishUnary(ts, x, context, status)
 	}
 	return decAsLong(ts, self, context, mpdec.MPD_ROUND_HALF_EVEN)
@@ -945,20 +1016,24 @@ func decComplex(ts *ThreadState, self Value) Value {
 // Context methods apply an operation with the context itself.
 
 // ctxUnaryMethod is C's DecCtx_UnaryFunc of the function f.
-func ctxUnaryMethod(fname string, f func(*mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methMethod {
+func ctxUnaryMethod(fname string, f decUnaryOp, long func(a *mpdec.Mpd, ctx *mpdec.Context) bool) methMethod {
 	return decPosonly1(fname, func(ts *ThreadState, self, v Value) Value {
 		a := decConvertOp(ts, v, self, true)
 		if a.IsNULL() {
 			return NULL
 		}
+		da, ctx := &asDecimal(a).dec, &asDecContext(self).ctx
+		if long(da, ctx) {
+			return decLongUnary(ts, f, da, self, ctx)
+		}
 		status := uint32(0)
-		x := f(&asDecimal(a).dec, &asDecContext(self).ctx, &status)
+		x := f(da, ctx, &status)
 		return decFinishUnary(ts, x, self, status)
 	})
 }
 
 // ctxBinaryMethod is C's DecCtx_BinaryFunc of the function f.
-func ctxBinaryMethod(fname string, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methMethod {
+func ctxBinaryMethod(fname string, f decBinaryOp, long func(a, b *mpdec.Mpd, ctx *mpdec.Context) bool) methMethod {
 	return decPosonly2(fname, func(ts *ThreadState, self, x, y Value) Value {
 		a := decConvertOp(ts, x, self, true)
 		if a.IsNULL() {
@@ -968,14 +1043,18 @@ func ctxBinaryMethod(fname string, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Context
 		if b.IsNULL() {
 			return NULL
 		}
+		da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx
+		if long(da, db, ctx) {
+			return decLongBinary(ts, f, da, db, self)
+		}
 		status := uint32(0)
-		r := f(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx, &status)
+		r := f(da, db, ctx, &status)
 		return decFinishUnary(ts, r, self, status)
 	})
 }
 
 // ctxBinaryMethodNoCtx is C's DecCtx_BinaryFunc_NO_CTX of the function f.
-func ctxBinaryMethodNoCtx(fname string, f func(a, b *mpdec.Mpd) mpdec.Mpd) methMethod {
+func ctxBinaryMethodNoCtx(fname string, f func(a, b *mpdec.Mpd, wk *mpdec.Work) mpdec.Mpd) methMethod {
 	return decPosonly2(fname, func(ts *ThreadState, self, x, y Value) Value {
 		a := decConvertOp(ts, x, self, true)
 		if a.IsNULL() {
@@ -985,12 +1064,12 @@ func ctxBinaryMethodNoCtx(fname string, f func(a, b *mpdec.Mpd) mpdec.Mpd) methM
 		if b.IsNULL() {
 			return NULL
 		}
-		return PyDec_FromMpd(ts, f(&asDecimal(a).dec, &asDecimal(b).dec), nil)
+		return decComparison(ts, f, &asDecimal(a).dec, &asDecimal(b).dec)
 	})
 }
 
 // ctxTernaryMethod is C's DecCtx_TernaryFunc of the function f.
-func ctxTernaryMethod(fname string, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Mpd, *mpdec.Context, *uint32) mpdec.Mpd) methMethod {
+func ctxTernaryMethod(fname string, f decTernaryOp, long func(a, b, c *mpdec.Mpd, ctx *mpdec.Context) bool) methMethod {
 	return decPosonly3(fname, func(ts *ThreadState, self, x, y, z Value) Value {
 		a := decConvertOp(ts, x, self, true)
 		if a.IsNULL() {
@@ -1004,8 +1083,12 @@ func ctxTernaryMethod(fname string, f func(*mpdec.Mpd, *mpdec.Mpd, *mpdec.Mpd, *
 		if c.IsNULL() {
 			return NULL
 		}
+		da, db, dc, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecimal(c).dec, &asDecContext(self).ctx
+		if long(da, db, dc, ctx) {
+			return decLongTernary(ts, f, da, db, dc, self)
+		}
 		status := uint32(0)
-		r := f(&asDecimal(a).dec, &asDecimal(b).dec, &asDecimal(c).dec, &asDecContext(self).ctx, &status)
+		r := f(da, db, dc, ctx, &status)
 		return decFinishUnary(ts, r, self, status)
 	})
 }
@@ -1099,7 +1182,7 @@ func ctxToSciString(ts *ThreadState, self, x Value) Value {
 	if a.IsNULL() {
 		return NULL
 	}
-	return PyUnicode_FromString(mpdec.ToSci(&asDecimal(a).dec, asDecContext(self).capitals != 0))
+	return decText(ts, mpdec.ToSci, &asDecimal(a).dec, asDecContext(self).capitals != 0)
 }
 
 // ctxToEngString is _decimal_Context_to_eng_string_impl.
@@ -1108,7 +1191,7 @@ func ctxToEngString(ts *ThreadState, self, x Value) Value {
 	if a.IsNULL() {
 		return NULL
 	}
-	return PyUnicode_FromString(mpdec.ToEng(&asDecimal(a).dec, asDecContext(self).capitals != 0))
+	return decText(ts, mpdec.ToEng, &asDecimal(a).dec, asDecContext(self).capitals != 0)
 }
 
 // ctxCopySign is _decimal_Context_copy_sign_impl.
@@ -1176,17 +1259,14 @@ func ctxPowerImpl(ts *ThreadState, context, base, exp, mod Value) Value {
 	if b.IsNULL() {
 		return NULL
 	}
-	status := uint32(0)
 	if !Is(mod, Py_None) {
 		c := decConvertOp(ts, mod, context, true)
 		if c.IsNULL() {
 			return NULL
 		}
-		x := mpdec.Qpowmod(&asDecimal(a).dec, &asDecimal(b).dec, &asDecimal(c).dec, &asDecContext(context).ctx, &status)
-		return decFinishUnary(ts, x, context, status)
+		return decPowmod(ts, &asDecimal(a).dec, &asDecimal(b).dec, &asDecimal(c).dec, context)
 	}
-	x := mpdec.Qpow(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
-	return decFinishUnary(ts, x, context, status)
+	return decPow(ts, &asDecimal(a).dec, &asDecimal(b).dec, context)
 }
 
 // ctxDivmod is _decimal_Context_divmod, a METH_FASTCALL method of exactly
@@ -1211,12 +1291,7 @@ func ctxDivmodImpl(ts *ThreadState, context, x, y Value) Value {
 	if b.IsNULL() {
 		return NULL
 	}
-	status := uint32(0)
-	q, r := mpdec.Qdivmod(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(context).ctx, &status)
-	if decAddstatus(ts, context, status) != 0 {
-		return NULL
-	}
-	return PyTuple_Pack(PyDec_FromMpd(ts, q, nil), PyDec_FromMpd(ts, r, nil))
+	return decDivmod(ts, &asDecimal(a).dec, &asDecimal(b).dec, context)
 }
 
 // ctxCreateDecimal is _decimal_Context_create_decimal, a METH_FASTCALL

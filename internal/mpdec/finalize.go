@@ -144,15 +144,15 @@ func roundIncr(dec *Mpd, rnd uint64, ctx *Context) bool {
 	}
 }
 
-func (a Mpd) incremented() Mpd {
-	a.Coeff = incrCoeff(a.Coeff)
+func (a Mpd) incremented(wk *Work) Mpd {
+	a.Coeff = incrCoeff(wk, a.Coeff)
 	a.Digits = coeffDigits(a.Coeff)
 	return a
 }
 
 func (a Mpd) applyRound(rnd uint64, ctx *Context, status *uint32) Mpd {
 	if roundIncr(&a, rnd, ctx) {
-		a = a.incremented()
+		a = a.incremented(ctx.Work)
 		if a.Digits > ctx.Prec {
 			// The increment of an all-nines full-precision coefficient is a
 			// power of ten: keep prec digits and adjust the exponent.
@@ -160,7 +160,7 @@ func (a Mpd) applyRound(rnd uint64, ctx *Context, status *uint32) Mpd {
 				return a
 			}
 			var nr uint64
-			a.Coeff, nr = shiftrCoeff(a.Coeff, a.Digits, 1)
+			a.Coeff, nr = shiftrCoeff(ctx.Work, a.Coeff, a.Digits, 1)
 			if nr != 0 {
 				// Impossible for a power of ten; keep the exact C structure's
 				// fallback behavior by truncating the known trailing zero.
@@ -175,14 +175,14 @@ func (a Mpd) applyRound(rnd uint64, ctx *Context, status *uint32) Mpd {
 
 func (a Mpd) applyRoundExcess(rnd uint64, ctx *Context, status *uint32) Mpd {
 	if roundIncr(&a, rnd, ctx) {
-		a = a.incremented()
+		a = a.incremented(ctx.Work)
 	}
 	return a
 }
 
 func (a Mpd) applyRoundFit(rnd uint64, ctx *Context, status *uint32) (Mpd, bool) {
 	if roundIncr(&a, rnd, ctx) {
-		a = a.incremented()
+		a = a.incremented(ctx.Work)
 		if a.Digits > ctx.Prec {
 			return Seterror(MPD_Invalid_operation, status), false
 		}
@@ -246,7 +246,7 @@ func (a Mpd) checkExp(ctx *Context, status *uint32) Mpd {
 
 	if ctx.Clamp != 0 && a.Exp > ctx.etop() {
 		shift := a.Exp - ctx.etop()
-		c, ok := shiftlCoeff(a.Coeff, shift)
+		c, ok := shiftlCoeff(ctx.Work, a.Coeff, shift)
 		if !ok {
 			*status |= MPD_Malloc_error
 			return Setspecial(MPD_POS, MPD_NAN)
@@ -278,7 +278,7 @@ func (a Mpd) checkExp(ctx *Context, status *uint32) Mpd {
 		if a.Exp < etiny {
 			shift := etiny - a.Exp
 			var rnd uint64
-			a.Coeff, rnd = shiftrCoeff(a.Coeff, a.Digits, shift)
+			a.Coeff, rnd = shiftrCoeff(ctx.Work, a.Coeff, a.Digits, shift)
 			a.Digits = coeffDigits(a.Coeff)
 			if a.Coeff.isZero() {
 				a.Digits = 1
@@ -312,7 +312,7 @@ func (a Mpd) checkRound(ctx *Context, status *uint32) Mpd {
 	if a.Digits > ctx.Prec {
 		shift := a.Digits - ctx.Prec
 		var rnd uint64
-		a.Coeff, rnd = shiftrCoeff(a.Coeff, a.Digits, shift)
+		a.Coeff, rnd = shiftrCoeff(ctx.Work, a.Coeff, a.Digits, shift)
 		a.Digits = coeffDigits(a.Coeff)
 		a.Exp += shift
 		a = a.applyRound(rnd, ctx, status)

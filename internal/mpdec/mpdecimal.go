@@ -46,6 +46,7 @@ package mpdec
 import (
 	"math"
 	"math/big"
+	"math/bits"
 )
 
 const (
@@ -130,6 +131,10 @@ type Context struct {
 	Round   int
 	Clamp   int
 	Allcr   int
+
+	// Work is what the operations with this context can be stopped with. A
+	// context that a function derives from another one has it too.
+	Work *Work
 }
 
 // Status flags.
@@ -206,6 +211,13 @@ func maxcontext(ctx *Context) {
 func Maxcontext() Context {
 	var ctx Context
 	maxcontext(&ctx)
+	return ctx
+}
+
+// maxcontextWith is Maxcontext for a part of the operation of wk.
+func maxcontextWith(wk *Work) Context {
+	ctx := Maxcontext()
+	ctx.Work = wk
 	return ctx
 }
 
@@ -300,10 +312,35 @@ func (a *Mpd) isOddInt() bool {
 
 // CoeffString returns the coefficient's decimal digits without leading
 // zeros ("0" for a zero coefficient).
-func (a *Mpd) CoeffString() string { return a.Coeff.String() }
-
-// CoeffBig returns a copy of the coefficient as a big.Int.
-func (a *Mpd) CoeffBig() *big.Int { return new(big.Int).Set(a.Coeff.Big()) }
+func (a *Mpd) CoeffString(wk *Work) string { return a.Coeff.digits(wk) }
 
 // CoeffIsZero reports whether the coefficient is zero.
 func (a *Mpd) CoeffIsZero() bool { return a.Coeff.isZero() }
+
+// CoeffWord returns the coefficient when it has at most 19 digits.
+func (a *Mpd) CoeffWord() (x uint64, ok bool) { return a.Coeff.small, a.Coeff.w == nil }
+
+// CoeffMod returns the coefficient modulo p, for 0 < p < 2**63.
+func (a *Mpd) CoeffMod(p uint64, wk *Work) uint64 {
+	var buf [1]uint64
+	u := a.Coeff.view(&buf)
+	var r uint64
+	for i := len(u) - 1; i >= 0; i-- {
+		wk.did(divCost)
+		hi, lo := bits.Mul64(r, radix)
+		lo, c := bits.Add64(lo, u[i], 0)
+		r = bits.Rem64(hi+c, lo, p)
+	}
+	return r
+}
+
+// CoeffWords returns the words of the coefficient in the radix MPD_RADIX, the
+// least significant first; nothing may change them.
+func (a *Mpd) CoeffWords() []uint64 {
+	var buf [1]uint64
+	return a.Coeff.view(&buf)
+}
+
+// WordsBig returns the number whose words in the radix MPD_RADIX are w, for
+// a few hundred of them.
+func WordsBig(w []uint64) *big.Int { return wordsToBig(trimWords(w)) }

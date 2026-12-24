@@ -45,10 +45,10 @@ func (a *Mpd) isInteger() bool {
 
 // qcheckPowOneInf is _qcheck_pow_one_inf().
 func qcheckPowOneInf(base *Mpd, resultsign uint8, ctx *Context, status *uint32) (Mpd, int) {
-	cmp := cmpNumeric(base, &mpdOne)
+	cmp := cmpNumeric(ctx.Work, base, &mpdOne)
 	if cmp == 0 {
 		shift := ctx.Prec - 1
-		result, _ := shiftlMpd(&mpdOne, shift, status)
+		result, _ := shiftlMpd(ctx.Work, &mpdOne, shift, status)
 		result.Exp = -shift
 		result.Flags = (result.Flags &^ MPD_NEG) | (resultsign & MPD_NEG)
 		*status |= MPD_Inexact | MPD_Rounded
@@ -60,7 +60,7 @@ func qcheckPowOneInf(base *Mpd, resultsign uint8, ctx *Context, status *uint32) 
 // qcheckPowOne is _qcheck_pow_one(). A result of 0 means that the returned
 // value is the result of the power.
 func qcheckPowOne(base, exp *Mpd, resultsign uint8, ctx *Context, status *uint32) (Mpd, int) {
-	cmp := cmpAbs(base, &mpdOne)
+	cmp := cmpAbs(ctx.Work, base, &mpdOne)
 	if cmp != 0 {
 		return Mpd{}, cmp
 	}
@@ -77,7 +77,7 @@ func qcheckPowOne(base, exp *Mpd, resultsign uint8, ctx *Context, status *uint32
 			return result, 0
 		}
 		// digits-1 after exponentiation
-		shift = QgetI64(&result, &workstatus)
+		shift = QgetI64(&result, ctx.Work, &workstatus)
 		// shift is MPD_SSIZE_MAX if result is too large
 		if shift > ctx.Prec-1 {
 			shift = ctx.Prec - 1
@@ -89,7 +89,7 @@ func qcheckPowOne(base, exp *Mpd, resultsign uint8, ctx *Context, status *uint32
 	} else {
 		return Mpd{}, -2
 	}
-	result, ok := shiftlMpd(&mpdOne, shift, status)
+	result, ok := shiftlMpd(ctx.Work, &mpdOne, shift, status)
 	if !ok {
 		return result, 0
 	}
@@ -99,7 +99,7 @@ func qcheckPowOne(base, exp *Mpd, resultsign uint8, ctx *Context, status *uint32
 }
 
 // lowerBoundZeta is _lower_bound_zeta().
-func lowerBoundZeta(x *Mpd, status *uint32) int64 {
+func lowerBoundZeta(x *Mpd, wk *Work, status *uint32) int64 {
 	t := x.adjexp()
 	if t > 0 {
 		return expDigits(t) - 1
@@ -107,7 +107,7 @@ func lowerBoundZeta(x *Mpd, status *uint32) int64 {
 	if t < -1 {
 		return expDigits(t+1) - 1
 	}
-	maxctx := Maxcontext()
+	maxctx := maxcontextWith(wk)
 	scratch := Qsub(x, &mpdOne, &maxctx, status)
 	if scratch.isspecial() {
 		return MPD_SSIZE_MAX
@@ -125,7 +125,7 @@ func qcheckPowBounds(x, y *Mpd, resultsign uint8, ctx *Context, status *uint32) 
 	absX.Flags &^= MPD_NEG
 
 	lbTheta := y.adjexp()
-	lbZeta := lowerBoundZeta(&absX, status)
+	lbZeta := lowerBoundZeta(&absX, ctx.Work, status)
 	if lbZeta == MPD_SSIZE_MAX {
 		return Seterror(MPD_Malloc_error, status), true
 	}
@@ -149,7 +149,7 @@ func qcheckPowBounds(x, y *Mpd, resultsign uint8, ctx *Context, status *uint32) 
 
 // qpowReal is _mpd_qpow_real().
 func qpowReal(base, exp *Mpd, ctx *Context, status *uint32) Mpd {
-	workctx := Maxcontext()
+	workctx := maxcontextWith(ctx.Work)
 	workctx.Prec = base.Digits
 	if ctx.Prec > workctx.Prec {
 		workctx.Prec = ctx.Prec
@@ -232,9 +232,9 @@ func Qpow(base, exp *Mpd, ctx *Context, status *uint32) Mpd {
 		return qpowInt(base, exp, resultsign, ctx, status)
 	}
 	result := qpowReal(base, exp, ctx, status)
-	if !result.isspecial() && cmpNumeric(&result, &mpdOne) == 0 {
+	if !result.isspecial() && cmpNumeric(ctx.Work, &result, &mpdOne) == 0 {
 		shift := ctx.Prec - 1
-		result, _ = shiftlMpd(&mpdOne, shift, status)
+		result, _ = shiftlMpd(ctx.Work, &mpdOne, shift, status)
 		result.Exp = -shift
 	}
 	if result.isinfinite() {

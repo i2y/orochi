@@ -29,9 +29,9 @@
 // Quantize, reduce, rescale and integral rounding of mpdecimal.c.
 package mpdec
 
-func shiftrMpd(a *Mpd, n int64) (Mpd, uint64) {
+func shiftrMpd(wk *Work, a *Mpd, n int64) (Mpd, uint64) {
 	r := a.copy()
-	c, rnd := shiftrCoeff(a.Coeff, a.Digits, n)
+	c, rnd := shiftrCoeff(wk, a.Coeff, a.Digits, n)
 	r.Coeff = c
 	r.Digits = coeffDigits(c)
 	if c.isZero() {
@@ -40,8 +40,8 @@ func shiftrMpd(a *Mpd, n int64) (Mpd, uint64) {
 	return r, rnd
 }
 
-func shiftlMpd(a *Mpd, n int64, status *uint32) (Mpd, bool) {
-	c, ok := shiftlCoeff(a.Coeff, n)
+func shiftlMpd(wk *Work, a *Mpd, n int64, status *uint32) (Mpd, bool) {
+	c, ok := shiftlCoeff(wk, a.Coeff, n)
 	if !ok {
 		return Seterror(MPD_Malloc_error, status), false
 	}
@@ -80,7 +80,7 @@ func Qquantize(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 	var r Mpd
 	if expdiff >= 0 {
 		var ok bool
-		r, ok = shiftlMpd(a, expdiff, status)
+		r, ok = shiftlMpd(ctx.Work, a, expdiff, status)
 		if !ok {
 			return r
 		}
@@ -88,7 +88,7 @@ func Qquantize(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 	} else {
 		shift := -expdiff
 		var rnd uint64
-		r, rnd = shiftrMpd(a, shift)
+		r, rnd = shiftrMpd(ctx.Work, a, shift)
 		r.Exp = b.Exp
 		var fit bool
 		r, fit = r.applyRoundFit(rnd, ctx, status)
@@ -135,7 +135,7 @@ func Qreduce(a *Mpd, ctx *Context, status *uint32) Mpd {
 		shift = maxshift
 	}
 	if shift > 0 {
-		r.Coeff, _ = shiftrCoeff(r.Coeff, r.Digits, shift)
+		r.Coeff, _ = shiftrCoeff(ctx.Work, r.Coeff, r.Digits, shift)
 		r.Digits -= shift
 		r.Exp += shift
 	}
@@ -156,14 +156,14 @@ func qrescale(a *Mpd, exp int64, ctx *Context, status *uint32) Mpd {
 			return Seterror(MPD_Invalid_operation, status)
 		}
 		var ok bool
-		r, ok = shiftlMpd(a, expdiff, status)
+		r, ok = shiftlMpd(ctx.Work, a, expdiff, status)
 		if !ok {
 			return r
 		}
 		r.Exp = exp
 	} else {
 		var rnd uint64
-		r, rnd = shiftrMpd(a, -expdiff)
+		r, rnd = shiftrMpd(ctx.Work, a, -expdiff)
 		r.Exp = exp
 		r = r.applyRoundExcess(rnd, ctx, status)
 		*status |= MPD_Rounded
@@ -212,7 +212,7 @@ func qroundToIntegral(action int, a *Mpd, ctx *Context, status *uint32) Mpd {
 	if a.iszerocoeff() {
 		return Settriple(a.sign(), 0, 0)
 	}
-	r, rnd := shiftrMpd(a, -a.Exp)
+	r, rnd := shiftrMpd(ctx.Work, a, -a.Exp)
 	r.Exp = 0
 	if action == toIntExact || action == toIntSilent {
 		r = r.applyRoundExcess(rnd, ctx, status)

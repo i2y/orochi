@@ -30,11 +30,12 @@
 package mpdec
 
 // qpowmodUint is _mpd_qpowmod_uint().
-func qpowmodUint(base *Mpd, exp uint64, mod *Mpd, status *uint32) (result, newBase Mpd) {
-	maxcontext := Maxcontext()
+func qpowmodUint(base *Mpd, exp uint64, mod *Mpd, wk *Work, status *uint32) (result, newBase Mpd) {
+	maxcontext := maxcontextWith(wk)
 	result = Qcopy(&mpdOne, status)
 	b := *base
 	for exp > 0 {
+		wk.did(loopCost)
 		if exp&1 != 0 {
 			result = qmulExact(&result, &b, &maxcontext, status)
 			result = Qrem(&result, mod, &maxcontext, status)
@@ -73,7 +74,7 @@ func Qpowmod(base, exp, mod *Mpd, ctx *Context, status *uint32) Mpd {
 			return Seterror(MPD_Invalid_operation, status)
 		}
 		r := uint64(1)
-		if cmpAbs(mod, &mpdOne) == 0 {
+		if cmpAbs(ctx.Work, mod, &mpdOne) == 0 {
 			r = 0
 		}
 		return Settriple(sign, r, 0)
@@ -85,7 +86,7 @@ func Qpowmod(base, exp, mod *Mpd, ctx *Context, status *uint32) Mpd {
 		return Settriple(sign, 0, 0)
 	}
 
-	maxcontext := Maxcontext()
+	maxcontext := maxcontextWith(ctx.Work)
 	tmod := Qrescale(mod, 0, &maxcontext, &maxcontext.Status)
 	if maxcontext.Status&MPD_Errors != 0 {
 		return Seterror(maxcontext.Status&MPD_Errors, status)
@@ -104,7 +105,7 @@ func Qpowmod(base, exp, mod *Mpd, ctx *Context, status *uint32) Mpd {
 
 	// base = (base.int % modulo * pow(10, base.exp, modulo)) % modulo
 	tbase = Qrem(&tbase, &tmod, &maxcontext, status)
-	result, _ := shiftlMpd(&mpdOne, tbaseExp, status)
+	result, _ := shiftlMpd(ctx.Work, &mpdOne, tbaseExp, status)
 	result = Qrem(&result, &tmod, &maxcontext, status)
 	tbase = qmulExact(&tbase, &result, &maxcontext, status)
 	tbase = Qrem(&tbase, &tmod, &maxcontext, status)
@@ -116,7 +117,7 @@ func Qpowmod(base, exp, mod *Mpd, ctx *Context, status *uint32) Mpd {
 		// _mpd_qpowmod_uint(&tmp, &tbase, 10, ...) leaves the base squared
 		// to the tenth power in tmp and the exhausted base in tbase; the
 		// two are swapped, so tbase becomes the new power.
-		tmp, exhausted := qpowmodUint(&tbase, 10, &tmod, status)
+		tmp, exhausted := qpowmodUint(&tbase, 10, &tmod, ctx.Work, status)
 		_ = exhausted
 		tbase = tmp
 	}
@@ -127,6 +128,7 @@ func Qpowmod(base, exp, mod *Mpd, ctx *Context, status *uint32) Mpd {
 	result = Qcopy(&mpdOne, status)
 	two := Settriple(MPD_POS, 2, 0)
 	for texp.isfinite() && !texp.iszero() {
+		ctx.Work.did(loopCost)
 		if texp.isOddInt() {
 			result = qmulExact(&result, &tbase, &maxcontext, status)
 			result = Qrem(&result, &tmod, &maxcontext, status)

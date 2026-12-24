@@ -27,6 +27,8 @@ def start(f):
 		{"range", "start(lambda: sum(range(10**15)))"},
 		{"regular expression", "start(lambda: re.match('(a+)+$', 'a' * 60 + 'b'))"},
 		{"large ints", "start(lambda: pow(7, 1 << 400000, (1 << 400000) - 1))"},
+		{"decimal", "import decimal\nc = decimal.Context(prec=3 * 10**6)\nstart(lambda: c.sqrt(2))"},
+		{"decimal of small numbers", "import decimal\nstart(lambda: pow(decimal.Decimal(3), decimal.Decimal('1e1000000000'), 7))"},
 		{"two threads", "start(lambda: sum(itertools.count()))\nstart(lambda: a == b)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

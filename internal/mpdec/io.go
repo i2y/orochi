@@ -63,8 +63,16 @@ func signPrefix(neg bool, flags int) string {
 	return ""
 }
 
-func coefficientString(dec *Mpd) string {
-	return dec.Coeff.String()
+// writeZeros writes n zeros.
+func writeZeros(wk *Work, b *strings.Builder, n int64) {
+	for n > 0 {
+		piece := min(n, bytePiece)
+		for range piece {
+			b.WriteByte('0')
+		}
+		n -= piece
+		wk.did(int(piece))
+	}
 }
 
 func expString(exp int64) string {
@@ -99,7 +107,7 @@ func int64String(x int64) string {
 	return string(buf[i:])
 }
 
-func mpdToString(dec *Mpd, flags int, dplace int64) string {
+func mpdToString(wk *Work, dec *Mpd, flags int, dplace int64) string {
 	if dec.isspecial() {
 		var b strings.Builder
 		b.WriteString(signPrefix(dec.isnegative(), flags))
@@ -110,7 +118,7 @@ func mpdToString(dec *Mpd, flags int, dplace int64) string {
 				b.WriteString("sNaN")
 			}
 			if !dec.Coeff.isZero() {
-				b.WriteString(coefficientString(dec))
+				b.WriteString(dec.Coeff.digits(wk))
 			}
 		} else {
 			b.WriteString("Infinity")
@@ -136,18 +144,14 @@ func mpdToString(dec *Mpd, flags int, dplace int64) string {
 
 	var b strings.Builder
 	b.WriteString(signPrefix(dec.isnegative(), flags))
-	coeff := coefficientString(dec)
+	coeff := dec.Coeff.digits(wk)
 	if dplace <= 0 {
 		b.WriteString("0.")
-		for k := int64(0); k < -dplace; k++ {
-			b.WriteByte('0')
-		}
+		writeZeros(wk, &b, -dplace)
 		b.WriteString(coeff)
 	} else if dplace >= dec.Digits {
 		b.WriteString(coeff)
-		for k := int64(0); k < dplace-dec.Digits; k++ {
-			b.WriteByte('0')
-		}
+		writeZeros(wk, &b, dplace-dec.Digits)
 	} else {
 		b.WriteString(coeff[:dplace])
 		b.WriteByte('.')
@@ -169,19 +173,19 @@ func mpdToString(dec *Mpd, flags int, dplace int64) string {
 }
 
 // ToSci is mpd_to_sci().
-func ToSci(dec *Mpd, upper bool) string {
+func ToSci(dec *Mpd, upper bool, wk *Work) string {
 	flags := mpdFmtToSci
 	if upper {
 		flags |= mpdFmtUpper
 	}
-	return mpdToString(dec, flags, 1)
+	return mpdToString(wk, dec, flags, 1)
 }
 
 // ToEng is mpd_to_eng().
-func ToEng(dec *Mpd, upper bool) string {
+func ToEng(dec *Mpd, upper bool, wk *Work) string {
 	flags := mpdFmtToEng
 	if upper {
 		flags |= mpdFmtUpper
 	}
-	return mpdToString(dec, flags, 1)
+	return mpdToString(wk, dec, flags, 1)
 }

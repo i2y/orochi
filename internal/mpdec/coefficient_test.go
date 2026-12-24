@@ -64,7 +64,7 @@ func TestCoefficientArithmeticAgainstBig(t *testing.T) {
 		b := randCoeff(r, sizes[r.Intn(len(sizes))])
 		ba, bb := bigOf(a), bigOf(b)
 
-		s := addCoeff(a, b)
+		s := addCoeff(nil, a, b)
 		checkNormalized(t, s)
 		if bigOf(s).Cmp(new(big.Int).Add(ba, bb)) != 0 {
 			t.Fatalf("add %s %s", a, b)
@@ -73,12 +73,12 @@ func TestCoefficientArithmeticAgainstBig(t *testing.T) {
 		if x.cmp(y) < 0 {
 			x, y = y, x
 		}
-		d := subCoeff(x, y)
+		d := subCoeff(nil, x, y)
 		checkNormalized(t, d)
 		if bigOf(d).Cmp(new(big.Int).Sub(bigOf(x), bigOf(y))) != 0 {
 			t.Fatalf("sub %s %s", x, y)
 		}
-		p := mulCoeff(a, b)
+		p := mulCoeff(nil, a, b)
 		checkNormalized(t, p)
 		if bigOf(p).Cmp(new(big.Int).Mul(ba, bb)) != 0 {
 			t.Fatalf("mul %s %s", a, b)
@@ -87,18 +87,21 @@ func TestCoefficientArithmeticAgainstBig(t *testing.T) {
 			t.Fatalf("cmp %s %s", a, b)
 		}
 		if !b.isZero() {
-			q, rem := quoRemCoeff(a, b)
+			q, rem := quoRemCoeff(nil, a, b)
 			checkNormalized(t, q)
 			checkNormalized(t, rem)
 			bq, br := new(big.Int).QuoRem(ba, bb, new(big.Int))
 			if bigOf(q).Cmp(bq) != 0 || bigOf(rem).Cmp(br) != 0 {
 				t.Fatalf("divmod %s %s", a, b)
 			}
+			if quo, exact := quoCoeff(nil, a, b); quo.cmp(q) != 0 || exact != rem.isZero() {
+				t.Fatalf("quotient %s %s", a, b)
+			}
 		}
 		if got := coeffDigits(a); got != int64(len(ba.String())) {
 			t.Fatalf("digits %s: %d", a, got)
 		}
-		if bigOf(coeffFromDigits(a.String())).Cmp(ba) != 0 {
+		if bigOf(coeffFromDigits(nil, a.String())).Cmp(ba) != 0 {
 			t.Fatalf("fromDigits %s", a)
 		}
 		if a.toBig().Cmp(ba) != 0 {
@@ -106,6 +109,28 @@ func TestCoefficientArithmeticAgainstBig(t *testing.T) {
 		}
 		if bigOf(coeffBig(ba)).Cmp(ba) != 0 {
 			t.Fatalf("coeffBig %s", a)
+		}
+	}
+}
+
+// TestTwoWordProducts: the products of two words by two, with the carries of
+// the largest words.
+func TestTwoWordProducts(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	words := []uint64{0, 1, 2, radix / 2, radix/2 + 1, 1 << 63, radix - 2, radix - 1}
+	word := func() uint64 {
+		if r.Intn(3) == 0 {
+			return r.Uint64() % radix
+		}
+		return words[r.Intn(len(words))]
+	}
+	for range 200000 {
+		a := coefficient{w: []uint64{word(), max(word(), 1)}}
+		b := coefficient{w: []uint64{word(), max(word(), 1)}}
+		p := mulCoeff(nil, a, b)
+		checkNormalized(t, p)
+		if p.toBig().Cmp(new(big.Int).Mul(a.toBig(), b.toBig())) != 0 {
+			t.Fatalf("mul %s %s", a, b)
 		}
 	}
 }
@@ -149,10 +174,17 @@ func TestCoefficientDivisionStress(t *testing.T) {
 		}
 		u[nu-1] = 1 + uint64(r.Intn(9))
 		a, b := coeffFromWords(u), coeffFromWords(v)
-		q, rem := quoRemCoeff(a, b)
+		q, rem := quoRemCoeff(nil, a, b)
 		bq, br := new(big.Int).QuoRem(bigOf(a), bigOf(b), new(big.Int))
 		if bigOf(q).Cmp(bq) != 0 || bigOf(rem).Cmp(br) != 0 {
 			t.Fatalf("divmod %s / %s", a, b)
+		}
+		p := mulCoeff(nil, a, b)
+		if quo, exact := quoCoeff(nil, p, b); quo.cmp(a) != 0 || !exact {
+			t.Fatalf("exact quotient %s / %s", p, b)
+		}
+		if quo, exact := quoCoeff(nil, addCoeff(nil, p, coeffSmall(1)), b); quo.cmp(a) != 0 || exact {
+			t.Fatalf("quotient of %s + 1 / %s", p, b)
 		}
 	}
 }
@@ -164,7 +196,7 @@ func TestCoefficientShifts(t *testing.T) {
 		a := randCoeff(r, 1+r.Intn(8))
 		ba := bigOf(a)
 		n := int64(r.Intn(90))
-		l, ok := shiftlCoeff(a, n)
+		l, ok := shiftlCoeff(nil, a, n)
 		if !ok {
 			t.Fatal("shiftl failed")
 		}
@@ -175,7 +207,7 @@ func TestCoefficientShifts(t *testing.T) {
 		}
 		digs := coeffDigits(a)
 		m := int64(r.Intn(int(digs) + 3))
-		sr, rnd := shiftrCoeff(a, digs, m)
+		sr, rnd := shiftrCoeff(nil, a, digs, m)
 		checkNormalized(t, sr)
 		var wq, wr *big.Int
 		wq, wr = new(big.Int).QuoRem(ba, new(big.Int).Exp(ten, big.NewInt(m), nil), new(big.Int))
@@ -232,7 +264,7 @@ func TestCoefficientMisc(t *testing.T) {
 		if tz := trailingZerosCoeff(p, n+1); tz != n {
 			t.Fatalf("trailing zeros %d: %d", n, tz)
 		}
-		sub := subCoeff(p, coefficient{small: 1})
+		sub := subCoeff(nil, p, coefficient{small: 1})
 		if bigOf(sub).Cmp(bigOf(c)) != 0 {
 			t.Fatalf("p-1 == nines %d", n)
 		}
@@ -240,7 +272,7 @@ func TestCoefficientMisc(t *testing.T) {
 			t.Fatalf("modPow10 %d", n)
 		}
 	}
-	a := coeffFromDigits("100000000000000000000000000000000000012345")
+	a := coeffFromDigits(nil, "100000000000000000000000000000000000012345")
 	if a.digitAt(0) != 5 || a.digitAt(4) != 1 || a.digitAt(41) != 1 || a.digitAt(50) != 0 {
 		t.Fatal("digitAt")
 	}
@@ -280,7 +312,7 @@ func TestFntConstants(t *testing.T) {
 	for modnum := 0; modnum < 3; modnum++ {
 		mo := fntMont[modnum]
 		for _, n := range []int{4, 8, 1024, 1 << 17} {
-			tb := getFntTable(modnum, n)
+			tb := getFntTable(nil, modnum, n)
 			omega := tb.w[1]
 			if mo.powMont(omega, uint64(n)) != mo.one {
 				t.Fatalf("omega**n != 1 for modulus %d n %d", modnum, n)
@@ -317,13 +349,13 @@ func TestMultiplicationPathsAgree(t *testing.T) {
 			if len(a) < len(b) {
 				a, b = b, a
 			}
-			baseMul(want, a, b)
-			got := mulWordsFNT(u, v)
+			baseMul(nil, want, a, b)
+			got := mulWordsFNT(nil, u, v)
 			if cmpWords(trimWords(got), trimWords(want)) != 0 {
 				t.Fatalf("FNT %v mode %d", c, mode)
 			}
 			if len(a) >= karatsubaCutoff && len(b) >= karatsubaCutoff {
-				k := mulWordsKaratsuba(u, v)
+				k := mulWordsKaratsuba(nil, u, v)
 				if cmpWords(trimWords(k), trimWords(want)) != 0 {
 					t.Fatalf("Karatsuba %v mode %d", c, mode)
 				}
@@ -338,13 +370,13 @@ func TestMulCoeffLarge(t *testing.T) {
 		for mode := 0; mode < 3; mode++ {
 			u := coeffFromWords(randWords(r, c[0], mode))
 			v := coeffFromWords(randWords(r, c[1], (mode+2)%3))
-			got := mulCoeff(u, v)
+			got := mulCoeff(nil, u, v)
 			want := new(big.Int).Mul(bigOf(u), bigOf(v))
 			if got.toBig().Cmp(want) != 0 {
 				t.Fatalf("mulCoeff %v mode %d", c, mode)
 			}
 			// divide back
-			q, rem := quoRemCoeff(got, v)
+			q, rem := quoRemCoeff(nil, got, v)
 			if q.cmp(u) != 0 || !rem.isZero() {
 				t.Fatalf("exact division %v mode %d", c, mode)
 			}
@@ -365,7 +397,7 @@ func TestDivisionLarge(t *testing.T) {
 				w[len(w)-1] = 1 + uint64(r.Intn(3))
 				v = coeffFromWords(w)
 			}
-			q, rem := quoRemCoeff(u, v)
+			q, rem := quoRemCoeff(nil, u, v)
 			checkNormalized(t, q)
 			checkNormalized(t, rem)
 			bq, br := new(big.Int).QuoRem(bigOf(u), bigOf(v), new(big.Int))
@@ -392,12 +424,12 @@ func TestDivisionLargeBoundaries(t *testing.T) {
 		}
 		qw[nq-1] = radix - 1
 		qq := coeffFromWords(qw)
-		rem := subCoeff(v, coefficient{small: 1})
+		rem := subCoeff(nil, v, coefficient{small: 1})
 		if iter%3 == 1 {
 			rem = coefficient{}
 		}
-		u := addCoeff(mulCoeff(v, qq), rem)
-		q, rr := quoRemCoeff(u, v)
+		u := addCoeff(nil, mulCoeff(nil, v, qq), rem)
+		q, rr := quoRemCoeff(nil, u, v)
 		if q.cmp(qq) != 0 || rr.cmp(rem) != 0 {
 			t.Fatalf("boundary division nv=%d nq=%d iter %d", nv, nq, iter)
 		}

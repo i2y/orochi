@@ -47,8 +47,8 @@ func qdivInf(a, b *Mpd, ctx *Context, status *uint32) Mpd {
 	return r
 }
 
-func shiftForDiv(x *Mpd, n int64) (Mpd, bool) {
-	c, ok := shiftlCoeff(x.Coeff, n)
+func shiftForDiv(wk *Work, x *Mpd, n int64) (Mpd, bool) {
+	c, ok := shiftlCoeff(wk, x.Coeff, n)
 	if !ok {
 		return Mpd{}, false
 	}
@@ -87,26 +87,25 @@ func qdiv(action int, a, b *Mpd, ctx *Context, status *uint32) Mpd {
 	aa, bb := *a, *b
 	if shift > 0 {
 		var ok bool
-		aa, ok = shiftForDiv(a, shift)
+		aa, ok = shiftForDiv(ctx.Work, a, shift)
 		if !ok {
 			return Seterror(MPD_Malloc_error, status)
 		}
 	} else if shift < 0 {
 		var ok bool
-		bb, ok = shiftForDiv(b, -shift)
+		bb, ok = shiftForDiv(ctx.Work, b, -shift)
 		if !ok {
 			return Seterror(MPD_Malloc_error, status)
 		}
 	}
 
-	qc, rc := quoRemCoeff(aa.Coeff, bb.Coeff)
-	rem := !rc.isZero()
+	qc, exact := quoCoeff(ctx.Work, aa.Coeff, bb.Coeff)
 	q := Mpd{Flags: signA ^ signB, Coeff: qc}
 	q = q.freshDigits()
-	if rem {
+	if !exact {
 		ld := q.Coeff.lsd()
 		if ld == 0 || ld == 5 {
-			q.Coeff = incrCoeff(q.Coeff)
+			q.Coeff = incrCoeff(ctx.Work, q.Coeff)
 		}
 	} else if action == setIdealExp {
 		strip := idealExp - exp
@@ -116,7 +115,7 @@ func qdiv(action int, a, b *Mpd, ctx *Context, status *uint32) Mpd {
 				tz = strip
 			}
 			if tz > 0 {
-				q.Coeff, _ = shiftrCoeff(q.Coeff, q.Digits, tz)
+				q.Coeff, _ = shiftrCoeff(ctx.Work, q.Coeff, q.Digits, tz)
 				q.Digits -= tz
 				exp += tz
 			}
@@ -167,7 +166,7 @@ func qdivmodFinite(a, b *Mpd, ctx *Context, status *uint32) (Mpd, Mpd) {
 		var r Mpd
 		if a.Exp > b.Exp {
 			shift := a.Exp - b.Exp
-			c, ok := shiftlCoeff(a.Coeff, shift)
+			c, ok := shiftlCoeff(ctx.Work, a.Coeff, shift)
 			if !ok {
 				*status |= MPD_Malloc_error
 				return nanPair()
@@ -191,21 +190,21 @@ func qdivmodFinite(a, b *Mpd, ctx *Context, status *uint32) (Mpd, Mpd) {
 		shift := a.Exp - b.Exp
 		if shift > 0 {
 			var ok bool
-			aa, ok = shiftForDiv(a, shift)
+			aa, ok = shiftForDiv(ctx.Work, a, shift)
 			if !ok {
 				*status |= MPD_Malloc_error
 				return nanPair()
 			}
 		} else {
 			var ok bool
-			bb, ok = shiftForDiv(b, -shift)
+			bb, ok = shiftForDiv(ctx.Work, b, -shift)
 			if !ok {
 				*status |= MPD_Malloc_error
 				return nanPair()
 			}
 		}
 	}
-	qc, rc := quoRemCoeff(aa.Coeff, bb.Coeff)
+	qc, rc := quoRemCoeff(ctx.Work, aa.Coeff, bb.Coeff)
 	q := Mpd{Flags: signAB, Exp: 0, Coeff: qc}.freshDigits()
 	if q.Digits > ctx.Prec {
 		*status |= MPD_Division_impossible
