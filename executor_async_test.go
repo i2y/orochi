@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -575,6 +576,143 @@ await c`, value: "{'i': 4}", stdout: "0\n"},
 		}
 		if len(ended) != 2 || len(started) != 1 || e.gate.waits() != 0 {
 			t.Errorf("at the end of the Execute: %d calls ended, %d started, %d wait", len(ended), len(started), e.gate.waits())
+		}
+	})
+}
+
+// TestToolAsyncCancelMany checks what the code cancels with one call: of the calls
+// that wait at the gate none is run, also those whose tasks the event loop comes to
+// after the first tools have returned.
+func TestToolAsyncCancelMany(t *testing.T) {
+	forBackends(t, func(t *testing.T, mk mkExec) {
+		var mu sync.Mutex
+		var starts, ends, late int // late are the calls that started after the end of one
+		call := func(ctx context.Context, args string) (string, error) {
+			mu.Lock()
+			starts++
+			if ends != 0 {
+				late++
+			}
+			mu.Unlock()
+			select {
+			case <-ctx.Done():
+			case <-time.After(30 * time.Second):
+			}
+			mu.Lock()
+			ends++
+			mu.Unlock()
+			return "", ctx.Err()
+		}
+		e := mk(t, ExecOptions{Tools: []Tool{
+			{Name: "read", Params: []string{"i"}, Async: true, Call: call},
+			{Name: "write", Params: []string{"i"}, Async: true, Mutating: true, Call: call},
+		}, Limits: Limits{Timeout: time.Minute, MaxConcurrentToolCalls: 4}})
+		runAsyncCells(t, e, []asyncCell{{code: `import asyncio, tools
+async def group(tool):
+    async with asyncio.TaskGroup() as g:
+        for i in range(50): g.create_task(tool(i))
+async def limit(*coros):
+    try:
+        async with asyncio.timeout(0.2): await asyncio.gather(*coros)
+    except TimeoutError: return 'timeout'
+async def fail(tool):
+    try:
+        async with asyncio.TaskGroup() as g:
+            for i in range(50): g.create_task(tool(i))
+            await asyncio.sleep(0.2)
+            raise ValueError
+    except* ValueError: pass
+    return 'failed'
+async def python(*coros):
+    # With the futures of asyncio.futures, which do not tell of their cancel().
+    loop = asyncio.get_running_loop()
+    loop.create_future = lambda: asyncio.futures._PyFuture(loop=loop)
+    try: return await limit(*coros)
+    finally: del loop.create_future`}})
+		for _, tool := range []string{"read", "write"} {
+			for _, c := range []struct{ code, value string }{
+				{"await limit(*[tools.T(i) for i in range(50)])", "'timeout'"},
+				{"await fail(tools.T)", "'failed'"},
+				{"await limit(*[tools.T(i) for i in range(4)], group(tools.T))", "'timeout'"},
+				{"await limit(group(tools.T), *[tools.T(i) for i in range(4)])", "'timeout'"},
+				{"await python(*[tools.T(i) for i in range(50)])", "'timeout'"},
+			} {
+				code := strings.ReplaceAll(c.code, "tools.T", "tools."+tool)
+				runAsyncCells(t, e, []asyncCell{{code: code, value: c.value}})
+				mu.Lock()
+				for i := 0; ends != starts && i < 500; i++ {
+					mu.Unlock()
+					time.Sleep(10 * time.Millisecond)
+					mu.Lock()
+				}
+				if starts == 0 || late != 0 {
+					t.Errorf("%s: %d calls ran, %d of them after the end of another", code, starts, late)
+				}
+				starts, ends, late = 0, 0, 0
+				mu.Unlock()
+			}
+		}
+		if n := e.gate.waits(); n != 0 {
+			t.Errorf("%d calls wait", n)
+		}
+	})
+}
+
+// TestToolAsyncCancelHold checks which calls start between the cancel() of a call
+// and the moment at which the event loop has passed: those of threads, but none that
+// the loop awaits. The end of a call that is not cancelled starts the next one
+// while the loop is busy, and what an Execute leaves holds up no later one.
+func TestToolAsyncCancelHold(t *testing.T) {
+	forBackends(t, func(t *testing.T, mk mkExec) {
+		var mu sync.Mutex
+		var log []string
+		tool := func(name string, async bool, limit int, d time.Duration) Tool {
+			return Tool{Name: name, Params: []string{"i"}, Async: async, MaxConcurrent: limit, Call: func(ctx context.Context, args string) (string, error) {
+				mu.Lock()
+				log = append(log, name+strings.Trim(args, `{"i: }`))
+				mu.Unlock()
+				select {
+				case <-ctx.Done():
+				case <-time.After(d):
+				}
+				return "", ctx.Err()
+			}}
+		}
+		e := mk(t, ExecOptions{Tools: []Tool{
+			tool("slow", true, 0, 30*time.Second), tool("short", true, 0, 300*time.Millisecond),
+			tool("one", true, 1, 100*time.Millisecond), tool("note", false, 0, 0),
+		}, Limits: Limits{Timeout: time.Minute, MaxConcurrentToolCalls: 2}})
+		for _, c := range []struct{ code, want string }{
+			// The place of short goes to the thread, though slow(3) waits longer.
+			{`import asyncio, threading, time, tools
+a = asyncio.create_task(tools.slow(1))
+await asyncio.sleep(0.02)
+b = asyncio.create_task(tools.short(2))
+await asyncio.sleep(0.02)
+c = asyncio.create_task(tools.slow(3))
+await asyncio.sleep(0.02)
+a.cancel()
+t = threading.Thread(target=tools.note, args=(4,)); t.start(); t.join(5)
+await asyncio.sleep(0.2)`, "[slow1 short2 note4 slow3]"},
+			{`a, b = asyncio.create_task(tools.one(1)), asyncio.create_task(tools.one(2))
+await asyncio.sleep(0)
+time.sleep(0.5)
+tools.note(3)
+await asyncio.gather(a, b)
+None`, "[one1 one2 note3]"},
+			{`a, b = asyncio.create_task(tools.one(1)), asyncio.create_task(tools.one(2))
+await asyncio.sleep(0.02)
+a.cancel()
+None`, ""}, // b may start before the end
+			{"await tools.one(4)\nNone", "[one4]"},
+		} {
+			runAsyncCells(t, e, []asyncCell{{code: c.code}})
+			mu.Lock()
+			if got := fmt.Sprint(log); c.want != "" && got != c.want {
+				t.Errorf("%s\nthe calls %s, want %s", c.code, got, c.want)
+			}
+			log = nil
+			mu.Unlock()
 		}
 	})
 }

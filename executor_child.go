@@ -155,6 +155,7 @@ type childExec struct {
 type childCall struct {
 	x      *childExec
 	cancel context.CancelFunc // ends the call's context
+	gate   *gateCall          // for readLoop: nil until the call is at the gate
 }
 
 // childSession is a child process and the goroutines that serve it.
@@ -372,6 +373,15 @@ func (s *childSession) handle(line []byte) bool {
 			}
 			c.cancel()
 		}
+	case "tool_dequeue":
+		s.mu.Lock()
+		c := s.calls[m.Call]
+		s.mu.Unlock()
+		if c != nil && c.gate != nil {
+			s.cfg.gate.cancel(c.gate)
+		}
+	case "loop_passed":
+		s.cfg.gate.passed(gateLoop{s, m.Loop})
 	case "tool_waits_end":
 		s.cfg.gate.endAsyncWaits()
 	default:
@@ -403,6 +413,7 @@ func (s *childSession) toolCall(m *childMsg) bool {
 	var refusal string
 	var ctx, wait context.Context
 	var cancel context.CancelFunc
+	var call *childCall
 	switch {
 	case x == nil:
 		refusal = fmt.Sprintf("tool %s called while no Execute runs", tool.Name)
@@ -414,7 +425,8 @@ func (s *childSession) toolCall(m *childMsg) bool {
 		ctx, endCall = context.WithCancel(x.ctx)
 		wait, endWait = context.WithCancel(x.waits)
 		cancel = func() { endWait(); endCall() }
-		s.calls[m.Call] = &childCall{x: x, cancel: cancel}
+		call = &childCall{x: x, cancel: cancel}
+		s.calls[m.Call] = call
 	}
 	s.mu.Unlock()
 	// The keys are made here, and the call enters the gate, in the order in
@@ -429,7 +441,8 @@ func (s *childSession) toolCall(m *childMsg) bool {
 			s.mu.Unlock()
 			cancel()
 		} else {
-			gc = s.cfg.gate.enter(tool, keys, wait)
+			gc = s.cfg.gate.enterFrom(tool, keys, wait, gateLoop{s, m.Loop})
+			call.gate = gc
 		}
 	}
 	if refusal != "" {
@@ -710,6 +723,7 @@ func (e *Executor) executeChild(ctx context.Context, code string, once bool) (*R
 	x := &childExec{ctx: execCtx, maxCalls: int64(e.limits.MaxToolCalls)}
 	x.waits, x.endWaits = context.WithCancel(execCtx)
 	defer x.endWaits()
+	defer e.cfg.gate.release()
 	s.mu.Lock()
 	s.cur = x
 	s.mu.Unlock()

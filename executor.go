@@ -108,7 +108,10 @@ type Tool struct {
 	// the error's text. ctx is the context of the Execute: Call should
 	// return when it is done, as the interpreter cannot interrupt Go code.
 	// Call runs without the GIL, so the code's other threads run meanwhile,
-	// and calls from several of the code's threads may run at once.
+	// and calls from several of the code's threads may run at once. A panic of
+	// Call goes on out of Execute. With the ChildProcess backend it ends the
+	// program that has the Executor: the tool runs there, on a goroutine of its
+	// own.
 	Call func(ctx context.Context, args string) (string, error)
 	// Async makes the function a coroutine function, which the code awaits:
 	//
@@ -125,9 +128,9 @@ type Tool struct {
 	// process, when the code does not wait for the call.
 	Async bool
 	// begin is set, beside Call, for an asynchronous tool of the child process,
-	// whose calls have no gate there: it begins a call, whose context is ctx, in
-	// the Execute whose context is execute. It returns the wait for its result.
-	begin func(execute, ctx context.Context, args string) (wait func() (string, error), err error)
+	// whose calls have no gate there: it is Executor.beginCall, and returns the
+	// wait for the result.
+	begin func(execute, ctx context.Context, loop int64, args string) (wait func() (string, error), cancel func() (passed func()), err error)
 	// MaxConcurrent is the number of calls of the tool that may run at
 	// once; zero is no limit of the tool's own, under
 	// Limits.MaxConcurrentToolCalls.
@@ -828,6 +831,7 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	}
 	e.cur.Store(x)
 	defer e.cur.Store(nil)
+	defer e.gate.release()
 
 	res := &Result{}
 	// The bindings of the cell stay for the description of its exception,

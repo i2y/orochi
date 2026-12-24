@@ -64,6 +64,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"weak"
 )
 
@@ -76,8 +77,9 @@ type HostFunctionDef struct {
 	Doc      string // __doc__
 	// Begin is called at the first step of a call, in the thread of the event
 	// loop, with the GIL. It returns the work, or false with an exception set.
-	// kwargs is nil or a dict, which belongs to the call.
-	Begin func(ts *ThreadState, args *TupleObject, kwargs *DictObject) (HostWork, bool)
+	// loop is the number of the event loop, which no other loop of the process
+	// has. kwargs is nil or a dict, which belongs to the call.
+	Begin func(ts *ThreadState, loop int64, args *TupleObject, kwargs *DictObject) (HostWork, bool)
 }
 
 // HostWork is the work of one call. The two functions share what Run leaves for
@@ -93,6 +95,15 @@ type HostWork struct {
 	// the event loop, with the GIL. lingers says that the result can still need
 	// ctx, which otherwise is done now.
 	Finish func(ts *ThreadState) (result Value, lingers bool)
+	// Cancel, if not nil, is called once when nobody will wait for the result any
+	// more, before ctx is done: as soon as the program cancels the future of the
+	// call, which is before the event loop comes to the coroutine, or else when
+	// the coroutine leaves the wait. The function that it returns, if not nil, is
+	// called when the loop has gone through the callbacks that were ready, such as
+	// the ends of the other calls that the program cancelled with this one, or at
+	// once when the loop cannot be told. The caller of the two can hold the GIL:
+	// they do not block, and use no Python object.
+	Cancel func() (passed func())
 }
 
 // HostPanic is the value with which a panic of a work goes on in the goroutine
@@ -126,8 +137,10 @@ type hostRun struct {
 	// slot is the index of the call in hostPort.calls.
 	slot int
 
-	// The bell's mu guards the fields below. returned is set when the work has
-	// returned, and dropped when nobody waits for that.
+	// The bell's mu guards the fields below. cancel is HostWork.Cancel until it is
+	// called. returned is set when the work has returned, and dropped when nobody
+	// waits for that.
+	cancel            func() (passed func())
 	returned, dropped bool
 	// panicked is the panic that the call goes on with, and exited says that
 	// the work ended its goroutine (runtime.Goexit).
@@ -159,8 +172,9 @@ func (r *hostRun) main(run func(ctx context.Context)) {
 
 // hostBell is the half of a port that the goroutines of the works use.
 type hostBell struct {
-	// home identifies the interpreter of the port.
-	home *hostHome
+	// home identifies the interpreter of the port, and number the loop.
+	home   *hostHome
+	number int64
 	// ring tells the loop, with mu held, and reports whether it could.
 	ring func() bool
 
@@ -174,6 +188,8 @@ type hostBell struct {
 	ended, spare []*hostRun
 	// panics are the works whose panic no call has gone on with yet.
 	panics []*hostRun
+	// passes are called when the loop has passed (HostWork.Cancel).
+	passes []hostPass
 	// rung says that the loop has been told of ended: a byte is in the pipe.
 	rung bool
 	// broken says that the loop could not be told: the pipe is not ours any
@@ -191,8 +207,19 @@ type hostHome struct {
 	end context.CancelFunc
 }
 
+// hostPass is a function that HostWork.Cancel returned.
+type hostPass struct {
+	passed func()
+	// late says that the loop had been told before: it can have drain() among the
+	// callbacks that are ready, ahead of those that the function waits for, so that
+	// only the next drain() counts.
+	late bool
+}
+
+var hostBells atomic.Int64 // how many there have been
+
 func newHostBell(home *hostHome) *hostBell {
-	b := &hostBell{home: home}
+	b := &hostBell{home: home, number: hostBells.Add(1)}
 	b.runs.prev, b.runs.next = &b.runs, &b.runs
 	return b
 }
@@ -208,6 +235,7 @@ func (b *hostBell) begin(r *hostRun) {
 	}
 	b.mu.Unlock()
 	if r.dropped {
+		b.cancelled(r)
 		r.ctx.cancel(context.Canceled)
 	}
 }
@@ -281,12 +309,73 @@ func (b *hostBell) putBack(ended []*hostRun, from int) {
 	}
 }
 
+// cancelled calls the Cancel of r, unless it has been called.
+func (b *hostBell) cancelled(r *hostRun) {
+	b.mu.Lock()
+	cancel := r.cancel
+	r.cancel = nil
+	b.mu.Unlock()
+	if cancel == nil {
+		return
+	}
+	if passed := cancel(); passed != nil {
+		b.pass(passed)
+	}
+}
+
+// pass calls passed when the loop has gone through the callbacks that are ready.
+func (b *hostBell) pass(passed func()) {
+	b.mu.Lock()
+	waits := false
+	if !b.closed {
+		late := b.rung
+		if b.tell(); b.rung {
+			b.passes = append(b.passes, hostPass{passed, late})
+			waits = true
+		}
+	}
+	b.mu.Unlock()
+	if !waits {
+		passed()
+	}
+}
+
+// passed calls the functions of passes, for drain, which comes after the
+// callbacks that were ready when the loop was told. The bell has been heard.
+func (b *hostBell) passed() {
+	b.mu.Lock()
+	var due []func()
+	left := b.passes[:0]
+	for _, p := range b.passes {
+		if p.late {
+			left = append(left, hostPass{passed: p.passed})
+		} else {
+			due = append(due, p.passed)
+		}
+	}
+	clear(b.passes[len(left):])
+	b.passes = left
+	if len(left) != 0 {
+		if b.tell(); !b.rung {
+			for _, p := range left {
+				due = append(due, p.passed)
+			}
+			b.passes = nil
+		}
+	}
+	b.mu.Unlock()
+	for _, passed := range due {
+		passed()
+	}
+}
+
 // hostSpareMax is the length of the lists whose memory a port keeps when they are
 // empty.
 const hostSpareMax = 1024
 
 // drop is called when nobody waits for r any more. It cancels the context of r.
 func (b *hostBell) drop(r *hostRun) {
+	b.cancelled(r)
 	b.mu.Lock()
 	r.dropped = true
 	if r.returned {
@@ -322,19 +411,32 @@ func (b *hostBell) close() {
 	}
 	b.closed = true
 	var ctxs []*hostContext
+	var cancels []func() func()
 	for r := b.runs.next; r != &b.runs; {
 		next := r.next
 		ctxs = append(ctxs, r.ctx)
+		if r.cancel != nil {
+			cancels = append(cancels, r.cancel)
+			r.cancel = nil
+		}
 		r.prev, r.next = nil, nil
 		r = next
 	}
 	b.runs.prev, b.runs.next = nil, nil
-	panics := b.panics
-	b.ended, b.spare, b.panics, b.ring = nil, nil, nil, nil
+	panics, passes := b.panics, b.passes
+	b.ended, b.spare, b.panics, b.passes, b.ring = nil, nil, nil, nil, nil
 	b.pipe.close(b)
 	b.mu.Unlock()
+	for _, cancel := range cancels {
+		if passed := cancel(); passed != nil {
+			passes = append(passes, hostPass{passed: passed})
+		}
+	}
 	for _, ctx := range ctxs {
 		ctx.cancel(context.Canceled)
+	}
+	for _, p := range passes {
+		p.passed()
 	}
 	for _, r := range panics {
 		go panic(r.panicked)
@@ -467,8 +569,9 @@ func PyHostFunction_New(ts *ThreadState, def *HostFunctionDef) Value {
 type HostPort struct{ port *hostPort }
 
 // PyHostPort_New makes the port of loop for its owner. ring is called on the
-// goroutine of a work, without the GIL, when the owner is to call Drain, soon
-// and in the thread of the loop; it must not block, and it is not called again
+// goroutine of a work, without the GIL, or in a thread that has it, when the owner
+// is to call Drain, soon and in the thread of the loop (for a HostWork.Cancel after
+// the callbacks that are ready); it must not block, and it is not called again
 // before Drain. The owner keeps the HostPort as long as it keeps the loop, and
 // closes it.
 func PyHostPort_New(ts *ThreadState, loop Value, ring func()) *HostPort {
@@ -617,7 +720,7 @@ func (b *hostBell) again() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.broken = false
-	if len(b.ended) != 0 && !b.closed {
+	if (len(b.ended) != 0 || len(b.passes) != 0) && !b.closed {
 		b.tell()
 	}
 }
@@ -645,6 +748,7 @@ func (port *hostPort) drain(ts *ThreadState) int {
 	// The bell counts as heard from here on, also when an interrupt is due: the
 	// event with which the owner of a loop was told is gone once it calls this.
 	ended := port.bell.take()
+	port.bell.passed()
 	for i, r := range ended {
 		if ts.entryBreaker() && PyErr_CheckSignals(ts) != 0 {
 			port.bell.putBack(ended, i)
@@ -782,11 +886,17 @@ func (call *hostCall) begin(ts *ThreadState) bool {
 	if iter.IsNULL() {
 		return false
 	}
-	work, ok := call.def.Begin(ts, args, kwargs)
+	work, ok := call.def.Begin(ts, port.bell.number, args, kwargs)
 	if !ok {
 		return false
 	}
-	run := &hostRun{ctx: newHostContext(PyThreadState_Context(ts), ha.home.ctx), bell: port.bell}
+	run := &hostRun{ctx: newHostContext(PyThreadState_Context(ts), ha.home.ctx), bell: port.bell, cancel: work.Cancel}
+	if work.Cancel != nil {
+		if _, f := asyncio_future(ts, fut); f != nil {
+			bell := port.bell
+			f.FutOnCancel = func() { bell.cancelled(run) }
+		}
+	}
 	call.port, call.fut, call.iter, call.run, call.finish = port, fut, iter, run, work.Finish
 	run.slot = port.enter(call)
 	port.bell.begin(run)
@@ -799,16 +909,11 @@ func (call *hostCall) begin(ts *ThreadState) bool {
 // an exception set.
 func (call *hostCall) wake(ts *ThreadState) int {
 	fut := call.fut
-	if tp := Py_TYPE(fut); !tp.HtModule.IsNULL() && PyModule_Check(tp.HtModule) {
-		if def := asModule(tp.HtModule).mdDef; def != nil && def.MName == "_asyncio" {
-			if state := get_asyncio_state(ts, tp.HtModule); Future_CheckExact(state, fut) {
-				f := castFuture(fut)
-				if f.FutState != STATE_PENDING || !future_set_result(ts, state, f, Py_None).IsNULL() {
-					return 0
-				}
-				return -1
-			}
+	if state, f := asyncio_future(ts, fut); f != nil {
+		if f.FutState != STATE_PENDING || !future_set_result(ts, state, f, Py_None).IsNULL() {
+			return 0
 		}
+		return -1
 	}
 	ha := ts.interp.hostAsync
 	done := PyObject_CallMethodNoArgs(ts, fut, ha.idDone)
@@ -822,6 +927,19 @@ func (call *hostCall) wake(ts *ThreadState) int {
 		return -1
 	}
 	return 0
+}
+
+// asyncio_future returns fut if it is a Future of _asyncio, and the state of that
+// module, or nil.
+func asyncio_future(ts *ThreadState, fut Value) (*asyncio_state, *FutureObj) {
+	if tp := Py_TYPE(fut); !tp.HtModule.IsNULL() && PyModule_Check(tp.HtModule) {
+		if def := asModule(tp.HtModule).mdDef; def != nil && def.MName == "_asyncio" {
+			if state := get_asyncio_state(ts, tp.HtModule); Future_CheckExact(state, fut) {
+				return state, castFuture(fut)
+			}
+		}
+	}
+	return nil, nil
 }
 
 // result ends the call, whose future is done, and returns its result, or NULL

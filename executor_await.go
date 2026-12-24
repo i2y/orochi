@@ -368,7 +368,7 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 		// that has an event loop of its own, and ends with the await too.
 		ctx, cancel := context.WithCancel(x.ctx)
 		var run func() (string, error)
-		t.Detach(func() { run, err = e.beginCall(x.ctx, ctx, tool, argsJSON) })
+		t.Detach(func() { run, t.onCancel, err = e.beginCall(x.ctx, ctx, t.loop, tool, argsJSON) })
 		x.toolCallsMade.Add(1)
 		if err != nil {
 			cancel()
@@ -394,16 +394,23 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 }
 
 // beginCall begins a call of tool, whose context is ctx, in the Execute whose
-// context is execute: it is in the queue of the gate when beginCall returns. The
-// function that it returns waits for its turn and runs it.
-func (e *Executor) beginCall(execute, ctx context.Context, tool *Tool, args string) (func() (string, error), error) {
+// context is execute and in the event loop with the number loop: it is in the queue
+// of the gate when beginCall returns. run waits for its turn and runs it, and cancel
+// is its vm.HostWork.Cancel.
+func (e *Executor) beginCall(execute, ctx context.Context, loop int64, tool *Tool, args string) (run func() (string, error), cancel func() (passed func()), err error) {
 	if tool.begin != nil {
-		return tool.begin(execute, ctx, args)
+		return tool.begin(execute, ctx, loop, args)
 	}
 	keys, err := toolKeys(tool, args)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	c := e.gate.enter(tool, keys, ctx)
-	return func() (string, error) { return e.gate.run(ctx, tool, c, args) }, nil
+	of := gateLoop{n: loop}
+	c := e.gate.enterFrom(tool, keys, ctx, of)
+	return func() (string, error) { return e.gate.run(ctx, tool, c, args) }, func() func() {
+		if !e.gate.cancel(c) {
+			return nil
+		}
+		return func() { e.gate.passed(of) }
+	}, nil
 }

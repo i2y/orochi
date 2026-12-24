@@ -40,6 +40,11 @@ type Thread struct {
 	// a destination of type any, not an Object: the function of AsyncFuncOf
 	// could not use it.
 	goValues bool
+	// loop is the number of the event loop of the call that the start of a
+	// coroutine function begins, and onCancel is the start's: the HostWork.Cancel
+	// of the work.
+	loop     int64
+	onCancel func() (passed func())
 	// items counts the items of containers that the current ToGo, or the
 	// current argument of a host function, has converted (checkItem).
 	items int
