@@ -27,7 +27,7 @@ import (
 module _asyncio
 [clinic start generated code]*/
 
-type fut_state int
+type fut_state int32
 
 const (
 	STATE_PENDING fut_state = iota
