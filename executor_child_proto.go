@@ -33,7 +33,8 @@ import (
 //	                JSON object of the arguments), and Loop, the number of the
 //	                event loop that awaits the call, for an asynchronous tool.
 //	tool_result     host to child, answers tool_call: Call and Out, or Failed
-//	                with Error, the text of the tool's error.
+//	                with Error, the text of the tool's error, and Ended when the
+//	                Execute was over in the host by then.
 //	tool_cancel     child to host: the code stopped waiting for the call Call,
 //	                as the Execute ended, or with Alone as only its await was
 //	                cancelled. The host still answers it with a tool_result (at
@@ -129,8 +130,10 @@ type childMsg struct {
 	Tool bstr  `json:"tool,omitempty"`
 	Args bstr  `json:"args,omitempty"`
 	Out  bstr  `json:"out,omitempty"`
-	// Alone says, in tool_cancel, that the Execute goes on.
+	// Alone says, in tool_cancel, that the Execute goes on, and Ended, in
+	// tool_result, that it does not.
 	Alone bool  `json:"alone,omitempty"`
+	Ended bool  `json:"ended,omitempty"`
 	Loop  int64 `json:"loop,omitempty"`
 }
 

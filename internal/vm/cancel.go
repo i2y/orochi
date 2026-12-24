@@ -626,6 +626,21 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 	return cancel_raise(ts, c)
 }
 
+// PyThreadState_CheckContext raises the interrupt in ts, and returns -1, when
+// the context of its Run is done and the interrupt applies. A function of the
+// host that waited for the end of the context too returns at the same moment,
+// mostly before the goroutine of fire has started the cancellation.
+func PyThreadState_CheckContext(ts *ThreadState) int {
+	c := ts.cancel
+	if c == nil || c.ctx == nil || c.ctx.Err() == nil {
+		return 0
+	}
+	if c.stage.Load() == cancelNone {
+		c.fire()
+	}
+	return _PyThreadState_CheckCancel(ts)
+}
+
 // PyThreadState_InsistOnGIL makes ts, when it waits for the GIL, ask the
 // thread that holds it to give it up in a builtin that runs for long too, as
 // the thread of a cancelled Run does (take_gil). The finalization of an

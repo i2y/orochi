@@ -372,7 +372,7 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 		x.toolCallsMade.Add(1)
 		if err != nil {
 			cancel()
-			return nil, e.newToolError(t, err.Error())
+			return nil, e.callError(t, err)
 		}
 		return func(await context.Context) (result any, failure error) {
 			defer cancel()

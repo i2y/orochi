@@ -63,7 +63,7 @@ Cancel the `ctx` of a call, or give it a deadline, and the Python code is interr
 The code then has a short grace period, `Options.CancelGrace` (one second by default), to run its `finally` blocks and `with` exits. After that, those are interrupted too. The call returns an error that wraps `ctx.Err()`, so `errors.Is(err, context.DeadlineExceeded)` works, and the interpreter can be used again.
 
 !!! note
-    Go code that the Python code calls, such as your host functions, is not interrupted. Make it watch `t.Context()`.
+    Go code that the Python code calls, such as your host functions, is not interrupted. Make it watch `t.Context()`, and return the error of the context when that is done: the Python code is interrupted at the call.
 
 **The start and the end.** Python code also runs while an interpreter starts and while it closes: `Close` waits for the threads that the code left behind, and runs the functions that it registered with `atexit`, however long they take. `NewWithContext(ctx, opts)` and `CloseContext(ctx)` put a limit on that:
 

@@ -137,6 +137,10 @@ type HostFunction struct {
 // runs on the goroutine of an enclosing Run. A host function that blocks
 // should do it inside Thread.Detach, which releases the GIL; Run is allowed
 // there.
+//
+// An error of fn is raised as RuntimeError with the error's text, and an
+// *Exception as itself. When the ctx of the Run is done, the interrupt of the
+// Run is raised instead of the RuntimeError.
 func Func(name string, fn func(*Thread, Args) (Object, error)) *HostFunction {
 	if name == "" {
 		panic("orochi: Func name is empty")
@@ -197,7 +201,9 @@ func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, v
 
 // raiseHostError raises err, the error that the host's Go code what
 // returned to Python code: the Python exception of an *Exception, else a
-// RuntimeError with err's message.
+// RuntimeError with err's message. When the ctx of the Run is done, which is
+// why most functions return an error then, the interrupt comes instead of the
+// RuntimeError.
 func (t *Thread) raiseHostError(err error, what string) {
 	i := t.interp
 	if pyerr, ok := err.(*Exception); ok && pyerr != nil && pyerr.Object.valid() {
@@ -209,12 +215,31 @@ func (t *Thread) raiseHostError(err error, what string) {
 			t.setException(i.runtimeError, what+" returned an Exception whose object is not a BaseException instance")
 			return
 		}
-		vm.PyErr_SetRaisedException(t.ts, pyerr.Object.value)
+		// An exception that no Python code has raised yet gets its __context__ here.
+		// One that has it from there keeps it.
+		if exc := pyerr.Object.value; vm.PyException_GetContext(exc).IsNULL() {
+			vm.PyErr_SetObject(t.ts, vm.Py_TYPE(exc), exc)
+		} else {
+			vm.PyErr_SetRaisedException(t.ts, exc)
+		}
+		return
+	}
+	if vm.PyThreadState_CheckContext(t.ts) != 0 {
 		return
 	}
 	msg := err.Error() // the host's too
 	vm.PyThreadState_HostReturn(t.ts)
 	t.setException(i.runtimeError, msg)
+}
+
+// interrupt returns the interrupt of the Run of t, which the code gets instead of
+// an exception that the host makes of an error (raiseHostError), or nil when the
+// ctx of the Run is not done or the code handles the interrupt already.
+func (t *Thread) interrupt() error {
+	if vm.PyThreadState_CheckContext(t.ts) == 0 {
+		return nil
+	}
+	return t.pyError()
 }
 
 // Args holds the arguments of a host function in the vectorcall layout:

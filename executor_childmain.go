@@ -498,6 +498,16 @@ func (c *childServer) dequeueTool(id, loop int64) (passed func()) {
 func (c *childServer) awaitTool(execute, ctx context.Context, id int64, ch <-chan *childMsg) (string, error) {
 	select {
 	case m := <-ch:
+		if m.Ended {
+			// The time limit is up, or the cancel comes, here too: the code gets the
+			// interrupt instead of the error, as in process (callError).
+			timer := time.NewTimer(childCancelReply)
+			defer timer.Stop()
+			select {
+			case <-execute.Done():
+			case <-timer.C:
+			}
+		}
 		return callResult(m)
 	case <-ctx.Done():
 	}
