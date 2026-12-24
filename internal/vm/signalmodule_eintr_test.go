@@ -302,6 +302,111 @@ with asyncio.Runner() as runner:
 `)
 }
 
+// TestSignalWithoutInterruptFd: a signal interrupts the waits of a run that has no
+// interrupt fd which they can watch: the program had so many descriptors at the
+// first wait that select cannot watch the number, or it has all that there are.
+func TestSignalWithoutInterruptFd(t *testing.T) {
+	signalChildCheck()
+	const prologue = `
+import resource, select
+hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+null = posix.open('/dev/null', posix.O_RDONLY)
+r, w = posix.pipe()
+p = select.poll()
+p.register(r, select.POLLIN)
+def raising(n, frame):
+    raise KeyError(n)
+signal.signal(signal.SIGUSR1, within(raising))
+def interrupt():
+    send(posix.kill, posix.getpid(), signal.SIGUSR1)
+def waits():
+    for args in ([r], [], []), ([r], [], [], 1000):
+        interrupt()
+        try:
+            begin()
+            select.select(*args)
+        except KeyError as e:
+            print('select', args[3:], e)
+    for args in (), (1000000,):
+        interrupt()
+        try:
+            begin()
+            p.poll(*args)
+        except KeyError as e:
+            print('poll', args, e)
+    interrupt()
+    try:
+        begin()
+        posix.read(r, 1)
+    except KeyError as e:
+        print('read', e)
+    ready = lambda *args: [len(fds) for fds in select.select(*args)]
+    print(ready([r], [w], [r], 0.01), ready([r], [], [], 0.01), p.poll(10))
+    posix.write(w, b'x')
+    print(ready([r], [], []), len(p.poll()), posix.read(r, 1))
+`
+	for _, src := range []string{`
+resource.setrlimit(resource.RLIMIT_NOFILE, (1200, hard))
+many = [posix.dup(null) for i in range(1100)]
+p.poll(1)
+for fd in many:
+    posix.close(fd)
+waits()
+`, `
+resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))
+many = []
+while True:
+    try:
+        many.append(posix.dup(null))
+    except OSError:
+        break
+waits()
+`} {
+		checkSignalProgram(t, "program", prologue+src)
+	}
+}
+
+// TestCancelWithoutInterruptFd: the same for the end of the context of a Run.
+func TestCancelWithoutInterruptFd(t *testing.T) {
+	ts, cancel := newCancelTest(t)
+	var p [2]int
+	if err := unix.Pipe(p[:]); err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(p[0])
+	defer unix.Close(p[1])
+	e := eintr_start(ts)
+	fds := []unix.PollFd{{Fd: int32(p[0]), Events: unix.POLLIN}}
+	wait := func(timeout PyTime_t) (n int) {
+		t.Helper()
+		returns(t, func() {
+			n = e.wait_without_fd(ts, timeout, func(timeout PyTime_t) int { return poll_time(ts, fds, timeout) })
+		})
+		return n
+	}
+	if n := wait(1000000); n != 0 {
+		t.Errorf("a wait whose time is up returns %d", n)
+	}
+	hub, _ := e.pipe()
+	cancelWhen(t, "the wait", func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		return hub.call.active
+	}, cancel)
+	if n := wait(-1); n != -1 || ts.errno != EINTR {
+		t.Errorf("a wait that the end of the context interrupts returns %d, errno %d", n, ts.errno)
+	}
+	if n := wait(-1); n != -1 || ts.errno != EINTR {
+		t.Errorf("a wait after it returns %d, errno %d", n, ts.errno)
+	}
+	if _, err := unix.Write(p[1], []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if n := wait(-1); n != 1 {
+		t.Errorf("a wait for a descriptor that is ready returns %d after it, errno %d", n, ts.errno)
+	}
+}
+
 // TestSignalInterruptFdClosed checks the interrupt fd of the run
 // (signalmodule_eintr.go): its descriptors are not open for the program,
 // which cannot find, read, write or close them. When os.dup2 puts files on

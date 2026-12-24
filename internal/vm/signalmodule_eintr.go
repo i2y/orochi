@@ -48,6 +48,9 @@
 //     descriptors that are ready are returned, interrupted or not: the
 //     wait fails with EINTR only when none is. select.select and the poll
 //     objects wait so (libc_select_intr, poll_intr).
+//     Without a pipe that the wait can watch, as when the program has all the
+//     descriptors of the process, its system call is interrupted as by
+//     intr_call, below (wait_without_fd).
 //   - A call that blocks until a descriptor is ready waits so first
 //     (fd_wait_intr), then makes the call: the reads and writes of
 //     _Py_read and _Py_write (fileutils.go: os.read, os.write, FileIO, so
@@ -320,39 +323,33 @@ func (e eintr) block(by cancelUnblocker) *cancelBlocked {
 	return e.cancel.block(e.stage, e.pre, by)
 }
 
-// cancelPollInterval is how often, in milliseconds, a wait that has no
-// interrupt fd to watch looks at its cancellation.
-const cancelPollInterval = 20
-
-// poll_without_fd makes a wait of at most timeout milliseconds (negative:
-// no limit) for which e has no interrupt fd: Python code can take all the
-// descriptors of the process, or leave only those that select cannot watch.
-// Without a cancellation it is wait(timeout). With one, wait, which returns
-// 0 when its time is up, waits for a short time again and again, until the
-// cancellation or a signal interrupts it: then it fails with EINTR.
-func (e eintr) poll_without_fd(ts *ThreadState, timeout int, wait func(ms int) int) int {
-	if e.cancel == nil {
-		return wait(timeout)
-	}
+// wait_without_fd makes a wait of at most timeout nanoseconds (negative: no
+// limit) for which e has no interrupt fd: Python code can take all the
+// descriptors of the process, or leave only those that select cannot watch. wait
+// makes the system call, which returns 0 when its time is up. intr_call interrupts
+// it: then the wait fails with EINTR.
+func (e eintr) wait_without_fd(ts *ThreadState, timeout PyTime_t, wait func(timeout PyTime_t) int) int {
 	var deadline PyTime_t
-	if timeout >= 0 {
-		deadline = _PyDeadline_Init(PyTime_t(timeout) * 1000000)
+	if timeout > 0 {
+		deadline = _PyDeadline_Init(timeout)
 	}
-	for ms := 0; ; ms = cancelPollInterval {
-		if timeout >= 0 {
-			left := int(min(_PyTime_AsMilliseconds(_PyDeadline_Get(deadline), _PyTime_ROUND_CEILING), INT_MAX))
-			if left <= ms {
-				return wait(max(left, 0))
-			}
+	return intr_call(ts, e, intr_wait, func() int {
+		left := timeout
+		if timeout > 0 {
+			left = max(_PyDeadline_Get(deadline), 0)
 		}
-		if n := wait(ms); n != 0 {
-			return n
+		interrupted := e.interrupted()
+		if interrupted {
+			left = 0
 		}
-		if e.interrupted() {
+		ts.errno = 0
+		n := wait(left)
+		if n == 0 && interrupted {
 			ts.errno = EINTR
 			return -1
 		}
-	}
+		return n
+	})
 }
 
 // cancel_event returns the event that the next stage of the cancellation
@@ -880,14 +877,7 @@ func ppoll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout PyTime_t) i
 		return poll_time(ts, fds, timeout)
 	}
 	without := func() int {
-		if e.cancel == nil {
-			return poll_time(ts, fds, timeout)
-		}
-		ms := -1
-		if timeout >= 0 {
-			ms = int(min(_PyTime_AsMilliseconds(timeout, _PyTime_ROUND_CEILING), INT_MAX))
-		}
-		return e.poll_without_fd(ts, ms, func(ms int) int { return poll(ts, fds, ms) })
+		return e.wait_without_fd(ts, timeout, func(timeout PyTime_t) int { return poll_time(ts, fds, timeout) })
 	}
 	rfd := e.intr_fd()
 	if rfd < 0 {
@@ -960,9 +950,6 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 		return libc_select(ts, nfds, readfds, writefds, exceptfds, timeout)
 	}
 	rfd := e.intr_fd()
-	if (rfd < 0 || rfd >= FD_SETSIZE || (readfds != nil && readfds.IsSet(rfd))) && e.cancel == nil {
-		return libc_select(ts, nfds, readfds, writefds, exceptfds, timeout)
-	}
 	var deadline PyTime_t
 	if timeout != nil {
 		var t PyTime_t
@@ -986,19 +973,23 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 		}
 	}
 	without := func() int {
-		if e.cancel == nil {
-			return libc_select(ts, nfds, readfds, writefds, exceptfds, timeout)
-		}
-		ms := -1
+		left := PyTime_t(-1)
 		if timeout != nil {
-			ms = int(min(_PyTime_AsMilliseconds(_PyDeadline_Get(deadline), _PyTime_ROUND_CEILING), INT_MAX))
-			ms = max(ms, 0)
+			left = max(_PyDeadline_Get(deadline), 0)
 		}
-		return e.poll_without_fd(ts, ms, func(ms int) int {
+		n := e.wait_without_fd(ts, left, func(left PyTime_t) int {
 			restore()
-			tv := timeval{tv_sec: int64(ms / 1000), tv_usec: int64(ms%1000) * 1000}
-			return libc_select(ts, nfds, readfds, writefds, exceptfds, &tv)
+			var wait *timeval
+			if left >= 0 {
+				wait = new(timeval)
+				_PyTime_AsTimeval_clamp(left, wait, _PyTime_ROUND_CEILING)
+			}
+			return libc_select(ts, nfds, readfds, writefds, exceptfds, wait)
 		})
+		if n < 0 {
+			restore()
+		}
+		return n
 	}
 	if rfd < 0 || rfd >= FD_SETSIZE || in[0].IsSet(rfd) {
 		return without()
@@ -1179,12 +1170,20 @@ func fd_wait_ready(ts *ThreadState, e eintr, fd int, events int16, timeout int) 
 			timeout = int(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING))
 		}
 	}
-	if e.cancel == nil {
-		return 0
+	left := PyTime_t(timeout)
+	if timeout > 0 {
+		left = max(_PyDeadline_Get(deadline), 0)
 	}
-	switch n := e.poll_without_fd(ts, timeout, func(ms int) int {
+	switch n := e.wait_without_fd(ts, left, func(left PyTime_t) int {
+		ms := -1
+		if left >= 0 {
+			ms = int(min(_PyTime_AsMilliseconds(left, _PyTime_ROUND_CEILING), INT_MAX))
+		}
 		ready, _, ok := fd_poll(ts, fd, events, -1, ms)
-		return boolToInt(ready || (!ok && ts.errno != EINTR))
+		if !ok && ts.errno == EINTR {
+			return -1
+		}
+		return boolToInt(ready || !ok)
 	}); {
 	case n > 0:
 		return 0
