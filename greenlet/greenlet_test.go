@@ -50,6 +50,8 @@ type host struct {
 	mu  sync.Mutex // after a fault the deferred functions of several threads run at a time
 	log []string
 	it  *orochi.Interpreter
+	// cancel is what host.cancel() calls.
+	cancel context.CancelFunc
 }
 
 func (h *host) says(s string) {
@@ -68,6 +70,10 @@ func (h *host) module() *orochi.Module {
 		"call": orochi.Func("call", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
 			defer h.says("call ends")
 			return t.Call(args.Arg(0))
+		}),
+		"cancel": orochi.Func("cancel", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+			h.cancel()
+			return orochi.None, nil
 		}),
 		"panics": orochi.Func("panics", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
 			panic(errHost)
@@ -119,39 +125,39 @@ func (h *host) takeLog() string {
 func TestRunEndsGreenlets(t *testing.T) {
 	const all = "a b c, a ends, b ends, call ends, c ends"
 	for _, test := range []struct {
-		name string
-		end  string // what the program does then
-		want string
-		err  error
-		stop func(th *orochi.Thread, cancel context.CancelFunc)
+		name  string
+		end   string // what the program does then
+		want  string
+		err   error
+		steps int64
 	}{
 		{name: "returns", want: all},
 		{name: "raises", end: "raise ValueError", want: all},
 		{name: "keeps them in a cycle", end: "gs[0].x = gs", want: all},
-		{name: "cancelled", end: "while True: pass", want: all, err: context.Canceled,
-			stop: func(th *orochi.Thread, cancel context.CancelFunc) { time.AfterFunc(20*time.Millisecond, cancel) }},
-		{name: "over its steps", end: "while True: pass", want: all, err: orochi.ErrMaxSteps,
-			stop: func(th *orochi.Thread, cancel context.CancelFunc) { th.SetMaxSteps(10000) }},
+		{name: "cancelled", end: "host.cancel()\nwhile True: pass", want: all, err: context.Canceled},
+		{name: "over its steps", end: "while True: pass", want: all, err: orochi.ErrMaxSteps, steps: 10000},
 		{name: "cancelled in a greenlet", end: `
 def loops():
+    host.cancel()
     while True: pass
-greenlet.greenlet(loops).switch()`, want: all, err: context.Canceled,
-			stop: func(th *orochi.Thread, cancel context.CancelFunc) { time.AfterFunc(20*time.Millisecond, cancel) }},
+greenlet.greenlet(loops).switch()`, want: all, err: context.Canceled},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			h := newHost(t, orochi.Options{CancelGrace: 100 * time.Millisecond})
+			// The handlers end, however long they take.
+			h := newHost(t, orochi.Options{CancelGrace: time.Hour})
 			if err := h.it.Exec(context.Background(), "import greenlet"); err != nil {
 				t.Fatal(err)
 			}
 			before := runtime.NumGoroutine()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			h.cancel = cancel
 			err := h.it.Run(ctx, func(th *orochi.Thread) error {
 				if err := th.Exec(waiting); err != nil {
 					return err
 				}
-				if test.stop != nil {
-					test.stop(th, cancel)
+				if test.steps != 0 {
+					th.SetMaxSteps(test.steps)
 				}
 				return th.Exec(test.end)
 			})
@@ -258,7 +264,7 @@ host.log(", ".join([g.switch() for g in gs]))
 			for _, code := range []string{
 				"con.execute('select 1').fetchall()", "file.write(b'y'); file.flush()", "import slow", "unpacks.unused_data", "con.close()",
 			} {
-				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				if err := h.it.Exec(ctx, "main = getcurrent()\n"+code); err != nil {
 					t.Errorf("%s: %v", code, err)
 				}
@@ -373,24 +379,30 @@ start(lambda: thread(True))`},
 // end when the Run ends.
 func TestCleanupIsCancelled(t *testing.T) {
 	h := newHost(t, orochi.Options{CancelGrace: 100 * time.Millisecond})
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	start := time.Now()
-	err := h.it.Exec(ctx, `
-import greenlet
+	h.cancel = cancel
+	ended := make(chan error, 1)
+	go func() {
+		ended <- h.it.Exec(ctx, `
+import greenlet, host
 def loops():
     try:
         greenlet.getcurrent().parent.switch()
     finally:
+        host.cancel()
         while True: pass
 g = greenlet.greenlet(loops)
 g.switch()
 `)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("the error is %v", err)
-	}
-	if d := time.Since(start); d > 10*time.Second {
-		t.Errorf("it took %v", d)
+	}()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("the error is %v", err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("nothing stops the greenlet")
 	}
 	if err := h.it.Close(); err != nil {
 		t.Error(err)

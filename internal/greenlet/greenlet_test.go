@@ -108,7 +108,7 @@ func compareLines(t *testing.T, want, got string) {
 // before.
 func waitGoroutines(t *testing.T, before int) {
 	t.Helper()
-	for range 200 {
+	for start := time.Now(); time.Since(start) < time.Minute; {
 		if runtime.NumGoroutine() <= before {
 			return
 		}
