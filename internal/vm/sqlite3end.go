@@ -334,6 +334,9 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 	// finalizes the statements that it has. They are newer, and next_stmt goes from the
 	// newest statement to the oldest.
 	for stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0); stmt != 0; stmt = sqlite3.Xsqlite3_next_stmt(tls, db, stmt) {
+		if !sqliteCompiled(stmt) {
+			continue
+		}
 		if sqlite3.Xsqlite3_stmt_busy(tls, stmt) != 0 {
 			libc.AtomicStoreNInt32(stmt+unsafe.Offsetof(sqlite3.TVdbe{}.Frc), sqlite3.SQLITE_INTERRUPT, 0)
 		}
@@ -349,6 +352,14 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 	sqlite3.Xsqlite3_close_v2(tls, db)
 }
 
+// sqliteCompiled reports whether SQLite has compiled stmt. It has not when the thread
+// ended in an authorizer: such a statement has fields that are not set yet, and no
+// SQL. It can be finalized, but after a reset SQLite takes it for a whole one.
+func sqliteCompiled(stmt uintptr) bool {
+	state := stmt + unsafe.Offsetof(sqlite3.TVdbe{}.FeVdbeState)
+	return **(**uint8)(unsafe.Pointer(&state)) != sqlite3.VDBE_INIT_STATE
+}
+
 // sqliteFinalizeEnded finalizes the statements of db, with those of Blobs, which have
 // no SQL, if blobs is set. It leaves the statements that a table of fts5 or rtree
 // prepares for itself, with a flag that no statement of the program has: the table
@@ -356,7 +367,7 @@ func sqliteCloseEnded(tls *libc.TLS, db uintptr) {
 func sqliteFinalizeEnded(tls *libc.TLS, db uintptr, blobs bool) {
 	for stmt := sqlite3.Xsqlite3_next_stmt(tls, db, 0); stmt != 0; {
 		flags := stmt + unsafe.Offsetof(sqlite3.TVdbe{}.FprepFlags)
-		if **(**uint8)(unsafe.Pointer(&flags))&sqlite3.SQLITE_PREPARE_PERSISTENT != 0 || !blobs && sqlite3.Xsqlite3_sql(tls, stmt) == 0 {
+		if **(**uint8)(unsafe.Pointer(&flags))&sqlite3.SQLITE_PREPARE_PERSISTENT != 0 || !blobs && sqliteCompiled(stmt) && sqlite3.Xsqlite3_sql(tls, stmt) == 0 {
 			stmt = sqlite3.Xsqlite3_next_stmt(tls, db, stmt)
 			continue
 		}

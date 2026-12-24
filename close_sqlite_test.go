@@ -28,6 +28,13 @@ def virtual(c):
   r = c.execute("select * from v where v match 'a'"); r.fetchone(); return r
 def tree(c):
   c.execute('create virtual table v using rtree(id, a, b, +c)'); write(c); c.executemany('insert into v values (?, ?, ?, ?)', [(i, i, i + 1, 'c') for i in range(500)])
+def compiles(c, n, q): # sleeps in the nth SELECT of q, while SQLite compiles it, in memory that is full of x
+  c.execute('select ' + ','.join(["'" + 'x' * 1000 + "'"] * 60)).fetchall()
+  left = [0] * (n - 1)
+  def authorizer(action, *args):
+    if action == sqlite3.SQLITE_SELECT: left.pop() if left else sleep()
+    return 0
+  c.set_authorizer(authorizer); c.execute(q)
 ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n'
 `
 	const finalizer = "c = con()\nclass D:\n  def __del__(self, c=c): c.execute('select 1').fetchall()\nd = D()\n"
@@ -95,6 +102,8 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		{name: "rtree after a rollback", code: "def f(): c = con(); tree(c); c.execute('rollback'); r = c.execute('select x from t'); r.fetchone(); write(con()); sleep()\nstart(f)", rounds: 5},
 		{name: "virtual table whose content calls a function", code: "def f():\n  c = con(); c.create_function('g', 1, sleep); write(c); c.execute('create view w as select rowid as id, g(x) as a from t')\n" +
 			"  c.execute(\"create virtual table v using fts5(a, content='w', content_rowid='id')\"); c.execute(\"insert into v(rowid, a) values (1, 'a b')\"); c.execute(\"select a from v where v match 'a'\").fetchall()\nstart(f)", rounds: 5},
+		{name: "authorizer", code: "def f(): c = con(); write(c); compiles(c, 1, 'insert into t select x from t')\nstart(f)", rounds: 5},
+		{name: "authorizer of a virtual table", code: "def f(): c = con(); tree(c); compiles(c, 2, 'select a, (select max(x) from t) from v where a > 3')\nstart(f)", rounds: 5},
 		{name: "table-valued function", code: "def f(): c = con(); write(c); c.execute('create table u(a, b, c)'); r = c.execute('select * from pragma_table_info(?)', ('u',)); r.fetchone(); sleep()\nstart(f)", rounds: 5},
 		// The close of a connection waits for the cache that it shares with one that is
 		// in a function.
