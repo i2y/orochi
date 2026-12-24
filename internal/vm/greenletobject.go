@@ -238,7 +238,7 @@ func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 		r.sandboxPins = ts.sandboxPins
 		ts.sandboxPins = nil
 	}
-	if c := ts.cancel; c != nil && c.blocked != nil { // only the thread changes it
+	if c := cancel_waiting(ts); c != nil && c.blocked != nil { // only the thread changes it
 		r.blocked = cancel_takeBlocked(ts)
 	}
 	if ts.finalizers != 0 || ts.stepsCollector != 0 || ts.finalizerPass != 0 {
