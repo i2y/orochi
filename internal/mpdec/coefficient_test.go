@@ -94,7 +94,7 @@ func TestCoefficientArithmeticAgainstBig(t *testing.T) {
 			if bigOf(q).Cmp(bq) != 0 || bigOf(rem).Cmp(br) != 0 {
 				t.Fatalf("divmod %s %s", a, b)
 			}
-			if quo := quoCoeff(nil, a, b); quo.cmp(q) != 0 {
+			if quo, exact := quoCoeff(nil, a, b); quo.cmp(q) != 0 || exact != rem.isZero() {
 				t.Fatalf("quotient %s %s", a, b)
 			}
 		}
@@ -178,6 +178,13 @@ func TestCoefficientDivisionStress(t *testing.T) {
 		bq, br := new(big.Int).QuoRem(bigOf(a), bigOf(b), new(big.Int))
 		if bigOf(q).Cmp(bq) != 0 || bigOf(rem).Cmp(br) != 0 {
 			t.Fatalf("divmod %s / %s", a, b)
+		}
+		p := mulCoeff(nil, a, b)
+		if quo, exact := quoCoeff(nil, p, b); quo.cmp(a) != 0 || !exact {
+			t.Fatalf("exact quotient %s / %s", p, b)
+		}
+		if quo, exact := quoCoeff(nil, addCoeff(nil, p, coeffSmall(1)), b); quo.cmp(a) != 0 || exact {
+			t.Fatalf("quotient of %s + 1 / %s", p, b)
 		}
 	}
 }

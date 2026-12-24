@@ -99,11 +99,10 @@ func qdiv(action int, a, b *Mpd, ctx *Context, status *uint32) Mpd {
 		}
 	}
 
-	qc, rc := quoRemCoeff(ctx.Work, aa.Coeff, bb.Coeff)
-	rem := !rc.isZero()
+	qc, exact := quoCoeff(ctx.Work, aa.Coeff, bb.Coeff)
 	q := Mpd{Flags: signA ^ signB, Coeff: qc}
 	q = q.freshDigits()
-	if rem {
+	if !exact {
 		ld := q.Coeff.lsd()
 		if ld == 0 || ld == 5 {
 			q.Coeff = incrCoeff(ctx.Work, q.Coeff)

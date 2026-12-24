@@ -110,11 +110,11 @@ func qsqrtInner(a *Mpd, ctx *Context, status *uint32) Mpd {
 		return Seterror(MPD_Malloc_error, status)
 	}
 	for {
-		q := quoCoeff(ctx.Work, c, result)
+		q, _ := quoCoeff(ctx.Work, c, result)
 		if result.cmp(q) <= 0 {
 			break
 		}
-		result = quoCoeff(ctx.Work, addCoeff(ctx.Work, result, q), coefficient{small: 2})
+		result, _ = quoCoeff(ctx.Work, addCoeff(ctx.Work, result, q), coefficient{small: 2})
 	}
 
 	if exact {

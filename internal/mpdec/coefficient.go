@@ -729,18 +729,30 @@ func quoRemCoeff(wk *Work, a, b coefficient) (q, r coefficient) {
 	if a.w == nil || cmpWords(a.w, b.w) < 0 {
 		return coefficient{}, a
 	}
+	if len(b.w) <= bzCutoff {
+		qw, rw := divModWordsBase(wk, a.w, b.w)
+		return coeffFromWords(qw), coeffFromWords(rw)
+	}
 	qw, rw := divWordsDispatch(wk, a.w, b.w)
 	return coeffFromWords(qw), coeffFromWords(rw)
 }
 
-// quoCoeff is quoRemCoeff without the remainder.
-func quoCoeff(wk *Work, a, b coefficient) coefficient {
+// quoCoeff returns the quotient of quoRemCoeff, and whether the remainder,
+// which it does not compute, is zero.
+func quoCoeff(wk *Work, a, b coefficient) (q coefficient, exact bool) {
 	if len(b.w) < 2 || len(b.w) > bzCutoff || cmpWords(a.w, b.w) < 0 {
-		q, _ := quoRemCoeff(wk, a, b)
-		return q
+		q, r := quoRemCoeff(wk, a, b)
+		return q, r.isZero()
 	}
-	q, _, _ := divWordsBase(wk, a.w, b.w)
-	return coeffFromWords(q)
+	qw, rw, _ := divWordsBase(wk, a.w, b.w)
+	exact = true
+	for _, x := range rw {
+		if x != 0 {
+			exact = false
+			break
+		}
+	}
+	return coeffFromWords(qw), exact
 }
 
 // ---------------------------------------------------------------------------
