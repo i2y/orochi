@@ -289,6 +289,42 @@ func TestExecutorAwaitLimits(t *testing.T) {
 	})
 }
 
+// TestExecutorAwaitImportEnds checks that a top-level await works after an
+// interrupt that came while the first one imported asyncio.
+func TestExecutorAwaitImportEnds(t *testing.T) {
+	for _, module := range []string{"asyncio.events", "asyncio.tasks", "_asyncio", "asyncio.selector_events"} {
+		e := newTestExecutor(t, ExecOptions{
+			Tools: []Tool{{Name: "echo", Params: []string{"x"}, Async: true, Call: func(ctx context.Context, args string) (string, error) { return args, nil }}}})
+		execute(t, e, `
+import sys
+class Stops:
+    def find_spec(self, name, path, target=None):
+        if name == '`+module+`': raise KeyboardInterrupt
+sys.meta_path.insert(0, Stops())`)
+		const code = "import tools\nawait tools.echo(1)"
+		if res := execute(t, e, code); res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" {
+			t.Fatalf("%s: %s", module, resultJSON(res))
+		}
+		execute(t, e, "del sys.meta_path[0]")
+		if res := execute(t, e, code); res.Value != "{'x': 1}" {
+			t.Errorf("%s: %s", module, resultJSON(res))
+		}
+		if res := execute(t, e, `
+import asyncio
+async def waits():
+    try: await asyncio.sleep(60)
+    except asyncio.CancelledError: return 'cancelled'
+t = asyncio.create_task(waits())
+await asyncio.sleep(0)
+t.cancel()
+try: await asyncio.wait_for(asyncio.sleep(60), 0.01)
+except TimeoutError: pass
+await asyncio.gather(t, tools.echo(2))`); res.Value != "['cancelled', {'x': 2}]" || res.Stderr != "" {
+			t.Errorf("%s: %s", module, resultJSON(res))
+		}
+	}
+}
+
 // TestExecutorAwaitMany checks that an event loop leaves nothing behind: no
 // descriptor, no goroutine and no memory after a thousand Executes.
 func TestExecutorAwaitMany(t *testing.T) {

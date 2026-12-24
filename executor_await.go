@@ -31,6 +31,12 @@ const awaitModule = "orochi._await"
 // or None; outside, handles and waiting are those of vm.PyInterruptHelpers_New,
 // and end_waits ends the waits of the calls of asynchronous tools at the gate.
 const awaitSource = `
+import sys
+if 'asyncio' not in sys.modules:
+    # A limit can have ended its first import: the package would not find the
+    # modules that were done then.
+    for name in [n for n in sys.modules if n == '_asyncio' or str(n).startswith('asyncio.')]:
+        del sys.modules[name]
 import asyncio, contextvars
 from asyncio import constants, events, runners, tasks
 
