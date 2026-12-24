@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -629,6 +630,50 @@ gc.collect()
 		g, n := count()
 		return k.returned.Load() == 100 && g <= goroutines && n <= fds
 	})
+}
+
+// TestAsyncFuncResultLeft: the context of a work that has returned is done when
+// its event loop ends before the await goes on, so that the work can close what
+// its result refers to.
+func TestAsyncFuncResultLeft(t *testing.T) {
+	var open atomic.Int64
+	rows := AsyncFunc("rows", func(t *Thread, args Args) (AsyncWork, error) {
+		return func(ctx context.Context) (any, error) {
+			open.Add(1)
+			stop := context.AfterFunc(ctx, func() { open.Add(-1) })
+			return AsyncResult(func(t *Thread) (Object, error) {
+				if stop() { // Python code has the rows from here on
+					open.Add(-1)
+				}
+				return None, nil
+			}), nil
+		}, nil
+	})
+	k := newAsyncTestKit(t, func(o *Options) {
+		o.Modules = append(o.Modules, NewModule("db", Members{"rows": rows, "open": FuncOf("open", open.Load)}))
+	})
+	k.exec(t, `
+import db, time
+for turns in range(3):
+    loop = asyncio.new_event_loop()
+    task = loop.create_task(db.rows())
+    task._log_destroy_pending = False
+    loop.run_until_complete(asyncio.sleep(0))
+    while not db.open():
+        time.sleep(0.001)
+    time.sleep(0.01)
+    for i in range(turns):    # it takes the work, and then the task goes on
+        loop.call_soon(loop.stop)
+        loop.run_forever()
+    loop.close()
+    assert task.done() == (turns == 2), turns
+    asyncio.run(host.echo(1))    # finds that the other loop is closed
+    for i in range(1000):
+        if not db.open():
+            break
+        time.sleep(0.001)
+    assert not db.open(), turns
+`)
 }
 
 // TestAsyncFuncMemoryLimit starts more calls than there is memory for. What the

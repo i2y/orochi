@@ -170,10 +170,15 @@ func TestHostBellEnds(t *testing.T) {
 		t.Errorf("the panic of a work that nobody waits for: %v", v)
 	}
 
-	running := newTestHostRun(b)
+	running, returned, taken := newTestHostRun(b), newTestHostRun(b), newTestHostRun(b)
+	taken.main(func(context.Context) {})
+	b.take()
+	returned.main(func(context.Context) {})
 	b.close()
-	if running.ctx.Err() == nil {
-		t.Error("the context of a work is not done after the end of the port")
+	for i, r := range []*hostRun{running, returned, taken} {
+		if r.ctx.Err() == nil {
+			t.Errorf("the context of work %d is not done after the end of the port", i)
+		}
 	}
 	if v := outcome(running, fails); v != failure {
 		t.Errorf("the panic of a work after the end of the port: %v", v)

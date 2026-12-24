@@ -41,7 +41,8 @@
 //   - the owner of the loop closes it, or
 //   - the interpreter ends (hostasync_fini).
 //
-// Closing a bell cancels the contexts of its works. It does not wait for them:
+// Closing a bell cancels the contexts of its works, also of those that have
+// returned and whose results the loop has not come to. It does not wait for them:
 // what they return later is dropped.
 //
 // # Panics
@@ -118,7 +119,7 @@ func (p *HostPanic) Unwrap() error {
 type hostRun struct {
 	ctx  *hostContext
 	bell *hostBell
-	// prev and next link the works of the bell that have not returned.
+	// prev and next link the works of the bell (hostBell.runs).
 	prev, next *hostRun
 	// slot is the index of the call in hostPort.calls.
 	slot int
@@ -162,7 +163,9 @@ type hostBell struct {
 	ring func() bool
 
 	mu sync.Mutex
-	// runs is the list of the works that have not returned (its head).
+	// runs is the list of the works that have not returned and of those that
+	// have, but whose calls have not gone on yet (its head): the context of each
+	// is to be done when the bell is closed.
 	runs hostRun
 	// ended are the works that have returned since the loop last looked, and
 	// spare is the memory of the list that it took then.
@@ -220,11 +223,8 @@ func (b *hostBell) end(r *hostRun) *HostPanic {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r.returned = true
-	if r.next != nil {
-		r.prev.next, r.next.prev = r.next, r.prev
-		r.prev, r.next = nil, nil
-	}
 	if r.dropped || b.closed {
+		b.unlink(r)
 		return r.panicked
 	}
 	b.ended = append(b.ended, r)
@@ -233,6 +233,14 @@ func (b *hostBell) end(r *hostRun) *HostPanic {
 	}
 	b.tell()
 	return nil
+}
+
+// unlink takes r out of runs. The caller holds mu.
+func (b *hostBell) unlink(r *hostRun) {
+	if r.next != nil {
+		r.prev.next, r.next.prev = r.next, r.prev
+		r.prev, r.next = nil, nil
+	}
 }
 
 // tell rings the loop unless it has been told. The caller holds mu.
@@ -279,6 +287,9 @@ const hostSpareMax = 1024
 func (b *hostBell) drop(r *hostRun) {
 	b.mu.Lock()
 	r.dropped = true
+	if r.returned {
+		b.unlink(r)
+	}
 	p := b.takePanic(r)
 	b.mu.Unlock()
 	r.ctx.cancel(context.Canceled)
@@ -299,8 +310,8 @@ func (b *hostBell) takePanic(r *hostRun) *HostPanic {
 	return nil
 }
 
-// close ends the port: it cancels the contexts of the works that run, and closes
-// the pipe.
+// close ends the port: it cancels the contexts of the works whose calls have no
+// result, and closes the pipe.
 func (b *hostBell) close() {
 	b.mu.Lock()
 	if b.closed {
@@ -820,6 +831,7 @@ func (call *hostCall) result(ts *ThreadState) Value {
 	var panicked *HostPanic
 	if returned {
 		panicked = run.bell.takePanic(run)
+		run.bell.unlink(run)
 	}
 	run.bell.mu.Unlock()
 	if !returned {
