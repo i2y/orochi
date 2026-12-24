@@ -718,3 +718,51 @@ assert asyncio.run(host.echo(1)) == 1
 		return k.returned.Load() == k.begun.Load() && runtime.NumGoroutine() <= goroutines
 	})
 }
+
+// TestAsyncioTasksWhileRunsStart asks for the tasks of the loop of another
+// thread while Runs begin and end, whose thread states come to the list of the
+// interpreter and leave it. It is for the race detector.
+func TestAsyncioTasksWhileRunsStart(t *testing.T) {
+	k := newAsyncTestKit(t, nil)
+	stop, ended := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				ended <- nil
+				return
+			default:
+			}
+			if err := k.Run(context.Background(), func(*Thread) error { return nil }); err != nil {
+				ended <- err
+				return
+			}
+		}
+	}()
+	k.exec(t, `
+import threading
+loop = asyncio.new_event_loop()
+async def wait():
+    await asyncio.sleep(3600)
+async def begin():
+    return [asyncio.create_task(wait()) for i in range(3)]
+tasks = loop.run_until_complete(begin())
+thread = threading.Thread(target=loop.run_forever)
+thread.start()
+for i in range(500):
+    assert asyncio.all_tasks(loop) == set(tasks)
+    assert asyncio.current_task(loop) is None
+async def end():
+    for task in tasks:
+        task.cancel()
+    await asyncio.wait(tasks)
+    loop.stop()
+asyncio.run_coroutine_threadsafe(end(), loop)
+thread.join()
+loop.close()
+`)
+	close(stop)
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+}

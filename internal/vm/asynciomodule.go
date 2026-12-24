@@ -3116,8 +3116,11 @@ func _asyncio_current_task_impl(ts *ThreadState, loop Value) Value {
 	}
 
 	// orochi: the GIL is the serialization of the per-thread states;
-	// CPython's stop-the-world pause is the free-threaded build's.
+	// CPython's stop-the-world pause is the free-threaded build's. The list of
+	// the thread states has its own lock, as a Run adds one without the GIL.
 	ret := Py_None
+	HEAD_LOCK(ts.interp)
+	defer HEAD_UNLOCK(ts.interp)
 	for p := ts.interp.threads.head; p != nil; p = p.next {
 		if Is(p.asyncioRunningLoop, loop) {
 			if !p.asyncioRunningTask.IsNULL() {
@@ -3188,7 +3191,16 @@ func add_tasks_interp(ts *ThreadState, interp *Interpreter, tasks *ListObject) i
 	if add_tasks_llist(ts, &interp.asyncioTasksHead, tasks) < 0 {
 		return -1
 	}
+	// orochi: a Run adds its thread state without the GIL, so the list is read
+	// under its lock, which the allocations below must not hold: a collection
+	// takes it.
+	var threads []*ThreadState
+	HEAD_LOCK(interp)
 	for p := interp.threads.head; p != nil; p = p.next {
+		threads = append(threads, p)
+	}
+	HEAD_UNLOCK(interp)
+	for _, p := range threads {
 		if add_tasks_llist(ts, &p.asyncioTasksHead, tasks) < 0 {
 			return -1
 		}
