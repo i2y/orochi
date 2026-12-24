@@ -45,6 +45,9 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		{name: "backup of a connection in use", code: "a = con(); write(a); a.create_function('f', 0, sleep); go = threading.Event()\n" +
 			"def progress(*args):\n  if not go.is_set(): go.set(); started.wait()\n" +
 			"def f(): b = sqlite3.connect(P + '2'); a.backup(b, pages=1, progress=progress)\nstart(f); start(lambda: (go.wait(), a.execute('select f()')))"},
+		{name: "end of a backup of a connection in use", code: "a = con(); write(a); a.create_function('f', 0, sleep); go = threading.Event()\n" +
+			"def progress(*args): go.set(); started.wait(); raise SystemExit\n" +
+			"def f(): b = sqlite3.connect(P + '2'); a.backup(b, pages=1, progress=progress)\nstart(f); start(lambda: (go.wait(), a.execute('select f()'))); started.wait(); time.sleep(0.1)"},
 		{name: "blob", code: "def f():\n  c = con(); c.execute('update t set x = zeroblob(100) where rowid = 1'); write(c); b = c.blobopen('t', 'x', 1); b.write(b'abc'); del c; sleep()\nstart(f)"},
 		{name: "wal", code: "def f(): c = con(); c.execute('pragma journal_mode = wal'); write(c); sleep()\nstart(f)"},
 		{name: "many connections", code: "def f():\n  while True: c = con(); write(c); c.execute('commit'); started.set(); c.close()\nfor _ in range(4): start(f)", commits: true},
