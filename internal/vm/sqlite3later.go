@@ -179,10 +179,16 @@ const (
 )
 
 // sqliteWaitTurn waits until ts has the mutex of a connection, which another thread
-// has, and reports whether it has it.
+// has, and reports whether it has it. When the cancellation of the Run ends a wait
+// for sqliteTurn, the interrupt is raised (sqliteHold).
 func sqliteWaitTurn(ts *ThreadState, tls *libc.TLS, mutex uintptr, wait time.Duration) bool {
 	switch {
-	case wait == 0 || PyThreadState_CancelPending(ts) || sqliteOwnThread(ts, mutex):
+	case wait == 0 || sqliteOwnThread(ts, mutex):
+		return false
+	case wait < 0 && ts.cancel != nil && _PyInterpreterState_GetFinalizing(ts.interp) != ts:
+		_, ok := sqliteHoldTurn(ts, tls, sqliteMutexOf(mutex))
+		return ok
+	case PyThreadState_CancelPending(ts):
 		return false
 	case wait < 0 || _PyInterpreterState_GetFinalizing(ts.interp) == ts:
 		sqlite3.Xsqlite3_mutex_enter(tls, mutex)

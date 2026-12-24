@@ -144,6 +144,8 @@ type sqliteStmtState struct {
 type sqliteStmtSet struct {
 	mu sync.Mutex
 	m  map[*sqliteStmtState]struct{}
+	// shared says that check_same_thread is false (sqliteHoldShared).
+	shared bool
 
 	// later holds what was collected while another thread used the connection
 	// (sqlite3later.go), and locks says that one of it can have a lock. listed says
@@ -210,7 +212,12 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	tls := sqliteThreadTLS(ts)
 	db := sqliteUseDB(connection)
 	defer sqliteUnuseDB(ts, connection)
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return nil
+	}
 	maxLength := sqlite3.Xsqlite3_limit(tls, db, sqlite3.SQLITE_LIMIT_SQL_LENGTH, -1)
+	held.letGo()
 	if len(sqlC) > int(maxLength) {
 		PyErr_SetString(ts, asType(connection.state.DataError), "query string is too large")
 		return nil
@@ -224,31 +231,38 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	if !sqliteEnter(ts, connection) { // orochi: sqlite3guard.go
 		return nil
 	}
+	if held, ok = sqliteHold(ts, db); !ok {
+		sqliteLeave(connection)
+		return nil
+	}
 	csql := sqliteCString(tls, sqlC)
 	defer libc.Xfree(tls, csql)
 	out := tls.Alloc(2 * sqlitePtrBytes)
 	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sqlC)+1), out, out+sqlitePtrSize)
-	call.end()
-	PyEval_RestoreThread(save)
-	sqliteLeave(connection)
 	stmt, tail := sqliteLoadPtr(out), sqliteLoadPtr(out+sqlitePtrSize)
-	tls.Free(2 * sqlitePtrBytes)
 	tailOff := len(sqlC)
 	if tail != 0 && tail >= csql && tail-csql <= uintptr(len(sqlC)) {
 		tailOff = int(tail - csql)
 	}
+	several, frc := false, int32(sqlite3.SQLITE_OK)
+	if rc == sqlite3.SQLITE_OK && sqliteLStripSQL(sqlC[tailOff:]) != "" {
+		several = true
+		frc = sqlite3.Xsqlite3_finalize(tls, stmt)
+	}
+	call.end()
+	held.letGo()
+	PyEval_RestoreThread(save)
+	sqliteLeave(connection)
+	tls.Free(2 * sqlitePtrBytes)
 	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorFromCall(ts, state, tls, db, rc)
 		return nil
 	}
-	if sqliteLStripSQL(sqlC[tailOff:]) != "" {
+	if several {
 		PyErr_SetString(ts, asType(connection.state.ProgrammingError),
 			"You can only execute one statement at a time.")
-		save = PyEval_SaveThread(ts)
-		frc := sqlite3.Xsqlite3_finalize(tls, stmt)
-		PyEval_RestoreThread(save)
 		if frc != sqlite3.SQLITE_OK {
 			exc := PyErr_GetRaisedException(ts)
 			PyErr_SetString(ts, asType(connection.state.InternalError), "cannot finalize statement")
@@ -331,13 +345,36 @@ func sqliteLStripSQL(sql string) string {
 	return ""
 }
 
+// sqliteStatementReset is stmt_reset for a statement of a cursor. Its result is
+// sqliteRefused, with an exception, when the wait for another thread ended
+// (sqliteHold): the statement is not reset then.
 func sqliteStatementReset(ts *ThreadState, self *sqliteStatement) int32 {
-	return sqliteStmtReset(ts, self.sqliteStmtState)
+	s := self.sqliteStmtState
+	if ts.cancel != nil && s.st != 0 && s.set.shared {
+		return sqliteStatementResetHeld(ts, s)
+	}
+	return sqliteStmtReset(ts, s)
+}
+
+func sqliteStatementResetHeld(ts *ThreadState, s *sqliteStmtState) int32 {
+	rc := int32(sqliteRefused)
+	sqliteStmtUse(s)
+	if held, ok := sqliteHoldStmt(ts, s); ok {
+		rc = sqliteStmtResetHeld(ts, s, held)
+	}
+	sqliteStmtUnuse(ts, s)
+	return rc
 }
 
 // sqliteStmtReset is stmt_reset.
 func sqliteStmtReset(ts *ThreadState, s *sqliteStmtState) int32 {
+	return sqliteStmtResetHeld(ts, s, nil)
+}
+
+// sqliteStmtResetHeld is sqliteStmtReset, and ends the hold.
+func sqliteStmtResetHeld(ts *ThreadState, s *sqliteStmtState, held sqliteHeld) int32 {
 	if s.st == 0 {
+		held.letGo()
 		return sqlite3.SQLITE_OK
 	}
 	tls := sqliteThreadTLS(ts)
@@ -351,6 +388,7 @@ func sqliteStmtReset(ts *ThreadState, s *sqliteStmtState) int32 {
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_reset(tls, st)
 	call.end()
+	held.letGo()
 	PyEval_RestoreThread(save)
 	sqliteStmtUnuse(ts, s)
 	return rc

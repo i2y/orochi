@@ -123,12 +123,24 @@ func sqliteUnuseDB(ts *ThreadState, self *sqliteConnection) {
 	}
 }
 
-// sqliteGetAutocommit is sqlite3_get_autocommit of the handle of self, which
-// waits for the mutex of the handle.
+// sqliteGetAutocommit is sqlite3_get_autocommit of the handle of self, or
+// sqliteRefused with an exception.
 func sqliteGetAutocommit(ts *ThreadState, self *sqliteConnection) int32 {
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
-	return sqlite3.Xsqlite3_get_autocommit(sqliteThreadTLS(ts), db)
+	return sqliteAutocommitOf(ts, db)
+}
+
+// sqliteAutocommitOf is sqliteGetAutocommit for a handle that the caller uses. It
+// waits for the mutex of the handle.
+func sqliteAutocommitOf(ts *ThreadState, db uintptr) int32 {
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return sqliteRefused
+	}
+	autocommit := sqlite3.Xsqlite3_get_autocommit(sqliteThreadTLS(ts), db)
+	held.letGo()
+	return autocommit
 }
 
 func sqliteCloseDB(ts *ThreadState, db uintptr) {
@@ -262,15 +274,16 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	tls := sqliteThreadTLS(ts)
 	csql := sqliteCString(tls, sql)
 	defer libc.Xfree(tls, csql)
-	out := tls.Alloc(sqlitePtrBytes)
-	if sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
-		// orochi: a transaction starts, with a snapshot of its own
-		// (sqlite3dropped.go).
-		if !sqliteSettleReads(ts, self) {
-			tls.Free(sqlitePtrBytes)
-			return -1
-		}
+	autocommit := sqliteAutocommitOf(ts, db)
+	if autocommit == sqliteRefused {
+		return -1
 	}
+	// orochi: a transaction starts, with a snapshot of its own
+	// (sqlite3dropped.go).
+	if autocommit != 0 && !sqliteSettleReads(ts, self) {
+		return -1
+	}
+	out := tls.Alloc(sqlitePtrBytes)
 	rc := sqliteRetry(ts, self, db, csql, func(tls *libc.TLS) int32 {
 		rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sql)+1), out, 0)
 		if rc == sqlite3.SQLITE_OK {
@@ -413,8 +426,16 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 		return -1
 	}
 	if self.initialized != 0 {
-		self.initialized = 0
-		sqliteConnectionDropStatements(ts, self)
+		held, ok := sqliteHold(ts, sqliteUseDB(self))
+		if ok {
+			self.initialized = 0
+			sqliteConnectionDropStatements(ts, self)
+			held.letGo()
+		}
+		sqliteUnuseDB(ts, self)
+		if !ok {
+			return -1 // self stays as it is
+		}
 		if self.db != 0 && !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 			return -1
 		}
@@ -424,8 +445,14 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 			// has them in C, where the ROLLBACK crashes or, with an
 			// authorizer, fails.
 			tls, db := sqliteThreadTLS(ts), sqliteUseDB(self)
-			sqliteRemoveCallbacks(tls, db)
+			if held, ok = sqliteHold(ts, db); ok {
+				sqliteRemoveCallbacks(tls, db)
+				held.letGo()
+			}
 			sqliteUnuseDB(ts, self)
+			if !ok {
+				return -1
+			}
 		}
 		if sqliteConnectionClose(ts, self) < 0 {
 			return -1
@@ -514,7 +541,7 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	blobs := PyList_New(0).value()
 
 	self.db = db
-	self.stmts = &sqliteStmtSet{}
+	self.stmts = &sqliteStmtSet{shared: checkSameThread == 0}
 	self.state = state
 	self.detectTypes = detectTypes
 	self.isolationLevel = isolationLevel
@@ -564,8 +591,9 @@ func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection) int {
 	}
 	rc := 0
 	db := self.db
-	if self.autocommit == sqliteAUTOCOMMIT_DISABLED && sqliteGetAutocommit(ts, self) == 0 {
-		if sqliteConnectionExecStmt(ts, self, "ROLLBACK") < 0 {
+	if self.autocommit == sqliteAUTOCOMMIT_DISABLED {
+		autocommit := sqliteGetAutocommit(ts, self)
+		if autocommit < 0 || autocommit == 0 && sqliteConnectionExecStmt(ts, self, "ROLLBACK") < 0 {
 			rc = -1
 		}
 	}
@@ -666,6 +694,23 @@ func sqliteConnectionFinalize(ts *ThreadState, selfV Value) {
 	PyErr_SetRaisedException(ts, exc)
 }
 
+// sqliteConnectionReleaseAll closes the Blobs of self and drops its statements for
+// close(). It returns false with an exception, and has done nothing, when the wait
+// for a thread that uses self ended (sqliteHold): self stays open.
+func sqliteConnectionReleaseAll(ts *ThreadState, self *sqliteConnection) bool {
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return false
+	}
+	defer held.letGo()
+	sqliteCloseAllBlobs(ts, self)
+	sqliteConnectionReleaseBlobs(ts, self) // orochi: sqlite3dropped.go
+	sqliteConnectionDropStatements(ts, self)
+	return true
+}
+
 func sqliteConnectionCloseMethod(ts *ThreadState, selfV Value) Value {
 	self := sqliteConnectionCAST(selfV)
 	if !sqliteCheckThread(ts, self) {
@@ -676,9 +721,9 @@ func sqliteConnectionCloseMethod(ts *ThreadState, selfV Value) Value {
 		return NULL
 	}
 	sqliteSettleClose(ts, self) // orochi: sqlite3dropped.go
-	sqliteCloseAllBlobs(ts, self)
-	sqliteConnectionReleaseBlobs(ts, self) // orochi: sqlite3dropped.go
-	sqliteConnectionDropStatements(ts, self)
+	if !sqliteConnectionReleaseAll(ts, self) {
+		return NULL
+	}
 	rc := sqliteConnectionClose(ts, self)
 	sqliteConnectionDropUsedStatements(ts, self)
 	if rc < 0 {
@@ -732,10 +777,9 @@ func sqliteConnectionCommitImpl(ts *ThreadState, self *sqliteConnection) Value {
 		return NULL
 	}
 	if self.autocommit == sqliteAUTOCOMMIT_LEGACY {
-		if sqliteGetAutocommit(ts, self) == 0 {
-			if sqliteConnectionExecStmt(ts, self, "COMMIT") < 0 {
-				return NULL
-			}
+		autocommit := sqliteGetAutocommit(ts, self)
+		if autocommit < 0 || autocommit == 0 && sqliteConnectionExecStmt(ts, self, "COMMIT") < 0 {
+			return NULL
 		}
 	} else if self.autocommit == sqliteAUTOCOMMIT_DISABLED {
 		if sqliteConnectionExecStmt(ts, self, "COMMIT") < 0 {
@@ -757,10 +801,9 @@ func sqliteConnectionRollbackImpl(ts *ThreadState, self *sqliteConnection) Value
 		return NULL
 	}
 	if self.autocommit == sqliteAUTOCOMMIT_LEGACY {
-		if sqliteGetAutocommit(ts, self) == 0 {
-			if sqliteConnectionExecStmt(ts, self, "ROLLBACK") < 0 {
-				return NULL
-			}
+		autocommit := sqliteGetAutocommit(ts, self)
+		if autocommit < 0 || autocommit == 0 && sqliteConnectionExecStmt(ts, self, "ROLLBACK") < 0 {
+			return NULL
 		}
 	} else if self.autocommit == sqliteAUTOCOMMIT_DISABLED {
 		if sqliteConnectionExecStmt(ts, self, "ROLLBACK") < 0 {
@@ -945,6 +988,11 @@ func sqliteConnectionGetTotalChanges(ts *ThreadState, obj Value, closure any) Va
 	}
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
+	defer held.letGo()
 	return MakeInt(int64(sqlite3.Xsqlite3_total_changes(sqliteThreadTLS(ts), db)))
 }
 
@@ -953,7 +1001,11 @@ func sqliteConnectionGetInTransaction(ts *ThreadState, obj Value, closure any) V
 	if !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
-	return PyBool_FromLong(sqliteGetAutocommit(ts, self) == 0)
+	autocommit := sqliteGetAutocommit(ts, self)
+	if autocommit < 0 {
+		return NULL
+	}
+	return PyBool_FromLong(autocommit == 0)
 }
 
 func sqliteConnectionGetAutocommit(ts *ThreadState, obj Value, closure any) Value {
@@ -984,19 +1036,21 @@ func sqliteConnectionSetAutocommit(ts *ThreadState, obj, val Value, closure any)
 	if !ok {
 		return -1
 	}
+	if mode == sqliteAUTOCOMMIT_LEGACY {
+		self.autocommit = mode
+		return 0
+	}
+	autocommit := sqliteGetAutocommit(ts, self)
+	if autocommit < 0 {
+		return -1 // the mode stays
+	}
 	self.autocommit = mode
 	if mode == sqliteAUTOCOMMIT_ENABLED {
-		if sqliteGetAutocommit(ts, self) == 0 {
-			if sqliteConnectionExecStmt(ts, self, "COMMIT") < 0 {
-				return -1
-			}
+		if autocommit == 0 && sqliteConnectionExecStmt(ts, self, "COMMIT") < 0 {
+			return -1
 		}
-	} else if mode == sqliteAUTOCOMMIT_DISABLED {
-		if sqliteGetAutocommit(ts, self) != 0 {
-			if sqliteConnectionExecStmt(ts, self, "BEGIN") < 0 {
-				return -1
-			}
-		}
+	} else if autocommit > 0 && sqliteConnectionExecStmt(ts, self, "BEGIN") < 0 {
+		return -1
 	}
 	return 0
 }

@@ -690,8 +690,13 @@ var (
 /* --- connection registration methods --------------------------------------- */
 
 func sqliteCheckNumParams(ts *ThreadState, self *sqliteConnection, db uintptr, n int, name string) bool {
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return false
+	}
 	limit := int(sqlite3.Xsqlite3_limit(sqliteThreadTLS(ts), db,
 		sqlite3.SQLITE_LIMIT_FUNCTION_ARG, -1))
+	held.letGo()
 	if n < -1 || n > limit {
 		PyErr_Format(ts, asType(self.ProgrammingError),
 			"'%s' must be between -1 and %d, not %d", name, limit, n)
@@ -739,6 +744,11 @@ func sqliteCreateFunctionImpl(ts *ThreadState, self *sqliteConnection, name stri
 	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
+	defer held.letGo()
 	id := sqliteRegisterCallbackContext(fn, self.state, db)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
@@ -810,6 +820,11 @@ func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObje
 	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
+	defer held.letGo()
 	self.state.aggregates.Store(true) // orochi: sqliteOnCollect
 	id := sqliteRegisterCallbackContext(unpacked[2], self.state, db)
 	tls := sqliteThreadTLS(ts)
@@ -855,6 +870,11 @@ func sqliteConnectionCreateWindowFunction(ts *ThreadState, selfV Value, cls *Typ
 	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
+	defer held.letGo()
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	var rc int32
@@ -900,6 +920,11 @@ func sqliteConnectionCreateCollation(ts *ThreadState, selfV Value, cls *TypeObje
 	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
+	defer held.letGo()
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	var rc int32
@@ -976,6 +1001,11 @@ func sqliteConnectionSetAuthorizer(ts *ThreadState, selfV Value, cls *TypeObject
 		sqliteReplaceConnectionCallback(&self.authorizerCtx, ctx)
 		return Py_None
 	}
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
+	defer held.letGo()
 	tls := sqliteThreadTLS(ts)
 	var rc int32
 	if Is(callable, Py_None) {
@@ -1013,6 +1043,11 @@ func sqliteConnectionSetProgressHandler(ts *ThreadState, selfV Value, cls *TypeO
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
 	callable := unpacked[0]
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
+	defer held.letGo()
 	tls := sqliteThreadTLS(ts)
 	if Is(callable, Py_None) {
 		sqlite3.Xsqlite3_progress_handler(tls, db, 0, 0, 0)
@@ -1040,6 +1075,11 @@ func sqliteConnectionSetTraceCallback(ts *ThreadState, selfV Value, cls *TypeObj
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
 	callable := unpacked[0]
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
+	defer held.letGo()
 	tls := sqliteThreadTLS(ts)
 	if Is(callable, Py_None) {
 		sqlite3.Xsqlite3_trace_v2(tls, db, uint32(sqlite3.SQLITE_TRACE_STMT), 0, 0)

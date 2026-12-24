@@ -119,3 +119,58 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		}
 	}
 }
+
+// TestCloseContextSQLiteWaitEnds ends interpreters whose exit function or finalizer
+// uses, or closes, a connection while a daemon thread is in a function that a
+// statement of it calls, which has the connection. CloseContext returns once its
+// time is over, and the file is free then.
+func TestCloseContextSQLiteWaitEnds(t *testing.T) {
+	const prelude = `
+import sqlite3, threading, time, atexit
+started = threading.Event()
+def con(): return sqlite3.connect(P, isolation_level=None, check_same_thread=False)
+def sleep(): started.set(); time.sleep(1000)
+c = con(); c.execute('create table t(x)'); c.execute('insert into t values (zeroblob(10))')
+c.create_function('f', 0, sleep)
+def enter():
+    threading.Thread(target=lambda: c.execute('insert into t values (f())'), daemon=True).start(); started.wait()
+`
+	other := startTestInterpreter(t, noSandbox)
+	defer closeSoon(t, other)
+	for _, test := range []struct{ name, code string }{
+		{"uses", "atexit.register(lambda: c.execute('select count(*) from t').fetchall()); enter()"},
+		{"catches", "def f():\n  try: c.execute('select 1')\n  except BaseException: c.execute('select 2')\natexit.register(f); enter()"},
+		{"fetches", "r = c.execute('select a.x from t a, t b'); atexit.register(r.fetchall); enter()"},
+		{"commits", "c.isolation_level = ''\natexit.register(c.commit); enter()"},
+		{"closes", "atexit.register(c.close); enter()"},
+		{"closes with rows", "r = c.execute('select x from t'); r.fetchone(); b = c.blobopen('t', 'x', 1)\natexit.register(c.close); enter()"},
+		{"finalizer", "class D:\n  def __del__(self, c=c): c.execute('select 1').fetchall(); c.close()\nd = D(); enter()"},
+		{"backup", "d = sqlite3.connect(':memory:'); atexit.register(lambda: c.backup(d)); enter()"},
+	} {
+		path := filepath.Join(t.TempDir(), "db")
+		code := "P = " + pyStr(path) + prelude
+		const limit, grace = 200 * time.Millisecond, 300 * time.Millisecond
+		it := startTestInterpreter(t, func(o *Options) { noSandbox(o); o.CancelGrace = grace })
+		if err := execSoon(t, it, code+test.code); err != nil {
+			t.Fatalf("%s: %v\n%s", test.name, err, it.stderr.String())
+		}
+		done, start := make(chan error, 1), time.Now()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), limit)
+			defer cancel()
+			done <- it.CloseContext(ctx)
+		}()
+		select {
+		case <-done:
+			if took := time.Since(start); took > limit+grace+3*time.Second {
+				t.Errorf("%s: CloseContext returned after %v", test.name, took)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s: CloseContext does not return", test.name)
+		}
+		if err := execSoon(t, other, "import sqlite3\nc = sqlite3.connect("+pyStr(path)+", timeout=20, isolation_level=None); c.execute('begin immediate')\n"+
+			"n = c.execute('select count(*) from t').fetchone()[0]; c.execute('commit'); c.close(); assert n == 1, n"); err != nil {
+			t.Errorf("%s: the file after CloseContext: %v", test.name, err)
+		}
+	}
+}

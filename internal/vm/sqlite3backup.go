@@ -131,6 +131,12 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	}()
 	mutex, targetMutex := sqlite3.Xsqlite3_db_mutex(tls, db), sqlite3.Xsqlite3_db_mutex(tls, targetDB)
 	var failed sqliteDBError
+	held, ok := sqliteHoldBoth(ts, db, targetDB)
+	if !ok {
+		libc.Xfree(tls, zdest)
+		libc.Xfree(tls, zsource)
+		return NULL
+	}
 	save := PyEval_SaveThread(ts)
 	sqliteMutexEnterBoth(tls, mutex, targetMutex)
 	var backup uintptr
@@ -141,6 +147,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	}
 	sqliteMutexLeave(tls, targetMutex)
 	sqliteMutexLeave(tls, mutex)
+	held.letGo()
 	restore_or(save, func() { sqliteBackupLeft(ts, tls, backup, false) })
 	libc.Xfree(tls, zdest)
 	libc.Xfree(tls, zsource)
@@ -159,12 +166,21 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	}()
 	var rc int32
 	for {
+		if held, ok = sqliteHoldBoth(ts, db, targetDB); !ok {
+			// (This waits for the other thread.)
+			finished = true
+			save = PyEval_SaveThread(ts)
+			sqlite3.Xsqlite3_backup_finish(tls, backup)
+			PyEval_RestoreThread(save)
+			return NULL
+		}
 		call := sqliteBlock2(ts, db, targetDB)
 		save = PyEval_SaveThread(ts)
 		stepping = true
 		rc = sqlite3.Xsqlite3_backup_step(tls, backup, int32(pages))
 		stepping = false
 		call.end()
+		held.letGo()
 		PyEval_RestoreThread(save)
 
 		if !Is(progress, Py_None) {
@@ -268,6 +284,12 @@ func sqliteBackupAtOnce(ts *ThreadState, self, target *sqliteConnection, db, tar
 		}
 		var rc, remaining, pagecount int32
 		var failed sqliteDBError
+		held, ok := sqliteHoldBoth(ts, db, targetDB)
+		if !ok {
+			sqliteLeave(self)
+			sqliteLeave(target)
+			return NULL
+		}
 		call := sqliteBlock2(ts, db, targetDB)
 		save := PyEval_SaveThread(ts)
 		sqliteMutexEnterBoth(tls, mutex, targetMutex)
@@ -284,6 +306,7 @@ func sqliteBackupAtOnce(ts *ThreadState, self, target *sqliteConnection, db, tar
 		sqliteMutexLeave(tls, targetMutex)
 		sqliteMutexLeave(tls, mutex)
 		call.end()
+		held.letGo()
 		PyEval_RestoreThread(save)
 		sqliteLeave(self)
 		sqliteLeave(target)
@@ -345,6 +368,10 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 	}()
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	sizep := tls.Alloc(8) // sqlite3_int64
@@ -369,6 +396,7 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 	}
 	sqlite3.Xsqlite3_mutex_leave(tls, mutex)
 	call.end()
+	held.letGo()
 	restore_or(save, func() {
 		if flags&uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY) == 0 {
 			sqlite3.Xsqlite3_free(tls, data)
@@ -483,15 +511,24 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 	flags := uint32(sqlite3.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.SQLITE_DESERIALIZE_RESIZEABLE)
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
-	call := sqliteBlock(ts, db)
-	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_deserialize(tls, db, zname, bufptr, sqlite3.Tsqlite3_int64(size), sqlite3.Tsqlite3_int64(size), flags)
-	call.end()
-	PyEval_RestoreThread(save)
+	rc := int32(sqliteRefused)
+	if held, ok := sqliteHold(ts, db); ok {
+		call := sqliteBlock(ts, db)
+		save := PyEval_SaveThread(ts)
+		rc = sqlite3.Xsqlite3_deserialize(tls, db, zname, bufptr, sqlite3.Tsqlite3_int64(size), sqlite3.Tsqlite3_int64(size), flags)
+		call.end()
+		held.letGo()
+		PyEval_RestoreThread(save)
+	} else {
+		sqlite3.Xsqlite3_free(tls, bufptr)
+	}
 	libc.Xfree(tls, zname)
 	leave() // __release_buffer__ can start a backup to self
 	if haveView {
 		PyBuffer_Release(ts, &view)
+	}
+	if rc == sqliteRefused {
+		return NULL
 	}
 	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
@@ -508,7 +545,12 @@ func sqliteSetlimitImpl(ts *ThreadState, self *sqliteConnection, category, limit
 	}
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
 	old := sqlite3.Xsqlite3_limit(sqliteThreadTLS(ts), db, int32(category), int32(limit))
+	held.letGo()
 	if old < 0 {
 		PyErr_SetString(ts, asType(self.ProgrammingError), "'category' is out of bounds")
 		return NULL
@@ -591,7 +633,12 @@ func sqliteConnectionSetconfigImpl(ts *ThreadState, self *sqliteConnection, op, 
 		return NULL
 	}
 	tls := sqliteThreadTLS(ts)
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
 	rc, actual := sqliteDBConfigBool(tls, db, op, enable)
+	held.letGo()
 	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
 		return NULL
@@ -637,7 +684,12 @@ func sqliteConnectionGetconfig(ts *ThreadState, selfV, arg Value) Value {
 		return NULL
 	}
 	tls := sqliteThreadTLS(ts)
+	held, ok := sqliteHold(ts, db)
+	if !ok {
+		return NULL
+	}
 	rc, current := sqliteDBConfigBool(tls, db, op, -1)
+	held.letGo()
 	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
 		return NULL
