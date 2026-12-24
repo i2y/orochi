@@ -147,7 +147,10 @@ func (w *longWork) fromRadix(x []uint64) *big.Int {
 	if len(x) <= longPieceRadix {
 		return mpdec.WordsBig(x)
 	}
-	p := new(big.Int).Exp(new(big.Int).SetUint64(mpdec.MPD_RADIX), big.NewInt(longPieceRadix), nil)
+	// The powers of the radix without their factors of 2, which are a shift:
+	// that is a third less to multiply.
+	const twos = 19 * longPieceRadix // in the first one: the radix is 10**19
+	p := new(big.Int).Exp(big.NewInt(5), big.NewInt(twos), nil)
 	ps := []*big.Int{p}
 	for words := longPieceRadix; !w.failed && 2*words < len(x); words *= 2 {
 		p = w.mul(p, p)
@@ -166,6 +169,7 @@ func (w *longWork) fromRadix(x []uint64) *big.Int {
 			return read(x, i-1)
 		}
 		z := w.mul(read(x[low:], i-1), ps[i])
+		z.Lsh(z, twos<<i)
 		return z.Add(z, read(x[:low], i-1))
 	}
 	return read(x, len(ps)-1)
