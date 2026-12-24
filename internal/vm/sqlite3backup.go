@@ -141,7 +141,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	}
 	sqliteMutexLeave(tls, targetMutex)
 	sqliteMutexLeave(tls, mutex)
-	restore_or(save, func() { sqlite3.Xsqlite3_backup_finish(tls, backup) })
+	restore_or(save, func() { sqliteBackupLeft(ts, tls, backup, false) })
 	libc.Xfree(tls, zdest)
 	libc.Xfree(tls, zsource)
 	if backup == 0 {
@@ -150,12 +150,11 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	}
 
 	// orochi: a backup that is left open would keep both databases open when
-	// progress panics or a memory fault ends the run (runtime_end.go). One
-	// that a step left in the middle of a change stays as it is.
+	// progress panics or the thread ends in the middle (runtime_end.go).
 	stepping, finished := false, false
 	defer func() {
-		if !finished && !stepping {
-			sqlite3.Xsqlite3_backup_finish(tls, backup)
+		if !finished {
+			sqliteBackupLeft(ts, tls, backup, stepping)
 		}
 	}()
 	var rc int32
@@ -203,6 +202,25 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		return NULL
 	}
 	return Py_None
+}
+
+// sqliteBackupLeft finishes backup, which its thread leaves without the end of the
+// loop. stepping says that it leaves a step, in the middle of a change or of the wait
+// for a connection that a thread that has ended was using: the end of the run, which
+// inherits the mutexes of the connections, finishes the backup then, and also when the
+// thread itself has ended, which could wait for such a mutex.
+func sqliteBackupLeft(ts *ThreadState, tls *libc.TLS, backup uintptr, stepping bool) {
+	if backup == 0 {
+		return
+	}
+	if stepping || sqliteThreadEnds(ts) {
+		e := &ts.interp.runtime.end
+		e.mu.Lock()
+		e.backups = append(e.backups, backup)
+		e.mu.Unlock()
+		return
+	}
+	sqlite3.Xsqlite3_backup_finish(tls, backup)
 }
 
 // sqliteBackupWait waits before a backup of self tries again to get the lock of

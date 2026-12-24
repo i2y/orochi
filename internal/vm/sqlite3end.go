@@ -245,8 +245,8 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	}
 	e := &rt.end
 	e.mu.Lock()
-	databases := e.databases
-	e.databases = nil
+	databases, backups := e.databases, e.backups
+	e.databases, e.backups = nil, nil
 	e.mu.Unlock()
 	// The thread that opened a database can be gone, with its TLS.
 	if len(tlss) == 0 && len(databases) == 0 {
@@ -271,10 +271,20 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 			}
 		}
 	}()
+	for _, backup := range backups {
+		sqliteFinishEnded(tls, backup)
+	}
 	for db := range databases {
 		sqliteCloseEnded(tls, db)
 	}
 	return true
+}
+
+// sqliteFinishEnded finishes backup, which would keep its source open, as
+// sqliteCloseEnded closes a database.
+func sqliteFinishEnded(tls *libc.TLS, backup uintptr) {
+	defer func() { _ = recover() }()
+	sqlite3.Xsqlite3_backup_finish(tls, backup)
 }
 
 // sqliteCloseEnded closes db with its statements, which no thread uses, with
