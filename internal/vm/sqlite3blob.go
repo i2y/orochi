@@ -93,6 +93,24 @@ func sqliteUnuseBlob(ts *ThreadState, self *sqliteBlobHandle) {
 	}
 }
 
+// sqliteHoldBlob is sqliteUseBlob, and sqliteHold for the call with the handle. It
+// returns false with an exception, and sqliteUnuseBlob is not needed then. A function
+// of the program that the method called before, such as the __buffer__ of an argument,
+// can have closed self, and with it the connection: self.db is gone then, and the call
+// gets no handle, for which SQLite has the same error.
+func sqliteHoldBlob(ts *ThreadState, self *sqliteBlob) (blob uintptr, held sqliteHeld, ok bool) {
+	blob = sqliteUseBlob(self.sqliteBlobHandle)
+	if blob == 0 {
+		sqliteBlobSetError(ts, self, sqlite3.SQLITE_MISUSE)
+	} else {
+		held, ok = sqliteHold(ts, self.db)
+	}
+	if !ok {
+		sqliteUnuseBlob(ts, self.sqliteBlobHandle)
+	}
+	return blob, held, ok
+}
+
 func sqliteCloseAllBlobs(ts *ThreadState, self *sqliteConnection) {
 	if self.blobs.IsNULL() {
 		return
@@ -140,10 +158,8 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	// (A Blob whose row changed does not keep the database open.)
 	sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
-	blob := sqliteUseBlob(self.sqliteBlobHandle)
-	held, ok := sqliteHold(ts, self.db)
+	blob, held, ok := sqliteHoldBlob(ts, self)
 	if !ok {
-		sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 		return NULL
 	}
 	save := PyEval_SaveThread(ts)
@@ -217,10 +233,8 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 	// (A Blob whose row changed does not keep the database open.)
 	sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
-	blob := sqliteUseBlob(self.sqliteBlobHandle)
-	held, ok := sqliteHold(ts, self.db)
+	blob, held, ok := sqliteHoldBlob(ts, self)
 	if !ok {
-		sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 		return -1
 	}
 	call := sqliteBlock(ts, self.db)

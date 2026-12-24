@@ -8,6 +8,46 @@ import (
 	"time"
 )
 
+// TestSQLiteBlobClosedInMethod closes a Blob, or its connection, in the functions of
+// the program that the methods of the Blob call before they use SQLite, and gives the
+// memory of the connection to others. In a Run that can be interrupted the methods take
+// the mutex of the connection first.
+func TestSQLiteBlobClosedInMethod(t *testing.T) {
+	const src = `
+import sqlite3
+other = sqlite3.connect(':memory:'); held = []; got = []
+def new():
+    global con, b
+    con = sqlite3.connect(':memory:'); con.execute('create table t(a)'); con.execute('insert into t values (zeroblob(100))')
+    b = con.blobopen('t', 'a', 1)
+def act():
+    close()
+    for n in range(400, 2100, 50): # memory of the size of a connection, with bytes of the program
+        for _ in range(8): c = other.cursor(); c.execute('select ? union all select 1', (b'\xdb' * n,)); held.append(c)
+class B:
+    def __buffer__(self, flags): act(); return memoryview(b'xxx')
+class I:
+    def __index__(self): act(); return 1
+def put(i, v): b[i] = v
+wants = ['ValueError data longer than blob length', 'InterfaceError bad parameter or other API misuse', 'IndexError Blob slice assignment is wrong size',
+         'IndexError Blob index out of range', 'IndexError Blob index out of range', b'', b''] + ['ProgrammingError Cannot operate on a closed '] * 3
+for name, close in dict(database=lambda: con.close(), blob=lambda: b.close(), both=lambda: (b.close(), con.close())).items():
+    for f, want in zip([lambda: put(slice(0, 3), B()), lambda: put(slice(0, 6, 2), B()), lambda: put(slice(I(), 7, 2), b'xxx'), lambda: put(I(), 1), lambda: b[I()],
+              lambda: b[I():9], lambda: b[I():9:2], lambda: b.write(B()), lambda: b.read(I()), lambda: b.seek(I())], wants, strict=True):
+        new()
+        try: r = f()
+        except Exception as e: r = type(e).__name__ + ' ' + str(e)
+        if str(want).endswith(' closed '): want += ('blob' if name == 'blob' else 'database') + '.'
+        assert r == want, (name, r, want)
+print('done')
+`
+	checkSameAsCPython(t, src)
+	ts, _ := newCancelTest(t)
+	if status := PyRun_SimpleStringFlags(ts, []byte(src), nil); status != 0 {
+		t.Error("the program failed in a Run that can be interrupted")
+	}
+}
+
 // TestSQLiteHoldsEnd runs the methods of sqlite3, and their errors, in a thread that
 // a cancellation interrupts. After each of them, and in each function of the program
 // that runs without a call of SQLite, the thread has no mutex of SQLite, and another
