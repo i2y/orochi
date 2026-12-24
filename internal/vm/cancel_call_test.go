@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,6 +36,44 @@ func newCancelTest(t *testing.T) (*ThreadState, context.CancelFunc) {
 	return ts, cancel
 }
 
+// cancelWhen calls cancel once ok returns true.
+func cancelWhen(t *testing.T, what string, ok func() bool, cancel func()) {
+	go func() {
+		if !comesTrue(ok) {
+			t.Errorf("%s does not come", what)
+		}
+		cancel()
+	}()
+}
+
+// pipeIsFull returns a function that reports whether the pipe that fd writes to
+// has no room.
+func pipeIsFull(fd int) func() bool {
+	return func() bool {
+		n, err := unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}, 0)
+		return n == 0 && err == nil
+	}
+}
+
+// waitsIn returns a function that reports whether a goroutine that waits for
+// reason, as the dumps of goroutines name it, has fn on its stack.
+func waitsIn(reason, fn string) func() bool {
+	return func() bool {
+		buf := make([]byte, 1<<20)
+		n := runtime.Stack(buf, true)
+		for ; n == len(buf); n = runtime.Stack(buf, true) {
+			buf = make([]byte, 2*len(buf))
+		}
+		for stack := range strings.SplitSeq(string(buf[:n]), "\n\n") {
+			state, calls, _ := strings.Cut(stack, "\n")
+			if strings.Contains(state, "["+reason) && strings.Contains(calls, "/vm."+fn) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 // TestCancelLookup: the end of the context gives up a lookup of a name that
 // the resolver does not answer, which goes on with an errno of its own.
 func TestCancelLookup(t *testing.T) {
@@ -50,7 +89,10 @@ func TestCancelLookup(t *testing.T) {
 		t.Fatalf("a lookup that ends: %v, %d, %v, errno %d", h, herr, ok, ts.errno)
 	}
 	answer, asked := make(chan struct{}), make(chan struct{})
-	time.AfterFunc(50*time.Millisecond, cancel)
+	go func() {
+		<-asked
+		cancel()
+	}()
 	returns(t, func() {
 		_, _, ok = sock_gethost(ts, func(*ThreadState) (hostent, int) {
 			close(asked)
@@ -62,7 +104,6 @@ func TestCancelLookup(t *testing.T) {
 		t.Errorf("the lookup returned %v and raised %v, want KeyboardInterrupt", ok, PyErr_Occurred(ts))
 	}
 	PyErr_Clear(ts)
-	<-asked
 	close(answer)
 }
 
@@ -77,7 +118,7 @@ func TestCancelWrite(t *testing.T) {
 	}
 	defer unix.Close(p[0])
 	data := bytes.Repeat([]byte("x"), 1<<20)
-	time.AfterFunc(50*time.Millisecond, cancel)
+	cancelWhen(t, "a full pipe", pipeIsFull(p[1]), cancel)
 	written := 0
 	returns(t, func() {
 		for {
@@ -125,7 +166,7 @@ func TestCancelCallKeepsItsFile(t *testing.T) {
 	}
 	defer unix.Close(p[0])
 	defer unix.Close(p[1])
-	time.AfterFunc(50*time.Millisecond, cancel)
+	cancelWhen(t, "a full pipe", pipeIsFull(p[1]), cancel)
 	written := 0
 	returns(t, func() {
 		written = _Py_write(ts, p[1], bytes.Repeat([]byte("x"), 1<<20))
@@ -167,9 +208,9 @@ func TestCancelDeviceKeepsItsNumber(t *testing.T) {
 	fds := asTuple(pair).ObItem
 	master, slave := PyLong_AsInt(ts, fds[0]), PyLong_AsInt(ts, fds[1])
 	defer unix.Close(master)
-	time.AfterFunc(50*time.Millisecond, cancel)
 	returns(t, func() {
 		n := intr_call(ts, eintr_start(ts), intr_again, func() int {
+			go cancel() // before the read or in it
 			return posix_result_n[int](ts)(unix.Read(slave, make([]byte, 1)))
 		})
 		if n != -1 || ts.errno != EINTR {
@@ -281,7 +322,7 @@ func TestCancelLookupWaitsInLine(t *testing.T) {
 	}
 	ts, cancel := newCancelTest(t)
 	netdb_lock.Lock()
-	time.AfterFunc(50*time.Millisecond, cancel)
+	cancelWhen(t, "a lookup in line", waitsIn("sync.Mutex.Lock", "cancel_lock"), cancel)
 	var made atomic.Bool
 	returns(t, func() {
 		if _, _, ok := sock_gethost(ts, func(*ThreadState) (hostent, int) {
@@ -292,6 +333,9 @@ func TestCancelLookupWaitsInLine(t *testing.T) {
 		}
 	})
 	PyErr_Clear(ts)
+	if n := ts.interp.runtime.cancelGivenUp.Load(); n != 1 {
+		t.Errorf("%d lookups were given up, want 1", n)
+	}
 	netdb_lock.Unlock()
 	returns(t, func() {
 		for ts.interp.runtime.cancelGivenUp.Load() != 0 {
@@ -321,9 +365,10 @@ func TestCancelCallLimit(t *testing.T) {
 			givenUp := limit.of(ts)
 			givenUp.Add(limit.max)
 			defer givenUp.Add(-limit.max)
-			begun := make(chan struct{})
-			call := func() bool { close(begun); return true }
-			time.AfterFunc(50*time.Millisecond, func() { givenUp.Add(-1) })
+			begun := make(chan struct{}, 2)
+			call := func() bool { begun <- struct{}{}; return true }
+			waits := waitsIn("select", "cancel_call[")
+			cancelWhen(t, "the wait of a call", waits, func() { givenUp.Add(-1) })
 			returns(t, func() {
 				if _, end := cancel_call(ts, eintr_start(ts), call); end != cancelCallMade {
 					t.Errorf("the call ended with %d, want %d", end, cancelCallMade)
@@ -331,7 +376,7 @@ func TestCancelCallLimit(t *testing.T) {
 			})
 			<-begun
 			givenUp.Add(1)
-			time.AfterFunc(50*time.Millisecond, cancel)
+			cancelWhen(t, "the wait of a call", waits, cancel)
 			returns(t, func() {
 				if _, end := cancel_call(ts, eintr_start(ts), call); end != cancelCallNotMade {
 					t.Errorf("the call ended with %d, want %d", end, cancelCallNotMade)

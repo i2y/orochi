@@ -66,7 +66,9 @@ func TestRunEndMutexOfProcess(t *testing.T) {
 		}
 		PyErr_CheckSignals(ts)
 	})
-	time.Sleep(50 * time.Millisecond)
+	if !comesTrue(waitsIn("sync.Mutex.Lock", "cancel_lock")) {
+		t.Error("the thread does not wait for the mutex")
+	}
 	run_end(ts.interp.runtime)
 	mu.Unlock()
 	if _, ok := within(t, "lock_mutex", done).(runExit); !ok {
@@ -88,7 +90,9 @@ func TestRunEndFinalization(t *testing.T) {
 	defer interp_end_making(ts.interp.runtime)
 	PyEval_SaveThread(ts)
 	done := endedRun(ts, func(ts *ThreadState) { finalize_subinterpreters(ts) })
-	time.Sleep(50 * time.Millisecond)
+	if !comesTrue(waitsIn("sleep", "interp_next_to_finalize")) {
+		t.Error("the finalization does not wait")
+	}
 	run_end(ts.interp.runtime)
 	if _, ok := within(t, "the finalization", done).(runExit); !ok {
 		t.Error("the finalization went on")
@@ -205,7 +209,9 @@ func TestRunEndSQLiteMutex(t *testing.T) {
 	defer holder.Close()
 	sqliteMutexEnter(holder, mem)
 	left := false
+	var thread atomic.Pointer[ThreadState]
 	done := endedRun(ts, func(ts *ThreadState) {
+		thread.Store(ts)
 		tls := sqliteThreadTLS(ts)
 		sqliteMutexEnter(tls, mem)
 		if !ts.holdsGil || sqliteMutexHeld(tls, mem) == 0 {
@@ -215,9 +221,18 @@ func TestRunEndSQLiteMutex(t *testing.T) {
 		left = true
 		PyErr_CheckSignals(ts)
 	})
-	time.Sleep(50 * time.Millisecond)
+	waits := func() bool { ts := thread.Load(); return ts != nil && ts.sqliteWaits.Load() != nil }
+	if !comesTrue(waits) {
+		t.Fatal("the thread does not wait for the mutex")
+	}
 	run_end(ts.interp.runtime)
-	time.Sleep(150 * time.Millisecond)
+	// The thread sets sqliteWaits each time before it looks whether its run has
+	// ended, so once it does so the second time it has gone on after such a look.
+	for range 2 {
+		if thread.Load().sqliteWaits.Store(nil); !comesTrue(waits) {
+			t.Error("the thread does not go on waiting")
+		}
+	}
 	sqliteMutexLeave(holder, mem)
 	if _, ok := within(t, "the thread", done).(runExit); !ok || !left {
 		t.Errorf("the thread ended with %v, after the mutex: %v", ok, left)
