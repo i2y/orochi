@@ -21,7 +21,8 @@ var errorType = reflect.TypeOf((*error)(nil)).Elem()
 func FuncOf(name string, goFunc any) *HostFunction {
 	fn := reflectFunc("FuncOf", goFunc)
 	return Func(name, func(t *Thread, args Args) (Object, error) {
-		in, err := fn.arguments(t, name, args)
+		var few [4]reflect.Value // saves the allocation for most functions
+		in, err := fn.arguments(t, name, args, few[:0])
 		if err != nil {
 			return Object{}, err
 		}
@@ -41,8 +42,13 @@ func FuncOf(name string, goFunc any) *HostFunction {
 // Python of.
 type reflectedFunc struct {
 	value reflect.Value
-	// context says that the first parameter is a context.Context.
-	context bool
+	// params are the types of the arguments of the Python function, and rest is the
+	// type of the last parameter of a variadic function, a slice, or nil.
+	params []reflect.Type
+	rest   reflect.Type
+	// context says that the first parameter is a context.Context, which is no
+	// argument, and fails that the last result is an error, which is no result.
+	context, fails bool
 }
 
 // reflectFunc returns goFunc for maker, FuncOf or AsyncFuncOf, or panics.
@@ -61,70 +67,72 @@ func reflectFunc(maker string, goFunc any) *reflectedFunc {
 	if typeErrorCount > 1 || (typeErrorCount == 1 && !typ.Out(typ.NumOut()-1).Implements(errorType)) {
 		panic("orochi: " + maker + " functions may return error only as their final result")
 	}
-	return &reflectedFunc{value: rv, context: typ.NumIn() != 0 && typ.In(0) == contextType}
+	fn := &reflectedFunc{value: rv, fails: typeErrorCount == 1}
+	for i := range typ.NumIn() {
+		fn.params = append(fn.params, typ.In(i))
+	}
+	if len(fn.params) != 0 && fn.params[0] == contextType {
+		fn.context, fn.params = true, fn.params[1:]
+	}
+	if typ.IsVariadic() {
+		last := len(fn.params) - 1
+		fn.rest, fn.params = fn.params[last], fn.params[:last]
+	}
+	return fn
 }
 
 // arguments converts args, those of a call of the Python function name, for
-// call.
-func (fn *reflectedFunc) arguments(t *Thread, name string, args Args) ([]reflect.Value, error) {
+// call. It appends them to in, an empty slice.
+func (fn *reflectedFunc) arguments(t *Thread, name string, args Args, in []reflect.Value) ([]reflect.Value, error) {
 	if args.KeywordCount() != 0 {
 		return nil, args.typeError(name, name+"() takes no keyword arguments")
 	}
-	typ := fn.value.Type()
-	first := 0 // the parameter of the first argument
-	if fn.context {
-		first = 1
-	}
-	nin := typ.NumIn() - first
-	variadic := typ.IsVariadic()
-	fixed := nin
-	if variadic {
-		fixed--
-	}
-	if (!variadic && args.Len() != nin) || (variadic && args.Len() < fixed) {
-		want := fmt.Sprintf("%d", nin)
-		if variadic {
-			want = fmt.Sprintf("at least %d", fixed)
+	n := args.Len()
+	if n < len(fn.params) || n > len(fn.params) && fn.rest == nil {
+		want := fmt.Sprintf("%d", len(fn.params))
+		if fn.rest != nil {
+			want = fmt.Sprintf("at least %d", len(fn.params))
 		}
-		return nil, args.typeError(name, fmt.Sprintf("%s() takes %s arguments (%d given)", name, want, args.Len()))
+		return nil, args.typeError(name, fmt.Sprintf("%s() takes %s arguments (%d given)", name, want, n))
 	}
-	in := make([]reflect.Value, 0, nin)
-	for i := 0; i < fixed; i++ {
-		v, err := reflectArgument(t, args.Arg(i), typ.In(first+i))
+	if fn.context {
+		in = append(in, reflect.Value{}) // for call
+	}
+	for i, typ := range fn.params {
+		v, err := reflectArgument(t, args.Arg(i), typ)
 		if err != nil {
 			return nil, err
 		}
 		in = append(in, v)
 	}
-	if variadic {
-		last := typ.In(first + fixed)
-		elem := last.Elem()
-		rest := reflect.MakeSlice(last, args.Len()-fixed, args.Len()-fixed)
-		for j := fixed; j < args.Len(); j++ {
-			v, err := reflectArgument(t, args.Arg(j), elem)
+	if fn.rest != nil {
+		elem := fn.rest.Elem()
+		rest := reflect.MakeSlice(fn.rest, n-len(fn.params), n-len(fn.params))
+		for i := range rest.Len() {
+			v, err := reflectArgument(t, args.Arg(len(fn.params)+i), elem)
 			if err != nil {
 				return nil, err
 			}
-			rest.Index(j - fixed).Set(v)
+			rest.Index(i).Set(v)
 		}
 		in = append(in, rest)
 	}
 	return in, nil
 }
 
-// call calls the function with in, and with ctx if it takes one. It returns
-// the results but the error.
+// call calls the function with in, what arguments returned, and with ctx if it
+// takes one. It returns the results but the error.
 func (fn *reflectedFunc) call(ctx context.Context, in []reflect.Value) ([]reflect.Value, error) {
 	if fn.context {
-		in = append([]reflect.Value{reflect.ValueOf(ctx)}, in...)
+		in[0] = reflect.ValueOf(ctx)
 	}
 	var out []reflect.Value
-	if fn.value.Type().IsVariadic() {
+	if fn.rest != nil {
 		out = fn.value.CallSlice(in)
 	} else {
 		out = fn.value.Call(in)
 	}
-	if len(out) != 0 && out[len(out)-1].Type().Implements(errorType) {
+	if fn.fails {
 		last := out[len(out)-1]
 		out = out[:len(out)-1]
 		if !isNilReflect(last) {
@@ -136,8 +144,11 @@ func (fn *reflectedFunc) call(ctx context.Context, in []reflect.Value) ([]reflec
 
 // results converts what call returned.
 func (fn *reflectedFunc) results(t *Thread, out []reflect.Value) (Object, error) {
-	if len(out) == 0 {
+	switch len(out) {
+	case 0:
 		return None, nil
+	case 1:
+		return t.FromGo(out[0].Interface())
 	}
 	objects := make([]Object, len(out))
 	for i, value := range out {
@@ -146,9 +157,6 @@ func (fn *reflectedFunc) results(t *Thread, out []reflect.Value) (Object, error)
 			return Object{}, err
 		}
 		objects[i] = obj
-	}
-	if len(objects) == 1 {
-		return objects[0], nil
 	}
 	return t.NewTuple(objects...)
 }

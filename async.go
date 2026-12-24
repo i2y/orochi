@@ -90,7 +90,7 @@ func AsyncFuncOf(name string, goFunc any) *HostFunction {
 	}
 	return AsyncFunc(name, func(t *Thread, args Args) (AsyncWork, error) {
 		t.goValues = true
-		in, err := fn.arguments(t, name, args)
+		in, err := fn.arguments(t, name, args, make([]reflect.Value, 0, typ.NumIn()))
 		if err != nil {
 			return nil, err
 		}
