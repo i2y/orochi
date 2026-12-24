@@ -708,8 +708,8 @@ type ThreadState struct {
 	// (finalizerState.waitForOthers).
 	waitedFor   uint64
 	waitsInVain int
-	// waitsForOthers is set during such a wait (allWait).
-	waitsForOthers bool
+	// waitsFor is the thread that runs that finalizer, during such a wait.
+	waitsFor *ThreadState
 	// idleCollector says that the thread state is one of idlegc.go.
 	idleCollector bool
 	// checkedFrames are the frames whose periodic check runs (_Py_HandlePending),

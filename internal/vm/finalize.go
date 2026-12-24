@@ -88,6 +88,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 	"weak"
 
@@ -979,7 +980,7 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 	if ts.noNative == added {
 		return 0
 	}
-	n := fs.runQueueWhere(ts, (*finQueued).native)
+	n := fs.runQueueWhere(ts, (*finQueued).native, nil)
 	if n == 0 && !fs.waiting {
 		ts.noNative = added
 	}
@@ -988,8 +989,10 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 
 // runQueueWhere is runQueue for the objects for which may reports true. It takes
 // them off the queue one by one, so while a finalizer runs, another thread sees
-// which ones wait and can take the next one.
-func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) bool) int {
+// which ones wait and can take the next one. After each it calls after, if there is
+// one, with the time that the finalizer took and whether it can be Python code, and
+// it ends when after reports true.
+func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) bool, after func(took time.Duration, python bool) bool) int {
 	fs.walks++
 	fs.mergeQueue(ts)
 	n := 0
@@ -1025,14 +1028,29 @@ func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) 
 			fs.deferred, waiting = true, true
 			continue
 		}
-		if ts.unwinds && !q.native() { // the finalizer before it had switched away
-			continue
+		python := !q.native()
+		if python && (ts.unwinds || after != nil && signalHandlersPending(ts)) {
+			continue // the finalizer before it had switched away, or a signal has arrived
 		}
 		fs.mu.Lock()
 		taken := fs.take(i)
 		fs.mu.Unlock()
-		taken.run(ts)
-		n++
+		if python && PyThreadState_CancelPending(ts) && taken.dropPython() {
+			ts.cancel.leftOut = true
+			n++
+			continue // see dropInterrupted
+		}
+		var start time.Time
+		if after != nil {
+			start = time.Now()
+		}
+		waited := taken.run(ts)
+		if !taken.collected && taken.unwound == nil {
+			n++
+		}
+		if after != nil && (waited || after(time.Since(start), python)) {
+			break
+		}
 	}
 	fs.waiting = waiting
 	return n
@@ -1104,12 +1122,15 @@ func (q *finQueued) run(ts *ThreadState) (waited bool) {
 		ts.finalizing = call.outer
 		ts.lateFrame = interrupted
 		ts.finalizers--
+		steps_leave_collector(ts)
+		if !_PyThreadState_IsAttached(ts) {
+			return // the interpreter has ended, and with it the thread, without the GIL
+		}
 		fs.active--
 		if fs.deferred {
 			fs.deferred = false
 			scheduleGCAll(ts.interp)
 		}
-		steps_leave_collector(ts)
 	}()
 	switch {
 	case q.collected:

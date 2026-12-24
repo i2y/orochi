@@ -109,6 +109,54 @@ func (o *exitOrder) reach(start func(visit func(Value)), found func(i int)) {
 	}
 }
 
+// needReach finds the objects of the queue that refer to one that need accepts, as
+// far as referents goes. It looks at needReachOne objects for each, and at
+// needReachAll in all. An object that is not done then counts as one that does.
+type needReach struct {
+	ts    *ThreadState
+	need  func(o *Object) bool
+	known map[*Object]bool
+	seen  int
+}
+
+const (
+	needReachOne = 1000
+	needReachAll = 100000
+)
+
+// refers reports whether o refers to such an object, or is one.
+func (r *needReach) refers(o *Object) bool {
+	if known, ok := r.known[o]; ok {
+		return known
+	}
+	order := exitOrder{ts: r.ts}
+	seen := map[*Object]struct{}{o: {}}
+	todo := []Value{{O: o}}
+	found := false
+	for len(todo) > 0 && !found {
+		v := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		r.seen++
+		if found = r.need(v.O) || len(seen) > needReachOne || r.seen > needReachAll; found {
+			break
+		}
+		order.referents(v, func(x Value) {
+			if x.O == nil {
+				return
+			}
+			if _, ok := seen[x.O]; !ok {
+				seen[x.O] = struct{}{}
+				todo = append(todo, x)
+			}
+		})
+	}
+	if r.known == nil {
+		r.known = map[*Object]bool{}
+	}
+	r.known[o] = found
+	return found
+}
+
 // isFileObject reports whether v is a file object, of whatever class.
 func isFileObject(v Value) bool { return PyObject_TypeCheck(v, &PyIOBase_Type) }
 

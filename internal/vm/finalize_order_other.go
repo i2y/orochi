@@ -19,3 +19,11 @@ func (fs *finalizerState) waitsForWriter(ts *ThreadState, may func(q *finQueued)
 
 // streamInUse is finalize_writers.go's.
 func (fs *finalizerState) streamInUse(ts *ThreadState, o *Object) bool { return false }
+
+// needReach is finalize_order.go's.
+type needReach struct {
+	ts   *ThreadState
+	need func(o *Object) bool
+}
+
+func (r *needReach) refers(o *Object) bool { return true }

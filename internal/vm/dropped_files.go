@@ -315,18 +315,37 @@ func (w *fileWriter) holder(ts *ThreadState, files fileObjects) (found bool, sta
 // unless it is the finalizer of that object that asks.
 func (w *fileWriter) gone(ts *ThreadState) dropState {
 	for c := ts.finalizing; c != nil; c = c.outer {
-		o := c.o
-		if o != nil && PyObject_TypeCheck(Value{O: o}, &PyTextIOWrapper_Type) {
-			o = cast[textio](o).buffer.O
-		}
-		if o != nil && (PyObject_TypeCheck(Value{O: o}, &PyBufferedWriter_Type) || PyObject_TypeCheck(Value{O: o}, &PyBufferedRandom_Type)) {
-			o = cast[buffered](o).raw.O
-		}
-		if o != nil && writerOf(Value{O: o}) == w {
+		if c.o != nil && writerUnder(c.o) == w {
 			return dropNone
 		}
 	}
 	return dropGone
+}
+
+// writerUnder returns the record of the file that o, a file object, writes, or nil.
+func writerUnder(o *Object) *fileWriter {
+	if PyObject_TypeCheck(Value{O: o}, &PyTextIOWrapper_Type) {
+		o = cast[textio](o).buffer.O
+	}
+	if o != nil && (PyObject_TypeCheck(Value{O: o}, &PyBufferedWriter_Type) || PyObject_TypeCheck(Value{O: o}, &PyBufferedRandom_Type)) {
+		o = cast[buffered](o).raw.O
+	}
+	return writerOf(Value{O: o})
+}
+
+// need returns the function that reports whether o has to be finalized before set
+// has nothing more to write: o is a file object of one of the writers other than
+// that of self, or an object with one as an attribute.
+func (set *fileWriters) need(self *fileio) func(o *Object) bool {
+	return func(o *Object) bool {
+		if w := writerUnder(o); w != nil {
+			return w.set == set && (self == nil || w != self.writer)
+		}
+		return slices.ContainsFunc(set.list, func(w *fileWriter) bool {
+			files := fileObjects{w.raw.Value(), w.buf.Value(), w.text.Value()}
+			return files.heldBy(o)
+		})
+	}
 }
 
 // flushable reports whether flush can write what w holds: its objects are
@@ -451,31 +470,34 @@ func (set *fileWriters) settle(ts *ThreadState, self *fileio, ready func() bool)
 		if set.flushable(ts, self) {
 			how = collectFlushable
 		}
-		before := fs.collections
-		if collectDropped(ts, how, state) {
+		before, gone := fs.collections, state() == dropGone
+		if collectDropped(ts, how, set.need(self), state) {
 			return true
 		}
 		collected := fs.collections != before
-		set.lookAgain(fs, collected)
+		set.lookAgain(ts, collected)
 		if !collected && set.flush(ts, self) {
 			return true
 		}
-		if state() != dropGone {
+		if now := state(); now == dropNone || now == dropMaybe && (collected || !gone) {
 			break
 		}
 		// A collection of the program has found one in the meantime, which
-		// flush no longer can write.
+		// flush no longer can write, or lookAgain has shown what lay behind one
+		// that was gone.
 	}
 	return ran || len(set.list) != n
 }
 
-// lookAgain is fileWriter.lookAgain for the writers of set, once no finalizer
+// lookAgain is fileWriter.lookAgain for the writers of set for which no finalizer
 // is left that closes one.
-func (set *fileWriters) lookAgain(fs *finalizerState, collected bool) {
-	if fs.finalizerQueueLen() > 0 || fs.active > 0 {
-		return
-	}
+func (set *fileWriters) lookAgain(ts *ThreadState, collected bool) {
+	fs := &ts.interp.fin
 	for _, w := range append([]*fileWriter(nil), set.list...) {
+		closes := func(o *Object) bool { return writerUnder(o) == w }
+		if fs.finalizerQueueLen() > 0 && fs.queuedNeeds(ts, closes) || fs.active > 0 && finalizing(ts, closes) {
+			continue
+		}
 		w.lookAgain(fs)
 		w.survived = w.survived || collected
 	}
@@ -595,7 +617,7 @@ func collectDescriptors(ts *ThreadState) bool {
 	if ts.errno != int(unix.EMFILE) && ts.errno != int(unix.ENFILE) {
 		return false
 	}
-	return collectDropped(ts, collectFailure, func() dropState {
+	return collectDropped(ts, collectFailure, nil, func() dropState {
 		// Two are free, which is what a caller needs at most.
 		var fds [2]int
 		if unix.Pipe(fds[:]) != nil {
@@ -641,7 +663,7 @@ func flockDropped(ts *ThreadState, fd, code int) bool {
 	if try() == dropNone {
 		return true
 	}
-	return ts.errno == int(unix.EWOULDBLOCK) && collectDropped(ts, collectFailure, try)
+	return ts.errno == int(unix.EWOULDBLOCK) && collectDropped(ts, collectFailure, nil, try)
 }
 
 // settleSharedFd is settleFd before a call that moves the position of fd or
@@ -724,13 +746,13 @@ func settlePipe(ts *ThreadState, fd int) {
 	for _, w := range set.list {
 		if raw := w.raw.Value(); raw != nil && !w.survived && !w.held(ts) {
 			before := fs.collections
-			collectDropped(ts, collectFailure, func() dropState {
+			collectDropped(ts, collectFailure, set.need(nil), func() dropState {
 				if ready() {
 					return dropNone
 				}
 				return dropMaybe
 			})
-			set.lookAgain(fs, fs.collections != before)
+			set.lookAgain(ts, fs.collections != before)
 			return
 		}
 	}
@@ -794,7 +816,12 @@ func settleBeforeClose(ts *ThreadState, self *buffered) {
 		return state
 	}
 	settleQueue(ts)
-	if pending() != dropNone && !collectDropped(ts, collectLookup, pending) {
+	if pending() == dropNone {
+		return
+	}
+	files := fileObjects{&self.Object}
+	need := func(o *Object) bool { return writerUnder(o) == w || files.heldBy(o) }
+	if !collectDropped(ts, collectLookup, need, pending) {
 		w.lookAgain(&ts.interp.fin)
 	}
 }

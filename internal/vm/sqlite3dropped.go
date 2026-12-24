@@ -119,7 +119,7 @@ func (l *sqliteHandles) mayBeDropped(ts *ThreadState, set *sqliteStmtSet) bool {
 // state looks at. With a set, the caller uses its connection next.
 func (l *sqliteHandles) settle(ts *ThreadState, how collectHow, set *sqliteStmtSet) {
 	if l.mayBeDropped(ts, set) {
-		collectDropped(ts, how, func() dropState { return l.state(ts, set) })
+		collectDropped(ts, how, nil, func() dropState { return l.state(ts, set) })
 	}
 	if set != nil {
 		set.releaseLater(ts, sqliteTurn)
@@ -189,7 +189,11 @@ func sqliteSettleClose(ts *ThreadState, self *sqliteConnection) {
 	}
 	settleQueue(ts)
 	if pending() != dropNone {
-		collectDropped(ts, collectLookup, pending)
+		collectDropped(ts, collectLookup, func(o *Object) bool {
+			return slices.ContainsFunc(self.state.cursors, func(h sqliteHandle) bool {
+				return h.set() == self.stmts && generatorHas(o, h.cursor.addr)
+			})
+		}, pending)
 	}
 }
 

@@ -30,8 +30,13 @@
 // that they take (collectBudget), and what a file object of C holds is written
 // without one when a collection is dear (fileWriter.flush).
 //
-// The finalizers that such a call runs are those of any object that Go has
-// found, so they may be Python code. That code must not run while the thread
+// The finalizers that such a call runs are those that run no Python code, which are
+// quick, and those of the objects that it needs, or that refer to one. The others
+// wait for the next safe point: a __del__ may sleep, and the call has nothing to do
+// with it. A finalizer that the call needs and that another thread runs is waited
+// for. A call that needs a lock or a descriptor, which any object may have, runs all.
+//
+// Such a finalizer may be Python code. That code must not run while the thread
 // has the lock of a buffered file, which another thread may wait for that has
 // what the finalizer waits for, nor in another finalizer, whose depth has no
 // bound, nor before the handler of a signal that has arrived, which it would
@@ -267,15 +272,17 @@ const (
 
 // collectDropped finalizes what the program dropped, until state, which looks
 // at the objects that the caller asks for, returns dropNone, and reports
-// whether it did. It runs the finalizers that are queued, waits for one that
-// another thread runs, and then collects garbage, as gc.collect() does but
-// without its callbacks and without its generations.
+// whether it did. need reports whether the look waits for the finalizer of o. It is
+// nil when that can be any. collectDropped runs the finalizers in the queue that
+// the look needs (runNeeded), waits for one that another thread runs, and then
+// collects garbage, as gc.collect() does but without its callbacks and without its
+// generations.
 //
 // It does nothing at the end of the interpreter, which finalizes every object,
 // and it does not collect when the budget of how is used up. Only for an object
 // for which no collection has run yet collectLookup always does: a program that
 // writes a file, drops it and reads it sees what it has written.
-func collectDropped(ts *ThreadState, how collectHow, state func() dropState) bool {
+func collectDropped(ts *ThreadState, how collectHow, need func(o *Object) bool, state func() dropState) bool {
 	fs := &ts.interp.fin
 	if _PyInterpreterState_GetFinalizing(ts.interp) != nil {
 		return false
@@ -293,26 +300,20 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 		defer func() { fs.looking = false }()
 		return state()
 	}
+	// last is set when what is left can only be found by running everything.
+	last := false
 	settled := func() bool {
-		ran = fs.runQueued(ts)
-		now := look()
-		if now != dropGone || fs.active <= ts.finalizers {
-			return now == dropNone
+		ran = 0
+		for {
+			n, now := fs.runNeeded(ts, need, last, look)
+			ran += n
+			if now != dropGone {
+				return now == dropNone
+			}
+			if !fs.waitNeeded(ts, need, look) {
+				return false
+			}
 		}
-		// Another thread runs the finalizer.
-		atMost := fs.waitForOthers(ts)
-		ts.waitsForOthers = true
-		for wait := 20 * time.Microsecond; now == dropGone && fs.active > ts.finalizers && !fs.allWait(ts) && !atMost.over(); wait = min(2*wait, 2*time.Millisecond) {
-			save := PyEval_SaveThread(ts)
-			time.Sleep(wait)
-			PyEval_RestoreThread(save)
-			now = look()
-		}
-		ts.waitsForOthers = false
-		if now == dropGone {
-			ts.waitsInVain = min(ts.waitsInVain+1, 4)
-		}
-		return now == dropNone
 	}
 	if settled() {
 		return true
@@ -338,9 +339,11 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 		budget, burst, share = &fs.failures, failuresBurst, failuresShare
 	}
 	if !budget.allows(time.Now(), burst, share) && (how != collectLookup || len(fs.fresh) == 0) {
-		return false
+		last = true
+		return need == nil && fs.finalizerQueueLen() != 0 && settled()
 	}
 	var spent time.Duration
+	last = true
 	for range 10 {
 		fs.demote(ts) // before, the new generators are never found
 		python_sweep_all_frames(ts)
@@ -376,23 +379,123 @@ const bigGoHeap = 64 << 20
 // and the host share, has bigGoHeap bytes alive.
 func goHeapIsBig() bool { return liveHeap() > bigGoHeap }
 
-// runQueued runs the finalizers that are queued, those that may run where ts
-// is (see the top of the file), and returns their number.
-func (fs *finalizerState) runQueued(ts *ThreadState) int {
+// slowFinalizer is how long a finalizer takes that a call should not run without
+// need.
+const slowFinalizer = 20 * time.Millisecond
+
+// runNeeded runs the finalizers in the queue that run no Python code, and of the
+// others those that may run where ts is (see the top of the file) and that need
+// accepts. If the object that look finds is alive then, one of those that are left may
+// keep it so, and those that refer to one that need accepts run too. Without need it
+// runs all, as the program may have dropped them before the call, but it stops after a
+// slow one, with last only when look finds nothing more. It returns the number of
+// those after which another collection can find more, and what look returned last.
+func (fs *finalizerState) runNeeded(ts *ThreadState, need func(o *Object) bool, last bool, look func() dropState) (ran int, state dropState) {
 	if fs.finalizerQueueLen() == 0 {
-		return 0
+		return 0, look()
 	}
 	if ts.finalizers > 0 || ts.rawFile > 0 || ts.unwinds || signalHandlersPending(ts) {
-		return fs.runQueueNative(ts)
+		ran = fs.runQueueNative(ts)
+		return ran, look()
 	}
-	n := fs.runQueue(ts, true)
-	for fs.finalizerQueueLen() != 0 && !fs.deferred && !signalHandlersPending(ts) && !ts.unwinds {
-		n += fs.runQueue(ts, true) // it had waited for a collection
+	if need == nil {
+		ran = fs.runQueueWhere(ts, (*finQueued).native, nil)
+		ran += fs.runQueueWhere(ts, func(*finQueued) bool { return true }, func(took time.Duration, _ bool) bool {
+			return took >= slowFinalizer && (!last || look() == dropNone)
+		})
+		return ran, look()
 	}
-	if signalHandlersPending(ts) {
-		n += fs.runQueueNative(ts)
+	after := func(took time.Duration, python bool) bool {
+		if python {
+			ran++
+		}
+		return took >= time.Millisecond && look() == dropNone
 	}
-	return n
+	fs.runQueueWhere(ts, func(q *finQueued) bool { return q.native() || q.o != nil && need(q.o) }, after)
+	if state = look(); state != dropMaybe || fs.finalizerQueueLen() == 0 {
+		return ran, state
+	}
+	reach := needReach{ts: ts, need: need}
+	if fs.runQueueWhere(ts, func(q *finQueued) bool {
+		return q.native() || q.action != nil || q.o != nil && reach.refers(q.o)
+	}, after) != 0 {
+		state = look()
+	}
+	return ran, state
+}
+
+// neededElsewhere returns the newest finalizer that another thread runs and that
+// need accepts, and that thread. Without need, what is gone is a handle of sqlite3,
+// and the finalizer is a release.
+func neededElsewhere(ts *ThreadState, need func(o *Object) bool) (call *finalizerCall, in *ThreadState) {
+	interp := ts.interp
+	if interp.fin.active <= ts.finalizers {
+		return nil, nil
+	}
+	type running struct {
+		call *finalizerCall
+		in   *ThreadState
+	}
+	var all []running
+	HEAD_LOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		for c := t.finalizing; c != nil && t != ts; c = c.outer {
+			all = append(all, running{c, t})
+		}
+	}
+	HEAD_UNLOCK(interp)
+	for _, r := range all {
+		if (call == nil || r.call.n > call.n) && (need == nil && r.call.o == nil || need != nil && r.call.o != nil && need(r.call.o)) {
+			call, in = r.call, r.in
+		}
+	}
+	return call, in
+}
+
+// waitNeeded waits for a finalizer that another thread runs and that need accepts.
+// It returns false when there is none, when that thread waits for a finalizer that ts
+// runs, or when the wait takes too long (waitForOthers), and true when the caller
+// should look for what is left.
+func (fs *finalizerState) waitNeeded(ts *ThreadState, need func(o *Object) bool, look func() dropState) bool {
+	call, in := neededElsewhere(ts, need)
+	if call == nil {
+		return false
+	}
+	n := call.n
+	atMost := fs.waitForOthers(ts, n)
+	for wait := 20 * time.Microsecond; ; wait = min(2*wait, 2*time.Millisecond) {
+		if waitsForEachOther(ts, in) {
+			return false
+		}
+		if atMost.over() {
+			ts.waitsInVain = min(ts.waitsInVain+1, 4)
+			return false
+		}
+		ts.waitsFor = in
+		save := PyEval_SaveThread(ts)
+		time.Sleep(wait)
+		PyEval_RestoreThread(save)
+		ts.waitsFor = nil
+		if call, in = neededElsewhere(ts, need); call == nil || call.n != n || look() != dropGone {
+			return true
+		}
+	}
+}
+
+// waitsForEachOther reports whether in, which runs a finalizer that ts needs, waits
+// for one that ts runs, or for a thread that does. None of them would go on. The
+// first that sees it does.
+func waitsForEachOther(ts, in *ThreadState) bool {
+	if ts.finalizing == nil {
+		return false
+	}
+	for range 1000 {
+		if in == nil || in == ts {
+			return in == ts
+		}
+		in = in.waitsFor
+	}
+	return true
 }
 
 // runInFileCall runs what is queued while ts has the lock of a buffered file
@@ -413,12 +516,12 @@ func (fs *finalizerState) runInFileCall(ts *ThreadState) {
 			return q.runs == actionNative || !stderrBusy
 		}
 		return q.o == nil || !usesBusyFile(q.o)
-	})
+	}, nil)
 	runWeakrefQueue(ts, true, true)
 }
 
-// settleQueue runs the finalizers that are queued before a call that looks
-// for a dropped object, and keeps errno and the exception.
+// settleQueue runs the finalizers in the queue that run no Python code, before a call
+// that looks for a dropped object, and keeps errno and the exception.
 func settleQueue(ts *ThreadState) int {
 	fs := &ts.interp.fin
 	if fs.finalizerQueueLen() == 0 || _PyInterpreterState_GetFinalizing(ts.interp) != nil {
@@ -426,7 +529,7 @@ func settleQueue(ts *ThreadState) int {
 	}
 	errno := ts.errno
 	exc := PyErr_GetRaisedException(ts)
-	n := fs.runQueued(ts)
+	n := fs.runQueueNative(ts)
 	PyErr_SetRaisedException(ts, exc)
 	ts.errno = errno
 	return n
@@ -434,39 +537,17 @@ func settleQueue(ts *ThreadState) int {
 
 const waitForOthersMax = 500 * time.Millisecond
 
-// waitForOthers returns how long ts waits for the finalizers that other threads
-// run: half a second, and half as long each time that it has waited for the same
-// one in vain, 31 ms at least. That one may wait for a lock that ts has, and a
-// program that opens and reads a file looks twenty times.
-func (fs *finalizerState) waitForOthers(ts *ThreadState) patience {
-	newest := uint64(0)
-	HEAD_LOCK(ts.interp)
-	for t := ts.interp.threads.head; t != nil; t = t.next {
-		if t != ts && t.finalizing != nil {
-			newest = max(newest, t.finalizing.n)
-		}
-	}
-	HEAD_UNLOCK(ts.interp)
-	if newest != ts.waitedFor {
-		ts.waitedFor, ts.waitsInVain = newest, 0
+// waitForOthers returns how long ts waits for the finalizer with the number n, which
+// another thread runs: half a second, and half as long each time that it has waited
+// for the same one in vain, 31 ms at least. That one may wait for a lock that ts has,
+// and a program that opens and reads a file looks twenty times.
+func (fs *finalizerState) waitForOthers(ts *ThreadState, n uint64) patience {
+	if n != ts.waitedFor {
+		ts.waitedFor, ts.waitsInVain = n, 0
 	}
 	p := waitAtMost(cmp.Or(fs.othersMax, waitForOthersMax) >> ts.waitsInVain)
 	p.turns = patienceTurns - patienceTurns>>ts.waitsInVain
 	return p
-}
-
-// allWait reports whether ts runs a finalizer and waits for those of other threads,
-// which all wait too: each of them may have the finalizer that another one needs
-// among those that it runs next (runQueueWhere), and none would go on. The first
-// that sees it does. A thread that runs no finalizer goes on waiting.
-func (fs *finalizerState) allWait(ts *ThreadState) bool {
-	all := ts.finalizing != nil
-	HEAD_LOCK(ts.interp)
-	for t := ts.interp.threads.head; t != nil && all; t = t.next {
-		all = t == ts || t.finalizing == nil || t.waitsForOthers
-	}
-	HEAD_UNLOCK(ts.interp)
-	return all
 }
 
 // finalizingElsewhere reports whether another thread runs the finalizer of an
@@ -546,6 +627,17 @@ func frameFind(frame *_PyInterpreterFrame, addr uintptr) *Object {
 	return nil
 }
 
+// generatorHas reports whether o is a suspended generator that has the object with
+// the address addr as a variable.
+func generatorHas(o *Object, addr uintptr) bool {
+	switch o.ObType {
+	case &PyGen_Type, &PyCoro_Type, &PyAsyncGen_Type:
+		gen := cast[PyGenObject](o)
+		return FRAME_STATE_SUSPENDED(gen.giFrameState) && frameFind(gen.iframe(), addr) != nil
+	}
+	return false
+}
+
 // generatorHolds looks for a generator that has the object with the address
 // addr as a variable, waits in a `with` or a `try`, and may be dropped, among
 // the 1024 newest objects with a finalizer: dropMaybe when there is one, and
@@ -554,12 +646,8 @@ func generatorHolds(ts *ThreadState, addr uintptr) dropState {
 	fs := &ts.interp.fin
 	found := dropNone
 	look := func(g *Object, seq uint64) dropState {
-		switch g.ObType {
-		case &PyGen_Type, &PyCoro_Type, &PyAsyncGen_Type:
-			gen := cast[PyGenObject](g)
-			if FRAME_STATE_SUSPENDED(gen.giFrameState) && frameFind(gen.iframe(), addr) != nil && !framesHold(ts, g) {
-				return fs.maybe(seq)
-			}
+		if generatorHas(g, addr) && !framesHold(ts, g) {
+			return fs.maybe(seq)
 		}
 		return dropNone
 	}
@@ -584,7 +672,7 @@ func generatorHolds(ts *ThreadState, addr uintptr) dropState {
 			}
 		}
 	}
-	if dead && fs.finalizersWait() {
+	if dead && fs.finalizersWait() && fs.queuedNeeds(ts, func(o *Object) bool { return generatorHas(o, addr) }) {
 		return dropGone
 	}
 	return found
@@ -626,6 +714,9 @@ type fileObjects [3]*Object
 // has reports whether o, which is not nil, is one of them.
 func (f *fileObjects) has(o *Object) bool { return o == f[0] || o == f[1] || o == f[2] }
 
+// heldBy reports whether o is another object that has one of them as an attribute.
+func (f *fileObjects) heldBy(o *Object) bool { return !f.has(o) && instanceHas(Value{O: o}, f) }
+
 // holderOf looks for the objects of a Python class with a finalizer that have
 // one of files as an attribute, among the limit newest objects registered with
 // the numbers after to last: a GzipFile, a ZipFile or a Wave_write writes what
@@ -638,7 +729,7 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 	if fs.lastHolder <= after {
 		return false, dropNone
 	}
-	holds := func(o *Object) bool { return !files.has(o) && instanceHas(Value{O: o}, &files) }
+	holds := files.heldBy
 	if finalizingElsewhere(ts, holds) {
 		return true, dropGone
 	}
@@ -677,13 +768,27 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 			}
 		}
 	}
-	if dead && fs.finalizersWait() {
+	if dead && fs.finalizersWait() && fs.queuedNeeds(ts, holds) {
 		return true, dropGone
 	}
 	return found, state
 }
 
 const waitForGoMax = 100 * time.Millisecond
+
+// queuedNeeds reports whether need accepts an object of the queue, or whether that
+// may be so: in a finalizer, which can run no Python code of the queue, it looks at
+// 256 entries only, as each of many finalizers may ask.
+func (fs *finalizerState) queuedNeeds(ts *ThreadState, need func(o *Object) bool) bool {
+	fs.mu.Lock()
+	batch, queue := fs.batch, fs.queue
+	fs.mu.Unlock()
+	if ts.finalizers > 0 && len(batch)+len(queue) > 256 {
+		return true
+	}
+	needed := func(q finQueued) bool { return q.o != nil && need(q.o) }
+	return slices.ContainsFunc(batch, needed) || slices.ContainsFunc(queue, needed)
+}
 
 // finalizersWait reports whether finalizers of objects that Go has found dead
 // wait for their turn. An object whose weak pointer is nil may be one of them.
@@ -732,7 +837,8 @@ func (m *holderMark) settle(ts *ThreadState, self *Object) {
 	}
 	settleQueue(ts)
 	if pending() != dropNone {
-		collectDropped(ts, collectLookup, pending)
+		files := fileObjects{self}
+		collectDropped(ts, collectLookup, files.heldBy, pending)
 	}
 }
 
@@ -761,17 +867,18 @@ func settleDatabases(ts *ThreadState) {
 		}
 		clear(fs.databases[len(live):])
 		fs.databases = live
-		if state == dropNone && dead && fs.finalizersWait() {
+		changed := func(o *Object) bool { return isDatabase(o.ObType) && databaseChanged(ts, Value{O: o}) }
+		if state == dropNone && dead && fs.finalizersWait() && fs.queuedNeeds(ts, changed) {
 			state = dropGone
 		}
-		if state == dropNone && finalizingElsewhere(ts, func(o *Object) bool { return isDatabase(o.ObType) && databaseChanged(ts, Value{O: o}) }) {
+		if state == dropNone && finalizingElsewhere(ts, changed) {
 			state = dropGone
 		}
 		return state
 	}
 	settleQueue(ts)
 	if pending() != dropNone {
-		collectDropped(ts, collectLookup, pending)
+		collectDropped(ts, collectLookup, func(o *Object) bool { return isDatabase(o.ObType) }, pending)
 	}
 }
 

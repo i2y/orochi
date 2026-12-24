@@ -1039,9 +1039,16 @@ dropped and holds data, and collect garbage when there is one:
   collect too, and try once more.
 
 An object may be dropped when Go has cleared the weak pointer to it, or when it holds data and is no
-variable of the running functions nor a global of their modules. When another thread runs the
-finalizer of such an object, the call waits for it for half a second, longer when the threads get few
-turns, and less each time that it has waited for the same one in vain.
+variable of the running functions nor a global of their modules. The call runs the finalizers that
+run no Python code, and of the others those of the objects that it needs: a file object of the file,
+an object that has it as an attribute, or one that refers to such an object, found with the traversal
+of `gc.get_referents`. A `__del__` that sleeps and has nothing to do with the file waits for a safe
+point. (A call that needs a lock or a descriptor, which any object may have, runs all, but collects
+before it goes on after a slow one.) Threads take the finalizers from one list, one at a time. When
+another thread runs one that the call needs, the call waits for it for half a second, longer when the
+threads get few turns, and less each time that it has waited for the same one in vain. Two threads
+that wait for each other so go on at once. A finalizer that closes a stream which one in another
+thread is writing to runs after that one.
 
 What the collections cost is bounded (`collectBudget`). Those that find nothing get 20 ms and then
 a fiftieth of the time that passes. Where the call would otherwise fail or wait they get 200 ms and
@@ -1057,8 +1064,7 @@ For the other objects a call can miss one when the budget is used up. In a progr
 files the cost is a map entry for each file opened for writing and a look at an empty map for the
 other calls.
 
-The finalizers that such a call runs are those of any object that Go has found, so they may be
-Python code. They do not run inside another finalizer, with the lock of a buffered file, or before
+The finalizers that such a call runs may be Python code. That does not run inside another finalizer, with the lock of a buffered file, or before
 the handler of a signal that has arrived. There only those of sockets and of file objects of C run,
 and the others wait for the next safe point.
 

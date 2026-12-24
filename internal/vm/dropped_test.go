@@ -1021,7 +1021,8 @@ func TestDroppedFinalizerWaitsForReader(t *testing.T) {
 	fs.othersMax = 160 * time.Millisecond
 	var next []patience
 	g.def("look", func(ts *ThreadState) Value {
-		next = append(next, fs.waitForOthers(ts))
+		call, _ := neededElsewhere(ts, func(*Object) bool { return true })
+		next = append(next, fs.waitForOthers(ts, call.n))
 		return Py_None
 	})
 	if err := g.run(g.ts, droppedPrelude+`
@@ -1091,6 +1092,29 @@ func (g *gilTest) goFinalizersRan() {
 	g.def("finalizers_queued", func(*ThreadState) Value { return PyBool_FromLong(waitGoFinalizers(time.Minute)) })
 }
 
+// finalizesElsewhere gives the test's program the functions main_waits and
+// finalizer_runs. The first returns once the main thread is in the second, which
+// returns when another thread runs the finalizer of an object of the type with the given
+// name. The main thread runs no Python code in between, and so none of the finalizers.
+func (g *gilTest) finalizesElsewhere(name string) {
+	waits := make(chan struct{})
+	detached := func(ts *ThreadState, f func()) Value {
+		save := PyEval_SaveThread(ts)
+		f()
+		PyEval_RestoreThread(save)
+		return Py_None
+	}
+	g.def("main_waits", func(ts *ThreadState) Value { return detached(ts, func() { <-waits }) })
+	g.def("finalizer_runs", func(ts *ThreadState) Value {
+		return detached(ts, func() {
+			waits <- struct{}{}
+			if !comesTrue(func() bool { return finalizing(ts, func(o *Object) bool { return o.ObType.TpName == name }) }) {
+				g.t.Errorf("no thread runs the finalizer of a %s", name)
+			}
+		})
+	})
+}
+
 // TestDroppedTakenByWalk: a thread takes the finalizers that run no Python code off
 // the queue, and the first waits for the reader of a pipe. Another thread that reads the
 // file of the next one runs that itself, and does not wait for it, for which it would
@@ -1099,6 +1123,7 @@ func TestDroppedTakenByWalk(t *testing.T) {
 	g := newGILTest(t)
 	g.ts.interp.fin.othersMax = time.Hour
 	g.goFinalizersRan()
+	g.finalizesElsewhere("Outer")
 	src := droppedPrelude + `
 import gc, select, threading, weakref
 r, w = os.pipe(); refs = []
@@ -1111,9 +1136,9 @@ class Outer:
         drop()
         while any(ref() is not None for ref in refs): [[] for _ in range(10000)]
         assert finalizers_queued(); os.path.getsize(P("a"))
-def run(): Outer(); gc.collect()
-thread = threading.Thread(target=run); thread.start()
-select.select([r], [], []) # the finalizer has begun, and waits
+def run(): main_waits(); Outer(); gc.collect()
+thread = threading.Thread(target=run); thread.start(); finalizer_runs()
+select.select([r], [], []) # the finalizer of full has begun, and waits
 got = read("a"); n = 0
 while n < 200000: n += len(os.read(r, 100000))
 thread.join(); os.close(r); shutil.rmtree(D)
@@ -1131,20 +1156,86 @@ assert got == b"data", got
 // other one meanwhile, which would close the stream.
 func TestDroppedStreamInUse(t *testing.T) {
 	g := newGILTest(t)
+	g.finalizesElsewhere("_io.BufferedWriter")
 	src := droppedPrelude + `
 import gc, io, select, threading
 r, w = os.pipe()
 def drop():
     raw = io.FileIO(w, "w"); full = io.BufferedWriter(raw, 1 << 20); full.write(b"p" * 200000)
     io.BufferedWriter(raw)
-def run(): drop(); gc.collect()
+def run(): main_waits(); drop(); gc.collect()
 keep = open(P("a"), "w"); keep.write("text")
-thread = threading.Thread(target=run); thread.start()
+thread = threading.Thread(target=run); thread.start(); finalizer_runs()
 select.select([r], [], []) # the finalizer has begun, and waits
 os.path.getsize(P("a")); n = 0
 while data := os.read(r, 100000): n += len(data)
 thread.join(); os.close(r); keep.close(); shutil.rmtree(D)
 assert n == 200000, n
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+}
+
+// TestDroppedLookLeavesOthers: a thread that reads a file runs the finalizers in Python
+// code that have to write to it, and not the slow one before them, also while another
+// thread runs a third, which ends after the reads.
+func TestDroppedLookLeavesOthers(t *testing.T) {
+	g := newGILTest(t)
+	g.ts.interp.fin.othersMax = time.Hour
+	g.finalizesElsewhere("Slow")
+	src := droppedPrelude + `
+import gc, threading
+begun, end = threading.Event(), threading.Event(); where = []
+class Slow:
+    def __del__(self):
+        where.append(threading.get_ident()); begun.set()
+        if where[-1] == thread.ident: end.wait()
+class Holds:
+    def __init__(self, f): self.f = f
+    def __del__(self): self.f.close()
+class Outer:
+    def __init__(self, inner): self.inner = inner
+    def __del__(self): pass
+def drop():
+    a, b = Slow(), Slow(); f = open(P("a"), "w"); f.write("data"); g = open(P("b"), "w"); g.write("more")
+    c, d = Holds(f), Outer([Holds(g)])
+def run(): main_waits(); drop(); gc.collect()
+thread = threading.Thread(target=run); thread.start(); finalizer_runs(); begun.wait()
+got = read("a"), read("b"); before = list(where)
+end.set(); thread.join(); shutil.rmtree(D)
+assert got == (b"data", b"more"), got
+assert before == [thread.ident], (before, thread.ident)
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+}
+
+// TestDroppedLookWaitsForNeeded: a thread that reads a file does not wait for a
+// finalizer in another thread that has nothing to do with it, for which it would have an
+// hour, and which ends after the read. The file had a TextIOWrapper that was detached
+// and dropped.
+func TestDroppedLookWaitsForNeeded(t *testing.T) {
+	g := newGILTest(t)
+	g.ts.interp.fin.othersMax = time.Hour
+	g.finalizesElsewhere("Slow")
+	src := droppedPrelude + `
+import gc, io, threading
+end = threading.Event()
+class Slow:
+    def __del__(self): end.wait()
+def drop(): Slow()
+def run(): main_waits(); drop(); gc.collect()
+def detach(f): io.TextIOWrapper(f).detach()
+f = open(P("a"), "wb"); detach(f); f.write(b"data"); f.flush(); gc.collect()
+thread = threading.Thread(target=run); thread.start(); finalizer_runs()
+got = read("a"); end.set(); thread.join(); f.close(); shutil.rmtree(D)
+assert got == b"data", got
 `
 	returns(t, func() {
 		if err := g.run(g.ts, src); err != "" {
@@ -1160,7 +1251,7 @@ assert n == 200000, n
 func TestDroppedPipeReadDoesNotWait(t *testing.T) {
 	g := newGILTest(t)
 	g.ts.interp.fin.othersMax = time.Hour
-	g.def("waits", func(*ThreadState) Value { return PyBool_FromLong(g.ts.waitsForOthers) })
+	g.def("waits", func(*ThreadState) Value { return PyBool_FromLong(g.ts.waitsFor != nil) })
 	src := droppedPrelude + `
 import gc, select, threading, time
 def late(before):
