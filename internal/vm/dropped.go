@@ -386,7 +386,7 @@ func (fs *finalizerState) runQueued(ts *ThreadState) int {
 		return fs.runQueueNative(ts)
 	}
 	n := fs.runQueue(ts, true)
-	for fs.finalizerQueueLen() != 0 && !signalHandlersPending(ts) && !ts.unwinds {
+	for fs.finalizerQueueLen() != 0 && !fs.deferred && !signalHandlersPending(ts) && !ts.unwinds {
 		n += fs.runQueue(ts, true) // it had waited for a collection
 	}
 	if signalHandlersPending(ts) {
@@ -472,14 +472,19 @@ func (fs *finalizerState) allWait(ts *ThreadState) bool {
 // finalizingElsewhere reports whether another thread runs the finalizer of an
 // object that is accepts.
 func finalizingElsewhere(ts *ThreadState, is func(o *Object) bool) bool {
+	return ts.interp.fin.active > ts.finalizers && finalizingIn(ts, ts, is)
+}
+
+// finalizing reports whether a thread, ts included, runs such a finalizer.
+func finalizing(ts *ThreadState, is func(o *Object) bool) bool { return finalizingIn(ts, nil, is) }
+
+// finalizingIn is finalizing for all threads but except.
+func finalizingIn(ts, except *ThreadState, is func(o *Object) bool) bool {
 	interp := ts.interp
-	if interp.fin.active <= ts.finalizers {
-		return false
-	}
 	var objs []*Object
 	HEAD_LOCK(interp)
 	for t := interp.threads.head; t != nil; t = t.next {
-		for c := t.finalizing; c != nil && t != ts; c = c.outer {
+		for c := t.finalizing; c != nil && t != except; c = c.outer {
 			if c.o != nil {
 				objs = append(objs, c.o)
 			}

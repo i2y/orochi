@@ -1085,6 +1085,74 @@ shutil.rmtree(D)
 	})
 }
 
+// goFinalizersRan gives the test's program the function finalizers_queued, which
+// returns when Go has run the finalizers of what it has found.
+func (g *gilTest) goFinalizersRan() {
+	g.def("finalizers_queued", func(*ThreadState) Value { return PyBool_FromLong(waitGoFinalizers(time.Minute)) })
+}
+
+// TestDroppedTakenByWalk: a thread takes the finalizers that run no Python code off
+// the queue, and the first waits for the reader of a pipe. Another thread that reads the
+// file of the next one runs that itself, and does not wait for it, for which it would
+// have an hour.
+func TestDroppedTakenByWalk(t *testing.T) {
+	g := newGILTest(t)
+	g.ts.interp.fin.othersMax = time.Hour
+	g.goFinalizersRan()
+	src := droppedPrelude + `
+import gc, select, threading, weakref
+r, w = os.pipe(); refs = []
+def drop():
+    full = open(w, "wb", 1 << 20); full.write(b"p" * 200000); f = open(P("a"), "w"); f.write("data")
+    refs.extend([weakref.ref(full), weakref.ref(f)])
+class Outer:
+    def __del__(self):
+        # What it drops stays in the queue until it looks for a file.
+        drop()
+        while any(ref() is not None for ref in refs): [[] for _ in range(10000)]
+        assert finalizers_queued(); os.path.getsize(P("a"))
+def run(): Outer(); gc.collect()
+thread = threading.Thread(target=run); thread.start()
+select.select([r], [], []) # the finalizer has begun, and waits
+got = read("a"); n = 0
+while n < 200000: n += len(os.read(r, 100000))
+thread.join(); os.close(r); shutil.rmtree(D)
+assert got == b"data", got
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+}
+
+// TestDroppedStreamInUse: a thread finalizes one of two dropped file objects over one
+// stream, and its write waits for the reader of a pipe. No other thread finalizes the
+// other one meanwhile, which would close the stream.
+func TestDroppedStreamInUse(t *testing.T) {
+	g := newGILTest(t)
+	src := droppedPrelude + `
+import gc, io, select, threading
+r, w = os.pipe()
+def drop():
+    raw = io.FileIO(w, "w"); full = io.BufferedWriter(raw, 1 << 20); full.write(b"p" * 200000)
+    io.BufferedWriter(raw)
+def run(): drop(); gc.collect()
+keep = open(P("a"), "w"); keep.write("text")
+thread = threading.Thread(target=run); thread.start()
+select.select([r], [], []) # the finalizer has begun, and waits
+os.path.getsize(P("a")); n = 0
+while data := os.read(r, 100000): n += len(data)
+thread.join(); os.close(r); keep.close(); shutil.rmtree(D)
+assert n == 200000, n
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+}
+
 // TestDroppedPipeReadDoesNotWait reads what another thread writes to a pipe while
 // the finalizer of a dropped file object waits for the reader of another pipe. The
 // data comes before the read, or once the read waits for the finalizer to end, for

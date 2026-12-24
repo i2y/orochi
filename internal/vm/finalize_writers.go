@@ -167,6 +167,9 @@ func closesTooEarly(ts *ThreadState, n int, object func(i int) *Object, found fu
 // those that hold data for it.
 func sortQueued(ts *ThreadState, list []finQueued) {
 	sortBySeq(list)
+	for i := range list {
+		list[i].late = false
+	}
 	if len(list) < 2 {
 		return
 	}
@@ -211,4 +214,24 @@ func (fs *finalizerState) waitsForWriter(ts *ThreadState, may func(q *finQueued)
 		}
 	})
 	return waits
+}
+
+// streamInUse reports whether o, whose finalizer is next, closes a stream that a
+// finalizer uses now, in another thread or around the caller: that one may still
+// write to it.
+func (fs *finalizerState) streamInUse(ts *ThreadState, o *Object) bool {
+	if o == nil || fs.active == 0 {
+		return false
+	}
+	var streams []sharedStream
+	streamsOf(ts, Value{O: o}, func(s sharedStream) { streams = append(streams, s) })
+	return len(streams) != 0 && finalizing(ts, func(x *Object) bool {
+		found := false
+		streamsOf(ts, Value{O: x}, func(s sharedStream) {
+			found = found || slices.ContainsFunc(streams, func(own sharedStream) bool {
+				return own.raw == s.raw || own.fd >= 0 && own.fd == s.fd
+			})
+		})
+		return found
+	})
 }

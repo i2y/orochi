@@ -16,3 +16,6 @@ func sortQueued(ts *ThreadState, list []finQueued) { sortBySeq(list) }
 func (fs *finalizerState) waitsForWriter(ts *ThreadState, may func(q *finQueued) bool) map[*Object]bool {
 	return nil
 }
+
+// streamInUse is finalize_writers.go's.
+func (fs *finalizerState) streamInUse(ts *ThreadState, o *Object) bool { return false }

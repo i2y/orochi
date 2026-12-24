@@ -219,7 +219,10 @@ type finalizerState struct {
 	mu sync.Mutex
 	// queue holds the objects whose Go finalizers have run, which wait for
 	// a thread of the interpreter to call their tp_finalize. batch is what
-	// is left of the queue that a thread has begun to run, in its order.
+	// is left of the queue that a thread has begun to run, in its order. Its
+	// first entry is never empty, and the others are when a thread has taken them
+	// before their turn (take). Only a thread with the GIL changes batch, so such
+	// a thread reads it without mu.
 	queue, batch []finQueued
 	// running is set while a thread calls the finalizers of the queue
 	// (runPendingFinalizers). A nested runPendingFinalizers, reached when a
@@ -242,6 +245,12 @@ type finalizerState struct {
 	idleEnded bool
 
 	// The rest is guarded by the GIL.
+
+	// batchAt is the number of entries that have left the front of batch, and
+	// batches changes when entries come to it.
+	batchAt, batches int
+	// deferred is set when an entry waits for a finalizer that runs (streamInUse).
+	deferred bool
 
 	// active is the number of finalizers that the threads run now, and started
 	// that of all that have begun.
@@ -808,6 +817,7 @@ func sortBySeq(list []finQueued) {
 // nothing: a finalizer in Python code would end where it begins.
 func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	n := 0
+	var deferred *Object
 	for {
 		if ts.unwinds || yield && signalHandlersPending(ts) {
 			return n
@@ -819,11 +829,7 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 			fs.mu.Unlock()
 			sortQueued(ts, queue)
 			fs.mu.Lock()
-			if len(fs.batch) == 0 {
-				fs.batch = queue
-			} else { // of a thread that ran meanwhile
-				fs.batch = append(fs.batch, queue...)
-			}
+			fs.addBatch(queue)
 		}
 		if len(fs.batch) == 0 {
 			fs.batch = nil
@@ -834,11 +840,22 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 			}
 			return n
 		}
-		q := fs.batch[0]
-		fs.batch[0] = finQueued{}
-		fs.batch = fs.batch[1:]
-		fs.nqueued.Add(-1)
+		q := fs.take(0)
 		fs.mu.Unlock()
+		if fs.streamInUse(ts, q.o) {
+			fs.deferred = true
+			fs.mu.Lock()
+			fs.queue = append(fs.queue, q)
+			fs.nqueued.Add(1)
+			fs.mu.Unlock()
+			if q.o == deferred {
+				return n // what is left runs after it (finQueued.run)
+			}
+			if deferred == nil {
+				deferred = q.o
+			}
+			continue
+		}
 		if PyThreadState_CancelPending(ts) && q.dropPython() {
 			ts.cancel.leftOut = true
 			n++
@@ -865,6 +882,43 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	}
 }
 
+// addBatch puts list at the end of batch. The caller holds mu.
+func (fs *finalizerState) addBatch(list []finQueued) {
+	if len(list) == 0 {
+		return
+	}
+	if len(fs.batch) == 0 {
+		fs.batch = list
+	} else {
+		fs.batch = append(fs.batch, list...)
+	}
+	fs.batches++
+}
+
+// take takes the entry i off batch. The caller holds mu.
+func (fs *finalizerState) take(i int) finQueued {
+	q := fs.batch[i]
+	fs.batch[i] = finQueued{}
+	fs.trimBatch()
+	fs.nqueued.Add(-1)
+	return q
+}
+
+// trimBatch drops the empty entries at the front of batch.
+func (fs *finalizerState) trimBatch() {
+	n := 0
+	for n < len(fs.batch) && fs.batch[n].empty() {
+		n++
+	}
+	fs.batch = fs.batch[n:]
+	fs.batchAt += n
+}
+
+// empty reports whether q is an entry of batch that a thread has taken.
+func (q *finQueued) empty() bool {
+	return q.o == nil && q.action == nil && !q.collected && q.unwound == nil
+}
+
 // dropInterrupted takes the finalizers in Python code and the callbacks of
 // weak references off the queues when ts is about to raise the interrupt of its
 // cancelled Run. Each of them would raise it where it starts, and the except
@@ -878,11 +932,16 @@ func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
 	if fs.finalizerQueueLen() != 0 {
 		fs.mu.Lock()
 		if !fs.running {
-			for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
-				n := len(*list)
-				*list = slices.DeleteFunc(*list, func(q finQueued) bool { return q.dropPython() })
-				fs.nqueued.Add(int32(len(*list) - n))
+			for i := range fs.batch {
+				if fs.batch[i].dropPython() {
+					fs.batch[i] = finQueued{}
+					fs.nqueued.Add(-1)
+				}
 			}
+			fs.trimBatch()
+			n := len(fs.queue)
+			fs.queue = slices.DeleteFunc(fs.queue, func(q finQueued) bool { return q.dropPython() })
+			fs.nqueued.Add(int32(len(fs.queue) - n))
 		}
 		fs.mu.Unlock()
 	}
@@ -927,47 +986,82 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 	return n
 }
 
-// runQueueWhere is runQueue for the objects for which may reports true.
+// runQueueWhere is runQueue for the objects for which may reports true. It takes
+// them off the queue one by one, so while a finalizer runs, another thread sees
+// which ones wait and can take the next one.
 func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) bool) int {
 	fs.walks++
-	var found []finQueued
-	waiting := false
-	waits := fs.waitsForWriter(ts, may)
-	fs.mu.Lock()
-	for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
-		left := (*list)[:0]
-		for _, q := range *list {
-			switch {
-			case !may(&q):
-				// Such a file can become native with nothing added to the queue.
-				waiting = waiting || q.o != nil && nativeOnceUnused(q.o)
-				left = append(left, q)
-			case q.late || waits[q.o]:
-				waiting = true
-				left = append(left, q)
-			default:
-				found = append(found, q)
-			}
+	fs.mergeQueue(ts)
+	n := 0
+	// at is the number of the next entry, counted as batchAt is.
+	batches, at := fs.batches, fs.batchAt
+	waits, waiting := fs.waitsForWriter(ts, may), false
+	for {
+		if fs.batches != batches {
+			// Others may have come before the ones that wait.
+			batches, at = fs.batches, fs.batchAt
+			waits, waiting = fs.waitsForWriter(ts, may), false
 		}
-		clear((*list)[len(left):])
-		*list = left
-	}
-	fs.nqueued.Add(-int32(len(found)))
-	fs.mu.Unlock()
-	fs.waiting = waiting
-	sortQueued(ts, found)
-	for i, q := range found {
-		if ts.unwinds && !q.native() { // the finalizer before it had switched away
-			fs.mu.Lock()
-			fs.queue = append(fs.queue, q)
-			fs.nqueued.Add(1)
-			fs.mu.Unlock()
+		at = max(at, fs.batchAt)
+		i := at - fs.batchAt
+		if i >= len(fs.batch) {
+			break
+		}
+		at++
+		q := &fs.batch[i]
+		if q.empty() {
 			continue
 		}
-		found[i] = finQueued{}
-		q.run(ts)
+		if !may(q) {
+			// Such a file can become native with nothing added to the queue.
+			waiting = waiting || q.o != nil && nativeOnceUnused(q.o)
+			continue
+		}
+		if waits[q.o] || q.late && waiting {
+			waiting = true
+			continue
+		}
+		if fs.streamInUse(ts, q.o) {
+			fs.deferred, waiting = true, true
+			continue
+		}
+		if ts.unwinds && !q.native() { // the finalizer before it had switched away
+			continue
+		}
+		fs.mu.Lock()
+		taken := fs.take(i)
+		fs.mu.Unlock()
+		taken.run(ts)
+		n++
 	}
-	return len(found)
+	fs.waiting = waiting
+	return n
+}
+
+// mergeQueue moves what is in queue to batch, in the order in which it runs.
+func (fs *finalizerState) mergeQueue(ts *ThreadState) {
+	fs.mu.Lock()
+	queue := fs.queue
+	fs.queue = nil
+	if len(queue) != 0 && !fs.running && len(fs.batch) != 0 {
+		// What a former collection found may close a stream for which one of these
+		// holds data.
+		for _, q := range fs.batch {
+			if !q.empty() {
+				queue = append(queue, q)
+			}
+		}
+		fs.batchAt += len(fs.batch)
+		fs.batch = nil
+	}
+	fs.mu.Unlock()
+	if len(queue) == 0 {
+		return
+	}
+	sortQueued(ts, queue)
+	fs.mu.Lock()
+	fs.addBatch(queue)
+	fs.mu.Unlock()
 }
 
 // nativeQueued reports whether runQueueNative would run something.
@@ -1011,6 +1105,10 @@ func (q *finQueued) run(ts *ThreadState) (waited bool) {
 		ts.lateFrame = interrupted
 		ts.finalizers--
 		fs.active--
+		if fs.deferred {
+			fs.deferred = false
+			scheduleGCAll(ts.interp)
+		}
 		steps_leave_collector(ts)
 	}()
 	switch {
