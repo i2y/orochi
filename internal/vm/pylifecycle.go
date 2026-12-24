@@ -2069,6 +2069,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	}
 	// orochi: what the frames of these threads hold is not finalized.
 	tstate.interp.fin.daemons = list
+	callsOver := cancel_end_calls(list) // orochi: cancel.go
 	// orochi: tstate takes back the locks that the other threads hold or
 	// wait for (_PyRecursiveMutex_TakeBack).
 	_PyRecursiveMutex_TakeBack(tstate, &tstate.interp.importLock)
@@ -2178,6 +2179,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	// which this detaches and removes, once nothing refers to them.
 	interp := tstate.interp
 	finalize_interp_delete(tstate, interp)
+	callsOver()
 	cancel_end_waits(interp, list) // orochi: cancel.go
 	interp.left.take(interp)       // orochi: runtime_end.go
 	run_finalized(tstate)
@@ -2625,6 +2627,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	}
 	// orochi: what the frames of these threads hold is not finalized.
 	tstate.interp.fin.daemons = list
+	callsOver := cancel_end_calls(list) // orochi: cancel.go
 	// orochi: tstate takes back the locks that the other threads hold or
 	// wait for (_PyRecursiveMutex_TakeBack).
 	_PyRecursiveMutex_TakeBack(tstate, &tstate.interp.importLock)
@@ -2644,6 +2647,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	finalizeLiveObjects(tstate, 0)
 	dbm_fini(tstate)
 	finalize_interp_delete(tstate, interp)
+	callsOver()
 	cancel_end_waits(interp, list) // orochi: cancel.go
 	interp.left.take(interp)       // orochi: runtime_end.go
 }

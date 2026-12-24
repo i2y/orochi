@@ -182,14 +182,15 @@ var errKDFStopped = errors.New("the key derivation was interrupted")
 
 // kdfStop returns the stop function of a key derivation, which takes as long
 // as the arguments say, for the thread of ts: nil, or, for a Run that can be
-// cancelled, one that reports whether the cancellation interrupts it, also
-// without the GIL (cancel.go). The caller has the GIL.
+// cancelled and for a thread that Python code started, one that reports whether
+// the cancellation or the end of the interpreter interrupts it, also without the
+// GIL (cancel.go). The caller has the GIL.
 func kdfStop(ts *ThreadState) func() bool {
 	c, stage, pre := cancel_wait(ts)
 	if c == nil {
 		return nil
 	}
-	return func() bool { return pre || cancel_moved(c, stage) }
+	return func() bool { return pre || cancel_moved(c, stage) || c.callsEnd.Load() }
 }
 
 // pbkdf2Key is pbkdf2.Key, which stop, when it is not nil, ends with

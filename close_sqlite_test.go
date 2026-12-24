@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -100,6 +101,9 @@ def endless(c): # a statement that is under way when it sets started
 			"a = con(); b = con(); write(a); start(lambda: f(a, b)); start(lambda: f(b, a)); uses.acquire(); uses.acquire()"},
 		// A finalizer of the program uses such a connection at the end.
 		{name: "finalizer and statement", code: finalizer + "def f(): write(c); endless(c)\nstart(f)"},
+		// The end interrupts a statement that goes on, and not only when it is over.
+		{name: "finalizer that waits for the end of a statement", code: "import host\nclass D:\n  def __del__(self, ended=host.threads_ended): ended()\nd = D()\n" +
+			"def f(): c = con(); write(c); endless(c)\nstart(f)"},
 		{name: "finalizer and function", code: finalizer + "def f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},
 		// Connections with a transaction and a cursor that has rows, closed all the time.
 		{name: "close with rows", code: "def f():\n  while True:\n    c = con(); write(c); r = c.execute('select x from t'); r.fetchone(); c.close(); started.set()\nstart(f)", rounds: 20},
@@ -138,16 +142,7 @@ def endless(c): # a statement that is under way when it sets started
 			path := filepath.Join(dir, "db")
 			code := "P = " + pyStr(path) + prelude
 			threads := interpreterThreads()
-			// threads_ended is for the finalizers: it waits until the threads of the
-			// interpreter have ended.
-			host := NewModule("host", Members{"threads_ended": Func("threads_ended", func(th *Thread, args Args) (Object, error) {
-				th.Detach(func() {
-					if !comesTrue(func() bool { return threadsLeft(threads) == "" }) {
-						t.Errorf("%s: a thread does not end", c.name)
-					}
-				})
-				return None, nil
-			})})
+			host := threadsEndedModule(t, c.name, threads)
 			it := startTestInterpreter(t, func(o *Options) {
 				if noSandbox(o); sandboxed {
 					o.Sandbox = &Sandbox{Write: []string{dir}}
@@ -192,6 +187,45 @@ def endless(c): # a statement that is under way when it sets started
 				t.Errorf("%s, in a sandbox %v: the file stays open", c.name, sandboxed)
 			}
 		}
+	}
+}
+
+// threadsEndedModule returns the module host, for finalizers of the program name: its
+// function threads_ended waits until the threads of the interpreter have ended. threads
+// is what interpreterThreads returned before the interpreter started.
+func threadsEndedModule(t *testing.T, name string, threads map[string]string) *Module {
+	return NewModule("host", Members{"threads_ended": Func("threads_ended", func(th *Thread, args Args) (Object, error) {
+		th.Detach(func() {
+			if !comesTrue(func() bool { return threadsLeft(threads) == "" }) {
+				t.Errorf("%s: a thread does not end", name)
+			}
+		})
+		return None, nil
+	})})
+}
+
+// TestCloseEndsKeyDerivations closes interpreters with a daemon thread that derives a
+// key, which takes minutes. As a statement of SQLite, the derivation ends before the
+// finalization is over, which would take turns with it on one processor.
+func TestCloseEndsKeyDerivations(t *testing.T) {
+	for _, c := range []struct{ function, code string }{
+		{"pbkdf2Key", "pbkdf2_hmac('sha512', b'', b'', 2**31 - 1, 1 << 20)"},
+		{"scryptROMixBuf", "scrypt(b'', salt=b'', n=1 << 14, r=8, p=1 << 14, maxmem=2**26)"},
+	} {
+		threads := interpreterThreads()
+		it := startTestInterpreter(t, func(o *Options) { o.Modules = []*Module{threadsEndedModule(t, c.function, threads)} })
+		if err := mustExec(t, it, "import hashlib, host, threading\nclass D:\n  def __del__(self, ended=host.threads_ended): ended()\n"+
+			"d = D(); threading.Thread(target=lambda: hashlib."+c.code+", daemon=True).start()"); err != nil {
+			t.Fatal(err)
+		}
+		if !comesTrue(func() bool { return strings.Contains(goroutineStacks(), "vm."+c.function+"(") }) {
+			t.Errorf("%s does not run", c.function)
+		}
+		mustReturn(t, c.function+": Close", func() {
+			if err := it.Close(); err != nil {
+				t.Errorf("%s: Close: %v", c.function, err)
+			}
+		})
 	}
 }
 

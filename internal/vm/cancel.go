@@ -198,6 +198,9 @@ type ThreadCancel struct {
 	// are in the fields of ts, which has the bit _PY_STEPS_BIT; it goes
 	// with the cancellation (cancel_handover). Only the thread uses it.
 	budget bool
+	// callsEnd says that the calls end that compute without the GIL
+	// (cancel_end_calls).
+	callsEnd atomic.Bool
 
 	// hub wakes the waits of the thread (cancel_unix.go).
 	hub cancelHub
@@ -348,6 +351,40 @@ func cancel_end_waits(interp *Interpreter, list *ThreadState) {
 		cancel_end_wait(ts)
 	}
 	interp.endingPipe.finish()
+}
+
+// cancelCallsWait is how long the finalization of an interpreter lets the calls go
+// on that cancel_end_calls ends.
+const cancelCallsWait = 100 * time.Millisecond
+
+// cancel_end_calls ends the calls in which the threads of the thread states list
+// compute without the GIL for as long as the program likes, once the finalization of
+// their interpreter, which begins, has taken cancelCallsWait: the statements of SQLite
+// (cancel_block) and the derivations of keys (kdfStop). With one processor the
+// finalization takes turns with such a call, and it gives the processor away often:
+// Go's collector does so after each span of memory that it sweeps. A thread whose call
+// has ended ends when it wants the GIL back. The finalization calls over when it has
+// come to its end.
+func cancel_end_calls(list *ThreadState) (over func()) {
+	var cancels []*ThreadCancel
+	for ts := list; ts != nil; ts = ts.next {
+		if c := ts.cancelShared.Load(); c != nil {
+			cancels = append(cancels, c)
+		}
+		if c := ts.ending.Load(); c != nil {
+			cancels = append(cancels, c)
+		}
+	}
+	if len(cancels) == 0 {
+		return func() {}
+	}
+	timer := time.AfterFunc(cancelCallsWait, func() {
+		for _, c := range cancels {
+			c.callsEnd.Store(true)
+			c.kick()
+		}
+	})
+	return func() { timer.Stop() }
 }
 
 // cancel_end_wait is cancel_end_waits for the thread of ts, but for the waits
