@@ -1106,6 +1106,7 @@ func sqliteBlock2(ts *ThreadState, db, db2 uintptr) *sqliteCall {
 	if th := ts.greenlets; th != nil && th.current != th.main {
 		call := &sqliteCall{ts: ts, dbs: [2]uintptr{db, db2}}
 		ts.sqliteCalls = append(ts.sqliteCalls, call)
+		call.cancelBlocked = cancel_block(ts, call) // nil but in a thread that Python code started
 		return call
 	}
 	if cancel_interrupts(ts) {

@@ -44,6 +44,7 @@ var closeCodes = []struct{ name, code string }{
 	// exit functions
 	{"atexit loops", "atexit.register(loop)"},
 	{"atexit sleeps", "atexit.register(time.sleep, 1000)"},
+	{"atexit runs a command", "atexit.register(os.system, 'sleep 5')"},
 	{"atexit catches all", "atexit.register(stubborn)"},
 	{"atexit handles for long", "@atexit.register\ndef f():\n  try: loop()\n  finally: loop()"},
 	{"many atexit functions", "for _ in range(20000): atexit.register(loop)"},

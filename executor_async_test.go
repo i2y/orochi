@@ -149,6 +149,45 @@ ZeroDivisionError: division by zero
 	})
 }
 
+// TestExecutorTrimHostileTracebacks has exceptions whose tracebacks the code
+// made: with a frame whose globals run code when they are looked at, and long
+// ones that many exceptions share.
+func TestExecutorTrimHostileTracebacks(t *testing.T) {
+	forBackends(t, func(t *testing.T, mk mkExec) {
+		e := mk(t, ExecOptions{Limits: Limits{Timeout: time.Minute}})
+		runAsyncCells(t, e, []asyncCell{
+			{code: `
+entries, looked = [], []
+class Key:
+    def __hash__(self): return hash('__name__')
+    def __eq__(self, other):
+        looked.append(other)
+        for tb in entries: tb.tb_next = None
+        return False
+names = {Key(): 1, '__name__': 'orochi._async'}
+exec("def f(): raise ValueError('mine')", names)
+looked.clear()
+try: names['f']()
+except ValueError as exc:
+    tb = exc.__traceback__
+    while tb: entries.append(tb); tb = tb.tb_next
+    raise`, exc: "ValueError", trace: "ValueError: mine"},
+		})
+		start := time.Now()
+		res := execute(t, e, `
+import sys, types
+tb = None
+for _ in range(100_000): tb = types.TracebackType(tb, sys._getframe(), 0, 1)
+raise BaseExceptionGroup('many', [ValueError(i).with_traceback(tb) for i in range(9000)])`)
+		if res.Stop != StopException || res.Exception.Type != "ExceptionGroup" {
+			t.Errorf("many exceptions with a long traceback:\n%s", resultJSON(res))
+		}
+		if d := time.Since(start); d > 15*time.Second {
+			t.Errorf("many exceptions with a long traceback took %v", d)
+		}
+	})
+}
+
 // TestExecutorAwaitEnd checks the end of the event loop, which is that of
 // asyncio.run: it comes before repr() of the value, and what it writes is in the
 // Result.
@@ -209,6 +248,11 @@ func TestExecutorAwaitLimits(t *testing.T) {
 			{"t = asyncio.create_task(stubborn())\nawait asyncio.sleep(0)", "in stubborn", ""},
 			{"async def agen():\n    try: yield 1\n    finally: await asyncio.sleep(60)\na = agen()\nawait anext(a)", "line 3, in agen", ""},
 			{"await asyncio.to_thread(time.sleep, 5)", "line 1, in <module>", ""},
+			// In a task of a group, which raises the interrupt again.
+			{"async def busy():\n    while True: pass\nasync with asyncio.TaskGroup() as g: g.create_task(busy())", "line 2, in busy", ""},
+			// In a callback, once the code has ended, before the loop has seen that,
+			// with another task left.
+			{"def spin():\n    while True: pass\nt = asyncio.create_task(asyncio.sleep(60))\nawait asyncio.sleep(0)\nasyncio.get_running_loop().call_soon(spin)", "line 2, in spin", ""},
 		} {
 			res := execute(t, e, c.code)
 			if res.Stop != StopTime || res.SessionLost || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" ||
@@ -261,7 +305,60 @@ func TestExecutorAwaitLimits(t *testing.T) {
 		if res := execute(t, e, "await tools.echo(5)"); res.Value != "{'x': 5}" {
 			t.Errorf("%s", resultJSON(res))
 		}
+		// The interrupt comes in the coroutine of a tool, in a task that is not
+		// the main one: the traceback shows where the code waits. Now and then it
+		// comes only once the code has ended with the error of the call.
+		shown := 0
+		for range 20 {
+			res := execute(t, e, "await asyncio.gather(*[tools.echo(i) for i in range(20)])")
+			checkStop(t, res, StopToolCalls, "")
+			if res.Exception == nil || strings.Contains(res.Stderr, "unhandled exception") {
+				t.Fatalf("%s", resultJSON(res))
+			}
+			if strings.Contains(res.Exception.Traceback, "<cell-") {
+				shown++
+			}
+		}
+		if shown <= 10 {
+			t.Errorf("%d of 20 tracebacks show the code", shown)
+		}
 	})
+}
+
+// TestExecutorAwaitImportEnds checks that a top-level await works after an
+// interrupt that came while the first one imported asyncio.
+func TestExecutorAwaitImportEnds(t *testing.T) {
+	for _, module := range []string{"asyncio.events", "asyncio.tasks", "_asyncio", "asyncio.selector_events"} {
+		e := newTestExecutor(t, ExecOptions{
+			Tools: []Tool{{Name: "echo", Params: []string{"x"}, Async: true, Call: func(ctx context.Context, args string) (string, error) { return args, nil }}}})
+		execute(t, e, `
+import sys
+class Stops:
+    def find_spec(self, name, path, target=None):
+        if name == '`+module+`': raise KeyboardInterrupt
+sys.meta_path.insert(0, Stops())`)
+		const code = "import tools\nawait tools.echo(1)"
+		if res := execute(t, e, code); res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" {
+			t.Fatalf("%s: %s", module, resultJSON(res))
+		}
+		execute(t, e, "del sys.meta_path[0]")
+		if res := execute(t, e, code); res.Value != "{'x': 1}" {
+			t.Errorf("%s: %s", module, resultJSON(res))
+		}
+		if res := execute(t, e, `
+import asyncio
+async def waits():
+    try: await asyncio.sleep(60)
+    except asyncio.CancelledError: return 'cancelled'
+t = asyncio.create_task(waits())
+await asyncio.sleep(0)
+t.cancel()
+try: await asyncio.wait_for(asyncio.sleep(60), 0.01)
+except TimeoutError: pass
+await asyncio.gather(t, tools.echo(2))`); res.Value != "['cancelled', {'x': 2}]" || res.Stderr != "" {
+			t.Errorf("%s: %s", module, resultJSON(res))
+		}
+	}
 }
 
 // TestExecutorAwaitMany checks that an event loop leaves nothing behind: no
@@ -486,13 +583,18 @@ await c`, value: "{'i': 4}", stdout: "0\n"},
 // Execute, as that of another tool, and that the session is good after it.
 func TestToolAsyncPanic(t *testing.T) {
 	boom := func(ctx context.Context, args string) (string, error) { panic("boom") }
-	e := newTestExecutor(t, ExecOptions{Tools: []Tool{{Name: "a", Async: true, Call: boom}, {Name: "s", Call: boom}}})
-	for _, code := range []string{"import tools\nawait tools.a()", "import asyncio\nasync def f(): tools.s()\nawait f()", "await asyncio.gather(tools.a(), tools.a())"} {
+	e := newTestExecutor(t, ExecOptions{Tools: []Tool{{Name: "a", Async: true, Call: boom}, {Name: "s", Call: boom}, {Name: "g", Async: true, Call: func(context.Context, string) (string, error) {
+		runtime.Goexit()
+		return "", nil
+	}}}})
+	for _, code := range []string{"import tools\nawait tools.a()", "try: await tools.g()\nexcept RuntimeError: await tools.a()", "import asyncio\nasync def f(): tools.s()\nawait f()", "await asyncio.gather(tools.a(), tools.a())"} {
 		func() {
 			defer func() {
 				v := recover()
 				if p, ok := v.(*vm.HostPanic); ok {
-					v = p.Value
+					if v = p.Value; !strings.Contains(string(p.Stack), "TestToolAsyncPanic") {
+						t.Errorf("%s: the stack does not have the tool:\n%s", code, p.Stack)
+					}
 				}
 				if v != "boom" {
 					t.Errorf("%s: panic %v", code, v)

@@ -40,7 +40,7 @@ if 'asyncio' not in sys.modules:
             del sys.modules[name]
 
 import asyncio, contextvars
-from asyncio import constants, events, runners, tasks
+from asyncio import base_events, constants, events, runners, tasks
 
 CO_COROUTINE = 0x80
 
@@ -93,10 +93,11 @@ async def main(module, expr, namespace):
 
 
 def of_the_code(tb):
-    """Return tb without the frames of the event loop at its start."""
+    """Return tb without the frames at its start that are of the event loop, or
+    of a coroutine function of a tool."""
     while tb is not None:
         name = tb.tb_frame.f_globals.get('__name__')
-        if name != __name__ and name != 'selectors' and not str(name).startswith('asyncio.'):
+        if name not in (__name__, 'selectors', 'orochi._async') and not str(name).startswith('asyncio.'):
             break
         tb = tb.tb_next
     return tb
@@ -141,7 +142,8 @@ class Loop:
         if handles(self.main.coro, exc):
             exc.__traceback__ = tb
         elif tb is not None:
-            return  # it came in the code of another task
+            exc.__traceback__ = tb  # it came in the code of another task
+            return
         else:
             exc.__traceback__ = None
             self.main.exc = exc
@@ -151,6 +153,11 @@ class Loop:
     def shutdown(self):
         """End the loop as asyncio.run does."""
         loop = self.loop
+        for handle in getattr(loop, '_ready', ()):
+            # The end of the main task stops the loop, which an interrupt can have
+            # ended before that.
+            if getattr(handle, '_callback', None) is base_events._run_until_complete_cb:
+                handle.cancel()
         self.waits = tasks.all_tasks(loop)
         self.generators = list(getattr(loop, '_asyncgens', ()))
         if self.waits:
@@ -163,13 +170,15 @@ class Loop:
         self.loop = None
 
     def stack(self):
-        """Return the traceback of where the code waits, or None."""
+        """Return the traceback of where the code waits, or has ended, or None."""
         if not self.task.done():
             return of_the_code(waiting(self.main.coro))
         for coro in (*[task.get_coro() for task in self.waits if not task.done()], *self.generators):
             tb = of_the_code(waiting(coro))
             if tb is not None:
                 return tb
+        if not self.task.cancelled() and self.task.exception() is not None:
+            return of_the_code(self.task.exception().__traceback__)
 
     def release(self):
         """End a loop whose shutdown was interrupted, or did not begin."""
@@ -368,16 +377,17 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 		return func(await context.Context) (result any, failure error) {
 			defer cancel()
 			defer context.AfterFunc(await, cancel)()
-			returned := false
 			defer func() {
 				// The first panic goes on out of the Execute, which waits for no
 				// other call then: that of another would end the process.
-				if !returned && x.panicked.Swap(true) && recover() != nil {
+				if v := recover(); v != nil {
+					if !x.panicked.Swap(true) {
+						panic(v)
+					}
 					failure = errors.New("tool " + tool.Name + " panicked after another tool did")
 				}
 			}()
 			out, err := run()
-			returned = true
 			return AsyncResult(func(t *Thread) (Object, error) { return e.toolResult(t, x, out, err) }), nil
 		}, nil
 	})

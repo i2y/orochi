@@ -923,6 +923,16 @@ func cancel_caused(v, exc Value) bool {
 	return false
 }
 
+// cancel_waiting returns the cancellation that interrupts the waits of ts, or
+// nil: that of its Run, or in a thread that Python code started that of the end
+// of the interpreter (cancel_at_end).
+func cancel_waiting(ts *ThreadState) *ThreadCancel {
+	if c := ts.cancel; c != nil {
+		return c
+	}
+	return ts.ending.Load()
+}
+
 // cancel_wait returns the cancellation of the wait of ts that starts now,
 // for eintr_start: the cancellation, its stage, and whether the wait is
 // interrupted at once. The caller of the wait checks the signals when it is
@@ -931,10 +941,8 @@ func cancel_wait(ts *ThreadState) (c *ThreadCancel, stage uint32, pre bool) {
 	if ts == nil {
 		return nil, 0, false
 	}
-	if c = ts.cancel; c == nil {
-		if c = ts.ending.Load(); c == nil {
-			return nil, 0, false
-		}
+	if c = cancel_waiting(ts); c == nil {
+		return nil, 0, false
 	}
 	stage = c.stage.Load()
 	switch stage {
@@ -1029,7 +1037,7 @@ func (b *cancelBlocked) end() bool {
 // are then calls of the cancellation of the Run of that time: the greenlets of an
 // Executor go on in a later one.
 func cancel_takeBlocked(ts *ThreadState) *cancelBlocked {
-	c := ts.cancel
+	c := cancel_waiting(ts)
 	c.blockMu.Lock()
 	defer c.blockMu.Unlock()
 	b := c.blocked
@@ -1038,7 +1046,7 @@ func cancel_takeBlocked(ts *ThreadState) *cancelBlocked {
 }
 
 func cancel_giveBlocked(ts *ThreadState, blocked *cancelBlocked) {
-	c := ts.cancel
+	c := cancel_waiting(ts)
 	if c == nil {
 		return
 	}
@@ -1066,6 +1074,10 @@ func cancel_unwind(ts *ThreadState) {
 		c.kick()
 	}
 	if n := len(ts.sqliteCalls); n != 0 {
+		if c := ts.ending.Load(); c != nil { // which can interrupt the call too
+			c.blockMu.Lock()
+			defer c.blockMu.Unlock()
+		}
 		ts.sqliteCalls[n-1].unblock()
 	}
 }

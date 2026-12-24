@@ -424,7 +424,7 @@ type execution struct {
 	resultSize    atomic.Int64
 	maxToolCalls  int64
 	maxResultSize int64
-	// panicked says that a call of an asynchronous tool did not return.
+	// panicked says that a call of an asynchronous tool has panicked.
 	panicked atomic.Bool
 }
 

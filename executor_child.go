@@ -439,22 +439,25 @@ func (s *childSession) toolCall(m *childMsg) bool {
 	s.toolWG.Add(1)
 	go func() {
 		defer s.toolWG.Done()
+		// The code gets an answer also when the tool ends the goroutine.
+		reply := &childMsg{Type: "tool_result", Call: m.Call, Failed: true,
+			Error: bstr(fmt.Sprintf("tool %s ended its goroutine (runtime.Goexit)", tool.Name))}
+		defer func() {
+			cancel()
+			s.mu.Lock()
+			delete(s.calls, m.Call)
+			s.mu.Unlock()
+			s.send(reply)
+		}()
 		out, err := s.cfg.gate.run(ctx, tool, gc, string(m.Args))
-		cancel()
-		s.mu.Lock()
-		delete(s.calls, m.Call)
-		s.mu.Unlock()
-		reply := &childMsg{Type: "tool_result", Call: m.Call}
 		switch {
 		case err != nil:
-			reply.Failed, reply.Error = true, bstr(err.Error())
+			reply.Error = bstr(err.Error())
 		case len(out)/3*4+1024 > s.cfg.lineCap:
-			reply.Failed = true
 			reply.Error = bstr(fmt.Sprintf("the result of tool %s is %d bytes, more than the child process takes in a message", tool.Name, len(out)))
 		default:
-			reply.Out = bstr(out)
+			reply.Failed, reply.Error, reply.Out = false, bstr(""), bstr(out)
 		}
-		s.send(reply)
 	}()
 	return true
 }

@@ -310,6 +310,67 @@ for i in range(3):
 	waitGoroutines(t, before)
 }
 
+// TestCloseInterruptsStatements: the end of the interpreter ends the statements of
+// SQLite that greenlets of its threads are in.
+func TestCloseInterruptsStatements(t *testing.T) {
+	const setup = `
+import sqlite3, threading, time
+from greenlet import greenlet, getcurrent
+ready = threading.Semaphore(0)
+def connect():
+    c = sqlite3.connect(":memory:")
+    c.create_function("ready", 0, lambda: ready.release())
+    return c
+def query(c):
+    ready.release()
+    c.execute("with recursive n(i) as (select 1 union all select i + 1 from n) select max(i) from n").fetchall()
+def start(f):
+    threading.Thread(target=f, daemon=True).start()
+    ready.acquire()
+    time.sleep(0.05)
+`
+	for _, test := range []struct{ name, code string }{
+		{"in a greenlet", "start(lambda: greenlet(query).switch(connect()))"},
+		// The callback of the thread's statement switches to a greenlet with
+		// another one.
+		{"in both", `
+def thread():
+    c = connect()
+    g = greenlet(query)
+    c.create_function("f", 0, lambda: g.switch(connect()))
+    c.execute("select f()").fetchall()
+start(thread)`},
+		// The greenlet waits in its statement, or is unwound out of it, while the
+		// thread is in another one.
+		{"in the thread", `
+def thread(ends):
+    main = getcurrent()
+    def waits():
+        d = connect()
+        d.create_function("f", 0, lambda: main.switch())
+        d.execute("select f()").fetchall()
+    g = greenlet(waits)
+    g.switch()
+    if ends:
+        g = None
+    query(connect())
+start(lambda: thread(False))
+start(lambda: thread(True))`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			before := runtime.NumGoroutine()
+			h := newHost(t, orochi.Options{})
+			if err := h.it.Exec(context.Background(), setup+test.code); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.it.Close(); err != nil {
+				t.Error(err)
+			}
+			waitGoroutines(t, before)
+		})
+	}
+}
+
 // TestCleanupIsCancelled: the end of the context stops a greenlet that does not
 // end when the Run ends.
 func TestCleanupIsCancelled(t *testing.T) {
