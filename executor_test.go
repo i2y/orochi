@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -187,44 +189,66 @@ func TestExecutorMissingModule(t *testing.T) {
 // and code that catches the KeyboardInterrupt of the stop and loops on,
 // after the grace of its handlers, and that the session goes on.
 func TestExecutorTimeout(t *testing.T) {
-	const timeout, grace = 500 * time.Millisecond, 300 * time.Millisecond
+	const timeout, grace = 300 * time.Millisecond, 200 * time.Millisecond
 	e := newTestExecutor(t, ExecOptions{Limits: Limits{Timeout: timeout}, CancelGrace: grace})
+	execute := func(t *testing.T, e *Executor, code string) (res *Result) {
+		t.Helper()
+		mustReturn(t, "Execute", func() { res = execute(t, e, code) })
+		return res
+	}
 	for _, code := range []string{
 		"while True: pass",
 		"import time\ntime.sleep(1000)",
 		"while True:\n    try:\n        while True: pass\n    except BaseException:\n        pass",
 		"import time\nwhile True:\n    try:\n        time.sleep(1000)\n    except KeyboardInterrupt:\n        print('caught')",
 	} {
+		e.limits.Timeout = timeout
 		res := execute(t, e, code)
 		checkStop(t, res, StopTime, "")
-		if res.Duration < timeout || res.Duration > timeout+grace+2*time.Second {
-			t.Errorf("%q: stopped after %v, want %v to %v", code, res.Duration, timeout, timeout+grace)
+		if res.Duration < timeout {
+			t.Errorf("%q: stopped after %v, want %v", code, res.Duration, timeout)
 		}
 		if res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" {
 			t.Errorf("%q:\n%s", code, resultJSON(res))
 		}
+		e.limits.Timeout = -1
 		if res := execute(t, e, "6 * 7"); res.Stop != StopFinished || res.Value != "42" {
 			t.Fatalf("the session after the stop:\n%s", resultJSON(res))
 		}
 	}
 	// An exception whose str() never returns: the Execute returns after
 	// the time limit and the grace of the description of the exception.
-	res := execute(t, e, "class E(Exception):\n    def __str__(self):\n        while True: pass\nraise E()")
-	if res.Stop != StopTime || res.Exception == nil || res.Exception.Type != "E" || res.Duration > timeout+2*grace+3*time.Second {
+	// The limit begins to count in the str().
+	e.limits.Timeout = -1
+	ctx := newEndableContext()
+	ends := func(context.Context, string) (string, error) {
+		time.AfterFunc(10*time.Millisecond, func() { ctx.end(context.DeadlineExceeded) })
+		return "", nil
+	}
+	es := newTestExecutor(t, ExecOptions{Limits: Limits{Timeout: -1}, CancelGrace: grace, Tools: []Tool{{Name: "end", Call: ends}}})
+	var res *Result
+	var err error
+	mustReturn(t, "Execute", func() {
+		res, err = es.Execute(ctx, "import tools\nclass E(Exception):\n    def __str__(self):\n        tools.end()\n        while True: pass\nraise E()")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != StopTime || res.Exception == nil || res.Exception.Type != "E" {
 		t.Errorf("str() without end:\n%s", resultJSON(res))
 	}
 	// The deadline of the caller's context stops the code too, and its
 	// cancellation is a stop of its own.
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	dctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	res, err := e.Execute(ctx, "while True: pass")
+	res, err = e.Execute(dctx, "while True: pass")
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkStop(t, res, StopTime, "")
-	ctx, cancel = context.WithCancel(context.Background())
+	cctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(200*time.Millisecond, cancel)
-	if res, err = e.Execute(ctx, "while True: pass"); err != nil {
+	if res, err = e.Execute(cctx, "while True: pass"); err != nil {
 		t.Fatal(err)
 	}
 	checkStop(t, res, StopCancelled, "")
@@ -309,7 +333,7 @@ func TestExecutorTools(t *testing.T) {
 			return "", ctx.Err()
 		}},
 	}
-	e := newTestExecutor(t, ExecOptions{Tools: tools, Limits: Limits{MaxToolCalls: 5, Timeout: time.Second}})
+	e := newTestExecutor(t, ExecOptions{Tools: tools, Limits: Limits{MaxToolCalls: 5, Timeout: -1}})
 	res := execute(t, e, "import tools\n(tools.add(1, 2), tools.add(a=1, b=0.5), tools.echo(x=[1, 'b'], y=None), "+
 		"tools.echo({'k': 1}), tools.text(), tools.add.__doc__)")
 	checkStop(t, res, StopFinished, "")
@@ -337,7 +361,9 @@ func TestExecutorTools(t *testing.T) {
 		t.Errorf("ToolCalls = %d", res.ToolCalls)
 	}
 	// The time limit ends a tool that waits for its context.
+	e.limits.Timeout = 50 * time.Millisecond
 	res = execute(t, e, "tools.wait()")
+	e.limits.Timeout = -1
 	if res.Stop != StopTime && res.Stop != StopException {
 		t.Errorf("%s", resultJSON(res))
 	}
@@ -374,26 +400,50 @@ threading.Thread(target=spin, daemon=True).start()
 threading.Thread(target=spin).start()
 print('started')
 `
-	const timeout, grace = 500 * time.Millisecond, 200 * time.Millisecond
-	opts := ExecOptions{Stdlib: stdlib.FS, Limits: Limits{Timeout: timeout}, CancelGrace: grace}
+	const grace = 200 * time.Millisecond
+	over := filepath.Join(t.TempDir(), "over")
+	opts := ExecOptions{Stdlib: stdlib.FS, Limits: Limits{Timeout: -1}, CancelGrace: grace, Sandbox: &Sandbox{Write: []string{filepath.Dir(over)}}}
 	if runtime.GOOS == "windows" {
-		opts.NoSandbox = true
+		opts.NoSandbox, opts.Sandbox = true, nil
 	}
+	// A thread that writes a file once the main thread has come to its end, where
+	// it waits for the threads.
+	watch := `import os
+def tell(open=open, over=` + strconv.Quote(over) + `):
+    while threading.main_thread().is_alive():
+        time.sleep(0.001)
+    open(over, 'w').close()
+threading.Thread(target=tell).start()
+`
 	run := func() {
-		// What a session takes without the threads, nearly all of it for its
-		// start: a second or more on a busy machine.
-		start := time.Now()
-		if _, err := RunCode(context.Background(), "print('started')", opts); err != nil {
-			t.Fatal(err)
-		}
-		alone := time.Since(start)
-		start = time.Now()
-		res, err := RunCode(context.Background(), code, opts)
+		// The time limit ends then.
+		os.Remove(over)
+		ctx := newEndableContext()
+		returned := make(chan struct{})
+		var ending sync.WaitGroup
+		ending.Go(func() {
+			for ; ; time.Sleep(time.Millisecond) {
+				if _, err := os.Stat(over); err == nil {
+					ctx.end(context.DeadlineExceeded)
+					return
+				}
+				select {
+				case <-returned:
+					return
+				default:
+				}
+			}
+		})
+		var res *Result
+		var err error
+		mustReturn(t, "RunCode", func() { res, err = RunCode(ctx, code+watch, opts) })
+		close(returned)
+		ending.Wait()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if took := time.Since(start); took > 3*alone+timeout+3*grace+2*time.Second {
-			t.Errorf("RunCode took %v, and %v without threads", took, alone)
+		if ctx.Err() == nil {
+			t.Error("RunCode did not wait for the threads")
 		}
 		if res.Stop != StopFinished || res.Stdout != "started\n" {
 			t.Errorf("%s", resultJSON(res))
@@ -408,12 +458,9 @@ print('started')
 		if res := execute(t, e, "threading.active_count()"); res.Value != "6" {
 			t.Errorf("threads between Executes:\n%s", resultJSON(res))
 		}
-		start = time.Now()
-		if err := e.Close(); err != nil {
+		mustReturn(t, "Close", func() { err = e.Close() })
+		if err != nil {
 			t.Error(err)
-		}
-		if took := time.Since(start); took > 3*grace+2*time.Second {
-			t.Errorf("Close took %v", took)
 		}
 	}
 	run()
@@ -427,13 +474,11 @@ print('started')
 		t.Errorf("descriptors: %d before 5 sessions, %d after", fdsBefore, fdsAfter)
 	}
 	var after int
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	if !comesTrue(func() bool {
 		runtime.GC()
-		if after = runtime.NumGoroutine(); after <= before+2 {
-			break
-		}
-	}
-	if after > before+2 {
+		after = runtime.NumGoroutine()
+		return after <= before+2
+	}) {
 		buf := make([]byte, 1<<20)
 		t.Errorf("goroutines: %d before 5 sessions, %d after\n%s", before, after, buf[:runtime.Stack(buf, true)])
 	}

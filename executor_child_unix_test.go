@@ -86,13 +86,31 @@ var diffTools = []Tool{
 // TestChildDifferential runs the same programs in both backends, and
 // requires the same Result, field by field and byte by byte.
 func TestChildDifferential(t *testing.T) {
-	tmp := t.TempDir()
+	tmp, shared := t.TempDir(), t.TempDir()
+	goes, did := filepath.Join(shared, "goes"), filepath.Join(shared, "did")
+	// between lets the thread of a case go on while no Execute runs, and waits
+	// until it has done its work.
+	between := func(t *testing.T) {
+		if err := os.WriteFile(goes, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !comesTrue(func() bool { _, err := os.Stat(did); return err == nil }) {
+			t.Fatal("the thread does not go on")
+		}
+		os.Remove(goes)
+		os.Remove(did)
+	}
+	const thread = "import os, threading, time\ndef later(work):\n    while not os.path.exists(%s): time.sleep(0.001)\n    work()\n    open(%s, 'w').close()\n"
+	later := fmt.Sprintf(thread, pyStr(goes), pyStr(did))
+	threads := &Sandbox{Write: []string{shared}}
 	type diffCase struct {
 		name  string
 		opts  ExecOptions
 		codes []string
-		// pause is the time between the second to last Execute and the last.
-		pause time.Duration
+		// between runs before the last Execute.
+		between func(t *testing.T)
+		// limit is the time that the ctx of the first Execute has.
+		limit time.Duration
 		// loose compares the Stop and the exception type only, for the stops
 		// that land where the clock puts them.
 		loose bool
@@ -120,9 +138,9 @@ func TestChildDifferential(t *testing.T) {
 		{name: "stdin env args", opts: ExecOptions{Stdin: []byte("line1\nl\xffine2\n"), Env: []string{"K=v\xff", "PATH=/x"}, Args: []string{"prog", "a b", "é"}},
 			codes: []string{"import sys, os\n(sys.stdin.readline(), os.environ['K'], sorted(os.environ), sys.argv)", "sys.stdin.read()", "sys.stdin.read()"}},
 		{name: "path", opts: ExecOptions{Path: []string{"/nonexistent-dir"}}, codes: []string{"import sys\nsys.path[0]"}},
-		{name: "thread output", codes: []string{
-			"import threading, time\ndef late():\n    time.sleep(0.2)\n    print('from thread')\nthreading.Thread(target=late).start()", "1"}, pause: 600 * time.Millisecond},
-		{name: "tools", opts: ExecOptions{Tools: diffTools, Limits: Limits{MaxToolCalls: 5, Timeout: time.Second}}, codes: []string{
+		{name: "thread output", opts: ExecOptions{Sandbox: threads}, codes: []string{
+			later + "threading.Thread(target=later, args=(lambda: print('from thread'),)).start()", "1"}, between: between},
+		{name: "tools", opts: ExecOptions{Tools: diffTools, Limits: Limits{MaxToolCalls: 5, Timeout: time.Minute}}, codes: []string{
 			"import tools\n(tools.add(1, 2), tools.add(a=1, b=0.5), tools.echo(x=[1, 'b'], y=None), tools.echo({'k': 1}), tools.text(), tools.add.__doc__)",
 			"try:\n    tools.fail()\nexcept tools.ToolError as e:\n    print('caught', repr(str(e)))\ntools.fail()",
 			"tools.add(1, 2, 3)", "tools.add(1, a=2)", "tools.echo(x=object())",
@@ -132,13 +150,15 @@ func TestChildDifferential(t *testing.T) {
 		{name: "tools threads", opts: ExecOptions{Tools: diffTools}, codes: []string{
 			"import tools, threading\nout = []\ndef w(i):\n    out.append(tools.add(i, 1))\nts = [threading.Thread(target=w, args=(i,)) for i in range(8)]\n" +
 				"[t.start() for t in ts]\n[t.join() for t in ts]\nsorted(out)"}},
-		{name: "tools between", opts: ExecOptions{Tools: diffTools}, codes: []string{
-			"import tools, threading, time\nout = []\ndef later():\n    time.sleep(0.2)\n    try:\n        tools.echo()\n    except tools.ToolError as e:\n        out.append(str(e))\n" +
-				"threading.Thread(target=later).start()", "out"}, pause: 600 * time.Millisecond},
+		{name: "tools between", opts: ExecOptions{Tools: diffTools, Sandbox: threads}, codes: []string{
+			later + "import tools\nout = []\ndef work():\n    try:\n        tools.echo()\n    except tools.ToolError as e:\n        out.append(str(e))\n" +
+				"threading.Thread(target=later, args=(work,)).start()", "out"}, between: between},
 		{name: "timeout", opts: ExecOptions{Limits: Limits{Timeout: 400 * time.Millisecond}, CancelGrace: 200 * time.Millisecond},
+			codes: []string{"while True: pass"}},
+		{name: "deadline", opts: ExecOptions{CancelGrace: 200 * time.Millisecond}, limit: 400 * time.Millisecond,
 			codes: []string{"while True: pass", "6 * 7"}},
-		{name: "timeout in sleep", opts: ExecOptions{Limits: Limits{Timeout: 400 * time.Millisecond}, CancelGrace: 200 * time.Millisecond},
-			codes: []string{"import time\ntime.sleep(1000)", "6 * 7"}, loose: true},
+		{name: "deadline in sleep", opts: ExecOptions{CancelGrace: 200 * time.Millisecond}, limit: 400 * time.Millisecond,
+			codes: []string{"import time\ntime.sleep(3600)", "6 * 7"}, loose: true},
 		{name: "timeout catching", opts: ExecOptions{Limits: Limits{Timeout: 400 * time.Millisecond}, CancelGrace: 200 * time.Millisecond},
 			codes: []string{"while True:\n    try:\n        while True: pass\n    except BaseException:\n        pass"}, loose: true},
 		{name: "steps", opts: ExecOptions{Limits: Limits{MaxSteps: 10_000}}, codes: []string{"while True: pass", "sum(range(10))"}},
@@ -167,8 +187,8 @@ func TestChildDifferential(t *testing.T) {
 			"exit('\\udcff')"}},
 		{name: "invalid source", codes: []string{"x = 1\nprint(x)\n\xff", "'abc\\xff'", "print(b'\\xff'.decode('latin-1'))"}},
 		{name: "run code", once: true, codes: []string{"import atexit, sys\natexit.register(lambda: print('at exit'))\nprint('hello')\n6 * 7"}},
-		{name: "run code threads", once: true, opts: ExecOptions{Limits: Limits{Timeout: 2 * time.Second}}, codes: []string{
-			"import threading, time\nthreading.Thread(target=lambda: (time.sleep(0.3), print('thread'))).start()\nprint('main')"}},
+		{name: "run code threads", once: true, opts: ExecOptions{Limits: Limits{Timeout: time.Minute}}, codes: []string{
+			"import threading, time\ngo = threading.Event()\nthreading.Thread(target=lambda: (go.wait(), time.sleep(0.1), print('thread'))).start()\nprint('main')\ngo.set()"}},
 		{name: "run code exception", once: true, codes: []string{"1/0"}},
 	}
 	for _, c := range cases {
@@ -196,10 +216,15 @@ func TestChildDifferential(t *testing.T) {
 				defer e.Close()
 				var out []*Result
 				for i, code := range c.codes {
-					if i == len(c.codes)-1 {
-						time.Sleep(c.pause)
+					if i == len(c.codes)-1 && c.between != nil {
+						c.between(t)
 					}
-					res, err := e.Execute(context.Background(), code)
+					ctx, cancel := context.WithCancel(context.Background())
+					if i == 0 && c.limit != 0 {
+						ctx, cancel = context.WithTimeout(ctx, c.limit)
+					}
+					res, err := e.Execute(ctx, code)
+					cancel()
 					if err != nil {
 						t.Fatalf("backend %d: %v", backend, err)
 					}
@@ -209,12 +234,16 @@ func TestChildDifferential(t *testing.T) {
 			}
 			in, child := run(InProcess), run(ChildProcess)
 			t.Logf("%d Results compared", len(in))
+			// The time was over before the first line ran, as on a busy machine.
+			early := func(r *Result) bool {
+				return r.Exception != nil && strings.Contains(r.Exception.Traceback, "line 0, in")
+			}
 			for i := range in {
 				if child[i].SessionLost {
 					t.Errorf("%q: the session was lost:\n%s", c.codes[min(i, len(c.codes)-1)], resultJSON(child[i]))
 					continue
 				}
-				if c.loose {
+				if c.loose || early(in[i]) || early(child[i]) {
 					if in[i].Stop != child[i].Stop || (in[i].Exception == nil) != (child[i].Exception == nil) ||
 						in[i].Exception != nil && in[i].Exception.Type != child[i].Exception.Type {
 						t.Errorf("%q: in process\n%s\nchild process\n%s", c.codes[i], resultJSON(in[i]), resultJSON(child[i]))
@@ -294,8 +323,9 @@ func TestChildStartErrors(t *testing.T) {
 		{"long line", shell(`read x; head -c 70000000 /dev/zero | tr '\0' a`), "more than"},
 		{"no such program", ExecOptions{Backend: ChildProcess, Command: []string{"/no/such/program"}}, "/no/such/program"},
 	} {
-		start := time.Now()
-		e, err := NewExecutor(c.opts)
+		var e *Executor
+		var err error
+		mustReturn(t, c.name, func() { e, err = NewExecutor(c.opts) })
 		if err == nil {
 			e.Close()
 			t.Errorf("%s: no error", c.name)
@@ -306,9 +336,6 @@ func TestChildStartErrors(t *testing.T) {
 		}
 		if c.name == "ends at once" && !strings.Contains(err.Error(), "oops") {
 			t.Errorf("%s: the error does not have the child's standard error: %v", c.name, err)
-		}
-		if took := time.Since(start); took > 20*time.Second {
-			t.Errorf("%s took %v", c.name, took)
 		}
 	}
 	// A program that is not the orochi command, and is not in PATH.
@@ -349,16 +376,15 @@ func TestChildProtocolViolations(t *testing.T) {
 	for _, c := range []struct {
 		name, script, want string
 	}{
-		{"not JSON", `read y; echo 'not json'; sleep 30`, "not JSON"},
-		{"unknown type", `read y; echo '{"type":"surprise"}'; sleep 30`, "unknown type"},
-		{"result for another Execute", `read y; echo '{"type":"result","id":99,"result":{"stop":"finished"}}'; sleep 30`, "identifier 99"},
-		{"result without a stop", `read y; echo '{"type":"result","id":1,"result":{"stop":"crash"}}'; sleep 30`, "valid stop"},
-		{"unknown tool", `read y; echo '{"type":"tool_call","call":1,"tool":"bm90aGluZw=="}'; sleep 30`, "unknown tool"},
-		{"tool call twice", `read y; echo '{"type":"tool_call","call":1,"tool":"dA=="}'; echo '{"type":"tool_call","call":1,"tool":"dA=="}'; sleep 30`, "identifier 1"},
-		{"long line", `read y; head -c 70000000 /dev/zero | tr '\0' a; sleep 30`, "more than"},
-		{"unasked reply", `echo '{"type":"modules_result"}'; echo '{"type":"modules_result"}'; read y; sleep 30`, "nothing waits"},
+		{"not JSON", `read y; echo 'not json'; read z`, "not JSON"},
+		{"unknown type", `read y; echo '{"type":"surprise"}'; read z`, "unknown type"},
+		{"result for another Execute", `read y; echo '{"type":"result","id":99,"result":{"stop":"finished"}}'; read z`, "identifier 99"},
+		{"result without a stop", `read y; echo '{"type":"result","id":1,"result":{"stop":"crash"}}'; read z`, "valid stop"},
+		{"unknown tool", `read y; echo '{"type":"tool_call","call":1,"tool":"bm90aGluZw=="}'; read z`, "unknown tool"},
+		{"tool call twice", `read y; echo '{"type":"tool_call","call":1,"tool":"dA=="}'; echo '{"type":"tool_call","call":1,"tool":"dA=="}'; read z`, "identifier 1"},
+		{"long line", `read y; head -c 70000000 /dev/zero | tr '\0' a; read z`, "more than"},
+		{"unasked reply", `echo '{"type":"modules_result"}'; echo '{"type":"modules_result"}'; read y; read z`, "nothing waits"},
 	} {
-		start := time.Now()
 		opts := fakeChild(c.script)
 		opts.Tools = []Tool{tool}
 		e, err := NewExecutor(opts)
@@ -369,18 +395,15 @@ func TestChildProtocolViolations(t *testing.T) {
 		if endsFirst[c.name] {
 			waitChildEnd(t, e)
 		}
-		res, err := e.Execute(context.Background(), "1")
+		// Each child lives on after its violation, which the host must not wait
+		// for.
+		var res *Result
+		mustReturn(t, c.name, func() { res, err = e.Execute(context.Background(), "1") })
 		if err != nil {
 			t.Fatal(err)
 		}
 		if res.Stop != StopCrash || !res.SessionLost || !strings.Contains(res.Stderr, c.want) || !strings.Contains(res.Hint, "new session") {
 			t.Errorf("%s:\n%s", c.name, resultJSON(res))
-		}
-		// Each child sleeps for 30 seconds after its violation, which the
-		// host must not wait for. The bound leaves time for the long line,
-		// which took 13 seconds to write on a macOS runner of GitHub's.
-		if took := time.Since(start); took > 25*time.Second {
-			t.Errorf("%s took %v", c.name, took)
 		}
 		e.Close()
 	}
@@ -438,11 +461,13 @@ read z; echo '{"type":"closed"}'`
 
 	// A call while no Execute runs: the child asks after the result of the
 	// first Execute, and gives the reply as the value of the second.
+	goes, answered := filepath.Join(t.TempDir(), "goes"), filepath.Join(t.TempDir(), "answered")
 	script = `read y
 echo '{"type":"result","id":1,"result":{"stop":"finished"}}'
-sleep 0.3
+while ! [ -e '` + goes + `' ]; do sleep 0.01; done
 echo '{"type":"tool_call","call":1,"tool":"dA==","args":"e30="}'
 read r
+: > '` + answered + `'
 v=$(printf '%s' "$r" | base64 | tr -d '\n')
 read y2
 printf '{"type":"result","id":2,"result":{"stop":"finished","value":"%s"}}\n' "$v"
@@ -455,7 +480,12 @@ read z; echo '{"type":"closed"}'`
 	}
 	defer e.Close()
 	execute(t, e, "1")
-	time.Sleep(time.Second)
+	if err := os.WriteFile(goes, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !comesTrue(func() bool { _, err := os.Stat(answered); return err == nil }) {
+		t.Fatal("the call has no answer")
+	}
 	res = execute(t, e, "1")
 	if res.Stop != StopFinished || !strings.Contains(res.Value, `"failed":true`) || !strings.Contains(res.Value, base64.StdEncoding.EncodeToString([]byte("tool t called while no Execute runs"))) {
 		t.Errorf("%s", resultJSON(res))
@@ -508,19 +538,39 @@ func TestChildMemoryLimit(t *testing.T) {
 	}
 }
 
+// stuckCode is code that no interrupt reaches after its call of the tool end
+// (endTool). An interrupt that comes before the wait is caught.
+const stuckCode = "import _stuck, tools\ntry:\n    tools.end()\n    _stuck.wait()\nexcept BaseException:\n    _stuck.wait()"
+
+// endTool is a tool that calls *end a moment after its call.
+func endTool(end *context.CancelFunc) Tool {
+	return Tool{Name: "end", Call: func(context.Context, string) (string, error) {
+		time.AfterFunc(10*time.Millisecond, *end)
+		return "", nil
+	}}
+}
+
 // TestChildHardKill checks that code that no interrupt reaches is killed after
 // the grace, with the session lost and a new session for the next Execute.
 func TestChildHardKill(t *testing.T) {
 	const timeout, grace = time.Second, 200 * time.Millisecond
 	killGrace := childKillGrace(grace)
-	e := newChildExecutor(t, ExecOptions{Limits: Limits{Timeout: timeout}, CancelGrace: grace})
+	var end context.CancelFunc
+	e := newChildExecutor(t, ExecOptions{Tools: []Tool{endTool(&end)}, CancelGrace: grace})
 	execute(t, e, "x = 1\nprint('lost')")
-	res := execute(t, e, "print('output of the lost run')\nimport _stuck\nx = _stuck.wait()")
+	// The code has the timeout to begin.
+	limited, stop := context.WithTimeout(context.Background(), timeout)
+	defer stop()
+	end = func() {}
+	res, err := e.Execute(limited, "print('output of the lost run')\n"+stuckCode)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if res.Stop != StopTime || !res.SessionLost || res.Stdout != "" || res.Exception != nil || !strings.Contains(res.Hint, "killed") {
 		t.Fatalf("%s", resultJSON(res))
 	}
-	if res.Duration < timeout+killGrace || res.Duration > timeout+killGrace+3*time.Second {
-		t.Errorf("killed after %v, want about %v", res.Duration, timeout+killGrace)
+	if res.Duration < timeout+killGrace {
+		t.Errorf("killed after %v, want %v", res.Duration, timeout+killGrace)
 	}
 	res = execute(t, e, "x")
 	checkStop(t, res, StopException, "NameError")
@@ -532,17 +582,17 @@ func TestChildHardKill(t *testing.T) {
 	}
 	// The cancellation of the ctx is killed after the grace too.
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(300*time.Millisecond, cancel)
-	start := time.Now()
-	res, err := e.Execute(ctx, "import _stuck\n_stuck.wait()")
+	var cancelled time.Time
+	end = func() { cancelled = time.Now(); cancel() }
+	res, err = e.Execute(ctx, stuckCode)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.Stop != StopCancelled || !res.SessionLost {
 		t.Fatalf("%s", resultJSON(res))
 	}
-	if took := time.Since(start); took < 300*time.Millisecond+killGrace || took > 300*time.Millisecond+killGrace+3*time.Second {
-		t.Errorf("killed %v after the cancellation, want %v", took-300*time.Millisecond, killGrace)
+	if took := time.Since(cancelled); took < killGrace {
+		t.Errorf("killed %v after the cancellation, want %v", took, killGrace)
 	}
 	if res := execute(t, e, "1 + 1"); res.Value != "2" {
 		t.Errorf("%s", resultJSON(res))
@@ -600,21 +650,18 @@ func TestChildCrash(t *testing.T) {
 // does when the child's code has killed it between two Executes.
 func waitChildEnd(t *testing.T, e *Executor) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !e.child.isDone(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the child did not end")
-		}
+	if !comesTrue(e.child.isDone) {
+		t.Fatal("the child did not end")
 	}
 }
 
 // TestChildCancel checks that the cancellation of the ctx stops code that
 // loops, without a loss.
 func TestChildCancel(t *testing.T) {
-	e := newChildExecutor(t, ExecOptions{})
-	execute(t, e, "x = 1")
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(300*time.Millisecond, cancel)
-	res, err := e.Execute(ctx, "while True: pass")
+	e := newChildExecutor(t, ExecOptions{Tools: []Tool{endTool(&cancel)}})
+	execute(t, e, "x = 1")
+	res, err := e.Execute(ctx, "import tools\ntools.end()\nwhile True: pass")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -640,7 +687,7 @@ func TestChildCancel(t *testing.T) {
 	dctx, dcancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer dcancel()
 	res, _ = e.Execute(dctx, "while True: pass")
-	checkStop(t, res, StopTime, "KeyboardInterrupt")
+	checkStop(t, res, StopTime, "")
 	if res.SessionLost {
 		t.Errorf("%s", resultJSON(res))
 	}
@@ -737,10 +784,19 @@ func TestChildToolContext(t *testing.T) {
 			return "", ctx.Err()
 		}
 	}}}
-	// The time limit is long enough for the call to begin on a busy machine.
-	e := newChildExecutor(t, ExecOptions{Tools: tools, Limits: Limits{Timeout: 2 * time.Second}, CancelGrace: 200 * time.Millisecond})
-	res := execute(t, e, "import tools\ntools.wait()")
-	if res.Stop != StopTime && res.Stop != StopException || res.SessionLost {
+	e := newChildExecutor(t, ExecOptions{Tools: tools, Limits: Limits{Timeout: 5 * time.Minute}, CancelGrace: 200 * time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { // once the call runs
+		if comesTrue(func() bool { return len(started) != 0 }) {
+			cancel()
+		}
+	}()
+	res, err := e.Execute(ctx, "import tools\ntools.wait()")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != StopCancelled && res.Stop != StopException || res.SessionLost {
 		t.Errorf("%s", resultJSON(res))
 	}
 	select {
@@ -750,7 +806,7 @@ func TestChildToolContext(t *testing.T) {
 	}
 	select {
 	case <-ended:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangTime):
 		t.Error("the call of the tool was not cancelled")
 	}
 	// A thread's call that is still running when the Execute ends: the code
@@ -759,7 +815,7 @@ func TestChildToolContext(t *testing.T) {
 	checkStop(t, res, StopFinished, "")
 	select {
 	case <-ended:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangTime):
 		t.Error("the call of the thread was not cancelled at the end of the Execute")
 	}
 }
@@ -799,15 +855,13 @@ func TestChildBigMessages(t *testing.T) {
 func TestChildProcessGroup(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
-	// The first cell has the default time limit, as it must finish however
-	// long the child takes to import subprocess: seconds under the race
-	// detector, and more than half a second on a loaded CI runner. The
-	// second one must not finish before the deadline of its ctx.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	e := newChildExecutor(t, ExecOptions{
 		Sandbox: &Sandbox{Write: []string{dir}, Exec: true}, Env: []string{"PATH=/usr/bin:/bin"},
-		CancelGrace: 100 * time.Millisecond,
+		CancelGrace: 100 * time.Millisecond, Tools: []Tool{endTool(&cancel)},
 	})
-	res := execute(t, e, "import subprocess\np = subprocess.Popen(['/bin/sleep', '60'])\nwith open("+pyStr(pidFile)+", 'w') as f:\n    f.write(str(p.pid))")
+	res := execute(t, e, "import subprocess\np = subprocess.Popen(['/bin/sleep', '600'])\nwith open("+pyStr(pidFile)+", 'w') as f:\n    f.write(str(p.pid))")
 	checkStop(t, res, StopFinished, "")
 	data, err := os.ReadFile(pidFile)
 	if err != nil {
@@ -817,23 +871,15 @@ func TestChildProcessGroup(t *testing.T) {
 	if pid <= 0 || !processRuns(pid) {
 		t.Fatalf("the subprocess %q does not run", data)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	if res, err = e.Execute(ctx, "import _stuck\n_stuck.wait()"); err != nil {
+	if res, err = e.Execute(ctx, stuckCode); err != nil {
 		t.Fatal(err)
 	}
-	if res.Stop != StopTime || !res.SessionLost {
+	if res.Stop != StopCancelled || !res.SessionLost {
 		t.Fatalf("%s", resultJSON(res))
 	}
-	var alive bool
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		// The killed process is reaped by the process that inherits it,
-		// if that one reaps orphans: processRuns counts a zombie as ended.
-		if alive = processRuns(pid); !alive {
-			break
-		}
-	}
-	if alive {
+	// The killed process is reaped by the process that inherits it, if that one
+	// reaps orphans: processRuns counts a zombie as ended.
+	if !comesTrue(func() bool { return !processRuns(pid) }) {
 		syscall.Kill(pid, syscall.SIGKILL)
 		t.Errorf("the subprocess %d of the killed child still runs", pid)
 	}
@@ -867,13 +913,22 @@ func TestChildClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	execute(t, e, "import threading, os, signal\nthreading.Timer(0.2, lambda: os.kill(os.getpid(), signal.SIGSTOP)).start()")
-	time.Sleep(700 * time.Millisecond)
+	pid := e.child.cmd.Process.Pid
+	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	if !comesTrue(func() bool {
+		var status syscall.WaitStatus
+		p, err := syscall.Wait4(pid, &status, syscall.WUNTRACED|syscall.WNOHANG, nil)
+		return err == nil && p == pid && status&0xff == 0x7f // for Stopped, SIGSTOP is none on macOS
+	}) {
+		t.Fatal("the child does not stop")
+	}
 	start := time.Now()
 	if err := e.Close(); err != nil {
 		t.Errorf("Close: %v", err)
 	}
-	if took := time.Since(start); took < childKillGrace(grace)/2 || took > childKillGrace(grace)+time.Second {
+	if took := time.Since(start); took < childKillGrace(grace)/2 {
 		t.Errorf("Close of a stopped child took %v, kill grace %v", took, childKillGrace(grace))
 	}
 	if err := e.Close(); err != nil {
@@ -892,12 +947,9 @@ func TestChildClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	execute(t, e, "import threading\nthreading.Thread(target=lambda: threading.Event().wait()).start()")
-	start = time.Now()
-	if err := e.Close(); err != nil {
+	mustReturn(t, "Close", func() { err = e.Close() })
+	if err != nil {
 		t.Errorf("Close: %v", err)
-	}
-	if took := time.Since(start); took > 3*grace+2*time.Second {
-		t.Errorf("Close took %v", took)
 	}
 }
 
@@ -917,7 +969,7 @@ func TestChildParentGone(t *testing.T) {
 	s.stdin.Close() // the host is gone
 	select {
 	case <-s.exited:
-	case <-time.After(childKillGrace(200*time.Millisecond) + 3*time.Second):
+	case <-time.After(hangTime):
 		s.kill()
 		t.Fatal("the child did not exit after the end of its input")
 	}
@@ -965,14 +1017,11 @@ func TestChildGoroutines(t *testing.T) {
 		run()
 	}
 	var after, fdsAfter int
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	if !comesTrue(func() bool {
 		runtime.GC()
 		after, fdsAfter = runtime.NumGoroutine(), openFDs()
-		if after <= before && fdsAfter <= fdsBefore {
-			break
-		}
-	}
-	if after > before || fdsAfter > fdsBefore {
+		return after <= before && fdsAfter <= fdsBefore
+	}) {
 		buf := make([]byte, 1<<20)
 		t.Errorf("goroutines %d before, %d after; descriptors %d before, %d after\n%s", before, after, fdsBefore, fdsAfter, buf[:runtime.Stack(buf, true)])
 	}

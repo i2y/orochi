@@ -153,7 +153,7 @@ async def datagrams():
     client, _ = await loop.create_datagram_endpoint(asyncio.DatagramProtocol, remote_addr=server.get_extra_info('sockname'),
         allow_broadcast=True)
     client.sendto(b'datagram')
-    data = await asyncio.wait_for(got, 10)
+    data = await asyncio.wait_for(got, 60)
     client.close()
     server.close()
     return data
@@ -169,7 +169,7 @@ def web():
     with http.server.ThreadingHTTPServer(('127.0.0.1', 0), H) as httpd:
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
-            return urllib.request.urlopen('http://127.0.0.1:%d/' % httpd.server_port, timeout=10).read()
+            return urllib.request.urlopen('http://127.0.0.1:%d/' % httpd.server_port, timeout=60).read()
         finally:
             httpd.shutdown()
 t('http.server', web)

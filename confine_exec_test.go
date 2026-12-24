@@ -35,7 +35,7 @@ func TestConfineExecutor(t *testing.T) {
 		{"with open(" + pyStr(out+"/x") + ") as g:\n    s = g.read()\ns", "finished", "'data'"},
 		{"open(" + pyStr(in+"/x") + ", 'w')", "exception", ""},
 		{"open(" + pyStr(secret+"/x") + ", 'w')", "exception", ""},
-		{"import socket\nsocket.create_connection(" + pyAddr(addr) + ", timeout=5)", "exception", ""},
+		{"import socket\nsocket.create_connection(" + pyAddr(addr) + ", timeout=60)", "exception", ""},
 		{"import subprocess\nsubprocess.run(['/bin/cat', " + pyStr(in+"/f") + "])", "exception", ""},
 	} {
 		res := execute(t, e, c.code)
@@ -74,7 +74,7 @@ func TestConfineExecutor(t *testing.T) {
 	netOpts.Sandbox = &Sandbox{Read: []string{in}, Write: []string{out}, Exec: true, Net: []string{"127.0.0.1:" + port}}
 	e = newChildExecutor(t, netOpts)
 	for _, c := range []struct{ code, value string }{
-		{"import socket\nsocket.create_connection(" + pyAddr(addr) + ", timeout=5).close()", ""},
+		{"import socket\nsocket.create_connection(" + pyAddr(addr) + ", timeout=60).close()", ""},
 		{dial, "(0, b'ok\\n')"},
 		{cat(secret + "/f"), "(1, b'')"},
 	} {
@@ -253,7 +253,7 @@ def tcp():
     lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).close(),
     lambda: socket.socket(socket.AF_INET6, socket.SOCK_DGRAM).close(),
     lambda: socket.socket().close(), udp, udp_connect, tcp,
-    lambda: socket.create_connection(` + pyAddr(addr) + `, timeout=5))]`
+    lambda: socket.create_connection(` + pyAddr(addr) + `, timeout=60))]`
 	sandbox := &Sandbox{}
 	want := execute(t, newTestExecutor(t, ExecOptions{Sandbox: sandbox}), code)
 	got := execute(t, newChildExecutor(t, ExecOptions{Sandbox: sandbox}), code)

@@ -4,9 +4,10 @@ package orochi
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/i2y/orochi/stdlib"
 )
@@ -26,15 +27,27 @@ func TestMappedFileCutExecutor(t *testing.T) {
 			t.Errorf("the next Execute: %s", resultJSON(res))
 		}
 		// A thread that goes on after its Execute.
-		if res = execute(t, e, code+"threading.Thread(target=lambda: (time.sleep(0.1), cut()[0]), daemon=True).start()"); res.Stop != StopFinished {
+		goes := filepath.Join(rw, "goes")
+		if res = execute(t, e, code+"threading.Thread(target=lambda: (wait(lambda: os.path.exists("+pyStr(goes)+")), cut()[0]), daemon=True).start()"); res.Stop != StopFinished {
 			t.Errorf("a thread: %s", resultJSON(res))
 		}
-		// The thread ends the session soon.
-		for wait := 0; ; wait++ {
-			time.Sleep(500 * time.Millisecond)
-			if res = execute(t, e, "print('ran')"); res.Stop != StopFinished || wait == 40 {
-				break
+		if err := os.WriteFile(goes, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// The host learns from the next Execute that the interpreter of a child has
+		// ended.
+		child := e.child != nil
+		if !comesTrue(func() bool {
+			if !child {
+				return e.ended()
 			}
+			res = execute(t, e, "import time; time.sleep(0.001)")
+			return res.Stop != StopFinished
+		}) {
+			t.Fatal("the thread does not end the session")
+		}
+		if !child {
+			res = execute(t, e, "print('ran')")
 		}
 		if res.Stop != StopCrash || !res.SessionLost || strings.Contains(res.Stdout, "ran") {
 			t.Errorf("after the thread: %s", resultJSON(res))

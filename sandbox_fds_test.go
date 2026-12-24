@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -96,7 +97,16 @@ func sandboxHostModule(t *testing.T, dir string) (*Module, func() map[int]string
 			syscall.Close(fd)
 		}
 	})
+	var waits atomic.Bool
 	return NewModule("host", Members{
+			// The next wait of the thread that calls it is what waits tells.
+			"begun": Func("begun", func(th *Thread, _ Args) (Object, error) {
+				ts := th.ts
+				waits.Store(false)
+				go func() { waitDetached(ts); waits.Store(true) }()
+				return None, nil
+			}),
+			"waits":  FuncOf("waits", func() bool { return waits.Load() }),
 			"reuse":  FuncOf("reuse", reuse),
 			"isopen": FuncOf("isopen", isopen),
 		}), func() map[int]string {
@@ -311,9 +321,15 @@ import gc; gc.collect()
 t('finalized', os.fstat, n)
 r, w = os.pipe()
 got = []
-th = threading.Thread(target=lambda: got.append(os.read(r, 1)))
-th.start()
-time.sleep(0.5)
+def wait(th):
+    begins.clear()
+    th.start()
+    begins.wait()
+    while not host.waits(): time.sleep(0.002)
+begins = threading.Event()
+def begun(): host.begun(); begins.set()
+th = threading.Thread(target=lambda: (begun(), got.append(os.read(r, 1))))
+wait(th)
 t('close while read', os.close, r)
 t('closed for the code', os.fstat, r)
 t('open while read', host.isopen, r)
@@ -322,19 +338,20 @@ th.join()
 t('read result', lambda: got)
 t('closed after read', host.isopen, r)
 a, b = socket.socketpair()
-a.settimeout(1.5)
+a.settimeout(3600)
 m = a.fileno()
 got = []
 def recv():
+    begun()
     try:
         got.append(a.recv(1))
     except OSError as e:
-        got.append(type(e).__name__)
+        got.append(e.errno)
 th = threading.Thread(target=recv)
-th.start()
-time.sleep(0.5)
+wait(th)
 t('close while waiting', os.close, m)
 t('open while waiting', host.isopen, m)
+b.send(b'y')
 th.join()
 t('wait result', lambda: got)
 t('closed after wait', host.isopen, m)
@@ -361,7 +378,7 @@ t('closed after wait', host.isopen, m)
 		closed after read: ok False
 		close while waiting: ok None
 		open while waiting: ok True
-		wait result: ok ['TimeoutError']
+		wait result: ok [9]
 		closed after wait: ok False
 	`)
 	for fd, name := range opened() {

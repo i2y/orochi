@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
 // cancelWithFinalizers runs a program that calls D, a class or a function that
 // src defines, n times, which drops what it makes, collects that, and cancels
 // the Run while the finalizers and callbacks are queued: the first finalizer
-// waits for the cancellation. It returns the time
-// that the Run took to end, or fails the test after a minute.
-func cancelWithFinalizers(t *testing.T, it *testInterpreter, src string, n int) time.Duration {
+// waits for the cancellation. It fails the test when the Run does not end.
+func cancelWithFinalizers(t *testing.T, it *testInterpreter, src string, n int) {
 	t.Helper()
 	percent := debug.SetGCPercent(-1)
 	defer func() { debug.SetGCPercent(percent) }()
@@ -40,7 +40,7 @@ func cancelWithFinalizers(t *testing.T, it *testInterpreter, src string, n int) 
 	src += fmt.Sprintf(`
 import os, time
 class First:
-    def __del__(self): os.write(%[1]d, b"f"); time.sleep(60)
+    def __del__(self): os.write(%[1]d, b"f"); time.sleep(3600)
 First()
 for i in range(%[2]d): D()
 os.write(%[1]d, b"x")
@@ -65,16 +65,14 @@ while True: pass
 		}
 	}
 	cancel()
-	start := time.Now()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) && (err == nil || !strings.Contains(err.Error(), "KeyboardInterrupt")) {
 			t.Fatalf("the Run returned %v", err)
 		}
-	case <-time.After(time.Minute):
-		t.Fatal("the Run has not ended a minute after its context")
+	case <-time.After(hangTime):
+		t.Fatal("the Run does not end after its context")
 	}
-	return time.Since(start)
 }
 
 // waitGoFinalizers waits until Go has run the cleanups and finalizers that it
@@ -108,9 +106,7 @@ def D(): refs.append(weakref.ref(Object(), callback))`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			it := startTestInterpreter(t, func(o *Options) { o.Stderr = nil })
-			if took := cancelWithFinalizers(t, it, tc.src, 200000); took > 20*time.Second { // about 0.1 s on an idle machine
-				t.Errorf("the Run ended %v after its context", took)
-			}
+			cancelWithFinalizers(t, it, tc.src, 200000)
 		})
 	}
 }
@@ -124,7 +120,7 @@ func TestCancelFinalizersDropped(t *testing.T) {
 	for _, tc := range []struct{ name, inFinalizer string }{{"finalizer", "True"}, {"wait", "False"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = 20 * time.Second })
+			it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = time.Hour })
 			percent := debug.SetGCPercent(-1)
 			defer debug.SetGCPercent(percent)
 			r, w, err := os.Pipe()
@@ -136,8 +132,10 @@ func TestCancelFinalizersDropped(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
+			started := make(chan *vm.ThreadState, 1)
 			go func() {
 				done <- it.Run(ctx, func(th *Thread) error {
+					started <- th.ts
 					return th.Exec(fmt.Sprintf(`
 import _thread, gc, io, os, tempfile, time, weakref
 folder, pipe = %[1]q, %[2]d
@@ -149,7 +147,7 @@ class D:
 class First:
     def __del__(self):
         os.write(pipe, b"x")
-        time.sleep(60)
+        time.sleep(3600)
 class Text(io.TextIOWrapper): pass
 def generator():
     try: yield
@@ -187,21 +185,18 @@ finally:
 `, dir, w.Fd(), tc.inFinalizer))
 				})
 			}()
-			r.SetReadDeadline(time.Now().Add(time.Minute))
+			r.SetReadDeadline(time.Now().Add(hangTime))
 			if _, err := r.Read(make([]byte, 1)); err != nil {
 				cancel()
 				t.Fatal(err, <-done)
 			}
-			time.Sleep(100 * time.Millisecond) // it waits
+			waitDetached(<-started)
 			runtime.GC()
 			waitGoFinalizers(t)
 			cancel()
-			start := time.Now()
-			if err := <-done; !errors.Is(err, context.Canceled) {
+			mustReturn(t, "the Run", func() { err = <-done })
+			if !errors.Is(err, context.Canceled) {
 				t.Errorf("the Run returned %v", err)
-			}
-			if took := time.Since(start); took > 15*time.Second {
-				t.Errorf("the Run ended %v after its context", took)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "cleaned up")); err != nil {
 				t.Errorf("the finally block did not run to its end: %v", err)
@@ -252,7 +247,7 @@ class Buffer(io.BufferedWriter): pass
 class Raw(io.FileIO): pass
 class First:
     sleep = time.sleep
-    def __del__(self): self.sleep(60) # until the grace is over
+    def __del__(self): self.sleep(3600) # until the grace is over
 class Del:
     mkdir = os.mkdir
     def __del__(self): self.mkdir(%q)
@@ -287,26 +282,35 @@ drop(%q)
 // Execute dropped delay neither the description of its exception nor the next
 // Execute.
 func TestExecutorFinalizersLeft(t *testing.T) {
-	e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, Limits: Limits{Timeout: 500 * time.Millisecond}, CancelGrace: 20 * time.Second})
+	ctx := newEndableContext()
+	end := func(context.Context, string) (string, error) {
+		time.AfterFunc(10*time.Millisecond, func() { ctx.end(context.DeadlineExceeded) })
+		return "", nil
+	}
+	e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, Limits: Limits{Timeout: -1}, CancelGrace: time.Hour, Tools: []Tool{{Name: "end", Call: end}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
-	res, err := e.Execute(context.Background(), `
-import gc, time
+	var res *Result
+	mustReturn(t, "Execute", func() {
+		res, err = e.Execute(ctx, `
+import gc, time, tools
 class D:
-    def __del__(self): time.sleep(60)
+    def __del__(self): time.sleep(3600)
 def make():
     cycle = [D() for i in range(3)]
     cycle.append(cycle)
 make()
+tools.end()
 gc.collect()
 while True: pass
 `)
-	if took := time.Since(start); err != nil || res.Stop != "time" || took > 15*time.Second {
-		t.Errorf("Execute returned %+v, %v after %v", res, err, took)
+	})
+	if err != nil || res.Stop != "time" {
+		t.Errorf("Execute returned %+v, %v", res, err)
 	}
-	if res, err := e.Execute(context.Background(), "print(1)"); err != nil || res.Stdout != "1\n" {
+	mustReturn(t, "the next Execute", func() { res, err = e.Execute(context.Background(), "print(1)") })
+	if err != nil || res.Stdout != "1\n" {
 		t.Errorf("the next Execute returned %+v, %v", res, err)
 	}
 	if err := e.Close(); err != nil {

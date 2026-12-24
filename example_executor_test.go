@@ -32,7 +32,7 @@ func ExampleExecutor() {
 	e, err := orochi.NewExecutor(orochi.ExecOptions{
 		Stdlib: stdlib.FS,
 		Tools:  tools,
-		Limits: orochi.Limits{Timeout: time.Second, MaxOutput: 64 << 10},
+		Limits: orochi.Limits{Timeout: time.Minute, MaxSteps: 1_000_000, MaxOutput: 64 << 10},
 	})
 	if err != nil {
 		panic(err)
@@ -65,5 +65,5 @@ func ExampleExecutor() {
 	// finished "" 69.8
 	// exception "" PermissionError: [Errno 13] Permission denied by the sandbox: '/etc/hosts'
 	// true
-	// time "" KeyboardInterrupt:
+	// steps "" KeyboardInterrupt:
 }

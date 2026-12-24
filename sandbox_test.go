@@ -847,7 +847,7 @@ import socket, urllib.request
 PORT, OTHER, UDP = int(PORT), int(OTHER), int(UDP)
 def conn(host, port):
     with socket.socket() as s:
-        s.settimeout(5)
+        s.settimeout(60)
         s.connect((host, port))
         return True
 t('family inet6', lambda: socket.socket(socket.AF_INET6).close())
@@ -883,7 +883,7 @@ t('adopt as another family', adopt_as, *([32] if sys.platform == 'darwin' else [
 t('connect', conn, '127.0.0.1', PORT)
 t('connect other port', conn, '127.0.0.1', OTHER)
 t('connect_ex other', lambda: socket.socket().connect_ex(('127.0.0.1', OTHER)))
-t('urlopen', lambda: urllib.request.urlopen('http://127.0.0.1:%d/x' % PORT, timeout=5).read())
+t('urlopen', lambda: urllib.request.urlopen('http://127.0.0.1:%d/x' % PORT, timeout=60).read())
 t('urlopen other', lambda: urllib.request.urlopen('http://127.0.0.1:%d/x' % OTHER, timeout=5).read())
 t('resolve denied', socket.getaddrinfo, 'example.com', 80)
 t('gethostbyname denied', socket.gethostbyname, 'example.com')
@@ -1677,7 +1677,7 @@ func TestSandboxSourceLineFIFO(t *testing.T) {
 	}
 	it := startTestInterpreter(t, func(o *Options) { o.Sandbox = &Sandbox{Read: []string{testLib(t), dir}} })
 	defer closeTestInterpreter(t, it)
-	waited := time.AfterFunc(10*time.Second, func() {
+	waited := time.AfterFunc(time.Minute, func() {
 		// A writer lets the open and then the read of the FIFO end.
 		if f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
 			f.Close()
