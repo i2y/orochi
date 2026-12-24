@@ -54,6 +54,9 @@ ENDLESS = 'with recursive n(i) as (select 1 union all select i + 1 from n) selec
 		// The program is over: the end of a statement calls no method of an aggregate.
 		{name: "aggregate", code: "class A:\n  def step(self, x):\n    started.set()\n    while True: pass\n  def finalize(self, sleep=time.sleep): sleep(1000)\n" +
 			"def f(): c = con(); c.create_aggregate('a', 1, A); write(c); c.execute('select a(x) from t')\nstart(f)"},
+		// No thread that is left has used SQLite.
+		{name: "opened by a thread that has gone", code: "import gc\nl = []\ndef g(): c = con(); write(c); l.append(c)\n" +
+			"t = threading.Thread(target=g); t.start(); t.join(); del t; gc.collect()\ndef f(): c = l.pop(); sleep()\nstart(f)"},
 		// A finalizer of the program uses such a connection at the end.
 		{name: "finalizer and statement", code: finalizer + "def f(): write(c); started.set(); c.execute(ENDLESS)\nstart(f)"},
 		{name: "finalizer and function", code: finalizer + "def f(): c.create_function('f', 0, sleep); write(c); c.execute('select f()')\nstart(f)"},

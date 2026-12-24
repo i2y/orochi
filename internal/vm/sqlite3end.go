@@ -248,7 +248,8 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	databases := e.databases
 	e.databases = nil
 	e.mu.Unlock()
-	if len(tlss) == 0 {
+	// The thread that opened a database can be gone, with its TLS.
+	if len(tlss) == 0 && len(databases) == 0 {
 		return true
 	}
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
