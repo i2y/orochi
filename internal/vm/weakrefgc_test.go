@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"math"
 	"runtime"
 	"runtime/debug"
 	"testing"
@@ -99,31 +100,60 @@ ok = len(kept) == 100000 and 5 <= collections() <= 12
 // TestWeakrefGCBudget: the collections of a large heap take a share of the time,
 // and the program goes on while they run.
 func TestWeakrefGCBudget(t *testing.T) {
-	g := newWeakrefGCTest(t, weakrefGCBurst)
+	g := newWeakrefGCTest(t, time.Hour)
+	g.def("running", func(*ThreadState) Value { return PyBool_FromLong(weakrefGC.running.Load()) })
 	g.must("big = [[i] for i in range(6000000)]")
 	runtime.GC()
-	start := goMarkingTime()
-	runtime.GC()
-	cost := goMarkingTime() - start
 	if !goHeapIsBig() {
 		t.Fatal("the heap is not big")
 	}
-	first, began := weakrefGC.collections.Load(), time.Now()
 	g.must(`
 refs = [None] * 1000
 def callback(ref): pass
-start = time.perf_counter()
-while time.perf_counter() < start + 2:
-    for i in range(1000): refs[i] = weakref.ref(C(), callback)
-settle()
+def make(ok):
+    # until ok() is true
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        for i in range(1000):
+            refs[i] = weakref.ref(C(), callback)
+            if ok(): return True
+    return False
 `)
-	n, elapsed := weakrefGC.collections.Load()-first, time.Since(began)
-	t.Logf("%d collections of about %v in %v", n, cost, elapsed)
-	// The first ones come out of the burst, and the last one can overdraw. The
-	// cost varies with the load of the machine.
-	if most := 2 + int64((elapsed/weakrefGCShare+weakrefGCBurst)/(cost/3)); n == 0 || n > most {
-		t.Errorf("%d collections, want 1 to %d", n, most)
+	g.checkTrue("ok = make(running)\nsettle()\nvalues = collections()")
+
+	share := weakrefGCShare
+	defer func() { weakrefGCShare = share }()
+	budget := func(left, passed, share time.Duration) {
+		weakrefGC.mu.Lock()
+		defer weakrefGC.mu.Unlock()
+		weakrefGC.budget = collectBudget{left: left, at: time.Now().Add(-passed)}
+		weakrefGCBurst, weakrefGCShare = time.Nanosecond, share
 	}
+	// What is left allows one that takes more, and no time that passes counts.
+	budget(time.Nanosecond, 0, math.MaxInt64)
+	g.checkTrue(`
+before = collections()
+ok = make(lambda: collections() > before)
+settle()
+for _ in range(100): make(lambda i=iter(range(999)): next(i, None) is None)
+settle()
+values = before, collections()
+ok = ok and collections() == before + 1
+`)
+	weakrefGC.mu.Lock()
+	left := weakrefGC.budget.left
+	weakrefGC.mu.Unlock()
+	if left >= 0 {
+		t.Errorf("%v are left after a collection", left)
+	}
+	// An hour later there is another one.
+	budget(left, time.Hour, share)
+	g.checkTrue(`
+before = collections()
+ok = make(lambda: collections() > before)
+settle()
+values = before, collections()
+`)
 }
 
 // TestWeakrefGCEmbedded: the collections of an embedding program come out of the

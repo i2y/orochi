@@ -109,6 +109,15 @@ func newWaitTest(t *testing.T, files map[string]string) *gilTest {
 	return g
 }
 
+// def defines the function name, without arguments, in the test's globals.
+func (g *gilTest) def(name string, f func(ts *ThreadState) Value) {
+	g.t.Helper()
+	def := &PyMethodDef{MlName: name, MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value { return f(ts) })}
+	if PyDict_SetItemString(g.ts, g.globals, name, PyCFunction_NewEx(def, NULL, NULL)) < 0 {
+		g.t.Fatal(formatExceptionForPanic(g.ts))
+	}
+}
+
 // must is run for a program that raises nothing.
 func (g *gilTest) must(src string) {
 	g.t.Helper()
@@ -146,9 +155,8 @@ from idmap import Map
 m = Map()
 errors = []
 sys.unraisablehook = lambda u: errors.append(repr(u.exc_value))
-end = time.monotonic() + 3
 turns = 0
-while time.monotonic() < end and not errors:
+while (turns < 200 or not m.replaced) and not errors:
     turns += 1
     if turns % 2: collect()
     for key in range(10000):
@@ -245,28 +253,57 @@ tick()`, "begin None end a"},
 
 // TestWeakrefCallbackTimer: a callback runs in its package when that stays on
 // the stack, or when a generator is its outermost function, and the eval breaker
-// is not set meanwhile.
+// is not set meanwhile. It waits for as long as weakrefWaitMax says: for an hour,
+// which the program ends, and for 50 ms.
 func TestWeakrefCallbackTimer(t *testing.T) {
 	g := newWaitTest(t, identityPackage)
-	setWeakrefWaitMax(t, 50*time.Millisecond)
+	setWeakrefWaitMax(t, time.Hour)
+	gcstate := &g.ts.interp.gc
+	g.def("expire", func(*ThreadState) Value {
+		gcstate.weakrefMu.Lock()
+		defer gcstate.weakrefMu.Unlock()
+		if gcstate.weakrefWaits.timer != nil {
+			gcstate.weakrefWaits.timer.Reset(0)
+		}
+		return Py_None
+	})
 	g.must(`
 from idmap import *
 from idmap.calls import log
 r = []
 def f():
     r.append(watch(C(), 'a'))
-    t = time.monotonic()
     queued()
     for i in range(3): pass
-    set.append(breaker())
-    while log[-1:] != ['a'] and time.monotonic() < t + 60: pass
-    waited.append(time.monotonic() - t)
-waited, set = [], []
+    early.append((breaker(), log[-1:] == ['a']))
+    expire()
+    called()
+def called():
+    end = time.monotonic() + 60
+    while log[-1:] != ['a'] and time.monotonic() < end: pass
+early = []
 inside(f)
 for x in generate(f): pass
-got = log, all(0.04 < t < 50 for t in waited), set
+got = log, early
 `)
-	if got, want := reprOf(t, g.ts, g.get("got")), "(['begin', 'a', 'end', 'a'], True, [False, False])"; got != want {
+	if got, want := reprOf(t, g.ts, g.get("got")), "(['begin', 'a', 'end', 'a'], [(False, False), (False, False)])"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	setWeakrefWaitMax(t, 50*time.Millisecond)
+	g.must(`
+log.clear()
+def f():
+    r.append(watch(C(), 'a'))
+    start = time.monotonic()
+    queued()
+    called()
+    waited.append(time.monotonic() - start)
+waited = []
+inside(f)
+for x in generate(f): pass
+got = log, all(t > 0.04 for t in waited)
+`)
+	if got, want := reprOf(t, g.ts, g.get("got")), "(['begin', 'a', 'end', 'a'], True)"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
