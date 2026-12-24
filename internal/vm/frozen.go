@@ -118,6 +118,7 @@ var (
 var orochi_modules = []_frozen{
 	{"orochi", "orochi/__init__.py", "orochi", true},
 	{"orochi._asgi", "orochi/_asgi.py", "orochi._asgi", false},
+	{"orochi._async", "orochi/_async.py", "orochi._async", false},
 	{"orochi._web", "orochi/_web.py", "orochi._web", false},
 	{"orochi._wsgi", "orochi/_wsgi.py", "orochi._wsgi", false},
 	{"orochi.install", "orochi/install.py", "orochi.install", false},
@@ -147,6 +148,7 @@ var aliases = []_module_alias{
 	{"__hello_only__", nil},
 	{"orochi", nil},
 	{"orochi._asgi", nil},
+	{"orochi._async", nil},
 	{"orochi._web", nil},
 	{"orochi._wsgi", nil},
 	{"orochi.install", nil},

@@ -36,6 +36,10 @@ type Thread struct {
 	// keepGreenlets is set in a call of runMain that leaves the greenlets that
 	// wait when it is interrupted, as they are not of its code.
 	keepGreenlets bool
+	// goValues says that an object without a Go value is an error for ToGo with
+	// a destination of type any, not an Object: the function of AsyncFuncOf
+	// could not use it.
+	goValues bool
 	// items counts the items of containers that the current ToGo, or the
 	// current argument of a host function, has converted (checkItem).
 	items int
@@ -43,7 +47,7 @@ type Thread struct {
 
 func (t *Thread) check() {
 	if t == nil || t.interp == nil || t.ts == nil || !t.active.Load() {
-		panic("orochi: use of Thread outside its Run or host-function call")
+		panic("orochi: use of Thread outside its Run or host-function call (an AsyncWork has no Thread: what it needs is taken out of the arguments before it runs)")
 	}
 	if t.interp.closedAtomic.Load() {
 		panic("orochi: Thread used after its interpreter was closed")

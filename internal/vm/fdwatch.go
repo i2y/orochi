@@ -81,14 +81,18 @@ func (w *FDWatcher) Set(ts *ThreadState, fd, old, events int) int {
 		}
 		w.dropped[fd] = struct{}{}
 	}
-	if events == 0 && !sandboxFdKnown(ts, fd) {
-		return 0 // closed: the kernel does not watch it any more
-	}
-	if !sandboxFdUse(ts, fd) {
+	held, ok := sandboxFdWatch(ts, fd)
+	if !ok {
+		if events == 0 {
+			return 0 // closed: the kernel does not watch it any more
+		}
+		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return -1
 	}
 	errno := w.poller.set(fd, old, events)
-	sandboxFdDone(ts, fd)
+	if held {
+		sandboxFdDone(ts, fd)
+	}
 	if errno != 0 && events != 0 {
 		PyErr_SetFromErrno(ts, PyExc_OSError, errno)
 		return -1

@@ -9,8 +9,8 @@ import (
 )
 
 // Members are the initial attributes of a host module. Values may be
-// *HostFunction values made by Func or FuncOf, *Class values made by
-// NewClass (the module then has the class's type), Objects of the module's
+// *HostFunction values made by Func, FuncOf, AsyncFunc or AsyncFuncOf, *Class
+// values made by NewClass (the module then has the class's type), Objects of the module's
 // interpreter, or Go values that Thread.FromGo converts. NewModule copies
 // the map.
 type Members map[string]any
@@ -93,7 +93,15 @@ func (t *Thread) memberValue(x any, module vm.Value) (vm.Value, error) {
 		if fn == nil {
 			return vm.NULL, fmt.Errorf("nil host function")
 		}
-		v := t.interp.makeHostFunction(t.ts, module, fn)
+		var v vm.Value
+		if fn.start != nil {
+			v = t.interp.makeAsyncFunction(t.ts, &asyncFunction{
+				name: fn.name, qualname: fn.name, module: moduleNameOf(t.ts, module), doc: fn.doc,
+				what: "host function " + fn.name, start: fn.start, raise: fn.raise,
+			})
+		} else {
+			v = t.interp.makeHostFunction(t.ts, module, fn)
+		}
 		if v.IsNULL() {
 			return vm.NULL, t.pyError()
 		}
@@ -109,13 +117,18 @@ func (t *Thread) memberValue(x any, module vm.Value) (vm.Value, error) {
 	return obj.value, nil
 }
 
-// HostFunction is a Go function exposed to Python as a
-// builtin_function_or_method. It is made by Func or FuncOf.
+// HostFunction is a Go function exposed to Python: as a
+// builtin_function_or_method when it is made by Func or FuncOf, and as a
+// coroutine function when it is made by AsyncFunc or AsyncFuncOf.
 type HostFunction struct {
 	name string
 	fn   func(*Thread, Args) (Object, error)
 	// doc is the function's __doc__, or "" for the default.
 	doc string
+	// start is set, instead of fn, for a coroutine function, and raise raises
+	// its errors, as asyncFunction says.
+	start func(*Thread, Args) (AsyncWork, error)
+	raise func(*Thread, error)
 }
 
 // Func makes a Python builtin function named name from fn. fn receives the

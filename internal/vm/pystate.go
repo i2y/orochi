@@ -324,6 +324,10 @@ type Interpreter struct {
 	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
 	dbm dbm_interp_state
 
+	// hostAsync is the state of the coroutine functions of the host
+	// (hostasync.go), or nil.
+	hostAsync *hostAsync
+
 	// memoryviewNearMisses counts the searches of the objects near the
 	// running code that found no memoryview, since the last one that did
 	// (memoryviewScanNear in memoryview_exports.go).
@@ -600,6 +604,11 @@ type ThreadState struct {
 	asyncioRunningLoop Value
 	asyncioRunningTask Value
 	asyncioTasksHead   asyncioTaskNode
+
+	// hostWorkStarted says that the thread has started works of coroutine
+	// functions of the host (hostasync.go) since it last let others run before
+	// a wait (gil_lets_others_run).
+	hostWorkStarted bool
 
 	// tracing suppresses monitoring callbacks inside monitoring callbacks,
 	// and whatEvent is the event being reported (CPython's tracing and

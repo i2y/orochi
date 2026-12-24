@@ -142,10 +142,13 @@ func epoll_ctl(ts *ThreadState, epfd int, op int, fd int, event *unix.EpollEvent
 		return -1
 	}
 	defer sandboxFdDone(ts, epfd)
-	if !sandboxFdHold(ts, fd) {
+	held, ok := sandboxFdWatch(ts, fd)
+	if !ok {
 		return -1
 	}
-	defer sandboxFdDone(ts, fd)
+	if held {
+		defer sandboxFdDone(ts, fd)
+	}
 	return posix_result(ts, unix.EpollCtl(epfd, op, fd, event))
 }
 

@@ -674,5 +674,8 @@ func (t *Thread) pythonAsAny(obj Object, depth int) (any, error) {
 		}
 		return out, nil
 	}
+	if t.goValues {
+		return nil, t.conversionError(t.interp.typeError, "cannot convert '%.200s' object to a Go value", vm.Py_TYPE(obj.value).TpName)
+	}
 	return obj, nil
 }

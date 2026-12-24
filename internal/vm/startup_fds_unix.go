@@ -97,17 +97,19 @@ func poll_fds() []int {
 const own_fds_from = 256
 
 // own_fd_entry is a descriptor that orochi opened for itself. pipe is the
-// interrupt fd (signalmodule_eintr.go) of which it is an end, and id its
-// identity; darwin's kqueue for SIGPROF has none.
+// interrupt fd (signalmodule_eintr.go) of which it is an end, or bell that of
+// an event loop's port (hostasync_unix.go), and id its identity; darwin's
+// kqueue for SIGPROF has none.
 type own_fd_entry struct {
 	fd   int
 	id   fd_identity
 	pipe *intrPipe
+	bell *hostBell
 }
 
 // open reports whether o is still what orochi opened: the program that
-// embeds the interpreter may have closed an end of an interrupt fd.
-func (o own_fd_entry) open() bool { return o.pipe == nil || o.id.is(o.fd) }
+// embeds the interpreter may have closed an end of a pipe.
+func (o own_fd_entry) open() bool { return o.pipe == nil && o.bell == nil || o.id.is(o.fd) }
 
 // own_fds are the descriptors that orochi opened for itself; nil for none.
 var own_fds atomic.Pointer[[]own_fd_entry]
@@ -136,7 +138,7 @@ func own_fds_add(o own_fd_entry) {
 // another interrupt fd that has the number now.
 func own_fds_remove(fd int, pipe *intrPipe) {
 	own_fds_update(func(own []own_fd_entry) []own_fd_entry {
-		return slices.DeleteFunc(own, func(o own_fd_entry) bool { return o.fd == fd && o.pipe == pipe })
+		return slices.DeleteFunc(own, func(o own_fd_entry) bool { return o.fd == fd && o.pipe == pipe && o.bell == nil })
 	})
 }
 

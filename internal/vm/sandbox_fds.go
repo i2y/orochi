@@ -280,6 +280,18 @@ func sandboxFdDone(ts *ThreadState, fd int) {
 	}
 }
 
+// sandboxFdWatch is sandboxFdHold for a selector that waits for fd, which can
+// also be the read end of the pipe of an event loop's port (hostasync_unix.go),
+// a descriptor that Python code can wait for and do nothing else with. held says
+// whether the caller calls sandboxFdDone.
+func sandboxFdWatch(ts *ThreadState, fd int) (held, ok bool) {
+	if host_port_fd(ts, fd) {
+		return false, true
+	}
+	ok = sandboxFdHold(ts, fd)
+	return ok, ok
+}
+
 // sandboxFdKnown reports whether the code of ts may use fd now, for the
 // functions that take a descriptor into an object without a system call on
 // it (socket, kqueue.fromfd, epoll.fromfd): each later use of it is
