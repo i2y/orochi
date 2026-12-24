@@ -190,6 +190,15 @@ func interp_end_unreferenced(caller *ThreadState, interp *Interpreter, deferred 
 	_PyThreadState_Swap(runtime, nil, save_tstate)
 }
 
+// interp_left reports whether runtime has subinterpreters, or a thread makes
+// one.
+func interp_left(runtime *_PyRuntimeState) bool {
+	HEAD_LOCK(runtime)
+	defer HEAD_UNLOCK(runtime)
+	head := runtime.interpreters.head
+	return runtime.interpreters.making != 0 || head != nil && (head != runtime.interpreters.main || head.next != nil)
+}
+
 // interp_next_to_finalize returns the next subinterpreter that the thread of
 // final_tstate, which finalizes the main interpreter and is detached, is to
 // end, or nil when none is left. It waits while other threads make or end

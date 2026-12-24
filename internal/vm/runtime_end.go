@@ -43,6 +43,9 @@
 //     of the process: its descriptors, signals and databases. It runs no
 //     Python code: no finalizer, no atexit function, no flush of a file.
 //     The memory is Go's collector's.
+//   - PyRuntime_Abandon ends a run without a fault in the same way: one whose
+//     start failed or was interrupted, whose threads, files and exit functions
+//     nobody waits for.
 //
 // A host function that recovers every panic of the Python code that it calls
 // recovers the fault too. The run then goes on, unless the thread is
@@ -476,6 +479,71 @@ func restore_or(ts *ThreadState, undo func()) {
 	}()
 	PyEval_RestoreThread(ts)
 	attached = true
+}
+
+// leftOpen are the files and the sockets that the normal end of an interpreter
+// leaves open, as a thread that ends with it is in a call of one of them (see
+// finalizationOrder). A process that ends closes them; in a program that goes on,
+// the last of the threads does.
+type leftOpen struct {
+	mu      sync.Mutex
+	threads int // the threads of Python code that have not ended
+	objects []*Object
+	interp  *Interpreter // set by take
+}
+
+func (l *leftOpen) threadStarts() {
+	l.mu.Lock()
+	l.threads++
+	l.mu.Unlock()
+}
+
+func (l *leftOpen) threadEnded() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.threads--
+	l.close()
+}
+
+// take takes what the finalization of interp, which is at its end, has left. A
+// sandbox closes the descriptors of its code itself.
+func (l *leftOpen) take(interp *Interpreter) {
+	if interp.sandbox != nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	registry := interp.fin.registry
+	for i := range registry {
+		if o := registry[i].wp.Value(); o != nil && run_has_descriptor(Value{O: o}) {
+			l.objects = append(l.objects, o)
+		}
+	}
+	l.interp = interp
+	l.close()
+}
+
+// close closes the descriptors when no thread is left. The caller holds l.mu.
+func (l *leftOpen) close() {
+	if l.threads != 0 || len(l.objects) == 0 {
+		return
+	}
+	ts := &ThreadState{interp: l.interp}
+	for _, o := range l.objects {
+		run_close_descriptor(ts, Value{O: o})
+	}
+	l.objects = nil
+}
+
+// PyRuntime_Abandon ends the run of ts, the main thread state of its main
+// interpreter, which the calling goroutine no longer runs, as a memory fault
+// does, and gives back what it has of the process: for a start that failed
+// and a finalization that did not come to its end. No Python code runs any
+// more. The host has called PyInterpreterState_EndOnFault.
+func PyRuntime_Abandon(ts *ThreadState) {
+	run_end(ts.interp.runtime)
+	run_thread_gone(ts)
+	PyRuntime_CloseEnded(ts)
 }
 
 // PyRuntime_CloseEnded gives back what the ended run of ts, the main thread

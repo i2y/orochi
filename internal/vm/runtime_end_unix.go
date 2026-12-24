@@ -16,6 +16,17 @@ func restore_or_close(ts *ThreadState, fds ...int) {
 	})
 }
 
+// run_has_descriptor reports whether run_close_descriptor closes something.
+func run_has_descriptor(o Value) bool {
+	switch {
+	case PyObject_TypeCheck(o, &PyFileIO_Type):
+		return PyFileIO_CAST(o).fd >= 0 && PyFileIO_CAST(o).closefd
+	case PyObject_TypeCheck(o, &sock_type):
+		return get_sock_fd(_PySocketSockObject_CAST(o)) != INVALID_SOCKET
+	}
+	return isFunc(o.O.ObType.TpFinalize, ScandirIterator_finalize) && !ScandirIterator_CAST(o).closed.Load()
+}
+
 // run_close_descriptor closes the descriptor of o, an object of the ended
 // run of ts, if it is a file, a socket or an iterator of a directory that is
 // open. What a buffered writer over the file still holds is lost.

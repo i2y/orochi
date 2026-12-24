@@ -175,6 +175,12 @@ type ThreadCancel struct {
 	// KeyboardInterrupt of each thread state, ThreadState.cancelExc). Only
 	// the thread uses it.
 	raised bool
+	// leftOut says that code did not run for the interrupt: a finalizer or a
+	// callback (dropInterrupted), or what the finalization still had to wait
+	// for or to call. Only the thread uses it.
+	leftOut bool
+	// quiet drops the reports of the interrupt (PyThreadState_QuietInterrupt).
+	quiet bool
 	// hostVisits counts the visits of cancel_visit outside Python code. Only
 	// the thread uses it.
 	hostVisits int
@@ -220,6 +226,23 @@ func PyThreadState_WatchContext(ts *ThreadState, ctx context.Context, grace time
 	if ctx.Done() != nil {
 		cancel_new(ts)
 	}
+}
+
+// PyThreadState_QuietInterrupt makes the interrupt of ts leave no report where
+// nothing can raise it, in the start and in the finalization of an interpreter:
+// neither sys.unraisablehook nor sys.excepthook gets it, and nothing is written.
+// The host has asked for the interrupt, and returns an error that tells of it.
+// The caller has called PyThreadState_WatchContext.
+func PyThreadState_QuietInterrupt(ts *ThreadState) {
+	if c := ts.cancel; c != nil {
+		c.quiet = true
+	}
+}
+
+// cancel_drops_report reports whether exc is an interrupt without a report.
+// Another exception, also one that the interrupt led to, has its report.
+func cancel_drops_report(ts *ThreadState, exc Value) bool {
+	return ts.cancel != nil && ts.cancel.quiet && !exc.IsNULL() && Is(exc, ts.cancelExc)
 }
 
 // PyThreadState_UnwatchContext ends what PyThreadState_WatchContext began
@@ -558,6 +581,25 @@ func (c *ThreadCancel) Interrupted() error {
 	return c.err
 }
 
+// CutShort is Interrupted for a finalization: it also tells that code did not
+// run for the interrupt.
+func (c *ThreadCancel) CutShort() error {
+	if !c.raised && !c.leftOut {
+		return nil
+	}
+	return c.err
+}
+
+// cancel_leave_out reports whether the interrupt is due in ts, so that Python
+// code that would begin now does not run at all, and notes that it did not.
+func cancel_leave_out(ts *ThreadState) bool {
+	if !PyThreadState_CancelPending(ts) {
+		return false
+	}
+	ts.cancel.leftOut = true
+	return true
+}
+
 // _PyThreadState_CheckCancel raises the interrupt in ts, and returns -1,
 // when the cancellation of its Run applies (see the top of the file): the
 // eval breaker's handler (_Py_HandlePending), PyErr_CheckSignals and
@@ -594,6 +636,15 @@ func gil_request_yield(ts, holder *ThreadState) {
 		_Py_set_eval_breaker_bit(holder, _PY_GIL_YIELD_BIT)
 		holder.visitsLook.Store(true)
 	}
+}
+
+// gil_goes_first reports whether ts, which waits for the GIL, gets it before the
+// other threads that wait: a thread that finalizes its interpreter, or whose
+// grace is over. It would otherwise wait for a switch interval of each of the
+// threads that compute, however many the program has started, each time that it
+// has released the GIL.
+func gil_goes_first(ts *ThreadState) bool {
+	return ts.insistsOnGIL || ts.cancel != nil && ts.cancel.stage.Load() == cancelHard
 }
 
 // _PyThreadState_HandleGILRequest gives the GIL up once when a thread asked ts

@@ -1195,7 +1195,7 @@ type weakrefCall struct {
 // run calls the callback.
 func (call weakrefCall) run(ts *ThreadState) {
 	// orochi: see dropInterrupted (finalize.go).
-	if PyCFunction_Check(call.callback) || !PyThreadState_CancelPending(ts) {
+	if PyCFunction_Check(call.callback) || !cancel_leave_out(ts) {
 		exc := PyErr_GetRaisedException(ts)
 		handle_callback(ts, _PyWeakref_CAST(call.ref), call.callback)
 		PyErr_SetRaisedException(ts, exc)

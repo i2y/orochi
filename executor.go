@@ -424,6 +424,12 @@ var executorTestSetup func(t *Thread, opts *ExecOptions) error
 // error is the child's own when the child cannot make the session, as for a
 // Sandbox entry that does not exist.
 func NewExecutor(opts ExecOptions) (*Executor, error) {
+	return newExecutor(context.Background(), opts)
+}
+
+// newExecutor is NewExecutor with a context whose end ends the start of the
+// session: the error then wraps ctx.Err().
+func newExecutor(ctx context.Context, opts ExecOptions) (*Executor, error) {
 	if err := checkConfine(opts); err != nil {
 		return nil, err
 	}
@@ -475,7 +481,7 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 			return nil, err
 		}
 		e.cfg.gate = e.gate
-		if e.child, err = e.cfg.start(); err != nil {
+		if e.child, err = e.cfg.start(ctx); err != nil {
 			return nil, err
 		}
 		return e, nil
@@ -483,14 +489,15 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 	e.opts = opts
 	e.opts.Sandbox = sandbox
 	e.opts.Stdin = append([]byte(nil), opts.Stdin...)
-	if err := e.open(); err != nil {
+	if err := e.open(ctx); err != nil {
 		return nil, err
 	}
 	return e, nil
 }
 
-// open starts a session of InProcess: a new interpreter.
-func (e *Executor) open() error {
+// open starts a session of InProcess: a new interpreter. The end of ctx ends
+// the start.
+func (e *Executor) open(ctx context.Context) error {
 	opts := &e.opts
 	e.cells, e.futureFlags = 0, 0
 	e.sink = &outputSink{limit: e.limits.MaxOutput, cur: &e.cur}
@@ -507,7 +514,7 @@ func (e *Executor) open() error {
 	if len(opts.Tools) != 0 {
 		modules = []*Module{NewModule(e.toolModule, members)}
 	}
-	interp, err := New(Options{
+	interp, err := NewWithContext(ctx, Options{
 		Stdin:       bytes.NewReader(opts.Stdin),
 		Stdout:      sinkWriter{e.sink, false},
 		Stderr:      sinkWriter{e.sink, true},
@@ -524,7 +531,7 @@ func (e *Executor) open() error {
 	}
 	e.interp = interp
 	e.session, e.cancelSession = context.WithCancel(context.Background())
-	err, _ = interp.runMain(context.Background(), 0, 0, false, func(t *Thread) error {
+	err, _ = interp.runMain(ctx, e.grace, 0, false, func(t *Thread) error {
 		if err := e.setup(t, e.toolModule, len(opts.Tools) != 0); err != nil {
 			return err
 		}
@@ -535,7 +542,7 @@ func (e *Executor) open() error {
 	})
 	if err != nil {
 		e.cancelSession()
-		interp.closeContext(nil, 0)
+		interp.closeContext(e.session, 0) // which is done
 		e.interp = nil
 		return fmt.Errorf("orochi: executor set-up: %w", err)
 	}
@@ -697,8 +704,14 @@ func (e *Executor) setup(t *Thread, toolModule string, tools bool) error {
 // atexit functions write is in the Result. With ChildProcess it starts a
 // child, runs the code once in it, with the same wait, and ends it; the host
 // kills the child as it does for an Execute, with one more grace for the end.
+// When ctx is done before the session is ready, RunCode ends the start and
+// returns an error that wraps ctx.Err(); the time limit counts from the start
+// of the code.
 func RunCode(ctx context.Context, code string, opts ExecOptions) (*Result, error) {
-	e, err := NewExecutor(opts)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	e, err := newExecutor(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -710,7 +723,9 @@ func RunCode(ctx context.Context, code string, opts ExecOptions) (*Result, error
 // the session); when its last statement is an expression, its value is
 // Result.Value. The exceptions of the code, its refusals by the sandbox
 // and the stops of the limits are in the Result; the error is for an
-// Executor that cannot run code, such as a closed one.
+// Executor that cannot run code, such as a closed one. After a lost session
+// (Result.SessionLost), Execute starts a new one first; when ctx is done before
+// that is ready, the error wraps ctx.Err().
 func (e *Executor) Execute(ctx context.Context, code string) (*Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -724,7 +739,7 @@ func (e *Executor) Execute(ctx context.Context, code string) (*Result, error) {
 		return e.executeChild(ctx, code, false)
 	}
 	if e.interp == nil {
-		if err := e.open(); err != nil {
+		if err := e.open(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -1112,7 +1127,7 @@ def modules(path, tools, unavailable):
 // ExecOptions.Path that the sandbox lets the code list, and the module of
 // the tools. It imports none of them. The import system is the session's,
 // which the code can change, so Limits.Timeout bounds it as it bounds an
-// Execute.
+// Execute, with the start of the new session that it makes after a lost one.
 func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -1128,7 +1143,7 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 		return e.modulesChild(ctx)
 	}
 	if e.interp == nil {
-		if err := e.open(); err != nil {
+		if err := e.open(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -1189,9 +1204,6 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 
 // runOnce is RunCode's Execute and Close.
 func (e *Executor) runOnce(ctx context.Context, code string) (*Result, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.cfg != nil {

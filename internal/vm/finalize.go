@@ -777,6 +777,7 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		fs.nqueued.Add(-1)
 		fs.mu.Unlock()
 		if PyThreadState_CancelPending(ts) && q.dropPython() {
+			ts.cancel.leftOut = true
 			n++
 			continue // see dropInterrupted
 		}
@@ -1087,7 +1088,7 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 				flush_std_files(ts)
 				ran = false
 			}
-			if PyThreadState_CancelPending(ts) && pythonFinalizer(v.O) {
+			if pythonFinalizer(v.O) && cancel_leave_out(ts) {
 				continue // see dropInterrupted
 			}
 			finalizeObject(ts, v)
@@ -1113,6 +1114,9 @@ func finalizeCollected(ts *ThreadState, shutdown bool) {
 		fs.queueDeadReports(ts)
 		if runPendingFinalizers(ts) == 0 {
 			return
+		}
+		if shutdown && PyThreadState_CancelPending(ts) {
+			return // each round is a collection, however large the heap is
 		}
 		if shutdown {
 			if !shutdownCollectionFinds(ts) {

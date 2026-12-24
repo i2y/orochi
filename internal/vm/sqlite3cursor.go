@@ -1087,7 +1087,7 @@ const (
 
 // sqliteBlock begins a sqliteCall on db, nil for a Run without a
 // cancellation (cancel_block), except in a greenlet, which can be unwound out of
-// it. db is 0 for a statement that is finalized.
+// it, and in a thread that Python code started (cancel_at_end). db is 0 for a statement that is finalized.
 func sqliteBlock(ts *ThreadState, db uintptr) *sqliteCall {
 	return sqliteBlock2(ts, db, 0)
 }
@@ -1106,6 +1106,13 @@ func sqliteBlock2(ts *ThreadState, db, db2 uintptr) *sqliteCall {
 	if th := ts.greenlets; th != nil && th.current != th.main {
 		call := &sqliteCall{ts: ts, dbs: [2]uintptr{db, db2}}
 		ts.sqliteCalls = append(ts.sqliteCalls, call)
+		return call
+	}
+	if ts.ending.Load() != nil {
+		// The end of the interpreter ends the call: the statement would go on
+		// after it.
+		call := &sqliteCall{dbs: [2]uintptr{db, db2}}
+		call.cancelBlocked = cancel_block(ts, call)
 		return call
 	}
 	return nil
