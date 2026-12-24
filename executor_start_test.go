@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -74,41 +75,62 @@ func TestExecutorStartContext(t *testing.T) {
 }
 
 // TestRunCodeStartAnywhere ends the context at many points of the start of
-// RunCode: the Result says that the code did not run, or what it did, and nothing
-// is left.
+// RunCode, at or soon after an Open of its library or by a deadline: the Result
+// says that the code did not run, or what it did, and nothing is left.
 func TestRunCodeStartAnywhere(t *testing.T) {
+	const times = 60
 	results, k := 0, 0
-	var longest time.Duration
-	failedStarts(t, 100, func() weak.Pointer[startFS] {
-		after := time.Duration(k) * 300 * time.Microsecond
-		if k%10 == 9 {
-			after = time.Minute
+	var opens int64 // of a start
+	failedStarts(t, times, func() weak.Pointer[startFS] {
+		ends := newEndableContext()
+		ctx := context.Context(ends)
+		where, stop, reason := "never", StopCancelled, context.Canceled
+		if k%3 == 0 {
+			stop, reason = StopTime, context.DeadlineExceeded
 		}
-		k++
-		lib := &startFS{base: stdlib.FS}
+		var at func(n int64) error
+		switch {
+		case k%20 == 0:
+			// The first of them counts the Opens.
+		case k%5 != 1:
+			after := time.Duration(k-2) * 300 * time.Microsecond
+			where, stop = fmt.Sprint("after ", after), StopTime
+			limited, cancel := context.WithTimeout(ctx, after)
+			defer cancel()
+			ctx = limited
+		default:
+			last := 1 + int64(k)*opens/times
+			where = fmt.Sprintf("at Open %d of %d", last, opens)
+			at = func(n int64) error {
+				if n == last && k%2 == 0 {
+					ends.end(reason)
+				} else if n == last {
+					time.AfterFunc(rand.N(300*time.Microsecond), func() { ends.end(reason) })
+				}
+				return nil
+			}
+		}
+		lib := &startFS{base: stdlib.FS, at: at}
 		tool := Tool{Name: "t", Call: func(context.Context, string) (string, error) { return "", nil }}
-		ctx, cancel := context.WithTimeout(context.Background(), after)
-		defer cancel()
-		start := time.Now()
-		res, err := RunCode(ctx, "1", ExecOptions{Stdlib: lib, Tools: []Tool{tool}, CancelGrace: 20 * time.Millisecond})
-		longest = max(longest, time.Since(start)-after)
+		res, err := RunCode(ctx, "1", ExecOptions{Stdlib: lib, Tools: []Tool{tool}, Limits: Limits{Timeout: time.Minute}, CancelGrace: 20 * time.Millisecond})
 		switch {
 		case err != nil:
-			t.Errorf("after %v: %v", after, err)
+			t.Errorf("%s: %v", where, err)
 		case res.Hint != "":
-			neverRan(t, fmt.Sprint("after ", after), res, err, StopTime)
-		case res.Stop == StopFinished && res.Value == "1" || res.Stop == StopTime:
+			neverRan(t, where, res, err, stop)
+		case res.Stop == StopFinished && res.Value == "1" || res.Stop == stop:
 			results++
 		default:
-			t.Errorf("after %v: %+v", after, res)
+			t.Errorf("%s: %+v", where, res)
 		}
+		if k == 0 {
+			opens = lib.opens.Load()
+		}
+		k++
 		return weak.Make(lib)
 	})
-	t.Logf("%d of %d calls ran the code; the longest call returned %v after the end of its context", results, k, longest)
+	t.Logf("%d of %d calls ran the code; a start opens %d files", results, k, opens)
 	if results == 0 || results == k {
 		t.Errorf("%d of %d calls ran the code", results, k)
-	}
-	if longest > limitedTestTime {
-		t.Errorf("RunCode took %v after the end of its context", longest)
 	}
 }

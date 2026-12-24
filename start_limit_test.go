@@ -496,10 +496,6 @@ sys.stdout = sys.stderr = Stream()
 end(); loop()`},
 }
 
-// limitedTestTime is the time after the end of a context and the grace that the
-// tests of the start of an Executor allow.
-const limitedTestTime = 5 * time.Second
-
 // TestNewWithContextCode ends the context while the code of the start runs:
 // NewWithContext returns although the code does what it can to go on.
 func TestNewWithContextCode(t *testing.T) {

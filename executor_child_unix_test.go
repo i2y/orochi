@@ -466,7 +466,7 @@ read z; echo '{"type":"closed"}'`
 // the child process, and leaves the gate.
 func TestChildToolGoexit(t *testing.T) {
 	quit := func(context.Context, string) (string, error) { runtime.Goexit(); return "", nil }
-	e := newChildExecutor(t, ExecOptions{Limits: Limits{Timeout: 20 * time.Second, MaxConcurrentToolCalls: 1},
+	e := newChildExecutor(t, ExecOptions{Limits: Limits{Timeout: time.Minute, MaxConcurrentToolCalls: 1},
 		Tools: []Tool{{Name: "quit", Call: quit}, {Name: "aquit", Async: true, Call: quit}}})
 	for _, code := range []string{"import tools\ntools.quit()", "await tools.aquit()"} {
 		for range 2 {

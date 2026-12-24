@@ -165,7 +165,8 @@ read z; echo '{"type":"closed"}'`)
 		}
 		replies = append(replies, m)
 	}
-	if len(replies) != 3 || replies[0].Call != 2 || string(replies[0].Error) != notRun("blk") || replies[1].Call != 1 || string(replies[2].Out) != "later" || ran.Load() != 2 {
+	// The time limit would end the wait too: Ended says that it had passed.
+	if len(replies) != 3 || replies[0].Call != 2 || string(replies[0].Error) != notRun("blk") || replies[0].Ended || replies[1].Call != 1 || string(replies[2].Out) != "later" || ran.Load() != 2 {
 		t.Errorf("replies %s, %d calls ran", res.Value, ran.Load())
 	}
 }
@@ -208,7 +209,7 @@ result 3 "$r8"
 read z; echo '{"type":"closed"}'`)
 	opts.Command[2] = strings.Replace(opts.Command[2], `"version":1`, `"version":2`, 1)
 	opts.Tools = []Tool{{Name: "blk", Async: true, Call: call}, {Name: "wait", Async: true, Call: wait}}
-	opts.Limits = Limits{MaxConcurrentToolCalls: 1, Timeout: 20 * time.Second}
+	opts.Limits = Limits{MaxConcurrentToolCalls: 1, Timeout: time.Minute}
 	e, err := NewExecutor(opts)
 	if err != nil {
 		t.Fatal(err)

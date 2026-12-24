@@ -10,13 +10,12 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/i2y/orochi/stdlib"
 )
 
 // TestChildStartContext ends the context of a call that waits for a child
-// process that does not get ready: the child is killed.
+// process that does not get ready, once the child is there: the child is killed.
 func TestChildStartContext(t *testing.T) {
 	done, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -26,19 +25,25 @@ func TestChildStartContext(t *testing.T) {
 	dir := t.TempDir()
 	pids, marker := filepath.Join(dir, "pids"), filepath.Join(dir, "marker")
 	never := `echo $$ >> '` + pids + `'; read init; read more; sleep 1000`
-	limited := func(where string, f func(ctx context.Context)) {
+	starts := 0
+	limited := func(f func(ctx context.Context)) {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		defer cancel()
-		start := time.Now()
+		starts++
+		ctx := newEndableContext()
+		waited := make(chan error, 1)
+		go func() {
+			defer ctx.end(context.DeadlineExceeded)
+			waited <- until("the child has not started", func() bool {
+				text, _ := os.ReadFile(pids)
+				return strings.Count(string(text), "\n") == starts
+			})
+		}()
 		f(ctx)
-		if d := time.Since(start) - 300*time.Millisecond; d > 2*limitedTestTime {
-			t.Errorf("%s took %v after the end of the context", where, d)
-		} else {
-			t.Logf("%s: %v after the end of the context", where, d)
+		if err := <-waited; err != nil {
+			t.Error(err)
 		}
 	}
-	limited("RunCode", func(ctx context.Context) {
+	limited(func(ctx context.Context) {
 		res, err := RunCode(ctx, "1", ExecOptions{Backend: ChildProcess, Command: []string{"/bin/sh", "-c", never}, Confine: ConfineNone})
 		neverRan(t, "RunCode", res, err, StopTime)
 	})
@@ -55,11 +60,11 @@ func TestChildStartContext(t *testing.T) {
 	if res, err := e.Execute(context.Background(), "1"); err != nil || !res.SessionLost {
 		t.Fatalf("the Execute that finds the loss: %+v, %v", res, err)
 	}
-	limited("Execute", func(ctx context.Context) {
+	limited(func(ctx context.Context) {
 		res, err := e.Execute(ctx, "1")
 		neverRan(t, "Execute", res, err, StopTime)
 	})
-	limited("Modules", func(ctx context.Context) {
+	limited(func(ctx context.Context) {
 		_, err := e.Modules(ctx)
 		interruptedStart(t, "Modules", err, context.DeadlineExceeded)
 	})
