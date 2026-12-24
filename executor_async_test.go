@@ -500,13 +500,18 @@ await c`, value: "{'i': 4}", stdout: "0\n"},
 // Execute, as that of another tool, and that the session is good after it.
 func TestToolAsyncPanic(t *testing.T) {
 	boom := func(ctx context.Context, args string) (string, error) { panic("boom") }
-	e := newTestExecutor(t, ExecOptions{Tools: []Tool{{Name: "a", Async: true, Call: boom}, {Name: "s", Call: boom}}})
-	for _, code := range []string{"import tools\nawait tools.a()", "import asyncio\nasync def f(): tools.s()\nawait f()", "await asyncio.gather(tools.a(), tools.a())"} {
+	e := newTestExecutor(t, ExecOptions{Tools: []Tool{{Name: "a", Async: true, Call: boom}, {Name: "s", Call: boom}, {Name: "g", Async: true, Call: func(context.Context, string) (string, error) {
+		runtime.Goexit()
+		return "", nil
+	}}}})
+	for _, code := range []string{"import tools\nawait tools.a()", "try: await tools.g()\nexcept RuntimeError: await tools.a()", "import asyncio\nasync def f(): tools.s()\nawait f()", "await asyncio.gather(tools.a(), tools.a())"} {
 		func() {
 			defer func() {
 				v := recover()
 				if p, ok := v.(*vm.HostPanic); ok {
-					v = p.Value
+					if v = p.Value; !strings.Contains(string(p.Stack), "TestToolAsyncPanic") {
+						t.Errorf("%s: the stack does not have the tool:\n%s", code, p.Stack)
+					}
 				}
 				if v != "boom" {
 					t.Errorf("%s: panic %v", code, v)

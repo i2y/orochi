@@ -354,16 +354,17 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 		return func(await context.Context) (result any, failure error) {
 			defer cancel()
 			defer context.AfterFunc(await, cancel)()
-			returned := false
 			defer func() {
 				// The first panic goes on out of the Execute, which waits for no
 				// other call then: that of another would end the process.
-				if !returned && x.panicked.Swap(true) && recover() != nil {
+				if v := recover(); v != nil {
+					if !x.panicked.Swap(true) {
+						panic(v)
+					}
 					failure = errors.New("tool " + tool.Name + " panicked after another tool did")
 				}
 			}()
 			out, err := run()
-			returned = true
 			return AsyncResult(func(t *Thread) (Object, error) { return e.toolResult(t, x, out, err) }), nil
 		}, nil
 	})
