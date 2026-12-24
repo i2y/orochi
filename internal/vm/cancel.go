@@ -203,9 +203,11 @@ type ThreadCancel struct {
 	hub cancelHub
 
 	// blocked is the innermost call of the thread that the cancellation
-	// ends in its own way (cancel_block); blockMu guards it.
-	blockMu sync.Mutex
-	blocked *cancelBlocked
+	// ends in its own way (cancel_block), and blocksNone says that there is
+	// none any more (unblockNone); blockMu guards them.
+	blockMu    sync.Mutex
+	blocked    *cancelBlocked
+	blocksNone bool
 }
 
 // cancelBlocked is a call that cancel_block began.
@@ -1031,7 +1033,9 @@ func (c *ThreadCancel) block(stage uint32, pre bool, by cancelUnblocker) *cancel
 	b := &cancelBlocked{c: c, by: by}
 	c.blockMu.Lock()
 	b.outer = c.blocked
-	c.blocked = b
+	if !c.blocksNone {
+		c.blocked = b
+	}
 	c.blockMu.Unlock()
 	if pre || cancel_moved(c, stage) {
 		c.kick()
@@ -1072,6 +1076,11 @@ func cancel_takeBlocked(ts *ThreadState) *cancelBlocked {
 	return b
 }
 
+// cancel_giveBlocked gives the calls that cancel_takeBlocked took back to ts, whose
+// greenlet goes on. A thread that ends without the GIL unwinds its greenlets when
+// its cancellation is over (_PyThreadState_HangThread, then
+// PyThreadState_EndGreenlets): the calls stay as they are there, as their goroutine
+// ends without telling that they have ended.
 func cancel_giveBlocked(ts *ThreadState, blocked *cancelBlocked) {
 	c := cancel_waiting(ts)
 	if c == nil {
@@ -1080,6 +1089,10 @@ func cancel_giveBlocked(ts *ThreadState, blocked *cancelBlocked) {
 	c.blockMu.Lock()
 	for b := blocked; b != nil; b = b.outer {
 		b.c = c
+	}
+	if c.blocksNone {
+		c.blockMu.Unlock()
+		return
 	}
 	c.blocked = blocked
 	c.blockMu.Unlock()
@@ -1131,10 +1144,12 @@ func (c *ThreadCancel) unblock(b *cancelBlocked) {
 
 // unblockNone ends what is left of the calls that cancel_block began when a
 // panic unwound the thread past their end: nothing interrupts them any more,
-// and no call of unblock is under way when it returns.
+// nor any that begins or comes back later, and no call of unblock is under way
+// when it returns. What such a call used is freed next, and the memory can be
+// that of a connection of another interpreter then.
 func (c *ThreadCancel) unblockNone() {
 	c.blockMu.Lock()
-	c.blocked = nil
+	c.blocked, c.blocksNone = nil, true
 	c.blockMu.Unlock()
 }
 
