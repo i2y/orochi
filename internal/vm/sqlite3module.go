@@ -384,7 +384,9 @@ func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState))
 	if run_has_ended(ts) {
 		return false
 	}
-	defer sqliteUnlockSchema(db, sqliteLockSchema(db))
+	if triggers, locked := sqliteLockSchema(db); locked {
+		defer sqliteUnlockSchema(db, triggers)
+	}
 	fun(ts)
 	return true
 }
