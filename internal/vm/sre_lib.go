@@ -435,6 +435,10 @@ func sre_ucs_count[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE,
 
 	default:
 		/* repeated single character pattern */
+		// orochi: _sre.compile takes any item, and so one that repeats another.
+		if native_stack_check(ts, " in a regular expression") < 0 {
+			return SRE_ERROR_INTERRUPTED
+		}
 		for state.ptr < end {
 			i = sre_ucs_match[T](ts, state, pattern, 0)
 			if i < 0 {

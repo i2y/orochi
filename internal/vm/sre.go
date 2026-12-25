@@ -2738,7 +2738,7 @@ func _validate_charset(c []SRE_CODE, code, end int) int {
 }
 
 /* Returns 0 on success, -1 on failure, and 1 if the last op is JUMP. */
-func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
+func _validate_inner(ts *ThreadState, c []SRE_CODE, code, end int, groups int) int {
 	/* Some variables are manipulated by the macros above */
 	var op SRE_CODE
 	var arg SRE_CODE
@@ -2746,6 +2746,9 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 
 	if code > end {
 		return -1
+	}
+	if native_stack_check(ts, " in a regular expression") < 0 {
+		return -1 // orochi: a nest of any depth can be given to _sre.compile
 	}
 
 	for code < end {
@@ -2940,7 +2943,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 						break
 					}
 					/* Stop 2 before the end; we check the JUMP below */
-					if _validate_inner(c, code, code+int(skip)-3, groups) != 0 {
+					if _validate_inner(ts, c, code, code+int(skip)-3, groups) != 0 {
 						return -1
 					}
 					code += int(skip - 3)
@@ -2988,7 +2991,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if max > SRE_MAXREPEAT {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-4, groups) != 0 {
+				if _validate_inner(ts, c, code, code+int(skip)-4, groups) != 0 {
 					return -1
 				}
 				code += int(skip - 4)
@@ -3022,7 +3025,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if max > SRE_MAXREPEAT {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-3, groups) != 0 {
+				if _validate_inner(ts, c, code, code+int(skip)-3, groups) != 0 {
 					return -1
 				}
 				code += int(skip - 3)
@@ -3045,7 +3048,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if !GET_SKIP(c, &code, end, &skip) {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-2, groups) != 0 {
+				if _validate_inner(ts, c, code, code+int(skip)-2, groups) != 0 {
 					return -1
 				}
 				code += int(skip - 2)
@@ -3107,13 +3110,13 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 			   to allow arbitrary jumps anywhere in the code; so we just look
 			   for a JUMP opcode preceding our skip target.
 			*/
-			rc := _validate_inner(c, code+1, code+int(skip)-1, groups)
+			rc := _validate_inner(ts, c, code+1, code+int(skip)-1, groups)
 			if rc == 1 {
 				code += int(skip - 2) /* Position after JUMP, at <skipno> */
 				if !GET_SKIP(c, &code, end, &skip) {
 					return -1
 				}
-				rc = _validate_inner(c, code, code+int(skip)-1, groups)
+				rc = _validate_inner(ts, c, code, code+int(skip)-1, groups)
 			}
 			if rc != 0 {
 				return -1
@@ -3130,7 +3133,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 			}
 			code-- /* Back up over arg to simplify math below */
 			/* Stop 1 before the end; we check the SUCCESS below */
-			if _validate_inner(c, code+1, code+int(skip)-2, groups) != 0 {
+			if _validate_inner(ts, c, code+1, code+int(skip)-2, groups) != 0 {
 				return -1
 			}
 			code += int(skip - 2)
@@ -3156,17 +3159,19 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 	return 0
 }
 
-func _validate_outer(c []SRE_CODE, code, end int, groups int) int {
+func _validate_outer(ts *ThreadState, c []SRE_CODE, code, end int, groups int) int {
 	if groups < 0 || uint64(groups) > uint64(SRE_MAXGROUPS) ||
 		code >= end || c[end-1] != SRE_OP_SUCCESS {
 		return -1
 	}
-	return _validate_inner(c, code, end-1, groups)
+	return _validate_inner(ts, c, code, end-1, groups)
 }
 
 func _validate(ts *ThreadState, self *PatternObject) bool {
-	if _validate_outer(self.code, 0, self.codesize, self.groups) != 0 {
-		PyErr_SetString(ts, PyExc_RuntimeError, "invalid SRE code")
+	if _validate_outer(ts, self.code, 0, self.codesize, self.groups) != 0 {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetString(ts, PyExc_RuntimeError, "invalid SRE code")
+		}
 		return false
 	}
 	return true

@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -60,4 +61,39 @@ A
 maximum recursion depth exceeded
 L
 `)
+}
+
+// TestNestedRegexCode compiles nested code of a regular expression, which only
+// a program that calls _sre.compile can give.
+func TestNestedRegexCode(t *testing.T) {
+	const src = `
+import _sre
+from re import _constants as C
+def nest(n, op, args, item): # op with skip, args and an item, which is op again
+    size, sizes = len(item), []
+    for i in range(n):
+        sizes.append(size + 2 + len(args))
+        size += 3 + len(args)
+    code = []
+    for skip in reversed(sizes): code += [op, skip, *args]
+    code += item + [C.SUCCESS] * (n + 1)
+    return [int(c) for c in code]
+def run(*args):
+    try:
+        p = _sre.compile('p', 0, nest(*args), 0, {}, ())
+        return p.match('abc')
+    except RecursionError as e: return str(e)[-23:]
+    except RuntimeError as e: return e
+for op, args in (C.ASSERT, (0,)), (C.MIN_REPEAT_ONE, (1, 1)), (C.REPEAT_ONE, (1, 1)):
+    print(run(3, op, args, [C.ANY]), run(DEPTH // 10, op, args, [C.ANY]), run(DEPTH, op, args, [C.ANY]))
+print(run(2, C.ASSERT, (0,), [C.SUCCESS]))
+`
+	if goroutine_stack_used() != 0 { // the size of the stack is known here
+		t.Setenv("OROCHI_CHILD_USED", strconv.Itoa(maxNativeStack-4<<20))
+		stdout, stderr := runOrochiInChild(t, 0, strings.Replace(src, "DEPTH", "100000", -1))
+		if n := strings.Count(stdout, " in a regular expression"); n != 5 || stderr != "" {
+			t.Errorf("got:\n%s%.2000s", stdout, stderr)
+		}
+	}
+	checkSameAsCPython(t, strings.Replace(src, "DEPTH", "40", -1))
 }
