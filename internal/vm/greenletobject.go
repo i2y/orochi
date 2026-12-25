@@ -908,7 +908,9 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 			th.current.unwatch()
 		}
 		th.unlink(s)
-		ts.forgetHeldTraceback() // its frames are gone
+		if !cleared {
+			ts.forgetHeldTraceback() // its frames are gone
+		}
 		s.regs.save(ts, cleared)
 		th.dropRegs(s)
 		th.give(ts, th.main, cleared)
@@ -943,15 +945,12 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 	attached := _PyThreadState_IsAttached(ts)
 	from, outer := th.running(), th.unwound
 	tracing, rawFile, repr, unwinds := ts.tracing, ts.rawFile, len(ts.reprStack), ts.unwinds
-	if ts.heldFrame != nil {
-		if attached {
-			settleHeldTraceback(ts) // the handler of the current greenlet goes on
-		} else {
-			ts.forgetHeldTraceback()
-		}
+	if attached && ts.heldFrame != nil {
+		settleHeldTraceback(ts) // the handler of the current greenlet goes on
 	}
 	greenletsLocked(ts, func(cleared bool) {
 		if !cleared {
+			ts.forgetHeldTraceback()
 			exc = PyErr_GetRaisedException(ts)
 		}
 		from.regs.save(ts, cleared)
@@ -972,7 +971,9 @@ func (th *greenletThread) end(ts *ThreadState, s *greenletState) {
 		_Py_unset_eval_breaker_bit(ts, _PY_UNWIND_BIT)
 	}
 	greenletsLocked(ts, func(cleared bool) {
-		ts.forgetHeldTraceback() // the frames of s are gone
+		if !cleared {
+			ts.forgetHeldTraceback() // the frames of s are gone
+		}
 		s.regs.save(ts, cleared)
 		th.dropRegs(s)
 		s.active = false
