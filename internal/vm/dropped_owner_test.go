@@ -206,6 +206,31 @@ f = io.BytesIO(); first = zips(f); show("BytesIO", lambda: f.getvalue()[-6:])
 `)
 }
 
+// TestDroppedOneOfTwoOwners: two objects have a file, of which the second got it after a
+// look and after the program had made many other objects with a finalizer. The program drops
+// the second one, and reads what it has written in its __del__.
+func TestDroppedOneOfTwoOwners(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+class Plain:
+    def __del__(self): pass
+class Owner:
+    def __init__(self, f, text): self.f = f; self.text = text
+    def __del__(self):
+        if self.f and not self.f.closed: self.f.write(self.text); self.f.flush()
+def size(): return os.path.getsize(P("a"))
+def shared(n, older, looks):
+    if older: b = Owner(None, "b"); many = [Plain() for i in range(n)]
+    a = Owner(open(P("a"), "w"), "a")
+    if not older: b = Owner(None, "b"); many = [Plain() for i in range(n)]
+    for i in range(looks): size()
+    b.f = a.f; b = None; return a, many, read("a")
+for n in 0, 62, 63, 64, 65, 66, 100, 1000:
+    for older in False, True:
+        a, many, text = shared(n, older, 1); print(n, older, text); a = None
+a, many, text = shared(1000, False, 300); print("after many looks", text); a = None
+`)
+}
+
 // TestDroppedManyObjects: beside many objects with a finalizer the looks for the owner of
 // a file have an allowance, and find the owner that is near its file also after that is
 // used up.
@@ -287,6 +312,15 @@ func TestDroppedLookFrom(t *testing.T) {
 	check("a new file", 0, 9936, 9936)
 	check("an old file", 0, 5, 10000-nearNew)
 	check("an old file that was looked at", 9900, 5, 9900)
+
+	d.lookedAgain = lookAll + lookEach*10000 - nearNew
+	if n, used := d.again(), d.lookedAgain; n != nearNew || used != lookAll+lookEach*10000 || d.again() != nearOld || d.lookedAgain != used {
+		t.Errorf("a look goes through %d objects again and has used %d, then %d", n, used, d.lookedAgain)
+	}
+	d.lookedAgain, d.holders = 0, d.holders[:nearOld]
+	if n := d.again(); n != nearOld || d.lookedAgain != 0 {
+		t.Errorf("a look goes through %d of few objects again and has used %d", n, d.lookedAgain)
+	}
 }
 
 // TestDroppedBeforeGenerator: a file is read that a dropped object has to write, after

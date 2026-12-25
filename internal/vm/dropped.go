@@ -110,8 +110,9 @@ type droppedState struct {
 	holders    []holderEntry
 	lastHolder uint64
 	// noted is how many there have ever been, and looked is how many entries of holders
-	// the looks at more than a few of them have gone through (lookFrom).
-	noted, looked int
+	// the looks at more than a few of them have gone through (lookFrom). lookedAgain is
+	// looked for the entries that a look goes through again (again).
+	noted, looked, lookedAgain int
 	// unqueuedHolder is unqueued for the objects of holders.
 	unqueuedHolder bool
 	// databases are the shelves and the databases of dbm.dumb, which write
@@ -296,6 +297,18 @@ func (d *droppedState) lookFrom(after, near uint64) uint64 {
 		return after
 	}
 	return max(near, d.nearHolders(nearNew))
+}
+
+// again returns how many of the newest objects a look goes through although an earlier one
+// has seen them, while the file has an owner: one of them can have got the file from an
+// owner that keeps it. They have an allowance of their own.
+func (d *droppedState) again() int {
+	n := min(len(d.holders), nearNew)
+	if n <= nearOld || d.lookedAgain+n > lookAll+lookEach*d.noted {
+		return nearOld
+	}
+	d.lookedAgain += n
+	return nearNew
 }
 
 // compactHolders drops the entries of the dead ones of holders.
@@ -922,7 +935,7 @@ func (m *holderMark) gave(files *fileObjects) bool {
 // or waits that may be that of one. An object that a look has seen without the file can
 // have it now from an owner. So when an owner has it no longer, all are looked at again
 // (as far as lookFrom allows it).
-// While there is an owner, the nearOld newest are looked at each time.
+// While there is an owner, the newest are looked at each time, as many as again says.
 func (m *holderMark) look(ts *ThreadState, files fileObjects) (found bool, state dropState) {
 	fs := &ts.interp.fin
 	call, _ := neededElsewhere(ts, files.hasOrHeldBy)
@@ -932,7 +945,7 @@ func (m *holderMark) look(ts *ThreadState, files fileObjects) (found bool, state
 		if m.gave(&files) {
 			after = 0
 		} else if m.owners != nil {
-			after = min(after, fs.nearHolders(nearOld))
+			after = min(after, fs.nearHolders(fs.again()))
 		}
 		if fs.lastHolder > after {
 			m.scan(fs, &files, fs.lookFrom(after, m.near), fs.lastHolder)
