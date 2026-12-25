@@ -886,8 +886,10 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 	if r != nil {
 		sig = greenletSignal{why: greenletPanics, panicked: greenlet_panicked(ts, r)}
 		if p, ok := sig.panicked.(*GreenletPanic); ok && p.origin == panicOfHost && !s.ends && _PyThreadState_IsAttached(ts) {
-			frames_unwind(ts, &HostMark{}) // the frames of the main greenlet: PyThreadState_HostPanicked
-			files_unwind(ts, &HostMark{})
+			host_unwinds(ts, func() { // the frames of the main greenlet: PyThreadState_HostPanicked
+				frames_unwind(ts, &HostMark{})
+				files_unwind(ts, &HostMark{})
+			})
 		}
 	}
 	if s.ends {

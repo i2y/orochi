@@ -197,10 +197,33 @@ func PyThreadState_PanicPasses(ts *ThreadState, r any) {
 		if f, origin := run_fault_of(ts, r); f != nil {
 			run_end_by(rt, f)
 		} else if n := len(ts.hostMarks); origin == panicOfHost && n != 0 {
-			host_panicked(ts, &ts.hostMarks[n-1])
+			host_unwinds(ts, func() { host_panicked(ts, &ts.hostMarks[n-1]) })
 		}
 	}
 	panic(r)
+}
+
+// host_unwinds calls f, which gives ts back what a mark has. A mistake there ends the run,
+// as ts can have a part of it only: the code of the host learns of its own panic, not of
+// this one.
+func host_unwinds(ts *ThreadState, f func()) {
+	rt := ts.interp.runtime
+	if rt.end.ch == nil {
+		f()
+		return
+	}
+	defer func() {
+		r := recover()
+		if _, exit := r.(runExit); exit || r == nil {
+			return
+		}
+		if fault, _ := fault_of(r, ts.thread.panicOnFault, 0); fault != nil {
+			run_end_by(rt, fault)
+		} else {
+			run_end(rt)
+		}
+	}()
+	f()
 }
 
 // PyThreadState_EnterRun begins the use of ts by a Run on the calling
