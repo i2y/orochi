@@ -141,9 +141,6 @@ func slotIs[F any](slot *F, f F) bool { return *(*unsafe.Pointer)(unsafe.Pointer
 var (
 	staticTypes     []*TypeObject
 	staticTypesOnce failOnce
-	// staticInterned holds the strings interned while the static types
-	// were readied, which every interpreter shares.
-	staticInterned map[string]*StrObject
 	// staticTypeSubclasses are the static subclasses of each static type.
 	staticTypeSubclasses map[*TypeObject][]*TypeObject
 	// staticTypesReady is set once the static types are ready.
@@ -235,15 +232,16 @@ func initStaticTypes() {
 		} {
 			PyUnicode_InternFromString(ts, s)
 		}
-		static := make(map[string]*StrObject, interp.interned.n)
+		// The strings interned while the static types were readied are those
+		// that every interpreter shares.
 		for _, s := range interp.interned.strs {
 			if s != nil {
 				s.interned = SSTATE_INTERNED_IMMORTAL_STATIC
 				unicodeHash(s)
-				static[PyUnicode_AsUTF8(s)] = s
 			}
 		}
-		staticInterned = static
+		sharedStrs.add(&interp.interned)
+		nstatic = sharedStrs.n.Load()
 		freezeSharedObjects(ts)
 		staticTypesReady = true
 	})

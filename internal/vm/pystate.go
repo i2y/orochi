@@ -39,17 +39,14 @@ type Interpreter struct {
 	embedderAuditHook Py_InterpreterAuditHook
 
 	// The interned strings (CPython's interned dict) other than the static
-	// ones (staticInterned).
+	// ones and the shared ones.
 	interned internTable
 	// internedOld are the interned strings that internedAge has moved out of
 	// interned, which hold no string alive.
 	internedOld internOldTable
-	// codeShare is what the interpreter has of the code of the executable that
-	// others have read before it (code_shared.go), or nil. sharedInterned are
-	// the interned strings that it does not have alone: those of codeShare,
-	// else staticInterned.
-	codeShare      *codeShare
-	sharedInterned map[string]*StrObject
+	// nshared is how many of sharedStrs are interned strings of this
+	// interpreter: those that were there when it was made.
+	nshared uint32
 	// typeCache is the type attribute lookup cache (interp->types.type_cache,
 	// typeobject.go).
 	typeCache typeCache
@@ -874,13 +871,8 @@ func _PyInterpreterState_Enable(runtime *_PyRuntimeState) PyStatus {
 // interpreter, which keeps a dict for each (staticDicts).
 func alloc_interpreter() *Interpreter {
 	initStaticTypes()
-	share, interned := currentCodeShare(), staticInterned
-	if share != nil {
-		interned = share.interned
-	}
 	return &Interpreter{
-		codeShare:        share,
-		sharedInterned:   interned,
+		nshared:          shareLibraryCode(),
 		typeCache:        start_type_cache(),
 		_whence:          _PyInterpreterState_WHENCE_NOTSET,
 		recursionLimit:   defaultRecursionLimit,

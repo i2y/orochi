@@ -1612,7 +1612,7 @@ func sys_getunicodeinternedsize(ts *ThreadState, module Value, args []Value, kwn
 		}
 	}
 	// _PyUnicode_InternedSize, _PyUnicode_InternedSize_Immortal
-	size := len(staticInterned)
+	size := int(nstatic)
 	if _only_immortal == 0 {
 		size += internedSize(ts.interp)
 	}

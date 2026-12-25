@@ -43,11 +43,34 @@ func startAndEnd(t *testing.T, n int) {
 	}
 }
 
-// newestShare is the codeShare that the next interpreter gets, unless a new one is due.
-func newestShare() *codeShare {
+// sharedTemplates returns the templates that the process has.
+func sharedTemplates() map[codeData]*codeTemplate {
+	libraryCode.mu.Lock()
+	defer libraryCode.mu.Unlock()
+	return maps.Clone(libraryCode.templates)
+}
+
+// sharedCounts are the numbers of what the interpreters of the process share.
+func sharedCounts() [3]int {
 	libraryCode.making.Lock()
 	defer libraryCode.making.Unlock()
-	return libraryCode.share
+	return [3]int{len(sharedTemplates()), int(sharedStrs.n.Load()), specializedCodes.n}
+}
+
+// sharedStrOf returns the shared str of the text key that interp sees, or nil.
+func sharedStrOf(interp *Interpreter, key string) *StrObject {
+	return sharedStrs.find(key, internHash(key), interp.nshared)
+}
+
+// eachSpecialized calls f for each place of specialized instructions.
+func eachSpecialized(f func(c *specializedCode)) {
+	if places := specializedCodes.places.Load(); places != nil {
+		for i := range *places {
+			if c := (*places)[i].Load(); c != nil {
+				f(c)
+			}
+		}
+	}
 }
 
 // rootOf returns the code object that the code objects of tmpl are made after.
@@ -90,33 +113,33 @@ func eachObject(v Value, seen map[*Object]bool, f func(v Value)) {
 func TestSharedCodeIsMadeForTheSecond(t *testing.T) {
 	inFreshProcess(t, func(t *testing.T) {
 		startAndEnd(t, 1)
-		if newestShare() != nil {
-			t.Error("the first interpreter made templates")
+		if n := sharedCounts(); n != [3]int{0, int(nstatic), 0} {
+			t.Errorf("the first interpreter made templates: %d", n)
 		}
 		wanted := slices.Clone(libraryCode.wanted)
 		if len(wanted) < 10 {
 			t.Errorf("the first interpreter has read %d code objects", len(wanted))
 		}
 		startAndEnd(t, 1)
-		share := newestShare()
-		if share == nil {
-			t.Fatal("the second interpreter made no templates")
+		share, templates := sharedCounts(), sharedTemplates()
+		if share[0] == 0 || share[1] <= int(nstatic) || share[2] == 0 {
+			t.Fatalf("the second interpreter made no templates: %d", share)
 		}
 		for _, data := range wanted {
-			if share.templates[codeDataOf(data)] == nil {
+			if templates[codeDataOf(data)] == nil {
 				t.Errorf("no template of the code object of %d bytes that begins with %q", len(data), data[:80])
 			}
 		}
 		startAndEnd(t, 2)
-		if newestShare() != share {
-			t.Error("a later interpreter that reads nothing new made templates again")
+		if n := sharedCounts(); n != share {
+			t.Errorf("a later interpreter that reads nothing new made templates again: %d, before %d", n, share)
 		}
 		ran := 0
-		for _, s := range share.specialized {
-			if s.load() != nil {
+		eachSpecialized(func(c *specializedCode) {
+			if c.load() != nil {
 				ran++
 			}
-		}
+		})
 		if ran < 100 {
 			t.Errorf("the specialized instructions of %d code objects are kept", ran)
 		}
@@ -142,7 +165,7 @@ func TestSharedCodeOfAFailedStart(t *testing.T) {
 		}
 		PyRuntime_Abandon(ts)
 		startAndEnd(t, 1)
-		if share := newestShare(); share == nil || len(share.templates) != read {
+		if len(sharedTemplates()) != read {
 			t.Error("the next interpreter has no templates of what the first has read")
 		}
 		startAndEnd(t, 2)
@@ -158,11 +181,11 @@ func TestSharedCodeEqualsWhatMarshalReads(t *testing.T) {
 		defer Py_FinalizeEx(plain)
 		ts := newInitializedThreadState(t)
 		defer Py_FinalizeEx(ts)
-		if plain.interp.codeShare != nil || ts.interp.codeShare == nil {
+		if plain.interp.nshared != nstatic || ts.interp.nshared == nstatic {
 			t.Fatal("the first interpreter has templates or the second has none")
 		}
 		kinds := make(map[string]int)
-		for data, tmpl := range ts.interp.codeShare.templates {
+		for data, tmpl := range sharedTemplates() {
 			var want, got []string
 			describe := func(ts *ThreadState, co Value, to *[]string) {
 				number := make(map[*Object]int)
@@ -229,19 +252,19 @@ func TestSharedCodeSharesNothingThatChanges(t *testing.T) {
 		a, b := newInitializedThreadState(t), newInitializedThreadState(t)
 		defer Py_FinalizeEx(a)
 		defer Py_FinalizeEx(b)
-		share := a.interp.codeShare
-		if share == nil || b.interp.codeShare != share {
+		templates := sharedTemplates()
+		if len(templates) == 0 || a.interp.nshared == nstatic || b.interp.nshared != a.interp.nshared {
 			t.Fatal("the two interpreters do not share their templates")
 		}
 		reached := func(ts *ThreadState) map[*Object]bool {
 			seen := make(map[*Object]bool)
-			for _, tmpl := range share.templates {
+			for _, tmpl := range templates {
 				eachObject(tmpl.instantiate(ts), seen, func(Value) {})
 			}
 			return seen
 		}
 		ofA, ofB, both := reached(a), reached(b), 0
-		for _, tmpl := range share.templates {
+		for _, tmpl := range templates {
 			for _, o := range tmpl.objects {
 				var own *Object
 				switch o := o.(type) {
@@ -271,7 +294,7 @@ func TestSharedCodeSharesNothingThatChanges(t *testing.T) {
 			case PyUnicode_CheckExact(v):
 				if s := asStr(v); s.interned == SSTATE_NOT_INTERNED || s.hash == -1 || s.cat != catNone {
 					t.Errorf("the interpreters share the str %q: interned %d, hash %d, cat %d", s.goString(), s.interned, s.hash, s.cat)
-				} else if key := PyUnicode_AsUTF8(s); a.interp.sharedInterned[key] != s {
+				} else if key := PyUnicode_AsUTF8(s); sharedStrOf(a.interp, key) != s || sharedStrOf(b.interp, key) != s {
 					t.Errorf("the str %q that the interpreters share is not in their table", key)
 				}
 			case PyTuple_CheckExact(v):
@@ -365,10 +388,10 @@ os.path.join.__code__ = os.path.join.__code__.replace(co_name='joined')
 assert os.path.join('a', 'b') == 'a/b'
 `
 
-// startShareSnapshot describes what a codeShare holds: every field that a
+// startShareSnapshot describes what the interpreters share: every field that a
 // program could change by way of an interpreter.
-func startShareSnapshot(share *codeShare) map[string]string {
-	snap := map[string]string{"interned": fmt.Sprint(len(share.interned)), "templates": fmt.Sprint(len(share.templates))}
+func startShareSnapshot() map[string]string {
+	snap := map[string]string{"counts": fmt.Sprint(sharedCounts())}
 	seen := make(map[*Object]bool)
 	note := func(v Value) {
 		key := fmt.Sprintf("%s object %p", Py_TYPE(v).TpName, v.O)
@@ -390,14 +413,17 @@ func startShareSnapshot(share *codeShare) map[string]string {
 				co.coLazy.Load(), co.coMonitoring, co.coWeakreflist, co.coExceptiontable, co.kinds())
 		}
 	}
-	for _, tmpl := range share.templates {
+	for _, tmpl := range sharedTemplates() {
 		eachObject(rootOf(tmpl).value(), seen, note)
 	}
-	for p, s := range share.specialized {
-		if made := s.load(); made != nil {
-			snap[fmt.Sprintf("specialized object %p", p)] = fmt.Sprintf("instrs=%v pool=%v", made.instrs, made.pool)
-		}
+	for _, s := range sharedStrs.places.Load().strs[:sharedStrs.n.Load()] {
+		note(s.value())
 	}
+	eachSpecialized(func(c *specializedCode) {
+		if made := c.load(); made != nil {
+			snap[fmt.Sprintf("specialized object %p", c.encoded)] = fmt.Sprintf("instrs=%v pool=%v", made.instrs, made.pool)
+		}
+	})
 	return snap
 }
 
@@ -407,21 +433,20 @@ func startShareSnapshot(share *codeShare) map[string]string {
 func TestSharedCodeUnchanged(t *testing.T) {
 	inFreshProcess(t, func(t *testing.T) {
 		startAndEnd(t, 2)
-		if err := runIsolatedProgram(sharedCodeWorkload); err != nil {
-			t.Fatal(err)
+		// The third one makes the templates of the modules that the first two
+		// have read, and specializes all that the workload runs.
+		for range 3 {
+			if err := runIsolatedProgram(sharedCodeWorkload); err != nil {
+				t.Fatal(err)
+			}
 		}
-		// That has specialized all that the workload runs.
-		share := newestShare()
-		before := startShareSnapshot(share)
+		before := startShareSnapshot()
 		for i := 1; i <= 2; i++ {
 			if err := runIsolatedProgram(sharedCodeWorkload); err != nil {
 				t.Fatalf("interpreter %d: %v", i, err)
 			}
 		}
-		if newestShare() != share {
-			t.Error("there are new templates")
-		}
-		after := startShareSnapshot(share)
+		after := startShareSnapshot()
 		if !maps.Equal(before, after) {
 			for _, d := range diffSharedState(before, after) {
 				t.Errorf("changed: %s", d)
@@ -556,7 +581,7 @@ func TestSharedCodeOfTheHost(t *testing.T) {
 		defer Py_FinalizeEx(first)
 		second := startWith(t, func(ts *ThreadState) {})
 		defer Py_FinalizeEx(second)
-		if share := second.interp.codeShare; share == nil || len(share.templates) < 5 {
+		if len(sharedTemplates()) < 5 || second.interp.nshared == nstatic {
 			t.Error("the second interpreter has no templates of the frozen modules")
 		}
 		if codeTemplateOf(second, data) != nil {
@@ -693,8 +718,8 @@ def f(a, *, b=(1, 'two words', b'three')):
 }
 
 // TestSharedCodeInSteps: the code that interpreters read after their start makes a
-// template when it is read for the second time. The next interpreter has it when there is
-// a quarter more than before, else a later one has.
+// template when it is read for the second time, which every interpreter made after that
+// has, however small it is, and none made before.
 func TestSharedCodeInSteps(t *testing.T) {
 	inFreshProcess(t, func(t *testing.T) {
 		start := func() *ThreadState {
@@ -712,28 +737,34 @@ func TestSharedCodeInSteps(t *testing.T) {
 		}
 		start()
 		second := start()
-		large := read(second, "a_large_module", libraryCode.size/codeShareMore)
+		large := read(second, "a_large_module", 100_000)
 		third := start()
-		if third.interp.codeShare != second.interp.codeShare || internedLookup(third.interp, "a_large_module") != nil {
+		if third.interp.nshared != second.interp.nshared || internedLookup(third.interp, "a_large_module") != nil {
 			t.Error("what one interpreter has read after its start is shared")
 		}
 		readOfLibrary(third, large)
 		fourth := start()
-		if codeTemplateOf(third, large) != nil || codeTemplateOf(fourth, large) == nil {
+		if codeTemplateOf(second, large) != nil || codeTemplateOf(third, large) != nil || codeTemplateOf(fourth, large) == nil {
 			t.Fatal("the code that two interpreters have read is not that of the next one")
 		}
-		if name := internedLookup(fourth.interp, "a_large_module"); name == nil || !Is(name.value(), asCode(readOfLibrary(fourth, large)).coNames.ObItem[0]) {
+		name := internedLookup(fourth.interp, "a_large_module")
+		if name == nil || !Is(name.value(), asCode(readOfLibrary(fourth, large)).coNames.ObItem[0]) {
 			t.Error("the name in the template is not the interned one")
+		}
+		for i, ts := range []*ThreadState{second, third} {
+			own := internedLookup(ts.interp, "a_large_module")
+			if own == nil || own == name || PyUnicode_InternFromString(ts, "a_large_module") != own ||
+				!Is(own.value(), asCode(readOfLibrary(ts, large)).coNames.ObItem[0]) {
+				t.Errorf("interpreter %d, which is older than the template, has not its own name", i+2)
+			}
 		}
 		small := read(fourth, "a_small_module", 10)
 		readOfLibrary(fourth, small)
-		for i := range codeShareWait - 1 {
-			if ts := start(); ts.interp.codeShare != fourth.interp.codeShare {
-				t.Fatalf("interpreter %d after a small module has a new codeShare", i+1)
-			}
+		if codeTemplateOf(fourth, small) != nil {
+			t.Error("an interpreter has a template of what it has read itself")
 		}
-		if last := start(); codeTemplateOf(last, small) == nil || codeTemplateOf(last, large) == nil {
-			t.Errorf("the code of a small module makes no template for the %dth interpreter after it", codeShareWait)
+		if fifth := start(); codeTemplateOf(fifth, small) == nil || codeTemplateOf(fifth, large) != codeTemplateOf(fourth, large) {
+			t.Error("the interpreter after the second reading of a small module has not the templates of both")
 		}
 	})
 }
@@ -773,7 +804,6 @@ func TestSharedCodeWhileOthersStart(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		startAndEnd(t, codeShareWait)
 		last := startWith(t, func(ts *ThreadState) {})
 		defer Py_FinalizeEx(last)
 		for m, data := range modules {
@@ -822,7 +852,7 @@ func TestSharedCodeOwnParts(t *testing.T) {
 		}
 		eachObject(marshalTestCompile(t, ts, src, "other.py").value(), seen, version)
 		for range 2 {
-			for _, tmpl := range ts.interp.codeShare.templates {
+			for _, tmpl := range sharedTemplates() {
 				eachObject(tmpl.instantiate(ts), seen, version)
 			}
 		}
@@ -887,7 +917,7 @@ func TestSharedCodeWithoutDebugRanges(t *testing.T) {
 				t.Error("an interpreter has no columns")
 			}
 		}
-		if newestShare() == nil {
+		if len(sharedTemplates()) == 0 {
 			t.Error("no templates")
 		}
 		if columns(start(0)) {
@@ -903,12 +933,11 @@ func TestSharedCodeLimits(t *testing.T) {
 	inFreshProcess(t, func(t *testing.T) {
 		libraryCode.size = libraryCodeMax - 100_000
 		startAndEnd(t, 1)
-		libraryCode.waited = codeShareWait
 		startAndEnd(t, 1)
 		if libraryCode.size > libraryCodeMax {
 			t.Errorf("templates of %d bytes, want at most %d", libraryCode.size, libraryCodeMax)
 		}
-		if n := len(newestShare().templates); n == 0 || n > 8 {
+		if n := len(sharedTemplates()); n == 0 || n > 8 {
 			t.Errorf("%d templates of the first 100,000 bytes", n)
 		}
 
@@ -924,17 +953,18 @@ func TestSharedCodeLimits(t *testing.T) {
 			t.Error("a list has a template")
 		}
 
-		share := &codeShare{specialized: make(map[*byte]*specializedCode)}
 		one, two, same := newCodeObject(), newCodeObject(), newCodeObject()
 		one.setInstrsData("instructions")
 		two.setInstrsData("others")
 		same.setInstrsData(one.instrsData())
-		share.addSpecialized([]templateObject{&templateCode{co: one}, &templateCode{co: two}, &templateCode{co: same}})
-		ts.interp.codeShare = share
-		if sharedSpecialized(ts, one) != nil || sharedSpecialized(ts, same) != nil {
+		specializedCodes.add([]templateObject{&templateCode{co: one}, &templateCode{co: two}, &templateCode{co: same}})
+		for _, co := range []*PyCodeObject{one, two, same} {
+			sharedSpecialized(co).leave(&specializedInstrs{})
+		}
+		if sharedSpecialized(one).load() != nil || sharedSpecialized(same).load() != nil {
 			t.Error("two code objects with one encoding share the specialized instructions")
 		}
-		if sharedSpecialized(ts, two) == nil {
+		if sharedSpecialized(two).load() == nil {
 			t.Error("a code object with its own encoding does not share the specialized instructions")
 		}
 	})
@@ -972,15 +1002,15 @@ func TestStartNames(t *testing.T) {
 			}
 		}
 		code := make(map[string]bool)
-		for _, tmpl := range second.interp.codeShare.templates {
+		for _, tmpl := range sharedTemplates() {
 			eachObject(rootOf(tmpl).value(), map[*Object]bool{}, func(v Value) {
 				if PyUnicode_Check(v) {
 					code[PyUnicode_AsUTF8(asStr(v))] = true
 				}
 			})
 		}
-		for name := range second.interp.sharedInterned {
-			if staticInterned[name] == nil && !tables[name] && !code[name] {
+		for _, s := range sharedStrs.places.Load().strs[nstatic:second.interp.nshared] {
+			if name := PyUnicode_AsUTF8(s); !tables[name] && !code[name] {
 				t.Errorf("%q is shared, and is no name of the tables or of the code of the start", name)
 			}
 		}

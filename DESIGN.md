@@ -1784,14 +1784,21 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   instructions and positions, and the specialized instructions, of which each takes a copy when it
   first runs the code. Code objects, frozensets, strs that are not interned and the tuples that hold
   one of these are the interpreter's own. An interned str is the only one of its text in an
-  interpreter, so the strs of the templates are in its table from the beginning: it takes the
-  newest templates when it is made and never others. The names in the modules of the executable that
+  interpreter, so the strs of the templates are among its interned ones from the beginning: the
+  process has one table of shared strs, to which strs are only added (`internal/vm/interned.go`), and an
+  interpreter sees those that were there when it was made, and uses the templates whose strs it
+  sees. The names in the modules of the executable that
   two interpreters have imported are therefore interned in the later ones, which a program can see
-  (`sys.intern(s) is s`); no other name passes from one to another. The next set of templates is made when
-  there is a quarter more to add, or after sixteen interpreters, and an interpreter that is made at
-  that moment waits for it (1 ms for a plain start, 14 ms for `asyncio`, `unittest` and twelve others).
+  (`sys.intern(s) is s`); no other name passes from one to another. The templates are made when the
+  next interpreter is, which waits for them (1 ms for a plain start, 14 ms for `asyncio`, `unittest` and
+  twelve others). Looking up a shared str or the place of the specialized instructions takes no lock.
   The marshal data of all templates is at most 4 MiB. The templates of a plain start take about
   0.8 MB, those of the fourteen modules 8 MB.
+- The interned strs of an interpreter (`internal/vm/interned.go`) are in hash tables with open
+  addressing: an array of 32-bit hashes and one of the strs, without the texts, which are those of the
+  strs. The hash is Go's (`hash/maphash`), since marshal looks up texts of which there is no str yet.
+  Those interned lately are held; when there are 8,192 of them, and as many as old ones, they become
+  old: weak pointers hold them, so that Go frees those that nothing else refers to.
 - `NewWithContext` starts an interpreter in two steps. The first (`Config.InitMain` 0) runs no
   code of the program. The second (`Py_InitializeMain`: the encodings, the `.pth` files,
   `sitecustomize`) runs as the code of a `Run` does, under the cancellation of the context

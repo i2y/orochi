@@ -11,6 +11,7 @@ package vm
 
 import (
 	"hash/maphash"
+	"sync/atomic"
 	"weak"
 
 	"github.com/i2y/orochi/internal/gutf8"
@@ -161,6 +162,97 @@ func (t *internOldTable) put(p weak.Pointer[StrObject], h uint32) {
 	t.n++
 }
 
+// sharedStrs are the interned strs that the interpreters of the process share:
+// first the static ones, of which there are nstatic, and then those of the
+// templates of code_shared.go. A str is only added. An interned str is the only
+// one of its text in an interpreter, so each sees only those that were there when
+// it was made: the first interp.nshared.
+var (
+	sharedStrs sharedInternTable
+	nstatic    uint32
+)
+
+// A sharedInternTable holds interned strs in the order in which they were added.
+// find takes no lock and can run while add does. Calls of add exclude each other.
+type sharedInternTable struct {
+	places atomic.Pointer[sharedInternPlaces]
+	n      atomic.Uint32
+}
+
+type sharedInternPlaces struct {
+	// slots hold the hash of a str in the upper half and its number, from 1, in
+	// the lower, or 0. A str is stored before its slot is.
+	slots []atomic.Uint64
+	strs  []*StrObject
+}
+
+// find returns the str among the first n whose generalized UTF-8 is key and
+// whose hash is h, or nil.
+func (t *sharedInternTable) find(key string, h, n uint32) *StrObject {
+	p := t.places.Load()
+	if p == nil {
+		return nil // while the static types are readied
+	}
+	for i := internPlace(h, len(p.slots)); ; {
+		slot := p.slots[i].Load()
+		if slot == 0 {
+			return nil
+		}
+		// The str of a higher number can be under way.
+		if at := uint32(slot); uint32(slot>>32) == h && at <= n {
+			if s := p.strs[at-1]; internedIs(s, key) {
+				return s
+			}
+		}
+		if i++; i == len(p.slots) {
+			i = 0
+		}
+	}
+}
+
+// add adds the strs of from, which the table does not have. What reads them has
+// taken the new t.n.
+func (t *sharedInternTable) add(from *internTable) {
+	n := int(t.n.Load())
+	p := t.places.Load()
+	if room := internRoom(n + from.n); p == nil || room > len(p.slots) {
+		if p != nil {
+			room = max(room, len(p.slots)+len(p.slots)/2)
+		}
+		// The number of strs that fit is that for which internRoom gives room.
+		next := &sharedInternPlaces{slots: make([]atomic.Uint64, room), strs: make([]*StrObject, max(n+from.n, room*3/4))}
+		if p != nil {
+			copy(next.strs, p.strs[:n])
+			for i := range p.slots {
+				if slot := p.slots[i].Load(); slot != 0 {
+					next.put(slot)
+				}
+			}
+		}
+		p = next
+	}
+	for i, h := range from.hashes {
+		if h != 0 {
+			p.strs[n] = from.strs[i]
+			n++
+			p.put(uint64(h)<<32 | uint64(n))
+		}
+	}
+	t.places.Store(p)
+	t.n.Store(uint32(n))
+}
+
+// put stores slot at the first empty place for its hash.
+func (p *sharedInternPlaces) put(slot uint64) {
+	i := internPlace(uint32(slot>>32), len(p.slots))
+	for p.slots[i].Load() != 0 {
+		if i++; i == len(p.slots) {
+			i = 0
+		}
+	}
+	p.slots[i].Store(slot)
+}
+
 // internedMin is the number of strings in the table of the interned strings
 // below which internedAge does not run.
 const internedMin = 8192
@@ -198,20 +290,21 @@ func internedAge(interp *Interpreter) {
 // internedLookup returns the interned string whose generalized UTF-8 is key, or
 // nil when there is none or it is one of the old ones (internedAge).
 func internedLookup(interp *Interpreter, key string) *StrObject {
-	if t, ok := interp.sharedInterned[key]; ok {
-		return t
+	h := internHash(key)
+	if s := sharedStrs.find(key, h, interp.nshared); s != nil {
+		return s
 	}
-	return interp.interned.find(key, internHash(key))
+	return interp.interned.find(key, h)
 }
 
 // internStr returns the string of interp's table equal to s.
 func internStr(interp *Interpreter, s *StrObject) *StrObject {
 	// The key is the generalized UTF-8, which is one-to-one.
 	key := PyUnicode_AsUTF8(s)
-	if t, ok := interp.sharedInterned[key]; ok {
+	h := internHash(key)
+	if t := sharedStrs.find(key, h, interp.nshared); t != nil {
 		return t
 	}
-	h := internHash(key)
 	if t := interp.interned.find(key, h); t != nil {
 		return t
 	}
@@ -235,7 +328,7 @@ func internNew(interp *Interpreter, s *StrObject, key string, h uint32) *StrObje
 // internedSize is the number of the interned strings of interp that are not
 // static.
 func internedSize(interp *Interpreter) int {
-	n := interp.interned.n + len(interp.sharedInterned) - len(staticInterned)
+	n := interp.interned.n + int(interp.nshared-nstatic)
 	for i, h := range interp.internedOld.hashes {
 		if h != 0 {
 			if s := interp.internedOld.strs[i].Value(); s != nil && !interp.interned.has(s, h) {
@@ -250,14 +343,14 @@ func internedSize(interp *Interpreter) int {
 // UTF-8 s.
 func PyUnicode_InternFromString(ts *ThreadState, s string) *StrObject {
 	interp := ts.interp
-	if t, ok := interp.sharedInterned[s]; ok {
+	h := internHash(s)
+	if t := sharedStrs.find(s, h, interp.nshared); t != nil {
 		return t
 	}
-	h := internHash(s)
 	if t := interp.interned.find(s, h); t != nil {
 		return t
 	}
-	if staticInterned == nil {
+	if nstatic == 0 {
 		return internNew(interp, staticStr(s), s, h)
 	}
 	u := unicodeFromString(s)

@@ -14,10 +14,10 @@
 // the tuples that hold one of these.
 //
 // An interned str is the only one of its text in an interpreter, so the strs of
-// the templates must be in its table from its beginning. An interpreter takes
-// the newest codeShare when it is made, and keeps it; what others add to the
-// next one it does not see. A codeShare does not change once it is published,
-// and holds nothing of an interpreter: its objects are made for it.
+// the templates must be in its table from its beginning: it sees those of
+// sharedStrs that are there when it is made, and uses a template only when it
+// sees all strs of it. What is shared does not change and holds nothing of an
+// interpreter: its objects are made for it.
 
 package vm
 
@@ -32,19 +32,6 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
-// A codeShare is what the interpreters made since it was published share of
-// the code of the executable.
-type codeShare struct {
-	// interned are the static strings (staticInterned), the interned strs of
-	// the templates, and the names of startNameTables.
-	interned map[string]*StrObject
-	// templates are the templates of code objects, by their marshal data.
-	templates map[codeData]*codeTemplate
-	// specialized are the specialized instructions of the code of the
-	// templates, by the address of its encoded instructions.
-	specialized map[*byte]*specializedCode
-}
-
 // codeData is the marshal data of a code object, a string of the executable.
 type codeData struct {
 	p *byte
@@ -55,18 +42,17 @@ func codeDataOf(data string) codeData { return codeData{unsafe.StringData(data),
 
 // libraryCode is the state of the templates.
 var libraryCode struct {
-	making sync.Mutex // of share, held while the next one is made
-	share  *codeShare // the newest, or nil
+	making sync.Mutex // held while templates are made
 
 	mu sync.Mutex
+	// templates are the templates of code objects, by their marshal data.
+	templates map[codeData]*codeTemplate
 	// noted are the data that interpreters have read, true for those that have
-	// a template or are wanted for the next codeShare. size and wantedSize are
-	// the bytes of both and of the wanted ones.
-	noted            map[codeData]bool
-	wanted           []string
-	size, wantedSize int
-	// waited is the number of the interpreters made since something is wanted.
-	waited int
+	// a template or are wanted for the next interpreter. size is the bytes of
+	// these.
+	noted  map[codeData]bool
+	wanted []string
+	size   int
 }
 
 // libraryCodeMax is how many bytes of marshal data make templates. The modules of
@@ -74,18 +60,22 @@ var libraryCode struct {
 // programs import ever new modules does not fill the memory with them.
 const libraryCodeMax = 4 << 20
 
-// currentCodeShare returns the newest codeShare for a new interpreter, or nil
-// when nothing has been read. It makes the next one before when that is due
-// (takeLibraryCode); the interpreters that are made meanwhile wait for it: it
-// takes a few milliseconds, and each import of a module is faster with it.
-func currentCodeShare() *codeShare {
+// shareLibraryCode makes the templates that are wanted, and returns the number of
+// the shared strs for a new interpreter. The interpreters that are made meanwhile
+// wait for the templates: that takes a few milliseconds, and each import of a
+// module is faster with them.
+func shareLibraryCode() uint32 {
 	s := &libraryCode
 	s.making.Lock()
 	defer s.making.Unlock()
-	if wanted := takeLibraryCode(); wanted != nil {
-		s.share = newCodeShare(s.share, wanted)
+	s.mu.Lock()
+	wanted := s.wanted
+	s.wanted = nil
+	s.mu.Unlock()
+	if len(wanted) != 0 {
+		makeCodeTemplates(wanted)
 	}
-	return s.share
+	return sharedStrs.n.Load()
 }
 
 // noteLibraryCode notes that the interpreter of ts has read the code object with
@@ -119,54 +109,16 @@ func noteLibraryCode(ts *ThreadState, data string) {
 	s.noted[key] = true
 	s.wanted = append(s.wanted, data)
 	s.size += len(data)
-	s.wantedSize += len(data)
 }
 
-// A codeShare has maps of its own, which live as long as an interpreter that was
-// made with it. So the next one waits until it has a quarter more, or until
-// sixteen interpreters have been made without it.
-const (
-	codeShareMore = 4
-	codeShareWait = 16
-)
-
-// takeLibraryCode returns the data that the next codeShare is to have the
-// templates of too, or nil while none is due.
-func takeLibraryCode() []string {
-	s := &libraryCode
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.wanted) == 0 {
-		return nil
-	}
-	have := s.size - s.wantedSize
-	if s.waited++; s.wantedSize < have/codeShareMore && s.waited < codeShareWait {
-		return nil
-	}
-	wanted := s.wanted
-	s.wanted, s.wantedSize, s.waited = nil, 0, 0
-	return wanted
-}
-
-// newCodeShare returns old, which can be nil, with the templates of the code
-// objects that wanted are the marshal data of.
-func newCodeShare(old *codeShare, wanted []string) *codeShare {
-	if old == nil {
-		old = &codeShare{interned: staticInterned}
-	}
-	share := &codeShare{
-		interned:    old.interned,
-		templates:   maps.Clone(old.templates),
-		specialized: maps.Clone(old.specialized),
-	}
-	if share.templates == nil {
-		share.templates, share.specialized = make(map[codeData]*codeTemplate), make(map[*byte]*specializedCode)
-	}
+// makeCodeTemplates makes the templates of the code objects that wanted are the
+// marshal data of. The caller holds libraryCode.making.
+func makeCodeTemplates(wanted []string) {
 	// The objects are made in an interpreter that runs no code, which
 	// nothing but this function sees.
 	interp := &Interpreter{
 		typeCache:        new_type_cache(),
-		sharedInterned:   old.interned,
+		nshared:          sharedStrs.n.Load(),
 		keepsInterned:    true,
 		staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
 		staticDicts:      make([]*DictObject, len(staticDictTypes)),
@@ -175,11 +127,12 @@ func newCodeShare(old *codeShare, wanted []string) *codeShare {
 	}
 	interp.config.CodeDebugRanges = 1
 	ts := &ThreadState{interp: interp, cRecursionRemaining: defaultCRecursionLimit, pyRecursionRemaining: defaultRecursionLimit}
-	if old.templates == nil {
+	if interp.nshared == nstatic {
 		for _, table := range startNameTables {
 			table(func(name string) { PyUnicode_InternFromString(ts, name) })
 		}
 	}
+	made := make(map[codeData]*codeTemplate, len(wanted))
 	var objects []templateObject
 	for _, data := range wanted {
 		co := readTrusted(ts, data, true, r_object)
@@ -193,19 +146,27 @@ func newCodeShare(old *codeShare, wanted []string) *codeShare {
 		if !ok {
 			continue
 		}
-		share.templates[codeDataOf(data)] = &codeTemplate{root: int(root.own), objects: slices.Clone(objects), nstrs: b.nstrs}
-		share.addSpecialized(objects)
+		made[codeDataOf(data)] = &codeTemplate{root: int(root.own), objects: slices.Clone(objects), nstrs: b.nstrs}
+		specializedCodes.add(objects)
 	}
-	share.interned = make(map[string]*StrObject, len(old.interned)+interp.interned.n)
-	maps.Copy(share.interned, old.interned)
 	for _, s := range interp.interned.strs {
 		if s != nil {
 			s.cat = catNone
 			unicodeHash(s)
-			share.interned[PyUnicode_AsUTF8(s)] = s
 		}
 	}
-	return share
+	sharedStrs.add(&interp.interned)
+	n := sharedStrs.n.Load()
+	libraryCode.mu.Lock()
+	defer libraryCode.mu.Unlock()
+	if libraryCode.templates == nil {
+		libraryCode.templates = made
+	} else {
+		maps.Copy(libraryCode.templates, made)
+	}
+	for _, t := range made {
+		t.nshared = n
+	}
 }
 
 // startNameTables call name with the names of the functions and the constants of
@@ -231,25 +192,6 @@ func (def *PyModuleDef) functionNames(name func(string)) {
 	}
 }
 
-// addSpecialized makes the places of the specialized instructions of the code
-// objects among objects.
-func (share *codeShare) addSpecialized(objects []templateObject) {
-	for _, o := range objects {
-		c, ok := o.(*templateCode)
-		if !ok || c.co.instrsData() == "" {
-			continue
-		}
-		p := unsafe.StringData(c.co.instrsData())
-		if _, twice := share.specialized[p]; twice {
-			// Two code objects of one bytes object: which tables belong to it
-			// cannot be told.
-			share.specialized[p] = nil
-		} else {
-			share.specialized[p] = new(specializedCode)
-		}
-	}
-}
-
 // A codeTemplate makes equal code objects of one marshal data.
 type codeTemplate struct {
 	// objects are what each interpreter has of its own, each after those
@@ -257,6 +199,9 @@ type codeTemplate struct {
 	objects []templateObject
 	root    int
 	nstrs   int // the number of strs among objects
+	// nshared is the number of the shared strs that an interpreter must see:
+	// those of the template are among them.
+	nshared uint32
 }
 
 // A templateObject is one object of a template: a *StrObject, *templateTuple,
@@ -312,7 +257,7 @@ func (b *codeTemplateBuilder) add(v Value) (templateRef, bool) {
 	switch {
 	case Is(v, Py_None), Is(v, Py_Ellipsis), Is(v, Py_True), Is(v, Py_False), PyLong_CheckExact(v), PyFloat_CheckExact(v), PyComplex_CheckExact(v):
 	case PyUnicode_CheckExact(v):
-		// newCodeShare readies the new interned ones, and the static ones,
+		// makeCodeTemplates readies the new interned ones, and the static ones,
 		// which running interpreters use, are ready.
 		if s := asStr(v); s.interned == SSTATE_NOT_INTERNED {
 			s.cat = catNone
@@ -504,24 +449,34 @@ func (t *templateSet) instantiate(made []*Object) *PySetObject {
 // codeTemplateOf returns the template that the interpreter of ts has for the
 // marshal data data, a string that codeDataOf identifies, or nil.
 func codeTemplateOf(ts *ThreadState, data string) *codeTemplate {
-	if share := ts.interp.codeShare; share != nil && ts.interp.config.CodeDebugRanges != 0 {
-		return share.templates[codeDataOf(data)]
+	if ts.interp.config.CodeDebugRanges == 0 {
+		return nil
+	}
+	libraryCode.mu.Lock()
+	defer libraryCode.mu.Unlock()
+	if t := libraryCode.templates[codeDataOf(data)]; t != nil && t.nshared <= ts.interp.nshared {
+		return t
 	}
 	return nil
+}
+
+// specializedCodes are the places of the specialized instructions of the code
+// objects of the templates, by the address of their encoded instructions. find
+// takes no lock and can run while add does: interpreters that run in parallel
+// do not wait for each other when they first run a function. Calls of add
+// exclude each other.
+var specializedCodes specializedTable
+
+type specializedTable struct {
+	places atomic.Pointer[[]atomic.Pointer[specializedCode]]
+	n      int
 }
 
 // specializedCode holds what codeQuicken makes of the code objects of one code
 // of a template: the first interpreter that runs it leaves it here.
 type specializedCode struct {
-	code atomic.Pointer[specializedInstrs]
-}
-
-// load returns what an interpreter has left in s, which can be nil, or nil.
-func (s *specializedCode) load() *specializedInstrs {
-	if s == nil {
-		return nil
-	}
-	return s.code.Load()
+	encoded *byte
+	code    atomic.Pointer[specializedInstrs] // or &specializedClosed
 }
 
 type specializedInstrs struct {
@@ -530,11 +485,116 @@ type specializedInstrs struct {
 	ncaches int32
 }
 
-// sharedSpecialized returns the place of the specialized instructions of co,
-// or nil when it is not of a template.
-func sharedSpecialized(ts *ThreadState, co *PyCodeObject) *specializedCode {
-	if ts == nil || ts.interp.codeShare == nil || co.instrsData() == "" || co.code != nil {
+// specializedClosed is in a place that nothing is left in or taken from.
+var specializedClosed specializedInstrs
+
+// load returns what an interpreter has left in s, which can be nil, or nil.
+func (s *specializedCode) load() *specializedInstrs {
+	if s == nil {
 		return nil
 	}
-	return ts.interp.codeShare.specialized[unsafe.StringData(co.instrsData())]
+	if made := s.code.Load(); made != &specializedClosed {
+		return made
+	}
+	return nil
+}
+
+// leave leaves made in s for the other interpreters.
+func (s *specializedCode) leave(made *specializedInstrs) { s.code.CompareAndSwap(nil, made) }
+
+// specializedSearch returns the index of the place of encoded in places and what
+// is there, or that of the empty one where it would be and nil. (An empty place that
+// is read again can have got another code by then.)
+func specializedSearch(places []atomic.Pointer[specializedCode], encoded *byte) (int, *specializedCode) {
+	// The address does not change: it is one of the executable or of the heap.
+	h := uint32(uint64(uintptr(unsafe.Pointer(encoded))) * 0x9E3779B97F4A7C15 >> 32)
+	i := internPlace(h, len(places))
+	for {
+		if c := places[i].Load(); c == nil || c.encoded == encoded {
+			return i, c
+		}
+		if i++; i == len(places) {
+			i = 0
+		}
+	}
+}
+
+// find returns the place of the code whose encoded instructions are at encoded,
+// or nil.
+func (t *specializedTable) find(encoded *byte) *specializedCode {
+	places := t.places.Load()
+	if places == nil {
+		return nil
+	}
+	_, c := specializedSearch(*places, encoded)
+	return c
+}
+
+// add makes the places of the code objects among objects, those of one template.
+func (t *specializedTable) add(objects []templateObject) {
+	n := 0
+	for _, o := range objects {
+		if _, ok := o.(*templateCode); ok {
+			n++
+		}
+	}
+	places := t.places.Load()
+	if room := internRoom(t.n + n); places == nil || room > len(*places) {
+		if places != nil {
+			room = max(room, len(*places)+len(*places)/2)
+		}
+		next := make([]atomic.Pointer[specializedCode], room)
+		if places != nil {
+			for i := range *places {
+				if c := (*places)[i].Load(); c != nil {
+					at, _ := specializedSearch(next, c.encoded)
+					next[at].Store(c)
+				}
+			}
+		}
+		places = &next
+		t.places.Store(places)
+	}
+	// All places are closed until the last code object has been seen: another
+	// interpreter that has read the same code itself can find them already.
+	made := make([]specializedCode, 0, n)
+	var twice map[*specializedCode]bool
+	for _, o := range objects {
+		c, ok := o.(*templateCode)
+		if !ok || c.co.instrsData() == "" {
+			continue
+		}
+		encoded := unsafe.StringData(c.co.instrsData())
+		at, old := specializedSearch(*places, encoded)
+		if old != nil {
+			// Two code objects of one bytes object: which tables belong to it
+			// cannot be told, so the place stays closed.
+			if twice == nil {
+				twice = make(map[*specializedCode]bool)
+			}
+			twice[old] = true
+			old.code.Store(&specializedClosed)
+			continue
+		}
+		made = made[:len(made)+1]
+		place := &made[len(made)-1]
+		place.encoded = encoded
+		place.code.Store(&specializedClosed)
+		(*places)[at].Store(place)
+	}
+	t.n += len(made)
+	for i := range made {
+		if !twice[&made[i]] {
+			made[i].code.Store(nil)
+		}
+	}
+}
+
+// sharedSpecialized returns the place of the specialized instructions of co,
+// or nil when it is not of a template.
+func sharedSpecialized(co *PyCodeObject) *specializedCode {
+	if co.instrsData() == "" || co.code != nil {
+		return nil
+	}
+	return specializedCodes.find(unsafe.StringData(co.instrsData()))
 }
