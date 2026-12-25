@@ -874,8 +874,11 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   there is a collection when the objects that such callbacks watch and that are new since the last
   one are 250 at least, and as many as were there before (`internal/vm/weakrefgc.go`). The command
   gives these collections a sixth of the time, all embedding interpreters of a process together a
-  hundredth. The program waits for them while its live heap is at most 64 MB: Go keeps an object for
-  another collection when a weak reference to it is read during the marking.
+  hundredth. In the command there is one also when 10,000 such objects are new and the heap has
+  doubled since the last collection: that bounds the memory of a program that makes them quickly,
+  whose collections would take longer, and so come later, each time. The program waits for them while
+  its live heap is at most 64 MB: Go keeps an object for another collection when a weak reference to
+  it is read during the marking.
 - At the end of the run (`Py_FinalizeEx`, so the `orochi` command's exit and
   `Interpreter.Close`): every object that is registered and still alive is finalized, as
   CPython's module teardown finalizes the objects it drops. A registry of weak pointers holds

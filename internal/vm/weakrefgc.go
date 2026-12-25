@@ -31,7 +31,14 @@
 //
 // A collection takes processor time in proportion to the live heap, so it is
 // bounded: in a program that is orochi's own, the command or a compiled one, by a
-// weakrefGCShare-th of the time that passes, after a burst. In an embedding program,
+// weakrefGCShare-th of the time that passes, after a burst. That alone would let the
+// memory of a program that makes such objects quickly grow without end: the later a
+// collection comes, the more tables it finds, the longer it takes, and the later the
+// budget allows the next one. So there is one, whatever the budget says, when
+// weakrefGCMany lists are new and the heap has doubled since the last collection,
+// which takes a time in proportion to what the program has allocated since. Go's own
+// pace does not do that there: with GOGC=500 it waits for six times the heap, most of
+// which is tables. In an embedding program,
 // whose heap and GOGC are its own, these collections share the budget of the idle
 // ones (idlegc.go), a hundredth of the time for all interpreters together. It can
 // expect that its objects with callbacks stay longer than in the command, until
@@ -55,6 +62,10 @@ const (
 	// weakrefGCAgain is the number of lists between two looks when a collection
 	// is due and the budget does not allow it yet.
 	weakrefGCAgain = 50
+	// weakrefGCMany is the number of new lists from which on a heap that has doubled
+	// is a reason of its own. A program that makes other garbage most of all does not
+	// come to it.
+	weakrefGCMany = 10000
 	// weakrefGCPatience is how long to wait for the cleanups that queue the
 	// callbacks.
 	weakrefGCPatience = 10 * time.Millisecond
@@ -80,8 +91,9 @@ type weakrefGCState struct {
 	// made counts the lists that callbackLists has counted. cycle is what it was
 	// at the last collection, and look the value at which to look next.
 	made, cycle, look atomic.Int64
-	// due is set until _Py_RunGC starts the collection. The GIL guards it.
-	due bool
+	// due is set until _Py_RunGC starts the collection, and grown when that is
+	// because the heap has doubled. The GIL guards them.
+	due, grown bool
 }
 
 // weakrefListCounted is called when callbackLists counts the new list of obj in the
@@ -110,10 +122,15 @@ func (s *weakrefGCState) lookAt(ts *ThreadState, made int64) {
 		return
 	}
 	s.look.Store(made + weakrefGCAgain)
-	if weakrefGC.running.Load() || !weakrefGCAllowed(ts.interp) {
+	if weakrefGC.running.Load() || !weakrefGCPossible() {
 		return
 	}
-	s.due = true
+	own := weakrefGCOwn(ts.interp)
+	allowed := weakrefGCAllowed(own)
+	if !allowed && !(own && fresh >= weakrefGCMany && goHeapDoubled()) {
+		return
+	}
+	s.due, s.grown = true, !allowed
 	_Py_ScheduleGC(ts)
 }
 
@@ -125,17 +142,29 @@ func (s *weakrefGCState) cycled(made int64) {
 	}
 }
 
-// weakrefGCAllowed reports whether the budget of interp allows a collection now.
-func weakrefGCAllowed(interp *Interpreter) bool {
+// weakrefGCPossible reports whether there may be a collection now at all.
+func weakrefGCPossible() bool {
 	percent := [1]metrics.Sample{{Name: "/gc/gogc:percent"}}
 	metrics.Read(percent[:])
 	if v := percent[0].Value; v.Kind() == metrics.KindUint64 && v.Uint64() == math.MaxUint64 {
 		return false // GOGC=off
 	}
-	if unwindCollecting() {
-		return false // it finds what this would
-	}
-	if !weakrefGCOwn(interp) {
+	return !unwindCollecting() // it finds what this would
+}
+
+// goHeapDoubled reports whether the heap has twice the size that Go's last
+// collection left, with what has died since.
+func goHeapDoubled() bool {
+	heap := [2]metrics.Sample{{Name: "/gc/heap/live:bytes"}, {Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(heap[:])
+	live, now := heap[0].Value, heap[1].Value
+	return live.Kind() == metrics.KindUint64 && now.Kind() == metrics.KindUint64 && now.Uint64()/2 >= live.Uint64()
+}
+
+// weakrefGCAllowed reports whether the budget allows a collection now: that of the
+// programs that are orochi's own or that of the others.
+func weakrefGCAllowed(own bool) bool {
+	if !own {
 		idleBudget.mu.Lock()
 		defer idleBudget.mu.Unlock()
 		return idleBudget.allows(time.Now(), idle_burst, idle_share)
@@ -158,7 +187,8 @@ func weakrefGCOwn(interp *Interpreter) bool {
 // start does the collection that is due, or starts it when the heap is big. ts has
 // the GIL and is at a check of the eval breaker.
 func (s *weakrefGCState) start(ts *ThreadState) {
-	s.due = false
+	paid := !s.grown // out of the budget
+	s.due, s.grown = false, false
 	ts.interp.fin.demote(ts) // it can run Python code
 	python_sweep_all_frames(ts)
 	if !weakrefGC.running.CompareAndSwap(false, true) {
@@ -176,7 +206,9 @@ func (s *weakrefGCState) start(ts *ThreadState) {
 		// that out.
 		_, took := collectionCost(passed, goMarkingTime()-marking, processCPUTime()-process)
 		weakrefGC.collections.Add(1)
-		if own {
+		if !paid {
+			// The program has paid for it by what it has allocated.
+		} else if own {
 			weakrefGC.mu.Lock()
 			weakrefGC.budget.left -= took
 			weakrefGC.mu.Unlock()

@@ -157,6 +157,67 @@ values = before, collections()
 `)
 }
 
+// TestWeakrefGCGrown: where the budget allows no collection there is one when the
+// heap has doubled, so that the memory of a program that makes many objects and
+// drops them does not grow with the time that it runs. An embedding program has the
+// pace of its own GOGC for that.
+func TestWeakrefGCGrown(t *testing.T) {
+	g := newWeakrefGCTest(t, time.Hour)
+	defer debug.SetGCPercent(debug.SetGCPercent(500)) // as the command has it
+	share, spent := weakrefGCShare, collectBudget{left: -time.Hour, at: time.Now()}
+	weakrefGC.mu.Lock()
+	weakrefGC.budget, weakrefGCShare = spent, math.MaxInt64 // no time that passes counts
+	weakrefGC.mu.Unlock()
+	defer func() { weakrefGCShare = share }()
+	g.def("live", func(*ThreadState) Value { return PyLong_FromLong(int64(liveHeap())) })
+	g.must(`
+big = [[i] for i in range(300000)]
+refs = [None] * 100
+def callback(ref): pass
+def make(most):
+    # until there is a collection: the number of objects
+    before, n = collections(), 0
+    while n < most and collections() == before:
+        for i in range(100): refs[i] = weakref.ref(C(), callback)
+        n += 100
+        settle()
+    return n
+`)
+	runtime.GC()
+	g.checkTrue(`
+values, ok = [], True
+for _ in range(3):
+    heap = live()
+    n = make(20000 + heap // 50)
+    values.append((heap, n, alive()))
+    ok = ok and max(10000, heap // 1000) <= n < 20000 + heap // 50 and collections() == len(values)
+`)
+	weakrefGC.mu.Lock()
+	if left := weakrefGC.budget.left; left != spent.left {
+		t.Errorf("these collections took %v out of the budget", spent.left-left)
+	}
+	weakrefGC.mu.Unlock()
+
+	idleBudget.mu.Lock()
+	old := idleBudget.collectBudget
+	idleBudget.collectBudget = collectBudget{left: -1000 * time.Hour, at: time.Now()}
+	idleBudget.mu.Unlock()
+	defer func() {
+		idleBudget.mu.Lock()
+		idleBudget.collectBudget = old
+		idleBudget.mu.Unlock()
+	}()
+	gcPace.Lock()
+	gcPace.started = false // newWeakrefGCTest puts it back
+	gcPace.Unlock()
+	g.checkTrue(`
+before = collections()
+n = make(2 * values[-1][1])
+values = n, collections() - before
+ok = collections() == before
+`)
+}
+
 // TestWeakrefGCEmbedded: the collections of an embedding program come out of the
 // budget of the idle ones, which allows a few, whatever the number of the
 // processors is: Go marks in another way when there are three or fewer.
