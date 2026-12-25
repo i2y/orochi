@@ -591,19 +591,96 @@ func _PyLong_FromByteArray(ts *ThreadState, bytes []byte, little_endian, is_sign
 		}
 		return MakeInt(int64(x))
 	}
-	be := make([]byte, n)
-	for i := 0; i < n; i++ {
-		p := i
-		if little_endian {
-			p = n - 1 - i
-		}
-		be[i] = bytes[p]
+	words := make([]big.Word, (n+longWordBytes-1)/longWordBytes)
+	for k := range words {
+		words[k] = longGetWord(bytes, k, little_endian)
 	}
-	z := new(big.Int).SetBytes(be)
 	if is_signed {
-		z.Sub(z, new(big.Int).Lsh(bigOne, uint(8*n)))
+		// The absolute value is the two's complement of the bytes.
+		carry := big.Word(1)
+		for k, w := range words {
+			w = ^w + carry
+			if w != 0 {
+				carry = 0
+			}
+			words[k] = w
+		}
+		if r := n % longWordBytes; r != 0 {
+			words[len(words)-1] &= 1<<(8*r) - 1
+		}
+	}
+	z := new(big.Int).SetBits(words)
+	if is_signed {
+		z.Neg(z)
 	}
 	return PyLong_FromBig(z)
+}
+
+// longWordBytes is the size of a word of math/big.
+const longWordBytes = bits.UintSize / 8
+
+// longGetWord returns word k, counted from the least significant one, of the
+// number that bytes holds. The last word can have fewer bytes than the others.
+func longGetWord(bytes []byte, k int, little_endian bool) big.Word {
+	var w big.Word
+	if little_endian {
+		bytes = bytes[k*longWordBytes:]
+		if len(bytes) >= longWordBytes {
+			if longWordBytes == 8 {
+				return big.Word(binary.LittleEndian.Uint64(bytes))
+			}
+			return big.Word(binary.LittleEndian.Uint32(bytes))
+		}
+		for i, c := range bytes {
+			w |= big.Word(c) << (8 * i)
+		}
+		return w
+	}
+	bytes = bytes[:len(bytes)-k*longWordBytes]
+	if len(bytes) >= longWordBytes {
+		bytes = bytes[len(bytes)-longWordBytes:]
+		if longWordBytes == 8 {
+			return big.Word(binary.BigEndian.Uint64(bytes))
+		}
+		return big.Word(binary.BigEndian.Uint32(bytes))
+	}
+	for _, c := range bytes {
+		w = w<<8 | big.Word(c)
+	}
+	return w
+}
+
+// longPutWord stores w as word k of the number that bytes holds, as longGetWord
+// reads it. The bytes of w for which there is no room are left out.
+func longPutWord(bytes []byte, k int, little_endian bool, w big.Word) {
+	if little_endian {
+		bytes = bytes[k*longWordBytes:]
+		if len(bytes) >= longWordBytes {
+			if longWordBytes == 8 {
+				binary.LittleEndian.PutUint64(bytes, uint64(w))
+			} else {
+				binary.LittleEndian.PutUint32(bytes, uint32(w))
+			}
+			return
+		}
+		for i := range bytes {
+			bytes[i] = byte(w >> (8 * i))
+		}
+		return
+	}
+	bytes = bytes[:len(bytes)-k*longWordBytes]
+	if len(bytes) >= longWordBytes {
+		bytes = bytes[len(bytes)-longWordBytes:]
+		if longWordBytes == 8 {
+			binary.BigEndian.PutUint64(bytes, uint64(w))
+		} else {
+			binary.BigEndian.PutUint32(bytes, uint32(w))
+		}
+		return
+	}
+	for i := range bytes {
+		bytes[len(bytes)-1-i] = byte(w >> (8 * i))
+	}
 }
 
 // _PyLong_AsByteArray stores the int v in bytes, in two's complement when
@@ -628,10 +705,8 @@ func _PyLong_AsByteArray(ts *ThreadState, v Value, bytes []byte, little_endian, 
 	}
 
 	// nbits is the number of bits of v, or of -v-1 (whose complement
-	// v's two's complement is) when v is negative; byteAt returns byte j
-	// of v's two's complement, least significant first.
+	// v's two's complement is) when v is negative.
 	var nbits int64
-	var byteAt func(j int) byte
 	small, b := longValue(v)
 	if b == nil {
 		x := uint64(small)
@@ -640,39 +715,33 @@ func _PyLong_AsByteArray(ts *ThreadState, v Value, bytes []byte, little_endian, 
 		} else {
 			nbits = int64(bits.Len64(x))
 		}
-		byteAt = func(j int) byte {
-			if j < 8 {
-				return byte(x >> (8 * j))
+		for j := 0; j < n; j++ {
+			// The bytes past the eighth are those of the sign.
+			c := byte(small >> min(8*j, 63))
+			if little_endian {
+				bytes[j] = c
+			} else {
+				bytes[n-1-j] = c
 			}
-			if do_twos_comp {
-				return 0xff
-			}
-			return 0
 		}
 	} else {
-		m := new(big.Int).Abs(b)
-		if do_twos_comp {
-			m.Sub(m, bigOne)
+		nbits = int64(b.BitLen())
+		words, carry := b.Bits(), big.Word(1)
+		if do_twos_comp && int64(b.TrailingZeroBits()) == nbits-1 {
+			nbits-- // -v is a power of 2
 		}
-		nbits = int64(m.BitLen())
-		words := m.Bits()
-		const wordBytes = bits.UintSize / 8
-		byteAt = func(j int) byte {
-			var c byte
-			if k := j / wordBytes; k < len(words) {
-				c = byte(words[k] >> (8 * (j % wordBytes)))
+		for k := 0; k*longWordBytes < n; k++ {
+			var w big.Word
+			if k < len(words) {
+				w = words[k]
 			}
 			if do_twos_comp {
-				c = ^c
+				w = ^w + carry
+				if w != 0 {
+					carry = 0
+				}
 			}
-			return c
-		}
-	}
-	for j := 0; j < n; j++ {
-		if little_endian {
-			bytes[j] = byteAt(j)
-		} else {
-			bytes[n-1-j] = byteAt(j)
+			longPutWord(bytes, k, little_endian, w)
 		}
 	}
 

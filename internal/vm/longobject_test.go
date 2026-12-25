@@ -896,6 +896,56 @@ func TestLongToFromBytesDiff(t *testing.T) {
 	longDiffRun(t, ts, longPyList("V", exprs), cases, runCPython)
 }
 
+// TestLongBytesOfEveryLength compares int.to_bytes() and int.from_bytes() for
+// the lengths around whole words, with carries that run through words of zeros,
+// and for random values and lengths.
+func TestLongBytesOfEveryLength(t *testing.T) {
+	checkSameAsCPython(t, `
+import random
+
+def show(f, *args, **kwargs):
+    try:
+        return f(*args, **kwargs)
+    except (OverflowError, ValueError) as e:
+        return type(e).__name__, str(e)
+
+def check(v, n, order, signed):
+    b = show(v.to_bytes, n, order, signed=signed)
+    if type(b) is bytes:
+        assert int.from_bytes(b, order, signed=signed) == v, (v, n, order, signed)
+        b = b.hex()
+    print(order, signed, n, hex(v), b)
+
+values = [0, 1, -1, 0x0123456789abcdef0123456789abcdef0123456789abcdef, 0xff << 64, 0x80 << 120]
+for bits in (56, 63, 64, 65, 71, 72, 120, 127, 128, 129, 191, 192, 193):
+    values += [(1 << bits) - 1, 1 << bits, (1 << bits) + 1]
+values += [-v for v in values]
+for order in ("little", "big"):
+    for signed in (False, True):
+        for n in (*range(0, 35), 63, 64, 65):
+            for v in values:
+                check(v, n, order, signed)
+
+patterns = [b"\x00", b"\xff", b"\x80", b"\x7f", bytes(range(1, 32)), bytes(8) + b"\xff", b"\xff" * 8 + b"\x00", bytes(15) + b"\x80"]
+for p in patterns:
+    for n in range(0, 42):
+        b = (p * (n // len(p) + 1))[:n]
+        print(n, p.hex(), [hex(int.from_bytes(b, order, signed=signed)) for order in ("little", "big") for signed in (False, True)])
+
+r = random.Random(1)
+for _ in range(1500):
+    bits = r.randrange(0, 700)
+    v = r.getrandbits(bits) << r.choice((0, 0, 8, 64, 130))
+    if r.random() < 0.5:
+        v = -v
+    # Lengths from too small by two bytes to too large by twenty.
+    n = max(0, v.bit_length() // 8 + r.randrange(-2, 20))
+    check(v, n, r.choice(("little", "big")), r.random() < 0.7)
+    b = r.randbytes(r.randrange(0, 90))
+    print(b.hex(), [hex(int.from_bytes(b, order, signed=signed)) for order in ("little", "big") for signed in (False, True)])
+`)
+}
+
 // TestLongSubclassDiff compares the ints of a subclass of int and of bool.
 func TestLongSubclassDiff(t *testing.T) {
 	ts := newTestThreadState(t)
