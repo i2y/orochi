@@ -139,10 +139,12 @@ type asyncReports struct {
 	sentinel bool
 	// demoted is the last demotion, by which afterCollection decides about the next.
 	demoted struct {
-		// tasks is the number of the tasks that it saw, and the others are what
-		// allocatedBytes, liveHeap and goCollections.begun were.
-		tasks                  int
-		allocated, live, begun uint64
+		// tasks is the number of the tasks that it saw, and alive that of the
+		// tasks, coroutines and futures which the demotion before it had seen, too,
+		// and which were alive. The others are what nextSeq, allocatedBytes, liveHeap
+		// and goCollections.begun were.
+		tasks, alive                int
+		seq, allocated, live, begun uint64
 	}
 }
 
@@ -209,8 +211,8 @@ const (
 	// passFew is the number of objects up to which each collection ends in a pass
 	// over them.
 	passFew = 1000
-	// passYoung is how many times as many young objects as others there are at
-	// most between two passes over more objects than that.
+	// passYoung is how many times as many young objects as older ones there are
+	// at most between two passes over more objects than that.
 	passYoung = 4
 	// passBytes is how many bytes a program allocates for each object of a pass
 	// before the pass.
@@ -222,22 +224,23 @@ const (
 // wait, and take longer than the collection when these are most of the heap. In a
 // program whose collector orochi paces (gcpace.go), which can have a collection
 // each time that its heap has grown by a half, there is such a pass when the
-// objects that are new since the last one are passYoung times as many as the others,
-// when the program has allocated passBytes for each of them all, or when something
-// asked for the collection, as gc.collect() does: a pass costs little then beside
-// what made the objects. What dies waits for its message until then, and what is
+// objects that are new since the last one are passYoung times as many as those that
+// two passes have found alive (one pass does not tell: what is dead leaves the lists
+// in the next), when the program has allocated passBytes for each of them all, or
+// when something asked for the collection, as gc.collect() does: a pass costs little
+// then beside what made the objects. What dies waits for its message until then, and what is
 // young stays in the heap with all that it refers to, dead or not, so the size of the
 // heap says nothing about when a pass is due, and a collection that Go starts to keep
 // the memory limit (GOMEMLIMIT) would free nothing of it: with a limit there is a pass
 // at the latest when the program has allocated half of what the limit leaves.
 func (fs *finalizerState) passDue() bool {
 	young := len(fs.young) + len(fs.awaitables) + len(fs.youngFutures)
-	old := len(fs.coros) + len(fs.futures) + fs.demoted.tasks
-	if young+old <= passFew || young >= passYoung*old || !gcPaced() {
+	all := young + len(fs.coros) + len(fs.futures) + fs.demoted.tasks
+	if all <= passFew || young >= passYoung*fs.demoted.alive || !gcPaced() {
 		return true
 	}
 	return goCollections.begun.Load() != fs.demoted.begun ||
-		allocatedBytes()-fs.demoted.allocated >= bytesToPass(young+old, fs.demoted.live, debug.SetMemoryLimit(-1))
+		allocatedBytes()-fs.demoted.allocated >= bytesToPass(all, fs.demoted.live, debug.SetMemoryLimit(-1))
 }
 
 // bytesToPass returns how many bytes a program allocates between two passes when the
@@ -1266,7 +1269,8 @@ func (c *excCopier) copyGlobals(ts *ThreadState, globals *DictObject) *DictObjec
 // after a collection. The next collection finds the dead among them.
 func (fs *finalizerState) demote(ts *ThreadState) {
 	clear(fs.coroSites[:])
-	fs.demoted.tasks, fs.demoted.allocated, fs.demoted.live, fs.demoted.begun = 0, allocatedBytes(), liveHeap(), goCollections.begun.Load()
+	fs.demoted.tasks, fs.demoted.seq = 0, fs.nextSeq
+	fs.demoted.allocated, fs.demoted.live, fs.demoted.begun = allocatedBytes(), liveHeap(), goCollections.begun.Load()
 	fs.registerYoung(ts, false)
 
 	// The copy of an exception can run the program's code (the __eq__ of a key
@@ -1356,10 +1360,15 @@ func (fs *finalizerState) queueDeadReports(ts *ThreadState) {
 			fs.enqueue(ts.interp, finQueued{action: r.report, runs: actionReport, seq: r.seq})
 		}
 	}
+	alive := len(fs.coros)
 	fs.forTaskLists(ts, func(head *asyncioTaskNode) {
 		for node := head.next; node != head; {
 			next := node.next
-			if node.object() == nil {
+			if node.object() != nil {
+				if node.seq <= fs.demoted.seq {
+					alive++
+				}
+			} else {
 				asyncioLListRemove(node)
 				if r := node.report; r != nil {
 					q := finQueued{action: r.report, runs: actionReport, seq: r.seq}
@@ -1386,6 +1395,7 @@ func (fs *finalizerState) queueDeadReports(ts *ThreadState) {
 	}
 	clear(fs.futures[len(live):])
 	fs.futures = live
+	fs.demoted.alive = alive + len(live)
 	for i := range len(live) - futureReportsMax {
 		live[i].report = nil
 	}

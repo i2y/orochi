@@ -1096,10 +1096,11 @@ steps:
   that collection sets the size of the heap at the next one. The unwinding (below) bounds this too.
 - When there are more than 1,000 such objects and orochi paces the collector, not every collection
   ends in a pass over them, which would take longer than the collection: there is one when those
-  made since the last one are four times as many as the others, when the program has allocated
-  4 KB for each of them all, or half of what the memory limit (`GOMEMLIMIT`) leaves when this is
-  less, or when something asked for the collection (`passDue`). The size of the heap cannot say
-  when: young objects count in it with all that they refer to, dead or not.
+  made since the last one are four times as many as those that two passes have found alive, when
+  the program has allocated 4 KB for each of them all, or half of what the memory limit
+  (`GOMEMLIMIT`) leaves when this is less, or when something asked for the collection (`passDue`).
+  The size of the heap cannot say when: young objects count in it with all that they refer to,
+  dead or not.
 
 Memory that waits for finalizers (`internal/vm/finalize_unwind.go`): Go frees an object with a
 finalizer, and all that it refers to, only after the finalizer has run, so a payload under `k` such

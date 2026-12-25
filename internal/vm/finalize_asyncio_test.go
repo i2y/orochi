@@ -470,15 +470,13 @@ func TestAsyncioPassesAreRare(t *testing.T) {
 	check("many more than there were", 0, 2*passFew+3)
 
 	run("more = [f() for i in range(5)]")
-	fs.afterCollection(g.ts)
-	check("little is allocated", 5, 2*passFew+3)
 	goCollections.begun.Add(1) // as collectGoGarbage
 	fs.afterCollection(g.ts)
 	check("a collection that was asked for", 0, 2*passFew+8)
 
 	run("much = [f() for i in range(5)]")
 	fs.afterCollection(g.ts)
-	check("little is allocated since the last pass", 5, 2*passFew+8)
+	check("little is allocated", 5, 2*passFew+8)
 	fs.demoted.allocated = allocatedBytes() - passBytes*(2*passFew+13)
 	fs.afterCollection(g.ts)
 	check("much is allocated", 0, 2*passFew+13)
@@ -506,8 +504,10 @@ fut = loop.create_future()
 tasks = [loop.create_task(waits(fut)) for i in range(` + strconv.Itoa(passFew+100) + `)]
 loop.run_until_complete(start())
 `)
-	goCollections.begun.Add(1)
-	fs.afterCollection(g.ts)
+	for range 2 { // the second finds them alive
+		goCollections.begun.Add(1)
+		fs.afterCollection(g.ts)
+	}
 	check("tasks", 0, 0)
 	run("more = [f() for i in range(5)]")
 	fs.afterCollection(g.ts)
@@ -528,7 +528,24 @@ for c in more: c.close()
 fut.set_result(None)
 loop.run_until_complete(asyncio.gather(*tasks))
 loop.close()
+import warnings
+warnings.simplefilter("ignore")
 `)
+
+	// The coroutines that a program drops do not count once they are dead: a
+	// program that goes on dropping them has a pass after each collection.
+	goCollections.begun.Add(1)
+	fs.afterCollection(g.ts)
+	for i := range 3 {
+		run("for i in range(" + strconv.Itoa(2*passFew) + "): c = f()")
+		runtime.GC()
+		fs.afterCollection(g.ts)
+		if len(fs.young) != 0 {
+			t.Errorf("round %d of dropped coroutines: %d are young, want none", i, len(fs.young))
+		}
+		runtime.GC() // the pass that the interpreter makes itself finds them dead
+	}
+	run("c.close()")
 }
 
 func TestBytesToPass(t *testing.T) {
