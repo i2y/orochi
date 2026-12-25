@@ -235,6 +235,13 @@ type Interpreter struct {
 	// typeCache is the type attribute lookup cache (interp->types.type_cache,
 	// typeobject.go).
 	typeCache typeCache
+	// attrTable is the second level of the attribute caches (orochi's;
+	// attrtable.go), or nil before the first use.
+	attrTable       *attrTable
+	attrTableMisses int // before it was made
+
+	// plainValueChanges counts the calls of plainValuesChanged.
+	plainValueChanges int
 
 	// handleRun is what callHandle knows about asyncio's handles (orochi's;
 	// asyncio_handlerun.go), or nil.

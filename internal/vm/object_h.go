@@ -184,6 +184,10 @@ type TypeObject struct {
 	// type. Only heap types have them.
 	plainClassVersion uint32
 	plainCheckVersion uint32
+	// assumedPlain is set when a cache rests on a value of this type, in a class,
+	// staying without __get__ and __set__ (assumePlainValue).
+	assumedPlain bool
+
 	// aotWatch is set for a heap type that compiled code depends on.
 	aotWatch *aotEnv
 	// fastIter tags the built-in iterator types whose next step FOR_ITER

@@ -394,6 +394,15 @@ const (
 
 	// The method descriptor that a LOAD_SPECIAL found for the type in owner.
 	cacheSpecial
+
+	// o.__class__, object's own (descrDunderClass): the class, with nothing to
+	// look at but its version.
+	cacheAttrDunderClass
+
+	// cacheAttrClassObject for a classmethod, which is the value: a call gets its
+	// function and the class (classMethodFunction), and a load a bound method.
+	// classmethod.__init__ can give it another callable, so that is read at each hit.
+	cacheAttrClassMethod
 )
 
 // attrCacheMayFill applies the backoff of an attribute cache. A polymorphic
@@ -440,7 +449,7 @@ func attrCacheMayFill(c *inlineCache) bool {
 // frame sweep drops, the Python frames that the slow loop pushes, and the
 // class-object caches, whose owner is a metatype that many classes share.
 func singleEntryCacheKind(kind uint8) bool {
-	return kind == cacheAttrProperty || kind == cacheAttrClassObject || kind == cacheGetItemPy || kind == cacheSpecial
+	return kind == cacheAttrProperty || kind == cacheAttrClassObject || kind == cacheAttrClassMethod || kind == cacheGetItemPy || kind == cacheSpecial
 }
 
 // noteAttrCacheFill remembers a publication in the backoff state. A cache
@@ -710,6 +719,16 @@ func planClassLoadAttrCache(ts *ThreadState, obj Value, name *StrObject) attrCac
 	metadescr, metaVersion := _PyType_LookupAndVersion(ts, metatype, name)
 	switch classifyDescriptor(metadescr, false) {
 	case descrMethod, descrNonDescriptor, descrNonOverriding, descrBuiltinClassMethod, descrPythonClassMethod, descrAbsent:
+	case descrOverriding, descrOtherSlot:
+		// orochi: a getset or a member of the metatype, such as __name__,
+		// __dict__ and __mro__, comes before what the class has.
+		if metaVersion != 0 {
+			plan.kind = cacheAttrData
+			plan.value = metadescr
+			plan.index = -1
+			plan.version = metaVersion
+		}
+		return plan
 	default:
 		return plan
 	}
@@ -726,8 +745,11 @@ func planClassLoadAttrCache(ts *ThreadState, obj Value, name *StrObject) attrCac
 		return plan
 	}
 	switch kind {
-	case descrMethod, descrNonDescriptor:
+	case descrMethod, descrNonDescriptor, descrPythonClassMethod:
 		plan.kind = cacheAttrClassObject
+		if kind == descrPythonClassMethod {
+			plan.kind = cacheAttrClassMethod
+		}
 		plan.value = descr
 		plan.index = -1
 		plan.version = tpVersion
@@ -759,6 +781,15 @@ func planClassLoadAttrCache(ts *ThreadState, obj Value, name *StrObject) attrCac
 		}
 	}
 	return plan
+}
+
+// classMethodFunction returns the callable of a classmethod if that is a function,
+// which a call can enter with the class as its first argument, or NULL.
+func classMethodFunction(cm Value) Value {
+	if fn := cast[classmethod](cm.O).cmCallable; fn.O != nil && fn.O.ObType == &PyFunction_Type {
+		return fn
+	}
+	return NULL
 }
 
 // classLoadAttrCacheHit resolves an attribute found in the MRO of a class
@@ -956,6 +987,11 @@ func loadAttrCacheHit(ts *ThreadState, obj Value, c *inlineCache, name *StrObjec
 		if c.kind == cacheAttrClassObject {
 			return classLoadAttrCacheHit(obj, c)
 		}
+		if c.kind == cacheAttrClassMethod {
+			if v, ok := classLoadAttrCacheHit(obj, c); ok {
+				return PyMethod_New(ts, cast[classmethod](v.O).cmCallable, obj), true
+			}
+		}
 		return NULL, false
 	}
 	switch c.kind {
@@ -1024,6 +1060,8 @@ func loadAttrCacheHitSpecial(obj Value, c *inlineCache) (Value, bool) {
 		return classLoadAttrCacheHit(obj, c)
 	case cacheAttrSlot:
 		return slotAttrCacheHit(obj, c)
+	case cacheAttrDunderClass:
+		return typeValue(Py_TYPE(obj)), true
 	}
 	return NULL, false
 }
@@ -1076,22 +1114,57 @@ func missedProperty(ts *ThreadState, tp *TypeObject, name *StrObject) *PyFunctio
 	return asFunction(fget)
 }
 
+// onlyGetattrHook reports whether the attributes of the instances of tp are those
+// of PyObject_GenericGetAttr, and a __getattr__ in Python is called only for one
+// that is not there (the default __getattribute__ in analyze_descriptor_load). The
+// version of tp guards the answer: both names are looked up in its MRO.
+func onlyGetattrHook(ts *ThreadState, tp *TypeObject) bool {
+	if !isFunc(tp.TpGetattro, _Py_slot_tp_getattr_hook) || _PyType_Lookup(ts, tp, _Py_ID.__getattr__).IsNULL() {
+		return false
+	}
+	getattribute := _PyType_Lookup(ts, tp, _Py_ID.__getattribute__)
+	return !getattribute.IsNULL() && Is(getattribute, _PyType_Lookup(ts, &PyBaseObject_Type, _Py_ID.__getattribute__))
+}
+
 // planInstanceAttrCache is planAttrCache for an object that is not a class.
 func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMethod bool) attrCachePlan {
 	var plan attrCachePlan
 	tp := Py_TYPE(obj)
-	if !_PyType_IsReady(tp) || !PyUnicode_CheckExact(name.value()) ||
-		!isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && !(isFunc(tp.TpGetattro, contextGetAttr) && !contextOwnAttr(name)) {
+	if !_PyType_IsReady(tp) || !PyUnicode_CheckExact(name.value()) {
 		return plan
+	}
+	hook := false
+	if !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && !(isFunc(tp.TpGetattro, contextGetAttr) && !contextOwnAttr(name)) {
+		if hook = onlyGetattrHook(ts, tp); !hook {
+			return plan
+		}
 	}
 	if !assign_version_tag(ts, tp) {
 		return plan
 	}
 
 	descr := _PyType_Lookup(ts, tp, name)
+	behind := false // what descr gives is not cached, only that it is behind an attribute of the instance
+	if hook && !descr.IsNULL() && Py_TYPE(descr).TpDescrGet != nil && !_PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_METHOD_DESCRIPTOR) {
+		// GETSET_OVERRIDDEN: what the descriptor raises can be an
+		// AttributeError, for which __getattr__ is called. The slot of an
+		// instance is read without it; an unset one is no hit.
+		if PyDescr_IsData(descr) {
+			if _, ok := pythonObjectSlot(descr, obj, false); !ok {
+				return plan
+			}
+		} else {
+			behind = true
+		}
+	}
 	if !descr.IsNULL() {
 		if PyDescr_IsData(descr) {
 			if !cacheableClassAttr(descr) {
+				return plan
+			}
+			if descriptorIsClass(ts, descr, name) {
+				plan.kind = cacheAttrDunderClass
+				plan.index = -1
 				return plan
 			}
 			if !forMethod {
@@ -1114,7 +1187,9 @@ func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMetho
 			return plan
 		}
 		if !cacheableClassAttr(descr) {
-			return plan
+			if !assumePlainValue(ts, tp, descr) {
+				return plan
+			}
 		}
 	}
 
@@ -1167,7 +1242,7 @@ func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMetho
 		}
 		return plan
 	}
-	if descr.IsNULL() {
+	if descr.IsNULL() || behind {
 		return plan
 	}
 	plan.shape = shape
@@ -1235,7 +1310,8 @@ func attrCacheReplaces(c *inlineCache, tp *TypeObject, plan attrCachePlan) bool 
 }
 
 // fillAttrCachePolymorphic publishes plan in the entry of c that it replaces
-// (attrCacheReplaces), or in a free polymorphic slot. The first entry is
+// (attrCacheReplaces), or in a free polymorphic slot, to which the first entry
+// moves unless one form of the instruction reads both. The first entry is
 // overwritten when the small polymorphic set is full, preserving the old
 // single-entry replacement behavior as the megamorphic fallback.
 func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
@@ -1264,7 +1340,18 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 		}
 	}
 	if free >= 0 {
-		fillAttrCache(&c.poly().entries[free], tp, plan)
+		e := &c.poly().entries[free]
+		oneForm := c.kind == plan.kind && (c.kind == cacheAttrInstance || c.kind == cacheAttrMethod) // attrPolyCache.sync
+		if !oneForm && !singleEntryCacheKind(c.kind) {
+			// The first entry decides the form of the instruction (siteOp), and
+			// what comes later at a site is what stays there, more often than what
+			// it began with.
+			more, polymorphic := e.more, e.polymorphic
+			*e = *c
+			e.more, e.polymorphic = more, polymorphic
+			e = c
+		}
+		fillAttrCache(e, tp, plan)
 		return
 	}
 	fillAttrCache(c, tp, plan)
@@ -1276,7 +1363,7 @@ func fillAttrCachePolymorphic(c *inlineCache, tp *TypeObject, plan attrCachePlan
 // the cache keeps nothing alive across gc.collect(). A class-object cache
 // is kept there too: its owner is the metatype, which many classes share.
 func fillAttrCacheForSite(ts *ThreadState, c *inlineCache, tp *TypeObject, plan attrCachePlan, ownerCode *PyCodeObject, pc int) {
-	if plan.kind == cacheAttrProperty || plan.kind == cacheAttrClassObject {
+	if plan.kind == cacheAttrProperty || plan.kind == cacheAttrClassObject || plan.kind == cacheAttrClassMethod {
 		fillAttrCache(c, tp, plan)
 		if plan.kind == cacheAttrProperty {
 			registerPythonFunctionCache(ts, ownerCode, pc)
@@ -1284,6 +1371,17 @@ func fillAttrCacheForSite(ts *ThreadState, c *inlineCache, tp *TypeObject, plan 
 		return
 	}
 	fillAttrCachePolymorphic(c, tp, plan)
+}
+
+// attrCacheFull reports whether c has no room for another type. What no entry took
+// in evalFast is then looked for in the table of the interpreter (attrTable), which
+// is less work than to compare every entry a second time. The entries of
+// singleEntryCacheKind and of a module are not in the table.
+func attrCacheFull(c *inlineCache) bool {
+	if !c.polymorphic || c.poly().entries[len(c.poly().entries)-1].kind == cacheEmpty {
+		return false
+	}
+	return c.kind != cacheModuleAttr && !singleEntryCacheKind(c.kind)
 }
 
 // loadAttrCacheHitPolymorphic tries c and then its polymorphic entries.
@@ -1367,8 +1465,10 @@ func fillModuleAttrCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 
 // loadAttrWithCache is PyObject_GetAttr guarded by the instruction cache.
 func loadAttrWithCache(ts *ThreadState, obj Value, name *StrObject, c *inlineCache, ownerCode *PyCodeObject, pc int) Value {
-	if value, ok := loadAttrCacheHitPolymorphic(ts, obj, c, name); ok {
-		return value
+	if !attrCacheFull(c) {
+		if value, ok := loadAttrCacheHitPolymorphic(ts, obj, c, name); ok {
+			return value
+		}
 	}
 	return loadAttrCacheMiss(ts, obj, name, c, ownerCode, pc)
 }
@@ -1377,28 +1477,30 @@ func loadAttrWithCache(ts *ThreadState, obj Value, name *StrObject, c *inlineCac
 // runs the full protocol and publishes the plan. It is a function of its
 // own so that a hit does not pay for the frame of the plan.
 func loadAttrCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineCache, ownerCode *PyCodeObject, pc int) Value {
-	var plan attrCachePlan
-	mayFill := attrCacheMayFill(c)
-	if mayFill {
-		plan = planAttrCache(ts, obj, name, false)
-	}
-	value := PyObject_GetAttr(ts, obj, name.value())
-	if mayFill {
-		if !value.IsNULL() {
-			if fillModuleAttrCache(ts, obj, name, c) {
-				registerPythonFunctionCache(ts, ownerCode, pc)
-			} else {
-				fillAttrCacheForSite(ts, c, Py_TYPE(obj), plan, ownerCode, pc)
-			}
-			if c.kind != cacheEmpty {
-				noteAttrCacheFill(c)
-			}
-		}
+	if !attrCacheMayFill(c) {
 		if c.kind == cacheEmpty {
-			noteAttrCacheFailure(c)
+			// What the last plan could not do for the instruction, the
+			// table, which has the same plans, does not either.
+			return PyObject_GetAttr(ts, obj, name.value())
 		}
-		syncSiteOp(ownerCode, pc)
+		return loadAttrByTable(ts, obj, name)
 	}
+	plan := planAttrCache(ts, obj, name, false)
+	value := PyObject_GetAttr(ts, obj, name.value())
+	if !value.IsNULL() {
+		if fillModuleAttrCache(ts, obj, name, c) {
+			registerPythonFunctionCache(ts, ownerCode, pc)
+		} else {
+			fillAttrCacheForSite(ts, c, Py_TYPE(obj), plan, ownerCode, pc)
+		}
+		if c.kind != cacheEmpty {
+			noteAttrCacheFill(c)
+		}
+	}
+	if c.kind == cacheEmpty {
+		noteAttrCacheFailure(c)
+	}
+	syncSiteOp(ownerCode, pc)
 	return value
 }
 
@@ -1431,6 +1533,16 @@ func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCa
 			*method = v
 			return 0, true
 		}
+		if c.kind == cacheAttrClassMethod {
+			if v, hit := classLoadAttrCacheHit(obj, c); hit {
+				if fn := classMethodFunction(v); !fn.IsNULL() {
+					*method = fn
+					return 1, true
+				}
+				*method = PyMethod_New(ts, cast[classmethod](v.O).cmCallable, obj)
+				return 0, true
+			}
+		}
 		return 0, false
 	}
 	switch c.kind {
@@ -1460,6 +1572,14 @@ func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCa
 		if _, ok := attrCacheShape(c, obj); !ok {
 			return 0, false
 		}
+		f := Py_TYPE(c.value.get()).TpDescrGet
+		if f == nil {
+			return 0, false
+		}
+		*method = f(ts, c.value.get(), obj, typeValue(Py_TYPE(obj)))
+		return 0, true
+
+	case cacheAttrData:
 		f := Py_TYPE(c.value.get()).TpDescrGet
 		if f == nil {
 			return 0, false
@@ -1503,36 +1623,38 @@ func loadMethodCacheHit(ts *ThreadState, obj Value, name *StrObject, c *inlineCa
 // loadMethodWithCache is _PyObject_GetMethod guarded by the instruction
 // cache.
 func loadMethodWithCache(ts *ThreadState, obj Value, name *StrObject, c *inlineCache, method *Value, ownerCode *PyCodeObject, pc int) int {
-	if isMeth, ok := loadMethodCacheHitPolymorphic(ts, obj, name, c, method); ok {
-		return isMeth
+	if !attrCacheFull(c) {
+		if isMeth, ok := loadMethodCacheHitPolymorphic(ts, obj, name, c, method); ok {
+			return isMeth
+		}
 	}
 	return loadMethodCacheMiss(ts, obj, name, c, method, ownerCode, pc)
 }
 
 // loadMethodCacheMiss is loadMethodWithCache once no entry has hit.
 func loadMethodCacheMiss(ts *ThreadState, obj Value, name *StrObject, c *inlineCache, method *Value, ownerCode *PyCodeObject, pc int) int {
-	var plan attrCachePlan
-	mayFill := attrCacheMayFill(c)
-	if mayFill {
-		plan = planAttrCache(ts, obj, name, true)
-	}
-	isMeth := _PyObject_GetMethod(ts, obj, name, method)
-	if mayFill {
-		if !method.IsNULL() {
-			if fillModuleAttrCache(ts, obj, name, c) {
-				registerPythonFunctionCache(ts, ownerCode, pc)
-			} else {
-				fillAttrCacheForSite(ts, c, Py_TYPE(obj), plan, ownerCode, pc)
-			}
-			if c.kind != cacheEmpty {
-				noteAttrCacheFill(c)
-			}
-		}
+	if !attrCacheMayFill(c) {
 		if c.kind == cacheEmpty {
-			noteAttrCacheFailure(c)
+			return _PyObject_GetMethod(ts, obj, name, method)
 		}
-		syncSiteOp(ownerCode, pc)
+		return loadMethodByTable(ts, obj, name, method)
 	}
+	plan := planAttrCache(ts, obj, name, true)
+	isMeth := _PyObject_GetMethod(ts, obj, name, method)
+	if !method.IsNULL() {
+		if fillModuleAttrCache(ts, obj, name, c) {
+			registerPythonFunctionCache(ts, ownerCode, pc)
+		} else {
+			fillAttrCacheForSite(ts, c, Py_TYPE(obj), plan, ownerCode, pc)
+		}
+		if c.kind != cacheEmpty {
+			noteAttrCacheFill(c)
+		}
+	}
+	if c.kind == cacheEmpty {
+		noteAttrCacheFailure(c)
+	}
+	syncSiteOp(ownerCode, pc)
 	return isMeth
 }
 
@@ -1589,18 +1711,39 @@ func storeAttrCacheHit(obj Value, value Value, c *inlineCache, name *StrObject) 
 // Deletions always take the full protocol (they materialize shape storage).
 func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value, ownerCode *PyCodeObject, pc int) int {
 	c := cacheAt(ownerCode, pc)
-	if storeAttrCacheHitPolymorphic(obj, value, c, name) {
+	if !attrCacheFull(c) && storeAttrCacheHitPolymorphic(obj, value, c, name) {
 		return 0
 	}
 
+	if !attrCacheMayFill(c) {
+		if c.kind == cacheEmpty {
+			return PyObject_SetAttr(ts, obj, name.value(), value)
+		}
+		return storeAttrByTable(ts, obj, name, value)
+	}
+	tp := Py_TYPE(obj)
+	plan, res := storeAttrPlanned(ts, obj, name, value)
+	if plan.kind != cacheEmpty {
+		fillAttrCachePolymorphic(c, tp, plan)
+		noteAttrCacheFill(c)
+		syncSiteOp(ownerCode, pc)
+	}
+	if c.kind == cacheEmpty {
+		noteAttrCacheFailure(c)
+	}
+	return res
+}
+
+// storeAttrPlanned is PyObject_SetAttr, and returns the plan of a cache for the
+// next store like it, which is empty when there is none or the store fails.
+func storeAttrPlanned(ts *ThreadState, obj Value, name *StrObject, value Value) (plan attrCachePlan, res int) {
 	tp := Py_TYPE(obj)
 	cacheable := false
 	hint := false
 	slotIndex := -1
 	var descr Value
 	var before *instanceShape
-	mayFill := attrCacheMayFill(c)
-	if mayFill && _PyType_IsReady(tp) && isFunc(tp.TpSetattro, PyObject_GenericSetAttr) &&
+	if _PyType_IsReady(tp) && isFunc(tp.TpSetattro, PyObject_GenericSetAttr) &&
 		PyUnicode_CheckExact(name.value()) && assign_version_tag(ts, tp) {
 		descr = _PyType_Lookup(ts, tp, name)
 		if !descr.IsNULL() && Py_TYPE(descr).TpDescrSet != nil {
@@ -1608,47 +1751,36 @@ func storeAttrWithCache(ts *ThreadState, obj Value, name *StrObject, value Value
 				slotIndex = index
 			}
 		}
-		if (descr.IsNULL() || (Py_TYPE(descr).TpDescrSet == nil && cacheableClassAttr(descr))) &&
+		if (descr.IsNULL() || Py_TYPE(descr).TpDescrSet == nil && (cacheableClassAttr(descr) || assumePlainValue(ts, tp, descr))) &&
 			!value.IsNULL() {
 			if ext, ok := instanceShapeStorage(obj); ok {
 				cacheable = true
 				before = ext.shape
-			} else if descr.IsNULL() {
-				// STORE_ATTR_WITH_HINT: only an attribute the type does
-				// not have (specialize_attr_store's ABSENT).
+			} else {
+				// STORE_ATTR_WITH_HINT. orochi: also an attribute for which
+				// the type has a value (specialize_attr_store: ABSENT only).
 				hint = true
 			}
 		}
 	}
 
-	res := PyObject_SetAttr(ts, obj, name.value(), value)
-	if !mayFill {
-		return res
+	res = PyObject_SetAttr(ts, obj, name.value(), value)
+	if res != 0 {
+		return plan, res
 	}
-	if res == 0 {
-		var plan attrCachePlan
-		if slotIndex >= 0 {
-			plan.kind = cacheStoreSlot
-			plan.index = slotIndex
-		} else if hint {
-			if index := instanceDictHint(ts, obj, name); index >= 0 {
-				plan.kind = cacheStoreDictHint
-				plan.index = index
-			}
-		} else if cacheable {
-			plan = planStoreShapeCache(obj, name, before)
+	if slotIndex >= 0 {
+		plan.kind = cacheStoreSlot
+		plan.index = slotIndex
+	} else if hint {
+		if index := instanceDictHint(ts, obj, name); index >= 0 {
+			plan.kind = cacheStoreDictHint
+			plan.index = index
 		}
-		if plan.kind != cacheEmpty {
-			plan.value = descr
-			fillAttrCachePolymorphic(c, tp, plan)
-			noteAttrCacheFill(c)
-			syncSiteOp(ownerCode, pc)
-		}
+	} else if cacheable {
+		plan = planStoreShapeCache(obj, name, before)
 	}
-	if c.kind == cacheEmpty {
-		noteAttrCacheFailure(c)
-	}
-	return res
+	plan.value = descr
+	return plan, res
 }
 
 // planStoreShapeCache plans the cache of a store that found obj in shape

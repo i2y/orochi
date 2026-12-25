@@ -361,6 +361,20 @@ there in groups, each with its reason.
   (`plan.version`), as CPython's specialization records it, not by the version the type has
   once the full protocol has run: a property's getter can replace or delete the property, and
   the cache must not then describe the new class by the old plan.
+  A site that meets more types than its cache has entries, or that waits before it plans again,
+  looks in a second level: one table for each interpreter (`attrTable`), found by the version
+  of the type, the shape and the name, with the same kinds and guards. It is made after 1000
+  such uses with 128 entries (13 KiB) and grows to 2048 when a program fills them again and
+  again. It holds the names and the shapes, and borrows the rest. Instances of a class with
+  a `__getattr__` in Python and the default `__getattribute__` have caches for what is there
+  without running code (instance, slot, method and plain class attributes); a property or
+  another descriptor of such a class is left to the full protocol, since its AttributeError
+  calls `__getattr__`. The versions guard both names, which are looked up in the MRO.
+  An attribute of an instance is cached also when the class has a value of a mutable type
+  behind it (the default of a state, a `functools.cached_property`), and so is that value:
+  orochi assumes that its type gets no `__get__` and no `__set__` later, marks the type
+  (`assumePlainValue`), and drops the versions of all mutable classes when it does get one.
+  After 50 such changes an interpreter assumes nothing more.
 
 ### Identity
 
@@ -1379,7 +1393,9 @@ Python/legacy_tracing.c of CPython 3.15.3.
   so covered code runs in evalFast again. The instruction runs once more in its general form
   then (`monPendingWarmup`), as C's adaptive counter starts anew. JUMP, BRANCH_LEFT and BRANCH_RIGHT are
   instrumented events in CPython, so they can only fire where a wrapped instruction stands;
-  a plain jump executes with no monitoring work at all.
+  a plain jump executes with no monitoring work at all. A frame whose code has no event at its start for the current version of
+  the event sets (`pyCodeMonitoring.quietEntry`, found at the first entry) is entered in
+  `evalFast` as without a tool.
 - A global instrumentation version (`interp.monitoring.version`, CPython's
   `ceval.instrumentation_version`) invalidates lazy instrumentation. Monitoring is not
   sticky: while any tool has events every thread state has `monitoringActive` set, and bit 32

@@ -1896,9 +1896,12 @@ func update_one_slot(ts *ThreadState, t *TypeObject, i int, names *slotNameSet) 
 		}
 	}
 	if specific != nil && !useGeneric {
-		setSlotAt(t, offset, specific)
-	} else {
-		setSlotAt(t, offset, generic)
+		generic = specific
+	}
+	becomes := t.assumedPlain && generic != nil && (offset == offTpDescrGet || offset == offTpDescrSet) && slotAt(t, offset) == nil
+	setSlotAt(t, offset, generic)
+	if becomes {
+		plainValuesChanged(ts)
 	}
 	return i
 }

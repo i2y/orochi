@@ -777,6 +777,11 @@ func AOTLoadMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj Value) 
 			return NULL, false
 		}
 	}
+	if isFunc(tp.TpGetattro, _Py_slot_tp_getattr_hook) || !cacheableClassAttr(_PyType_Lookup(ts, tp, name)) {
+		// The interpreter's caches take these too, on grounds that a view does
+		// not have: a __getattr__, and a value that stays plain (assumePlainValue).
+		return NULL, false
+	}
 	switch plan := planInstanceAttrCache(ts, obj, name, false); plan.kind {
 	case cacheAttrInstance:
 		x = instExtOf(obj, tp.layout).shapeValues[plan.index]

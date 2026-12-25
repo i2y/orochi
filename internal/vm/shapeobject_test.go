@@ -463,7 +463,7 @@ print('slots shadowed', call_m(s))
 // TestAttrCacheBackoffAfterFailedPlans checks the backoff of attribute
 // caches whose plans fail, CPython's adaptive_counter_backoff after a failed
 // specialization. Sites that cannot be cached (__getattr__, a method of an
-// instance whose class defines __getattr__, __setattr__) give the full
+// instance whose class defines __getattribute__, __setattr__) give the full
 // protocol's result on every execution while they back off, and the same
 // sites are cached once
 // they see cacheable objects and the backoff expires. A constructor call,
@@ -474,6 +474,8 @@ func TestAttrCacheBackoffAfterFailedPlans(t *testing.T) {
 class Hooked:
     def __init__(self):
         self.__dict__['n'] = 0
+    def __getattribute__(self, name):
+        return object.__getattribute__(self, name)
     def __getattr__(self, name):
         self.__dict__['n'] += 1
         return self.n

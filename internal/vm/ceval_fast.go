@@ -3071,6 +3071,8 @@ eval:
 									attr, hit = slots[ce.index], true
 								}
 							}
+						} else if ce.kind == cacheAttrDunderClass {
+							attr, hit = typeValue(tp), true
 						}
 					}
 				}
@@ -3129,10 +3131,16 @@ eval:
 					if !(cacheOwnerIs(ce, tp) && tp.TpVersionTag != 0 && tp.TpVersionTag == ce.version) {
 						// LOAD_ATTR_CLASS and LOAD_ATTR_CLASS_WITH_METACLASS_CHECK,
 						// as in OpLoadAttr.
-						if ce.kind == cacheAttrClassObject && cacheOwnerIs(ce, tp) {
+						if (ce.kind == cacheAttrClassObject || ce.kind == cacheAttrClassMethod) && cacheOwnerIs(ce, tp) {
 							if cls := asType(owner); (ce.auxVersion == 0 || tp.TpVersionTag == ce.auxVersion) &&
 								cls.TpVersionTag == ce.version {
-								if v := ce.value.get(); ce.entry == 0 || ce.entry.is(unsafe.Pointer(Py_TYPE(v))) && Py_TYPE(v).TpVersionTag == uint32(ce.index) {
+								if ce.kind == cacheAttrClassMethod {
+									// classMethodFunction, written out: a call here would cost every
+									// instruction two stores.
+									if fn := (*classmethod)(ce.value.o.pointer()).cmCallable; fn.O != nil && fn.O.ObType == &PyFunction_Type {
+										meth, isMeth, hit = fn, 1, true
+									}
+								} else if v := ce.value.get(); ce.entry == 0 || ce.entry.is(unsafe.Pointer(Py_TYPE(v))) && Py_TYPE(v).TpVersionTag == uint32(ce.index) {
 									meth, hit = v, true
 								}
 							}
@@ -3140,6 +3148,9 @@ eval:
 						continue
 					}
 					if ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint && ce.kind != cacheAttrSlot && ce.kind != cacheAttrMethodLazyDict && ce.kind != cacheAttrMethodWithDict {
+						if ce.kind == cacheAttrDunderClass {
+							meth, hit = typeValue(tp), true
+						}
 						continue
 					}
 					if ce.kind == cacheAttrMethodWithDict {

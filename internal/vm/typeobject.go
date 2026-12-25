@@ -3550,6 +3550,11 @@ func object_set_class(ts *ThreadState, self, value Value, closure any) int {
 	// orochi: the instance keeps its Go struct; compatible_for_assignment
 	// has checked that the two types lay out their instances alike.
 	self.O.ObType = newto
+	if oldto.assumedPlain && (newto.TpDescrGet != nil && oldto.TpDescrGet == nil || newto.TpDescrSet != nil && oldto.TpDescrSet == nil || newto.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0) {
+		plainValuesChanged(ts)
+	} else if oldto.assumedPlain {
+		newto.assumedPlain = true
+	}
 	if PyType_IsSubtype(oldto, &PyModule_Type) || PyType_IsSubtype(oldto, &PyType_Type) {
 		aotChanged(ts)
 	}

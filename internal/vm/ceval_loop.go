@@ -812,6 +812,14 @@ resume:
 				bytecode.OpLoadAttrProperty: // LOAD_ATTR
 				obj := regs[in.B]
 				c := cacheOf(code, in)
+				if attrCacheFull(c) {
+					attr := loadAttrCacheMiss(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
+					if attr.IsNULL() {
+						goto fail
+					}
+					regs[in.A] = attr
+					break
+				}
 				var attr Value
 				hit := false
 				tp := Py_TYPE(obj)
@@ -894,7 +902,7 @@ resume:
 					// instances have no attribute dict: str.upper, list.append
 					// and the other calls that dominate built-in method use.
 					meth, isMeth, hit = c.value.get(), 1, true
-				} else {
+				} else if !attrCacheFull(c) {
 					for entryIndex := -1; !hit && entryIndex < 3; entryIndex++ {
 						ce := c
 						if entryIndex >= 0 {
@@ -982,7 +990,7 @@ resume:
 				c := cacheOf(code, in)
 				tp := Py_TYPE(obj)
 				stored := false
-				if isFunc(tp.TpSetattro, PyObject_GenericSetAttr) {
+				if isFunc(tp.TpSetattro, PyObject_GenericSetAttr) && !attrCacheFull(c) {
 					for entryIndex := -1; !stored && entryIndex < 3; entryIndex++ {
 						ce := c
 						if entryIndex >= 0 {
