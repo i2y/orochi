@@ -29,7 +29,8 @@ import (
 // faulthandlerPrelude defines show(label), which prints what the program
 // dumped into the file f, and tryit(label, fn, *args, **kwargs), which
 // prints the result or the exception of a call. wait_for() returns once
-// cond() is true, or after a minute, and written() once something is in f.
+// cond() is true, or after a minute, and written() once a dump is complete in
+// f, which ends with the outermost frame of a thread.
 const faulthandlerPrelude = `
 import faulthandler, os, re, signal, sys, tempfile, threading, time
 
@@ -52,7 +53,7 @@ def wait_for(cond):
     while not cond() and time.monotonic() < end:
         time.sleep(0.001)
 def written():
-    wait_for(lambda: os.fstat(f.fileno()).st_size)
+    wait_for(lambda: re.search(rb" in (<module>|_bootstrap)\n\Z", os.pread(f.fileno(), 1000000, 0)))
 
 def tryit(label, fn, *args, **kwargs):
     try:
@@ -236,8 +237,8 @@ func TestFaulthandlerDumpTracebackLater(t *testing.T) {
 	checkSameAsCPython(t, faulthandlerPrelude+`
 def func():
     faulthandler.dump_traceback_later(0.2, file=f)
-    # In a line of its own, which the dump names.
-    while not os.fstat(fd).st_size and time.monotonic() < end: time.sleep(0.05)
+    # In a line of its own, which the dump names, until the dump is complete.
+    while not os.pread(fd, 100000, 0).endswith(b"<module>\n") and time.monotonic() < end: time.sleep(0.05)
 fd, end = f.fileno(), time.monotonic() + 60
 func()
 faulthandler.cancel_dump_traceback_later() # waits until the dump is complete
@@ -279,7 +280,7 @@ time.sleep(2 * cancelled(second))
 show("before the second")
 faulthandler.dump_traceback_later(0.5, file=f)
 end = time.monotonic() + 60
-while not os.fstat(fd).st_size and time.monotonic() < end: time.sleep(0.05)
+while not os.pread(fd, 100000, 0).endswith(b"<module>\n") and time.monotonic() < end: time.sleep(0.05)
 faulthandler.cancel_dump_traceback_later()
 show("second")
 
