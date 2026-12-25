@@ -102,6 +102,11 @@ func TestRunGuardLost(t *testing.T) {
 			PyRuntime_Over(ts.interp)
 			run_guard(rt, mistake)
 		},
+		"a run that is over just then": func() {
+			PyRuntime_Over(ts.interp) // after run_end_by has looked
+			run_end_records(rt, &RunFault{Value: "a nil pointer", Stack: []byte("vm.mistake()")})
+			rt.end.fault.Store(nil)
+		},
 		"recovered": func() {
 			defer func() { run_fault_lost(recover()) }()
 			mistake()
@@ -248,6 +253,39 @@ func TestRunEndGILOfNoThreadState(t *testing.T) {
 			t.Errorf("%s: the GIL is still locked", name)
 		}
 	}
+}
+
+// TestRunEndGILTakenByAnother ends a thread that had the GIL while another one takes it:
+// between the two steps in which take_gil locks the GIL and says who has it.
+func TestRunEndGILTakenByAnother(t *testing.T) {
+	first := newTestThreadState(t)
+	PyInterpreterState_EndOnFault(first.interp)
+	other := PyThreadState_New(first.interp)
+	other.thread = new(runThread)
+	PyEval_SaveThread(first)
+	gil := first.interp.ceval.gil
+	if gil.lastHolder.Load() != first {
+		t.Fatal("the thread had not the GIL")
+	}
+	done := make(chan struct{})
+	func() {
+		MUTEX_LOCK(&gil.mutex)
+		defer MUTEX_UNLOCK(&gil.mutex)
+		gil.locked.Store(1)
+		go func() {
+			defer close(done)
+			run_release_gils(first)
+		}()
+		if !comesTrue(waitsIn("sync.Mutex.Lock", "run_release_gils")) {
+			t.Error("the thread that ends does not wait for the other to have the GIL")
+		}
+		gil.lastHolder.Store(other)
+	}()
+	within(t, "the end of the thread", done)
+	if gil.locked.Load() != 1 {
+		t.Error("the thread that ended released the GIL of the other")
+	}
+	gil.locked.Store(0)
 }
 
 // TestIntrCallPanics makes a mistake in a system call that a signal can interrupt:

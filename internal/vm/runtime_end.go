@@ -292,8 +292,17 @@ func run_end_by(rt *_PyRuntimeState, f *RunFault) {
 		}
 		return
 	}
-	rt.end.fault.CompareAndSwap(nil, f)
+	run_end_records(rt, f)
 	run_end(rt)
+}
+
+// run_end_records records the fault f, if it is the first of the run rt. The host can
+// have asked for the last time since run_end_by looked, before f was there: then f is
+// reported. That it can hear of f twice in that moment does no harm.
+func run_end_records(rt *_PyRuntimeState, f *RunFault) {
+	if rt.end.fault.CompareAndSwap(nil, f) && rt.end.over.Load() {
+		report_fault(f)
+	}
 }
 
 // PyRuntime_Over is called when the host asks for the last time whether a fault has
@@ -677,10 +686,23 @@ func run_release_gils(ts *ThreadState) {
 		}
 	})
 	for _, gil := range gils {
-		if t := gil.lastHolder.Load(); t != nil && t.thread == ts.thread && gil.locked.Load() > 0 {
+		if t := gil.heldBy(ts.thread); t != nil {
 			drop_gil_impl(t, gil)
 		}
 	}
+}
+
+// heldBy returns the thread state with which the calling thread has the GIL, or nil. It
+// takes the mutex: take_gil locks the GIL a moment before it says who has it, and until
+// then lastHolder is the thread that had it before. A thread that has the GIL is the
+// only one that can release it, so the answer holds after the mutex is unlocked.
+func (gil *_gil_runtime_state) heldBy(thread *runThread) *ThreadState {
+	MUTEX_LOCK(&gil.mutex)
+	defer MUTEX_UNLOCK(&gil.mutex)
+	if t := gil.lastHolder.Load(); t != nil && t.thread == thread && gil.locked.Load() > 0 {
+		return t
+	}
+	return nil
 }
 
 // run_abandon_cancel ends the cancellations of the thread of ts, whose goroutine
