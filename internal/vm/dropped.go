@@ -458,8 +458,10 @@ func (fs *finalizerState) runNeeded(ts *ThreadState, need func(o *Object) bool, 
 }
 
 // neededElsewhere returns the newest finalizer that another thread runs and that
-// need accepts, and that thread. Without need, what is gone is a handle of sqlite3,
-// and the finalizer is a release.
+// need accepts, and that thread. It is that of an object that need accepts, or it has
+// such an object in a variable: GzipFile.close() takes its file out of the attribute
+// before it closes the file. Without need, what is gone is a handle of sqlite3, and the
+// finalizer is a release.
 func neededElsewhere(ts *ThreadState, need func(o *Object) bool) (call *finalizerCall, in *ThreadState) {
 	interp := ts.interp
 	if interp.fin.active <= ts.finalizers {
@@ -478,11 +480,36 @@ func neededElsewhere(ts *ThreadState, need func(o *Object) bool) (call *finalize
 		}
 	})
 	for _, r := range all {
-		if (call == nil || r.call.n > call.n) && (need == nil && r.call.o == nil || need != nil && r.call.o != nil && need(r.call.o)) {
+		if call != nil && r.call.n < call.n {
+			continue
+		}
+		if need == nil && r.call.o == nil || need != nil && (r.call.o != nil && need(r.call.o) || r.call.has(r.in, need)) {
 			call, in = r.call, r.in
 		}
 	}
 	return call, in
+}
+
+// has reports whether need accepts the value of a variable of one of the functions
+// that run in c, a finalizer that ts runs. It looks at the hundred innermost.
+func (c *finalizerCall) has(ts *ThreadState, need func(o *Object) bool) bool {
+	frame := ts.currentFrame
+	for n := 0; frame != nil && frame != c.frame && n < 100; n, frame = n+1, frame.previous {
+		if !PyCode_Check(frame.fExecutable) {
+			continue
+		}
+		vars := frame.localsplus
+		for _, v := range vars[:min(len(vars), _PyFrame_GetCode(frame).coNlocalsplus)] {
+			o := v.O
+			if o != nil && o.ObType == &PyCell_Type {
+				o = cast[PyCellObject](o).obRef.O
+			}
+			if o != nil && need(o) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // waitNeeded waits for a finalizer that another thread runs and that need accepts.
@@ -738,6 +765,9 @@ func (f *fileObjects) has(o *Object) bool { return o == f[0] || o == f[1] || o =
 // heldBy reports whether o is another object that has one of them as an attribute.
 func (f *fileObjects) heldBy(o *Object) bool { return !f.has(o) && instanceHas(Value{O: o}, f) }
 
+// hasOrHeldBy reports whether o is one of them or has one as an attribute.
+func (f *fileObjects) hasOrHeldBy(o *Object) bool { return f.has(o) || instanceHas(Value{O: o}, f) }
+
 const waitForGoMax = 100 * time.Millisecond
 
 // waits reports whether need accepts an object that waits for its finalizer. The
@@ -836,7 +866,8 @@ func (m *holderMark) scan(fs *finalizerState, files *fileObjects, after, last ui
 // or waits that may be that of one.
 func (m *holderMark) look(ts *ThreadState, files fileObjects) (found bool, state dropState) {
 	fs := &ts.interp.fin
-	gone := finalizingElsewhere(ts, files.heldBy)
+	call, _ := neededElsewhere(ts, files.hasOrHeldBy)
+	gone := call != nil
 	if !gone {
 		if fs.lastHolder > m.seq {
 			m.scan(fs, &files, m.seq, fs.lastHolder)
@@ -903,7 +934,7 @@ func (m *holderMark) settle(ts *ThreadState, self *Object) {
 	}
 	settleQueue(ts)
 	if pending() != dropNone {
-		collectDropped(ts, collectLookup, files.heldBy, pending)
+		collectDropped(ts, collectLookup, files.hasOrHeldBy, pending)
 	}
 }
 

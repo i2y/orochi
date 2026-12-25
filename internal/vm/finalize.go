@@ -1357,12 +1357,13 @@ func (q *finQueued) native() bool {
 }
 
 // finalizerCall is a finalizer that a thread runs: its object (nil for a
-// release), the finalizer that it runs in, and its number in the order in which
-// they began.
+// release), the finalizer that it runs in, its number in the order in which
+// they began, and the frame that it has interrupted.
 type finalizerCall struct {
 	o     *Object
 	outer *finalizerCall
 	n     uint64
+	frame *_PyInterpreterFrame
 }
 
 // run calls the finalizer of q. It returns whether ts has waited for a
@@ -1372,7 +1373,7 @@ func (q *finQueued) run(ts *ThreadState) (waited bool) {
 	// orochi: their steps are counted apart (steps.go).
 	steps_enter_collector(ts)
 	fs.started++
-	call := finalizerCall{o: q.o, outer: ts.finalizing, n: fs.started}
+	call := finalizerCall{o: q.o, outer: ts.finalizing, n: fs.started, frame: ts.currentFrame}
 	ts.finalizing = &call
 	interrupted := ts.lateFrame
 	ts.lateFrame = ts.currentFrame

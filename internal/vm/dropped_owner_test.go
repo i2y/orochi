@@ -137,3 +137,54 @@ holds = Holds(open(P("a"), "w")); gc.collect(); holds = None
 show("a", lambda: read("a"))
 `)
 }
+
+// TestDroppedFileInVariable: a thread reads a file that the finalizer in another thread
+// still has to write, and which that has in a variable only: it has taken the file out of
+// the attribute, as GzipFile.close() does. The reader waits for it. The finalizer goes on
+// once the reader waits, or has read too early.
+func TestDroppedFileInVariable(t *testing.T) {
+	g := newGILTest(t)
+	g.ts.interp.fin.othersMax = time.Hour
+	waits := waitsIn("sleep", "(*finalizerState).waitNeeded")
+	g.def("reader_waits", func(ts *ThreadState) Value {
+		save := PyEval_SaveThread(ts)
+		time.Sleep(time.Millisecond)
+		yes := waits()
+		PyEval_RestoreThread(save)
+		return PyBool_FromLong(yes)
+	})
+	src := droppedPrelude + `
+import gc, gzip, io, threading
+def meanwhile():
+    begun.set()
+    while threading.current_thread() is not thread and not ended.is_set() and not reader_waits(): pass
+class Takes:
+    def __init__(self): self.f = open(P("a"), "w")
+    def __del__(self): f, self.f = self.f, None; meanwhile(); f.write("data"); f.close()
+class Later(io.BufferedWriter):
+    def close(self):
+        if not self.closed: meanwhile()
+        super().close()
+def zips():
+    f = Later(io.FileIO(P("a"), "w")); g = gzip.GzipFile(mode="wb", fileobj=f); g.myfileobj = f
+    g.write(b"data")
+def unzip():
+    with gzip.open(P("a")) as f: return f.read()
+def look(reads):
+    begun.wait()
+    try: got.append(reads())
+    except Exception as e: got.append(repr(e))
+    ended.set()
+got = []
+for drop, reads in (Takes, lambda: read("a")), (zips, unzip):
+    begun, ended = threading.Event(), threading.Event()
+    thread = threading.Thread(target=look, args=(reads,)); thread.start(); drop(); gc.collect(); thread.join()
+shutil.rmtree(D)
+assert got == [b"data", b"data"], got
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+}
