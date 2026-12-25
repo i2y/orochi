@@ -162,6 +162,7 @@ func initStaticTypes() {
 		// (pycore_init_runtime); it is random for a caller without one.
 		_Py_HashRandomization_Init(&PyConfig{})
 		interp := &Interpreter{
+			typeCache:        new_type_cache(),
 			interned:         make(map[string]*StrObject, staticInternedMin),
 			staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
 			keepsInterned:    true,
@@ -3185,6 +3186,12 @@ func find_name_in_mro(ts *ThreadState, t *TypeObject, name *StrObject, out *Valu
 const (
 	MCACHE_MAX_ATTR_SIZE = 100
 	MCACHE_SIZE_EXP      = 12
+
+	// typeCacheFirst is the number of entries of a new cache, and
+	// typeCacheDisplaced how many of them lookups displace before it gets
+	// 1<<MCACHE_SIZE_EXP.
+	typeCacheFirst     = 1 << 9
+	typeCacheDisplaced = 1 << 10
 )
 
 // typeCacheEntry is struct type_cache_entry. orochi: value is a reference,
@@ -3199,17 +3206,49 @@ type typeCacheEntry struct {
 }
 
 // typeCache is struct type_cache, the interpreter's (interp->types.type_cache).
-// used is orochi's: whether an entry was filled since the cache was last
-// cleared, so a sweep that finds nothing to clear costs nothing.
+// orochi: the table is first, which is small, as an interpreter that does little
+// looks up few names and each has its own, until lookups have displaced
+// typeCacheDisplaced entries between two sweeps. Then it is full, of C's size.
+// displaced counts them. used is whether an entry was filled since the cache was
+// last cleared, so a sweep that finds nothing to clear costs nothing.
 type typeCache struct {
-	hashtable [1 << MCACHE_SIZE_EXP]typeCacheEntry
+	full      *[1 << MCACHE_SIZE_EXP]typeCacheEntry // or nil
+	first     *[typeCacheFirst]typeCacheEntry       // nil when full is not
+	displaced int
 	used      bool
 }
 
-// MCACHE_HASH_METHOD is MCACHE_HASH(type->tp_version_tag, name >> 3).
-// orochi: the name's address is stable, as the entry holds the name.
-func MCACHE_HASH_METHOD(t *TypeObject, name *StrObject) uint32 {
-	return (t.TpVersionTag ^ uint32(uintptr(unsafe.Pointer(name))>>3)) & (1<<MCACHE_SIZE_EXP - 1)
+func new_type_cache() typeCache {
+	return typeCache{first: new([typeCacheFirst]typeCacheEntry)}
+}
+
+// start_type_cache is the cache of an interpreter that starts, which looks up
+// more names than the small table holds: it has its full size until
+// PyInterpreterState_DropStartCaches.
+func start_type_cache() typeCache {
+	return typeCache{full: new([1 << MCACHE_SIZE_EXP]typeCacheEntry)}
+}
+
+// entry returns the entry for the attribute name of a type with the version tag
+// version: that of MCACHE_HASH(version, name >> 3). orochi: the name's address
+// is stable, as the entry holds the name.
+func (cache *typeCache) entry(version uint32, name *StrObject) *typeCacheEntry {
+	hash := version ^ uint32(uintptr(unsafe.Pointer(name))>>3)
+	if full := cache.full; full != nil {
+		return &full[hash&(1<<MCACHE_SIZE_EXP-1)]
+	}
+	return &cache.first[hash&(typeCacheFirst-1)]
+}
+
+// grow gives the cache its full size, with the entries that it has.
+func (cache *typeCache) grow() {
+	first := cache.first
+	cache.first, cache.full = nil, new([1 << MCACHE_SIZE_EXP]typeCacheEntry)
+	for i := range first {
+		if e := &first[i]; e.name != nil {
+			*cache.entry(e.version, e.name) = *e
+		}
+	}
 }
 
 // MCACHE_CACHEABLE_NAME reports whether lookups of name may be cached.
@@ -3219,7 +3258,12 @@ func MCACHE_CACHEABLE_NAME(name *StrObject) bool {
 
 // type_cache_clear empties every entry of cache.
 func type_cache_clear(cache *typeCache) {
-	cache.hashtable = [1 << MCACHE_SIZE_EXP]typeCacheEntry{}
+	if cache.full != nil {
+		*cache.full = [1 << MCACHE_SIZE_EXP]typeCacheEntry{}
+	} else {
+		*cache.first = [typeCacheFirst]typeCacheEntry{}
+	}
+	cache.displaced = 0
 	cache.used = false
 }
 
@@ -3236,8 +3280,15 @@ func PyType_ClearCache(ts *ThreadState) uint32 {
 }
 
 // update_cache fills entry. (C returns the entry's old name for its caller
-// to release.)
+// to release.) orochi: when the lookup has run Python code that made the cache
+// grow, entry is one of the small table, which nothing reads any more.
 func update_cache(cache *typeCache, entry *typeCacheEntry, name *StrObject, versionTag uint32, value Value) {
+	if cache.full == nil && entry.name != nil {
+		if cache.displaced++; cache.displaced == typeCacheDisplaced {
+			cache.grow()
+			entry = cache.entry(versionTag, name)
+		}
+	}
 	entry.value = value
 	entry.name = name
 	entry.version = versionTag
@@ -3258,7 +3309,7 @@ func should_assign_version_tag(t *TypeObject, name *StrObject, versionTag uint32
 // cached).
 func _PyType_LookupAndVersion(ts *ThreadState, t *TypeObject, name *StrObject) (Value, uint32) {
 	cache := &ts.interp.typeCache
-	entry := &cache.hashtable[MCACHE_HASH_METHOD(t, name)]
+	entry := cache.entry(t.TpVersionTag, name)
 	if entry.version == t.TpVersionTag && entry.name == name {
 		return entry.value, entry.version
 	}

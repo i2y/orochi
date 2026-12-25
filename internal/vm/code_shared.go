@@ -165,6 +165,7 @@ func newCodeShare(old *codeShare, wanted []string) *codeShare {
 	// The objects are made in an interpreter that runs no code, which
 	// nothing but this function sees.
 	interp := &Interpreter{
+		typeCache:        new_type_cache(),
 		interned:         make(map[string]*StrObject),
 		sharedInterned:   old.interned,
 		keepsInterned:    true,

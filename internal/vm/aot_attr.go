@@ -763,7 +763,7 @@ func AOTLoadMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj Value) 
 	}
 	tp := Py_TYPE(obj)
 	name := aotMemberName(ts, s, k)
-	if entry := &ts.interp.typeCache.hashtable[MCACHE_HASH_METHOD(tp, name)]; entry.version != tp.TpVersionTag || entry.name != name {
+	if entry := ts.interp.typeCache.entry(tp.TpVersionTag, name); entry.version != tp.TpVersionTag || entry.name != name {
 		if !_PyType_IsReady(tp) || !aotPlainNames(ts, tp) {
 			return NULL, false
 		}

@@ -1,6 +1,10 @@
 package vm
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+	"unsafe"
+)
 
 // TestTypeCacheSameAsCPython checks that the type attribute cache of
 // _PyType_Lookup never serves a stale entry. The cases change class
@@ -103,7 +107,7 @@ print(sum(hasattr(Big, n) for n in names))
 }
 
 // TestTypeCacheEntries checks the cache itself: a lookup fills the entry
-// that MCACHE_HASH_METHOD selects, missing names are cached too, a type
+// that its version and the name select, missing names are cached too, a type
 // modification gives the next lookups a new version, and the sweep before
 // a collection empties the cache.
 func TestTypeCacheEntries(t *testing.T) {
@@ -117,6 +121,7 @@ func TestTypeCacheEntries(t *testing.T) {
 	}
 	typ := asType(k)
 	cache := &ts.interp.typeCache
+	*cache = new_type_cache()
 	for _, tc := range []struct {
 		name    string
 		present bool
@@ -129,7 +134,7 @@ func TestTypeCacheEntries(t *testing.T) {
 		if res.IsNULL() == tc.present || version == 0 || version != typ.TpVersionTag {
 			t.Fatalf("%s: lookup %v, version %d, type version %d", tc.name, res, version, typ.TpVersionTag)
 		}
-		entry := &cache.hashtable[MCACHE_HASH_METHOD(typ, name)]
+		entry := cache.entry(typ.TpVersionTag, name)
 		if entry.name != name || entry.version != version || !Is(entry.value, res) {
 			t.Fatalf("%s: entry %+v after the lookup", tc.name, *entry)
 		}
@@ -153,9 +158,105 @@ func TestTypeCacheEntries(t *testing.T) {
 	if cache.used {
 		t.Fatal("the sweep left the cache marked used")
 	}
-	for i := range cache.hashtable {
-		if e := cache.hashtable[i]; e.name != nil || e.version != 0 || !e.value.IsNULL() {
+	for i := range cache.first {
+		if e := cache.first[i]; e.name != nil || e.version != 0 || !e.value.IsNULL() {
 			t.Fatalf("entry %d survived the sweep: %+v", i, e)
 		}
 	}
+}
+
+// TestTypeCacheGrows: the cache of an interpreter that looks up few names stays
+// small, however often it looks them up. One whose lookups displace many entries
+// gets its full size and keeps the entries that it has, also when a lookup that
+// is under way runs Python code that makes it grow.
+func TestTypeCacheGrows(t *testing.T) {
+	g := newGILTest(t)
+	cache := &g.ts.interp.typeCache
+	run := func(src string) {
+		t.Helper()
+		if err := g.run(g.ts, src); err != "" {
+			t.Fatal(err)
+		}
+	}
+	run(`
+class K: a = 1
+class Key(str):
+    fill = False
+    def __hash__(self): return hash("wanted")
+    def __eq__(self, other):
+        if Key.fill:
+            Key.fill = False
+            for i in range(3000): getattr(K, "n%d" % i, None)
+        return str(self) == other
+Odd = type("Odd", (), {Key("other"): 1})
+Odd.wanted = 5
+K.kept = 7
+`)
+	*cache = new_type_cache()
+	run("for i in range(5000): K.a, K.kept, hasattr(K, 'b')")
+	if cache.full != nil {
+		t.Fatal("the lookups of a few names made the cache grow")
+	}
+
+	*cache = new_type_cache()
+	k, name := asType(g.get("K")), internedStr(g.ts, "kept")
+	_PyType_LookupAndVersion(g.ts, k, name)
+	entry := cache.entry(k.TpVersionTag, name)
+	if entry.name != name {
+		t.Fatal("no entry for kept")
+	}
+	var other *StrObject // whose entry is that of kept while the cache is small, and not later
+	for i := 0; ; i++ {
+		s := internedStr(g.ts, fmt.Sprintf("other%d", i))
+		if e := cache.entry(k.TpVersionTag, s); e == entry && (uintptr(unsafe.Pointer(s))^uintptr(unsafe.Pointer(name)))>>3&(1<<MCACHE_SIZE_EXP-1) != 0 {
+			other = s
+			break
+		}
+	}
+	for i := range typeCacheDisplaced {
+		if cache.full != nil {
+			t.Fatalf("the cache grew after %d displaced entries", i)
+		}
+		s := []*StrObject{other, name}[i%2]
+		update_cache(cache, cache.entry(k.TpVersionTag, s), s, k.TpVersionTag, MakeInt(int64(i)))
+	}
+	for i, s := range []*StrObject{other, name} {
+		if e := cache.entry(k.TpVersionTag, s); e.name != s || e.version != k.TpVersionTag || !Is(e.value, MakeInt(int64(typeCacheDisplaced-2+i))) {
+			t.Errorf("entry %d is %+v after the growth", i, *e)
+		}
+	}
+	if cache.full == nil {
+		t.Fatal("the cache has not grown")
+	}
+	if cache.first != nil {
+		t.Error("the small table is left")
+	}
+	python_sweep_thread_frames(g.ts)
+	for i := range cache.full {
+		if cache.full[i].name != nil {
+			t.Fatalf("entry %d survived the sweep", i)
+		}
+	}
+	if cache.used {
+		t.Error("the cache is marked used after the sweep")
+	}
+
+	*cache = new_type_cache()
+	run(`
+Key.fill = True
+assert Odd.wanted == 5 and not Key.fill
+for _ in range(3):
+    assert Odd.wanted == 5 and K.kept == 7 and not hasattr(K, "n1")
+    for i in range(3000): assert not hasattr(K, "n%d" % i)
+K.n5 = 1
+assert [i for i in range(3000) if hasattr(K, "n%d" % i)] == [5]
+`)
+	if cache.full == nil {
+		t.Fatal("the cache has not grown after 3000 names")
+	}
+	PyInterpreterState_DropStartCaches(g.ts)
+	if cache.full != nil || cache.first == nil {
+		t.Error("the cache is large after the start")
+	}
+	run("assert Odd.wanted == 5 and K.kept == 7 and K.n5 == 1")
 }

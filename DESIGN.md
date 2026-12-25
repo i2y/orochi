@@ -283,9 +283,10 @@ there in groups, each with its reason.
   interpreters share, and the immutable heap types) take their tags from one process-wide
   counter, so no two types that an interpreter can see have the same tag. `_PyType_Lookup` has
   CPython's type attribute cache: 4096 entries per interpreter, keyed by version tag and name,
-  missing names included. Where C borrows the cached value, orochi's entry holds it, and the
-  sweep before each collection empties the cache, so it never keeps a value alive through a
-  collection. Module, globals and builtins caches instead use the identity of the dict keys
+  missing names included. In an embedded interpreter that has started it has 512 entries, 16 KB,
+  until the lookups between two collections displace 1024 of them. Where C borrows the cached
+  value, orochi's entry holds it, and the sweep before each collection empties the cache, so it
+  never keeps a value alive through a collection. Module, globals and builtins caches instead use the identity of the dict keys
   object, the address of a present key's entry, or dict mutation versions, so replacing or
   removing a name invalidates exactly the state they depend on. A dict's version changes with
   every insertion, deletion and clear, and with every replacement of its keys object

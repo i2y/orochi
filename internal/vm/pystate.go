@@ -50,6 +50,10 @@ type Interpreter struct {
 	// else staticInterned.
 	codeShare      *codeShare
 	sharedInterned map[string]*StrObject
+	// typeCache is the type attribute lookup cache (interp->types.type_cache,
+	// typeobject.go).
+	typeCache typeCache
+
 	// started is set at the end of the start, the import of site included: what
 	// the interpreter reads until then every other one reads too.
 	started bool
@@ -232,9 +236,6 @@ type Interpreter struct {
 	// (finalize.go).
 	fin finalizerState
 
-	// typeCache is the type attribute lookup cache (interp->types.type_cache,
-	// typeobject.go).
-	typeCache typeCache
 	// attrTable is the second level of the attribute caches (orochi's;
 	// attrtable.go), or nil before the first use.
 	attrTable       *attrTable
@@ -880,6 +881,7 @@ func alloc_interpreter() *Interpreter {
 	return &Interpreter{
 		codeShare:        share,
 		sharedInterned:   interned,
+		typeCache:        start_type_cache(),
 		_whence:          _PyInterpreterState_WHENCE_NOTSET,
 		recursionLimit:   defaultRecursionLimit,
 		intMaxStrDigits:  defaultMaxStrDigits,
