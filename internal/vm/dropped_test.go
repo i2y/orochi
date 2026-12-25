@@ -1087,10 +1087,14 @@ shutil.rmtree(D)
 	})
 }
 
-// goFinalizersRan gives the test's program the function finalizers_queued, which
-// returns when Go has run the finalizers of what it has found.
-func (g *gilTest) goFinalizersRan() {
-	g.def("finalizers_queued", func(*ThreadState) Value { return PyBool_FromLong(waitGoFinalizers(time.Minute)) })
+// goCollects gives the test's program the function collected: Go has collected when it
+// returns, and what it found is queued.
+func (g *gilTest) goCollects() {
+	g.def("collected", func(ts *ThreadState) Value {
+		python_sweep_all_frames(ts)
+		collectGoGarbage()
+		return PyBool_FromLong(waitGoFinalizers(time.Minute))
+	})
 }
 
 // finalizesElsewhere gives the test's program the functions main_waits and
@@ -1099,20 +1103,25 @@ func (g *gilTest) goFinalizersRan() {
 // name. The main thread runs no Python code in between, and so none of the finalizers.
 func (g *gilTest) finalizesElsewhere(name string) {
 	waits := make(chan struct{})
-	detached := func(ts *ThreadState, f func()) Value {
+	detached := func(ts *ThreadState, f func()) {
 		save := PyEval_SaveThread(ts)
 		f()
 		PyEval_RestoreThread(save)
-		return Py_None
 	}
-	g.def("main_waits", func(ts *ThreadState) Value { return detached(ts, func() { <-waits }) })
+	g.def("main_waits", func(ts *ThreadState) Value {
+		detached(ts, func() { <-waits })
+		return Py_None
+	})
 	g.def("finalizer_runs", func(ts *ThreadState) Value {
-		return detached(ts, func() {
-			waits <- struct{}{}
-			if !comesTrue(func() bool { return finalizing(ts, func(o *Object) bool { return o.ObType.TpName == name }) }) {
-				g.t.Errorf("no thread runs the finalizer of a %s", name)
-			}
-		})
+		detached(ts, func() { waits <- struct{}{} })
+		if !comesTrue(func() bool {
+			runs := finalizing(ts, func(o *Object) bool { return o.ObType.TpName == name })
+			detached(ts, func() { time.Sleep(time.Millisecond) })
+			return runs
+		}) {
+			g.t.Errorf("no thread runs the finalizer of a %s", name)
+		}
+		return Py_None
 	})
 }
 
@@ -1123,8 +1132,8 @@ func (g *gilTest) finalizesElsewhere(name string) {
 func TestDroppedTakenByWalk(t *testing.T) {
 	g := newGILTest(t)
 	g.ts.interp.fin.othersMax = time.Hour
-	g.goFinalizersRan()
-	g.finalizesElsewhere("Outer")
+	g.goCollects()
+	g.finalizesElsewhere("_io.BufferedWriter") // not here, where its reader is
 	src := droppedPrelude + `
 import gc, select, threading, weakref
 r, w = os.pipe(); refs = []
@@ -1135,8 +1144,8 @@ class Outer:
     def __del__(self):
         # What it drops stays in the queue until it looks for a file.
         drop()
-        while any(ref() is not None for ref in refs): [[] for _ in range(10000)]
-        assert finalizers_queued(); os.path.getsize(P("a"))
+        while any(ref() is not None for ref in refs): collected()
+        os.path.getsize(P("a"))
 def run(): main_waits(); Outer(); gc.collect()
 thread = threading.Thread(target=run); thread.start(); finalizer_runs()
 select.select([r], [], []) # the finalizer of full has begun, and waits
