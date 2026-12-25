@@ -2851,7 +2851,7 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 		}
 	}
 	/* End of pre-sort check: ms is now set properly! */
-	if saved_ob_size >= MAX_MINRUN && !comparesWithoutCode {
+	if saved_ob_size >= MAX_MINRUN && !comparesWithoutCode && ts.interp.runtime.end.ch != nil { // nobody recovers a panic in the orochi command
 		ms.items = append(ms.items[:0], saved_ob_item...)
 	}
 
